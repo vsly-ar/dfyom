@@ -1,0 +1,24 @@
+{
+  "name": "dfyom-geometry-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "tsx bench/run.ts",
+    "viewer:dev": "vite viewer",
+    "viewer:build": "vite build viewer"
+  },
+  "dependencies": {
+    "cavalier-contours-js": "0.1.1",
+    "clipper2-ts": "2.0.1-19",
+    "clipper2-wasm": "0.4.0",
+    "manifold-3d": "3.5.4",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/three": "0.187.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}

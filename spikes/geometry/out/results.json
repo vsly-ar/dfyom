@@ -1,0 +1,688 @@
+{
+  "machine": {
+    "uname": "Darwin M1P16-3.local 25.5.0 Darwin Kernel Version 25.5.0: Mon Apr 27 20:38:56 PDT 2026; root:xnu-12377.121.6~2/RELEASE_ARM64_T6000 arm64",
+    "cpu": "Apple M1 Pro",
+    "cores": 10,
+    "memGB": 32,
+    "node": "v26.7.0"
+  },
+  "analytic": {
+    "stock": 120000,
+    "facing": 3000,
+    "pocket": 7786.835294448641,
+    "filletRetained": 103.2885652108523,
+    "chamfer": 62.61356816555577,
+    "drills": 1425.123761387253,
+    "profile": 28319.96504113834,
+    "tabs": 480,
+    "part": 79405.4623348602
+  },
+  "coldWarm": [
+    {
+      "spawnToReadyMs": 178.142083,
+      "wasmInitMs": 8.319166999999993,
+      "cold": {
+        "stock": 1.8692080000000146,
+        "facing": 2.025291999999979,
+        "pocket": 4.014959000000033,
+        "drilling": 5.132000000000005,
+        "chamfer": 1.2224580000000174,
+        "profile": 13.398000000000025,
+        "booleans": 23.857582999999977,
+        "extract": 3.83054199999998,
+        "total": 55.392832999999996
+      },
+      "warmMedian": {
+        "stock": 0.02579199999991033,
+        "facing": 0.0593340000000353,
+        "pocket": 1.0558750000000146,
+        "drilling": 1.1201249999999732,
+        "chamfer": 0.5134160000000065,
+        "profile": 3.0369170000000167,
+        "booleans": 13.628750000000082,
+        "extract": 0.7996669999999995,
+        "total": 20.286707999999976
+      },
+      "warmMin": {
+        "stock": 0.020582999999987805,
+        "facing": 0.0504999999999427,
+        "pocket": 0.9916660000000093,
+        "drilling": 1.0087089999999534,
+        "chamfer": 0.4564579999999978,
+        "profile": 2.7411670000000186,
+        "booleans": 13.322250000000054,
+        "extract": 0.7549170000000913,
+        "total": 19.50916600000005
+      }
+    },
+    {
+      "spawnToReadyMs": 130.03025000000002,
+      "wasmInitMs": 6.173125000000027,
+      "cold": {
+        "stock": 1.8567920000000413,
+        "facing": 1.950749999999971,
+        "pocket": 4.106167000000141,
+        "drilling": 5.46879100000001,
+        "chamfer": 1.2194999999999254,
+        "profile": 13.162417000000005,
+        "booleans": 24.064791999999898,
+        "extract": 3.969457999999804,
+        "total": 55.8415829999999
+      },
+      "warmMedian": {
+        "stock": 0.02987499999994725,
+        "facing": 0.0665839999999207,
+        "pocket": 1.075207999999975,
+        "drilling": 1.1017920000001595,
+        "chamfer": 0.4942909999999756,
+        "profile": 3.003541000000041,
+        "booleans": 13.72937499999989,
+        "extract": 0.8350830000001679,
+        "total": 20.388124999999945
+      },
+      "warmMin": {
+        "stock": 0.01999999999998181,
+        "facing": 0.04791699999987031,
+        "pocket": 0.9842080000000806,
+        "drilling": 1.0140409999999065,
+        "chamfer": 0.4560830000000351,
+        "profile": 2.714541000000054,
+        "booleans": 13.283916999999974,
+        "extract": 0.7470829999999751,
+        "total": 19.49691699999994
+      }
+    },
+    {
+      "spawnToReadyMs": 132.868334,
+      "wasmInitMs": 6.331916999999976,
+      "cold": {
+        "stock": 2.1110419999999976,
+        "facing": 2.2217909999999392,
+        "pocket": 4.035167000000001,
+        "drilling": 5.2306670000000395,
+        "chamfer": 1.326332999999977,
+        "profile": 12.990084000000024,
+        "booleans": 24.0456250000002,
+        "extract": 3.950207999999975,
+        "total": 55.96770900000001
+      },
+      "warmMedian": {
+        "stock": 0.038290999999844644,
+        "facing": 0.08204200000000128,
+        "pocket": 1.090125000000171,
+        "drilling": 1.1241660000000593,
+        "chamfer": 0.5230000000001382,
+        "profile": 2.9906670000000304,
+        "booleans": 13.609375,
+        "extract": 0.900916000000052,
+        "total": 20.436999999999898
+      },
+      "warmMin": {
+        "stock": 0.022040999999717314,
+        "facing": 0.05170899999984613,
+        "pocket": 0.9995420000000195,
+        "drilling": 1.0308749999999236,
+        "chamfer": 0.46079199999985576,
+        "profile": 2.712290999999823,
+        "booleans": 13.362583000000086,
+        "extract": 0.7664169999998194,
+        "total": 19.501666999999998
+      }
+    }
+  ],
+  "default": {
+    "timingsMs": {
+      "stock": 1.8692080000000146,
+      "facing": 2.025291999999979,
+      "pocket": 4.014959000000033,
+      "drilling": 5.132000000000005,
+      "chamfer": 1.2224580000000174,
+      "profile": 13.398000000000025,
+      "booleans": 23.857582999999977,
+      "extract": 3.83054199999998,
+      "total": 55.392832999999996
+    },
+    "info": {
+      "pocket.filletLevels": 8,
+      "drill.segments": 40,
+      "profile.bandVerts": 216
+    },
+    "stats": {
+      "status": "NoError",
+      "numTri": 2444,
+      "numVert": 1232,
+      "volume": 79415.93621437342,
+      "analyticVolume": 79405.4623348602,
+      "volumeErrorPct": 0.013190376587752893,
+      "surfaceArea": 17968.782267470546,
+      "genus": -4,
+      "pieces": 5,
+      "pieceVolumes": [
+        78542.6075710584,
+        218.33216622449706,
+        218.3321662244968,
+        218.3321554330152,
+        218.33215543301512
+      ],
+      "smallestPieceBox": {
+        "min": [
+          94.56096659067893,
+          54.5609652130181,
+          -20
+        ],
+        "max": [
+          100,
+          60,
+          -0.5
+        ]
+      },
+      "zeroAreaTris": 22,
+      "tinyTris": 8,
+      "bbox": {
+        "min": [
+          0,
+          0,
+          -20
+        ],
+        "max": [
+          100,
+          60,
+          -0.5
+        ]
+      }
+    },
+    "surfaceTris": {
+      "stock": 170,
+      "facing1.top": 352,
+      "pocket1.floorFillet": 832,
+      "pocket1.floor": 50,
+      "pocket1.corner[3]": 29,
+      "pocket1.wall[0]": 4,
+      "pocket1.wall[3]": 2,
+      "pocket1.corner[2]": 29,
+      "pocket1.wall[2]": 4,
+      "pocket1.corner[0]": 29,
+      "pocket1.wall[1]": 2,
+      "pocket1.corner[1]": 29,
+      "drill1.hole[0].tip": 40,
+      "drill1.hole[0].wall": 80,
+      "drill1.hole[1].tip": 40,
+      "drill1.hole[1].wall": 80,
+      "drill1.hole[2].tip": 40,
+      "drill1.hole[2].wall": 80,
+      "drill1.hole[3].tip": 40,
+      "drill1.hole[3].wall": 80,
+      "chamfer1.face": 128,
+      "profile1.outerWall": 152,
+      "profile1.wall": 128,
+      "profile1.tab[0].side": 4,
+      "profile1.tab[0].top": 2,
+      "profile1.tab[1].side": 4,
+      "profile1.tab[1].top": 2,
+      "profile1.tab[2].side": 4,
+      "profile1.tab[2].top": 2,
+      "profile1.tab[3].side": 4,
+      "profile1.tab[3].top": 2
+    },
+    "labelChecks": {
+      "pocket1.floor": "50 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+      "pocket1.floorFillet": "832 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+      "pocket1.wall[0]": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 2 zero-area",
+      "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+      "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+      "facing1.top": "352 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+      "chamfer1.face": "108 ok / 0 bad / 12 sliver(<0.001mm²) / 8 zero-area",
+      "drill1.hole[0].tip": "40 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+    }
+  },
+  "lazyVsEager": {
+    "lazyTotalMedian": 20.120916999999736,
+    "eagerTotalMedian": 19.738832999999886
+  },
+  "sweep": [
+    {
+      "tol": 0.1,
+      "pocketMethod": "loft",
+      "info": {
+        "pocket.filletLevels": 3,
+        "drill.segments": 16,
+        "profile.bandVerts": 72
+      },
+      "numTri": 788,
+      "status": "NoError",
+      "volumeErrorPct": 0.09280042032534461,
+      "pieces": 5,
+      "zeroAreaTris": 8,
+      "tinyTris": 8,
+      "pocketMs": 0.42270900000039546,
+      "booleansMs": 5.5489159999997355,
+      "totalMs": 9.822374999999738,
+      "labelChecks": {
+        "pocket1.floor": "18 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "120 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "140 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "40 ok / 0 bad / 8 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "16 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.1,
+      "pocketMethod": "minkowski",
+      "info": {
+        "pocket.sphereSegments": 12,
+        "drill.segments": 16,
+        "profile.bandVerts": 72
+      },
+      "numTri": 884,
+      "status": "NoError",
+      "volumeErrorPct": 0.10248174586621912,
+      "pieces": 5,
+      "zeroAreaTris": 0,
+      "tinyTris": 0,
+      "pocketMs": 1.5645000000004075,
+      "booleansMs": 6.06841600000007,
+      "totalMs": 10.649124999999913,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "140 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "72 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "16 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.1,
+      "pocketMethod": "stairs",
+      "info": {
+        "pocket.stairSlices": 17,
+        "drill.segments": 16,
+        "profile.bandVerts": 72
+      },
+      "numTri": 2028,
+      "status": "NoError",
+      "volumeErrorPct": 0.08618489017414696,
+      "pieces": 5,
+      "zeroAreaTris": 4,
+      "tinyTris": 4,
+      "pocketMs": 12.00500000000011,
+      "booleansMs": 8.403999999999542,
+      "totalMs": 23.873000000000502,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "140 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "42 ok / 0 bad / 6 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "16 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.05,
+      "pocketMethod": "loft",
+      "info": {
+        "pocket.filletLevels": 4,
+        "drill.segments": 20,
+        "profile.bandVerts": 104
+      },
+      "numTri": 1028,
+      "status": "NoError",
+      "volumeErrorPct": 0.05743510338671579,
+      "pieces": 5,
+      "zeroAreaTris": 8,
+      "tinyTris": 8,
+      "pocketMs": 0.39679200000045967,
+      "booleansMs": 6.417083000000275,
+      "totalMs": 9.86241599999994,
+      "labelChecks": {
+        "pocket1.floor": "22 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "192 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 2 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "180 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "48 ok / 0 bad / 8 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "20 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.05,
+      "pocketMethod": "minkowski",
+      "info": {
+        "pocket.sphereSegments": 16,
+        "drill.segments": 20,
+        "profile.bandVerts": 104
+      },
+      "numTri": 1166,
+      "status": "NoError",
+      "volumeErrorPct": 0.06332492616812431,
+      "pieces": 5,
+      "zeroAreaTris": 0,
+      "tinyTris": 0,
+      "pocketMs": 1.6917089999997188,
+      "booleansMs": 7.524042000000009,
+      "totalMs": 12.337666999999783,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "180 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "88 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "20 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.05,
+      "pocketMethod": "stairs",
+      "info": {
+        "pocket.stairSlices": 32,
+        "drill.segments": 20,
+        "profile.bandVerts": 104
+      },
+      "numTri": 3932,
+      "status": "NoError",
+      "volumeErrorPct": 0.05301873640736827,
+      "pieces": 5,
+      "zeroAreaTris": 18,
+      "tinyTris": 18,
+      "pocketMs": 28.65504200000032,
+      "booleansMs": 13.686415999999554,
+      "totalMs": 46.364042000000154,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "180 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "48 ok / 0 bad / 20 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "20 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.01,
+      "pocketMethod": "loft",
+      "info": {
+        "pocket.filletLevels": 8,
+        "drill.segments": 40,
+        "profile.bandVerts": 216
+      },
+      "numTri": 2444,
+      "status": "NoError",
+      "volumeErrorPct": 0.013190376587752893,
+      "pieces": 5,
+      "zeroAreaTris": 22,
+      "tinyTris": 8,
+      "pocketMs": 1.047125000000051,
+      "booleansMs": 13.39575000000059,
+      "totalMs": 19.994541999999456,
+      "labelChecks": {
+        "pocket1.floor": "50 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "832 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 2 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "352 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "108 ok / 0 bad / 12 sliver(<0.001mm²) / 8 zero-area",
+        "drill1.hole[0].tip": "40 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.01,
+      "pocketMethod": "minkowski",
+      "info": {
+        "pocket.sphereSegments": 32,
+        "drill.segments": 40,
+        "profile.bandVerts": 216
+      },
+      "numTri": 2914,
+      "status": "NoError",
+      "volumeErrorPct": 0.014590813728372542,
+      "pieces": 5,
+      "zeroAreaTris": 20,
+      "tinyTris": 8,
+      "pocketMs": 6.8350420000006125,
+      "booleansMs": 18.11320799999976,
+      "totalMs": 30.212541000000783,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "352 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "187 ok / 0 bad / 8 sliver(<0.001mm²) / 8 zero-area",
+        "drill1.hole[0].tip": "40 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.01,
+      "pocketMethod": "stairs",
+      "info": {
+        "pocket.stairSlices": 158,
+        "drill.segments": 40,
+        "profile.bandVerts": 216
+      },
+      "numTri": 34524,
+      "status": "NoError",
+      "volumeErrorPct": 0.011679362429234258,
+      "pieces": 5,
+      "zeroAreaTris": 78,
+      "tinyTris": 10,
+      "pocketMs": 443.20245799999975,
+      "booleansMs": 93.75483299999996,
+      "totalMs": 552.2619579999991,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "352 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "106 ok / 0 bad / 12 sliver(<0.001mm²) / 34 zero-area",
+        "drill1.hole[0].tip": "40 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.005,
+      "pocketMethod": "loft",
+      "info": {
+        "pocket.filletLevels": 12,
+        "drill.segments": 56,
+        "profile.bandVerts": 296
+      },
+      "numTri": 3836,
+      "status": "NoError",
+      "volumeErrorPct": 0.006558500423777629,
+      "pieces": 5,
+      "zeroAreaTris": 70,
+      "tinyTris": 16,
+      "pocketMs": 1.7623750000002474,
+      "booleansMs": 19.528917000001456,
+      "totalMs": 28.094749999998385,
+      "labelChecks": {
+        "pocket1.floor": "66 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "1632 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "476 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "138 ok / 0 bad / 26 sliver(<0.001mm²) / 28 zero-area",
+        "drill1.hole[0].tip": "56 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.005,
+      "pocketMethod": "minkowski",
+      "info": {
+        "pocket.sphereSegments": 48,
+        "drill.segments": 56,
+        "profile.bandVerts": 296
+      },
+      "numTri": 4634,
+      "status": "NoError",
+      "volumeErrorPct": 0.007216408334462487,
+      "pieces": 5,
+      "zeroAreaTris": 16,
+      "tinyTris": 4,
+      "pocketMs": 14.6284169999999,
+      "booleansMs": 27.32641599999988,
+      "totalMs": 49.01958299999933,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "476 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "240 ok / 0 bad / 6 sliver(<0.001mm²) / 6 zero-area",
+        "drill1.hole[0].tip": "56 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.005,
+      "pocketMethod": "stairs",
+      "info": {
+        "pocket.stairSlices": 315,
+        "drill.segments": 56,
+        "profile.bandVerts": 296
+      },
+      "numTri": 87900,
+      "status": "NoError",
+      "volumeErrorPct": 0.005968992096870724,
+      "pieces": 5,
+      "zeroAreaTris": 110,
+      "tinyTris": 6,
+      "pocketMs": 1571.0939999999991,
+      "booleansMs": 232.54154199999903,
+      "totalMs": 1834.063,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "476 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "136 ok / 0 bad / 12 sliver(<0.001mm²) / 52 zero-area",
+        "drill1.hole[0].tip": "56 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.001,
+      "pocketMethod": "loft",
+      "info": {
+        "pocket.filletLevels": 25,
+        "drill.segments": 124,
+        "profile.bandVerts": 648
+      },
+      "numTri": 12132,
+      "status": "NoError",
+      "volumeErrorPct": 0.0013602516093101107,
+      "pieces": 5,
+      "zeroAreaTris": 148,
+      "tinyTris": 22,
+      "pocketMs": 7.470250000000306,
+      "booleansMs": 54.8832910000001,
+      "totalMs": 80.18212500000118,
+      "labelChecks": {
+        "pocket1.floor": "146 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "7400 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 2 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "1036 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "309 ok / 0 bad / 43 sliver(<0.001mm²) / 64 zero-area",
+        "drill1.hole[0].tip": "124 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.001,
+      "pocketMethod": "minkowski",
+      "info": {
+        "pocket.sphereSegments": 100,
+        "drill.segments": 124,
+        "profile.bandVerts": 648
+      },
+      "numTri": 15432,
+      "status": "NoError",
+      "volumeErrorPct": 0.0015096230822699915,
+      "pieces": 5,
+      "zeroAreaTris": 0,
+      "tinyTris": 0,
+      "pocketMs": 87.48175000000083,
+      "booleansMs": 94.90591700000004,
+      "totalMs": 200.1672499999986,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "1036 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "544 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "drill1.hole[0].tip": "124 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    },
+    {
+      "tol": 0.001,
+      "pocketMethod": "stairs",
+      "info": {
+        "pocket.stairSlices": 1572,
+        "drill.segments": 124,
+        "profile.bandVerts": 648
+      },
+      "numTri": 935420,
+      "status": "NoError",
+      "volumeErrorPct": 0.0012014364103625432,
+      "pieces": 5,
+      "zeroAreaTris": 510,
+      "tinyTris": 4600,
+      "pocketMs": 42493.86895799999,
+      "booleansMs": 2424.4232090000005,
+      "totalMs": 45198.138208,
+      "labelChecks": {
+        "pocket1.floor": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.floorFillet": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "pocket1.wall[0]": "0 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].top": "2 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "profile1.tab[0].side": "4 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "facing1.top": "1036 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area",
+        "chamfer1.face": "300 ok / 0 bad / 16 sliver(<0.001mm²) / 124 zero-area",
+        "drill1.hole[0].tip": "124 ok / 0 bad / 0 sliver(<0.001mm²) / 0 zero-area"
+      }
+    }
+  ],
+  "bench2d": {
+    "iterations": 2000,
+    "exactBandArea": 1741.59289474462,
+    "clipper2ts": {
+      "msPerOp": 0.08867787500000122,
+      "area": 1741.2512871578292
+    },
+    "clipper2wasm": {
+      "initMs": 7.672541000007186,
+      "msPerOp": 0.06462239599999885,
+      "area": 1741.2512871177241
+    },
+    "manifoldCrossSection": {
+      "msPerOp": 0.06917672899999888,
+      "area": 1741.2583639464883
+    },
+    "cavalierContours": {
+      "msPerOpOffsetOnly": 0.01915002049999748,
+      "offsetArea": 6220.132711084365,
+      "exactOffsetArea": 6220.132711084365,
+      "outVertices": 8,
+      "outArcs": 4
+    }
+  }
+}
