@@ -765,7 +765,10 @@ describe('run commands', { timeout: 60_000 }, () => {
       findings: { rule: string }[]
     }
     expect(checked.findings.length).toBeGreaterThan(0)
-    expect(checked.findings.every((f) => f.rule === 'softLimit')).toBe(true)
+    // DF166: and the tool change would move down there (its height is below that clearance)
+    expect(
+      checked.findings.every((f) => f.rule === 'softLimit' || f.rule === 'toolChangeLow'),
+    ).toBe(true)
     r = await t.job('run.job.start', { planId: t.planId })
     const e = expectErrCode(await r.result, 'run.softLimit')
     expect((e.toJSON().frames[0]?.data as { findings: unknown[] }).findings.length).toBeGreaterThan(

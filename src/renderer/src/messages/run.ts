@@ -861,7 +861,7 @@ export const runMessages = {
     button: 'Move to touch-off spot',
     confirmTitle: 'Move to the touch-off spot?',
     confirmDescription: (spot: string, surface: string) =>
-      `The spindle must be off. The bit rises to the clearance height if it is lower, then moves to ${spot} over ${surface}. A longer new tool sits lower than the last one: check that it clears the part.`,
+      `The spindle must be off. The bit rises to the clearance height if it is lower, then moves to ${spot} over ${surface === '' ? 'the stock top' : surface}. A longer new tool sits lower than the last one: check that it clears the part.`,
     confirm: 'Move',
   },
 
@@ -934,7 +934,7 @@ export const runMessages = {
     toolWaitText:
       'Nothing cuts before you continue: check or change the bit, set Z zero (Probe Z or Set Z zero here), then Continue.',
     steps: {
-      retract: 'Spindle and coolant off, then straight up to the machine top.',
+      retract: 'Spindle and coolant off, then straight up to the tool-change height.',
       toolWait: (n: number) => `Waits at tool ${n} (the tool-change dialog).`,
       coolant: (flood: boolean) => (flood ? 'Coolant on (flood).' : 'Coolant on (mist).'),
       spindle: (rpm: string, ccw: boolean, dwell: string | undefined) =>
@@ -1339,6 +1339,9 @@ export const runMessages = {
       unit: string,
     ) =>
       `${axis} leaves the work area: the program spans ${from} to ${to} ${unit}, the work area is ${min} to ${max} ${unit}.`,
+    /** DF166: the tool-change position below the clearance at this work zero (machine Z). */
+    toolChangeLow: (lift: string, clearance: string, unit: string) =>
+      `Tool changes would move down: the tool-change height is machine Z ${lift} ${unit}, below the clearance height at this work zero (machine Z ${clearance} ${unit}). Raise it in Machine settings › Tool change.`,
     softLimitsFix: 'Move the work zero so the program fits the travel, then start again.',
     softLimitsFailed: 'The soft-limit check failed:',
     checksTitle: 'Before you start',
@@ -1393,11 +1396,14 @@ export const runMessages = {
   toolChange: {
     title: (n: number) => `Tool change ${n}`,
     description: (name: string) => `The run waits. Change to ${name}, set Z zero, then continue.`,
-    steps: (name: string, surface?: string, spot?: string) => [
-      'Raise the spindle clear of the part (jog Z+).',
+    steps: (name: string, surface?: string, spot?: string, raisedTo?: string) => [
+      // DF166: the program raised it (G53); Machine settings › Tool change sets where
+      raisedTo === undefined
+        ? 'Raise the spindle clear of the part (jog Z+). DFYOM’s own programs rise to the tool-change height set in Machine settings › Tool change.'
+        : `The spindle is raised to the tool-change height (machine Z ${raisedTo}). Change it in Machine settings › Tool change.`,
       `Change to ${name}.`,
       surface === undefined
-        ? 'Touch off the new tool and set Z zero.'
+        ? `Touch off the new tool${spot === undefined ? '' : ` on the stock top at ${spot}`} and set Z zero.`
         : `Touch off the new tool on ${surface}${spot === undefined ? '' : ` at ${spot}`} and set Z zero there.`,
       'Continue the run.',
     ],

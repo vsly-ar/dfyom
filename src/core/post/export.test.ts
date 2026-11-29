@@ -228,6 +228,8 @@ describe('exportGrbl', () => {
         'travel y',
         'softLimit y',
         'softLimit z',
+        // DF166: the tool-change height (top of the travel) is below this clearance (MPos +5)
+        'toolChangeLow z',
       ])
       const sl = z.warnings.find((w) => w.rule === 'softLimit' && w.params['axis'] === 'z')!
       expect(sl.params['max']).toBe(5) // clearance 10 above a work zero 5 below the top

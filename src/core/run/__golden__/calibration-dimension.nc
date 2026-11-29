@@ -7,6 +7,7 @@ G90 G94 G17 G21
 G54
 G0 Z10
 (Calibration pocket 15 mm)
+G53 G0 Z-1
 (DFYOM TOOL CHANGE 1: 6 mm flat end mill, 6 mm flat)
 M0 ;Install T1 6 mm flat end mill, 6 mm flat, then zero Z
 G90 G94 G17 G21

@@ -5182,6 +5182,7 @@ Z10
 (Tool change to T2: spindle off, retract)
 M5
 X235 Y20
+G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 1.00 below the stock top)
 (Touch off Z here, X235 Y20: set Z0 on that surface)
 (Stop the spindle)
@@ -5347,6 +5348,7 @@ Z11
 (Tool change to T1: spindle off, retract)
 M5
 X235 Y20
+G53 G0 Z-1
 (Z0 for tool 1: Facing 1 floor, 1.00 below the stock top)
 (Touch off Z here, X235 Y20: set Z0 on that surface)
 (Stop the spindle)

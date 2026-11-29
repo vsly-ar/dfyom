@@ -15,6 +15,7 @@ G54
 G0 Z10.5
 (Pocket 1)
 X10 Y25
+G53 G0 Z-1
 (Z0 for tool 1: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X10 Y25: set Z0 on that surface)
 (DFYOM TOOL CHANGE 1: Flat 6, 6 mm flat, min stickout 13.5 mm)

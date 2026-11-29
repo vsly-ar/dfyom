@@ -118,7 +118,10 @@ export async function replayRapids(
   expectOk(await drive(clock, sender.command('G10 L2 P1 X0 Y0 Z0')))
   let finished = false
   let seconds = 0
-  void r.sender.run({ lines: e.lines, sections: [] }).then((res) => {
+  // DF166: the replay's machine frame is the setup frame (no homing): the G53 tool-change lift
+  // to the machine top would be meaningless here, so it is left out
+  const lines = e.lines.filter((l) => !l.startsWith('G53 '))
+  void r.sender.run({ lines, sections: [] }).then((res) => {
     finished = true
     seconds = expectOk(res).seconds
   })

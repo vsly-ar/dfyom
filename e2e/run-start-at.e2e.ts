@@ -190,7 +190,7 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
   await expect(preflight.getByText(/^Nothing cuts before you continue/)).toBeVisible()
   const steps = preflight.getByRole('region', { name: 'Lead-in' }).getByRole('listitem')
   await expect(steps.first()).toHaveText(
-    'Spindle and coolant off, then straight up to the machine top.',
+    'Spindle and coolant off, then straight up to the tool-change height.',
   )
   await expect(steps.last()).toHaveText(
     `Runs the program from line ${fromLine.toLocaleString('en-GB')}.`,

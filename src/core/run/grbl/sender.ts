@@ -118,11 +118,13 @@ const UNITS_WORD = /G2([01])(?![0-9.])/i
  * (docs/modes/tool-holder.md#run-mode).
  */
 const STICKOUT_REASON_LINE = /^\(((?:Collet nut|Spindle body) must clear [^()]*)\)$/
+/** DF166: the lift to the tool-change position before a marker (machine Z, program units). */
+const LIFT_LINE = /^G53 G0 Z(-?\d+(?:\.\d+)?)$/
 /**
  * Lines before a marker searched for them (the manual spindle's stop comment and the stickout
- * reason sit between).
+ * reason sit between; DF166: the lift and its X Y move before the Z reference lines).
  */
-const ZREF_LOOKBACK = 5
+const ZREF_LOOKBACK = 7
 /** A line whose code (comments stripped) contains `M0`/`M00`: GRBL pauses there. */
 const PROGRAM_PAUSE = /M0*0(?![0-9.])/i
 
@@ -141,7 +143,7 @@ export interface ToolChangeInfo {
   readonly name: string
   /** DF69: the Z reference surface and its level, when not the top face. */
   readonly surface?: string
-  /** DF69: where to touch off (`X120 Y45`, program units), with `surface`. */
+  /** DF69: where to touch off (`X120 Y45`, program units), with `surface`; DF166: also on the stock top when the tool changes away from it. */
   readonly spot?: string
   /** DF69: the surface's level below the stock top (mm, setup frame, < 0), with `surface`. */
   readonly level?: number
@@ -149,6 +151,11 @@ export interface ToolChangeInfo {
   readonly at?: readonly [number, number]
   /** DF132 H3: "Collet nut must clear Toe clamp 2, holder ER11" when a clamp decides the stickout. */
   readonly stickoutReason?: string
+  /**
+   * DF166: the machine Z (mm) the program raised the spindle to before the marker (its
+   * `G53 G0 Z…`, the tool-change position); absent = the program did not (an external file).
+   */
+  readonly raisedTo?: number
 }
 
 /** mm per program unit at line `i`: the last `G20`/`G21` before it (none = mm). */
@@ -166,23 +173,28 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
   let surface: string | undefined
   let spot: string | undefined
   let reason: string | undefined
+  let lift: string | undefined
   for (let k = Math.max(0, i - ZREF_LOOKBACK); k < i; k++) {
     const line = lines[k] ?? ''
     surface = ZREF_LINE.exec(line)?.[1] ?? surface
     spot = SPOT_LINE.exec(line)?.[1] ?? spot
     reason = STICKOUT_REASON_LINE.exec(line)?.[1] ?? reason
+    lift = LIFT_LINE.exec(line.trim())?.[1] ?? lift
   }
-  const k = surface === undefined ? 1 : programPerUnit(lines, i)
+  const k =
+    surface === undefined && spot === undefined && lift === undefined ? 1 : programPerUnit(lines, i)
   const level = surface === undefined ? undefined : ZREF_LEVEL.exec(surface)
-  const xy = surface === undefined || spot === undefined ? null : SPOT_XY.exec(spot)
+  // DF166: a spot without a surface: the stock top, the tool changed away from it (G53 X Y)
+  const xy = spot === undefined ? null : SPOT_XY.exec(spot)
   return {
     n: Number(m[1]),
     name: m[2] ?? '',
     ...(surface === undefined ? {} : { surface }),
-    ...(surface === undefined || spot === undefined ? {} : { spot }),
+    ...(spot === undefined ? {} : { spot }),
     ...(level == null ? {} : { level: -Number(level[1]) * k || 0 }),
     ...(xy === null ? {} : { at: [Number(xy[1]) * k, Number(xy[2]) * k] as const }),
     ...(reason === undefined ? {} : { stickoutReason: reason }),
+    ...(lift === undefined ? {} : { raisedTo: Number(lift) * k }),
   }
 }
 

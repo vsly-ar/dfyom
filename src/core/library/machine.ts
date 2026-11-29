@@ -27,6 +27,7 @@ import type {
   ProbeDTO,
   ProbeKind,
   Rigidity,
+  ToolChangeDTO,
   WorkAreaDTO,
 } from './machine.dto'
 import type { QuantityDTO } from '../quantity/quantity.dto'
@@ -174,6 +175,63 @@ function workAreaToDTO(area: WorkArea): WorkAreaDTO {
   return out as WorkAreaDTO
 }
 
+/**
+ * Hardening DF166: the tool-change position, machine coordinates (G53, lengths in `[−travel, 0]`);
+ * Z unset = the top of the Z travel, X and Y both or neither
+ * (docs/architecture/grbl.md#tool-change-position-hardening-df166).
+ */
+export interface ToolChangePosition {
+  readonly z: Option<Quantity>
+  readonly x: Option<Quantity>
+  readonly y: Option<Quantity>
+}
+
+/** Where a tool change waits, resolved (machine coordinates, mm): Z, and X Y when set. */
+export interface ToolChangeAt {
+  readonly z: number
+  readonly xy?: readonly [number, number]
+}
+
+function checkToolChange(c: InvariantChecker, t: ToolChangePosition, travel: Axes<Quantity>) {
+  for (const axis of AXES) {
+    const q = t[axis]
+    if (q.isNone()) continue
+    const path = ['toolChange', axis]
+    if (!checkKind(c, path, q.unwrap(), 'length')) continue
+    const v = q.unwrap().canonical
+    const min = -travel[axis].canonical
+    c.check(
+      v <= 1e-9 && v >= min - 1e-9,
+      path,
+      'machineCoordinate',
+      `must be a machine coordinate within the ${axis.toUpperCase()} travel, from ${min} to 0 mm`,
+      { min, max: 0, actual: v },
+    )
+  }
+  c.check(
+    t.x.isSome() === t.y.isSome(),
+    ['toolChange', t.x.isSome() ? 'y' : 'x'],
+    'bothXY',
+    'give both X and Y, or neither',
+  )
+}
+
+function toolChangeFromDTO(dto: ToolChangeDTO): AppResult<ToolChangePosition> {
+  return collectFields({
+    z: optionalQuantityFromDTO(dto.z, 'toolChange', 'z'),
+    x: optionalQuantityFromDTO(dto.x, 'toolChange', 'x'),
+    y: optionalQuantityFromDTO(dto.y, 'toolChange', 'y'),
+  })
+}
+
+function toolChangeToDTO(t: ToolChangePosition): ToolChangeDTO {
+  return {
+    ...optionalQuantityDTO('z', t.z),
+    ...optionalQuantityDTO('x', t.x),
+    ...optionalQuantityDTO('y', t.y),
+  } as ToolChangeDTO
+}
+
 export interface MachineProps {
   readonly name: string
   readonly notes: Option<string>
@@ -227,6 +285,8 @@ export interface MachineProps {
   readonly workArea: Option<WorkArea>
   /** v0.5 RV7: kept inside every marked side (length ≥ 0); None = 2 mm. */
   readonly workAreaMargin: Option<Quantity>
+  /** Hardening DF166: where tool changes wait (G53); None = the top of the Z travel. */
+  readonly toolChange: Option<ToolChangePosition>
 }
 
 function checkAxes(c: InvariantChecker, field: string, a: Axes<Quantity>, kind: QuantityKind) {
@@ -283,6 +343,7 @@ export class Machine implements MachineProps {
     readonly holder: Option<Holder>,
     readonly workArea: Option<WorkArea>,
     readonly workAreaMargin: Option<Quantity>,
+    readonly toolChange: Option<ToolChangePosition>,
   ) {
     invariants('Machine', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -322,6 +383,7 @@ export class Machine implements MachineProps {
       if (probe.isSome()) checkProbe(c, probe.unwrap())
       if (holder.isSome()) checkHolder(c, ['holder'], holder.unwrap())
       if (workArea.isSome()) checkWorkArea(c, workArea.unwrap())
+      if (toolChange.isSome()) checkToolChange(c, toolChange.unwrap(), travel)
       if (workAreaMargin.isSome()) {
         const margin = workAreaMargin.unwrap()
         if (checkKind(c, ['workAreaMargin'], margin, 'length'))
@@ -360,6 +422,7 @@ export class Machine implements MachineProps {
     if (holder.isSome()) Object.freeze(holder.unwrap())
     if (probe.isSome()) Object.freeze(probe.unwrap())
     if (workArea.isSome()) Object.freeze(workArea.unwrap())
+    if (toolChange.isSome()) Object.freeze(toolChange.unwrap())
     Object.freeze(spindle)
     Object.freeze(this)
   }
@@ -394,6 +457,7 @@ export class Machine implements MachineProps {
           p.holder.map((h) => ({ ...h })),
           p.workArea.map((a) => ({ ...a })),
           p.workAreaMargin,
+          p.toolChange.map((t) => ({ ...t })),
         ),
     )
   }
@@ -439,6 +503,10 @@ export class Machine implements MachineProps {
       workArea:
         dto.workArea === undefined ? Ok(None) : workAreaFromDTO(dto.workArea).map((a) => Some(a)),
       workAreaMargin: optionalQuantityFromDTO(dto.workAreaMargin, 'workAreaMargin'),
+      toolChange:
+        dto.toolChange === undefined
+          ? Ok(None)
+          : toolChangeFromDTO(dto.toolChange).map((t) => Some(t)),
     }).andThen((q) =>
       Machine.create({
         name: dto.name,
@@ -472,6 +540,7 @@ export class Machine implements MachineProps {
         holder: q.holder,
         workArea: q.workArea,
         workAreaMargin: q.workAreaMargin,
+        toolChange: q.toolChange,
       }),
     )
   }
@@ -515,6 +584,7 @@ export class Machine implements MachineProps {
       ...optionalField('holder', this.holder.map(holderToDTO)),
       ...optionalField('workArea', this.workArea.map(workAreaToDTO)),
       ...optionalQuantityDTO('workAreaMargin', this.workAreaMargin),
+      ...optionalField('toolChange', this.toolChange.map(toolChangeToDTO)),
     } as MachineValuesDTO
   }
 
@@ -536,6 +606,23 @@ export class Machine implements MachineProps {
       side.max.mapOr(Infinity, (q) => q.canonical - margin),
     )
     return Math.max(0, hi - lo)
+  }
+
+  /**
+   * Hardening DF166: where a tool change waits (machine coordinates, mm): the set Z, else the top
+   * of the Z travel (−pull-off, where `$H` leaves Z) or the marked work area's top less its margin
+   * when lower; X Y only when set (docs/architecture/grbl.md#tool-change-position-hardening-df166).
+   */
+  toolChangeAt(): ToolChangeAt {
+    const t = this.toolChange.isSome() ? this.toolChange.unwrap() : undefined
+    const set = t?.z.isSome() === true ? t.z.unwrap().canonical : undefined
+    const top = -this.pullOff.mapOr(1, (q) => q.canonical)
+    const side = this.workArea.isSome() ? this.workArea.unwrap().z : undefined
+    const margin = this.workAreaMargin.mapOr(DEFAULT_WORK_AREA_MARGIN, (q) => q.canonical)
+    const area = side?.max.mapOr(Infinity, (q) => q.canonical - margin) ?? Infinity
+    const z = set ?? Math.max(-this.travel.z.canonical, Math.min(top, area))
+    if (t === undefined || t.x.isNone() || t.y.isNone()) return { z }
+    return { z, xy: [t.x.unwrap().canonical, t.y.unwrap().canonical] }
   }
 
   private props(): MachineProps {

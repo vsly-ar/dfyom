@@ -30,6 +30,7 @@ G0 Z10
 (Tool change to T2: spindle off, retract)
 M5
 X50 Y63
+G53 G0 Z-1
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Wexme 1/4in 1F, 6.22 mm flat)
 M0 ;Stop spindle, install T2 Wexme 1/4in 1F, 6.22 mm flat, then zero Z

@@ -443,6 +443,25 @@ describe('Run mode', () => {
     )
   })
 
+  it('DF166: Machine settings › Tool change sets the tool-change Z (machine) and saves it', async () => {
+    const t = await renderRun({ plate: '10' })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    expect(inspector.getByText('Tool change')).toBeInTheDocument()
+    const group = inspector
+    const z = group.getByRole('combobox', { name: 'Tool-change Z (machine)' })
+    expect(z).toHaveValue('')
+    expect(group.getByRole('combobox', { name: 'Tool-change X (machine)' })).toBeInTheDocument()
+    expect(group.getByRole('combobox', { name: 'Tool-change Y (machine)' })).toBeInTheDocument()
+    await t.user.type(z, '-5{Enter}')
+    await t.user.click(inspector.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(t.callsOf('library.machine.update')).toHaveLength(1))
+    const update = t.callsOf('library.machine.update')[0] as { values: { toolChange?: object } }
+    expect(update.values.toolChange).toEqual({ z: '-5' })
+    await expectNoAxeViolations()
+  })
+
   it('v0.5 RV2: Machine settings edits the library machine (Save, Revert) and shows the controller $$', async () => {
     const t = await renderRun({ plate: '10' })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
@@ -626,7 +645,7 @@ describe('Run mode', () => {
     ).toBeInTheDocument()
     const leadIn = within(preflight.getByRole('region', { name: 'Lead-in' }))
     expect(leadIn.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Spindle and coolant off, then straight up to the machine top.',
+      'Spindle and coolant off, then straight up to the tool-change height.',
       'Waits at tool 1 (the tool-change dialog).',
       'Spindle on at 18,000 rpm, then waits 3 s for it to spin up.',
       'Rapid to X 10 Y 10 mm at the top.',
@@ -807,6 +826,45 @@ describe('Run mode', () => {
     await waitFor(() =>
       expect(within(dialog).queryByRole('button', { name: 'Move to touch-off spot' })).toBeNull(),
     )
+  })
+
+  // docs/architecture/grbl.md#tool-change-position-hardening-df166
+  it('tool change raised to the tool-change height says so; a stock-top spot moves back over it', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const dialogOf = async () => screen.findByRole('dialog', { name: 'Tool change 2' })
+    // an external file: not raised by the program
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    expect(
+      within(await dialogOf()).getByText(/^Raise the spindle clear of the part \(jog Z\+\)\./),
+    ).toBeInTheDocument()
+    // DFYOM's program: G53 to the tool-change position, away from the stock-top spot
+    t.machine.push({
+      state: 'Idle',
+      workZero: [-400, -300, -60],
+      mpos: [-700, -50, -1],
+      ...t.machine.job('toolChange', {
+        toolChange: { n: 2, name: 'Drill 6', spot: 'X50 Y30', at: [50, 30], raisedTo: -1 },
+      }),
+    })
+    const dialog = await dialogOf()
+    expect(
+      await within(dialog).findByText(
+        'The spindle is raised to the tool-change height (machine Z -1.000 mm). Change it in Machine settings › Tool change.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Touch off the new tool on the stock top at X50 Y30 and set Z zero.',
+      ),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Move to the touch-off spot?' })
+    expect(within(confirm).getByText(/moves to X50 Y30 over the stock top\./)).toBeInTheDocument()
   })
 
   // docs/modes/tool-holder.md#run-mode (DF132 H3)

@@ -3,7 +3,7 @@
  * in (parsed forward with the virtual machine's parser, plus the plane and coolant), the lines a
  * run can safely resume at (operation and pass starts), the findings for any other line, the
  * suggestion after an interruption, and the generated lead-in that brings the machine from a
- * homed, idle state to the start point of a line: retract to the machine top, wait at the tool,
+ * homed, idle state to the start point of a line: retract to the tool-change height (DF166), wait at the tool,
  * spindle on and spin-up, X/Y above the start point, plunge at feed, then the program from the
  * line on, unchanged. Pure and headless; `run.job.start`/`run.job.check { fromLine }` use it.
  * Doc: docs/modes/run-recovery.md#choosing-where-to-resume, #the-lead-in, #implementation-rc2
@@ -381,8 +381,13 @@ export function suggestResume(
 
 /** What the lead-in needs besides the program. */
 export interface LeadInOptions {
-  /** The machine top (machine Z, mm): `machineTopZ` of the controller's envelope. */
+  /**
+   * The tool-change height (machine Z, mm): since DF166 the machine's `toolChangeAt().z` (the top
+   * of the Z travel unless set), the same height a plan's tool change rises to.
+   */
   readonly topZ: number
+  /** DF166: the machine's tool-change X Y (machine, mm) when set; the wait happens there. */
+  readonly toolChangeXY?: readonly [number, number] | undefined
   /** The spin-up dwell (s): the plan's spin-up, `FILE_SPIN_UP_SECONDS` for a file (Q172). */
   readonly spinUpSeconds: number
   /** `manual`: a hand-switched spindle, a program pause asks to start it. */
@@ -490,6 +495,9 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions): string[] {
     'M5',
     'M9',
     top,
+    ...(opts.toolChangeXY === undefined
+      ? []
+      : [`G53 G0 X${num(opts.toolChangeXY[0])} Y${num(opts.toolChangeXY[1])}`]),
     // the tool wait (Q167): the tool-change dialog – check or change the bit, set Z zero
     `(${fitName(`DFYOM TOOL CHANGE ${toolN}: `, toolName, '', 68)})`,
     pauseLine(fitName(`Check T${toolN} `, toolName, ', then zero Z', 66)),

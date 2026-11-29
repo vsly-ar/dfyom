@@ -66,6 +66,19 @@ export const WorkAreaDtoSchema = z.object({
 })
 export type WorkAreaDTO = z.output<typeof WorkAreaDtoSchema>
 
+/**
+ * Hardening DF166: where a manual tool change waits, in machine coordinates (G53, mm or in as
+ * entered; `[−travel, 0]` per axis). Unset Z = the top of the Z travel (−pull-off); X and Y both
+ * or neither, unset = the tool stays over the touch-off spot.
+ * Doc: docs/architecture/grbl.md#tool-change-position-hardening-df166
+ */
+export const ToolChangeDtoSchema = z.object({
+  z: quantityDto('length').optional().describe('G53 Z; unset = top of travel (−pull-off)'),
+  x: quantityDto('length').optional().describe('G53 X; with y'),
+  y: quantityDto('length').optional().describe('G53 Y; with x'),
+})
+export type ToolChangeDTO = z.output<typeof ToolChangeDtoSchema>
+
 export const MachineValuesDtoSchema = z.object({
   kind: z.literal('machine'),
   ...commonValuesShape,
@@ -124,6 +137,10 @@ export const MachineValuesDtoSchema = z.object({
   // v0.5 RV7: the work area (docs/modes/run.md#work-area-rv7)
   workArea: WorkAreaDtoSchema.optional().describe('Marked reachable extents (MPos), set in Run'),
   workAreaMargin: quantityDto('length').optional().describe('Kept inside them; unset = 2 mm'),
+  // DF166: the tool-change position (docs/architecture/grbl.md#tool-change-position-hardening-df166)
+  toolChange: ToolChangeDtoSchema.optional().describe(
+    'Tool-change position, machine coordinates (G53); unset = top of the Z travel over the touch-off spot',
+  ),
   // collet nut and spindle body (docs/modes/tool-holder.md#model, hardening DF132 H1)
   holder: HolderDtoSchema.optional(),
   programUnits: z.enum(['mm', 'in']).describe('G21/G20 in exported gCode'),
