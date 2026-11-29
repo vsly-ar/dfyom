@@ -2,11 +2,11 @@
 
 Status: accepted
 
-Every feature, doc and PR is checked against these. Each principle links to where it is made concrete.
+Every feature, doc and pull request is checked against these principles. Each one links to the doc that makes it concrete.
 
 ## 1. LLM-first
 
-Everything a user can do, an LLM must be able to do too – possibly more. This includes multi-agent workflows, multiple app instances and headless operation. When an app window is visible with an agent attached and the user interacts with it, the agent **receives the user's actions**. Run-mode automations can be authored by an LLM (JS/TS/Python/Lua scripts) and/or an LLM session can actively watch a run (hooks, periodic checks) and decide whether to act.
+Everything a user can do, an LLM agent must be able to do too – possibly more. This includes multi-agent workflows, multiple app instances and headless operation. When an agent is attached to a visible app window and the user works in it, the agent **receives the user's actions**. Planned for Run mode: automations written by an LLM (JS/TS/Python/Lua scripts), and LLM sessions that watch a run (hooks, periodic checks) and decide whether to act.
 
 Development is LLM-first too: docs and code are organized so an agent can navigate them.
 
@@ -14,13 +14,13 @@ Development is LLM-first too: docs and code are organized so an agent can naviga
 
 ## 2. Testability
 
-Everything is automatically testable with minimal-to-no developer action – including simulated runs on a **virtual machine** and LLM-controlled runs on a real machine.
+Everything can be tested automatically with little or no manual work – including simulated runs on a **virtual machine** and LLM-controlled runs on a real machine.
 
 → [conventions/testing.md](conventions/testing.md)
 
 ## 3. Documentation before implementation
 
-Everything is documented before it is implemented, and docs must not go stale. Docs **link** to the one doc (or code file) that owns a topic instead of restating it. **Contracts live in code** (types/interfaces), with references between code and docs in both directions.
+Everything is documented before it is implemented, and docs are kept up to date. Docs **link** to the one doc (or code file) that owns a topic instead of restating it. **Contracts live in code** (types/interfaces), with references between code and docs in both directions.
 
 → [conventions/documentation.md](conventions/documentation.md)
 

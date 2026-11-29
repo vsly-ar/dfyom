@@ -2,6 +2,21 @@
 
 The docs are the **source of truth**. Code implements what is documented here; when they disagree, fix one of them in the same change. How to write and maintain docs: [conventions/documentation.md](conventions/documentation.md).
 
+## New here?
+
+DFYOM is pre-alpha and developed in the open. These docs are the project's working record, including plans, open questions and decisions, not a user manual. Good places to start:
+
+| You want to…                  | Read                                                                                                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Know what DFYOM is and why    | [vision.md](vision.md), [principles.md](principles.md), [roadmap.md](roadmap.md)                                                                                                    |
+| Understand a mode             | [Design](modes/design.md), [Plan](modes/plan.md), [Run](modes/run.md); the [map](#map) below lists the docs of what is built                                                        |
+| Run a real machine safely     | [Run § Safety](modes/run.md#safety), [run-machine.md](modes/run-machine.md)                                                                                                         |
+| Drive DFYOM from an agent     | [architecture/llm-api.md](architecture/llm-api.md) (MCP and CLI), [architecture/commands.md](architecture/commands.md)                                                              |
+| Find your way around the code | [architecture/overview.md](architecture/overview.md), [glossary.md](glossary.md)                                                                                                    |
+| Contribute                    | [conventions/documentation.md](conventions/documentation.md), [conventions/testing.md](conventions/testing.md), [conventions/error-handling/](conventions/error-handling/README.md) |
+
+Each doc starts with a status line ([status values](#status-values)). Codes such as D16, Q49 or DF60 refer to decisions, questions and feedback items tracked in the [plans](plans/).
+
 ## Map
 
 | Area         | Document                                                                                                                                                                                                                                                                                                                                                                                              | Status                                  |
