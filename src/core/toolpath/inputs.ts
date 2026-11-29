@@ -524,16 +524,19 @@ export function toGeneratorInputs(
               : op.through === true && s.kind === 'pocket'
                 ? { ...outline, depth: left + (s.breakthrough ?? 0) }
                 : outline
-          // H1 slot rule: slots exactly as wide as the tool are taken out of the region (before
-          // its open region is built) and cut along their centre lines; not with workholding
-          // keep-outs or a partly cleared region (those keep the rings), nor in v0.1 shapes
+          // H1 slot rule: slots as wide as the tool (DF164: or wider by at most 2 × the
+          // allowance) are taken out of the region (before its open region is built) and cut
+          // along their centre lines; not with workholding keep-outs or a partly cleared region
+          // (those keep the rings), nor in v0.1 shapes the v0.1 generator cuts (closed, blind)
           const slotted =
             region2d !== undefined &&
             op.roughing !== true &&
             input.keepOut === undefined &&
             input.material?.partial === undefined &&
-            !isAnalyticOperation(op)
-              ? slotSplit(deep.region, tool.diameter, s.finishAllowance, stock)
+            (!isAnalyticOperation(op) ||
+              op.through === true ||
+              opensStock(region2d, deep.region, stock))
+              ? slotSplit(deep.region, tool.diameter, s.finishAllowance, stock, region2d)
               : undefined
           const slots = slotted === undefined || slotted.slots.length === 0 ? undefined : slotted
           const placed = slots === undefined ? deep : { ...deep, region: slots.region }

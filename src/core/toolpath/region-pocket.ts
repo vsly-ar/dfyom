@@ -48,7 +48,7 @@ import {
   type RingNode,
 } from './region-rings'
 import { clipRing, restArea, restLinkClear, type RestArea, type Run } from './region-rest'
-import type { SlotPass } from '../geometry/slots'
+import type { SlotFinish, SlotPass } from '../geometry/slots'
 
 /** A pocket of any region, placed in the setup's work plane (WCS XY, mm). */
 export interface RegionPocketOperation {
@@ -71,9 +71,10 @@ export interface RegionPocketOperation {
    */
   readonly restAfter?: RestAfter | undefined
   /**
-   * H1 slot rule (geometry/slots.ts): slots exactly as wide as the tool, taken out of `region` and
-   * cut once per level along their centre lines, after the region's rings of that level.
-   * Doc: docs/modes/pattern-presets.md#implementation-h1
+   * H1 slot rule (geometry/slots.ts): slots as wide as the tool, taken out of `region` and cut
+   * once per level along their centre lines, after the region's rings of that level. DF164: a
+   * narrow slot (`finish` set) then gets one finishing loop along both walls.
+   * Doc: docs/modes/pattern-presets.md#implementation-h1, docs/modes/plan-v0.3.md#narrow-slots-df164
    */
   readonly slots?: readonly SlotPass[] | undefined
 }
@@ -340,7 +341,12 @@ export function generateRegionPocket(
   // over the material earlier cuts left (DF61): no passes wholly in air
   const roughZ = cutLevels(op.onZ, floor, cutting.stepdown, input.material)
   const finishing = finishPieces.length > 0 && op.roughing !== true
-  const finishZ = finishing ? cutLevels(op.onZ, floor, st.finishStepdown, input.material) : []
+  // DF164: the narrow slots' finishing loops
+  const slotFinishes = slots.flatMap((sl) => (sl.finish === undefined ? [] : [sl]))
+  const finishZ =
+    finishing || slotFinishes.length > 0
+      ? cutLevels(op.onZ, floor, st.finishStepdown, input.material)
+      : []
   const pass = passSteps(steps, roughZ.length + finishZ.length)
 
   /** Enter a leaf at level z from `top`; returns the loop index and the started ring. */
@@ -689,10 +695,10 @@ export function generateRegionPocket(
   entryZ = undefined
   linkZ = undefined
 
+  // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
+  const finishFeed = cutting.finishFeedRate ?? feed
   if (finishing) {
     b.pass('finish')
-    // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
-    const finishFeed = cutting.finishFeedRate ?? feed
     const finishRegion: Region = { pieces: finishPieces }
     const loops = regionLoops(finishRegion)
       .map((l) => loopRing(l, cw))
@@ -742,9 +748,97 @@ export function generateRegionPocket(
       b.rapid([pos[0], pos[1], retract])
     }
   }
+  if (slotFinishes.length > 0 && finishZ.length > 0) {
+    // DF164: each narrow slot's loop along both walls, from the end nearest the tool
+    if (!finishing) b.pass('finish')
+    const left = [...slotFinishes]
+    let finished = 0
+    while (left.length > 0) {
+      if (++finished % PIECES_PER_STEP === 0) {
+        const g = steps.step()
+        if (g.isErr()) return Err(g.unwrapErr())
+      }
+      const here = xy()
+      const d = (p: Vec2) => (here === undefined ? 0 : Math.hypot(p[0] - here[0], p[1] - here[1]))
+      let pick = 0
+      let fromA = true
+      let best = Infinity
+      for (const [i, sl] of left.entries())
+        for (const [isA, p] of [
+          [true, sl.a],
+          [false, sl.b],
+        ] as const)
+          if (d(p) < best - 1e-9) {
+            best = d(p)
+            pick = i
+            fromA = isA
+          }
+      const sl = left.splice(pick, 1)[0]!
+      const loop = slotFinishLoop(sl, sl.finish!, fromA, cw)
+      goTo(loop.start)
+      // the centre line's column is cleared down to the floor by every roughing level
+      const low = finishZ[0]! + SLOT_CLEARANCE + tool.cornerRadius
+      if (rest === undefined && low < retract - 1e-9) b.rapid(at(loop.start, low))
+      for (const [k, z] of finishZ.entries()) {
+        const s = pass(roughZ.length + k)
+        if (s.isErr()) return Err(s.unwrapErr())
+        b.line(at(loop.start, z), cutting.plungeRate)
+        cutRing(loop.segs, z, finishFeed)
+      }
+      const pos = b.position!
+      b.rapid([pos[0], pos[1], retract])
+    }
+  }
   const end = b.position
   if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight])
   return Ok(toolpath(input, b.build()))
+}
+
+/**
+ * A narrow slot's finishing loop (DF164) from its end `a` (`fromA`) or `b`: a straight lead from
+ * the centre line out to the wall line, the loop round the slot's tool-centre region (counter-
+ * clockwise for climb, clockwise for conventional: the walls are inside walls), and back to the
+ * centre line. A closed round end turns on an arc about the point `offset` inside the line's end.
+ */
+export function slotFinishLoop(
+  sl: SlotPass,
+  f: SlotFinish,
+  fromA: boolean,
+  cw: boolean,
+): { start: Vec2; segs: Seg[] } {
+  const [p, q] = fromA ? [sl.a, sl.b] : [sl.b, sl.a]
+  const [roundP, roundQ] = fromA ? [f.roundA, f.roundB] : [f.roundB, f.roundA]
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1])
+  const u: Vec2 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]
+  const h = f.offset
+  const cp: Vec2 = roundP ? [p[0] + u[0] * h, p[1] + u[1] * h] : p
+  const cq: Vec2 = roundQ ? [q[0] - u[0] * h, q[1] - u[1] * h] : q
+  // the first wall line: right of the travel for climb (the slot's inside on the left)
+  const sgn = cw ? 1 : -1
+  const n: Vec2 = [-u[1] * sgn, u[0] * sgn]
+  const off = (c: Vec2, k: number): Vec2 => [c[0] + n[0] * h * k, c[1] + n[1] * h * k]
+  const ln = (from: Vec2, to: Vec2): Seg => ({ kind: 'line', from, to })
+  const turn = (c: Vec2, round: boolean, k: number): Seg =>
+    round
+      ? {
+          kind: 'arc',
+          center: c,
+          radius: h,
+          start: Math.atan2(n[1] * k, n[0] * k),
+          sweep: cw ? -Math.PI : Math.PI,
+        }
+      : ln(off(c, k), off(c, -k))
+  return {
+    start: cp,
+    segs: [
+      ln(cp, off(cp, 1)),
+      ln(off(cp, 1), off(cq, 1)),
+      turn(cq, roundQ, 1),
+      ln(off(cq, -1), off(cp, -1)),
+      turn(cp, roundP, -1),
+      ln(off(cp, 1), cp),
+    ],
+  }
 }
 
 /**

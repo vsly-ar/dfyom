@@ -1,6 +1,6 @@
 # X1 slot toolpath: why the narrow through slot cuts the way it does
 
-Status: draft (investigation, 2026-11-29; no toolpath code changed) · Plan: [hardening.md](../plans/hardening.md) X1 (the user's real cut) · Builds on: [plan-v0.3.md § Narrow parts roughed at the wall (DF144)](../modes/plan-v0.3.md#narrow-parts-roughed-at-the-wall-df144), [§ Open sides (DF61)](../modes/plan-v0.3.md#open-sides-df61), [§ Low entries and links (DF136)](../modes/plan-v0.3.md#low-entries-and-links-df136), [pattern-presets.md § Implementation (H1)](../modes/pattern-presets.md#implementation-h1) · Findings → DF164
+Status: implemented (investigation 2026-11-29; fixes (1) and (2) built the same day, see [Implemented](#implemented)) · Plan: [hardening.md](../plans/hardening.md) X1 (the user's real cut) · Builds on: [plan-v0.3.md § Narrow parts roughed at the wall (DF144)](../modes/plan-v0.3.md#narrow-parts-roughed-at-the-wall-df144), [§ Open sides (DF61)](../modes/plan-v0.3.md#open-sides-df61), [§ Low entries and links (DF136)](../modes/plan-v0.3.md#low-entries-and-links-df136), [pattern-presets.md § Implementation (H1)](../modes/pattern-presets.md#implementation-h1) · Findings → DF164
 
 **What was run.** A copy of the user's project saved just before the run (`plate-live-copy.dfyom`), loaded headless with `dfyom batch` (the built `out/main/cli.js`, main at 23b59302, 0.5.2) and a scratch `--data-dir`; `plan.export` regenerated every toolpath of Plan 2 / setup Top, `plan.toolpath.get` (`detail: full`, `count: 2000`) returned the operation's 820 moves. No window opened and the running app was not touched. The time split below is the app's own estimate (`toolpathStats`, machine max rates X/Y 3000, Z 1000 mm/min), recomputed per move class; it adds up to the reported 1386.9 s.
 
@@ -79,3 +79,7 @@ After the 35 levels, one finishing ring at full depth (10.6), at the same wall l
 ## Reproduce
 
 Copy the project, then in a worktree: `npx electron-vite build`, and `node out/main/cli.js batch --project <copy> --data-dir <scratch>` with the lines `plan.export { planId: "plan-3d6e5789-…", setupId: "setup-480c796e-…", target, confirm: true }` and `plan.toolpath.get { planId, planOperationId: "planOp-c40c44f9-…", detail: "full", count: 2000 }`. Stats: 820 moves, 36 passes (35 rough, 1 finish), cut 7852 mm, rapid 4909 mm, 1386.9 s.
+
+## Implemented
+
+- **(1) Narrow slot rule:** built as proposed ([plan-v0.3.md § Narrow slots (DF164)](../modes/plan-v0.3.md#narrow-slots-df164)), with one change: an open end runs R + 0.5 mm past the stock edge (not `openReach` − R = 2.40 mm), so each level's step-down is wholly in air rather than meeting a 0.71 mm lens of the next level at the stock edge. Point (a) is general: any piece that is no slot is tried again clipped to the stock face. The reduced design (`plan/x1-through-slot.test.ts`, same tool, feeds and machine) reproduces today's 1 386.9 s; the rule alone gives 653 s.

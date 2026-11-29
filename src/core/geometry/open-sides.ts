@@ -16,7 +16,7 @@ import type { StockGeometry, Vec2 } from './model'
 export const ON_EDGE = 1e-3
 
 /** The face rectangle `[lo, lo] … [length − lo, width − lo]` as a region. */
-function faceRectangle(face: Pick<StockGeometry, 'length' | 'width'>, lo = 0): Region {
+export function faceRectangle(face: Pick<StockGeometry, 'length' | 'width'>, lo = 0): Region {
   const [a, b, c, d] = [
     [lo, lo],
     [face.length - lo, lo],
