@@ -217,6 +217,14 @@ export function evaluateOperation(
         : {}),
       units: plan.units,
       ...(strategy.kind === 'drilling' ? { helixPitch: strategy.helixPitch } : {}),
+      // DF166: the helix circles' inside-arc feed (F13) at the smallest hole
+      ...(strategy.kind === 'drilling' && ops.some((o) => o.kind === 'drilling')
+        ? {
+            boreDiameter: Math.min(
+              ...ops.map((o) => (o.kind === 'drilling' ? o.diameter.canonical : Infinity)),
+            ),
+          }
+        : {}),
       // F10 at the deepest point of the cut (plan-v0.4.md P-D)
       ...(strategy.kind === 'chamfer' || strategy.kind === 'line'
         ? { chamferDepth: strategy.cutDepth }

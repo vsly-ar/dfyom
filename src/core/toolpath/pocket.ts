@@ -4,6 +4,7 @@
  */
 import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '../geometry/model'
 import { Err, Ok, type AppResult } from '../../shared/result'
+import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
@@ -111,6 +112,14 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   // Entry: helix → ramp → plunge, whichever fits first (from the requested one on), keeping the
   // finishing allowance. The helix is at most D wide, so its bore leaves no post at the center.
   const helixRadius = Math.min(st.helixDiameter, tool.diameter) / 2
+  // DF166: the entry helix bores a hole of 2·helixRadius + D; its centre feed keeps the planned
+  // chip at that wall (F13)
+  const helixFeed = insideArcFeed(
+    feed,
+    cutting.plungeRate,
+    2 * helixRadius + tool.diameter,
+    tool.diameter,
+  )
   const helixFits = 2 * helixRadius + 2 * outermost <= 2 * m + EPSILON
   const longX = contour.kind === 'circle' || contour.length >= contour.width
   const longSize =
@@ -154,8 +163,8 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
         Math.ceil((previous - z) / (2 * Math.PI * helixRadius * tan) - 1e-9),
       )
       b.line(at(helixStart, previous), cutting.plungeRate)
-      for (const s of slope(Array<Seg>(turns).fill(circle), previous, z)) b.seg(s, feed)
-      for (const s of flat([circle], z)) b.seg(s, feed) // flatten the helix floor
+      for (const s of slope(Array<Seg>(turns).fill(circle), previous, z)) b.seg(s, helixFeed)
+      for (const s of flat([circle], z)) b.seg(s, helixFeed) // flatten the helix floor
     } else if (entry === 'ramp') {
       const legs = Math.max(1, Math.ceil((previous - z) / (rampLength * tan) - 1e-9))
       const leg = (i: number): Seg =>

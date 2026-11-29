@@ -1,5 +1,5 @@
 /**
- * Feeds-and-speeds formulas F1–F11 as pure functions (F11, the tapered ball's groove width, is
+ * Feeds-and-speeds formulas F1–F13 as pure functions (F11, the tapered ball's groove width, is
  * `taperedGrooveWidth` in library/tool.ts, shared with the Line's read-out).
  * Doc: docs/architecture/feeds-speeds.md#formulas (sources [S1], [S2], [MH], [MD], [K1], [HT1], [AD]).
  *
@@ -155,3 +155,16 @@ export const drillFeed = (fn: number, n: number): number => fn * n
 
 /** F9 `plungeRate = kPlunge · vf` (end mills; heuristic, to be confirmed). */
 export const plungeRate = (kPlunge: number, vf: number): number => kPlunge * vf
+
+/**
+ * F13 inside-arc (centre-line) feed (hardening DF166): on an internal circle or helix the
+ * cutting edge at the wall (Ø `wall`) travels `wall / (wall − D)` times faster than the tool
+ * centre, which the G-code feeds; the centre feed `vf · (wall − D) / wall` keeps the edge chip at
+ * the planned one (Kennametal; Walter [CTE1]). At least `floor` (the plunge rate: where the factor
+ * falls below it the end face's plunge is the cut) and never above `vf`. Outside arcs (the edge
+ * slower than the centre) keep `vf`. Doc: docs/architecture/feeds-speeds.md#formulas
+ */
+export function insideArcFeed(vf: number, floor: number, wall: number, D: number): number {
+  if (!(wall > D)) return Math.min(vf, floor)
+  return Math.min(vf, Math.max((vf * (wall - D)) / wall, floor))
+}

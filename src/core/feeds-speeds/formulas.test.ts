@@ -11,6 +11,7 @@ import {
   drillFeed,
   effectiveDiameter,
   feedRate,
+  insideArcFeed,
   materialRemovalRate,
   plungeRate,
   plungedChip,
@@ -197,5 +198,22 @@ describe('F11 tapered ball end mill: stepdown against the groove width (DF124 T2
     // huge k: De is DC beyond the cone (h_D = 21.5 mm)
     expect(taperedStepdown(0.5, 3.6, 3.175, 10)).toBeCloseTo(31.75, 9)
     expect(taperedStepdown(0.5, 3.6, 3.175, 0)).toBe(0)
+  })
+})
+
+// docs/architecture/feeds-speeds.md#formulas (F13, hardening DF166)
+describe('F13 inside-arc feed (DF166)', () => {
+  it('feeds the centre (Dw − D)/Dw of the edge feed: Kennametal F2 = F1 · (D − d1)/D', () => {
+    // the X1 bores: Ø 5.5 hole, Ø 3.1 tool, F372.11 at the edge → F162.4 at the centre
+    expect(insideArcFeed(372.11, 93.03, 5.5, 3.1)).toBeCloseTo((372.11 * 2.4) / 5.5, 9)
+    // [CTE1]: a cutter half the bore's Ø feeds the centre at half the edge feed
+    expect(insideArcFeed(1000, 100, 40, 20)).toBeCloseTo(500, 9)
+  })
+
+  it('never below the plunge-rate floor, never above the feed; a plunge is the floor', () => {
+    // Ø 6.4 hole with a Ø 6 tool: 0.0625 × 600 = 37.5 < the plunge rate 150
+    expect(insideArcFeed(600, 150, 6.4, 6)).toBe(150)
+    expect(insideArcFeed(600, 900, 10, 6)).toBe(600)
+    expect(insideArcFeed(600, 150, 6, 6)).toBe(150)
   })
 })

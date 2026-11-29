@@ -33,6 +33,8 @@ import {
 } from '../feeds-speeds/suggest'
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
 import type { MaterialRow } from '../feeds-speeds/data'
+import { insideArcFeed } from '../feeds-speeds/formulas'
+import { HELIX_MIN_RADIUS, HELIX_PLUNGE_FRACTION } from '../toolpath/drilling'
 import { adaptPreset, type AdaptedField, type PresetValues } from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
 import type { FeedField, PlanOperationDTO } from './plan.dto'
@@ -81,6 +83,11 @@ export interface FeedsInput {
   readonly facingDepth?: number
   /** Drilling with an end mill (helix): the resolved helix pitch (mm). */
   readonly helixPitch?: number
+  /**
+   * Drilling with an end mill (helix): the smallest hole Ø of the operation (mm), for the
+   * inside-arc feed the helix circles run at (F13, DF166).
+   */
+  readonly boreDiameter?: number
   /** Chamfer (v0.4): the cut's depth below the tool tip (mm), the resolved strategy's `cutDepth`. */
   readonly chamferDepth?: number
   /** DF157: a chamfer cut in levels: one level's depth (mm), F6's `ap` (`passDepth`). */
@@ -135,8 +142,50 @@ export interface ResolvedFeeds {
    * calculator data (the finishing pass then runs at `feedRate`).
    */
   readonly finish: Option<FinishingFeed>
+  /**
+   * A helical bore's circles (DF166, F13): the feed programmed at the tool centre so the edge at
+   * the wall makes the planned chip. None for other operations, DF159 orbits (plunge-held) and
+   * plunges. Doc: docs/architecture/feeds-speeds.md#formulas
+   */
+  readonly arc: Option<ArcFeed>
   /** Calculator warnings, inactive locks and the final-value check. */
   readonly warnings: readonly FeedWarning[]
+}
+
+/** The inside-arc feed of a helical bore (F13, DF166), at the values used. */
+export interface ArcFeed {
+  /** The hole Ø the tool's edge cuts (mm; the smallest of the operation). */
+  readonly wallDiameter: number
+  /** `(Dw − D) / Dw`: the centre feed's share of `feedRate` before the plunge-rate floor. */
+  readonly factor: number
+  /** The centre feed the circles run at (mm/min). */
+  readonly feedRate: number
+  /** The chip at the wall: `feedRate · Dw / (Dw − D) / (n · z)` (mm). */
+  readonly edgeChip: number
+}
+
+/**
+ * The helix circles' feed of a bore of Ø `wall` (DF166): None when the circle is a DF159 orbit
+ * (ρ < R/4, held by the plunge rate) or a plunge (ρ < `HELIX_MIN_RADIUS`).
+ */
+export function arcFeedOf(
+  wall: number,
+  D: number,
+  z: number,
+  n: number,
+  vf: number,
+  vp: number,
+): Option<ArcFeed> {
+  const radius = (wall - D) / 2
+  if (radius < HELIX_MIN_RADIUS || radius < (HELIX_PLUNGE_FRACTION * D) / 2 || !(n > 0 && z > 0))
+    return None
+  const feedRate = insideArcFeed(vf, vp, wall, D)
+  return Some({
+    wallDiameter: wall,
+    factor: (wall - D) / wall,
+    feedRate,
+    edgeChip: (feedRate * wall) / (wall - D) / (n * z),
+  })
 }
 
 const UNIT: Record<FeedField, ResolvedFeed['unit']> = {
@@ -542,6 +591,21 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
   }
 
   const flutes = i.tool.fluteCount.canonical
+  const arc =
+    i.kind === 'drilling' &&
+    engagement.kind === 'helix' &&
+    i.boreDiameter !== undefined &&
+    value('spindleSpeed').isSome() &&
+    value('feedRate').isSome()
+      ? arcFeedOf(
+          i.boreDiameter,
+          i.tool.diameter.canonical,
+          flutes,
+          value('spindleSpeed').unwrap(),
+          value('feedRate').unwrap(),
+          value('plungeRate').unwrapOr(value('feedRate').unwrap()),
+        )
+      : None
   const chipLoad =
     fields.spindleSpeed.isSome() && fields.feedRate.isSome() && flutes > 0
       ? Some(fields.feedRate.unwrap().value / (fields.spindleSpeed.unwrap().value * flutes))
@@ -557,6 +621,7 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
     chipLoad,
     used,
     finish,
+    arc,
     warnings,
   }
 }
