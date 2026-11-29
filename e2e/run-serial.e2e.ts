@@ -232,11 +232,11 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
   }
 })
 
-test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe that touches', async () => {
+test('touch plate and overrides (M4, M6): a probe from the top of Z that touches (DF170), a probe that misses, unlock', async () => {
   test.setTimeout(120_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
-  // 10× controller clock: a 25 mm probe at 50 mm/min takes 3 s instead of 30 s
+  // 10× controller clock: the 59 mm seek at 150 mm/min takes about 2.5 s instead of 24 s
   process.env['DFYOM_LOOPBACK_TIMESCALE'] = '10'
   const { app, rendererErrors } = await launchApp(dataDir).finally(() => {
     delete process.env['DFYOM_LOOPBACK_SERIAL']
@@ -324,11 +324,13 @@ test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe t
     }
     await expect(probeInput.getByText('Probe tested: probing is enabled.')).toBeVisible()
 
-    // M4: the plate is 59 mm below the tool: a 25 mm probe misses (ALARM:5)
+    // M4 with DF170: the plate is 59 mm below the tool (the top of Z, where a tool change waits):
+    // the seek goes down to it, backs off and probes again slowly
     await expect(navigator.getByText(/Touch plate 10\.000 mm/)).toBeVisible()
     await probeZ.click()
     const confirm = page.getByRole('alertdialog', { name: 'Probe Z?' })
     await expect(confirm.getByText(/Plate thickness: 10\.000 mm/)).toBeVisible()
+    await expect(confirm.getByText(/backs off and touches it again slowly/)).toBeVisible()
     // DF168: Probe waits for a touch since the dialog opened: onto the plate and back (the dialog
     // is modal, so through the bridge as the jog buttons would)
     const touchInDialog = async (from: number) => {
@@ -349,6 +351,22 @@ test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe t
     await touchInDialog(-1)
     await render(page, 'm4-probe-confirm')
     await confirm.getByRole('button', { name: 'Probe', exact: true }).click()
+    // contact at MPos Z −60: Z0 is 10 mm (the plate) below, retracted 2 mm above the contact
+    await expect(cell('Machine position Z')).toHaveText('-58.000', { timeout: 60_000 })
+    await expect(cell('Work position Z')).toHaveText(/^12\.000/)
+    await expect(inspector.getByText(/G54 .* · -70\.000 mm/)).toBeVisible()
+
+    // a probe that misses stops at its bound (ALARM:5): here a bed known 5 mm above the plate's
+    // top (the floor, RV11), so the seek ends 1 mm above it, at MPos Z −54, as without a plate
+    await bridgeCall(page, 'run.machine.floor', { floor: { plane: -55 } })
+    await navigator.getByRole('radio', { name: '10 mm' }).click()
+    for (let z = -48; z <= -28; z += 10) {
+      await navigator.getByRole('button', { name: 'Jog Z+' }).click()
+      await expect(cell('Machine position Z')).toHaveText(`${z}.000`)
+    }
+    await navigator.getByRole('button', { name: 'Probe Z' }).click()
+    await touchInDialog(-28)
+    await confirm.getByRole('button', { name: 'Probe', exact: true }).click()
     const alarm = navigator.getByRole('region', { name: 'Alarm' })
     await expect(alarm.getByRole('heading', { name: 'Alarm 5: probe fail' })).toBeVisible({
       timeout: 30_000,
@@ -366,22 +384,8 @@ test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe t
       .click()
     await expect(alarm).toBeHidden()
     await expect(machine.getByText('Idle')).toBeVisible()
-    await expect(cell('Machine position Z')).toHaveText('-26.000')
-
-    // jog 20 mm down: the plate is now 14 mm below the tool
-    await navigator.getByRole('radio', { name: '10 mm' }).click()
-    const jogZ = navigator.getByRole('button', { name: 'Jog Z−' })
-    await jogZ.click()
-    await expect(cell('Machine position Z')).toHaveText('-36.000')
-    await jogZ.click()
-    await expect(cell('Machine position Z')).toHaveText('-46.000')
-    await navigator.getByRole('button', { name: 'Probe Z' }).click()
-    await touchInDialog(-46)
-    await confirm.getByRole('button', { name: 'Probe', exact: true }).click()
-    // contact at MPos Z −60: Z0 is 10 mm (the plate) below, retracted 2 mm above the contact
-    await expect(cell('Machine position Z')).toHaveText('-58.000', { timeout: 30_000 })
-    await expect(cell('Work position Z')).toHaveText(/^12\.000/)
-    await expect(inspector.getByText(/G54 .* · -70\.000 mm/)).toBeVisible()
+    await expect(cell('Machine position Z')).toHaveText('-54.000')
+    await bridgeCall(page, 'run.machine.floor', {})
 
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()

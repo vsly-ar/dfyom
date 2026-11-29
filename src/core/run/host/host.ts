@@ -63,6 +63,7 @@ import type { ControllerTransport } from '../transport'
 import {
   AXES,
   MainMessage,
+  PROBE_DEFAULTS,
   PROTOCOL_VERSION,
   type ConnectedInfo,
   type HostMessage,
@@ -920,9 +921,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   /**
-   * Z touch plate (docs/modes/run-machine.md#probing-and-re-zero-m4): one `G38.2` down from here
-   * through the probe-cycle runner (RV3), retract, the modal state back, then G54 Z so the contact
-   * is at Z = plate thickness. An alarm stays for the operator (the modal state after `$X`).
+   * Z touch plate (docs/modes/run-machine.md#probing-and-re-zero-m4): a `G38.2` seek down from
+   * here, back off, a slow `G38.2` (DF170: from any height, e.g. the tool-change height, the seek
+   * may go down to the bottom of the Z travel while homed; the runner keeps it inside the travel,
+   * the work area and 1 mm above the bed), retract, the modal state back, then G54 Z so the
+   * contact is at Z = plate thickness. An alarm stays for the operator (the modal state after `$X`).
+   * Doc: docs/modes/run-probing.md#probe-z-from-any-height-df170
    */
   async function probeZ(c: Connection, a: ProbeZ): Promise<AppResult<unknown>> {
     const where = 'machineHost.probeZ'
@@ -940,14 +944,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
     c.jogEnd = undefined
     const travel = probeTravel(c)
-    log.info({ distance: a.maxTravel, feed: a.feed }, 'probing Z')
+    const distance = probeZDistance(c, s.mpos[2], a.maxTravel)
+    log.info({ distance, feed: a.feed }, 'probing Z')
     const probed = await runProbeCycle(
       probePort(c),
       {
         axis: 'z',
         direction: -1,
-        maxDistance: a.maxTravel,
+        maxDistance: distance,
         fastFeed: a.feed,
+        slow: { feed: a.slowFeed ?? PROBE_DEFAULTS.slowFeed, backOff: PROBE_DEFAULTS.backOff },
         retract: a.retract,
         ...(travel === undefined ? {} : { travel }),
         ...floorOf(c),
@@ -1604,6 +1610,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (!c.homed) return {}
     const f = floorFunction(c.floor, withMap)
     return f === undefined ? {} : { floor: f }
+  }
+
+  /**
+   * DF170: how far Probe Z may seek down from MPos Z `z`: homed with a known Z travel, to its
+   * bottom (`−$132`, 0.01 mm inside; also cut to `maxTravel` when given); else `maxTravel` or the
+   * 25 mm default (the position is unknown). The runner cuts it further to the work area and the bed.
+   */
+  function probeZDistance(c: Connection, z: number, maxTravel: number | undefined): number {
+    const tz = c.envelope?.travel[2]
+    if (!c.homed || tz === undefined || !(tz > 0)) return maxTravel ?? PROBE_DEFAULTS.maxTravel
+    const toBottom = Math.max(0, z + tz - 0.01)
+    return Math.min(maxTravel ?? Infinity, toBottom)
   }
 
   /** The probe runner's travel: the work area's bound (RV7), else the travel with soft limits. */

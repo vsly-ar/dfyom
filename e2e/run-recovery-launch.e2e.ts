@@ -141,7 +141,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
     await p.getByRole('option', { name }).click()
   }
 
-  // the first launch: connect, home, zero over the stock, save, then run at real time
+  // the first launch: connect, home, zero over the stock, save, then run at 10x
   await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
   await timeScale(page, 'Max')
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -161,7 +161,9 @@ test('after a crash: the next launch offers the panel; open the project, connect
     planId,
     program: true,
   })
-  await timeScale(page, '1×')
+  // 10x, not real time: the slower helix and arc feeds since DF166 put line 60 just past a
+  // minute of real time; at 10x it is a few seconds in and the run is still well short of the end
+  await timeScale(page, '10×')
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await preflight.getByRole('button', { name: 'Start run' }).click()

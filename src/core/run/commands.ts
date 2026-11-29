@@ -743,7 +743,7 @@ export const runMachineProbeZ = defineCommand({
   kind: 'job',
   name: 'run.machine.probeZ',
   summary:
-    'Touch plate: probe Z down (G38.2), set G54 Z so the plate top is Z = plateThickness, retract. Idle or at a tool change. A miss is ALARM:5.',
+    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so the plate top is Z = plateThickness, retract. Works from any height: homed, the seek may go down to the bottom of the Z travel (or 1 mm above the bed when known). Idle or at a tool change. A miss is ALARM:5.',
   title: () => 'Probe Z',
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)
@@ -755,13 +755,21 @@ export const runMachineProbeZ = defineCommand({
       .positive()
       .max(1000)
       .optional()
-      .describe(`mm down at most, default ${PROBE_DEFAULTS.maxTravel}`),
+      .describe(
+        `mm down at most; default: the bottom of the Z travel while homed, else ${PROBE_DEFAULTS.maxTravel}`,
+      ),
     feed: z
       .number()
       .positive()
       .max(10_000)
       .optional()
-      .describe(`mm/min, default ${PROBE_DEFAULTS.feed}`),
+      .describe(`seek mm/min, default ${PROBE_DEFAULTS.feed}`),
+    slowFeed: z
+      .number()
+      .positive()
+      .max(10_000)
+      .optional()
+      .describe(`slow probe mm/min (the measurement), default ${PROBE_DEFAULTS.slowFeed}`),
     retract: z
       .number()
       .min(0)
@@ -779,8 +787,9 @@ export const runMachineProbeZ = defineCommand({
       {
         kind: 'probeZ',
         plateThickness: args.plateThickness,
-        maxTravel: args.maxTravel ?? PROBE_DEFAULTS.maxTravel,
+        ...(args.maxTravel === undefined ? {} : { maxTravel: args.maxTravel }),
         feed: args.feed ?? PROBE_DEFAULTS.feed,
+        slowFeed: args.slowFeed ?? PROBE_DEFAULTS.slowFeed,
         retract: args.retract ?? PROBE_DEFAULTS.retract,
       },
       'run.machine.probeZ',

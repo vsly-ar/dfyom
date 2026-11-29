@@ -1729,6 +1729,32 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.unlock')).toHaveLength(1)
   })
 
+  // DF170: docs/modes/run-probing.md#probe-z-from-any-height-df170
+  it('at the tool-change height: Probe Z from there, the dialog says it seeks down and probes again slowly', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    // DF169: the wait is at the tool-change height near the top of Z, far above the plate
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-200, -150, -1],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    touchProbe(t)
+    await t.user.click(within(dialog).getByRole('button', { name: 'Probe Z' }))
+    const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
+    expect(
+      within(confirm).getByText(
+        /moves down from where it is until it touches the plate \(homed: at most to the bottom of the Z travel\), backs off and touches it again slowly/,
+      ),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+    touchProbe(t)
+    await t.user.click(within(confirm).getByRole('button', { name: 'Probe' }))
+    // no distance from the UI: the host bounds the seek by the travel and the bed
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+  })
+
   it('overrides in the inspector: ±10 %, reset, rapids; a changed value is explained (M6)', async () => {
     const t = await renderRun()
     await connectAndHome(t)

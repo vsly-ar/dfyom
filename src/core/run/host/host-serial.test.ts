@@ -331,6 +331,74 @@ describe('machine host: probing and overrides (M4, M6)', { timeout: 30_000 }, ()
     expect(sentText(h, before)).toMatch(/G38\.2 Z-19\.99/)
   })
 
+  // DF170: Probe Z from the tool-change height (the top of Z), more than 25 mm above the plate
+  const fromTop = { kind: 'probeZ', plateThickness: 5, feed: 150, retract: 2 }
+
+  it('DF170: from the tool-change height the seek goes down to the plate, then a slow probe', async () => {
+    const h = harness({ emulator: { probePlate: -80, settings: { ...FAST, 132: 100 } } })
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    expect(h.of('status').at(-1)!.status.mpos[2]).toBeCloseTo(-1, 3)
+    const before = h.ports.opened[0]!.written.length
+    const r = expectOk(await h.request({ type: 'machine', action: fromTop })) as {
+      workZero: number[]
+      contact: number[]
+    }
+    const sent = sentText(h, before)
+    // the seek is bounded by the bottom of the travel (−100, 0.01 mm inside), not 25 mm
+    expect(sent).toMatch(/G21 G90 G38\.2 Z-99\.99 F150\n/)
+    // back off 2 mm, the slow probe toward 2 mm past the seek's contact
+    expect(sent).toContain('G21 G53 G0 Z-78\n')
+    expect(sent).toMatch(/G21 G90 G38\.2 Z-82 F25\n/)
+    expect(r.contact[2]).toBeCloseTo(-80, 3)
+    expect(r.workZero[2]).toBeCloseTo(-85, 3)
+    expect(h.of('status').at(-1)!.status.mpos[2]).toBeCloseTo(-78, 3)
+  })
+
+  it('DF170: no plate: the seek stops at the bottom of the travel (ALARM:5, homed kept), or 1 mm above a known bed', async () => {
+    const h = harness({ emulator: { settings: { ...FAST, 132: 100 } } })
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    const r = await h.request({ type: 'machine', action: fromTop })
+    expectErrCode(r, 'machine.alarm')
+    expect(r.unwrapErr().frames[0]?.data).toMatchObject({ code: 5 })
+    // the alarm comes at the end of the probe move: at the bound, never past it
+    expect(await h.pump(() => (h.of('status').at(-1)?.status.mpos[2] ?? 0) < -99.98, 5_000)).toBe(
+      true,
+    )
+    const s = h.of('status').at(-1)!.status
+    expect(s).toMatchObject({ homed: true, alarm: { code: 5 } })
+    expect(s.mpos[2]).toBeGreaterThanOrEqual(-99.99 - 1e-6)
+    // unlock, back up; a bed known 70 mm down: the seek stops 1 mm above it
+    expectOk(await h.request({ type: 'machine', action: { kind: 'unlock' } }))
+    expectOk(
+      await h.request({ type: 'machine', action: { kind: 'jog', to: [-1, -1, -1], feed: 6000 } }),
+    )
+    await h.pump(() => {
+      const st = h.of('status').at(-1)?.status
+      return st?.state === 'Idle' && Math.abs(st.mpos[2] + 1) < 1e-3
+    })
+    expectOk(await h.request({ type: 'machine', action: { kind: 'floor', floor: { plane: -70 } } }))
+    const before = h.ports.opened[0]!.written.length
+    const again = await h.request({ type: 'machine', action: fromTop })
+    expect(again.unwrapErr().frames[0]?.data).toMatchObject({ code: 5 })
+    expect(sentText(h, before)).toMatch(/G38\.2 Z-69 F150/)
+    expect(await h.pump(() => (h.of('status').at(-1)?.status.mpos[2] ?? 0) < -68.99, 5_000)).toBe(
+      true,
+    )
+    expect(h.of('status').at(-1)!.status.mpos[2]).toBeGreaterThanOrEqual(-69 - 1e-6)
+  })
+
+  it('DF170: not homed the position is unknown: the seek keeps the 25 mm default', async () => {
+    const h = harness()
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'unlock' } }))
+    const before = h.ports.opened[0]!.written.length
+    const r = await h.request({ type: 'machine', action: fromTop })
+    expect(r.unwrapErr().frames[0]?.data).toMatchObject({ code: 5 })
+    expect(sentText(h, before)).toMatch(/G38\.2 Z-25 F150/)
+  })
+
   it('overrides send one real-time byte and report Ov; a reset puts them at 100 %', async () => {
     const h = harness()
     expectOk(await h.connect())

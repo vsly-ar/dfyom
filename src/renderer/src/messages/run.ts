@@ -353,7 +353,7 @@ export const runMessages = {
     hint: (thickness: string) => `Touch plate ${thickness}: Z0 on the stock top.`,
     confirmTitle: 'Probe Z?',
     confirmDescription: (thickness: string, surface?: string) =>
-      `Put the touch plate on ${surface ?? 'the stock'} under the bit and the clip on the bit. The spindle must be off. The bit moves down until it touches the plate (at most 25 mm). Plate thickness: ${thickness}.`,
+      `Put the touch plate on ${surface ?? 'the stock'} under the bit and the clip on the bit. The spindle must be off. The bit moves down from where it is until it touches the plate (homed: at most to the bottom of the Z travel), backs off and touches it again slowly. Plate thickness: ${thickness}.`,
     confirm: 'Probe',
     /** v0.5 RV3: Test probe (docs/modes/run-probing.md#test-probe-rv3). */
     input: (touching: boolean) =>

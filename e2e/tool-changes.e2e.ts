@@ -10,6 +10,8 @@
 // df69-z-inspector-*.png, df69-z-spot-*.png mid-drag). DF69 with M4: in Run, the tool change
 // onto the faced floor names it and its spot, shows them in the viewport, moves back over the spot
 // after a jog away, and Probe Z lays the virtual plate on the floor (G54 Z 0.5 mm lower).
+// DF170: that Probe Z starts at the tool-change height (machine Z −1), far above the plate, and
+// seeks down to it; the run then continues to the end.
 // DF130: each run shows its minimum stickout ("Needs ≥ 6 mm stickout"; renders df130-stickout-*.png).
 // DF132 H3: with an ER11 holder and a toe clamp, the run names the clamp under the holder once the
 // toolpaths are current ("(clamps not yet checked)" before). DF132 H5: the selected pocket's holder
@@ -428,14 +430,11 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     .getByRole('button', { name: 'Touch probe' })
     .click()
   await expect(change.getByText('Probe tested: probing is enabled.')).toBeVisible()
-  // DF169: the tool change waits at the machine's tool-change height (machine Z −1 here), more than
-  // the 25 mm probe distance above the plate: jog down to 15 mm above the stock top first
+  // DF169: the tool change waits at the machine's tool-change height (machine Z −1 here), far
+  // more than 25 mm above the plate; DF170: Probe Z from right there seeks down to the plate
   const st = await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')
   expect(st.mpos[2]).toBeCloseTo(-1, 3)
-  await bridgeCall(page, 'run.machine.jog', { by: [0, 0, top + 15 - st.mpos[2]!], feed: 1000 })
-  await expect
-    .poll(async () => (await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')).mpos[2])
-    .toBeCloseTo(top + 15, 3)
+  expect(st.mpos[2]! - top).toBeGreaterThan(25)
   await change.getByRole('button', { name: 'Probe Z' }).click()
   const probe = page.getByRole('alertdialog', { name: 'Probe Z?' })
   await expect(
