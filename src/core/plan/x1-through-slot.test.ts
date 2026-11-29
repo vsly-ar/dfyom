@@ -15,6 +15,7 @@ import { feed, len, libraryInput, machineValues, num, rpm } from '../library/lib
 import { toGeneratorInputs } from '../toolpath/inputs'
 import type { Move, Toolpath } from '../toolpath/model'
 import { generateRequest } from '../toolpath/request'
+import { RegionPocketInputSchema } from '../toolpath/schemas'
 import { Heightmap } from '../toolpath/testing/oracles'
 import { pocketDeepCuts, regionCoverage } from '../toolpath/testing/region-coverage'
 import { planOperationInputs } from './inputs'
@@ -135,6 +136,9 @@ describe("the user's 6.5 mm through slot, Ø 6.22 (DF164)", () => {
     expect(xs[0]).toBeCloseTo(-3.61, 9)
     expect(xs[1]).toBeCloseTo(103.61, 9)
     expect(sl!.a[1]).toBeCloseTo(Y, 9)
+    // the worker's schema keeps the finishing loop (the app generates through it)
+    const parsed = RegionPocketInputSchema.parse(inp)
+    expect(parsed.operation.slots).toEqual(inp.operation.slots)
   })
 
   it('every level cuts the full width once along the centre line, zigzag, no caps, no lifts', async () => {

@@ -200,7 +200,7 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
         floorDepth: z.number(),
       })
       .optional(),
-    // H1: the slot rule's slots (geometry/slots.ts)
+    // H1: the slot rule's slots (geometry/slots.ts); DF164: a narrow slot's finishing loop
     slots: z
       .array(
         z.object({
@@ -208,6 +208,9 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
           b: Vec2Schema,
           openA: z.boolean(),
           openB: z.boolean(),
+          finish: z
+            .object({ offset: z.number(), roundA: z.boolean(), roundB: z.boolean() })
+            .optional(),
         }),
       )
       .optional(),
