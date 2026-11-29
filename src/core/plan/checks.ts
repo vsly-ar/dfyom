@@ -402,6 +402,27 @@ export const STICKOUT_CLEARANCE = 5
  */
 export const MIN_GRIP_SHANKS = 3
 
+/**
+ * DF166 R3: a small tool (Ø below this, mm) warns `longStickout` when it is set out much longer
+ * than the cut needs. Doc: docs/modes/plan-v0.1.md#long-stickout-of-a-small-tool-hardening-df166
+ */
+export const SMALL_TOOL_DIAMETER = 4
+
+/**
+ * DF166 R3: `longStickout` only for end mills, which cut with their sides (drills cut axially; a
+ * chamfer mill's or tapered ball's body is thicker than its tip).
+ */
+const SIDE_CUTTING: ReadonlySet<string> = new Set(['flatEndMill', 'bullNoseEndMill', 'ballEndMill'])
+
+/** DF166 R3: `longStickout` only for a slender tool: stickout above this many diameters. */
+export const SLENDER_STICKOUT = 4
+
+/**
+ * DF166 R3: `longStickout` when chucking at the needed stickout would make the tool at least this
+ * many times stiffer (bending stiffness ∝ 1/stickout³).
+ */
+export const STIFFNESS_GAIN = 2
+
 /** The longest stickout a tool gives with `MIN_GRIP_SHANKS` in the collet (mm), and that grip. */
 export function usableStickout(tool: {
   readonly diameter: Quantity
@@ -500,7 +521,8 @@ export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
  * The reach and rigidity warnings (hardening DF75, DF130): a pocket deeper than the flutes (the
  * shank rubs the wall) and a stickout that reaches the deepest cut but leaves the collet nut less
  * than `STICKOUT_CLEARANCE` above the stock top (`shortStickout`; shorter than the cut is the
- * `reach` error). Warnings: they never disqualify a tool. DF73's excess stickout warning is gone
+ * `reach` error), and a small tool set out much longer than needed (`longStickout`, DF166 R3).
+ * Warnings: they never disqualify a tool. DF73's excess stickout warning for every tool is gone
  * (DF130: the minimum stickout is a read-out instead).
  * Doc: docs/modes/plan-v0.1.md#reach-and-rigidity-warnings-hardening-df73-df75
  */
@@ -542,6 +564,24 @@ export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[]
       rule: 'shortStickout',
       message: `stickout ${r2(i.stickout)} mm is shorter than the ${at} mm the deepest cut (${r2(depth)} mm) needs: the collet nut passes within ${STICKOUT_CLEARANCE} mm of the stock top; ${fix}`,
       params: { stickout: i.stickout, depth, needed },
+    })
+  }
+  // DF166 R3: a small, slender tool set out much longer than the cut needs (warning only: no
+  // derate of the feeds, plan-v0.1.md § Long stickout of a small tool)
+  const gain = (i.stickout / needed) ** 3
+  if (
+    SIDE_CUTTING.has(tool.type) &&
+    D < SMALL_TOOL_DIAMETER &&
+    i.stickout > SLENDER_STICKOUT * D + EPS &&
+    gain >= STIFFNESS_GAIN
+  ) {
+    const at = Math.ceil(needed * 10 - 1e-6) / 10
+    const r1 = (v: number) => String(Math.round(v * 10) / 10)
+    out.push({
+      field: 'stickout',
+      rule: 'longStickout',
+      message: `the Ø${r2(D)} mm tool is set ${r2(i.stickout)} mm out (${r1(i.stickout / D)} × Ø) but the deepest cut needs ${at} mm: chucked at ${at} mm it is ${r1(gain)} × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked`,
+      params: { stickout: i.stickout, needed, diameter: D, stiffnessGain: gain },
     })
   }
   return out

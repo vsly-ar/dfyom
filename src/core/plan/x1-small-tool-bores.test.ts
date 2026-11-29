@@ -51,7 +51,7 @@ interface Explained {
   arc: { wallDiameter: number; factor: number; feedRate: number; edgeChip: number } | null
 }
 
-async function bores() {
+async function bores(stickout?: string) {
   const s = await planSetup({ part: false, services: { region2d }, stock: PLATE })
   const add = async (kind: string, values: object) =>
     ((await s.run(`library.${kind}.add`, { values: libraryInput(values) })) as { id: string }).id
@@ -88,6 +88,8 @@ async function bores() {
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: machineId })
   const op = s.plan(planId).setups[0]!.operations.find((o) => o.designOperationIds.length === 4)!
+  if (stickout !== undefined)
+    await s.run('plan.operation.update', { planId, planOperationId: op.id, stickout })
   const explained = s.query('plan.operation.feeds.get', {
     planId,
     planOperationId: op.id,
@@ -151,5 +153,27 @@ describe('the user\'s 1/8" bores (DF166)', () => {
     // four holes ≈ 6.7 min (150 s before DF166; 326 s with R1 alone)
     expect(tp.stats.estimatedSeconds).toBeGreaterThan(360)
     expect(tp.stats.estimatedSeconds).toBeLessThan(450)
+  })
+
+  it('R3: the Ø 3.1 set 32 mm out for a 15.6 mm need warns with the stiffness to gain', async () => {
+    const { warnings } = await bores()
+    const long = warnings.filter((w) => w.rule === 'longStickout')
+    expect(long).toHaveLength(1)
+    expect(long[0]).toMatchObject({ code: 'plan.check', severity: 'warning', field: 'stickout' })
+    expect(long[0]!.message).toContain(
+      'the Ø3.1 mm tool is set 32 mm out (10.3 × Ø) but the deepest cut needs 15.6 mm: chucked at 15.6 mm it is 8.6 × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked',
+    )
+    // no derate: the feeds stay the band minimum at the edge (R1) whatever the stickout
+    const { explained } = await bores('17')
+    expect(explained.arc!.feedRate).toBeCloseTo((372.11 * 2.4) / 5.5, 1)
+  })
+
+  it('R3: no warning chucked near the need, nor within 4 × Ø', async () => {
+    // (17/15.6)³ = 1.3 < 2
+    expect((await bores('17')).warnings.filter((w) => w.rule === 'longStickout')).toEqual([])
+    // 12.4 = 4 × Ø: not slender (and shorter than the need: shortStickout instead)
+    const short = (await bores('12.4')).warnings
+    expect(short.filter((w) => w.rule === 'longStickout')).toEqual([])
+    expect(short.some((w) => w.rule === 'shortStickout')).toBe(true)
   })
 })
