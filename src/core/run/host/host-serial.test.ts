@@ -97,6 +97,23 @@ describe('machine host: serial target (loopback)', { timeout: 30_000 }, () => {
     expect(h.of('status').at(-1)?.status).toMatchObject({ state: 'Idle', homed: true })
   })
 
+  // DF167: the stored work zero across sessions (docs/modes/run.md#work-zero-across-sessions-df167)
+  it('connect and homing read the stored G54 and never write it', async () => {
+    const h = harness({
+      emulator: { position: [-150, -100, -40], workOffset: [-312.5, -201, -61.25] },
+    })
+    expectOk(await h.connect())
+    const statuses = () => h.of('status').map((m) => m.status)
+    // before homing: the controller's G54, reported as it is (valid once homed)
+    expect(await h.pump(() => statuses().length > 0)).toBe(true)
+    expect(statuses().at(-1)).toMatchObject({ homed: false, workZero: [-312.5, -201, -61.25] })
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    expect(statuses().at(-1)).toMatchObject({ homed: true, workZero: [-312.5, -201, -61.25] })
+    const sent = new TextDecoder().decode(new Uint8Array(h.ports.opened[0]!.written))
+    expect(sent).toContain('$H')
+    expect(sent).not.toMatch(/G10|G92/)
+  })
+
   for (const silentHoming of [true, 'drop'] as const)
     it(`a real-length silent homing (about 1 min): Homing, then homed with the position (DF87, ${String(silentHoming)})`, async () => {
       // GRBL defaults for the homing rates, from the middle of the travel: ~1 min with no report

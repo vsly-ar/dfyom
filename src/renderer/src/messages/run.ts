@@ -74,6 +74,14 @@ export const runMessages = {
     status: 'Status',
     ready: 'Ready to jog.',
     readyNoPlan: 'Ready to jog (manual control).',
+    /** DF167: the controller's G54 before homing (docs/modes/run.md#work-zero-across-sessions-df167). */
+    storedWorkZero: (x: string, y: string, z: string, unit: string) =>
+      `Work zero from the controller: X ${x} Y ${y} Z ${z} ${unit} — valid after homing. Homing keeps it.`,
+    unhomedWorkZero:
+      'Not homed: positions count from where the controller was switched on. A work zero set now is lost when you home, and runs need homing.',
+    goToWorkZero: 'Go to work zero',
+    goToWorkZeroHint: (x: string, y: string, unit: string) =>
+      `Rises to the safe height, then moves over the work zero (machine X ${x} Y ${y} ${unit}).`,
     workZeroAtHome:
       'The work zero is at machine 0, the home corner: jog to the stock’s zero corner and set it.',
     setup: 'Setup',

@@ -181,6 +181,14 @@ describe('goToZeroTarget: the DRO →0 (DF140)', () => {
       [-400, -293, -75],
     ])
   })
+  it('XY (DF167, Go to work zero): X 0 and Y 0 together after the lift, Z stays up', () => {
+    const target = goToZeroTarget({ wpos, wco, axis: 'xy', safeZ: -75 })
+    expect(target).toEqual([0, 0, 5])
+    expect(plan({ from, target }).map((s) => s.to)).toEqual([
+      [-388, -293, -75],
+      [-400, -300, -75],
+    ])
+  })
   it('Y above the safe height keeps its Z', () => {
     expect(goToZeroTarget({ wpos: [12, 7, 20], wco, axis: 'y', safeZ: -75 })).toEqual([12, 0, 20])
   })

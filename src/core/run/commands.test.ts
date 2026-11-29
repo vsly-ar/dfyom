@@ -472,6 +472,19 @@ describe('run commands', { timeout: 60_000 }, () => {
     }
     expect(zero.workZero).toEqual([-50, -21, -11])
     expect(t.status().wpos).toEqual([0, 0, 0])
+    // DF167: the virtual machine keeps G54 over a disconnect, as GRBL's EEPROM does; homing
+    // neither writes nor clears it (docs/modes/run.md#work-zero-across-sessions-df167)
+    expectOk(await t.run('run.connection.close', {}))
+    expectOk(
+      await t.run('run.connection.open', {
+        target: 'virtual',
+        machineId: t.s.machineId,
+        timeScale: 'max',
+      }),
+    )
+    expect(t.status()).toMatchObject({ homed: false, workZero: [-50, -21, -11] })
+    expectOk(await (await t.job('run.machine.home', {})).result)
+    expect(t.status()).toMatchObject({ homed: true, workZero: [-50, -21, -11] })
   })
 
   it('an agent probes Z on the virtual machine and sets overrides (M4, M6)', async () => {

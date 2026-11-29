@@ -350,6 +350,48 @@ describe('the DRO’s =0 and →0 (DF140)', () => {
     expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull()
   })
 
+  // DF167: docs/modes/run.md#work-zero-across-sessions-df167
+  it('the stored work zero before homing, the unhomed warning after Unlock, Go to work zero after homing', async () => {
+    const t = await renderRun()
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    t.push({ workZero: [-250, -150, -80] })
+    const nav = within(t.nav())
+    expect(
+      nav.getByText(
+        'Work zero from the controller: X -250.000 Y -150.000 Z -80.000 mm — valid after homing. Homing keeps it.',
+      ),
+    ).toBeInTheDocument()
+    expect(nav.queryByText(/^Not homed: positions count/)).toBeNull()
+    expect(nav.queryByRole('button', { name: 'Go to work zero' })).toBeNull()
+    // unlocked, still not homed: the warning
+    t.push({ state: 'Idle' })
+    expect(
+      nav.getByText(/^Not homed: positions count from where the controller/),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+    t.push({ state: 'Alarm' })
+    // homed: Go to work zero, X and Y together after the lift; Z stays up
+    await t.user.click(nav.getByRole('button', { name: 'Home' }))
+    await within(screen.getByRole('group', { name: 'Machine' })).findByText('Idle')
+    expect(nav.queryByText(/^Work zero from the controller/)).toBeNull()
+    expect(
+      nav.getByText(
+        'Rises to the safe height, then moves over the work zero (machine X -250.000 Y -150.000 mm).',
+      ),
+    ).toBeInTheDocument()
+    await t.user.click(nav.getByRole('button', { name: 'Go to work zero' }))
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
+    const jogs = t.callsOf('run.machine.jog') as { to: number[]; feed: number }[]
+    const safe = jogs[0]!.to[2]!
+    expect(safe).toBeGreaterThan(-80)
+    expect(jogs).toEqual([
+      { to: [-300, -200, safe], feed: 2000 },
+      { to: [-250, -150, safe], feed: 2000 },
+    ])
+    await expectNoAxeViolations()
+  })
+
   it('→0 Z moves Z alone, one step', async () => {
     const t = await renderRun()
     await connectAndHome(t)

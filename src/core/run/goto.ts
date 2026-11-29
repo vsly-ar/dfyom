@@ -170,6 +170,8 @@ export function goToSeconds(
  * that axis at 0, the others where they are. X or Y never lowers Z: Z goes to the higher of the
  * current Z and the safe height, so with `goToMoves` the tool rises to the safe height (when
  * below it) before X/Y and stays there, never back down beside the zero. Z moves Z alone.
+ * Hardening DF167: `'xy'` goes to the work zero in X and Y together (the navigator's "Go to work
+ * zero" after homing), Z as for X or Y.
  * Doc: docs/modes/run-goto.md#go-to-work-zero-per-axis-df140
  */
 export function goToZeroTarget(p: {
@@ -177,12 +179,12 @@ export function goToZeroTarget(p: {
   readonly wpos: Vec3
   /** The work offset (MPos − WPos), mm. */
   readonly wco: Vec3
-  readonly axis: 'x' | 'y' | 'z'
+  readonly axis: 'x' | 'y' | 'z' | 'xy'
   /** The safe height (machine Z, mm, `goToSafeZ`). */
   readonly safeZ: number
 }): Vec3 {
   const [x, y, z] = p.wpos
   if (p.axis === 'z') return [x, y, 0]
   const zUp = Math.max(z, p.safeZ - p.wco[2])
-  return p.axis === 'x' ? [0, y, zUp] : [x, 0, zUp]
+  return p.axis === 'xy' ? [0, 0, zUp] : p.axis === 'x' ? [0, y, zUp] : [x, 0, zUp]
 }
