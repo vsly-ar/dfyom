@@ -1,7 +1,8 @@
 // Hardening DF143 on the virtual machine (hard limits on): the probe check (Probe Z waits until the
 // probe input went touching → open: "Touch probe"), and for an advanced user a limit switch hit
 // while jogging → "Unlock and back off" → jogging works again, the position unverified: Start run
-// waits until homed. ("Finalize and start" runs on the loopback serial port: run-serial.e2e.ts.)
+// waits until homed. DF168: Probe Z's dialog (also for an advanced user) waits for a touch.
+// ("Finalize and start" runs on the loopback serial port: run-serial.e2e.ts.)
 // Windows stay hidden (fixture).
 // Docs: docs/modes/run-probing.md#probe-check-df143, docs/modes/run-machine.md#unlock-and-back-off-df143,
 // docs/conventions/testing.md#end-to-end
@@ -86,6 +87,18 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   await input.getByRole('button', { name: 'Touch probe' }).click()
   await expect(input.getByText('Probe tested: probing is enabled.')).toBeVisible()
   await expect(probeZ).toBeEnabled()
+  // DF168: an advanced user gets "Probe Z?" too; Probe waits for a touch since it opened
+  await probeZ.click()
+  const confirm = page.getByRole('alertdialog', { name: 'Probe Z?' })
+  await expect(confirm.getByRole('button', { name: 'Probe' })).toBeDisabled()
+  await confirm
+    .getByRole('group', { name: 'Probe touch' })
+    .getByRole('button', { name: 'Touch probe' })
+    .click()
+  await expect(confirm.getByText('Touch seen: the probe works.')).toBeVisible()
+  await expect(confirm.getByRole('button', { name: 'Probe' })).toBeEnabled()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(confirm).toBeHidden()
 
   // a long X− jog at the virtual machine's real pace; the X limit switch closes on the way
   expect((await call(page, 'run.machine.jog', { by: [-300, 0, 0], feed: 3000 })).ok).toBe(true)

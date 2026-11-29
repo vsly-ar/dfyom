@@ -433,6 +433,13 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await expect(
     probe.getByText(/^Put the touch plate on Facing 2 floor under the bit/),
   ).toBeVisible()
+  // DF168: a touch in the dialog before each Probe Z
+  await expect(probe.getByRole('button', { name: 'Probe' })).toBeDisabled()
+  await probe
+    .getByRole('group', { name: 'Probe touch' })
+    .getByRole('button', { name: 'Touch probe' })
+    .click()
+  await expect(probe.getByText('Touch seen: the probe works.')).toBeVisible()
   await probe.getByRole('button', { name: 'Probe' }).click()
   await expect.poll(zeroZ).toBeCloseTo(top - 0.5, 3)
 

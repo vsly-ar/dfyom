@@ -373,6 +373,16 @@ export const runMessages = {
       touch: 'Touch probe',
       touchHint: 'The virtual machine: closes the probe input for a moment.',
     },
+    /**
+     * DF168: the touch each Probe Z waits for in its confirmation
+     * (docs/modes/run-probing.md#a-touch-before-each-probe-z-df168).
+     */
+    fresh: {
+      region: 'Probe touch',
+      prompt: 'Touch the plate to the bit: Probe waits until it sees the touch.',
+      release: 'Touching: now let go and put the plate under the bit.',
+      ok: 'Touch seen: the probe works.',
+    },
   },
 
   /** v0.5 RV5: Set X/Y zero (docs/modes/run-probing.md#set-xy-zero-rv5). */

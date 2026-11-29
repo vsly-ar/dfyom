@@ -40,6 +40,16 @@ Hardening DF143 (dogfood, TG #488): a probe cycle whose wire or clip is not conn
 - The [Test probe](#test-probe-rv3) line is replaced by this group in the navigator; the touch-off readout of Set X/Y zero (`data-touch-readout`) stays.
 - Code: `src/renderer/src/modes/run/probe-check.ts` (pure steps), `ProbeInput.tsx` (`useProbeCheck`, the group), the store's `probeCheck`.
 
+## A touch before each Probe Z (DF168)
+
+Hardening DF168 (dogfood: "Z probing should require touching the probe before each probing, in the probing confirmation dialog."). The [probe check](#probe-check-df143) proves the wire once per connection; a clip that fell off since, or a plate left on the other bit, is not caught by it.
+
+- **Every Probe Z asks first**, from the navigator, the tool-change dialog and the setup-change prompt: "Probe Z?" with the plate text as before, plus a notice group **"Probe touch"** with the live input (chip Open / Touching) and one `role="status"` line: "Touch the plate to the bit: Probe waits until it sees the touch." → "Touching: now let go and put the plate under the bit." → "Touch seen: the probe works.".
+- **Probe stays disabled** until the input read **touching, then open, since this dialog opened** (every status report counts, so a short touch is seen); a touch before it opened, the session's probe check included, does not count, and an input still touching keeps it disabled (GRBL would alarm at once). Cancel and reopen starts again. The virtual machine's group has **"Touch probe"** as the navigator's does.
+- **Advanced user (decided):** "Probe Z?" is no longer skipped: the touch is part of the probe check, which no setting skips ([run.md § Advanced user](run.md#advanced-user-df143)). Starting the probe by itself when the touch ends was rejected: the hand is at the bit at that moment.
+- **Scope:** Probe Z only (the Z touch plate). Set X/Y zero and Check alignment's Measure keep the session check; their own dialogs are the start. Agents and the host are not gated, as for the probe check.
+- Code: `ProbeZButton.tsx` (`ProbeZConfirm`, mounted per opening), `ProbeInput.tsx` (`useVirtualTouch`). Tests: `RunMode.test.tsx` (disabled until touching then open, the check before does not count, the next Probe Z asks again, an advanced user gets the dialog; axe), `e2e/run-df143.e2e.ts` (virtual, advanced user), `e2e/tool-changes.e2e.ts` (virtual, tool-change dialog), `e2e/run-serial.e2e.ts` (loopback serial: the tool jogged onto the plate and back while the dialog is open).
+
 ## Probe settings (RV4)
 
 The probe is one optional object field `probe` on the library machine ([library.md](../architecture/library.md#machine)), edited in the Run inspector's Machine settings › Probe and the Library window's Machine tab; unset is a Z touch plate with the defaults. No `schemaVersion` change: every part is optional.
