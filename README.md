@@ -78,7 +78,7 @@ Planned work: [docs/roadmap.md](docs/roadmap.md).
 ### Build and run from source
 
 ```sh
-git clone <this repository>
+git clone https://github.com/vsly-ar/dfyom.git
 cd dfyom
 npm install        # also enables the git hooks (.githooks/)
 npm run dev        # start the app with hot reload
