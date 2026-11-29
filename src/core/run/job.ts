@@ -23,6 +23,7 @@ import { machineKeyOf } from './machine-key'
 import { chooseSetup, setupDirection, setupRotation } from '../plan/setups'
 import { checkAllowed, statusError } from '../plan/status'
 import type { MachineValuesDTO } from '../library/machine.dto'
+import { Machine, type ToolChangeAt } from '../library/machine'
 import { settingsCheck } from './settings-check'
 import type { ProjectDoc } from '../project/document'
 import { commentLine } from '../post/grbl/format'
@@ -191,9 +192,23 @@ function checkedProgram(
 }
 
 /**
+ * The export findings that refuse a run at the live work zero: `softLimit` (decision 8) and
+ * DF169's `toolChangeLow` (a tool change would move down).
+ */
+const blocksRun = (w: PlanWarning): boolean => w.rule === 'softLimit' || w.rule === 'toolChangeLow'
+
+/** DF169: where the connection's machine changes tools (machine coordinates, mm). */
+export function toolChangeOf(values: MachineValuesDTO | undefined): ToolChangeAt | undefined {
+  if (values === undefined) return undefined
+  const machine = Machine.fromDTO(values)
+  return machine.isOk() ? machine.unwrap().toolChangeAt() : undefined
+}
+
+/**
  * The program resumed at `at.fromLine` (DF129 RC2): refused (`input.malformed`, rule
  * `programChanged`) when `at.programHash` names another program than this one, or a line the
- * program cannot start at; the lead-in with the machine top of `envelope`.
+ * program cannot start at; the lead-in with the tool-change position (DF169; the machine top of
+ * `envelope` without a machine).
  */
 async function resumeAt(
   program: SenderProgram,
@@ -203,6 +218,8 @@ async function resumeAt(
     readonly envelope: Envelope
     readonly spindleControl: 'gcode' | 'manual'
     readonly operationStarts?: readonly number[] | undefined
+    /** DF169: the connection's machine's tool-change position; absent = the machine top. */
+    readonly toolChange?: ToolChangeAt | undefined
   },
   where: string,
 ): AsyncAppResult<{ resumed: ResumedProgram; preview: ResumePreview }> {
@@ -223,7 +240,8 @@ async function resumeAt(
     program,
     at.fromLine,
     {
-      topZ: machineTopZ(o.envelope),
+      topZ: o.toolChange?.z ?? machineTopZ(o.envelope),
+      toolChangeXY: o.toolChange?.xy,
       spinUpSeconds: o.kind === 'plan' ? DEFAULT_SPIN_UP_SECONDS : FILE_SPIN_UP_SECONDS,
       spindleControl: o.spindleControl,
     },
@@ -756,10 +774,7 @@ async function checkAndStart(
   const e = exported.unwrap()
   let program: SenderProgram = { lines: e.lines, sections: programSections(e) }
   let operations = e.operationLines
-  let soft = [
-    ...e.warnings.filter((w) => w.rule === 'softLimit'),
-    ...areaFindings(m, e.lines, workZero),
-  ]
+  let soft = [...e.warnings.filter(blocksRun), ...areaFindings(m, e.lines, workZero)]
   // DF129 RC5: what the run's lines refer to, so an interruption maps them back to this program
   let origin: RunOrigin = { programHash: await programHash(e.lines) }
   // a start at a line (DF129 RC2): the lead-in and the program from the line on, checked as a file
@@ -775,6 +790,7 @@ async function checkAndStart(
         envelope: envelope.unwrap(),
         spindleControl: run.spindleControl,
         operationStarts: e.operationLines.map((o) => o.fromLine),
+        toolChange: toolChangeOf(m.connectedMachine),
       },
       where,
     )
@@ -804,7 +820,7 @@ async function checkAndStart(
       where,
       data: { planId, workZero: [...status.workZero], findings: soft },
     })
-  const warnings: PlanWarning[] = e.warnings.filter((w) => w.rule !== 'softLimit')
+  const warnings: PlanWarning[] = e.warnings.filter((w) => !blocksRun(w))
   // a pause before the stream parks the job here, before anything moves (DF82)
   await pause.beforeStart()
   if (ctx.signal.aborted) {
@@ -989,7 +1005,7 @@ export const runJobCheck = defineCommand({
           }
         : {}
     if (args.fromLine === undefined) {
-      const findings = e.warnings.filter((w) => w.rule === 'softLimit')
+      const findings = e.warnings.filter(blocksRun)
       return Ok({
         setupId: setup.id,
         findings: [...findings, ...areaFindings(m, e.lines, workZero)],
@@ -1007,6 +1023,7 @@ export const runJobCheck = defineCommand({
         envelope: envelope.unwrap(),
         spindleControl: planSpindleControl(plan),
         operationStarts,
+        toolChange: toolChangeOf(m.connectedMachine),
       },
       where,
     )
@@ -1119,7 +1136,12 @@ async function fileChecks(
   const r = await resumeAt(
     { lines: file.lines, sections: file.sections },
     { ...at, fromLine: at.fromLine },
-    { kind: 'file', envelope, spindleControl: m.connectedMachine?.spindle.control ?? 'gcode' },
+    {
+      kind: 'file',
+      envelope,
+      spindleControl: m.connectedMachine?.spindle.control ?? 'gcode',
+      toolChange: toolChangeOf(m.connectedMachine),
+    },
     where,
   )
   if (r.isErr()) return Err(r.unwrapErr().withContext(where, data))

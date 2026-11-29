@@ -428,12 +428,27 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     .getByRole('button', { name: 'Touch probe' })
     .click()
   await expect(change.getByText('Probe tested: probing is enabled.')).toBeVisible()
+  // DF169: the tool change waits at the machine's tool-change height (machine Z −1 here), more than
+  // the 25 mm probe distance above the plate: jog down to 15 mm above the stock top first
+  const st = await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')
+  expect(st.mpos[2]).toBeCloseTo(-1, 3)
+  await bridgeCall(page, 'run.machine.jog', { by: [0, 0, top + 15 - st.mpos[2]!], feed: 1000 })
+  await expect
+    .poll(async () => (await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')).mpos[2])
+    .toBeCloseTo(top + 15, 3)
   await change.getByRole('button', { name: 'Probe Z' }).click()
   const probe = page.getByRole('alertdialog', { name: 'Probe Z?' })
   await expect(
     probe.getByText(/^Put the touch plate on Facing 2 floor under the bit/),
   ).toBeVisible()
-  await probe.getByRole('button', { name: 'Probe' }).click()
+  // DF168: a touch in the dialog before each Probe Z
+  await expect(probe.getByRole('button', { name: 'Probe', exact: true })).toBeDisabled()
+  await probe
+    .getByRole('group', { name: 'Probe touch' })
+    .getByRole('button', { name: 'Touch probe' })
+    .click()
+  await expect(probe.getByText('Touch seen: the probe works.')).toBeVisible()
+  await probe.getByRole('button', { name: 'Probe', exact: true }).click()
   await expect.poll(zeroZ).toBeCloseTo(top - 0.5, 3)
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)

@@ -227,6 +227,24 @@ describe('the lead-in', () => {
     expect(r.program.sections[2]?.fromLine).toBe(program.sections[1]!.fromLine + r.offset)
   })
 
+  it('waits at the tool-change position: its Z and, when set, its X Y (DF169)', () => {
+    const program = fileProgram(GOLDEN.profile)
+    const lap = resumePoints(scanProgram(program.lines))[1]!.line
+    const r = expectOk(
+      resumeProgram(program, lap, { ...OPTS_FILE, topZ: -5, toolChangeXY: [-400, -790] }),
+    )
+    expect(r.leadIn.slice(4, 8)).toEqual([
+      'M9',
+      'G53 G0 Z-5',
+      'G53 G0 X-400 Y-790',
+      expect.stringMatching(/^\(DFYOM TOOL CHANGE 1: /),
+    ])
+    // after the wait: the tool-change height again, then above the start point in the WCS
+    const k = r.leadIn.findIndex((l) => l.startsWith('M0 ;'))
+    expect(r.leadIn.slice(k + 3, k + 4)).toEqual(['G53 G0 Z-5'])
+    expect(r.leadIn).toContain('G0 X30 Y3')
+  })
+
   it('in material: approach at the rapid height, plunge at the plunge feed; the motion word restated', () => {
     const lines = [
       'G21 G90',

@@ -129,9 +129,10 @@ export interface GoToRequest {
   /**
    * Hardening DF140: the DRO's "→0": the fields filled with the work zero of `axis`
    * (`goToZeroTarget`, work frame) and the move started at once when nothing stops it
-   * (docs/modes/run-goto.md#go-to-work-zero-per-axis-df140).
+   * (docs/modes/run-goto.md#go-to-work-zero-per-axis-df140). DF167: `'xy'`, the navigator's "Go
+   * to work zero": X and Y together (docs/modes/run.md#work-zero-across-sessions-df167).
    */
-  readonly zero?: true
+  readonly zero?: true | 'xy'
 }
 
 /**

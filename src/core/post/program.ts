@@ -153,5 +153,11 @@ export interface MachiningProgram {
   readonly spindleControl: 'gcode' | 'manual'
   /** Stock top in the WCS (0) + the setup's `clearanceHeight`: start, end, tool changes. */
   readonly clearanceZ: number
+  /**
+   * Hardening DF169: where every tool change that pauses waits, machine coordinates (mm, G53):
+   * Z, and X Y when the machine sets them; absent = no G53 move (hand-built programs)
+   * (docs/architecture/grbl.md#tool-change-position-hardening-df166).
+   */
+  readonly toolChangeAt?: { readonly z: number; readonly xy?: readonly [number, number] }
   readonly blocks: readonly Block[]
 }

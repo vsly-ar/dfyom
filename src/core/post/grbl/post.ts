@@ -104,6 +104,10 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
       issues.push({ path, message: 'must be > 0 when written', rule: 'positive' })
   }
   num(['clearanceZ'], p.clearanceZ)
+  if (p.toolChangeAt !== undefined) {
+    num(['toolChangeAt', 'z'], p.toolChangeAt.z)
+    p.toolChangeAt.xy?.forEach((v, a) => num(['toolChangeAt', 'xy', a], v))
+  }
   const spin = opts.spinUpSeconds ?? DEFAULT_SPIN_UP_SECONDS
   if (!Number.isFinite(spin) || spin < 0 || spin > 3600)
     issues.push({ path: ['spinUpSeconds'], message: 'must be 0..3600 s', rule: 'range' })
@@ -386,7 +390,9 @@ class Writer {
       this.lines.push('M5')
       this.clearance(false)
     }
+    // DF169: the spot (DF69), then up to the tool-change position (G53), then the spot's lines
     if (pauses && zRef !== undefined) this.touchOff(number, zRef)
+    else if (pauses) this.toolChangeLift()
     // DF132 H3: what decides the stickout when a clamp does, for Run mode's tool-change dialog
     // (docs/modes/tool-holder.md#run-mode); the M0 text keeps only the number
     const why = tool.stickoutReason
@@ -452,13 +458,36 @@ class Writer {
   private touchOff(number: number, z: ProgramZRef): void {
     if (this.pos[2] === undefined) this.clearance()
     this.emit('G0', [z.at[0], z.at[1], undefined], [false, false, false], [])
-    if (z.top) return
+    this.toolChangeLift()
+    const at = this.p.toolChangeAt
+    if (z.top) {
+      // DF169: away from the spot to change the tool: where to come back to (Run's "Move to …")
+      if (at?.xy !== undefined)
+        this.comment(
+          `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on the stock top`,
+        )
+      return
+    }
     const below = formatNumber(-z.level * this.units.perMm, this.p.units === 'in' ? 4 : 2)
     const fixed = this.p.units === 'in' ? below : Number(below).toFixed(2)
     this.comment(`Z0 for tool ${number}: ${z.label}, ${fixed} below the stock top`)
     this.comment(
       `Touch off Z here, X${this.coord(z.at[0])} Y${this.coord(z.at[1])}: set Z0 on that surface`,
     )
+  }
+
+  /**
+   * DF169: up to the machine's tool-change position before the pause, in machine coordinates so
+   * it does not depend on the work zero: `G53 G0 Z…`, then `G53 G0 X… Y…` when set. The `M0` that
+   * follows forgets the position (docs/architecture/grbl.md#tool-change-position-hardening-df166).
+   */
+  private toolChangeLift(): void {
+    const at = this.p.toolChangeAt
+    if (at === undefined) return
+    this.lines.push(`G53 G0 Z${this.coord(at.z)}`)
+    if (at.xy !== undefined)
+      this.lines.push(`G53 G0 X${this.coord(at.xy[0])} Y${this.coord(at.xy[1])}`)
+    this.motion = 'G0'
   }
 
   private spindle(rpm: number | 'off'): void {

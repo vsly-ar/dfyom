@@ -267,6 +267,7 @@ export function toMachiningProgram(
     units,
     spindleControl: machine.spindle.control,
     clearanceZ,
+    toolChangeAt: machine.toolChangeAt(),
     blocks,
   })
 }
@@ -551,6 +552,24 @@ export function machineChecks(
         params: { axis, min: from, max: to, travel },
       })
   })
+  // DF169: the tool-change position never lower than the clearance at this work zero (G53)
+  const lift = p.toolChangeAt?.z
+  const zeroZ = input.workZero?.[2]
+  let firstTool = true
+  const pausing = p.blocks.some((b) => {
+    if (b.kind !== 'toolChange') return false
+    const pauses = toolChangePauses(b, firstTool, firstToolLoaded)
+    firstTool = false
+    return pauses
+  })
+  if (pausing && lift !== undefined && zeroZ !== undefined && lift < zeroZ + p.clearanceZ - EPS)
+    warn({
+      field: 'machine',
+      rule: 'toolChangeLow',
+      message:
+        'the tool-change height is below the clearance height at this work zero: tool changes would move down; raise it in Machine settings',
+      params: { axis: 'z', toolChangeZ: lift, clearanceZ: zeroZ + p.clearanceZ },
+    })
   out.push(...zHeadroomChecks(input, p, machine))
   return out
 }

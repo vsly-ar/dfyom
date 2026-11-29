@@ -443,6 +443,25 @@ describe('Run mode', () => {
     )
   })
 
+  it('DF169: Machine settings › Tool change sets the tool-change Z (machine) and saves it', async () => {
+    const t = await renderRun({ plate: '10' })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    expect(inspector.getByText('Tool change')).toBeInTheDocument()
+    const group = inspector
+    const z = group.getByRole('combobox', { name: 'Tool-change Z (machine)' })
+    expect(z).toHaveValue('')
+    expect(group.getByRole('combobox', { name: 'Tool-change X (machine)' })).toBeInTheDocument()
+    expect(group.getByRole('combobox', { name: 'Tool-change Y (machine)' })).toBeInTheDocument()
+    await t.user.type(z, '-5{Enter}')
+    await t.user.click(inspector.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(t.callsOf('library.machine.update')).toHaveLength(1))
+    const update = t.callsOf('library.machine.update')[0] as { values: { toolChange?: object } }
+    expect(update.values.toolChange).toEqual({ z: '-5' })
+    await expectNoAxeViolations()
+  })
+
   it('v0.5 RV2: Machine settings edits the library machine (Save, Revert) and shows the controller $$', async () => {
     const t = await renderRun({ plate: '10' })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
@@ -626,7 +645,7 @@ describe('Run mode', () => {
     ).toBeInTheDocument()
     const leadIn = within(preflight.getByRole('region', { name: 'Lead-in' }))
     expect(leadIn.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Spindle and coolant off, then straight up to the machine top.',
+      'Spindle and coolant off, then straight up to the tool-change height.',
       'Waits at tool 1 (the tool-change dialog).',
       'Spindle on at 18,000 rpm, then waits 3 s for it to spin up.',
       'Rapid to X 10 Y 10 mm at the top.',
@@ -807,6 +826,45 @@ describe('Run mode', () => {
     await waitFor(() =>
       expect(within(dialog).queryByRole('button', { name: 'Move to touch-off spot' })).toBeNull(),
     )
+  })
+
+  // docs/architecture/grbl.md#tool-change-position-hardening-df166
+  it('tool change raised to the tool-change height says so; a stock-top spot moves back over it', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const dialogOf = async () => screen.findByRole('dialog', { name: 'Tool change 2' })
+    // an external file: not raised by the program
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    expect(
+      within(await dialogOf()).getByText(/^Raise the spindle clear of the part \(jog Z\+\)\./),
+    ).toBeInTheDocument()
+    // DFYOM's program: G53 to the tool-change position, away from the stock-top spot
+    t.machine.push({
+      state: 'Idle',
+      workZero: [-400, -300, -60],
+      mpos: [-700, -50, -1],
+      ...t.machine.job('toolChange', {
+        toolChange: { n: 2, name: 'Drill 6', spot: 'X50 Y30', at: [50, 30], raisedTo: -1 },
+      }),
+    })
+    const dialog = await dialogOf()
+    expect(
+      await within(dialog).findByText(
+        'The spindle is raised to the tool-change height (machine Z -1.000 mm). Change it in Machine settings › Tool change.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Touch off the new tool on the stock top at X50 Y30 and set Z zero.',
+      ),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Move to the touch-off spot?' })
+    expect(within(confirm).getByText(/moves to X50 Y30 over the stock top\./)).toBeInTheDocument()
   })
 
   // docs/modes/tool-holder.md#run-mode (DF132 H3)
@@ -1498,7 +1556,41 @@ describe('Run mode', () => {
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(confirm).getByText(/clip on the bit/)).toBeInTheDocument()
     expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    // DF168: Probe waits for a touch since the dialog opened (the check above does not count)
+    const probe = within(confirm).getByRole('button', { name: 'Probe' })
+    const touchGroup = within(within(confirm).getByRole('group', { name: 'Probe touch' }))
+    expect(probe).toBeDisabled()
+    expect(
+      touchGroup.getByText('Touch the plate to the bit: Probe waits until it sees the touch.'),
+    ).toBeInTheDocument()
+    expect(touchGroup.getByRole('button', { name: 'Touch probe' })).toBeInTheDocument()
     await expectNoAxeViolations()
+    t.machine.push({ pins: 'P' })
+    expect(
+      touchGroup.getByText('Touching: now let go and put the plate under the bit.'),
+    ).toBeInTheDocument()
+    expect(probe).toBeDisabled()
+    t.machine.push({ pins: '' })
+    expect(touchGroup.getByText('Touch seen: the probe works.')).toBeInTheDocument()
+    expect(probe).toBeEnabled()
+    await t.user.click(probe)
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+    // the next Probe Z asks for a new touch
+    await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    const again = screen.getByRole('alertdialog', { name: 'Probe Z?' })
+    expect(within(again).getByRole('button', { name: 'Probe' })).toBeDisabled()
+  })
+
+  // DF168: docs/modes/run-probing.md#a-touch-before-each-probe-z-df168
+  it('an advanced user gets the Probe Z dialog too: Probe waits for the touch', async () => {
+    const t = await renderRun({ plate: '10', settings: () => ({ advancedUser: true }) })
+    await connectAndHome(t)
+    touchProbe(t)
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
+    expect(within(confirm).getByRole('button', { name: 'Probe' })).toBeDisabled()
+    touchProbe(t)
     await t.user.click(within(confirm).getByRole('button', { name: 'Probe' }))
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })
@@ -1517,6 +1609,7 @@ describe('Run mode', () => {
         }),
     )
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    touchProbe(t) // DF168: a touch in every Probe Z dialog
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
         name: 'Probe',
@@ -1580,6 +1673,7 @@ describe('Run mode', () => {
     touchProbe(t)
     t.bridge.handle('job.wait', () => new Promise(() => {}))
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    touchProbe(t) // DF168: a touch in every Probe Z dialog
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
         name: 'Probe',
@@ -1613,6 +1707,7 @@ describe('Run mode', () => {
     expect(within(dialog).getByRole('group', { name: 'Probe input' })).toBeInTheDocument()
     touchProbe(t)
     await t.user.click(within(dialog).getByRole('button', { name: 'Probe Z' }))
+    touchProbe(t)
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
         name: 'Probe',
@@ -2012,6 +2107,7 @@ describe('Run mode without a project (DF80)', () => {
     expect(nav.getByText(/Touch plate 10(\.0+)? mm/)).toBeInTheDocument()
     touchProbe(t)
     await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    touchProbe(t)
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
         name: 'Probe',

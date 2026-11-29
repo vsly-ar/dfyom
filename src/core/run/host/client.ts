@@ -264,6 +264,12 @@ export class MachineClient implements MachineService {
     | undefined
   /** DF129 RC4: the last position and G54 seen before a loss (the virtual machine's power-up). */
   private lastSeen: { mpos: Vec3; workZero: Vec3 } | undefined
+  /**
+   * Hardening DF167: the virtual machine's G54 per machine key when its connection ended, as GRBL's
+   * EEPROM keeps it over a power cycle: the next plain virtual connect of that machine powers up
+   * with it (docs/modes/run.md#work-zero-across-sessions-df167).
+   */
+  private readonly virtualG54 = new Map<string, Vec3>()
   /** DF129, Q173: the simulated cable is back at this time (`reconnectTimers`' clock). */
   private simulatedUntil: number | undefined
   /**
@@ -780,10 +786,19 @@ export class MachineClient implements MachineService {
     const ready = await host.ready
     if (ready.isErr()) return this.connectFailed(ready.unwrapErr())
     const scatter = this.opts.virtualHomingScatter
-    const sent: ConnectTarget =
+    const withScatter: ConnectTarget =
       target.kind === 'virtual' && scatter !== undefined && target.homingScatter === undefined
         ? { ...target, homingScatter: { x: scatter, y: scatter, z: scatter } }
         : target
+    // DF167: a virtual machine keeps its G54 over connections, as GRBL's EEPROM does
+    const kept = target.kind === 'virtual' ? this.virtualG54.get(machineKey) : undefined
+    const sent: ConnectTarget =
+      withScatter.kind === 'virtual' &&
+      kept !== undefined &&
+      withScatter.workZero === undefined &&
+      withScatter.prepare === undefined
+        ? { ...withScatter, workZero: kept }
+        : withScatter
     const r = await this.request({ type: 'connect', requestId: '', target: sent })
     const info = r.andThen((v) => parseWith(ControllerInfoSchema, v, `${WHERE}.connect`))
     if (info.isErr()) return this.connectFailed(info.unwrapErr())
@@ -857,6 +872,8 @@ export class MachineClient implements MachineService {
     if (this.job !== undefined)
       return fail('run.busy', `job ${this.job.jobId} is running`, { where: `${WHERE}.disconnect` })
     host.expectExit = true
+    if (this.conn.target === 'virtual' && this.hostStatus !== undefined)
+      this.virtualG54.set(this.conn.machineKey, [...this.hostStatus.workZero] as unknown as Vec3)
     const sent = await this.request({ type: 'disconnect', requestId: '' })
     // the host may exit before its reply is read: gone is disconnected too
     const r = sent.isErr() && sent.unwrapErr().code === 'machine.connection' ? Ok(undefined) : sent

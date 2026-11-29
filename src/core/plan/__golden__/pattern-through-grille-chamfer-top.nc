@@ -1165,6 +1165,7 @@ G0 Z10
 (Tool change to T2: spindle off, retract)
 M5
 X36 Y5
+G53 G0 Z-1
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: V-bit 90 deg, 6 mm chamfer, min stickout 5.5 mm)
 M0 ;Stop spindle, install T2 V-bit 90 deg, 6 mm chamfer, then zero Z

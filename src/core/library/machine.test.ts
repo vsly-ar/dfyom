@@ -184,6 +184,30 @@ describe('Machine', () => {
     ])
   })
 
+  it('round-trips the tool-change position (DF169); toolChangeAt defaults to the top of Z', () => {
+    // unset: the top of the Z travel (−pull-off, 1 mm unset), no X Y
+    expect(expectOk(load(machineValues())).toolChangeAt()).toEqual({ z: -1 })
+    expect(expectOk(load({ ...machineValues(), pullOff: len('3') })).toolChangeAt()).toEqual({
+      z: -3,
+    })
+    // a marked work area top lower than that, less its margin
+    const area = { ...machineValues(), workArea: { z: { max: len('-10') } } }
+    expect(expectOk(load(area)).toolChangeAt()).toEqual({ z: -12 })
+    const full = {
+      ...machineValues(),
+      toolChange: { z: len('-5'), x: len('-400'), y: len('-790') },
+    }
+    const m = expectOk(load(full))
+    expect(m.toDTO()).toEqual(full)
+    expect(m.toolChangeAt()).toEqual({ z: -5, xy: [-400, -790] })
+    expect(expectOk(load({ ...machineValues(), toolChange: {} })).toolChangeAt()).toEqual({ z: -1 })
+    expect(issues({ ...machineValues(), toolChange: { z: len('2'), x: len('-900') } })).toEqual([
+      ['toolChange.x', 'machineCoordinate'],
+      ['toolChange.z', 'machineCoordinate'],
+      ['toolChange.y', 'bothXY'],
+    ])
+  })
+
   describe('holder (tool-holder.md#model, DF132 H1)', () => {
     const er11 = {
       preset: 'er11' as const,

@@ -23,6 +23,7 @@ G0 Z0.3937
 (op-chamfer2)
 (Tool change to T2: spindle off, retract)
 M5
+G53 G0 Z-0.0394
 (DFYOM TOOL CHANGE 2: 12.7 mm chamfer mill, 0.5 in chamfer)
 M0 ;Install T2 12.7 mm chamfer mill, 0.5 in chamfer, then zero Z
 G90 G94 G17 G20

@@ -10,6 +10,7 @@ import {
   PROBE_KINDS,
   RIGIDITY_PRESETS,
   type ProbeDTO,
+  type ToolChangeDTO,
 } from '../../../core/library/machine.dto'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../core/quantity/units'
@@ -58,6 +59,10 @@ export const MACHINE_FIELDS: readonly string[] = [
   'spoilboardThickness',
   'probePlateSize',
   'probePlateThickness',
+  'toolChange',
+  'toolChange.z',
+  'toolChange.x',
+  'toolChange.y',
   'probe',
   'probe.kind',
   'probe.wallOffsetX',
@@ -471,6 +476,52 @@ export function MachineFields({
     </InspectorGroup>
   )
 
+  // DF169: where tool changes wait, machine coordinates (G53); an emptied group is unset
+  const toolChange = (patch: Partial<ToolChangeDTO>) => {
+    const next = { ...values.toolChange, ...patch }
+    const kept = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined))
+    set({ toolChange: Object.keys(kept).length === 0 ? undefined : (kept as ToolChangeDTO) })
+  }
+  const toolChangeGroup = (
+    <InspectorGroup title={m.toolChange} {...sub}>
+      {q(
+        'toolChange.z',
+        'depth',
+        m.toolChangeZ,
+        'length',
+        values.toolChange?.z,
+        'clearance',
+        (z) => toolChange({ z }),
+        { optional: true, info: m.toolChangeZNote },
+      )}
+      {q(
+        'toolChange.x',
+        'xy',
+        m.toolChangeX,
+        'length',
+        values.toolChange?.x,
+        'positionX',
+        (x) => toolChange({ x }),
+        { optional: true, info: m.toolChangeXNote },
+      )}
+      {q(
+        'toolChange.y',
+        'xy',
+        m.toolChangeY,
+        'length',
+        values.toolChange?.y,
+        'positionY',
+        (y) => toolChange({ y }),
+        { optional: true },
+      )}
+      {messages('toolChange').map((e) => (
+        <p key={e.id} role="alert" className={styles['groupError']}>
+          {e.text}
+        </p>
+      ))}
+    </InspectorGroup>
+  )
+
   // v0.5 RV2: the Run inspector's "Machine settings": what Run uses, no name, no tabs
   // (docs/conventions/ui.md#run-settings-v05-rv2)
   if (variant === 'run')
@@ -501,6 +552,7 @@ export function MachineFields({
         </InspectorGroup>
         {travel}
         {homing}
+        {toolChangeGroup}
         {maxFeed}
         {spindleGroup}
       </>
@@ -529,6 +581,7 @@ export function MachineFields({
       {zHeight}
       <InspectorGroup title={m.probe}>{probeSettings}</InspectorGroup>
       {homing}
+      {toolChangeGroup}
       <InspectorGroup title={g.controller}>
         <FixedField label={m.controller} value={m.controllerValue} />
         <FixedField label={m.toolChanger} value={m.toolChangerValue} />

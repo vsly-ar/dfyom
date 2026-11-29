@@ -70,6 +70,7 @@ Z10
 (Tool change to T2: spindle off, retract)
 M5
 X50 Y30
+G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X50 Y30: set Z0 on that surface)
 (Stop the spindle)
@@ -110,6 +111,7 @@ Z10.5
 (Tool change to T3: spindle off, retract)
 M5
 X50 Y30
+G53 G0 Z-1
 (Z0 for tool 3: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X50 Y30: set Z0 on that surface)
 (Stop the spindle)
@@ -206,6 +208,7 @@ G0 Z10.5
 (Tool change to T4: spindle off, retract)
 M5
 X50 Y30
+G53 G0 Z-1
 (Z0 for tool 4: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X50 Y30: set Z0 on that surface)
 (Stop the spindle)
@@ -724,6 +727,7 @@ Z10.5
 (Tool change to T1: spindle off, retract)
 M5
 X17 Y30
+G53 G0 Z-1
 (Z0 for tool 1: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X17 Y30: set Z0 on that surface)
 (Stop the spindle)

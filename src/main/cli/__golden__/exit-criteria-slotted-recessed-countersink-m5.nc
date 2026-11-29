@@ -231,6 +231,7 @@ Z10
 (Tool change to T2: spindle off, retract)
 M5
 X9 Y9
+G53 G0 Z-1
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Chamfer 90 x 12, 12 mm chamfer)
 M0 ;Stop spindle, install T2 Chamfer 90 x 12, 12 mm, then zero Z

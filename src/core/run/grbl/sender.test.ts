@@ -299,6 +299,42 @@ describe('tool changes and pauses', () => {
     expect(expectOk(await drive(r.clock, p))).toMatchObject({ toolChanges: 1 })
   })
 
+  // DF169: the lift to the tool-change position (docs/architecture/grbl.md#tool-change-position-hardening-df166)
+  it('a tool change raised by G53 says where to; a stock-top spot without a surface', async () => {
+    const r = await connected(machine())
+    const p = start(r, [
+      ...head,
+      'M5',
+      'G0 Z5',
+      'X50 Y30',
+      'G53 G0 Z-1.5',
+      'G53 G0 X-40 Y-30',
+      '(Touch off Z here, X50 Y30: set Z0 on the stock top)',
+      '(Collet nut must clear Toe clamp 1, holder ER11)',
+      '(Stop the spindle)',
+      marker,
+      'M0 ;Stop spindle, install T2 3 mm flat, 3 mm flat, then zero Z',
+      ...tail,
+    ])
+    expect(await until(r.clock, () => r.sender.phase === 'toolChange')).toBe(true)
+    expect(r.phases.at(-1)).toEqual({
+      phase: 'toolChange',
+      toolChange: {
+        n: 2,
+        name: '3 mm flat',
+        spot: 'X50 Y30',
+        at: [50, 30],
+        stickoutReason: 'Collet nut must clear Toe clamp 1, holder ER11',
+        raisedTo: -1.5,
+      },
+    })
+    // the wait happens there, in machine coordinates
+    expect(r.emu.status().mpos).toEqual([-40, -30, -1.5])
+    await drive(r.clock, r.sender.freshStatus())
+    expectOk(r.sender.continueProgram())
+    expect(expectOk(await drive(r.clock, p))).toMatchObject({ toolChanges: 1 })
+  })
+
   it('a plain pause shows the ; message on its M0 line before the comment line above', async () => {
     const r = await connected(machine())
     const p = start(r, ['G0 Z5', '(Other text)', 'M0 ;Set spindle to 10000 rpm', 'G0 X1', 'M30'])

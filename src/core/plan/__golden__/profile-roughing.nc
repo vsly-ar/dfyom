@@ -331,6 +331,7 @@ Z10
 (Tool change to T2: spindle off, retract)
 M5
 X40 Y25
+G53 G0 Z-1
 (Stop the spindle)
 (DFYOM TOOL CHANGE 2: Flat 3, 3 mm flat, min stickout 17.5 mm)
 M0 ;Stop spindle, install T2 Flat 3, 3 mm flat, then zero Z

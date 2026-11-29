@@ -26,6 +26,7 @@ Z10
 (Tool change to T2: spindle off, retract)
 M5
 X20 Y15
+G53 G0 Z-1
 (Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X20 Y15: set Z0 on that surface)
 (DFYOM TOOL CHANGE 2: 6 mm drill, 6 mm drill)
@@ -62,6 +63,7 @@ Z10.5
 (Tool change to T3: spindle off, retract)
 M5
 Y20
+G53 G0 Z-1
 (Z0 for tool 3: Facing 1 floor, 0.50 below the stock top)
 (Touch off Z here, X30 Y20: set Z0 on that surface)
 (DFYOM TOOL CHANGE 3: 6 mm flat end mill, 6 mm flat)

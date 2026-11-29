@@ -437,6 +437,15 @@ export const libraryMessages = {
     } satisfies Record<HomingCorner, string>,
     pullOff: 'Pull-off',
     pullOffNote: 'Optional ($27): unset = 1 mm.',
+    /** Hardening DF169: where tool changes wait (docs/architecture/grbl.md#tool-change-position-hardening-df166). */
+    toolChange: 'Tool change',
+    toolChangeZ: 'Tool-change Z (machine)',
+    toolChangeZNote:
+      'Machine Z (G53) the spindle rises to at every tool change, whatever the work zero: 0 is the Z switch, lower is negative. Unset = the top of the travel (minus the pull-off), room for the touch plate and a long tool. Never below the clearance height.',
+    toolChangeX: 'Tool-change X (machine)',
+    toolChangeXNote:
+      'Optional, with Y: machine X and Y (G53) to move to after rising, e.g. the front of the table. Unset = the spindle stays over the touch-off spot.',
+    toolChangeY: 'Tool-change Y (machine)',
     softLimits: 'Soft limits ($20)',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */

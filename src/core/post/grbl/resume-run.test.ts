@@ -67,7 +67,10 @@ async function run(machine: Machine, lines: readonly string[], first: ReZero): P
       continue
     }
     if (waits++ === 0 && first === 'probe') {
-      // the plate on the stock top (work Z0), the tool above it at the clearance height
+      // the plate on the stock top (work Z0); down from the tool-change height (DF169) to the
+      // clearance height above it first
+      expectOk(await drive(clock, sender.command('G0 Z10')))
+      expect(await until(clock, () => emu.status().state === 'Idle')).toBe(true)
       emu.setProbePlate(WORK_ZERO[2] + PLATE)
       expectOk(await drive(clock, sender.command('G21 G90 G38.2 Z-20 F200')))
       const prb = [...r.io.received].reverse().find((l) => l.startsWith('[PRB:'))
@@ -120,9 +123,11 @@ describe('section resume on the virtual machine (M5)', { timeout: 120_000 }, () 
   it('re-enters: spindle off, waits at the tool, modes, clearance, spindle, start point', () => {
     const e = exported(machine, 2)
     const at = e.lines.indexOf(labels[2]!)
-    expect(e.lines.slice(at, at + 9)).toEqual([
+    expect(e.lines.slice(at, at + 10)).toEqual([
       labels[2],
       'M5',
+      // DF169: up to the tool-change position (the top of the Z travel, machine coordinates)
+      'G53 G0 Z-1',
       expect.stringMatching(/^\(DFYOM TOOL CHANGE \d+: /),
       // DF63: the pause message names the tool
       expect.stringMatching(/^M0 ;Install T\d+ .*, then zero Z$/),
@@ -133,9 +138,9 @@ describe('section resume on the virtual machine (M5)', { timeout: 120_000 }, () 
       'G4 P3',
     ])
     // then X and Y of the operation's first point (Z stays at the clearance height)
-    expect(e.lines[at + 9]).toMatch(/^X-?[\d.]+ Y-?[\d.]+$/)
+    expect(e.lines[at + 10]).toMatch(/^X-?[\d.]+ Y-?[\d.]+$/)
     // the header lists only the tools from here on, with their numbers in the full program
-    const marker = e.lines[at + 2]!
+    const marker = e.lines[at + 3]!
     expect(full.lines).toContain(marker)
     expect(e.lines.filter((l) => labels.includes(l))).toEqual(labels.slice(2))
     expect(e.stats.toolChanges).toBeGreaterThan(0)

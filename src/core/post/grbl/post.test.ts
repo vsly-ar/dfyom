@@ -617,8 +617,9 @@ function expectIntendedMotion(p: MachiningProgram, lines: readonly string[]): vo
     last = key(b.to)
     from = b.to
   }
-  // Text: lines that move (forced clearance lines usually do not).
-  const got = reparse(lines).filter(
+  // Text: lines that move (forced clearance lines usually do not). DF169: the tool-change lift
+  // (G53, machine coordinates) is not toolpath motion; its own tests check it.
+  const got = reparse(lines.filter((l) => !l.startsWith('G53 '))).filter(
     (g) =>
       g.moves.length > 1 || // an arc's chords (full circles end where they start)
       (g.moves.length > 0 && !near(g.moves.at(-1)!.target, g.start, 1e-9)),
@@ -680,6 +681,12 @@ function expectDialect(lines: readonly string[], units: 'mm' | 'in'): void {
     const pause = /^M0 ;([^()?!~;]+)$/.exec(full)
     if (full.includes(';')) expect(pause, full).not.toBeNull()
     const l = pause ? 'M0' : full
+    // DF169: G53 only as the tool-change lift, a rapid in machine coordinates
+    const lift = /^G53 G0 (?:Z(\S+)|X(\S+) Y(\S+))$/.exec(l)
+    if (lift) {
+      for (const v of lift.slice(1)) if (v !== undefined) expect(v, l).toMatch(coord)
+      continue
+    }
     // a comment may name a tapered ball's radius (`R0.25`, DF124): GRBL strips comments
     const banned = /G8\d|G28|G30|G53|G92|G43|M6|M7|M8|M9|^N|%|;/
     expect(l).not.toMatch(l.startsWith('(') ? banned : new RegExp(`${banned.source}|R`))
@@ -714,6 +721,9 @@ async function streamed(lines: readonly string[], machine: Machine): Promise<voi
   for (;;) {
     expect(await until(r.clock, () => finished || waiting(), 3_600_000)).toBe(true)
     if (finished) break
+    // DF169: a tool change waits at the machine's tool-change height (G53, machine Z)
+    if (r.sender.phase === 'toolChange')
+      expect(emu.status().mpos[2]).toBeCloseTo(machine.toolChangeAt().z, 2) // inch rounding
     expectOk(r.sender.continueProgram())
   }
   expectOk(await drive(r.clock, run))
@@ -905,6 +915,45 @@ describe('postGrbl', () => {
       'M5',
       'M30',
     ])
+  })
+
+  it('tool change: up to the tool-change position in machine coordinates before the pause (DF169)', () => {
+    const blocks = [tool(1), spin(), rapid(1, 2, 10), feed(1, 2, -1), rapid(1, 2, 10), tool(2)]
+    const at = (over: Partial<MachiningProgram>) =>
+      body(expectOk(postGrblLines(program(blocks, over), OPTS)))
+    // Z only: after M5 and the retract, before the marker
+    expect(at({ toolChangeAt: { z: -2 } }).slice(6, 10)).toEqual([
+      '(Tool change to T2: spindle off, retract)',
+      'M5',
+      'G53 G0 Z-2',
+      '(DFYOM TOOL CHANGE 2: T2, 6 mm flat)',
+    ])
+    // with X Y, and in inch (machine coordinates in program units)
+    expect(at({ toolChangeAt: { z: -2, xy: [-400, -790] } }).slice(8, 11)).toEqual([
+      'G53 G0 Z-2',
+      'G53 G0 X-400 Y-790',
+      '(DFYOM TOOL CHANGE 2: T2, 6 mm flat)',
+    ])
+    expect(at({ units: 'in', toolChangeAt: { z: -25.4, xy: [-254, -127] } })).toContain(
+      'G53 G0 X-10 Y-5',
+    )
+    expect(at({ units: 'in', toolChangeAt: { z: -25.4 } })).toContain('G53 G0 Z-1')
+    // a stock-top touch-off spot (DF69) gets its line when the tool changes away from it
+    const top: ProgramZRef = { label: 'the top face', level: 0, at: [30, 20], top: true }
+    const spot = [...blocks.slice(0, -1), { ...tool(2), zRef: top } as Block]
+    const lines = body(
+      expectOk(postGrblLines(program(spot, { toolChangeAt: { z: -2, xy: [-400, -790] } }), OPTS)),
+    )
+    const k = lines.indexOf('G53 G0 Z-2')
+    expect(lines.slice(k - 1, k + 4)).toEqual([
+      'X30 Y20',
+      'G53 G0 Z-2',
+      'G53 G0 X-400 Y-790',
+      '(Touch off Z here, X30 Y20: set Z0 on the stock top)',
+      '(DFYOM TOOL CHANGE 2: T2, 6 mm flat)',
+    ])
+    // the first tool, loaded: no lift
+    expect(at({ toolChangeAt: { z: -2 } }).filter((l) => l.startsWith('G53'))).toHaveLength(1)
   })
 
   it('a tapered ball end mill: type word "tapered ball", the ball radius and angle per side (DF124)', () => {

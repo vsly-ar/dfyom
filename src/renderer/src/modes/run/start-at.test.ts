@@ -55,7 +55,7 @@ describe('Start at (DF129 RC3)', () => {
     const { steps, unit } = leadInSteps(r.leadIn)
     expect(unit).toBe('mm')
     expect(steps.map((s) => stepText(s, unit))).toEqual([
-      'Spindle and coolant off, then straight up to the machine top.',
+      'Spindle and coolant off, then straight up to the tool-change height.',
       'Waits at tool 1 (the tool-change dialog).',
       'Spindle on at 18,000 rpm, then waits 3 s for it to spin up.',
       'Rapid to X 10 Y 10 mm at the top.',

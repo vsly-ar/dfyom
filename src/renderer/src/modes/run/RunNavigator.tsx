@@ -13,7 +13,8 @@
 // docs/modes/run-machine.md#ports-and-the-port-picker, docs/modes/run.md#3-confirmations-before-motion;
 // continuous jog and the alarm panel: docs/modes/run-machine.md#machine-readiness-m3
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ProjectDoc } from '../../../../core/project/document'
+import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
+import type { RunStatus } from '../../../../core/run/service'
 import type { TimeScale } from '../../../../core/run/clock'
 import { runMessages } from '../../messages/run'
 import { useSettings } from '../../shell/ShellContext'
@@ -36,6 +37,7 @@ import {
   actionText,
   activeJob,
   formatLength,
+  goToGate,
   goToOpenGate,
   isConnected,
   isResetAlarm,
@@ -475,6 +477,14 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </StatusChip>
           ) : null}
         </div>
+        {/* DF167: the controller's stored work zero, and the way back to it after homing */}
+        {connected ? (
+          <StoredWorkZero
+            status={status}
+            units={units}
+            onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
+          />
+        ) : null}
         {/* v0.5 RV7: the work area, marked after homing (run.md#work-area-rv7) */}
         {connected ? (
           <div className={styles['buttons']}>
@@ -646,6 +656,62 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         />
       ) : null}
     </div>
+  )
+}
+
+/**
+ * Hardening DF167: the work zero GRBL keeps in its EEPROM (G54, read on connect; DFYOM never writes
+ * it on connect or homing). Before homing: its value, "valid after homing", and once unlocked a
+ * warning that a work zero set now does not survive homing; after homing: "Go to work zero" (X Y
+ * through the Go to dialog, the safe height first). Doc: docs/modes/run.md#work-zero-across-sessions-df167
+ */
+function StoredWorkZero({
+  status,
+  units,
+  onGoTo,
+}: {
+  status: RunStatus
+  units: UnitSystem
+  onGoTo: () => void
+}): React.JSX.Element | null {
+  const whyId = useId()
+  const set = status.workZero.some((v) => v !== 0)
+  const unit = runMessages.dro.units[units]
+  const [x, y, z] = status.workZero.map((v) => formatLength(v, units))
+  if (!status.homed) {
+    const unlocked = !status.state.startsWith('Alarm')
+    return (
+      <>
+        {set ? (
+          <p className={styles['hint']} data-stored-work-zero="">
+            {m.storedWorkZero(x!, y!, z!, unit)}
+          </p>
+        ) : null}
+        {unlocked ? (
+          <p className={styles['hint']} data-tone="warning">
+            {m.unhomedWorkZero}
+          </p>
+        ) : null}
+      </>
+    )
+  }
+  if (!set) return null
+  const gate = goToGate(status)
+  return (
+    <>
+      <div className={styles['buttons']}>
+        <Button
+          icon={<Icon name="work-zero" />}
+          disabled={gate !== null}
+          {...(gate === null ? {} : { 'aria-describedby': whyId })}
+          onClick={onGoTo}
+        >
+          {m.goToWorkZero}
+        </Button>
+      </div>
+      <p className={styles['hint']}>{m.goToWorkZeroHint(x!, y!, unit)}</p>
+      <Why id={whyId} reason={gate} />
+    </>
   )
 }
 

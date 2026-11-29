@@ -185,11 +185,11 @@ function GoToOpen({
   // DF140: "→0" fills the axis's work zero; the exact point counts until a field is edited (the
   // texts are rounded to the display precision, which must not turn "Z only" into an X/Y move)
   const [zero] = useState<{ target: Vec3; texts: Texts } | undefined>(() => {
-    if (request.zero !== true) return undefined
+    if (request.zero === undefined) return undefined
     const target = goToZeroTarget({
       wpos: positionIn(status, 'work'),
       wco,
-      axis: request.axis,
+      axis: request.zero === 'xy' ? 'xy' : request.axis,
       safeZ,
     })
     return { target, texts: textsOf(target, units) }
@@ -324,7 +324,7 @@ function GoToOpen({
   }
 
   // DF140: "→0" goes at once when Go may (once, on opening); else the dialog shows why
-  const autoGo = useRef(request.zero === true)
+  const autoGo = useRef(request.zero !== undefined)
   useEffect(() => {
     if (!autoGo.current) return
     autoGo.current = false

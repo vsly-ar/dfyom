@@ -472,6 +472,19 @@ describe('run commands', { timeout: 60_000 }, () => {
     }
     expect(zero.workZero).toEqual([-50, -21, -11])
     expect(t.status().wpos).toEqual([0, 0, 0])
+    // DF167: the virtual machine keeps G54 over a disconnect, as GRBL's EEPROM does; homing
+    // neither writes nor clears it (docs/modes/run.md#work-zero-across-sessions-df167)
+    expectOk(await t.run('run.connection.close', {}))
+    expectOk(
+      await t.run('run.connection.open', {
+        target: 'virtual',
+        machineId: t.s.machineId,
+        timeScale: 'max',
+      }),
+    )
+    expect(t.status()).toMatchObject({ homed: false, workZero: [-50, -21, -11] })
+    expectOk(await (await t.job('run.machine.home', {})).result)
+    expect(t.status()).toMatchObject({ homed: true, workZero: [-50, -21, -11] })
   })
 
   it('an agent probes Z on the virtual machine and sets overrides (M4, M6)', async () => {
@@ -765,7 +778,10 @@ describe('run commands', { timeout: 60_000 }, () => {
       findings: { rule: string }[]
     }
     expect(checked.findings.length).toBeGreaterThan(0)
-    expect(checked.findings.every((f) => f.rule === 'softLimit')).toBe(true)
+    // DF169: and the tool change would move down there (its height is below that clearance)
+    expect(
+      checked.findings.every((f) => f.rule === 'softLimit' || f.rule === 'toolChangeLow'),
+    ).toBe(true)
     r = await t.job('run.job.start', { planId: t.planId })
     const e = expectErrCode(await r.result, 'run.softLimit')
     expect((e.toJSON().frames[0]?.data as { findings: unknown[] }).findings.length).toBeGreaterThan(

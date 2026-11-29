@@ -441,22 +441,28 @@ export function SoftLimitResult({
     <ul className={styles['findings']}>
       {check.findings.map((f, i) => (
         <li key={i}>
-          {f.rule === 'workArea'
-            ? m.softLimitsArea(
-                String(f.params['axis'] ?? '').toUpperCase(),
-                len(f.params['min']),
-                len(f.params['max']),
-                len(f.params['areaMin']),
-                len(f.params['areaMax']),
+          {f.rule === 'toolChangeLow'
+            ? m.toolChangeLow(
+                len(f.params['toolChangeZ']),
+                len(f.params['clearanceZ']),
                 runMessages.dro.units[units],
               )
-            : m.softLimitsAxis(
-                String(f.params['axis'] ?? '').toUpperCase(),
-                len(f.params['min']),
-                len(f.params['max']),
-                len(f.params['travel']),
-                runMessages.dro.units[units],
-              )}
+            : f.rule === 'workArea'
+              ? m.softLimitsArea(
+                  String(f.params['axis'] ?? '').toUpperCase(),
+                  len(f.params['min']),
+                  len(f.params['max']),
+                  len(f.params['areaMin']),
+                  len(f.params['areaMax']),
+                  runMessages.dro.units[units],
+                )
+              : m.softLimitsAxis(
+                  String(f.params['axis'] ?? '').toUpperCase(),
+                  len(f.params['min']),
+                  len(f.params['max']),
+                  len(f.params['travel']),
+                  runMessages.dro.units[units],
+                )}
         </li>
       ))}
     </ul>
@@ -529,9 +535,18 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           </div>
         )}
         <ol className={styles['steps']}>
-          {m.steps(tc.name, tc.surface, tc.spot).map((s) => (
-            <li key={s}>{s}</li>
-          ))}
+          {m
+            .steps(
+              tc.name,
+              tc.surface,
+              tc.spot,
+              tc.raisedTo === undefined
+                ? undefined
+                : `${formatLength(tc.raisedTo, units)} ${runMessages.dro.units[units]}`,
+            )
+            .map((s) => (
+              <li key={s}>{s}</li>
+            ))}
         </ol>
         <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
         <ToolChangeGuardLine units={units} />

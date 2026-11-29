@@ -40,6 +40,22 @@ export function useProbeCheck(doc: ProjectDoc | undefined): boolean {
   return probeChecked(check, kind)
 }
 
+/** "Touch probe" on the virtual machine: its probe input closed for `VIRTUAL_TOUCH_MS`. */
+export function useVirtualTouch(): () => void {
+  const { bridge } = useShell()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return () => {
+    clearTimeout(timer.current)
+    void bridge.run.simulateInput('probe', true).then(() => {
+      timer.current = setTimeout(
+        () => void bridge.run.simulateInput('probe', false),
+        VIRTUAL_TOUCH_MS,
+      )
+    })
+  }
+}
+
 /**
  * The live probe input, prominent until the check passed: a chip (Open / Touching), the prompt or
  * what it reads now, announced politely; "Touch probe" on the virtual machine. Nothing when not
@@ -53,25 +69,14 @@ export function ProbeInput({
   /** id of the prompt, for the probe buttons' `aria-describedby` while they wait. */
   id?: string
 }): React.JSX.Element | null {
-  const { bridge } = useShell()
   const status = useRun((s) => s.status)
   const ok = useProbeCheck(doc)
   const own = useId()
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const touch = useVirtualTouch()
   if (!isConnected(status)) return null
   const touching = probeTouching(status)
   const line = ok ? (touching ? m.waits : m.ok) : touching ? m.release : m.prompt
   const virtual = status.connection.target === 'virtual'
-  const touch = () => {
-    clearTimeout(timer.current)
-    void bridge.run.simulateInput('probe', true).then(() => {
-      timer.current = setTimeout(
-        () => void bridge.run.simulateInput('probe', false),
-        VIRTUAL_TOUCH_MS,
-      )
-    })
-  }
   return (
     <div
       className={styles['notice']}

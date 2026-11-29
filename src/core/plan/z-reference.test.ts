@@ -274,9 +274,11 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
     const lines = text.split('\n')
     const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2'))
     // the fixture machine has a manual spindle: the stop comment stays next to the marker
-    expect(lines.slice(marker - 5, marker + 6)).toEqual([
+    expect(lines.slice(marker - 6, marker + 6)).toEqual([
       'M5',
       'X50 Y30',
+      // DF169: up to the machine's tool-change height after the spot (docs/architecture/grbl.md)
+      'G53 G0 Z-1',
       '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
       '(Touch off Z here, X50 Y30: set Z0 on that surface)',
       '(Stop the spindle)',
@@ -298,9 +300,10 @@ describe('export (docs/modes/z-reference.md#exported-gcode)', () => {
     expect(text).not.toContain('Touch off Z here')
     const lines = text.split('\n')
     const marker = lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2'))
-    expect(lines.slice(marker - 3, marker + 1)).toEqual([
+    expect(lines.slice(marker - 4, marker + 1)).toEqual([
       'M5',
       'X21 Y21',
+      'G53 G0 Z-1',
       '(Stop the spindle)',
       expect.stringMatching(/^\(DFYOM TOOL CHANGE 2: /),
     ])
