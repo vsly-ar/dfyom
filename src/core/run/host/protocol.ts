@@ -262,8 +262,18 @@ export const RAPID_OVERRIDES = ['100', '50', '25'] as const
 export type OverrideStep = (typeof OVERRIDE_STEPS)[number]
 export type RapidOverride = (typeof RAPID_OVERRIDES)[number]
 
-/** Probe defaults (docs/modes/run-machine.md#probing-and-re-zero-m4), mm and mm/min. */
-export const PROBE_DEFAULTS = { maxTravel: 25, feed: 50, retract: 2 } as const
+/**
+ * Probe Z defaults (docs/modes/run-machine.md#probing-and-re-zero-m4), mm and mm/min. Two stages
+ * (DF170): the seek at `feed` down to the bottom of the Z travel while homed (else `maxTravel`),
+ * back off `backOff`, the slow probe at `slowFeed` (docs/modes/run-probing.md#probe-z-from-any-height-df170).
+ */
+export const PROBE_DEFAULTS = {
+  maxTravel: 25,
+  feed: 150,
+  slowFeed: 25,
+  backOff: 2,
+  retract: 2,
+} as const
 
 /** DF134: the virtual machine's inputs that can be simulated (limit switches, the safety door). */
 export const SIMULATED_INPUTS = ['x', 'y', 'z', 'door', 'probe'] as const
@@ -372,12 +382,17 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('feedHold') }),
   /** Cycle start (`~`) after `feedHold`. */
   z.object({ kind: z.literal('cycleStart') }),
-  /** Z touch plate (M4): G38.2 down, G54 Z at the contact minus the plate, retract. */
+  /**
+   * Z touch plate (M4): G38.2 down (seek, then slow, DF170), G54 Z at the contact minus the
+   * plate, retract. `maxTravel` absent: down to the bottom of the Z travel while homed, else
+   * `PROBE_DEFAULTS.maxTravel`; `slowFeed` absent: `PROBE_DEFAULTS.slowFeed`.
+   */
   z.object({
     kind: z.literal('probeZ'),
     plateThickness: z.number().positive().max(100),
-    maxTravel: z.number().positive().max(1000),
+    maxTravel: z.number().positive().max(1000).optional(),
     feed: z.number().positive().max(10_000),
+    slowFeed: z.number().positive().max(10_000).optional(),
     retract: z.number().min(0).max(100),
   }),
   /**
