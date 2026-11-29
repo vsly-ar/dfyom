@@ -199,10 +199,11 @@ describe('heatsink presets H2 exit', () => {
       const machine = loadPlan(s.d.doc, planId, 'test').unwrap().machine.unwrap()
       const run = await streamProgram(e.lines, machine)
       expect(run.lines).toBe(e.lines.length)
-      // the plan's time (recorded in pattern-presets.md § Implementation (H2)): ≈ 264 min, 79 m of
-      // cut; 453 min and 100 m before DF136's low entries (every helix fed down from the retract plane)
-      expect(tp.stats.estimatedSeconds / 60).toBeGreaterThan(240)
-      expect(tp.stats.estimatedSeconds / 60).toBeLessThan(290)
+      // the plan's time (recorded in pattern-presets.md § Implementation (H2)): ≈ 308 min, 79 m of
+      // cut; 453 min and 100 m before DF136's low entries (every helix fed down from the retract
+      // plane), 264 min before DF166 (the entry helixes now feed 0.44 × at the centre, F13)
+      expect(tp.stats.estimatedSeconds / 60).toBeGreaterThan(285)
+      expect(tp.stats.estimatedSeconds / 60).toBeLessThan(330)
       expect(tp.stats.cutLength).toBeGreaterThan(75_000)
       expect(tp.stats.cutLength).toBeLessThan(84_000)
 

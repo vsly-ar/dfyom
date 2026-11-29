@@ -20,6 +20,7 @@ import {
 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { Err, Ok, type AppResult } from '../../shared/result'
+import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import type { GeneratorInput, PocketStrategy, Toolpath, ToolpathTool } from './model'
@@ -279,6 +280,14 @@ export function generateRegionPocket(
   const retract = op.onZ + heights.retractHeight
   const tan = Math.tan((st.rampAngle * Math.PI) / 180)
   const feed = cutting.feedRate
+  // DF166: the entry helix bores a hole of 2·helixRadius + D; its centre feed keeps the planned
+  // chip at that wall (F13)
+  const helixFeed = insideArcFeed(
+    feed,
+    cutting.plungeRate,
+    2 * helixRadius + tool.diameter,
+    tool.diameter,
+  )
   const b = new MoveBuilder()
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const xy = (): Vec2 | undefined => {
@@ -380,8 +389,8 @@ export function generateRegionPocket(
       const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * helixRadius * tan) - 1e-9))
       approach(start)
       b.line(at(start, top), cutting.plungeRate)
-      for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, feed)
-      for (const s of flat([circle], z)) b.seg(s, feed) // flatten the helix floor
+      for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, helixFeed)
+      for (const s of flat([circle], z)) b.seg(s, helixFeed) // flatten the helix floor
       const p = ringClosest(all[loop]!, from)!
       const ring = ringFrom(all[loop]!, p.index, p.u)
       b.line(at(ringStart(ring), z), feed)

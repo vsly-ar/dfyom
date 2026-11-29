@@ -3,6 +3,7 @@
  * Doc: docs/modes/plan-v0.1.md#drilling and #toolpath-generators-task-210
  */
 import { EPSILON, type Vec2, type Vec3 } from '../geometry/model'
+import { insideArcFeed } from '../feeds-speeds/formulas'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutTop, levels, toolpath } from './common'
@@ -24,6 +25,31 @@ export const HELIX_MIN_RADIUS = 0.1
  * Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210
  */
 export const HELIX_PLUNGE_FRACTION = 0.25
+
+/**
+ * The most a boring helix descends per turn (mm): min(`helixPitch`, 2πρ·tan(`rampAngle`)), or
+ * `helixPitch` for a DF159 orbit (ρ < R/4) and a plunge (ρ < `HELIX_MIN_RADIUS`). The feeds' F6/F7
+ * use it as the helix's `ap` (DF166 R2). Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210
+ */
+export function helixDescent(
+  hole: number,
+  tool: number,
+  helixPitch: number,
+  rampAngle: number,
+): number {
+  if (helixPlunges(hole, tool)) return helixPitch
+  const radius = (hole - tool) / 2
+  return Math.min(helixPitch, 2 * Math.PI * radius * Math.tan((rampAngle * Math.PI) / 180))
+}
+
+/**
+ * Whether boring a hole of Ø `hole` with an end mill of Ø `tool` plunges: a DF159 orbit (ρ < R/4,
+ * the end face cuts, held by the plunge rate) or a straight plunge (ρ < `HELIX_MIN_RADIUS`).
+ */
+export function helixPlunges(hole: number, tool: number): boolean {
+  const radius = (hole - tool) / 2
+  return radius < HELIX_MIN_RADIUS || radius < (HELIX_PLUNGE_FRACTION * tool) / 2
+}
 
 /** Length of a drill's conical tip: radius / tan(SIG / 2). */
 export function tipLength(diameter: number, pointAngle: number): number {
@@ -169,8 +195,8 @@ export function generateDrilling(
   }
 
   // Helical boring: helix of radius ρ down to `full`, a full circle there, back to the center.
-  // Each turn descends at most helixPitch and at most at rampAngle; the feed is capped so the
-  // descent is never faster than the plunge rate. Below HELIX_PLUNGE_FRACTION × R the ramp angle
+  // Each turn descends at most helixPitch and at most at rampAngle; the circles feed at the
+  // inside-arc feed (F13, DF166), capped so the descent is never faster than the plunge rate. Below HELIX_PLUNGE_FRACTION × R the ramp angle
   // no longer applies (DF159: the turn is a plunge with an orbit), only helixPitch and the plunge
   // rate. Below HELIX_MIN_RADIUS plunge straight down instead, in steps of helixPitch.
   const radius = (op.diameter - tool.diameter) / 2
@@ -183,6 +209,8 @@ export function generateDrilling(
     sweep: st.direction === 'climb' ? 2 * Math.PI : -2 * Math.PI,
   }
   const turn = 2 * Math.PI * radius
+  // DF166: the circle's feed at the tool centre keeps the planned chip at the hole wall (F13)
+  const arcFeed = insideArcFeed(cutting.feedRate, cutting.plungeRate, op.diameter, tool.diameter)
   b.pass('rough')
   b.rapid(at(start, heights.clearanceHeight))
   b.rapid(at(start, retract))
@@ -191,14 +219,17 @@ export function generateDrilling(
     for (const z of levels(top, full, st.helixPitch)) b.line(at(start, z), cutting.plungeRate)
   } else {
     const plunging = radius < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
-    const ramp = turn * Math.tan((st.rampAngle * Math.PI) / 180)
-    const pitch = plunging ? st.helixPitch : Math.min(st.helixPitch, ramp)
+    const pitch = helixDescent(op.diameter, tool.diameter, st.helixPitch, st.rampAngle)
     const turns = Math.max(1, Math.ceil((top - full) / pitch - 1e-9))
     const drop = (top - full) / turns
-    const feed = Math.min(cutting.feedRate, (cutting.plungeRate * Math.hypot(turn, drop)) / drop)
+    // DF159's orbit is a plunge: its end face cuts, held by the plunge rate alone (no F13)
+    const feed = Math.min(
+      plunging ? cutting.feedRate : arcFeed,
+      (cutting.plungeRate * Math.hypot(turn, drop)) / drop,
+    )
     for (const s of slope(Array<Seg>(turns).fill(circle), top, full)) b.seg(s, feed)
   }
-  for (const s of flat([circle], full)) b.seg(s, cutting.feedRate)
+  for (const s of flat([circle], full)) b.seg(s, arcFeed)
   b.line(at(c, full), cutting.feedRate)
   b.rapid(at(c, heights.clearanceHeight))
   return Ok(toolpath(input, b.build()))

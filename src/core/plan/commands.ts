@@ -1735,6 +1735,17 @@ const operationFeedsGet = defineQuery({
       })
       .nullable()
       .describe('Finishing pass (DF74); null without a finishing pass or calculator data'),
+    arc: z
+      .object({
+        wallDiameter: Num.describe('Hole Ø the edge cuts (the smallest of the operation), mm'),
+        factor: Num.describe('(Dw − D) / Dw: centre feed share of the feed rate before the floor'),
+        feedRate: Num.describe('Centre feed the helix circles run at (F13), mm/min'),
+        edgeChip: Num.describe('Chip at the hole wall, mm'),
+      })
+      .nullable()
+      .describe(
+        'Helical bore (DF166): the inside-arc feed that keeps the planned chip at the wall; null otherwise',
+      ),
   }),
   run(doc, args) {
     const where = 'plan.operation.feeds.get'
@@ -1814,7 +1825,15 @@ const operationFeedsGet = defineQuery({
         fz: f.fz,
         clamped: f.clamped,
       }))
-    return Ok({ auto, inputs, fields, used, finish })
+    const arc = e.feeds
+      .andThen((r) => r.arc)
+      .mapOr(null, (a) => ({
+        wallDiameter: a.wallDiameter,
+        factor: a.factor,
+        feedRate: a.feedRate,
+        edgeChip: a.edgeChip,
+      }))
+    return Ok({ auto, inputs, fields, used, finish, arc })
   },
 })
 

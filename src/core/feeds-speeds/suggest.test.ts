@@ -25,6 +25,7 @@ import {
   checkCutting,
   cuttingAt,
   finishingAt,
+  helixPitchCap,
   machineLimits,
   noDataFor,
   suggestCutting,
@@ -420,6 +421,18 @@ describe('hobby metal cutting (hardening DF131, TG #425)', () => {
     // wood keeps the chip-load-keeping feed (DF74)
     const wood = finishingAt({ ...input, materialClass: 'hardwood' }, values, 0.2, 7).unwrap()
     expect(wood.feedRate).toBe(3000)
+  })
+
+  // docs/architecture/feeds-speeds.md#small-tool-bores-hardening-df166
+  it('DF166 R2: the helix pitch cap is 2 × the slot stepdown on metal rows, none on router rows', () => {
+    // the X1 bores' Ø 3.1 1F: slot stepdown 0.5 × 3.1 × 0.1 (extrusion) = 0.155 mm
+    const t = tool({ diameter: len('3.1'), fluteCount: num('1'), fluteLength: len('22') })
+    const at = (materialClass: CuttingInput['materialClass'], rigidity: Rigidity) =>
+      helixPitchCap({ tool: t, materialClass, machine: nova(rigidity) })
+    expect(at('aluminum', 'extrusion').unwrap()).toBeCloseTo(0.31, 9)
+    expect(at('aluminum', 'benchMill').unwrap()).toBeCloseTo(2 * 0.5 * 3.1 * 0.5, 9)
+    expect(at('hardwood', 'extrusion').isNone()).toBe(true)
+    expect(at('other', 'extrusion').isNone()).toBe(true)
   })
 })
 
