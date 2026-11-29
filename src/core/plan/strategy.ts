@@ -97,7 +97,9 @@ export const StrategyArgSchema = z
     ),
     peckDepth: clear(Src).describe('Drilling: default DC'),
     chipBreakBack: clear(Src).describe('Drilling: default 0.5 mm / 0.02"'),
-    helixPitch: clear(Src).describe('Drilling (helix): default preset stepdown, else 0.25 DC'),
+    helixPitch: clear(Src).describe(
+      'Drilling (helix): default preset stepdown, else 0.25 DC (auto, metal: ≤ 2 × slot stepdown)',
+    ),
     breakthrough: clear(Src).describe(
       'Through drilling/profile/pocket/line: default 0.5 mm / 0.02"',
     ),
@@ -264,6 +266,11 @@ export interface StrategyContext {
   readonly units: UnitSystem
   readonly tool: Option<Tool>
   readonly preset: Option<CuttingPreset>
+  /**
+   * DF166 R2: auto mode on a machining (metal) row: the default helix pitch's cap, 2 × the
+   * calculator's slot stepdown (`helixPitchCap`); absent elsewhere.
+   */
+  readonly helixPitchCap?: number
 }
 
 const mm = (dto: StrategyDTO[LengthKey] | StrategyDTO['rampAngle']): Option<number> =>
@@ -346,7 +353,10 @@ export function resolveStrategy(
         cycle: s.cycle ?? (!isDrill ? 'helix' : depth > 3 * D ? 'peck' : 'simple'),
         peckDepth: mm(s.peckDepth).unwrapOr(D),
         chipBreakBack: mm(s.chipBreakBack).unwrapOr(DEF.chipBreakBack[u]),
-        helixPitch: mm(s.helixPitch).unwrapOr(presetStepdown.unwrapOr(0.25 * D)),
+        // DF166 R2: in auto mode on a metal row at most 2 × the calculator's slot stepdown
+        helixPitch: mm(s.helixPitch).unwrapOr(
+          presetStepdown.unwrapOr(Math.min(0.25 * D, c.helixPitchCap ?? Infinity)),
+        ),
         rampAngle,
         direction: 'climb',
         breakthrough,

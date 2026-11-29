@@ -34,7 +34,7 @@ import {
 import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../feeds-speeds/locks'
 import type { MaterialRow } from '../feeds-speeds/data'
 import { insideArcFeed } from '../feeds-speeds/formulas'
-import { HELIX_MIN_RADIUS, HELIX_PLUNGE_FRACTION } from '../toolpath/drilling'
+import { helixPlunges } from '../toolpath/drilling'
 import { adaptPreset, type AdaptedField, type PresetValues } from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
 import type { FeedField, PlanOperationDTO } from './plan.dto'
@@ -176,9 +176,7 @@ export function arcFeedOf(
   vf: number,
   vp: number,
 ): Option<ArcFeed> {
-  const radius = (wall - D) / 2
-  if (radius < HELIX_MIN_RADIUS || radius < (HELIX_PLUNGE_FRACTION * D) / 2 || !(n > 0 && z > 0))
-    return None
+  if (helixPlunges(wall, D) || !(n > 0 && z > 0)) return None
   const feedRate = insideArcFeed(vf, vp, wall, D)
   return Some({
     wallDiameter: wall,

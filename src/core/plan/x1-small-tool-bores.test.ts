@@ -126,7 +126,30 @@ describe('the user\'s 1/8" bores (DF166)', () => {
     expect(all.length).toBeGreaterThan(4 * 20)
     for (const a of all) {
       expect(a.feed).toBeCloseTo(arc.feedRate, 6)
-      expect(((a.feed * 5.5) / 2.4 / n) * 1).toBeLessThanOrEqual(BAND_MAX)
+      expect((a.feed * 5.5) / 2.4 / n).toBeLessThanOrEqual(BAND_MAX)
     }
+  })
+
+  it('R2: the helix descends at most 2 × the slot stepdown (0.31 mm), and F6/F7 use it', async () => {
+    const { explained, tp } = await bores()
+    // the calculator's slot stepdown here: 0.5 × 3.1 × 0.1 (extrusion, metal) = 0.155 mm
+    expect(explained.inputs.engagement.kind).toBe('helix')
+    expect(explained.inputs.engagement.ap).toBeCloseTo(0.31, 9)
+    // 0.395 mm the 3° ramp allows on ρ = 1.2, 0.775 (0.25 D) the old default
+    let previousZ = Infinity
+    let deepest = 0
+    for (const m of tp.passes.flatMap((p) => p.moves)) {
+      if (m.kind === 'arc' && m.to[2] < previousZ - 1e-9 && previousZ !== Infinity)
+        deepest = Math.max(deepest, previousZ - m.to[2])
+      if (m.kind !== 'drill') previousZ = m.to[2]
+    }
+    // an arc move is half a turn (at most 180°)
+    expect(2 * deepest).toBeLessThanOrEqual(0.31 + 1e-9)
+    expect(2 * deepest).toBeGreaterThan(0.29)
+    // Q = D · ap · vf at the pitch the toolpath descends (894 mm³/min at the 0.775 default)
+    expect(explained.used.Q).toBeCloseTo(3.1 * 0.31 * 372.11, 0)
+    // four holes ≈ 6.7 min (150 s before DF166; 326 s with R1 alone)
+    expect(tp.stats.estimatedSeconds).toBeGreaterThan(360)
+    expect(tp.stats.estimatedSeconds).toBeLessThan(450)
   })
 })

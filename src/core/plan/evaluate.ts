@@ -9,7 +9,8 @@ import { chamferEdge } from '../design/geometry-input'
 import { roughingOwnerId, type Operation } from '../design/operation'
 import { cutFindings } from './cut'
 import type { OperationKind } from '../design/part.dto'
-import { machineLimits } from '../feeds-speeds/suggest'
+import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
+import { helixDescent, helixPlunges } from '../toolpath/drilling'
 import type { MaterialRow } from '../feeds-speeds/data'
 import type { CuttingPreset, Tool } from '../library/tool'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../library/holder'
@@ -132,6 +133,19 @@ export function evaluateOperation(
       calculatorNoData({ kind, tool: t, materialClass, machine }, data).isNone(),
     )
   const preset: Option<CuttingPreset> = autoOn ? None : named
+  // DF166 R2: auto mode on a metal row caps the default helix pitch, unless every hole plunges
+  // (DF159 orbits: the end face cuts, held by the plunge rate)
+  const pitchCap: Option<number> =
+    autoOn && kind === 'drilling'
+      ? tool
+          .filter((t) =>
+            ops.some(
+              (o) =>
+                o.kind === 'drilling' && !helixPlunges(o.diameter.canonical, t.diameter.canonical),
+            ),
+          )
+          .andThen((t) => helixPitchCap({ tool: t, materialClass, machine }, data))
+      : None
   const sctx: StrategyContext = {
     ops,
     allOps: plan.part.operations,
@@ -139,6 +153,7 @@ export function evaluateOperation(
     units: plan.units,
     tool,
     preset,
+    ...(pitchCap.isSome() ? { helixPitchCap: pitchCap.unwrap() } : {}),
   }
   const markDepth =
     aid?.kind === 'witnessMark'
@@ -201,6 +216,7 @@ export function evaluateOperation(
       params: {},
     })
   const stickout = stickoutOf(op, t)
+  const holes = ops.flatMap((o) => (o.kind === 'drilling' ? [o.diameter.canonical] : []))
   const feeds = resolveFeeds(
     {
       kind,
@@ -216,14 +232,24 @@ export function evaluateOperation(
         ? { facingDepth: ops[0].depth.canonical }
         : {}),
       units: plan.units,
-      ...(strategy.kind === 'drilling' ? { helixPitch: strategy.helixPitch } : {}),
-      // DF166: the helix circles' inside-arc feed (F13) at the smallest hole
-      ...(strategy.kind === 'drilling' && ops.some((o) => o.kind === 'drilling')
+      // DF166 R2: F6/F7 at the pitch the helix descends (the ramp angle may hold it below), at
+      // the largest hole (the most per turn)
+      ...(strategy.kind === 'drilling'
         ? {
-            boreDiameter: Math.min(
-              ...ops.map((o) => (o.kind === 'drilling' ? o.diameter.canonical : Infinity)),
-            ),
+            helixPitch:
+              holes.length === 0
+                ? strategy.helixPitch
+                : helixDescent(
+                    Math.max(...holes),
+                    t.diameter.canonical,
+                    strategy.helixPitch,
+                    strategy.rampAngle,
+                  ),
           }
+        : {}),
+      // DF166 R1: the helix circles' inside-arc feed (F13) at the smallest hole
+      ...(strategy.kind === 'drilling' && holes.length > 0
+        ? { boreDiameter: Math.min(...holes) }
         : {}),
       // F10 at the deepest point of the cut (plan-v0.4.md P-D)
       ...(strategy.kind === 'chamfer' || strategy.kind === 'line'

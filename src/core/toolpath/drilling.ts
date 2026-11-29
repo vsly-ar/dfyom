@@ -26,6 +26,31 @@ export const HELIX_MIN_RADIUS = 0.1
  */
 export const HELIX_PLUNGE_FRACTION = 0.25
 
+/**
+ * The most a boring helix descends per turn (mm): min(`helixPitch`, 2πρ·tan(`rampAngle`)), or
+ * `helixPitch` for a DF159 orbit (ρ < R/4) and a plunge (ρ < `HELIX_MIN_RADIUS`). The feeds' F6/F7
+ * use it as the helix's `ap` (DF166 R2). Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210
+ */
+export function helixDescent(
+  hole: number,
+  tool: number,
+  helixPitch: number,
+  rampAngle: number,
+): number {
+  if (helixPlunges(hole, tool)) return helixPitch
+  const radius = (hole - tool) / 2
+  return Math.min(helixPitch, 2 * Math.PI * radius * Math.tan((rampAngle * Math.PI) / 180))
+}
+
+/**
+ * Whether boring a hole of Ø `hole` with an end mill of Ø `tool` plunges: a DF159 orbit (ρ < R/4,
+ * the end face cuts, held by the plunge rate) or a straight plunge (ρ < `HELIX_MIN_RADIUS`).
+ */
+export function helixPlunges(hole: number, tool: number): boolean {
+  const radius = (hole - tool) / 2
+  return radius < HELIX_MIN_RADIUS || radius < (HELIX_PLUNGE_FRACTION * tool) / 2
+}
+
 /** Length of a drill's conical tip: radius / tan(SIG / 2). */
 export function tipLength(diameter: number, pointAngle: number): number {
   return pointAngle >= 180 ? 0 : diameter / 2 / Math.tan((pointAngle * Math.PI) / 360)
@@ -194,8 +219,7 @@ export function generateDrilling(
     for (const z of levels(top, full, st.helixPitch)) b.line(at(start, z), cutting.plungeRate)
   } else {
     const plunging = radius < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
-    const ramp = turn * Math.tan((st.rampAngle * Math.PI) / 180)
-    const pitch = plunging ? st.helixPitch : Math.min(st.helixPitch, ramp)
+    const pitch = helixDescent(op.diameter, tool.diameter, st.helixPitch, st.rampAngle)
     const turns = Math.max(1, Math.ceil((top - full) / pitch - 1e-9))
     const drop = (top - full) / turns
     // DF159's orbit is a plunge: its end face cuts, held by the plunge rate alone (no F13)

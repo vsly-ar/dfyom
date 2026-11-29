@@ -232,6 +232,33 @@ export function suggestCutting(
   return engagement.kind === 'drill' ? drill(found.ctx) : mill(found.ctx, engagement)
 }
 
+/**
+ * DF166 R2: a helix pitch is at most this many of the calculator's slot stepdowns on a machining
+ * (metal) row. Doc: docs/architecture/feeds-speeds.md#small-tool-bores-hardening-df166
+ */
+export const HELIX_PITCH_SLOTS = 2
+
+/**
+ * DF166 R2: the default helix pitch's cap on a machining (metal) row: `HELIX_PITCH_SLOTS` × the
+ * calculator's own slot stepdown for this tool, material and machine. None for router rows
+ * (their slot stepdown is 0.3–1 D, above the 0.25 D default), drills and without data.
+ * Doc: docs/architecture/feeds-speeds.md#small-tool-bores-hardening-df166
+ */
+export function helixPitchCap(
+  input: Pick<CuttingInput, 'tool' | 'materialClass' | 'machine'>,
+  data: readonly MaterialRow[] = MATERIAL_DATA,
+): Option<number> {
+  const { tool, materialClass } = input
+  if (tool.type !== 'flatEndMill' && tool.type !== 'bullNoseEndMill' && tool.type !== 'ballEndMill')
+    return None
+  if (materialClass === 'other') return None
+  const row = findRow(data, materialClass, tool.toolMaterial.unwrapOr('other'))
+  if (row?.chart !== 'machining') return None
+  return suggestCutting({ ...input, engagement: { kind: 'slot' } }, data).stepdown.map(
+    (s) => HELIX_PITCH_SLOTS * s.value,
+  )
+}
+
 /** The `feeds.noData` warning when the calculator has no data for this input, else None. */
 export function noDataFor(
   input: CuttingInput,
