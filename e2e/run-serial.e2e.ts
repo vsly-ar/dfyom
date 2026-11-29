@@ -332,7 +332,7 @@ test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe t
     // DF168: Probe waits for a touch since the dialog opened: onto the plate and back (the dialog
     // is modal, so through the bridge as the jog buttons would)
     const touchInDialog = async (from: number) => {
-      await expect(confirm.getByRole('button', { name: 'Probe' })).toBeDisabled()
+      await expect(confirm.getByRole('button', { name: 'Probe', exact: true })).toBeDisabled()
       await bridgeCall(page, 'run.machine.jog', { by: [0, 0, -61 - from], feed: 1000 })
       await expect(
         confirm.getByText('Touching: now let go and put the plate under the bit.'),
@@ -341,11 +341,14 @@ test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe t
       await expect(confirm.getByText('Touch seen: the probe works.')).toBeVisible({
         timeout: 15_000,
       })
-      await expect(cell('Machine position Z')).toHaveText(`${from}.000`)
+      // the Position table is behind the modal dialog: the status says where Z is
+      await expect
+        .poll(async () => (await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')).mpos[2])
+        .toBeCloseTo(from, 3)
     }
     await touchInDialog(-1)
     await render(page, 'm4-probe-confirm')
-    await confirm.getByRole('button', { name: 'Probe' }).click()
+    await confirm.getByRole('button', { name: 'Probe', exact: true }).click()
     const alarm = navigator.getByRole('region', { name: 'Alarm' })
     await expect(alarm.getByRole('heading', { name: 'Alarm 5: probe fail' })).toBeVisible({
       timeout: 30_000,
@@ -374,7 +377,7 @@ test('touch plate and overrides (M4, M6): a probe that misses, unlock, a probe t
     await expect(cell('Machine position Z')).toHaveText('-46.000')
     await navigator.getByRole('button', { name: 'Probe Z' }).click()
     await touchInDialog(-46)
-    await confirm.getByRole('button', { name: 'Probe' }).click()
+    await confirm.getByRole('button', { name: 'Probe', exact: true }).click()
     // contact at MPos Z −60: Z0 is 10 mm (the plate) below, retracted 2 mm above the contact
     await expect(cell('Machine position Z')).toHaveText('-58.000', { timeout: 30_000 })
     await expect(cell('Work position Z')).toHaveText(/^12\.000/)

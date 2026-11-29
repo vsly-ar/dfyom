@@ -90,13 +90,13 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   // DF168: an advanced user gets "Probe Z?" too; Probe waits for a touch since it opened
   await probeZ.click()
   const confirm = page.getByRole('alertdialog', { name: 'Probe Z?' })
-  await expect(confirm.getByRole('button', { name: 'Probe' })).toBeDisabled()
+  await expect(confirm.getByRole('button', { name: 'Probe', exact: true })).toBeDisabled()
   await confirm
     .getByRole('group', { name: 'Probe touch' })
     .getByRole('button', { name: 'Touch probe' })
     .click()
   await expect(confirm.getByText('Touch seen: the probe works.')).toBeVisible()
-  await expect(confirm.getByRole('button', { name: 'Probe' })).toBeEnabled()
+  await expect(confirm.getByRole('button', { name: 'Probe', exact: true })).toBeEnabled()
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toBeHidden()
 
