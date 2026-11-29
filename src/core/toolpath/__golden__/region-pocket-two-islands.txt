@@ -221,8 +221,8 @@ pass rough
   line 121.8 79 -2 F1200
   arc 119 81.8 -2 c 119 79 ccw F1200
   line 71.8 81.8 -2 F1200
-  rapid 71.8 81.8 2
 pass rough
+  rapid 71.8 81.8 2
   rapid 58.9499 64.009 2
   rapid 58.9499 64.009 -1.5
   line 58.9499 64.009 -2 F300
@@ -450,8 +450,8 @@ pass rough
   line 121.8 79 -4 F1200
   arc 119 81.8 -4 c 119 79 ccw F1200
   line 71.8 81.8 -4 F1200
-  rapid 71.8 81.8 2
 pass finish
+  rapid 71.8 81.8 2
   rapid 62 11 2
   rapid 62 11 -3.5
   line 62 11 -4 F300

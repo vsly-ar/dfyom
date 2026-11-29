@@ -178,8 +178,7 @@ Y40.5
 X14.5
 Y9.5
 X40
-G0 Z2
-Z10
+G0 Z10
 (Pocket 1)
 (Tool change to T2: spindle off, retract)
 M5

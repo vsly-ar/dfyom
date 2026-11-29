@@ -19,7 +19,8 @@
  */
 import type { StockGeometry, Vec2 } from './model'
 import type { Region, RegionPiece } from './2d/model'
-import { ON_EDGE, openReach } from './open-sides'
+import type { Region2dPort } from './2d/port'
+import { faceRectangle, ON_EDGE, openReach } from './open-sides'
 
 /**
  * A slot is the tool's Ø within this on each side: the pocket's `TOOL_FIT_TOLERANCE`
@@ -27,12 +28,31 @@ import { ON_EDGE, openReach } from './open-sides'
  */
 export const SLOT_FIT_TOLERANCE = 0.01
 
+/**
+ * How far past the stock edge a narrow slot's open end runs beyond the tool radius (mm, DF164):
+ * the tool steps down there with its disc wholly in air.
+ */
+export const SLOT_AIR = 0.5
+
+/**
+ * A narrow slot's finishing loop (DF164): the tool centre `offset` (w / 2 − R) either side of the
+ * centre line; a closed round end (`roundA`, `roundB`) turns on an arc of that radius about the
+ * point `offset` inside the line's end, every other end straight across.
+ */
+export interface SlotFinish {
+  readonly offset: number
+  readonly roundA: boolean
+  readonly roundB: boolean
+}
+
 /** One slot's tool-centre line, `a` to `b`, and which of its ends are open (beyond the stock). */
 export interface SlotPass {
   readonly a: Vec2
   readonly b: Vec2
   readonly openA: boolean
   readonly openB: boolean
+  /** DF164: a narrow slot's finishing loop; undefined: as wide as the tool, no finishing (H1). */
+  readonly finish?: SlotFinish | undefined
 }
 
 /** Angle tolerance of "parallel" and "square" (sine of the angle between the sides). */
@@ -68,6 +88,7 @@ interface SlotEnds {
   readonly m1: Vec2
   readonly m2: Vec2
   readonly width: number
+  readonly round: boolean
 }
 
 /** A sharp rectangle's ends: its short sides. */
@@ -80,7 +101,7 @@ function rectangleEnds(piece: RegionPiece): SlotEnds | undefined {
     s0 <= s1
       ? [[c[0]!, c[1]!] as const, [c[2]!, c[3]!] as const, s0]
       : [[c[1]!, c[2]!] as const, [c[3]!, c[0]!] as const, s1]
-  return { e1, e2, m1: mid(e1[0], e1[1]), m2: mid(e2[0], e2[1]), width }
+  return { e1, e2, m1: mid(e1[0], e1[1]), m2: mid(e2[0], e2[1]), width, round: false }
 }
 
 /**
@@ -128,6 +149,7 @@ function roundEnds(piece: RegionPiece): SlotEnds | undefined {
     m1: [c1[0] - d[0] * r, c1[1] - d[1] * r],
     m2: [c2[0] + d[0] * r, c2[1] + d[1] * r],
     width,
+    round: true,
   }
 }
 
@@ -140,24 +162,43 @@ const onOrBeyond = (p: Vec2, face: Pick<StockGeometry, 'length' | 'width'>) =>
 
 /**
  * The slot pieces of `region` for a tool of `diameter` (with the pocket's finishing `allowance`,
- * which sets how far past an open end the centre runs), and the rest of the region, unchanged in
- * order. Without `face` every end is closed.
+ * which sets how far past an open end the centre runs and how much wider than the tool a narrow
+ * slot may be), and the rest of the region, unchanged in order. Without `face` every end is
+ * closed; with `face` and `port` a piece that is no slot is tried again clipped to the face
+ * (DF164; a port failure keeps the piece).
  */
 export function slotSplit(
   region: Region,
   diameter: number,
   allowance: number,
   face?: Pick<StockGeometry, 'length' | 'width'>,
+  port?: Region2dPort,
 ): { region: Region; slots: SlotPass[] } {
   const R = diameter / 2
   const rest: RegionPiece[] = []
   const slots: SlotPass[] = []
   for (const piece of region.pieces) {
-    const s = slotOf(piece, R, allowance, face)
+    const s = slotOf(piece, R, allowance, face) ?? clippedSlot(piece, R, allowance, face, port)
     if (s === undefined) rest.push(piece)
     else slots.push(s)
   }
   return slots.length === 0 ? { region, slots } : { region: { pieces: rest }, slots }
+}
+
+/** DF164: the slot the piece's part within the stock face is, when it reaches past the face. */
+function clippedSlot(
+  piece: RegionPiece,
+  R: number,
+  allowance: number,
+  face: Pick<StockGeometry, 'length' | 'width'> | undefined,
+  port: Region2dPort | undefined,
+): SlotPass | undefined {
+  if (face === undefined || port === undefined) return undefined
+  const inside = port.intersect({ pieces: [piece] }, faceRectangle(face))
+  if (inside.isErr() || inside.unwrap().pieces.length !== 1) return undefined
+  const s = slotOf(inside.unwrap().pieces[0]!, R, allowance, face)
+  // a piece wholly inside comes back unchanged (and was no slot); the clip must open an end
+  return s !== undefined && (s.openA || s.openB) ? s : undefined
 }
 
 function slotOf(
@@ -169,16 +210,20 @@ function slotOf(
   // the short sides (round ends: the arcs) are the slot's ends
   const ends = rectangleEnds(piece) ?? roundEnds(piece)
   if (ends === undefined) return undefined
-  const { e1, e2, m1, m2, width } = ends
+  const { e1, e2, m1, m2, width, round } = ends
   const length = len(sub(m2, m1))
-  if (Math.abs(width - 2 * R) > 2 * SLOT_FIT_TOLERANCE + 1e-9 || length <= width) return undefined
+  if (length <= width || width < 2 * R - 2 * SLOT_FIT_TOLERANCE - 1e-9) return undefined
+  // as wide as the tool (H1), or narrow: wider by at most twice the allowance (DF164)
+  const exact = width <= 2 * R + 2 * SLOT_FIT_TOLERANCE + 1e-9
+  if (!exact && width > 2 * R + 2 * allowance + 1e-9) return undefined
   const d: Vec2 = [(m2[0] - m1[0]) / length, (m2[1] - m1[1]) / length]
   const open = (e: readonly [Vec2, Vec2]) =>
     face !== undefined && onOrBeyond(e[0], face) && onOrBeyond(e[1], face)
   const openA = open(e1)
   const openB = open(e2)
-  // open: past the edge as an open pocket's tool centre (r √½ + allowance); closed: R inside
-  const past = openReach(R, allowance) - R
+  // open: past the edge as an open pocket's tool centre (r √½ + allowance), a narrow slot's
+  // wholly in air (its levels step down there); closed: R inside
+  const past = exact ? openReach(R, allowance) - R : R + SLOT_AIR
   const a: Vec2 = openA
     ? [m1[0] - d[0] * past, m1[1] - d[1] * past]
     : [m1[0] + d[0] * R, m1[1] + d[1] * R]
@@ -187,5 +232,7 @@ function slotOf(
     : [m2[0] - d[0] * R, m2[1] - d[1] * R]
   // a closed slot no longer than the tool is a hole: the rings cut it
   if ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1] <= 1e-9) return undefined
-  return { a, b, openA, openB }
+  if (exact) return { a, b, openA, openB }
+  const finish = { offset: width / 2 - R, roundA: round && !openA, roundB: round && !openB }
+  return { a, b, openA, openB, finish }
 }

@@ -195,19 +195,24 @@ function checkRules(
   ]
 }
 
-/** Lifts to the retract plane inside each rough pass, the level's final lift not counted. */
+/**
+ * Lifts to the retract plane inside each rough pass between its feed moves: not a lift before the
+ * level's first feed (from the level above, DF164: none when it starts where that one ended) nor
+ * one after its last.
+ */
 function retractsPerLevel(tp: Toolpath, retractZ: number): number[] {
   return tp.passes
     .filter((p) => p.kind === 'rough')
     .map((p) => {
+      const moves = p.moves.flatMap((m) => (m.kind === 'drill' ? [] : [m]))
+      const first = moves.findIndex((m) => m.kind !== 'rapid')
+      const last = moves.findLastIndex((m) => m.kind !== 'rapid')
       let n = 0
-      let z = Infinity
-      for (const m of p.moves) {
-        if (m.kind !== 'drill' && m.kind === 'rapid' && m.to[2] >= retractZ - 1e-9 && z < retractZ)
-          n++
-        if (m.kind !== 'drill') z = m.to[2]
+      for (let i = first + 1; i < last; i++) {
+        const m = moves[i]!
+        if (m.kind === 'rapid' && m.to[2] >= retractZ - 1e-9 && moves[i - 1]!.to[2] < retractZ) n++
       }
-      return n - 1
+      return n
     })
 }
 

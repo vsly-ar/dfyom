@@ -94,13 +94,15 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
       // a pocket on the stock edge is cut as its open region (DF61): its rest inside the stock
       const R = tool.diameter / 2
       const face = localStock(g.direction ?? '+z', geometry.unwrap().stock)
-      // H3: the slot rule's slots (as wide as the tool) leave nothing: taken out first, as the
-      // DFM's rest check does (shape-measure.ts); a closed one's round ends are the tool's own
+      // H3: the slot rule's slots (as wide as the tool, DF164: or narrow) leave nothing: taken
+      // out first, as the DFM's rest check does (shape-measure.ts); a closed one's round ends
+      // are the tool's own
       const own = slotSplit(
         pocketRegion(g).region,
         tool.diameter,
         'finishAllowance' in e.strategy ? e.strategy.finishAllowance : 0,
         face,
+        port,
       ).region
       const inFace = (p: readonly number[]) =>
         p[0]! >= 0 && p[0]! <= face.length && p[1]! >= 0 && p[1]! <= face.width
@@ -146,9 +148,10 @@ function thinWallFinish(
   if (role !== 'pocket' || strategy.finishAllowance <= 0) return []
   const steps = strategy.finishStepdown
   if (steps <= THIN_WALL + 1e-9) return []
-  // the slot rule's slots have no finishing ring (H1)
-  const own = pocketRegion(g).region
-  if (slotSplit(own, diameter, strategy.finishAllowance).region.pieces.length === 0) return []
+  // the slot rule's slots as wide as the tool have no finishing ring (H1); a narrow slot's
+  // finishing loop does run in levels of finishStepdown (DF164)
+  const own = slotSplit(pocketRegion(g).region, diameter, strategy.finishAllowance)
+  if (own.region.pieces.length === 0 && own.slots.every((sl) => sl.finish === undefined)) return []
   // a web of exactly 3 mm counts (the web is bisected to 0.01 mm)
   const web = patternWebUnder(featureId, plan.dto.design.part.shapes ?? [], port, THIN_WALL + 0.01)
   if (web === undefined || web.width <= 0) return []
