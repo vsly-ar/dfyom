@@ -2,13 +2,17 @@
 
 Status: accepted
 
-**DFYOM – Design For Your Own Manufacturing** is a desktop app for people who own one or more CNC machines for subtractive manufacturing. It targets **hobbyists and small business professionals** (e.g. a CNC shop with prosumer-level routers), not experts. It lets them design manufacturable parts, then plan and automate the manufacturing process.
+**DFYOM – Design For Your Own Manufacturing** is a desktop app for people who own one or more CNC machines for subtractive manufacturing. It is made for **hobbyists and small businesses**, such as a shop running prosumer routers, rather than for CAM experts. It lets them design parts they can actually make, then plan and automate the manufacturing process.
 
 ## Three modes
 
-1. **Design** – design parts that can be manufactured on the machines you actually have, starting from stock and cutting operations rather than from free-form CAD. → [modes/design.md](modes/design.md)
-2. **Plan** – turn designed parts into concrete setups, tool changes and passes for concrete machines and tools; optimize, simulate, export gCode. → [modes/plan.md](modes/plan.md)
-3. **Run** – run gCode on the machine and go beyond it: sensors, external devices, automation, calibration. → [modes/run.md](modes/run.md)
+1. **Design** – design parts that can be made on the machines you actually have. You start from stock and cutting operations, not from free-form CAD. → [modes/design.md](modes/design.md)
+2. **Plan** – turn designed parts into concrete setups, tool changes and passes for specific machines and tools. Optimize, simulate and export G-code. → [modes/plan.md](modes/plan.md)
+3. **Run** – run the G-code on the machine, and go beyond it: sensors, external devices, automation, calibration. → [modes/run.md](modes/run.md)
+
+## LLM agents as first-class users
+
+Everything a person can do in the app, an LLM agent can do too, through MCP or a command line: design, plan, export and run. Agents and people can work on the same project at the same time. → [principles.md §1](principles.md#1-llm-first)
 
 ## Project model
 
