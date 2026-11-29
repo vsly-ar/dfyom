@@ -25,7 +25,7 @@ Symbols follow Sandvik Coromant (ISO): `vc` surface speed, `D` tool diameter, `z
 
 - F3 and F5 multiply when both apply. Both are capped at ×3 to avoid runaway feeds at tiny engagement ([MD]).
 - **Adaptive/HSM:** large chip-thinning gains with deep `ap` and small constant `ae` assume constant tool engagement ([glossary: adaptive clearing](../glossary.md)). v0.1 offset pocketing has full-width engagement in its first ring and in corners, so it gets **no RCTF credit** (see [Engagement](#engagement-per-strategy)).
-- Ramps and helices feed at `feedRate` ([plan rule](../modes/plan-v0.1.md#feeds-and-speeds)); Sandvik recommends ~75 % for circular ramping [S3]; v0.1 keeps the cutting feed and relies on the slot engagement below.
+- Ramps and helices feed at `feedRate` ([plan rule](../modes/plan-v0.1.md#feeds-and-speeds)); Sandvik recommends ~75 % for circular ramping [S3]; v0.1 keeps the cutting feed and relies on the slot engagement below. **Open (DF166, draft):** in a small helical bore the edge chip is Dw/(Dw − Dc) × the planned one (the X1 plate: × 2.29); arc feed compensation and a material-aware helix pitch are recommended in [the X1 small-tool report](../research/2026-11-29-x1-small-tool-feeds.md#recommendations-rule-changes-not-built).
 
 ## Inputs and outputs
 
