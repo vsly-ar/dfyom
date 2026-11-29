@@ -329,8 +329,22 @@ export function generateRegionPocket(
     if (pos[2] < z) b.rapid([pos[0], pos[1], z])
     b.rapid(at(p, z))
   }
-  /** `goTo(p)` for an entry at the current level, then a rapid down to `entryZ` if set. */
+  // DF164: the level above's Z while a roughing level is cut (undefined: none cut yet)
+  let levelTop: number | undefined
+  /**
+   * `goTo(p)` for an entry at the current level, then a rapid down to `entryZ` if set. DF164: a
+   * tool already standing at `p` on the level above (where the last level ended) stays there:
+   * its column is clear down to it, and the entry continues from there.
+   */
   const approach = (p: Vec2) => {
+    const pos = b.position
+    if (
+      pos !== undefined &&
+      levelTop !== undefined &&
+      Math.abs(pos[2] - levelTop) <= 1e-9 &&
+      Math.hypot(pos[0] - p[0], pos[1] - p[1]) <= 1e-9
+    )
+      return
     goTo(p, true)
     if (entryZ !== undefined && b.position![2] > entryZ + 1e-9) b.rapid(at(p, entryZ))
   }
@@ -570,6 +584,8 @@ export function generateRegionPocket(
    * tool. Entered by a rapid down to `SLOT_CLEARANCE` over the level above (the slot is cleared
    * there), then at an open end straight down at the plunge rate (the tool centre is past the
    * stock edge), at a closed end by a ramp along the centre line (back and forth when short).
+   * DF164: a slot starting where the tool stands (the last level ended there) is entered from
+   * there, with no lift.
    */
   const cutSlots = (z: number, top: number): AppResult<void> => {
     const left = [...slots]
@@ -656,6 +672,7 @@ export function generateRegionPocket(
     const s = pass(k)
     if (s.isErr()) return Err(s.unwrapErr())
     b.pass('rough')
+    levelTop = top
     if (clipped !== undefined && nodes === tree && nodes.length > 0) {
       if (clipped.components.length === 0) {
         if (slots.length === 0) continue
@@ -688,12 +705,13 @@ export function generateRegionPocket(
       const r = cutSlots(z, top)
       if (r.isErr()) return Err(r.unwrapErr())
     }
-    const pos = b.position!
-    b.rapid([pos[0], pos[1], retract])
+    // DF164: no lift at the level's end; the next level's entry (or the finishing) lifts only
+    // when it starts elsewhere, by a low link where the levels above cleared the way
     top = z
   }
   entryZ = undefined
   linkZ = undefined
+  levelTop = undefined
 
   // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
   const finishFeed = cutting.finishFeedRate ?? feed

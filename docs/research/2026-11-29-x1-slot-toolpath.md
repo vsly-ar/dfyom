@@ -83,3 +83,6 @@ Copy the project, then in a worktree: `npx electron-vite build`, and `node out/m
 ## Implemented
 
 - **(1) Narrow slot rule:** built as proposed ([plan-v0.3.md § Narrow slots (DF164)](../modes/plan-v0.3.md#narrow-slots-df164)), with one change: an open end runs R + 0.5 mm past the stock edge (not `openReach` − R = 2.40 mm), so each level's step-down is wholly in air rather than meeting a 0.71 mm lens of the next level at the stock edge. Point (a) is general: any piece that is no slot is tried again clipped to the stock face. The reduced design (`plan/x1-through-slot.test.ts`, same tool, feeds and machine) reproduces today's 1 386.9 s; the rule alone gives 653 s.
+- **(2) Stay down between levels:** the level-end retract is gone for every region pocket; an entry starting where the tool stands continues from there, others lift on the DF136 low link or to the retract plane. With (1): **614 s** (≈ 13 min saved; the 14 s over the ≈ 600 s estimate are the longer air runs past the stock edges).
+- **(3)** not needed: with (1) the slot has no caps.
+- **Feed by engagement** (lighter passes faster at a constant chip load) recorded as a backlog row, not built.

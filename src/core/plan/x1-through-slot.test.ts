@@ -137,7 +137,7 @@ describe("the user's 6.5 mm through slot, Ø 6.22 (DF164)", () => {
     expect(sl!.a[1]).toBeCloseTo(Y, 9)
   })
 
-  it('every level cuts the full width once along the centre line, zigzag, no caps', async () => {
+  it('every level cuts the full width once along the centre line, zigzag, no caps, no lifts', async () => {
     const { inp, tp } = await slot()
     const rough = moves(tp, 'rough')
     const levels = tp.passes.filter((p) => p.kind === 'rough').length
@@ -155,6 +155,14 @@ describe("the user's 6.5 mm through slot, Ø 6.22 (DF164)", () => {
     for (const m of cuts.filter((x) => !along.includes(x))) {
       const x = xyz(m)[0]!
       expect(x < -inp.tool.diameter / 2 || x > 100 + inp.tool.diameter / 2).toBe(true)
+    }
+    // no retract between levels (DF164 (2)): Z never rises in the roughing after the approach
+    const start = rough.findIndex((m) => m.kind !== 'rapid')
+    let z = Infinity
+    for (const m of rough.slice(start)) {
+      expect(m.kind).not.toBe('rapid')
+      expect(xyz(m)[2]!).toBeLessThanOrEqual(z + 1e-9)
+      z = xyz(m)[2]!
     }
     // the finishing loop: both walls, 0.14 off the centre line
     const fin = moves(tp, 'finish').filter((m) => m.kind !== 'rapid' && xyz(m)[2]! < -1e-9)
@@ -178,7 +186,7 @@ describe("the user's 6.5 mm through slot, Ø 6.22 (DF164)", () => {
 
   it('takes less than half the time of the ring (1387 s before DF164)', async () => {
     const { tp } = await slot()
-    expect(tp.stats.estimatedSeconds).toBeLessThan(700)
+    expect(tp.stats.estimatedSeconds).toBeLessThan(650)
     expect(tp.stats.estimatedSeconds).toBeGreaterThan(500)
   })
 })
