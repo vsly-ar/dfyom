@@ -120,7 +120,7 @@ describe('runGates', () => {
     const g = runGates(open({ state: 'Alarm', alarm: { code: 1, text: '' } }), {
       planChosen: true,
     })
-    expect(g.home).toMatch(/^Reset the machine first/)
+    expect(g.home).toMatch(/^Reset the controller first/)
   })
 
   // DF134: Reset (immediate) used to leave every control on "Reset the machine first"

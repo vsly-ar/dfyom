@@ -46,7 +46,14 @@ import {
 import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
 import type { RunOrigin } from './interruption'
-import type { JobAbout, JobListener, MachineService, RunningJob, RunPlan } from './service'
+import type {
+  JobAbout,
+  JobListener,
+  MachineService,
+  RunningJob,
+  RunPlan,
+  RunStatus,
+} from './service'
 import { envelopeOf, travelFrame, type Envelope } from './grbl/envelope'
 import {
   fileNameOf,
@@ -560,6 +567,23 @@ export class RunPause {
   }
 }
 
+/**
+ * DF143/DF173 G2: after a hard limit (or backing off one) the machine stays homed but unverified:
+ * steps may be lost, so a run waits for `$H` (the host refuses too; said here for the pre-flight).
+ */
+function positionVerified(status: RunStatus, where: string): AppResult<void> {
+  if (status.positionUnverified !== true) return Ok(undefined)
+  return fail(
+    'run.state',
+    'the position is unverified after a hard limit: home the machine first',
+    {
+      where,
+      data: { state: status.state },
+      issues: [{ path: [], rule: 'positionUnverified', message: 'home the machine first' }],
+    },
+  )
+}
+
 /** Resolves once `signal` aborts. */
 function aborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -643,6 +667,8 @@ export function startChecks(
         data: { state: status.state, homed: status.homed },
       },
     )
+  const verified = positionVerified(status, where)
+  if (verified.isErr()) return verified
   return Ok({
     m,
     workZero: status.workZero,
@@ -1105,6 +1131,8 @@ async function fileChecks(
       `the machine must be Idle and homed (is ${status.state}${status.homed ? '' : ', not homed'})`,
       { where, data: { state: status.state, homed: status.homed } },
     )
+  const verified = positionVerified(status, where)
+  if (verified.isErr()) return verified
   const reader = services.gcodeFiles
   if (reader === undefined)
     return fail('internal.unexpected', 'no gCode file reader', { where, data })

@@ -350,6 +350,11 @@ export const WorkAreaSettingSchema = z.object({
 export const MachineActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('home') }),
   z.object({ kind: z.literal('unlock') }),
+  /**
+   * DF173 G2: "Reset and unlock": a reset (`0x18`) while a hard or soft limit alarm is still
+   * critical, waiting for the controller's restart, then `$X` (docs/modes/run-machine.md#after-a-hard-limit-df134).
+   */
+  z.object({ kind: z.literal('resetUnlock') }),
   z.object({
     kind: z.literal('jog'),
     /** Machine coordinates (mm) or a relative move (mm); exactly one. */

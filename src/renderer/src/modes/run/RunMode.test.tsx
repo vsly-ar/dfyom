@@ -576,15 +576,27 @@ describe('Run mode', () => {
     expect(t.bridge.settingsPatches.at(-1)).toEqual({ jogStep: { '*': { step: 5 } } })
   })
 
-  it('unlock asks first: the position is not known until homed', async () => {
+  // DF173 G9: `$X` moves nothing and the position stays shown: no confirmation
+  it('unlock unlocks at once, without a confirmation', async () => {
     const t = await renderRun()
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Unlock' }))
-    const confirm = screen.getByRole('alertdialog', { name: 'Unlock without homing?' })
-    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-    await t.user.click(within(confirm).getByRole('button', { name: 'Unlock' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(t.callsOf('run.machine.unlock')).toHaveLength(1)
+  })
+
+  // DF173 G2: a hard limit waiting for its reset: one "Reset and unlock" in place of Unlock
+  it('a pending hard limit offers Reset and unlock in one click', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } })
+    const nav = within(t.nav())
+    const button = await nav.findByRole('button', { name: 'Reset and unlock' })
+    expect(nav.queryByRole('button', { name: 'Unlock' })).toBeNull()
+    await t.user.click(button)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(t.callsOf('run.machine.resetUnlock')).toHaveLength(1)
   })
 
   it('starts through the pre-flight dialog; progress, Escape = feed hold, resume, stop', async () => {
@@ -1462,7 +1474,7 @@ describe('Run mode', () => {
     let panel = await nav.findByRole('region', { name: 'Needs homing' })
     expect(within(panel).getByRole('heading', { name: 'Needs homing' })).toBeInTheDocument()
     expect(within(panel).getByText('Home the machine.')).toBeInTheDocument()
-    // a hard limit: reset first, then check the switch, then home
+    // a hard limit: check the switch, Reset and unlock (DF173 G2), home before the next run
     t.machine.push({
       state: 'Alarm',
       alarm: { code: 1, text: 'Hard limit triggered. Machine position is likely lost.' },
@@ -1472,8 +1484,9 @@ describe('Run mode', () => {
     const steps = within(panel)
       .getAllByRole('listitem')
       .map((li) => li.textContent)
-    expect(steps[0]).toBe('Reset (immediate).')
-    expect(steps.at(-1)).toBe('Home the machine.')
+    expect(steps[0]).toBe('Check what tripped it: a crash, chips, a loose wire.')
+    expect(steps[1]).toMatch(/^Reset and unlock \(nothing moves\)/)
+    expect(steps.at(-1)).toBe('Home the machine before the next run: a hard stop may lose steps.')
     expect(within(panel).getByText(/Controller: Hard limit triggered/)).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
     // reset and homed: the panel goes
@@ -1491,8 +1504,9 @@ describe('Run mode', () => {
     await connectAndHome(t)
     const nav = within(t.nav())
     const text = 'Hard limit triggered. Machine position is likely lost.'
-    t.machine.push({ state: 'Alarm', homed: false, alarm: { code: 1, text } })
-    expect(nav.getByRole('button', { name: 'Unlock' })).toBeDisabled()
+    t.machine.push({ state: 'Alarm', positionUnverified: true, alarm: { code: 1, text } })
+    // DF173 G2: before the reset, "Reset and unlock" stands in for Unlock
+    expect(nav.getByRole('button', { name: 'Reset and unlock' })).toBeEnabled()
     expect(nav.getByRole('button', { name: 'Home' })).toBeDisabled()
     // reset done, the switch still pressed: release it first
     t.machine.push({ state: 'Alarm', alarm: { code: 1, text, reset: true }, pins: 'X' })
@@ -1520,8 +1534,8 @@ describe('Run mode', () => {
     expect(within(panel).queryByText(/Inputs active/)).toBeNull()
     expect(nav.getByRole('button', { name: 'Home' })).toBeEnabled()
     expect(nav.getByRole('button', { name: 'Unlock' })).toBeEnabled()
+    // DF173 G9: no confirmation
     await t.user.click(nav.getByRole('button', { name: 'Unlock' }))
-    await t.user.click(screen.getByRole('button', { name: 'Unlock' }))
     await waitFor(() => expect(t.callsOf('run.machine.unlock')).toHaveLength(1))
     await expectNoAxeViolations(t.container)
   })

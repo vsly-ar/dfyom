@@ -42,7 +42,7 @@ import {
   type LimitViolation,
   type WorkAreaSetting,
 } from '../work-area'
-import { limitSwitches, POSITION_ALARMS } from '../grbl/status'
+import { limitSwitches, POSITION_ALARMS, UNVERIFIED_ALARMS } from '../grbl/status'
 import {
   backOffMove,
   BACK_OFF_QUIET_MS,
@@ -641,9 +641,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             )
         }
         return home(c)
-      case 'unlock': {
+      case 'unlock':
+      case 'resetUnlock': {
         // at a tool-change wait only a probe alarm can be pending (run-machine.md#probing-and-re-zero-m4)
         if (jobBusy) return stateError('cannot unlock during a run', state)
+        // DF173 G2: "Reset and unlock": the reset a critical alarm needs first, then `$X`
+        if (action.kind === 'resetUnlock') {
+          const reset = await resetAfterLimit(c)
+          if (reset.isErr()) return Err(reset.unwrapErr().withContext('machineHost.resetUnlock'))
+        }
         const r = await c.sender.command('$X')
         if (r.isErr()) return Err(r.unwrapErr())
         c.alarm = undefined
@@ -1915,6 +1921,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (POSITION_ALARMS.has(e.code)) {
           c.homed = false
           c.positionUnverified = false
+        } else if (UNVERIFIED_ALARMS.has(e.code) && c.homed) {
+          // DF173 G2: a hard limit keeps the position, but steps may be lost: usable (jog, Go to),
+          // runs wait for `$H` (docs/modes/run-machine.md#after-a-hard-limit-df134)
+          c.positionUnverified = true
         }
         post({ type: 'event', kind: 'alarm', data: { code: e.code, text: e.text } })
         break

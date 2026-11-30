@@ -1,6 +1,7 @@
 // Run mode navigator (ui.md#app-shell: "Run: connection, homing, jog, probing"): the plan to run
-// and, when it has several, the setup (one program per setup, task E2), the virtual machine connection and its time scale, homing and unlock (confirmed;
-// the real-machine Home confirmation can be skipped per machine, DF88), the jog pad and probing
+// and, when it has several, the setup (one program per setup, task E2), the virtual machine connection and its time scale, homing and unlock (unconfirmed
+// since DF173 G9; "Reset and unlock" while a limit alarm waits for its reset, G2; the real-machine
+// Home confirmation can be skipped per machine, DF88), the jog pad and probing
 // (the per-axis zero buttons are in the inspector's Position table since DF88). Disabled controls
 // say why: once, in one notice above the homing, jog and probing sections (one reason usually
 // disables them all), each control described by its line.
@@ -39,7 +40,9 @@ import {
   formatLength,
   goToGate,
   goToOpenGate,
+  doorPinOpen,
   isConnected,
+  isCriticalAlarm,
   isResetAlarm,
   needsHoming,
   runGates,
@@ -210,7 +213,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const pending = useRun((s) => s.pending)
   const actionError = useRun((s) => s.actionError)
   const zeroUndo = useRun((s) => s.zeroUndo)
-  const [unlockOpen, setUnlockOpen] = useState(false)
   const [homeOpen, setHomeOpen] = useState(false)
   const [dontAsk, setDontAsk] = useState(false)
   const connectTo = useRun((s) => s.connectTo)
@@ -458,13 +460,29 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           >
             {m.home}
           </Button>
-          <Button
-            size="lg"
-            disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
-            onClick={() => (advanced ? void a.unlock() : setUnlockOpen(true))}
-          >
-            {m.unlock}
-          </Button>
+          {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
+          {isCriticalAlarm(status) ? (
+            <Button
+              size="lg"
+              title={m.resetUnlockHint}
+              disabled={
+                activeJob(status) !== undefined ||
+                doorPinOpen(status) ||
+                busy('run.machine.resetUnlock')
+              }
+              onClick={() => void a.resetUnlock()}
+            >
+              {m.resetUnlock}
+            </Button>
+          ) : (
+            <Button
+              size="lg"
+              disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
+              onClick={() => void a.unlock()}
+            >
+              {m.unlock}
+            </Button>
+          )}
           {connected ? (
             <StatusChip
               tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
@@ -534,14 +552,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               updateSettings({ skipHomeConfirm: [...skipHome, machineKey] })
             void a.home()
           }}
-        />
-        <ConfirmDialog
-          open={unlockOpen}
-          onOpenChange={setUnlockOpen}
-          title={runMessages.unlockConfirm.title}
-          description={runMessages.unlockConfirm.description}
-          confirmLabel={runMessages.unlockConfirm.confirm}
-          onConfirm={() => void a.unlock()}
         />
       </Section>
 
@@ -632,18 +642,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       </Section>
 
       {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
+      {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users) */}
       <AlarmPanel
         status={status}
-        {...(advanced
-          ? {
-              backOff: {
-                distance: backOffMm,
-                units,
-                busy: busy('run.machine.backOff'),
-                onBackOff: () => void a.backOff(backOffMm),
-              },
-            }
-          : {})}
+        backOff={{
+          distance: backOffMm,
+          units,
+          busy: busy('run.machine.backOff'),
+          onBackOff: () => void a.backOff(backOffMm),
+        }}
       />
       <DoorPanel status={status} />
       <LostConnectionWarning status={status} />

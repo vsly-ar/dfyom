@@ -146,7 +146,7 @@ export const shellMessages = {
     /** Hardening DF143 (docs/modes/run.md#advanced-user-df143). */
     advancedUser: 'Advanced user',
     advancedUserHint:
-      'Skips the confirmations before Home, Unlock, Probe Z, Start spindle and Move to touch-off spot, and offers “Unlock and back off” after a limit switch hit while jogging. The run’s pre-flight and the confirmations that guard your data stay.',
+      'Skips the confirmations before Home, Start spindle and Move to touch-off spot. The run’s pre-flight, Probe Z’s touch check and the confirmations that guard your data stay.',
     limitBackOff: 'Back-off distance',
     limitBackOffHint: 'How far “Unlock and back off” jogs off a limit switch.',
     surfaceMapMaxRange: 'Surface map limit',

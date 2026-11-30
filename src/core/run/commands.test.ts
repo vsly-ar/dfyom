@@ -1982,13 +1982,17 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     expect(await waitFor(() => r.t.status().connection.state === 'closed')).toBe(true)
   })
 
-  it('a hard limit mid-run: ALARM:1 fails the job, the position counts as lost', async () => {
+  it('a hard limit mid-run: ALARM:1 fails the job, the position counts as unverified (DF173 G2)', async () => {
     const r = await realRun()
     await r.streaming()
     r.port().emulator.triggerHardLimit()
     const e = expectErrCode(await r.result, 'machine.alarm')
     expect(e.message).toContain('ALARM:1')
-    expect(r.t.status()).toMatchObject({ homed: false, alarm: { code: 1 } })
+    expect(r.t.status()).toMatchObject({
+      homed: true,
+      positionUnverified: true,
+      alarm: { code: 1 },
+    })
     expect(r.t.status().job).toBeUndefined()
     // a real run is refused until the controller is reset and homed again
     const { jobId } = expectOk(await r.t.run('run.job.start', { planId: r.t.planId }, ui)) as {
@@ -2009,7 +2013,8 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     // the switch pressed and let go while idle: ALARM:1, critical (GRBL answers nothing)
     r.port().limitPin('x', true)
     expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
-    expect(t.status()).toMatchObject({ homed: false, alarm: { code: 1 } })
+    // DF173 G2: homed stays, unverified (a hard stop may lose steps)
+    expect(t.status()).toMatchObject({ homed: true, positionUnverified: true, alarm: { code: 1 } })
     expect(t.status().alarm?.reset).toBeUndefined()
     expectErrCode(await t.run('run.machine.unlock', {}, ui), 'run.state')
     r.port().limitPin('x', false)
@@ -2017,7 +2022,7 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     expectOk(await t.run('run.machine.reset', {}, ui))
     expect(await waitFor(() => t.status().alarm?.reset === true)).toBe(true)
     expect(await waitFor(() => t.status().state === 'Alarm')).toBe(true)
-    expect(t.status()).toMatchObject({ homed: false, alarm: { code: 1, reset: true } })
+    expect(t.status()).toMatchObject({ homed: true, alarm: { code: 1, reset: true } })
     expect(t.status().pins).toBeUndefined()
     // overrides are no longer refused, unlock works and keeps the work zero
     expectOk(await t.run('run.override.set', { feed: 'reset' }, ui))
@@ -2029,9 +2034,36 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     const home = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
     expectOk(await t.d.job(home.jobId).unwrap().result)
     expect(t.status()).toMatchObject({ homed: true, workZero })
+    expect(t.status().positionUnverified).toBeUndefined()
     // the completed run's record is not an interruption
     expect(t.client.runRecord()?.state).toBe('done')
     expect(t.status().lastRun?.interruption).toBeUndefined()
+  })
+
+  it('DF173 G2: Reset and unlock in one click after a hard limit: Idle, homed but unverified, G54 kept; refused in a run', async () => {
+    const r = await realRun({ settings: { 21: 1 } })
+    const { t } = r
+    await r.advance(() => false)
+    expectOk(await r.result)
+    const workZero = t.status().workZero
+    r.port().limitPin('x', true)
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    r.port().limitPin('x', false)
+    // one action: the reset GRBL needs, then $X; nothing moves
+    const before = t.status().mpos
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expect(t.status()).toMatchObject({ homed: true, positionUnverified: true, workZero })
+    expect(t.status().alarm).toBeUndefined()
+    expect(t.status().mpos).toEqual(before)
+    // without a pending alarm it is a plain unlock
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    // a run waits for homing: the pre-flight's check says so
+    const refused = expectErrCode(
+      await t.run('run.job.check', { planId: t.planId }, ui),
+      'run.state',
+    )
+    expect(refused.issues[0]?.rule).toBe('positionUnverified')
   })
 
   it('a hard limit with the switch still pressed after the reset: Pn shows it, homing waits for its release', async () => {
@@ -2101,7 +2133,8 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     expectOk(await t.client.simulateInput('x', true))
     expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
     expect(t.status().alarm).toMatchObject({ code: 1, jog: [-1, 0, 0] })
-    expect(t.status().homed).toBe(false)
+    // DF173 G2: homed stays, unverified
+    expect(t.status()).toMatchObject({ homed: true, positionUnverified: true })
     const backed = expectOk(await t.run('run.machine.backOff', { distance: 3 }, ui)) as {
       jobId: string
     }

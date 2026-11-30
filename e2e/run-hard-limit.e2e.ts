@@ -99,11 +99,14 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   await press(page, 'x', true)
   await expect(machine.getByText('Alarm 1: hard limit')).toBeVisible()
   const home = navigator.getByRole('button', { name: 'Home' })
-  const unlock = navigator.getByRole('button', { name: 'Unlock' })
+  const unlock = navigator.getByRole('button', { name: 'Unlock', exact: true })
+  const resetUnlock = navigator.getByRole('button', { name: 'Reset and unlock' })
   await expect(home).toBeDisabled()
-  await expect(unlock).toBeDisabled()
+  // DF173 G2: before the reset, one "Reset and unlock" stands in for Unlock
+  await expect(unlock).toBeHidden()
+  await expect(resetUnlock).toBeEnabled()
   await expect(
-    navigator.getByText('Reset the machine first (Reset (immediate)), then home it.'),
+    navigator.getByText('Reset the controller first: Reset and unlock, or Reset (immediate).'),
   ).toBeVisible()
   // a pressed switch is ignored in the alarm; pressed again before the reset (still held)
   await press(page, 'x', false)
@@ -137,5 +140,17 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   expect(record?.state ?? 'done').toBe('done')
   await expect(page.getByRole('dialog', { name: 'The run was interrupted' })).toBeHidden()
   await expect(page.getByRole('region', { name: /recover/i })).toHaveCount(0)
+
+  // DF173 G2: hit again, then one click: Reset and unlock; homed stays, the position unverified
+  await press(page, 'x', true)
+  await expect(machine.getByText('Alarm 1: hard limit')).toBeVisible()
+  await press(page, 'x', false)
+  await resetUnlock.click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+  await expect(panel).toBeHidden()
+  await expect(
+    navigator.getByText('Position unverified — re-home before cutting', { exact: true }),
+  ).toBeVisible()
+  expect((await zeroOf()).workZero).toEqual(workZero)
   expect(dfyom.rendererErrors).toEqual([])
 })

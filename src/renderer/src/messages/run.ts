@@ -100,6 +100,9 @@ export const runMessages = {
     homing: 'Homing',
     home: 'Home',
     unlock: 'Unlock',
+    /** DF173 G2: a hard or soft limit's reset and `$X` in one click (run-machine.md#after-a-hard-limit-df134). */
+    resetUnlock: 'Reset and unlock',
+    resetUnlockHint: 'Resets the controller and unlocks it. Nothing moves.',
     homed: 'Homed',
     notHomed: 'Not homed',
     /** DF143: backed off a limit switch without homing (docs/modes/run-machine.md#unlock-and-back-off-df143). */
@@ -152,7 +155,7 @@ export const runMessages = {
     homeFirst: 'Home the machine first.',
     busy: 'Not while the machine is moving.',
     running: 'Not while a run is going.',
-    criticalAlarm: 'Reset the machine first (Reset (immediate)), then home it.',
+    criticalAlarm: 'Reset the controller first: Reset and unlock, or Reset (immediate).',
     /** DF134: `Pn:` shows a limit switch still pressed (homing would take it for home). */
     limitPressed: (axes: readonly string[]) =>
       `Release the ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es' : ''} first.`,
@@ -197,17 +200,15 @@ export const runMessages = {
       1: {
         what: 'A limit switch tripped; the controller stopped everything and the position may be lost.',
         next: [
-          'Reset (immediate).',
           'Check what tripped it: a crash, chips, a loose wire.',
-          'If an axis rests on its switch, unlock and jog it off.',
-          'Home the machine.',
+          'Reset and unlock (nothing moves). If an axis rests on its switch, jog it off, or use Unlock and back off.',
+          'Home the machine before the next run: a hard stop may lose steps.',
         ],
       },
       2: {
         what: 'A move would have left the travel; the controller stopped it and kept the position.',
         next: [
-          'Reset (immediate).',
-          'Home the machine.',
+          'Reset and unlock (nothing moves): the machine stays homed.',
           'Check the work zero and the program before the next run.',
         ],
       },
@@ -253,8 +254,8 @@ export const runMessages = {
     afterReset: {
       title: (code: number) => `Alarm ${code}: reset done, still locked`,
       choice: {
-        1: 'Home the machine (recommended): a hard limit stops the motors at once, so steps may be lost. Unlock keeps the position and the work zero as they are.',
-        2: 'Home the machine (recommended), or unlock: the controller kept the position and the work zero.',
+        1: 'Home the machine (recommended): a hard limit stops the motors at once, so steps may be lost. Unlock keeps the position and the work zero; runs wait until you home.',
+        2: 'Unlock: the controller kept the position and the work zero, and the machine stays homed.',
       } as Readonly<Record<number, string>>,
       limitPressed: (axes: readonly string[]) =>
         `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} still pressed. Release it, then home. If the axis rests on its switch, unlock and jog it off (letting go may trip the alarm once more: reset again).`,
@@ -1052,13 +1053,6 @@ export const runMessages = {
       spindleReset:
         'The jog did not stop in time: the controller was reset to stop the spindle. Home again.',
     } as Readonly<Record<string, string>>,
-  },
-
-  unlockConfirm: {
-    title: 'Unlock without homing?',
-    description:
-      'Position is not known until homed. Soft limits and the work zero may be wrong until you home the machine.',
-    confirm: 'Unlock',
   },
 
   /** v0.5 RV2: the Run inspector's "Machine settings" (docs/conventions/ui.md#run-settings-v05-rv2). */

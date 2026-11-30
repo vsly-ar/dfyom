@@ -494,6 +494,8 @@ export interface RunState {
   openRecoveryStart(at: StartAt, programHash: string | undefined): void
   home(): Promise<void>
   unlock(): Promise<void>
+  /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
+  resetUnlock(): Promise<void>
   /** DF143: "Unlock and back off" `distance` mm (`run.machine.backOff`, a job). */
   backOff(distance: number): Promise<void>
   jog(axis: Axis, mm: number, feed: number): Promise<void>
@@ -1129,6 +1131,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
       home: () => job('run.machine.home'),
       unlock: async () => void (await call('run.machine.unlock')),
+      resetUnlock: async () => void (await call('run.machine.resetUnlock')),
       backOff: (distance) => job('run.machine.backOff', { distance }),
       async jog(axis, mm, feed) {
         const request: JogRequest = { kind: 'step', axis: axisIndex(axis), mm, feed }

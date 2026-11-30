@@ -377,11 +377,8 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     // still homed: a probe miss does not lose the position
     await expect(navigator.getByText('Homed', { exact: true })).toBeVisible()
 
-    await navigator.getByRole('button', { name: 'Unlock' }).click()
-    await page
-      .getByRole('alertdialog', { name: 'Unlock without homing?' })
-      .getByRole('button', { name: 'Unlock' })
-      .click()
+    // DF173 G9: Unlock is not confirmed
+    await navigator.getByRole('button', { name: 'Unlock', exact: true }).click()
     await expect(alarm).toBeHidden()
     await expect(machine.getByText('Idle')).toBeVisible()
     await expect(cell('Machine position Z')).toHaveText('-54.000')

@@ -421,6 +421,24 @@ export const runMachineUnlock = defineCommand({
 })
 
 /**
+ * DF173 G2: "Reset and unlock" in one click after a hard or soft limit: the reset GRBL needs first
+ * (while the alarm is still critical), then `$X`. Moves nothing
+ * (docs/modes/run-machine.md#after-a-hard-limit-df134).
+ */
+export const runMachineResetUnlock = defineCommand({
+  kind: 'effect',
+  name: 'run.machine.resetUnlock',
+  summary:
+    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit a homed machine stays homed but unverified (home before a run).',
+  title: () => 'Reset and unlock',
+  machine: true,
+  args: Empty,
+  result: Done,
+  run: async (_doc, _args, ctx) =>
+    (await act(ctx.services, { kind: 'resetUnlock' }, 'run.machine.resetUnlock')).map(() => ({})),
+})
+
+/**
  * DF143: "Unlock and back off" after a hard limit raised while jogging (never in a run): a job, so
  * Stop (a reset) ends it (docs/modes/run-machine.md#unlock-and-back-off-df143).
  */
@@ -1338,6 +1356,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runPortsScan,
   runMachineHome,
   runMachineUnlock,
+  runMachineResetUnlock,
   runMachineBackOff,
   runMachineJog,
   runMachineJogCancel,
@@ -1376,6 +1395,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runPortsScan,
   runMachineHome,
   runMachineUnlock,
+  runMachineResetUnlock,
   runMachineBackOff,
   runMachineJog,
   runMachineJogCancel,

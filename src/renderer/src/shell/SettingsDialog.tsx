@@ -295,27 +295,26 @@ export function SettingsDialog(): React.JSX.Element {
               {m.advancedUserHint}
             </p>
           </div>
-          {settings.advancedUser ? (
-            <div className={styles['settingRow']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.limitBackOff}
-              </span>
-              <div className={styles['settingSelect']}>
-                <QuantityInput
-                  label={m.limitBackOff}
-                  stepKind="small"
-                  kind="length"
-                  defaultUnit="mm"
-                  value={gridValue(settings.limitBackOff, 'mm')}
-                  validate={backOffRange}
-                  onCommit={(q) => update({ limitBackOff: q.canonical })}
-                />
-              </div>
-              <p id={backOffHint} className={styles['settingHint']}>
-                {m.limitBackOffHint}
-              </p>
+          {/* DF173 G2: "Unlock and back off" is for every user, so its distance always shows */}
+          <div className={styles['settingRow']}>
+            <span className={styles['settingLabel']} aria-hidden="true">
+              {m.limitBackOff}
+            </span>
+            <div className={styles['settingSelect']}>
+              <QuantityInput
+                label={m.limitBackOff}
+                stepKind="small"
+                kind="length"
+                defaultUnit="mm"
+                value={gridValue(settings.limitBackOff, 'mm')}
+                validate={backOffRange}
+                onCommit={(q) => update({ limitBackOff: q.canonical })}
+              />
             </div>
-          ) : null}
+            <p id={backOffHint} className={styles['settingHint']}>
+              {m.limitBackOffHint}
+            </p>
+          </div>
           {/* v0.5 RV10: the surface map's follow limit (docs/modes/run-surface.md#refusals) */}
           <div className={styles['settingRow']}>
             <span className={styles['settingLabel']} aria-hidden="true">
