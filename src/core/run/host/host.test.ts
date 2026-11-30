@@ -416,7 +416,7 @@ describe('machine host', () => {
     expect(low.message).toContain('Y would leave the travel: min -1000 mm')
   })
 
-  it('v0.5 RV7: the work area bounds jogs while homed; the homed corner may move inward', async () => {
+  it('v0.5 RV7: the work area bounds jogs while homed; the switch side is the travel (DF171)', async () => {
     const h = harness()
     await connectedHost(h, { settings: { ...SETTINGS, '20': 1, '27': 2 }, timeScale: 'max' })
     const area = { marks: { x: { min: -800, max: -10 } }, margin: 2 }
@@ -426,15 +426,20 @@ describe('machine host', () => {
     expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
     expect(lastStatus(h)?.envelope?.workArea).toEqual({
       min: [-798, -1000, -1000],
-      max: [-12, 0, 0],
+      max: [0, 0, 0],
     })
-    // homed at X −2: outside the area's max −12; +X goes further out, −X moves back in
-    const out = expectErrCode(
+    // DF171: X homes to +, so the X max mark (−10) is the switch's side and bounds nothing: from
+    // the homed X −2 a +1 jog goes toward machine 0; past 0 is the travel (soft limits)
+    expectOk(
       await h.request({ type: 'machine', action: { kind: 'jog', by: [1, 0, 0], feed: 500 } }),
+    )
+    await h.pump(() => lastStatus(h)?.state === 'Idle')
+    const out = expectErrCode(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [2, 0, 0], feed: 500 } }),
       'run.travel',
     )
-    expect(out.message).toContain('work area')
-    expect(out.toJSON().frames[0]?.data).toMatchObject({ axis: 'x', max: -12, workArea: true })
+    expect(out.toJSON().frames[0]?.data).toMatchObject({ axis: 'x', max: 0 })
+    expect(out.toJSON().frames[0]?.data?.['workArea']).toBeUndefined()
     expectOk(
       await h.request({ type: 'machine', action: { kind: 'jog', by: [-20, 0, 0], feed: 3000 } }),
     )

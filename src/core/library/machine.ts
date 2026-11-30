@@ -590,37 +590,44 @@ export class Machine implements MachineProps {
 
   /**
    * v0.5 RV7: the usable length of an axis (mm): the travel, less each marked work area side and
-   * the margin (docs/modes/run.md#work-area-rv7); the travel without marks.
+   * the margin (docs/modes/run.md#work-area-rv7); the travel without marks. Hardening DF171: the
+   * side at the homing switch (X+ / Y+ unless the homing corner is left / front; Z+ always) is
+   * the travel's end, whatever is marked there (work-area.ts `workAreaBounds`).
    */
   usableTravel(axis: 'x' | 'y' | 'z'): number {
     const travel = this.travel[axis].canonical
     const side = this.workArea.isSome() ? this.workArea.unwrap()[axis] : undefined
     if (side === undefined) return travel
     const margin = this.workAreaMargin.mapOr(DEFAULT_WORK_AREA_MARGIN, (q) => q.canonical)
-    const lo = Math.max(
-      -travel,
-      side.min.mapOr(-Infinity, (q) => q.canonical + margin),
-    )
-    const hi = Math.min(
-      0,
-      side.max.mapOr(Infinity, (q) => q.canonical - margin),
-    )
+    const corner = this.homingCorner.unwrapOr('backRight')
+    const homesMinus =
+      (axis === 'x' && corner.endsWith('Left')) || (axis === 'y' && corner.startsWith('front'))
+    const lo = homesMinus
+      ? -travel
+      : Math.max(
+          -travel,
+          side.min.mapOr(-Infinity, (q) => q.canonical + margin),
+        )
+    const hi = homesMinus
+      ? Math.min(
+          0,
+          side.max.mapOr(Infinity, (q) => q.canonical - margin),
+        )
+      : 0
     return Math.max(0, hi - lo)
   }
 
   /**
    * Hardening DF169: where a tool change waits (machine coordinates, mm): the set Z, else the top
-   * of the Z travel (−pull-off, where `$H` leaves Z) or the marked work area's top less its margin
-   * when lower; X Y only when set (docs/architecture/grbl.md#tool-change-position-hardening-df166).
+   * of the Z travel (−pull-off, where `$H` leaves Z); X Y only when set
+   * (docs/architecture/grbl.md#tool-change-position-hardening-df166). A Z max work-area mark is
+   * the homing switch's side and bounds nothing (DF171).
    */
   toolChangeAt(): ToolChangeAt {
     const t = this.toolChange.isSome() ? this.toolChange.unwrap() : undefined
     const set = t?.z.isSome() === true ? t.z.unwrap().canonical : undefined
     const top = -this.pullOff.mapOr(1, (q) => q.canonical)
-    const side = this.workArea.isSome() ? this.workArea.unwrap().z : undefined
-    const margin = this.workAreaMargin.mapOr(DEFAULT_WORK_AREA_MARGIN, (q) => q.canonical)
-    const area = side?.max.mapOr(Infinity, (q) => q.canonical - margin) ?? Infinity
-    const z = set ?? Math.max(-this.travel.z.canonical, Math.min(top, area))
+    const z = set ?? Math.max(-this.travel.z.canonical, top)
     if (t === undefined || t.x.isNone() || t.y.isNone()) return { z }
     return { z, xy: [t.x.unwrap().canonical, t.y.unwrap().canonical] }
   }

@@ -1,6 +1,6 @@
 // Work area in the real app (v0.5 RV7) on the virtual machine (the GRBL emulator, no hardware):
-// after homing, the Work area dialog marks X max and Y max at the homed corner and X min and Y min
-// after jogs there; the marks are saved with the library machine and the `$130=` line to copy is
+// after homing, the Work area dialog shows X max and Y max as the homing switches' ends (DF171, no
+// mark) and marks X min and Y min after jogs there; the marks are saved with the library machine and the `$130=` line to copy is
 // shown (Q219: never written). A Go to beyond the marks (less the 2 mm margin) is refused with
 // the reason and Go stays disabled; a jog past them is refused. Windows stay hidden (fixture).
 // With DFYOM_RV78_SHOTS=<dir>: light screenshots there.
@@ -74,11 +74,10 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   await navigator.getByRole('button', { name: 'Work area…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Work area' })
   await expect(dialog).toBeVisible()
-  // the homed corner: X max and Y max
-  await dialog.getByRole('button', { name: 'Mark X max' }).click()
-  await expect(dialog.locator('[data-mark="x-max"]')).toHaveText('-1.000 mm')
-  await dialog.getByRole('button', { name: 'Mark Y max' }).click()
-  await expect(dialog.locator('[data-mark="y-max"]')).toHaveText('-1.000 mm')
+  // the homed corner's ends are the switches' (DF171): bounded by the travel, nothing to mark
+  await expect(dialog.locator('[data-mark="x-max"]')).toHaveText('Homing switch')
+  await expect(dialog.locator('[data-mark="y-max"]')).toHaveText('Homing switch')
+  await expect(dialog.getByRole('button', { name: 'Mark X max' })).toHaveCount(0)
   // the far corner, short of the travel: X −780, Y −590 (as if a cable chain stopped it there)
   expect((await call(page, 'run.machine.jog', { to: [-780, -590, -1], feed: 5000 })).ok).toBe(true)
   await expect.poll(() => at('Machine position X')).toBeCloseTo(-780, 3)
@@ -98,19 +97,23 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   const listed = await call(page, 'library.machine.list', {})
   expect(JSON.stringify(listed)).toContain('"workArea"')
 
-  // Go to machine X −1 (the mark, inside the travel): beyond the area less the 2 mm margin
+  // Go to machine X −790 (inside the travel, past the mark from the machine at −780): refused
   await navigator.getByRole('button', { name: 'Home' }).focus()
   await page.keyboard.press('g')
   const goTo = page.getByRole('dialog', { name: 'Go to' })
   await expect(goTo).toBeVisible()
   await goTo.getByRole('radio', { name: 'Machine (G53)' }).click()
-  await goTo.getByRole('textbox', { name: 'X', exact: true }).fill('-1')
+  await goTo.getByRole('textbox', { name: 'X', exact: true }).fill('-790')
   await expect(goTo.getByText(/X would leave the work area/).first()).toBeVisible()
   await expect(goTo.getByRole('button', { name: 'Go', exact: true })).toBeDisabled()
   await shot(page, 'rv7-goto-refused')
   // inside it: allowed
   await goTo.getByRole('textbox', { name: 'X', exact: true }).fill('-10')
   await expect(goTo.getByText(/X would leave the work area/)).toHaveCount(0)
+  await expect(goTo.getByRole('button', { name: 'Go', exact: true })).toBeEnabled()
+  // DF171: machine 0 (the switch's end, past the homed −1) is inside too
+  await goTo.getByRole('textbox', { name: 'X', exact: true }).fill('0')
+  await expect(goTo.getByText(/would leave/)).toHaveCount(0)
   await expect(goTo.getByRole('button', { name: 'Go', exact: true })).toBeEnabled()
   await goTo.getByRole('button', { name: 'Cancel' }).click()
   await expect(goTo).toHaveCount(0)

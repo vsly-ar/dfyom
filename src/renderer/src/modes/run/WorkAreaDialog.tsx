@@ -8,6 +8,7 @@ import { useId, useMemo, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import {
   markProblem,
+  switchSide,
   travelSuggestions,
   withMark,
   workAreaBounds,
@@ -133,7 +134,7 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
   const bounds =
     env === undefined
       ? undefined
-      : workAreaBounds(env.travel, { marks: stored.marks, margin: stored.margin })
+      : workAreaBounds(env.travel, { marks: stored.marks, margin: stored.margin }, env.homingMask)
   const tooWide = WORK_AREA_AXES.filter(
     (a, i) => bounds !== undefined && bounds.min[i]! > bounds.max[i]! + 1e-9,
   )
@@ -181,20 +182,32 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
                 </th>
                 {SIDES.map((side) => {
                   const v = stored.marks[a]?.[side]
+                  // DF171: the switch's end is the travel's end; a mark left there is unused
+                  const atSwitch = env !== undefined && switchSide(env.homingMask, i) === side
                   return (
-                    <td key={side}>
+                    <td key={side} data-switch-side={atSwitch ? '' : undefined}>
                       <span className={styles['mono']} data-mark={`${a}-${side}`}>
-                        {v === undefined ? m.unmarked : `${f(v)} ${unit}`}
+                        {v === undefined
+                          ? atSwitch
+                            ? m.switchSide
+                            : m.unmarked
+                          : `${f(v)} ${unit}${atSwitch ? ` (${m.unused})` : ''}`}
                       </span>
                       <div className={styles['buttons']}>
-                        <Button
-                          size="sm"
-                          disabled={why !== null || saving}
-                          aria-describedby={why === null ? undefined : ids.why}
-                          onClick={() => mark(a, side)}
-                        >
-                          {m.mark(a.toUpperCase(), side)}
-                        </Button>
+                        {atSwitch ? (
+                          <span className={styles['hint']}>
+                            {m.switchSideHint(a.toUpperCase(), side)}
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            disabled={why !== null || saving}
+                            aria-describedby={why === null ? undefined : ids.why}
+                            onClick={() => mark(a, side)}
+                          >
+                            {m.mark(a.toUpperCase(), side)}
+                          </Button>
+                        )}
                         {v === undefined ? null : (
                           <Button
                             size="sm"

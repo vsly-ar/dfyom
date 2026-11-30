@@ -163,14 +163,18 @@ describe('Machine', () => {
     const full = { ...machineValues(), workArea, workAreaMargin: len('3') }
     const m = expectOk(load(full))
     expect(m.toDTO()).toEqual(full)
-    // x: 790 − 5 − 2×3; y unmarked: the travel; z: 100 less (100 − 95) and the margin
-    expect(m.usableTravel('x')).toBeCloseTo(779, 9)
+    // homing back right (unset): x: 790 − 3, the max mark at the switch counts for nothing
+    // (DF171); y unmarked: the travel; z: 100 less (100 − 95) and the margin
+    expect(m.usableTravel('x')).toBeCloseTo(787, 9)
     expect(m.usableTravel('y')).toBe(800)
     expect(m.usableTravel('z')).toBeCloseTo(92, 9)
+    // homing to the left: X min is the switch's side, X max (−5) and the margin count
+    const left = expectOk(load({ ...full, homingCorner: 'frontLeft' }))
+    expect(left.usableTravel('x')).toBeCloseTo(792, 9)
     // the margin unset: 2 mm
     const d = expectOk(load({ ...machineValues(), workArea }))
     expect(d.workAreaMargin.isNone()).toBe(true)
-    expect(d.usableTravel('x')).toBeCloseTo(781, 9)
+    expect(d.usableTravel('x')).toBeCloseTo(788, 9)
     expect(expectOk(load(machineValues())).usableTravel('x')).toBe(800)
     expect(
       issues({
@@ -190,9 +194,9 @@ describe('Machine', () => {
     expect(expectOk(load({ ...machineValues(), pullOff: len('3') })).toolChangeAt()).toEqual({
       z: -3,
     })
-    // a marked work area top lower than that, less its margin
+    // a Z max work-area mark is the homing switch's side: it bounds nothing (DF171)
     const area = { ...machineValues(), workArea: { z: { max: len('-10') } } }
-    expect(expectOk(load(area)).toolChangeAt()).toEqual({ z: -12 })
+    expect(expectOk(load(area)).toolChangeAt()).toEqual({ z: -1 })
     const full = {
       ...machineValues(),
       toolChange: { z: len('-5'), x: len('-400'), y: len('-790') },

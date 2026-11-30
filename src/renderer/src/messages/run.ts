@@ -732,7 +732,12 @@ export const runMessages = {
     description:
       'Jog slowly to each end the machine reaches safely and mark it. Moves stay inside the marks less the margin; the controller’s soft limits stay the outer bound.',
     steps:
-      'Jog slowly to the last safe point of each end (the spindle body clear of the gantry, fixtures and cables), then press its Mark button. An end you do not mark stays bounded by the travel.',
+      'Jog slowly to the last safe point of each end (the spindle body clear of the gantry, fixtures and cables), then press its Mark button. An end you do not mark stays bounded by the travel. The end at the homing switch needs no mark: homing reaches it, so moves may go up to it.',
+    /** Hardening DF171: the side at the homing switch is the travel's end, never marked. */
+    switchSide: 'Homing switch',
+    switchSideHint: (axis: string, side: 'min' | 'max') =>
+      `${axis} ${side} is the homing switch’s end: homing reaches it, so it is bounded by the travel only.`,
+    unused: 'unused',
     homeFirst: 'Home the machine first: marks are machine coordinates.',
     noMachine: 'Choose a library machine: the work area is saved with it.',
     idleFirst: 'Wait until the machine is idle to mark.',

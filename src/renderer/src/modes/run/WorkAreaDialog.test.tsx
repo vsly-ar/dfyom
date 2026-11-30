@@ -1,6 +1,7 @@
 // Work area (v0.5 RV7) in the app against the fake bridge, `run.workArea.set` on the real
-// dispatcher (the library machine): the Homing section opens it, Mark takes the position, a
-// crossed mark is refused, the `$13n=` line to copy, Clear; axe. The library list answers late.
+// dispatcher (the library machine): the Homing section opens it, Mark takes the position, the
+// homing switch's ends have no Mark (DF171), the `$13n=` line to copy, Clear; axe. The library
+// list answers late.
 // Spec: docs/modes/run.md#work-area-rv7
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -95,24 +96,18 @@ describe('Work area (v0.5 RV7)', () => {
     // homed (the dialog is modal: as if homed from the controller's own panel)
     t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
     await waitFor(() => expect(markXmin()).toBeEnabled())
-    // X max at the homed position, then X min after a jog to −780
-    await t.user.click(within(dialog()).getByRole('button', { name: 'Mark X max' }))
-    await waitFor(() =>
-      expect(within(dialog()).getByText('-1.000 mm', { selector: '[data-mark="x-max"]' })),
-    )
+    // DF171: homing to + ($23 = 0), the max ends are the switches': no Mark button, the travel
+    expect(within(dialog()).queryByRole('button', { name: 'Mark X max' })).toBeNull()
+    expect(within(dialog()).getByText('Homing switch', { selector: '[data-mark="x-max"]' }))
+    expect(within(dialog()).getByText(/X max is the homing switch’s end/)).toBeVisible()
+    // X min after a jog to −780
     t.push({ mpos: [-780, -1, -1] })
     await t.user.click(markXmin())
-    await waitFor(() =>
-      expect(t.library()).toEqual({ marks: { x: { min: -780, max: -1 } }, margin: 2 }),
-    )
-    // 779 mm from the switch at 0 against $130 = 800: the line to copy (Q219: never written)
+    await waitFor(() => expect(t.library()).toEqual({ marks: { x: { min: -780 } }, margin: 2 }))
+    // 780 mm from the switch at 0 against $130 = 800: the line to copy (Q219: never written)
     const line = await within(dialog()).findByRole('button', { name: 'Copy $130=780.000' })
     expect(line).toBeInTheDocument()
     expect(within(dialog()).getByText(/the controller allows 800.000 mm \(\$130\)/)).toBeVisible()
-    // a min above the max is refused before anything is written
-    t.push({ mpos: [0, -1, -1] })
-    await t.user.click(within(dialog()).getByRole('button', { name: 'Mark X min' }))
-    expect(await within(dialog()).findByText(/X min must stay below X max/)).toBeInTheDocument()
     await expectNoAxeViolations()
     // the margin is saved with the machine
     const margin = within(dialog()).getByRole('textbox', { name: /Margin/ })
@@ -127,5 +122,12 @@ describe('Work area (v0.5 RV7)', () => {
     await waitFor(() =>
       expect(within(dialog()).queryByRole('button', { name: /Copy \$13/ })).toBeNull(),
     )
+    // X homing to − ($23 bit 0): X min is the switch's end, X max is marked
+    t.push({ envelope: { ...envelope, homingMask: 1 } })
+    await waitFor(() =>
+      expect(within(dialog()).getByRole('button', { name: 'Mark X max' })).toBeEnabled(),
+    )
+    expect(within(dialog()).queryByRole('button', { name: 'Mark X min' })).toBeNull()
+    expect(within(dialog()).getByText('Homing switch', { selector: '[data-mark="x-min"]' }))
   })
 })
