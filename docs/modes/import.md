@@ -85,7 +85,7 @@ SVG shapes move from `source: { file, element }` to this record (the old fields 
 
 - **Joining:** entity ends within the **join tolerance** (default 0.01 mm, option up to 0.5 mm) are welded; each weld above 1 µm is counted (`gapsClosed`, with the largest). Chaining takes the nearest free end, preferring a tangent continuation at branch points; branches (three or more ends at a point) are reported and broken into separate chains.
 - Closed chains are loops, the rest open paths ([design-v0.3.md § Cut side and open shapes](design-v0.3.md#cut-side-and-open-shapes)); an open chain whose ends are within 10 × the join tolerance is reported as "nearly closed" with a one-click retry at that tolerance.
-- **Polyline arc fitting** (`fitPolylines`, default on): a run of polyline segments shorter than 5 mm (the faceted curve of a CAD export) is fitted with lines and tangent arcs within the **fit tolerance** (default 0.01 mm) by the reference section fitter (`fitClosedPolyline`, plus an open-chain variant), corners kept where the turn exceeds 15°. The example's 240-vertex outline then has real radii, so the inside-corner checks and the tool fit read what the CAD meant, and toolpaths use G2/G3. Off keeps every vertex. The report gives segments in and elements out and the max deviation.
+- **Polyline arc fitting** (`fitPolylines`, default on): a run of consecutive lines shorter than 5 mm (the faceted curve of a CAD export) is fitted with lines and tangent arcs within the **fit tolerance** (default 0.01 mm) by the reference section fitter (`fitOpenPolyline` between the run's fixed end vertices, `fitClosedPolyline` for a loop of facets only; `src/core/import/dxf/polylines.ts`), corners kept where the turn exceeds 15°. Lines of 5 mm or more and drawn arcs stay as drawn (the fitter holds only vertices, so a long chord would be free to bulge); a run meeting one of them without a corner starts or ends on its tangent. After the fit, consecutive collinear lines become one and a short (< 1 mm), flat (< 5°) arc that fits its neighbour's circle within half the tolerance joins it (a sliver at a fillet's end). A sampled `SPLINE` is always fitted. The example's 240-vertex outline then has real radii, so the inside-corner checks and the tool fit read what the CAD meant, and toolpaths use G2/G3. Off keeps every vertex. The report gives segments in and elements out and the max deviation.
 - Then fill (even-odd within a group: a loop inside another is a hole), self-intersection repair and the limits are the SVG importer's ([shapes.md § SVG import](../architecture/shapes.md#svg-import)); the limits are SVG's (20 000 elements after fitting, nesting 256) except the file size, **50 MB** for DXF (CAD exports are verbose), rule `dxfLimit`.
 
 ### Grouping
@@ -97,9 +97,9 @@ SVG shapes move from `source: { file, element }` to this record (the old fields 
 | `layer` (new) | layer (its outer loops with their holes; open paths of the layer are shapes of their own) | DXF             |
 | `file`        | file                                                                                      | –               |
 | `loop`        | outer loop with its holes                                                                 | –               |
-| `element`     | top-level entity or block insert                                                          | SVG (unchanged) |
+| `element`     | SVG: top-level element; a DXF reads it as `loop` (and an SVG `layer` as `element`)        | SVG (unchanged) |
 
-Shape names: the layer name ("PROF_17_00"), with " 2", " 3" for further loops under `loop`. The shape frame is the DXF's world coordinates in mm (x right, y up), so two files drawn on one origin stay aligned.
+Shape names: the layer name ("PROF_17_00"); under `loop` a layer with several outer loops numbers them ("BLOQUE 1", "BLOQUE 2"); open paths are "PROF_17_00 path 1", … (`file`: "Drawing"). The command's result lists the layers (`layers[]`: name, colour, off/frozen, entity, loop and open-path counts, bounds, area, the created `shapeIds`). The shape frame is the DXF's world coordinates in mm (x right, y up), so two files drawn on one origin stay aligned.
 
 ### Layer mapping
 
@@ -140,7 +140,7 @@ New parts get an own stock (`design.part.add { name, stock }`) sized as above; t
 
 ### Import report
 
-The SVG report's fields ([design-v0.3.md § SVG import](design-v0.3.md#svg-import)) plus: format version, unit and whether assumed, entities read / skipped by type, blocks and inserts expanded, polylines fitted (segments → elements, max deviation), gaps closed (count, largest), branches broken, nearly closed paths, texts found (content), layers off or frozen.
+The SVG report's fields ([design-v0.3.md § SVG import](design-v0.3.md#svg-import)) plus, under `report.dxf`: format version, unit and whether assumed, entities read / skipped by type, blocks and inserts expanded, polylines fitted (segments → elements, max deviation), gaps closed (count, largest), branches broken, nearly closed paths, texts found (content), layers off or frozen.
 
 ## STEP import
 

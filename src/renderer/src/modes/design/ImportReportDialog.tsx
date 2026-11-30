@@ -7,11 +7,12 @@
 // Doc: docs/conventions/ui.md#import-report, docs/modes/design-v0.3.md#svg-import
 import { useState } from 'react'
 import type { Bounds2, Element } from '../../../../core/geometry/2d/model'
+import type { DxfImportReport } from '../../../../core/import/dxf'
 import type { SvgImportReport, SvgSplit, SvgUnit } from '../../../../core/import/svg'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { shapeMessages } from '../../messages/shape'
-import { Icon, Button, Dialog, ErrorMessage, Field, Select } from '../../ui'
+import { Icon, Button, Checkbox, Dialog, ErrorMessage, Field, Select } from '../../ui'
 import { chainPath, fitView } from '../../viewport/flat-view'
 import styles from './ImportReportDialog.module.css'
 
@@ -32,7 +33,7 @@ export type ImportReportStep =
   | { readonly kind: 'refused'; readonly error: AppErrorData }
   | {
       readonly kind: 'report'
-      readonly report: SvgImportReport
+      readonly report: SvgImportReport | DxfImportReport
       /** The created shapes' names, in order (the first is the one "Edit shape" selects). */
       readonly shapes: readonly string[]
       readonly preview?: ImportPreview
@@ -40,13 +41,23 @@ export type ImportReportStep =
       readonly note?: string
     }
 
+/** The options step's choices; a DXF (IM2) has mm/in, a layer split and the polyline fit. */
+export interface ImportOptions {
+  readonly unit: SvgUnit
+  readonly split: SvgSplit | 'layer'
+  readonly fitPolylines?: boolean
+}
+
+/** A DXF path (by its extension): the options step offers the DXF's choices. */
+export const isDxfPath = (path: string | undefined): boolean => /\.dxf$/i.test(path ?? '')
+
 export interface ImportReportDialogProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly step: ImportReportStep
   readonly units: UnitSystem
   /** Options step: run the import with these options. */
-  readonly onImport?: (options: { unit: SvgUnit; split: SvgSplit }) => void
+  readonly onImport?: (options: ImportOptions) => void
   /** Report step: select the first created shape. */
   readonly onEdit?: () => void
   /** The gallery shows the dialog inline. */
@@ -123,6 +134,16 @@ export function ImportReportDialog(props: ImportReportDialogProps): React.JSX.El
               <Fact label={t.dropped} value={String(r.loopsDropped)} note />
             ) : null}
             {r.gapsClosed > 0 ? <Fact label={t.gaps} value={String(r.gapsClosed)} /> : null}
+            {'dxf' in r ? (
+              <Fact
+                label={t.polylines}
+                value={t.polylinesValue(
+                  r.dxf.polylines.segmentsIn,
+                  r.dxf.polylines.elementsOut,
+                  r.dxf.polylines.maxDeviation,
+                )}
+              />
+            ) : null}
             <Fact label={t.elements} value={t.elementsValue(r.lines, r.arcs)} />
           </dl>
           {r.warnings.length > 0 ? (
@@ -197,22 +218,27 @@ function Preview({ preview }: { preview: ImportPreview }): React.JSX.Element {
 }
 
 function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
-  const [unit, setUnit] = useState<SvgUnit>('px96')
-  const [split, setSplit] = useState<SvgSplit>('element')
+  const path = props.step.kind === 'options' ? props.step.path : undefined
+  const dxf = isDxfPath(path)
+  const [unit, setUnit] = useState<SvgUnit>(dxf ? 'mm' : 'px96')
+  const [split, setSplit] = useState<SvgSplit | 'layer'>(dxf ? 'layer' : 'element')
+  const [fit, setFit] = useState(true)
+  const units = dxf ? (['mm', 'in'] as const) : (['px96', 'px72', 'mm', 'in'] as const)
+  const splits = dxf ? (['layer', 'file', 'loop'] as const) : (['element', 'file', 'loop'] as const)
   return (
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
       modal={props.modal ?? true}
-      title={t.optionsTitle}
-      description={t.optionsDescription}
+      title={dxf ? t.optionsTitleDxf : t.optionsTitle}
+      description={dxf ? t.optionsDescriptionDxf : t.optionsDescription}
       footer={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t.cancel}</Button>
           <Button
             variant="primary"
             icon={<Icon name="shape-import" />}
-            onClick={() => props.onImport?.({ unit, split })}
+            onClick={() => props.onImport?.({ unit, split, ...(dxf ? { fitPolylines: fit } : {}) })}
           >
             {t.import}
           </Button>
@@ -220,19 +246,16 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
       }
     >
       <div className={styles['options']}>
-        {props.step.kind === 'options' && props.step.path !== undefined ? (
-          <p className={styles['file']} title={props.step.path}>
+        {path !== undefined ? (
+          <p className={styles['file']} title={path}>
             <span className={styles['fileLabel']}>{t.file}</span>
-            <span className={styles['fileName']}>{baseName(props.step.path)}</span>
+            <span className={styles['fileName']}>{baseName(path)}</span>
           </p>
         ) : null}
         <Field label={t.unit}>
           <Select
             id="svg-import-unit"
-            options={(['px96', 'px72', 'mm', 'in'] as const).map((u) => ({
-              value: u,
-              label: t.units[u],
-            }))}
+            options={units.map((u) => ({ value: u, label: t.units[u] }))}
             value={unit}
             onValueChange={setUnit}
           />
@@ -240,14 +263,19 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
         <Field label={t.split}>
           <Select
             id="svg-import-split"
-            options={(['element', 'file', 'loop'] as const).map((s) => ({
-              value: s,
-              label: t.splits[s],
-            }))}
+            options={splits.map((s) => ({ value: s, label: t.splits[s] }))}
             value={split}
             onValueChange={setSplit}
           />
         </Field>
+        {dxf ? (
+          <Checkbox
+            id="dxf-import-fit"
+            label={t.fitPolylines}
+            checked={fit}
+            onCheckedChange={(c) => setFit(c === true)}
+          />
+        ) : null}
       </div>
     </Dialog>
   )

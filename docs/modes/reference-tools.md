@@ -15,7 +15,7 @@ What exists today (code, not drafts):
 | Raw plane section (segments only, no loops)    | `meshSection` in `src/core/design/mesh-section.ts`, worker task `reference.section` (Shape Editor backdrop and snap, UI only)                   |
 | Extreme point along a face normal              | `meshBounds` (facing-depth suggestion, [DF4](reference-model.md#facing-depth-from-the-reference-df4))                                           |
 | Section → loops → cubic chains (**test code**) | `sliceMesh`, `fitLoop` in `src/core/design/enclosure-sections.testing.ts` (writes the enclosure sections SVG fixture)                           |
-| Béziers → lines and arcs within a tolerance    | `fitCurve` / `biarc` in `src/core/import/svg/fit.ts` ([shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting))                         |
+| Béziers → lines and arcs within a tolerance    | `fitCurve` / `biarc` in `src/core/import/common/fit.ts` ([shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting))                      |
 | 2D regions (nesting, orientation, offsets)     | `Region2dPort` (`src/core/geometry/2d/port.ts`, CavalierContours)                                                                               |
 | 3D booleans, pieces, volume                    | `SolidPort` (`src/core/geometry/solid-port.ts`: `fromMesh`, `subtract`, `intersect`, `decompose`, `volume`; manifold-3d behind `manifold/`)     |
 | Labelled part mesh (surface id per triangle)   | [geometry.md § Surface ids in meshes](../architecture/geometry.md#surface-ids-in-meshes)                                                        |
