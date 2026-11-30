@@ -62,10 +62,12 @@ const port = loadRegion2dSync(read('vendor/cavalier-contours/cavalier_contours.w
 )
 const SVG = '/drawings/enclosure-sections.svg'
 const DXF = '/drawings/tray-top.dxf'
+const PARTS = '/drawings/parts.dxf'
 const files = memoryFiles(
   new Map([
     [SVG, new Uint8Array(read('src/core/design/__fixtures__/enclosure-sections.svg'))],
     [DXF, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
+    [PARTS, new Uint8Array(read('src/core/import/dxf/__fixtures__/parts.dxf'))],
   ]),
 )
 
@@ -521,6 +523,39 @@ describe('operation inspector for shapes', () => {
     await d.dispatch('history.undo', {}, src)
     expect(part().operations).toEqual([])
     expect(part().shapes ?? []).toEqual([])
+  })
+
+  it('imports a sheet of parts: placement options, a part per layer, operations to each (IM4)', async () => {
+    const { user, bridge, d } = await renderOps()
+    bridge.setFileChoice({ svg: PARTS })
+    const tools = screen.getByRole('toolbar', { name: 'Part setup' })
+    act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
+    const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
+    await user.click(within(shapes).getByRole('button', { name: 'Import SVG…' }))
+    const options = await screen.findByRole('dialog', { name: 'Import DXF' })
+    expect(within(options).getByRole('combobox', { name: 'Face' })).toHaveTextContent('Top')
+    expect(within(options).getByRole('combobox', { name: 'Drawn as seen from' })).toBeVisible()
+    expect(within(options).getByRole('combobox', { name: 'Placement' })).toHaveTextContent(
+      'Outline centred on the stock',
+    )
+    expect(within(options).getByRole('combobox', { name: 'Parts' })).toHaveTextContent('Automatic')
+    await expectNoAxeViolations(options)
+    await user.click(within(options).getByRole('button', { name: 'Import' }))
+    const report = await screen.findByRole('dialog', { name: /^New parts with their own stock/ })
+    expect(bridge.calls.find((c) => c.name === 'design.shape.import')?.args).toMatchObject({
+      path: PARTS,
+      parts: 'auto',
+    })
+    expect(within(report).queryByRole('button', { name: /^Edit/ })).toBeNull()
+    const ids = Object.keys(d.doc.parts)
+    expect(ids).toHaveLength(4)
+    const layers = within(report).getByRole('region', { name: 'Operations from layers' })
+    expect(within(layers).getAllByText(/in BLOQUE_ESQUINA_ALTO_40_00/).length).toBe(1)
+    await expectNoAxeViolations(report)
+    await user.click(within(layers).getByRole('button', { name: 'Add operations' }))
+    await waitFor(() =>
+      expect(ids.map((id) => d.doc.parts[id]!.operations.length)).toEqual([0, 1, 1, 2]),
+    )
   })
 
   it('"Import SVG…" in a profile\'s shape picker uses the first shape, one undo step (DF49)', async () => {

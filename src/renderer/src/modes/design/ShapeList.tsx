@@ -85,6 +85,9 @@ type ImportState =
       readonly gesture: string
       readonly layers?: readonly DxfLayerRow[]
       readonly added?: boolean
+      /** IM4: the new parts by id (names). */
+      readonly parts?: Readonly<Record<string, string>>
+      readonly partsHint?: 'layer' | 'outline'
     }
 
 /** What an entry point adds to the import flow (DF49). */
@@ -124,7 +127,8 @@ export function useSvgImport(
       const path = await bridge.files.chooseSvg()
       if (path !== null) setState({ kind: 'options', path })
     })()
-  const run = async (path: string, { unit, split, fitPolylines }: ImportOptions) => {
+  const run = async (path: string, options: ImportOptions) => {
+    const { unit, split, fitPolylines, face, seenFrom, place, parts } = options
     const gesture = newGestureId()
     const r = await call(
       'design.shape.import',
@@ -134,15 +138,28 @@ export function useSvgImport(
         unit,
         split,
         ...(fitPolylines === undefined ? {} : { fitPolylines }),
+        // IM4: defaults are left out (the stored options stay short)
+        ...(face === undefined || face === 'stock.top' ? {} : { face }),
+        ...(seenFrom === undefined || seenFrom === 'top' ? {} : { seenFrom }),
+        ...(place === undefined || place === 'center' ? {} : { place }),
+        ...(parts === undefined || parts === 'one' ? {} : { parts }),
       },
       // a DXF's "Add operations" (IM3) joins the import's undo step too
       onImported === undefined && !isDxfPath(path) ? undefined : { gesture },
     )
     if (!r.ok) return setState({ kind: 'refused', error: r.error })
-    const { shapeIds, report, layers } = r.value as {
+    const {
+      shapeIds,
+      report,
+      layers,
+      parts: newParts,
+      partsHint,
+    } = r.value as {
       shapeIds: string[]
       report: SvgImportReport | DxfImportReport
       layers?: DxfLayerRow[]
+      parts?: { partId: string; name: string }[]
+      partsHint?: 'layer' | 'outline'
     }
     ui.getState().setLastImport({ shapeIds, report })
     const note = onImported === undefined ? undefined : await onImported(shapeIds, gesture)
@@ -153,6 +170,10 @@ export function useSvgImport(
       gesture,
       ...(note === undefined ? {} : { note }),
       ...(layers === undefined ? {} : { layers }),
+      ...(newParts === undefined
+        ? {}
+        : { parts: Object.fromEntries(newParts.map((p) => [p.partId, p.name])) }),
+      ...(partsHint === undefined ? {} : { partsHint }),
     })
   }
   /** IM3: the checked layers' operations, sent in the import's gesture (one undo step). */
@@ -162,7 +183,7 @@ export function useSvgImport(
     for (const c of calls) {
       const r = await call(
         c.command,
-        { partId: part.dto.id, ...c.args },
+        { partId: c.partId ?? part.dto.id, ...c.args },
         { gesture: state.gesture },
       )
       if (!r.ok) return setState({ kind: 'refused', error: r.error })
@@ -183,6 +204,8 @@ export function useSvgImport(
       ...(state.note === undefined ? {} : { note: state.note }),
       ...(state.layers === undefined ? {} : { layers: state.layers }),
       ...(state.added === true ? { added: true } : {}),
+      ...(state.parts === undefined ? {} : { parts: state.parts }),
+      ...(state.partsHint === undefined ? {} : { partsHint: state.partsHint }),
       ...(loops.length > 0
         ? { preview: { loops, bounds: chainBounds(loops.flatMap((l) => l.elements)) } }
         : {}),

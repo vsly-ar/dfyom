@@ -657,7 +657,7 @@ const up = (mm: number) => Math.ceil(mm * 10 - 1e-6) / 10
  * with length and width = the oriented body + 2 × margin (up to 0.1 mm) and the given or the
  * body's thickness.
  */
-function partForBody(
+export function partForBody(
   draft: Draft<ProjectDoc>,
   target: LoadedPart,
   targetPartId: string,

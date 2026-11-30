@@ -362,7 +362,33 @@ export const shapeMessages = {
       info: 'Information layer',
       noDepth: 'Needs a depth',
       hidden: 'Off in the file',
+      face: 'Cut from the top',
     } as Readonly<Record<string, string>>,
+    /** IM4: placement and parts of a DXF (import.md § Placement and faces). */
+    face: 'Face',
+    faces: { 'stock.top': 'Top', 'stock.bottom': 'Bottom' },
+    seenFrom: 'Drawn as seen from',
+    seenFroms: { top: 'The top (through the part)', bottom: 'The bottom' },
+    place: 'Placement',
+    places: {
+      center: 'Outline centred on the stock',
+      origin: 'Drawing origin at the face centre',
+      corner: 'Drawing origin at the lower-left corner',
+    },
+    parts: 'Parts',
+    partsChoices: {
+      auto: 'Automatic',
+      one: 'One part, as drawn',
+      layer: 'One part per layer',
+      outline: 'One part per outline',
+    },
+    partsDescription:
+      'Automatic: a part per layer when the outlines’ layer names give different thicknesses.',
+    partsHint: (choice: 'layer' | 'outline') =>
+      `The drawing has several outlines; importing with “${choice === 'layer' ? 'One part per layer' : 'One part per outline'}” makes each a part with its own stock.`,
+    newParts: (names: readonly string[]) =>
+      `New ${names.length === 1 ? 'part' : 'parts'} with their own stock: ${names.join(', ')}.`,
+    partOf: (part: string) => `in ${part}`,
     depthOf: (layer: string) => `Depth of ${layer}`,
     addOperations: 'Add operations',
     needsDepth: 'Set a depth for every checked row that needs one.',

@@ -17,10 +17,14 @@ const ui = uiSource()
 const enc = (s: string) => new TextEncoder().encode(s)
 
 const TRAY = '/drawings/tray-top.dxf'
+const BOTTOM = '/drawings/tray-bottom.dxf'
+const PARTS = '/drawings/parts.dxf'
 const INCH = 'C:\\drawings\\inch.DXF'
 const SMALL = '/drawings/small.dxf'
 const FILES = new Map<string, Uint8Array>([
   [TRAY, enc(DXF_FIXTURES['tray-top']!)],
+  [BOTTOM, enc(DXF_FIXTURES['tray-bottom']!)],
+  [PARTS, enc(DXF_FIXTURES['parts']!)],
   [INCH, enc(DXF_FIXTURES['inch']!)],
   // a unitless Ø2 circle: 2 mm on the 100 × 60 test stock, 50.8 mm if it is in inches
   [SMALL, enc(writeDxf({ version: 'R12', layers: [], entities: [circleE('0', [0, 0], 1)] }))],
@@ -170,5 +174,150 @@ describe('design.shape.import (DXF)', () => {
     )
     expect(px.issues?.[0]?.rule).toBe('dxfUnit')
     expect(shapes(s)).toEqual([])
+  })
+})
+
+interface Placed {
+  placed: { face: string; min: number[]; max: number[]; box: { min: number[]; max: number[] } }
+}
+interface PartsImport extends Imported {
+  parts?: { partId: string; name: string; shapeIds: string[]; thickness: number }[]
+  partsHint?: string
+  placement?: { face: string; mirror: boolean; offset: number[] }
+}
+
+describe('design.shape.import (DXF) placement and parts (IM4)', () => {
+  const tray = () =>
+    designSetup({
+      units: 'mm',
+      stock: { ...testStock('25'), length: '200', width: '150' },
+      services: { region2d, workers: createInProcessWorkers({ files: memoryFiles(FILES) }) },
+    })
+  const send = async (s: DesignSetup, row: DxfLayerRow) =>
+    (await s.run(row.suggest!.command, {
+      partId: row.partId ?? s.partId,
+      ...row.suggest!.args,
+    })) as Placed
+
+  it('the two-face tray lines up: the bottom drawing is mirrored onto stock.bottom', async () => {
+    const s = await tray()
+    const top = (await importDxf(s, { path: TRAY })) as PartsImport
+    expect(top.placement).toEqual({ face: 'stock.top', mirror: false, offset: [100, 75] })
+    const outline = await send(s, top.layers[0]!)
+    const bottom = (await importDxf(s, { path: BOTTOM, face: 'stock.bottom' })) as PartsImport
+    expect(bottom.placement).toEqual({ face: 'stock.bottom', mirror: true, offset: [100, 75] })
+    const row = (n: string) => bottom.layers.find((l) => l.name === n)!
+    // the outline is cut from the top
+    expect(row('CONTORNO_EXTERIOR')).toMatchObject({ checked: false, unchecked: 'face' })
+    // the 6 mm recess under the front half: v flipped (mirror and a half turn) on the bottom
+    expect(row('REBAJE_6_00').suggest).toEqual({
+      command: 'design.pocket.add',
+      args: {
+        on: 'stock.bottom',
+        shape: {
+          kind: 'named',
+          shapeId: 'shape8',
+          center: ['100 mm', '89 mm'],
+          mirror: true,
+          rotation: '180°',
+        },
+        depth: '6 mm',
+      },
+    })
+    const recess = await send(s, row('REBAJE_6_00'))
+    const r2 = await send(s, row('REBAJE_2_00'))
+    // part frame: the recess lies under the drawing's front half (y −28..0 about the outline centre)
+    expect(recess.placed.box.min.slice(0, 2)).toEqual([55, 47])
+    expect(recess.placed.box.max.slice(0, 2)).toEqual([145, 75])
+    expect(recess.placed.box.min[2]).toBeCloseTo(-25, 6)
+    expect(recess.placed.box.max[2]).toBeCloseTo(-19, 6)
+    expect(r2.placed.box.min.slice(0, 2)).toEqual([48, 43])
+    expect(r2.placed.box.max.slice(0, 2)).toEqual([152, 107])
+    expect(outline.placed.min).toEqual([40, 35])
+    expect(outline.placed.max).toEqual([160, 115])
+  })
+
+  it('drawn as seen from the bottom: no mirror; origin, corner and offset placements', async () => {
+    const s = await tray()
+    const seen = (await importDxf(s, {
+      path: BOTTOM,
+      face: 'stock.bottom',
+      seenFrom: 'bottom',
+    })) as PartsImport
+    expect(seen.placement?.mirror).toBe(false)
+    const recess = seen.layers.find((l) => l.name === 'REBAJE_6_00')!
+    expect(recess.suggest!.args).toMatchObject({
+      on: 'stock.bottom',
+      shape: { center: ['100 mm', '61 mm'] },
+    })
+    expect(recess.suggest!.args['shape']).not.toHaveProperty('mirror')
+    const at = async (place: unknown) => (await importDxf(s, { path: TRAY, place })) as PartsImport
+    // the outline's centre is the drawing origin
+    const corner = await at('corner')
+    expect(corner.placement?.offset).toEqual([0, 0])
+    expect(corner.layers[0]!.suggest!.args).toMatchObject({ shape: { center: ['0 mm', '0 mm'] } })
+    expect((await at([10, 20])).layers[0]!.suggest!.args).toMatchObject({
+      shape: { center: ['10 mm', '20 mm'] },
+    })
+    expect((await at('origin')).placement?.offset).toEqual([100, 75])
+    // an SVG takes none of them
+    const svg = await s.d.dispatch(
+      'design.shape.import',
+      { partId: s.partId, path: '/drawings/a.svg', face: 'stock.bottom' },
+      ui,
+    )
+    expect(expectErrCode(svg, 'input.malformed').issues?.[0]?.rule).toBe('dxfOnly')
+  })
+
+  it('a sheet of parts: one part per layer by the thickness hints, own stock, one undo step', async () => {
+    const s = await tray()
+    const one = (await importDxf(s, { path: PARTS })) as PartsImport
+    expect(one.partsHint).toBe('layer')
+    expect(one.parts).toBeUndefined()
+    await s.undo()
+    const r = (await importDxf(s, { path: PARTS, parts: 'auto' })) as PartsImport
+    expect(r.shapeIds).toEqual([])
+    expect(shapes(s)).toEqual([])
+    expect(r.parts!.map((p) => [p.name, p.shapeIds, p.thickness])).toEqual([
+      ['DIVISION_TRASERA_ESPESOR_4_00', ['shape1'], 4],
+      ['DIVISION_LARGA_ESPESOR_4_00', ['shape1'], 4],
+      ['BLOQUE_ESQUINA_ALTO_40_00', ['shape1', 'shape2'], 40],
+    ])
+    const stockOf = (partId: string) => {
+      const snap = s.d.doc.snapshots[s.d.doc.parts[partId]!.stock]!
+      const v = snap.values as unknown as Record<string, { source: string }>
+      return ['length', 'width', 'thickness'].map((k) => v[k]!.source)
+    }
+    // the outlines' bounds + 2 × 10 mm, the thickness from the layer name
+    expect(r.parts!.map((p) => stockOf(p.partId))).toEqual([
+      ['200 mm', '60 mm', '4 mm'],
+      ['110 mm', '60 mm', '4 mm'],
+      ['50 mm', '110 mm', '40 mm'],
+    ])
+    // every outline row is checked and cuts its own part: two blocks, two profiles
+    expect(r.layers.map((l) => [l.name, l.partId, l.checked])).toEqual(
+      r.parts!.map((p) => [p.name, p.partId, true]),
+    )
+    expect(r.layers[2]!.suggest).toMatchObject({
+      command: 'design.profile.add',
+      args: { shape: { shapeId: 'shape1', center: ['25 mm', '85 mm'] }, side: 'outside' },
+      also: [{ shape: { shapeId: 'shape2', center: ['25 mm', '25 mm'] }, side: 'outside' }],
+    })
+    for (const l of r.layers) {
+      await send(s, l)
+      for (const a of l.suggest!.also ?? [])
+        await s.run(l.suggest!.command, { partId: l.partId, ...a })
+    }
+    expect(r.parts!.map((p) => s.d.doc.parts[p.partId]!.operations.length)).toEqual([1, 1, 2])
+    // one part per outline: four parts, one undo step
+    const per = (await importDxf(s, { path: PARTS, parts: 'outline' })) as PartsImport
+    expect(per.parts!.map((p) => p.name)).toEqual([
+      'DIVISION_TRASERA_ESPESOR_4_00',
+      'DIVISION_LARGA_ESPESOR_4_00',
+      'BLOQUE_ESQUINA_ALTO_40_00 1',
+      'BLOQUE_ESQUINA_ALTO_40_00 2',
+    ])
+    await s.undo()
+    expect(Object.keys(s.d.doc.parts)).toHaveLength(4)
   })
 })
