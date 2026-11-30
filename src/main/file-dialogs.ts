@@ -11,6 +11,7 @@ import { stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isGcodeFileName } from '../core/post/plan-export'
 import { isProjectFileName } from '../core/project/storage'
+import { DIALOG_TITLES } from './dialog-titles'
 import type { DialogKind } from './settings/app-state'
 
 /** The remembered folder per dialog kind (an `AppStateStore`). */
@@ -74,7 +75,7 @@ export function chooseOpenFile(
   folders: DialogFolders,
 ): Promise<string | null> {
   return showOpen(win, folders, 'project', {
-    title: 'Open project',
+    title: DIALOG_TITLES.openProject,
     filters: FILTERS,
     properties: ['openFile'],
   })
@@ -95,7 +96,7 @@ export async function chooseSaveFile(
   defaultName: string,
 ): Promise<string | null> {
   const file = await showSave(win, folders, 'project', `${safeFileName(defaultName)}.dfyom`, {
-    title: 'Save project',
+    title: DIALOG_TITLES.saveProject,
     filters: FILTERS,
     properties: ['createDirectory', 'showOverwriteConfirmation'],
   })
@@ -112,7 +113,7 @@ export async function chooseExportFile(
   defaultName: string,
 ): Promise<string | null> {
   const file = await showSave(win, folders, 'gcode-export', `${safeFileName(defaultName)}.nc`, {
-    title: 'Export gCode',
+    title: DIALOG_TITLES.exportGcode,
     filters: GCODE_FILTERS,
     properties: ['createDirectory', 'showOverwriteConfirmation'],
   })
@@ -128,7 +129,7 @@ export function chooseReferenceFile(
   folders: DialogFolders,
 ): Promise<string | null> {
   return showOpen(win, folders, 'reference-import', {
-    title: 'Import reference',
+    title: DIALOG_TITLES.importReference,
     filters: STL_FILTERS,
     properties: ['openFile'],
   })
@@ -141,7 +142,7 @@ const SVG_FILTERS = [
 ]
 
 /**
- * The "Import SVG" dialog (task I1; DXF too since IM2, docs/plans/v0.6-import.md): an SVG or DXF
+ * The "Import drawing" dialog (task I1; DXF too since IM2, docs/plans/v0.6-import.md): an SVG or DXF
  * file, starting in the last drawing import's folder.
  */
 export function chooseSvgFile(
@@ -149,7 +150,7 @@ export function chooseSvgFile(
   folders: DialogFolders,
 ): Promise<string | null> {
   return showOpen(win, folders, 'svg-import', {
-    title: 'Import drawing',
+    title: DIALOG_TITLES.importDrawing,
     filters: SVG_FILTERS,
     properties: ['openFile'],
   })

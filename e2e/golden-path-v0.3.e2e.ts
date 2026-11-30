@@ -33,6 +33,7 @@ import {
   revealField,
 } from './app.fixture'
 import { withoutAppVersion } from '../src/core/post/plan-export'
+import { DIALOG_TITLES } from '../src/main/dialog-titles'
 
 const STL = resolve('src/core/design/__fixtures__/enclosure-wood-base.stl')
 const SVG = resolve('src/core/design/__fixtures__/enclosure-sections.svg')
@@ -86,31 +87,35 @@ const FILLETS = [
 ] as const
 
 /**
- * Native dialogs: "Import reference" opens the STL, "Import SVG" the drawing, any other open the
- * project; "Export gCode" saves under its suggested file name in `dir`, any other save is the
- * project file.
+ * Native dialogs (by their titles in src/main/dialog-titles.ts): "Import reference" opens the STL,
+ * "Import drawing" the drawing, any other open the project; "Export gCode" saves under its
+ * suggested file name in `dir`, any other save is the project file.
  */
 async function stubFileDialogs(
   app: ElectronApplication,
   files: { stl: string; svg: string; project: string; dir: string },
 ): Promise<void> {
-  await app.evaluate(({ dialog }, f) => {
-    const options = (args: unknown[]) =>
-      (args.at(-1) ?? {}) as { title?: string; defaultPath?: string }
-    dialog.showOpenDialog = ((...args: unknown[]) => {
-      const title = options(args).title
-      const file = title === 'Import reference' ? f.stl : title === 'Import SVG' ? f.svg : f.project
-      return Promise.resolve({ canceled: false, filePaths: [file] })
-    }) as typeof dialog.showOpenDialog
-    dialog.showSaveDialog = ((...args: unknown[]) => {
-      const o = options(args)
-      const name = (o.defaultPath ?? 'out.nc').split(/[\\/]/).at(-1)!
-      return Promise.resolve({
-        canceled: false,
-        filePath: o.title === 'Export gCode' ? `${f.dir}/${name}` : f.project,
-      })
-    }) as typeof dialog.showSaveDialog
-  }, files)
+  await app.evaluate(
+    ({ dialog }, { t, ...f }) => {
+      const options = (args: unknown[]) =>
+        (args.at(-1) ?? {}) as { title?: string; defaultPath?: string }
+      dialog.showOpenDialog = ((...args: unknown[]) => {
+        const title = options(args).title
+        const file =
+          title === t.importReference ? f.stl : title === t.importDrawing ? f.svg : f.project
+        return Promise.resolve({ canceled: false, filePaths: [file] })
+      }) as typeof dialog.showOpenDialog
+      dialog.showSaveDialog = ((...args: unknown[]) => {
+        const o = options(args)
+        const name = (o.defaultPath ?? 'out.nc').split(/[\\/]/).at(-1)!
+        return Promise.resolve({
+          canceled: false,
+          filePath: o.title === t.exportGcode ? `${f.dir}/${name}` : f.project,
+        })
+      }) as typeof dialog.showSaveDialog
+    },
+    { ...files, t: DIALOG_TITLES },
+  )
 }
 
 const input = (scope: Locator, label: string) =>
