@@ -99,6 +99,8 @@ export const ControllerInfoSchema = z.object({
 })
 export type ConnectedInfo = z.output<typeof ControllerInfoSchema>
 
+const AxisEndSchema = z.union([z.literal(1), z.literal(-1)])
+
 /** What the host knows about the machine; main adds the connection and the job's start time. */
 export const HostStatusSchema = z.object({
   /** GRBL's state as reported, e.g. `Hold:0`. */
@@ -157,6 +159,18 @@ export const HostStatusSchema = z.object({
    * still pressed, `D` the safety door open); absent when none.
    */
   pins: z.string().max(16).exactOptional(),
+  /**
+   * DF173 G4/G8: which end (+1, −1) of its axis each pressed limit switch is at, when the evidence
+   * says (homed near a travel end, or the jog that ran onto it); absent axes: unknown or released
+   * (docs/modes/run-machine.md#after-a-hard-limit-df134).
+   */
+  switchEnds: z
+    .object({
+      X: AxisEndSchema.exactOptional(),
+      Y: AxisEndSchema.exactOptional(),
+      Z: AxisEndSchema.exactOptional(),
+    })
+    .exactOptional(),
   /** `$32=1` (DF85): the spindle output drives a laser; no spindle speed override. */
   laserMode: z.literal(true).exactOptional(),
   lastMessage: z.string().max(500).exactOptional(),
@@ -348,7 +362,11 @@ export const WorkAreaSettingSchema = z.object({
 })
 
 export const MachineActionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('home') }),
+  /**
+   * `$H`. `force` (DF173 G4, the advanced user's "Home anyway"): also with a limit switch pressed
+   * whose end is not known to be the homing end.
+   */
+  z.object({ kind: z.literal('home'), force: z.boolean().exactOptional() }),
   z.object({ kind: z.literal('unlock') }),
   /**
    * DF173 G2: "Reset and unlock": a reset (`0x18`) while a hard or soft limit alarm is still

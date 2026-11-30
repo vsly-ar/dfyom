@@ -586,6 +586,20 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.unlock')).toHaveLength(1)
   })
 
+  // DF173 G4: a pressed switch of unknown end: Home waits; an advanced user may "Home anyway"
+  it('Home anyway with a pressed switch of unknown end, for an advanced user', async () => {
+    const t = await renderRun({ settings: () => ({ advancedUser: true }) })
+    await connectAndHome(t)
+    t.machine.push({ state: 'Idle', pins: 'X' })
+    const nav = within(t.nav())
+    expect(nav.getByRole('button', { name: 'Home' })).toBeDisabled()
+    await t.user.click(await nav.findByRole('button', { name: 'Home anyway' }))
+    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ force: true }))
+    t.machine.push({ state: 'Idle', pins: 'X', switchEnds: { X: 1 } })
+    expect(nav.queryByRole('button', { name: 'Home anyway' })).toBeNull()
+    expect(nav.getByRole('button', { name: 'Home' })).toBeEnabled()
+  })
+
   // DF173 G2: a hard limit waiting for its reset: one "Reset and unlock" in place of Unlock
   it('a pending hard limit offers Reset and unlock in one click', async () => {
     const t = await renderRun()

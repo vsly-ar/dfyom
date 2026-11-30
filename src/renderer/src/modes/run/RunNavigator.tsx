@@ -41,6 +41,7 @@ import {
   goToGate,
   goToOpenGate,
   doorPinOpen,
+  homeBlockedBySwitch,
   isConnected,
   isCriticalAlarm,
   isResetAlarm,
@@ -460,6 +461,19 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           >
             {m.home}
           </Button>
+          {/* DF173 G4: an advanced user may home from a pressed switch whose end is not known */}
+          {advanced &&
+          homeBlockedBySwitch(status) &&
+          runGates({ ...status, pins: '' }, { planChosen: false }).home === null ? (
+            <Button
+              variant="ghost"
+              title={m.homeAnywayHint}
+              disabled={busy('run.machine.home')}
+              onClick={() => void a.home(true)}
+            >
+              {m.homeAnyway}
+            </Button>
+          ) : null}
           {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
           {isCriticalAlarm(status) ? (
             <Button

@@ -1,11 +1,13 @@
 /**
- * Hardening DF143: "Unlock and back off" after a limit switch hit while jogging (advanced users):
- * which way and how far to jog off the switch. Pure; the machine host runs the sequence.
- * Doc: docs/modes/run-machine.md#unlock-and-back-off-df143
+ * Hardening DF143: "Unlock and back off" after a limit switch hit while jogging (every user since
+ * DF173 G2); DF173 G4/G8: which end of its axis a pressed limit switch is at.
+ * Which way and how far to jog off the switch. Pure; the machine host runs the sequence.
+ * Doc: docs/modes/run-machine.md#unlock-and-back-off-df143, #after-a-hard-limit-df134
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { limitSwitches } from './grbl/status'
 import type { Vec3 } from '../toolpath/model'
+import { homesNegative, travelRange, type TravelFrame } from './grbl/envelope'
 
 /** Back-off distance (mm) the setting offers by default, and its range. */
 export const BACK_OFF_DEFAULT_MM = 3
@@ -57,4 +59,75 @@ export function backOffMove(
   const move: [number, number, number] = [0, 0, 0]
   for (const i of axes) move[i] = -last[i] * distance
   return Ok(move)
+}
+
+// ── Which end a pressed limit switch is at (hardening DF173 G4, G8) ─────────────────────────
+
+/** The positive (+1) or negative (−1) end of an axis. */
+export type AxisEnd = 1 | -1
+
+/** Pressed limit switches by axis letter, with the end each is at when known. */
+export type SwitchEnds = Readonly<Partial<Record<'X' | 'Y' | 'Z', AxisEnd>>>
+
+/** Within this (mm) of a travel end, a homed machine's pressed switch on that axis is that end's. */
+export const NEAR_END_MM = 10
+
+/** The end axis `i` homes to: + unless its `$23` bit is set. */
+export const homeEnd = (homingMask: number, i: number): AxisEnd =>
+  homesNegative(homingMask, i) ? -1 : 1
+
+/**
+ * The end of axis `i` a switch that just closed is at, from the evidence (the machine may have
+ * switches at both ends of an axis, wired to one pin, so `Pn:` alone does not say): homed (also
+ * unverified) and within `NEAR_END_MM` of a travel end → that end; else the direction the axis
+ * moved when it closed (the jog that ran onto it); else unknown.
+ */
+export function pressedEnd(
+  i: 0 | 1 | 2,
+  evidence: {
+    readonly homed: boolean
+    readonly mpos?: Vec3 | undefined
+    readonly frame?: TravelFrame | undefined
+    readonly moving?: JogDirection | undefined
+  },
+): AxisEnd | undefined {
+  const { homed, mpos, frame, moving } = evidence
+  if (homed && mpos !== undefined && frame !== undefined) {
+    const [lo, hi] = travelRange(frame, i)
+    if (mpos[i] >= hi - NEAR_END_MM) return 1
+    if (mpos[i] <= lo + NEAR_END_MM) return -1
+  }
+  const d = moving?.[i]
+  return d === 1 || d === -1 ? d : undefined
+}
+
+/**
+ * DF173 G4: whether `$H` may start with these switches pressed: every pressed one is known to be
+ * at its axis's homing end (GRBL then ends the approach at once, pulls off and locates). A switch
+ * at the far end, or one whose end is unknown, keeps the DF134 refusal: homing would take it for
+ * home and pull off into the far end.
+ */
+export function homeFromPressed(
+  pins: string | undefined,
+  ends: SwitchEnds | undefined,
+  homingMask: number,
+): boolean {
+  return limitSwitches(pins).every((a) => ends?.[a] === homeEnd(homingMask, 'XYZ'.indexOf(a)))
+}
+
+/**
+ * DF173 G8: the first axis on which a jog in direction `dir` would drive further into a pressed
+ * switch at a known end (after `$X` GRBL raises nothing while the motor pushes into the stop), or
+ * undefined. A switch whose end is unknown blocks nothing (it may be either end).
+ */
+export function jogIntoSwitch(
+  dir: JogDirection,
+  pins: string | undefined,
+  ends: SwitchEnds | undefined,
+): { readonly axis: 'X' | 'Y' | 'Z'; readonly end: AxisEnd } | undefined {
+  for (const a of limitSwitches(pins)) {
+    const end = ends?.[a]
+    if (end !== undefined && dir['XYZ'.indexOf(a) as 0 | 1 | 2] === end) return { axis: a, end }
+  }
+  return undefined
 }

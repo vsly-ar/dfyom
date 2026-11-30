@@ -127,6 +127,26 @@ describe('Unlock and back off (DF143)', () => {
   })
 })
 
+describe('pressed home switch (DF173 G4)', () => {
+  it('says Home works from a switch at the homing end', async () => {
+    renderUi(
+      <AlarmPanel
+        status={open({
+          state: 'Alarm',
+          alarm: { code: 1, text: 'Hard limit', reset: true },
+          pins: 'X',
+          switchEnds: { X: 1 },
+          envelope: { travel: [300, 200, 80], homingMask: 0, pullOff: 1, softLimits: true },
+        })}
+      />,
+    )
+    expect(
+      screen.getByText(/^The X limit switch is pressed at the homing end: Home works from there/),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+  })
+})
+
 describe('advanced user: Start spindle (DF143)', () => {
   it('starts without the confirmation', async () => {
     const onSpindle = vi.fn(async () => {})

@@ -399,10 +399,21 @@ export const runMachineHome = defineCommand({
   machine: true,
   // GRBL ignores a feed hold during a homing cycle (DF82): only Stop (a reset) stops it
   pause: { kind: 'refuse', message: "Homing can't be paused; use Stop (it resets the controller)" },
-  args: Empty,
+  args: z.object({
+    force: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Home although a limit switch is pressed whose end is not known to be the homing end (the UI offers it to advanced users)',
+      ),
+  }),
   result: z.object({ workZero: Vec3Schema.describe('G54 in machine coordinates (mm)') }),
-  async run(_doc, _args, ctx) {
-    const r = await actStoppable(ctx, { kind: 'home' }, 'run.machine.home')
+  async run(_doc, args, ctx) {
+    const r = await actStoppable(
+      ctx,
+      { kind: 'home', ...(args.force ? { force: true } : {}) },
+      'run.machine.home',
+    )
     if (r.isErr()) return r
     return Ok({ workZero: [...(ctx.services.machine?.status().workZero ?? [0, 0, 0])] as Vec3 })
   },

@@ -46,9 +46,14 @@ import { limitSwitches, POSITION_ALARMS, UNVERIFIED_ALARMS } from '../grbl/statu
 import {
   backOffMove,
   BACK_OFF_QUIET_MS,
+  homeFromPressed,
   JOG_ALARM_WINDOW_MS,
   jogDirection,
+  jogIntoSwitch,
+  pressedEnd,
+  type AxisEnd,
   type JogDirection,
+  type SwitchEnds,
 } from '../back-off'
 import { overrideLimits, overrideSteps } from '../override'
 import { runProbeCycle, type ProbeFloor, type ProbePort } from '../probe-cycle'
@@ -149,6 +154,10 @@ interface Connection {
   lastJog?: { readonly dir: JogDirection; readonly at: number } | undefined
   /** DF143: `homed` before the hard limit the jog raised (a back-off keeps it, unverified). */
   homedBeforeLimit?: boolean | undefined
+  /** DF173 G4/G8: the end of its axis each pressed limit switch is at, when known. */
+  switchEnds?: SwitchEnds | undefined
+  /** DF173 G4/G8: the limit switches pressed in the last report (`X`, `Y`, `Z`). */
+  pressedBefore?: readonly string[] | undefined
   /** DF143: backed off a limit switch without homing since; a run waits for `$H`. */
   positionUnverified?: boolean
   /** DF143: "Unlock and back off" is running. */
@@ -326,6 +335,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(conn.alarm === undefined ? {} : { alarm: conn.alarm }),
       ...(conn.positionUnverified === true ? { positionUnverified: true as const } : {}),
       ...(s?.pins === undefined ? {} : { pins: s.pins }),
+      ...(conn.switchEnds === undefined ? {} : { switchEnds: conn.switchEnds }),
       ...(conn.laserMode ? { laserMode: true as const } : {}),
       ...(conn.lastMessage === undefined ? {} : { lastMessage: conn.lastMessage }),
       ...(conn.envelope === undefined
@@ -491,6 +501,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     sender.onStatus((s) => {
       // DF84: the report's `Bf` and position belong to the lines acknowledged so far
       c.ackedAtReport = sender.acknowledged
+      noteSwitchEnds(c, s)
       if (s.state !== lastState) {
         lastState = s.state
         status.now()
@@ -603,6 +614,44 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   const machineState = (c: Connection) => c.sender.status?.state ?? 'Unknown'
 
+  /**
+   * DF173 G4/G8: a limit switch seen pressed for the first time gets the end of its axis it is at,
+   * from the evidence then (`pressedEnd`: homed near a travel end, else the jog that ran onto it:
+   * the hard limit's jog, or a jog sent within `JOG_ALARM_WINDOW_MS` or still running); a released
+   * switch forgets it. The machine may have switches at both ends of an axis on one pin.
+   */
+  function noteSwitchEnds(
+    c: Connection,
+    s: { pins?: string | undefined; mpos: Vec3; state: string },
+  ): void {
+    const pressed = limitSwitches(s.pins)
+    const before = c.switchEnds ?? {}
+    const seen = c.pressedBefore ?? []
+    c.pressedBefore = pressed.length === 0 ? undefined : pressed
+    if (pressed.length === 0 && c.switchEnds === undefined) return
+    const last = c.lastJog
+    const moving =
+      c.alarm?.jog ??
+      (last !== undefined &&
+      (s.state.startsWith('Jog') || timers.now() - last.at <= JOG_ALARM_WINDOW_MS)
+        ? last.dir
+        : undefined)
+    const next: Partial<Record<'X' | 'Y' | 'Z', AxisEnd>> = {}
+    for (const a of pressed) {
+      // decided once, as it closes: a later jog off it says nothing about its end
+      const end = seen.includes(a)
+        ? before[a]
+        : pressedEnd('XYZ'.indexOf(a) as 0 | 1 | 2, {
+            homed: c.homed,
+            mpos: s.mpos,
+            frame: c.envelope,
+            moving,
+          })
+      if (end !== undefined) next[a] = end
+    }
+    c.switchEnds = Object.keys(next).length === 0 ? undefined : next
+  }
+
   /** ALARM:1/2 not yet followed by a reset: GRBL answers nothing (docs/modes/run-v0.1.md). */
   const inCriticalAlarm = (c: Connection) =>
     c.alarm !== undefined && (c.alarm.code === 1 || c.alarm.code === 2) && c.alarm.reset !== true
@@ -627,17 +676,31 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           })
         {
           // DF134: homing on a pressed limit switch takes it for home (or, wired in parallel with
-          // the axis's other end, the wrong end): release it first, or unlock and jog off it
-          const pressed = limitSwitches(c.sender.status?.pins)
-          if (pressed.length > 0)
+          // the axis's other end, the wrong end): release it first, or unlock and jog off it.
+          // DF173 G4: allowed when every pressed switch is known to be at its homing end (GRBL
+          // ends the approach at once, pulls off and locates); `force`: the advanced user's
+          // "Home anyway"
+          const pins = c.sender.status?.pins
+          const pressed = limitSwitches(pins)
+          const homeEnds = homeFromPressed(pins, c.switchEnds, c.envelope?.homingMask ?? 0)
+          if (pressed.length > 0 && !homeEnds && action.force !== true) {
+            const far = pressed.filter((a) => c.switchEnds?.[a] !== undefined)
             return fail(
               'run.state',
-              `the ${pressed.join(', ')} limit switch${pressed.length > 1 ? 'es are' : ' is'} still pressed: release it first, or unlock and jog the axis off it`,
+              far.length > 0
+                ? `the ${far.join(', ')} limit switch${far.length > 1 ? 'es are' : ' is'} pressed at the far end: homing would pull off into it; jog the axis off it first`
+                : `the ${pressed.join(', ')} limit switch${pressed.length > 1 ? 'es are' : ' is'} still pressed: release it first, or unlock and jog the axis off it`,
               {
                 where: 'machineHost.machine',
-                data: { state, pins: c.sender.status?.pins ?? '' },
+                data: { state, pins: pins ?? '' },
                 issues: [{ path: [], rule: 'limitPressed', message: 'release the limit switch' }],
               },
+            )
+          }
+          if (pressed.length > 0)
+            log.info(
+              { pins, ends: c.switchEnds, force: action.force === true },
+              'homing from a pressed switch',
             )
         }
         return home(c)
@@ -681,13 +744,26 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             data: { state },
             issues: [{ path: [], rule: 'backingOff', message: 'backing off the limit switch' }],
           })
-        c.lastJog = {
-          dir:
-            action.to !== undefined
-              ? jogDirection(action.to, c.jogEnd ?? c.sender.status?.mpos ?? [0, 0, 0])
-              : jogDirection(action.by ?? [0, 0, 0]),
-          at: timers.now(),
+        const dir =
+          action.to !== undefined
+            ? jogDirection(action.to, c.jogEnd ?? c.sender.status?.mpos ?? [0, 0, 0])
+            : jogDirection(action.by ?? [0, 0, 0])
+        {
+          // DF173 G8: never further into a pressed limit switch at a known end: after `$X` GRBL
+          // raises nothing while the motor pushes into the stop
+          const into = jogIntoSwitch(dir, c.sender.status?.pins, c.switchEnds)
+          if (into !== undefined)
+            return fail(
+              'run.state',
+              `the ${into.axis} limit switch is pressed at ${into.axis}${into.end > 0 ? '+' : '−'}: jog ${into.axis}${into.end > 0 ? '−' : '+'} to move off it`,
+              {
+                where: 'machineHost.jog',
+                data: { state, axis: into.axis.toLowerCase(), end: into.end },
+                issues: [{ path: ['by'], rule: 'limitPressedJog', message: 'jog the other way' }],
+              },
+            )
         }
+        c.lastJog = { dir, at: timers.now() }
         if (action.continuous === true) return jogToEdge(c, action.by ?? [0, 0, 0], action.feed)
         const v = action.to ?? action.by ?? [0, 0, 0]
         const mode = action.to !== undefined ? 'G53 G90' : 'G91'

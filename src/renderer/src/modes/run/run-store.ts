@@ -492,7 +492,8 @@ export interface RunState {
    * and setup chosen), bound to `programHash` (the interrupted run's program).
    */
   openRecoveryStart(at: StartAt, programHash: string | undefined): void
-  home(): Promise<void>
+  /** `force`: DF173 G4's "Home anyway" with a pressed switch of unknown end (advanced user). */
+  home(force?: boolean): Promise<void>
   unlock(): Promise<void>
   /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
   resetUnlock(): Promise<void>
@@ -1129,7 +1130,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           ...(startLineOf(at) === undefined ? {} : { gcode: { ...s.gcode, open: true } }),
         }))
       },
-      home: () => job('run.machine.home'),
+      home: (force) => job('run.machine.home', force === true ? { force: true } : {}),
       unlock: async () => void (await call('run.machine.unlock')),
       resetUnlock: async () => void (await call('run.machine.resetUnlock')),
       backOff: (distance) => job('run.machine.backOff', { distance }),

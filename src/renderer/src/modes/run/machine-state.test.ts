@@ -132,6 +132,21 @@ describe('runGates', () => {
       home: 'Release the X and Z limit switches first.',
       unlock: null,
     })
+    // DF173 G4: a switch known to be at its homing end allows Home; one at the far end says so
+    const envelope = {
+      travel: [300, 200, 80] as const,
+      homingMask: 0,
+      pullOff: 1,
+      softLimits: true,
+    }
+    const homeEnd = runGates(open({ ...reset, envelope, pins: 'X', switchEnds: { X: 1 } }), {
+      planChosen: true,
+    })
+    expect(homeEnd.home).toBeNull()
+    const farEnd = runGates(open({ ...reset, envelope, pins: 'X', switchEnds: { X: -1 } }), {
+      planChosen: true,
+    })
+    expect(farEnd.home).toBe('The X limit switch is pressed at the far end: jog off it first.')
     const door = runGates(open({ ...reset, pins: 'D' }), { planChosen: true })
     expect(door).toMatchObject({
       home: 'Close the safety door first.',
@@ -209,6 +224,16 @@ describe('actionText (DF33)', () => {
     expect(
       actionText({ code: 'run.state', message: 'm', issues: [], frames: [] }, 'mm'),
     ).toBeUndefined()
+  })
+
+  it('DF173 G8: a jog into a pressed switch says which way is free', () => {
+    const e = {
+      code: 'run.state' as const,
+      message: 'm',
+      issues: [{ path: ['by'], rule: 'limitPressedJog', message: 'jog the other way' }],
+      frames: [{ where: 'machineHost.jog', data: { axis: 'x', end: 1 } }],
+    }
+    expect(actionText(e, 'mm')).toBe('The X limit switch is pressed at X+: jog X− to move off it.')
   })
 })
 

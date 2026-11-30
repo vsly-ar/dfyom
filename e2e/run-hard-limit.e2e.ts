@@ -152,5 +152,19 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
     navigator.getByText('Position unverified — re-home before cutting', { exact: true }),
   ).toBeVisible()
   expect((await zeroOf()).workZero).toEqual(workZero)
+
+  // DF173 G4/G8: pressed at the homed end (within 10 mm of X+): Home works from there, a jog
+  // further in is refused in words
+  await press(page, 'x', true)
+  await expect(machine.getByText('Alarm 1: hard limit')).toBeVisible()
+  await resetUnlock.click()
+  await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
+  await navigator.getByRole('button', { name: 'Jog X+' }).click()
+  await expect(
+    navigator.getByText('The X limit switch is pressed at X+: jog X− to move off it.'),
+  ).toBeVisible()
+  await expect(home).toBeEnabled()
+  await home.click()
+  await expect(navigator.getByText('Homed', { exact: true })).toBeVisible({ timeout: 30_000 })
   expect(dfyom.rendererErrors).toEqual([])
 })

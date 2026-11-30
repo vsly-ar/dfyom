@@ -103,6 +103,10 @@ export const runMessages = {
     /** DF173 G2: a hard or soft limit's reset and `$X` in one click (run-machine.md#after-a-hard-limit-df134). */
     resetUnlock: 'Reset and unlock',
     resetUnlockHint: 'Resets the controller and unlocks it. Nothing moves.',
+    /** DF173 G4 (advanced user): home although the pressed switch's end is not known. */
+    homeAnyway: 'Home anyway',
+    homeAnywayHint:
+      'Homes although a limit switch is pressed and DFYOM cannot tell which end it is at. If it is the far end, homing pulls off into it. Use only when you know it is the homing switch.',
     homed: 'Homed',
     notHomed: 'Not homed',
     /** DF143: backed off a limit switch without homing (docs/modes/run-machine.md#unlock-and-back-off-df143). */
@@ -159,6 +163,12 @@ export const runMessages = {
     /** DF134: `Pn:` shows a limit switch still pressed (homing would take it for home). */
     limitPressed: (axes: readonly string[]) =>
       `Release the ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es' : ''} first.`,
+    /** DF173 G4: a pressed switch known to be at the far end (homing would pull off into it). */
+    limitFarEnd: (axes: readonly string[]) =>
+      `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} pressed at the far end: jog off it first.`,
+    /** DF173 G8: a jog further into a pressed limit switch. */
+    jogIntoSwitch: (axis: string, end: 1 | -1) =>
+      `The ${axis} limit switch is pressed at ${axis}${end > 0 ? '+' : '−'}: jog ${axis}${end > 0 ? '−' : '+'} to move off it.`,
     /** DF134: `Pn:D`: GRBL refuses to home or unlock while the safety door is open. */
     doorOpen: 'Close the safety door first.',
     noPlan: 'Choose a plan first.',
@@ -259,6 +269,9 @@ export const runMessages = {
       } as Readonly<Record<number, string>>,
       limitPressed: (axes: readonly string[]) =>
         `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} still pressed. Release it, then home. If the axis rests on its switch, unlock and jog it off (letting go may trip the alarm once more: reset again).`,
+      /** DF173 G4: every pressed switch is at its homing end: Home works from there. */
+      homeEndPressed: (axes: readonly string[]) =>
+        `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} pressed at the homing end: Home works from there (it pulls off first). Or unlock and jog off it.`,
     },
     /**
      * DF143 (advanced user): a hard limit hit while jogging, outside a run

@@ -3,6 +3,7 @@
 // docs/modes/run-v0.1.md#status
 import type { UnitSystem } from '../../../../core/project/document'
 import { limitSwitches } from '../../../../core/run/grbl/status'
+import { homeFromPressed } from '../../../../core/run/back-off'
 import type { RunStatus } from '../../../../core/run/service'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages as m } from '../../messages/run'
@@ -37,6 +38,18 @@ export const isResetAlarm = (s: RunStatus): boolean =>
   CRITICAL_ALARMS.has(s.alarm.code) &&
   s.alarm.reset === true &&
   s.state.startsWith('Alarm')
+
+/**
+ * DF134/DF173 G4: a pressed limit switch blocks Home unless every pressed one is known to be at its
+ * axis's homing end (the host decides the end: `RunStatus.switchEnds`).
+ */
+export const homeBlockedBySwitch = (s: RunStatus): boolean =>
+  limitSwitches(s.pins).length > 0 &&
+  !homeFromPressed(s.pins, s.switchEnds, s.envelope?.homingMask ?? 0)
+
+/** DF173 G4: Home allowed from a pressed switch at its homing end. */
+export const homeFromHomeSwitch = (s: RunStatus): boolean =>
+  limitSwitches(s.pins).length > 0 && !homeBlockedBySwitch(s)
 
 /** DF134: the safety door's input is active (`Pn:D`): GRBL refuses `$H` and `$X`. */
 export const doorPinOpen = (s: RunStatus): boolean => s.pins?.includes('D') === true
@@ -142,7 +155,11 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
   // DF134: a pressed limit switch or an open door, said before the click (the host refuses too)
   const door = doorPinOpen(s) ? m.why.doorOpen : null
   const limits = limitSwitches(s.pins)
-  const pressed = limits.length > 0 ? m.why.limitPressed(limits) : null
+  const pressed = homeBlockedBySwitch(s)
+    ? limits.some((a) => s.switchEnds?.[a] !== undefined)
+      ? m.why.limitFarEnd(limits.filter((a) => s.switchEnds?.[a] !== undefined))
+      : m.why.limitPressed(limits)
+    : null
   return {
     // v0.5 RV1: GRBL would home with the spindle turning (the host refuses it too)
     home:
@@ -239,6 +256,12 @@ export function stopGate(s: RunStatus): Gate {
 export function actionText(e: AppErrorData, units: UnitSystem): string | undefined {
   // v0.5 RV1: the spindle's refusals in words (docs/modes/run-machine.md#spindle-while-jogging-rv1)
   const rule = e.issues[0]?.rule
+  // DF173 G8: a jog further into a pressed limit switch (docs/modes/run-machine.md#after-a-hard-limit-df134)
+  if (e.code === 'run.state' && rule === 'limitPressedJog') {
+    const d = e.frames[0]?.data as { axis?: string; end?: number } | undefined
+    if (d?.axis !== undefined && (d.end === 1 || d.end === -1))
+      return m.why.jogIntoSwitch(d.axis.toUpperCase(), d.end)
+  }
   if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
     return m.spindle.refused[rule]
   if (e.code !== 'run.travel') return undefined

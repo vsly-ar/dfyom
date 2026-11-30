@@ -2075,6 +2075,10 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     )
     const home = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
     expectOk(await t.d.job(home.jobId).unwrap().result)
+    // away from both ends (DF173 G4: near the home end the switch would count as the home switch)
+    expectOk(await t.run('run.machine.jog', { by: [0, -100, 0], feed: 5000 }, ui))
+    expect(await waitFor(() => t.status().state === 'Idle' && t.status().mpos[1] < -90)).toBe(true)
+    await sleep(600)
     const port = t.serial!.opened[0]!
     port.limitPin('y', true)
     expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
@@ -2093,6 +2097,62 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     expectOk(await t.d.job(again.jobId).unwrap().result)
     expect(t.status()).toMatchObject({ homed: true, state: 'Idle' })
     expect(t.status().alarm).toBeUndefined()
+  })
+
+  // DF173 G4/G8: the developer's machine has switches at both ends of every axis (one pin each)
+  it('DF173 G4/G8: a switch hit jogging toward the home end allows Home and refuses jogs further in; the far end refuses Home', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    const job = async (name: string, args: object = {}) => {
+      const { jobId } = expectOk(await t.run(name, args, ui)) as { jobId: string }
+      return t.d.job(jobId).unwrap().result
+    }
+    // X homes to + (back right): a jog X+ runs onto the home-end switch (from 20 mm inside: no
+    // position evidence, the jog's direction decides)
+    expectOk(await t.run('run.machine.jog', { by: [-20, 0, 0], feed: 5000 }, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expectOk(await t.run('run.machine.jog', { by: [5, 0, 0], feed: 1000 }, ui))
+    expectOk(await t.client.simulateInput('x', true))
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expect(t.status()).toMatchObject({ pins: 'X', switchEnds: { X: 1 } })
+    // further in is refused in words; the other way is free
+    const into = expectErrCode(
+      await t.run('run.machine.jog', { by: [1, 0, 0], feed: 1000 }, ui),
+      'run.state',
+    )
+    expect(into.issues[0]?.rule).toBe('limitPressedJog')
+    expect(into.message).toContain('the X limit switch is pressed at X+')
+    expectErrCode(
+      await t.run('run.machine.jog', { by: [1, 0, 0], feed: 1000, continuous: true }, ui),
+      'run.state',
+    )
+    // Home from the home switch: GRBL ends the approach at once, pulls off and locates
+    expectOk(await job('run.machine.home'))
+    expect(t.status()).toMatchObject({ homed: true, state: 'Idle' })
+    expect(t.status().positionUnverified).toBeUndefined()
+    expectOk(await t.client.simulateInput('x', false))
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().state === 'Idle' && t.status().pins === undefined)).toBe(
+      true,
+    )
+    expect(t.status().switchEnds).toBeUndefined()
+    // a jog X− far from both ends onto a switch: the far end; Home is refused, a jog X− too
+    expectOk(await t.run('run.machine.jog', { by: [-150, 0, 0], feed: 5000 }, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expectOk(await t.run('run.machine.jog', { by: [-5, 0, 0], feed: 1000 }, ui))
+    expectOk(await t.client.simulateInput('x', true))
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().switchEnds?.X === -1)).toBe(true)
+    const refused = expectErrCode(await job('run.machine.home'), 'run.state')
+    expect(refused.issues[0]?.rule).toBe('limitPressed')
+    expect(refused.message).toContain('pressed at the far end')
+    expectErrCode(await t.run('run.machine.jog', { by: [-1, 0, 0], feed: 1000 }, ui), 'run.state')
+    // the advanced user's "Home anyway"
+    expectOk(await job('run.machine.home', { force: true }))
   })
 
   it('the virtual machine simulates a limit switch and the door (DF134); a real one refuses', async () => {

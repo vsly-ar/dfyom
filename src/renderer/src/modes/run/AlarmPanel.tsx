@@ -16,6 +16,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import {
   activeJob,
   formatLength,
+  homeFromHomeSwitch,
   isConnected,
   isCriticalAlarm,
   isResetAlarm,
@@ -101,7 +102,13 @@ export function AlarmPanel({
   const afterReset = code !== undefined && isResetAlarm(status)
   const pressed = limitSwitches(status.pins)
   const steps = afterReset
-    ? [pressed.length > 0 ? m.afterReset.limitPressed(pressed) : (m.afterReset.choice[code] ?? '')]
+    ? [
+        pressed.length === 0
+          ? (m.afterReset.choice[code] ?? '')
+          : homeFromHomeSwitch(status)
+            ? m.afterReset.homeEndPressed(pressed)
+            : m.afterReset.limitPressed(pressed),
+      ]
     : info.next
   const pins = pinsText(status.pins)
   const title = lock
