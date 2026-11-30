@@ -85,11 +85,11 @@ Tasks, exit criteria (an agent with MCP only recreates the enclosure base with f
 
 Items with what exists and the gap, slices RV0–RV11, exit criteria and questions Q216–Q229: [plans/v0.5-run.md](plans/v0.5-run.md).
 
-## v0.6 – Import: DXF and STEP (draft)
+## v0.6 – Import: DXF and STEP (accepted)
 
-**Draft** (proposed 2026-11-30 from the user's request to reference DXF or STEP files, with a wooden box job as the example). DXF drawings into shapes (own parser, polyline arc fitting, layers mapped to suggested operations), STEP models as reference models through `occt-import-js` at import time with 2.5D recognition into suggested operations, both linked to their source file with "Update from file". Slices IM0–IM10, exit criteria and questions Q239–Q252: [plans/v0.6-import.md](plans/v0.6-import.md); design: [modes/import.md](modes/import.md).
+**Accepted** (proposed 2026-11-30 from the user's request to reference DXF or STEP files, with a wooden box job as the example; every recommendation of IQ1–IQ14 accepted the same day). DXF drawings into shapes (own parser, polyline arc fitting, layers mapped to suggested operations), STEP models as reference models through `occt-import-js` at import time with 2.5D recognition into suggested operations, both linked to their source file with "Update from file". Slices IM0–IM10, exit criteria and questions IQ1–IQ14 (answered): [plans/v0.6-import.md](plans/v0.6-import.md); design: [modes/import.md](modes/import.md).
 
-Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP import is drafted as v0.6 above): assisted recreation and deviation view, the golden-path reference cycle with a UX pass, real-machine readiness, LLM-first readiness for full cycles, from-scratch complex parts.
+Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP import is v0.6 above): assisted recreation and deviation view, the golden-path reference cycle with a UX pass, real-machine readiness, LLM-first readiness for full cycles, from-scratch complex parts.
 
 ## Later (unordered)
 

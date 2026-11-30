@@ -274,6 +274,11 @@ export const shapeMessages = {
   },
   importReport: {
     optionsTitle: 'Import SVG',
+    /** IM2: the options step of a DXF file. */
+    optionsTitleDxf: 'Import DXF',
+    optionsDescriptionDxf:
+      'Layers become shapes with holes; faceted curves are refitted with arcs within 0.01 mm.',
+    fitPolylines: 'Fit arcs to dense polylines',
     optionsDescription:
       'Closed loops become shapes with holes; curves are fitted with arcs within 0.01 mm.',
     refused: 'The file could not be imported',
@@ -285,7 +290,16 @@ export const shapeMessages = {
       px72: 'px at 72 dpi',
     },
     split: 'Shapes',
-    splits: { file: 'One per file', element: 'One per top-level element', loop: 'One per loop' },
+    splits: {
+      file: 'One per file',
+      element: 'One per top-level element',
+      layer: 'One per layer',
+      loop: 'One per loop',
+    },
+    /** IM2: what a DXF's polyline fit did. */
+    polylines: 'Polylines refitted',
+    polylinesValue: (segs: number, els: number, dev: number) =>
+      segs === 0 ? '0' : `${segs} segments → ${els} elements, ≤ ${dev.toFixed(3)} mm`,
     import: 'Import',
     cancel: 'Cancel',
     /** The shape inspector's button that reopens the last report (task U2). */
@@ -328,6 +342,32 @@ export const shapeMessages = {
       Object.values(counts).reduce((s, n) => s + n, 0),
     changed: 'Changed the drawing',
     preview: 'Preview of the imported outline',
+    /** IM3: a DXF's layers with the operations they suggest (import.md § Layer mapping). */
+    layers: 'Operations from layers',
+    layerColumns: { layer: 'Layer', role: 'Operation', depth: 'Depth' },
+    roles: {
+      outline: 'Profile outside, through',
+      opening: 'Profile inside, through',
+      pocket: 'Pocket',
+      step: 'Profile outside, blind',
+      groove: 'Line',
+      drill: 'Drilling',
+      info: 'Not cut (information)',
+      ignore: 'Not cut',
+    } as Readonly<Record<string, string>>,
+    fromName: 'from the layer name',
+    thickness: (mm: number) => `part ${mm} mm thick`,
+    unchecked: {
+      outside: 'Outside the outline',
+      info: 'Information layer',
+      noDepth: 'Needs a depth',
+      hidden: 'Off in the file',
+    } as Readonly<Record<string, string>>,
+    depthOf: (layer: string) => `Depth of ${layer}`,
+    addOperations: 'Add operations',
+    needsDepth: 'Set a depth for every checked row that needs one.',
+    added: (n: number) => `Added ${plural(n, 'operation')}, in the import's undo step.`,
+    addFailed: 'Some operations could not be added',
     /** The primary: with several shapes it names the one it opens (DF48). */
     edit: (shapes: readonly string[]) =>
       shapes.length > 1 && shapes[0] !== undefined ? `Edit ${shapes[0]}` : 'Edit shape',

@@ -134,15 +134,22 @@ export function chooseReferenceFile(
   })
 }
 
-const SVG_FILTERS = [{ name: 'SVG drawing', extensions: ['svg'] }]
+const SVG_FILTERS = [
+  { name: 'Import drawing (SVG, DXF)', extensions: ['svg', 'dxf'] },
+  { name: 'SVG drawing', extensions: ['svg'] },
+  { name: 'DXF drawing', extensions: ['dxf'] },
+]
 
-/** The "Import SVG" dialog (task I1): an SVG file, starting in the last SVG import's folder. */
+/**
+ * The "Import SVG" dialog (task I1; DXF too since IM2, docs/plans/v0.6-import.md): an SVG or DXF
+ * file, starting in the last drawing import's folder.
+ */
 export function chooseSvgFile(
   win: BrowserWindow | null,
   folders: DialogFolders,
 ): Promise<string | null> {
   return showOpen(win, folders, 'svg-import', {
-    title: 'Import SVG',
+    title: 'Import drawing',
     filters: SVG_FILTERS,
     properties: ['openFile'],
   })

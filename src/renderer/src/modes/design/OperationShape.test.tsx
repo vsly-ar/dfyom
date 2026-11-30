@@ -61,8 +61,12 @@ const port = loadRegion2dSync(read('vendor/cavalier-contours/cavalier_contours.w
   'the vendored 2D module loads',
 )
 const SVG = '/drawings/enclosure-sections.svg'
+const DXF = '/drawings/tray-top.dxf'
 const files = memoryFiles(
-  new Map([[SVG, new Uint8Array(read('src/core/design/__fixtures__/enclosure-sections.svg'))]]),
+  new Map([
+    [SVG, new Uint8Array(read('src/core/design/__fixtures__/enclosure-sections.svg'))],
+    [DXF, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
+  ]),
 )
 
 const src = { kind: 'ui', id: 'test' } as const
@@ -451,6 +455,72 @@ describe('operation inspector for shapes', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(bridge.shapeEditorOpens).toEqual([{ partId: part().id, shapeId: 'shape1' }])
     expect(screen.queryByRole('region', { name: 'Shape Editor' })).toBeNull()
+  })
+
+  it('imports a DXF with its own options: mm/in, one shape per layer, the polyline fit (IM2)', async () => {
+    const { user, part, bridge, d } = await renderOps()
+    bridge.setFileChoice({ svg: DXF })
+    const tools = screen.getByRole('toolbar', { name: 'Part setup' })
+    act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
+    const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
+    await user.click(within(shapes).getByRole('button', { name: 'Import SVG…' }))
+    const options = await screen.findByRole('dialog', { name: 'Import DXF' })
+    expect(within(options).getByText('tray-top.dxf')).toBeVisible()
+    expect(
+      within(options).getByRole('combobox', { name: 'Unit when the file has none' }),
+    ).toHaveTextContent('mm')
+    expect(within(options).getByRole('combobox', { name: 'Shapes' })).toHaveTextContent(
+      'One per layer',
+    )
+    expect(
+      within(options).getByRole('checkbox', { name: 'Fit arcs to dense polylines' }),
+    ).toBeChecked()
+    await expectNoAxeViolations(options)
+    await user.click(within(options).getByRole('button', { name: 'Import' }))
+    const report = await screen.findByRole('dialog', { name: 'Imported 5 shapes' })
+    expect(within(report).getByText('Polylines refitted')).toBeVisible()
+    await expectNoAxeViolations(report)
+    expect(bridge.calls.find((c) => c.name === 'design.shape.import')?.args).toMatchObject({
+      path: DXF,
+      unit: 'mm',
+      split: 'layer',
+      fitPolylines: true,
+    })
+    expect(part().shapes?.map((s) => s.name)).toEqual([
+      'CONTORNO_EXTERIOR',
+      'PROF_17_00',
+      'PASANTE',
+      'MUESCA_EJE_FRESA_PROF_3_00',
+      'CARA_SUPERIOR',
+    ])
+    expect(d.history.undoable.at(-1)?.title).toBe('Import DXF')
+    // IM3: the layer table – suggestions checked as the import says, nothing added yet
+    const layers = within(report).getByRole('region', { name: 'Operations from layers' })
+    expect(within(layers).getByRole('checkbox', { name: 'CONTORNO_EXTERIOR' })).toBeChecked()
+    expect(within(layers).getByRole('checkbox', { name: 'CARA_SUPERIOR' })).not.toBeChecked()
+    expect(within(layers).getByRole('textbox', { name: 'Depth of PROF_17_00' })).toHaveValue('17')
+    expect(within(layers).getAllByText(/from the layer name/).length).toBeGreaterThan(0)
+    expect(part().operations).toEqual([])
+    // checking the flat without a depth holds the button until one is set; unchecked again (it
+    // is the round-over's flat, information only) the button is back
+    await user.click(within(layers).getByRole('checkbox', { name: 'CARA_SUPERIOR' }))
+    const add = within(layers).getByRole('button', { name: 'Add operations' })
+    expect(add).toBeDisabled()
+    await user.type(within(layers).getByRole('textbox', { name: 'Depth of CARA_SUPERIOR' }), '1.2')
+    await user.click(within(layers).getByRole('checkbox', { name: 'CARA_SUPERIOR' }))
+    expect(add).toBeEnabled()
+    await expectNoAxeViolations(report)
+    const before = d.history.undoable.length
+    await user.click(add)
+    await waitFor(() => expect(part().operations).toHaveLength(4))
+    expect(part().operations.map((o) => o.kind)).toEqual(['profile', 'pocket', 'drilling', 'line'])
+    expect(within(report).getByText(/Added 4 operations/)).toBeVisible()
+    expect(add).toBeDisabled()
+    // the import and its operations are one undo step
+    expect(d.history.undoable).toHaveLength(before)
+    await d.dispatch('history.undo', {}, src)
+    expect(part().operations).toEqual([])
+    expect(part().shapes ?? []).toEqual([])
   })
 
   it('"Import SVG…" in a profile\'s shape picker uses the first shape, one undo step (DF49)', async () => {

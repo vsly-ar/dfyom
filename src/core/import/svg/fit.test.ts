@@ -3,9 +3,9 @@
 // cusps, element counts as S5 measured for approach B.
 import { describe, expect, it } from 'vitest'
 import { arcRadius, arcSweep, type Element } from '../../geometry/2d/model'
-import { buildChain, emptyStats } from './chain'
-import { cross, cubicCurve, curveOf, dist, dot, ellipseCurve } from './curves'
-import { biarc, elemTangents, fitCurve, type BElem } from './fit'
+import { buildChain, emptyStats } from '../common/chain'
+import { cross, cubicCurve, curveOf, dist, dot, ellipseCurve } from '../common/curves'
+import { biarc, elemTangents, fitCurve, type BElem } from '../common/fit'
 import { parsePathData, type Seg } from './path-data'
 import { deviation } from './testing/oracle'
 

@@ -265,6 +265,12 @@ function rotate(a: P, angle: number): P {
 }
 
 /** Tangent candidates per vertex: `primary` first; `alt` where another reading exists. */
+/** Tangents an open run must start or end with (unit vectors in the direction of travel). */
+export interface RunEnds {
+  readonly start?: P
+  readonly end?: P
+}
+
 interface RunTangents {
   readonly primary: P[]
   readonly alt: (P | undefined)[]
@@ -347,9 +353,24 @@ const LINE_TANGENT = (0.5 * Math.PI) / 180
  * one does not reach it, and the next stretch goes on from the tangent used, so a smooth curve
  * cut through a slanted strip of facets is not broken up into a sliver at every short chord.
  */
-function fitRun(q: readonly P[], closed: boolean, tol: number, maxLeft: number): RunFit {
+function fitRun(
+  q: readonly P[],
+  closed: boolean,
+  tol: number,
+  maxLeft: number,
+  ends: RunEnds = {},
+): RunFit {
   const m = q.length - 1
   const tans = runTangents(q, closed)
+  // given end tangents (an open run continuing a fixed element) come first, the circle's second
+  if (!closed && ends.start !== undefined) {
+    tans.alt[0] = tans.primary[0]
+    tans.primary[0] = ends.start
+  }
+  if (!closed && ends.end !== undefined) {
+    tans.alt[m] = tans.primary[m]
+    tans.primary[m] = ends.end
+  }
   const out: Element[] = []
   const stretches: Stretch[] = []
   let worst = 0
@@ -649,4 +670,71 @@ function ccwArea(pts: readonly P[]): number {
   let s = 0
   for (let i = 0; i < pts.length; i++) s += cross(pts[i]!, pts[(i + 1) % pts.length]!)
   return s
+}
+
+/**
+ * Fits an open polyline the same way (the open-chain variant for dense CAD polylines, DXF import
+ * IM2, docs/modes/import.md#curves-chaining-and-arc-fitting): its two end vertices stay exactly
+ * where they are, interior corners by the closed fit's rule, each run between them by `fitRun`.
+ * At least two distinct vertices; the elements go from the first vertex to the last. `ends`: the
+ * tangents to start and end with (the fixed elements the run continues tangentially).
+ */
+export function fitOpenPolyline(
+  points: readonly P[],
+  o: PolylineFitOptions,
+  ends: RunEnds = {},
+): PolylineFit {
+  const pts: P[] = []
+  for (const p of points)
+    if (pts.length === 0 || dist(pts[pts.length - 1]!, p) > SAME_POINT) pts.push(p)
+  // interior collinear vertices (the ends stay)
+  for (let i = 1; i + 1 < pts.length;) {
+    const a = pts[i - 1]!
+    const b = pts[i]!
+    const c = pts[i + 1]!
+    const ac = sub(c, a)
+    const l = len(ac)
+    const off = l === 0 ? dist(a, b) : Math.abs(cross(ac, sub(b, a))) / l
+    const along = dot(sub(b, a), ac)
+    if (off <= COLLINEAR && along >= 0 && along <= l * l) pts.splice(i, 1)
+    else i++
+  }
+  const n = pts.length
+  if (n < 2) return { elements: [], corners: [], maxDeviation: 0 }
+  const turns = pts.map((p, i) =>
+    i === 0 || i === n - 1 ? 0 : turnAt(pts[i - 1]!, p, pts[i + 1]!),
+  )
+  const sameWay = (i: number, j: number) =>
+    j > 0 &&
+    j < n - 1 &&
+    Math.sign(turns[i]!) === Math.sign(turns[j]!) &&
+    Math.abs(turns[j]!) > o.cornerAngle / 2
+  const cuts = [0]
+  for (let i = 1; i < n - 1; i++) {
+    const t = Math.abs(turns[i]!)
+    if (t <= o.cornerAngle) continue
+    if (t > Math.max(FACET_MAX_TURN, o.cornerAngle) || (!sameWay(i, i - 1) && !sameWay(i, i + 1)))
+      cuts.push(i)
+  }
+  cuts.push(n - 1)
+  const elements: Element[] = []
+  let maxDeviation = 0
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const q = pts.slice(cuts[k]!, cuts[k + 1]! + 1)
+    if (q.length === 2) {
+      elements.push({ kind: 'line', a: q[0]!, b: q[1]! })
+      continue
+    }
+    const r = fitRun(q, false, o.tolerance, o.cornerAngle / 2, {
+      ...(k === 0 && ends.start !== undefined ? { start: ends.start } : {}),
+      ...(k + 2 === cuts.length && ends.end !== undefined ? { end: ends.end } : {}),
+    })
+    elements.push(...r.elements)
+    maxDeviation = Math.max(maxDeviation, r.maxDeviation)
+  }
+  return {
+    elements,
+    corners: cuts.slice(1, -1).map((i) => ({ at: pts[i]!, turn: turns[i]! })),
+    maxDeviation,
+  }
 }

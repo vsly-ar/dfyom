@@ -18,7 +18,9 @@
 import { useId, useRef, useState } from 'react'
 import type { ShapeItemKind } from '../../../../core/design/shape.dto'
 import { chainBounds } from '../../../../core/geometry/2d/model'
-import type { SvgImportReport, SvgSplit, SvgUnit } from '../../../../core/import/svg'
+import type { DxfLayerRow } from '../../../../core/design/dxf-layers'
+import type { DxfImportReport } from '../../../../core/import/dxf'
+import type { SvgImportReport } from '../../../../core/import/svg'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
@@ -35,7 +37,13 @@ import {
   type MenuEntry,
 } from '../../ui'
 import styles from './Design.module.css'
-import { ImportReportDialog, type ImportReportStep } from './ImportReportDialog'
+import type { LayerCall } from './DxfLayerTable'
+import {
+  ImportReportDialog,
+  isDxfPath,
+  type ImportOptions,
+  type ImportReportStep,
+} from './ImportReportDialog'
 import { OffsetDialog } from './OffsetDialog'
 import { itemName, type DesignPart } from './model'
 import { shapeLoops } from './ShapePicker'
@@ -71,8 +79,12 @@ type ImportState =
   | {
       readonly kind: 'report'
       readonly shapeIds: readonly string[]
-      readonly report: SvgImportReport
+      readonly report: SvgImportReport | DxfImportReport
       readonly note?: string
+      /** IM3: the gesture later commands join (a DXF's "Add operations"). */
+      readonly gesture: string
+      readonly layers?: readonly DxfLayerRow[]
+      readonly added?: boolean
     }
 
 /** What an entry point adds to the import flow (DF49). */
@@ -112,18 +124,51 @@ export function useSvgImport(
       const path = await bridge.files.chooseSvg()
       if (path !== null) setState({ kind: 'options', path })
     })()
-  const run = async (path: string, unit: SvgUnit, split: SvgSplit) => {
+  const run = async (path: string, { unit, split, fitPolylines }: ImportOptions) => {
     const gesture = newGestureId()
     const r = await call(
       'design.shape.import',
-      { partId: part.dto.id, path, unit, split },
-      onImported === undefined ? undefined : { gesture },
+      {
+        partId: part.dto.id,
+        path,
+        unit,
+        split,
+        ...(fitPolylines === undefined ? {} : { fitPolylines }),
+      },
+      // a DXF's "Add operations" (IM3) joins the import's undo step too
+      onImported === undefined && !isDxfPath(path) ? undefined : { gesture },
     )
     if (!r.ok) return setState({ kind: 'refused', error: r.error })
-    const { shapeIds, report } = r.value as { shapeIds: string[]; report: SvgImportReport }
+    const { shapeIds, report, layers } = r.value as {
+      shapeIds: string[]
+      report: SvgImportReport | DxfImportReport
+      layers?: DxfLayerRow[]
+    }
     ui.getState().setLastImport({ shapeIds, report })
     const note = onImported === undefined ? undefined : await onImported(shapeIds, gesture)
-    setState({ kind: 'report', shapeIds, report, ...(note === undefined ? {} : { note }) })
+    setState({
+      kind: 'report',
+      shapeIds,
+      report,
+      gesture,
+      ...(note === undefined ? {} : { note }),
+      ...(layers === undefined ? {} : { layers }),
+    })
+  }
+  /** IM3: the checked layers' operations, sent in the import's gesture (one undo step). */
+  const addOperations = async (calls: readonly LayerCall[]) => {
+    if (state.kind !== 'report') return
+    let n = 0
+    for (const c of calls) {
+      const r = await call(
+        c.command,
+        { partId: part.dto.id, ...c.args },
+        { gesture: state.gesture },
+      )
+      if (!r.ok) return setState({ kind: 'refused', error: r.error })
+      n++
+    }
+    setState({ ...state, added: true, note: shapeMessages.importReport.added(n) })
   }
 
   let step: ImportReportStep | undefined
@@ -136,6 +181,8 @@ export function useSvgImport(
       report: state.report,
       shapes: shapes.map((s, i) => s?.name ?? state.shapeIds[i]!),
       ...(state.note === undefined ? {} : { note: state.note }),
+      ...(state.layers === undefined ? {} : { layers: state.layers }),
+      ...(state.added === true ? { added: true } : {}),
       ...(loops.length > 0
         ? { preview: { loops, bounds: chainBounds(loops.flatMap((l) => l.elements)) } }
         : {}),
@@ -150,9 +197,10 @@ export function useSvgImport(
         }}
         step={step}
         units={part.units}
-        onImport={({ unit, split }) => {
-          if (state.kind === 'options') void run(state.path, unit, split)
+        onImport={(options) => {
+          if (state.kind === 'options') void run(state.path, options)
         }}
+        onAddOperations={(calls) => void addOperations(calls)}
         onEdit={() => {
           const first = state.kind === 'report' ? state.shapeIds[0] : undefined
           close()

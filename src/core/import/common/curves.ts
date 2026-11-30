@@ -4,8 +4,8 @@
  * (inflections, ellipse vertices: G1 joins). Ported from spike S5 (spikes/biarc/curves.ts).
  * Doc: docs/architecture/shapes.md#arc-fitting
  */
-import type { Seg } from './path-data'
-import type { Pt } from './transform'
+import type { Seg } from './seg'
+import type { Pt } from './affine'
 
 export const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y })
 export const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y })

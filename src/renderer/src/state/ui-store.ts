@@ -6,6 +6,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Placement, ReferenceWarning } from '../../../core/design/reference'
 import type { ShapeItem } from '../../../core/design/shape.dto'
+import type { DxfImportReport } from '../../../core/import/dxf'
 import type { SvgImportReport } from '../../../core/import/svg'
 import type { Issue } from '../../../shared/errors/app-error'
 import type { AppMode } from '../../../core/modes'
@@ -311,7 +312,7 @@ export interface FeatureFocus {
 /** The last import's report and the shapes it created (ui.md#import-report: "Later access"). */
 export interface LastImport {
   readonly shapeIds: readonly string[]
-  readonly report: SvgImportReport
+  readonly report: SvgImportReport | DxfImportReport
 }
 
 /** Design mode's part-setup dialogs (D45): set once per project, opened from the toolbar. */

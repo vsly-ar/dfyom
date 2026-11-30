@@ -82,6 +82,9 @@ import { sectionShapes } from './section-shapes'
 import { chainBounds, type ArcElement } from '../geometry/2d/model'
 import type { SvgImport } from '../import/svg'
 import { svgImportTask, SvgImportReportSchema } from '../import/svg/task'
+import type { DxfImport } from '../import/dxf'
+import { dxfImportTask, DxfImportReportSchema } from '../import/dxf/task'
+import { dxfLayerRows, DxfLayerRowSchema, inchHint } from './dxf-layers'
 import { issueSummary } from '../../shared/errors/app-error'
 
 // ── args ────────────────────────────────────────────────────────────────────────────────────
@@ -863,6 +866,7 @@ const SectionReportSchema = z.object({
 
 type Prepared =
   | { readonly kind: 'svg'; readonly svg: SvgImport }
+  | { readonly kind: 'dxf'; readonly dxf: DxfImport }
   | {
       readonly kind: 'section'
       readonly referenceId: string
@@ -881,23 +885,38 @@ const shapeImport = defineCommand({
   kind: 'document',
   name: 'design.shape.import',
   summary:
-    'Import an SVG (path) or a reference section (from) as named shapes of line/arc paths; returns an import report.',
-  title: (a) => (a.from !== undefined ? 'Section to shape' : 'Import SVG'),
+    'Import an SVG or DXF (path) or a reference section (from) as named shapes of line/arc paths; returns an import report (DXF: layers with hints).',
+  title: (a) =>
+    a.from !== undefined
+      ? 'Section to shape'
+      : /\.dxf$/i.test(a.path ?? '')
+        ? 'Import DXF'
+        : 'Import SVG',
   machine: false,
   args: z.object({
     ...PartArg,
     path: z.string().max(4096).optional().describe('Absolute local path'),
     from: FromArg.optional(),
     name: NameArg.optional(),
-    unit: z.enum(['mm', 'in', 'px96', 'px72']).optional().describe('For unitless files; px96'),
-    split: z
-      .enum(['element', 'file', 'loop'])
+    unit: z
+      .enum(['mm', 'in', 'px96', 'px72'])
       .optional()
-      .describe('Shape per top-level element (SVG default), file (section default) or outer loop'),
+      .describe('For unitless files; SVG px96, DXF mm'),
+    split: z
+      .enum(['element', 'layer', 'file', 'loop'])
+      .optional()
+      .describe(
+        'Shape per top-level element (SVG default), layer (DXF default), file (section default) or outer loop',
+      ),
+    joinTolerance: z.number().min(0.000001).max(0.5).optional().describe('DXF: mm, default 0.01'),
+    fitPolylines: z.boolean().optional().describe('DXF: arcs from dense polylines; default true'),
+    fitTolerance: z.number().min(0.001).max(1).optional().describe('DXF: mm, default 0.01'),
+    layers: z.array(z.string().max(255)).max(1000).optional().describe('DXF: only these layers'),
   }),
   result: z.object({
     shapeIds: z.array(ShapeIdSchema),
-    report: SvgImportReportSchema.optional(),
+    report: z.union([DxfImportReportSchema, SvgImportReportSchema]).optional(),
+    layers: z.array(DxfLayerRowSchema).optional(),
     section: SectionReportSchema.optional(),
     warnings: Warnings,
   }),
@@ -945,9 +964,40 @@ const shapeImport = defineCommand({
         issues: [{ path: ['path'], rule: 'absolutePath', message: 'must be an absolute path' }],
         where,
       })
+    if (/\.dwg$/i.test(path))
+      return fail('input.malformed', `${path}: DWG is a closed format; save the drawing as DXF`, {
+        issues: [{ path: ['path'], rule: 'dxfDwg', message: 'save the drawing as DXF' }],
+        where,
+      })
+    if (/\.dxf$/i.test(path)) {
+      if (args.unit === 'px96' || args.unit === 'px72')
+        return fail('input.malformed', 'unit: a DXF is in mm or in', {
+          issues: [{ path: ['unit'], rule: 'dxfUnit', message: 'mm or in for a DXF' }],
+          where,
+        })
+      // `element` reads as `loop` for a DXF (its entities are not elements of a drawing tree)
+      const split = args.split === 'element' ? 'loop' : args.split
+      const d = await ctx.services.workers.run(
+        dxfImportTask,
+        {
+          path,
+          unit: args.unit,
+          split,
+          joinTolerance: args.joinTolerance,
+          fitPolylines: args.fitPolylines,
+          fitTolerance: args.fitTolerance,
+          layers: args.layers,
+        },
+        { signal: new AbortController().signal, progress: () => undefined },
+      )
+      return d.isErr()
+        ? Err(d.unwrapErr().withContext(where, { path }))
+        : Ok({ kind: 'dxf' as const, dxf: d.unwrap() })
+    }
     const r = await ctx.services.workers.run(
       svgImportTask,
-      { path, unit: args.unit, split: args.split },
+      // `layer` reads as `element` for an SVG (an editor's layers are its top-level groups)
+      { path, unit: args.unit, split: args.split === 'layer' ? 'element' : args.split },
       { signal: new AbortController().signal, progress: () => undefined },
     )
     return r.isErr()
@@ -1069,7 +1119,8 @@ const shapeImport = defineCommand({
     }
     const path = args.path ?? ''
     const file = path.split(/[\\/]/).pop() || path
-    for (const s of prepared.svg.shapes) {
+    const drawing = prepared.kind === 'dxf' ? prepared.dxf : prepared.svg
+    for (const s of drawing.shapes) {
       const items = svgShapeItems(s, loaded.units)
       if (items.isErr()) return Err(items.unwrapErr().withContext(where))
       const dtos = settleItems(port, items.unwrap(), where, shapes, `shape${n}`)
@@ -1084,7 +1135,22 @@ const shapeImport = defineCommand({
       n++
     }
     draftShapes(draft, args.partId).push(...added)
-    const result = { shapeIds: added.map((s) => s.id), report: prepared.svg.report }
+    const shapeIds = added.map((s) => s.id)
+    if (prepared.kind === 'dxf') {
+      const stock = {
+        length: loaded.stock.length.canonical,
+        width: loaded.stock.width.canonical,
+        thickness: loaded.stock.thickness.canonical,
+      }
+      const hint = inchHint(prepared.dxf.report, stock)
+      const report =
+        hint === undefined
+          ? prepared.dxf.report
+          : { ...prepared.dxf.report, warnings: [...prepared.dxf.report.warnings, hint] }
+      const layers = dxfLayerRows(prepared.dxf, shapeIds, stock)
+      return withWarnings({ shapeIds, report, layers }, loaded, loaded.part.operations, ctx, where)
+    }
+    const result = { shapeIds, report: prepared.svg.report }
     return withWarnings(result, loaded, loaded.part.operations, ctx, where)
   },
 })

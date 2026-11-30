@@ -222,19 +222,19 @@ importSvg(text: string, options?: { unit?: SvgUnit; split?: SvgSplit }): AppResu
 
 and turns each `SvgShape` into a shape definition (`path` items from the [2D model](#2d-model) elements; `source: { file, element }`). Loops come by decreasing |area|, outer loops counter-clockwise, holes clockwise, never crossing, so folding them in order by `op` gives the filled area; a shape with an open path has exactly that one item. Elements are chained exactly (shared end points), arcs ≤ 180°, none shorter than `MIN_ELEMENT_LENGTH`, so they pass the 2D port's checks unchanged.
 
-| File           | Holds                                                                                                                                                                  |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `xml.ts`       | Tokenizer: elements, quoted attributes, predefined and DOCTYPE entities (Illustrator's `&ns_svg;`), comments, CDATA; `svgSyntax` with the line, `svgLimit` for nesting |
-| `path-data.ts` | Path data (SVG 2 grammar, compact numbers and arc flags) → subpaths of lines, cubics (quadratics elevated) and elliptical arcs in an affine-closed form                |
-| `transform.ts` | The `transform` attribute and composition                                                                                                                              |
-| `units.ts`     | Lengths, the root viewport and `preserveAspectRatio` → the user unit → shape frame matrix                                                                              |
-| `curves.ts`    | Segments as parametric curves with cusps and break points; ellipses canonicalised by a 2×2 SVD (circular → exact arc)                                                  |
-| `fit.ts`       | Biarc fitting, approach B (ported from `spikes/biarc/fit.ts`)                                                                                                          |
-| `chain.ts`     | One subpath → one chain: fitted, joined exactly, closed when its ends meet, short elements merged                                                                      |
-| `intersect.ts` | Line/arc intersections and overlaps                                                                                                                                    |
-| `fill.ts`      | Fill classification and repair (below)                                                                                                                                 |
-| `import.ts`    | Element walk, styles, basic shapes, grouping, report, limits, `importSvg`                                                                                              |
-| `testing/`     | S5's independent oracle (two-sided deviation, kinks) for the tests                                                                                                     |
+| File                     | Holds                                                                                                                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `xml.ts`                 | Tokenizer: elements, quoted attributes, predefined and DOCTYPE entities (Illustrator's `&ns_svg;`), comments, CDATA; `svgSyntax` with the line, `svgLimit` for nesting           |
+| `path-data.ts`           | Path data (SVG 2 grammar, compact numbers and arc flags) → subpaths of lines, cubics (quadratics elevated) and elliptical arcs in an affine-closed form                          |
+| `transform.ts`           | The `transform` attribute and composition                                                                                                                                        |
+| `units.ts`               | Lengths, the root viewport and `preserveAspectRatio` → the user unit → shape frame matrix                                                                                        |
+| `../common/curves.ts`    | Segments as parametric curves with cusps and break points; ellipses canonicalised by a 2×2 SVD (circular → exact arc)                                                            |
+| `../common/fit.ts`       | Biarc fitting, approach B (ported from `spikes/biarc/fit.ts`)                                                                                                                    |
+| `../common/chain.ts`     | One subpath → one chain: fitted, joined exactly, closed when its ends meet, short elements merged                                                                                |
+| `../common/intersect.ts` | Line/arc intersections and overlaps                                                                                                                                              |
+| `../common/fill.ts`      | Fill classification and repair (below); `common/` (with `affine.ts`, `seg.ts`) is shared with the DXF importer ([import.md](../modes/import.md#curves-chaining-and-arc-fitting)) |
+| `import.ts`              | Element walk, styles, basic shapes, grouping, report, limits, `importSvg`                                                                                                        |
+| `testing/`               | S5's independent oracle (two-sided deviation, kinks) for the tests                                                                                                               |
 
 Rules:
 
