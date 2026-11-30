@@ -72,12 +72,26 @@ export const PortSchema = z.object({
   baud: z.number().int().min(300).max(4_000_000),
 })
 
+/** `$I`'s `[OPT:]` (status.ts `BuildOptions`). */
+export const BuildOptionsSchema = z.object({
+  letters: z.string().max(64),
+  blocks: z.number().int().positive().exactOptional(),
+  rx: z.number().int().positive().exactOptional(),
+})
+
 export const ControllerInfoSchema = z.object({
   /** What the host connected to (reported by the host, never assumed by main). */
   target: z.enum(TARGET_KINDS),
   /** Serial connections: the port. */
   port: PortSchema.exactOptional(),
   version: z.string(),
+  /** `$I`'s user string (`[VER:…:<label>]`), when set. */
+  label: z.string().max(200).exactOptional(),
+  /**
+   * DF174: `$I`'s `[OPT:<letters>,<blocks>,<rx>]` (docs/architecture/grbl.md#build-options-df174);
+   * absent when the controller printed none.
+   */
+  build: BuildOptionsSchema.exactOptional(),
   settings: z.record(z.string(), Num),
   workZero: Vec3Schema,
   modes: z.array(z.string()).readonly(),
@@ -153,6 +167,11 @@ export const HostStatusSchema = z.object({
       homingMask: z.number().int().min(0).max(7),
       pullOff: Num,
       softLimits: z.boolean(),
+      /**
+       * DF174: a HOMING_FORCE_SET_ORIGIN build (`[OPT:]` letter `Z`): MPos 0 after `$H`, an axis
+       * homing to − spans `[0, travel]` (envelope.ts `travelRange`).
+       */
+      forcedOrigin: z.literal(true).exactOptional(),
       /**
        * v0.5 RV7: DFYOM's inner bound (MPos, the margin included) from the marked work area,
        * while homed; absent: the travel only (docs/modes/run.md#work-area-rv7).
@@ -235,6 +254,11 @@ export const VirtualTargetSchema = z.object({
       seed: z.number().int().exactOptional(),
     })
     .exactOptional(),
+  /**
+   * DF174 test seam: the build the virtual machine reports and behaves as (`$I`'s `[OPT:]`;
+   * docs/architecture/grbl.md#build-options-df174); absent: `V,15,128`.
+   */
+  build: BuildOptionsSchema.exactOptional(),
 })
 export type VirtualTarget = z.output<typeof VirtualTargetSchema>
 

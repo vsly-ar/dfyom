@@ -361,14 +361,16 @@ export function suggestResume(
     readonly executing: number
     readonly acknowledged: number
     readonly waitingAt?: number | undefined
+    /** DF174: the controller's planner blocks (`[OPT:]`), when more than GRBL's 15. */
+    readonly plannerBlocks?: number | undefined
   },
 ): { readonly suggestion: ResumePoint; readonly safest: ResumePoint } | undefined {
   if (points.length === 0) return undefined
   let suggestion: ResumePoint | undefined
   if (at.waitingAt !== undefined) suggestion = points.find((p) => p.line > (at.waitingAt ?? 0))
   if (suggestion === undefined) {
-    const lower =
-      at.executing > 0 ? at.executing : Math.max(0, at.acknowledged - PLANNER_BLOCKS - 1)
+    const blocks = Math.max(PLANNER_BLOCKS, at.plannerBlocks ?? 0)
+    const lower = at.executing > 0 ? at.executing : Math.max(0, at.acknowledged - blocks - 1)
     suggestion = points.filter((p) => p.line <= lower).at(-1) ?? points[0]
   }
   if (suggestion === undefined) return undefined

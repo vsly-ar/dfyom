@@ -11,6 +11,7 @@ import type { PlanWarning } from '../plan/checks'
 import { DEFAULT_ARC_TOLERANCE } from './executing'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
 import { errorText } from './grbl/status'
+import { travelRange, type TravelFrame } from './grbl/envelope'
 
 type V3 = readonly [number, number, number]
 
@@ -478,11 +479,12 @@ export function fileMoves(lines: readonly string[]): FileMoves {
  * the first tool change (Z zero is set again there), G53 targets always; each axis must stay in
  * `[−travel, 0]`. Findings in the plan's `softLimit` shape, machine coordinates (mm). With a
  * work area (v0.5 RV7, docs/modes/run.md#work-area-rv7) an axis inside the travel but outside
- * the area's bound is a `workArea` finding (`params.areaMin`, `areaMax`).
+ * the area's bound is a `workArea` finding (`params.areaMin`, `areaMax`). Hardening DF174: the
+ * travel lies where the build puts it (`homingMask`, `forcedOrigin`: envelope.ts `travelRange`).
  */
 export function fileSoftLimits(
   lines: readonly string[],
-  at: {
+  at: TravelFrame & {
     readonly workZero: V3
     readonly mpos: V3
     readonly travel: V3
@@ -523,7 +525,8 @@ export function fileSoftLimits(
     const to = hi[k] ?? -Infinity
     const travel = at.travel[k] ?? 0
     if (!Number.isFinite(from) || !Number.isFinite(to)) return
-    if (from < -travel - EPS || to > EPS)
+    const [lowest, highest] = travelRange(at, k)
+    if (from < lowest - EPS || to > highest + EPS)
       out.push({
         code: 'plan.machine',
         severity: 'warning',

@@ -1974,6 +1974,15 @@
   color: var(--text-muted);
 }
 
+/* DF175: the setting's one-sentence description under its name */
+.settingDescription {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+}
+
 .settingsTable tr[data-differs] td,
 .settingsTable tr[data-differs] th {
   background: var(--warning-subtle);

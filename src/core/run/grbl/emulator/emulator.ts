@@ -16,7 +16,8 @@ import {
   type SpindleDir,
   type StatusCode,
 } from './gcode'
-import { Planner, type Vec3 } from './planner'
+import { Planner, PLANNER_BLOCKS, type Vec3 } from './planner'
+import { hasBuildOption, type BuildOptions } from '../status'
 import {
   firstChange,
   POINT_TIP,
@@ -36,7 +37,10 @@ export const RX_BUFFER_SIZE = 128
 export const LINE_BUFFER_SIZE = 80
 export const BANNER = "Grbl 1.1h ['$' for help]"
 const VERSION = '[VER:1.1h.20190830:]'
-const OPTIONS = '[OPT:V,15,128]'
+/** The default build's `[OPT:V,15,128]`. */
+const DEFAULT_BUILD: BuildOptions = { letters: 'V', blocks: PLANNER_BLOCKS, rx: RX_BUFFER_SIZE }
+const optionsLine = (b: BuildOptions) =>
+  `[OPT:${b.letters},${b.blocks ?? PLANNER_BLOCKS},${b.rx ?? RX_BUFFER_SIZE}]`
 const HELP = '[HLP:$$ $# $G $I $N $x=val $Nx=line $J=line $SLP $C $X $H ~ ! ? ctrl-x]'
 /** SAFETY_DOOR_SPINDLE_DELAY, ms. */
 const DOOR_SPINDLE_DELAY = 4000
@@ -96,6 +100,13 @@ export interface EmulatorOptions {
   readonly homingScatter?: { readonly x?: number; readonly y?: number; readonly z?: number }
   /** v0.5 RV8: the seed of `homingScatter`'s draws (default 1): the same seed, the same offsets. */
   readonly homingSeed?: number
+  /**
+   * Hardening DF174: the build to be (`$I`'s `[OPT:]`, default `V,15,128`): `blocks` sizes the
+   * planner, `rx` the RX buffer, letter `Z` (HOMING_FORCE_SET_ORIGIN) sets MPos 0 at the pulled-off
+   * home and moves the soft limits of an axis homing to − to `[0, $13x]`
+   * (docs/architecture/grbl.md#build-options-df174).
+   */
+  readonly build?: BuildOptions
 }
 
 export interface EmulatorStatus {
@@ -241,6 +252,8 @@ export class GrblEmulator {
    */
   private slip: Vec3 = zero
   private scatter: Vec3 = zero
+  /** RX_BUFFER_SIZE of the build (DF174). */
+  private readonly rxSize: number
   private seed = 1
 
   private spindle: { dir: SpindleDir; rpm: number } = { dir: 'off', rpm: 0 }
@@ -263,21 +276,26 @@ export class GrblEmulator {
     private readonly bannerAfterHoming: boolean | 'alarm' = false,
     workOffset: Vec3 = zero,
     tip: ProbeTip = POINT_TIP,
+    private readonly build: BuildOptions = DEFAULT_BUILD,
   ) {
     this.scene = scene
     this.tip = tip
+    this.rxSize = build.rx ?? RX_BUFFER_SIZE
     const s = settings
-    this.planner = new Planner({
-      get maxRate(): Vec3 {
-        return [s.get(110), s.get(111), s.get(112)]
+    this.planner = new Planner(
+      {
+        get maxRate(): Vec3 {
+          return [s.get(110), s.get(111), s.get(112)]
+        },
+        get accel(): Vec3 {
+          return [s.get(120), s.get(121), s.get(122)]
+        },
+        get junctionDeviation() {
+          return s.get(11)
+        },
       },
-      get accel(): Vec3 {
-        return [s.get(120), s.get(121), s.get(122)]
-      },
-      get junctionDeviation() {
-        return s.get(11)
-      },
-    })
+      build.blocks ?? PLANNER_BLOCKS,
+    )
     this.mpos = position
     this.wco = workOffset
     this.parser = initialParserState(position, workOffset)
@@ -300,6 +318,7 @@ export class GrblEmulator {
           options.bannerAfterHoming ?? false,
           options.workOffset ?? zero,
           options.probeTip ?? POINT_TIP,
+          options.build ?? DEFAULT_BUILD,
         ),
       ).map((e) => {
         const w = options.homingScatter
@@ -373,7 +392,7 @@ export class GrblEmulator {
       rate: this.speed() * 60,
       spindleSpeed: this.spindleRpm(),
       plannerFree: this.planner.free,
-      rxFree: RX_BUFFER_SIZE - this.rx.length,
+      rxFree: this.rxSize - this.rx.length,
       ...(this.planner.blocks[0] === undefined || this.planner.blocks[0].line < 0
         ? {}
         : { executing: this.planner.blocks[0].line }),
@@ -526,7 +545,7 @@ export class GrblEmulator {
       if (this.rxMidLine) this.violation('nonAscii', `0x${b.toString(16)}`)
       return this.extended(b)
     }
-    if (this.rx.length >= RX_BUFFER_SIZE) {
+    if (this.rx.length >= this.rxSize) {
       return this.violation('rxOverflow', `0x${b.toString(16)}`)
     }
     this.rx.push(b)
@@ -914,7 +933,7 @@ export class GrblEmulator {
 
   private outsideSoftLimits(t: Vec3): boolean {
     if (!this.settings.get(20)) return false
-    return travelViolation(this.travel(), t) !== undefined
+    return travelViolation(this.frame(), t) !== undefined
   }
 
   private softLimit(): void {
@@ -956,11 +975,7 @@ export class GrblEmulator {
     if (this.homingEndsAt !== undefined && this.homingEndsAt <= t) {
       this.homingEndsAt = undefined
       this.homingPath = undefined
-      this.mpos = homedPosition({
-        travel: this.travel(),
-        homingMask: this.settings.get(23),
-        pullOff: this.settings.get(27),
-      })
+      this.mpos = homedPosition({ ...this.frame(), pullOff: this.settings.get(27) })
       // RV8: homing finds the switch again (lost steps gone), within the switch's scatter
       this.slip = this.drawScatter()
       this.parser = { ...this.parser, position: this.mpos }
@@ -1252,7 +1267,7 @@ export class GrblEmulator {
     if (c === 'I') {
       if (text.length !== 2) return respond(STATUS.invalidStatement)
       this.emit(VERSION)
-      this.emit(OPTIONS)
+      this.emit(optionsLine(this.build))
       return respond(0)
     }
     if (c === 'S' || c === 'R' || c === 'N') return respond(STATUS.invalidStatement) // not emulated
@@ -1290,8 +1305,8 @@ export class GrblEmulator {
    * (docs/architecture/grbl.md#homing-and-machine-coordinates).
    */
   private home(line: number): void {
-    const e = { travel: this.travel(), homingMask: this.settings.get(23) }
     const pull = this.settings.get(27)
+    const e = { ...this.frame(), homingMask: this.settings.get(23), pullOff: pull }
     const seek = Math.max(this.settings.get(25), 1e-6)
     const feed = Math.max(this.settings.get(24), 1e-6)
     const moves: HomingMove[] = []
@@ -1336,6 +1351,15 @@ export class GrblEmulator {
 
   private travel(): Vec3 {
     return [this.settings.get(130), this.settings.get(131), this.settings.get(132)]
+  }
+
+  /** The machine frame: travel, `$23` and the build's forced origin (DF174). */
+  private frame(): { travel: Vec3; homingMask: number; forcedOrigin: boolean } {
+    return {
+      travel: this.travel(),
+      homingMask: this.settings.get(23),
+      forcedOrigin: hasBuildOption(this.build, 'Z'),
+    }
   }
 
   // ── Reports ─────────────────────────────────────────────────────────────────────────────
@@ -1395,7 +1419,7 @@ export class GrblEmulator {
       const w = this.wco
       parts.push(`WPos:${this.coords([pos[0] - w[0], pos[1] - w[1], pos[2] - w[2]])}`)
     }
-    if (mask & 2) parts.push(`Bf:${this.planner.free},${RX_BUFFER_SIZE - this.rx.length}`)
+    if (mask & 2) parts.push(`Bf:${this.planner.free},${this.rxSize - this.rx.length}`)
     parts.push(`FS:${this.rateText(this.speed() * 60)},${fixed(this.spindleRpm(), 0)}`)
     // GRBL 1.1 report_realtime_status(): `Pn:` after `FS` (probe, limits, then the control pins)
     const probe = this.probeClosed(pos) ? 'P' : ''

@@ -48,6 +48,7 @@ import { collectFields, ItemIdSchema } from '../library/item'
 import { hashJson } from '../plan/snapshot'
 import {
   AXES,
+  BuildOptionsSchema,
   ControllerInfoSchema,
   OVERRIDE_STEPS,
   PROBE_DEFAULTS,
@@ -710,12 +711,24 @@ export const runSettingsCheck = defineQuery({
      * inspector's controller settings table, docs/conventions/ui.md#run-settings-v05-rv2).
      */
     settings: z.record(z.string(), z.number()).optional(),
+    /**
+     * DF174: the open connection's `$I`: version, user string and `[OPT:]` build options (the
+     * controller info of the Run inspector, docs/architecture/grbl.md#build-options-df174).
+     */
+    controller: z
+      .object({
+        version: z.string(),
+        label: z.string().optional(),
+        options: BuildOptionsSchema.optional(),
+      })
+      .optional(),
   }),
   run(doc, args, ctx) {
     const m = ctx.services.machine
     const settings = m?.controllerSettings
     if (settings === undefined) return Ok({})
-    const all = { settings: { ...settings } }
+    const build = m?.controllerBuild
+    const all = { settings: { ...settings }, ...(build === undefined ? {} : { controller: build }) }
     if (m?.target !== 'serial' || (args.planId === undefined && args.machineId === undefined))
       return Ok(all)
     const chosen = connectionMachine(doc, ctx.services, args, 'run.settings.check')

@@ -20,18 +20,36 @@ import {
   parseLine,
   parseModes,
   parseParameters,
+  parseBuildInfo,
   parseSettings,
-  parseVersion,
   positions,
   stateText,
+  type BuildOptions,
   type GrblLine,
   type StatusReport,
 } from './status'
 
-/** GRBL's serial RX buffer (`RX_BUFFER_SIZE`); character counting fills it at most. */
+/**
+ * GRBL's default serial RX buffer (`RX_BUFFER_SIZE`); character counting fills it at most, or the
+ * size `$I`'s `[OPT:]` reports (`rxBufferBytes`, DF174).
+ */
 export const RX_BUFFER_BYTES = 128
 /** GRBL's line buffer (`LINE_BUFFER_SIZE`): a line as sent, with its `\n`, must fit. */
 export const MAX_LINE_BYTES = 80
+/** The largest RX size taken from `[OPT:]` (a typo'd fork must not flood a small buffer). */
+export const RX_BUFFER_BYTES_MAX = 1024
+
+/**
+ * The RX bytes character counting may fill (hardening DF174): the build's `RX_BUFFER_SIZE` as
+ * `[OPT:…,rx]` prints it (GRBL keeps all of it usable; real-time bytes never enter it), between a
+ * full line (`MAX_LINE_BYTES`) and `RX_BUFFER_BYTES_MAX`; 128 when not reported.
+ * Doc: docs/architecture/grbl.md#build-options-df174
+ */
+export function rxBufferBytes(options: BuildOptions | undefined): number {
+  const rx = options?.rx
+  if (rx === undefined) return RX_BUFFER_BYTES
+  return Math.min(RX_BUFFER_BYTES_MAX, Math.max(MAX_LINE_BYTES, rx))
+}
 
 /** Real-time command bytes the sender uses (sent at once, never queued behind lines). */
 export const REALTIME = {
@@ -239,6 +257,10 @@ export interface RunSummary {
 export interface ControllerInfo {
   /** `$I` version, e.g. `1.1h.20190830`. */
   readonly version: string
+  /** `$I`'s user string (`[VER:…:<label>]`), when set. */
+  readonly label?: string
+  /** `$I`'s `[OPT:]` (DF174): option letters, planner blocks, RX bytes; absent when not printed. */
+  readonly build?: BuildOptions
   /** `$$` values by setting number. */
   readonly settings: Readonly<Record<string, number>>
   /** G54 in machine coordinates (mm). */
@@ -448,6 +470,8 @@ export class GrblSender {
   private readonly commands: PendingCommand[] = []
   private readonly inflight: Sent[] = []
   private used = 0
+  /** The RX bytes character counting fills: `$I`'s `[OPT:…,rx]` (DF174), else 128. */
+  private rxBytes = RX_BUFFER_BYTES
   private run_: ActiveRun | undefined
 
   private latest: SenderStatus | undefined
@@ -610,7 +634,10 @@ export class GrblSender {
     this.connected = true
     const ver = await this.request('$I')
     if (ver.isErr()) return this.connectFailed(ver.unwrapErr(), where)
-    const version = parseVersion(ver.unwrap()) ?? ''
+    const build = parseBuildInfo(ver.unwrap())
+    const version = build.version
+    // DF174: the build's RX buffer for character counting (nothing is in flight yet)
+    this.rxBytes = rxBufferBytes(build.options)
     if (!version.startsWith('1.1'))
       return this.connectFailed(
         new AppError('machine.connection', `unsupported controller ${version || '(no version)'}`, {
@@ -636,6 +663,8 @@ export class GrblSender {
       )
     const info: ControllerInfo = {
       version,
+      ...(build.label === undefined ? {} : { label: build.label }),
+      ...(build.options === undefined ? {} : { build: build.options }),
       settings: Object.fromEntries([...settings].map(([k, v]) => [String(k), v])),
       workZero: g54.unwrap(),
       modes: parseModes(modes.unwrap()),
@@ -915,7 +944,7 @@ export class GrblSender {
 
   private fits(bytes: number): boolean {
     return this.mode === 'charCount'
-      ? this.used + bytes <= RX_BUFFER_BYTES
+      ? this.used + bytes <= this.rxBytes
       : this.inflight.length === 0
   }
 

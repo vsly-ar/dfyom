@@ -32,7 +32,7 @@ import {
   type SenderEvent,
   type ToolChangeInfo,
 } from '../grbl/sender'
-import { envelopeOf, type Envelope } from '../grbl/envelope'
+import { envelopeOf, travelRange, type Envelope } from '../grbl/envelope'
 import {
   limitBounds,
   limitViolation,
@@ -336,6 +336,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
               homingMask: conn.envelope.homingMask,
               pullOff: conn.envelope.pullOff,
               softLimits: conn.envelope.softLimits,
+              ...(conn.envelope.forcedOrigin === true ? { forcedOrigin: true as const } : {}),
               ...(areaOf(conn) === undefined ? {} : { workArea: areaOf(conn)! }),
             },
           }),
@@ -415,6 +416,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       trace: false,
       ...(target.position === undefined ? {} : { position: target.position }),
       ...(target.workZero === undefined ? {} : { workOffset: target.workZero }),
+      ...(target.build === undefined ? {} : { build: target.build }),
       ...(target.homingScatter === undefined
         ? {}
         : {
@@ -477,7 +479,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       homed,
       workZero: info.unwrap().workZero,
       zeroLevel: 0,
-      envelope: envelopeOf(info.unwrap().settings),
+      envelope: envelopeOf(info.unwrap().settings, info.unwrap().build),
       laserMode: info.unwrap().settings['32'] === 1,
       emulator,
       inches: info.unwrap().settings['13'] === 1,
@@ -698,7 +700,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           if (e.code === 'machine.error' && e.frames[0]?.data?.['code'] === 15)
             return travelError(
               c.envelope !== undefined && end !== undefined
-                ? limitViolation({ travel: c.envelope.travel }, end)
+                ? limitViolation(c.envelope, end)
                 : undefined,
             )
           return Err(e)
@@ -1548,7 +1550,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (env === undefined) return stateError('the machine travel is not known yet', machineState(c))
     // v0.5 RV7: to the work area's bound (the margin in) when one is marked, else the travel's end
     const area = areaOf(c)
-    const b = limitBounds({ travel: env.travel, workArea: area })
+    const b = limitBounds({ ...env, workArea: area })
     const edge = by[i]! > 0 ? b.max[i]! : b.min[i]!
     const base = c.jogEnd ?? c.sender.status?.mpos
     const axis = AXES[i]!
@@ -1588,7 +1590,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    */
   function areaOf(c: Connection): Bounds | undefined {
     if (!c.homed || c.workArea === undefined || c.envelope === undefined) return undefined
-    return workAreaBounds(c.envelope.travel, c.workArea, c.envelope.homingMask)
+    return workAreaBounds(
+      c.envelope.travel,
+      c.workArea,
+      c.envelope.homingMask,
+      c.envelope.forcedOrigin === true,
+    )
   }
 
   /**
@@ -1599,7 +1606,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const env = c.envelope
     if (env === undefined) return undefined
     const area = areaOf(c)
-    if (env.softLimits) return limitViolation({ travel: env.travel, workArea: area }, end, from)
+    if (env.softLimits) return limitViolation({ ...env, workArea: area }, end, from)
     if (area === undefined) return undefined
     // soft limits off: the work area only (a huge travel never binds)
     return limitViolation({ travel: [1e9, 1e9, 1e9], workArea: area }, end, from)
@@ -1618,9 +1625,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    * 25 mm default (the position is unknown). The runner cuts it further to the work area and the bed.
    */
   function probeZDistance(c: Connection, z: number, maxTravel: number | undefined): number {
-    const tz = c.envelope?.travel[2]
-    if (!c.homed || tz === undefined || !(tz > 0)) return maxTravel ?? PROBE_DEFAULTS.maxTravel
-    const toBottom = Math.max(0, z + tz - 0.01)
+    const env = c.envelope
+    const tz = env?.travel[2]
+    if (!c.homed || env === undefined || tz === undefined || !(tz > 0))
+      return maxTravel ?? PROBE_DEFAULTS.maxTravel
+    // the bottom of the Z travel in the build's frame (DF174)
+    const toBottom = Math.max(0, z - travelRange(env, 2)[0] - 0.01)
     return Math.min(maxTravel ?? Infinity, toBottom)
   }
 
@@ -1630,7 +1640,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (env === undefined) return undefined
     const area = areaOf(c)
     if (area !== undefined) return area
-    return env.softLimits ? limitBounds({ travel: env.travel }) : undefined
+    return env.softLimits ? limitBounds(env) : undefined
   }
 
   /** `run.travel`: a jog outside `[−travel, 0]` or the work area, in words (docs/modes/run.md DF33). */

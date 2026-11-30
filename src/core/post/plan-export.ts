@@ -36,6 +36,7 @@ import {
 import { gcodeFileStem } from './file-name'
 import { commentLine, MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
+import { travelBox } from '../run/grbl/envelope'
 import { cachedSetupLinks, linkSettings } from '../plan/setup-links'
 import type { LinkSettings } from '../toolpath/links'
 import type { Toolpath } from '../toolpath/model'
@@ -105,6 +106,8 @@ export interface PlanExportOptions {
   readonly setupId?: string
   /** MPos of the work zero (the connected controller's G54): enables the soft-limit check. */
   readonly workZero?: Vec3
+  /** DF174: the connected controller's travel box when not `[−travel, 0]` (`connectedTravelBox`). */
+  readonly travelBox?: { readonly min: Vec3; readonly max: Vec3 }
   /** Header `Generator:` text; default `PROGRAM_GENERATOR`. */
   readonly generator?: string
   /** Aborts a running regeneration (`op.aborted`). */
@@ -466,6 +469,7 @@ export async function exportPlan(
       operations,
       machine: plan.machine,
       ...(opts.workZero === undefined ? {} : { workZero: opts.workZero }),
+      ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
       ...(exportedFrom === undefined ? {} : { resumeFrom: exportedFrom }),
       ...(opts.heightMap === undefined ? {} : { heightMap: opts.heightMap }),
     },
@@ -592,6 +596,18 @@ export function connectedWorkZero(
 }
 
 /**
+ * Hardening DF174: the open connection's travel box when its build puts it elsewhere than
+ * `[−travel, 0]` (HOMING_FORCE_SET_ORIGIN, docs/architecture/grbl.md#build-options-df174), for the
+ * soft-limit check with `connectedWorkZero`; undefined otherwise.
+ */
+export function connectedTravelBox(
+  services: Pick<Services, 'machine'>,
+): { readonly min: Vec3; readonly max: Vec3 } | undefined {
+  const env = services.machine?.status().envelope
+  return env?.forcedOrigin === true ? travelBox(env) : undefined
+}
+
+/**
  * `plan.export`'s note when the soft limits were not checked (hardening DF58): where to check them.
  * Doc: docs/architecture/grbl.md#plan-export-command
  */
@@ -696,9 +712,11 @@ export const planExport = defineCommand({
     if (files === undefined)
       return fail('internal.unexpected', 'no export file service', { where: 'plan.export' })
     const workZero = connectedWorkZero(doc, args.planId, ctx.services)
+    const box = workZero === undefined ? undefined : connectedTravelBox(ctx.services)
     const exported = await exportPlan(doc, args.planId, ctx.services, {
       ...(args.setupId === undefined ? {} : { setupId: args.setupId }),
       ...(workZero === undefined ? {} : { workZero }),
+      ...(box === undefined ? {} : { travelBox: box }),
     })
     if (exported.isErr()) return exported
     const e = exported.unwrap()

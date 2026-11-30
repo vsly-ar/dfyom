@@ -16,6 +16,7 @@ import {
   type WorkAreaAxis,
   type WorkAreaMarks,
 } from '../../../../core/run/work-area'
+import { travelRange } from '../../../../core/run/grbl/envelope'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
@@ -134,7 +135,12 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
   const bounds =
     env === undefined
       ? undefined
-      : workAreaBounds(env.travel, { marks: stored.marks, margin: stored.margin }, env.homingMask)
+      : workAreaBounds(
+          env.travel,
+          { marks: stored.marks, margin: stored.margin },
+          env.homingMask,
+          env.forcedOrigin === true,
+        )
   const tooWide = WORK_AREA_AXES.filter(
     (a, i) => bounds !== undefined && bounds.min[i]! > bounds.max[i]! + 1e-9,
   )
@@ -176,7 +182,8 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
                   {env === undefined ? null : (
                     <span className={styles['settingName']}>
                       {' '}
-                      {m.columns.travel} {f(-env.travel[i]!)} … {f(0)} {unit}
+                      {m.columns.travel} {f(travelRange(env, i)[0])} … {f(travelRange(env, i)[1])}{' '}
+                      {unit}
                     </span>
                   )}
                 </th>

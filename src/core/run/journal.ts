@@ -114,6 +114,11 @@ export const RunJournalSchema = z.object({
     envelope: z
       .object({ travel: Vec3Schema, homingMask: z.number().int(), pullOff: Num })
       .exactOptional(),
+    /**
+     * DF174: the controller's planner blocks at the start (`$I`'s `[OPT:]`, or the largest `Bf`
+     * seen); the margin of the executing-line fallback. Absent: GRBL's default 15.
+     */
+    plannerBlocks: z.number().int().positive().max(1000).exactOptional(),
   }),
   /** G54 in machine coordinates (mm): at the start and as last reported. */
   workZero: z.object({ start: Vec3Schema, last: Vec3Schema }),
@@ -245,13 +250,16 @@ export function executingLine(input: {
   readonly estimate?: number | undefined
   readonly reported?: number | undefined
   readonly index?: ReadonlyMap<number, number> | undefined
+  /** DF174: the controller's planner blocks (default 15). */
+  readonly plannerBlocks?: number | undefined
 }): { line: number; from: (typeof EXECUTING_SOURCES)[number] } {
   const { acknowledged } = input
+  const margin = Math.max(PLANNER_MARGIN_LINES, (input.plannerBlocks ?? 0) + 1)
   const reported = input.reported === undefined ? undefined : input.index?.get(input.reported)
   if (reported !== undefined) return { line: Math.min(reported, acknowledged), from: 'reported' }
   if (input.estimate !== undefined)
     return { line: Math.min(input.estimate, acknowledged), from: 'estimate' }
-  return { line: Math.max(0, acknowledged - PLANNER_MARGIN_LINES), from: 'planner' }
+  return { line: Math.max(0, acknowledged - margin), from: 'planner' }
 }
 
 /**
@@ -295,6 +303,8 @@ export interface RecorderStart {
     readonly usb?: UsbIdentity | undefined
     readonly machineKey: string
     readonly envelope?: HostStatus['envelope']
+    /** DF174: the controller's planner blocks (`[OPT:]` or the largest `Bf`); absent: 15. */
+    readonly plannerBlocks?: number | undefined
   }
   readonly workZero: Vec3
   readonly programHash?: string | undefined
@@ -397,6 +407,9 @@ export class RunRecorder {
                 pullOff: start.machine.envelope.pullOff,
               },
             }),
+        ...(start.machine.plannerBlocks === undefined
+          ? {}
+          : { plannerBlocks: start.machine.plannerBlocks }),
       },
       workZero: { start: start.workZero, last: start.workZero },
       progress: {
@@ -439,6 +452,7 @@ export class RunRecorder {
       estimate,
       reported: j?.reportedLine,
       index: this.index,
+      plannerBlocks: this.start.machine.plannerBlocks,
     })
     const executing = Math.max(p.executing, exec.line)
     this.journal = {

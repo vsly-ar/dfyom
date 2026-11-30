@@ -506,11 +506,30 @@ describe('Run mode', () => {
 
     // connected: the controller's $$ read-only, a difference with its line to copy
     t.bridge.handle('run.settings.check', () =>
-      ok({ settings: { '20': 1, '22': 1, '110': 4000, '111': 5000, '999': 3 } }),
+      ok({
+        settings: { '20': 1, '22': 1, '110': 4000, '111': 5000, '999': 3 },
+        // DF174: the developer's controller's $I
+        controller: {
+          version: '1.1f.20250929',
+          options: { letters: 'VMZHL', blocks: 35, rx: 254 },
+        },
+      }),
     )
     await connectAndHome(t)
     const table = within(await inspector.findByRole('table', { name: 'Controller settings' }))
     expect(table.getByRole('rowheader', { name: /\$110 X max rate/ })).toBeInTheDocument()
+    // DF175: each GRBL setting with its description; a fork's own without
+    expect(table.getByRole('rowheader', { name: /\$110/ })).toHaveTextContent(
+      'X maximum rate, also the G0 rapid rate.',
+    )
+    expect(table.getByRole('rowheader', { name: /\$999/ }).textContent).toBe('$999 ')
+    // DF174: the controller info: firmware, build options by name, buffers, the forced origin
+    const info = within(inspector.getByRole('region', { name: 'Controller' }))
+    expect(info.getByText('Grbl 1.1f.20250929')).toBeInTheDocument()
+    expect(info.getByText(/Z Homing force origin/)).toBeInTheDocument()
+    expect(info.getByText(/L Homing lock at power-up disabled/)).toBeInTheDocument()
+    expect(info.getByText('planner 35 blocks · RX buffer 254 bytes')).toBeInTheDocument()
+    expect(info.getByText(/Machine 0 is the homed position/)).toBeInTheDocument()
     const differs = table.getByRole('row', { name: /\$110/ })
     expect(differs).toHaveAttribute('data-differs')
     expect(differs).toHaveTextContent('4000 mm/min')

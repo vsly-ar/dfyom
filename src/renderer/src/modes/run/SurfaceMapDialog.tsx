@@ -11,6 +11,7 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { HeightMap } from '../../../../core/post/height-map'
 import type { ProjectDoc } from '../../../../core/project/document'
+import { homedInset, travelBox } from '../../../../core/run/grbl/envelope'
 import { bedMapStamp } from '../../../../core/run/bed-map'
 import { STOCK_TOP } from '../../../../core/run/jog-guard'
 import {
@@ -166,13 +167,8 @@ function SurfaceMapOpen({
   const stickout = num(stickoutText)
   const env = status.envelope
   // RV11: the bed: the work area's bound (margin in), else the travel, in machine X/Y
-  const bedBounds =
-    env === undefined
-      ? undefined
-      : (env.workArea ?? {
-          min: [-env.travel[0], -env.travel[1], -env.travel[2]] as const,
-          max: [0, 0, 0] as const,
-        })
+  // (DF174: the travel where the build puts it)
+  const bedBounds = env === undefined ? undefined : (env.workArea ?? travelBox(env))
   const area = bedMode
     ? bedBounds === undefined || !(margin >= 0)
       ? undefined
@@ -400,7 +396,7 @@ function SurfaceMapOpen({
           : {
               envelope: {
                 travel: env.travel,
-                pullOff: env.pullOff,
+                pullOff: homedInset(env),
                 homingMask: env.homingMask,
                 ...(env.workArea === undefined ? {} : { workArea: env.workArea }),
               },

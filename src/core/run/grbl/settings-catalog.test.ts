@@ -90,6 +90,22 @@ describe('controllerSettingsTable (v0.5 RV2)', () => {
     expect(row(32)).toMatchObject({ name: 'Laser-mode enable', unit: 'boolean' })
   })
 
+  it('DF175: every GRBL 1.1 setting ($0–$132) has a description; the rows carry it', () => {
+    const numbers = [
+      0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 20, 21, 22, 23, 24, 25, 26, 27, 30, 31, 32,
+    ]
+    for (const base of [100, 110, 120, 130]) numbers.push(base, base + 1, base + 2)
+    expect([...GRBL_SETTINGS.keys()].sort((a, b) => a - b)).toEqual(numbers)
+    for (const [n, s] of GRBL_SETTINGS) {
+      expect(s.description.length, `$${n}`).toBeGreaterThan(15)
+      expect(s.description, `$${n}`).toMatch(/\.$/)
+    }
+    const rows = controllerSettingsTable({ '27': 3, '131': 300, '999': 1 })
+    expect(rows[0]?.description).toMatch(/backs off after the switch/)
+    expect(rows[1]?.description).toMatch(/^Y travel from the homing switch/)
+    expect(rows[2]?.description).toBeUndefined()
+  })
+
   it('a manual spindle: $30 maps but is not compared (the import skips it)', () => {
     const m = { ...machineValues() } as MachineValuesDTO
     const rows = controllerSettingsTable({ '30': 1000, '110': 4000 }, m)

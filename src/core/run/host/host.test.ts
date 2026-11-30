@@ -479,6 +479,31 @@ describe('machine host', () => {
     )
   })
 
+  it('DF174: a forced-origin build reports its $I, homes to 0 and jogs within [0, travel] homing to −', async () => {
+    const h = harness()
+    const build = { letters: 'VMZHL', blocks: 35, rx: 254 }
+    const info = await connectedHost(h, {
+      settings: { ...SETTINGS, '20': 1, '23': 3, '27': 2 },
+      build,
+    })
+    expect(info).toMatchObject({ version: '1.1h.20190830', build })
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    expect(lastStatus(h)).toMatchObject({
+      mpos: [0, 0, 0],
+      envelope: { forcedOrigin: true, homingMask: 3 },
+    })
+    // X homes to −: +X moves into the travel, −X leaves it at machine 0
+    expectOk(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [5, 0, 0], feed: 500 } }),
+    )
+    await h.pump(() => lastStatus(h)?.state === 'Idle')
+    const out = expectErrCode(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [-6, 0, 0], feed: 500 } }),
+      'run.travel',
+    )
+    expect(out.toJSON().frames[0]?.data).toMatchObject({ axis: 'x', min: 0, max: 1000 })
+  })
+
   it('prepare: homes at max speed and places G54', async () => {
     const h = harness()
     const info = await connectedHost(h, { timeScale: 1, prepare: { workZero: [-400, -400, -20] } })

@@ -14,6 +14,7 @@
 import type { Vec3 } from '../toolpath/model'
 import type { EnvelopeSegment } from '../plan/workholding/envelope'
 import { limitBounds, type Bounds } from './work-area'
+import type { Envelope } from './grbl/envelope'
 import type { Prism } from '../plan/workholding/obstacles'
 import { jogGuard, type JogContact } from './jog-guard'
 
@@ -52,8 +53,13 @@ export interface GuardedJogInput {
   readonly travel?: Vec3
   /** v0.5 RV7: the work area's bound (the status's `envelope.workArea`): a hold ends there. */
   readonly workArea?: Bounds | undefined
+  /** DF174: the envelope's `homingMask` and `forcedOrigin`, where the travel lies (`travelRange`). */
+  readonly frame?: JogFrame | undefined
   readonly setup: GuardSetup
 }
+
+/** What places the travel in machine coordinates besides its length (envelope.ts). */
+export type JogFrame = Partial<Pick<Envelope, 'homingMask' | 'forcedOrigin'>>
 
 export type GuardedJog =
   /** Send `args`; `contact` when the guard shortened the jog, `end` its machine end when known. */
@@ -92,11 +98,12 @@ export function plainJogEnd(
   from: Vec3,
   travel?: Vec3,
   workArea?: Bounds,
+  frame?: JogFrame,
 ): Vec3 | undefined {
   const end: [number, number, number] = [from[0], from[1], from[2]]
   if (request.kind === 'step') end[request.axis] += request.mm
   else if (travel === undefined) return undefined
-  else end[request.axis] = edgeOf(request, travel, workArea)
+  else end[request.axis] = edgeOf(request, travel, workArea, frame)
   return end
 }
 
@@ -105,8 +112,9 @@ const edgeOf = (
   request: JogRequest & { kind: 'hold' },
   travel: Vec3,
   workArea?: Bounds,
+  frame?: JogFrame,
 ): number => {
-  const b = limitBounds({ travel, workArea })
+  const b = limitBounds({ ...frame, travel, workArea })
   return request.sign > 0 ? b.max[request.axis] : b.min[request.axis]
 }
 
@@ -123,13 +131,13 @@ function towards(v: number, from: number): number {
  * start), or `blocked` when that is less than `MIN_JOG_MM` from the start.
  */
 export function guardedJog(input: GuardedJogInput): GuardedJog {
-  const { request, from, wco, offset, travel, workArea, setup } = input
+  const { request, from, wco, offset, travel, workArea, frame, setup } = input
   const plain = (): GuardedJog => {
-    const end = plainJogEnd(request, from, travel, workArea)
+    const end = plainJogEnd(request, from, travel, workArea, frame)
     return { kind: 'send', args: plainJogArgs(request), ...(end === undefined ? {} : { end }) }
   }
   if (request.kind === 'hold' && travel === undefined) return plain()
-  const to = plainJogEnd(request, from, travel, workArea)!
+  const to = plainJogEnd(request, from, travel, workArea, frame)!
   const toSetup = (m: Vec3): Vec3 => [
     m[0] - wco[0] + offset[0],
     m[1] - wco[1] + offset[1],

@@ -61,6 +61,12 @@ export interface ExportInput {
    */
   readonly workZero?: Vec3
   /**
+   * Hardening DF174: the connected controller's travel box (MPos, mm) for the soft-limit check
+   * with `workZero`, when its build differs from `[−travel, 0]` (HOMING_FORCE_SET_ORIGIN: an axis
+   * homing to − spans `[0, travel]`; run envelope.ts `travelBox`). Absent: `[−travel, 0]`.
+   */
+  readonly travelBox?: { readonly min: Vec3; readonly max: Vec3 }
+  /**
    * Section resume (hardening M5): the index in `operations` to start at. The operations before
    * it are left out (tools keep their numbers) and the program re-enters safely: spindle off, the
    * operation's tool change (the caller passes `firstToolLoaded: false` to the post: a resume
@@ -544,7 +550,9 @@ export function machineChecks(
     const from = zero + (k === 2 ? zLo : lo[k]!)
     const to = zero + (k === 2 ? zHi : hi[k]!)
     if (!Number.isFinite(from - to)) return
-    if (from < -travel - EPS || to > EPS)
+    const lowest = input.travelBox?.min[k] ?? -travel
+    const highest = input.travelBox?.max[k] ?? 0
+    if (from < lowest - EPS || to > highest + EPS)
       warn({
         field: 'machine',
         rule: 'softLimit',
