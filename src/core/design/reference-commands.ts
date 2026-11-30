@@ -20,6 +20,8 @@ import {
 import type { CommandContext, JobContext } from '../commands/context'
 import { quantityFromSource } from '../expression/quantity'
 import { NAME_MAX } from '../library/item'
+import { valuesFromDTO, type ItemValuesDTO } from '../library/library-item'
+import { ownSnapshot } from '../library/snapshot'
 import type { AssetRef } from '../project/assets'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import type { QuantityDTO } from '../quantity/quantity.dto'
@@ -97,6 +99,14 @@ import {
 } from './reference-compare'
 import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
+import {
+  orient,
+  ORIENTATIONS,
+  Z_TURNS,
+  type Degrees,
+  type Orientation,
+  type ZTurn,
+} from './reference-orient'
 import { DIRECTIONS, STOCK_FACE } from '../geometry/face'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
@@ -411,6 +421,8 @@ interface NewReference {
   readonly asset: ReferenceDTO['asset']
   readonly step?: ReferenceDTO['step']
   readonly sourceUnit: 'mm' | 'inch'
+  /** deg, x then y then z (default none). */
+  readonly rotation?: Degrees
 }
 
 /**
@@ -431,10 +443,16 @@ function addReference(
   warnings: ReferenceWarning[]
 }> {
   const id = ctx.ids.next('reference')
-  const zero = literal('0°', 'angle', l.units)
+  const turn = r.rotation ?? { x: 0, y: 0, z: 0 }
+  const angles = collect([
+    literal(`${turn.x}°`, 'angle', l.units),
+    literal(`${turn.y}°`, 'angle', l.units),
+    literal(`${turn.z}°`, 'angle', l.units),
+  ])
   const scale = literal('1', 'scalar', l.units)
-  if (zero.isErr()) return zero
+  if (angles.isErr()) return Err(angles.unwrapErr().withContext(where))
   if (scale.isErr()) return scale
+  const [ax, ay, az] = angles.unwrap()
   const base: Omit<ReferenceDTO, 'position'> = {
     id,
     partId,
@@ -443,16 +461,12 @@ function addReference(
     ...(r.step === undefined ? {} : { step: r.step }),
     sourceUnit: r.sourceUnit,
     scale: scale.unwrap() as ReferenceDTO['scale'],
-    rotation: {
-      x: zero.unwrap(),
-      y: zero.unwrap(),
-      z: zero.unwrap(),
-    } as ReferenceDTO['rotation'],
+    rotation: { x: ax, y: ay, z: az } as ReferenceDTO['rotation'],
   }
   const p = {
     sourceUnit: r.sourceUnit,
     scale: 1,
-    rotation: { x: 0, y: 0, z: 0 },
+    rotation: turn,
     position: { x: 0, y: 0, z: 0 },
   }
   const f = fitted(base as ReferenceDTO, p, l, fit, where)
@@ -488,10 +502,37 @@ const referenceImport = defineCommand({
       .max(64)
       .optional()
       .describe('STEP: body names to import (default all)'),
+    orientation: z
+      .enum(ORIENTATIONS)
+      .optional()
+      .describe(
+        'STEP: file (default), layFlat (largest flat face down) or the body axis turned up',
+      ),
+    turnZ: z
+      .union(
+        Z_TURNS.map((t) => z.literal(t)) as [
+          z.ZodLiteral<0>,
+          z.ZodLiteral<90>,
+          z.ZodLiteral<180>,
+          z.ZodLiteral<270>,
+        ],
+      )
+      .optional()
+      .describe('STEP: deg about Z after the orientation (layFlat default: X the longer side)'),
+    asParts: z
+      .boolean()
+      .optional()
+      .describe(
+        "STEP: a new part per body, own stock = bounds + margin (fit.margin, 5 mm), this part's material",
+      ),
+    thickness: Src.optional().describe(
+      'STEP asParts: the stock thickness (default the body height)',
+    ),
   }),
   result: z.object({
     referenceId: ReferenceIdSchema,
     referenceIds: z.array(ReferenceIdSchema).optional().describe('STEP: one per imported body'),
+    partIds: z.array(PartIdSchema).optional().describe('STEP asParts: the new parts, per body'),
     sourceUnit: SourceUnitSchema,
     guess: z.object({ unit: SourceUnitSchema, reason: z.string() }).optional(),
     bodies: z.array(BodySchema).optional().describe("STEP: the file's bodies"),
@@ -509,9 +550,12 @@ const referenceImport = defineCommand({
         where,
       })
     if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
-    if (args.bodies !== undefined)
-      return fail('input.malformed', 'bodies: only for a STEP file', {
-        issues: [{ path: ['bodies'], rule: 'stepOnly', message: 'only for a STEP file' }],
+    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts', 'thickness'] as const).find(
+      (k) => args[k] !== undefined,
+    )
+    if (stepOnly !== undefined)
+      return fail('input.malformed', `${stepOnly}: only for a STEP file`, {
+        issues: [{ path: [stepOnly], rule: 'stepOnly', message: 'only for a STEP file' }],
         where,
       })
     const session = ctx.services.project
@@ -595,6 +639,59 @@ interface ImportArgs {
   readonly path: string
   readonly name?: string | undefined
   readonly fit?: FitInput | undefined
+  readonly orientation?: Orientation | undefined
+  readonly turnZ?: ZTurn | undefined
+  readonly asParts?: boolean | undefined
+  readonly thickness?: string | undefined
+}
+
+/** The stock margin on each side in X and Y of a part made from a body (import.md). */
+const PART_MARGIN_MM = 5
+
+const up = (mm: number) => Math.ceil(mm * 10 - 1e-6) / 10
+
+/**
+ * A new part for a body (IM7): its own block of the target part's stock values (material, name)
+ * with length and width = the oriented body + 2 × margin (up to 0.1 mm) and the given or the
+ * body's thickness.
+ */
+function partForBody(
+  draft: Draft<ProjectDoc>,
+  target: LoadedPart,
+  targetPartId: string,
+  name: string,
+  extent: { x: number; y: number; z: number },
+  margin: number,
+  thickness: number,
+  ctx: CommandContext,
+  where: string,
+): AppResult<{ partId: string; l: LoadedPart }> {
+  const doc = draft as ProjectDoc
+  const snapshot = doc.snapshots[doc.parts[targetPartId]!.stock]
+  if (snapshot === undefined || snapshot.kind !== 'stock')
+    return fail('internal.unexpected', 'the part has no stock snapshot', { where })
+  const dims = collect(
+    // length and width rounded up to 0.1 mm (a meshed round side reads a few µm short)
+    [up(extent.x + 2 * margin), up(extent.y + 2 * margin), thickness].map((mm) =>
+      literal(lengthSource(mm, target.units), 'length', target.units),
+    ),
+  )
+  if (dims.isErr()) return Err(dims.unwrapErr().withContext(where))
+  const [length, width, depth] = dims.unwrap()
+  const snapshotId = ctx.ids.next('snapshot')
+  const snap = valuesFromDTO({
+    ...(snapshot.values as ItemValuesDTO & object),
+    length,
+    width,
+    thickness: depth,
+  } as ItemValuesDTO).andThen((v) =>
+    ownSnapshot(v, snapshotId, new Date(ctx.clock.now()).toISOString()),
+  )
+  if (snap.isErr()) return Err(snap.unwrapErr().withContext(where))
+  const partId = ctx.ids.next('part')
+  draft.snapshots[snapshotId] = snap.unwrap().toDTO()
+  draft.parts[partId] = { id: partId, name, stock: snapshotId, operations: [] }
+  return loadPart(draft as ProjectDoc, partId, where).map((l) => ({ partId, l }))
 }
 
 /**
@@ -612,15 +709,56 @@ function importStep(
 ) {
   const file = args.name ?? baseName(args.path)
   const ids = new Map<number, string>()
+  const partIds: string[] = []
   const warnings: ReferenceWarning[] = []
   let first: ReturnType<typeof placedFields> | undefined
   const single = prepared.all.length === 1
+  let margin = PART_MARGIN_MM
+  let thickness: number | undefined
+  if (args.asParts === true && args.fit?.margin !== undefined) {
+    const m = lengthArg(args.fit.margin, l, ['fit', 'margin'], where)
+    if (m.isErr()) return m
+    margin = m.unwrap()
+    if (margin < 0) return invalid('fit', 'nonNegative', 'margin: must be 0 or more', where)
+  }
+  if (args.thickness !== undefined) {
+    if (args.asParts !== true)
+      return invalid('thickness', 'asPartsOnly', 'only with asParts', where)
+    const t = lengthArg(args.thickness, l, ['thickness'], where)
+    if (t.isErr()) return t
+    thickness = t.unwrap()
+    if (!(thickness > 0)) return invalid('thickness', 'positive', 'must be positive', where)
+  }
   for (const b of prepared.bodies) {
+    const o = orient(args.orientation ?? 'file', args.turnZ, b)
+    let into = { partId: args.partId, l }
+    let fit = args.fit ?? {}
+    if (args.asParts === true) {
+      const e = placedExtent(b.bounds, { sourceUnit: 'mm', scale: 1, rotation: o.rotation })
+      const t = thickness ?? e.z
+      const made = partForBody(
+        draft,
+        l,
+        args.partId,
+        (single ? file : b.name).slice(0, NAME_MAX),
+        e,
+        margin,
+        t,
+        ctx,
+        where,
+      )
+      if (made.isErr()) return made
+      into = made.unwrap()
+      partIds.push(into.partId)
+      // the body on the stock bottom when the stock is its height, else at the top (import.md)
+      fit = { ...fit, z: fit.z ?? (Math.abs(t - e.z) < 1e-6 ? 'bottom' : 'top') }
+    }
     const added = addReference(
       draft,
-      args.partId,
-      l,
+      into.partId,
+      into.l,
       {
+        rotation: o.rotation,
         name: (single ? file : `${file} – ${b.name}`).slice(0, NAME_MAX),
         asset: {
           path: b.asset.path,
@@ -637,12 +775,20 @@ function importStep(
         },
         sourceUnit: 'mm',
       },
-      args.fit ?? {},
+      fit,
       ctx,
       where,
     )
     if (added.isErr()) return added
     const a = added.unwrap()
+    if (o.noFlatFace === true)
+      warnings.push({
+        code: 'reference.noFlatFace',
+        severity: 'info',
+        message: `${b.name}: no flat face to lay it on; left as in the file`,
+        referenceId: a.id,
+        params: {},
+      })
     ids.set(b.index, a.id)
     first ??= a.fields
     warnings.push(...a.warnings)
@@ -658,6 +804,7 @@ function importStep(
   return Ok({
     referenceId: ids.get(prepared.bodies[0]!.index)!,
     referenceIds: [...ids.values()],
+    ...(partIds.length === 0 ? {} : { partIds }),
     sourceUnit: 'mm' as const,
     bodies: prepared.all.map((b, index) => ({
       name: b.name,

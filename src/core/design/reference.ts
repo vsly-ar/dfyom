@@ -294,6 +294,8 @@ export const REFERENCE_WARNING_CODES = [
   'reference.openMesh',
   'reference.manyTriangles',
   'reference.featureBelowTool',
+  // v0.6 IM7: "lay flat" found no flat face; the body is left as in the file
+  'reference.noFlatFace',
 ] as const
 
 export const ReferenceWarningSchema = z.object({
