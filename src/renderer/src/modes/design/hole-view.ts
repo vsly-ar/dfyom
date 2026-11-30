@@ -2,7 +2,8 @@
 // illustration's values (resolved mm, the material below the face, the chosen screw), the size
 // fields of a type, the "entered sizes replaced" count of a refill, the custom-size note at its
 // field ("ISO for M3: 6.5 mm." with "Use 6.5 mm") and the line naming the sources of the filled
-// sizes. Doc: docs/conventions/ui.md#hole-inspector, docs/modes/design-v0.4.md#parameters
+// sizes. Doc: docs/conventions/ui.md#hole-inspector, docs/modes/design-v0.4.md#parameters,
+// docs/modes/hex-recess.md#ui (the hex recess's sizes and main tool pass, DF180)
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import { fastenerRow, holeTableSizes } from '../../../../core/design/hole'
 import { DEFAULTS } from '../../../../core/design/operation'
@@ -34,6 +35,10 @@ export type HoleSizeField =
   | 'csAngle'
   | 'csStepdown'
   | 'headSink'
+  | 'hexAcrossFlats'
+  | 'hexDepth'
+  | 'hexRotation'
+  | 'hexCornerRadius'
 
 /** The stored hole as the inspector reads it (the record is flat, design-v0.4.md § F3). */
 export interface HoleRecord {
@@ -49,6 +54,8 @@ export interface HoleRecord {
   readonly csMethod: CsMethod
   readonly center: readonly [QuantityDTO, QuantityDTO]
   readonly sizes: Partial<Record<HoleSizeField, QuantityDTO>>
+  /** DF180: a hex recess's main tool pass (stored `false` only); absent = on. */
+  readonly hexRoughing?: boolean
   /** H2/H3: a slotted hole's travel and direction; undefined = round. */
   readonly slot?: { readonly length: QuantityDTO; readonly rotation: QuantityDTO } | undefined
 }
@@ -62,6 +69,10 @@ const SIZE_FIELDS: readonly HoleSizeField[] = [
   'csAngle',
   'csStepdown',
   'headSink',
+  'hexAcrossFlats',
+  'hexDepth',
+  'hexRotation',
+  'hexCornerRadius',
 ]
 
 export function holeRecord(feature: FeatureDTO): HoleRecord {
@@ -78,6 +89,7 @@ export function holeRecord(feature: FeatureDTO): HoleRecord {
     fit: (d['fit'] as HoleFit | undefined) ?? 'normal',
     bottom: (d['bottom'] as HoleSectionBottom | undefined) ?? 'through',
     csMethod: d['csMethod'] === 'stepped' ? 'stepped' : 'chamfer',
+    hexRoughing: d['hexRoughing'] !== false,
     center: d['center'] as [QuantityDTO, QuantityDTO],
     sizes,
     slot:
@@ -120,6 +132,9 @@ export function sizeFields(h: Pick<HoleRecord, 'type' | 'bottom'>): HoleSizeFiel
   // H1: Recess Ø / depth, then the countersink on the recess floor
   if (h.type === 'recessedCountersink')
     fields.push('cbDiameter', 'cbDepth', 'csDiameter', 'csAngle')
+  // DF180: across flats and depth from the nut, then the user's rotation and corner radius
+  if (h.type === 'hexRecess')
+    fields.push('hexAcrossFlats', 'hexDepth', 'hexRotation', 'hexCornerRadius')
   return fields
 }
 
@@ -136,6 +151,8 @@ export interface FastenerListRow {
     readonly angle: number
     readonly source: string
   }
+  /** ISO 4032 (DF180). */
+  readonly hexNut?: { readonly acrossFlats: number; readonly height: number }
 }
 
 export interface FastenerSourceRef {
@@ -192,6 +209,7 @@ export function sectionValues(
           nominal: row.nominal,
           socketHead: row.socketHead,
           countersunkHead: row.countersunkHead,
+          ...(row.hexNut === undefined ? {} : { hexNut: row.hexNut }),
         }
   return {
     type: h.type,
@@ -204,6 +222,8 @@ export function sectionValues(
     csDiameter: mm(h.sizes.csDiameter),
     csAngle: mm(h.sizes.csAngle),
     csStepdown: h.csMethod === 'stepped' ? mm(h.sizes.csStepdown) : undefined,
+    hexAcrossFlats: mm(h.sizes.hexAcrossFlats),
+    hexDepth: mm(h.sizes.hexDepth),
     headSink: mm(h.sizes.headSink) ?? 0,
     slotLength: mm(h.slot?.length),
     stockDepth: stockBelow(part, h.on),
@@ -243,7 +263,7 @@ export function enteredSizesReplaced(
   // a recess: its Ø is refilled (csDiameter + the ledge), its depth never (H1)
   type TableField = Exclude<keyof typeof t, 'recessDiameter'>
   const fields = sizeFields({ type: next.type, bottom: 'through' }).filter(
-    (k) => !(recessed && k === 'cbDepth'),
+    (k) => !(recessed && k === 'cbDepth') && k !== 'hexRotation' && k !== 'hexCornerRadius',
   ) as TableField[]
   const tableOf = (k: TableField) => (recessed && k === 'cbDiameter' ? t.recessDiameter : t[k])
   return fields.filter((k) => {
@@ -265,6 +285,8 @@ const STANDARD_OF: Readonly<Record<string, string>> = {
   cbDepth: 'ISO',
   csDiameter: 'ISO',
   csAngle: 'ISO',
+  hexAcrossFlats: 'ISO',
+  hexDepth: 'ISO',
 }
 
 /**
@@ -303,6 +325,7 @@ export function fastenerSources(
   if (h.type === 'counterbore') out.push(['ISO 4762', 'head'], ['DIN 974-1', 'counterbore'])
   if (h.type === 'countersink' || h.type === 'recessedCountersink')
     out.push([row.countersunkHead.source, 'head'])
+  if (h.type === 'hexRecess') out.push(['ISO 4032', 'nut'])
   return out
 }
 
@@ -383,6 +406,12 @@ function startingHead(
       ...(recess < 2 ? { cbDepth: lengthSource(recess, units) } : {}),
     }
   }
+  // DF180: a nut about 1.6 × the bolt wide and 0.8 × as high (ISO 4032's proportions)
+  if (type === 'hexRecess')
+    return {
+      hexAcrossFlats: lengthSource(1.6 * d, units),
+      hexDepth: lengthSource(Math.min(0.8 * d, room), units),
+    }
   // a 90° cone is as deep as its overhang
   return { csDiameter: lengthSource(d + 2 * Math.min(d / 2, room), units) }
 }
@@ -401,7 +430,9 @@ export function blindDepth(h: HoleRecord): number {
         ? cone()
         : h.type === 'recessedCountersink'
           ? (mm(h.sizes.cbDepth) ?? 0) + cone()
-          : 0
+          : h.type === 'hexRecess'
+            ? (mm(h.sizes.hexDepth) ?? 0)
+            : 0
   return step + Math.max(d, 1)
 }
 

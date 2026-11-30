@@ -150,6 +150,13 @@ export const ICON_SET = {
       { d: 'M2.5 6h1L6 8.5M13.5 6h-1L10 8.5', a: true },
     ],
   },
+  // DF180: a top view, the hexagon (accent) around the bore (hex-recess.md § UI)
+  'hole-hex-recess': {
+    label: 'Hex nut recess',
+    group: 'feature',
+    src: 'b22',
+    parts: [{ circle: [8, 8, 2.5] }, { d: 'M1.5 8l3.25-5.6h6.5L14.5 8l-3.25 5.6h-6.5z', a: true }],
+  },
   // an edge in section: top face, 45° bevel, side face; no bore (unlike the countersink)
   chamfer: {
     label: 'Chamfer',

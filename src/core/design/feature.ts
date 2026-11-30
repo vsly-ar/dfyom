@@ -130,6 +130,11 @@ export interface FeatureKindSpec<F extends FeatureBase = FeatureBase> {
    */
   ownedShapes?(feature: F, ctx: ExpansionContext): AppResult<readonly ShapeDTO[]>
   /**
+   * DF180: the kind may own no shape (a hole owns its hexagon only as a hex recess), so a feature
+   * without an owned shape is no corrupt part. Absent = a kind with `ownedShapes` owns at least one.
+   */
+  readonly shapesOptional?: boolean
+  /**
    * Extra result fields of `design.<kind>.add` / `.update` (patterns P1: `cells`), from the
    * feature's owned shapes and the part's shapes after the edit; the port is absent headless
    * without one. `owned` (engraved patterns: `maxWidth` from the Line's tool) are the feature's
@@ -626,7 +631,11 @@ export function checkFeatures(
       )
   }
   for (const { spec, feature } of loaded.unwrap())
-    if (spec.ownedShapes !== undefined && !(dto.shapes ?? []).some((sh) => sh.owner === feature.id))
+    if (
+      spec.ownedShapes !== undefined &&
+      spec.shapesOptional !== true &&
+      !(dto.shapes ?? []).some((sh) => sh.owner === feature.id)
+    )
       return malformed(`feature ${feature.id} has no owned shape`, ['features'], 'featureShape', {
         featureId: feature.id,
       })

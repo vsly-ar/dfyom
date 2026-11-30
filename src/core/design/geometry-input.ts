@@ -24,6 +24,7 @@ import type {
   SurfaceReference,
 } from '../geometry/model'
 import { OVERSHOOT } from '../geometry/model'
+import { HEX_ROUGHING_SHARE } from '../geometry/tool-fit'
 import { faceToFace, localStock, stockFaceDirection, type Direction } from '../geometry/face'
 import { orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
@@ -250,6 +251,10 @@ function operationGeometry(
         floorRadius: op.floorRadius.canonical,
         ...(op.roughing === true ? { roughing: true as const } : {}),
         ...(roughingOwnerId(op) === undefined ? {} : { roughingOf: roughingOwnerId(op)! }),
+        // DF180: a hex recess's main tool (any Clones instance of it too)
+        ...(op.roughing === true && op.owner.mapOr(false, (w) => w.role.endsWith('hex_roughing'))
+          ? { roughingShare: HEX_ROUGHING_SHARE }
+          : {}),
       }))
     case 'drilling': {
       const base = {

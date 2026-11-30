@@ -5,6 +5,7 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { fieldContext } from '../../../../core/design/operation'
 import {
+  blindDepth,
   customSizeNote,
   enteredSizesReplaced,
   fastenerSources,
@@ -231,5 +232,35 @@ describe('hole view', () => {
     expect(sharedToolNote(sink, ops(undefined, 'em3'), same)).toBe('pending')
     expect(sharedToolNote({ ...sink, csMethod: 'chamfer' }, ops('a', 'b'), same)).toBeUndefined()
     expect(sharedToolNote({ ...sink, type: 'simple' }, ops('a', 'a'), same)).toBeUndefined()
+  })
+
+  it('a hex nut recess: its fields, the nut source, starting sizes, blind depth (DF180)', () => {
+    const hex = hole({
+      type: 'hexRecess',
+      fastener: undefined,
+      sizes: { diameter: q('5'), headSink: q('0.2 mm'), hexDepth: q('4') },
+    })
+    expect(sizeFields(hex)).toEqual([
+      'diameter',
+      'hexAcrossFlats',
+      'hexDepth',
+      'hexRotation',
+      'hexCornerRadius',
+    ])
+    expect(fastenerSources(hole({ type: 'hexRecess' }), [M3])[1]).toEqual(['ISO 4032', 'nut'])
+    expect(headDefaults(hex, 'hexRecess', 'mm')).toEqual({
+      hexAcrossFlats: '8 mm',
+      hexDepth: '4 mm',
+    })
+    expect(headDefaults(hex, 'hexRecess', 'mm', 6)).toEqual({
+      hexAcrossFlats: '8 mm',
+      hexDepth: '3 mm',
+    })
+    expect(blindDepth(hex)).toBe(9)
+    const stored = { id: 'hole1', kind: 'hole', name: 'Hole 1', on: 'stock.top' } as const
+    expect(holeRecord({ ...stored, type: 'hexRecess', hexRoughing: false } as never)).toMatchObject(
+      { type: 'hexRecess', hexRoughing: false },
+    )
+    expect(holeRecord({ ...stored, type: 'hexRecess' } as never).hexRoughing).toBe(true)
   })
 })

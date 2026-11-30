@@ -95,13 +95,14 @@ function choiceInputs(
 
 /**
  * The operation whose tool `op`'s auto choice takes first when it fits: a stepped chamfer's edge
- * (F7, design-v0.4.md § Stepped countersink) and a hole's counterbore's drill role
- * (design-v0.4.md § Counterbore tool); none for others.
+ * (F7, design-v0.4.md § Stepped countersink) and a hole's counterbore's or hex recess main tool's
+ * (DF180, hex-recess.md § Tools and order) drill role (design-v0.4.md § Counterbore tool); none
+ * for others.
  */
 function leaderOf(part: Part, op: Operation): string | undefined {
   if (op.kind === 'chamfer' && op.stepdown.isSome()) return op.edgeOf
-  if (op.kind !== 'pocket' || op.owner.isNone() || op.owner.unwrap().role !== 'counterbore')
-    return undefined
+  const role = op.owner.isSome() ? op.owner.unwrap().role : undefined
+  if (op.kind !== 'pocket' || (role !== 'counterbore' && role !== 'hex_roughing')) return undefined
   const featureId = op.owner.unwrap().featureId
   return part.operations.find((o) =>
     o.owner.mapOr(false, (w) => w.featureId === featureId && w.role === 'drill'),

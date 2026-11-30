@@ -190,6 +190,11 @@ export type OperationGeometry = FacePlacement &
         /** DF122: a roughing pocket's owner pocket (`dfm.roughingNoGain` compares their tools). */
         readonly roughingOf?: string
         /**
+         * DF180: a roughing pocket's largest tool as a share of the region's narrowest width
+         * (absent = `ROUGHING_SHARE`, 0.6; a hex recess's main tool 0.8, hex-recess.md HX-E).
+         */
+        readonly roughingShare?: number
+        /**
          * A through pocket's depth below the stock face when an earlier setup already cleared
          * material under its whole region from the opposite face (DF50 for through pockets,
          * `throughDepths`); absent = the stock extent along the normal. The toolpath cuts

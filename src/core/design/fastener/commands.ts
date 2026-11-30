@@ -25,6 +25,7 @@ const RowSchema = z.object({
   countersunkHead: z
     .object({ diameter: mm, angle: mm, source: z.enum(['ISO 10642', 'ISO 7046-1']) })
     .describe('dk theoretical max (mm), included angle (°)'),
+  hexNut: z.object({ acrossFlats: mm, height: mm }).describe('ISO 4032 s, m max, mm'),
   sources: z.array(z.string()),
 })
 

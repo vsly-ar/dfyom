@@ -3,8 +3,9 @@
  * at its mouth, sizes from the built-in fastener table, expanded to a drilling (simple), a
  * circular pocket plus a drilling on its floor (counterbore), or a drilling plus a chamfer on its
  * mouth (countersink), or a recess with the drilling and the chamfer on its floor (recessed
- * countersink, hardening H1).
- * Doc: docs/modes/design-v0.4.md#hole-feature, docs/modes/design-v0.4.md#implementation-f3,
+ * countersink, hardening H1), or a hex nut recess cut by a main tool and a corner tool on its
+ * rest, with the drilling from the face (hex recess, hardening DF180).
+ * Doc: docs/modes/design-v0.4.md#hole-feature, docs/modes/hex-recess.md, docs/modes/design-v0.4.md#implementation-f3,
  * docs/modes/design-v0.4.md#implementation-f4,
  * docs/modes/hole-slots-and-round-corners.md#implementation-h1
  *
@@ -26,6 +27,7 @@ import { FASTENER_FITS, FASTENER_TABLE, type FastenerFit, type FastenerRow } fro
 import type { ExpandedOperation, ExpansionContext, FeatureBase, FeatureKindSpec } from './feature'
 import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
 import { CENTRE_ANCHOR, DEFAULTS, fieldContext, type Point, type Shape } from './operation'
+import type { ShapeDTO } from './shape.dto'
 import { SurfaceTable } from './surfaces'
 import { DRILL_BOTTOMS, type DrillBottomKind } from './part.dto'
 
@@ -34,7 +36,13 @@ export const CS_METHODS = ['chamfer', 'stepped'] as const
 export type CsMethod = (typeof CS_METHODS)[number]
 
 /** Hole types, one `HoleHead` variant each. */
-export const HOLE_TYPES = ['simple', 'counterbore', 'countersink', 'recessedCountersink'] as const
+export const HOLE_TYPES = [
+  'simple',
+  'counterbore',
+  'countersink',
+  'recessedCountersink',
+  'hexRecess',
+] as const
 export type HoleType = (typeof HOLE_TYPES)[number]
 
 export const HOLE_PURPOSES = ['clearance', 'tapDrill'] as const
@@ -68,6 +76,20 @@ export type HoleHead =
       readonly cbDepth: Quantity
       readonly csDiameter: Quantity
       readonly csAngle: Quantity
+    }
+  | {
+      /**
+       * DF180 (hex-recess.md): a hex nut recess `hexAcrossFlats` × `hexDepth` on the face, turned
+       * by `hexRotation` (0 = two flats parallel to u), its corners rounded to `hexCornerRadius`
+       * and grown by the corner relief; with `hexRoughing` a main tool clears it first and the
+       * corner tool cuts only the rest.
+       */
+      readonly type: 'hexRecess'
+      readonly hexAcrossFlats: Quantity
+      readonly hexDepth: Quantity
+      readonly hexRotation: Quantity
+      readonly hexCornerRadius: Quantity
+      readonly hexRoughing: boolean
     }
 
 export interface Hole extends FeatureBase {
@@ -155,6 +177,10 @@ export interface HoleTableSizes {
   readonly csAngle: Quantity
   /** A recessed countersink's recess Ø: `csDiameter` + the ledge (H1). */
   readonly recessDiameter: Quantity
+  /** DF180: the hex nut's s + the nut clearance. */
+  readonly hexAcrossFlats: Quantity
+  /** DF180: the hex nut's m max + `headSink`. */
+  readonly hexDepth: Quantity
 }
 
 export function holeTableSizes(
@@ -174,7 +200,15 @@ export function holeTableSizes(
     k.andThen((k) => derivedLength(k.exact.add(headSink.exact), units)),
     dk.andThen((dk) => derivedLength(dk.exact.add(sink2), units)),
     Quantity.parse(`${row.countersunkHead.angle}°`, fieldContext('angle', units)),
-  ]).andThen(([diameter, cbDiameter, cbDepth, csDiameter, csAngle]) =>
+    Quantity.parse(DEFAULTS.nutClearance[units], fieldContext('length', units)).andThen((c) =>
+      tableLength(row.hexNut.acrossFlats, units).andThen((s) =>
+        derivedLength(s.exact.add(c.exact), units),
+      ),
+    ),
+    tableLength(row.hexNut.height, units).andThen((m) =>
+      derivedLength(m.exact.add(headSink.exact), units),
+    ),
+  ]).andThen(([diameter, cbDiameter, cbDepth, csDiameter, csAngle, hexAf, hexDepth]) =>
     recessDiameter(csDiameter!, units).map((recess) => ({
       diameter: diameter!,
       cbDiameter: cbDiameter!,
@@ -182,6 +216,8 @@ export function holeTableSizes(
       csDiameter: csDiameter!,
       csAngle: csAngle!,
       recessDiameter: recess,
+      hexAcrossFlats: hexAf!,
+      hexDepth: hexDepth!,
     })),
   )
 }
@@ -212,6 +248,12 @@ const HoleDtoSchema = FeatureDtoSchema.extend({
   /** H2: stored only for a slotted hole, both together. */
   slotLength: length().optional(),
   rotation: quantityDto('angle').optional(),
+  /** DF180: a hex recess's sizes; `hexRoughing` stored only when off. */
+  hexAcrossFlats: length().optional(),
+  hexDepth: length().optional(),
+  hexRotation: quantityDto('angle').optional(),
+  hexCornerRadius: length().optional(),
+  hexRoughing: z.literal(false).optional(),
 })
 
 function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
@@ -234,6 +276,9 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
         : q(dto, path)
   const opt = (dto: Dto | undefined, path: string) =>
     dto === undefined ? Ok(undefined) : q(dto, path)
+  /** DF180: a hex recess size, required for that type, ignored otherwise. */
+  const hex = (dto: Dto | undefined, path: string) =>
+    d.type !== 'hexRecess' ? Ok(undefined) : dto === undefined ? missing(path) : q(dto, path)
   return collect<Quantity | undefined>([
     q(d.center[0], 'center', 0),
     q(d.center[1], 'center', 1),
@@ -253,6 +298,10 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
       : d.rotation === undefined
         ? missing('rotation')
         : q(d.rotation, 'rotation'),
+    hex(d.hexAcrossFlats, 'hexAcrossFlats'),
+    hex(d.hexDepth, 'hexDepth'),
+    hex(d.hexRotation, 'hexRotation'),
+    hex(d.hexCornerRadius, 'hexCornerRadius'),
   ]).map(
     ([
       u,
@@ -267,6 +316,10 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
       step,
       sl,
       rot,
+      hexAf,
+      hexDepth,
+      hexRot,
+      hexR,
     ]) => ({
       kind: 'hole',
       id: d.id,
@@ -298,7 +351,16 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
                   csDiameter: csDiameter!,
                   csAngle: csAngle!,
                 }
-              : { type: 'simple' },
+              : d.type === 'hexRecess'
+                ? {
+                    type: 'hexRecess',
+                    hexAcrossFlats: hexAf!,
+                    hexDepth: hexDepth!,
+                    hexRotation: hexRot!,
+                    hexCornerRadius: hexR!,
+                    hexRoughing: d.hexRoughing !== false,
+                  }
+                : { type: 'simple' },
       slot: sl === undefined ? None : Some({ length: sl, rotation: rot! }),
     }),
   )
@@ -338,6 +400,15 @@ function holeToDTO(h: Hole): FeatureDTO {
       ? {
           slotLength: h.slot.unwrap().length.toDTO(),
           rotation: h.slot.unwrap().rotation.toDTO(),
+        }
+      : {}),
+    ...(h.head.type === 'hexRecess'
+      ? {
+          hexAcrossFlats: h.head.hexAcrossFlats.toDTO(),
+          hexDepth: h.head.hexDepth.toDTO(),
+          hexRotation: h.head.hexRotation.toDTO(),
+          hexCornerRadius: h.head.hexCornerRadius.toDTO(),
+          ...(h.head.hexRoughing ? {} : { hexRoughing: false }),
         }
       : {}),
   }
@@ -399,6 +470,34 @@ function holeInvariants(h: Hole): Issue[] {
       'csMethod',
       'a slotted countersink is cut with a chamfer mill (stepped: round holes only)',
     )
+    notForSlot(h.head.type !== 'hexRecess', 'type', 'a hex recess is for round holes only')
+  }
+  if (h.head.type === 'hexRecess') {
+    // DF180 (hex-recess.md § Parameters)
+    const { hexAcrossFlats: af, hexDepth, hexCornerRadius: r } = h.head
+    check(
+      af.exact.compare(h.diameter.exact) > 0,
+      'hexAcrossFlats',
+      'greaterThanDiameter',
+      'must be greater than the hole diameter',
+      { min: h.diameter.canonical, actual: af.canonical },
+    )
+    if (positive(hexDepth, 'hexDepth') && depth !== undefined)
+      check(
+        hexDepth.exact.compare(depth.exact) < 0,
+        'hexDepth',
+        'lessThanDepth',
+        'must be less than the hole depth',
+        { max: depth.canonical, actual: hexDepth.canonical },
+      )
+    if (positive(r, 'hexCornerRadius'))
+      check(
+        r.canonical < af.canonical / 4,
+        'hexCornerRadius',
+        'cornerRadiusRange',
+        'must be less than a quarter of the width across flats',
+        { max: round3(af.canonical / 4), actual: r.canonical },
+      )
   }
   if (h.head.type === 'counterbore') {
     const { cbDiameter, cbDepth } = h.head
@@ -538,6 +637,7 @@ function expandHole(h: Hole, ctx: ExpansionContext): AppResult<readonly Expanded
     }
   }
   if (h.head.type === 'simple') return Ok([drill(h.on, h.depth)])
+  if (h.head.type === 'hexRecess') return Ok(expandHexRecess(h, h.head, ctx, drill(h.on, h.depth)))
   /** The chamfer on the drilling's mouth, standing on the drilling's own face `on`. */
   const countersink = (
     on: string,
@@ -603,6 +703,96 @@ function expandHole(h: Hole, ctx: ExpansionContext): AppResult<readonly Expanded
   // that floor away; the drill and the countersink are its dependants, so it stays a warning-free
   // construction surface (construction-surfaces.md § Check)
   return countersink(floor, h.head.csDiameter, h.head.csAngle, None).map((cs) => [...bore, cs])
+}
+
+type HexHead = Extract<HoleHead, { type: 'hexRecess' }>
+
+/** DF180: the owned shape of a hole's hex recess (hex-recess.md § Expansion). */
+export const hexShapeId = (featureId: string): string => `${featureId}_hex`
+
+/** 1 − sin 60°, to 1e-12 (the corner relief per unit of corner radius, cnc-code's rule). */
+const RELIEF = Rational.create(
+  BigInt(Math.round((1 - Math.sqrt(3) / 2) * 1e12)),
+  10n ** 12n,
+).unwrap()
+
+/**
+ * DF180: how much the hexagon grows on every flat so that corners rounded to `cornerRadius` clear
+ * a nut's sharp corners: r · (1 − sin 60°) (hex-recess.md HX-B), exact to 1e-12 mm.
+ */
+export const hexRelief = (cornerRadius: Rational): Rational => cornerRadius.mul(RELIEF)
+
+/**
+ * DF180: `hex_roughing` (the main tool, walls and floor to size, with `hexRoughing`), `hex` (the
+ * corner tool's pocket of the owned shape, on the rest when roughed) and the drilling on the face
+ * to its full depth, so no tool run waits for the corner tool (hex-recess.md HX-C, HX-G).
+ */
+function expandHexRecess(
+  h: Hole,
+  hex: HexHead,
+  ctx: ExpansionContext,
+  drill: ExpandedOperation,
+): ExpandedOperation[] {
+  const zero = derivedLength(ZERO, ctx.units).unwrap()
+  const shape: Shape = {
+    kind: 'named',
+    center: h.center,
+    anchor: CENTRE_ANCHOR,
+    shapeId: hexShapeId(h.id),
+    rotation: None,
+    mirror: false,
+  }
+  const pocket = (roughing: boolean): ExpandedOperation['operation'] => ({
+    kind: 'pocket',
+    on: h.on,
+    shape,
+    depth: hex.hexDepth,
+    floorRadius: zero,
+    ...(roughing
+      ? { roughing: true, roughingOf: ctx.ownedId('hex'), leave: { wall: zero, floor: zero } }
+      : hex.hexRoughing
+        ? { roughingPass: { wall: zero } }
+        : {}),
+  })
+  return [
+    ...(hex.hexRoughing ? [{ role: 'hex_roughing', operation: pocket(true) }] : []),
+    { role: 'hex', operation: pocket(false) },
+    drill,
+  ]
+}
+
+/**
+ * DF180: a hex recess's owned shape `<id>_hex`: one hexagon across flats `hexAcrossFlats` + 2 ×
+ * the relief, corners rounded to `hexCornerRadius`, turned by `hexRotation`, centred on the shape
+ * origin (the pockets place it at the hole centre). Other holes own no shape.
+ */
+function holeShapes(h: Hole, ctx: ExpansionContext): AppResult<readonly ShapeDTO[]> {
+  if (h.head.type !== 'hexRecess') return Ok([])
+  const { hexAcrossFlats: af, hexCornerRadius: r, hexRotation } = h.head
+  const relief = hexRelief(r.exact)
+  return collect([
+    derivedLength(af.exact.add(relief).add(relief), ctx.units),
+    derivedLength(ZERO, ctx.units),
+    Quantity.parse('6', fieldContext('scalar', ctx.units)),
+  ]).map(([cut, zero, sides]) => [
+    {
+      id: hexShapeId(h.id),
+      name: `${h.name} · hex`,
+      owner: h.id,
+      items: [
+        {
+          kind: 'polygon',
+          op: 'add',
+          center: [zero!.toDTO(), zero!.toDTO()],
+          sides: sides!.toDTO(),
+          diameter: cut!.toDTO(),
+          across: 'flats',
+          cornerRadius: r.toDTO(),
+          rotation: hexRotation.toDTO(),
+        },
+      ],
+    },
+  ])
 }
 
 /**
@@ -708,6 +898,9 @@ const FIELD_OF: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'shape.center': 'center',
   },
   countersink: { width: 'csDiameter', angle: 'csAngle', stepdown: 'csStepdown', on: 'on' },
+  // DF180: the hex recess's pockets (the corner tool's and the main tool's)
+  hex: { depth: 'hexDepth', on: 'on', shape: 'hexAcrossFlats', 'shape.center': 'center' },
+  hex_roughing: { depth: 'hexDepth', on: 'on', shape: 'hexAcrossFlats', 'shape.center': 'center' },
 }
 
 function holeFieldOf(role: string, path: IssuePath): IssuePath | undefined {
@@ -745,7 +938,14 @@ function reevaluateHole(
                 ? [['csStepdown', head.csStepdown.unwrap()] as [string, Quantity]]
                 : []),
             ]
-          : []
+          : head.type === 'hexRecess'
+            ? [
+                ['hexAcrossFlats', head.hexAcrossFlats],
+                ['hexDepth', head.hexDepth],
+                ['hexRotation', head.hexRotation],
+                ['hexCornerRadius', head.hexCornerRadius],
+              ]
+            : []
   return collect<Quantity | undefined>([
     at(h.center[0], 'center.0'),
     at(h.center[1], 'center.1'),
@@ -780,7 +980,15 @@ function reevaluateHole(
                 csDiameter: c!,
                 csAngle: e!,
               }
-            : head,
+            : head.type === 'hexRecess'
+              ? {
+                  ...head,
+                  hexAcrossFlats: a!,
+                  hexDepth: b!,
+                  hexRotation: c!,
+                  hexCornerRadius: e!,
+                }
+              : head,
   }))
 }
 
@@ -835,6 +1043,12 @@ function customSizeNotes(h: Hole, ownedId: (role: string) => string): DfmWarning
       ['cbDiameter', 'counterbore', h.head.cbDiameter, t.cbDiameter],
       ['cbDepth', 'counterbore', h.head.cbDepth, t.cbDepth],
     )
+  // DF180: the nut's recess
+  if (h.head.type === 'hexRecess')
+    sizes.push(
+      ['hexAcrossFlats', 'hex', h.head.hexAcrossFlats, t.hexAcrossFlats],
+      ['hexDepth', 'hex', h.head.hexDepth, t.hexDepth],
+    )
   // H1: no standard sizes a recess (cbDiameter, cbDepth are the user's), so only the cone counts
   if (h.head.type === 'countersink' || h.head.type === 'recessedCountersink')
     sizes.push(
@@ -873,10 +1087,21 @@ export const holeSpec: FeatureKindSpec<Hole> = {
   reevaluate: reevaluateHole,
   fieldOf: holeFieldOf,
   warnings: holeWarnings,
+  // DF180: a hex recess owns its hexagon `<id>_hex`; other holes own none
+  ownedShapes: holeShapes,
+  shapesOptional: true,
   // the refill of design.hole.add/update (hole-commands.ts): a new fastener, purpose, fit, head
   // type or headSink rewrites the table sizes in the same command
   pendingFolds: {
     drivers: ['fastener', 'purpose', 'fit', 'headSink', 'type'],
-    derived: ['diameter', 'cbDiameter', 'cbDepth', 'csDiameter', 'csAngle'],
+    derived: [
+      'diameter',
+      'cbDiameter',
+      'cbDepth',
+      'csDiameter',
+      'csAngle',
+      'hexAcrossFlats',
+      'hexDepth',
+    ],
   },
 }

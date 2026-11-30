@@ -17,11 +17,12 @@ export const SHAPE_ID_PATTERN = /^shape[1-9][0-9]{0,5}$/
 export const ShapeIdSchema = z.string().regex(SHAPE_ID_PATTERN)
 /**
  * A feature's owned shape (patterns P1, docs/modes/patterns.md#owned-shape-and-operations):
- * `<featureId>_cells`; an engraved pattern's (engraved-patterns.md E3) `<featureId>_lines`.
+ * `<featureId>_cells`; an engraved pattern's (engraved-patterns.md E3) `<featureId>_lines`; a
+ * hex recess hole's (DF180, docs/modes/hex-recess.md#expansion) `<featureId>_hex`, with items.
  * Stored and placed like a named shape, never an argument of the shape tools (which take
  * `ShapeIdSchema`).
  */
-export const OWNED_SHAPE_ID_PATTERN = /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines)$/
+export const OWNED_SHAPE_ID_PATTERN = /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|hex)$/
 /** Any stored shape id: a named shape's or a feature's owned shape's. */
 export const StoredShapeIdSchema = z
   .string()
@@ -438,11 +439,13 @@ export const ShapeDtoSchema = z
           s.pattern === undefined &&
           s.engraving === undefined &&
           SHAPE_ID_PATTERN.test(s.id)
-        : s.items.length === 0 &&
-          (s.pattern !== undefined
-            ? s.engraving === undefined && s.id === `${s.owner}_cells`
-            : s.engraving !== undefined && s.id === `${s.owner}_lines`),
-    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines)',
+        : s.id === `${s.owner}_hex`
+          ? s.items.length > 0 && s.pattern === undefined && s.engraving === undefined
+          : s.items.length === 0 &&
+            (s.pattern !== undefined
+              ? s.engraving === undefined && s.id === `${s.owner}_cells`
+              : s.engraving !== undefined && s.id === `${s.owner}_lines`),
+    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines), or items (a hex recess, <owner>_hex)',
   )
 export interface ShapeDTO {
   id: string

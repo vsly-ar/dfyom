@@ -52,13 +52,17 @@ export function featureIcon(feature: Pick<FeatureDTO, 'kind'> & Record<string, u
       ? 'hole-countersink'
       : feature['type'] === 'recessedCountersink'
         ? 'hole-recessed-countersink'
-        : 'hole-simple'
+        : feature['type'] === 'hexRecess'
+          ? 'hole-hex-recess'
+          : 'hole-simple'
 }
 
 const HOLE_ROLE_ICON: Record<string, IconName> = {
   drill: 'hole-simple',
   counterbore: 'hole-counterbore',
   countersink: 'hole-countersink',
+  hex: 'hole-hex-recess',
+  hex_roughing: 'hole-hex-recess',
 }
 
 /**
