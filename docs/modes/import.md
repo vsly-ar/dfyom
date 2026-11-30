@@ -8,13 +8,13 @@ The user cuts parts drawn elsewhere (CAD, a designer, a customer) and gets them 
 
 Each is one of the plan's questions; the recommendation is written here as the design.
 
-| Id   | Decision                                                                                                                                                                                                                                                                                                                         | Question   |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| IM-A | **"Referencing" = a linked import:** the import copies what it needs into the project (shapes; for STEP the model asset) and **remembers the source file**. When the file changes, DFYOM says so and offers **Update from file**; it never re-imports by itself (a changed drawing changes toolpaths, so the user decides when). | Q240       |
-| IM-B | **DXF becomes shapes,** through the SVG import's pipeline (chaining, fill, grouping, report) with an own parser; no dependency.                                                                                                                                                                                                  | Q243       |
-| IM-C | **STEP becomes a reference model** (a mesh per body, as STL is) through `occt-import-js` at import time only; DFYOM keeps no B-rep ([ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md) holds; a new ADR records the dependency).                                                                              | Q241, Q242 |
-| IM-D | **Operations are suggested, never added by themselves:** DXF layers and STEP features come back as ready-to-send `design.*.add` args (the [holes suggestion](reference-tools.md#2-features-holes) pattern, RT-E); the dialog adds the checked ones in one undo step.                                                             | Q245       |
-| IM-E | **No new agent tools:** formats are new values on `design.shape.import` and `design.reference.import`, recognition a new `kind` of `design.reference.find` ([llm-api.md § Result size](../architecture/llm-api.md#result-size) budget).                                                                                          | Q250       |
+| Id   | Decision                                                                                                                                                                                                                                                                                                                         | Question |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| IM-A | **"Referencing" = a linked import:** the import copies what it needs into the project (shapes; for STEP the model asset) and **remembers the source file**. When the file changes, DFYOM says so and offers **Update from file**; it never re-imports by itself (a changed drawing changes toolpaths, so the user decides when). | IQ2      |
+| IM-B | **DXF becomes shapes,** through the SVG import's pipeline (chaining, fill, grouping, report) with an own parser; no dependency.                                                                                                                                                                                                  | IQ5      |
+| IM-C | **STEP becomes a reference model** (a mesh per body, as STL is) through `occt-import-js` at import time only; DFYOM keeps no B-rep ([ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md) holds; a new ADR records the dependency).                                                                              | IQ3, IQ4 |
+| IM-D | **Operations are suggested, never added by themselves:** DXF layers and STEP features come back as ready-to-send `design.*.add` args (the [holes suggestion](reference-tools.md#2-features-holes) pattern, RT-E); the dialog adds the checked ones in one undo step.                                                             | IQ7      |
+| IM-E | **No new agent tools:** formats are new values on `design.shape.import` and `design.reference.import`, recognition a new `kind` of `design.reference.find` ([llm-api.md § Result size](../architecture/llm-api.md#result-size) budget).                                                                                          | IQ12     |
 
 ## What "referencing" means
 
@@ -122,13 +122,13 @@ Example (`capa1_cara_de_arriba.dxf` on layer 1's top): `CONTORNO_EXTERIOR` → o
 ### Placement and faces
 
 - **Face:** the import targets a face (`stock.top` default, `stock.bottom` or a side): the shapes are placed by the operations on it ([design-v0.3.md § Placing a shape on a face](design-v0.3.md#placing-a-shape-on-a-face)).
-- **Seen from where (Q248):** a drawing for the bottom face is by default read as **seen from the top through the part** (how CAD plans and the example are drawn), so its operations get `mirror: true`; the option "drawn as seen from the bottom" drops the mirror. The dialog's preview shows the result over the part's outline so a wrong choice is visible.
+- **Seen from where (IQ10):** a drawing for the bottom face is by default read as **seen from the top through the part** (how CAD plans and the example are drawn), so its operations get `mirror: true`; the option "drawn as seen from the bottom" drops the mirror. The dialog's preview shows the result over the part's outline so a wrong choice is visible.
 - **Where on the stock:** one transform for the whole file (so its layers stay together): **centre** the file's outline layer (else its bounds) on the stock (default), or put the **drawing origin** at a stock point (centre or a corner of the face). The result's `placeAt` per shape (as the section import's) is what the suggested operations use, so nothing is computed by the agent.
 - **A second file for the same part** (another face) uses the same rule; with "centre" and the same outline in both files (the example) the faces line up; when the outlines differ the dialog offers "align to the first import's origin".
 
 ### Several parts in one file
 
-When a file has several outer loops not nested in each other (the example's `divisiones_planas.dxf`: 7 outlines on 4 layers, two thicknesses), the dialog asks (Q247):
+When a file has several outer loops not nested in each other (the example's `divisiones_planas.dxf`: 7 outlines on 4 layers, two thicknesses), the dialog asks (IQ9):
 
 | Choice                   | Result                                                                                      | Default when                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
@@ -235,4 +235,4 @@ HATCH boundaries, DXF text as engraving, Z as depth, DWG, IGES tested, quantitie
 
 ## Open questions
 
-All in [plans/v0.6-import.md § Questions for the user](../plans/v0.6-import.md#questions-for-the-user) (Q239–Q252).
+All in [plans/v0.6-import.md § Questions for the user](../plans/v0.6-import.md#questions-for-the-user) (IQ1–IQ14).
