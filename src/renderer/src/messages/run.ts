@@ -1407,6 +1407,23 @@ export const runMessages = {
     /** DF169: the tool-change position below the clearance at this work zero (machine Z). */
     toolChangeLow: (lift: string, clearance: string, unit: string) =>
       `Tool changes would move down: the tool-change height is machine Z ${lift} ${unit}, below the clearance height at this work zero (machine Z ${clearance} ${unit}). Raise it in Machine settings › Tool change.`,
+    /**
+     * DF176: one operation alone is longer than the travel, so no work zero helps; for a facing
+     * the overshoot that fits (`fits`, lengths in the project's unit) or a larger tool.
+     */
+    softLimitsTooLong: (
+      operation: string,
+      size: string,
+      excess: string,
+      unit: string,
+      facing?: { overshoot: string; fits?: string },
+    ) =>
+      `${operation} alone spans ${size} ${unit}, ${excess} ${unit} more than the travel: no work zero fits it.` +
+      (facing === undefined
+        ? ''
+        : facing.fits === undefined
+          ? ` No overshoot fits it (now ${facing.overshoot} ${unit}): face with a larger tool.`
+          : ` Set its overshoot to ${facing.fits} ${unit} (now ${facing.overshoot} ${unit}), or face with a larger tool.`),
     softLimitsFix: 'Move the work zero so the program fits the travel, then start again.',
     softLimitsFailed: 'The soft-limit check failed:',
     checksTitle: 'Before you start',

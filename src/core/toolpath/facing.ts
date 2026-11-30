@@ -1,13 +1,112 @@
 /**
- * Facing: parallel rows over the whole stock top, entered from the side.
+ * Facing: parallel rows over the whole stock top, the cut `overshoot` past every edge (DF176).
  * Doc: docs/modes/plan-v0.1.md#facing and #toolpath-generators-task-210
  */
 import { EPSILON, type Vec2 } from '../geometry/model'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, passSteps, toolpath } from './common'
-import type { FacingInput, Toolpath } from './model'
+import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
+import type { CuttingParams, FacingInput, Toolpath } from './model'
 import { MoveBuilder } from './path'
+
+/**
+ * Ramp angle of a facing row that starts over the stock (degrees): a whole facing (DF176), a
+ * region facing (DF145) and the WH-D facing around workholding use the same angle.
+ */
+export const FACING_RAMP_ANGLE = 3
+/** A row shorter than this (mm) enters by a plunge: too short to ramp along. */
+export const MIN_RAMP_SPAN = 0.5
+
+/**
+ * Where a facing's rows end along themselves at an open stock edge (hardening DF176): how far the
+ * tool centre stops inside the edge (negative: past it). The cut reaches `overshoot` past the
+ * edge between neighbouring rows at most `step` apart (`h` = the half chord of the flat at half
+ * the step), and while `overshoot` < the flat radius the outer rows (their flat edge `overshoot`
+ * past the stock across the rows) still cover the stock corners.
+ * Doc: docs/modes/plan-v0.1.md#facing
+ */
+export function facingRowInset(overshoot: number, flatRadius: number, step: number): number {
+  const r = flatRadius
+  const h = Math.sqrt(Math.max(0, r * r - (Math.min(step, 2 * r) / 2) ** 2))
+  return overshoot < r
+    ? Math.min(h - overshoot, Math.sqrt(overshoot * (2 * r - overshoot)))
+    : h - overshoot
+}
+
+/** A facing's row geometry: what its span along and across the rows depends on (DF176). */
+export interface FacingRows {
+  readonly overshoot: number
+  readonly flatRadius: number
+  /** The row spacing limit: the stepover, at most the flat diameter. */
+  readonly step: number
+}
+
+/**
+ * The largest overshoot that makes a facing's tool-centre span `excess` mm shorter along or
+ * across its rows (hardening DF176, the travel hint); undefined when no overshoot ≥ 0 does.
+ * Across the rows the span is `size − 2r + 2·overshoot`. Along them it is `size − 2e`
+ * (`facingRowInset`), and `e` peaks at the overshoot where its two branches meet: below that a
+ * smaller overshoot makes the span longer again. Doc: docs/architecture/grbl.md#export-checks
+ */
+export function facingOvershootFor(
+  f: FacingRows,
+  alongRows: boolean,
+  excess: number,
+): number | undefined {
+  if (!alongRows) {
+    const o = f.overshoot - excess / 2
+    return o >= 0 ? o : undefined
+  }
+  const r = f.flatRadius
+  const h = Math.sqrt(Math.max(0, r * r - (Math.min(f.step, 2 * r) / 2) ** 2))
+  // h − o = √(o (2r − o)): 2o² − 2(h + r) o + h² = 0
+  const peak = (h + r - Math.sqrt((h + r) ** 2 - 2 * h * h)) / 2
+  const need = facingRowInset(f.overshoot, r, f.step) + excess / 2
+  return need <= h - peak + 1e-9 ? h - need : undefined
+}
+
+/**
+ * From above `from` down to `z` (the material at most at `top`), then at `from` at `z`: a plunge
+ * when the tool is `clear` of the stock there, the row is shorter than `MIN_RAMP_SPAN` or the
+ * level cuts nothing new; otherwise a `FACING_RAMP_ANGLE` ramp along the row towards `along`,
+ * back and forth when the row is short, then back to `from`.
+ */
+export function enterRow(
+  b: MoveBuilder,
+  from: Vec2,
+  along: Vec2,
+  z: number,
+  top: number,
+  clear: boolean,
+  cutting: Pick<CuttingParams, 'feedRate' | 'plungeRate'>,
+  heights: { readonly clearanceHeight: number; readonly retractHeight: number },
+): void {
+  const at = (p: Vec2, h: number): [number, number, number] => [p[0], p[1], h]
+  if (b.position === undefined) b.rapid(at(from, heights.clearanceHeight))
+  b.rapid(at(from, heights.retractHeight))
+  const span = Math.hypot(along[0] - from[0], along[1] - from[1])
+  if (clear || span < MIN_RAMP_SPAN || top - z <= EPSILON) {
+    b.line(at(from, z), cutting.plungeRate)
+    return
+  }
+  const slope = Math.tan((FACING_RAMP_ANGLE * Math.PI) / 180)
+  b.line(at(from, top), cutting.plungeRate)
+  const lerp = (t: number): Vec2 => [
+    from[0] + ((along[0] - from[0]) * t) / span,
+    from[1] + ((along[1] - from[1]) * t) / span,
+  ]
+  let s = 0
+  let h = top
+  let out = true
+  while (h > z + EPSILON) {
+    const d = Math.min(out ? span - s : s, (h - z) / slope)
+    s += out ? d : -d
+    h = Math.max(z, h - d * slope)
+    b.line(at(lerp(s), h), cutting.feedRate)
+    out = !out
+  }
+  b.line(at(from, z), cutting.feedRate)
+}
 
 /** Row positions from `a` to `b` in equal steps of at most `step` (one row if `b` < `a`). */
 export function rowPositions(a: number, b: number, step: number): number[] {
@@ -42,18 +141,19 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
   const ok = issues.result('generateFacing', input.planOperationId)
   if (ok.isErr()) return Err(ok.unwrapErr())
 
-  // Rows run along `axis` and step across it; (u, v) = (along, across). Each row starts and ends
-  // with the tool fully outside the stock; the outer rows put the flat edge `overshoot` past it.
+  // Rows run along `axis` and step across it; (u, v) = (along, across). The cut reaches
+  // `overshoot` past every stock edge (DF176): the outer rows put the flat edge there, and each
+  // row ends `e` inside the edge along itself (`facingRowInset`).
   const [along, across] =
     st.axis === 'x' ? [stock.length, stock.width] : [stock.width, stock.length]
   const xy = (u: number, v: number): Vec2 => (st.axis === 'x' ? [u, v] : [v, u])
-  const lo = -st.overshoot - R
-  const hi = along + st.overshoot + R
-  const rows = rowPositions(
-    -st.overshoot + flatRadius,
-    across + st.overshoot - flatRadius,
-    Math.min(cutting.stepover, 2 * flatRadius),
-  )
+  const rowStep = Math.min(cutting.stepover, 2 * flatRadius)
+  const e = Math.min(facingRowInset(st.overshoot, flatRadius, rowStep), along / 2)
+  const lo = e
+  const hi = along - e
+  // the row ends have the tool clear of the stock: a plunge there, else a ramp along the row
+  const clear = e <= -R - EPSILON
+  const rows = rowPositions(-st.overshoot + flatRadius, across + st.overshoot - flatRadius, rowStep)
   // Rows step towards +across, so uncut material lies on that side. With M3 (clockwise) climb
   // milling keeps the material on the right: axis x rows run −X, axis y rows run +Y.
   const climbForward = st.axis === 'y'
@@ -66,22 +166,18 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
   const b = new MoveBuilder()
   const at = (u: number, v: number, z: number): [number, number, number] => [...xy(u, v), z]
   const zs = cutLevels(0, -op.depth, cutting.stepdown, input.material)
+  const firstTop = cutTop(0, -op.depth, input.material)
   const pass = passSteps(steps, zs.length)
   for (const [k, z] of zs.entries()) {
     const step = pass(k)
     if (step.isErr()) return Err(step.unwrapErr())
+    const top = k === 0 ? firstTop : zs[k - 1]!
     b.pass('rough')
-    if (b.position === undefined) b.rapid(at(rowStart(0), rows[0]!, heights.clearanceHeight))
-    b.rapid(at(rowStart(0), rows[0]!, retract))
-    b.line(at(rowStart(0), rows[0]!, z), cutting.plungeRate)
     rows.forEach((v, i) => {
-      if (i > 0) {
-        if (st.pattern === 'zigzag') b.line(at(rowStart(i), v, z), cutting.feedRate)
-        else {
-          b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract))
-          b.rapid(at(rowStart(i), v, retract))
-          b.line(at(rowStart(i), v, z), cutting.plungeRate)
-        }
+      if (i > 0 && st.pattern === 'zigzag') b.line(at(rowStart(i), v, z), cutting.feedRate)
+      else {
+        if (i > 0) b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract))
+        enterRow(b, xy(rowStart(i), v), xy(rowEnd(i), v), z, top, clear, cutting, heights)
       }
       b.line(at(rowEnd(i), v, z), cutting.feedRate)
     })

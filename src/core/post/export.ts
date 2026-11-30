@@ -11,6 +11,7 @@ import type { PlanWarning } from '../plan/checks'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from '../plan/z-headroom'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
+import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblLines, type PostOptions } from './grbl/post'
 import type { Block, MachiningProgram, ProgramTool, ProgramZRef, SetupHeader } from './program'
@@ -32,6 +33,8 @@ export interface ExportOperation {
   readonly stickout?: number
   /** Z reference of the tool run this operation starts (DF69); absent = the up face, no spot. */
   readonly zRef?: ProgramZRef
+  /** A facing's rows, for what to change when it alone spans more than the travel (DF176). */
+  readonly facing?: FacingRows
 }
 
 export interface ExportInput {
@@ -525,26 +528,31 @@ export function machineChecks(
 
   // Extent and soft limits.
   const { lo, hi, zLo, zHi } = programExtent(p, firstToolLoaded)
+  const spans = ops.map((op) => ({ op, ...toolpathSpan(op.toolpath) }))
   AXES.forEach((axis, k) => {
     const travel = machine.travel[axis].canonical
     const size = hi[k]! - lo[k]!
     if (!Number.isFinite(size)) return
     const usable = machine.usableTravel(axis)
-    if (size > travel + EPS)
+    if (size > travel + EPS) {
+      const alone = spanHint(spans, k, travel, 'travel')
       warn({
         field: 'machine',
         rule: 'travel',
-        message: `the program spans more than the ${axis.toUpperCase()} travel`,
-        params: { axis, size, travel },
+        message: `the program spans more than the ${axis.toUpperCase()} travel${alone.text}`,
+        params: { axis, size, travel, ...alone.params },
       })
+    }
     // v0.5 RV7: the marked work area less its margin (docs/modes/run.md#work-area-rv7)
-    else if (size > usable + EPS)
+    else if (size > usable + EPS) {
+      const alone = spanHint(spans, k, usable, 'work area')
       warn({
         field: 'machine',
         rule: 'workArea',
-        message: `the program spans more than the ${axis.toUpperCase()} work area`,
-        params: { axis, size, travel, workArea: usable },
+        message: `the program spans more than the ${axis.toUpperCase()} work area${alone.text}`,
+        params: { axis, size, travel, workArea: usable, ...alone.params },
       })
+    }
     const zero = input.workZero?.[k]
     if (zero === undefined) return
     const from = zero + (k === 2 ? zLo : lo[k]!)
@@ -552,13 +560,16 @@ export function machineChecks(
     if (!Number.isFinite(from - to)) return
     const lowest = input.travelBox?.min[k] ?? -travel
     const highest = input.travelBox?.max[k] ?? 0
-    if (from < lowest - EPS || to > highest + EPS)
+    if (from < lowest - EPS || to > highest + EPS) {
+      // DF176: no work zero helps an operation longer than the travel
+      const alone = spanHint(spans, k, travel, 'travel')
       warn({
         field: 'machine',
         rule: 'softLimit',
-        message: `the program leaves the ${axis.toUpperCase()} soft limits at this work zero`,
-        params: { axis, min: from, max: to, travel },
+        message: `the program leaves the ${axis.toUpperCase()} soft limits at this work zero${alone.text}`,
+        params: { axis, min: from, max: to, travel, ...alone.params },
       })
+    }
   })
   // DF169: the tool-change position never lower than the clearance at this work zero (G53)
   const lift = p.toolChangeAt?.z
@@ -619,6 +630,95 @@ function programExtent(
     },
   )
   return { lo, hi, zLo, zHi }
+}
+
+/** XY extent (WCS mm) of a toolpath's moves, arcs and drill cycles included. */
+function toolpathSpan(tp: Toolpath): { lo: number[]; hi: number[]; along?: 0 | 1 } {
+  const lo = [Infinity, Infinity]
+  const hi = [-Infinity, -Infinity]
+  let longest = 0
+  let along: 0 | 1 | undefined
+  let from: Vec3 | undefined
+  const visit = (m: Exclude<Move, { kind: 'drill' }>) => {
+    const pts =
+      m.kind === 'arc' && from !== undefined
+        ? arcBounds(from, {
+            kind: 'arc',
+            to: m.to,
+            i: m.center[0] - from[0],
+            j: m.center[1] - from[1],
+            cw: m.cw,
+            feed: m.feed,
+          })
+        : [m.to]
+    for (const q of pts)
+      for (const k of [0, 1]) {
+        lo[k] = Math.min(lo[k]!, q[k]!)
+        hi[k] = Math.max(hi[k]!, q[k]!)
+      }
+    // the longest cut at one Z: a facing's row, so the axis it runs along
+    if (m.kind === 'line' && from !== undefined && m.to[2] === from[2] && m.to[2] < 0) {
+      const dx = Math.abs(m.to[0] - from[0])
+      const dy = Math.abs(m.to[1] - from[1])
+      if (Math.max(dx, dy) > longest) {
+        longest = Math.max(dx, dy)
+        along = dx >= dy ? 0 : 1
+      }
+    }
+    from = m.to
+  }
+  for (const pass of tp.passes)
+    for (const m of pass.moves)
+      if (m.kind === 'drill') expandDrill(m).forEach(visit)
+      else visit(m)
+  return along === undefined ? { lo, hi } : { lo, hi, along }
+}
+
+const mm2 = (v: number): string => String(Math.round(v * 100) / 100)
+
+/**
+ * DF176: the longest operation that alone spans more than `limit` along axis `k` (0 X, 1 Y), by
+ * how much, and for a facing the overshoot that fits it (rounded down) or a larger tool.
+ */
+function spanHint(
+  spans: readonly { op: ExportOperation; lo: number[]; hi: number[]; along?: 0 | 1 }[],
+  k: number,
+  limit: number,
+  what: string,
+): { text: string; params: Record<string, number | string> } {
+  if (k > 1) return { text: '', params: {} }
+  let worst: (typeof spans)[number] | undefined
+  let size = limit + 1e-6
+  for (const s of spans) {
+    const d = s.hi[k]! - s.lo[k]!
+    if (d > size) {
+      size = d
+      worst = s
+    }
+  }
+  if (worst === undefined) return { text: '', params: {} }
+  const excess = size - limit
+  const axis = AXES[k]!.toUpperCase()
+  let text = `: ${worst.op.label} alone spans ${axis} ${mm2(size)} mm, ${mm2(excess)} mm more than the ${mm2(limit)} mm ${what}`
+  const params: Record<string, number | string> = {
+    planOperationId: worst.op.toolpath.planOperationId,
+    operation: worst.op.label,
+    operationSize: size,
+    excess,
+  }
+  const f = worst.op.facing
+  if (f !== undefined) {
+    const found = facingOvershootFor(f, worst.along === k, excess)
+    // rounded down to 0.01 mm, so the overshoot named fits
+    const o = found === undefined ? undefined : Math.floor(found * 100 + 1e-6) / 100
+    params['overshoot'] = f.overshoot
+    if (o !== undefined) params['overshootFits'] = o
+    text +=
+      o === undefined
+        ? `; no overshoot fits it (now ${mm2(f.overshoot)} mm): face with a larger tool`
+        : `; an overshoot of ${o} mm (now ${mm2(f.overshoot)} mm) fits it, or face with a larger tool`
+  }
+  return { text, params }
 }
 
 /**

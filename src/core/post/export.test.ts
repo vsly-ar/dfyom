@@ -8,7 +8,8 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { feed, len, rpm } from '../library/library.fixture'
 import type { Move, Toolpath } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
-import { drill, endMill, RATES } from '../toolpath/testing/fixtures'
+import { generateFacing } from '../toolpath/facing'
+import { cutting, drill, endMill, facingInput, RATES } from '../toolpath/testing/fixtures'
 import { exportGrbl, toMachiningProgram } from './export'
 import { exportInput, operation, OPTS, testMachine, testPartExport } from './post.fixture'
 
@@ -213,9 +214,10 @@ describe('exportGrbl', () => {
     })
 
     it('program extent against the travel; soft limits once the work zero is known', () => {
-      const m = testMachine({ travel: { x: len('100'), y: len('45'), z: len('40') } })
+      const m = testMachine({ travel: { x: len('90'), y: len('45'), z: len('40') } })
       const tp = testPartExport(m)
-      // the test part spans 114 mm in X (facing overshoot), 50 mm in Y (tool centers), 34 mm in Z
+      // the test part spans 94.06 mm in X (the Ø12 facing's rows end 2.97 mm inside the stock,
+      // DF176), 50 mm in Y (tool centers), 34 mm in Z
       const e = expectOk(exportGrbl(tp, OPTS))
       expect(rules(e.warnings.filter((w) => w.rule !== 'maxFeedRate'))).toEqual([
         'travel x',
@@ -233,6 +235,76 @@ describe('exportGrbl', () => {
       ])
       const sl = z.warnings.find((w) => w.rule === 'softLimit' && w.params['axis'] === 'z')!
       expect(sl.params['max']).toBe(5) // clearance 10 above a work zero 5 below the top
+    })
+
+    it("DF176: the developer's full-plate facing, its X span against a 300 mm travel and the overshoot that fits", () => {
+      // distilled from "100mm fixture plate.dfyom" (Plan 2): a 302.3 × 100 × 10.1 aluminium plate
+      // faced 0.4 mm on its bottom, Ø6.22 flat, stepover 0.75 D, stepdown 0.3, one way, climb,
+      // along X, the default 1 mm overshoot. Before DF176 each row ran the whole tool 1 mm past
+      // the stock: tool centre X −4.11…306.41 (310.52 mm)
+      const stock = { length: 302.3, width: 100, thickness: 10.1 }
+      const tool = endMill(6.22)
+      const facing = (overshoot: number) =>
+        generateFacing(
+          facingInput(stock, tool, {
+            cutting: cutting(tool, { stepover: 0.75 * 6.22, stepdown: 0.3 }),
+            operation: { kind: 'facing', id: 'facing1', depth: 0.4 },
+            strategy: { pattern: 'oneWay', axis: 'x', overshoot, direction: 'climb' },
+          }),
+        ).unwrap()
+      const xSpan = (tp: Toolpath) => {
+        const xs = tp.passes.flatMap((p) =>
+          p.moves.flatMap((m) => (m.kind === 'drill' ? [] : [m.to[0]])),
+        )
+        return [Math.min(...xs), Math.max(...xs)] as const
+      }
+      const e = Math.sqrt(3.11 ** 2 - (0.75 * 3.11) ** 2) - 1
+      const [lo, hi] = xSpan(facing(1))
+      expect(lo).toBeCloseTo(e, 9)
+      expect(hi).toBeCloseTo(302.3 - e, 9)
+      expect(hi - lo).toBeCloseTo(300.186, 3)
+      const rows = { overshoot: 1, flatRadius: 3.11, step: 0.75 * 6.22 }
+      const m = testMachine({ travel: { x: len('300'), y: len('200'), z: len('80') } })
+      const out = expectOk(
+        exportGrbl(
+          exportInput([{ ...operation(facing(1), tool, 'Facing 1'), facing: rows }], m),
+          OPTS,
+        ),
+      )
+      const travel = out.warnings.find((w) => w.rule === 'travel')!
+      expect(travel.message).toBe(
+        'the program spans more than the X travel: Facing 1 alone spans X 300.19 mm, 0.19 mm more than the 300 mm travel; an overshoot of 0.9 mm (now 1 mm) fits it, or face with a larger tool',
+      )
+      expect(travel.params).toMatchObject({
+        operation: 'Facing 1',
+        overshoot: 1,
+        overshootFits: 0.9,
+      })
+      // the overshoot named fits; a zero overshoot does not (the tool centre runs to the edges)
+      const [lo9, hi9] = xSpan(facing(0.9))
+      expect(hi9 - lo9).toBeLessThanOrEqual(300)
+      const [lo0, hi0] = xSpan(facing(0))
+      expect(hi0 - lo0).toBeCloseTo(302.3, 9)
+      // a soft-limit finding at a work zero says the same: no work zero fits it
+      const sl = expectOk(
+        exportGrbl(
+          {
+            ...exportInput([{ ...operation(facing(1), tool, 'Facing 1'), facing: rows }], m),
+            workZero: [-300, -150, -20],
+          },
+          OPTS,
+        ),
+      ).warnings.find((w) => w.rule === 'softLimit' && w.params['axis'] === 'x')!
+      expect(sl.params['overshootFits']).toBe(0.9)
+      // a narrower travel: no overshoot fits, a larger tool does
+      const narrow = testMachine({ travel: { x: len('297'), y: len('200'), z: len('80') } })
+      const none = expectOk(
+        exportGrbl(
+          exportInput([{ ...operation(facing(1), tool, 'Facing 1'), facing: rows }], narrow),
+          OPTS,
+        ),
+      ).warnings.find((w) => w.rule === 'travel')!
+      expect(none.message).toContain('no overshoot fits it (now 1 mm): face with a larger tool')
     })
 
     it('Z soft limits only for the first tool (later tools re-zero Z)', () => {

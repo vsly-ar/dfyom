@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateFacing, rowPositions } from './facing'
+import { facingRowInset, generateFacing, rowPositions } from './facing'
 import { bullNose, endMill, facingInput } from './testing/fixtures'
 import { Heightmap, render, steps } from './testing/oracles'
 import { cuttingLevels, stepsWithin, violations } from './testing/rules'
@@ -37,6 +37,7 @@ describe('generateFacing', () => {
             plungeRate: input.cutting.plungeRate,
             retractZ: 2,
             clearanceZ: 10,
+            rampAngle: 3,
             targetZ: -1.3,
             contains: (p) => p[2] >= -1.3 - 1e-9,
           }),
@@ -56,13 +57,24 @@ describe('generateFacing', () => {
         const map = new Heightmap(stock.length, stock.width, 0.25)
         map.sweep(tool, tp)
         expect(Math.max(...map.z)).toBeCloseTo(-1.3, 9)
-        // entered from the side: every plunge is outside the stock
-        for (const s of steps(tp))
-          if (s.move.kind === 'line' && s.move.to[2] < s.from[2]) {
-            const [x, y] = s.move.to
-            const out = x < -tool.diameter / 2 || x > 30 + tool.diameter / 2 || y < -4 || y > 24
-            expect(out, `plunge at ${x}, ${y}`).toBe(true)
-          }
+        // DF176: the cut reaches `overshoot` past the stock, no further: the tool centre stays
+        // `facingRowInset` inside the ends of the rows; it enters over the stock by a 3° ramp
+        // (`violations`), a vertical move only into what the level above cleared
+        const e = facingRowInset(1, 4, input.cutting.stepover)
+        const us = steps(tp).map((s) => (axis === 'x' ? s.move.to[0] : s.move.to[1]))
+        const along = axis === 'x' ? 30 : 20
+        expect(Math.min(...us)).toBeCloseTo(e, 9)
+        expect(Math.max(...us)).toBeCloseTo(along - e, 9)
+        let floor = 0
+        for (const s of steps(tp)) {
+          if (s.move.kind !== 'line') continue
+          const run = Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1])
+          if (run === 0 && s.move.to[2] < s.from[2])
+            expect(s.move.to[2], `plunge at ${s.move.to.join(', ')}`).toBeGreaterThanOrEqual(
+              floor - 1e-9,
+            )
+          if (run > 0 && s.move.to[2] === s.from[2]) floor = Math.min(floor, s.move.to[2])
+        }
       })
 
   it('climb rows run −X along X and +Y along Y (M3, material on the right)', () => {
@@ -72,7 +84,13 @@ describe('generateFacing', () => {
           strategy: { pattern: 'oneWay', axis, overshoot: 1, direction },
         }),
       ).unwrap()
-      const cut = steps(tp).find((s) => s.move.kind === 'line' && s.move.to[2] === s.from[2])!
+      // the first row (past its entry ramp, which runs back and forth along it)
+      const cut = steps(tp).find(
+        (s) =>
+          s.move.kind === 'line' &&
+          s.move.to[2] === s.from[2] &&
+          Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1]) > 15,
+      )!
       return axis === 'x'
         ? Math.sign(cut.move.to[0] - cut.from[0])
         : Math.sign(cut.move.to[1] - cut.from[1])
@@ -81,6 +99,42 @@ describe('generateFacing', () => {
     expect(first('x', 'conventional')).toBe(1)
     expect(first('y', 'climb')).toBe(1)
     expect(first('y', 'conventional')).toBe(-1)
+  })
+
+  it('DF176: an overshoot of the tool diameter keeps the side entry, the tool clear of the stock', () => {
+    const tool = endMill(8)
+    const tp = generateFacing(
+      facingInput(stock, tool, {
+        strategy: { pattern: 'oneWay', axis: 'x', overshoot: 8, direction: 'climb' },
+      }),
+    ).unwrap()
+    for (const s of steps(tp))
+      if (s.move.kind === 'line' && s.move.to[2] < s.from[2]) {
+        expect(s.move.to[0] === s.from[0] && s.move.to[1] === s.from[1]).toBe(true)
+        expect(s.move.to[0] < -4 || s.move.to[0] > 34).toBe(true)
+      }
+  })
+
+  it('DF176: row ends cover the stock edge between rows and at the corners', () => {
+    // the cut reaches `overshoot` past the edge between neighbouring rows: h = √(r² − (s/2)²)
+    expect(facingRowInset(1, 3.11, 4.665)).toBeCloseTo(Math.sqrt(3.11 ** 2 - 2.3325 ** 2) - 1, 12)
+    // a small overshoot: the outer row (flat edge `overshoot` past the stock) covers the corner
+    expect(facingRowInset(0.2, 3, 4.5)).toBeCloseTo(Math.sqrt(0.2 * 5.8), 12)
+    expect(facingRowInset(0, 3, 4.5)).toBe(0)
+    // past the edge for a large overshoot
+    expect(facingRowInset(5, 3, 6)).toBeCloseTo(-5, 12)
+    // the whole stock comes down for overshoots across both branches
+    for (const overshoot of [0, 0.3, 1, 2.5, 6]) {
+      const tool = endMill(6)
+      const tp = generateFacing(
+        facingInput(stock, tool, {
+          strategy: { pattern: 'zigzag', axis: 'x', overshoot, direction: 'climb' },
+        }),
+      ).unwrap()
+      const map = new Heightmap(stock.length, stock.width, 0.1)
+      map.sweep(tool, tp)
+      expect(Math.max(...map.z), `overshoot ${overshoot}`).toBeCloseTo(-0.5, 9)
+    }
   })
 
   it('a bull nose steps by at most its flat diameter', () => {

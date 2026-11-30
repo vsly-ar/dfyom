@@ -73,10 +73,27 @@ describe('generateRegionFacing (DF145)', () => {
     expect(deep).toEqual([])
     expect(zs.at(-1)).toBeCloseTo(-1.3, 9)
     expect(stepsWithin(zs, 0, inp.cutting.stepdown)).toBe(true)
-    // the open sides run off the stock: every plunge has the tool clear of it
-    for (const s of steps(tp))
-      if (s.move.kind === 'line' && s.move.to[2] < s.from[2] && s.move.to[2] < 0)
-        expect(s.move.to[0] < -3 || s.move.to[0] > 103 || s.move.to[1] < -3).toBe(true)
+    // DF176: the cut reaches the overshoot past the open sides, no further, so the rows enter over
+    // the stock by a 3° ramp; the tool centre stays within the stock's ends but for the row along
+    // the inner side, which reaches the corners
+    // (a vertical move only down to the floor of the level above, into what it cleared)
+    let floor = 0
+    for (const s of steps(tp)) {
+      if (s.move.kind !== 'line') continue
+      const run = Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1])
+      const drop = s.from[2] - s.move.to[2]
+      if (drop > 0 && s.move.to[2] < floor - 1e-9)
+        expect(drop).toBeLessThanOrEqual(run * Math.tan((3 * Math.PI) / 180) + 1e-9)
+      if (run > 0 && drop === 0) floor = Math.min(floor, s.move.to[2])
+    }
+    const xs = steps(tp).flatMap((s) => (s.move.to[2] < 0 ? [s.move.to[0]] : []))
+    expect(Math.min(...xs)).toBeGreaterThan(-1)
+    expect(Math.max(...xs)).toBeLessThan(101)
+    const rowXs = steps(tp).flatMap((s) =>
+      s.move.to[2] < 0 && s.move.to[1] < 18 ? [s.move.to[0]] : [],
+    )
+    expect(Math.min(...rowXs)).toBeGreaterThan(0)
+    expect(Math.max(...rowXs)).toBeLessThan(100)
     // the inner side: the tool's edge on the boundary, never past it
     const maxY = Math.max(
       ...steps(tp).map((s) => (s.move.kind === 'rapid' ? -Infinity : s.move.to[1])),
@@ -88,6 +105,7 @@ describe('generateRegionFacing (DF145)', () => {
         plungeRate: inp.cutting.plungeRate,
         retractZ: 2,
         clearanceZ: 10,
+        rampAngle: 3,
         targetZ: -1.3,
         contains: (p) => p[2] >= -1.3 - 1e-9,
       }),

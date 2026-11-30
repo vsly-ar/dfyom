@@ -1,7 +1,7 @@
 // Tool reach past the stock (hardening DF59, interim).
 // Spec: docs/modes/plan-v0.2.md#tool-reach-past-the-stock-and-clamps-hardening-df59-interim
 import { describe, expect, it } from 'vitest'
-import { generateFacing } from './facing'
+import { facingRowInset, generateFacing } from './facing'
 import type { Move, Toolpath } from './model'
 import { maxOverreach, NO_OVERREACH, reachesPastStock, toolpathOverreach } from './overreach'
 import { endMill, facingInput } from './testing/fixtures'
@@ -84,7 +84,7 @@ describe('toolpathOverreach', () => {
     expect(toolpathOverreach(path(drill(1, 0.5)), 6, size)).toEqual(NO_OVERREACH)
   })
 
-  it('a facing reaches past the stock by its overshoot (plus the tool along the rows)', () => {
+  it('a facing reaches past the stock by its overshoot across the rows, R − e along them', () => {
     const stock = { length: 30, width: 20, thickness: 10 }
     const tool = endMill(10)
     for (const axis of ['x', 'y'] as const) {
@@ -92,10 +92,10 @@ describe('toolpathOverreach', () => {
         strategy: { pattern: 'zigzag', axis, overshoot: 1, direction: 'climb' },
       })
       const o = toolpathOverreach(generateFacing(input).unwrap(), tool.diameter, [30, 20])
-      // along the rows the tool starts and ends fully outside: overshoot + D
+      // along the rows the tool centre stops `facingRowInset` inside the edge (DF176): R − e past it
       const along = axis === 'x' ? [o.xMin, o.xMax] : [o.yMin, o.yMax]
       const across = axis === 'x' ? [o.yMin, o.yMax] : [o.xMin, o.xMax]
-      for (const v of along) expect(v).toBeCloseTo(11, 9)
+      for (const v of along) expect(v).toBeCloseTo(5 - facingRowInset(1, 5, 7.5), 9)
       // across them the outer rows put the flat edge `overshoot` past the stock
       for (const v of across) expect(v).toBeCloseTo(1, 9)
     }
