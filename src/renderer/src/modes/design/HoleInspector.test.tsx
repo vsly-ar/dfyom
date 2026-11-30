@@ -1,7 +1,7 @@
 // The hole inspector (v0.4 U2) against the fake bridge bound to a real design runtime: groups and
 // the section illustration, the fastener refill with its undo toast, the custom-size note with
 // "Use …", the disabled tap drill with its reason, countersink, the Tools group (one tool field
-// per owned operation), an invariant error at its field and in the drawing, the focused field's
+// per owned operation), the hex nut recess (DF180), an invariant error at its field and in the drawing, the focused field's
 // amber part and a click on a part focusing its field, axe. The canvas is stubbed.
 // Doc: docs/conventions/ui.md#hole-inspector, #section-illustration
 import { screen, waitFor, within } from '@testing-library/react'
@@ -247,6 +247,48 @@ describe('hole inspector (U2)', () => {
     await setField('Recess Ø', '11.6')
     await waitFor(() => expect(src(hole1()['cbDiameter'])).toBe('11.6'))
     await expectNoAxeViolations()
+  })
+
+  it('hex nut recess: nut sizes, rotation, corner radius, main tool switch, two tools (DF180)', async () => {
+    const { user, radio, hole1, setField } = await renderHole({ fastener: 'M5' }, '20', {
+      region2d: nodeRegion2d(),
+    })
+    await user.click(radio('Type', 'Hex nut recess'))
+    await waitFor(() => expect(hole1()['type']).toBe('hexRecess'))
+    const sizes = within(insp()).getByRole('region', { name: 'Sizes' })
+    const value = (l: string) => within(sizes).getByLabelText(l, { selector: 'input' })
+    expect(value('Across flats')).toHaveValue('8.2 mm')
+    expect(value('Recess depth')).toHaveValue('4.9 mm')
+    expect(value('Hex rotation')).toHaveValue('0°')
+    expect(value('Corner radius')).toHaveValue('0.8 mm')
+    await waitFor(() =>
+      expect(section()).toHaveAccessibleName(
+        'Section: Ø 5.5 mm through; hex nut recess 8.2 mm across flats, 4.9 mm deep; M5 nut 0.2 mm below the face.',
+      ),
+    )
+    expect(within(insp()).getByText('ISO 4032')).toBeInTheDocument()
+    // the main tool pass: on by default, a tool field each, the corner tool's note
+    const main = within(sizes).getByRole('switch', { name: 'Main tool first' })
+    expect(main).toBeChecked()
+    const tools = within(insp()).getByRole('region', { name: 'Tools' })
+    await waitFor(() =>
+      expect(within(tools).getByRole('combobox', { name: 'Hex main tool' })).toBeInTheDocument(),
+    )
+    expect(within(tools).getByRole('combobox', { name: 'Hex corners' })).toBeInTheDocument()
+    expect(
+      within(tools).getByText('Cuts only the corners the main tool cannot reach.'),
+    ).toBeVisible()
+    await expectNoAxeViolations()
+    await setField('Hex rotation', '30')
+    await waitFor(() => expect(src(hole1()['hexRotation'])).toBe('30'))
+    await user.click(main)
+    await waitFor(() => expect(hole1()['hexRoughing']).toBe(false))
+    await waitFor(() =>
+      expect(within(tools).queryByRole('combobox', { name: 'Hex main tool' })).toBeNull(),
+    )
+    expect(
+      within(tools).queryByText('Cuts only the corners the main tool cannot reach.'),
+    ).toBeNull()
   })
 
   it('slotted: the clamps hole from the inspector (M5, Recessed, Slotted 19.5), Overall, section (H3)', async () => {

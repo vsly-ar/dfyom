@@ -7,12 +7,15 @@
 // the accessible name. A slotted hole (H3) is cut along its slot: every wall moves out by half the
 // travel, the screw stays at mid-travel, and the travel is a measured part between the end centres.
 // Doc: docs/conventions/ui.md#section-illustration, docs/modes/design-v0.4.md#hole-feature,
-// docs/modes/hole-slots-and-round-corners.md#implementation-h3
+// docs/modes/hole-slots-and-round-corners.md#implementation-h3. A hex recess (DF180) is cut across
+// its flats: a step as wide as the hexagon, the nut a dashed silhouette on its floor
+// (docs/modes/hex-recess.md#ui).
 import { chamferTerraces } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { Sketch, SketchPoint, SketchPrimitive } from './sketch'
 
-export type HoleSectionType = 'simple' | 'counterbore' | 'countersink' | 'recessedCountersink'
+export type HoleSectionType =
+  'simple' | 'counterbore' | 'countersink' | 'recessedCountersink' | 'hexRecess'
 export type HoleSectionBottom = 'through' | 'flat' | 'drillPoint'
 
 /** The hole fields that have a measured part in the drawing. */
@@ -26,6 +29,8 @@ export type HoleSectionPart =
   | 'csStepdown'
   | 'headSink'
   | 'slotLength'
+  | 'hexAcrossFlats'
+  | 'hexDepth'
 
 export const HOLE_SECTION_PARTS: readonly HoleSectionPart[] = [
   'diameter',
@@ -37,6 +42,8 @@ export const HOLE_SECTION_PARTS: readonly HoleSectionPart[] = [
   'csStepdown',
   'headSink',
   'slotLength',
+  'hexAcrossFlats',
+  'hexDepth',
 ]
 
 /** The chosen screw, from the fastener table (mm, degrees). */
@@ -48,6 +55,8 @@ export interface HoleSectionFastener {
   readonly socketHead: { readonly diameter: number; readonly height: number }
   /** Countersunk head: Ø dk, included angle. */
   readonly countersunkHead: { readonly diameter: number; readonly angle: number }
+  /** Hex nut (ISO 4032): across flats s, height m (DF180). */
+  readonly hexNut?: { readonly acrossFlats: number; readonly height: number } | undefined
 }
 
 export interface HoleSectionValues {
@@ -64,6 +73,9 @@ export interface HoleSectionValues {
   readonly csAngle?: number | undefined
   /** Present = a stepped countersink (F7): terraces of at most this height. */
   readonly csStepdown?: number | undefined
+  /** A hex recess's across flats (the cut, before the corner relief) and depth (DF180). */
+  readonly hexAcrossFlats?: number | undefined
+  readonly hexDepth?: number | undefined
   readonly headSink: number
   /** A slotted hole's travel between its end centres (H3); absent or 0 = round. */
   readonly slotLength?: number | undefined
@@ -111,6 +123,11 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
           depth: Math.max(values.cbDepth, 0),
         }
       : undefined
+  // a hex recess (DF180): a step across the flats, drawn like a counterbore
+  const hex =
+    values.type === 'hexRecess' && ok(values.hexAcrossFlats) && ok(values.hexDepth)
+      ? { R: Math.max(values.hexAcrossFlats / 2, r), depth: Math.max(values.hexDepth, 0) }
+      : undefined
   /** Where the cone starts: the face, or a recess floor. */
   const csTop = recessed ? (cb?.depth ?? 0) : 0
   // stepped (F7): the core's terraces, each top step corner on the cone
@@ -122,10 +139,11 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
           Math.max(values.csStepdown, (cs.R - r) / Math.tan(rad(angle / 2)) / 200),
         )
       : undefined
-  if (cb !== undefined && !recessed) {
-    mouth.push([cb.R, 0], [cb.R, cb.depth], [r, cb.depth])
-    boreTop = cb.depth
-    outer = cb.R
+  const step = hex ?? (recessed ? undefined : cb)
+  if (step !== undefined) {
+    mouth.push([step.R, 0], [step.R, step.depth], [r, step.depth])
+    boreTop = step.depth
+    outer = step.R
   } else if (cs !== undefined) {
     const h = (cs.R - r) / Math.tan(rad(angle / 2))
     if (cb !== undefined) {
@@ -182,6 +200,19 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
     let seat = 0
     if (values.purpose === 'tapDrill') {
       // the screw comes through the mating part: only its thread shows in the tapped hole
+    } else if (hex !== undefined) {
+      // the nut on the recess floor, the screw through it from the other side (DF180)
+      const s2 = (f.hexNut?.acrossFlats ?? 2 * hex.R) / 2
+      headTop = hex.depth - (f.hexNut?.height ?? hex.depth)
+      sink = headTop
+      seat = headTop
+      silhouette.push([
+        [-s2, headTop],
+        [s2, headTop],
+        [s2, hex.depth],
+        [-s2, hex.depth],
+        [-s2, headTop],
+      ])
     } else if (cs !== undefined) {
       const dk2 = f.countersunkHead.diameter / 2
       // the head's top edge where the cone is as wide as the head (below a recess, from its floor)
@@ -375,6 +406,33 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
       'right',
     )
   }
+  if (hex !== undefined) {
+    const y = hex.depth / 2
+    measure(
+      'hexAcrossFlats',
+      [
+        [
+          [o - hex.R, y],
+          [o + hex.R, y],
+        ],
+      ],
+      `${L(values.hexAcrossFlats!)} AF`,
+      [o, 0],
+      'above',
+    )
+    measure(
+      'hexDepth',
+      [
+        [
+          [o + hex.R, 0],
+          [o + hex.R, hex.depth],
+        ],
+      ],
+      L(values.hexDepth!),
+      [o + hex.R, y],
+      'right',
+    )
+  }
   if (cs !== undefined) {
     // below a recess the cone's rim is on the recess floor, its chip under it in the bore
     measure(
@@ -489,12 +547,15 @@ function sectionLabel(
           ? ''
           : `, stepped in ${terraces.count} ${terraces.count === 1 ? 'step' : 'steps'} of ${L(terraces.height)}`),
     )
+  if (v.type === 'hexRecess' && ok(v.hexAcrossFlats) && ok(v.hexDepth))
+    parts.push(`hex nut recess ${L(v.hexAcrossFlats)} across flats, ${L(v.hexDepth)} deep`)
   if (v.fastener !== undefined) {
     const size = v.fastener.size
+    const what = v.type === 'hexRecess' ? 'nut' : 'head'
     if (v.purpose === 'tapDrill') parts.push(`${size} tap drill`)
-    else if (sink === undefined || Math.abs(sink) < 1e-6) parts.push(`${size} head on the face`)
-    else if (sink > 0) parts.push(`${size} head ${L(sink)} below the face`)
-    else parts.push(`${size} head ${L(-sink)} above the face`)
+    else if (sink === undefined || Math.abs(sink) < 1e-6) parts.push(`${size} ${what} on the face`)
+    else if (sink > 0) parts.push(`${size} ${what} ${L(sink)} below the face`)
+    else parts.push(`${size} ${what} ${L(-sink)} above the face`)
   }
   return `${slot ? 'Section along the slot' : 'Section'}: ${parts.join('; ')}.`
 }

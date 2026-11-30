@@ -598,9 +598,13 @@ export const designMessages = {
         counterbore: 'Counterbore',
         countersink: 'Countersink',
         recessedCountersink: 'Recessed countersink',
+        hexRecess: 'Hex nut recess',
       } as Record<string, string>,
-      /** Short segment labels where four do not fit the inspector's width (the full name is the tip). */
-      typesShort: { recessedCountersink: 'Recessed' } as Record<string, string>,
+      /** Short segment labels where five do not fit the inspector's width (the full name is the tip). */
+      typesShort: { recessedCountersink: 'Recessed', hexRecess: 'Hex nut' } as Record<
+        string,
+        string
+      >,
       fastener: 'Fastener',
       custom: 'Custom',
       purpose: 'Purpose',
@@ -631,6 +635,18 @@ export const designMessages = {
       csMethod: 'Countersink method',
       csMethods: { chamfer: 'Chamfer mill', stepped: 'Stepped' } as Record<string, string>,
       csStepdown: 'Stepdown',
+      // the hex nut recess (DF180, hex-recess.md § UI)
+      hexAcrossFlats: 'Across flats',
+      hexDepth: 'Recess depth',
+      hexRotation: 'Hex rotation',
+      hexCornerRadius: 'Corner radius',
+      hexCornerRadiusInfo:
+        "The corner tool's radius: a tool of at most this radius cuts the hexagon's corners.",
+      hexRoughing: 'Main tool first',
+      hexRoughingInfo:
+        'A larger end mill clears the hexagon; the corner tool cuts only the six corners it leaves. Off: the corner tool cuts it all.',
+      /** Under the hex recess's corner tool field. */
+      hexCornerNote: 'Cuts only the corners the main tool cannot reach.',
       /** Under the countersink's tool field when stepped (ui.md § Hole inspector). */
       sharedTool: {
         same: 'Same end mill as the drill: one tool, no tool change.',
@@ -675,6 +691,8 @@ export const designMessages = {
             countersink: 'Countersink',
             recess: 'Recess',
             slot: 'Slot',
+            hex_roughing: 'Hex main tool',
+            hex: 'Hex corners',
           }) as Record<string, string>
         )[role] ?? role[0]!.toUpperCase() + role.slice(1),
     },

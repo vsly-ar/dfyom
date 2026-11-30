@@ -54,6 +54,14 @@ const params = {
   // string as the shapes' (no description: the primer's operation-args line)
   slotLength: Src.describe('Travel; 0 = round'),
   rotation: Src,
+  // DF180: the hex nut recess (hex-recess.md § Agent API)
+  hexAcrossFlats: Src.describe('hexRecess; default nut s + 0.2 mm'),
+  hexDepth: Src.describe('hexRecess; default nut height + headSink'),
+  hexRotation: Src.describe('hexRecess; 0° = flats along u'),
+  hexCornerRadius: Src.describe('hexRecess; default 0.8 mm / 1/32" (corner tool)'),
+  hexRoughing: z
+    .boolean()
+    .describe('hexRecess; default true: main tool first, corner tool on the corners only'),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>
@@ -100,7 +108,14 @@ const spec: FeatureCommandSpec<typeof params, Hole> = {
     const before =
       prev !== undefined && a.headSink !== undefined && !refill ? tableOf(prev.headSink) : undefined
     const size = (
-      path: 'diameter' | 'cbDiameter' | 'cbDepth' | 'csDiameter' | 'csAngle',
+      path:
+        | 'diameter'
+        | 'cbDiameter'
+        | 'cbDepth'
+        | 'csDiameter'
+        | 'csAngle'
+        | 'hexAcrossFlats'
+        | 'hexDepth',
       old: Quantity | undefined,
       fallback?: string,
     ): Quantity => {
@@ -108,7 +123,7 @@ const spec: FeatureCommandSpec<typeof params, Hole> = {
       const src = a[path]
       if (src !== undefined) return f.q(path, kind, src)
       if (table !== undefined && (refill || old === undefined)) return table[path]
-      const derived = path === 'cbDepth' || path === 'csDiameter'
+      const derived = path === 'cbDepth' || path === 'csDiameter' || path === 'hexDepth'
       if (derived && table !== undefined && before !== undefined && old?.equals(before[path]))
         return table[path]
       if (old !== undefined) return old
@@ -117,15 +132,25 @@ const spec: FeatureCommandSpec<typeof params, Hole> = {
     }
     const prevHead = prev?.head
     type HeadKey = 'cbDiameter' | 'cbDepth' | 'csDiameter' | 'csAngle' | 'csMethod' | 'csStepdown'
-    const notFor = (keys: readonly HeadKey[]) => {
+    const HEX_KEYS = [
+      'hexAcrossFlats',
+      'hexDepth',
+      'hexRotation',
+      'hexCornerRadius',
+      'hexRoughing',
+    ] as const
+    const notFor = (keys: readonly (HeadKey | (typeof HEX_KEYS)[number])[]) => {
       for (const k of keys)
         if (a[k] !== undefined)
           f.issue(
             k,
             'notForType',
-            `is only used with type ${k.startsWith('cb') ? 'counterbore' : 'countersink'}${k === 'csMethod' || k === 'csStepdown' ? '' : ' or recessedCountersink'}`,
+            k.startsWith('hex')
+              ? 'is only used with type hexRecess'
+              : `is only used with type ${k.startsWith('cb') ? 'counterbore' : 'countersink'}${k === 'csMethod' || k === 'csStepdown' ? '' : ' or recessedCountersink'}`,
           )
     }
+    if (type !== 'hexRecess') notFor(HEX_KEYS)
     let head: HoleHead
     if (type === 'counterbore') {
       const old = prevHead?.type === 'counterbore' ? prevHead : undefined
@@ -191,6 +216,26 @@ const spec: FeatureCommandSpec<typeof params, Hole> = {
             : (old?.cbDepth ?? f.q('cbDepth', 'length', DEFAULTS.recessDepth[units])),
         csDiameter,
         csAngle: size('csAngle', old?.csAngle, DEFAULTS.chamferAngle[units]),
+      }
+    } else if (type === 'hexRecess') {
+      // DF180 (hex-recess.md § Parameters): across flats and depth from the nut table; rotation,
+      // corner radius and the main tool pass are the user's (never refilled)
+      const old = prevHead?.type === 'hexRecess' ? prevHead : undefined
+      notFor(['cbDiameter', 'cbDepth', 'csDiameter', 'csAngle', 'csMethod', 'csStepdown'])
+      head = {
+        type,
+        hexAcrossFlats: size('hexAcrossFlats', old?.hexAcrossFlats),
+        hexDepth: size('hexDepth', old?.hexDepth),
+        hexRotation:
+          a.hexRotation !== undefined
+            ? f.q('hexRotation', 'angle', a.hexRotation)
+            : (old?.hexRotation ?? f.q('hexRotation', 'angle', '0°')),
+        hexCornerRadius:
+          a.hexCornerRadius !== undefined
+            ? f.q('hexCornerRadius', 'length', a.hexCornerRadius)
+            : (old?.hexCornerRadius ??
+              f.q('hexCornerRadius', 'length', DEFAULTS.hexCornerRadius[units])),
+        hexRoughing: a.hexRoughing ?? old?.hexRoughing ?? true,
       }
     } else {
       notFor(['cbDiameter', 'cbDepth', 'csDiameter', 'csAngle', 'csMethod', 'csStepdown'])

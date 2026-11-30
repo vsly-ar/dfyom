@@ -332,13 +332,19 @@ export function resolveStrategy(
           : through
             ? materialBelow(op.on, c.allOps, c.stock) + breakthrough
             : op.depth.canonical
+      // DF180 (hex-recess.md HX-D): a pocket roughed to its wall (roughing margin exactly 0)
+      // has nothing left to finish: no finishing ring unless the user sets one
+      const roughedToWall =
+        op?.kind === 'pocket' &&
+        op.roughingPass?.wall !== undefined &&
+        op.roughingPass.wall.canonical === 0
       return {
         kind,
         direction,
         entry: s.entry === 'ramp' || s.entry === 'plunge' ? s.entry : 'helix',
         helixDiameter: mm(s.helixDiameter).unwrapOr(0.8 * D),
         rampAngle,
-        finishAllowance,
+        finishAllowance: roughedToWall && s.finishAllowance === undefined ? 0 : finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
         ...(through ? { breakthrough } : {}),
       }

@@ -151,6 +151,12 @@ export function reachDepth(op: Cutting, stock: StockGeometry): [number, string] 
  */
 export const ROUGHING_SHARE = 0.6
 
+/**
+ * DF180: a hex recess's main tool share of the cut across flats (hex-recess.md HX-E): bigger than
+ * a pocket's, since the rest is only the six corners (a 1/4" in an M5 nut's 8.4 mm).
+ */
+export const HEX_ROUGHING_SHARE = 0.8
+
 const endMill = (t: DfmTool) => t.type === 'flatEndMill' || t.type === 'bullNoseEndMill'
 
 /**
@@ -217,16 +223,18 @@ export function toolFit(
       // DF108: a roughing pocket's tool fits some cell and is at most ROUGHING_SHARE of the widest
       // cell's narrowest width (a tool that only just fits clears a centre line); no corner rule
       // (DF122: any roughing pocket, the region's narrowest width)
+      // (DF180: a hex recess's main tool up to its own share)
+      const share = op.roughingShare ?? ROUGHING_SHARE
       if (op.roughing === true && measure !== undefined)
         unfit = !measure.fits(dc / 2 - FIT_SLACK)
           ? wider(Math.min(measure.narrowest(), dc - 2 * TOL), 'pocket at its narrowest', 'pocket')
-          : dc <= ROUGHING_SHARE * measure.narrowest() + TOL
+          : dc <= share * measure.narrowest() + TOL
             ? undefined
             : {
                 rule: 'roughingWidth',
-                detail: `Ø${mm(dc)} is over ${ROUGHING_SHARE} × the widest cell (${mm(measure.narrowest())}): it would clear little`,
-                need: { relation: 'atMost', value: ROUGHING_SHARE * measure.narrowest() },
-                values: { toolDiameter: dc, size: measure.narrowest(), share: ROUGHING_SHARE },
+                detail: `Ø${mm(dc)} is over ${share} × the widest cell (${mm(measure.narrowest())}): it would clear little`,
+                need: { relation: 'atMost', value: share * measure.narrowest() },
+                values: { toolDiameter: dc, size: measure.narrowest(), share },
               }
       // DF122: a rectangle or circle roughing pocket: its width, at most ROUGHING_SHARE of it
       else if (op.roughing === true && (c.kind === 'rectangle' || c.kind === 'circle'))

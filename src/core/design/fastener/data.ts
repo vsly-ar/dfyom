@@ -18,7 +18,7 @@ export type FastenerFit = (typeof FASTENER_FITS)[number]
 
 /** Columns a source backs. */
 export type FastenerColumn =
-  'pitch' | 'tapDrill' | 'clearance' | 'socketHead' | 'counterbore' | 'countersunkHead'
+  'pitch' | 'tapDrill' | 'clearance' | 'socketHead' | 'counterbore' | 'countersunkHead' | 'hexNut'
 
 export interface FastenerSource {
   /** Short key cited by rows (`ISO 273`). */
@@ -70,6 +70,11 @@ export const FASTENER_SOURCES: readonly FastenerSource[] = [
     ref: 'ISO 7046-1:2011, Cross recessed countersunk flat head screws (dk theoretical max, 90°; used below M3, which ISO 10642 does not cover)',
     columns: ['countersunkHead'],
   },
+  {
+    key: 'ISO 4032',
+    ref: 'ISO 4032:2012, Hexagon regular nuts (style 1): width across flats s and height m max (hex nut recess, DF180)',
+    columns: ['hexNut'],
+  },
 ]
 
 export interface FastenerRow {
@@ -94,12 +99,33 @@ export interface FastenerRow {
     readonly angle: number
     readonly source: 'ISO 10642' | 'ISO 7046-1'
   }
+  /**
+   * Hex nut, ISO 4032: width across flats s and height m max (mm), for the hex nut recess
+   * (DF180, docs/modes/hex-recess.md#parameters).
+   */
+  readonly hexNut: { readonly acrossFlats: number; readonly height: number }
   /** Source keys backing this row (`FASTENER_SOURCES`). */
   readonly sources: readonly string[]
 }
 
-const SOURCES_M3_UP = ['ISO 261', 'ISO 2306', 'ISO 273', 'ISO 4762', 'DIN 974-1', 'ISO 10642']
-const SOURCES_BELOW_M3 = ['ISO 261', 'ISO 2306', 'ISO 273', 'ISO 4762', 'DIN 974-1', 'ISO 7046-1']
+const SOURCES_M3_UP = [
+  'ISO 261',
+  'ISO 2306',
+  'ISO 273',
+  'ISO 4762',
+  'DIN 974-1',
+  'ISO 10642',
+  'ISO 4032',
+]
+const SOURCES_BELOW_M3 = [
+  'ISO 261',
+  'ISO 2306',
+  'ISO 273',
+  'ISO 4762',
+  'DIN 974-1',
+  'ISO 7046-1',
+  'ISO 4032',
+]
 
 type RowInput = [
   size: string,
@@ -110,6 +136,7 @@ type RowInput = [
   socketHead: [dk: number, k: number],
   counterbore: number,
   countersunkHead: number,
+  hexNut: [s: number, m: number],
 ]
 
 function row([
@@ -121,6 +148,7 @@ function row([
   [dk, k],
   cb,
   cs,
+  [nutS, nutM],
 ]: RowInput): FastenerRow {
   const below = nominal < 3
   return {
@@ -133,6 +161,7 @@ function row([
     socketHead: { diameter: dk, height: k },
     counterbore: { diameter: cb },
     countersunkHead: { diameter: cs, angle: 90, source: below ? 'ISO 7046-1' : 'ISO 10642' },
+    hexNut: { acrossFlats: nutS, height: nutM },
     sources: below ? SOURCES_BELOW_M3 : SOURCES_M3_UP,
   }
 }
@@ -140,20 +169,21 @@ function row([
 /**
  * ISO metric M1.6–M12 (Q29). Columns: size, d, P (ISO 261), tap drill (ISO 2306), ISO 273
  * close/normal/loose, ISO 4762 [dk max, k max], DIN 974-1 counterbore Ø, countersunk head dk
- * theoretical max (ISO 7046-1 below M3, ISO 10642 from M3).
+ * theoretical max (ISO 7046-1 below M3, ISO 10642 from M3), ISO 4032 hex nut [s, m max] (DF180,
+ * cross-checked with cnc-code's hex recess table, which adds its 0.2 mm clearance to s).
  */
 export const FASTENER_TABLE: readonly FastenerRow[] = (
   [
-    ['M1.6', 1.6, 0.35, 1.25, [1.7, 1.8, 2.0], [3.0, 1.6], 3.5, 3.6],
-    ['M2', 2, 0.4, 1.6, [2.2, 2.4, 2.6], [3.8, 2], 4.4, 4.4],
-    ['M2.5', 2.5, 0.45, 2.05, [2.7, 2.9, 3.1], [4.5, 2.5], 5.5, 5.5],
-    ['M3', 3, 0.5, 2.5, [3.2, 3.4, 3.6], [5.5, 3], 6.5, 6.72],
-    ['M4', 4, 0.7, 3.3, [4.3, 4.5, 4.8], [7.0, 4], 8, 8.96],
-    ['M5', 5, 0.8, 4.2, [5.3, 5.5, 5.8], [8.5, 5], 10, 11.2],
-    ['M6', 6, 1, 5.0, [6.4, 6.6, 7.0], [10.0, 6], 11, 13.44],
-    ['M8', 8, 1.25, 6.8, [8.4, 9.0, 10.0], [13.0, 8], 15, 17.92],
-    ['M10', 10, 1.5, 8.5, [10.5, 11.0, 12.0], [16.0, 10], 18, 22.4],
-    ['M12', 12, 1.75, 10.2, [13.0, 13.5, 14.5], [18.0, 12], 20, 26.88],
+    ['M1.6', 1.6, 0.35, 1.25, [1.7, 1.8, 2.0], [3.0, 1.6], 3.5, 3.6, [3.2, 1.3]],
+    ['M2', 2, 0.4, 1.6, [2.2, 2.4, 2.6], [3.8, 2], 4.4, 4.4, [4, 1.6]],
+    ['M2.5', 2.5, 0.45, 2.05, [2.7, 2.9, 3.1], [4.5, 2.5], 5.5, 5.5, [5, 2.0]],
+    ['M3', 3, 0.5, 2.5, [3.2, 3.4, 3.6], [5.5, 3], 6.5, 6.72, [5.5, 2.4]],
+    ['M4', 4, 0.7, 3.3, [4.3, 4.5, 4.8], [7.0, 4], 8, 8.96, [7, 3.2]],
+    ['M5', 5, 0.8, 4.2, [5.3, 5.5, 5.8], [8.5, 5], 10, 11.2, [8, 4.7]],
+    ['M6', 6, 1, 5.0, [6.4, 6.6, 7.0], [10.0, 6], 11, 13.44, [10, 5.2]],
+    ['M8', 8, 1.25, 6.8, [8.4, 9.0, 10.0], [13.0, 8], 15, 17.92, [13, 6.8]],
+    ['M10', 10, 1.5, 8.5, [10.5, 11.0, 12.0], [16.0, 10], 18, 22.4, [16, 8.4]],
+    ['M12', 12, 1.75, 10.2, [13.0, 13.5, 14.5], [18.0, 12], 20, 26.88, [18, 10.8]],
   ] satisfies RowInput[]
 ).map(row)
 
@@ -184,6 +214,7 @@ export function lintFastenerTable(rows: readonly FastenerRow[]): string[] {
     'socketHead',
     'counterbore',
     'countersunkHead',
+    'hexNut',
   ]
   const seen = new Set<string>()
   for (const r of rows) {
@@ -209,6 +240,9 @@ export function lintFastenerTable(rows: readonly FastenerRow[]): string[] {
     if (!(r.counterbore.diameter > loose)) out.push(`${at}: counterbore must exceed the clearance`)
     if (!(r.countersunkHead.diameter > loose))
       out.push(`${at}: countersink must exceed the clearance`)
+    // DF180: the nut's flats hold the bolt's clearance hole with room for a wall
+    if (!(r.hexNut.acrossFlats > loose))
+      out.push(`${at}: the nut's flats must exceed the clearance`)
   }
   const values = (r: FastenerRow): number[] => [
     r.nominal,
@@ -221,6 +255,8 @@ export function lintFastenerTable(rows: readonly FastenerRow[]): string[] {
     r.socketHead.height,
     r.counterbore.diameter,
     r.countersunkHead.diameter,
+    r.hexNut.acrossFlats,
+    r.hexNut.height,
   ]
   for (let i = 1; i < rows.length; i++) {
     const a = values(rows[i - 1]!)

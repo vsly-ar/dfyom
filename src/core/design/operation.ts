@@ -563,6 +563,10 @@ export const DEFAULTS = {
   recessDepth: { mm: '2 mm', inch: '0.08"' },
   // stepped countersink terrace height (design-v0.4.md#stepped-countersink-f7-d41)
   csStepdown: { mm: '1 mm', inch: '1/32"' },
+  // hex nut recess (hex-recess.md#parameters): the nut's s + this clearance across flats; the
+  // corner radius a 1/16" end mill fits
+  nutClearance: { mm: '0.2 mm', inch: '0.008"' },
+  hexCornerRadius: { mm: '0.8 mm', inch: '1/32"' },
   // chamfer operation (design-v0.4.md#chamfer-operation-v04-circular-edges): width (D45)
   chamferAngle: { mm: '90°', inch: '90°' },
   chamferWidth: { mm: '0.5 mm', inch: '1/64"' },

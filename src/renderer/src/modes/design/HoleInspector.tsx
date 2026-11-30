@@ -88,13 +88,22 @@ const m = designMessages
 const t = m.inspector
 const h = m.features.hole
 
-const TYPES: readonly HoleType[] = ['simple', 'counterbore', 'countersink', 'recessedCountersink']
+const TYPES: readonly HoleType[] = [
+  'simple',
+  'counterbore',
+  'countersink',
+  'recessedCountersink',
+  'hexRecess',
+]
 const TYPE_ICON = {
   simple: 'hole-simple',
   counterbore: 'hole-counterbore',
   countersink: 'hole-countersink',
   recessedCountersink: 'hole-recessed-countersink',
+  hexRecess: 'hole-hex-recess',
 } as const
+/** The size fields entered as angles. */
+const ANGLE_FIELDS: ReadonlySet<HoleSizeField> = new Set(['csAngle', 'hexRotation'])
 
 /** A size field's label; a recessed countersink's cb* fields are its recess (H1). */
 const fieldLabel = (field: HoleSizeField, type: HoleType): string =>
@@ -113,6 +122,10 @@ const FIELD_LABEL: Record<HoleSizeField, string> = {
   csAngle: h.csAngle,
   csStepdown: h.csStepdown,
   headSink: h.headSink,
+  hexAcrossFlats: h.hexAcrossFlats,
+  hexDepth: h.hexDepth,
+  hexRotation: h.hexRotation,
+  hexCornerRadius: h.hexCornerRadius,
 }
 /** Adjust steps per size field (inspector-layout.md § Step assignment per field). */
 const FIELD_STEP: Record<HoleSizeField, StepKind> = {
@@ -124,6 +137,10 @@ const FIELD_STEP: Record<HoleSizeField, StepKind> = {
   csAngle: 'angle',
   csStepdown: 'stepdown',
   headSink: 'depth',
+  hexAcrossFlats: 'small',
+  hexDepth: 'depth',
+  hexRotation: 'rotation',
+  hexCornerRadius: 'small',
 }
 const FIELD_ICON: Record<HoleSizeField, FieldIconName> = {
   diameter: 'diameter',
@@ -134,6 +151,10 @@ const FIELD_ICON: Record<HoleSizeField, FieldIconName> = {
   csAngle: 'chamfer',
   csStepdown: 'stepdown',
   headSink: 'headSink',
+  hexAcrossFlats: 'counterboreDiameter',
+  hexDepth: 'counterboreDepth',
+  hexRotation: 'rotation',
+  hexCornerRadius: 'corner',
 }
 
 /** `design.fastener.list` once per window (static table). */
@@ -218,6 +239,7 @@ export function HoleInspector({
     ...(hole.slot !== undefined ? ['slotLength', 'rotation'] : []),
     ...(hole.type === 'countersink' ? ['csMethod'] : []),
     ...(hole.type === 'countersink' && hole.csMethod === 'stepped' ? ['csStepdown'] : []),
+    ...(hole.type === 'hexRecess' ? ['hexRoughing'] : []),
   ])
   const unplaced = findings.filter((w) => {
     const f = fieldOf(w)
@@ -334,7 +356,7 @@ export function HoleInspector({
 
   const sizeField = (field: HoleSizeField) => {
     const dto = hole.sizes[field]
-    const angle = field === 'csAngle'
+    const angle = ANGLE_FIELDS.has(field)
     return (
       <div key={field} className={styles['holeField']} {...track(field)}>
         <QuantityInput
@@ -359,6 +381,7 @@ export function HoleInspector({
           stepKey={`hole.${field}`}
           onCancelGesture={cancelGesture}
           illustration={<FieldIcon name={FIELD_ICON[field]} />}
+          {...(field === 'hexCornerRadius' ? { info: h.hexCornerRadiusInfo } : {})}
           messages={messagesAt(field)}
           references={references}
           {...(resolver ? { resolver } : {})}
@@ -510,6 +533,26 @@ export function HoleInspector({
             onValueChange={(csMethod) =>
               csMethod !== hole.csMethod && void update({ csMethod }, 'csMethod')
             }
+          />
+        </Field>
+      </div>
+    ) : null
+
+  // ── hex recess main tool pass (DF180) ──
+  const hexRoughingField =
+    hole.type === 'hexRecess' ? (
+      <div {...track('hexRoughing')}>
+        <Field
+          label={h.hexRoughing}
+          kind="toggle"
+          info={h.hexRoughingInfo}
+          messages={messagesAt('hexRoughing')}
+        >
+          <Switch
+            label={h.hexRoughing}
+            hideLabel
+            checked={hole.hexRoughing !== false}
+            onCheckedChange={(on) => void update({ hexRoughing: on }, 'hexRoughing')}
           />
         </Field>
       </div>
@@ -673,6 +716,7 @@ export function HoleInspector({
           </div>
           {sizeFields(hole).slice(1).map(sizeField)}
           {methodField}
+          {hexRoughingField}
         </InspectorGroup>
 
         {owned.length > 0 ? (
@@ -691,6 +735,13 @@ export function HoleInspector({
                         : (op.featureRole ?? op.kind),
                   )}
                 />
+                {hole.type === 'hexRecess' &&
+                op.featureRole === 'hex' &&
+                hole.hexRoughing !== false ? (
+                  <p className={styles['muted']} data-hex-corner-note>
+                    {h.hexCornerNote}
+                  </p>
+                ) : null}
                 {toolNote !== undefined && op.featureRole === 'countersink' ? (
                   <p className={styles['muted']} data-shared-tool={toolNote}>
                     {h.sharedTool[toolNote]}
