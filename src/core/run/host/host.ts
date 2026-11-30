@@ -1588,7 +1588,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    */
   function areaOf(c: Connection): Bounds | undefined {
     if (!c.homed || c.workArea === undefined || c.envelope === undefined) return undefined
-    return workAreaBounds(c.envelope.travel, c.workArea)
+    return workAreaBounds(c.envelope.travel, c.workArea, c.envelope.homingMask)
   }
 
   /**

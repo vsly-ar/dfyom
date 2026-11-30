@@ -50,19 +50,32 @@ export function travelBounds(travel: V3): Bounds {
   return { min: [-travel[0], -travel[1], -travel[2]], max: [0, 0, 0] }
 }
 
+/** The side of axis `i` at its homing switch (DF171): `max` homing to +, `min` homing to −. */
+export function switchSide(homingMask: number, i: number): 'min' | 'max' {
+  return homesNegative(homingMask, i) ? 'min' : 'max'
+}
+
 /**
  * The inner bound: per axis the travel, each marked side moved in by the margin (a mark is the
  * last safe point, so the area minus the margin is where moves may end). Never wider than the
  * travel. A margin wider than half a marked span leaves min > max: every move on that axis is
  * outside (the Explore panel says so).
+ *
+ * Hardening DF171: the side at the homing switch (`switchSide`, from `$23`) is the travel's end,
+ * as GRBL's soft limits have it (machine 0 on an axis homing to +, −travel on one homing to −),
+ * whatever is marked there: `$H` reaches it, and the homed position and a work zero set there must
+ * stay reachable whatever pull-off the firmware reports. A mark on that side is kept, unused.
  */
-export function workAreaBounds(travel: V3, setting: WorkAreaSetting): Bounds {
+export function workAreaBounds(travel: V3, setting: WorkAreaSetting, homingMask: number): Bounds {
   const min = [-travel[0], -travel[1], -travel[2]]
   const max = [0, 0, 0]
   WORK_AREA_AXES.forEach((a, i) => {
     const m = setting.marks[a]
-    if (m?.min !== undefined) min[i] = Math.max(min[i]!, m.min + setting.margin)
-    if (m?.max !== undefined) max[i] = Math.min(max[i]!, m.max - setting.margin)
+    const atSwitch = switchSide(homingMask, i)
+    if (m?.min !== undefined && atSwitch !== 'min')
+      min[i] = Math.max(min[i]!, m.min + setting.margin)
+    if (m?.max !== undefined && atSwitch !== 'max')
+      max[i] = Math.min(max[i]!, m.max - setting.margin)
   })
   return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] }
 }
@@ -143,10 +156,10 @@ export function boundsSize(b: Bounds): V3 {
 /**
  * The usable size per axis of a plan's machine copy (mm): the travel, less each marked side and
  * its margin, as Plan's fit check reads it (sizes only: where the work zero sits is unknown).
- * Marks are MPos `[−travel, 0]`, so the size does not depend on the homing corner.
+ * A mark on the homing switch's side counts for nothing (DF171).
  */
-export function workAreaSize(travel: V3, setting: WorkAreaSetting): V3 {
-  return boundsSize(workAreaBounds(travel, setting))
+export function workAreaSize(travel: V3, setting: WorkAreaSetting, homingMask: number): V3 {
+  return boundsSize(workAreaBounds(travel, setting, homingMask))
 }
 
 /** A `$13n` line to copy for one axis (Q219: DFYOM never writes it). */

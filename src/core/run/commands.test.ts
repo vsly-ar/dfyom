@@ -645,10 +645,11 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(set.revision).toBe(revision + 1)
     const found = t.s.library.lookup('machine', id)
     const saved = found.state === 'found' ? (found.item.values as Machine) : undefined
-    expect(saved?.usableTravel('x')).toBeCloseTo(684, 6)
+    // DF171: X homes to +, the X max mark is the switch's side and counts for nothing
+    expect(saved?.usableTravel('x')).toBeCloseTo(697, 6)
     expect(await waitFor(() => t.status().envelope?.workArea !== undefined)).toBe(true)
     expect(t.status().envelope?.workArea?.min[0]).toBeCloseTo(-697, 6)
-    expect(t.status().envelope?.workArea?.max[0]).toBeCloseTo(-13, 6)
+    expect(t.status().envelope?.workArea?.max[0]).toBe(0)
     // a stale revision is a conflict; crossed marks are the model's invariant
     expectErrCode(
       await t.run('run.workArea.set', { machineId: id, revision, marks: null }, ui),
@@ -668,7 +669,7 @@ describe('run commands', { timeout: 60_000 }, () => {
       await t.run('run.connection.open', { target: 'virtual', machineId: id, timeScale: 'max' }),
     )
     expectOk(await t.run('run.machine.home', {}))
-    expect(await waitFor(() => t.status().envelope?.workArea?.max[0] === -13)).toBe(true)
+    expect(await waitFor(() => t.status().envelope?.workArea?.min[0] === -697)).toBe(true)
     // cleared: gone from the library and the connection
     expectOk(
       await t.run('run.workArea.set', { machineId: id, revision: set.revision, marks: null }, ui),

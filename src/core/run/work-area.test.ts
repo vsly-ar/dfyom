@@ -15,23 +15,58 @@ import {
 } from './work-area'
 
 const TRAVEL = [800, 600, 100] as const
+/** `$23`: every axis homes to + (the switch sides are the maxes). */
+const PLUS = 0
+/** `$23` bit 0: X homes to − (its switch side is min, its far side max). */
+const X_MINUS = 1
 
 describe('work area (RV7)', () => {
-  it('moves each marked side in by the margin, unmarked sides stay at the travel', () => {
+  it('moves each marked far side in by the margin, unmarked sides stay at the travel', () => {
     const marks: WorkAreaMarks = { x: { min: -790, max: -5 }, z: { min: -90 } }
-    expect(workAreaBounds(TRAVEL, { marks, margin: 2 })).toEqual({
+    // homing to +: X max is the switch's side (DF171), X min and Z min move in
+    expect(workAreaBounds(TRAVEL, { marks, margin: 2 }, PLUS)).toEqual({
       min: [-788, -600, -88],
+      max: [0, 0, 0],
+    })
+    // X homing to −: X min is the switch's side, X max moves in
+    expect(workAreaBounds(TRAVEL, { marks, margin: 2 }, X_MINUS)).toEqual({
+      min: [-800, -600, -88],
       max: [-7, 0, 0],
     })
     // never wider than the travel, whatever the mark
-    expect(workAreaBounds(TRAVEL, { marks: { y: { min: -700 } }, margin: 0 }).min[1]).toBe(-600)
-    expect(workAreaSize(TRAVEL, { marks, margin: 2 })).toEqual([781, 600, 88])
-    // a margin wider than half the span: nothing left on that axis
-    expect(workAreaSize(TRAVEL, { marks: { x: { min: -10, max: -6 } }, margin: 3 })[0]).toBe(0)
+    expect(workAreaBounds(TRAVEL, { marks: { y: { min: -700 } }, margin: 0 }, PLUS).min[1]).toBe(
+      -600,
+    )
+    expect(workAreaSize(TRAVEL, { marks, margin: 2 }, PLUS)).toEqual([788, 600, 88])
+    expect(workAreaSize(TRAVEL, { marks, margin: 2 }, X_MINUS)).toEqual([793, 600, 88])
+    // a margin past the far mark's distance to the switch: nothing left on that axis
+    expect(workAreaSize(TRAVEL, { marks: { x: { min: -1 } }, margin: 3 }, PLUS)[0]).toBe(0)
+  })
+
+  it('DF171: the switch side is the travel end whatever is marked there; machine 0 is reachable', () => {
+    // the developer's machine: travel 303.3, X marked −303.301 … −0.065 at the switch, margin 1
+    const travel = [303.3, 200, 80] as const
+    const setting = { marks: { x: { min: -303.301, max: -0.065 } }, margin: 1 }
+    const workArea = workAreaBounds(travel, setting, PLUS)
+    expect(workArea.min[0]).toBeCloseTo(-302.301, 9)
+    expect(workArea.max).toEqual([0, 0, 0])
+    const limits = { travel, workArea }
+    // Go to work zero X0 (machine 0) from −1.159, Z at the work zero −60.205
+    expect(limitViolation(limits, [0, 0, -60.205], [-1.159, 0, 0])).toBeUndefined()
+    // a 0.1 mm +X jog from −1.159
+    expect(limitViolation(limits, [-1.059, 0, 0], [-1.159, 0, 0])).toBeUndefined()
+    // the homed position (machine 0 on this firmware, −pull-off on stock GRBL) is inside
+    expect(limitViolation(limits, [0, 0, 0])).toBeUndefined()
+    expect(limitViolation(limits, [-3, 0, -3])).toBeUndefined()
+    // the far side still holds
+    expect(limitViolation(limits, [-302.5, 0, 0])).toMatchObject({ min: -302.301, workArea: true })
+    // homing to − mirrors it: the switch side is −travel
+    const mirrored = workAreaBounds(travel, { marks: { x: { min: -303.2 } }, margin: 1 }, X_MINUS)
+    expect(mirrored.min[0]).toBe(-303.3)
   })
 
   it('checks the travel strictly and the area only for moves that go further out', () => {
-    const workArea = workAreaBounds(TRAVEL, { marks: { x: { max: -12 } }, margin: 2 })
+    const workArea = workAreaBounds(TRAVEL, { marks: { x: { max: -12 } }, margin: 2 }, X_MINUS)
     const limits = { travel: TRAVEL, workArea }
     expect(limitBounds({ travel: TRAVEL })).toEqual({ min: [-800, -600, -100], max: [0, 0, 0] })
     expect(limitBounds(limits)).toBe(workArea)
@@ -48,13 +83,13 @@ describe('work area (RV7)', () => {
       max: -14,
       workArea: true,
     })
-    // homed at −2 (outside): moving inward is allowed, further out is not
+    // starting at −2 (outside): moving inward is allowed, further out is not
     expect(limitViolation(limits, [-10, 0, 0], [-2, 0, 0])).toBeUndefined()
     expect(limitViolation(limits, [-1, 0, 0], [-2, 0, 0])).toMatchObject({ workArea: true })
     // out by as much on the other side is refused too
     const both = {
       travel: TRAVEL,
-      workArea: workAreaBounds(TRAVEL, { marks: { x: { min: -700, max: -12 } }, margin: 2 }),
+      workArea: { min: [-698, -600, -100], max: [-14, 0, 0] } as const,
     }
     expect(limitViolation(both, [-12, 0, 0], [-700, 0, 0])).toMatchObject({ max: -14 })
     // the travel still wins over a start outside it
@@ -62,7 +97,8 @@ describe('work area (RV7)', () => {
   })
 
   it('chains the start through the steps of a Go to', () => {
-    const workArea = workAreaBounds(TRAVEL, { marks: { z: { max: -10 } }, margin: 2 })
+    // `$23` bit 2 (Z homes down): Z max is the far side
+    const workArea = workAreaBounds(TRAVEL, { marks: { z: { max: -10 } }, margin: 2 }, 4)
     const limits = { travel: TRAVEL, pullOff: 2, workArea }
     // up to −12 then across: fine; up to −5 (above the area) from −50: refused at step 0
     expect(
