@@ -89,6 +89,39 @@ export async function importAssetFile(
 }
 
 /**
+ * Writes `bytes` to `<work>/assets/<sha256>.<format>` (temp file, fsync, rename), as
+ * `importAssetFile` does for a copied file: the same content is stored once.
+ */
+export async function storeAssetBytes(
+  fs: PersistFs,
+  work: string,
+  bytes: Uint8Array,
+  format: AssetFormat,
+): AsyncAppResult<AssetRef> {
+  const dir = join(work, ASSET_DIR)
+  const tmp = join(dir, `import-${randomBytes(4).toString('hex')}.tmp`)
+  const r = await tryAsync(
+    async () => {
+      await fs.mkdir(dir)
+      await fs.writeFile(tmp, bytes)
+      await fs.fsync(tmp)
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      const path = assetPathOf(sha256, format)
+      await renameWithRetry(fs, tmp, join(work, path))
+      await fs.fsyncDir(dir)
+      return { path, sha256, size: bytes.length }
+    },
+    'persist.io',
+    'writing an asset into the project failed',
+  )
+  if (r.isErr()) {
+    await fs.unlink(tmp).catch(() => undefined)
+    return r.mapErr((e) => e.withContext('assets.store', { format }))
+  }
+  return r
+}
+
+/**
  * Deletes every file in `<work>/assets/` whose path is not in `keep` (unreferenced assets,
  * leftover import temp files). Best effort: failures are logged, never returned.
  */

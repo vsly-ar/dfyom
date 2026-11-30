@@ -476,6 +476,22 @@ describe('assets and references', () => {
     expect(await assetsIn()).toEqual([a.path.slice('assets/'.length)]) // no temp file left
   })
 
+  it('imports a STEP as .step and stores derived bytes as an asset (v0.6 IM6)', async () => {
+    await projectFile()
+    const p = opened(expectOk(await storage().open(file())))
+    const step = expectOk(
+      await p.session.importAsset(await stl('part.step', 'ISO-10303-21;'), { format: 'step' }),
+    )
+    expect(step.path).toMatch(/^assets\/[0-9a-f]{64}\.step$/)
+    const bytes = new TextEncoder().encode('solid derived')
+    const mesh = expectOk(await p.session.storeAsset(bytes, 'stl'))
+    expect(mesh).toEqual({ path: `assets/${sha256(bytes)}.stl`, sha256: sha256(bytes), size: 13 })
+    expect(expectOk(await p.session.storeAsset(bytes, 'stl'))).toEqual(mesh)
+    expect((await assetsIn()).sort()).toEqual(
+      [step.path, mesh.path].map((x) => x.slice('assets/'.length)).sort(),
+    )
+  })
+
   it('save stores referenced assets; reopen unpacks them with the record', async () => {
     await projectFile()
     const s = storage()

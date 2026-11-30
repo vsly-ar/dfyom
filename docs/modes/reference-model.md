@@ -20,14 +20,14 @@ A reference model **never** changes the part, the toolpaths or any check. It is 
 
 ## Scope (v0.2)
 
-| In v0.2                                                                                            | Later                                                                       |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| STL import (binary and ASCII), from the UI, MCP and CLI                                            | STEP import (drafted in [import.md](import.md#step-import), v0.6)           |
-| Stored with the project as an asset (works on another machine)                                     | Linking to an external file that updates                                    |
-| Placement: position, rotation (90° steps and free angles), uniform scale, source unit guess        | Non-uniform scale, mirroring                                                |
-| Fit to stock: 9-point anchor in XY plus top / centre / bottom in Z; optionally scaled to fit (DF5) | Drop onto a picked reference face (align a reference plane to a stock face) |
-| Ghost display in Design (translucent, never pickable as a face target); visibility toggle          | Ghost in Plan and Run; section view at a level                              |
-| Warnings when the placed reference sticks out of the stock                                         | Measure and snap, assisted recreation and deviation view                    |
+| In v0.2                                                                                            | Later                                                                                          |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| STL import (binary and ASCII), from the UI, MCP and CLI                                            | STEP import ([import.md](import.md#step-import), v0.6: a reference per body, meshed at import) |
+| Stored with the project as an asset (works on another machine)                                     | Linking to an external file that updates                                                       |
+| Placement: position, rotation (90° steps and free angles), uniform scale, source unit guess        | Non-uniform scale, mirroring                                                                   |
+| Fit to stock: 9-point anchor in XY plus top / centre / bottom in Z; optionally scaled to fit (DF5) | Drop onto a picked reference face (align a reference plane to a stock face)                    |
+| Ghost display in Design (translucent, never pickable as a face target); visibility toggle          | Ghost in Plan and Run; section view at a level                                                 |
+| Warnings when the placed reference sticks out of the stock                                         | Measure and snap, assisted recreation and deviation view                                       |
 
 ## Data model
 
@@ -41,6 +41,7 @@ Reference {
   scale                          // uniform factor on top of sourceUnit, default 1 (a scalar quantity)
   rotation: { x, y, z }          // angle quantities, applied in the order x, then y, then z, about the part axes
   position: { x, y, z }          // length quantities: where the reference's bounding-box min corner lands, after rotation and scale
+  step?: { path, sha256, body, index }   // v0.6: the STEP asset and body this mesh was made from (import.md § Conversion)
 }
 ```
 
@@ -67,7 +68,7 @@ All are `document` commands (undoable, one gesture = one command; names per [com
 - **One update command for every placement edit (task R2):** the 90° buttons and "Fit to stock" are `update` with `turn` or `fit` (titles "Rotate reference", "Fit reference to stock"), not separate `rotate90` / `fit` commands as first sketched: the same behaviour with two fewer agent tools, which keeps `tools/list` within its [budget](../architecture/llm-api.md#implementation-task-310). Order inside one call: the fields, then `turn`, then `fit` (so "scale ×3 and fit" is one step); `fit` together with `position` is refused (rule `fitWithPosition`), `fit.scaleTo` together with `scale` too (rule `fitWithScale`).
 - Field values are quantities as entered; `position` may use formulas on stock faces (`stock.top.z - 10`), never on operation results (a reference is placed on the stock). Scale must be > 0 (`model.invariant`, rule `positive`); tolerances are dropped.
 - Errors: a relative path (rule `absolutePath`), a path that is not a readable file (`unreadableFile`), or an unparsable file is `input.malformed` (the issue names the byte offset or line); a mesh over the limits ([§ Performance](#performance)) is refused with the same code, rule `tooLarge` and the limit in its params. Nothing is recorded then. Error handling per [error-handling](../conventions/error-handling/README.md).
-- Warnings (never errors; `{ code, severity, message, referenceId, params }`, values in mm): `reference.exceedsStock` (placed bounds outside the stock, with the overhang per axis, both sides added; every command and the list), `reference.unitGuessed` (after an import without `sourceUnit`, with the reason), `reference.openMesh` (the STL is not closed; display only, so `info`), `reference.manyTriangles` (over the warn limit; import only), `reference.featureBelowTool` (`info`, an update that changes the size puts a hole diameter below the library's smallest drill or end mill; [reference-tools.md § 4](reference-tools.md#4-scale-and-fit)).
+- Warnings (never errors; `{ code, severity, message, referenceId, params }`, values in mm): `reference.exceedsStock` (placed bounds outside the stock, with the overhang per axis, both sides added; every command and the list), `reference.unitGuessed` (after an import without `sourceUnit`, with the reason), `reference.openMesh` (the STL is not closed; display only, so `info`), `reference.manyTriangles` (over the warn limit; import only), `reference.featureBelowTool` (`info`, an update that changes the size puts a hole diameter below the library's smallest drill or end mill; [reference-tools.md § 4](reference-tools.md#4-scale-and-fit)), `reference.noFlatFace` (`info`, a STEP body imported with "lay flat" has no flat face, [import.md](import.md#bodies-parts-and-orientation)).
 
 ### Fit to stock
 

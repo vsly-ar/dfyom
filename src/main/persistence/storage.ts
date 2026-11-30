@@ -10,6 +10,7 @@ import {
   ASSET_DIR,
   historyAssets,
   referencedAssets,
+  type AssetFormat,
   type AssetRef,
 } from '../../core/project/assets'
 import type { ProjectDoc } from '../../core/project/document'
@@ -29,7 +30,7 @@ import { AppError } from '../../shared/errors/app-error'
 import type { Logger } from '../../shared/logging'
 import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
 import { loadArchive, readArchive, type ArchiveAsset, type LoadedArchive } from './archive'
-import { assetFileIn, importAssetFile, removeUnreferencedAssets } from './assets'
+import { assetFileIn, importAssetFile, removeUnreferencedAssets, storeAssetBytes } from './assets'
 import { canonicalPath, nodeFs, samePath, type PersistFs } from './fs'
 import {
   acquireLock,
@@ -455,13 +456,28 @@ class MainSession implements ProjectSession {
     return this.wf.flush()
   }
 
-  importAsset(source: string, opts: { readonly maxBytes?: number } = {}): AsyncAppResult<AssetRef> {
+  importAsset(
+    source: string,
+    opts: { readonly maxBytes?: number; readonly format?: AssetFormat } = {},
+  ): AsyncAppResult<AssetRef> {
     const { fs, log } = this.storage.deps
     return importAssetFile(fs, this.paths.work, source, opts).then((r) => {
       if (r.isOk())
         log.info(
           { project: this.projectId, asset: r.unwrap().path, size: r.unwrap().size },
           'asset imported',
+        )
+      return r
+    })
+  }
+
+  storeAsset(bytes: Uint8Array, format: AssetFormat): AsyncAppResult<AssetRef> {
+    const { fs, log } = this.storage.deps
+    return storeAssetBytes(fs, this.paths.work, bytes, format).then((r) => {
+      if (r.isOk())
+        log.info(
+          { project: this.projectId, asset: r.unwrap().path, size: r.unwrap().size },
+          'asset stored',
         )
       return r
     })

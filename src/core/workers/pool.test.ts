@@ -151,6 +151,28 @@ describe('worker pool', () => {
     })
   })
 
+  it('the import lane gets the converter bytes, no 2D module, and its worker ends when idle (ADR 0022)', async () => {
+    const occt = new ArrayBuffer(4)
+    const s = setup({ importWasm: () => occt })
+    const imp = task('test.import', 'import')
+    const a = s.start(imp, 1)
+    const b = s.start(imp, 2)
+    const w = s.workers[0]!
+    expect(w.posted[0]).toMatchObject({ type: 'init', lane: 'import', wasm: occt })
+    expect(w.posted[0]).not.toHaveProperty('region2dWasm')
+    s.ready(w)
+    s.reply(w, Ok(1))
+    expect(w.terminated).toBe(false) // the queue still holds b
+    s.reply(w, Ok(2))
+    expect(expectOk(await a.promise)).toBe(1)
+    expect(expectOk(await b.promise)).toBe(2)
+    expect(w.terminated).toBe(true)
+    // the next import spawns a fresh worker; the terminated one's exit is not a crash
+    w.events.exit(1)
+    s.start(imp, 3)
+    expect(s.workers).toHaveLength(2)
+  })
+
   it('queues FIFO per lane; the geometry lane never waits behind the toolpath lane', async () => {
     const s = setup()
     const a = s.start(tp, 1)

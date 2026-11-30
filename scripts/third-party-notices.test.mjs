@@ -77,6 +77,12 @@ describe('licence check', () => {
       expect(licenceAllowed(bad), String(bad)).toBe(false)
   })
 
+  it('reads a bare deprecated (L)GPL id as -only (ADR 0022: occt-import-js says LGPL-2.1)', () => {
+    expect(licenceAllowed('LGPL-2.1')).toBe(true)
+    expect(licenceAllowed('LGPL-2.1-only WITH OCCT-exception-1.0')).toBe(true)
+    expect(licenceAllowed('GPL-2.0')).toBe(false)
+  })
+
   it('an OR needs one allowed side', () => {
     expect(licenceAllowed('(GPL-2.0-only OR MIT)')).toBe(true)
   })

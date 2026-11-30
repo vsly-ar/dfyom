@@ -17,9 +17,11 @@ import {
   type AnyCommand,
   type AnyQueryDef,
 } from '../commands/define'
-import type { CommandContext, JobContext } from '../commands/context'
+import type { CommandContext, JobContext, QueryContext } from '../commands/context'
 import { quantityFromSource } from '../expression/quantity'
 import { NAME_MAX } from '../library/item'
+import { valuesFromDTO, type ItemValuesDTO } from '../library/library-item'
+import { ownSnapshot } from '../library/snapshot'
 import type { AssetRef } from '../project/assets'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import type { QuantityDTO } from '../quantity/quantity.dto'
@@ -73,6 +75,7 @@ import {
   fittedSection,
   referenceCompareOf,
   referenceHeightmapsOf,
+  type ReferenceView,
 } from './reference-find'
 import {
   comparePlanMaps,
@@ -96,7 +99,17 @@ import {
   type WasteLoops,
 } from './reference-compare'
 import type { FittedLoop } from './reference-section'
-import { DIRECTIONS, STOCK_FACE } from '../geometry/face'
+import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
+import { recogniseOperations } from './reference-operations'
+import {
+  orient,
+  ORIENTATIONS,
+  Z_TURNS,
+  type Degrees,
+  type Orientation,
+  type ZTurn,
+} from './reference-orient'
+import { DIRECTIONS, faceFrame, faceToFace, oppositeDirection, STOCK_FACE } from '../geometry/face'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
 import { flattenRegion } from '../geometry/prism'
@@ -392,37 +405,159 @@ function baseName(path: string): string {
 // ── commands ──────────────────────────────────────────────────────────────────────────────
 
 interface Imported {
+  readonly kind: 'stl'
   readonly asset: AssetRef
   readonly mesh: StlSummary
+}
+
+const BodySchema = z.object({
+  name: z.string(),
+  triangles: z.number().int(),
+  size: z.tuple([z.number(), z.number(), z.number()]).describe('mm, as in the file'),
+  referenceId: ReferenceIdSchema.optional().describe('When imported'),
+})
+
+/** What one new record needs besides the part. */
+interface NewReference {
+  readonly name: string
+  readonly asset: ReferenceDTO['asset']
+  readonly step?: ReferenceDTO['step']
+  readonly sourceUnit: 'mm' | 'inch'
+  /** deg, x then y then z (default none). */
+  readonly rotation?: Degrees
+}
+
+/**
+ * Writes one reference record, fitted (`fit`, default centre + top), and returns its id, placed
+ * fields and the warnings every import gives (`exceedsStock`).
+ */
+function addReference(
+  draft: Draft<ProjectDoc>,
+  partId: string,
+  l: LoadedPart,
+  r: NewReference,
+  fit: FitInput,
+  ctx: CommandContext,
+  where: string,
+): AppResult<{
+  id: string
+  fields: ReturnType<typeof placedFields>
+  warnings: ReferenceWarning[]
+}> {
+  const id = ctx.ids.next('reference')
+  const turn = r.rotation ?? { x: 0, y: 0, z: 0 }
+  const angles = collect([
+    literal(`${turn.x}°`, 'angle', l.units),
+    literal(`${turn.y}°`, 'angle', l.units),
+    literal(`${turn.z}°`, 'angle', l.units),
+  ])
+  const scale = literal('1', 'scalar', l.units)
+  if (angles.isErr()) return Err(angles.unwrapErr().withContext(where))
+  if (scale.isErr()) return scale
+  const [ax, ay, az] = angles.unwrap()
+  const base: Omit<ReferenceDTO, 'position'> = {
+    id,
+    partId,
+    name: r.name,
+    asset: r.asset,
+    ...(r.step === undefined ? {} : { step: r.step }),
+    sourceUnit: r.sourceUnit,
+    scale: scale.unwrap() as ReferenceDTO['scale'],
+    rotation: { x: ax, y: ay, z: az } as ReferenceDTO['rotation'],
+  }
+  const p = {
+    sourceUnit: r.sourceUnit,
+    scale: 1,
+    rotation: turn,
+    position: { x: 0, y: 0, z: 0 },
+  }
+  const f = fitted(base as ReferenceDTO, p, l, fit, where)
+  if (f.isErr()) return f
+  const { scale: fittedScale, position, placement } = f.unwrap()
+  const ref: ReferenceDTO = {
+    ...base,
+    ...(fittedScale === undefined ? {} : { scale: fittedScale }),
+    position,
+  }
+  draft.references[id] = ref
+  const fields = placedFields(ref, placement, l)
+  const over = exceedsStock(id, fields.placed, stockSize(l))
+  return Ok({ id, fields, warnings: over === undefined ? [] : [over] })
 }
 
 const referenceImport = defineCommand({
   kind: 'document',
   name: 'design.reference.import',
-  summary: "Import an STL as a part's reference model, fitted to the stock (default centre + top).",
+  summary:
+    "Import an STL or STEP as a part's reference model, fitted to the stock (default centre + top); a STEP gives one reference per body.",
   title: () => 'Import reference',
   machine: false,
   args: z.object({
     partId: PartIdSchema,
-    path: z.string().max(4096).describe('Absolute local path'),
+    path: z.string().max(4096).describe('Absolute local path (.stl, .step, .stp)'),
     name: z.string().min(1).max(NAME_MAX).optional(),
-    sourceUnit: SourceUnitSchema.optional(),
+    sourceUnit: SourceUnitSchema.optional().describe('STL only'),
     fit: FitArg.optional(),
+    bodies: z
+      .array(z.string().min(1).max(NAME_MAX))
+      .min(1)
+      .max(64)
+      .optional()
+      .describe('STEP: body names to import (default all)'),
+    orientation: z
+      .enum(ORIENTATIONS)
+      .optional()
+      .describe(
+        'STEP: file (default), layFlat (largest flat face down) or the body axis turned up',
+      ),
+    turnZ: z
+      .union(
+        Z_TURNS.map((t) => z.literal(t)) as [
+          z.ZodLiteral<0>,
+          z.ZodLiteral<90>,
+          z.ZodLiteral<180>,
+          z.ZodLiteral<270>,
+        ],
+      )
+      .optional()
+      .describe('STEP: deg about Z after the orientation (layFlat default: X the longer side)'),
+    asParts: z
+      .boolean()
+      .optional()
+      .describe(
+        "STEP: a new part per body, own stock = bounds + margin (fit.margin, 5 mm), this part's material",
+      ),
+    thickness: Src.optional().describe(
+      'STEP asParts: the stock thickness (default the body height)',
+    ),
   }),
   result: z.object({
     referenceId: ReferenceIdSchema,
+    referenceIds: z.array(ReferenceIdSchema).optional().describe('STEP: one per imported body'),
+    partIds: z.array(PartIdSchema).optional().describe('STEP asParts: the new parts, per body'),
     sourceUnit: SourceUnitSchema,
-    guess: z.object({ unit: SourceUnitSchema, reason: z.string() }),
+    guess: z.object({ unit: SourceUnitSchema, reason: z.string() }).optional(),
+    bodies: z.array(BodySchema).optional().describe("STEP: the file's bodies"),
+    fileUnit: z.string().optional().describe('STEP: the unit the file declares (read as mm)'),
     ...PlacedFields,
     warnings: Warnings,
   }),
-  async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Imported>> {
+  async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Imported | PreparedStep>> {
     const where = 'design.reference.import'
     const loaded = loadPart(doc, args.partId, where)
     if (loaded.isErr()) return loaded
     if (!ABSOLUTE_PATH.test(args.path))
       return fail('input.malformed', `${args.path}: not an absolute path`, {
         issues: [{ path: ['path'], rule: 'absolutePath', message: 'must be an absolute path' }],
+        where,
+      })
+    if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
+    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts', 'thickness'] as const).find(
+      (k) => args[k] !== undefined,
+    )
+    if (stepOnly !== undefined)
+      return fail('input.malformed', `${stepOnly}: only for a STEP file`, {
+        issues: [{ path: [stepOnly], rule: 'stepOnly', message: 'only for a STEP file' }],
         where,
       })
     const session = ctx.services.project
@@ -439,55 +574,38 @@ const referenceImport = defineCommand({
       { signal: new AbortController().signal, progress: () => undefined },
     )
     if (mesh.isErr()) return Err(mesh.unwrapErr().withContext(where, { path: args.path }))
-    return Ok({ asset, mesh: mesh.unwrap() })
+    return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap() })
   },
-  run(draft, args, ctx, prepared: Imported) {
+  run(draft, args, ctx, prepared: Imported | PreparedStep) {
     const where = 'design.reference.import'
     const loaded = loadPart(draft as ProjectDoc, args.partId, where)
     if (loaded.isErr()) return loaded
     const l = loaded.unwrap()
+    if (prepared.kind === 'step') return importStep(draft, args, l, prepared, ctx, where)
     const { asset, mesh } = prepared
     const guess = guessUnit(mesh.bounds, stockSize(l))
     const sourceUnit = args.sourceUnit ?? guess.unit
-    const id = ctx.ids.next('reference')
-    const zero = literal('0°', 'angle', l.units)
-    const scale = literal('1', 'scalar', l.units)
-    if (zero.isErr()) return zero
-    if (scale.isErr()) return scale
-    const base: Omit<ReferenceDTO, 'position'> = {
-      id,
-      partId: args.partId,
-      name: args.name ?? baseName(args.path),
-      asset: {
-        path: asset.path,
-        sha256: asset.sha256,
-        format: 'stl',
-        triangles: mesh.triangles,
-        bounds: mesh.bounds,
+    const added = addReference(
+      draft,
+      args.partId,
+      l,
+      {
+        name: args.name ?? baseName(args.path),
+        asset: {
+          path: asset.path,
+          sha256: asset.sha256,
+          format: 'stl',
+          triangles: mesh.triangles,
+          bounds: mesh.bounds,
+        },
+        sourceUnit,
       },
-      sourceUnit,
-      scale: scale.unwrap() as ReferenceDTO['scale'],
-      rotation: {
-        x: zero.unwrap(),
-        y: zero.unwrap(),
-        z: zero.unwrap(),
-      } as ReferenceDTO['rotation'],
-    }
-    const p = {
-      sourceUnit,
-      scale: 1,
-      rotation: { x: 0, y: 0, z: 0 },
-      position: { x: 0, y: 0, z: 0 },
-    }
-    const fit = fitted(base as ReferenceDTO, p, l, args.fit ?? {}, where)
-    if (fit.isErr()) return fit
-    const f = fit.unwrap()
-    const ref: ReferenceDTO = {
-      ...base,
-      ...(f.scale ? { scale: f.scale } : {}),
-      position: f.position,
-    }
-    draft.references[id] = ref
+      args.fit ?? {},
+      ctx,
+      where,
+    )
+    if (added.isErr()) return added
+    const { id, fields } = added.unwrap()
     const warnings: ReferenceWarning[] = []
     if (args.sourceUnit === undefined)
       warnings.push({
@@ -513,12 +631,198 @@ const referenceImport = defineCommand({
         referenceId: id,
         params: { triangles: mesh.triangles, limit: STL_LIMITS.warnTriangles },
       })
-    const fields = placedFields(ref, f.placement, l)
-    const over = exceedsStock(id, fields.placed, stockSize(l))
-    if (over !== undefined) warnings.push(over)
+    warnings.push(...added.unwrap().warnings)
     return Ok({ referenceId: id, sourceUnit, guess, ...fields, warnings })
   },
 })
+
+interface ImportArgs {
+  readonly partId: string
+  readonly path: string
+  readonly name?: string | undefined
+  readonly fit?: FitInput | undefined
+  readonly orientation?: Orientation | undefined
+  readonly turnZ?: ZTurn | undefined
+  readonly asParts?: boolean | undefined
+  readonly thickness?: string | undefined
+}
+
+/** The stock margin on each side in X and Y of a part made from a body (import.md). */
+const PART_MARGIN_MM = 5
+
+const up = (mm: number) => Math.ceil(mm * 10 - 1e-6) / 10
+
+/**
+ * A new part for a body (IM7): its own block of the target part's stock values (material, name)
+ * with length and width = the oriented body + 2 × margin (up to 0.1 mm) and the given or the
+ * body's thickness.
+ */
+function partForBody(
+  draft: Draft<ProjectDoc>,
+  target: LoadedPart,
+  targetPartId: string,
+  name: string,
+  extent: { x: number; y: number; z: number },
+  margin: number,
+  thickness: number,
+  ctx: CommandContext,
+  where: string,
+): AppResult<{ partId: string; l: LoadedPart }> {
+  const doc = draft as ProjectDoc
+  const snapshot = doc.snapshots[doc.parts[targetPartId]!.stock]
+  if (snapshot === undefined || snapshot.kind !== 'stock')
+    return fail('internal.unexpected', 'the part has no stock snapshot', { where })
+  const dims = collect(
+    // length and width rounded up to 0.1 mm (a meshed round side reads a few µm short)
+    [up(extent.x + 2 * margin), up(extent.y + 2 * margin), thickness].map((mm) =>
+      literal(lengthSource(mm, target.units), 'length', target.units),
+    ),
+  )
+  if (dims.isErr()) return Err(dims.unwrapErr().withContext(where))
+  const [length, width, depth] = dims.unwrap()
+  const snapshotId = ctx.ids.next('snapshot')
+  const snap = valuesFromDTO({
+    ...(snapshot.values as ItemValuesDTO & object),
+    length,
+    width,
+    thickness: depth,
+  } as ItemValuesDTO).andThen((v) =>
+    ownSnapshot(v, snapshotId, new Date(ctx.clock.now()).toISOString()),
+  )
+  if (snap.isErr()) return Err(snap.unwrapErr().withContext(where))
+  const partId = ctx.ids.next('part')
+  draft.snapshots[snapshotId] = snap.unwrap().toDTO()
+  draft.parts[partId] = { id: partId, name, stock: snapshotId, operations: [] }
+  return loadPart(draft as ProjectDoc, partId, where).map((l) => ({ partId, l }))
+}
+
+/**
+ * The records of a converted STEP (import.md § Conversion): one reference per chosen body, named
+ * as the file (one body in the file) or "<file> – <body>", in mm (OCCT converts the file's unit),
+ * each fitted.
+ */
+function importStep(
+  draft: Draft<ProjectDoc>,
+  args: ImportArgs,
+  l: LoadedPart,
+  prepared: PreparedStep,
+  ctx: CommandContext,
+  where: string,
+) {
+  const file = args.name ?? baseName(args.path)
+  const ids = new Map<number, string>()
+  const partIds: string[] = []
+  const warnings: ReferenceWarning[] = []
+  let first: ReturnType<typeof placedFields> | undefined
+  const single = prepared.all.length === 1
+  let margin = PART_MARGIN_MM
+  let thickness: number | undefined
+  if (args.asParts === true && args.fit?.margin !== undefined) {
+    const m = lengthArg(args.fit.margin, l, ['fit', 'margin'], where)
+    if (m.isErr()) return m
+    margin = m.unwrap()
+    if (margin < 0) return invalid('fit', 'nonNegative', 'margin: must be 0 or more', where)
+  }
+  if (args.thickness !== undefined) {
+    if (args.asParts !== true)
+      return invalid('thickness', 'asPartsOnly', 'only with asParts', where)
+    const t = lengthArg(args.thickness, l, ['thickness'], where)
+    if (t.isErr()) return t
+    thickness = t.unwrap()
+    if (!(thickness > 0)) return invalid('thickness', 'positive', 'must be positive', where)
+  }
+  for (const b of prepared.bodies) {
+    const o = orient(args.orientation ?? 'file', args.turnZ, b)
+    let into = { partId: args.partId, l }
+    let fit = args.fit ?? {}
+    if (args.asParts === true) {
+      const e = placedExtent(b.bounds, { sourceUnit: 'mm', scale: 1, rotation: o.rotation })
+      const t = thickness ?? e.z
+      const made = partForBody(
+        draft,
+        l,
+        args.partId,
+        (single ? file : b.name).slice(0, NAME_MAX),
+        e,
+        margin,
+        t,
+        ctx,
+        where,
+      )
+      if (made.isErr()) return made
+      into = made.unwrap()
+      partIds.push(into.partId)
+      // the body on the stock bottom when the stock is its height, else at the top (import.md)
+      fit = { ...fit, z: fit.z ?? (Math.abs(t - e.z) < 1e-6 ? 'bottom' : 'top') }
+    }
+    const added = addReference(
+      draft,
+      into.partId,
+      into.l,
+      {
+        rotation: o.rotation,
+        name: (single ? file : `${file} – ${b.name}`).slice(0, NAME_MAX),
+        asset: {
+          path: b.asset.path,
+          sha256: b.asset.sha256,
+          format: 'stl',
+          triangles: b.triangles,
+          bounds: b.bounds,
+        },
+        step: {
+          path: prepared.step.path,
+          sha256: prepared.step.sha256,
+          body: b.name.slice(0, NAME_MAX),
+          index: b.index,
+        },
+        sourceUnit: 'mm',
+      },
+      fit,
+      ctx,
+      where,
+    )
+    if (added.isErr()) return added
+    const a = added.unwrap()
+    if (o.noFlatFace === true)
+      warnings.push({
+        code: 'reference.noFlatFace',
+        severity: 'info',
+        message: `${b.name}: no flat face to lay it on; left as in the file`,
+        referenceId: a.id,
+        params: {},
+      })
+    ids.set(b.index, a.id)
+    first ??= a.fields
+    warnings.push(...a.warnings)
+    if (!b.closed)
+      warnings.push({
+        code: 'reference.openMesh',
+        severity: 'info',
+        message: `${b.name}: the converted mesh is not closed (shown as is; it never affects the part)`,
+        referenceId: a.id,
+        params: {},
+      })
+  }
+  return Ok({
+    referenceId: ids.get(prepared.bodies[0]!.index)!,
+    referenceIds: [...ids.values()],
+    ...(partIds.length === 0 ? {} : { partIds }),
+    sourceUnit: 'mm' as const,
+    bodies: prepared.all.map((b, index) => ({
+      name: b.name,
+      triangles: b.triangles,
+      size: [
+        r3(b.bounds.max.x - b.bounds.min.x),
+        r3(b.bounds.max.y - b.bounds.min.y),
+        r3(b.bounds.max.z - b.bounds.min.z),
+      ] as [number, number, number],
+      ...(ids.has(index) ? { referenceId: ids.get(index)! } : {}),
+    })),
+    ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
+    ...first!,
+    warnings,
+  })
+}
 
 const NINETY = Rational.int(90n)
 const FULL = Rational.int(360n)
@@ -953,6 +1257,107 @@ export function holeGroupSummary(
   }
 }
 
+const OpShapeSchema = z.object({
+  bounds: z.tuple([P2, P2]),
+  area: z.number(),
+  minInsideRadius: z.number().optional(),
+  sharpCount: z.number().int(),
+  circle: z.object({ center: P2, diameter: z.number() }).optional(),
+})
+const RecognisedSchema = z.object({
+  kind: z.enum(['profile', 'pocket', 'hole', 'chamfer', 'facing']),
+  role: z.enum(['outline', 'opening', 'pocket', 'step', 'holes', 'edge', 'facing']),
+  face: z.string(),
+  depth: z.number().optional().describe('Below face, mm; none: through'),
+  shape: OpShapeSchema.optional(),
+  suggest: z.object({
+    command: z.string(),
+    args: z.record(z.string(), z.unknown()).describe('Add partId'),
+    from: z.record(z.string(), z.unknown()).optional().describe('design.shape.import from'),
+    also: z.array(z.record(z.string(), z.unknown())).optional(),
+    clones: z.object({ rows: z.array(z.record(z.string(), z.unknown())) }).optional(),
+  }),
+  note: z.string().optional(),
+})
+const FindingSchema = z.object({
+  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'unrecognised']),
+  face: z.string(),
+  depth: z.number().optional(),
+  bounds: z.tuple([P2, P2]),
+  note: z.string(),
+})
+
+/**
+ * `find { kind: 'operations' }` (v0.6 IM8): the levels from both sides, the holes and the
+ * sections of the reference from `view`'s face, read by `recogniseOperations`.
+ */
+async function recognise(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  ref: ReferenceDTO,
+  placement: Placement,
+  l: LoadedPart,
+  args: {
+    minArea?: number | undefined
+    tolerance?: number | undefined
+    maxDiameter?: number | undefined
+  },
+  where: string,
+) {
+  const stock = stockSize(l)
+  const minArea = args.minArea ?? 1
+  const levels = await referenceLevelsOf(ctx, view, { minArea, limit: 64, sides: 'both' }, where)
+  if (levels.isErr()) return levels
+  const holes = await referenceHolesOf(
+    ctx,
+    view,
+    { maxDiameter: args.maxDiameter ?? HOLE_MAX_DIAMETER_MM, limit: HOLE_LIMIT },
+    where,
+  )
+  if (holes.isErr()) return holes
+  const groups = holeGroups(holes.unwrap().holes).groups.map((g) =>
+    holeGroupSummary(g, view.face, smallestHoleTool(ctx)),
+  )
+  // the body's depth range below the face: the placed box's corners along the face normal
+  const frame = faceFrame(view.direction, stock)
+  const box = placedBox(ref.asset.bounds, placement)
+  let top = Infinity
+  let bottom = -Infinity
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z]) {
+        const d =
+          (frame.origin[0] - x) * frame.n[0] +
+          (frame.origin[1] - y) * frame.n[1] +
+          (frame.origin[2] - z) * frame.n[2]
+        top = Math.min(top, d)
+        bottom = Math.max(bottom, d)
+      }
+  const opposite = referenceView(ref, placement, stock, oppositeDirection(view.direction))
+  const map = faceToFace(view.direction, oppositeDirection(view.direction), stock)
+  const fit = fitOptions({ tolerance: args.tolerance })
+  return recogniseOperations(
+    {
+      face: view.face,
+      opposite: view.opposite,
+      thickness: view.extent,
+      body: { top: Math.max(0, top), bottom: Math.min(view.extent, bottom) },
+      levels: levels.unwrap().levels,
+      holes: groups,
+      toOpposite: (p) => [
+        map.m[0][0] * p[0] + map.m[0][1] * p[1] + map.t[0],
+        map.m[1][0] * p[0] + map.m[1][1] * p[1] + map.t[1],
+      ],
+      tolerance: fit.tolerance,
+      minArea,
+    },
+    {
+      section: (face, depth) =>
+        fittedSection(ctx, face === 'face' ? view : opposite, depth, fit, where),
+    },
+  )
+}
+
 /** The loops a `loops` arg keeps. */
 export function keepLoops(loops: readonly FittedLoop[], which: 'all' | 'outer' | 'holes' = 'all') {
   return loops.filter((l) => which === 'all' || (which === 'outer') === (l.role === 'outer'))
@@ -962,13 +1367,13 @@ const referenceFind = defineAsyncQuery({
   name: 'design.reference.find',
   async: true,
   summary:
-    'Read the reference from a stock face (face frame, mm): levels = flat floors seen from the face and its opposite; section = loops at a depth, fitted, with inside corner radii (shapes: design.shape.import from); holes = grouped, with hole/drilling (+ clones) args to send.',
+    'Read the reference from a stock face (face frame, mm): levels = flat floors seen from the face and its opposite; section = loops at a depth, fitted, with inside corner radii (shapes: design.shape.import from); holes = grouped, with hole/drilling (+ clones) args to send; operations = all of them as suggested operations and what is not 2.5D.',
   args: z.object({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
     face: FaceArg.optional(),
     frame: z.enum(['face', 'setup']).optional().describe('setup ({setupId}): points also in WCS'),
-    kind: z.enum(['levels', 'section', 'holes']),
+    kind: z.enum(['levels', 'section', 'holes', 'operations']),
     sides: z.enum(['both', 'face']).optional().describe('levels; default both'),
     minArea: z.number().nonnegative().optional().describe('levels: mm², default 1'),
     limit: z.number().int().min(1).max(256).optional().describe('levels 32, holes 64'),
@@ -979,7 +1384,7 @@ const referenceFind = defineAsyncQuery({
     loops: z.enum(['all', 'outer', 'holes']).optional(),
   }),
   result: z.object({
-    kind: z.enum(['levels', 'section', 'holes']),
+    kind: z.enum(['levels', 'section', 'holes', 'operations']),
     referenceId: ReferenceIdSchema,
     face: z.string(),
     setupId: z.string().optional(),
@@ -992,6 +1397,14 @@ const referenceFind = defineAsyncQuery({
     fit: z.object({ elements: z.number().int(), maxDeviation: z.number() }).optional(),
     groups: z.array(HoleGroupSchema).optional(),
     holeCount: z.number().int().optional(),
+    operations: z
+      .array(RecognisedSchema)
+      .optional()
+      .describe(
+        'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $op:n = row n’s operation id',
+      ),
+    findings: z.array(FindingSchema).optional().describe('Not 2.5D: no operation'),
+    coverage: z.object({ removedVolume: z.number(), recognisedVolume: z.number() }).optional(),
     more: z.number().int().optional(),
     note: z.string().optional(),
   }),
@@ -1062,6 +1475,19 @@ const referenceFind = defineAsyncQuery({
               }),
         })) as z.output<typeof LevelSchema>[],
         ...(more === undefined ? {} : { more }),
+      })
+    }
+    if (args.kind === 'operations') {
+      const r = await recognise(ctx, view, ref, p.unwrap(), l, args, where)
+      if (r.isErr()) return r
+      const { operations, findings, coverage } = r.unwrap()
+      return Ok({
+        kind: 'operations' as const,
+        ...head,
+        opposite: view.opposite,
+        operations: [...operations] as z.output<typeof RecognisedSchema>[],
+        findings: [...findings] as z.output<typeof FindingSchema>[],
+        coverage,
       })
     }
     if (args.kind === 'holes') {

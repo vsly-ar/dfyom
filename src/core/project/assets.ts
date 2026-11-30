@@ -10,13 +10,19 @@ import type { HistoryView } from '../commands/context'
 /** Folder of the assets inside `work/` and the archive. */
 export const ASSET_DIR = 'assets'
 
-/** v0.2: STL only. Lower-case hex sha256 of the file bytes plus the extension. */
-export const ASSET_NAME = /^[0-9a-f]{64}\.stl$/
+/**
+ * Lower-case hex sha256 of the file bytes plus the extension: `.stl` (v0.2), `.step` (v0.6, the
+ * STEP file a reference's meshes come from, ADR 0022).
+ */
+export const ASSET_NAME = /^[0-9a-f]{64}\.(stl|step)$/
 
-/** `assets/<sha256>.stl`, the path records and the manifest use. */
-export const ASSET_PATH = /^assets\/[0-9a-f]{64}\.stl$/
+/** `assets/<sha256>.<stl|step>`, the path records and the manifest use. */
+export const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(stl|step)$/
 
-export type AssetFormat = 'stl'
+/** A mesh asset: what a reference's `asset.path` names. */
+export const STL_ASSET_PATH = /^assets\/[0-9a-f]{64}\.stl$/
+
+export type AssetFormat = 'stl' | 'step'
 
 /**
  * Largest asset a project stores: the import limit, and the per-asset limit when an archive is

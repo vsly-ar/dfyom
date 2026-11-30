@@ -1,6 +1,6 @@
 /**
- * The host side of the workers: one pool per process with two lanes (`geometry`, `toolpath`),
- * one worker each, a FIFO queue per lane, timeouts, abort grace, crash-loop backoff and
+ * The host side of the workers: one pool per process with three lanes (`geometry`, `toolpath`,
+ * `import`), one worker each, a FIFO queue per lane, timeouts, abort grace, crash-loop backoff and
  * recycling. Implements `WorkerPort`. Environment-neutral: workers come from a `WorkerFactory`
  * (`worker_threads` in src/main/workers/node.ts; fakes in tests).
  * Doc: docs/architecture/workers.md#lanes-and-pool, #worker-death-timeouts-and-restart
@@ -55,6 +55,8 @@ export interface PoolOptions {
   readonly logLevel?: LogLevel
   /** `manifold.wasm` for the geometry lane, read once by the host and kept for restarts. */
   readonly wasm?: () => ArrayBuffer | undefined
+  /** `occt-import-js.wasm` for the import lane (ADR 0022), read by the host per spawn. */
+  readonly importWasm?: () => ArrayBuffer | undefined
   /** `cavalier_contours.wasm` for both lanes (the 2D port), read once by the host. */
   readonly region2dWasm?: () => ArrayBuffer | undefined
   readonly timers?: Timers
@@ -230,8 +232,14 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
       kill(lane, s)
       onDeath(lane, s, { reason: 'spawnTimeout' }, true)
     }, spawnTimeoutMs)
-    const wasm = lane.name === 'geometry' ? opts.wasm?.() : undefined
-    const region2dWasm = opts.region2dWasm?.()
+    const wasm =
+      lane.name === 'geometry'
+        ? opts.wasm?.()
+        : lane.name === 'import'
+          ? opts.importWasm?.()
+          : undefined
+    // the import lane converts files only: no 2D port
+    const region2dWasm = lane.name === 'import' ? undefined : opts.region2dWasm?.()
     const init: HostMessage = {
       type: 'init',
       protocol: PROTOCOL_VERSION,
@@ -438,6 +446,10 @@ export function createWorkerPool(opts: PoolOptions): WorkerPool {
       if (slot === undefined) return
       if (slot.recycle) {
         log.info({ worker: slot.id }, 'recycling idle worker')
+        kill(lane, slot)
+      } else if (lane.name === 'import') {
+        // short-lived (ADR 0022): the converter's WASM heap goes back to the system at once
+        log.debug({ worker: slot.id }, 'import worker done: terminating')
         kill(lane, slot)
       } else slot.handle.setIdle(true)
       return
