@@ -1154,6 +1154,20 @@ export const runMessages = {
     /** A coordinate while the position is not known (DF46). */
     unknown: '—',
     unknownHint: 'Position unknown until homed.',
+    /** DF173 G5: the live `Pn:` inputs line. */
+    inputs: 'Inputs',
+    inputOn: 'active',
+    inputOff: 'off',
+    inputNames: {
+      X: 'X limit switch',
+      Y: 'Y limit switch',
+      Z: 'Z limit switch',
+      P: 'Probe',
+      D: 'Safety door',
+      H: 'Feed hold button',
+      R: 'Reset / emergency stop',
+      S: 'Cycle start button',
+    } as Readonly<Record<string, string>>,
     /** DF88: the per-axis zero buttons in the table. */
     zero: '=0',
     setZero: (axis: string) => `Set ${axis} zero`,

@@ -106,7 +106,9 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   await expect(unlock).toBeHidden()
   await expect(resetUnlock).toBeEnabled()
   await expect(
-    navigator.getByText('Reset the controller first: Reset and unlock, or Reset (immediate).'),
+    navigator
+      .getByText('Reset the controller first: Reset and unlock, or Reset (immediate).')
+      .first(),
   ).toBeVisible()
   // a pressed switch is ignored in the alarm; pressed again before the reset (still held)
   await press(page, 'x', false)
@@ -119,6 +121,10 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
     panel.getByRole('heading', { name: 'Alarm 1: reset done, still locked' }),
   ).toBeVisible()
   await expect(panel.getByText('Inputs active: X limit switch')).toBeVisible()
+  // DF173 G5: the inspector's Inputs line lights X
+  const inputs = page.getByRole('list', { name: 'Inputs' })
+  await expect(inputs.getByRole('listitem').first()).toHaveAttribute('data-on', '')
+  await expect(inputs.getByRole('listitem').nth(1)).not.toHaveAttribute('data-on', '')
   await expect(panel.getByText(/^The X limit switch is still pressed\. Release it/)).toBeVisible()
   await expect(navigator.getByText('Release the X limit switch first.')).toBeVisible()
   await expect(home).toBeDisabled()
