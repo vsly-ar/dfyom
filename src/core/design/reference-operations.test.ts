@@ -98,10 +98,9 @@ describe('design.reference.find { kind: operations }', () => {
       ],
       sharpCount: 0,
     })
-    // R5 and R3 corners; the fitter ends each tessellated corner with a short arc of about half
-    // the radius (known issue IM8-1 in the plan), so the smallest reads R/2
-    expect(f.operations[2]!.shape!.minInsideRadius).toBeCloseTo(2.5, 1)
-    expect(f.operations[3]!.shape!.minInsideRadius).toBeCloseTo(1.5, 1)
+    // R5 and R3 corners, read as their true radii (IM8-1: no longer R/2)
+    expect(f.operations[2]!.shape!.minInsideRadius).toBeCloseTo(5, 2)
+    expect(f.operations[3]!.shape!.minInsideRadius).toBeCloseTo(3, 2)
     expect(f.findings).toEqual([])
     expect(f.coverage.recognisedVolume).toBe(f.coverage.removedVolume)
 

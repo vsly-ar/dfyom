@@ -451,11 +451,65 @@ function fitRun(
     ti = best.tj
   }
   mergeSlivers(q, stretches, tol, maxLeft)
+  alignFilletStarts(q, stretches, tol)
   for (const st of stretches) {
     out.push(...st.els)
     worst = Math.max(worst, st.dev)
   }
   return { elements: out, maxDeviation: worst }
+}
+
+/**
+ * Moves the start of a fillet back to its tangent point (IM8-1). The greedy fit runs the element
+ * before a fillet (a straight side's line, or the large arc of a curve meeting it) on past the
+ * tangent point while the fillet's first facets stay within the tolerance of it, and the biarc to
+ * the next vertex then turns to the fillet's direction within a few tenths of a millimetre: a
+ * short arc of about half the radius, read as the smallest inside radius. Where a stretch's first
+ * element is followed (in it and the next stretch) only by arcs turning one way, that element is
+ * tried ending at each of the stretch's vertices instead (a line along the chord within
+ * `LINE_TANGENT` of the old one, an arc keeping its start tangent), the rest refitted as one
+ * biarc to the next stretch's end with its end tangent kept; the candidate whose smallest radius
+ * is largest wins when that is larger than the fit's, every vertex within `tol`.
+ */
+function alignFilletStarts(q: readonly P[], st: Stretch[], tol: number): void {
+  const radiusOf = (els: readonly Element[]) =>
+    Math.min(...els.map((e) => (e.kind === 'arc' ? dist(e.a, e.centre) : Infinity)))
+  for (let k = 0; k + 1 < st.length; k++) {
+    const a = st[k]!
+    const b = st[k + 1]!
+    const lead = a.els[0]!
+    const rest = [...a.els.slice(1), ...b.els]
+    const first = rest[0]
+    if (first?.kind !== 'arc' || !rest.every((e) => e.kind === 'arc' && e.ccw === first.ccw))
+      continue
+    const tIn = startTangent(lead)
+    const tOut = endTangent(b.els.at(-1)!)
+    let best: { t: number; lead: Element; els: Element[]; dev: number; leadDev: number; r: number }
+    best = { t: -1, lead, els: [], dev: 0, leadDev: 0, r: radiusOf([...a.els, ...b.els]) }
+    for (let t = a.i + 1; t <= a.j && t < b.j; t++) {
+      let e: Element
+      if (lead.kind === 'line') {
+        e = { kind: 'line', a: q[a.i]!, b: q[t]! }
+        if (Math.abs(angleBetween(tIn, startTangent(e))) > LINE_TANGENT) continue
+      } else e = arcThrough(q[a.i]!, tIn, q[t]!)
+      if (e.kind === 'arc' && Math.abs(arcSweep(e)) > MAX_SWEEP) continue
+      const leadDev = deviation(e, q.slice(a.i + 1, t), tol)
+      if (!(leadDev <= tol)) continue
+      const bi = biarc(q[t]!, endTangent(e), q[b.j]!, tOut)
+      if (bi === undefined || bi.some((x) => elementLength(x) < MIN_ELEMENT)) continue
+      const dev = deviationMany(bi, q.slice(t + 1, b.j), tol)
+      if (!(dev <= tol)) continue
+      const r = radiusOf([e, ...bi])
+      if (r > best.r * (1 + 1e-6)) best = { t, lead: e, els: bi, dev, leadDev, r }
+    }
+    if (best.t < 0) continue
+    st.splice(
+      k,
+      2,
+      { i: a.i, j: best.t, els: [best.lead], dev: best.leadDev },
+      { i: best.t, j: b.j, els: best.els, dev: best.dev },
+    )
+  }
 }
 
 /** Fitted elements over the vertices `q[i..j]`. */
