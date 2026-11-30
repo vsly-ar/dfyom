@@ -106,16 +106,20 @@ Shape names: the layer name ("PROF_17_00"); under `loop` a layer with several ou
 The machining intent of a DXF lives in its layers. The import result lists each layer with a **suggestion** that the dialog shows as a row and an agent can send as is (IM-D):
 
 ```
-layers: [{ name, color, entities, loops, openPaths, bounds, area,
-           hint?: { role, depth?, thickness?, from: 'name' | 'geometry' },
-           suggest?: { command, args } }]
+layers: [{ name, color, hidden?, entities, loops, openPaths, bounds?, area, shapeIds,
+           hint: { role, depth?, thickness?, from: 'name' | 'geometry' },
+           checked, unchecked?: 'outside' | 'info' | 'noDepth' | 'hidden',
+           suggest?: { command, args, also? } }]
 ```
 
+`suggest.args` are ready to send with `partId` added (`also`: further calls of the same command, e.g. one drilling per circle); a row without a depth leaves `depth` out, so the sender adds it. Until IM4's face and placement options the suggestions centre the file's outline layer (its largest loop, else the file's bounds) on `stock.top`, one offset for all layers (`center` in mm quantities, anchor the shape's centre). Code: `src/core/import/dxf/layer-words.ts` (the name), `hints.ts` (role, depth, checked), `src/core/design/dxf-layers.ts` (rows and suggestions).
+
 - **Roles:** `outline` (profile `outside`, through), `opening` (profile `inside`, through), `pocket` (pocket at `depth`), `step` (blind profile), `groove` (open path or `on` loop: a Line or profile `on` at `depth`), `drill` (circles: Drilling, through the [hole suggestion](reference-tools.md#2-features-holes) logic), `info` (not cut), `ignore`.
-- **From geometry** (always): the layer holding the largest outer loop that contains every other layer's loops is the `outline`; circles under 25 mm are `drill`; open paths are `groove`; everything else inside the outline is `pocket` without a depth.
+- **From geometry** (always): the layer holding the largest outer loop (the one other layers' loops should lie in) is the `outline`; circles under 25 mm are `drill`; open paths are `groove`; everything else inside the outline is `pocket` without a depth.
 - **From the name** (a small, documented, language-neutral pattern, never applied silently): a number in the name is a depth or thickness, with `_` or `,` or `.` as the decimal mark when followed by exactly two digits (`PROF_17_00` → 17.00, `REBAJE_2_00` → 2.00, `DEPTH-3.5` → 3.5); words from a short table refine the role: through (`THROUGH`, `THRU`, `CUT`, `PASANTE`, `DURCH`, `TRAVERSANT`), pocket (`POCKET`, `PROF`, `DEPTH`, `REBAJE`, `TASCHE`, `POCHE`), outline (`OUTLINE`, `CONTOUR`, `CONTORNO`, `KONTUR`), engrave/groove (`ENGRAVE`, `GROOVE`, `MUESCA`, `EJE`, `CENTER`, `CENTRE`), thickness (`THICK`, `ESPESOR`, `STARKE`, `EPAISSEUR`, `ALTO`, `HEIGHT`, `H<number>`). A hint from the name is shown as "from the layer name" so the user sees where it came from. The table is data (`src/core/import/dxf/layer-words.ts`), extended on request.
 - **Unchecked by default:** layers whose loops lie outside the outline layer's loop or overlap it (assembly views), layers whose name says reference or information (`REF`, `REFERENCIA`, `INFO`), and `pocket` rows without a depth (the example's `CARA_SUPERIOR`, the round-over's flat drawn for information, is one: nothing guesses it is not a cut, it simply has no depth).
 - The dialog's row: checkbox, layer name and colour swatch, role (select), depth (quantity field; blank = must be set before adding), face (top / bottom), tool (auto as usual). "Add operations" sends the checked rows' commands as one compound gesture after the shapes are made.
+- **Built in IM3 (provisional until the drawing dialog):** the import report of a DXF has the table "Operations from layers": checkbox (the layer name), the operation with its notes ("from the layer name", "part 4 mm thick", why it is unchecked), and depth (mm for a bare number) for pockets, steps, Lines and drillings. Its "Add operations" button sends the checked rows in the import's gesture (one undo step with the import), the provisional form of "Import and add operations"; it waits while a checked row that needs a depth has none. The role select, colour swatch, face and the preview over the stock come with IM4 and the drawing dialog (IM9).
 
 Example (`capa1_cara_de_arriba.dxf` on layer 1's top): `CONTORNO_EXTERIOR` → outline, profile outside through; `PROF_17_00` → pocket, depth 17 (from the name), fitted region with real inside radii. `capa1_cara_de_abajo.dxf` on the bottom face: `REBAJE_2_00` pocket 2, `REBAJE_6_00` pocket 6, the outline unchecked (already cut from the top). `capa3_superior.dxf`: `MUESCA_EJE_FRESA_PROF_3_00` → groove, a Line at depth 3 (the user picks the tapered ball end mill), `CARA_SUPERIOR` → pocket without depth, unchecked (it is information: the round-over's flat).
 

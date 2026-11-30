@@ -494,6 +494,33 @@ describe('operation inspector for shapes', () => {
       'CARA_SUPERIOR',
     ])
     expect(d.history.undoable.at(-1)?.title).toBe('Import DXF')
+    // IM3: the layer table – suggestions checked as the import says, nothing added yet
+    const layers = within(report).getByRole('region', { name: 'Operations from layers' })
+    expect(within(layers).getByRole('checkbox', { name: 'CONTORNO_EXTERIOR' })).toBeChecked()
+    expect(within(layers).getByRole('checkbox', { name: 'CARA_SUPERIOR' })).not.toBeChecked()
+    expect(within(layers).getByRole('textbox', { name: 'Depth of PROF_17_00' })).toHaveValue('17')
+    expect(within(layers).getAllByText(/from the layer name/).length).toBeGreaterThan(0)
+    expect(part().operations).toEqual([])
+    // checking the flat without a depth holds the button until one is set; unchecked again (it
+    // is the round-over's flat, information only) the button is back
+    await user.click(within(layers).getByRole('checkbox', { name: 'CARA_SUPERIOR' }))
+    const add = within(layers).getByRole('button', { name: 'Add operations' })
+    expect(add).toBeDisabled()
+    await user.type(within(layers).getByRole('textbox', { name: 'Depth of CARA_SUPERIOR' }), '1.2')
+    await user.click(within(layers).getByRole('checkbox', { name: 'CARA_SUPERIOR' }))
+    expect(add).toBeEnabled()
+    await expectNoAxeViolations(report)
+    const before = d.history.undoable.length
+    await user.click(add)
+    await waitFor(() => expect(part().operations).toHaveLength(4))
+    expect(part().operations.map((o) => o.kind)).toEqual(['profile', 'pocket', 'drilling', 'line'])
+    expect(within(report).getByText(/Added 4 operations/)).toBeVisible()
+    expect(add).toBeDisabled()
+    // the import and its operations are one undo step
+    expect(d.history.undoable).toHaveLength(before)
+    await d.dispatch('history.undo', {}, src)
+    expect(part().operations).toEqual([])
+    expect(part().shapes ?? []).toEqual([])
   })
 
   it('"Import SVG…" in a profile\'s shape picker uses the first shape, one undo step (DF49)', async () => {

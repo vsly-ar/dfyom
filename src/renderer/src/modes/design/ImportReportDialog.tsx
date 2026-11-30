@@ -6,6 +6,7 @@
 // (`useSvgImport` in ShapeList.tsx, task U2; its entries since DF49 in ui.md#import-svg-where-it-is-looked-for-df49).
 // Doc: docs/conventions/ui.md#import-report, docs/modes/design-v0.3.md#svg-import
 import { useState } from 'react'
+import type { DxfLayerRow } from '../../../../core/design/dxf-layers'
 import type { Bounds2, Element } from '../../../../core/geometry/2d/model'
 import type { DxfImportReport } from '../../../../core/import/dxf'
 import type { SvgImportReport, SvgSplit, SvgUnit } from '../../../../core/import/svg'
@@ -14,6 +15,7 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { shapeMessages } from '../../messages/shape'
 import { Icon, Button, Checkbox, Dialog, ErrorMessage, Field, Select } from '../../ui'
 import { chainPath, fitView } from '../../viewport/flat-view'
+import { DxfLayerTable, type LayerCall } from './DxfLayerTable'
 import styles from './ImportReportDialog.module.css'
 
 const t = shapeMessages.importReport
@@ -39,6 +41,10 @@ export type ImportReportStep =
       readonly preview?: ImportPreview
       /** DF49: what the import did beyond the shapes ("Profile 1 now cuts outline."). */
       readonly note?: string
+      /** IM3: a DXF's layers with their suggested operations. */
+      readonly layers?: readonly DxfLayerRow[]
+      /** IM3: "Add operations" was used. */
+      readonly added?: boolean
     }
 
 /** The options step's choices; a DXF (IM2) has mm/in, a layer split and the polyline fit. */
@@ -60,6 +66,8 @@ export interface ImportReportDialogProps {
   readonly onImport?: (options: ImportOptions) => void
   /** Report step: select the first created shape. */
   readonly onEdit?: () => void
+  /** Report step of a DXF (IM3): send the checked layers' operations. */
+  readonly onAddOperations?: (calls: LayerCall[]) => void
   /** The gallery shows the dialog inline. */
   readonly modal?: boolean
 }
@@ -162,6 +170,13 @@ export function ImportReportDialog(props: ImportReportDialogProps): React.JSX.El
         </section>
         {step.preview ? <Preview preview={step.preview} /> : null}
       </div>
+      {step.layers !== undefined && step.layers.length > 0 ? (
+        <DxfLayerTable
+          rows={step.layers}
+          added={step.added === true}
+          onAdd={(calls) => props.onAddOperations?.(calls)}
+        />
+      ) : null}
     </Dialog>
   )
 }

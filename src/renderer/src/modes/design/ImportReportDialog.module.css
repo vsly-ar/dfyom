@@ -149,3 +149,46 @@
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
+
+/* IM3: a DXF's layers with their suggested operations */
+.layers {
+  margin-top: var(--space-4);
+}
+
+.layerTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.layerTable th {
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.layerTable td {
+  padding: var(--space-1) var(--space-2);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.depth {
+  width: 7rem;
+}
+
+.layerActions {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+
+.layerActions p {
+  margin: 0;
+  font-size: var(--text-sm);
+}

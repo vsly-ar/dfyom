@@ -1147,7 +1147,7 @@ const shapeImport = defineCommand({
         hint === undefined
           ? prepared.dxf.report
           : { ...prepared.dxf.report, warnings: [...prepared.dxf.report.warnings, hint] }
-      const layers = dxfLayerRows(prepared.dxf, shapeIds)
+      const layers = dxfLayerRows(prepared.dxf, shapeIds, stock)
       return withWarnings({ shapeIds, report, layers }, loaded, loaded.part.operations, ctx, where)
     }
     const result = { shapeIds, report: prepared.svg.report }
