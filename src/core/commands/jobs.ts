@@ -36,8 +36,11 @@ import type {
 } from './context'
 import { defineQuery, type BuiltinCommand, type JobCommand, type JobPausePolicy } from './define'
 
-/** Worker lanes, one worker each (docs/architecture/workers.md#lanes-and-pool). */
-export const LANES = ['geometry', 'toolpath'] as const
+/**
+ * Worker lanes, one worker each (docs/architecture/workers.md#lanes-and-pool). `import` runs the
+ * STEP converter and is terminated whenever its queue is empty (ADR 0022).
+ */
+export const LANES = ['geometry', 'toolpath', 'import'] as const
 export type Lane = (typeof LANES)[number]
 
 /** Host side, passed by the job handler (a `JobContext` fits). */
@@ -62,6 +65,11 @@ export interface TaskControl {
   readonly region2d: () => AppResult<Region2dPort>
   /** Read-only access to local files (e.g. a project asset to parse); injected by the host. */
   readonly files: FileSource
+  /**
+   * The lane's module bytes from `init` that no port wraps (import lane: `occt-import-js.wasm`,
+   * ADR 0022); absent elsewhere.
+   */
+  readonly wasm?: ArrayBuffer
 }
 
 /** A local file opened for reading: its size and its bytes as a stream of chunks. */
@@ -164,6 +172,8 @@ export interface InProcessOptions {
   readonly region2d?: () => AppResult<Region2dPort>
   /** File access of tasks (default: none). */
   readonly files?: FileSource
+  /** `TaskControl.wasm` of import-lane tasks (`occt-import-js.wasm`; default: none). */
+  readonly importWasm?: () => ArrayBuffer | undefined
   readonly log?: Logger
 }
 
@@ -200,8 +210,10 @@ export function createInProcessWorkers(opts: InProcessOptions = {}): WorkerPort 
         region2d,
         files: opts.files ?? noFiles,
       }
+      const bytes = task.lane === 'import' ? opts.importWasm?.() : undefined
+      const withWasm: TaskControl = bytes === undefined ? control : { ...control, wasm: bytes }
       const ran = await tryAsync(
-        async () => task.run(arg, control),
+        async () => task.run(arg, withWasm),
         'internal.unexpected',
         `${task.name} threw`,
       )

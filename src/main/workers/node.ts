@@ -38,6 +38,20 @@ export function readManifoldWasm(): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
 }
 
+/**
+ * `occt-import-js.wasm` (STEP import, ADR 0022), read for each import worker and not kept (7.6 MB
+ * for a rare task); undefined when it cannot be read, so the task fails with a message.
+ */
+export function readOcctWasm(): ArrayBuffer | undefined {
+  try {
+    const path = createRequire(import.meta.url).resolve('occt-import-js/dist/occt-import-js.wasm')
+    const bytes = readFileSync(path)
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+  } catch {
+    return undefined
+  }
+}
+
 export interface NodePoolOptions {
   readonly entryPath: string
   readonly log: Logger
@@ -56,6 +70,7 @@ export function createNodeWorkerPool(o: NodePoolOptions): WorkerPool {
     log: o.log,
     logLevel: o.logLevel,
     wasm: () => (wasm ??= readManifoldWasm()),
+    importWasm: readOcctWasm,
     region2dWasm: () => o.region2dWasm,
     onLog: (batch, { worker }) => void o.forward?.(batch, { proc: 'worker', worker }),
   })

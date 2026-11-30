@@ -307,7 +307,11 @@ function ReferenceBody({
             {ref.name}
           </span>
           <span className={styles['referenceMeta']}>
-            {visible ? t.file(ref.asset.triangles) : m.hidden}
+            {!visible
+              ? m.hidden
+              : ref.step === undefined
+                ? t.file(ref.asset.triangles)
+                : t.fileStep(ref.step.body, ref.asset.triangles)}
           </span>
         </span>
         <span className={styles['refActions']}>

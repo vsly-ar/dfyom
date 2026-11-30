@@ -11,7 +11,7 @@ import { parseWith } from '../../shared/parse'
 import { Err, fail, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { HistoryView } from '../commands/context'
 import type { Dispatcher } from '../commands/dispatcher'
-import type { AssetRef } from './assets'
+import type { AssetFormat, AssetRef } from './assets'
 import type { ProjectDoc } from './document'
 
 export interface SaveOutcome {
@@ -63,7 +63,15 @@ export interface ProjectSession {
    * readable regular file, or is larger than `maxBytes`, is `input.malformed` (rules
    * `unreadableFile`, `tooLarge`) and nothing is stored.
    */
-  importAsset(source: string, opts?: { readonly maxBytes?: number }): AsyncAppResult<AssetRef>
+  importAsset(
+    source: string,
+    opts?: { readonly maxBytes?: number; readonly format?: AssetFormat },
+  ): AsyncAppResult<AssetRef>
+  /**
+   * Stores bytes made in this process as an asset (a STEP body's derived STL, import.md
+   * § Conversion); same naming and atomic write as `importAsset`.
+   */
+  storeAsset(bytes: Uint8Array, format: AssetFormat): AsyncAppResult<AssetRef>
   /** Absolute path of a stored asset (`assets/<sha256>.stl`), e.g. for the parser to read. */
   assetFile(path: string): AppResult<string>
   /** The dispatcher's undo/redo stacks: save keeps the assets their entries name. */

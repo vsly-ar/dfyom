@@ -58,6 +58,8 @@ export const referenceMessages = {
   inspector: {
     meta: 'Reference',
     file: (triangles: number) => `STL · ${count(triangles)} triangles`,
+    /** A reference made from a STEP body (v0.6 IM6). */
+    fileStep: (body: string, triangles: number) => `STEP ${body} · ${count(triangles)} triangles`,
     sourceUnit: 'Source unit',
     units: { mm: 'mm', inch: 'inch' } satisfies Record<SourceUnit, string>,
     guess: (reason: string) => `Unit guess: ${reason}`,

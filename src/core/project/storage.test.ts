@@ -45,6 +45,7 @@ function fakeSession(filePath: string | null = '/p/a.dfyom') {
       })
     },
     importAsset: async () => fail('persist.io', 'not in this fake'),
+    storeAsset: async () => fail('persist.io', 'not in this fake'),
     assetFile: () => fail('persist.io', 'not in this fake'),
     useHistory: (h) => void histories.push(h),
   }

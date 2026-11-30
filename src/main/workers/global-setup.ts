@@ -36,6 +36,10 @@ export default async function setup(project: TestProject): Promise<() => void> {
   // by absolute path so the bundle needs no node_modules next to it
   const manifold = createRequire(import.meta.url).resolve('manifold-3d/manifold.js')
   const manifoldDir = dirname(manifold)
+  // occt-import-js (STEP import, ADR 0022) stays external too: its CommonJS glue needs `require`
+  const occt = createRequire(import.meta.url).resolve('occt-import-js')
+  const occtDir = dirname(occt)
+  const external = (id: string) => id.startsWith(manifoldDir) || id.startsWith(occtDir)
   await build({
     configFile: false,
     logLevel: 'warn',
@@ -47,7 +51,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
       minify: false,
       target: 'node22',
       rollupOptions: {
-        external: (id) => id.startsWith(manifoldDir),
+        external,
         output: { format: 'es', entryFileNames: 'test-entry.mjs' },
       },
     },
@@ -76,7 +80,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
       minify: false,
       target: 'node22',
       rollupOptions: {
-        external: (id) => id.startsWith(manifoldDir),
+        external,
         output: { format: 'es', entryFileNames: 'worker-entry.mjs' },
       },
     },

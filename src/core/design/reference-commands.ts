@@ -96,6 +96,7 @@ import {
   type WasteLoops,
 } from './reference-compare'
 import type { FittedLoop } from './reference-section'
+import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
 import { DIRECTIONS, STOCK_FACE } from '../geometry/face'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
@@ -392,37 +393,125 @@ function baseName(path: string): string {
 // ── commands ──────────────────────────────────────────────────────────────────────────────
 
 interface Imported {
+  readonly kind: 'stl'
   readonly asset: AssetRef
   readonly mesh: StlSummary
+}
+
+const BodySchema = z.object({
+  name: z.string(),
+  triangles: z.number().int(),
+  size: z.tuple([z.number(), z.number(), z.number()]).describe('mm, as in the file'),
+  referenceId: ReferenceIdSchema.optional().describe('When imported'),
+})
+
+/** What one new record needs besides the part. */
+interface NewReference {
+  readonly name: string
+  readonly asset: ReferenceDTO['asset']
+  readonly step?: ReferenceDTO['step']
+  readonly sourceUnit: 'mm' | 'inch'
+}
+
+/**
+ * Writes one reference record, fitted (`fit`, default centre + top), and returns its id, placed
+ * fields and the warnings every import gives (`exceedsStock`).
+ */
+function addReference(
+  draft: Draft<ProjectDoc>,
+  partId: string,
+  l: LoadedPart,
+  r: NewReference,
+  fit: FitInput,
+  ctx: CommandContext,
+  where: string,
+): AppResult<{
+  id: string
+  fields: ReturnType<typeof placedFields>
+  warnings: ReferenceWarning[]
+}> {
+  const id = ctx.ids.next('reference')
+  const zero = literal('0°', 'angle', l.units)
+  const scale = literal('1', 'scalar', l.units)
+  if (zero.isErr()) return zero
+  if (scale.isErr()) return scale
+  const base: Omit<ReferenceDTO, 'position'> = {
+    id,
+    partId,
+    name: r.name,
+    asset: r.asset,
+    ...(r.step === undefined ? {} : { step: r.step }),
+    sourceUnit: r.sourceUnit,
+    scale: scale.unwrap() as ReferenceDTO['scale'],
+    rotation: {
+      x: zero.unwrap(),
+      y: zero.unwrap(),
+      z: zero.unwrap(),
+    } as ReferenceDTO['rotation'],
+  }
+  const p = {
+    sourceUnit: r.sourceUnit,
+    scale: 1,
+    rotation: { x: 0, y: 0, z: 0 },
+    position: { x: 0, y: 0, z: 0 },
+  }
+  const f = fitted(base as ReferenceDTO, p, l, fit, where)
+  if (f.isErr()) return f
+  const { scale: fittedScale, position, placement } = f.unwrap()
+  const ref: ReferenceDTO = {
+    ...base,
+    ...(fittedScale === undefined ? {} : { scale: fittedScale }),
+    position,
+  }
+  draft.references[id] = ref
+  const fields = placedFields(ref, placement, l)
+  const over = exceedsStock(id, fields.placed, stockSize(l))
+  return Ok({ id, fields, warnings: over === undefined ? [] : [over] })
 }
 
 const referenceImport = defineCommand({
   kind: 'document',
   name: 'design.reference.import',
-  summary: "Import an STL as a part's reference model, fitted to the stock (default centre + top).",
+  summary:
+    "Import an STL or STEP as a part's reference model, fitted to the stock (default centre + top); a STEP gives one reference per body.",
   title: () => 'Import reference',
   machine: false,
   args: z.object({
     partId: PartIdSchema,
-    path: z.string().max(4096).describe('Absolute local path'),
+    path: z.string().max(4096).describe('Absolute local path (.stl, .step, .stp)'),
     name: z.string().min(1).max(NAME_MAX).optional(),
-    sourceUnit: SourceUnitSchema.optional(),
+    sourceUnit: SourceUnitSchema.optional().describe('STL only'),
     fit: FitArg.optional(),
+    bodies: z
+      .array(z.string().min(1).max(NAME_MAX))
+      .min(1)
+      .max(64)
+      .optional()
+      .describe('STEP: body names to import (default all)'),
   }),
   result: z.object({
     referenceId: ReferenceIdSchema,
+    referenceIds: z.array(ReferenceIdSchema).optional().describe('STEP: one per imported body'),
     sourceUnit: SourceUnitSchema,
-    guess: z.object({ unit: SourceUnitSchema, reason: z.string() }),
+    guess: z.object({ unit: SourceUnitSchema, reason: z.string() }).optional(),
+    bodies: z.array(BodySchema).optional().describe("STEP: the file's bodies"),
+    fileUnit: z.string().optional().describe('STEP: the unit the file declares (read as mm)'),
     ...PlacedFields,
     warnings: Warnings,
   }),
-  async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Imported>> {
+  async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Imported | PreparedStep>> {
     const where = 'design.reference.import'
     const loaded = loadPart(doc, args.partId, where)
     if (loaded.isErr()) return loaded
     if (!ABSOLUTE_PATH.test(args.path))
       return fail('input.malformed', `${args.path}: not an absolute path`, {
         issues: [{ path: ['path'], rule: 'absolutePath', message: 'must be an absolute path' }],
+        where,
+      })
+    if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
+    if (args.bodies !== undefined)
+      return fail('input.malformed', 'bodies: only for a STEP file', {
+        issues: [{ path: ['bodies'], rule: 'stepOnly', message: 'only for a STEP file' }],
         where,
       })
     const session = ctx.services.project
@@ -439,55 +528,38 @@ const referenceImport = defineCommand({
       { signal: new AbortController().signal, progress: () => undefined },
     )
     if (mesh.isErr()) return Err(mesh.unwrapErr().withContext(where, { path: args.path }))
-    return Ok({ asset, mesh: mesh.unwrap() })
+    return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap() })
   },
-  run(draft, args, ctx, prepared: Imported) {
+  run(draft, args, ctx, prepared: Imported | PreparedStep) {
     const where = 'design.reference.import'
     const loaded = loadPart(draft as ProjectDoc, args.partId, where)
     if (loaded.isErr()) return loaded
     const l = loaded.unwrap()
+    if (prepared.kind === 'step') return importStep(draft, args, l, prepared, ctx, where)
     const { asset, mesh } = prepared
     const guess = guessUnit(mesh.bounds, stockSize(l))
     const sourceUnit = args.sourceUnit ?? guess.unit
-    const id = ctx.ids.next('reference')
-    const zero = literal('0°', 'angle', l.units)
-    const scale = literal('1', 'scalar', l.units)
-    if (zero.isErr()) return zero
-    if (scale.isErr()) return scale
-    const base: Omit<ReferenceDTO, 'position'> = {
-      id,
-      partId: args.partId,
-      name: args.name ?? baseName(args.path),
-      asset: {
-        path: asset.path,
-        sha256: asset.sha256,
-        format: 'stl',
-        triangles: mesh.triangles,
-        bounds: mesh.bounds,
+    const added = addReference(
+      draft,
+      args.partId,
+      l,
+      {
+        name: args.name ?? baseName(args.path),
+        asset: {
+          path: asset.path,
+          sha256: asset.sha256,
+          format: 'stl',
+          triangles: mesh.triangles,
+          bounds: mesh.bounds,
+        },
+        sourceUnit,
       },
-      sourceUnit,
-      scale: scale.unwrap() as ReferenceDTO['scale'],
-      rotation: {
-        x: zero.unwrap(),
-        y: zero.unwrap(),
-        z: zero.unwrap(),
-      } as ReferenceDTO['rotation'],
-    }
-    const p = {
-      sourceUnit,
-      scale: 1,
-      rotation: { x: 0, y: 0, z: 0 },
-      position: { x: 0, y: 0, z: 0 },
-    }
-    const fit = fitted(base as ReferenceDTO, p, l, args.fit ?? {}, where)
-    if (fit.isErr()) return fit
-    const f = fit.unwrap()
-    const ref: ReferenceDTO = {
-      ...base,
-      ...(f.scale ? { scale: f.scale } : {}),
-      position: f.position,
-    }
-    draft.references[id] = ref
+      args.fit ?? {},
+      ctx,
+      where,
+    )
+    if (added.isErr()) return added
+    const { id, fields } = added.unwrap()
     const warnings: ReferenceWarning[] = []
     if (args.sourceUnit === undefined)
       warnings.push({
@@ -513,12 +585,95 @@ const referenceImport = defineCommand({
         referenceId: id,
         params: { triangles: mesh.triangles, limit: STL_LIMITS.warnTriangles },
       })
-    const fields = placedFields(ref, f.placement, l)
-    const over = exceedsStock(id, fields.placed, stockSize(l))
-    if (over !== undefined) warnings.push(over)
+    warnings.push(...added.unwrap().warnings)
     return Ok({ referenceId: id, sourceUnit, guess, ...fields, warnings })
   },
 })
+
+interface ImportArgs {
+  readonly partId: string
+  readonly path: string
+  readonly name?: string | undefined
+  readonly fit?: FitInput | undefined
+}
+
+/**
+ * The records of a converted STEP (import.md § Conversion): one reference per chosen body, named
+ * as the file (one body in the file) or "<file> – <body>", in mm (OCCT converts the file's unit),
+ * each fitted.
+ */
+function importStep(
+  draft: Draft<ProjectDoc>,
+  args: ImportArgs,
+  l: LoadedPart,
+  prepared: PreparedStep,
+  ctx: CommandContext,
+  where: string,
+) {
+  const file = args.name ?? baseName(args.path)
+  const ids = new Map<number, string>()
+  const warnings: ReferenceWarning[] = []
+  let first: ReturnType<typeof placedFields> | undefined
+  const single = prepared.all.length === 1
+  for (const b of prepared.bodies) {
+    const added = addReference(
+      draft,
+      args.partId,
+      l,
+      {
+        name: (single ? file : `${file} – ${b.name}`).slice(0, NAME_MAX),
+        asset: {
+          path: b.asset.path,
+          sha256: b.asset.sha256,
+          format: 'stl',
+          triangles: b.triangles,
+          bounds: b.bounds,
+        },
+        step: {
+          path: prepared.step.path,
+          sha256: prepared.step.sha256,
+          body: b.name.slice(0, NAME_MAX),
+          index: b.index,
+        },
+        sourceUnit: 'mm',
+      },
+      args.fit ?? {},
+      ctx,
+      where,
+    )
+    if (added.isErr()) return added
+    const a = added.unwrap()
+    ids.set(b.index, a.id)
+    first ??= a.fields
+    warnings.push(...a.warnings)
+    if (!b.closed)
+      warnings.push({
+        code: 'reference.openMesh',
+        severity: 'info',
+        message: `${b.name}: the converted mesh is not closed (shown as is; it never affects the part)`,
+        referenceId: a.id,
+        params: {},
+      })
+  }
+  return Ok({
+    referenceId: ids.get(prepared.bodies[0]!.index)!,
+    referenceIds: [...ids.values()],
+    sourceUnit: 'mm' as const,
+    bodies: prepared.all.map((b, index) => ({
+      name: b.name,
+      triangles: b.triangles,
+      size: [
+        r3(b.bounds.max.x - b.bounds.min.x),
+        r3(b.bounds.max.y - b.bounds.min.y),
+        r3(b.bounds.max.z - b.bounds.min.z),
+      ] as [number, number, number],
+      ...(ids.has(index) ? { referenceId: ids.get(index)! } : {}),
+    })),
+    ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
+    ...first!,
+    warnings,
+  })
+}
 
 const NINETY = Rational.int(90n)
 const FULL = Rational.int(360n)

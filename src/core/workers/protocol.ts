@@ -22,7 +22,10 @@ export const InitMessage = z.object({
   workerId: Id,
   lane: z.enum(LANES),
   logLevel: z.enum(LOG_LEVELS),
-  /** `manifold.wasm`, geometry lane only; the worker loads it before answering `ready`. */
+  /**
+   * `manifold.wasm` for the geometry lane (loaded before `ready`); `occt-import-js.wasm` for the
+   * import lane (kept as `TaskControl.wasm`, loaded by the task, ADR 0022).
+   */
   wasm: z.instanceof(ArrayBuffer).exactOptional(),
   /**
    * `cavalier_contours.wasm` (the 2D port), geometry and toolpath lanes; prewarmed at init

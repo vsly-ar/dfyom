@@ -182,6 +182,8 @@ export function runWorkerLoop(endpoint: Endpoint, opts: WorkerLoopOptions): { lo
       solids,
       region2d,
       files: opts.files ?? noFiles,
+      // the import lane's converter bytes (ADR 0022); the task loads them itself
+      ...(lane === 'import' && wasm !== undefined ? { wasm } : {}),
     }
     let result: AppResult<unknown>
     if (task === undefined)

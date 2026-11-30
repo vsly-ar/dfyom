@@ -12,8 +12,9 @@ import { nodeManifoldSource } from '../../core/geometry/testing/node-wasm'
 import { testPart } from '../../core/geometry/testing/test-part'
 import { createWorkerPool, type PoolOptions, type WorkerPool } from '../../core/workers/pool'
 import { geometryEvaluate } from '../../core/workers/tasks'
+import { stepImportTask } from '../../core/import/step/task'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { nodeWorkerFactory, readManifoldWasm } from './node'
+import { nodeWorkerFactory, readManifoldWasm, readOcctWasm } from './node'
 import { testExit, testHang, testLog, testLoop, testRegion2d, testThrow } from './test-tasks'
 
 const region2dBytes = nodeCavalierWasm().slice().buffer as ArrayBuffer
@@ -161,6 +162,26 @@ describe('worker_threads host', { timeout: 60_000 }, () => {
     const none = pool()
     expectErrCode(await none.run(testRegion2d, { size: 20, d: 2 }, ctl()), 'internal.unexpected')
     expectOk(await none.run(testLoop, { steps: 1, stepMs: 0 }, ctl()))
+  })
+
+  it('converts a STEP in the import lane and terminates the worker after it (ADR 0022)', async () => {
+    let spawned = 0
+    let terminated = 0
+    const factory = nodeWorkerFactory(entry)
+    const p = pool({
+      importWasm: readOcctWasm,
+      factory: (spec, events) => {
+        spawned++
+        const h = factory(spec, events)
+        return { ...h, terminate: () => (terminated++, h.terminate()) }
+      },
+    })
+    const tray = resolve(import.meta.dirname, '../../core/import/step/__fixtures__/tray.step')
+    const r = expectOk(await p.run(stepImportTask, { path: tray }, ctl()))
+    expect(r.bodies).toHaveLength(1)
+    expect(r.bodies[0]!.positions).toBeInstanceOf(Float32Array)
+    expect(r.bodies[0]!.volume).toBeCloseTo(103_863.5, -1)
+    expect([spawned, terminated]).toEqual([1, 1])
   })
 
   it('forwards worker logs with the worker id', async () => {

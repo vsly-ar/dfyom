@@ -120,9 +120,13 @@ export async function chooseExportFile(
   return isGcodeFileName(file) ? file : `${file}.nc`
 }
 
-const STL_FILTERS = [{ name: 'STL model', extensions: ['stl'] }]
+// STEP since v0.6 IM6 (docs/modes/import.md#step-import); the panel's labels change with IM9
+const STL_FILTERS = [{ name: 'Model (STL, STEP)', extensions: ['stl', 'step', 'stp'] }]
 
-/** The "Import reference" dialog (task R3): an STL file, starting in the last import's folder. */
+/**
+ * The "Import reference" dialog (task R3): an STL or STEP file, starting in the last import's
+ * folder.
+ */
 export function chooseReferenceFile(
   win: BrowserWindow | null,
   folders: DialogFolders,

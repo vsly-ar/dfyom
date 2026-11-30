@@ -20,14 +20,14 @@ A reference model **never** changes the part, the toolpaths or any check. It is 
 
 ## Scope (v0.2)
 
-| In v0.2                                                                                            | Later                                                                       |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| STL import (binary and ASCII), from the UI, MCP and CLI                                            | STEP import (drafted in [import.md](import.md#step-import), v0.6)           |
-| Stored with the project as an asset (works on another machine)                                     | Linking to an external file that updates                                    |
-| Placement: position, rotation (90° steps and free angles), uniform scale, source unit guess        | Non-uniform scale, mirroring                                                |
-| Fit to stock: 9-point anchor in XY plus top / centre / bottom in Z; optionally scaled to fit (DF5) | Drop onto a picked reference face (align a reference plane to a stock face) |
-| Ghost display in Design (translucent, never pickable as a face target); visibility toggle          | Ghost in Plan and Run; section view at a level                              |
-| Warnings when the placed reference sticks out of the stock                                         | Measure and snap, assisted recreation and deviation view                    |
+| In v0.2                                                                                            | Later                                                                                          |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| STL import (binary and ASCII), from the UI, MCP and CLI                                            | STEP import ([import.md](import.md#step-import), v0.6: a reference per body, meshed at import) |
+| Stored with the project as an asset (works on another machine)                                     | Linking to an external file that updates                                                       |
+| Placement: position, rotation (90° steps and free angles), uniform scale, source unit guess        | Non-uniform scale, mirroring                                                                   |
+| Fit to stock: 9-point anchor in XY plus top / centre / bottom in Z; optionally scaled to fit (DF5) | Drop onto a picked reference face (align a reference plane to a stock face)                    |
+| Ghost display in Design (translucent, never pickable as a face target); visibility toggle          | Ghost in Plan and Run; section view at a level                                                 |
+| Warnings when the placed reference sticks out of the stock                                         | Measure and snap, assisted recreation and deviation view                                       |
 
 ## Data model
 
@@ -41,6 +41,7 @@ Reference {
   scale                          // uniform factor on top of sourceUnit, default 1 (a scalar quantity)
   rotation: { x, y, z }          // angle quantities, applied in the order x, then y, then z, about the part axes
   position: { x, y, z }          // length quantities: where the reference's bounding-box min corner lands, after rotation and scale
+  step?: { path, sha256, body, index }   // v0.6: the STEP asset and body this mesh was made from (import.md § Conversion)
 }
 ```
 
