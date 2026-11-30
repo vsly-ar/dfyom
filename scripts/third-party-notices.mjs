@@ -31,8 +31,9 @@ export const VENDORED = [
 
 /**
  * Libraries compiled into an npm package's binary whose own licence files do not cover them:
- * manifold-3d's manifold.wasm builds in Clipper2 (its CrossSection API) and the Emscripten runtime.
- * Re-check when manifold-3d changes major version.
+ * manifold-3d's manifold.wasm builds in Clipper2 (its CrossSection API) and the Emscripten runtime;
+ * occt-import-js.wasm builds in OCCT (its text read from `file`, relative to the repo root) and the
+ * Emscripten runtime. Re-check when either package changes version.
  */
 export const EMBEDDED = [
   {
@@ -64,7 +65,14 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.`,
   },
   {
-    name: 'Emscripten runtime (in manifold-3d)',
+    // occt-import-js.wasm builds in OCCT; the package's own LICENSE.md is the wrapper's (ADR 0022)
+    name: 'Open CASCADE Technology (in occt-import-js)',
+    licence: 'LGPL-2.1-only WITH OCCT-exception-1.0',
+    source: 'https://github.com/Open-Cascade-SAS/OCCT',
+    file: 'node_modules/occt-import-js/dist/license.occt.txt',
+  },
+  {
+    name: 'Emscripten runtime (in manifold-3d and occt-import-js)',
     licence: 'MIT',
     source: 'https://github.com/emscripten-core/emscripten',
     // libc++/libc++abi (Apache-2.0 WITH LLVM-exception) are linked in too; the exception waives
@@ -165,9 +173,11 @@ export function licenceAllowed(expression) {
     if (token === undefined || token === ')' || /^(AND|OR|WITH)$/.test(token))
       throw new Error('unexpected token')
     if (tokens[i] === 'WITH') i += 2
-    // `GPL-2.0+` is the deprecated spelling of GPL-2.0-or-later
+    // `GPL-2.0+` is the deprecated spelling of GPL-2.0-or-later; a bare `LGPL-2.1` (deprecated,
+    // occt-import-js) is read as the stricter `-only`
     const base = token.replace(/\+$/, '')
-    return ALLOWED.has(base) || (base !== token && ALLOWED.has(`${base}-or-later`))
+    const bare = /^(A|L)?GPL-\d\.\d$/.test(base) ? `${base}-only` : base
+    return ALLOWED.has(bare) || (base !== token && ALLOWED.has(`${base}-or-later`))
   }
   const and = () => {
     let value = primary()
@@ -313,7 +323,11 @@ export async function collectNotices({ outDir = OUT_DIR } = {}) {
       licence: e.licence,
       usedIn: ['main process runtime'],
       source: e.source,
-      texts: [e.text.replace('{MIT}', MIT_TEXT)],
+      texts: [
+        e.file === undefined
+          ? e.text.replace('{MIT}', MIT_TEXT)
+          : readFileSync(join(ROOT, e.file), 'utf8').trim(),
+      ],
     })
   }
   const entries = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))

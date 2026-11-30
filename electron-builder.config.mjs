@@ -15,6 +15,8 @@ export const MAIN_EXTERNALS = [
   'fflate',
   'immer',
   'manifold-3d',
+  // STEP import, loaded only in the short-lived import worker (ADR 0022)
+  'occt-import-js',
   'oxide.ts',
   'pino',
   'pino-roll',
@@ -22,8 +24,11 @@ export const MAIN_EXTERNALS = [
   'serialport',
   'zod',
 ]
-/** Packages whose own dependencies are not loaded: the app uses only manifold.js + manifold.wasm. */
-export const LEAVES = new Set(['manifold-3d'])
+/**
+ * Packages whose own dependencies are not loaded: the app uses only manifold.js + manifold.wasm
+ * and occt-import-js's dist/ (glue + wasm).
+ */
+export const LEAVES = new Set(['manifold-3d', 'occt-import-js'])
 
 /** Directory of `name` as Node resolves it from `fromDir` (nearest node_modules upwards). */
 function packageDir(name, fromDir) {
@@ -101,6 +106,9 @@ export default {
     // shipped next to the asar instead (extraResources)
     '!out/THIRD_PARTY_NOTICES.txt',
     '!node_modules/manifold-3d/{bin,lib,dist,types,node_modules}{,/**}',
+    // occt-import-js: only dist/ (the glue, the wasm and both licence texts) and its LICENSE.md
+    '!node_modules/occt-import-js/{examples,occt-import-js,test,tools,.github}{,/**}',
+    '!node_modules/occt-import-js/{CMakeLists.txt,start_server.bat,.gitmodules,README.md}',
     ...excludedModules(),
   ],
   // licence texts next to the asar, in DFYOM.app/Contents/Resources; THIRD_PARTY_NOTICES.txt is

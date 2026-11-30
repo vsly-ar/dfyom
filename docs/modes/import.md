@@ -1,10 +1,10 @@
 # Import: DXF drawings and STEP models
 
-Status: draft (proposed 2026-11-30 from the user's request "please add support for referencing (importing) either DXF or STEP files" with the example job `Mirror_S04_madera_v2`; not to be implemented before the user answers [plans/v0.6-import.md § Questions](../plans/v0.6-import.md#questions-for-the-user)) · Research: [research/2026-11-30-dxf-step-import.md](../research/2026-11-30-dxf-step-import.md) · Plan: [plans/v0.6-import.md](../plans/v0.6-import.md) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [design-v0.3.md § SVG import](design-v0.3.md#svg-import), [reference-model.md](reference-model.md), [reference-tools.md](reference-tools.md) · Terms: [glossary.md](../glossary.md)
+Status: accepted (proposed 2026-11-30 from the user's request "please add support for referencing (importing) either DXF or STEP files" with the example job `Mirror_S04_madera_v2`; the recommendations of [plans/v0.6-import.md § Questions](../plans/v0.6-import.md#questions-for-the-user) IQ1–IQ14 accepted by the developer on 2026-11-30; STEP library: [ADR 0022](../decisions/0022-occt-import-js-for-step-import.md)) · Research: [research/2026-11-30-dxf-step-import.md](../research/2026-11-30-dxf-step-import.md) · Plan: [plans/v0.6-import.md](../plans/v0.6-import.md) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [design-v0.3.md § SVG import](design-v0.3.md#svg-import), [reference-model.md](reference-model.md), [reference-tools.md](reference-tools.md) · Terms: [glossary.md](../glossary.md)
 
 The user cuts parts drawn elsewhere (CAD, a designer, a customer) and gets them as **DXF** (2D, per face, layers naming the depths) or **STEP** (3D solids). Today DFYOM reads SVG into shapes and STL as a reference ghost. This doc adds DXF next to SVG and STEP next to STL, and the step that makes an import machinable: turning what was imported into DFYOM's own operations, with the user (or agent) confirming.
 
-## Decisions (proposed)
+## Decisions
 
 Each is one of the plan's questions; the recommendation is written here as the design.
 
