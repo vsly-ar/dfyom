@@ -463,6 +463,23 @@ export function SoftLimitResult({
                   len(f.params['travel']),
                   runMessages.dro.units[units],
                 )}
+          {f.rule === 'softLimit' && f.params['operationSize'] !== undefined
+            ? ' ' +
+              m.softLimitsTooLong(
+                String(f.params['operation'] ?? ''),
+                len(f.params['operationSize']),
+                len(f.params['excess']),
+                runMessages.dro.units[units],
+                f.params['overshoot'] === undefined
+                  ? undefined
+                  : {
+                      overshoot: len(f.params['overshoot']),
+                      ...(f.params['overshootFits'] === undefined
+                        ? {}
+                        : { fits: len(f.params['overshootFits']) }),
+                    },
+              )
+            : null}
         </li>
       ))}
     </ul>

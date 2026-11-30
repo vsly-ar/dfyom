@@ -157,15 +157,21 @@ Quantities as in [quantities.md](../architecture/quantities.md); defaults metric
 
 ### Facing
 
-| Parameter   | Kind   | Default                   | Constraints                    |
-| ----------- | ------ | ------------------------- | ------------------------------ |
-| `pattern`   | –      | `zigzag`                  | `zigzag` or `oneWay`           |
-| `axis`      | –      | `x`                       | `x` (along length) or `y`      |
-| `stepover`  | length | preset, else 0.75 D       | 0 < s ≤ 0.9 D                  |
-| `stepdown`  | length | preset, else facing depth | > 0                            |
-| `overshoot` | length | 1 mm / 0.04″              | ≥ 0; tool edge past stock edge |
+| Parameter   | Kind   | Default                   | Constraints                   |
+| ----------- | ------ | ------------------------- | ----------------------------- |
+| `pattern`   | –      | `zigzag`                  | `zigzag` or `oneWay`          |
+| `axis`      | –      | `x`                       | `x` (along length) or `y`     |
+| `stepover`  | length | preset, else 0.75 D       | 0 < s ≤ 0.9 D                 |
+| `stepdown`  | length | preset, else facing depth | > 0                           |
+| `overshoot` | length | 1 mm / 0.04″              | ≥ 0; cut edge past stock edge |
 
-The tool starts and ends outside the stock, so facing enters from the side (no ramp). `oneWay` returns at `retractHeight` and cuts every row in `direction`.
+The cut reaches `overshoot` past every stock edge, and no further (**amended by hardening DF176**; before, each row started and ended with the whole tool `overshoot` past the stock, `overshoot + D` of air per row end, which put a 302.3 mm plate faced with a Ø6.22 flat at a 310.5 mm X span on a 300 mm travel):
+
+- **Across the rows** the outer rows put the flat edge `overshoot` past the stock.
+- **Along the rows** each row stops where its flat still clears the stock edge between it and the next row `overshoot` past the edge: the tool centre stops `e = h − overshoot` inside the edge (negative: past it), `h = √(r² − (s/2)²)`, `r` the flat radius, `s` the row spacing limit (the stepover, at most the flat diameter). While `overshoot < h`, `e` is at most `√(overshoot · (2r − overshoot))`, so the outer rows' flat still covers the stock corners (so an overshoot of 0 runs the tool centre to the edge). The tool centre spans `along − 2e` (Ø6.22 flat, 0.75 D stepover, 1 mm overshoot: 2.12 mm less than the stock).
+- **Entry:** a row that starts with the tool clear of the stock plunges there (an overshoot of at least the tool diameter keeps that side entry); otherwise it ramps down along the row at 3° (`FACING_RAMP_ANGLE`, as a [region facing](design.md#implementation-fr1fr3)), back and forth when the row is short, then back to the row's start. Zigzag links stay at depth along the stock end.
+
+`oneWay` returns at `retractHeight` and cuts every row in `direction`.
 
 ### Pocket (offset clearing)
 

@@ -3,10 +3,11 @@
  * boundary pass along the inner sides, side or ramp entry.
  * Doc: docs/modes/design.md#facing-region-hardening-df145
  *
- * The tool-centre region C is the face grown by `overshoot + R` minus the material outside the
- * region grown by R: on a stock-edge (open) side the rows run off the stock as a whole facing's;
- * on an inner side the tool's edge stays on the boundary. C is cut down to where the tool reaches
- * the region (within `R + overshoot` of it), so no row runs wholly in air.
+ * The tool-centre region C is the face grown by −e (a whole facing's row end, `facingRowInset`,
+ * DF176) minus the material outside the region grown by R: on a stock-edge (open) side the cut
+ * reaches `overshoot` past the stock as a whole facing's; on an inner side the tool's edge stays
+ * on the boundary. C is cut down to where the tool reaches the region (within `R + overshoot` of
+ * it), so no row runs wholly in air.
  */
 import { EPSILON, type Vec2 } from '../geometry/model'
 import { chainBounds, line, regionLoops, type Loop, type Region } from '../geometry/2d/model'
@@ -16,20 +17,15 @@ import { flattenRegion } from '../geometry/prism'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
-import { rowPositions } from './facing'
+import { enterRow, facingRowInset, MIN_RAMP_SPAN, rowPositions } from './facing'
 import type { FacingInput, Toolpath } from './model'
 import { MoveBuilder, segLength, segPoint, segReverse, type Seg } from './path'
 import { elementSeg } from './region-rings'
 
-/**
- * Ramp angle of a closed entry (degrees): a region facing whose row starts inside the stock ramps
- * down along the row (the WH-D facing around workholding uses the same angle).
- */
-export const FACING_RAMP_ANGLE = 3
 /** Links and row ends may graze C by this (mm), well under the 0.01 mm coverage tolerance. */
 const SLACK = 1e-4
-/** A row span shorter than this (mm) enters by a plunge: too short to ramp along. */
-const MIN_RAMP_SPAN = 0.5
+/** Region corners the rows' ends leave thinner than this (mm) are not reached for (DF176). */
+const CORNER_SLIVER = 0.005
 
 type Span = readonly [number, number]
 
@@ -84,25 +80,25 @@ export function generateRegionFacing(
     })
     return Err(issues.result(where, input.planOperationId).unwrapErr())
   }
-  const { region: C, own } = c
+  const { region: C, own, open, forbidden } = c
 
   // (u, v) = (along, across) the rows, as a whole facing's
   const xy = (u: number, v: number): Vec2 => (st.axis === 'x' ? [u, v] : [v, u])
   const vAxis = st.axis === 'x' ? 1 : 0
   const ownBox = chainBounds(own.pieces.flatMap((p) => p.outer.elements))!
-  // rows over the tool centres above the face: an end on a stock edge is open (the outer row puts
-  // the flat edge `overshoot` past the stock, as a whole facing's), else an inner side bounds it
+  // rows over the tool centres above the face: an end on a stock edge or on the rows' ends there
+  // is open (the outer row puts the flat edge `overshoot` past the stock, as a whole facing's),
+  // else an inner side bounds it
   const onFace = port.intersect(C, rect(0, 0, stock.length, stock.width))
   if (onFace.isErr()) return Err(onFace.unwrapErr())
   const box =
     chainBounds(onFace.unwrap().pieces.flatMap((p) => p.outer.elements)) ??
     chainBounds(C.pieces.flatMap((p) => p.outer.elements))!
   const size = vAxis === 1 ? stock.width : stock.length
+  const edge = Math.max(0, -open) + EPSILON
   const rows = rowPositions(
-    box.min[vAxis] <= EPSILON ? ownBox.min[vAxis] - st.overshoot + flatRadius : box.min[vAxis],
-    box.max[vAxis] >= size - EPSILON
-      ? ownBox.max[vAxis] + st.overshoot - flatRadius
-      : box.max[vAxis],
+    box.min[vAxis] <= edge ? ownBox.min[vAxis] - st.overshoot + flatRadius : box.min[vAxis],
+    box.max[vAxis] >= size - edge ? ownBox.max[vAxis] + st.overshoot - flatRadius : box.max[vAxis],
     Math.min(cutting.stepover, 2 * flatRadius),
   )
   const spans = rowSpans(C, rows, st.axis)
@@ -142,7 +138,15 @@ export function generateRegionFacing(
     })
     return Err(issues.result(where, input.planOperationId).unwrapErr())
   }
-  const boundary = boundaryChains(C, stock, rows, st.axis, st.direction === 'climb')
+  // an inner side: C's boundary where the tool's edge is on the region's boundary inside the face
+  const sides = regionLoops(forbidden)
+  const touches = (m: Vec2): boolean => {
+    const d = port.distance(sides, m)
+    if (d === undefined || Math.abs(d.distance - R) > 1e-3) return false
+    const [x, y] = d.point
+    return x > EPSILON && x < stock.length - EPSILON && y > EPSILON && y < stock.width - EPSILON
+  }
+  const boundary = boundaryChains(C, touches, cuts, st.axis, st.direction === 'climb')
 
   const slack = port.offset(C, -SLACK)
   if (slack.isErr()) return Err(slack.unwrapErr())
@@ -159,34 +163,8 @@ export function generateRegionFacing(
   const retract = heights.retractHeight
   const b = new MoveBuilder()
   const at = (p: Vec2, z: number): [number, number, number] => [p[0], p[1], z]
-  const slope = Math.tan((FACING_RAMP_ANGLE * Math.PI) / 180)
-  /** From above `from` down to `z` (the material at most at `top`), then to `from` at `z`. */
-  const enter = (from: Vec2, along: Vec2, z: number, top: number) => {
-    if (b.position === undefined) b.rapid(at(from, heights.clearanceHeight))
-    b.rapid(at(from, retract))
-    const span = Math.hypot(along[0] - from[0], along[1] - from[1])
-    if (offStock(from) !== undefined || span < MIN_RAMP_SPAN || top - z <= EPSILON) {
-      b.line(at(from, z), cutting.plungeRate)
-      return
-    }
-    // a ramp along the row, back and forth when the row is short, then back to its start
-    b.line(at(from, top), cutting.plungeRate)
-    const lerp = (t: number): Vec2 => [
-      from[0] + ((along[0] - from[0]) * t) / span,
-      from[1] + ((along[1] - from[1]) * t) / span,
-    ]
-    let s = 0
-    let h = top
-    let out = true
-    while (h > z + EPSILON) {
-      const d = Math.min(out ? span - s : s, (h - z) / slope)
-      s += out ? d : -d
-      h = Math.max(z, h - d * slope)
-      b.line(at(lerp(s), h), cutting.feedRate)
-      out = !out
-    }
-    b.line(at(from, z), cutting.feedRate)
-  }
+  const enter = (from: Vec2, along: Vec2, z: number, top: number) =>
+    enterRow(b, from, along, z, top, offStock(from) !== undefined, cutting, heights)
 
   const zs = cutLevels(0, -op.depth, cutting.stepdown, input.material)
   const firstTop = cutTop(0, -op.depth, input.material)
@@ -233,11 +211,18 @@ export function generateRegionFacing(
  * fits nowhere or the region misses the face.
  */
 export function centreRegion(
-  input: Pick<FacingInput, 'tool' | 'stock' | 'operation' | 'strategy'>,
+  input: Pick<FacingInput, 'tool' | 'stock' | 'operation' | 'strategy' | 'cutting'>,
   port: Region2dPort,
-): AppResult<{ region: Region; own: Region } | undefined> {
+): AppResult<{ region: Region; own: Region; open: number; forbidden: Region } | undefined> {
   const { tool, stock, operation: op, strategy: st } = input
   const R = tool.diameter / 2
+  const flatRadius = R - tool.cornerRadius
+  // how far C reaches past an open stock edge (negative: it stops inside it), DF176
+  const open = -facingRowInset(
+    st.overshoot,
+    flatRadius,
+    Math.min(input.cutting.stepover, 2 * flatRadius),
+  )
   const face = rect(0, 0, stock.length, stock.width)
   const outline = op.region === undefined ? face : regionOf(op.region)
   const own = port.intersect(outline, face)
@@ -246,19 +231,43 @@ export function centreRegion(
   const forbidden = port.difference(face, own.unwrap())
   if (forbidden.isErr()) return Err(forbidden.unwrapErr())
   const g = st.overshoot + R
-  const big = rect(-g, -g, stock.length + g, stock.width + g)
   const grown =
     forbidden.unwrap().pieces.length === 0
       ? Ok(forbidden.unwrap())
       : port.offset(forbidden.unwrap(), -R)
   if (grown.isErr()) return Err(grown.unwrapErr())
-  const free = port.difference(big, grown.unwrap())
-  if (free.isErr()) return Err(free.unwrapErr())
-  const reach = port.offset(own.unwrap(), -g)
-  if (reach.isErr()) return Err(reach.unwrapErr())
-  const c = port.intersect(free.unwrap(), reach.unwrap())
-  if (c.isErr()) return Err(c.unwrapErr())
-  return Ok(c.unwrap().pieces.length === 0 ? undefined : { region: c.unwrap(), own: own.unwrap() })
+  // the face grown by `open` (the rows' ends at the stock edges) and by `g` (the most C may reach)
+  const free = (d: number) =>
+    port
+      .difference(rect(-d, -d, stock.length + d, stock.width + d), grown.unwrap())
+      .andThen((f) => port.intersect(f, reach))
+  const reached = port.offset(own.unwrap(), -g)
+  if (reached.isErr()) return Err(reached.unwrapErr())
+  const reach = reached.unwrap()
+  const ce = free(open)
+  if (ce.isErr()) return Err(ce.unwrapErr())
+  // where an inner side meets an open one the rows' ends leave a corner of the region (DF176):
+  // C reaches out there (up to `g`) as far as the tool's flat needs to cover it
+  const lost = port
+    .offset(ce.unwrap(), -flatRadius)
+    .andThen((cov) => port.difference(own.unwrap(), cov))
+    .andThen((u) => port.offset(u, CORNER_SLIVER))
+    .andThen((u) => port.offset(u, -CORNER_SLIVER))
+  if (lost.isErr()) return Err(lost.unwrapErr())
+  let c = ce.unwrap()
+  if (lost.unwrap().pieces.length > 0 && open < g) {
+    const more = port
+      .offset(lost.unwrap(), -flatRadius - CORNER_SLIVER)
+      .andThen((m) => free(g).andThen((f) => port.intersect(m, f)))
+      .andThen((m) => port.union(c, m))
+    if (more.isErr()) return Err(more.unwrapErr())
+    c = more.unwrap()
+  }
+  return Ok(
+    c.pieces.length === 0
+      ? undefined
+      : { region: c, own: own.unwrap(), open, forbidden: forbidden.unwrap() },
+  )
 }
 
 function regionOf(shape: NonNullable<FacingInput['operation']['region']>): Region {
@@ -300,14 +309,16 @@ function rowSpans(C: Region, rows: readonly number[], axis: 'x' | 'y'): Span[][]
 }
 
 /**
- * The inner sides of C as chains of `Seg`s: its boundary elements whose middle lies on the stock
- * face, less straight pieces along a row (the row already runs there). Climb keeps the material on
+ * The inner sides of C as chains of `Seg`s: its boundary elements whose middle is where the tool
+ * `touches` the region's boundary within the face (DF176: an open side of C may lie inside the
+ * face, and C may reach past it at an inner side), less straight pieces along a row (the row
+ * already cuts there). Climb keeps the material on
  * the right: C's loops in their own direction (outer counter-clockwise, holes clockwise).
  */
 export function boundaryChains(
   C: Region,
-  stock: { readonly length: number; readonly width: number },
-  rows: readonly number[],
+  touches: (m: Vec2) => boolean,
+  rows: readonly { v: number; from: number; to: number }[],
   axis: 'x' | 'y',
   climb: boolean,
 ): Seg[][] {
@@ -315,21 +326,20 @@ export function boundaryChains(
   const onRow = (s: Seg): boolean => {
     if (s.kind !== 'line') return false
     const a = axis === 'x' ? 1 : 0
+    const u0 = Math.min(s.from[1 - a]!, s.to[1 - a]!)
+    const u1 = Math.max(s.from[1 - a]!, s.to[1 - a]!)
     return (
       Math.abs(s.from[a] - s.to[a]) <= EPSILON &&
-      segLength(s) >= MIN_RAMP_SPAN &&
-      rows.some((v) => Math.abs(v - s.from[a]) <= 1e-6)
+      rows.some(
+        (r) =>
+          Math.abs(r.v - s.from[a]) <= 1e-6 &&
+          Math.min(r.from, r.to) <= u0 + SLACK &&
+          Math.max(r.from, r.to) >= u1 - SLACK,
+      )
     )
   }
   const inner = (s: Seg): boolean => {
-    const m = segPoint(s, 0.5)
-    return (
-      m[0] > EPSILON &&
-      m[0] < stock.length - EPSILON &&
-      m[1] > EPSILON &&
-      m[1] < stock.width - EPSILON &&
-      !onRow(s)
-    )
+    return touches(segPoint(s, 0.5)) && !onRow(s)
   }
   for (const loop of regionLoops(C)) {
     const segs = loopSegs(loop)

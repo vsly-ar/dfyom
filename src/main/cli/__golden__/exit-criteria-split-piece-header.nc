@@ -6,7 +6,7 @@
 (Work zero G54 X0 Y0: back-left corner of the bottom face)
 (That corner sits front left on the machine)
 (Z0 on the bottom face: the stock surface facing up)
-(Tool reaches past stock: left 7, right 7, front 1, back 1 mm)
+(Tool reaches past stock: left 2.1, right 2.1, front 1, back 1 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
 (Units: mm)
 (Tool 1: Flat 6 long, dia 6 mm, min stickout 14.8 mm)

@@ -5,7 +5,7 @@
 (Work zero G54 X0 Y0: back-left corner of the bottom face)
 (That corner sits front left on the machine)
 (Z0 on the bottom face: the stock surface facing up)
-(Tool reaches past stock: left 7, right 7, front 1, back 1 mm)
+(Tool reaches past stock: left 1.5, right 1.5, front 1, back 1 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
 (Units: mm)
 (Tool 1: Flat 6, dia 6 mm, min stickout 8.5 mm)
@@ -18,48 +18,50 @@ G0 Z10
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
-X104 Y2
+X98.402 Y2
 Z2
-G1 Z-0.5 F200
-X-4 F800
+G1 Z0 F200
+X88.861 Z-0.5 F800
+X98.402
+X1.598
 Y4.947
-X104
+X98.402
 Y7.895
-X-4
+X1.598
 Y10.842
-X104
+X98.402
 Y13.789
-X-4
+X1.598
 Y16.737
-X104
+X98.402
 Y19.684
-X-4
+X1.598
 Y22.632
-X104
+X98.402
 Y25.579
-X-4
+X1.598
 Y28.526
-X104
+X98.402
 Y31.474
-X-4
+X1.598
 Y34.421
-X104
+X98.402
 Y37.368
-X-4
+X1.598
 Y40.316
-X104
+X98.402
 Y43.263
-X-4
+X1.598
 Y46.211
-X104
+X98.402
 Y49.158
-X-4
+X1.598
 Y52.105
-X104
+X98.402
 Y55.053
-X-4
+X1.598
 Y58
-X104
+X98.402
 G0 Z2
 Z10
 (Pocket 1)

@@ -6,7 +6,7 @@
 (Work zero G54 X0 Y0: front-left corner of the top face)
 (That corner sits front left on the machine)
 (Z0 on the top face for tool 1, later tools: see each tool change)
-(Tool reaches past stock: left 13, right 13, front 8.1, back 8.1 mm)
+(Tool reaches past stock: left 9.3, right 9.3, front 8.1, back 8.1 mm)
 (Keep clamps clear of those sides, below clearance Z 10 mm)
 (Units: mm)
 (Tool 1: Flat 12, dia 12 mm, min stickout 45.5 mm)
@@ -20,70 +20,72 @@ G0 Z10
 M3 S12000
 (Set spindle to 12000 rpm)
 M0 ;Set spindle to 12000 rpm
-X262 Y5
+X251.683 Y5
 Z2
-G1 Z-1 F800
-X-7 F3600
+G1 Z0 F800
+X232.602 Z-1 F3600
+X251.683
+X3.317
 Y10.833
-X262
+X251.683
 Y16.667
-X-7
+X3.317
 Y22.5
-X262
+X251.683
 Y28.333
-X-7
+X3.317
 Y34.167
-X262
+X251.683
 Y40
-X-7
+X3.317
 Y45.833
-X262
+X251.683
 Y51.667
-X-7
+X3.317
 Y57.5
-X262
+X251.683
 Y63.333
-X-7
+X3.317
 Y69.167
-X262
+X251.683
 Y75
-X-7
+X3.317
 Y80.833
-X262
+X251.683
 Y86.667
-X-7
+X3.317
 Y92.5
-X262
+X251.683
 Y98.333
-X-7
+X3.317
 Y104.167
-X262
+X251.683
 Y110
-X-7
+X3.317
 Y115.833
-X262
+X251.683
 Y121.667
-X-7
+X3.317
 Y127.5
-X262
+X251.683
 Y133.333
-X-7
+X3.317
 Y139.167
-X262
+X251.683
 Y145
-X-7
+X3.317
 Y150.833
-X262
+X251.683
 Y156.667
-X-7
+X3.317
 Y162.5
-X262
+X251.683
 Y168.333
-X-7
+X3.317
 Y174.167
-X262
+X251.683
 Y180
-X-7
+X3.317
 G0 Z2
 Z10
 (Pocket 1)
