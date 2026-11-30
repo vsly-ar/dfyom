@@ -1704,6 +1704,66 @@ describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () =
     expectOk(await t.run('run.connection.close', {}, ui))
   })
 
+  // DF178 (docs/modes/run.md#a-plan-on-the-open-serial-connection-df178)
+  it('DF178: a plan with another machine copy runs on the open serial connection; its $$ check stays', async () => {
+    const t = await setup({ serial: (settings) => ({ emulator: { settings } }) })
+    const base = libraryInput(machineValues()) as { travel: object; name: string }
+    const add = async (values: object) =>
+      ((await t.s.run('library.machine.add', { values })) as { id: string }).id
+    // only the name differs ($$ unchanged); Z travel differs ($132)
+    const renamed = await t.s.create({
+      machineLibraryItemId: await add({ ...base, name: 'Renamed' }),
+    })
+    const shorter = await t.s.create({
+      machineLibraryItemId: await add({
+        ...base,
+        name: 'Short',
+        travel: { ...base.travel, z: '90' },
+      }),
+    })
+    for (const planId of [renamed, shorter]) {
+      // as setup() does for its plan: speeds for the drill
+      const ops = t.s.plan(planId).setups.at(-1)!.operations
+      for (const op of ops.filter((o) => o.tool === ops[1]!.tool))
+        await t.s.run('plan.operation.update', {
+          planId,
+          planOperationId: op.id,
+          overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        })
+      for (const status of ['settledDesign', 'finalized'])
+        await t.s.run('plan.status.set', { planId, status })
+    }
+    // a dispatcher on the document with the new plans, on the same connection
+    const d2 = createDispatcher({
+      registry: expectOk(createAppRegistry()),
+      doc: t.s.d.doc,
+      ids: fakeIds(),
+      services: {
+        workers: createInProcessWorkers(),
+        toolpaths: createToolpathCache(),
+        library: t.s.library,
+        machine: t.client,
+      },
+    })
+    const check = async (planId: string) => {
+      const r = await d2.dispatch('run.job.check', { planId }, ui)
+      return r.map((x) => x.value)
+    }
+    expectOk(await serialOpen(t))
+    const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    const adopted = expectOk(await check(renamed)) as {
+      machineDiffers?: string[]
+    }
+    expect(adopted.machineDiffers).toEqual(['name'])
+    // the controller is still checked against the plan's own copy
+    const refused = expectErrCode(await check(shorter), 'run.state')
+    expect(refused.issues[0]?.rule).toBe('settingsMismatch')
+    // the plan connected with: nothing differs (still a draft: a real machine runs finalized ones)
+    expectErrCode(await check(t.planId), 'plan.status')
+    expectOk(await t.run('run.connection.close', {}, ui))
+  })
+
   it('a differing controller: the connection opens, real runs are refused', async () => {
     const t = await setup({
       serial: (settings) => ({ emulator: { settings: { ...settings, 130: 123 } } }),

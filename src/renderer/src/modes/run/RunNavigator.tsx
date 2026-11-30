@@ -328,7 +328,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           <Select
             aria-label={m.plan}
             placeholder={m.planPlaceholder}
-            disabled={connected}
+            // DF178: on a real connection another plan may be chosen (its copy is checked against
+            // the controller); the virtual machine emulates the copy it was connected with
+            disabled={
+              connected &&
+              (status.connection.target !== 'serial' || activeJob(status) !== undefined)
+            }
             options={[
               { value: NO_PLAN, label: m.noPlan },
               ...plans.map((p) => ({

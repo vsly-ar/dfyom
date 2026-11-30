@@ -2001,6 +2001,58 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     expect(t.callsOf('run.settings.check').at(-1)).toMatchObject({ planId: expect.any(String) })
   })
 
+  it('DF178: another plan may be chosen on the open serial connection; its copy is checked', async () => {
+    const t = await renderRun()
+    scriptSerial(t, true)
+    const other = await t.s.create({})
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    const plan = nav.getByRole('combobox', { name: 'Plan' })
+    expect(plan).toBeEnabled()
+    t.bridge.handle('run.settings.check', () =>
+      ok({
+        settingsCheck: {
+          against: 'plan',
+          matches: false,
+          homingEnabled: true,
+          notInMachine: [],
+          differences: [
+            { setting: '$132', field: 'travel.z', controller: '100 mm', machine: '90 mm' },
+          ],
+        },
+      }),
+    )
+    plan.focus()
+    await t.user.keyboard('{Enter}')
+    await screen.findByRole('option', { name: 'Plan 2' })
+    await t.user.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(t.callsOf('run.settings.check').at(-1)).toEqual({ planId: other }))
+    expect(await nav.findByRole('alert')).toHaveTextContent('$132 travel.z')
+    await expectNoAxeViolations(t.container)
+  })
+
+  it('DF178: the virtual machine keeps its plan; the pre-flight names a differing machine copy', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toBeDisabled()
+    t.bridge.handle('run.job.check', () =>
+      ok({ findings: [], machineDiffers: ['name', 'spindle.maxRpm'] }),
+    )
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(
+      await within(preflight).findByText(
+        /differs from the one you connected with \(name, spindle\.maxRpm\)/,
+      ),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+  })
+
   it('the real-machine pre-flight: plan status, air-cut hint, "Start on the machine" (M2)', async () => {
     const t = await renderRun()
     scriptSerial(t, true)

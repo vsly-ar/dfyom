@@ -1430,6 +1430,9 @@ export const runMessages = {
     softLimits: 'Soft limits',
     softLimitsChecking: 'Checking…',
     softLimitsOk: 'Inside the travel at this work zero.',
+    /** DF178: a real connection made for another machine copy than this plan's. */
+    machineDiffers: (fields: readonly string[]) =>
+      `This plan’s machine copy differs from the one you connected with (${fields.join(', ')}). The plan’s copy is used, and the controller’s settings are checked against it.`,
     /** One `softLimit` finding (DF46), lengths already in the project's unit. */
     softLimitsAxis: (axis: string, from: string, to: string, travel: string, unit: string) =>
       `${axis} leaves the travel: the program spans ${from} to ${to} ${unit}, the travel is −${travel} to 0 ${unit}.`,

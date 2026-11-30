@@ -20,6 +20,7 @@ import { setupAlignment } from '../plan/alignment'
 import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
+import { changedFields } from '../commands/apply'
 import { chooseSetup, setupDirection, setupRotation } from '../plan/setups'
 import { checkAllowed, statusError } from '../plan/status'
 import type { MachineValuesDTO } from '../library/machine.dto'
@@ -609,6 +610,11 @@ export function startChecks(
   setup: SetupDTO
   next: SetupDTO | undefined
   machineKey: string
+  /**
+   * DF178: on a serial connection made for another machine copy, the fields of the plan's copy
+   * that differ from the connected one (the plan's copy is used; its `$$` check still applies).
+   */
+  machineDiffers?: readonly string[]
 }> {
   const machine = machineOf(services, where)
   if (machine.isErr()) return machine
@@ -640,7 +646,12 @@ export function startChecks(
   if (key.isErr()) return key
   if (key.unwrap() === undefined)
     return fail('post.noMachine', 'the plan has no machine', { where, data: { planId } })
-  if (key.unwrap() !== m.machineKey)
+  // DF178: a real connection runs any plan: the controller is checked against the plan's own
+  // copy below (realMachineChecks), so a copy that differs from the one connected with is adopted
+  // (docs/modes/run.md#a-plan-on-the-open-serial-connection-df178); the virtual machine emulates
+  // one copy, so it keeps the refusal
+  const adopted = key.unwrap() !== m.machineKey && m.target === 'serial'
+  if (key.unwrap() !== m.machineKey && !adopted)
     return fail('run.state', "the connection is for another machine than this plan's", {
       where,
       data: { state: status.state },
@@ -675,8 +686,22 @@ export function startChecks(
     plan: plan.unwrap(),
     setup,
     next,
-    machineKey: key.unwrap() ?? '',
+    // the host checks the job against the connection's key
+    machineKey: (adopted ? m.machineKey : key.unwrap()) ?? '',
+    ...(adopted ? { machineDiffers: machineDiffers(plan.unwrap(), m) } : {}),
   })
+}
+
+/** DF178: the fields of the plan's machine copy that differ from the connected machine's. */
+function machineDiffers(plan: PlanDTO, m: MachineService): string[] {
+  const id = plan.machine
+  const copy = id === undefined ? undefined : snapshotById(plan, id)?.values
+  if (copy === undefined || m.connectedMachine === undefined) return []
+  return changedFields(
+    copy as unknown as Record<string, unknown>,
+    m.connectedMachine as unknown as Record<string, unknown>,
+    new Set(),
+  )
 }
 
 async function runJob(
@@ -991,6 +1016,12 @@ export const runJobCheck = defineCommand({
     program: CheckedProgramSchema.optional().describe(
       'With program: the lines checked, their sections and resume points',
     ),
+    machineDiffers: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Serial: the plan's machine copy differs from the one connected with in these fields; the plan's copy is used",
+      ),
   }),
   async run(doc, args, ctx) {
     const where = 'run.job.check'
@@ -1011,7 +1042,8 @@ export const runJobCheck = defineCommand({
     const planId = args.planId ?? ''
     const checked = startChecks(doc, planId, args.setupId, ctx.services, where)
     if (checked.isErr()) return checked
-    const { setup, workZero, m, plan } = checked.unwrap()
+    const { setup, workZero, m, plan, machineDiffers: differs } = checked.unwrap()
+    const adopted = differs === undefined ? {} : { machineDiffers: [...differs] }
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const exported = await exportPlan(doc, planId, ctx.services, {
@@ -1039,6 +1071,7 @@ export const runJobCheck = defineCommand({
         findings: [...findings, ...areaFindings(m, e.lines, workZero)],
         ...program,
         ...surface,
+        ...adopted,
       })
     }
     const envelope = envelopeFor(m, where)
@@ -1062,7 +1095,14 @@ export const runJobCheck = defineCommand({
       ...travelFrame(envelope.unwrap()),
       workArea: m.status().envelope?.workArea,
     })
-    return Ok({ setupId: setup.id, findings, resume: r.unwrap().preview, ...program, ...surface })
+    return Ok({
+      setupId: setup.id,
+      findings,
+      resume: r.unwrap().preview,
+      ...program,
+      ...surface,
+      ...adopted,
+    })
   },
 })
 

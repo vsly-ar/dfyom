@@ -67,7 +67,9 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    await bridgeCall(page, 'library.machine.add', { values: MACHINE })
+    const machineItem = await bridgeCall<{ id: string }>(page, 'library.machine.add', {
+      values: MACHINE,
+    })
     const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
       values: {
         name: 'Block',
@@ -79,7 +81,10 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
       },
     })
     await bridgeCall(page, 'project.create', { name: 'Serial', unitSystem: 'mm' })
-    await bridgeCall(page, 'design.part.add', { name: 'Part', stockLibraryItemId: stock.id })
+    const { partId } = await bridgeCall<{ partId: string }>(page, 'design.part.add', {
+      name: 'Part',
+      stockLibraryItemId: stock.id,
+    })
     await expect(page.getByRole('dialog', { name: 'Stock' })).toBeHidden()
     await page.getByRole('radio', { name: 'Run' }).click()
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
@@ -101,6 +106,16 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     await expect(warning).toContainText('and 3 more')
     await expect(warning.getByRole('button', { name: 'Review' })).toBeVisible()
     await render(page, 'm1-settings-warning')
+
+    // DF178: a plan chosen on the open connection; the controller is checked against its copy
+    await bridgeCall(page, 'plan.create', { partId, machineLibraryItemId: machineItem.id })
+    const plan = navigator.getByRole('combobox', { name: 'Plan' })
+    await expect(plan).toBeEnabled()
+    await plan.click()
+    await page.getByRole('option', { name: /Plan 1/ }).click()
+    await expect(plan).toContainText('Plan 1')
+    await expect(warning).toContainText("The controller's settings differ from the plan’s machine")
+    await expect(warning).toContainText('$110 maxFeedRate.x')
 
     // a real machine not yet homed: Home asks first; cancelling sends nothing
     await navigator.getByRole('button', { name: 'Home' }).click()

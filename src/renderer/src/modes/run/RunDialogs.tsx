@@ -277,6 +277,17 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </>
       ) : null}
+      {/* DF178: the plan's machine copy is not the one connected with (serial) */}
+      {current?.state === 'done' &&
+      current.machineDiffers !== undefined &&
+      current.machineDiffers.length > 0 ? (
+        <div className={styles['notice']} role="note" data-machine-differs="">
+          <Icon name="info" />
+          <div>
+            <p className={styles['why']}>{m.machineDiffers(current.machineDiffers)}</p>
+          </div>
+        </div>
+      ) : null}
       {allCut && plan !== undefined ? (
         <AllCutOffer doc={doc} plan={plan} setupName={info.setup.name} />
       ) : null}

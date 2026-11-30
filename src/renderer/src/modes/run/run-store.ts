@@ -172,6 +172,8 @@ export type PreflightCheck =
       readonly resume?: ResumePreviewView | undefined
       /** v0.5 RV10: following the surface map: the largest |dz|, the range, the split moves. */
       readonly surface?: SurfaceView | undefined
+      /** DF178: serial, the plan's machine copy differs from the connected one in these fields. */
+      readonly machineDiffers?: readonly string[] | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
 
@@ -955,12 +957,22 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
 
       setGcode: (patch) => set((s) => ({ gcode: { ...s.gcode, ...patch } })),
-      setPlan: (planId) =>
-        set((s) =>
-          s.planId === planId
-            ? {}
-            : { planId, setupId: undefined, setupChange: undefined, setupChangeOpen: false },
-        ),
+      setPlan: (planId) => {
+        if (get().planId === planId) return
+        set({ planId, setupId: undefined, setupChange: undefined, setupChangeOpen: false })
+        // DF178: a plan chosen on an open serial connection: its own copy is checked against the
+        // controller's `$$` (docs/modes/run.md#a-plan-on-the-open-serial-connection-df178)
+        const st = get().status
+        if (
+          planId !== undefined &&
+          planId !== NO_PLAN &&
+          st.connection.state === 'open' &&
+          st.connection.target === 'serial'
+        ) {
+          checkedAgainst = { planId }
+          void recheckSettings()
+        }
+      },
       setMachine: (machineId) => set({ machineId }),
       setSetup: (setupId) =>
         set((s) =>
@@ -1417,6 +1429,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           resume?: ResumePreviewView
           program?: Omit<CheckedProgramView, 'key'>
           surface?: SurfaceView
+          machineDiffers?: string[]
         }
         set({
           preflightCheck: {
@@ -1425,6 +1438,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
             findings: value.findings,
             resume: value.resume,
             surface: value.surface,
+            machineDiffers: value.machineDiffers,
           },
           ...(value.program === undefined
             ? {}
