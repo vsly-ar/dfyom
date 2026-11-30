@@ -32,6 +32,11 @@ export interface SegmentedControlProps<V extends string> {
    * focus itself (the field's adjust panel, ui.md#field). Default true: Radix roving focus.
    */
   tabbable?: boolean
+  /**
+   * The options wrap onto rows laid out by the owner's `className` grid (the hole types' cards,
+   * DF181): the thumb follows the selected option's row too.
+   */
+  wrap?: boolean
   /** Layout only; appended to the wrapper's class. */
   className?: string | undefined
   /** Set by a wrapping `Field` (DF45): its support area (hint, status) describes the group. */
@@ -47,12 +52,13 @@ export function SegmentedControl<V extends string>({
   size = 'md',
   disabled = false,
   tabbable = true,
+  wrap = false,
   className,
   id,
   'aria-describedby': describedBy,
 }: SegmentedControlProps<V>): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
-  const thumb = useSlidingIndicator(root, '[data-state="on"]', value)
+  const thumb = useSlidingIndicator(root, '[data-state="on"]', value, 0, wrap)
   return (
     <ToggleGroup.Root
       ref={root}
@@ -68,6 +74,7 @@ export function SegmentedControl<V extends string>({
       disabled={disabled}
       rovingFocus={tabbable}
       data-size={size}
+      data-wrap={wrap || undefined}
       className={[styles['root'], className].filter(Boolean).join(' ')}
     >
       <span className={styles['thumb']} style={thumb} aria-hidden="true" />

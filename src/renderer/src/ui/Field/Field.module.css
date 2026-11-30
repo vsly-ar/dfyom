@@ -527,3 +527,25 @@
     grid-row: 2;
   }
 }
+
+/* full width (DF181, inspector-layout.md#full-width-field-df181): the group title names the
+   control, so the label is for assistive tech only and the control and support area span the
+   row in every width (last, so it overrides the narrow container rules above) */
+.field[data-layout='full'] > .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.field[data-layout='full'] > .control {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.field[data-layout='full'] > .support {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}

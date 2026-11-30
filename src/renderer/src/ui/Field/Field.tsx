@@ -139,6 +139,13 @@ export interface FieldProps {
    * warning border on the control, this sentence as its tooltip (ui.md#quantity-and-expression-input).
    */
   pending?: string | undefined
+  /**
+   * `full` (DF181): the control and its support area take the whole field width and the label is
+   * visually hidden (still the control's label for assistive tech); for a control whose group
+   * title already names it and that needs the room, e.g. the hole type cards
+   * (docs/conventions/inspector-layout.md#full-width-field-df181). Default `row`: label beside.
+   */
+  layout?: 'row' | 'full'
   /** Layout only; appended to the wrapper's class. */
   className?: string | undefined
 }
@@ -157,6 +164,7 @@ export function Field({
   tag,
   onLabelPress,
   pending,
+  layout = 'row',
   className,
 }: FieldProps): React.JSX.Element {
   const base = useId()
@@ -295,6 +303,7 @@ export function Field({
   return (
     <div
       data-kind={kind}
+      data-layout={layout}
       data-readonly={readOnly || undefined}
       data-invalid={invalid || undefined}
       data-pending={pending !== undefined || undefined}

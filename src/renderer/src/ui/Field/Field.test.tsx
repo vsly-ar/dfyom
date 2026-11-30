@@ -18,6 +18,18 @@ const note: FieldMessage = { id: 'rec', severity: 'note', text: 'Recommended 0.6
 const agent: FieldMessage = { id: 'agent', severity: 'info', text: 'Changed by agent 2 min ago' }
 
 describe('Field', () => {
+  it('full layout (DF181): marks the field, keeps the label and the messages for the control', async () => {
+    renderUi(
+      <Field label="Depth" layout="full" messages={[soft]}>
+        <input defaultValue="3.00" />
+      </Field>,
+    )
+    const input = screen.getByRole('textbox', { name: 'Depth' })
+    expect(input.closest('[data-layout]')).toHaveAttribute('data-layout', 'full')
+    expect(input).toHaveAccessibleDescription(/Above the suggested 1.20 mm/)
+    await expectNoAxeViolations()
+  })
+
   it('labels a plain input child and draws the illustration decoratively', () => {
     renderUi(
       <Field label="Depth" illustration={<FieldIcon name="depth" />}>

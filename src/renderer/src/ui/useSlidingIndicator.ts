@@ -6,12 +6,15 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject }
  * Measures the element matching `selector` inside `root` whenever `key` changes or the root
  * resizes, and returns the indicator's style. `inset` shrinks it on both sides (px). Hidden
  * until the first measurement; the first placement and resizes jump, selection changes slide.
+ * `rows`: the items wrap onto several rows (the hole types' card grid, DF181), so the indicator
+ * also follows the item's top and height.
  */
 export function useSlidingIndicator(
   root: RefObject<HTMLElement | null>,
   selector: string,
   key: unknown,
   inset = 0,
+  rows = false,
 ): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
   const placed = useRef(false)
@@ -28,7 +31,13 @@ export function useSlidingIndicator(
       }
       setStyle({
         width: `${Math.max(0, target.offsetWidth - 2 * inset)}px`,
-        transform: `translateX(${target.offsetLeft + inset}px)`,
+        ...(rows
+          ? {
+              top: 0,
+              height: `${target.offsetHeight}px`,
+              transform: `translate(${target.offsetLeft + inset}px, ${target.offsetTop}px)`,
+            }
+          : { transform: `translateX(${target.offsetLeft + inset}px)` }),
         ...(jump ? { transition: 'none' } : {}),
       })
       placed.current = true
@@ -37,7 +46,7 @@ export function useSlidingIndicator(
     const ro = new ResizeObserver(() => measure(true))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [root, selector, key, inset])
+  }, [root, selector, key, inset, rows])
 
   // after a jump, re-enable the transition for the next selection change
   useLayoutEffect(() => {
