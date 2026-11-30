@@ -67,17 +67,29 @@ export interface DfmNames {
   readonly surface: (id: string) => string
 }
 
+/**
+ * DF182: the cuts a loose piece is cut free by (`params.operations`, design order), by name: ": it
+ * is cut free by Bolt hole 1 · drill · 3 and Bolt hole 1 · drill · 4"; three at most, then "and N
+ * more". Nothing without them.
+ */
+function cutFree(ids: unknown, name: DfmNames): string {
+  if (!Array.isArray(ids) || ids.length === 0) return ''
+  const names = [...new Set(ids.map((id) => name.item(String(id))))]
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names
+  return `: it is cut free by ${list(shown)}`
+}
+
 type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
 
 const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
-  'dfm.loosePiece': (p) =>
+  'dfm.loosePiece': (p, _L, name) =>
     // DF147 SL3: a through Line cuts a piece off on purpose
     // DF160: the offcut, once a one-sided chamfer names the side kept
     p['cutOff'] === true
       ? `This line cuts ${p['kept'] === true ? 'the offcut' : 'a piece'} off the part: it comes loose on the last pass. Hold both sides of the line.`
       : p['offcut'] === true
         ? 'An offcut is not held and comes loose. Add tabs or make them thicker.'
-        : 'A piece of the part is not held and comes loose. Check the cut that separates it.',
+        : `A piece of the part is not held and comes loose${cutFree(p['operations'], name)}. Check the cut that separates it.`,
   // D4: what remains of lowered tabs and which operation to change (design-llm-first.md § DFM in waste)
   'dfm.retainedRemoved': (p, L, name) => {
     const by = typeof p['by'] === 'string' ? name.item(p['by']) : 'Another operation'
@@ -494,6 +506,15 @@ export const dfmMessages = {
   checksPending: 'Geometry checks pending.',
   dismiss: 'Dismiss',
   dismissed: (n: number) => `${n} dismissed`,
+  /** DF182: one row for a finding repeated on every position of a clone group. */
+  group: {
+    subject: (of: string, n: number) => `${of} — ${n} instances`,
+    show: (n: number) => `Show the ${n} instances`,
+    hide: 'Hide the instances',
+    list: (of: string) => `Instances of ${of}`,
+    /** A field's message repeated for each instance of a clone group, once. */
+    repeated: (text: string, n: number) => `${text} (${n} instances)`,
+  },
   show: 'Show',
   hide: 'Hide',
   count: (n: number) => (n === 1 ? '1 warning' : `${n} warnings`),

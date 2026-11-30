@@ -78,6 +78,35 @@ button.subject {
   overflow-wrap: anywhere;
 }
 
+/* DF182: the positions of a collapsed repeat group */
+.instances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.instance {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+button.instance {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+button.instance:hover {
+  color: var(--text);
+}
+
 .dismiss {
   margin: -4px -4px 0 0;
 }

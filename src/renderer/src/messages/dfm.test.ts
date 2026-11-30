@@ -48,6 +48,24 @@ describe('dfm messages', () => {
     expect(cut({ kept: true })).toMatch(/^This line cuts the offcut off the part/)
   })
 
+  it('a loose piece names the cuts that cut it free, four at most (DF182)', () => {
+    const loose = (operations: string[]) =>
+      dfmMessages.text(
+        w({ code: 'dfm.loosePiece', params: { volume: 9, offcut: false, operations } }),
+        'mm',
+        { item: (id) => (id === 'pocket1' ? 'Pocket 1' : `Hole · ${id}`), surface: names.surface },
+      )
+    expect(loose(['pocket1', 'd1'])).toBe(
+      'A piece of the part is not held and comes loose: it is cut free by Pocket 1 and Hole · d1. Check the cut that separates it.',
+    )
+    expect(loose(['a', 'b', 'c', 'd', 'e'])).toContain(
+      'cut free by Hole · a, Hole · b, Hole · c and 2 more.',
+    )
+    expect(loose([])).toBe(
+      'A piece of the part is not held and comes loose. Check the cut that separates it.',
+    )
+  })
+
   it('names operations and surfaces by their readable names, never their ids (DF43)', () => {
     const missing = dfmMessages.text(
       w({

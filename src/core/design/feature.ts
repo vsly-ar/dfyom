@@ -399,8 +399,29 @@ function toolSuitsKind(type: ToolType | undefined, kind: Operation['kind']): boo
   return false
 }
 
-/** Default name of an owned operation: "Hole 1 · counterbore". */
-export const ownedName = (featureName: string, role: string): string => `${featureName} · ${role}`
+/**
+ * Readable words of the roles whose key is not a word (hardening DF182): the hex recess pair reads
+ * like a pocket and its roughing ("Bolt hole 1 · hex recess", "… · hex recess roughing"). Any
+ * other role is its key with `_` as spaces. Doc: docs/modes/hex-recess.md#expansion
+ */
+const ROLE_NAMES: Readonly<Record<string, string>> = {
+  hex_roughing: 'hex recess roughing',
+  hex: 'hex recess',
+}
+
+/** The words a role adds to its feature's name ("counterbore", "hex recess roughing"). */
+export const roleName = (role: string): string => ROLE_NAMES[role] ?? role.replaceAll('_', ' ')
+
+/** Default name of an owned operation: "Hole 1 · counterbore", "Bolt hole 1 · hex recess". */
+export const ownedName = (featureName: string, role: string): string =>
+  `${featureName} · ${roleName(role)}`
+
+/**
+ * Whether `name` is the default name of the role under `featureName`: today's, or the raw role key
+ * names gave before DF182 ("Bolt hole 1 · hex_roughing"), so those follow too.
+ */
+export const isDefaultOwnedName = (name: string, featureName: string, role: string): boolean =>
+  name === ownedName(featureName, role) || name === `${featureName} · ${role}`
 
 /**
  * The owned operations of an expansion: ids by role (A3), and per surviving role the kept fields
@@ -451,7 +472,7 @@ export function materialize(
     }
     const old = byId.get(id)
     const name =
-      old === undefined || old.name === ownedName(prevFeatureName, role)
+      old === undefined || isDefaultOwnedName(old.name, prevFeatureName, role)
         ? ownedName(feature.name, role)
         : old.name
     // a role whose kind changed (a hole switched round ↔ slotted, H2) keeps its tool only when

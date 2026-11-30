@@ -1,15 +1,22 @@
 // The hex nut recess hole type (hardening DF180): the main tool's roughing pocket, the corner
 // tool's pocket on its rest and the drilling from the face; the owned hexagon (corner relief,
 // rotation); sizes from the ISO 4032 nut table; refusals; `hexRoughing: false`; the main tool
-// following the hole's end mill; a Clones of a hex recess hole.
+// following the hole's end mill; a Clones of a hex recess hole. DF182: readable operation names;
+// cloned recesses (touching, at the stock edge) cut no piece free and a loose piece is never
+// blamed on a roughing; the corner tool's flute check.
 // Spec: docs/modes/hex-recess.md
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { evaluatePart } from '../geometry/evaluate'
+import { loadManifold } from '../geometry/manifold'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
+import type { SolidKernel } from '../geometry/solid-port'
 import { len, libraryInput } from '../library/library.fixture'
 import { flat6 } from '../plan/plan.fixture'
 import { designSetup as baseSetup, type DesignSetup } from './design.fixture'
 import { FASTENER_TABLE } from './fastener/data'
+import { partGeometryInput } from './load'
 
 const exact = (q: unknown) => {
   const e = (q as { exact: { num: string; den: string } }).exact
@@ -289,5 +296,105 @@ describe('hex recess: Clones', () => {
       roughingOf: 'clones1_2_hole1_hex',
       shape: { shapeId: 'hole1_hex' },
     })
+  })
+})
+
+describe('hex recess: names and clone geometry (DF182)', () => {
+  let kernel: SolidKernel
+  beforeAll(async () => {
+    kernel = expectOk(await loadManifold())
+  })
+  const evaluate = (s: DesignSetup) => {
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    return expectOk(kernel.withSolids((solids) => evaluatePart(input, solids, undefined, region2d)))
+  }
+  const loose = (s: DesignSetup) => evaluate(s).warnings.filter((w) => w.code === 'dfm.loosePiece')
+
+  it('the owned operations read "hex recess roughing" and "hex recess"; old default names follow', async () => {
+    const s = await designSetup()
+    await addHole(s)
+    expect(s.op('hole1_hex_roughing').name).toBe('Bolt hole 1 · hex recess roughing')
+    expect(s.op('hole1_hex').name).toBe('Bolt hole 1 · hex recess')
+    // a name stored before DF182 (the raw role key) is still a default name: it follows the hole
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'hole1_hex_roughing',
+      name: 'Bolt hole 1 · hex_roughing',
+    })
+    await update(s, { name: 'Nut trap' })
+    expect(s.op('hole1_hex_roughing').name).toBe('Nut trap · hex recess roughing')
+    expect(s.op('hole1_hex').name).toBe('Nut trap · hex recess')
+  })
+
+  it('37 cloned M5 recesses, touching each other and running off the stock edge: nothing loose', async () => {
+    const s = await designSetup()
+    // across flats 8.2 + relief: 8.41 mm; 8.4 mm apart the walls between them are cut away, and
+    // the last column of the 6 × 6 grid lies past the 100 mm stock's right edge, the 37th past
+    // its back edge
+    await addHole(s, { center: ['54', '6'] })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: 'hole1' },
+      rows: [
+        { kind: 'grid', cols: 6, rows: 6, du: '8.4', dv: '9.5' },
+        { kind: 'offset', count: 1, du: '0', dv: '9.5' },
+      ],
+    })
+    expect(s.part().operations.filter((o) => o.id.endsWith('_hex_roughing'))).toHaveLength(37)
+    expect(loose(s)).toEqual([])
+  })
+
+  it('a real loose piece (a ring of overlapping through holes) never names a roughing', async () => {
+    const s = await designSetup()
+    await addHole(s, { center: ['30', '30'] })
+    // 36 holes 3.5 mm apart round a Ø 40 circle: the drills cut the disc inside free
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: 'hole1' },
+      rows: [{ kind: 'arc', radius: '20', angle: '0', arc: '360', step: '10' }],
+    })
+    const w = loose(s)
+    expect(w).toHaveLength(1)
+    const ids = [w[0]!.operation, ...(w[0]!.params['operations'] as string[])]
+    expect(ids.some((id) => id.endsWith('_hex_roughing'))).toBe(false)
+    expect(w[0]!.operation).toBe('hole1_hex')
+  })
+
+  it("the corner tool's flute check: 5 mm flutes do not cut 4.9 mm walls with 0.5 mm spare", async () => {
+    // the developer's 1/16" (5 mm flutes, 3/16" shank) on the corners of an M5 recess: the
+    // corners go to the recess floor, so the flutes must cut the full 4.9 mm like any wall
+    const s = await designSetup()
+    const sixteenth = (
+      (await s.run('library.tool.add', {
+        values: libraryInput({
+          ...flat6(),
+          name: 'Flat 1/16',
+          diameter: len('1/16"'),
+          fluteLength: len('5'),
+          shankDiameter: len('3/16"'),
+          presets: [],
+        }),
+      })) as { id: string }
+    ).id
+    await addHole(s)
+    const out = (await s.run('design.operation.tool.set', {
+      partId: s.partId,
+      operationId: 'hole1_hex',
+      tool: { kind: 'specific', toolLibraryItemId: sixteenth },
+    })) as { warnings: DfmWarning[] }
+    const unfit = out.warnings.find(
+      (w) => w.code === 'dfm.toolUnfit' && w.operation === 'hole1_hex',
+    )
+    expect(unfit?.params).toMatchObject({ rule: 'flutes', fluteLength: 5, depth: 4.9, margin: 0.5 })
+    // 5.4 mm flutes would do: depth ≤ flute length − 0.5
+    await update(s, { hexDepth: '4.5' })
+    const after = (
+      s.d.query('design.warning.list', { partId: s.partId }, { kind: 'ui' } as never) as {
+        unwrap(): { value: { warnings: DfmWarning[] } }
+      }
+    ).unwrap().value.warnings
+    expect(after.filter((w) => w.code === 'dfm.toolUnfit' && w.operation === 'hole1_hex')).toEqual(
+      [],
+    )
   })
 })

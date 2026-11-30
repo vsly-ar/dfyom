@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { PartDTO } from '../design/part.dto'
-import { namedPlanMessages, planOperationLabel, withoutOperationName } from './labels'
+import {
+  cloneGroupOf,
+  namedPlanMessages,
+  planOperationLabel,
+  withoutOperationName,
+  withSourceIds,
+} from './labels'
 import type { PlanOperationDTO } from './plan.dto'
 
 const op = (id: string, name: string, featureId?: string, featureRole?: string) => ({
@@ -99,5 +105,30 @@ describe('namedPlanMessages (D4: plan messages name their operation)', () => {
     )
     expect(withoutOperationName('no tool assigned', 'op1')).toBe('no tool assigned')
     expect(withoutOperationName('Drilling 1 (op1): x', undefined)).toBe('Drilling 1 (op1): x')
+  })
+})
+
+// hardening DF182: findings repeated across a clone group collapse in the app by this key
+describe('cloneGroupOf and withSourceIds', () => {
+  it('the source and its instances share a key; other groups and plain operations do not', () => {
+    const a = cloneGroupOf(part, 'hole1_drill')
+    expect(a).toEqual({
+      key: expect.any(String),
+      featureId: 'clones1',
+      of: 'Screw A · drill',
+      n: 1,
+    })
+    expect(cloneGroupOf(part, 'clones1_3_hole1_drill')).toEqual({ ...a, n: 3 })
+    expect(cloneGroupOf(part, 'clones2_2_hole2_drill')?.key).not.toBe(a!.key)
+    expect(cloneGroupOf(part, 'drilling1')).toBeUndefined()
+    expect(cloneGroupOf(part, 'nope')).toBeUndefined()
+  })
+
+  it('reads every instance id in a text as its source id, other words unchanged', () => {
+    expect(withSourceIds(part, 'corner of clones1_3_hole1_drill (0.8 mm) and drilling1')).toBe(
+      'corner of hole1_drill (0.8 mm) and drilling1',
+    )
+    // an id inside a longer word is not an id
+    expect(withSourceIds(part, 'clones1_3_hole1_drill_x')).toBe('clones1_3_hole1_drill_x')
   })
 })

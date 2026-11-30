@@ -19,7 +19,9 @@ import type { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
-import { findingText, planMessages, sentence } from '../../messages/plan'
+import { findingText, planMessages, sentence, type FindingNames } from '../../messages/plan'
+import { dfmMessages } from '../../messages/dfm'
+import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import {
   ErrorMessage,
@@ -64,7 +66,7 @@ import {
 } from './model'
 import { FeedsCalculation } from './FeedsCalculation'
 import { revealPlanField, severityOf, Slot } from './field-slot'
-import { fieldMessages } from './fieldMessages'
+import { fieldMessages, withSourceFinding } from './fieldMessages'
 import { LibraryLink } from '../../library/LibraryLink'
 import { NewToolDialog } from '../../library/NewToolDialog'
 import { PlanCopyGroup } from './PlanCopyGroup'
@@ -89,6 +91,7 @@ export const planWarningLabels: WarningListLabels = {
   show: 'Show',
   hide: 'Hide',
   tier: m.warnings.severity,
+  group: dfmMessages.group,
 }
 
 const TIER: Record<PlanWarning['severity'], WarningTier> = {
@@ -106,12 +109,47 @@ export function planWarningView(
   units: UnitSystem = 'mm',
 ): WarningView {
   const op = allPlanOperations(plan).find((o) => o.id === w.planOperationId)
+  const names = findingNames(plan)
+  const group = op === undefined ? undefined : repeatGroup(w, plan, op, units, names)
   return {
     id: `${w.code}:${w.planOperationId ?? ''}:${w.field ?? ''}:${w.rule}:${index}`,
     tier: TIER[w.severity],
-    text: findingText(w, units, findingNames(plan)),
+    text: findingText(w, units, names),
     ...(op === undefined ? {} : { subject: planOperationName(plan, op) }),
     ...(op !== undefined && onSelect ? { onSelect: () => onSelect(op.id) } : {}),
+    ...(group === undefined
+      ? {}
+      : { group: { ...group, ...(op && onSelect ? { onSelect: () => onSelect(op.id) } : {}) } }),
+  }
+}
+
+/**
+ * Hardening DF182: the repeat group of a plan finding: the same finding about each design
+ * operation of one plan operation (a clone group, DF146), or about each position of a clone
+ * group planned as separate operations. Two findings are the same when their text, with every
+ * Clones instance named as its source, is (docs/modes/features.md#findings-of-clone-groups-hardening-df182).
+ */
+function repeatGroup(
+  w: PlanWarning,
+  plan: PlanDTO,
+  op: { readonly id: string; readonly designOperationIds: readonly string[] },
+  units: UnitSystem,
+  names: FindingNames,
+): { key: string; of: string; instance?: string } | undefined {
+  const part = plan.design.part
+  const ids = op.designOperationIds
+  const clone = ids.length === 1 ? cloneGroupOf(part, ids[0]!) : undefined
+  if (ids.length < 2 && clone === undefined) return undefined
+  const base = ids.length > 1 ? `op\u0000${op.id}` : `clone\u0000${clone!.key}`
+  const of = ids.length > 1 ? groupInstances(part, ids).of : clone!.of
+  const same = withSourceFinding(w, part)
+  // the design operation the finding is about: the one its text or params name
+  const said = [w.message, ...Object.values(w.params ?? {}).filter((v) => typeof v === 'string')]
+  const about = ids.find((id) => said.some((t) => new RegExp(`\\b${id}\\b`).test(t)))
+  return {
+    key: [base, w.code, w.rule, w.field ?? '', findingText(same, units, names)].join('\u0000'),
+    of,
+    ...(about === undefined ? {} : { instance: names.design(about) }),
   }
 }
 
@@ -492,7 +530,7 @@ function OperationInspector({
     toolOptions.push({ value: current.libraryItemId, label: t.otherTool(current.name) })
   const chosen = suggestions?.find((s) => s.toolLibraryItemId === current?.libraryItemId)
   const toolMessages: FieldMessage[] = [
-    ...fieldMessages(findings, 'tool', units, findingNames(plan)),
+    ...fieldMessages(findings, 'tool', units, findingNames(plan), plan.design.part),
     ...(suggestions !== undefined && suggestions.length === 0
       ? [{ id: 'noSuggestion', severity: 'info' as const, text: t.noSuggestion }]
       : []),
@@ -549,6 +587,7 @@ function OperationInspector({
       const field = w.field
       // a finding about a field names it and reveals it (its tab, accordion, More row; S5)
       const label = field === undefined ? undefined : fieldLabel(field)
+      // (DF182: a collapsed row without its own selection takes this one, WarningList)
       const item =
         label === undefined || field === undefined
           ? view

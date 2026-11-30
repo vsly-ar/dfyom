@@ -9,6 +9,9 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { PartDTO } from '../../../../core/design/part.dto'
+import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import { len, libraryInput } from '../../../../core/library/library.fixture'
+import { flat6 } from '../../../../core/plan/plan.fixture'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
@@ -27,9 +30,23 @@ vi.mock('../../viewport/Scene', () => ({
 
 const ui = { kind: 'ui', id: 'test' } as const
 
-async function renderDesign(setup?: (d: Dispatcher) => Promise<void>) {
+// the vendored 2D module read from the repo root (jsdom has no file: import.meta.url), as ZRef.test
+const fs = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+  }
+).process.getBuiltinModule('node:fs')
+const nodeRegion2d = () =>
+  loadRegion2dSync(fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm')).expect(
+    'the vendored 2D module loads',
+  )
+
+async function renderDesign(
+  setup?: (d: Dispatcher) => Promise<void>,
+  services: Parameters<typeof designDispatcher>[2] = {},
+) {
   const bridge: FakeBridge = createFakeBridge()
-  const d = await designDispatcher()
+  const d = await designDispatcher('Bracket', 'mm', services)
   const stock = await d.dispatch(
     'library.stock.add',
     {
@@ -291,5 +308,75 @@ describe('Clones UI (U3)', () => {
     await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
     expect(part().features ?? []).toHaveLength(0)
     await expectNoAxeViolations()
+  })
+
+  // hardening DF182: the developer's cloned M5 hex recesses with a locked 1/16" whose 5 mm
+  // flutes are too short: one Findings row for the group, not one per clone
+  it('the same finding on every clone is one row with its instances (DF182)', async () => {
+    const run = async (d: Dispatcher, name: string, args: object) =>
+      (await d.dispatch(name, args, ui)).unwrap().value as { id?: string }
+    const { user } = await renderDesign(
+      async (d) => {
+        const sixteenth = await run(d, 'library.tool.add', {
+          values: libraryInput({
+            ...flat6(),
+            name: 'Flat 1/16',
+            diameter: len('1/16"'),
+            fluteLength: len('5'),
+            shankDiameter: len('3/16"'),
+            presets: [],
+          }),
+        })
+        await run(d, 'design.hole.add', {
+          partId: partId(d),
+          center: ['15', '15'],
+          type: 'hexRecess',
+          fastener: 'M5',
+        })
+        await run(d, 'design.operation.tool.set', {
+          partId: partId(d),
+          operationId: 'hole1_hex',
+          tool: { kind: 'specific', toolLibraryItemId: sixteenth.id },
+        })
+        await run(d, 'design.clones.add', {
+          partId: partId(d),
+          source: { featureId: 'hole1' },
+          rows: [{ kind: 'offset', count: 3, du: '15', dv: '0' }],
+        })
+      },
+      { region2d: nodeRegion2d() },
+    )
+    const row = await within(navigator()).findByRole('button', { name: /^Clones 1, ×/ })
+    await user.click(row)
+    // the Clones inspector's findings: its instances 2–4 (the source's are the hole's)
+    const findings = await within(inspector()).findByRole('list', { name: 'Warnings' })
+    const group = within(findings).getByRole('button', {
+      name: 'Bolt hole 1 · hex recess — 3 instances',
+    })
+    expect(within(findings).getAllByText(/has 5 mm flutes/)).toHaveLength(1)
+    const item = group.closest('li')!
+    await user.click(within(item).getByRole('button', { name: 'Show the 3 instances' }))
+    const instances = within(item).getByRole('list', {
+      name: 'Instances of Bolt hole 1 · hex recess',
+    })
+    expect(
+      within(instances)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([
+      'Bolt hole 1 · hex recess · 2',
+      'Bolt hole 1 · hex recess · 3',
+      'Bolt hole 1 · hex recess · 4',
+    ])
+    await expectNoAxeViolations()
+    // an instance selects its operation
+    await user.click(
+      within(instances).getByRole('button', { name: 'Bolt hole 1 · hex recess · 3' }),
+    )
+    await waitFor(() =>
+      expect(
+        within(inspector()).getAllByText('Bolt hole 1 · hex recess · 3').length,
+      ).toBeGreaterThan(0),
+    )
   })
 })
