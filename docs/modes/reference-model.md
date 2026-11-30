@@ -22,7 +22,7 @@ A reference model **never** changes the part, the toolpaths or any check. It is 
 
 | In v0.2                                                                                            | Later                                                                       |
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| STL import (binary and ASCII), from the UI, MCP and CLI                                            | STEP import (e.g. `occt-import-js`, LGPL-2.1, licence compatible)           |
+| STL import (binary and ASCII), from the UI, MCP and CLI                                            | STEP import (drafted in [import.md](import.md#step-import), v0.6)           |
 | Stored with the project as an asset (works on another machine)                                     | Linking to an external file that updates                                    |
 | Placement: position, rotation (90° steps and free angles), uniform scale, source unit guess        | Non-uniform scale, mirroring                                                |
 | Fit to stock: 9-point anchor in XY plus top / centre / bottom in Z; optionally scaled to fit (DF5) | Drop onto a picked reference face (align a reference plane to a stock face) |

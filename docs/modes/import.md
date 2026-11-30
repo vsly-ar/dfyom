@@ -1,0 +1,238 @@
+# Import: DXF drawings and STEP models
+
+Status: draft (proposed 2026-11-30 from the user's request "please add support for referencing (importing) either DXF or STEP files" with the example job `Mirror_S04_madera_v2`; not to be implemented before the user answers [plans/v0.6-import.md § Questions](../plans/v0.6-import.md#questions-for-the-user)) · Research: [research/2026-11-30-dxf-step-import.md](../research/2026-11-30-dxf-step-import.md) · Plan: [plans/v0.6-import.md](../plans/v0.6-import.md) · Builds on: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [design-v0.3.md § SVG import](design-v0.3.md#svg-import), [reference-model.md](reference-model.md), [reference-tools.md](reference-tools.md) · Terms: [glossary.md](../glossary.md)
+
+The user cuts parts drawn elsewhere (CAD, a designer, a customer) and gets them as **DXF** (2D, per face, layers naming the depths) or **STEP** (3D solids). Today DFYOM reads SVG into shapes and STL as a reference ghost. This doc adds DXF next to SVG and STEP next to STL, and the step that makes an import machinable: turning what was imported into DFYOM's own operations, with the user (or agent) confirming.
+
+## Decisions (proposed)
+
+Each is one of the plan's questions; the recommendation is written here as the design.
+
+| Id   | Decision                                                                                                                                                                                                                                                                                                                         | Question   |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| IM-A | **"Referencing" = a linked import:** the import copies what it needs into the project (shapes; for STEP the model asset) and **remembers the source file**. When the file changes, DFYOM says so and offers **Update from file**; it never re-imports by itself (a changed drawing changes toolpaths, so the user decides when). | Q240       |
+| IM-B | **DXF becomes shapes,** through the SVG import's pipeline (chaining, fill, grouping, report) with an own parser; no dependency.                                                                                                                                                                                                  | Q243       |
+| IM-C | **STEP becomes a reference model** (a mesh per body, as STL is) through `occt-import-js` at import time only; DFYOM keeps no B-rep ([ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md) holds; a new ADR records the dependency).                                                                              | Q241, Q242 |
+| IM-D | **Operations are suggested, never added by themselves:** DXF layers and STEP features come back as ready-to-send `design.*.add` args (the [holes suggestion](reference-tools.md#2-features-holes) pattern, RT-E); the dialog adds the checked ones in one undo step.                                                             | Q245       |
+| IM-E | **No new agent tools:** formats are new values on `design.shape.import` and `design.reference.import`, recognition a new `kind` of `design.reference.find` ([llm-api.md § Result size](../architecture/llm-api.md#result-size) budget).                                                                                          | Q250       |
+
+## What "referencing" means
+
+| Option                   | Behaviour                                                                                                                     | Verdict                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| One-time import          | Geometry copied, file forgotten (today's SVG keeps only `source.file` for information)                                        | Loses the link the user asked for                                                           |
+| **Linked import (IM-A)** | Geometry copied **and** the source remembered (path, size, mtime, sha-256, layer or body); change detected, update on request | **Recommended**: the project opens anywhere (copies), and a revised drawing is one click    |
+| Live link                | The file is the geometry; every save re-imports and re-plans                                                                  | Rejected: silent toolpath changes, projects break when the file moves, conflicts with edits |
+
+### Source record
+
+Every imported shape and every reference gets an optional `source` (new optional fields, no `schemaVersion` bump, [migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)):
+
+```
+ImportSource {
+  path            // absolute path at import time
+  relativePath?   // from the project file's folder, when both are on one volume (found first on open)
+  format: 'svg' | 'dxf' | 'stl' | 'step'
+  sha256, size, mtime
+  group           // what this record came from: DXF { layer } or { layer, loop }, SVG { element }, STEP { body }
+  importedAt
+  options         // the import options used (unit, split, tolerance, placement), so an update repeats them
+}
+```
+
+SVG shapes move from `source: { file, element }` to this record (the old fields read as `path` and `group.element`).
+
+### Change detection and update
+
+- The main process checks each distinct `path` of the open project's sources on open, on window focus and every 10 s while focused (`fs.stat`, then the hash only when size or mtime changed). No file watchers (moved and network folders make them unreliable).
+- A changed or missing file shows a row in the navigator's import group: "capa1_cara_de_arriba.dxf changed (2 min ago) · Update…" or "missing · Locate…". Nothing else changes until the user acts.
+- **Update from file** re-runs the import with the stored options, matches the new groups to the old ones (DXF by layer, then by loop order within the layer; STEP by body name, then by volume and bounds), and shows a diff before applying: per shape the bounds and area change and the largest boundary move, groups added and gone. Applying replaces the **items** of the matched shapes in place, so shape ids and every operation referencing them stay; a gone group's shape stays, marked "not in the file any more". One undo step. For a STEP reference the asset is replaced and its placement kept.
+- Agents: `design.shape.import` and `design.reference.import` take `update: { shapeIds | referenceId }` (reserved arg) and return the same diff; `project.get` lists sources with `changed: true`.
+
+## DXF import
+
+`src/core/import/dxf/`, pure and headless like the SVG importer: a group-code tokenizer, the header, tables and blocks, entities to the [2D model](../architecture/shapes.md#2d-model)'s lines and arcs, then the SVG importer's chaining, fill and report code (moved to `src/core/import/common/` where shared).
+
+### Reading
+
+| Part of the file                                                | Read                                                                                                                                                                                                       |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format                                                          | ASCII DXF, R12 (`AC1009`) to R2018 (`AC1032`); code page from `$DWGCODEPAGE` (R12) or UTF-8 (R2007+). Binary DXF and DWG are refused (`input.malformed`, rule `dxfBinary` / `dxfDwg`: "Save as ASCII DXF") |
+| Header                                                          | `$INSUNITS` (0 unitless, 1 in, 2 ft, 4 mm, 5 cm, 6 m, others refused with a hint), `$MEASUREMENT` (0 imperial, 1 metric) as a fallback, `$EXTMIN`/`$EXTMAX` for information                                |
+| Tables                                                          | Layers (name, colour, off / frozen flags), blocks                                                                                                                                                          |
+| Entities (model space only; paper space is skipped and counted) | below                                                                                                                                                                                                      |
+
+| Entity                                                                        | Becomes                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LINE`                                                                        | a line                                                                                                                                                                                                                                                                    |
+| `ARC`, `CIRCLE`                                                               | exact arcs (over 180° split, a circle in two, as SVG); a closed circle loop becomes a `circle` item                                                                                                                                                                       |
+| `LWPOLYLINE`, 2D `POLYLINE`                                                   | lines and exact **bulge** arcs; closed flag honoured (the closing segment is implicit; [research](../research/2026-11-30-dxf-step-import.md#dxf-files-parsed-with-a-stdlib-throwaway-script): 3–10 mm "gaps" in the example are closed polylines); constant width ignored |
+| `ELLIPSE`                                                                     | biarcs within the tolerance ([shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting), the SVG elliptical-arc path)                                                                                                                                               |
+| `SPLINE`                                                                      | NURBS evaluated (de Boor, control points or fit points), split at knots of multiplicity ≥ degree (corners), fitted with biarcs within the tolerance                                                                                                                       |
+| `INSERT` (and `MINSERT` arrays)                                               | the block's entities with the insert's translation, scale (non-uniform and mirrored allowed: arcs under non-uniform scale become ellipses, then biarcs), rotation and the block base point; nested to 16 levels                                                           |
+| `3DFACE`, `MESH`, 3D `POLYLINE`, `SOLID`, `REGION`, `3DSOLID` (ACIS), `HATCH` | skipped and counted (`HATCH` boundary paths: later)                                                                                                                                                                                                                       |
+| `TEXT`, `MTEXT`, `DIMENSION`, `LEADER`, `POINT`, `IMAGE`                      | skipped and counted; text is listed in the report (it often names the part or a depth)                                                                                                                                                                                    |
+
+- **Extrusion direction** (code 210): entities whose normal is (0, 0, −1) are mirrored in X (the OCS rule, common in mirrored CAD exports); any other tilted normal is skipped with a warning.
+- **Z** is ignored (2D); a drawing whose entities lie at different Z gets a warning naming the Zs (some CAD exports put depth in Z, which a later version may read as a hint).
+- Hidden content: entities on layers that are off or frozen are imported but unchecked in the [mapping](#layer-mapping), and the report says so.
+
+### Units
+
+`$INSUNITS` gives the unit. When it is 0 or absent (every R12 file, the example included) the unit is **assumed mm** and the report says so; the `unit` option (`mm`, `in`) overrides. Like the STL unit guess ([reference-model.md § Source unit guess](reference-model.md#source-unit-guess)), the report adds a hint when the mm reading is under 1/10 of the stock's extent and the inch reading fits.
+
+### Curves, chaining and arc fitting
+
+- **Joining:** entity ends within the **join tolerance** (default 0.01 mm, option up to 0.5 mm) are welded; each weld above 1 µm is counted (`gapsClosed`, with the largest). Chaining takes the nearest free end, preferring a tangent continuation at branch points; branches (three or more ends at a point) are reported and broken into separate chains.
+- Closed chains are loops, the rest open paths ([design-v0.3.md § Cut side and open shapes](design-v0.3.md#cut-side-and-open-shapes)); an open chain whose ends are within 10 × the join tolerance is reported as "nearly closed" with a one-click retry at that tolerance.
+- **Polyline arc fitting** (`fitPolylines`, default on): a run of polyline segments shorter than 5 mm (the faceted curve of a CAD export) is fitted with lines and tangent arcs within the **fit tolerance** (default 0.01 mm) by the reference section fitter (`fitClosedPolyline`, plus an open-chain variant), corners kept where the turn exceeds 15°. The example's 240-vertex outline then has real radii, so the inside-corner checks and the tool fit read what the CAD meant, and toolpaths use G2/G3. Off keeps every vertex. The report gives segments in and elements out and the max deviation.
+- Then fill (even-odd within a group: a loop inside another is a hole), self-intersection repair and the limits are the SVG importer's ([shapes.md § SVG import](../architecture/shapes.md#svg-import)); the limits are SVG's (20 000 elements after fitting, nesting 256) except the file size, **50 MB** for DXF (CAD exports are verbose), rule `dxfLimit`.
+
+### Grouping
+
+`split` as for SVG plus a DXF default:
+
+| `split`       | One shape per                                                                             | Default for     |
+| ------------- | ----------------------------------------------------------------------------------------- | --------------- |
+| `layer` (new) | layer (its outer loops with their holes; open paths of the layer are shapes of their own) | DXF             |
+| `file`        | file                                                                                      | –               |
+| `loop`        | outer loop with its holes                                                                 | –               |
+| `element`     | top-level entity or block insert                                                          | SVG (unchanged) |
+
+Shape names: the layer name ("PROF_17_00"), with " 2", " 3" for further loops under `loop`. The shape frame is the DXF's world coordinates in mm (x right, y up), so two files drawn on one origin stay aligned.
+
+### Layer mapping
+
+The machining intent of a DXF lives in its layers. The import result lists each layer with a **suggestion** that the dialog shows as a row and an agent can send as is (IM-D):
+
+```
+layers: [{ name, color, entities, loops, openPaths, bounds, area,
+           hint?: { role, depth?, thickness?, from: 'name' | 'geometry' },
+           suggest?: { command, args } }]
+```
+
+- **Roles:** `outline` (profile `outside`, through), `opening` (profile `inside`, through), `pocket` (pocket at `depth`), `step` (blind profile), `groove` (open path or `on` loop: a Line or profile `on` at `depth`), `drill` (circles: Drilling, through the [hole suggestion](reference-tools.md#2-features-holes) logic), `info` (not cut), `ignore`.
+- **From geometry** (always): the layer holding the largest outer loop that contains every other layer's loops is the `outline`; circles under 25 mm are `drill`; open paths are `groove`; everything else inside the outline is `pocket` without a depth.
+- **From the name** (a small, documented, language-neutral pattern, never applied silently): a number in the name is a depth or thickness, with `_` or `,` or `.` as the decimal mark when followed by exactly two digits (`PROF_17_00` → 17.00, `REBAJE_2_00` → 2.00, `DEPTH-3.5` → 3.5); words from a short table refine the role: through (`THROUGH`, `THRU`, `CUT`, `PASANTE`, `DURCH`, `TRAVERSANT`), pocket (`POCKET`, `PROF`, `DEPTH`, `REBAJE`, `TASCHE`, `POCHE`), outline (`OUTLINE`, `CONTOUR`, `CONTORNO`, `KONTUR`), engrave/groove (`ENGRAVE`, `GROOVE`, `MUESCA`, `EJE`, `CENTER`, `CENTRE`), thickness (`THICK`, `ESPESOR`, `STARKE`, `EPAISSEUR`, `ALTO`, `HEIGHT`, `H<number>`). A hint from the name is shown as "from the layer name" so the user sees where it came from. The table is data (`src/core/import/dxf/layer-words.ts`), extended on request.
+- **Unchecked by default:** layers whose loops lie outside the outline layer's loop or overlap it (assembly views), layers whose name says reference or information (`REF`, `REFERENCIA`, `INFO`), and `pocket` rows without a depth (the example's `CARA_SUPERIOR`, the round-over's flat drawn for information, is one: nothing guesses it is not a cut, it simply has no depth).
+- The dialog's row: checkbox, layer name and colour swatch, role (select), depth (quantity field; blank = must be set before adding), face (top / bottom), tool (auto as usual). "Add operations" sends the checked rows' commands as one compound gesture after the shapes are made.
+
+Example (`capa1_cara_de_arriba.dxf` on layer 1's top): `CONTORNO_EXTERIOR` → outline, profile outside through; `PROF_17_00` → pocket, depth 17 (from the name), fitted region with real inside radii. `capa1_cara_de_abajo.dxf` on the bottom face: `REBAJE_2_00` pocket 2, `REBAJE_6_00` pocket 6, the outline unchecked (already cut from the top). `capa3_superior.dxf`: `MUESCA_EJE_FRESA_PROF_3_00` → groove, a Line at depth 3 (the user picks the tapered ball end mill), `CARA_SUPERIOR` → pocket without depth, unchecked (it is information: the round-over's flat).
+
+### Placement and faces
+
+- **Face:** the import targets a face (`stock.top` default, `stock.bottom` or a side): the shapes are placed by the operations on it ([design-v0.3.md § Placing a shape on a face](design-v0.3.md#placing-a-shape-on-a-face)).
+- **Seen from where (Q248):** a drawing for the bottom face is by default read as **seen from the top through the part** (how CAD plans and the example are drawn), so its operations get `mirror: true`; the option "drawn as seen from the bottom" drops the mirror. The dialog's preview shows the result over the part's outline so a wrong choice is visible.
+- **Where on the stock:** one transform for the whole file (so its layers stay together): **centre** the file's outline layer (else its bounds) on the stock (default), or put the **drawing origin** at a stock point (centre or a corner of the face). The result's `placeAt` per shape (as the section import's) is what the suggested operations use, so nothing is computed by the agent.
+- **A second file for the same part** (another face) uses the same rule; with "centre" and the same outline in both files (the example) the faces line up; when the outlines differ the dialog offers "align to the first import's origin".
+
+### Several parts in one file
+
+When a file has several outer loops not nested in each other (the example's `divisiones_planas.dxf`: 7 outlines on 4 layers, two thicknesses), the dialog asks (Q247):
+
+| Choice                   | Result                                                                                      | Default when                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **One part, as drawn**   | All outlines on one stock (a sheet layout), each a through profile with tabs                | one layer, or no thickness hints that differ         |
+| **One part per layer**   | A part per layer with its loops as drawn; stock thickness from the layer's thickness hint   | layers carry different thickness hints (the example) |
+| **One part per outline** | A part per outer loop (with its holes), stock = bounds + margin (default 10 mm) × thickness | –                                                    |
+
+New parts get an own stock (`design.part.add { name, stock }`) sized as above; the user picks the material. Equal outlines (the mirrored corner blocks are two pairs) are offered as one part with a quantity later, not in v1.
+
+### Import report
+
+The SVG report's fields ([design-v0.3.md § SVG import](design-v0.3.md#svg-import)) plus: format version, unit and whether assumed, entities read / skipped by type, blocks and inserts expanded, polylines fitted (segments → elements, max deviation), gaps closed (count, largest), branches broken, nearly closed paths, texts found (content), layers off or frozen.
+
+## STEP import
+
+`design.reference.import` accepts `.step` / `.stp` (and `.iges` / `.igs`, which the same library reads, untested in v1) next to `.stl`.
+
+### Conversion
+
+- A dedicated short-lived **import worker** (not the geometry or toolpath lane: the WASM is 7.6 MB, a large file peaks at hundreds of MB): started for the import, loads `occt-import-js`, reads the file (`ReadStepFile`, unit `millimeter`, linear deflection 0.01 mm absolute, angular 0.1 rad), returns per body a mesh (positions, indices, B-rep face ranges) and exits. Timeout 120 s, file limit 200 MB, triangle limit 2 M per import ([workers.md](../architecture/workers.md) gets an `import` lane row).
+- **Units** come from the file (`SI_UNIT(.MILLI.,.METRE.)`, inch, …); OCCT converts to mm, so no unit guess is needed (`sourceUnit` stays for STL).
+- **Bodies:** each solid (or each mesh the file's product tree names) is a body with its name, triangle count, bounds and volume. A file with one body imports at once; with several the dialog lists them (with a small preview) and the user picks which to import and how ([below](#bodies-parts-and-orientation)).
+- **Storage:** the STEP file is copied as the asset (the source of truth, re-meshable), and the meshes are stored beside it as derived binary STL per body (`assets/<sha>-<body>.stl`), so every mesh reader ([reference-tools.md](reference-tools.md), deviation, ghost) works unchanged. `Reference.asset` gains `format: 'step'`, `body` and `mesh`.
+
+### Bodies, parts and orientation
+
+For each chosen body the dialog offers:
+
+- **Into this part** (the reference of the open part) or **as a new part** (default when several bodies are chosen): stock = the body's bounds in the chosen orientation + margin (X/Y, default 5 mm; Z 0, the thickness is the body's height unless the user enters the board's real thickness: the example says "measure the real board").
+- **Orientation:** **as in the file** (Z up), **lay flat** (the largest planar face down: the example's dividers stand 40 high in the file and lie as 4 mm plates), or one of the six axis directions; then a free Z rotation (90° steps) so the grain direction can follow the stock's X. Stored as the reference's `rotation` (as STL).
+- The reference is fitted to the stock as STL's default (centre + bottom when the stock is exactly the body's height, else centre + top).
+
+### Recognition: from a model to operations
+
+`design.reference.find { partId, referenceId?, kind: 'operations', faces?: ['stock.top', 'stock.bottom'], tolerance?: 0.01, minArea?: 1 }` (async query, IM-E) chains the existing finders ([reference-tools.md](reference-tools.md)) into a list of suggested operations in cut order, plus what it could not recognise:
+
+1. **Levels** of the reference from both faces (flat floors facing each face).
+2. **Outline:** the outer loop of the section just inside the body's widest band; when the body spans the stock's thickness, a profile `outside` through (tabs by default for a part that would come loose).
+3. **Bands:** between consecutive levels seen from a face, the section at the band's middle; the **void** of a band = the outline's region minus the section. A void that reaches the opposite face is an **opening** (profile `inside` through when it is one loop, else a through pocket); a void whose floor is a level facing the face is a **pocket** to that level's depth (voids of deeper bands are inside shallower ones, so each level gets one pocket with the region just above its floor; the planner's material-left rule already starts deeper pockets at the earlier floor, [plan-v0.2.md](plan-v0.2.md#material-left-for-later-cuts-df61)). From the opposite face the same with a flipped setup (`on: stock.bottom`).
+4. **Holes:** the `holes` kind's groups and suggestions as they are (Bolt holes, Drillings, Clones).
+5. **Wall check:** for each band, the sections at 0.02 mm inside its top and bottom are compared; a difference over `tolerance` is a **non-vertical wall** at that loop. A constant slope along a loop at a 45° (or the library's chamfer angles) on a top edge is suggested as an **edge chamfer** ([edge-chamfers.md](edge-chamfers.md)); anything else (a round-over, a draft, a bevelled end) is a **finding** with the loop, the band, the size ("outer top edge: 1.2 mm inset over 1.2 mm height, rounded") and no operation.
+6. **Undercuts:** levels with `visibleArea` 0 from both faces and B-rep faces that no face sees (from `brep_faces`) are findings ("not reachable in 2.5D").
+
+Result (summary by default, RT-G): `{ operations: [{ kind, role, face, depth?, shape: { bounds, loops, minInsideRadius, sharpCount }, suggest: { command, args, from } }], findings: [{ kind: 'nonVerticalWall' | 'undercut' | 'roundOver' | 'unrecognised', face, depth?, bounds, note }], coverage: { removedVolume, recognisedVolume } }`. `suggest.from` is the `design.shape.import { from }` call that makes the shape first; the dialog does both per row in one gesture. After adding, the existing **compare** ([reference-tools.md § 3](reference-tools.md#3-compare)) shows what is still missing (the round-over) as the check.
+
+What the example gives: layer 1 → outline profile, pocket 17 from the top, pockets 2 and 6 from the bottom, nothing left; layer 2 → outline and opening; layer 3 → outline and opening plus two findings (the round-over round the outline, the notch at the front); a divider laid flat → outline profile plus a non-vertical-wall finding at each end; a corner block → outline profile.
+
+### Not 2.5D in v1
+
+Round-overs (a new operation with a round-over bit or ball-end 3D passes), bevelled or drafted walls through the thickness, swept tool shapes (the notch: recognisable as a tapered ball sweep later; today the DXF's centre-line layer gives it as a Line), undercuts, and 3D surfaces stay findings. The compare overlay shows them.
+
+## UI
+
+- **File › Import…** (⌘I): one dialog for SVG, DXF, STL and STEP (the file's extension and first bytes decide), into the open part; **drag and drop** a file onto a project window does the same. The existing "Import SVG…" (Shapes) and "Import STL…" (Reference panel) become "Import drawing… (SVG, DXF)" and "Import model… (STL, STEP)".
+- **Drawing dialog (DXF, SVG):** left a preview (the file's loops coloured by layer over the part's stock and outline, sharp inside corners marked as the Section tool does), right the options (face, seen from, placement, unit, split, join and fit tolerance) and the **layer table** ([Layer mapping](#layer-mapping)); footer: the report summary ("7 layers · 12 loops · 2 520 segments → 186 elements, max 0.009 mm · unit mm assumed") with "Details". Buttons: "Import shapes" and "Import and add operations".
+- **Model dialog (STEP, STL):** the bodies list with previews, orientation, "into this part / new parts", stock thickness; then "Recreate operations…" opens the recognition list (checkbox rows with role, face, depth, the shape's minimum inside radius, and findings in a separate group with the warning token).
+- **Sources** in the navigator: an "Imports" group listing each source file with its state (up to date, changed, missing) and Update / Locate / Forget link.
+- Visual rules follow [ui.md](../conventions/ui.md) (existing tokens; the layer colours use the DXF's colour index mapped to the categorical palette, not raw ACI colours).
+
+## Agent API
+
+| Call                                                                                                                                             | Change                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `design.shape.import { partId, path, unit?, split?, face?, seenFrom?, place?, joinTolerance?, fitPolylines?, fitTolerance?, layers?: string[] }` | `.dxf` accepted; result adds `layers[]` with hints and suggestions; `update` reserved arg |
+| `design.reference.import { partId, path, bodies?: string[], orientation?, asParts?: boolean, thickness? }`                                       | `.step`/`.stp` accepted; result lists bodies (and new `partId`s)                          |
+| `design.reference.find { kind: 'operations', … }`                                                                                                | new kind                                                                                  |
+
+No new tools; the schema growth is estimated at ≈ 1.5 K chars, inside the budget ([llm-api.md](../architecture/llm-api.md#result-size)). The primer gets one paragraph: "import, read `layers[].suggest` or `find { kind: 'operations' }`, send the suggestions you agree with, then `design.reference.compare` to see what is left".
+
+## Core and process split
+
+| Where                     | What                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `src/core/import/dxf/`    | Tokenizer, header, tables, blocks, entities, splines, layer hints, `importDxf(text, options)` (pure)                        |
+| `src/core/import/common/` | Chaining, fill, report pieces shared with SVG (moved, behaviour unchanged)                                                  |
+| `src/core/import/step/`   | Worker task `step.import` (input bytes → bodies), output schema; no OCCT types outside the task                             |
+| `src/core/design/`        | `shape-import.ts` (DXF groups → shape items, placement), recognition (`reference-operations.ts`)                            |
+| `src/main/`               | File dialog filters, drop handling, source change checks, the import worker's start and stop                                |
+| Packaging                 | `occt-import-js` in `MAIN_EXTERNALS`, its `.wasm` read from the asar, notices ([packaging.md](../conventions/packaging.md)) |
+
+`src/core` stays headless: the DXF parser is plain TS; the OCCT module is loaded only inside the worker task.
+
+## Testing
+
+- **Own fixtures only** (the example is a customer job of unknown licence, [research § Fixtures](../research/2026-11-30-dxf-step-import.md#fixtures-and-ownership)): hand-written R12 and R2000 DXFs covering each entity row above, bulges, implicit closing, gaps, branches, nested and mirrored inserts, OCS (−Z) entities, layer hints; STEP parts generated by a committed FreeCAD macro (tray with pocket, bottom recess and counterbored hole; ring with round-over; plate with a bevelled end; a two-body file).
+- **Unit:** each entity's geometry against analytic values (bulge arcs exact, splines within the fit tolerance by an independent sampled oracle as S5's), unit handling, layer-hint parsing table, chaining at tolerances, never-throws fuzz (truncate, garble, huge counts).
+- **Integration:** DXF → shapes → suggested operations → evaluation: the tray's volume and inside radii match the analytic part; DXF and STEP of the same fixture give the same operations within 0.05 mm; recognition of each STEP fixture gives the expected operations and findings; compare after adding them reports only the expected findings.
+- **Update:** edit a fixture copy, detect, diff, update: shape ids kept, operations re-evaluate.
+- **E2E (hidden windows):** File › Import of a DXF with the layer table, "Import and add operations", Apply, Plan.
+- **Perf:** a 50 MB DXF and a 20 MB STEP within the limits; the user's example by hand at the exit.
+
+## Performance budgets
+
+| Measure                                                                  | Budget   |
+| ------------------------------------------------------------------------ | -------- |
+| DXF import of the example size (≈ 2 500 polyline segments) incl. fitting | ≤ 150 ms |
+| DXF 50 MB (limit)                                                        | ≤ 3 s    |
+| STEP read + mesh of a 1 MB part (spike: 0.25–1.2 s)                      | ≤ 2 s    |
+| Recognition of a part with 6 levels (sections + holes)                   | ≤ 500 ms |
+
+## Not yet
+
+HATCH boundaries, DXF text as engraving, Z as depth, DWG, IGES tested, quantities for equal parts, nesting several parts onto one sheet automatically, recognising round-overs and swept tools, exact B-rep face types (a custom OCCT build), live links, STEP export.
+
+## Open questions
+
+All in [plans/v0.6-import.md § Questions for the user](../plans/v0.6-import.md#questions-for-the-user) (Q239–Q252).
