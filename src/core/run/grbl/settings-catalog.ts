@@ -1,8 +1,10 @@
 /**
- * GRBL 1.1's settings by number (name and unit, from the GRBL v1.1 configuration wiki) and the
- * read-only controller settings table of the Run inspector (v0.5 RV2): every `$$` line with its
- * name, unit, the machine field it maps to and, where the machine differs, the `$n=value` line to
- * copy. DFYOM never writes `$` settings (Q219). Pure.
+ * GRBL 1.1's settings by number (name and unit from the GRBL v1.1 configuration wiki; the
+ * one-sentence descriptions from grbl's `doc/csv/setting_codes_en_US.csv`, GPL-3.0-or-later,
+ * © Sungeun K. Jeon / Gnea Research LLC, lightly edited; hardening DF175, gSender research R4) and
+ * the read-only controller settings table of the Run inspector (v0.5 RV2): every `$$` line with
+ * its name, unit, description, the machine field it maps to and, where the machine differs, the
+ * `$n=value` line to copy. DFYOM never writes `$` settings (Q219). Pure.
  * Doc: docs/conventions/ui.md#run-settings-v05-rv2
  */
 import { machineSettingsDiff, mappedSetting } from '../../library/grbl-import'
@@ -12,39 +14,154 @@ export interface GrblSettingInfo {
   readonly name: string
   /** GRBL's unit; `mask` and `boolean` for bit fields and switches. */
   readonly unit: string
+  /** What the setting does, one sentence or two (grbl's CSV, DF175). */
+  readonly description: string
 }
 
-const axes = (first: number, what: string, unit: string): [number, GrblSettingInfo][] =>
-  ['X', 'Y', 'Z'].map((a, i) => [first + i, { name: `${a} ${what}`, unit }])
+const entry = (name: string, unit: string, description: string): GrblSettingInfo => ({
+  name,
+  unit,
+  description,
+})
+
+const axes = (
+  first: number,
+  what: string,
+  unit: string,
+  description: (axis: string) => string,
+): [number, GrblSettingInfo][] =>
+  ['X', 'Y', 'Z'].map((a, i) => [first + i, entry(`${a} ${what}`, unit, description(a))])
 
 /** GRBL 1.1 (`$0`–`$32`, `$100`–`$132`). */
 export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
-  [0, { name: 'Step pulse time', unit: 'µs' }],
-  [1, { name: 'Step idle delay', unit: 'ms' }],
-  [2, { name: 'Step pulse invert', unit: 'mask' }],
-  [3, { name: 'Step direction invert', unit: 'mask' }],
-  [4, { name: 'Invert step enable pin', unit: 'boolean' }],
-  [5, { name: 'Invert limit pins', unit: 'boolean' }],
-  [6, { name: 'Invert probe pin', unit: 'boolean' }],
-  [10, { name: 'Status report options', unit: 'mask' }],
-  [11, { name: 'Junction deviation', unit: 'mm' }],
-  [12, { name: 'Arc tolerance', unit: 'mm' }],
-  [13, { name: 'Report in inches', unit: 'boolean' }],
-  [20, { name: 'Soft limits enable', unit: 'boolean' }],
-  [21, { name: 'Hard limits enable', unit: 'boolean' }],
-  [22, { name: 'Homing cycle enable', unit: 'boolean' }],
-  [23, { name: 'Homing direction invert', unit: 'mask' }],
-  [24, { name: 'Homing locate feed rate', unit: 'mm/min' }],
-  [25, { name: 'Homing search seek rate', unit: 'mm/min' }],
-  [26, { name: 'Homing switch debounce delay', unit: 'ms' }],
-  [27, { name: 'Homing switch pull-off distance', unit: 'mm' }],
-  [30, { name: 'Maximum spindle speed', unit: 'rpm' }],
-  [31, { name: 'Minimum spindle speed', unit: 'rpm' }],
-  [32, { name: 'Laser-mode enable', unit: 'boolean' }],
-  ...axes(100, 'steps per mm', 'steps/mm'),
-  ...axes(110, 'max rate', 'mm/min'),
-  ...axes(120, 'acceleration', 'mm/s²'),
-  ...axes(130, 'max travel', 'mm'),
+  [0, entry('Step pulse time', 'µs', 'Length of each step pulse. Minimum 3 µs.')],
+  [
+    1,
+    entry(
+      'Step idle delay',
+      'ms',
+      'How long the steppers stay enabled after motion stops, to let the machine settle. 255 keeps them always enabled.',
+    ),
+  ],
+  [2, entry('Step pulse invert', 'mask', 'Inverts the step signal per axis (bits 00000ZYX).')],
+  [
+    3,
+    entry(
+      'Step direction invert',
+      'mask',
+      'Inverts the direction signal per axis (bits 00000ZYX).',
+    ),
+  ],
+  [4, entry('Invert step enable pin', 'boolean', 'Inverts the stepper driver enable pin signal.')],
+  [5, entry('Invert limit pins', 'boolean', 'Inverts all limit switch input pins.')],
+  [6, entry('Invert probe pin', 'boolean', 'Inverts the probe input pin signal.')],
+  [10, entry('Status report options', 'mask', 'Chooses the data included in status reports.')],
+  [
+    11,
+    entry(
+      'Junction deviation',
+      'mm',
+      'How fast the machine travels through consecutive moves; a lower value slows corners down.',
+    ),
+  ],
+  [
+    12,
+    entry(
+      'Arc tolerance',
+      'mm',
+      'Accuracy of G2/G3 arcs as radial error; a very small value may affect performance.',
+    ),
+  ],
+  [
+    13,
+    entry(
+      'Report in inches',
+      'boolean',
+      'Reports positions and rates in inches (settings stay in mm).',
+    ),
+  ],
+  [
+    20,
+    entry(
+      'Soft limits enable',
+      'boolean',
+      'Checks every target against the machine travel and alarms when it is exceeded. Needs homing.',
+    ),
+  ],
+  [
+    21,
+    entry(
+      'Hard limits enable',
+      'boolean',
+      'Stops all motion at once and alarms when a limit switch triggers.',
+    ),
+  ],
+  [22, entry('Homing cycle enable', 'boolean', 'Enables the homing cycle. Needs limit switches.')],
+  [
+    23,
+    entry(
+      'Homing direction invert',
+      'mask',
+      'Homing searches in the positive direction; a set axis bit (00000ZYX) searches in the negative direction.',
+    ),
+  ],
+  [
+    24,
+    entry(
+      'Homing locate feed rate',
+      'mm/min',
+      'Slow feed to touch the limit switch again and locate it accurately.',
+    ),
+  ],
+  [
+    25,
+    entry(
+      'Homing search seek rate',
+      'mm/min',
+      'Fast rate to find the limit switch before the slow locating pass.',
+    ),
+  ],
+  [
+    26,
+    entry(
+      'Homing switch debounce delay',
+      'ms',
+      'A short pause between the homing phases to let a switch settle.',
+    ),
+  ],
+  [
+    27,
+    entry(
+      'Homing switch pull-off distance',
+      'mm',
+      'How far homing backs off after the switch triggers; homing fails if the switch is not cleared.',
+    ),
+  ],
+  [30, entry('Maximum spindle speed', 'rpm', 'Spindle speed at 100 % PWM duty cycle.')],
+  [31, entry('Minimum spindle speed', 'rpm', 'Spindle speed at the lowest PWM duty cycle.')],
+  [
+    32,
+    entry(
+      'Laser-mode enable',
+      'boolean',
+      'Laser mode: consecutive G1/G2/G3 moves do not stop when the spindle speed changes.',
+    ),
+  ],
+  ...axes(100, 'steps per mm', 'steps/mm', (a) => `${a} travel resolution in steps per mm.`),
+  ...axes(110, 'max rate', 'mm/min', (a) => `${a} maximum rate, also the G0 rapid rate.`),
+  ...axes(
+    120,
+    'acceleration',
+    'mm/s²',
+    (a) => `${a} acceleration for motion planning, kept low enough not to lose steps.`,
+  ),
+  ...axes(
+    130,
+    'max travel',
+    'mm',
+    (a) =>
+      `${a} travel from the homing switch: the machine space for soft limits and the homing search distance.`,
+  ),
 ])
 
 export interface ControllerSettingRow {
@@ -54,6 +171,8 @@ export interface ControllerSettingRow {
   /** GRBL's name; undefined for a setting GRBL 1.1 does not define (a fork's own). */
   readonly name: string | undefined
   readonly unit: string | undefined
+  /** DF175: what the setting does (grbl's CSV); absent for a setting GRBL 1.1 does not define. */
+  readonly description?: string
   /** The controller's value as a number text (no unit). */
   readonly controller: string
   /** The machine field it maps to (`maxFeedRate.x`), when mapped. */
@@ -94,7 +213,14 @@ export function controllerSettingsTable(
     .map(([n, value]): ControllerSettingRow => {
       const info = GRBL_SETTINGS.get(n)
       const setting = `$${n}`
-      const base = { setting, n, name: info?.name, unit: info?.unit, controller: numberText(value) }
+      const base = {
+        setting,
+        n,
+        name: info?.name,
+        unit: info?.unit,
+        ...(info === undefined ? {} : { description: info.description }),
+        controller: numberText(value),
+      }
       const mapped = machine === undefined ? undefined : mappedSetting(machine, n)
       if (mapped === undefined) return { ...base, differs: false }
       const differs = differing.has(setting)

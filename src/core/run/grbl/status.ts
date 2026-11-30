@@ -224,6 +224,72 @@ export function parseVersion(lines: readonly GrblLine[]): string | undefined {
   return undefined
 }
 
+/**
+ * `$I`'s `[OPT:<letters>,<blocks>,<rx>]` (hardening DF174, gSender research R1): the compile-time
+ * options of the build. `blocks` is the planner's free block count (BLOCK_BUFFER_SIZE − 1), `rx`
+ * the serial RX buffer (RX_BUFFER_SIZE). Doc: docs/architecture/grbl.md#build-options-df174
+ */
+export interface BuildOptions {
+  /** The option letters as printed, e.g. `VMZHL` (grbl's doc/csv/build_option_codes_en_US.csv). */
+  readonly letters: string
+  /** Planner blocks; absent when not printed or not a positive integer. */
+  readonly blocks?: number
+  /** RX buffer bytes; absent when not printed or not a positive integer. */
+  readonly rx?: number
+}
+
+/** What `$I` says about the controller: `[VER:…]` and, when printed, `[OPT:…]`. */
+export interface BuildInfo {
+  /** `1.1f.20250929`; empty when no `[VER:]` came. */
+  readonly version: string
+  /** `[VER:…:<text>]`'s user string (`$I=`), when set. */
+  readonly label?: string
+  readonly options?: BuildOptions
+}
+
+const positiveInt = (t: string | undefined): number | undefined => {
+  if (t === undefined || !/^\d+$/.test(t.trim())) return undefined
+  const n = Number(t.trim())
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined
+}
+
+/** `VMZHL,35,254` → its letters and numbers; further fields of a fork are ignored. */
+export function parseBuildOptions(text: string): BuildOptions {
+  const [letters = '', blocks, rx] = text.split(',')
+  const b = positiveInt(blocks)
+  const r = positiveInt(rx)
+  return {
+    letters: letters.trim(),
+    ...(b === undefined ? {} : { blocks: b }),
+    ...(r === undefined ? {} : { rx: r }),
+  }
+}
+
+/** `$I`'s reply → version, user string and build options. */
+export function parseBuildInfo(lines: readonly GrblLine[]): BuildInfo {
+  let version = ''
+  let label: string | undefined
+  let options: BuildOptions | undefined
+  for (const l of lines) {
+    if (l.kind !== 'feedback') continue
+    if (l.tag === 'VER') {
+      const i = l.text.indexOf(':')
+      version = i < 0 ? l.text : l.text.slice(0, i)
+      const rest = i < 0 ? '' : l.text.slice(i + 1).trim()
+      label = rest === '' ? undefined : rest
+    } else if (l.tag === 'OPT') options = parseBuildOptions(l.text)
+  }
+  return {
+    version,
+    ...(label === undefined ? {} : { label }),
+    ...(options === undefined ? {} : { options }),
+  }
+}
+
+/** True when the build was compiled with option `letter` (e.g. `Z`, HOMING_FORCE_SET_ORIGIN). */
+export const hasBuildOption = (o: BuildOptions | undefined, letter: string): boolean =>
+  o?.letters.includes(letter) === true
+
 /** GRBL 1.1 error messages (doc/csv/error_codes_en_US.csv). */
 export const GRBL_ERRORS: Readonly<Record<number, string>> = {
   1: 'G-code words consist of a letter and a value. Letter was not found.',

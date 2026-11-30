@@ -1,7 +1,7 @@
 /**
  * The work area (v0.5 RV7): the reachable extents the user marked after homing, per axis and side
  * in machine coordinates, less a margin, as DFYOM's inner bound inside the controller's travel
- * (`[−$13x, 0]`, which GRBL's soft limits keep as the outer bound, Q223). Go to, "→0", jogs,
+ * (`[−$13x, 0]`, or `[0, $13x]` on an axis homing to − of a forced-origin build, DF174; which GRBL's soft limits keep as the outer bound, Q223). Go to, "→0", jogs,
  * probing and the run's soft-limit check use `limitViolation` / `limitBounds`; the marks are
  * compared with `$130–$132` (`travelSuggestions`: a `$13n=` line to copy, never written, Q219).
  * Pure. Doc: docs/modes/run.md#work-area-rv7
@@ -9,7 +9,13 @@
 import type { Option } from '../../shared/result'
 import { DEFAULT_WORK_AREA_MARGIN, type WorkArea } from '../library/machine'
 import type { Quantity } from '../quantity/quantity'
-import { homesNegative, switchAt, type Envelope } from './grbl/envelope'
+import {
+  homesNegative,
+  travelBox,
+  travelRange,
+  type Envelope,
+  type TravelFrame,
+} from './grbl/envelope'
 
 type V3 = readonly [number, number, number]
 
@@ -45,9 +51,12 @@ export function marksEmpty(marks: WorkAreaMarks | undefined): boolean {
   return WORK_AREA_AXES.every((a) => marks?.[a]?.min === undefined && marks?.[a]?.max === undefined)
 }
 
-/** The controller's travel as a box: `[−travel, 0]` per axis. */
-export function travelBounds(travel: V3): Bounds {
-  return { min: [-travel[0], -travel[1], -travel[2]], max: [0, 0, 0] }
+/**
+ * The controller's travel as a box: `[−travel, 0]` per axis; with a forced-origin build (DF174)
+ * `[0, travel]` on an axis homing to − (envelope.ts `travelRange`).
+ */
+export function travelBounds(travel: V3, homingMask = 0, forcedOrigin = false): Bounds {
+  return travelBox({ travel, homingMask, forcedOrigin })
 }
 
 /** The side of axis `i` at its homing switch (DF171): `max` homing to +, `min` homing to −. */
@@ -65,10 +74,17 @@ export function switchSide(homingMask: number, i: number): 'min' | 'max' {
  * as GRBL's soft limits have it (machine 0 on an axis homing to +, −travel on one homing to −),
  * whatever is marked there: `$H` reaches it, and the homed position and a work zero set there must
  * stay reachable whatever pull-off the firmware reports. A mark on that side is kept, unused.
+ * Hardening DF174: the travel is the build's frame (`forcedOrigin`: `[0, travel]` homing to −).
  */
-export function workAreaBounds(travel: V3, setting: WorkAreaSetting, homingMask: number): Bounds {
-  const min = [-travel[0], -travel[1], -travel[2]]
-  const max = [0, 0, 0]
+export function workAreaBounds(
+  travel: V3,
+  setting: WorkAreaSetting,
+  homingMask: number,
+  forcedOrigin = false,
+): Bounds {
+  const box = travelBounds(travel, homingMask, forcedOrigin)
+  const min = [...box.min]
+  const max = [...box.max]
   WORK_AREA_AXES.forEach((a, i) => {
     const m = setting.marks[a]
     const atSwitch = switchSide(homingMask, i)
@@ -80,8 +96,12 @@ export function workAreaBounds(travel: V3, setting: WorkAreaSetting, homingMask:
   return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] }
 }
 
-/** What the run checks against: the travel and, when marked and homed, the work area's bound. */
-export interface Limits {
+/**
+ * What the run checks against: the travel (in the build's frame: `homingMask` and `forcedOrigin`
+ * as the envelope has them, default `[−travel, 0]`) and, when marked and homed, the work area's
+ * bound.
+ */
+export interface Limits extends TravelFrame {
   readonly travel: V3
   /** The inner bound (`workAreaBounds`, the margin included); absent: the travel only. */
   readonly workArea?: Bounds | undefined
@@ -89,7 +109,7 @@ export interface Limits {
 
 /** The tightest box of `limits` (MPos, mm). */
 export function limitBounds(limits: Limits): Bounds {
-  return limits.workArea ?? travelBounds(limits.travel)
+  return limits.workArea ?? travelBox(limits)
 }
 
 /** A target outside the limits: the axis, where it would end and the bound it leaves (mm). */
@@ -122,8 +142,8 @@ export function limitViolation(
 ): LimitViolation | undefined {
   for (let i = 0; i < 3; i++) {
     const v = target[i]!
-    const min = -limits.travel[i]!
-    if (v > SLACK || v < min - SLACK) return { axis: WORK_AREA_AXES[i]!, target: v, min, max: 0 }
+    const [min, max] = travelRange(limits, i)
+    if (v > max + SLACK || v < min - SLACK) return { axis: WORK_AREA_AXES[i]!, target: v, min, max }
   }
   const area = limits.workArea
   if (area === undefined) return undefined
@@ -186,7 +206,7 @@ export const TRAVEL_SUGGESTION_MIN = 0.5
  * span from the switch, so `$13n=<reach>` makes the controller stop at the mark too.
  */
 export function travelSuggestions(
-  envelope: Pick<Envelope, 'travel' | 'homingMask'>,
+  envelope: Pick<Envelope, 'travel' | 'homingMask' | 'forcedOrigin'>,
   marks: WorkAreaMarks,
 ): TravelSuggestion[] {
   const out: TravelSuggestion[] = []
@@ -194,7 +214,9 @@ export function travelSuggestions(
     const neg = homesNegative(envelope.homingMask, i)
     const far = neg ? marks[a]?.max : marks[a]?.min
     if (far === undefined) return
-    const reach = Math.abs(far - switchAt(envelope, i))
+    // from the travel's end at the switch (a forced-origin build: the pulled-off point, DF174)
+    const range = travelRange(envelope, i)
+    const reach = Math.abs(far - (neg ? range[0] : range[1]))
     const travel = envelope.travel[i]!
     if (Math.abs(reach - travel) < TRAVEL_SUGGESTION_MIN) return
     out.push({

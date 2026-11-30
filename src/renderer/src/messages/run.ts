@@ -1082,6 +1082,48 @@ export const runMessages = {
     copy: (line: string) => `Copy ${line}`,
     copied: (line: string) => `${line} copied to the clipboard.`,
     copyFailed: 'Could not copy to the clipboard.',
+    /** Hardening DF174: the controller's `$I` (docs/architecture/grbl.md#build-options-df174). */
+    info: {
+      title: 'Controller',
+      firmware: (version: string, label: string | undefined) =>
+        `Grbl ${version || '(no version)'}${label === undefined ? '' : ` · ${label}`}`,
+      options: 'Build options',
+      noOptions: 'not reported',
+      buffers: (blocks: number | undefined, rx: number | undefined) =>
+        [
+          blocks === undefined ? undefined : `planner ${blocks} blocks`,
+          rx === undefined ? undefined : `RX buffer ${rx} bytes`,
+        ]
+          .filter((x) => x !== undefined)
+          .join(' · '),
+      forcedOrigin:
+        'Machine 0 is the homed position (built with homing force origin): an axis that homes towards − spans 0 … +travel.',
+      /** grbl's doc/csv/build_option_codes_en_US.csv (letters that report a disabled option say so). */
+      letters: {
+        V: 'Variable spindle',
+        N: 'Line numbers',
+        M: 'Mist coolant (M7)',
+        C: 'CoreXY',
+        P: 'Parking motion',
+        Z: 'Homing force origin',
+        H: 'Single-axis homing commands',
+        T: 'Two limit switches on one axis',
+        A: 'Feed overrides in probe cycles',
+        D: 'Spindle direction as enable pin',
+        '0': 'Spindle enable off at speed 0',
+        S: 'Software limit pin debouncing',
+        R: 'Parking override control',
+        '+': 'Safety door input pin',
+        '*': 'Restore-all EEPROM command disabled',
+        $: 'Restore $ settings command disabled',
+        '#': 'Restore parameters command disabled',
+        I: 'Build info write command disabled',
+        E: 'Force sync on EEPROM write disabled',
+        W: 'Force sync on work offset change disabled',
+        L: 'Homing lock at power-up disabled',
+        '2': 'Dual axis motors',
+      } as Readonly<Record<string, string>>,
+    },
     /** v0.5 RV7: the work area's summary (docs/modes/run.md#work-area-rv7). */
     workArea: 'Work area',
     workAreaNone: 'Not marked: moves are bounded by the travel.',

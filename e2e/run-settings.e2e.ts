@@ -78,6 +78,16 @@ test('RV2: Machine settings saves the library machine and shows the controller $
   await expect(x).toHaveAttribute('data-differs', '')
   await expect(x.getByRole('button', { name: 'Copy $130=790' })).toBeVisible()
   await expect(table.getByRole('row', { name: /\$110/ })).not.toHaveAttribute('data-differs', '')
+  // DF175: each setting with its description
+  await expect(table.getByRole('rowheader', { name: /\$27/ })).toContainText(
+    'How far homing backs off after the switch triggers',
+  )
+  // DF174: the controller's $I (the virtual machine's default build)
+  const info = group.getByRole('region', { name: 'Controller' })
+  await expect(info.getByText(/^Grbl 1\.1h\./)).toBeVisible()
+  await expect(info.getByText(/V Variable spindle/)).toBeVisible()
+  await expect(info.getByText('planner 15 blocks · RX buffer 128 bytes')).toBeVisible()
+  await expect(info.locator('[data-forced-origin]')).toHaveCount(0)
 
   if (SHOTS !== undefined) {
     await page.evaluate(() => {

@@ -208,6 +208,7 @@ export function interruptionOf(
     executing,
     acknowledged,
     ...(input.waiting === true ? { waitingAt: acknowledged } : {}),
+    plannerBlocks: record.machine.plannerBlocks,
   })
   const suggestion = reason === 'machinePowerLost' ? s?.safest : s?.suggestion
   const section =

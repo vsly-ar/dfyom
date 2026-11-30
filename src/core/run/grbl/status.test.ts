@@ -12,6 +12,9 @@ import {
   parseParameters,
   parseSettings,
   parseStatusReport,
+  hasBuildOption,
+  parseBuildInfo,
+  parseBuildOptions,
   parseVersion,
   positions,
   stateText,
@@ -173,5 +176,49 @@ describe('messages', () => {
     expect(errorText(999)).toBe('Unknown error 999.')
     expect(alarmText(2)).toMatch(/exceeds machine travel/)
     expect(alarmText(77)).toBe('Unknown alarm 77.')
+  })
+})
+
+describe('$I build info (DF174)', () => {
+  const info = (...lines: string[]) => parseBuildInfo(lines.map(parseLine))
+
+  it("reads the developer's controller: version, option letters, planner blocks, RX bytes", () => {
+    expect(info('[VER:1.1f.20250929:]', '[OPT:VMZHL,35,254]', 'ok')).toEqual({
+      version: '1.1f.20250929',
+      options: { letters: 'VMZHL', blocks: 35, rx: 254 },
+    })
+    const o = info('[OPT:VMZHL,35,254]').options
+    expect(hasBuildOption(o, 'Z')).toBe(true)
+    expect(hasBuildOption(o, 'N')).toBe(false)
+    expect(hasBuildOption(undefined, 'Z')).toBe(false)
+  })
+
+  it('keeps the $I= user string, tolerates missing and odd fields', () => {
+    expect(info('[VER:1.1h.20190830:Router 3020]')).toEqual({
+      version: '1.1h.20190830',
+      label: 'Router 3020',
+    })
+    expect(info('ok')).toEqual({ version: '' })
+    expect(parseBuildOptions(',15,128')).toEqual({ letters: '', blocks: 15, rx: 128 })
+    expect(parseBuildOptions('V+*,x,-3,extra')).toEqual({ letters: 'V+*' })
+    expect(parseBuildOptions('VNM,15,128,9')).toEqual({ letters: 'VNM', blocks: 15, rx: 128 })
+  })
+
+  it("parses the virtual machine's $I, and a build the emulator is told to be", () => {
+    const e = expectOk(GrblEmulator.create({ homing: false }))
+    outLines(e)
+    expect(parseBuildInfo(send(e, '$I\n').map(parseLine))).toEqual({
+      version: '1.1h.20190830',
+      options: { letters: 'V', blocks: 15, rx: 128 },
+    })
+    const f = expectOk(
+      GrblEmulator.create({ homing: false, build: { letters: 'VMZHL', blocks: 35, rx: 254 } }),
+    )
+    outLines(f)
+    expect(parseBuildInfo(send(f, '$I\n').map(parseLine)).options).toEqual({
+      letters: 'VMZHL',
+      blocks: 35,
+      rx: 254,
+    })
   })
 })

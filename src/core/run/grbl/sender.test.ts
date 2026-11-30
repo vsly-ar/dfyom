@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { clockTimers, VirtualClock } from '../clock'
 import { settle } from './emulator.fixture'
-import { GrblSender, preflight, REALTIME, type RunSummary } from './sender'
+import { GrblSender, preflight, REALTIME, rxBufferBytes, type RunSummary } from './sender'
 import {
   answerHandshake,
   connected,
@@ -101,6 +101,22 @@ describe('streaming', () => {
     expect(r.emu.status()).toMatchObject({ state: 'Idle', mpos: [22, 40, 5] })
     expect(phaseNames(r)).toEqual(['streaming', 'done'])
     expect(r.progress.at(-1)).toMatchObject({ done: lines.length, total: lines.length })
+  })
+
+  it("DF174: fills the build's RX buffer from $I's [OPT:] (the developer's 254 bytes)", async () => {
+    const build = { letters: 'VMZHL', blocks: 35, rx: 254 }
+    const r = rig(machine({ build }))
+    const info = expectOk(await drive(r.clock, r.sender.connect()))
+    expect(info).toMatchObject({ version: '1.1h.20190830', build })
+    const lines = program()
+    expectOk(await drive(r.clock, start(r, lines)))
+    expect(r.emu.trace.violations).toEqual([])
+    expect(r.io.maxInflight).toBeLessThanOrEqual(254)
+    expect(r.io.maxInflight).toBeGreaterThan(RX_BUFFER_SIZE)
+    expect(rxBufferBytes(build)).toBe(254)
+    expect(rxBufferBytes(undefined)).toBe(128)
+    expect(rxBufferBytes({ letters: '', rx: 20 })).toBe(80)
+    expect(rxBufferBytes({ letters: '', rx: 99999 })).toBe(1024)
   })
 
   it('reports the planner filling (Bf:0) while streaming', async () => {

@@ -42,6 +42,7 @@ import {
   type Executing,
 } from '../executing'
 import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
+import type { BuildInfo, BuildOptions } from '../grbl/status'
 import { reconcileStep, type AlignmentStep } from '../alignment'
 import { RunRecorder, type RunJournal, type RunJournalPort, type UsbIdentity } from '../journal'
 import { interruptionOf, type InterruptionReason } from '../interruption'
@@ -123,6 +124,12 @@ export interface MachineClientOptions {
    * (docs/modes/run-machine.md#homing-repeatability-rv8).
    */
   readonly virtualHomingScatter?: number
+  /**
+   * DF174 test seam: the virtual machine's build (`$I`'s `[OPT:]`), so e2e tests see a
+   * forced-origin controller; the app sets it only with `DFYOM_TEST_VIRTUAL_BUILD=<letters,blocks,rx>`
+   * (docs/architecture/grbl.md#build-options-df174).
+   */
+  readonly virtualBuild?: BuildOptions
 }
 
 type ConnectProfile = {
@@ -254,6 +261,8 @@ export class MachineClient implements MachineService {
         port?: { path: string; baud: number } | undefined
         usb?: UsbIdentity | undefined
         settings?: Readonly<Record<string, number>> | undefined
+        /** DF174: `$I`'s version, user string and `[OPT:]`. */
+        controller?: BuildInfo | undefined
       }
     | undefined
   /** DF129 RC4: the last connection opened, to open again after a loss during a run. */
@@ -316,6 +325,10 @@ export class MachineClient implements MachineService {
 
   get controllerSettings(): Readonly<Record<string, number>> | undefined {
     return this.conn?.state === 'open' ? this.conn.settings : undefined
+  }
+
+  get controllerBuild(): BuildInfo | undefined {
+    return this.conn?.state === 'open' ? this.conn.controller : undefined
   }
 
   get machineKey(): string | undefined {
@@ -786,10 +799,15 @@ export class MachineClient implements MachineService {
     const ready = await host.ready
     if (ready.isErr()) return this.connectFailed(ready.unwrapErr())
     const scatter = this.opts.virtualHomingScatter
-    const withScatter: ConnectTarget =
+    const scattered: ConnectTarget =
       target.kind === 'virtual' && scatter !== undefined && target.homingScatter === undefined
         ? { ...target, homingScatter: { x: scatter, y: scatter, z: scatter } }
         : target
+    const build = this.opts.virtualBuild
+    const withScatter: ConnectTarget =
+      scattered.kind === 'virtual' && build !== undefined && scattered.build === undefined
+        ? { ...scattered, build }
+        : scattered
     // DF167: a virtual machine keeps its G54 over connections, as GRBL's EEPROM does
     const kept = target.kind === 'virtual' ? this.virtualG54.get(machineKey) : undefined
     const sent: ConnectTarget =
@@ -803,6 +821,8 @@ export class MachineClient implements MachineService {
     const info = r.andThen((v) => parseWith(ControllerInfoSchema, v, `${WHERE}.connect`))
     if (info.isErr()) return this.connectFailed(info.unwrapErr())
     const connected = info.unwrap()
+    // DF174: the build's planner size until a report's `Bf` says more
+    if (connected.build?.blocks !== undefined) this.plannerCapacity = connected.build.blocks
     const usb =
       connected.target === 'serial' ? await this.usbIdentity(connected.port?.path) : undefined
     this.conn = {
@@ -812,6 +832,11 @@ export class MachineClient implements MachineService {
       ...(connected.port === undefined ? {} : { port: connected.port }),
       ...(usb === undefined ? {} : { usb }),
       settings: connected.settings,
+      controller: {
+        version: connected.version,
+        ...(connected.label === undefined ? {} : { label: connected.label }),
+        ...(connected.build === undefined ? {} : { options: connected.build }),
+      },
       ...(profile?.spindleMinSpeed === undefined
         ? {}
         : { spindleMinSpeed: profile.spindleMinSpeed }),
@@ -1002,6 +1027,8 @@ export class MachineClient implements MachineService {
           usb: this.conn.usb,
           machineKey: this.conn.machineKey,
           envelope: this.hostStatus?.envelope,
+          // DF174: a larger planner than GRBL's 15 widens the executing-line margin
+          ...(this.plannerCapacity > PLANNER_BLOCKS ? { plannerBlocks: this.plannerCapacity } : {}),
         },
         workZero: expect.workZero,
         programHash: this.opts.hashProgram?.(program.lines.join('\n')),

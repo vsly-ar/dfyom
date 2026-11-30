@@ -13,6 +13,7 @@ import {
   controllerSettingsTable,
   type ControllerSettingRow,
 } from '../../../../core/run/grbl/settings-catalog'
+import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { MachineFields } from '../../library/MachineFields'
 import { issueMessages } from '../../library/LibraryForm'
@@ -48,7 +49,8 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [conflict, setConflict] = useState(false)
   const [saving, setSaving] = useState(false)
-  const settings = useControllerSettings()
+  const read = useControllerRead()
+  const settings = read?.settings
 
   const stored = useMemo(
     () => (item === undefined ? undefined : (itemValues(item) as MachineDraft)),
@@ -147,28 +149,76 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
           </div>
         </>
       )}
+      {isConnected(status) && read?.controller !== undefined ? (
+        <ControllerInfo build={read.controller} />
+      ) : null}
       {isConnected(status) && rows !== undefined ? <ControllerSettings rows={rows} /> : null}
     </InspectorGroup>
   )
 }
 
-/** The open connection's `$$` (`run.settings.check {}`), read once per connection. */
-export function useControllerSettings(): Readonly<Record<string, number>> | undefined {
+/** What `run.settings.check {}` answers about the open connection. */
+interface ControllerRead {
+  readonly settings?: Readonly<Record<string, number>>
+  /** DF174: `$I`'s version, user string and `[OPT:]`. */
+  readonly controller?: BuildInfo
+}
+
+/** The open connection's `$$` and `$I` (`run.settings.check {}`), read once per connection. */
+function useControllerRead(): ControllerRead | undefined {
   const { bridge } = useShell()
   const open = useRun((s) => s.status.connection.state === 'open')
-  const [settings, setSettings] = useState<Readonly<Record<string, number>> | undefined>(undefined)
+  const [read, setRead] = useState<ControllerRead | undefined>(undefined)
   useEffect(() => {
     if (!open) return
     let live = true
     void bridge.call('run.settings.check', {}).then((r) => {
-      if (live && r.ok) setSettings((r.value as { settings?: Record<string, number> }).settings)
+      if (live && r.ok) setRead(r.value as ControllerRead)
     })
     return () => {
       live = false
-      setSettings(undefined)
+      setRead(undefined)
     }
   }, [bridge, open])
-  return open ? settings : undefined
+  return open ? read : undefined
+}
+
+/** The open connection's `$$` (`run.settings.check {}`), read once per connection. */
+export function useControllerSettings(): Readonly<Record<string, number>> | undefined {
+  return useControllerRead()?.settings
+}
+
+/**
+ * Hardening DF174: the controller's `$I`: firmware version, build options by name, planner and RX
+ * sizes, and what a forced origin means (docs/architecture/grbl.md#build-options-df174).
+ */
+export function ControllerInfo({ build }: { build: BuildInfo }): React.JSX.Element {
+  const t = m.info
+  const o = build.options
+  const letters = [...(o?.letters ?? '')]
+  const buffers = o === undefined ? '' : t.buffers(o.blocks, o.rx)
+  return (
+    <section className={styles['controllerSettings']} aria-label={t.title} data-controller-info="">
+      <h4 className={styles['controllerTitle']}>{t.title}</h4>
+      <p className={styles['hint']} data-firmware="">
+        {t.firmware(build.version, build.label)}
+      </p>
+      <p className={styles['hint']} data-build-options={o?.letters ?? ''}>
+        <span className={styles['settingName']}>{t.options}</span>
+        {o === undefined
+          ? t.noOptions
+          : letters.length === 0
+            ? '—'
+            : letters.map((c) => `${c} ${t.letters[c] ?? '?'}`).join(' · ')}
+        {buffers === '' ? null : <span className={styles['settingName']}>{buffers}</span>}
+      </p>
+      {hasBuildOption(o, 'Z') ? (
+        <p className={styles['hint']} data-forced-origin="">
+          {t.forcedOrigin}
+        </p>
+      ) : null}
+    </section>
+  )
 }
 
 function ControllerSettings({ rows }: { rows: readonly ControllerSettingRow[] }) {
@@ -196,6 +246,11 @@ function ControllerSettings({ rows }: { rows: readonly ControllerSettingRow[] })
                 <span className={styles['mono']}>{r.setting}</span>{' '}
                 {r.name === undefined ? null : (
                   <span className={styles['settingName']}>{r.name}</span>
+                )}
+                {r.description === undefined ? null : (
+                  <span className={styles['settingDescription']} data-setting-description="">
+                    {r.description}
+                  </span>
                 )}
               </th>
               <td className={styles['mono']}>

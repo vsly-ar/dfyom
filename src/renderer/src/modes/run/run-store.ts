@@ -745,12 +745,20 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       const status = s.status
       const travel = status.envelope?.travel
       const workArea = status.envelope?.workArea
+      // DF174: where the travel lies (a forced-origin build spans [0, travel] homing to −)
+      const frame = status.envelope && {
+        homingMask: status.envelope.homingMask,
+        forcedOrigin: status.envelope.forcedOrigin === true,
+      }
       const now = Date.now()
       const guarded = guardActive(status, s.guardSetup, s.guardOff)
       if (!guarded || (s.pastOnceUntil !== undefined && now <= s.pastOnceUntil)) {
         if (guarded) disarmPastOnce()
         const base = queued?.end ?? status.mpos
-        return { args: plainJogArgs(request), end: plainJogEnd(request, base, travel, workArea) }
+        return {
+          args: plainJogArgs(request),
+          end: plainJogEnd(request, base, travel, workArea, frame),
+        }
       }
       const g = s.guardSetup!
       const from = jogStart(status, queued?.end, cancelAt, now)
@@ -765,6 +773,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
         offset: [g.zero[0], g.zero[1], status.zeroLevel ?? 0],
         ...(travel === undefined ? {} : { travel }),
         ...(workArea === undefined ? {} : { workArea }),
+        frame,
         setup: g.setup,
       })
       if (r.kind === 'blocked') {

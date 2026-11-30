@@ -94,6 +94,8 @@ Only after [Q1](#questions-for-the-developer) says yes:
 - **Work zero before homing:** see the table: DF167's answer stands.
 - **Stock outline check:** DFYOM checks the program against the travel, work area and workholding before a run; gSender's Outline lets the operator **see** the boundary over the real stock. Worth adding (R3).
 
+**Status 2026-11-30:** R1 done as [hardening DF174](../plans/hardening.md#intake-user-feedback-goes-here) ([grbl.md § Build options](../architecture/grbl.md#build-options-df174)); the settings-check finding for disagreeing homing assumptions was left out (the frame now follows the controller). R4 done as DF175.
+
 ## Ranked list
 
 Value for the user's 3020-class GRBL 1.1 router; effort S ≈ ≤ 1 day, M ≈ 2–4 days, L ≈ a week+. None ports gSender code.

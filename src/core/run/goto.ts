@@ -7,16 +7,17 @@
  * Doc: docs/modes/run-goto.md#the-move-safe-order
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
-import type { Envelope } from './grbl/envelope'
+import { homedInset, homesNegative, travelRange, type Envelope } from './grbl/envelope'
 import { limitViolation, type Bounds } from './work-area'
 
 /**
  * The controller's travel and, while homed with a marked work area, its inner bound (v0.5 RV7,
  * the status's `envelope`; docs/modes/run.md#work-area-rv7).
  */
-export type MoveLimits = Pick<Envelope, 'travel' | 'pullOff'> & {
-  readonly workArea?: Bounds | undefined
-}
+export type MoveLimits = Pick<Envelope, 'travel' | 'pullOff'> &
+  Partial<Pick<Envelope, 'homingMask' | 'forcedOrigin'>> & {
+    readonly workArea?: Bounds | undefined
+  }
 
 export type Vec3 = readonly [number, number, number]
 
@@ -56,11 +57,15 @@ export interface GoToInput {
 
 /**
  * The highest point Z reaches without touching its switch (machine Z, mm): −pull-off, as after
- * `$H` (Z homes up), or the work area's top when lower (RV7); 0 without a known envelope.
+ * `$H` (Z homes up), 0 on a forced-origin build (DF174), or the work area's top when lower (RV7);
+ * 0 without a known envelope.
  */
 export function machineTopZ(envelope: MoveLimits | undefined): number {
   if (envelope === undefined) return 0
-  const top = Math.max(-envelope.pullOff, -envelope.travel[2])
+  const [bottom, ceiling] = travelRange(envelope, 2)
+  const top = homesNegative(envelope.homingMask ?? 0, 2)
+    ? ceiling
+    : Math.max(ceiling - homedInset(envelope), bottom)
   const area = envelope.workArea?.max[2]
   return area === undefined ? top : Math.min(top, area)
 }

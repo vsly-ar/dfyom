@@ -79,10 +79,14 @@ export class Planner {
   readonly blocks: Block[] = []
   overrides: Overrides = { feed: 100, rapid: 100 }
 
-  constructor(readonly limits: PlannerLimits) {}
+  /** `capacity`: free blocks when empty (`[OPT:…,blocks,…]`, DF174; default 15). */
+  constructor(
+    readonly limits: PlannerLimits,
+    readonly capacity: number = PLANNER_BLOCKS,
+  ) {}
 
   get free(): number {
-    return PLANNER_BLOCKS - this.blocks.length
+    return this.capacity - this.blocks.length
   }
 
   /** Nominal speed (mm/s) after overrides, as GRBL plan_compute_profile_nominal_speed(). */

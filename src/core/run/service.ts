@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { AppResult, AsyncAppResult } from '../../shared/result'
 import type { TimeScale } from './clock'
 import type { RunSummary, SenderProgram } from './grbl/sender'
+import type { BuildInfo } from './grbl/status'
 import type { SerialPortInfo } from './serial'
 import {
   HostStatusSchema,
@@ -231,6 +232,11 @@ export interface MachineService {
   readonly machineKey: string | undefined
   /** The controller's `$$` of the open connection, by setting number; undefined when closed. */
   readonly controllerSettings: Readonly<Record<string, number>> | undefined
+  /**
+   * DF174: the open connection's `$I` (version, user string, `[OPT:]` build options); undefined
+   * when closed (docs/architecture/grbl.md#build-options-df174).
+   */
+  readonly controllerBuild?: BuildInfo | undefined
   status(): RunStatus
   onStatus(listener: (s: RunStatus) => void): () => void
   /**

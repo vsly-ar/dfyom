@@ -7,6 +7,7 @@ import type { LogLevel, Logger } from '../../shared/logging'
 import type { ForwardReceiver } from '../logging/forward'
 import type { RunJournalPort } from '../../core/run/journal'
 import { sha256 } from '../persistence/run-journal'
+import { parseBuildOptions } from '../../core/run/grbl/status'
 
 /** The host in a `worker_threads` worker running `entryPath` (a bundled node-worker entry). */
 export function workerHostFactory(entryPath: string): MachineHostFactory {
@@ -52,6 +53,11 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     // v0.5 RV8 test seam: e2e tests give the virtual machine's homing a scatter (mm)
     ...(Number(process.env['DFYOM_TEST_HOMING_SCATTER'] ?? '') > 0
       ? { virtualHomingScatter: Number(process.env['DFYOM_TEST_HOMING_SCATTER']) }
+      : {}),
+    // DF174 test seam: e2e tests make the virtual machine another build (`[OPT:]` text, e.g.
+    // `VMZHL,35,254`)
+    ...((process.env['DFYOM_TEST_VIRTUAL_BUILD'] ?? '') !== ''
+      ? { virtualBuild: parseBuildOptions(process.env['DFYOM_TEST_VIRTUAL_BUILD']!) }
       : {}),
     onLog: (batch) =>
       void o.forward?.(

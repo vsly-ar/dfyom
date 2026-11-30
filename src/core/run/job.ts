@@ -28,7 +28,7 @@ import { settingsCheck } from './settings-check'
 import type { ProjectDoc } from '../project/document'
 import { commentLine } from '../post/grbl/format'
 import type { GrblExport } from '../post/export'
-import { exportPlan, type PlanExportOptions } from '../post/plan-export'
+import { connectedTravelBox, exportPlan, type PlanExportOptions } from '../post/plan-export'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
 import type { SenderProgram } from './grbl/sender'
@@ -47,7 +47,7 @@ import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
 import type { RunOrigin } from './interruption'
 import type { JobAbout, JobListener, MachineService, RunningJob, RunPlan } from './service'
-import { envelopeOf, type Envelope } from './grbl/envelope'
+import { envelopeOf, travelFrame, type Envelope } from './grbl/envelope'
 import {
   fileNameOf,
   fileSoftLimits,
@@ -283,14 +283,14 @@ export function areaFindings(
   return fileSoftLimits(lines, {
     workZero,
     mpos: s.mpos,
-    travel: env.travel,
+    ...travelFrame(env),
     workArea: env.workArea,
   }).filter((w) => w.rule === 'workArea')
 }
 
 /** The controller's envelope, needed for the lead-in's machine top and the soft-limit check. */
 function envelopeFor(m: MachineService, where: string): AppResult<Envelope> {
-  const envelope = envelopeOf(m.controllerSettings ?? {})
+  const envelope = envelopeOf(m.controllerSettings ?? {}, m.controllerBuild?.options)
   if (envelope === undefined)
     return fail('run.state', "the machine's travel is not known ($130–$132)", {
       where,
@@ -762,9 +762,11 @@ async function checkAndStart(
   const follow = followMap(run.at.surfaceMap, setupId, workZero)
   if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
   // 2. program, exported with the live G54 (a resume: from an operation's start, M5)
+  const box = connectedTravelBox(ctx.services)
   const exported = await exportPlan(doc, planId, ctx.services, {
     setupId,
     workZero: status.workZero,
+    ...(box === undefined ? {} : { travelBox: box }),
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
     signal: ctx.signal,
@@ -810,7 +812,7 @@ async function checkAndStart(
     soft = fileSoftLimits(program.lines, {
       workZero,
       mpos: m.status().mpos,
-      travel: envelope.unwrap().travel,
+      ...travelFrame(envelope.unwrap()),
       workArea: m.status().envelope?.workArea,
     })
   }
@@ -1031,7 +1033,7 @@ export const runJobCheck = defineCommand({
     const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
       workZero,
       mpos: m.status().mpos,
-      travel: envelope.unwrap().travel,
+      ...travelFrame(envelope.unwrap()),
       workArea: m.status().envelope?.workArea,
     })
     return Ok({ setupId: setup.id, findings, resume: r.unwrap().preview, ...program, ...surface })
@@ -1127,7 +1129,7 @@ async function fileChecks(
     const findings = fileSoftLimits(file.lines, {
       workZero: status.workZero,
       mpos: status.mpos,
-      travel: envelope.travel,
+      ...travelFrame(envelope),
       workArea: status.envelope?.workArea,
     })
     return Ok({ m, file, workZero: status.workZero, findings })
@@ -1148,7 +1150,7 @@ async function fileChecks(
   const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
     workZero: status.workZero,
     mpos: status.mpos,
-    travel: envelope.travel,
+    ...travelFrame(envelope),
     workArea: status.envelope?.workArea,
   })
   return Ok({ m, file, workZero: status.workZero, findings, resume: r.unwrap() })

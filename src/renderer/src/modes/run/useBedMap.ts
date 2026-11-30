@@ -12,6 +12,7 @@ import {
   spoilboardFloorZ,
   type BedMapState,
 } from '../../../../core/run/bed-map'
+import { homedInset } from '../../../../core/run/grbl/envelope'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { BedMapRecord } from '../../../../shared/settings'
 import { useSettings, useShell } from '../../shell/ShellContext'
@@ -54,7 +55,7 @@ export function useBedMap(doc: ProjectDoc | undefined): BedMapView {
               : {
                   envelope: {
                     travel: env.travel,
-                    pullOff: env.pullOff,
+                    pullOff: homedInset(env),
                     homingMask: env.homingMask,
                     ...(env.workArea === undefined ? {} : { workArea: env.workArea }),
                   },
@@ -110,7 +111,8 @@ export function useProbeFloorSync(doc: ProjectDoc | undefined): void {
   const plan = planId === undefined || planId === NO_PLAN ? undefined : doc?.plans[planId]
   const { noseToTable, spoilboard } = machineBed(plan, machines, machineId)
   const serial = isConnected(status) && status.connection.target === 'serial'
-  const pullOff = status.envelope?.pullOff
+  // DF174: the homed Z under the switch (0 on a forced-origin build)
+  const pullOff = status.envelope === undefined ? undefined : homedInset(status.envelope)
   const plane =
     noseToTable === undefined || bed.stickout === undefined || pullOff === undefined
       ? undefined
