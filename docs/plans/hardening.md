@@ -32,6 +32,8 @@ X1 small-tool feeds 2026-11-29 ([report](../research/2026-11-29-x1-small-tool-fe
 
 TG #492 designs (drafts, awaiting answers): DF145 facing region (Q230–Q231), DF146 clone groups in Plan (built: G0–G2 and the instance's viewport highlight; open: the user's check in the installed app), DF147 simple Line (Q235–Q238 accepted by D89; SL1–SL4 built, SL4 follow-up built (Line with a depth, profile `on`, the viewport side arrow and pick, mirrored Clones swap the side); open: the user's check in the installed app).
 
+DXF and STEP import (user request 2026-11-30, example `Mirror_S04_madera_v2`): researched and drafted as its own plan, not hardening rows (a new modelling capability): [v0.6-import.md](v0.6-import.md) (slices IM0–IM10, questions Q239–Q252 awaiting answers), design [import.md](../modes/import.md), [research](../research/2026-11-30-dxf-step-import.md).
+
 ## Exit criteria
 
 - **The user cuts the [v0.4 lid](v0.4.md#exit-criteria) on their machine using only the app:** design (or open the saved project) → plan → Run over the serial connection: connect, home, jog, zero X/Y and Z (touch plate if present), three tool changes with Z re-zero, one feed hold and resume, finish without an alarm. The lid fits the v0.3 enclosure: holes and cutout where the drawing puts them (within 0.2 mm), countersinks flush with M3 screws.
