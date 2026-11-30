@@ -69,6 +69,7 @@
     "fflate": "^0.8.3",
     "immer": "^11.2.10",
     "manifold-3d": "3.5.4",
+    "occt-import-js": "0.0.23",
     "oxide.ts": "1.1.0",
     "pino": "^10.4.0",
     "pino-roll": "^4.0.0",
