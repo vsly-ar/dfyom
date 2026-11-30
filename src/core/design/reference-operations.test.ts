@@ -135,6 +135,44 @@ describe('design.reference.find { kind: operations }', () => {
     expect(f.findings[0]!.note).toMatch(/R ≈ 1\.[45]\d* mm/)
   })
 
+  it('ring with a finger notch: the round-over and the notch, located and sized (IM8-2)', async () => {
+    // the ring with a tapered ball (60°, tip R1) groove along its front wall, 3 deep, x −10..10:
+    // the example's layer 3, whose notch the round-over on the same side used to hide
+    const s = await stepSetup({
+      stock: {
+        name: 'Ring block',
+        shape: 'block',
+        length: '100',
+        width: '70',
+        thickness: '15',
+        material: { name: 'Oak', class: 'hardwood' },
+      },
+    })
+    const r = await importStep(s, 'notch')
+    const f = await find(s, s.partId, r.referenceId)
+    expect(rows(f)).toEqual([
+      'profile outline stock.top through',
+      'profile opening stock.top through',
+    ])
+    expect(f.findings.map((x) => x.kind)).toEqual(['notch', 'roundOver'])
+    expect(f.findings[1]!.note).toMatch(/R ≈ 1\.[45]\d* mm/)
+    const n = f.findings[0]!
+    expect(n).toMatchObject({ face: 'stock.top', depth: 0 })
+    // the stock is the ring's 80 × 60 centred in 100 × 70: the front wall at v = 5, x −10..10 at
+    // u 40..60, widened at the top by the cone (r 2.31 at the face)
+    const [[u0, v0], [u1, v1]] = n.bounds
+    expect(u0).toBeGreaterThan(36)
+    expect(u0).toBeLessThan(39)
+    expect(u1).toBeGreaterThan(61)
+    expect(u1).toBeLessThan(64)
+    expect(v0).toBeGreaterThanOrEqual(5)
+    expect(v0).toBeLessThan(6)
+    expect(v1).toBeGreaterThan(7)
+    expect(v1).toBeLessThan(8)
+    expect(Number(/([\d.]+) mm deep/.exec(n.note)![1])).toBeCloseTo(3, 0)
+    expect(n.note).toMatch(/as a Line along its centre line/)
+  })
+
   it('bevelled plate laid flat: outline, the bevel a non-vertical wall', async () => {
     const s = await stepSetup()
     const r = await importStep(s, 'bevel', { asParts: true, orientation: 'layFlat' })
