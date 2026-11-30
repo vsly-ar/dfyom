@@ -151,6 +151,18 @@ Accepted by delegation (D70, 2026-11-25: the user delegated the decisions and ma
 - [Plan-only edits](plan-v0.2.md#plan-only-edits-and-the-snapshot-scene) work per owned operation (they edit the snapshot's operations); the feature in the snapshot is informational. A rebuild discards them as today.
 - The plan navigator labels plan operations with their feature name ("Hole 1 · counterbore", grouped clone instances "Hole 1 · drill × 6") and the program comments each clone position (`(Clones 1 #3)`); no feature logic in Plan ([Q9](#questions-for-the-user), [plan-v0.4.md § Implementation (P1)](plan-v0.4.md#implementation-p1)).
 
+### Findings of clone groups (hardening DF182)
+
+Status: implemented (2026-11-30) · Intake: [hardening.md DF182](../plans/hardening.md#intake-user-feedback-goes-here)
+
+The developer, 37 cloned M5 hex recesses: the same finding (a too-short corner tool, a corner radius) listed once per clone. A finding that repeats on every instance of one clone source says one thing; it is shown once.
+
+- **Repeat group:** findings of the operations of one clone group (the source operation and its instances, key `cloneGroupOf` in `core/plan/labels.ts`: the Clones feature and the source operation id) with the same code, parameter (Plan: rule and field) and the same text once instance ids are read as the source's (`withSourceIds`) collapse into **one row** of the warning list: "Bolt hole 1 · hex recess — 36 instances". Different texts (another value, another tool) keep their rows. In Plan the plan operation groups too: findings of one plan operation over several design operations (DF146 groups, drilling groups) with the same text collapse the same way.
+- **The row:** its subject selects the group (Design: the Clones feature, so every position highlights; Plan: the plan operation, in the Checks block its field). "Show the 36 instances" (a disclosure) lists the instances by name, each a button that selects that operation. Dismissing a soft row dismisses the group. Counts (status bar, badges) are unchanged.
+- **At a field** (Plan inspector): equal messages of the group's design operations show once with "(36 instances)".
+- **Where:** Design inspector findings, Plan checks and field messages. The Run pre-flight lists soft-limit findings per axis, never per instance: no change.
+- **UI:** `WarningView.group` and `WarningListLabels.group` ([ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm)); without group labels a list keeps every row.
+
 ### Clone groups in Plan (hardening DF146)
 
 Status: accepted (2026-11-28, delegation D89: Q232 (1), Q233 (1), Q234 (1)); G0–G2 implemented ([§ Implementation (DF146)](#implementation-df146)) · Intake: [hardening.md DF146](../plans/hardening.md#intake-user-feedback-goes-here)

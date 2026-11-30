@@ -16,6 +16,7 @@ import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { SPLIT_CODE } from '../../../../core/design/split/pieces'
+import { cloneGroupOf, withSourceIds } from '../../../../core/plan/labels'
 import { applyMessages } from '../../messages/apply'
 import { designMessages } from '../../messages/design'
 import { dfmMessages } from '../../messages/dfm'
@@ -108,6 +109,7 @@ export const warningLabels = {
   show: dfmMessages.show,
   hide: dfmMessages.hide,
   tier: dfmMessages.severity,
+  group: dfmMessages.group,
 }
 
 /** View of one DFM warning for the warning lists (soft with a clock while Apply may change it). */
@@ -125,6 +127,25 @@ export function warningView(
   const source = dfmMessages.suggestionSource(w, part.units)
   const elsewhere = fixIn?.(w)
   if (elsewhere !== undefined || featureOfWarning(part, w) !== undefined) apply = undefined // an owned operation is fixed in its feature, never directly
+  // DF182: the same finding on every position of a clone group is one row; its text with the
+  // instances' ids read as their source's tells whether two findings are the same
+  const clone = cloneGroupOf(part.dto, w.operation)
+  const group =
+    clone === undefined || split
+      ? undefined
+      : {
+          key: [
+            clone.key,
+            w.code,
+            w.parameter ?? '',
+            dfmMessages.text(w, part.units, {
+              item: (id) => names.item(withSourceIds(part.dto, id)),
+              surface: (id) => names.surface(withSourceIds(part.dto, id)),
+            }),
+          ].join('\u0000'),
+          of: clone.of,
+          ...(onSelect ? { onSelect: () => onSelect(clone.featureId) } : {}),
+        }
   return {
     id: `${w.code}:${w.operation}:${w.parameter ?? ''}`,
     tier: pendingApply(w) ? 'soft' : dfmMessages.tier(w),
@@ -145,6 +166,7 @@ export function warningView(
       : elsewhere !== undefined
         ? { fix: elsewhere }
         : {}),
+    ...(group === undefined ? {} : { group }),
   }
 }
 

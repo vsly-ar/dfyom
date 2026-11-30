@@ -144,9 +144,11 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
   const ops = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await expect(ops.getByRole('button', { name: /^Bolt hole 1 · drill Drill 5\.5/ })).toBeVisible()
   await expect(
-    ops.getByRole('button', { name: /^Bolt hole 1 · hex_roughing Flat 1\/4/ }),
+    ops.getByRole('button', { name: /^Bolt hole 1 · hex recess roughing Flat 1\/4/ }),
   ).toBeVisible()
-  await expect(ops.getByRole('button', { name: /^Bolt hole 1 · hex Flat 1\/16/ })).toBeVisible()
+  await expect(
+    ops.getByRole('button', { name: /^Bolt hole 1 · hex recess Flat 1\/16/ }),
+  ).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
   await render(page, 'hex-recess-plan')
@@ -181,5 +183,68 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
   // the 1/4" reaches the middle; the 1/16" never does
   expect(main.some((p) => Math.hypot(p[0] - 30, p[1] - 20) < 1.5)).toBe(true)
   expect(corner.some((p) => Math.hypot(p[0] - 30, p[1] - 20) < 3)).toBe(false)
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+// DF182: the developer's cloned M5 nut traps with a 1/16" whose 5 mm flutes are too short: the
+// Clones inspector's Findings show the flute warning once for the group, its instances on request
+test('cloned hex recesses: one grouped finding for the clone group (DF182)', async ({ dfyom }) => {
+  test.setTimeout(60_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
+    values: {
+      name: 'Aluminium',
+      shape: 'block',
+      length: '100',
+      width: '40',
+      thickness: '10',
+      material: { name: '6061-T6', class: 'aluminum' },
+    },
+  })
+  const sixteenth = await bridgeCall<{ id: string }>(page, 'library.tool.add', {
+    values: { ...flat('Flat 1/16', '1/16"', '0.4'), fluteLength: '5', shankDiameter: '3/16"' },
+  })
+  await bridgeCall(page, 'project.create', { name: 'Nut plate', unitSystem: 'mm' })
+  const { partId } = await bridgeCall<{ partId: string }>(page, 'design.part.add', {
+    name: 'Nut plate',
+    stockLibraryItemId: stock.id,
+  })
+  await bridgeCall(page, 'design.hole.add', {
+    partId,
+    center: ['15', '20'],
+    fastener: 'M5',
+    type: 'hexRecess',
+  })
+  await bridgeCall(page, 'design.operation.tool.set', {
+    partId,
+    operationId: 'hole1_hex',
+    tool: { kind: 'specific', toolLibraryItemId: sixteenth.id },
+  })
+  await bridgeCall(page, 'design.clones.add', {
+    partId,
+    source: { featureId: 'hole1' },
+    rows: [{ kind: 'offset', count: 4, du: '17', dv: '0' }],
+  })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await navigator.getByRole('button', { name: /^Clones 1, ×/ }).click()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const findings = inspector.getByRole('list', { name: 'Warnings' })
+  const group = findings.getByRole('listitem').filter({
+    has: page.getByRole('button', { name: 'Bolt hole 1 · hex recess — 4 instances' }),
+  })
+  await expect(group).toBeVisible()
+  await expect(findings.getByText(/has 5 mm flutes/)).toHaveCount(1)
+  await group.getByRole('button', { name: 'Show the 4 instances' }).click()
+  await expect(
+    group.getByRole('list', { name: 'Instances of Bolt hole 1 · hex recess' }).getByRole('button'),
+  ).toHaveText([
+    'Bolt hole 1 · hex recess · 2',
+    'Bolt hole 1 · hex recess · 3',
+    'Bolt hole 1 · hex recess · 4',
+    'Bolt hole 1 · hex recess · 5',
+  ])
   expect(dfyom.rendererErrors).toEqual([])
 })

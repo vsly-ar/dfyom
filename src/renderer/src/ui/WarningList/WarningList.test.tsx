@@ -82,4 +82,79 @@ describe('WarningList', () => {
     expect(list.querySelector('[data-pending]')).not.toBeNull()
     await expectNoAxeViolations()
   })
+
+  // hardening DF182: the same finding on every position of a clone group is one row
+  it('collapses a repeat group into one row; the instances on request; the group selects', async () => {
+    const selectGroup = vi.fn()
+    const selectOne = vi.fn()
+    const text = 'The Flat 1/16 has 5 mm flutes; the walls are 4.9 mm deep.'
+    const instance = (n: number) => ({
+      id: `w${n}`,
+      tier: 'hard' as const,
+      subject: n === 1 ? 'Bolt hole 1 · hex recess' : `Bolt hole 1 · hex recess · ${n}`,
+      onSelect: () => selectOne(n),
+      text,
+      group: {
+        key: 'clones1 hole1_hex flutes',
+        of: 'Bolt hole 1 · hex recess',
+        onSelect: selectGroup,
+      },
+    })
+    const { user } = renderUi(
+      <WarningList
+        labels={{
+          ...labels,
+          group: {
+            subject: (of, n) => `${of} — ${n} instances`,
+            show: (n) => `Show the ${n} instances`,
+            hide: 'Hide the instances',
+            list: (of) => `Instances of ${of}`,
+          },
+        }}
+        items={[
+          ...[1, 2, 3].map(instance),
+          { id: 'other', tier: 'hard', subject: 'Pocket 1', text: 'Another finding.' },
+          // another finding of the same clone group (the caller's key differs) is another row
+          {
+            ...instance(4),
+            text: 'Something else.',
+            group: { key: 'clones1 hole1_hex reach', of: 'Bolt hole 1 · hex recess' },
+          },
+        ]}
+      />,
+    )
+    const list = screen.getByRole('list', { name: 'Warnings' })
+    expect(list.querySelectorAll(':scope > li')).toHaveLength(3)
+    expect(list).toHaveTextContent('Bolt hole 1 · hex recess — 3 instances')
+    expect(screen.getAllByText(text)).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Bolt hole 1 · hex recess — 3 instances' }))
+    expect(selectGroup).toHaveBeenCalledOnce()
+    const more = screen.getByRole('button', { name: 'Show the 3 instances' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await user.click(more)
+    const instances = screen.getByRole('list', { name: 'Instances of Bolt hole 1 · hex recess' })
+    expect(instances.querySelectorAll('li')).toHaveLength(3)
+    await user.click(screen.getByRole('button', { name: 'Bolt hole 1 · hex recess · 3' }))
+    expect(selectOne).toHaveBeenCalledWith(3)
+    expect(screen.getByRole('button', { name: 'Hide the instances' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    await expectNoAxeViolations()
+  })
+
+  it('without group labels every item keeps its row', () => {
+    renderUi(
+      <WarningList
+        labels={labels}
+        items={[1, 2].map((n) => ({
+          id: `w${n}`,
+          tier: 'hard' as const,
+          text: 'Same.',
+          group: { key: 'k', of: 'Hole 1 · drill' },
+        }))}
+      />,
+    )
+    expect(screen.getAllByText('Same.')).toHaveLength(2)
+  })
 })

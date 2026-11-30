@@ -25,7 +25,7 @@ Z2
 G1 Z-14.152 F150
 G0 Z2
 Z10
-(Bolt hole 1 - hex_roughing)
+(Bolt hole 1 - hex recess roughing)
 (Tool change to T2: spindle off, retract)
 M5
 X19 Y19
@@ -155,7 +155,7 @@ X38.808 Y25
 X39.404 Y23.968
 X39.937
 G0 Z10
-(Bolt hole 1 - hex)
+(Bolt hole 1 - hex recess)
 (Tool change to T3: spindle off, retract)
 M5
 X18 Y19

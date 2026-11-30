@@ -3,10 +3,12 @@
 // impossible value that blocks generation, task 3.7), an optional
 // fix button ("Use ≥ 3.2 mm") and a way to the blamed item. Warnings never block. v0.2 (task P3):
 // a warning Apply may change shows a clock and its note ("May change on Apply …"); a list whose
-// checks wait for Apply is muted with an "Outdated" note, not hidden.
+// checks wait for Apply is muted with an "Outdated" note, not hidden. Hardening DF182: items of
+// one repeat group (the same finding on every position of a Clones) collapse into one row,
+// "Bolt hole 1 · hex recess — 37 instances", whose instances show on request.
 // Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01
 import { Icon, type IconName } from '../icons/Icon'
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Button } from '../Button/Button'
 import { IconButton } from '../IconButton/IconButton'
 import styles from './WarningList.module.css'
@@ -28,6 +30,29 @@ export interface WarningView {
    * this note; the caller gives it the soft tier (apply.md#stale-derived-results).
    */
   pendingApply?: string
+  /**
+   * Hardening DF182: items with the same `key` (the same finding on the positions of one clone
+   * group) are shown as one row naming `of` and the count; the row's subject selects the whole
+   * group (`onSelect`), and each item's own subject is listed under it on request.
+   */
+  group?: {
+    key: string
+    of: string
+    onSelect?: () => void
+    /** The item's name in the instance list ("Bolt hole 1 · hex recess · 3"; default `subject`). */
+    instance?: string
+  }
+}
+
+/** Words of a collapsed repeat group (DF182). */
+export interface WarningGroupLabels {
+  /** The row's subject: "Bolt hole 1 · hex recess — 37 instances". */
+  subject: (of: string, n: number) => string
+  /** The disclosure that lists the instances. */
+  show: (n: number) => string
+  hide: string
+  /** Accessible name of the instance list. */
+  list: (of: string) => string
 }
 
 export interface WarningListLabels {
@@ -38,6 +63,33 @@ export interface WarningListLabels {
   show: string
   hide: string
   tier: Record<WarningTier, string>
+  /** DF182: collapse repeat groups (`WarningView.group`); without it every item has its row. */
+  group?: WarningGroupLabels
+}
+
+/** A shown row: one item, or the items of one repeat group (two or more). */
+type Row = { readonly item: WarningView; readonly members: readonly WarningView[] }
+
+/**
+ * The rows in first-seen order: items sharing a `group.key` (and tier) collapse into the row of
+ * the first; a key seen once stays a plain row.
+ */
+export function groupRows(items: readonly WarningView[], grouping: boolean): Row[] {
+  const rows: { item: WarningView; members: WarningView[] }[] = []
+  const byKey = new Map<string, { item: WarningView; members: WarningView[] }>()
+  for (const item of items) {
+    const key =
+      grouping && item.group !== undefined ? `${item.tier}\u0000${item.group.key}` : undefined
+    const row = key === undefined ? undefined : byKey.get(key)
+    if (row !== undefined) {
+      row.members.push(item)
+      continue
+    }
+    const fresh = { item, members: [item] }
+    rows.push(fresh)
+    if (key !== undefined) byKey.set(key, fresh)
+  }
+  return rows
 }
 
 export interface WarningListProps {
@@ -56,11 +108,20 @@ export function WarningItem({
   item,
   labels,
   onDismiss,
+  members = [item],
 }: {
   item: WarningView
   labels: WarningListLabels
   onDismiss?: (() => void) | undefined
+  /** DF182: the items this row stands for (two or more: a collapsed repeat group). */
+  members?: readonly WarningView[]
 }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
+  const grouped = members.length > 1 && item.group !== undefined && labels.group !== undefined
+  const subject = grouped ? labels.group!.subject(item.group!.of, members.length) : item.subject
+  // a group without its own selection selects as its first item does
+  const onSelect = grouped ? (item.group!.onSelect ?? item.onSelect) : item.onSelect
   const icon: IconName =
     item.pendingApply !== undefined
       ? 'clock'
@@ -78,16 +139,48 @@ export function WarningItem({
       <Icon name={icon} className={styles['icon']} />
       <div className={styles['body']}>
         <span className={styles['srOnly']}>{labels.tier[item.tier]}: </span>
-        {item.subject !== undefined ? (
-          item.onSelect ? (
-            <button type="button" className={styles['subject']} onClick={item.onSelect}>
-              {item.subject}
+        {subject !== undefined ? (
+          onSelect ? (
+            <button type="button" className={styles['subject']} onClick={onSelect}>
+              {subject}
             </button>
           ) : (
-            <span className={styles['subject']}>{item.subject}</span>
+            <span className={styles['subject']}>{subject}</span>
           )
         ) : null}
         <span className={styles['text']}>{item.text}</span>
+        {grouped ? (
+          <>
+            <button
+              type="button"
+              className={styles['link']}
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen((o) => !o)}
+            >
+              {open ? labels.group!.hide : labels.group!.show(members.length)}
+            </button>
+            {open ? (
+              <ul
+                id={listId}
+                className={styles['instances']}
+                aria-label={labels.group!.list(item.group!.of)}
+              >
+                {members.map((m) => (
+                  <li key={m.id}>
+                    {m.onSelect ? (
+                      <button type="button" className={styles['instance']} onClick={m.onSelect}>
+                        {m.group?.instance ?? m.subject}
+                      </button>
+                    ) : (
+                      <span className={styles['instance']}>{m.group?.instance ?? m.subject}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        ) : null}
         {item.pendingApply !== undefined ? (
           <span className={styles['pendingNote']}>{item.pendingApply}</span>
         ) : null}
@@ -119,8 +212,13 @@ export function WarningList({
 }: WarningListProps): React.JSX.Element {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
   const [showDismissed, setShowDismissed] = useState(false)
-  const hidden = items.filter((i) => i.tier === 'soft' && dismissed.has(i.id))
-  const shown = showDismissed ? items : items.filter((i) => !hidden.includes(i))
+  // DF182: one row per repeat group; a dismissal hides the whole row
+  const rows = groupRows(items, labels.group !== undefined).map((r) => ({
+    ...r,
+    id: r.members.length > 1 ? `group:${r.item.id}` : r.item.id,
+  }))
+  const hidden = rows.filter((r) => r.item.tier === 'soft' && dismissed.has(r.id))
+  const shown = showDismissed ? rows : rows.filter((r) => !hidden.includes(r))
   return (
     <div
       className={[styles['root'], className].filter(Boolean).join(' ')}
@@ -134,14 +232,15 @@ export function WarningList({
       ) : null}
       {shown.length > 0 ? (
         <ul className={styles['list']} aria-label={labels.list}>
-          {shown.map((item) => (
+          {shown.map((row) => (
             <WarningItem
-              key={item.id}
-              item={item}
+              key={row.id}
+              item={row.item}
+              members={row.members}
               labels={labels}
               onDismiss={
-                item.tier === 'soft' && !dismissed.has(item.id)
-                  ? () => setDismissed((d) => new Set([...d, item.id]))
+                row.item.tier === 'soft' && !dismissed.has(row.id)
+                  ? () => setDismissed((d) => new Set([...d, row.id]))
                   : undefined
               }
             />

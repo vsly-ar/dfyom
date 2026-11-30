@@ -85,6 +85,54 @@ function baseName(op: OpDTO, part: PartDTO): string {
   return source?.name ?? op.name
 }
 
+/** The operation a Clones instance repeats (its source, by `stepOf` of its role); else itself. */
+function sourceIdOf(op: OpDTO, part: PartDTO): string {
+  const owner = part.features?.find((f) => f.id === op.featureId)
+  return owner?.kind === 'clones' && op.featureRole !== undefined ? stepOf(op.featureRole) : op.id
+}
+
+/** One position of a clone group: which group, the name it repeats, its stable number. */
+export interface CloneGroupMember {
+  /** Equal for the source operation and all its instances in one Clones feature. */
+  readonly key: string
+  /** The Clones feature: selecting it selects every position. */
+  readonly featureId: string
+  /** The name the group repeats ("Bolt hole 1 · hex recess"). */
+  readonly of: string
+  /** Its Clones position (1 = the source). */
+  readonly n: number
+}
+
+/**
+ * The clone group an operation is a position of (hardening DF182): the source operation of a
+ * Clones feature and each of its instances share the key; undefined outside Clones. Findings that
+ * repeat across one group collapse into one row in the app.
+ * Doc: docs/modes/features.md#findings-of-clone-groups-hardening-df182
+ */
+export function cloneGroupOf(part: PartDTO, operationId: string): CloneGroupMember | undefined {
+  const op = operationOf(part, operationId)
+  if (op === undefined) return undefined
+  const at = clonesPosition(part, operationId)
+  if (at === undefined) return undefined
+  return {
+    key: `${at.featureId}\u0000${sourceIdOf(op, part)}`,
+    featureId: at.featureId,
+    of: baseName(op, part),
+    n: at.n,
+  }
+}
+
+/**
+ * `text` with every Clones instance's operation id in it replaced by its source's id
+ * (hardening DF182): two findings that differ only by the instance they name read the same.
+ */
+export function withSourceIds(part: PartDTO, text: string): string {
+  return text.replace(/[A-Za-z][A-Za-z0-9_]*/g, (id) => {
+    const op = operationOf(part, id)
+    return op === undefined ? id : sourceIdOf(op, part)
+  })
+}
+
 /**
  * A plan operation's label: its design operation's name (owned ones default to "Hole 1 ·
  * counterbore", Clones instances to "Hole 1 · counterbore · 3"); a group repeating one operation
