@@ -8,39 +8,8 @@
  * On an error the data up to it is kept, as SVG renders it, and the error is returned beside it
  * (the importer warns `pathData`).
  */
-import { apply, applyLinear, type Affine, type Pt } from './transform'
-
-/**
- * Source segments. An ellipse is `c + u·cos θ + v·sin θ` for θ from `t0` over `dt` (signed);
- * `a` and `b` are its exact end points from the path data (the parameter form may miss them by
- * rounding).
- */
-export type Seg =
-  | { readonly kind: 'line'; readonly a: Pt; readonly b: Pt }
-  | {
-      readonly kind: 'cubic'
-      readonly p0: Pt
-      readonly c1: Pt
-      readonly c2: Pt
-      readonly p3: Pt
-      /** Came from a quadratic Bézier (counted apart in the report). */
-      readonly quad: boolean
-    }
-  | {
-      readonly kind: 'ellipse'
-      readonly c: Pt
-      readonly u: Pt
-      readonly v: Pt
-      readonly t0: number
-      readonly dt: number
-      readonly a: Pt
-      readonly b: Pt
-    }
-
-export interface Subpath {
-  readonly closed: boolean
-  readonly segs: readonly Seg[]
-}
+import type { Pt } from './transform'
+import type { Seg, Subpath } from '../common/seg'
 
 export interface PathData {
   readonly subpaths: Subpath[]
@@ -48,35 +17,7 @@ export interface PathData {
   readonly error?: { readonly at: number; readonly message: string }
 }
 
-export const segStart = (s: Seg): Pt => (s.kind === 'cubic' ? s.p0 : s.a)
-export const segEnd = (s: Seg): Pt => (s.kind === 'cubic' ? s.p3 : s.b)
-
-export function transformSeg(m: Affine, s: Seg): Seg {
-  switch (s.kind) {
-    case 'line':
-      return { kind: 'line', a: apply(m, s.a), b: apply(m, s.b) }
-    case 'cubic':
-      return {
-        kind: 'cubic',
-        p0: apply(m, s.p0),
-        c1: apply(m, s.c1),
-        c2: apply(m, s.c2),
-        p3: apply(m, s.p3),
-        quad: s.quad,
-      }
-    case 'ellipse':
-      return {
-        kind: 'ellipse',
-        c: apply(m, s.c),
-        u: applyLinear(m, s.u),
-        v: applyLinear(m, s.v),
-        t0: s.t0,
-        dt: s.dt,
-        a: apply(m, s.a),
-        b: apply(m, s.b),
-      }
-  }
-}
+export { reverseSeg, segEnd, segStart, transformSeg, type Seg, type Subpath } from '../common/seg'
 
 /** Elliptical arc from the endpoint form (SVG 2 § 9.5.1, implementation notes B.2.4). */
 export function svgArcSeg(

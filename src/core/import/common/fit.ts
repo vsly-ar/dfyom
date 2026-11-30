@@ -9,7 +9,7 @@
  */
 import { CHORD_TOLERANCE } from '../../geometry/model'
 import { add, cross, dist, dot, len, mul, rot, sub, tangent, unit, type Curve } from './curves'
-import type { Pt } from './transform'
+import type { Pt } from './affine'
 
 /**
  * A line (bulge 0) or arc from a to b; bulge = tan(sweep / 4), positive counter-clockwise.

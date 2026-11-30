@@ -20,8 +20,8 @@ import {
   type Loop,
   type Path,
 } from '../../geometry/2d/model'
-import { buildChain, emptyStats, type Chain, type ChainStats } from './chain'
-import { fillLoops, type FillRule, type FillSource } from './fill'
+import { buildChain, emptyStats, type Chain, type ChainStats } from '../common/chain'
+import { fillLoops, type FillRule, type FillSource } from '../common/fill'
 import { elementPointAt, onLoop, windingNumber } from '../../geometry/2d/measure'
 import { parsePathData, transformSeg, type Seg, type Subpath } from './path-data'
 import { compose, parseTransform, type Affine, type Pt } from './transform'

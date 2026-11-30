@@ -6,39 +6,16 @@
  */
 import { None, Some, type Option } from '../../../shared/result'
 
-export type Affine = readonly [number, number, number, number, number, number]
-
-export interface Pt {
-  readonly x: number
-  readonly y: number
-}
-
-export const IDENTITY: Affine = [1, 0, 0, 1, 0, 0]
-
-/** `m ∘ n`: apply `n` first, then `m`. */
-export function compose(m: Affine, n: Affine): Affine {
-  return [
-    m[0] * n[0] + m[2] * n[1],
-    m[1] * n[0] + m[3] * n[1],
-    m[0] * n[2] + m[2] * n[3],
-    m[1] * n[2] + m[3] * n[3],
-    m[0] * n[4] + m[2] * n[5] + m[4],
-    m[1] * n[4] + m[3] * n[5] + m[5],
-  ]
-}
-
-export const apply = (m: Affine, p: Pt): Pt => ({
-  x: m[0] * p.x + m[2] * p.y + m[4],
-  y: m[1] * p.x + m[3] * p.y + m[5],
-})
-
-/** The linear part only (for direction vectors). */
-export const applyLinear = (m: Affine, v: Pt): Pt => ({
-  x: m[0] * v.x + m[2] * v.y,
-  y: m[1] * v.x + m[3] * v.y,
-})
-
-export const determinant = (m: Affine): number => m[0] * m[3] - m[1] * m[2]
+import { compose, IDENTITY, type Affine } from '../common/affine'
+export {
+  apply,
+  applyLinear,
+  compose,
+  determinant,
+  IDENTITY,
+  type Affine,
+  type Pt,
+} from '../common/affine'
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/
 const deg = (a: number): number => (a * Math.PI) / 180
