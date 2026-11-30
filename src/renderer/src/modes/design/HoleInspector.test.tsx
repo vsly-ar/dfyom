@@ -102,6 +102,31 @@ const src = (v: unknown) => (v as { source: string } | undefined)?.source
 const section = () => within(insp()).getByRole('img', { name: /^Section:/ })
 
 describe('hole inspector (U2)', () => {
+  it('gives the five type cards the whole field width, the label for assistive tech only (DF181)', async () => {
+    const { user } = await renderHole()
+    const group = within(insp()).getByRole('radiogroup', { name: 'Type' })
+    const field = group.closest('[data-layout]')
+    expect(field).toHaveAttribute('data-layout', 'full')
+    expect(group).toHaveAttribute('data-wrap')
+    expect(group.className).toMatch(/holeTypes/)
+    // five cards; the shortened ones carry the full name as their name and tip
+    const cards = within(group).getAllByRole('radio')
+    expect(cards.map((c) => c.textContent)).toEqual([
+      'Simple',
+      'Counterbore',
+      'Countersink',
+      'Recessed',
+      'Hex nut',
+    ])
+    expect(cards[4]).toHaveAccessibleName('Hex nut recess')
+    expect(cards[4]).toHaveAttribute('title', 'Hex nut recess')
+    // arrow keys still move along the cards across the row break
+    cards[2]?.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(cards[3]).toHaveFocus()
+    await expectNoAxeViolations()
+  })
+
   it('shows the groups and the section, refills from a fastener and says what it replaced', async () => {
     const { user, hole1, field, setField, choose } = await renderHole()
     // DF110 S4: Type holds the fastener; Defaults is a closed accordion after Tools

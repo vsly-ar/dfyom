@@ -193,6 +193,12 @@ All in `src/renderer/src/ui/` (S2), replacing the five local group implementatio
 | **Tabs**         | `ui/Tabs` inside the inspector body   | two or three distinct concerns in one long inspector (Plan op: Cut / Feeds)     |
 | **Advanced row** | inside a group, `InspectorGroup.More` | one to three rarely used fields of an otherwise common group (Rotation, Anchor) |
 
+### Full-width field (DF181)
+
+`Field layout="full"`: the control and its support area take the whole row and the label is visually hidden (it stays in the DOM as the control's label; the field's messages still describe the control). Only for a control the group title already names and that needs the width: the Bolt hole's **Type** cards (five icon cards under the group title TYPE). Never for a value input, which keeps its label beside it.
+
+The hole type cards are a `SegmentedControl wrap` laid out by `.holeTypes` (`Design.module.css`): a 3 + 2 grid (the second row's two cards share the width) below a 26 rem field list, one row of five from there, so each card is at least ~70 px at the inspector's minimum width (16 rem, [ui.md § Panels](ui.md)) and "Counterbore"/"Countersink" fit unshortened; "Recessed" and "Hex nut" are the short labels with the full names as accessible names and tips. The selection thumb follows the chosen card's row (`useSlidingIndicator(…, rows)`); arrow keys move through the cards in order across the row break. Tests: `HoleInspector.test.tsx` (layout variant, names, arrows, axe) and the hidden e2e `hole-types-layout.e2e.ts` (no label box overlaps another or leaves its card at the minimum width).
+
 ### Group header style
 
 - Title: `--text-xs`, uppercase, `--weight-bold`, letter-spacing 0.06em, colour **`--text`** (was `--text-muted`): it must not read as a field label.

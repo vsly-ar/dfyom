@@ -68,3 +68,12 @@
     transform var(--motion-slow) var(--ease-emphasized),
     width var(--motion-slow) var(--ease-emphasized);
 }
+
+/* options on several rows (hole type cards, DF181): the thumb follows the row too (top, height
+   from the hook) */
+.root[data-wrap] .thumb {
+  transition:
+    transform var(--motion-slow) var(--ease-emphasized),
+    width var(--motion-slow) var(--ease-emphasized),
+    height var(--motion-slow) var(--ease-emphasized);
+}

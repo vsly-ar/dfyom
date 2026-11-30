@@ -1568,21 +1568,39 @@
   color: var(--vp-hover);
 }
 
-/* the type control fills the width; each option stacks its icon over its label so the three fit */
+/* the type control fills the whole field (Field layout="full", DF181): five icon cards in a
+   3 + 2 grid (the second row's two cards share the width), one row of five where 5 cards of
+   ~80 px fit; a label never shares or overflows its card (inspector-layout.md#full-width-field-df181) */
 .holeTypes {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   width: 100%;
 }
 
 .holeTypes > button {
-  flex: 1 1 0;
+  grid-column: span 2;
   min-width: 0;
   flex-direction: column;
   justify-content: center;
   height: auto;
-  padding: 5px 2px 4px;
+  padding: 5px 4px 4px;
   gap: 2px;
   font-size: var(--text-xs);
+}
+
+.holeTypes > button:nth-of-type(n + 4) {
+  grid-column: span 3;
+}
+
+@container (min-width: 26rem) {
+  .holeTypes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .holeTypes > button,
+  .holeTypes > button:nth-of-type(n + 4) {
+    grid-column: span 1;
+  }
 }
 
 /* design review R14 (decision 18: amber never a large fill): the selected card is --bg-active

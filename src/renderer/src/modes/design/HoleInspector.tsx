@@ -589,8 +589,10 @@ export function HoleInspector({
 
         <InspectorGroup title={h.groups.type}>
           <div {...track('type')}>
-            <Field label={h.type} kind="toggle" messages={typeMessages}>
+            {/* DF181: five cards need the whole width; the group title says Type */}
+            <Field label={h.type} kind="toggle" layout="full" messages={typeMessages}>
               <SegmentedControl<HoleType>
+                wrap
                 label={h.type}
                 options={TYPES.map((type) => ({
                   value: type,
