@@ -247,4 +247,19 @@ describe('production worker chunk (out/main, after npm run build)', { timeout: 6
       expect(p.lastStats('geometry')!.stats.liveObjects).toBe(0)
     },
   )
+
+  it.skipIf(built === undefined)(
+    'converts a STEP through the built chunk (occt-import-js external, ADR 0022)',
+    async () => {
+      const p = createWorkerPool({
+        factory: nodeWorkerFactory(built!),
+        wasm: readManifoldWasm,
+        importWasm: readOcctWasm,
+      })
+      pools.push(p)
+      const tray = resolve(import.meta.dirname, '../../core/import/step/__fixtures__/tray.step')
+      const r = expectOk(await p.run(stepImportTask, { path: tray }, ctl()))
+      expect(r.bodies[0]!.volume).toBeCloseTo(103_863.5, -1)
+    },
+  )
 })

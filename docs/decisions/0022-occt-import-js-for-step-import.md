@@ -22,6 +22,6 @@ Option 1, with these rules:
 
 ## Consequences
 
-- The packaged app grows by the measured size in [import.md § Conversion](../modes/import.md#conversion) (≈ 7.7 MB, the size of a second Manifold), accepted with IQ4.
+- The packaged app grows by the measured size in [import.md § Conversion](../modes/import.md#conversion) (≈ 7.7 MB, the size of a second Manifold), accepted with IQ4. **Measured 2026-11-30** (`npm run package`, mac-arm64): 7.64 MB in `app.asar` (the `dist/` wasm 7.60 MB, glue, licences) plus a 0.13 MB lazy renderer chunk of the glue that the renderer bundle carries but never loads (the renderer imports the command module that names the task); the asar is 47.1 MB, the app 317 MB. The built worker chunk converts the tray (`node.test.ts`, production chunk).
 - Exact face types (plane, cylinder, B-spline) are not available: recognition works on the mesh and the B-rep face ranges ([import.md § Recognition](../modes/import.md#recognition-from-a-model-to-operations)). If exact types are ever needed, replicad-opencascadejs is the fallback (a new decision).
 - IGES and BREP files are readable by the same module; they stay untested until a user needs them.
