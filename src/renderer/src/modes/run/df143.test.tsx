@@ -80,7 +80,7 @@ describe('Unlock and back off (DF143)', () => {
     onBackOff,
   })
 
-  it('offers the move off the switch opposite the jog, for an advanced user', async () => {
+  it('offers the move off the switch opposite the jog (every user since DF173 G2)', async () => {
     const onBackOff = vi.fn()
     const { user } = renderUi(<AlarmPanel status={limit()} backOff={backOff(onBackOff)} />)
     expect(screen.getByText(/jogs X− 3(\.0+)? mm off the switch/)).toBeInTheDocument()
@@ -90,7 +90,7 @@ describe('Unlock and back off (DF143)', () => {
     expect(onBackOff).toHaveBeenCalledOnce()
   })
 
-  it('is not offered without the advanced setting, outside a jog, or in a run', () => {
+  it('is not offered without the offer, outside a jog, or in a run', () => {
     const { rerender } = renderUi(<AlarmPanel status={limit()} />)
     expect(screen.queryByRole('button', { name: 'Unlock and back off' })).toBeNull()
     rerender(
@@ -124,6 +124,26 @@ describe('Unlock and back off (DF143)', () => {
     )
     expect(screen.getByText(/The way off the switch is not known/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Unlock and back off' })).toBeNull()
+  })
+})
+
+describe('pressed home switch (DF173 G4)', () => {
+  it('says Home works from a switch at the homing end', async () => {
+    renderUi(
+      <AlarmPanel
+        status={open({
+          state: 'Alarm',
+          alarm: { code: 1, text: 'Hard limit', reset: true },
+          pins: 'X',
+          switchEnds: { X: 1 },
+          envelope: { travel: [300, 200, 80], homingMask: 0, pullOff: 1, softLimits: true },
+        })}
+      />,
+    )
+    expect(
+      screen.getByText(/^The X limit switch is pressed at the homing end: Home works from there/),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
   })
 })
 

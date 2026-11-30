@@ -42,6 +42,7 @@ import { RunFileSection } from './RunFile'
 import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
 import { useRunWorkholding } from './useRunWorkholding'
+import { useGoToOptions } from './useJogHotkeys'
 import styles from './Run.module.css'
 
 const m = runMessages.progress
@@ -152,6 +153,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
     isConnected(status)
   const powerWhy = useId()
   const workholding = useRunWorkholding()
+  const goToOptions = useGoToOptions()
 
   return (
     <>
@@ -173,9 +175,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           status={status}
           units={units}
           zero={{ gate: gates.workZero, onZero: (axis) => void a.setWorkZero([axis]) }}
-          goTo={{ gate: goToOpenGate(status), onGoTo: a.openGoTo }}
+          goTo={{ gate: goToOpenGate(status, goToOptions), onGoTo: a.openGoTo }}
           goZero={{
-            gate: goToGate(status),
+            gate: goToGate(status, goToOptions),
             onGoZero: (axis) => a.openGoTo({ frame: 'work', axis, zero: true }),
           }}
         />

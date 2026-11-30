@@ -1,6 +1,7 @@
 // Run mode navigator (ui.md#app-shell: "Run: connection, homing, jog, probing"): the plan to run
-// and, when it has several, the setup (one program per setup, task E2), the virtual machine connection and its time scale, homing and unlock (confirmed;
-// the real-machine Home confirmation can be skipped per machine, DF88), the jog pad and probing
+// and, when it has several, the setup (one program per setup, task E2), the virtual machine connection and its time scale, homing and unlock (unconfirmed
+// since DF173 G9; "Reset and unlock" while a limit alarm waits for its reset, G2; the real-machine
+// Home confirmation can be skipped per machine, DF88), the jog pad and probing
 // (the per-axis zero buttons are in the inspector's Position table since DF88). Disabled controls
 // say why: once, in one notice above the homing, jog and probing sections (one reason usually
 // disables them all), each control described by its line.
@@ -39,11 +40,17 @@ import {
   formatLength,
   goToGate,
   goToOpenGate,
+  doorPinOpen,
+  homeBlockedBySwitch,
   isConnected,
+  isCriticalAlarm,
   isResetAlarm,
   needsHoming,
   runGates,
+  unhomedGoTo,
+  type GoToOptions,
 } from './machine-state'
+import { useGoToOptions } from './useJogHotkeys'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
@@ -205,13 +212,26 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const skipHome = useSettings((s) => s.settings.skipHomeConfirm)
   // DF143: an advanced user homes, unlocks and starts the spindle without confirmations
   const advanced = useSettings((s) => s.settings.advancedUser)
+  const goToOptions = useGoToOptions()
   const backOffMm = useSettings((s) => s.settings.limitBackOff)
   const updateSettings = useSettings((s) => s.update)
   const pending = useRun((s) => s.pending)
   const actionError = useRun((s) => s.actionError)
   const zeroUndo = useRun((s) => s.zeroUndo)
-  const [unlockOpen, setUnlockOpen] = useState(false)
   const [homeOpen, setHomeOpen] = useState(false)
+  /** DF173 G6: the axis the open Home confirmation is for (undefined: all, `$H`). */
+  const [homeAxis, setHomeAxis] = useState<'X' | 'Y' | 'Z' | undefined>(undefined)
+  const askHome = (axis?: 'X' | 'Y' | 'Z') => {
+    const ask =
+      !advanced &&
+      serial &&
+      !status.homed &&
+      (machineKey === undefined || !skipHome.includes(machineKey))
+    if (!ask) return void a.home(axis === undefined ? {} : { axis })
+    setHomeAxis(axis)
+    setDontAsk(false)
+    setHomeOpen(true)
+  }
   const [dontAsk, setDontAsk] = useState(false)
   const connectTo = useRun((s) => s.connectTo)
   const ports = useRun((s) => s.ports)
@@ -308,7 +328,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           <Select
             aria-label={m.plan}
             placeholder={m.planPlaceholder}
-            disabled={connected}
+            // DF178: on a real connection another plan may be chosen (its copy is checked against
+            // the controller); the virtual machine emulates the copy it was connected with
+            disabled={
+              connected &&
+              (status.connection.target !== 'serial' || activeJob(status) !== undefined)
+            }
             options={[
               { value: NO_PLAN, label: m.noPlan },
               ...plans.map((p) => ({
@@ -445,26 +470,46 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
             // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
             // DF88: unless "Don't ask again" was checked for this library machine
-            onClick={() => {
-              const ask =
-                !advanced &&
-                serial &&
-                !status.homed &&
-                (machineKey === undefined || !skipHome.includes(machineKey))
-              if (!ask) return void a.home()
-              setDontAsk(false)
-              setHomeOpen(true)
-            }}
+            onClick={() => askHome()}
           >
             {m.home}
           </Button>
-          <Button
-            size="lg"
-            disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
-            onClick={() => (advanced ? void a.unlock() : setUnlockOpen(true))}
-          >
-            {m.unlock}
-          </Button>
+          {/* DF173 G4: an advanced user may home from a pressed switch whose end is not known */}
+          {advanced &&
+          homeBlockedBySwitch(status) &&
+          runGates({ ...status, pins: '' }, { planChosen: false }).home === null ? (
+            <Button
+              variant="ghost"
+              title={m.homeAnywayHint}
+              disabled={busy('run.machine.home')}
+              onClick={() => void a.home({ force: true })}
+            >
+              {m.homeAnyway}
+            </Button>
+          ) : null}
+          {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
+          {isCriticalAlarm(status) ? (
+            <Button
+              size="lg"
+              title={m.resetUnlockHint}
+              disabled={
+                activeJob(status) !== undefined ||
+                doorPinOpen(status) ||
+                busy('run.machine.resetUnlock')
+              }
+              onClick={() => void a.resetUnlock()}
+            >
+              {m.resetUnlock}
+            </Button>
+          ) : (
+            <Button
+              size="lg"
+              disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
+              onClick={() => void a.unlock()}
+            >
+              {m.unlock}
+            </Button>
+          )}
           {connected ? (
             <StatusChip
               tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
@@ -477,11 +522,37 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </StatusChip>
           ) : null}
         </div>
+        {/* DF173 G6: one axis at a time on a controller built with `H` ($HX, $HY, $HZ) */}
+        {connected && status.singleAxisHoming === true ? (
+          <div className={styles['buttons']} role="group" aria-label={m.homeAxes}>
+            {(['X', 'Y', 'Z'] as const).map((axis) => {
+              const done = status.homedAxes?.includes(axis) === true
+              return (
+                <Button
+                  key={axis}
+                  size="sm"
+                  icon={<Icon name="home" />}
+                  title={m.homeAxisHint(axis)}
+                  disabled={gates.home !== null || busy('run.machine.home')}
+                  {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
+                  data-homed={done ? '' : undefined}
+                  onClick={() => askHome(axis)}
+                >
+                  {m.homeAxis(axis)}
+                </Button>
+              )
+            })}
+            {status.homedAxes === undefined ? null : (
+              <span className={styles['hint']}>{m.homedAxes(status.homedAxes)}</span>
+            )}
+          </div>
+        ) : null}
         {/* DF167: the controller's stored work zero, and the way back to it after homing */}
         {connected ? (
           <StoredWorkZero
             status={status}
             units={units}
+            options={goToOptions}
             onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
           />
         ) : null}
@@ -515,8 +586,16 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         <ConfirmDialog
           open={homeOpen}
           onOpenChange={setHomeOpen}
-          title={runMessages.homeConfirm.title}
-          description={runMessages.homeConfirm.description}
+          title={
+            homeAxis === undefined
+              ? runMessages.homeConfirm.title
+              : runMessages.homeConfirm.axisTitle(homeAxis)
+          }
+          description={
+            homeAxis === undefined
+              ? runMessages.homeConfirm.description
+              : runMessages.homeConfirm.axisDescription(homeAxis)
+          }
           {...(machineKey === undefined
             ? {}
             : {
@@ -532,16 +611,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           onConfirm={() => {
             if (dontAsk && machineKey !== undefined && !skipHome.includes(machineKey))
               updateSettings({ skipHomeConfirm: [...skipHome, machineKey] })
-            void a.home()
+            void a.home(homeAxis === undefined ? {} : { axis: homeAxis })
           }}
-        />
-        <ConfirmDialog
-          open={unlockOpen}
-          onOpenChange={setUnlockOpen}
-          title={runMessages.unlockConfirm.title}
-          description={runMessages.unlockConfirm.description}
-          confirmLabel={runMessages.unlockConfirm.confirm}
-          onConfirm={() => void a.unlock()}
         />
       </Section>
 
@@ -549,7 +620,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         title={m.jog}
         menu={
           <JogMenu
-            gate={goToOpenGate(status)}
+            gate={goToOpenGate(status, goToOptions)}
             onGoTo={(opener) => a.openGoTo({ frame: 'work', axis: 'x', opener })}
             {...(guardSetup === undefined
               ? {}
@@ -632,18 +703,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       </Section>
 
       {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
+      {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users) */}
       <AlarmPanel
         status={status}
-        {...(advanced
-          ? {
-              backOff: {
-                distance: backOffMm,
-                units,
-                busy: busy('run.machine.backOff'),
-                onBackOff: () => void a.backOff(backOffMm),
-              },
-            }
-          : {})}
+        backOff={{
+          distance: backOffMm,
+          units,
+          busy: busy('run.machine.backOff'),
+          onBackOff: () => void a.backOff(backOffMm),
+        }}
       />
       <DoorPanel status={status} />
       <LostConnectionWarning status={status} />
@@ -668,13 +736,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
 function StoredWorkZero({
   status,
   units,
+  options,
   onGoTo,
 }: {
   status: RunStatus
   units: UnitSystem
+  /** DF173 G3/DF177: Go to before homing. */
+  options: GoToOptions
   onGoTo: () => void
 }): React.JSX.Element | null {
-  const whyId = useId()
   const set = status.workZero.some((v) => v !== 0)
   const unit = runMessages.dro.units[units]
   const [x, y, z] = status.workZero.map((v) => formatLength(v, units))
@@ -692,11 +762,43 @@ function StoredWorkZero({
             {m.unhomedWorkZero}
           </p>
         ) : null}
+        {/* DF173 G3/DF177: Go to work zero before homing, in the work frame */}
+        {set && unhomedGoTo(status, options) ? (
+          <GoToWorkZero
+            status={status}
+            options={options}
+            hint={status.workZeroSet === true ? null : runMessages.goTo.unhomedStored}
+            onGoTo={onGoTo}
+          />
+        ) : null}
       </>
     )
   }
   if (!set) return null
-  const gate = goToGate(status)
+  return (
+    <GoToWorkZero
+      status={status}
+      options={options}
+      hint={m.goToWorkZeroHint(x!, y!, unit)}
+      onGoTo={onGoTo}
+    />
+  )
+}
+
+/** DF167: "Go to work zero" with its line and, when it cannot go, why. */
+function GoToWorkZero({
+  status,
+  options,
+  hint,
+  onGoTo,
+}: {
+  status: RunStatus
+  options: GoToOptions
+  hint: string | null
+  onGoTo: () => void
+}): React.JSX.Element {
+  const whyId = useId()
+  const gate = goToGate(status, options)
   return (
     <>
       <div className={styles['buttons']}>
@@ -709,7 +811,7 @@ function StoredWorkZero({
           {m.goToWorkZero}
         </Button>
       </div>
-      <p className={styles['hint']}>{m.goToWorkZeroHint(x!, y!, unit)}</p>
+      {hint === null ? null : <p className={styles['hint']}>{hint}</p>}
       <Why id={whyId} reason={gate} />
     </>
   )

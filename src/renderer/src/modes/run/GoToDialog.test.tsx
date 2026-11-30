@@ -92,9 +92,11 @@ describe('Go to (DF128)', () => {
     expect(x).toHaveAccessibleDescription('Connect to a machine first.')
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
-    expect(
-      within(t.dro()).getByRole('button', { name: 'Go to: Y — machine' }),
-    ).toHaveAccessibleDescription('Home the machine first: the position is unknown.')
+    // DF173 G3: not homed, the numbers show; the work column waits for a work zero, the machine
+    // column is plain text until homed
+    const workX = await within(t.dro()).findByRole('button', { name: /^Go to: X -?\d.* work$/ })
+    expect(workX).toHaveAccessibleDescription('Home the machine first: the position is unknown.')
+    expect(within(t.dro()).queryByRole('button', { name: /machine$/ })).toBeNull()
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Home' }))
     // the cells keep their names and text
     await waitFor(() =>
@@ -103,6 +105,35 @@ describe('Go to (DF128)', () => {
       ),
     )
     expect(within(t.dro()).getByRole('button', { name: 'Go to: X -50.000 work' })).toBeEnabled()
+    await expectNoAxeViolations()
+  })
+
+  // DF173 G3 (docs/modes/run.md#work-zero-across-sessions-df167)
+  it('before homing, with a work zero set in this connection: the work frame only, no machine top', async () => {
+    const t = await renderRun()
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    t.push({
+      state: 'Idle',
+      // soft limits off: no boot-frame travel, so no cap on the lift
+      envelope: { ...envelope, travel: [...envelope.travel], softLimits: false },
+      mpos: [-30, -20, -10],
+      wpos: [0, 0, 0],
+      workZero: [-30, -20, -10],
+      workZeroSet: true,
+    })
+    await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X 0.000 work' }))
+    expect(within(dialog()).getByRole('radio', { name: 'Machine (G53)' })).toBeDisabled()
+    expect(within(dialog()).queryByRole('checkbox', { name: 'Lift to the top first' })).toBeNull()
+    expect(within(dialog()).queryByRole('button', { name: 'Machine top Z' })).toBeNull()
+    expect(within(dialog()).getByText(runMessages.goTo.unhomed)).toBeInTheDocument()
+    await t.user.clear(field('X'))
+    await t.user.type(field('X'), '10')
+    // lifts to the safe height above the work zero (the setup's 10 mm clearance), never capped
+    // at a machine top (homed, machine Z −1 would cap it at work Z 9)
+    const steps = within(dialog()).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem')[0]).toHaveTextContent(/^1 · Up to Z 10\.000/)
+    expect(goButton()).toBeEnabled()
     await expectNoAxeViolations()
   })
 

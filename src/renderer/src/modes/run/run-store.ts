@@ -172,6 +172,8 @@ export type PreflightCheck =
       readonly resume?: ResumePreviewView | undefined
       /** v0.5 RV10: following the surface map: the largest |dz|, the range, the split moves. */
       readonly surface?: SurfaceView | undefined
+      /** DF178: serial, the plan's machine copy differs from the connected one in these fields. */
+      readonly machineDiffers?: readonly string[] | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
 
@@ -492,8 +494,11 @@ export interface RunState {
    * and setup chosen), bound to `programHash` (the interrupted run's program).
    */
   openRecoveryStart(at: StartAt, programHash: string | undefined): void
-  home(): Promise<void>
+  /** `force`: DF173 G4's "Home anyway" with a pressed switch of unknown end (advanced user). */
+  home(opts?: { readonly force?: boolean; readonly axis?: 'X' | 'Y' | 'Z' }): Promise<void>
   unlock(): Promise<void>
+  /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
+  resetUnlock(): Promise<void>
   /** DF143: "Unlock and back off" `distance` mm (`run.machine.backOff`, a job). */
   backOff(distance: number): Promise<void>
   jog(axis: Axis, mm: number, feed: number): Promise<void>
@@ -952,12 +957,22 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
 
       setGcode: (patch) => set((s) => ({ gcode: { ...s.gcode, ...patch } })),
-      setPlan: (planId) =>
-        set((s) =>
-          s.planId === planId
-            ? {}
-            : { planId, setupId: undefined, setupChange: undefined, setupChangeOpen: false },
-        ),
+      setPlan: (planId) => {
+        if (get().planId === planId) return
+        set({ planId, setupId: undefined, setupChange: undefined, setupChangeOpen: false })
+        // DF178: a plan chosen on an open serial connection: its own copy is checked against the
+        // controller's `$$` (docs/modes/run.md#a-plan-on-the-open-serial-connection-df178)
+        const st = get().status
+        if (
+          planId !== undefined &&
+          planId !== NO_PLAN &&
+          st.connection.state === 'open' &&
+          st.connection.target === 'serial'
+        ) {
+          checkedAgainst = { planId }
+          void recheckSettings()
+        }
+      },
       setMachine: (machineId) => set({ machineId }),
       setSetup: (setupId) =>
         set((s) =>
@@ -1127,8 +1142,13 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           ...(startLineOf(at) === undefined ? {} : { gcode: { ...s.gcode, open: true } }),
         }))
       },
-      home: () => job('run.machine.home'),
+      home: (opts = {}) =>
+        job('run.machine.home', {
+          ...(opts.force === true ? { force: true } : {}),
+          ...(opts.axis === undefined ? {} : { axis: opts.axis }),
+        }),
       unlock: async () => void (await call('run.machine.unlock')),
+      resetUnlock: async () => void (await call('run.machine.resetUnlock')),
       backOff: (distance) => job('run.machine.backOff', { distance }),
       async jog(axis, mm, feed) {
         const request: JogRequest = { kind: 'step', axis: axisIndex(axis), mm, feed }
@@ -1409,6 +1429,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           resume?: ResumePreviewView
           program?: Omit<CheckedProgramView, 'key'>
           surface?: SurfaceView
+          machineDiffers?: string[]
         }
         set({
           preflightCheck: {
@@ -1417,6 +1438,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
             findings: value.findings,
             resume: value.resume,
             surface: value.surface,
+            machineDiffers: value.machineDiffers,
           },
           ...(value.program === undefined
             ? {}

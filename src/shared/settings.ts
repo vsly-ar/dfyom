@@ -205,6 +205,13 @@ const fields = {
    * while jogging. Confirmations that guard data or a run's pre-flight stay.
    */
   advancedUser: z.boolean(),
+  /**
+   * Hardening DF177 (DF173 Q1): "Use the controller's work zero before homing" (off by default):
+   * Go to may use the work zero GRBL kept from an earlier session before the machine is homed,
+   * in the work frame, with a warning that it counts from the power-up point
+   * (docs/modes/run.md#work-zero-across-sessions-df167). Runs still need homing.
+   */
+  storedWorkZeroUnhomed: z.boolean(),
   /** DF143: how far "Unlock and back off" jogs off a limit switch (mm). */
   limitBackOff: z.number().min(BACK_OFF_MIN_MM).max(BACK_OFF_MAX_MM),
   /**
@@ -283,6 +290,7 @@ export const AppSettingsSchema = z.object({
   skipHomeConfirm: fields.skipHomeConfirm.default([]),
   autoReconnect: fields.autoReconnect.default(true),
   advancedUser: fields.advancedUser.default(false),
+  storedWorkZeroUnhomed: fields.storedWorkZeroUnhomed.default(false),
   limitBackOff: fields.limitBackOff.default(BACK_OFF_DEFAULT_MM),
   jogFeed: fields.jogFeed.default({}),
   cuttingJogFeed: fields.cuttingJogFeed.default({}),
@@ -330,6 +338,7 @@ export function mergeSettings(
     skipHomeConfirm: patch.skipHomeConfirm ?? current.skipHomeConfirm,
     autoReconnect: patch.autoReconnect ?? current.autoReconnect,
     advancedUser: patch.advancedUser ?? current.advancedUser,
+    storedWorkZeroUnhomed: patch.storedWorkZeroUnhomed ?? current.storedWorkZeroUnhomed,
     limitBackOff: patch.limitBackOff ?? current.limitBackOff,
     jogFeed: { ...current.jogFeed, ...(patch.jogFeed ?? {}) },
     cuttingJogFeed: { ...current.cuttingJogFeed, ...(patch.cuttingJogFeed ?? {}) },

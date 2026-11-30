@@ -5,6 +5,10 @@
 // each coordinate is a button that opens the Go to dialog on its frame and axis. DF140: the zero
 // button reads "=0", and a "→0" button after each work coordinate goes to that axis's work zero
 // through the Go to dialog (safe order, workholding guard); both have tooltips saying what they do.
+// DF173 G5: an "Inputs" line while connected: GRBL's live `Pn:` inputs, lit when active (a sticky
+// switch shows before it alarms; the wiring checks without a wizard). DF173 G3: connected and not
+// homed, the numbers show muted with "Not homed: positions count from power-up.", and only the
+// work column opens Go to (no machine-frame targets before homing).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui (DRO), #jog-position-and-probing-df88,
 // docs/modes/run-goto.md#what-the-user-does, #go-to-work-zero-per-axis-df140;
 // look: ui-design-system.html (.dro)
@@ -19,6 +23,17 @@ import styles from './Run.module.css'
 
 const m = runMessages.dro
 const AXES = ['X', 'Y', 'Z'] as const
+/** DF173 G5: GRBL's `Pn:` letters in the order shown, with their short labels. */
+const INPUTS = [
+  ['X', 'X'],
+  ['Y', 'Y'],
+  ['Z', 'Z'],
+  ['P', 'Probe'],
+  ['D', 'Door'],
+  ['H', 'Hold'],
+  ['R', 'Reset'],
+  ['S', 'Start'],
+] as const
 
 export function Dro({
   status,
@@ -43,17 +58,20 @@ export function Dro({
   const known = positionKnown(status)
   const hintId = useId()
   const whyId = useId()
-  const show = (mm: number) => (known ? formatLength(mm, units) : m.unknown)
   const connected = isConnected(status)
+  // DF173 G3: before homing the numbers count from power-up: shown, muted, with the hint
+  const shown = known || connected
+  const show = (mm: number) => (shown ? formatLength(mm, units) : m.unknown)
   const atHome = connected && status.homed && status.workZero.every((v) => v === 0)
   const zeroDisabled = zero !== undefined && zero.gate !== null
   const goWhyId = useId()
   const goDisabled = goTo !== undefined && goTo.gate !== null
   const goZeroWhyId = useId()
+  const inputsId = useId()
   const goZeroDisabled = goZero !== undefined && goZero.gate !== null
   /** A coordinate: plain text, or the Go to button of its frame and axis (DF128). */
   const value = (mm: number, axis: (typeof AXES)[number], frame: GoToRequest['frame']) =>
-    goTo === undefined ? (
+    goTo === undefined || (frame === 'machine' && !known) ? (
       show(mm)
     ) : (
       <button
@@ -134,7 +152,7 @@ export function Dro({
       </table>
       {/* always there, so homing never moves the controls below the DRO (Reset, Start run) */}
       <p id={hintId} className={styles['droUnknown']} aria-hidden={known ? true : undefined}>
-        {known ? null : m.unknownHint}
+        {known ? null : connected ? m.unhomedHint : m.unknownHint}
       </p>
       {zeroDisabled ? (
         <span id={whyId} className={styles['srOnly']}>
@@ -166,6 +184,24 @@ export function Dro({
           </dd>
         </div>
       </dl>
+      {connected ? (
+        <div className={styles['droInputs']}>
+          <span id={inputsId}>{m.inputs}</span>
+          <ul aria-labelledby={inputsId}>
+            {INPUTS.map(([pin, label]) => {
+              const on = status.pins?.includes(pin) === true
+              return (
+                <li key={pin} data-on={on ? '' : undefined} title={m.inputNames[pin]}>
+                  {label}
+                  <span className={styles['srOnly']}>
+                    {` ${m.inputNames[pin]}: ${on ? m.inputOn : m.inputOff}`}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : null}
       {zero === undefined ? null : (
         <p className={styles['droG54']}>
           {connected ? (

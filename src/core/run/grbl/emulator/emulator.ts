@@ -230,6 +230,8 @@ export class GrblEmulator {
   private reportAfterHoming = false
   /** The homing cycle's moves while homing (`$H`), for the position in `Home` reports. */
   private homingPath: readonly HomingMove[] | undefined
+  /** DF173 G6: the axes the running homing cycle homes (`$HX` one, `$H` all). */
+  private homingAxes: readonly number[] = [0, 1, 2]
   private restoreEndsAt: number | undefined
   /** Door pin open (test hook); `0x84` alone has no pin, so the door counts as closed. */
   private doorAjar = false
@@ -299,7 +301,8 @@ export class GrblEmulator {
     this.mpos = position
     this.wco = workOffset
     this.parser = initialParserState(position, workOffset)
-    this.state = s.get(22) ? 'Alarm' : 'Idle'
+    // DF173 G3: `L` (HOMING_INIT_LOCK off) boots unlocked, as the developer's controller
+    this.state = s.get(22) && !hasBuildOption(build, 'L') ? 'Alarm' : 'Idle'
     this.banner()
     this.noteState()
   }
@@ -975,9 +978,16 @@ export class GrblEmulator {
     if (this.homingEndsAt !== undefined && this.homingEndsAt <= t) {
       this.homingEndsAt = undefined
       this.homingPath = undefined
-      this.mpos = homedPosition({ ...this.frame(), pullOff: this.settings.get(27) })
-      // RV8: homing finds the switch again (lost steps gone), within the switch's scatter
-      this.slip = this.drawScatter()
+      const homed = homedPosition({ ...this.frame(), pullOff: this.settings.get(27) })
+      // RV8: homing finds the switch again (lost steps gone), within the switch's scatter;
+      // DF173 G6: only on the axes this cycle homed
+      const scatter = this.drawScatter()
+      const axes = this.homingAxes
+      const pick = (v: Vec3, old: Vec3): Vec3 =>
+        [0, 1, 2].map((i) => (axes.includes(i) ? v[i]! : old[i]!)) as unknown as Vec3
+      this.mpos = pick(homed, this.mpos)
+      this.slip = pick(scatter, this.slip)
+      this.homingAxes = [0, 1, 2]
       this.parser = { ...this.parser, position: this.mpos }
       this.state = 'Idle'
       this.sample()
@@ -1170,7 +1180,7 @@ export class GrblEmulator {
     const moving = this.exec !== undefined || this.state === 'Home'
     if (powerUp) {
       this.critical = false
-      this.state = this.settings.get(22) ? 'Alarm' : 'Idle'
+      this.state = this.settings.get(22) && !hasBuildOption(this.build, 'L') ? 'Alarm' : 'Idle'
     } else if (this.critical) this.critical = false
     else if (moving) {
       this.emit(`ALARM:${this.state === 'Home' ? 6 : 3}`)
@@ -1260,9 +1270,12 @@ export class GrblEmulator {
     }
     if (c === 'H') {
       if (!this.settings.get(22)) return respond(STATUS.settingDisabled)
-      if (text.length !== 2) return respond(STATUS.invalidStatement)
+      // DF173 G6: `$HX`, `$HY`, `$HZ` with the build's `H` (HOMING_SINGLE_AXIS_COMMANDS)
+      const single = text.length === 3 ? 'XYZ'.indexOf(text[2] ?? '') : -1
+      if (text.length !== 2 && (single < 0 || !hasBuildOption(this.build, 'H')))
+        return respond(STATUS.invalidStatement)
       if (this.doorAjar) return respond(STATUS.checkDoor)
-      return this.home(line)
+      return this.home(line, single < 0 ? undefined : single)
     }
     if (c === 'I') {
       if (text.length !== 2) return respond(STATUS.invalidStatement)
@@ -1304,7 +1317,7 @@ export class GrblEmulator {
    * `$25`, pulls off `$27` at `$25`, locates at `$24` and pulls off again at `$25`
    * (docs/architecture/grbl.md#homing-and-machine-coordinates).
    */
-  private home(line: number): void {
+  private home(line: number, only?: number): void {
     const pull = this.settings.get(27)
     const e = { ...this.frame(), homingMask: this.settings.get(23), pullOff: pull }
     const seek = Math.max(this.settings.get(25), 1e-6)
@@ -1325,12 +1338,14 @@ export class GrblEmulator {
       t += d
     }
     const off = (i: number) => switchAt(e, i) + (homesNegative(e.homingMask, i) ? pull : -pull)
-    for (const axes of [[2], [0, 1]]) {
+    const cycles = only === undefined ? [[2], [0, 1]] : [[only]]
+    for (const axes of cycles) {
       move(axes, (i) => switchAt(e, i), seek)
       move(axes, off, seek)
       move(axes, (i) => switchAt(e, i), feed)
       move(axes, off, seek)
     }
+    this.homingAxes = only === undefined ? [0, 1, 2] : [only]
     this.state = 'Home'
     this.homingPath = moves
     this.homingEndsAt = t

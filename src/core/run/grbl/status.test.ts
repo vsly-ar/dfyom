@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
 import { GrblEmulator } from './emulator/emulator'
 import { outLines, send } from './emulator.fixture'
+import { isHomingLine } from './sender'
 import {
   alarmText,
   errorText,
@@ -220,5 +221,34 @@ describe('$I build info (DF174)', () => {
       blocks: 35,
       rx: 254,
     })
+  })
+
+  // DF173 G3: `L` (HOMING_INIT_LOCK off) boots Idle with homing on, as the developer's controller
+  it('a build with L boots unlocked; without it, locked', () => {
+    const state = (e: GrblEmulator) => {
+      outLines(e)
+      return send(e, '?').join('').split('|')[0]
+    }
+    const locked = expectOk(GrblEmulator.create({ homing: true }))
+    expect(state(locked)).toBe('<Alarm')
+    const unlocked = expectOk(
+      GrblEmulator.create({ homing: true, build: { letters: 'VMZHL', blocks: 35, rx: 254 } }),
+    )
+    expect(state(unlocked)).toBe('<Idle')
+  })
+
+  // DF173 G6: `$HX` needs the build's `H`
+  it('$HX is refused without H (error:3) and accepted with it', () => {
+    const plain = expectOk(GrblEmulator.create({ homing: true }))
+    outLines(plain)
+    expect(send(plain, '$HX\n')).toEqual(['error:3'])
+    const h = expectOk(
+      GrblEmulator.create({ homing: true, build: { letters: 'VMZHL', blocks: 35, rx: 254 } }),
+    )
+    outLines(h)
+    expect(send(h, '$HQ\n')).toEqual(['error:3'])
+    expect(isHomingLine('$HX')).toBe(true)
+    expect(isHomingLine('$H')).toBe(true)
+    expect(isHomingLine('$HXY')).toBe(false)
   })
 })

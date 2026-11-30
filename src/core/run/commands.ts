@@ -399,10 +399,31 @@ export const runMachineHome = defineCommand({
   machine: true,
   // GRBL ignores a feed hold during a homing cycle (DF82): only Stop (a reset) stops it
   pause: { kind: 'refuse', message: "Homing can't be paused; use Stop (it resets the controller)" },
-  args: Empty,
+  args: z.object({
+    force: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Home although a limit switch is pressed whose end is not known to be the homing end (the UI offers it to advanced users)',
+      ),
+    axis: z
+      .enum(['X', 'Y', 'Z'])
+      .optional()
+      .describe(
+        'Home this axis only ($HX/$HY/$HZ, on a controller built with H); the machine counts as homed once all three are',
+      ),
+  }),
   result: z.object({ workZero: Vec3Schema.describe('G54 in machine coordinates (mm)') }),
-  async run(_doc, _args, ctx) {
-    const r = await actStoppable(ctx, { kind: 'home' }, 'run.machine.home')
+  async run(_doc, args, ctx) {
+    const r = await actStoppable(
+      ctx,
+      {
+        kind: 'home',
+        ...(args.force ? { force: true } : {}),
+        ...(args.axis === undefined ? {} : { axis: args.axis }),
+      },
+      'run.machine.home',
+    )
     if (r.isErr()) return r
     return Ok({ workZero: [...(ctx.services.machine?.status().workZero ?? [0, 0, 0])] as Vec3 })
   },
@@ -418,6 +439,24 @@ export const runMachineUnlock = defineCommand({
   result: Done,
   run: async (_doc, _args, ctx) =>
     (await act(ctx.services, { kind: 'unlock' }, 'run.machine.unlock')).map(() => ({})),
+})
+
+/**
+ * DF173 G2: "Reset and unlock" in one click after a hard or soft limit: the reset GRBL needs first
+ * (while the alarm is still critical), then `$X`. Moves nothing
+ * (docs/modes/run-machine.md#after-a-hard-limit-df134).
+ */
+export const runMachineResetUnlock = defineCommand({
+  kind: 'effect',
+  name: 'run.machine.resetUnlock',
+  summary:
+    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit a homed machine stays homed but unverified (home before a run).',
+  title: () => 'Reset and unlock',
+  machine: true,
+  args: Empty,
+  result: Done,
+  run: async (_doc, _args, ctx) =>
+    (await act(ctx.services, { kind: 'resetUnlock' }, 'run.machine.resetUnlock')).map(() => ({})),
 })
 
 /**
@@ -1338,6 +1377,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runPortsScan,
   runMachineHome,
   runMachineUnlock,
+  runMachineResetUnlock,
   runMachineBackOff,
   runMachineJog,
   runMachineJogCancel,
@@ -1376,6 +1416,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runPortsScan,
   runMachineHome,
   runMachineUnlock,
+  runMachineResetUnlock,
   runMachineBackOff,
   runMachineJog,
   runMachineJogCancel,

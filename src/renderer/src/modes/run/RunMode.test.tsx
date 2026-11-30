@@ -367,8 +367,10 @@ describe('Run mode', () => {
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
     t.machine.push({ mpos: [-400, -400, -50] })
-    expect(cell('Machine position X')).toHaveTextContent('—')
-    expect(cell('Work position Z')).toHaveTextContent('—')
+    // DF173 G3: connected and not homed, GRBL's numbers, muted, counted from power-up
+    expect(cell('Machine position X')).toHaveTextContent('-400.000')
+    expect(dro).toHaveAttribute('data-known', 'false')
+    expect(dro).toHaveAccessibleDescription('Not homed: positions count from power-up.')
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Home' }))
     await within(machineGroup()!).findByText('Idle')
     expect(cell('Machine position X')).toHaveTextContent('-1.000')
@@ -576,15 +578,55 @@ describe('Run mode', () => {
     expect(t.bridge.settingsPatches.at(-1)).toEqual({ jogStep: { '*': { step: 5 } } })
   })
 
-  it('unlock asks first: the position is not known until homed', async () => {
+  // DF173 G9: `$X` moves nothing and the position stays shown: no confirmation
+  it('unlock unlocks at once, without a confirmation', async () => {
     const t = await renderRun()
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Unlock' }))
-    const confirm = screen.getByRole('alertdialog', { name: 'Unlock without homing?' })
-    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-    await t.user.click(within(confirm).getByRole('button', { name: 'Unlock' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(t.callsOf('run.machine.unlock')).toHaveLength(1)
+  })
+
+  // DF173 G6: a controller built with H homes one axis at a time
+  it('Home X, Y, Z on a controller with single-axis homing', async () => {
+    const t = await renderRun({ settings: () => ({ advancedUser: true }) })
+    await connectAndHome(t)
+    const nav = within(t.nav())
+    expect(nav.queryByRole('group', { name: 'Home one axis' })).toBeNull()
+    t.machine.push({ singleAxisHoming: true, homed: false, homedAxes: ['Z'] })
+    const group = within(nav.getByRole('group', { name: 'Home one axis' }))
+    expect(group.getByText('Homed: Z')).toBeInTheDocument()
+    await t.user.click(group.getByRole('button', { name: 'Home X' }))
+    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ axis: 'X' }))
+    await expectNoAxeViolations()
+  })
+
+  // DF173 G4: a pressed switch of unknown end: Home waits; an advanced user may "Home anyway"
+  it('Home anyway with a pressed switch of unknown end, for an advanced user', async () => {
+    const t = await renderRun({ settings: () => ({ advancedUser: true }) })
+    await connectAndHome(t)
+    t.machine.push({ state: 'Idle', pins: 'X' })
+    const nav = within(t.nav())
+    expect(nav.getByRole('button', { name: 'Home' })).toBeDisabled()
+    await t.user.click(await nav.findByRole('button', { name: 'Home anyway' }))
+    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ force: true }))
+    t.machine.push({ state: 'Idle', pins: 'X', switchEnds: { X: 1 } })
+    expect(nav.queryByRole('button', { name: 'Home anyway' })).toBeNull()
+    expect(nav.getByRole('button', { name: 'Home' })).toBeEnabled()
+  })
+
+  // DF173 G2: a hard limit waiting for its reset: one "Reset and unlock" in place of Unlock
+  it('a pending hard limit offers Reset and unlock in one click', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Alarm', alarm: { code: 1, text: 'Hard limit' } })
+    const nav = within(t.nav())
+    const button = await nav.findByRole('button', { name: 'Reset and unlock' })
+    expect(nav.queryByRole('button', { name: 'Unlock' })).toBeNull()
+    await t.user.click(button)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(t.callsOf('run.machine.resetUnlock')).toHaveLength(1)
   })
 
   it('starts through the pre-flight dialog; progress, Escape = feed hold, resume, stop', async () => {
@@ -1462,7 +1504,7 @@ describe('Run mode', () => {
     let panel = await nav.findByRole('region', { name: 'Needs homing' })
     expect(within(panel).getByRole('heading', { name: 'Needs homing' })).toBeInTheDocument()
     expect(within(panel).getByText('Home the machine.')).toBeInTheDocument()
-    // a hard limit: reset first, then check the switch, then home
+    // a hard limit: check the switch, Reset and unlock (DF173 G2), home before the next run
     t.machine.push({
       state: 'Alarm',
       alarm: { code: 1, text: 'Hard limit triggered. Machine position is likely lost.' },
@@ -1472,8 +1514,9 @@ describe('Run mode', () => {
     const steps = within(panel)
       .getAllByRole('listitem')
       .map((li) => li.textContent)
-    expect(steps[0]).toBe('Reset (immediate).')
-    expect(steps.at(-1)).toBe('Home the machine.')
+    expect(steps[0]).toBe('Check what tripped it: a crash, chips, a loose wire.')
+    expect(steps[1]).toMatch(/^Reset and unlock \(nothing moves\)/)
+    expect(steps.at(-1)).toBe('Home the machine before the next run: a hard stop may lose steps.')
     expect(within(panel).getByText(/Controller: Hard limit triggered/)).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
     // reset and homed: the panel goes
@@ -1491,8 +1534,9 @@ describe('Run mode', () => {
     await connectAndHome(t)
     const nav = within(t.nav())
     const text = 'Hard limit triggered. Machine position is likely lost.'
-    t.machine.push({ state: 'Alarm', homed: false, alarm: { code: 1, text } })
-    expect(nav.getByRole('button', { name: 'Unlock' })).toBeDisabled()
+    t.machine.push({ state: 'Alarm', positionUnverified: true, alarm: { code: 1, text } })
+    // DF173 G2: before the reset, "Reset and unlock" stands in for Unlock
+    expect(nav.getByRole('button', { name: 'Reset and unlock' })).toBeEnabled()
     expect(nav.getByRole('button', { name: 'Home' })).toBeDisabled()
     // reset done, the switch still pressed: release it first
     t.machine.push({ state: 'Alarm', alarm: { code: 1, text, reset: true }, pins: 'X' })
@@ -1520,8 +1564,8 @@ describe('Run mode', () => {
     expect(within(panel).queryByText(/Inputs active/)).toBeNull()
     expect(nav.getByRole('button', { name: 'Home' })).toBeEnabled()
     expect(nav.getByRole('button', { name: 'Unlock' })).toBeEnabled()
+    // DF173 G9: no confirmation
     await t.user.click(nav.getByRole('button', { name: 'Unlock' }))
-    await t.user.click(screen.getByRole('button', { name: 'Unlock' }))
     await waitFor(() => expect(t.callsOf('run.machine.unlock')).toHaveLength(1))
     await expectNoAxeViolations(t.container)
   })
@@ -1955,6 +1999,58 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     t.bridge.emitLibraryChange({ kind: 'machine', id: 'm', change: 'updated', revision: 2 })
     await waitFor(() => expect(nav.queryByRole('alert')).toBeNull())
     expect(t.callsOf('run.settings.check').at(-1)).toMatchObject({ planId: expect.any(String) })
+  })
+
+  it('DF178: another plan may be chosen on the open serial connection; its copy is checked', async () => {
+    const t = await renderRun()
+    scriptSerial(t, true)
+    const other = await t.s.create({})
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    const plan = nav.getByRole('combobox', { name: 'Plan' })
+    expect(plan).toBeEnabled()
+    t.bridge.handle('run.settings.check', () =>
+      ok({
+        settingsCheck: {
+          against: 'plan',
+          matches: false,
+          homingEnabled: true,
+          notInMachine: [],
+          differences: [
+            { setting: '$132', field: 'travel.z', controller: '100 mm', machine: '90 mm' },
+          ],
+        },
+      }),
+    )
+    plan.focus()
+    await t.user.keyboard('{Enter}')
+    await screen.findByRole('option', { name: 'Plan 2' })
+    await t.user.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(t.callsOf('run.settings.check').at(-1)).toEqual({ planId: other }))
+    expect(await nav.findByRole('alert')).toHaveTextContent('$132 travel.z')
+    await expectNoAxeViolations(t.container)
+  })
+
+  it('DF178: the virtual machine keeps its plan; the pre-flight names a differing machine copy', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toBeDisabled()
+    t.bridge.handle('run.job.check', () =>
+      ok({ findings: [], machineDiffers: ['name', 'spindle.maxRpm'] }),
+    )
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(
+      await within(preflight).findByText(
+        /differs from the one you connected with \(name, spindle\.maxRpm\)/,
+      ),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
   })
 
   it('the real-machine pre-flight: plan status, air-cut hint, "Start on the machine" (M2)', async () => {

@@ -67,7 +67,9 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    await bridgeCall(page, 'library.machine.add', { values: MACHINE })
+    const machineItem = await bridgeCall<{ id: string }>(page, 'library.machine.add', {
+      values: MACHINE,
+    })
     const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
       values: {
         name: 'Block',
@@ -79,7 +81,10 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
       },
     })
     await bridgeCall(page, 'project.create', { name: 'Serial', unitSystem: 'mm' })
-    await bridgeCall(page, 'design.part.add', { name: 'Part', stockLibraryItemId: stock.id })
+    const { partId } = await bridgeCall<{ partId: string }>(page, 'design.part.add', {
+      name: 'Part',
+      stockLibraryItemId: stock.id,
+    })
     await expect(page.getByRole('dialog', { name: 'Stock' })).toBeHidden()
     await page.getByRole('radio', { name: 'Run' }).click()
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
@@ -101,6 +106,16 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     await expect(warning).toContainText('and 3 more')
     await expect(warning.getByRole('button', { name: 'Review' })).toBeVisible()
     await render(page, 'm1-settings-warning')
+
+    // DF178: a plan chosen on the open connection; the controller is checked against its copy
+    await bridgeCall(page, 'plan.create', { partId, machineLibraryItemId: machineItem.id })
+    const plan = navigator.getByRole('combobox', { name: 'Plan' })
+    await expect(plan).toBeEnabled()
+    await plan.click()
+    await page.getByRole('option', { name: /Plan 1/ }).click()
+    await expect(plan).toContainText('Plan 1')
+    await expect(warning).toContainText("The controller's settings differ from the plan’s machine")
+    await expect(warning).toContainText('$110 maxFeedRate.x')
 
     // a real machine not yet homed: Home asks first; cancelling sends nothing
     await navigator.getByRole('button', { name: 'Home' }).click()
@@ -377,11 +392,8 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     // still homed: a probe miss does not lose the position
     await expect(navigator.getByText('Homed', { exact: true })).toBeVisible()
 
-    await navigator.getByRole('button', { name: 'Unlock' }).click()
-    await page
-      .getByRole('alertdialog', { name: 'Unlock without homing?' })
-      .getByRole('button', { name: 'Unlock' })
-      .click()
+    // DF173 G9: Unlock is not confirmed
+    await navigator.getByRole('button', { name: 'Unlock', exact: true }).click()
     await expect(alarm).toBeHidden()
     await expect(machine.getByText('Idle')).toBeVisible()
     await expect(cell('Machine position Z')).toHaveText('-54.000')

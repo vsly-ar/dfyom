@@ -12,7 +12,7 @@ import { endsPress, jogKeyOf, jogTargetAllowed } from './jog-keys'
 import { createJogPress, type JogPressHandlers } from './jog-press'
 import { useJogControls, type JogControls } from './JogPad'
 import { isEditableTarget } from '../../shell/shortcuts'
-import { activeJob, goToOpenGate, isConnected, runGates } from './machine-state'
+import { activeJob, goToOpenGate, isConnected, runGates, type GoToOptions } from './machine-state'
 import type { JogKeyStyle } from '../../../../shared/settings'
 import type { RunStatus } from '../../../../core/run/service'
 import { useRun, useRunStore } from './run-store'
@@ -31,21 +31,36 @@ export function goToKeyOpens(
   >,
   status: RunStatus,
   open: boolean,
+  options: GoToOptions = {},
 ): boolean {
   if (e.key.toLowerCase() !== 'g' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false
   if (e.repeat || open || isEditableTarget(e.target)) return false
   if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null)
     return false
-  return goToOpenGate(status) === null
+  return goToOpenGate(status, options) === null
+}
+
+/**
+ * DF173 G3: the Go to gates' options from the app settings: the controller's stored work zero
+ * before homing (`storedWorkZeroUnhomed`, off by default; docs/modes/run.md#work-zero-across-sessions-df167).
+ */
+export function useGoToOptions(): GoToOptions {
+  const storedZero = useSettings((s) => s.settings.storedWorkZeroUnhomed)
+  return { storedZero }
 }
 
 /** `G` opens the Go to dialog in the work frame with X focused (run-goto.md#keyboard). */
 export function useGoToHotkey(): void {
   const store = useRunStore()
+  const options = useGoToOptions()
+  const optionsRef = useRef(options)
+  useEffect(() => {
+    optionsRef.current = options
+  })
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       const s = store.getState()
-      if (!goToKeyOpens(e, s.status, s.goTo !== undefined)) return
+      if (!goToKeyOpens(e, s.status, s.goTo !== undefined, optionsRef.current)) return
       e.preventDefault()
       s.openGoTo({ frame: 'work', axis: 'x' })
     }

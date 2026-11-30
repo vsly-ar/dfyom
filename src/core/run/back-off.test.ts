@@ -1,7 +1,55 @@
 // DF143: which way "Unlock and back off" jogs. Doc: docs/modes/run-machine.md#unlock-and-back-off-df143
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { backOffMove, jogDirection } from './back-off'
+import {
+  backOffMove,
+  homeEnd,
+  homeFromPressed,
+  jogDirection,
+  jogIntoSwitch,
+  pressedEnd,
+} from './back-off'
+
+// DF173 G4/G8: switches at both ends of an axis on one pin (the developer's machine)
+describe('pressedEnd, homeFromPressed, jogIntoSwitch (DF173)', () => {
+  const frame = { travel: [300, 200, 80] as const, homingMask: 0 }
+
+  it('homed near a travel end: that end, whatever the motion', () => {
+    expect(pressedEnd(0, { homed: true, mpos: [-2, -100, -40], frame, moving: [-1, 0, 0] })).toBe(1)
+    expect(pressedEnd(0, { homed: true, mpos: [-295, -100, -40], frame })).toBe(-1)
+    // forced origin, axis homing to −: the travel is [0, 200]
+    const neg = { travel: [300, 200, 80] as const, homingMask: 2, forcedOrigin: true }
+    expect(pressedEnd(1, { homed: true, mpos: [0, 3, 0], frame: neg })).toBe(-1)
+  })
+
+  it('otherwise the motion that closed it; unknown without either', () => {
+    expect(pressedEnd(0, { homed: true, mpos: [-150, 0, 0], frame, moving: [1, 0, 0] })).toBe(1)
+    expect(pressedEnd(0, { homed: false, mpos: [-2, 0, 0], frame, moving: [-1, 0, 0] })).toBe(-1)
+    expect(pressedEnd(0, { homed: false, mpos: [-2, 0, 0], frame })).toBeUndefined()
+    expect(
+      pressedEnd(0, { homed: true, mpos: [-150, 0, 0], frame, moving: [0, 1, 0] }),
+    ).toBeUndefined()
+  })
+
+  it('Home only when every pressed switch is at its homing end', () => {
+    expect(homeFromPressed(undefined, undefined, 0)).toBe(true)
+    expect(homeFromPressed('X', { X: 1 }, 0)).toBe(true)
+    expect(homeFromPressed('X', { X: -1 }, 0)).toBe(false)
+    expect(homeFromPressed('X', undefined, 0)).toBe(false)
+    // X homes to − with $23 bit 0
+    expect(homeFromPressed('X', { X: -1 }, 1)).toBe(true)
+    expect(homeFromPressed('XZ', { X: 1 }, 0)).toBe(false)
+    expect(homeEnd(4, 2)).toBe(-1)
+  })
+
+  it('a jog toward a pressed switch at a known end is caught; unknown ends block nothing', () => {
+    expect(jogIntoSwitch([1, 0, 0], 'X', { X: 1 })).toEqual({ axis: 'X', end: 1 })
+    expect(jogIntoSwitch([-1, 0, 0], 'X', { X: 1 })).toBeUndefined()
+    expect(jogIntoSwitch([1, 1, 0], 'XY', { Y: 1 })).toEqual({ axis: 'Y', end: 1 })
+    expect(jogIntoSwitch([1, 0, 0], 'X', undefined)).toBeUndefined()
+    expect(jogIntoSwitch([1, 0, 0], undefined, { X: 1 })).toBeUndefined()
+  })
+})
 
 describe('back off a limit switch (DF143)', () => {
   it('reads a jog direction from a relative move or a target', () => {

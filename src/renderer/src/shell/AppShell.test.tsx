@@ -213,15 +213,22 @@ describe('AppShell', () => {
     await user.click(auto)
     await user.click(await screen.findByRole('option', { name: 'Off' }))
     expect(bridge.settingsPatches.at(-1)).toEqual({ autoApplyDelay: 0 })
-    // DF143: "Advanced user", off by default; on, the back-off distance shows
+    // DF143: "Advanced user", off by default; the back-off distance shows for everyone (DF173 G2)
     const advanced = within(dialog).getByRole('switch', { name: 'Advanced user' })
     expect(advanced).not.toBeChecked()
     expect(advanced).toHaveAccessibleDescription(/Skips the confirmations before Home/)
-    expect(within(dialog).queryByRole('combobox', { name: 'Back-off distance' })).toBeNull()
+    expect(within(dialog).getByRole('combobox', { name: 'Back-off distance' })).toBeVisible()
     await user.click(advanced)
     expect(bridge.settingsPatches.at(-1)).toEqual({ advancedUser: true })
     expect(advanced).toBeChecked()
-    expect(await within(dialog).findByRole('combobox', { name: 'Back-off distance' })).toBeVisible()
+    // DF177: the controller's work zero before homing, off by default, with its warning
+    const stored = within(dialog).getByRole('switch', {
+      name: 'Use the controller’s work zero before homing',
+    })
+    expect(stored).not.toBeChecked()
+    expect(stored).toHaveAccessibleDescription(/only right if it was switched on at its home/)
+    await user.click(stored)
+    expect(bridge.settingsPatches.at(-1)).toEqual({ storedWorkZeroUnhomed: true })
     await expectNoAxeViolations()
   })
 
@@ -243,6 +250,7 @@ describe('AppShell', () => {
         skipHomeConfirm: [],
         autoReconnect: true,
         advancedUser: false,
+        storedWorkZeroUnhomed: false,
         limitBackOff: 3,
         jogFeed: {},
         cuttingJogFeed: {},

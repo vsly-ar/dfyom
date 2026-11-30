@@ -110,10 +110,10 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   await connect.click()
   await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
   expect((await banner.boundingBox())?.height).toBe(toolbarHeight)
-  // DF46: GRBL's start-up lock reads "Needs homing"; the position is unknown until homed
+  // DF46: GRBL's start-up lock reads "Needs homing"; DF173 G3: the numbers count from power-up
   await expect(machine.getByText('Needs homing')).toBeVisible()
-  await expect(cell('Machine position X')).toHaveText('—')
-  await expect(inspector.getByText('Position unknown until homed.')).toBeVisible()
+  await expect(cell('Machine position X')).toHaveText(/\d/)
+  await expect(inspector.getByText('Not homed: positions count from power-up.')).toBeVisible()
   await render(page, 'df46-run-needs-homing')
 
   // DF35: nothing moves yet, so Stop is disabled and says why

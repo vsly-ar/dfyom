@@ -80,9 +80,30 @@ export function goToSafeZ(p: {
   readonly zeroLevel?: number | undefined
   readonly clearance?: number | undefined
   readonly envelope?: MoveLimits | undefined
+  /**
+   * DF173 G3: not homed: no machine top (positions count from power-up); capped only by a given
+   * envelope, GRBL's soft limit in the boot frame (`goToLimits`).
+   */
+  readonly unhomed?: boolean | undefined
 }): number {
   const z = p.wcoZ - (p.zeroLevel ?? 0) + (p.clearance ?? DEFAULT_GOTO_CLEARANCE_MM)
+  if (p.unhomed === true && p.envelope === undefined) return z
   return Math.min(z, machineTopZ(p.envelope))
+}
+
+/**
+ * DF173 G3: the limits a go-to is checked against: homed, the controller's envelope (travel and
+ * work area); not homed, the travel only while soft limits are on (GRBL checks it in the boot
+ * frame, `$20=1`), else none (docs/modes/run-goto.md#checks).
+ */
+export function goToLimits(s: {
+  readonly homed: boolean
+  readonly envelope?: (MoveLimits & { readonly softLimits?: boolean }) | undefined
+}): MoveLimits | undefined {
+  if (s.homed || s.envelope === undefined) return s.envelope
+  if (s.envelope.softLimits !== true) return undefined
+  const { workArea: _area, ...travel } = s.envelope
+  return travel
 }
 
 /** The target as a machine point (mm). */

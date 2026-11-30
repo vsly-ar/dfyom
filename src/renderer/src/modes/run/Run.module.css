@@ -676,6 +676,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* DF173 G5: live inputs (Pn:), lit when active */
+.droInputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+}
+
+.droInputs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.droInputs li {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.droInputs li[data-on] {
+  border-color: var(--warning);
+  background: var(--warning-subtle);
+  color: var(--text);
+}
+
 /* Progress */
 .progress {
   display: grid;

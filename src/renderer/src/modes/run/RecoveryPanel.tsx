@@ -201,7 +201,8 @@ export function RecoveryPanel({ doc }: { doc: ProjectDoc | undefined }): React.J
   const done: Record<StepKey, boolean> = {
     safe: connected || mine.safe,
     check: mine.checked,
-    home: connected && status.homed,
+    // DF173 G2: after a hard limit the machine stays homed but unverified: homing is still to do
+    home: connected && status.homed && status.positionUnverified !== true,
     zero: mine.zeroOk,
     choose: false,
   }
@@ -452,7 +453,8 @@ function HomeStep({
   const [ask, setAsk] = useState(false)
   const a = store.getState()
   if (!isConnected(status)) return <>{connect ?? <ReconnectLine status={status} />}</>
-  if (status.homed) return <p className={styles['why']}>{m.home.homed}</p>
+  if (status.homed && status.positionUnverified !== true)
+    return <p className={styles['why']}>{m.home.homed}</p>
   const gate = runGates(status, { planChosen: true }).home
   const lock = status.state.startsWith('Alarm') && status.alarm === undefined
   const serial = status.connection.target === 'serial'

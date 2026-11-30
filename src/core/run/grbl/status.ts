@@ -352,8 +352,17 @@ export function alarmText(code: number): string {
   return GRBL_ALARMS[code] ?? `Unknown alarm ${code}.`
 }
 
-/** Alarms after which the machine position is lost or must be re-homed (`homed` becomes false). */
-export const POSITION_ALARMS: ReadonlySet<number> = new Set([1, 2, 3, 6, 7, 8, 9, 10])
+/**
+ * Alarms after which the machine position is lost or must be re-homed (`homed` becomes false).
+ * Not 2 (soft limit: GRBL holds before it, "Machine position safely retained") nor 1 (hard limit:
+ * the position is kept but may be off by lost steps, so a homed machine becomes
+ * `positionUnverified`, `UNVERIFIED_ALARMS`). Hardening DF173 G1/G2,
+ * docs/modes/run-machine.md#after-a-hard-limit-df134
+ */
+export const POSITION_ALARMS: ReadonlySet<number> = new Set([3, 6, 7, 8, 9, 10])
+
+/** DF173 G2: alarms after which a homed machine stays homed but its position is unverified. */
+export const UNVERIFIED_ALARMS: ReadonlySet<number> = new Set([1])
 
 /** The limit switches a `Pn:` field says are pressed (`X`, `Y`, `Z`), in that order (DF134). */
 export function limitSwitches(pins: string | undefined): ('X' | 'Y' | 'Z')[] {

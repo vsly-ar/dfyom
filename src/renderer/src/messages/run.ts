@@ -100,6 +100,19 @@ export const runMessages = {
     homing: 'Homing',
     home: 'Home',
     unlock: 'Unlock',
+    /** DF173 G2: a hard or soft limit's reset and `$X` in one click (run-machine.md#after-a-hard-limit-df134). */
+    resetUnlock: 'Reset and unlock',
+    resetUnlockHint: 'Resets the controller and unlocks it. Nothing moves.',
+    /** DF173 G6: single-axis homing (`$HX`, `$HY`, `$HZ`). */
+    homeAxes: 'Home one axis',
+    homeAxis: (axis: string) => `Home ${axis}`,
+    homeAxisHint: (axis: string) =>
+      `Homes only ${axis} ($H${axis}). The machine counts as homed once X, Y and Z are each homed.`,
+    homedAxes: (axes: readonly string[]) => `Homed: ${axes.join(', ')}`,
+    /** DF173 G4 (advanced user): home although the pressed switch's end is not known. */
+    homeAnyway: 'Home anyway',
+    homeAnywayHint:
+      'Homes although a limit switch is pressed and DFYOM cannot tell which end it is at. If it is the far end, homing pulls off into it. Use only when you know it is the homing switch.',
     homed: 'Homed',
     notHomed: 'Not homed',
     /** DF143: backed off a limit switch without homing (docs/modes/run-machine.md#unlock-and-back-off-df143). */
@@ -152,10 +165,16 @@ export const runMessages = {
     homeFirst: 'Home the machine first.',
     busy: 'Not while the machine is moving.',
     running: 'Not while a run is going.',
-    criticalAlarm: 'Reset the machine first (Reset (immediate)), then home it.',
+    criticalAlarm: 'Reset the controller first: Reset and unlock, or Reset (immediate).',
     /** DF134: `Pn:` shows a limit switch still pressed (homing would take it for home). */
     limitPressed: (axes: readonly string[]) =>
       `Release the ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es' : ''} first.`,
+    /** DF173 G4: a pressed switch known to be at the far end (homing would pull off into it). */
+    limitFarEnd: (axes: readonly string[]) =>
+      `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} pressed at the far end: jog off it first.`,
+    /** DF173 G8: a jog further into a pressed limit switch. */
+    jogIntoSwitch: (axis: string, end: 1 | -1) =>
+      `The ${axis} limit switch is pressed at ${axis}${end > 0 ? '+' : '−'}: jog ${axis}${end > 0 ? '−' : '+'} to move off it.`,
     /** DF134: `Pn:D`: GRBL refuses to home or unlock while the safety door is open. */
     doorOpen: 'Close the safety door first.',
     noPlan: 'Choose a plan first.',
@@ -197,17 +216,15 @@ export const runMessages = {
       1: {
         what: 'A limit switch tripped; the controller stopped everything and the position may be lost.',
         next: [
-          'Reset (immediate).',
           'Check what tripped it: a crash, chips, a loose wire.',
-          'If an axis rests on its switch, unlock and jog it off.',
-          'Home the machine.',
+          'Reset and unlock (nothing moves). If an axis rests on its switch, jog it off, or use Unlock and back off.',
+          'Home the machine before the next run: a hard stop may lose steps.',
         ],
       },
       2: {
         what: 'A move would have left the travel; the controller stopped it and kept the position.',
         next: [
-          'Reset (immediate).',
-          'Home the machine.',
+          'Reset and unlock (nothing moves): the machine stays homed.',
           'Check the work zero and the program before the next run.',
         ],
       },
@@ -253,11 +270,14 @@ export const runMessages = {
     afterReset: {
       title: (code: number) => `Alarm ${code}: reset done, still locked`,
       choice: {
-        1: 'Home the machine (recommended): a hard limit stops the motors at once, so steps may be lost. Unlock keeps the position and the work zero as they are.',
-        2: 'Home the machine (recommended), or unlock: the controller kept the position and the work zero.',
+        1: 'Home the machine (recommended): a hard limit stops the motors at once, so steps may be lost. Unlock keeps the position and the work zero; runs wait until you home.',
+        2: 'Unlock: the controller kept the position and the work zero, and the machine stays homed.',
       } as Readonly<Record<number, string>>,
       limitPressed: (axes: readonly string[]) =>
         `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} still pressed. Release it, then home. If the axis rests on its switch, unlock and jog it off (letting go may trip the alarm once more: reset again).`,
+      /** DF173 G4: every pressed switch is at its homing end: Home works from there. */
+      homeEndPressed: (axes: readonly string[]) =>
+        `The ${axes.join(' and ')} limit switch${axes.length > 1 ? 'es are' : ' is'} pressed at the homing end: Home works from there (it pulls off first). Or unlock and jog off it.`,
     },
     /**
      * DF143 (advanced user): a hard limit hit while jogging, outside a run
@@ -343,6 +363,10 @@ export const runMessages = {
     description:
       'It moves to its home corner. Keep hands clear and know where the emergency stop is.',
     confirm: 'Home',
+    /** DF173 G6: one axis (`$HX`…). */
+    axisTitle: (axis: string) => `Home the ${axis} axis?`,
+    axisDescription: (axis: string) =>
+      `${axis} moves to its home switch. Keep hands clear and know where the emergency stop is.`,
     /** DF88: per library machine, cleared in Settings. */
     dontAsk: 'Don’t ask again for this machine',
   },
@@ -1054,13 +1078,6 @@ export const runMessages = {
     } as Readonly<Record<string, string>>,
   },
 
-  unlockConfirm: {
-    title: 'Unlock without homing?',
-    description:
-      'Position is not known until homed. Soft limits and the work zero may be wrong until you home the machine.',
-    confirm: 'Unlock',
-  },
-
   /** v0.5 RV2: the Run inspector's "Machine settings" (docs/conventions/ui.md#run-settings-v05-rv2). */
   machineSettings: {
     title: 'Machine settings',
@@ -1147,6 +1164,22 @@ export const runMessages = {
     /** A coordinate while the position is not known (DF46). */
     unknown: '—',
     unknownHint: 'Position unknown until homed.',
+    /** DF173 G3: connected, not homed: GRBL's numbers, muted. */
+    unhomedHint: 'Not homed: positions count from power-up.',
+    /** DF173 G5: the live `Pn:` inputs line. */
+    inputs: 'Inputs',
+    inputOn: 'active',
+    inputOff: 'off',
+    inputNames: {
+      X: 'X limit switch',
+      Y: 'Y limit switch',
+      Z: 'Z limit switch',
+      P: 'Probe',
+      D: 'Safety door',
+      H: 'Feed hold button',
+      R: 'Reset / emergency stop',
+      S: 'Cycle start button',
+    } as Readonly<Record<string, string>>,
     /** DF88: the per-axis zero buttons in the table. */
     zero: '=0',
     setZero: (axis: string) => `Set ${axis} zero`,
@@ -1280,6 +1313,12 @@ export const runMessages = {
     workArea: (axis: string, target: string, min: string, max: string, unit: string) =>
       `${axis} would leave the work area: the target is at machine ${target}, the work area is ${min} to ${max} ${unit}.`,
     unknown: 'Home the machine first: the position is unknown.',
+    /** DF173 G3: Go to before homing, with a work zero set in this connection. */
+    unhomed:
+      'Not homed: positions count from power-up. Moves in the work frame only, lifting to the safe height above the work zero.',
+    /** DF177: the controller's stored work zero before homing (the setting). */
+    unhomedStored:
+      'Not homed: this work zero is from an earlier session, but positions now count from where the machine was switched on. It is only right if the machine was switched on at its home position.',
     jogging: 'The machine is still jogging.',
     spindleOn: 'Stop the spindle first.',
     spindleReal: 'Make sure the spindle is off.',
@@ -1391,6 +1430,9 @@ export const runMessages = {
     softLimits: 'Soft limits',
     softLimitsChecking: 'Checking…',
     softLimitsOk: 'Inside the travel at this work zero.',
+    /** DF178: a real connection made for another machine copy than this plan's. */
+    machineDiffers: (fields: readonly string[]) =>
+      `This plan’s machine copy differs from the one you connected with (${fields.join(', ')}). The plan’s copy is used, and the controller’s settings are checked against it.`,
     /** One `softLimit` finding (DF46), lengths already in the project's unit. */
     softLimitsAxis: (axis: string, from: string, to: string, travel: string, unit: string) =>
       `${axis} leaves the travel: the program spans ${from} to ${to} ${unit}, the travel is −${travel} to 0 ${unit}.`,
