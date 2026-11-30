@@ -17,7 +17,7 @@ import {
   type AnyCommand,
   type AnyQueryDef,
 } from '../commands/define'
-import type { CommandContext, JobContext } from '../commands/context'
+import type { CommandContext, JobContext, QueryContext } from '../commands/context'
 import { quantityFromSource } from '../expression/quantity'
 import { NAME_MAX } from '../library/item'
 import { valuesFromDTO, type ItemValuesDTO } from '../library/library-item'
@@ -75,6 +75,7 @@ import {
   fittedSection,
   referenceCompareOf,
   referenceHeightmapsOf,
+  type ReferenceView,
 } from './reference-find'
 import {
   comparePlanMaps,
@@ -99,6 +100,7 @@ import {
 } from './reference-compare'
 import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
+import { recogniseOperations } from './reference-operations'
 import {
   orient,
   ORIENTATIONS,
@@ -107,7 +109,7 @@ import {
   type Orientation,
   type ZTurn,
 } from './reference-orient'
-import { DIRECTIONS, STOCK_FACE } from '../geometry/face'
+import { DIRECTIONS, faceFrame, faceToFace, oppositeDirection, STOCK_FACE } from '../geometry/face'
 import type { OperationGeometry, Vec3 } from '../geometry/model'
 import { shapeOutline } from '../geometry/outline'
 import { flattenRegion } from '../geometry/prism'
@@ -1255,6 +1257,107 @@ export function holeGroupSummary(
   }
 }
 
+const OpShapeSchema = z.object({
+  bounds: z.tuple([P2, P2]),
+  area: z.number(),
+  minInsideRadius: z.number().optional(),
+  sharpCount: z.number().int(),
+  circle: z.object({ center: P2, diameter: z.number() }).optional(),
+})
+const RecognisedSchema = z.object({
+  kind: z.enum(['profile', 'pocket', 'hole', 'chamfer', 'facing']),
+  role: z.enum(['outline', 'opening', 'pocket', 'step', 'holes', 'edge', 'facing']),
+  face: z.string(),
+  depth: z.number().optional().describe('Below face, mm; none: through'),
+  shape: OpShapeSchema.optional(),
+  suggest: z.object({
+    command: z.string(),
+    args: z.record(z.string(), z.unknown()).describe('Add partId'),
+    from: z.record(z.string(), z.unknown()).optional().describe('design.shape.import from'),
+    also: z.array(z.record(z.string(), z.unknown())).optional(),
+    clones: z.object({ rows: z.array(z.record(z.string(), z.unknown())) }).optional(),
+  }),
+  note: z.string().optional(),
+})
+const FindingSchema = z.object({
+  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'unrecognised']),
+  face: z.string(),
+  depth: z.number().optional(),
+  bounds: z.tuple([P2, P2]),
+  note: z.string(),
+})
+
+/**
+ * `find { kind: 'operations' }` (v0.6 IM8): the levels from both sides, the holes and the
+ * sections of the reference from `view`'s face, read by `recogniseOperations`.
+ */
+async function recognise(
+  ctx: Pick<QueryContext, 'services'>,
+  view: ReferenceView,
+  ref: ReferenceDTO,
+  placement: Placement,
+  l: LoadedPart,
+  args: {
+    minArea?: number | undefined
+    tolerance?: number | undefined
+    maxDiameter?: number | undefined
+  },
+  where: string,
+) {
+  const stock = stockSize(l)
+  const minArea = args.minArea ?? 1
+  const levels = await referenceLevelsOf(ctx, view, { minArea, limit: 64, sides: 'both' }, where)
+  if (levels.isErr()) return levels
+  const holes = await referenceHolesOf(
+    ctx,
+    view,
+    { maxDiameter: args.maxDiameter ?? HOLE_MAX_DIAMETER_MM, limit: HOLE_LIMIT },
+    where,
+  )
+  if (holes.isErr()) return holes
+  const groups = holeGroups(holes.unwrap().holes).groups.map((g) =>
+    holeGroupSummary(g, view.face, smallestHoleTool(ctx)),
+  )
+  // the body's depth range below the face: the placed box's corners along the face normal
+  const frame = faceFrame(view.direction, stock)
+  const box = placedBox(ref.asset.bounds, placement)
+  let top = Infinity
+  let bottom = -Infinity
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z]) {
+        const d =
+          (frame.origin[0] - x) * frame.n[0] +
+          (frame.origin[1] - y) * frame.n[1] +
+          (frame.origin[2] - z) * frame.n[2]
+        top = Math.min(top, d)
+        bottom = Math.max(bottom, d)
+      }
+  const opposite = referenceView(ref, placement, stock, oppositeDirection(view.direction))
+  const map = faceToFace(view.direction, oppositeDirection(view.direction), stock)
+  const fit = fitOptions({ tolerance: args.tolerance })
+  return recogniseOperations(
+    {
+      face: view.face,
+      opposite: view.opposite,
+      thickness: view.extent,
+      body: { top: Math.max(0, top), bottom: Math.min(view.extent, bottom) },
+      levels: levels.unwrap().levels,
+      holes: groups,
+      toOpposite: (p) => [
+        map.m[0][0] * p[0] + map.m[0][1] * p[1] + map.t[0],
+        map.m[1][0] * p[0] + map.m[1][1] * p[1] + map.t[1],
+      ],
+      tolerance: fit.tolerance,
+      minArea,
+    },
+    {
+      section: (face, depth) =>
+        fittedSection(ctx, face === 'face' ? view : opposite, depth, fit, where),
+    },
+  )
+}
+
 /** The loops a `loops` arg keeps. */
 export function keepLoops(loops: readonly FittedLoop[], which: 'all' | 'outer' | 'holes' = 'all') {
   return loops.filter((l) => which === 'all' || (which === 'outer') === (l.role === 'outer'))
@@ -1264,13 +1367,13 @@ const referenceFind = defineAsyncQuery({
   name: 'design.reference.find',
   async: true,
   summary:
-    'Read the reference from a stock face (face frame, mm): levels = flat floors seen from the face and its opposite; section = loops at a depth, fitted, with inside corner radii (shapes: design.shape.import from); holes = grouped, with hole/drilling (+ clones) args to send.',
+    'Read the reference from a stock face (face frame, mm): levels = flat floors seen from the face and its opposite; section = loops at a depth, fitted, with inside corner radii (shapes: design.shape.import from); holes = grouped, with hole/drilling (+ clones) args to send; operations = all of them as suggested operations and what is not 2.5D.',
   args: z.object({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
     face: FaceArg.optional(),
     frame: z.enum(['face', 'setup']).optional().describe('setup ({setupId}): points also in WCS'),
-    kind: z.enum(['levels', 'section', 'holes']),
+    kind: z.enum(['levels', 'section', 'holes', 'operations']),
     sides: z.enum(['both', 'face']).optional().describe('levels; default both'),
     minArea: z.number().nonnegative().optional().describe('levels: mm², default 1'),
     limit: z.number().int().min(1).max(256).optional().describe('levels 32, holes 64'),
@@ -1281,7 +1384,7 @@ const referenceFind = defineAsyncQuery({
     loops: z.enum(['all', 'outer', 'holes']).optional(),
   }),
   result: z.object({
-    kind: z.enum(['levels', 'section', 'holes']),
+    kind: z.enum(['levels', 'section', 'holes', 'operations']),
     referenceId: ReferenceIdSchema,
     face: z.string(),
     setupId: z.string().optional(),
@@ -1294,6 +1397,14 @@ const referenceFind = defineAsyncQuery({
     fit: z.object({ elements: z.number().int(), maxDeviation: z.number() }).optional(),
     groups: z.array(HoleGroupSchema).optional(),
     holeCount: z.number().int().optional(),
+    operations: z
+      .array(RecognisedSchema)
+      .optional()
+      .describe(
+        'Cut order; send suggest.from (design.shape.import) first, then suggest with $from = its shapeIds[0], $placeAt = its section.shapes[0].placeAt.center, $op:n = row n’s operation id',
+      ),
+    findings: z.array(FindingSchema).optional().describe('Not 2.5D: no operation'),
+    coverage: z.object({ removedVolume: z.number(), recognisedVolume: z.number() }).optional(),
     more: z.number().int().optional(),
     note: z.string().optional(),
   }),
@@ -1364,6 +1475,19 @@ const referenceFind = defineAsyncQuery({
               }),
         })) as z.output<typeof LevelSchema>[],
         ...(more === undefined ? {} : { more }),
+      })
+    }
+    if (args.kind === 'operations') {
+      const r = await recognise(ctx, view, ref, p.unwrap(), l, args, where)
+      if (r.isErr()) return r
+      const { operations, findings, coverage } = r.unwrap()
+      return Ok({
+        kind: 'operations' as const,
+        ...head,
+        opposite: view.opposite,
+        operations: [...operations] as z.output<typeof RecognisedSchema>[],
+        findings: [...findings] as z.output<typeof FindingSchema>[],
+        coverage,
       })
     }
     if (args.kind === 'holes') {

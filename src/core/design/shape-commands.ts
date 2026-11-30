@@ -833,8 +833,15 @@ const FromArg = z
     tolerance: z.number().min(0.001).max(1).optional().describe('mm, default 0.01'),
     loops: z.enum(['all', 'outer', 'holes']).optional().describe('holes: a shape per cavity'),
     roundInside: ShapeSrcSchema.optional().describe('Round sharp inside corners (radius)'),
+    match: z
+      .tuple([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number()])])
+      .optional()
+      .describe('Only the loop with these bounds (±0.05 mm), as find gives them'),
   })
   .describe('A reference section instead of a file')
+
+/** `from.match`: how far a loop's bounds may be from the given ones (mm). */
+const MATCH_TOLERANCE = 0.05
 
 const SectionReportSchema = z.object({
   referenceId: z.string(),
@@ -928,8 +935,22 @@ const shapeImport = defineCommand({
       }
       const view = referenceView(ref.unwrap(), p.unwrap(), stock, face.unwrap().direction)
       const fit = fitOptions({ tolerance: from.tolerance })
-      const loops = await fittedSection(ctx, view, depth.unwrap(), fit, where)
-      if (loops.isErr()) return loops
+      const found = await fittedSection(ctx, view, depth.unwrap(), fit, where)
+      if (found.isErr()) return found
+      // v0.6 IM8: one loop picked by its bounds (a recognised operation's `from`)
+      const m = from.match
+      const tol = Math.max(MATCH_TOLERANCE, 5 * fit.tolerance)
+      const loops = found.map((all) =>
+        m === undefined
+          ? all
+          : all.filter(
+              (x) =>
+                Math.abs(x.bounds.min[0] - m[0][0]) <= tol &&
+                Math.abs(x.bounds.min[1] - m[0][1]) <= tol &&
+                Math.abs(x.bounds.max[0] - m[1][0]) <= tol &&
+                Math.abs(x.bounds.max[1] - m[1][1]) <= tol,
+            ),
+      )
       return Ok({
         kind: 'section' as const,
         referenceId: view.ref.id,

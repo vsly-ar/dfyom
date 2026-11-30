@@ -77,6 +77,8 @@ describe('step.import', () => {
 describe('step helpers', () => {
   it('names: given, numbered when shared, Body n when empty', () => {
     expect(bodyNames(['Lid', '', 'Box', 'Box'])).toEqual(['Lid', 'Body 2', 'Box 1', 'Box 2'])
+    // a writer's default product name is no name
+    expect(bodyNames(['Open CASCADE STEP translator 7.8 1'])).toEqual(['Body 1'])
   })
 
   it('reads the declared unit', () => {

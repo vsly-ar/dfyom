@@ -150,8 +150,13 @@ export function stepBodies(
 }
 
 /** Names as given, trimmed; empty → "Body n"; a name several bodies share gets " n" each. */
+/** Product names some writers give every body (OCCT: "Open CASCADE STEP translator 7.8 1"). */
+const WRITER_NAME = /^\s*open cascade step translator\b/i
+
 export function bodyNames(given: readonly string[]): string[] {
-  const trimmed = given.map((n, i) => n.trim().slice(0, 120) || `Body ${i + 1}`)
+  const trimmed = given.map(
+    (n, i) => (WRITER_NAME.test(n) ? '' : n.trim().slice(0, 120)) || `Body ${i + 1}`,
+  )
   const count = new Map<string, number>()
   for (const n of trimmed) count.set(n, (count.get(n) ?? 0) + 1)
   const seen = new Map<string, number>()

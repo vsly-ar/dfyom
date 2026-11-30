@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { ProjectDoc } from '../project/document'
 import { stepPath } from '../import/step/step.testing'
 import { placedExtent, rotationMatrix } from './reference'
-import { largestFlatFace, orient, type Orientation } from './reference-orient'
+import { largestFlatFace, layFlatFace, orient, type Orientation } from './reference-orient'
 import type { ReferenceDTO } from './reference.dto'
 import { importStep, stepSetup } from './reference-step.testing'
 
@@ -90,6 +90,45 @@ describe('orientation', () => {
     const t = placedExtent(plate.bounds, { sourceUnit: 'mm', scale: 1, rotation: turned })
     expect(t.z).toBeCloseTo(6, 6)
     expect(orient('file', 270, plate).rotation).toEqual({ x: 0, y: 0, z: -90 })
+  })
+
+  it('lays a wedge on its triangle, not on its larger slope (the walls stay vertical)', () => {
+    // a right triangle 30 × 30 extruded 40 along Z: the slope (1697 mm²) is the largest face
+    const p = [
+      [0, 0, 0],
+      [30, 0, 0],
+      [0, 30, 0],
+      [0, 0, 40],
+      [30, 0, 40],
+      [0, 30, 40],
+    ]
+    const polys = [
+      [0, 2, 1], // −Z end
+      [3, 4, 5], // +Z end
+      [0, 1, 4, 3], // −Y leg
+      [0, 3, 5, 2], // −X leg
+      [1, 2, 5, 4], // slope
+    ]
+    const positions: number[] = []
+    const indices: number[] = []
+    const faces: number[] = []
+    for (const q of polys) {
+      const base = positions.length / 3
+      const t0 = indices.length / 3
+      for (const v of q) positions.push(...p[v]!)
+      for (let k = 1; k + 1 < q.length; k++) indices.push(base, base + k, base + k + 1)
+      faces.push(t0, indices.length / 3 - 1)
+    }
+    const wedge = {
+      positions: new Float32Array(positions),
+      indices: new Uint32Array(indices),
+      faces: new Uint32Array(faces),
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 30, y: 30, z: 40 } },
+    }
+    const big = largestFlatFace(wedge.positions, wedge.indices, wedge.faces)!
+    expect(big.normal[0]).toBeCloseTo(Math.SQRT1_2, 6)
+    expect(layFlatFace(wedge.positions, wedge.indices, wedge.faces)!.normal).toEqual([0, 0, -1])
+    expect(orient('layFlat', undefined, wedge).rotation).toEqual({ x: 0, y: 0, z: 0 })
   })
 
   it('a free face normal gives free angles that still put it down', () => {

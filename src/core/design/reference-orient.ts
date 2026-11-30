@@ -1,6 +1,7 @@
 /**
  * Orientation of an imported STEP body (v0.6 IM7): as in the file, "lay flat" (the largest flat
- * B-rep face down) or one of the six axis directions up, then a Z turn in 90° steps. Pure: the
+ * B-rep face down unless another leaves clearly more walls vertical) or one of the six axis
+ * directions up, then a Z turn in 90° steps. Pure: the
  * result is the reference's `rotation` (deg; x, then y, then z about the part axes, as
  * `rotationMatrix`). Doc: docs/modes/import.md#bodies-parts-and-orientation
  */
@@ -37,15 +38,14 @@ export interface FlatFace {
 const NORMAL_TOLERANCE = 1e-3
 
 /**
- * The largest flat face of a mesh: B-rep faces (`faces`: first, last triangle per face) whose
- * triangles share one normal, grouped by plane (a face split in several B-rep faces counts once).
- * Ties go to the face whose normal points most down in the file. Undefined without a flat face.
+ * The flat faces of a mesh: B-rep faces (`faces`: first, last triangle per face) whose triangles
+ * share one normal, grouped by plane (a face split in several B-rep faces counts once).
  */
-export function largestFlatFace(
+export function flatFaces(
   positions: Float32Array,
   indices: Uint32Array,
   faces: Uint32Array,
-): FlatFace | undefined {
+): FlatFace[] {
   const planes = new Map<string, { normal: Vec; area: number }>()
   for (let f = 0; f + 1 < faces.length; f += 2) {
     const first = faces[f]!
@@ -89,14 +89,86 @@ export function largestFlatFace(
     if (p === undefined) planes.set(key, { normal: n, area })
     else p.area += area
   }
-  let best: FlatFace | undefined
-  for (const p of planes.values()) {
-    if (
-      best === undefined ||
-      p.area > best.area * (1 + 1e-6) ||
-      (p.area >= best.area * (1 - 1e-6) && p.normal[2] < best.normal[2])
-    )
-      best = p
+  return [...planes.values()]
+}
+
+/** `a` before `b`: larger, or as large and pointing more down in the file. */
+const larger = (a: FlatFace, b: FlatFace) =>
+  a.area > b.area * (1 + 1e-6) || (a.area >= b.area * (1 - 1e-6) && a.normal[2] < b.normal[2])
+
+/** The largest flat face; ties go to the one pointing most down. Undefined without one. */
+export function largestFlatFace(
+  positions: Float32Array,
+  indices: Uint32Array,
+  faces: Uint32Array,
+): FlatFace | undefined {
+  return flatFaces(positions, indices, faces).reduce<FlatFace | undefined>(
+    (m, p) => (m === undefined || larger(p, m) ? p : m),
+    undefined,
+  )
+}
+
+/** Candidates for lay flat: the largest flat faces. */
+const LAY_FLAT_CANDIDATES = 16
+const PRISMATIC = 1e-3
+/**
+ * How much more of the surface (fraction) must be vertical or flat for a smaller face to win: a
+ * divider with bevelled ends still lies on its side (the bevels are a few % of it), a corner block
+ * stands on its triangle (its sloped side is half of it).
+ */
+const LAY_FLAT_GAIN = 0.1
+
+/**
+ * The face "lay flat" puts down: the largest flat face (ties: the one pointing down in the file),
+ * unless another leaves at least `LAY_FLAT_GAIN` more of the surface vertical or flat (2.5D: a
+ * wedge lies on its triangle, not on its slope).
+ */
+export function layFlatFace(
+  positions: Float32Array,
+  indices: Uint32Array,
+  faces: Uint32Array,
+): FlatFace | undefined {
+  const candidates = flatFaces(positions, indices, faces)
+    .sort((a, b) => (larger(a, b) ? -1 : larger(b, a) ? 1 : 0))
+    .slice(0, LAY_FLAT_CANDIDATES)
+  if (candidates.length === 0) return undefined
+  // the triangles' unit normals and areas, once
+  const n = indices.length / 3
+  const tri = new Float64Array(4 * n)
+  let total = 0
+  for (let t = 0; t < n; t++) {
+    const a = 3 * indices[3 * t]!
+    const b = 3 * indices[3 * t + 1]!
+    const c = 3 * indices[3 * t + 2]!
+    const ux = positions[b]! - positions[a]!
+    const uy = positions[b + 1]! - positions[a + 1]!
+    const uz = positions[b + 2]! - positions[a + 2]!
+    const vx = positions[c]! - positions[a]!
+    const vy = positions[c + 1]! - positions[a + 1]!
+    const vz = positions[c + 2]! - positions[a + 2]!
+    const cx = uy * vz - uz * vy
+    const cy = uz * vx - ux * vz
+    const cz = ux * vy - uy * vx
+    const len = Math.hypot(cx, cy, cz)
+    if (len === 0) continue
+    tri.set([cx / len, cy / len, cz / len, len / 2], 4 * t)
+    total += len / 2
+  }
+  const score = (f: FlatFace) => {
+    let ok = 0
+    for (let t = 0; t < n; t++) {
+      const d = Math.abs(
+        tri[4 * t]! * f.normal[0] + tri[4 * t + 1]! * f.normal[1] + tri[4 * t + 2]! * f.normal[2],
+      )
+      if (d < PRISMATIC || d > 1 - PRISMATIC) ok += tri[4 * t + 3]!
+    }
+    return total === 0 ? 0 : ok / total
+  }
+  let best = candidates[0]!
+  let bestScore = score(best)
+  for (const c of candidates.slice(1)) {
+    const s = score(c)
+    if (s > bestScore + LAY_FLAT_GAIN) [best, bestScore] = [c, s]
   }
   return best
 }
@@ -178,7 +250,7 @@ export function orient(
   let down: Vec = [0, 0, -1]
   let noFlatFace = false
   if (orientation === 'layFlat') {
-    const flat = largestFlatFace(body.positions, body.indices, body.faces)
+    const flat = layFlatFace(body.positions, body.indices, body.faces)
     if (flat === undefined) noFlatFace = true
     else down = flat.normal
   } else if (orientation !== 'file') {
