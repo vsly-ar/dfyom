@@ -1,7 +1,33 @@
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { saveDefaultPath, startFolder, type DialogFolders } from './file-dialogs'
+import { describe, expect, it, vi } from 'vitest'
+import { DIALOG_TITLES } from './dialog-titles'
 import { useTempDir } from './persistence/fs.testing'
+
+const shown = vi.hoisted(() => [] as { title?: string; filters?: { extensions: string[] }[] }[])
+vi.mock('electron', () => ({
+  BrowserWindow: class {},
+  dialog: {
+    showOpenDialog: (o: (typeof shown)[number]) => {
+      shown.push(o)
+      return Promise.resolve({ canceled: true, filePaths: [] })
+    },
+    showSaveDialog: (o: (typeof shown)[number]) => {
+      shown.push(o)
+      return Promise.resolve({ canceled: true, filePath: '' })
+    },
+  },
+}))
+
+const {
+  chooseExportFile,
+  chooseOpenFile,
+  chooseReferenceFile,
+  chooseSaveFile,
+  chooseSvgFile,
+  saveDefaultPath,
+  startFolder,
+} = await import('./file-dialogs')
+type DialogFolders = import('./file-dialogs').DialogFolders
 
 const tmp = useTempDir()
 
@@ -20,5 +46,32 @@ describe('dialog start folders', () => {
   it('puts the save name in the folder', () => {
     expect(saveDefaultPath(undefined, 'Bracket.dfyom')).toBe('Bracket.dfyom')
     expect(saveDefaultPath(tmp.dir, 'Bracket.dfyom')).toBe(join(tmp.dir, 'Bracket.dfyom'))
+  })
+})
+
+// The hidden e2e stubs answer a native dialog by its title from dialog-titles.ts; a dialog with an
+// inlined title would get the stub's fallback file (the golden paths' SVG import broke so in IM2).
+describe('dialog titles', () => {
+  it('titles each native dialog from DIALOG_TITLES', async () => {
+    shown.length = 0
+    const f = folders({})
+    await chooseOpenFile(null, f)
+    await chooseSaveFile(null, f, 'Lid')
+    await chooseExportFile(null, f, 'Lid')
+    await chooseReferenceFile(null, f)
+    await chooseSvgFile(null, f)
+    expect(shown.map((o) => o.title)).toEqual([
+      DIALOG_TITLES.openProject,
+      DIALOG_TITLES.saveProject,
+      DIALOG_TITLES.exportGcode,
+      DIALOG_TITLES.importReference,
+      DIALOG_TITLES.importDrawing,
+    ])
+  })
+
+  it('offers SVG and DXF in the drawing import', async () => {
+    shown.length = 0
+    await chooseSvgFile(null, folders({}))
+    expect(shown[0]?.filters?.[0]?.extensions).toEqual(['svg', 'dxf'])
   })
 })
