@@ -103,6 +103,12 @@ export const runMessages = {
     /** DF173 G2: a hard or soft limit's reset and `$X` in one click (run-machine.md#after-a-hard-limit-df134). */
     resetUnlock: 'Reset and unlock',
     resetUnlockHint: 'Resets the controller and unlocks it. Nothing moves.',
+    /** DF173 G6: single-axis homing (`$HX`, `$HY`, `$HZ`). */
+    homeAxes: 'Home one axis',
+    homeAxis: (axis: string) => `Home ${axis}`,
+    homeAxisHint: (axis: string) =>
+      `Homes only ${axis} ($H${axis}). The machine counts as homed once X, Y and Z are each homed.`,
+    homedAxes: (axes: readonly string[]) => `Homed: ${axes.join(', ')}`,
     /** DF173 G4 (advanced user): home although the pressed switch's end is not known. */
     homeAnyway: 'Home anyway',
     homeAnywayHint:
@@ -357,6 +363,10 @@ export const runMessages = {
     description:
       'It moves to its home corner. Keep hands clear and know where the emergency stop is.',
     confirm: 'Home',
+    /** DF173 G6: one axis (`$HX`…). */
+    axisTitle: (axis: string) => `Home the ${axis} axis?`,
+    axisDescription: (axis: string) =>
+      `${axis} moves to its home switch. Keep hands clear and know where the emergency stop is.`,
     /** DF88: per library machine, cleared in Settings. */
     dontAsk: 'Don’t ask again for this machine',
   },
@@ -1154,6 +1164,8 @@ export const runMessages = {
     /** A coordinate while the position is not known (DF46). */
     unknown: '—',
     unknownHint: 'Position unknown until homed.',
+    /** DF173 G3: connected, not homed: GRBL's numbers, muted. */
+    unhomedHint: 'Not homed: positions count from power-up.',
     /** DF173 G5: the live `Pn:` inputs line. */
     inputs: 'Inputs',
     inputOn: 'active',
@@ -1301,6 +1313,12 @@ export const runMessages = {
     workArea: (axis: string, target: string, min: string, max: string, unit: string) =>
       `${axis} would leave the work area: the target is at machine ${target}, the work area is ${min} to ${max} ${unit}.`,
     unknown: 'Home the machine first: the position is unknown.',
+    /** DF173 G3: Go to before homing, with a work zero set in this connection. */
+    unhomed:
+      'Not homed: positions count from power-up. Moves in the work frame only, lifting to the safe height above the work zero.',
+    /** DF177: the controller's stored work zero before homing (the setting). */
+    unhomedStored:
+      'Not homed: this work zero is from an earlier session, but positions now count from where the machine was switched on. It is only right if the machine was switched on at its home position.',
     jogging: 'The machine is still jogging.',
     spindleOn: 'Stop the spindle first.',
     spindleReal: 'Make sure the spindle is off.',

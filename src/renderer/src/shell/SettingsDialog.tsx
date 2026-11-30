@@ -97,6 +97,7 @@ export function SettingsDialog(): React.JSX.Element {
   const homeHint = useId()
   const reconnectHint = useId()
   const advancedHint = useId()
+  const storedZeroHint = useId()
   const backOffHint = useId()
   const delays: readonly number[] = AUTO_APPLY_DELAYS.includes(
     settings.autoApplyDelay as (typeof AUTO_APPLY_DELAYS)[number],
@@ -293,6 +294,18 @@ export function SettingsDialog(): React.JSX.Element {
             />
             <p id={advancedHint} className={styles['settingHint']}>
               {m.advancedUserHint}
+            </p>
+          </div>
+          {/* DF177: the controller's work zero before homing (docs/modes/run.md#work-zero-across-sessions-df167) */}
+          <div className={styles['settingRow']}>
+            <Switch
+              label={m.storedWorkZeroUnhomed}
+              checked={settings.storedWorkZeroUnhomed}
+              onCheckedChange={(storedWorkZeroUnhomed) => update({ storedWorkZeroUnhomed })}
+              aria-describedby={storedZeroHint}
+            />
+            <p id={storedZeroHint} className={styles['settingHint']}>
+              {m.storedWorkZeroUnhomedHint}
             </p>
           </div>
           {/* DF173 G2: "Unlock and back off" is for every user, so its distance always shows */}

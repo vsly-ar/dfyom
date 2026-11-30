@@ -96,6 +96,9 @@ export const STILL_STATES: ReadonlySet<string> = new Set(['Hold:0', 'Door:0', 'D
 
 const NO_OVERRIDES: Overrides = { feed: 100, rapid: 100, spindle: 100 }
 
+/** `$H`, or DF173 G6's single-axis `$HX`/`$HY`/`$HZ` (a build with `H`): a homing cycle. */
+export const isHomingLine = (line: string): boolean => /^\$H[XYZ]?$/.test(line)
+
 /** `$H` reply limit when the controller's `$$` gives no homing rates or travel (10 min). */
 export const HOMING_TIMEOUT_FALLBACK_MS = 600_000
 
@@ -909,7 +912,7 @@ export class GrblSender {
     return new Promise((resolve) => {
       const cmd: PendingCommand = { line, replies: [], resolve, settled: false }
       const ms =
-        timeoutMs ?? (line === '$H' ? this.homingMs : (this.opts.commandTimeoutMs ?? 10_000))
+        timeoutMs ?? (isHomingLine(line) ? this.homingMs : (this.opts.commandTimeoutMs ?? 10_000))
       const arm = (): (() => void) => {
         const holds = this.holdReports
         return this.clock.schedule(this.clock.now() + ms, () => {
@@ -936,7 +939,7 @@ export class GrblSender {
     cmd.settled = true
     // DF87: the `?` sent during a silent homing cycle may never be answered (GRBL forks drop it):
     // poll afresh at once, so the position after homing comes from a report asked for now
-    if (cmd.line === '$H' && this.connected) this.repoll()
+    if (isHomingLine(cmd.line) && this.connected) this.repoll()
     cmd.cancelTimeout?.()
     cmd.cancelTimeout = undefined
     cmd.resolve(r)
@@ -994,7 +997,7 @@ export class GrblSender {
     this.idleWithLineSince = undefined
     this.inflight.push(sent)
     this.used += sent.bytes
-    if (sent.kind === 'command' && line === '$H') this.showHoming()
+    if (sent.kind === 'command' && isHomingLine(line)) this.showHoming()
     if (sent.kind === 'program' && this.log.isLevelEnabled('trace'))
       this.log.trace({ line: sent.index + 1 }, 'line sent')
     this.writeBytes(encode(`${line}\n`))
@@ -1144,7 +1147,7 @@ export class GrblSender {
   private lostAcknowledgement(report: StatusReport): boolean {
     // `$H` has its own limit (homingTimeoutMs): a fork may report Idle while it homes (DF87)
     const waiting = this.inflight.some(
-      (x) => x.kind === 'program' || (!x.cmd.settled && x.cmd.line !== '$H'),
+      (x) => x.kind === 'program' || (!x.cmd.settled && !isHomingLine(x.cmd.line)),
     )
     if (report.state !== 'Idle' || !waiting || this.reportsSeen <= this.ackMark) {
       this.idleWithLineSince = undefined
@@ -1556,7 +1559,9 @@ export class GrblSender {
    * (docs/modes/run.md#5-watchdogs).
    */
   private homingInFlight(): boolean {
-    return this.inflight.some((s) => s.kind === 'command' && s.cmd.line === '$H' && !s.cmd.settled)
+    return this.inflight.some(
+      (s) => s.kind === 'command' && isHomingLine(s.cmd.line) && !s.cmd.settled,
+    )
   }
 
   private waitForBanner(): Promise<boolean> {

@@ -189,6 +189,15 @@ Real GRBL sends no status report during `$H` ([grbl.md](../architecture/grbl.md#
 
 The DRO shows "—" until homed ([run.md DF46](run.md#run-mode-presentation-df46)), so it fills from the first report after the `ok`. Every `$10` form is read: `MPos` or `WPos` (the other one from the last `WCO`), with or without `Bf`, and builds with more axes (only X, Y, Z are used). The 3D view's tool marker does not move during a real homing cycle. The virtual machine keeps reporting during homing by default (its documented deviation); its option `silentHoming: true` behaves like GRBL and `silentHoming: 'drop'` like a fork that never answers the `?`s of the cycle, `bannerAfterHoming: true | 'alarm'` like the fork that prints its banner after `$H` (staying Idle, or in Alarm), for the tests of this path (`sender.homing.test.ts`: four controller behaviours over a 40 s cycle, the `$H` limit, every `$10`/`$13`; `host-serial.test.ts`: a 1-minute cycle over the loopback).
 
+### Homing one axis (DF173 G6)
+
+A controller built with `HOMING_SINGLE_AXIS_COMMANDS` (`$I` letter `H`, the developer's `VMZHL`) homes one axis with `$HX`, `$HY` or `$HZ` ([grbl.md § Build options](../architecture/grbl.md#build-options-df174)). Hardening DF173 G6:
+
+- **Where:** under Home, a group "Home one axis" with **Home X**, **Home Y**, **Home Z** (small, the home icon), shown only while connected to a controller that reports `H` (`RunStatus.singleAxisHoming`). Same gate as Home (state, spindle, door, a pressed switch, DF173 G4) and the same real-machine confirmation ("Home the X axis?", "X moves to its home switch. …"; skipped as Home's is). Tooltip: "Homes only X ($HX). The machine counts as homed once X, Y and Z are each homed."
+- **Homed means all three axes:** each `$HX` adds its axis to `RunStatus.homedAxes` ("Homed: X, Z" beside the buttons); once all three are, the machine counts as homed exactly as after `$H` (the alarm cleared, the work zero read again, `workZeroSet` cleared). Until then `homed` stays false, so runs, the work area and the machine frame wait ([run.md DF167](run.md#work-zero-across-sessions-df167)).
+- **After a hard limit** (homed, position unverified, DF173 G2): the axes homed one at a time are collected the same way; all three clear "unverified". A position alarm, a hard limit, a reset that lost the position or a new connection empties the set.
+- **Command:** `run.machine.home { axis: 'X' }` (UI only on a real connection, like Home); a controller without `H` is refused before anything is sent (`run.state`, rule `singleAxisHoming`). The sender treats `$HX` like `$H` (no watchdog during the cycle, its own reply limit, state `Home`). The virtual machine homes one axis when built with `H` (`DFYOM_TEST_VIRTUAL_BUILD`), and boots unlocked with `L`.
+
 ## Probing and re-zero (M4)
 
 A Z touch plate replaces the nominal-thickness assumption for Z0 ([v0.2 known issues](../plans/v0.2.md#known-issues-and-risks)): the plate lies on the stock, its clip on the bit, and a probe move stops on contact. Implemented with M4 ([below](#implementation-m4)).

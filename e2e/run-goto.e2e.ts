@@ -193,3 +193,86 @@ test('go to (DF128): open from the DRO, jog keys off, safe order to a work coord
   await expect(machine).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+// DF173 G3: before homing, Go to moves in the work frame once a work zero was set in this
+// connection (docs/modes/run.md#work-zero-across-sessions-df167)
+test('go to before homing (DF173 G3): the work frame only, after a work zero set now', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const added = await call(page, 'library.machine.add', {
+    values: {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '600', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      homingCorner: 'backRight',
+      pullOff: '1',
+      softLimits: true,
+    },
+  })
+  expect(added.ok, JSON.stringify(added)).toBe(true)
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector', includeHidden: true })
+  const machine = page.getByRole('group', { name: 'Machine', includeHidden: true })
+  const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
+  const cell = (name: string) => dro.getByRole('cell', { name, includeHidden: true })
+  const at = async (name: string) => parseFloat((await cell(name).textContent()) ?? '')
+
+  await navigator.getByRole('button', { name: 'Go to Run' }).click()
+  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(machine.getByText('Needs homing')).toBeVisible()
+  // the numbers show, muted, counted from power-up
+  await expect(inspector.getByText('Not homed: positions count from power-up.')).toBeVisible()
+  await expect(cell('Machine position X')).toHaveText(/\d\.\d{3}$/)
+  await navigator.getByRole('button', { name: 'Unlock', exact: true }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  // no work zero set yet: Go to waits; the machine column never opens it before homing
+  const workX = dro.getByRole('button', { name: /^Go to: X .* work$/ })
+  await expect(workX).toBeDisabled()
+  await expect(dro.getByRole('button', { name: /machine$/ })).toHaveCount(0)
+
+  const z0 = await at('Machine position Z')
+  expect((await call(page, 'run.machine.jog', { by: [-20, -20, -10], feed: 5000 })).ok).toBe(true)
+  await expect.poll(() => at('Machine position Z')).toBeCloseTo(z0 - 10, 3)
+  await expect(machine.getByText('Idle')).toBeVisible()
+  for (const axis of ['X', 'Y', 'Z'])
+    await dro.getByRole('button', { name: `Set ${axis} zero` }).click()
+  await expect(cell('Work position Z')).toHaveText(/^-?0\.000/)
+  expect((await call(page, 'run.machine.jog', { by: [-30, -20, -10], feed: 5000 })).ok).toBe(true)
+  await expect.poll(() => at('Work position Z')).toBeCloseTo(-10, 3)
+  await expect(machine.getByText('Idle')).toBeVisible()
+
+  await expect(workX).toBeEnabled()
+  await workX.click()
+  const dialog = page.getByRole('dialog', { name: 'Go to' })
+  await expect(dialog.getByRole('radio', { name: 'Machine (G53)' })).toBeDisabled()
+  await expect(dialog.getByRole('checkbox', { name: 'Lift to the top first' })).toHaveCount(0)
+  await expect(dialog.getByText(/^Not homed: positions count from power-up\./)).toBeVisible()
+  const field = (axis: string) => dialog.getByRole('textbox', { name: axis, exact: true })
+  await field('X').fill('0')
+  await field('Y').fill('0')
+  await field('Z').fill('2')
+  const steps = dialog.getByRole('list', { name: 'Steps' }).getByRole('listitem')
+  await expect(steps.nth(0)).toHaveText(/^1 · Up to Z 5\.000/)
+  await field('Z').press('Enter')
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 })
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await expect(cell('Work position X')).toHaveText(/^-?0\.000/)
+  await expect(cell('Work position Z')).toHaveText(/^2\.000/)
+
+  // homing: the position is known, the muted hint goes
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(cell('Machine position X')).toHaveText('-1.000', { timeout: 30_000 })
+  await expect(inspector.getByText('Not homed: positions count from power-up.')).toHaveCount(0)
+  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})

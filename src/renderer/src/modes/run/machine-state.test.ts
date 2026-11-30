@@ -254,6 +254,21 @@ describe('needs homing and the known position (DF46)', () => {
     expect(positionKnown(open({ homed: false }))).toBe(false)
     expect(positionKnown(open())).toBe(true)
   })
+
+  // DF173 G3, DF177: Go to before homing
+  it('Go to before homing: a work zero set in this connection, or the stored one with the setting', () => {
+    const unknown = 'Home the machine first: the position is unknown.'
+    const stored = open({ homed: false, workZero: [-30, -20, -10] })
+    expect(goToOpenGate(stored)).toBe(unknown)
+    expect(goToOpenGate(stored, { storedZero: true })).toBeNull()
+    expect(goToOpenGate(open({ homed: false }), { storedZero: true })).toBe(unknown)
+    expect(goToOpenGate(open({ homed: false, workZeroSet: true }))).toBeNull()
+    expect(goToGate(open({ homed: false, workZeroSet: true }))).toBeNull()
+    // still locked: the jog gate's reason
+    expect(goToGate(open({ homed: false, workZeroSet: true, state: 'Alarm' }))).toBe(
+      'Home the machine first.',
+    )
+  })
 })
 
 // docs/modes/z-reference.md#dfyom-run (DF69)

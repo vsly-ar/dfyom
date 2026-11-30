@@ -45,6 +45,7 @@ describe('settings store', () => {
       skipHomeConfirm: [],
       autoReconnect: true,
       advancedUser: false,
+      storedWorkZeroUnhomed: false,
       limitBackOff: 3,
       jogFeed: {},
       cuttingJogFeed: {},

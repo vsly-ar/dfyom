@@ -171,6 +171,25 @@ export const HostStatusSchema = z.object({
       Z: AxisEndSchema.exactOptional(),
     })
     .exactOptional(),
+  /**
+   * DF173 G3: a work zero was set (or probed) in this connection since the position was last lost
+   * and the machine is not homed since: before homing, Go to may use it in the work frame
+   * (docs/modes/run.md#work-zero-across-sessions-df167).
+   */
+  workZeroSet: z.literal(true).exactOptional(),
+  /**
+   * DF173 G6: the controller homes one axis at a time (`$HX`, `$HY`, `$HZ`; `[OPT:]` letter `H`,
+   * docs/architecture/grbl.md#build-options-df174).
+   */
+  singleAxisHoming: z.literal(true).exactOptional(),
+  /**
+   * DF173 G6: the axes homed one at a time since the position was last lost, while not all three
+   * are (then `homed`), or while a hard limit left it unverified (all three again clear it).
+   */
+  homedAxes: z
+    .array(z.enum(['X', 'Y', 'Z']))
+    .max(3)
+    .exactOptional(),
   /** `$32=1` (DF85): the spindle output drives a laser; no spindle speed override. */
   laserMode: z.literal(true).exactOptional(),
   lastMessage: z.string().max(500).exactOptional(),
@@ -366,7 +385,12 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    * `$H`. `force` (DF173 G4, the advanced user's "Home anyway"): also with a limit switch pressed
    * whose end is not known to be the homing end.
    */
-  z.object({ kind: z.literal('home'), force: z.boolean().exactOptional() }),
+  z.object({
+    kind: z.literal('home'),
+    force: z.boolean().exactOptional(),
+    /** DF173 G6: one axis (`$HX`…), on a controller built with `H`. */
+    axis: z.enum(['X', 'Y', 'Z']).exactOptional(),
+  }),
   z.object({ kind: z.literal('unlock') }),
   /**
    * DF173 G2: "Reset and unlock": a reset (`0x18`) while a hard or soft limit alarm is still

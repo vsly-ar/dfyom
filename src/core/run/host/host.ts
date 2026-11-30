@@ -42,7 +42,7 @@ import {
   type LimitViolation,
   type WorkAreaSetting,
 } from '../work-area'
-import { limitSwitches, POSITION_ALARMS, UNVERIFIED_ALARMS } from '../grbl/status'
+import { hasBuildOption, limitSwitches, POSITION_ALARMS, UNVERIFIED_ALARMS } from '../grbl/status'
 import {
   backOffMove,
   BACK_OFF_QUIET_MS,
@@ -134,6 +134,12 @@ interface Connection {
   homed: boolean
   /** `reset` events with the position lost so far (a homing they overlap does not hold). */
   positionResets?: number
+  /** DF173 G3: a work zero set or probed in this connection, unhomed, position not lost since. */
+  workZeroSet?: boolean | undefined
+  /** DF173 G6: `$HX`/`$HY`/`$HZ` available (`[OPT:]` `H`). */
+  singleAxis?: boolean | undefined
+  /** DF173 G6: axes homed one at a time while not all are (or while unverified). */
+  homedAxes?: readonly ('X' | 'Y' | 'Z')[] | undefined
   workZero: Vec3
   /**
    * DF69: the level (mm, setup frame, ≤ 0) of the surface G54 Z was last set on: the run's
@@ -334,6 +340,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(s?.overrides === undefined ? {} : { overrides: s.overrides }),
       ...(conn.alarm === undefined ? {} : { alarm: conn.alarm }),
       ...(conn.positionUnverified === true ? { positionUnverified: true as const } : {}),
+      ...(conn.workZeroSet === true && !conn.homed ? { workZeroSet: true as const } : {}),
+      ...(conn.singleAxis === true ? { singleAxisHoming: true as const } : {}),
+      ...(conn.homedAxes === undefined || conn.homedAxes.length === 0
+        ? {}
+        : { homedAxes: [...conn.homedAxes] }),
       ...(s?.pins === undefined ? {} : { pins: s.pins }),
       ...(conn.switchEnds === undefined ? {} : { switchEnds: conn.switchEnds }),
       ...(conn.laserMode ? { laserMode: true as const } : {}),
@@ -490,6 +501,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       workZero: info.unwrap().workZero,
       zeroLevel: 0,
       envelope: envelopeOf(info.unwrap().settings, info.unwrap().build),
+      ...(hasBuildOption(info.unwrap().build, 'H') ? { singleAxis: true } : {}),
       laserMode: info.unwrap().settings['32'] === 1,
       emulator,
       inches: info.unwrap().settings['13'] === 1,
@@ -576,6 +588,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if ((c.positionResets ?? 0) !== resets) return lostAfterHoming()
     c.homed = true
     c.positionUnverified = false
+    c.workZeroSet = false
+    c.homedAxes = undefined
     c.alarm = undefined
     log.info('homing done')
     status.now()
@@ -589,6 +603,42 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // a banner meanwhile followed by Alarm: the homing did not hold
     await c.sender.bannerChecked()
     if (!c.homed && conn === c) return lostAfterHoming()
+    return Ok(undefined)
+  }
+
+  /**
+   * DF173 G6: `$HX`, `$HY` or `$HZ` (docs/modes/run-machine.md#homing-one-axis-df173-g6): the axis
+   * joins `homedAxes`; once all three are (and, after a hard limit, re-homed), the machine counts
+   * as homed, as after `$H` (the work zero read again). Not homed until then: runs need all three.
+   */
+  async function homeAxis(c: Connection, axis: 'X' | 'Y' | 'Z'): Promise<AppResult<void>> {
+    c.jogEnd = undefined
+    const resets = c.positionResets ?? 0
+    const r = await c.sender.command(`$H${axis}`)
+    if (r.isErr()) {
+      log.warn({ axis, err: r.unwrapErr().toJSON() }, 'homing one axis failed')
+      return Err(r.unwrapErr())
+    }
+    if ((c.positionResets ?? 0) !== resets) return lostAfterHoming()
+    c.alarm = undefined
+    const axes = new Set(c.homedAxes ?? [])
+    axes.add(axis)
+    log.info({ axis, axes: [...axes] }, 'homed one axis')
+    if (axes.size < 3 || (c.homed && c.positionUnverified !== true)) {
+      c.homedAxes = c.homed && c.positionUnverified !== true ? undefined : [...axes].sort()
+      status.now()
+      return Ok(undefined)
+    }
+    c.homed = true
+    c.positionUnverified = false
+    c.workZeroSet = false
+    c.homedAxes = undefined
+    status.now()
+    const restored = await againAfterBanner(c, () => restoreModes(c))
+    if (restored.isErr()) return restored
+    const read = await againAfterBanner(c, () => readWorkZero(c))
+    if (read.isErr())
+      log.warn({ err: read.unwrapErr().toJSON() }, 'work zero not read after homing')
     return Ok(undefined)
   }
 
@@ -703,6 +753,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
               'homing from a pressed switch',
             )
         }
+        if (action.axis !== undefined) {
+          // DF173 G6: GRBL answers `error:3` without HOMING_SINGLE_AXIS_COMMANDS
+          if (c.singleAxis !== true)
+            return fail('run.state', 'this controller homes all axes together (no `$HX`)', {
+              where: 'machineHost.machine',
+              data: { state, axis: action.axis },
+              issues: [{ path: ['axis'], rule: 'singleAxisHoming', message: 'home all axes' }],
+            })
+          return homeAxis(c, action.axis)
+        }
         return home(c)
       case 'unlock':
       case 'resetUnlock': {
@@ -813,6 +873,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         const set = await c.sender.command(`G21 G10 L20 P1 ${words.join(' ')}`)
         if (set.isErr()) return Err(set.unwrapErr())
         if (action.axes.includes('z')) c.zeroLevel = c.job?.level ?? 0
+        if (!c.homed) c.workZeroSet = true
         return readWorkZero(c)
       }
       case 'simulateLostConnection':
@@ -845,6 +906,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (jobBusy) return stateError('not while a run is going', state)
         c.homed = false
         c.positionUnverified = false
+        c.workZeroSet = false
+        c.homedAxes = undefined
         return Ok(undefined)
       case 'backOff':
         return backOff(c, action)
@@ -1056,6 +1119,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const g10 = await c.sender.command(`G21 G10 L2 P1 Z${fmt(contact[2] - a.plateThickness)}`)
     if (g10.isErr()) return Err(g10.unwrapErr().withContext(where))
     c.zeroLevel = c.job?.level ?? 0
+    if (!c.homed) c.workZeroSet = true
     const wz = await readWorkZero(c)
     if (wz.isErr()) return Err(wz.unwrapErr())
     log.info({ contact, workZero: wz.unwrap() }, 'probed Z')
@@ -1994,6 +2058,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             timers.now() - last.at <= JOG_ALARM_WINDOW_MS)
         c.alarm = { code: e.code, text: e.text, ...(byJog ? { jog: last.dir } : {}) }
         if (c.backingOff !== true) c.homedBeforeLimit = byJog ? c.homed : undefined
+        // DF173 G3: a work zero set before homing does not survive a lost position
+        if (POSITION_ALARMS.has(e.code) || (UNVERIFIED_ALARMS.has(e.code) && !c.homed))
+          c.workZeroSet = false
+        // DF173 G6: axes homed one at a time count again only after homing them again
+        if (POSITION_ALARMS.has(e.code) || UNVERIFIED_ALARMS.has(e.code)) c.homedAxes = undefined
         if (POSITION_ALARMS.has(e.code)) {
           c.homed = false
           c.positionUnverified = false
@@ -2029,6 +2098,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (e.positionLost) {
           c.homed = false
           c.positionUnverified = false
+          c.workZeroSet = false
+          c.homedAxes = undefined
           c.positionResets = (c.positionResets ?? 0) + 1
         }
         post({

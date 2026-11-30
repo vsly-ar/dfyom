@@ -12,6 +12,9 @@
 // move changes) or an armed "Jog past once" lets it go. Guard not on: exactly as before.
 // DF140: the DRO's "→0" opens it with the axis's work zero filled (`goToZeroTarget`, exact until
 // a field is edited) and goes at once when Go may; otherwise it stays open with the reason.
+// DF173 G3: before homing (a work zero set in this connection, or the stored one with the setting)
+// it moves in the work frame only: no machine frame, no machine top, no "Lift to the top"; the
+// travel check only with soft limits on (GRBL's boot frame); a warning line says why.
 // Doc: docs/modes/run-goto.md, docs/modes/run-workholding.md#go-to-and-the-touch-off-spot
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -22,6 +25,7 @@ import {
   goToSafeZ,
   goToSeconds,
   goToTarget,
+  goToLimits,
   goToZeroTarget,
   machineTopZ,
   type GoToFrame,
@@ -45,6 +49,7 @@ import {
 } from '../../ui'
 import { useJogControls, useMachineJog } from './JogPad'
 import { formatFeed, formatLength, goToGate } from './machine-state'
+import { useGoToOptions } from './useJogHotkeys'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { setupClearance } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis, type GoToRequest } from './run-store'
@@ -162,7 +167,8 @@ function GoToOpen({
   const status = useRun((s) => s.status)
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
-  const liftToTop = useRun((s) => s.goToLiftTop)
+  const liftSetting = useRun((s) => s.goToLiftTop)
+  const goToOptions = useGoToOptions()
   const actionError = useRun((s) => s.actionError)
   const units = useRunUnits(doc)
   const unit = runMessages.dro.units[units]
@@ -174,12 +180,21 @@ function GoToOpen({
   }
   const plan = planId === undefined || planId === NO_PLAN ? undefined : doc?.plans[planId]
   const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
-  const envelope = status.envelope
+  // DF173 G3: not homed: the work frame only, no machine top
+  const unhomed = !status.homed
+  const liftToTop = liftSetting && !unhomed
+  const envelope = goToLimits(status)
   const wco = wcoOf(status)
-  const safeZ = goToSafeZ({ wcoZ: wco[2], zeroLevel: status.zeroLevel, clearance, envelope })
+  const safeZ = goToSafeZ({
+    wcoZ: wco[2],
+    zeroLevel: status.zeroLevel,
+    clearance,
+    envelope,
+    unhomed,
+  })
   const top = machineTopZ(envelope)
 
-  const [frame, setFrame] = useState<GoToFrame>(request.frame)
+  const [frame, setFrame] = useState<GoToFrame>(unhomed ? 'work' : request.frame)
   const [mode, setMode] = useState<GoToMode>('absolute')
   /** The texts the fields were last filled with (Escape in an edited field restores them). */
   // DF140: "→0" fills the axis's work zero; the exact point counts until a field is edited (the
@@ -195,7 +210,7 @@ function GoToOpen({
     return { target, texts: textsOf(target, units) }
   })
   const [filled, setFilled] = useState<Texts>(
-    () => zero?.texts ?? textsOf(positionIn(status, request.frame), units),
+    () => zero?.texts ?? textsOf(positionIn(status, unhomed ? 'work' : request.frame), units),
   )
   const [texts, setTexts] = useState<Texts>(filled)
   const [phase, setPhase] = useState<Phase>({ kind: 'editing' })
@@ -242,7 +257,7 @@ function GoToOpen({
   const guard = useMoveGuard(plannedFrom, stepTos)
   const [anyway, setAnyway] = useGoAnyway(JSON.stringify([plannedFrom, ...stepTos]))
 
-  const gate = goToGate(status)
+  const gate = goToGate(status, goToOptions)
   const moving = phase.kind === 'moving'
   const why =
     gate ??
@@ -290,7 +305,7 @@ function GoToOpen({
       mode,
       safeZ,
       liftToTop,
-      envelope: s.envelope,
+      envelope: goToLimits(s),
     })
     if (r.isErr() || r.unwrap().length === 0) return
     const todo = r.unwrap()
@@ -470,7 +485,7 @@ function GoToOpen({
             size="sm"
             options={[
               { value: 'work', label: m.work },
-              { value: 'machine', label: m.machine },
+              { value: 'machine', label: m.machine, disabled: unhomed },
             ]}
             value={frame}
             onValueChange={changeFrame}
@@ -537,22 +552,30 @@ function GoToOpen({
           >
             {m.workZero}
           </Button>
-          <Button
-            size="sm"
-            disabled={moving}
-            onClick={() =>
-              shortcut(frame, (cur) => [cur[0], cur[1], frame === 'work' ? top - wco[2] : top])
-            }
-          >
-            {m.machineTop}
-          </Button>
+          {unhomed ? null : (
+            <Button
+              size="sm"
+              disabled={moving}
+              onClick={() =>
+                shortcut(frame, (cur) => [cur[0], cur[1], frame === 'work' ? top - wco[2] : top])
+              }
+            >
+              {m.machineTop}
+            </Button>
+          )}
         </div>
-        <Checkbox
-          label={m.liftTop}
-          checked={liftToTop}
-          disabled={moving}
-          onCheckedChange={(c) => store.getState().setGoToLiftTop(c === true)}
-        />
+        {unhomed ? (
+          <p className={styles['hint']} data-tone="warning" data-goto-unhomed="">
+            {status.workZeroSet === true ? m.unhomed : m.unhomedStored}
+          </p>
+        ) : (
+          <Checkbox
+            label={m.liftTop}
+            checked={liftToTop}
+            disabled={moving}
+            onCheckedChange={(c) => store.getState().setGoToLiftTop(c === true)}
+          />
+        )}
         <div className={styles['goToSteps']}>
           <p className={styles['sectionLabel']}>
             {m.steps}{' '}

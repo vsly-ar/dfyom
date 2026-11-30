@@ -69,6 +69,8 @@ async function setup(
     region2d?: boolean
     /** DF135 C2's test seam: virtual runs count as real for the already-cut marks. */
     virtualCutMarks?: boolean
+    /** DF174 test seam: the virtual machine's `[OPT:]` build. */
+    virtualBuild?: { letters: string; blocks: number; rx: number }
   } = {},
 ) {
   const s: PlanSetup = await planSetup()
@@ -99,6 +101,7 @@ async function setup(
     }),
     logLevel: 'warn',
     ...(opts.virtualCutMarks === true ? { virtualCutMarks: true } : {}),
+    ...(opts.virtualBuild === undefined ? {} : { virtualBuild: opts.virtualBuild }),
   })
   clients.push(client)
   const d = createDispatcher({
@@ -2097,6 +2100,80 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     expectOk(await t.d.job(again.jobId).unwrap().result)
     expect(t.status()).toMatchObject({ homed: true, state: 'Idle' })
     expect(t.status().alarm).toBeUndefined()
+  })
+
+  // DF173 G3: Go to before homing needs a work zero set in this connection
+  it('DF173 G3: a work zero set before homing is marked until homing or a lost position', async () => {
+    const t = await setup()
+    expectOk(await t.open())
+    expect(t.status()).toMatchObject({ homed: false })
+    expectOk(await t.run('run.machine.unlock', {}, ui))
+    expect(t.status().workZeroSet).toBeUndefined()
+    expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'] }, ui))
+    expect(t.status().workZeroSet).toBe(true)
+    // a hard limit before homing: the position may be off, the mark goes
+    expectOk(await t.client.simulateInput('x', true))
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    expect(t.status().workZeroSet).toBeUndefined()
+    expectOk(await t.client.simulateInput('x', false))
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expectOk(await t.run('run.workZero.set', { axes: ['z'] }, ui))
+    expect(t.status().workZeroSet).toBe(true)
+    // homing ends it (and the position is known again)
+    const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    expect(t.status().workZeroSet).toBeUndefined()
+    expectOk(await t.run('run.workZero.set', { axes: ['z'] }, ui))
+    expect(t.status().workZeroSet).toBeUndefined()
+  })
+
+  // DF173 G6: single-axis homing on a build with H (the developer's VMZHL)
+  it('DF173 G6: $HX, $HY, $HZ one at a time; homed once all three are; refused without H', async () => {
+    const plain = await setup()
+    expectOk(await plain.open())
+    expect(plain.status().singleAxisHoming).toBeUndefined()
+    const { jobId: j0 } = expectOk(await plain.run('run.machine.home', { axis: 'X' }, ui)) as {
+      jobId: string
+    }
+    const refused = expectErrCode(await plain.d.job(j0).unwrap().result, 'run.state')
+    expect(refused.issues[0]?.rule).toBe('singleAxisHoming')
+
+    const t = await setup({ virtualBuild: { letters: 'VMZHL', blocks: 35, rx: 254 } })
+    expectOk(await t.open())
+    // L: boots unlocked, not homed
+    expect(t.status()).toMatchObject({ state: 'Idle', homed: false, singleAxisHoming: true })
+    const home = async (axis: string) => {
+      const { jobId } = expectOk(await t.run('run.machine.home', { axis }, ui)) as {
+        jobId: string
+      }
+      return t.d.job(jobId).unwrap().result
+    }
+    const before = t.status().mpos
+    expectOk(await home('Z'))
+    // forced origin: Z at 0, X and Y where they were
+    expect(t.status().mpos[2]).toBeCloseTo(0, 3)
+    expect(t.status().mpos[0]).toBeCloseTo(before[0], 3)
+    expect(t.status()).toMatchObject({ homed: false, homedAxes: ['Z'] })
+    expectOk(await home('X'))
+    expect(t.status()).toMatchObject({ homed: false, homedAxes: ['X', 'Z'] })
+    expectOk(await home('Y'))
+    expect(t.status()).toMatchObject({ homed: true })
+    expect(t.status().homedAxes).toBeUndefined()
+    // a hard limit: unverified until all three are homed again
+    expectOk(await t.run('run.machine.jog', { by: [-20, 0, 0], feed: 3000 }, ui))
+    expectOk(await t.client.simulateInput('x', true))
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    expectOk(await t.client.simulateInput('x', false))
+    expectOk(await t.run('run.machine.resetUnlock', {}, ui))
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expect(t.status()).toMatchObject({ homed: true, positionUnverified: true })
+    expectOk(await home('X'))
+    expect(t.status()).toMatchObject({ positionUnverified: true, homedAxes: ['X'] })
+    expectOk(await home('Y'))
+    expectOk(await home('Z'))
+    expect(t.status().positionUnverified).toBeUndefined()
+    expect(t.status().homedAxes).toBeUndefined()
   })
 
   // DF173 G4/G8: the developer's machine has switches at both ends of every axis (one pin each)

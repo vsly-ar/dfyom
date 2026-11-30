@@ -147,6 +147,10 @@ export const shellMessages = {
     advancedUser: 'Advanced user',
     advancedUserHint:
       'Skips the confirmations before Home, Start spindle and Move to touch-off spot. The run’s pre-flight, Probe Z’s touch check and the confirmations that guard your data stay.',
+    /** Hardening DF177 (docs/modes/run.md#work-zero-across-sessions-df167). */
+    storedWorkZeroUnhomed: 'Use the controller’s work zero before homing',
+    storedWorkZeroUnhomedHint:
+      'Off by default. Lets Go to use the work zero kept from an earlier session before homing. Before homing, positions count from where the machine was switched on, so that work zero is only right if it was switched on at its home position. Runs still need homing.',
     limitBackOff: 'Back-off distance',
     limitBackOffHint: 'How far “Unlock and back off” jogs off a limit switch.',
     surfaceMapMaxRange: 'Surface map limit',

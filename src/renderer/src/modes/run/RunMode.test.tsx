@@ -367,8 +367,10 @@ describe('Run mode', () => {
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
     t.machine.push({ mpos: [-400, -400, -50] })
-    expect(cell('Machine position X')).toHaveTextContent('—')
-    expect(cell('Work position Z')).toHaveTextContent('—')
+    // DF173 G3: connected and not homed, GRBL's numbers, muted, counted from power-up
+    expect(cell('Machine position X')).toHaveTextContent('-400.000')
+    expect(dro).toHaveAttribute('data-known', 'false')
+    expect(dro).toHaveAccessibleDescription('Not homed: positions count from power-up.')
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Home' }))
     await within(machineGroup()!).findByText('Idle')
     expect(cell('Machine position X')).toHaveTextContent('-1.000')
@@ -584,6 +586,20 @@ describe('Run mode', () => {
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Unlock' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(t.callsOf('run.machine.unlock')).toHaveLength(1)
+  })
+
+  // DF173 G6: a controller built with H homes one axis at a time
+  it('Home X, Y, Z on a controller with single-axis homing', async () => {
+    const t = await renderRun({ settings: () => ({ advancedUser: true }) })
+    await connectAndHome(t)
+    const nav = within(t.nav())
+    expect(nav.queryByRole('group', { name: 'Home one axis' })).toBeNull()
+    t.machine.push({ singleAxisHoming: true, homed: false, homedAxes: ['Z'] })
+    const group = within(nav.getByRole('group', { name: 'Home one axis' }))
+    expect(group.getByText('Homed: Z')).toBeInTheDocument()
+    await t.user.click(group.getByRole('button', { name: 'Home X' }))
+    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ axis: 'X' }))
+    await expectNoAxeViolations()
   })
 
   // DF173 G4: a pressed switch of unknown end: Home waits; an advanced user may "Home anyway"

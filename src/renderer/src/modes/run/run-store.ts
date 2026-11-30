@@ -493,7 +493,7 @@ export interface RunState {
    */
   openRecoveryStart(at: StartAt, programHash: string | undefined): void
   /** `force`: DF173 G4's "Home anyway" with a pressed switch of unknown end (advanced user). */
-  home(force?: boolean): Promise<void>
+  home(opts?: { readonly force?: boolean; readonly axis?: 'X' | 'Y' | 'Z' }): Promise<void>
   unlock(): Promise<void>
   /** DF173 G2: "Reset and unlock" (`run.machine.resetUnlock`). */
   resetUnlock(): Promise<void>
@@ -1130,7 +1130,11 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           ...(startLineOf(at) === undefined ? {} : { gcode: { ...s.gcode, open: true } }),
         }))
       },
-      home: (force) => job('run.machine.home', force === true ? { force: true } : {}),
+      home: (opts = {}) =>
+        job('run.machine.home', {
+          ...(opts.force === true ? { force: true } : {}),
+          ...(opts.axis === undefined ? {} : { axis: opts.axis }),
+        }),
       unlock: async () => void (await call('run.machine.unlock')),
       resetUnlock: async () => void (await call('run.machine.resetUnlock')),
       backOff: (distance) => job('run.machine.backOff', { distance }),

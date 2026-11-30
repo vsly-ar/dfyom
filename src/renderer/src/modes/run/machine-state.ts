@@ -206,19 +206,34 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
  * DF128: whether a DRO value may open the Go to dialog (docs/modes/run-goto.md#checks): the
  * position known, no run job (a tool-change or pause wait has its own jog pad).
  */
-export function goToOpenGate(s: RunStatus): Gate {
+export function goToOpenGate(s: RunStatus, o: GoToOptions = {}): Gate {
   if (!isConnected(s)) return m.why.notConnected
-  if (!s.homed) return m.goTo.unknown
+  if (!s.homed && !unhomedGoTo(s, o)) return m.goTo.unknown
   return activeJob(s) !== undefined ? m.why.running : null
 }
+
+/** DF173 G3: the app setting that widens Go to before homing (`storedWorkZeroUnhomed`). */
+export interface GoToOptions {
+  readonly storedZero?: boolean | undefined
+}
+
+/**
+ * DF173 G3: Go to may move before homing, in the work frame: a work zero was set in this
+ * connection (`RunStatus.workZeroSet`), or the setting allows the controller's stored one
+ * (docs/modes/run.md#work-zero-across-sessions-df167).
+ */
+export const unhomedGoTo = (s: RunStatus, o: GoToOptions = {}): boolean =>
+  isConnected(s) &&
+  !s.homed &&
+  (s.workZeroSet === true || (o.storedZero === true && s.workZero.some((v) => v !== 0)))
 
 /**
  * DF128: why Go cannot start now, or null: the open gate, then the jog gate's reasons (alarm,
  * hold, door, homing …), a jog still running, a spindle reported running.
  */
-export function goToGate(s: RunStatus): Gate {
+export function goToGate(s: RunStatus, o: GoToOptions = {}): Gate {
   return (
-    goToOpenGate(s) ??
+    goToOpenGate(s, o) ??
     runGates(s, { planChosen: false }).jog ??
     (s.state.startsWith('Jog') ? m.goTo.jogging : s.spindle > 0 ? m.goTo.spindleOn : null)
   )

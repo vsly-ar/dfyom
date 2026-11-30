@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import {
   goToLengths,
+  goToLimits,
   goToMoves,
   goToSafeZ,
   goToSeconds,
@@ -198,5 +199,29 @@ describe('goToZeroTarget: the DRO →0 (DF140)', () => {
     expect(plan({ from: [-388, -293, -60], target })).toEqual([
       { to: [-388, -293, -80], axis: 'z' },
     ])
+  })
+})
+
+// DF173 G3: before homing (docs/modes/run.md#work-zero-across-sessions-df167)
+describe('go to before homing (DF173 G3)', () => {
+  const env = {
+    ...envelope,
+    softLimits: true,
+    workArea: { min: [-700, -500, -90], max: [-10, -10, -5] },
+  } as const
+
+  it('limits: homed, the envelope; unhomed, the travel with soft limits only', () => {
+    expect(goToLimits({ homed: true, envelope: env })).toBe(env)
+    expect(goToLimits({ homed: false, envelope: env })).toEqual({ ...envelope, softLimits: true })
+    expect(
+      goToLimits({ homed: false, envelope: { ...envelope, softLimits: false } }),
+    ).toBeUndefined()
+    expect(goToLimits({ homed: false })).toBeUndefined()
+  })
+
+  it('the safe height has no machine top unhomed without soft limits', () => {
+    expect(goToSafeZ({ wcoZ: 20, unhomed: true })).toBe(25)
+    expect(goToSafeZ({ wcoZ: 20 })).toBe(0)
+    expect(goToSafeZ({ wcoZ: 20, unhomed: true, envelope })).toBe(-1)
   })
 })

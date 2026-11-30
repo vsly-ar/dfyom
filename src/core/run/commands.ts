@@ -406,12 +406,22 @@ export const runMachineHome = defineCommand({
       .describe(
         'Home although a limit switch is pressed whose end is not known to be the homing end (the UI offers it to advanced users)',
       ),
+    axis: z
+      .enum(['X', 'Y', 'Z'])
+      .optional()
+      .describe(
+        'Home this axis only ($HX/$HY/$HZ, on a controller built with H); the machine counts as homed once all three are',
+      ),
   }),
   result: z.object({ workZero: Vec3Schema.describe('G54 in machine coordinates (mm)') }),
   async run(_doc, args, ctx) {
     const r = await actStoppable(
       ctx,
-      { kind: 'home', ...(args.force ? { force: true } : {}) },
+      {
+        kind: 'home',
+        ...(args.force ? { force: true } : {}),
+        ...(args.axis === undefined ? {} : { axis: args.axis }),
+      },
       'run.machine.home',
     )
     if (r.isErr()) return r

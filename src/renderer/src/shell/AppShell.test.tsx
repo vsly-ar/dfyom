@@ -221,6 +221,14 @@ describe('AppShell', () => {
     await user.click(advanced)
     expect(bridge.settingsPatches.at(-1)).toEqual({ advancedUser: true })
     expect(advanced).toBeChecked()
+    // DF177: the controller's work zero before homing, off by default, with its warning
+    const stored = within(dialog).getByRole('switch', {
+      name: 'Use the controller’s work zero before homing',
+    })
+    expect(stored).not.toBeChecked()
+    expect(stored).toHaveAccessibleDescription(/only right if it was switched on at its home/)
+    await user.click(stored)
+    expect(bridge.settingsPatches.at(-1)).toEqual({ storedWorkZeroUnhomed: true })
     await expectNoAxeViolations()
   })
 
@@ -242,6 +250,7 @@ describe('AppShell', () => {
         skipHomeConfirm: [],
         autoReconnect: true,
         advancedUser: false,
+        storedWorkZeroUnhomed: false,
         limitBackOff: 3,
         jogFeed: {},
         cuttingJogFeed: {},
