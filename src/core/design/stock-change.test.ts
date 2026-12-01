@@ -51,6 +51,17 @@ describe('design.part.update { stock } (DF95)', () => {
     expect(stockOf(s).size).toEqual([150, 80, 12])
   })
 
+  it('a partial stock keeps the other values of the current one (DF193)', async () => {
+    const s = await designSetup()
+    await s.run('design.part.update', { partId: s.partId, stock: { thickness: '12' } })
+    expect(stockOf(s)).toEqual({ size: [100, 60, 12], material: '6061-T6', linked: undefined })
+    await s.run('design.part.update', {
+      partId: s.partId,
+      stock: { material: { name: 'Walnut', class: 'hardwood' } },
+    })
+    expect(stockOf(s)).toEqual({ size: [100, 60, 12], material: 'Walnut', linked: undefined })
+  })
+
   it('the same library stock again writes nothing (not even a new takenAt)', async () => {
     const s = await designSetup()
     const before = s.d.doc.snapshots[s.part().stock]
