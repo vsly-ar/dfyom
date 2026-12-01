@@ -125,17 +125,32 @@ describe('dfyom CLI', { timeout: 60_000 }, () => {
         }
       ).part.name
     expect(await get()).toBe('Part')
-    // opening is a read: the edit needs no query first; the change is saved
-    await ok(['design.part.update', JSON.stringify({ partId, name: 'Kept' }), '--project', file])
+    // opening is a read: the edit needs no query first; the change is saved, said on stderr
+    // with the way out (DF196), stdout keeps only the result
+    const kept = await cli([
+      'design.part.update',
+      JSON.stringify({ partId, name: 'Kept' }),
+      '--project',
+      file,
+    ])
+    expect(kept.code, kept.stderr).toBe(0)
+    // the file as the project resolved it (a real path: /private/var on macOS)
+    expect(kept.stderr).toMatch(/^saved \/\S*cli\.dfyom \(use --no-save to discard\)\n$/)
+    expect(() => JSON.parse(kept.stdout) as unknown).not.toThrow()
     expect(await get()).toBe('Kept')
-    await ok([
+    const dropped = await cli([
       'design.part.update',
       JSON.stringify({ partId, name: 'Dropped' }),
       '--project',
       file,
       '--no-save',
     ])
+    expect(dropped.code, dropped.stderr).toBe(0)
+    expect(dropped.stderr).toBe('')
     expect(await get()).toBe('Kept')
+    // the default save and --no-save are in the help (DF196)
+    const help = await cli(['batch', '--help'])
+    expect(help.stderr).toContain('--no-save discards the changes')
     // --json prints the ResultWire; a stale --expected-revision is a retryable conflict (3)
     const stale = await cli([
       'design.part.update',
