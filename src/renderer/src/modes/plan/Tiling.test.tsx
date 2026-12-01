@@ -9,7 +9,13 @@ import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Tiling } from './Tiling'
 
 const setup = (extra: object = {}): SetupDTO =>
-  ({ id: 'setup-1', name: 'Top', workOffset: 'G54', operations: [], ...extra }) as SetupDTO
+  ({
+    id: 'setup-1',
+    name: 'Top',
+    workOffset: 'G54',
+    operations: [],
+    ...extra,
+  }) as unknown as SetupDTO
 
 const travel: PlanWarning = {
   code: 'plan.machine',
