@@ -324,11 +324,18 @@ function ownedItems(
 const BAND_STEP_MM = 0.5
 /** The band reaches at least this far past the wall's widest place into the opening (mm). */
 const BAND_MARGIN_MM = 1
+/**
+ * DF199: the band is at least this wide (mm), the outer step's margin: the end mill that clears
+ * the outer step (a 1/4″ or 6 mm one) fits it, overhanging into the opening (layer-joints.md
+ * § Rings).
+ */
+const BAND_MIN_WIDTH_MM = STEP_MARGIN_MM
 
 /**
  * DF187 (layer-joints.md § Rings): the width of the inner step's band when through openings
  * (through inside profiles cut from the outline's face) take away everything inside the ridge
- * beyond it, so the step need not pocket the inside the opening cuts out anyway. Undefined
+ * beyond it, so the step need not pocket the inside the opening cuts out anyway; at least
+ * `BAND_MIN_WIDTH_MM` (DF199: the overhang lies in the opening). Undefined
  * (the whole inside, as before) without the 2D port, for a groove, without such an opening, or
  * when material is left inside past the band (a tray's cavity: its pocket starts on the step's
  * floor).
@@ -387,7 +394,13 @@ function innerBand(j: Joint, wall: Wall, ctx: ExpansionContext): number | undefi
   if (core.isErr() || regionArea(core.unwrap()) < AREA_EPS) return undefined
   const rest = port.difference(core.unwrap(), cut)
   if (rest.isErr() || regionArea(rest.unwrap()) > AREA_EPS) return undefined
-  return band
+  if (band >= BAND_MIN_WIDTH_MM) return band
+  // DF199: widened into the opening, so a usual end mill fits it. Everything past `band` is
+  // opening (checked above), so the overhang never reaches material that stays; when it leaves
+  // no core at least 2 × the margin wide, the band reaches across the opening: the whole inside
+  const narrow = port.offset(outline.unwrap(), inner + BAND_MIN_WIDTH_MM + BAND_MARGIN_MM)
+  if (narrow.isErr() || regionArea(narrow.unwrap()) < AREA_EPS) return undefined
+  return BAND_MIN_WIDTH_MM
 }
 
 /** Areas below this (mm²) count as empty (boolean slivers). */

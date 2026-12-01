@@ -56,14 +56,23 @@ async function tray(): Promise<DesignSetup> {
 
 /**
  * A ring (DF187, IM10's layers 2 and 3): the tray's outline with a through opening 6 mm in
- * (profile2 on shape2) instead of the cavity pocket; the opening after the joint with `late`.
+ * (profile2 on shape2) instead of the cavity pocket; the joint before the opening when given.
+ * `width`: the obround's (44); `facing`: the facing's depth (1).
  */
-async function ring(joint?: object): Promise<DesignSetup> {
+async function ring(joint?: object, opts: { width?: string; facing?: string } = {}) {
   const s = await designSetup({ services: { region2d } })
-  await s.run('design.facing.add', { partId: s.partId, depth: '1' })
+  await s.run('design.facing.add', { partId: s.partId, depth: opts.facing ?? '1' })
   await s.run('design.shape.add', {
     partId: s.partId,
-    items: [{ kind: 'obround', op: 'add', center: ['0', '0'], length: '80', width: '44' }],
+    items: [
+      {
+        kind: 'obround',
+        op: 'add',
+        center: ['0', '0'],
+        length: '80',
+        width: opts.width ?? '44',
+      },
+    ],
   })
   await s.run('design.shape.add', {
     partId: s.partId,
@@ -185,7 +194,8 @@ describe('layer joint (DF185)', () => {
   })
 
   // DF187: the inside of a ring is cut through, so the inner step pockets only a band of the
-  // wall top (to 1 mm past the wall's widest place, in 0.5 mm steps), not the whole inside
+  // wall top (to 1 mm past the wall's widest place, in 0.5 mm steps), not the whole inside;
+  // DF199: at least 8 mm wide, overhanging into the opening
   const innerItems = (s: DesignSetup) =>
     (s.part().shapes ?? [])
       .find((x) => x.id === 'joint1_innerStep')!
@@ -197,8 +207,9 @@ describe('layer joint (DF185)', () => {
   it('a ring: the inner step is a band along the wall, its bevel on the outer loop (DF187)', async () => {
     const s = await ring()
     await set(s, { side: 'ridge' })
-    // the wall is 6: the band from 5 (flat + width) to 7, 1 mm into the opening
-    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 7 mm'])
+    // the wall is 6: the band from 5 (flat + width) to 7 (1 mm into the opening), widened to
+    // 8 mm (DF199): 5 to 13, 7 mm into the opening
+    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 13 mm'])
     expect(s.op('joint1_innerBevel')).toMatchObject({ edgeOf: 'joint1_innerStep', loops: [0] })
     // the part is what the whole-inside step made: the opening takes the rest
     const whole = await ring()
@@ -225,21 +236,96 @@ describe('layer joint (DF185)', () => {
     await chamfer({ edgeOf: 'pocket1', loops: [1] })
     await chamfer({ edgeOf: 'pocket2' })
     // the same ring; only the opening's slug (inside the 6 mm tool's kerf: a 56 × 20 obround,
-    // a loose piece the evaluation counts) keeps the 2 mm the whole-inside step took off its top
+    // a loose piece the evaluation counts) keeps the 2 mm the whole-inside step took off its
+    // top, but for its outer 1 mm the band takes (13 in: a 54 × 18 obround keeps it)
     const a = evaluate(s)
     const b = evaluate(whole)
-    const slug = 36 * 20 + Math.PI * 10 ** 2
-    expect(a.volume - b.volume).toBeCloseTo(2 * slug, -1)
+    const slugTop = 36 * 18 + Math.PI * 9 ** 2
+    expect(a.volume - b.volume).toBeCloseTo(2 * slugTop, -1)
     expect(a.pieces).toBe(b.pieces)
     expect(a.surfaces).toEqual(expect.arrayContaining(['joint1_innerBevel.bevel']))
   })
 
   it('a ring follows its opening: added after the joint, then removed (DF187)', async () => {
     const s = await ring({ side: 'ridge' })
-    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 7 mm'])
+    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 13 mm'])
     await s.run('design.operation.remove', { partId: s.partId, operationId: 'profile2' })
     expect(innerItems(s)).toEqual(['add inward 5 mm '.trimEnd()])
     expect((s.op('joint1_innerBevel') as { loops?: unknown }).loops).toBeUndefined()
+  })
+
+  // DF199 (Mirror S04 layer 2): the step 13 mm below the stock top (a facing 11 deep); the
+  // library's only end mill reaching it is a long 1/4″ one, beside a short 8 mm one
+  it('a deep ring step gets the long 1/4″ end mill: the band fits it, no tool findings (DF199)', async () => {
+    const s = await ring(undefined, { facing: '11' })
+    const tool = (name: string, diameter: string, fluteLength: string, stickout: string) =>
+      s.run('library.tool.add', {
+        values: {
+          name,
+          type: 'flatEndMill',
+          diameter,
+          fluteLength,
+          overallLength: '75',
+          fluteCount: '1',
+          stickout,
+        },
+      }) as Promise<{ id: string }>
+    const long = await tool('1/4 long', '6.35', '25', '40')
+    await tool('8 short', '8', '8', '10')
+    await set(s, { side: 'ridge' })
+    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 13 mm'])
+    await s.run('project.apply', {})
+    const t = s.op('joint1_innerStep').tool
+    expect(t?.kind).toBe('specific')
+    const snap = t?.kind === 'specific' ? s.d.doc.snapshots[t.snapshotId] : undefined
+    expect(snap).toMatchObject({ libraryItemId: long.id })
+    const step = codes(s).filter((w) => w.operation === 'joint1_innerStep')
+    expect(step.map((w) => w.code)).toEqual([])
+  })
+
+  it('the widened band stays in the opening: the finished ring is the 2 mm band one (DF199)', async () => {
+    const s = await ring({ side: 'ridge' })
+    // the DF187 band (5 to 7) by hand, in place of the joint's inner step
+    const narrow = await ring()
+    const shape = (items: object[]) =>
+      narrow.run('design.shape.add', { partId: narrow.partId, items })
+    const off = (op: string, direction: string, distance: string) => ({
+      kind: 'offset',
+      op,
+      shapeId: 'shape1',
+      distance,
+      direction,
+    })
+    await shape([off('add', 'outward', '8'), off('subtract', 'inward', '1')])
+    await shape([off('add', 'inward', '5'), off('subtract', 'inward', '7')])
+    for (const shapeId of ['shape3', 'shape4'])
+      await narrow.run('design.pocket.add', {
+        partId: narrow.partId,
+        on: 'facing1.floor',
+        depth: '2',
+        shape: { kind: 'named', shapeId, center: ['50', '30'] },
+      })
+    const chamfer = (args: object) =>
+      narrow.run('design.chamfer.add', { partId: narrow.partId, width: '2', angle: '90', ...args })
+    await chamfer({ edgeOf: 'pocket1', loops: [1] })
+    await chamfer({ edgeOf: 'pocket2', loops: [0] })
+    // only the slug differs: the wider band takes 2 mm off its outer 1 mm (from 12 to 13 in)
+    const a = evaluate(s)
+    const b = evaluate(narrow)
+    const rim = 36 * 20 + Math.PI * 10 ** 2 - (36 * 18 + Math.PI * 9 ** 2)
+    expect(b.volume - a.volume).toBeCloseTo(2 * rim, 0)
+    expect(a.pieces).toBe(b.pieces)
+  })
+
+  it('a narrow opening: the widened band would cross it, so the step takes the whole inside (DF199)', async () => {
+    // a 26 wide obround: the opening is 14 wide, the inside of the ridge 16; an 8 mm band from
+    // each side leaves no core
+    const s = await ring({ side: 'ridge' }, { width: '26' })
+    expect(innerItems(s)).toEqual(['add inward 5 mm'])
+    expect((s.op('joint1_innerBevel') as { loops?: unknown }).loops).toBeUndefined()
+    // 30 wide: a 4 mm core is left, the band is 8 mm
+    const wide = await ring({ side: 'ridge' }, { width: '30' })
+    expect(innerItems(wide)).toEqual(['add inward 5 mm', 'subtract inward 13 mm'])
   })
 
   it('a tray keeps the whole inside: a small through hole leaves the cavity floor (DF187)', async () => {
