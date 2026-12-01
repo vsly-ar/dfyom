@@ -8,7 +8,7 @@
  */
 import { localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
-import { line, regionArea, type Region } from '../geometry/2d/model'
+import { line, regionArea, signedArea, type Region } from '../geometry/2d/model'
 import { cutOffPieces, type CutOffPiece } from '../geometry/cut-off'
 import { keptSide } from './workholding/held'
 import {
@@ -25,6 +25,7 @@ import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { toGeometryInput } from '../design/geometry-input'
 import { DIRECTION_LABEL } from '../geometry/face'
 import { setupWcs, toWcs, fromWcs } from '../toolpath/wcs'
+import { clipRange } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import { planOperationLabel } from './labels'
@@ -34,6 +35,8 @@ import { setupDirection, setupRotation } from './setups'
 import { toolRuns } from './tool-runs'
 import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
+import { tileClipOf } from './tiling'
+import type { TileDTO } from './tiling.dto'
 
 /** Touch-off clearance past the tool or plate (mm). */
 export const SPOT_MARGIN = 1
@@ -169,11 +172,15 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
   const out: ToolRunZRef[] = []
   for (const setup of plan.setups) {
     const direction = setupDirection(setup)
-    const wcs = setupWcs(direction, setupRotation(setup), stock, setupZero(plan, setup, port))
+    const zero = setupZero(plan, setup, port)
+    const wcs = setupWcs(direction, setupRotation(setup), stock, zero)
     const frame: SpotFrame =
       wcs === undefined
         ? { toWcs: (p) => p, fromWcs: (p) => p }
         : { toWcs: (p) => toWcs(p, wcs), fromWcs: (p) => fromWcs(p, wcs) }
+    // IM10: a tile touches off where it cuts: in the range it owns, inside its reach
+    // (docs/modes/z-reference.md#default-rule, docs/modes/tiling.md#ownership-and-clipping)
+    const band = setup.tile === undefined ? undefined : tileBand(setup.tile, zero, frame)
     const numbers = new Map<string, number>()
     const runs = toolRuns(setup.operations, isCut)
     const starts = new Map(runs.map((r, i) => [r.start, i]))
@@ -204,7 +211,7 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
             plate,
             grid,
             frame,
-            surfaces: patches.of(direction),
+            surfaces: inBand(port, patches.of(direction), band),
             cutBy,
             index,
             byId,
@@ -287,6 +294,43 @@ interface CutOffSoFar {
   readonly line: string
   readonly op: PlanOperationDTO
   readonly pieces: readonly CutOffPiece[]
+}
+
+/** A tile's owned range within its reach (`clipRange` of a point clip) as a face-frame band. */
+function tileBand(tile: TileDTO, zero: Vec2, frame: SpotFrame): Region {
+  const clip = tileClipOf(tile, zero)
+  const [lo, hi] = clipRange(clip, 'point')
+  const far = 1e5
+  const wcs: Vec2[] =
+    clip.axis === 0
+      ? [
+          [lo, -far],
+          [hi, -far],
+          [hi, far],
+          [lo, far],
+        ]
+      : [
+          [-far, lo],
+          [far, lo],
+          [far, hi],
+          [-far, hi],
+        ]
+  const poly = wcs.map((p) => frame.fromWcs(p))
+  const ccw = signedArea({ elements: poly.map((p, i) => line(p, poly[(i + 1) % 4]!)) }) > 0
+  return polygonRegion(ccw ? poly : poly.reverse())
+}
+
+/** The surfaces' flat patches cut to a tile's band (unchanged without one). */
+function inBand(
+  port: Region2dPort,
+  surfaces: readonly FlatSurface[],
+  band: Region | undefined,
+): readonly FlatSurface[] {
+  if (band === undefined) return surfaces
+  return surfaces.map((s) => ({
+    ...s,
+    patch: port.intersect(s.patch, band).mapOr<Region>({ pieces: [] }, (r) => r),
+  }))
 }
 
 /** A counter-clockwise polygon as a one-piece region. */

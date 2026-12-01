@@ -107,3 +107,42 @@ describe('tiling exit X3: the Mirror-shaped tray on 300 × 200 mm of travel', ()
     }
   })
 })
+
+describe('tiling: a tool change touches off inside the tile (IM10)', () => {
+  it("after a top facing, each tile's V-bit touch-off spot lies within the tile's reach", async () => {
+    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    // the facing first: every later tool of the top touches off on what is left of its floor;
+    // the tray sits 30 mm towards the board's start, so its widest waste is at the far end, which
+    // tile 1 does not reach
+    const partId = s.partId
+    await s.run('design.facing.add', { partId, depth: '0.5' })
+    const at = ['170', '144']
+    await s.run('design.pocket.add', {
+      partId,
+      shape: { kind: 'rectangle', center: at, length: '270', width: '179', cornerRadius: '70' },
+      depth: '12',
+    })
+    await s.run('design.profile.add', {
+      partId,
+      shape: { kind: 'rectangle', center: at, length: '310', width: '219', cornerRadius: '90' },
+      slotWidth: '6',
+    })
+    await addVBit(s)
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: await addMachine(s, MIRROR_TRAVEL) })
+    for (const setup of s.plan(planId).setups)
+      await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
+    for (const face of s.plan(planId).setups)
+      await s.run('plan.setup.update', { planId, setupId: face.id, tiling: {} })
+    const setups = s.plan(planId).setups
+    expect(setups.map((x) => x.name)).toEqual(['Top', 'Top, tile 2'])
+    await setCutting(s, [planId])
+    const { programs } = await sweepSetups(s, planId, setups, [288, 400], 2)
+    // tile 1's V-bit (the marks) touches off after a modal "X… Y…" move
+    expect(programs[0]).toMatch(/^M5\nX-?[\d.]+ Y-?[\d.]+\n/m)
+    for (const text of programs) {
+      expect(programSpan(text, 'X')).toBeLessThanOrEqual(300)
+      expect(programSpan(text, 'Y')).toBeLessThanOrEqual(200)
+    }
+  })
+})
