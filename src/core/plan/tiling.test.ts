@@ -4,13 +4,22 @@ import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { deg, len, libraryInput, machineValues, num } from '../library/library.fixture'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import type { PlanDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
-import { syncTiles, tileBoundary, tileClipOf, tileLayout, tileWindow } from './tiling'
+import { loadPlanDTO } from './plan'
+import {
+  syncTiles,
+  tileBoundary,
+  tileClipOf,
+  tileLayout,
+  tilingFindings,
+  tileWindow,
+} from './tiling'
 import type { TileDTO } from './tiling.dto'
 
 describe('tile layout', () => {
@@ -244,5 +253,71 @@ describe('syncTiles', () => {
     const r = syncTiles(p, undefined, next)
     expect(r.setups[0]!.tile).toBeUndefined()
     expect(r.setups[0]!.operations[0]!.tileOf).toBeUndefined()
+  })
+})
+
+describe('tiling findings', () => {
+  const region2d = nodeRegion2d()
+  const tiling = (w: PlanWarning[]) => w.filter((x) => x.code === 'plan.tiling')
+
+  async function machine70(s: PlanSetup): Promise<string> {
+    const values = libraryInput({
+      ...machineValues(),
+      travel: { x: len('70'), y: len('800'), z: len('100') },
+    })
+    const { kind: _k, ...m } = values as { kind?: string }
+    return ((await s.run('library.machine.add', { values: m })) as { id: string }).id
+  }
+
+  it('unreached (info: waste), tabOnBoundary, travelChanged', async () => {
+    const s = await planSetup({ services: { region2d } })
+    const planId = await s.create({ machineLibraryItemId: await machine70(s) })
+    const leader = s.plan(planId).setups[0]!
+    // margin 0: window 70, overlap 30: step 40, boundary at 3 + 40 + 15 = 58 (tabs at X 50,
+    // front and back: 4 mm off, under lead 6 + tool radius 3)
+    await s.run('plan.setup.update', {
+      planId,
+      setupId: leader.id,
+      tiling: { overlap: '30', margin: '0' },
+    })
+    const found = tiling(warnings(s, planId))
+    expect(found.map((w) => [w.rule, w.severity])).toEqual([
+      ['unreached', 'info'],
+      ['tabOnBoundary', 'warning'],
+      ['tabOnBoundary', 'warning'],
+    ])
+    expect(found[1]!.message).toContain('has a tab 4 mm from the boundary of tile 1 and tile 2')
+    expect(found[0]!.message).toBe(
+      "Top: nothing is cut along X below 3 mm: waste beyond the tiles' reach",
+    )
+    expect(found[1]!.params).toMatchObject({ setupId: leader.id, boundary: 0 })
+    // the plan's travel shorter than the tiles' reach; the part past it
+    const dto = s.plan(planId)
+    const shrunk = {
+      ...dto,
+      setups: dto.setups.map((x) => ({ ...x, tile: { ...x.tile!, window: 80, start: 20 } })),
+    }
+    const loaded = expectOk(loadPlanDTO(shrunk, 'mm', 'test'))
+    const group = tilingFindings(loaded).filter((w) => w.params['setupId'] === leader.id)
+    expect(group.map((w) => [w.rule, w.severity])).toEqual([
+      ['unreached', 'warning'],
+      ['travelChanged', 'warning'],
+    ])
+  })
+
+  it('markOnPart: a tile mark on the part the next tile does not clear', async () => {
+    // no outline: the stock is the part, so the marks cannot go into the waste
+    const s = await planSetup({ part: false, services: { region2d } })
+    await s.run('design.facing.add', { partId: s.partId, depth: '1' })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: await machine70(s) })
+    const setupId = s.plan(planId).setups[0]!.id
+    await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: '20' } })
+    const marks = s
+      .plan(planId)
+      .setups[0]!.operations.filter((o) => o.aid?.name.startsWith('Tile mark'))
+    const found = warnings(s, planId).filter((x) => x.code === 'plan.tiling' || x.rule === 'inPart')
+    expect(found.map((w) => w.rule)).toEqual(['markOnPart', 'markOnPart'])
+    expect(found.map((w) => w.planOperationId)).toEqual(marks.map((m) => m.id))
   })
 })

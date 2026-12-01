@@ -33,7 +33,7 @@ import {
 } from './feeds'
 import { orderFindings } from './order'
 import { setupFindings, setupStockSize } from './setups'
-import { tileReach, tilingFindings } from './tiling'
+import { isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
 import { planFaceWaste, planThroughDepths } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
@@ -184,7 +184,9 @@ export function evaluateOperation(
   ) => findings.push({ ...f, code, severity, planOperationId: op.id })
   if (setup !== undefined)
     for (const f of aidPlacementFindings(plan, setup, op, port))
-      findings.push({ ...f, planOperationId: op.id })
+      // a tile's overlap aid on the part is tiling's `markOnPart` (or on an island, TG #246)
+      if (f.rule !== 'inPart' || setup.tile === undefined || !isTileAid(op))
+        findings.push({ ...f, planOperationId: op.id })
   if (tool.isNone()) {
     push({ field: 'tool', rule: 'noTool', message: 'no tool assigned', params: {} })
     return {
@@ -483,9 +485,11 @@ export function planFindings(
 ): PlanWarning[] {
   const out: PlanWarning[] = []
   const tools = new Map<string, ZHeadroomTool>()
+  const radius = new Map<string, number>()
   for (const op of plan.operations) {
     const e = evaluateOperation(plan, op, undefined, data, port)
     out.push(...e.findings)
+    e.tool.map((t) => radius.set(op.id, t.diameter.canonical / 2))
     if (e.tool.isSome() && e.stickout.isSome())
       tools.set(op.id, {
         planOperationId: op.id,
@@ -504,7 +508,7 @@ export function planFindings(
     ),
   )
   out.push(...setupFindings(plan.setups, plan.part))
-  out.push(...tilingFindings(plan))
+  out.push(...tilingFindings(plan, { port, toolRadius: (id) => radius.get(id) }))
   // DF135 C1: docs/modes/cut-state.md#setups-and-work-zero
   out.push(...cutFindings(plan))
   const stock = plan.dto.snapshots.find((x) => x.id === plan.dto.design.part.stock)

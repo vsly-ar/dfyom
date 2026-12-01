@@ -466,6 +466,31 @@ export function partOutline(
   return out.length === 0 ? undefined : out
 }
 
+/** The part's operations (memoized geometry input); `undefined` when it does not map. */
+export const partGeometry = (
+  plan: LoadedPlan,
+  port?: Region2dPort,
+): PartGeometryInput | undefined => geometry(plan, port)
+
+/**
+ * A face-frame point of an operation on the setup's own face in the setup frame; `undefined` when
+ * the operation is on another face (tiling: tab positions, docs/modes/tiling.md#profiles-holes-and-tabs).
+ */
+export function faceToSetup(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  direction: string | undefined,
+): ((p: Vec2) => Vec2) | undefined {
+  if ((direction ?? '+z') !== setupDirection(setup)) return undefined
+  const stock = stockSizeOf(plan)
+  const frame = cornerFrame(setup, stock)
+  const face = faceFrame(setupDirection(setup), stock)
+  return (p) => {
+    const s = unapplyPlacement(frame, applyPlacement(face, [p[0], p[1], 0]))
+    return [s[0], s[1]]
+  }
+}
+
 function inPolygon(p: Vec2, poly: readonly Vec2[]): boolean {
   let inside = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
