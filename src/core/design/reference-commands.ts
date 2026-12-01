@@ -1280,7 +1280,7 @@ const RecognisedSchema = z.object({
   note: z.string().optional(),
 })
 const FindingSchema = z.object({
-  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'unrecognised']),
+  kind: z.enum(['nonVerticalWall', 'undercut', 'roundOver', 'notch', 'unrecognised']),
   face: z.string(),
   depth: z.number().optional(),
   bounds: z.tuple([P2, P2]),

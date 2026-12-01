@@ -1,6 +1,7 @@
 /**
  * Orientation of an imported STEP body (v0.6 IM7): as in the file, "lay flat" (the largest flat
- * B-rep face down unless another leaves clearly more walls vertical) or one of the six axis
+ * B-rep face down unless another leaves clearly more walls vertical; a face parallel to the
+ * file's XY plane keeps the file's Z up) or one of the six axis
  * directions up, then a Z turn in 90° steps. Pure: the
  * result is the reference's `rotation` (deg; x, then y, then z about the part axes, as
  * `rotationMatrix`). Doc: docs/modes/import.md#bodies-parts-and-orientation
@@ -252,7 +253,10 @@ export function orient(
   if (orientation === 'layFlat') {
     const flat = layFlatFace(body.positions, body.indices, body.faces)
     if (flat === undefined) noFlatFace = true
-    else down = flat.normal
+    // a face parallel to the file's XY plane keeps the file's own up (the designer's top stays
+    // on top: a tray whose cavity floor outweighs its bottom is not turned over); only a face
+    // across it turns the body
+    else if (Math.abs(flat.normal[2]) < 1 - NORMAL_TOLERANCE) down = flat.normal
   } else if (orientation !== 'file') {
     const up = UP[orientation]
     down = [-up[0], -up[1], -up[2]]

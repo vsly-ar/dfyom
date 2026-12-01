@@ -64,6 +64,40 @@ pts = [V(-50, 0, 0), V(50, 0, 0), V(50 - cut, t, 0), V(-50, t, 0), V(-50, 0, 0)]
 bevel = Part.Face(Part.makePolygon(pts)).extrude(V(0, 0, 40))
 save(bevel, "bevel.step")
 
+
+
+# notch: the ring with a finger notch at its front (y = -30), as the example's layer 3: a tapered
+# ball end mill (60 deg included, tip R1) moved along x from -10 to +10 on the outer wall's line,
+# its tip 3 mm below the top; the swept volume is the tool at both ends plus its side silhouette
+# (the ball's lower arc and the cone's two lines) extruded along x
+def tapered_ball_groove(x0, x1, y, tip_z, tip_r, half_angle_deg, top):
+    a = math.radians(half_angle_deg)
+    zb = tip_z + tip_r
+    r1 = tip_r * math.cos(a)  # cone radius where it meets the ball
+    z1 = zb - tip_r * math.sin(a)
+    h = top - z1
+    r2 = r1 + h * math.tan(a)
+    tools = [
+        Part.makeCone(r1, r2, h, V(x, y, z1)).fuse(Part.makeSphere(tip_r, V(x, y, zb)))
+        for x in (x0, x1)
+    ]
+    pr = V(x0, y + r1, z1)
+    pl = V(x0, y - r1, z1)
+    wire = Part.Wire(
+        [
+            Part.LineSegment(pr, V(x0, y + r2, top)).toShape(),
+            Part.LineSegment(V(x0, y + r2, top), V(x0, y - r2, top)).toShape(),
+            Part.LineSegment(V(x0, y - r2, top), pl).toShape(),
+            Part.Arc(pl, V(x0, y, tip_z), pr).toShape(),
+        ]
+    )
+    side = Part.Face(wire).extrude(V(x1 - x0, 0, 0))
+    return tools[0].fuse(tools[1]).fuse(side)
+
+
+notch = ring.cut(tapered_ball_groove(-10, 10, -30, 12, 1, 30, 16)).removeSplitter()
+save(notch, "notch.step")
+
 # two bodies in one file: a box 40 x 30 x 10 left of the origin and a cylinder D20 x 10 right of it
 box = Part.makeBox(40, 30, 10, V(-50, -15, 0))
 cyl = cylinder(20, 10, 30, 0)
