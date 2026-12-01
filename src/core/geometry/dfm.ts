@@ -901,7 +901,12 @@ function chamfer(
   const tan = Math.tan(((op.angle / 2) * Math.PI) / 180)
   // the widest chamfer that stays above each limit (D45: sized by width); the smallest wins
   const limits: { width: number; edgeDepth: number; edgeOf: string; floor: boolean }[] = []
-  if (edgeDepth !== undefined && depth >= edgeDepth - EPSILON)
+  // DF183: a general edge's bevel may end on the edge's floor (its solid stops there, the tip
+  // only touches it); a circular cone runs on into the hole, so it must stay above the floor
+  if (
+    edgeDepth !== undefined &&
+    (loop ? depth > edgeDepth + EPSILON : depth >= edgeDepth - EPSILON)
+  )
     limits.push({ width: edgeDepth * tan, edgeDepth, edgeOf: op.edgeOf, floor: false })
   // B4: a through edge can still end in a thin floor left by a cut from the opposite face
   // (circular edges; a general edge's floors below are not checked yet, edge-chamfers.md E1)
