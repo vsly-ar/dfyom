@@ -87,6 +87,56 @@ describe('fitClosedPolyline', () => {
     expect(f.elements.length).toBeLessThanOrEqual(12)
   })
 
+  it.each([
+    [5, 32],
+    [3, 24],
+    [5, 64],
+  ])(
+    'a finely faceted fillet R %i (%i chords) after a straight side reads its radius, not half (IM8-1)',
+    (r, chords) => {
+      // the tray fixture's pocket corners: one chord per side, the fillet's first facets within
+      // the tolerance of the side's line, which the greedy fit used to run on into
+      const f = fitClosedPolyline(roundedRect(50, 30, r, chords), opts)
+      for (const x of arcs(f.elements).map(arcRadius)) expect(Math.abs(x - r)).toBeLessThan(TOL)
+      const c = insideCorners([{ elements: f.elements }], 1)
+      expect(Math.min(...c.map((x) => x.radius))).toBeCloseTo(r, 2)
+      expect(f.maxDeviation).toBeLessThanOrEqual(TOL)
+    },
+  )
+
+  it.each([24, 48])(
+    'a fillet R 5 (%i chords) after a large arc reads its radius (IM8-1, the arc variant)',
+    (chords) => {
+      // the example's 6 mm recess: a pocket whose top side is a shallow arc R 100 (centre
+      // (0, −60)) meeting the vertical sides through R 5 fillets internally tangent to it
+      const R = 100
+      const r = 5
+      const cy = -60 + Math.sqrt((R - r) ** 2 - (40 - r) ** 2)
+      const tip = Math.atan2(cy + 60, 40 - r) // direction of the tangent point from both centres
+      const pts: Vec2[] = [
+        [-40, 0],
+        [40, 0],
+      ]
+      for (let k = 0; k <= chords; k++) {
+        const a = (tip * k) / chords
+        pts.push([40 - r + r * Math.cos(a), cy + r * Math.sin(a)])
+      }
+      const big = 120
+      for (let k = 1; k < big; k++) {
+        const a = tip + ((Math.PI - 2 * tip) * k) / big
+        pts.push([R * Math.cos(a), -60 + R * Math.sin(a)])
+      }
+      for (let k = 0; k <= chords; k++) {
+        const a = Math.PI - tip + (tip * k) / chords
+        pts.push([-40 + r + r * Math.cos(a), cy + r * Math.sin(a)])
+      }
+      const f = fitClosedPolyline(pts, opts)
+      expect(f.maxDeviation).toBeLessThanOrEqual(TOL)
+      const c = insideCorners([{ elements: f.elements }], 1).filter((x) => x.radius > 0)
+      expect(Math.min(...c.map((x) => x.radius))).toBeGreaterThan(r - 0.05)
+    },
+  )
+
   it('a sharp rectangle keeps four corners and no micro-arc', () => {
     const f = fitClosedPolyline(
       densify(

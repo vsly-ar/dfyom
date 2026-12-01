@@ -10,7 +10,7 @@ interface NodeProcess {
 }
 const proc = () => (globalThis as unknown as { process: NodeProcess }).process
 
-export const STEP_FIXTURES = ['tray', 'ring', 'bevel', 'two-bodies'] as const
+export const STEP_FIXTURES = ['tray', 'ring', 'bevel', 'two-bodies', 'notch'] as const
 export type StepFixture = (typeof STEP_FIXTURES)[number]
 
 /** Where a fixture is served in `memoryFiles` (and its file name for imports). */

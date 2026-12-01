@@ -5,11 +5,15 @@
  * column, and a column becomes the outline, an opening, a pocket from either face or a step;
  * round columns the holes finder explains are its hole suggestions. Walls are checked near each
  * band's ends: a 45° slope at the face is an edge chamfer suggestion, anything else (a round-over,
- * a bevel through the thickness) a finding. Enclosed voids and floors nobody sees are undercuts.
+ * a bevel through the thickness) a finding; a local dent at a band's end that the rest of the loop
+ * does not share (a finger notch swept with a tapered ball) is a `notch` finding with its place and
+ * size. Enclosed voids and floors nobody sees are undercuts.
  * The finders run through `RecognitionIO`, so this file has no worker or document access.
  * Doc: docs/modes/import.md#recognition-from-a-model-to-operations
  */
 import { Err, Ok, type AsyncAppResult } from '../../shared/result'
+import { closestOnChains, elementPointAt } from '../geometry/2d/measure'
+import { elementLength } from '../geometry/2d/model'
 import type { MeshLevel } from './mesh-levels'
 import type { FittedLoop } from './reference-section'
 
@@ -90,7 +94,7 @@ export interface RecognisedOperation {
   readonly note?: string
 }
 
-export type FindingKind = 'nonVerticalWall' | 'undercut' | 'roundOver' | 'unrecognised'
+export type FindingKind = 'nonVerticalWall' | 'undercut' | 'roundOver' | 'notch' | 'unrecognised'
 
 export interface Finding {
   readonly kind: FindingKind
@@ -199,6 +203,81 @@ function breakpoints(input: RecognitionInput, merge: number): number[] {
 }
 
 const WALL_OFFSET = 0.02
+/** Offsets from a band's end (mm) where walls are searched for notches (up to half the band). */
+const NOTCH_LADDER = [WALL_OFFSET, 0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32]
+/** A wall point is in a dent when farther from the mid loop than both of these (mm, × the median). */
+const DENT_MIN = 0.25
+const DENT_RATIO = 1.5
+/** A dent shorter than this along the loop (mm) is a corner of a uniform inset, not a notch. */
+const DENT_MIN_LENGTH = 1
+/** Sample spacing along a loop (mm), and the most samples per loop. */
+const DENT_STEP = 0.25
+const DENT_MAX_SAMPLES = 4000
+
+interface Dent {
+  bounds: Bounds
+  /** Largest distance into the wall beyond the loop's uniform inset (mm). */
+  width: number
+}
+
+/**
+ * Stretches of `edge` (a loop near a band's end) farther from `mid` than the rest of the loop: the
+ * median distance is the uniform inset (a round-over, a chamfer: zero for a vertical wall), a
+ * point is in a dent beyond `DENT_RATIO` × it and `DENT_MIN` more; runs of such points at least
+ * `DENT_MIN_LENGTH` long and at most half the loop are dents.
+ */
+export function dentsOf(edge: FittedLoop, mid: FittedLoop): Dent[] {
+  const els = edge.loop.elements
+  const perimeter = els.reduce((t, e) => t + elementLength(e), 0)
+  if (perimeter === 0) return []
+  const step = Math.max(DENT_STEP, perimeter / DENT_MAX_SAMPLES)
+  const pts: P2[] = []
+  for (const e of els) {
+    const n = Math.max(1, Math.ceil(elementLength(e) / step))
+    for (let k = 0; k < n; k++) pts.push(elementPointAt(e, k / n).point)
+  }
+  const d = pts.map((p) => closestOnChains([mid.loop], p)?.distance ?? 0)
+  const median = [...d].sort((x, y) => x - y)[d.length >> 1]!
+  const limit = Math.max(median + DENT_MIN, DENT_RATIO * median)
+  const inDent = d.map((x) => x > limit)
+  if (inDent.every((x) => x) || !inDent.some((x) => x)) return []
+  // runs of dent points, starting after a point outside any dent so a run never wraps apart
+  const start = inDent.findIndex((x) => !x)
+  const out: Dent[] = []
+  let run: number[] = []
+  const close = () => {
+    const length = run.length * step
+    if (run.length > 0 && length >= DENT_MIN_LENGTH && length <= perimeter / 2) {
+      const us = run.map((i) => pts[i]![0])
+      const vs = run.map((i) => pts[i]![1])
+      out.push({
+        bounds: [
+          [Math.min(...us), Math.min(...vs)],
+          [Math.max(...us), Math.max(...vs)],
+        ],
+        width: Math.max(...run.map((i) => d[i]! - median)),
+      })
+    }
+    run = []
+  }
+  for (let k = 1; k <= pts.length; k++) {
+    const i = (start + k) % pts.length
+    if (inDent[i]) run.push(i)
+    else close()
+  }
+  close()
+  return out
+}
+
+const overlap = (a: Bounds, b: Bounds, grow: number) =>
+  a[0][0] <= b[1][0] + grow &&
+  b[0][0] <= a[1][0] + grow &&
+  a[0][1] <= b[1][1] + grow &&
+  b[0][1] <= a[1][1] + grow
+const union = (a: Bounds, b: Bounds): Bounds => [
+  [Math.min(a[0][0], b[0][0]), Math.min(a[0][1], b[0][1])],
+  [Math.max(a[1][0], b[1][0]), Math.max(a[1][1], b[1][1])],
+]
 
 // ── recognition ───────────────────────────────────────────────────────────────────────────
 
@@ -568,7 +647,10 @@ async function checkWalls(
     return Ok(loops)
   }
   /** The loop at `depth` matching `mid` (same role, nearest centre, overlapping). */
-  const match = async (depth: number, mid: FittedLoop): AsyncAppResult<number[] | undefined> => {
+  const matchLoop = async (
+    depth: number,
+    mid: FittedLoop,
+  ): AsyncAppResult<FittedLoop | undefined> => {
     const s = await at(depth)
     if (s.isErr()) return Err(s.unwrapErr())
     const mb = boundsOf(mid)
@@ -584,7 +666,68 @@ async function checkWalls(
       const d = Math.hypot(lc[0] - c[0], lc[1] - c[1])
       if (d < dist) [best, dist] = [l, d]
     }
-    return Ok(best === undefined ? undefined : growth(boundsOf(best), mb))
+    return Ok(best)
+  }
+  /** `match`'s growth of the loop at `depth` over `mid` per side (undefined: no loop there). */
+  const match = async (depth: number, mid: FittedLoop): AsyncAppResult<number[] | undefined> => {
+    const l = await matchLoop(depth, mid)
+    if (l.isErr()) return Err(l.unwrapErr())
+    const best = l.unwrap()
+    return Ok(best === undefined ? undefined : growth(boundsOf(best), boundsOf(mid)))
+  }
+  /**
+   * Notches at one end of the band: dents (`dentsOf`) on the ladder of offsets up to half the band,
+   * those overlapping across consecutive offsets one notch; a notch seen at the first offset
+   * is open there, its depth refined by bisection between the last offset that shows it and the
+   * next.
+   */
+  const notches = async (
+    band: Band,
+    mid: FittedLoop,
+    end: 'top' | 'bottom',
+  ): AsyncAppResult<{ bounds: Bounds; width: number; depth: number }[]> => {
+    const h = band.b - band.a
+    const sign = end === 'top' ? 1 : -1
+    const edge = end === 'top' ? band.a : band.b
+    const dentsAt = async (off: number): AsyncAppResult<Dent[]> => {
+      const l = await matchLoop(edge + sign * off, mid)
+      if (l.isErr()) return Err(l.unwrapErr())
+      const loop = l.unwrap()
+      return Ok(loop === undefined ? [] : dentsOf(loop, mid))
+    }
+    type Notch = { bounds: Bounds; width: number; last: number; next: number }
+    const found: Notch[] = []
+    const ladder = NOTCH_LADDER.filter((o) => o < h / 2)
+    for (const [k, off] of ladder.entries()) {
+      const ds = await dentsAt(off)
+      if (ds.isErr()) return Err(ds.unwrapErr())
+      const next = ladder[k + 1] ?? h / 2
+      for (const dt of ds.unwrap()) {
+        const n = found.find((x) => x.last === ladder[k - 1] && overlap(x.bounds, dt.bounds, 1))
+        if (n === undefined) {
+          if (k === 0) found.push({ bounds: dt.bounds, width: dt.width, last: off, next })
+        } else {
+          n.bounds = union(n.bounds, dt.bounds)
+          n.width = Math.max(n.width, dt.width)
+          n.last = off
+          n.next = next
+        }
+      }
+    }
+    const out: { bounds: Bounds; width: number; depth: number }[] = []
+    for (const n of found) {
+      let lo = n.last
+      let hi = n.next
+      for (let i = 0; i < 6; i++) {
+        const m = (lo + hi) / 2
+        const ds = await dentsAt(m)
+        if (ds.isErr()) return Err(ds.unwrapErr())
+        if (ds.unwrap().some((dt) => overlap(n.bounds, dt.bounds, 1))) lo = m
+        else hi = m
+      }
+      out.push({ bounds: n.bounds, width: n.width, depth: (lo + hi) / 2 })
+    }
+    return Ok(out)
   }
   const big = (g: readonly number[] | undefined) =>
     g === undefined ? 0 : Math.max(...g.map((x) => Math.abs(x)))
@@ -600,7 +743,6 @@ async function checkWalls(
       if (gBot.isErr()) return gBot
       const top = gTop.unwrap()
       const bot = gBot.unwrap()
-      if (big(top) <= tolB && big(bot) <= tolB) continue
       const b = rb(boundsOf(mid))
       const what =
         mid.role === 'outer'
@@ -613,6 +755,28 @@ async function checkWalls(
         top !== undefined &&
         bot !== undefined &&
         top.some((t, k) => Math.abs(t) > tolB && Math.abs(bot[k]!) > tolB && t * bot[k]! < 0)
+      // notches: local dents at an end (the bounds may not show them: a round-over on the same
+      // side outweighs a notch, and a notch inside a side leaves the bounds as they are)
+      if (!sloped && mid.circle === undefined)
+        for (const end of ['top', 'bottom'] as const) {
+          const ns = await notches(band, mid, end)
+          if (ns.isErr()) return Err(ns.unwrapErr())
+          const edge = end === 'top' ? band.a : band.b
+          for (const n of ns.unwrap()) {
+            const [[u0, v0], [u1, v1]] = n.bounds
+            out.push({
+              kind: 'finding',
+              finding: {
+                kind: 'notch',
+                face: input.face,
+                depth: r3(edge),
+                bounds: rb(n.bounds),
+                note: `${what}, ${end} edge at ${r3(edge)} mm: a notch ${r3(u1 - u0)} × ${r3(v1 - v0)} mm round (${r3((u0 + u1) / 2)}, ${r3((v0 + v1) / 2)}), ${r3(n.width)} mm into the wall, ${r3(n.depth)} mm deep; not 2.5D (a swept tool shape, e.g. a tapered ball end mill): add it as a Line along its centre line with that tool (a drawing's centre-line layer gives the path)`,
+              },
+            })
+          }
+        }
+      if (big(top) <= tolB && big(bot) <= tolB) continue
       if (sloped) {
         // one finding per sloped side (a divider bevelled at both ends gives two)
         for (const [k, t] of top!.entries()) {

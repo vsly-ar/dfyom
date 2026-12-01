@@ -491,7 +491,7 @@ function OperationInspector({
     setSummary(placed.summary)
     return true
   }
-  // the picker's "Import SVG…" (DF49): the first imported shape is used here, in the import's
+  // the picker's "Import drawing…" (DF49): the first imported shape is used here, in the import's
   // gesture (one undo step); a profile cutting Outside or Inside switches to On for an open path
   const svg = useSvgImport(part, {
     onImported: async (shapeIds, gesture) => {

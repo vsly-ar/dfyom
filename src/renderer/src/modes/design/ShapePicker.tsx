@@ -1,6 +1,6 @@
 // The shape picker of a pocket or profile (task U2): one Select with the inline kinds (Rectangle,
 // Circle) and the part's named shapes (mini outline, "Used by n"), plus "New shape…", "Edit shape…"
-// (the picked named shape, DF147 SL1) and "Import SVG…" (DF49: imports and uses the first shape, one undo step); under it "Edit shape" and "Place
+// (the picked named shape, DF147 SL1) and "Import drawing…" (DF49: imports and uses the first shape, one undo step); under it "Edit shape" and "Place
 // as drawn" (X2-2: at its own coordinates, a section's shape where the section lies) for a named
 // shape or "Convert to shape" for an inline one, and the shape's issues and corner warnings with
 // "Round corners to ≥ r" (or to the largest radius each corner takes). The placement

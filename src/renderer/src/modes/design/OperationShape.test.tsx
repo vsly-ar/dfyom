@@ -431,12 +431,12 @@ describe('operation inspector for shapes', () => {
     const tools = screen.getByRole('toolbar', { name: 'Part setup' })
     act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
     const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
-    // no shapes yet: the explanation, then "Add shape" and "Import SVG…" (DF49)
-    expect(within(shapes).getByText(/import an SVG drawing/)).toBeVisible()
+    // no shapes yet: the explanation, then "Add shape" and "Import drawing…" (DF49)
+    expect(within(shapes).getByText(/import an SVG or DXF drawing/)).toBeVisible()
     // "Choose one to edit it." only once there is one (DF48)
     expect(shapes).toHaveAccessibleDescription('Outlines that pockets and profiles can cut.')
     await expectNoAxeViolations(shapes)
-    await user.click(within(shapes).getByRole('button', { name: 'Import SVG…' }))
+    await user.click(within(shapes).getByRole('button', { name: 'Import drawing…' }))
     const options = await screen.findByRole('dialog', { name: 'Import SVG' })
     // the options name the file (DF48), the full path as tooltip
     expect(within(options).getByText('enclosure-sections.svg')).toBeVisible()
@@ -471,7 +471,7 @@ describe('operation inspector for shapes', () => {
     const tools = screen.getByRole('toolbar', { name: 'Part setup' })
     act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
     const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
-    await user.click(within(shapes).getByRole('button', { name: 'Import SVG…' }))
+    await user.click(within(shapes).getByRole('button', { name: 'Import drawing…' }))
     const options = await screen.findByRole('dialog', { name: 'Import DXF' })
     expect(within(options).getByText('tray-top.dxf')).toBeVisible()
     expect(
@@ -537,7 +537,7 @@ describe('operation inspector for shapes', () => {
     const tools = screen.getByRole('toolbar', { name: 'Part setup' })
     act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
     const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
-    await user.click(within(shapes).getByRole('button', { name: 'Import SVG…' }))
+    await user.click(within(shapes).getByRole('button', { name: 'Import drawing…' }))
     const options = await screen.findByRole('dialog', { name: 'Import DXF' })
     expect(within(options).getByRole('combobox', { name: 'Face' })).toHaveTextContent('Top')
     expect(within(options).getByRole('combobox', { name: 'Drawn as seen from' })).toBeVisible()
@@ -564,13 +564,13 @@ describe('operation inspector for shapes', () => {
     )
   })
 
-  it('"Import SVG…" in a profile\'s shape picker uses the first shape, one undo step (DF49)', async () => {
+  it('"Import drawing…" in a profile\'s shape picker uses the first shape, one undo step (DF49)', async () => {
     const { user, d, part, bridge } = await renderOps()
     bridge.setFileChoice({ svg: SVG })
     await user.click(await within(navigator()).findByRole('button', { name: 'Add profile' }))
     await within(inspector()).findByRole('heading', { name: 'Profile 1' })
     const before = d.history.undoable.length
-    await choose(user, 'Shape', 'Import SVG…')
+    await choose(user, 'Shape', 'Import drawing…')
     const options = await screen.findByRole('dialog', { name: 'Import SVG' })
     await user.click(within(options).getByRole('button', { name: 'Import' }))
     const report = await screen.findByRole('dialog', { name: 'Imported 2 shapes' })
@@ -591,7 +591,7 @@ describe('operation inspector for shapes', () => {
     expect(part().operations[0]).toMatchObject({ shape: { kind: 'rectangle' } })
   })
 
-  it('"Import SVG…" in the Shape Editor imports new shapes and opens the first (DF49)', async () => {
+  it('"Import drawing…" in the Shape Editor imports new shapes and opens the first (DF49)', async () => {
     // the Shape Editor window (DF94) on Shape 1
     const { user, d, part, partId, bridge } = await renderOps('shapes')
     bridge.setFileChoice({ svg: SVG })
@@ -602,7 +602,7 @@ describe('operation inspector for shapes', () => {
     )
     act(() => bridge.emitShapeEditorTarget({ partId, shapeId: 'shape1' }))
     await within(inspector()).findByRole('heading', { name: 'Shape 1' })
-    await user.click(within(inspector()).getByRole('button', { name: 'Import SVG…' }))
+    await user.click(within(inspector()).getByRole('button', { name: 'Import drawing…' }))
     const options = await screen.findByRole('dialog', { name: 'Import SVG' })
     await user.click(within(options).getByRole('button', { name: 'Import' }))
     const report = await screen.findByRole('dialog', { name: 'Imported 2 shapes' })

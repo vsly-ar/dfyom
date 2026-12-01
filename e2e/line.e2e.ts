@@ -1,7 +1,7 @@
 // Engraved patterns E1 in the built app: Add → Operations → Line adds a Line (DF147: Straight across
 // the face), its inspector switches the depth to Start → end, and the Line is
 // planned as its own operation in Plan. E2: an SVG whose line fades by data-level imported through
-// the stubbed "Import SVG…" dialog, the Line set to From SVG levels, and the program exported from
+// the stubbed "Import drawing…" dialog, the Line set to From SVG levels, and the program exported from
 // Plan cutting at many depths between Shallowest and Deepest. DF147: Add → Line is Straight (two
 // points, planned), Shape mode and the Path picker's New shape…. Windows stay hidden (app.fixture.ts).
 // Docs: docs/modes/engraved-patterns.md#implementation-e1, #implementation-e2, docs/conventions/ui.md
@@ -220,9 +220,9 @@ test('line: depth from SVG levels, varying depth in the Plan program (E2)', asyn
   expect(added.ok, JSON.stringify(added)).toBe(true)
   await newProject(page)
 
-  // ── Import SVG…: one open path with levels ─────────────────────────────────────────────────
+  // ── Import drawing…: one open path with levels ─────────────────────────────────────────────────
   const shapes = await openPartSetup(page, 'Shapes')
-  await shapes.getByRole('button', { name: 'Import SVG…' }).click()
+  await shapes.getByRole('button', { name: 'Import drawing…' }).click()
   await page
     .getByRole('dialog', { name: 'Import SVG' })
     .getByRole('button', { name: 'Import' })

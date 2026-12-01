@@ -2,7 +2,7 @@
 // kind and label, drag grip (D45; Alt+↑/↓) and remove), the selected item's fields (every commit one
 // `design.shape.item.update`, issues at their field), the path's segment table and the summary
 // from `design.shape.get` (area, size, smallest inside radius). Item values come from the replica;
-// the summary and the shape's users from the query. The header has "Import SVG…" (DF49: into new
+// the summary and the shape's users from the query. The header has "Import drawing…" (DF49: into new
 // shapes, the report's "Edit shape" opens the first) and "Import report" for an imported shape.
 // Doc: docs/conventions/ui.md#shape-editor, #reordering-lists-d45, #import-svg-where-it-is-looked-for-df49,
 // docs/modes/design-v0.3.md#shape-definition

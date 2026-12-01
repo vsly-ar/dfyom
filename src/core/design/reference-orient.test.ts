@@ -131,6 +131,54 @@ describe('orientation', () => {
     expect(orient('layFlat', undefined, wedge).rotation).toEqual({ x: 0, y: 0, z: 0 })
   })
 
+  it("keeps the file's Z up when the largest flat face is parallel to it, facing up or down", () => {
+    // a frustum: the top 100 × 60 (+Z) outweighs the bottom 80 × 40, as the example's tray's
+    // cavity floor outweighs its recessed bottom; lay flat used to turn it over
+    const p = [
+      [10, 10, 0],
+      [90, 10, 0],
+      [90, 50, 0],
+      [10, 50, 0],
+      [0, 0, 10],
+      [100, 0, 10],
+      [100, 60, 10],
+      [0, 60, 10],
+    ]
+    const quads = [
+      [0, 3, 2, 1],
+      [4, 5, 6, 7],
+      [0, 1, 5, 4],
+      [2, 3, 7, 6],
+      [1, 2, 6, 5],
+      [3, 0, 4, 7],
+    ]
+    const positions: number[] = []
+    const indices: number[] = []
+    const faces: number[] = []
+    for (const [k, q] of quads.entries()) {
+      const base = positions.length / 3
+      for (const v of q) positions.push(...p[v]!)
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+      faces.push(2 * k, 2 * k + 1)
+    }
+    const frustum = {
+      positions: new Float32Array(positions),
+      indices: new Uint32Array(indices),
+      faces: new Uint32Array(faces),
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 100, y: 60, z: 10 } },
+    }
+    expect(layFlatFace(frustum.positions, frustum.indices, frustum.faces)!.normal).toEqual([
+      0, 0, 1,
+    ])
+    expect(orient('layFlat', undefined, frustum).rotation).toEqual({ x: 0, y: 0, z: 0 })
+    // a body standing on its side still lies down (a face across the file's Z turns it)
+    expect(orient('layFlat', undefined, boxMesh(6, 100, 40)).rotation).not.toEqual({
+      x: 0,
+      y: 0,
+      z: 0,
+    })
+  })
+
   it('a free face normal gives free angles that still put it down', () => {
     const s = Math.SQRT1_2
     // one flat triangle with normal (s, 0, −s) and a big area
