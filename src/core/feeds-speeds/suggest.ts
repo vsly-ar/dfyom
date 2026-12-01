@@ -582,6 +582,15 @@ const spindleWords = (row: MaterialRow): string =>
  * replace their recommendation (docs/architecture/feeds-speeds.md#locked-inputs). With a fixed
  * stepdown, a power excess reduces an unlocked feed (n kept, fz drops); a locked one only warns.
  */
+/**
+ * The corner radius F4 and F5 apply: a tapered ball is a flat end mill of Ø De (F11), its ball
+ * already in De, so 0; else the tool's. The suggestion and the final-value check must share it
+ * (DF189: the check applied the ball again and flagged the calculator's own feed as rubbing).
+ */
+function cornerRadiusOf(tool: Tool, e: Engagement): number {
+  return e.kind === 'taper' ? 0 : tool.effectiveCornerRadius.toNumber()
+}
+
 function millAt(
   c: Ctx,
   ae: number,
@@ -593,8 +602,7 @@ function millAt(
   const { D, row, locked: L } = c
   const warnings: CuttingWarning[] = []
   const pos = classFactors(row, c.rigidity).fzPos
-  // a tapered ball is a flat end mill of Ø De (F11): its ball is already in De
-  const RE = engagement.kind === 'taper' ? 0 : tool.effectiveCornerRadius.toNumber()
+  const RE = cornerRadiusOf(tool, engagement)
   const z = tool.fluteCount.canonical
 
   // Chip load: F3 × F5, capped.
@@ -1093,7 +1101,7 @@ export function checkModel(
   const { tool, machine, engagement: e } = input
   const isDrill = e.kind === 'drill'
   const D = c.D
-  const RE = tool.effectiveCornerRadius.toNumber()
+  const RE = cornerRadiusOf(tool, e)
   const z = tool.fluteCount.canonical
   const ae = (v: CuttingValues) => (e.kind === 'stepover' ? Math.min(v.ae ?? e.ae, D) : D)
   const apOf = (v: CuttingValues) => fixedAp(e) ?? v.ap
@@ -1201,7 +1209,7 @@ export function cuttingAt(
     })
   const ae = e.kind === 'stepover' ? Math.min(values.ae ?? e.ae, D) : D
   const ap = fixedAp(e) ?? values.ap
-  const RE = tool.effectiveCornerRadius.toNumber()
+  const RE = cornerRadiusOf(tool, e)
   const z = tool.fluteCount.canonical
   const k = chipThinning(rctf(ae, D), ap === undefined ? 1 : actf(RE, ap))
   const dCalc = ap === undefined ? D : effectiveDiameter(D, RE, ap)

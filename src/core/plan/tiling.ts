@@ -258,6 +258,9 @@ export function tileSetup(
         aid,
         overrides: {},
         strategy: {},
+        // DF192: the calculator's feeds at the mark's own depth, not the tool's preset (one for
+        // its usual chamfers, whose chip runs thick on a 1 mm spot); a preset when it has no data
+        auto: true,
       }
       aidIds.push(op.id)
       return op

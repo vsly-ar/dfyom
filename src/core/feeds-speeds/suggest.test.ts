@@ -1030,6 +1030,34 @@ describe('checkCutting', () => {
   it('no data → no warnings', () => {
     expect(check({ materialClass: 'other' }, { n: 1000, vf: 1, ap: 1 })).toEqual([])
   })
+
+  it("DF189: a tapered ball's recommendation passes the check (no ball counted twice)", () => {
+    // the IM10 notch: a 60° tapered ball (30° per side, R1) 3 mm deep in hardwood; the check took
+    // RE = 1 mm for chip thinning where the suggestion (F11) takes 0, and warned feeds.rubbing
+    const taper = tool({
+      type: 'taperedBallEndMill',
+      diameter: len('6'),
+      tipDiameter: len('2'),
+      taperAngle: deg('30'),
+      presets: [],
+    })
+    for (const depth of [0.5, 1, 3]) {
+      const i: CuttingInput = {
+        tool: taper,
+        materialClass: 'hardwood',
+        engagement: { kind: 'taper', depth },
+        machine: limits({ maxSpeed: 12_000 }),
+      }
+      const s = suggestCutting(i, MATERIAL_DATA)
+      const values = {
+        n: value(s.spindleSpeed),
+        vf: value(s.feedRate),
+        ap: value(s.stepdown),
+      }
+      expect(checkCutting(i, values, MATERIAL_DATA).map((w) => w.code)).toEqual([])
+      expect(cuttingAt(i, values, MATERIAL_DATA).unwrap().chipThinning).toBe(1)
+    }
+  })
 })
 
 describe('cuttingAt', () => {

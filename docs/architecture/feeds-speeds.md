@@ -100,6 +100,7 @@ Amendment from [tapered-ball-nose.md § Feeds and speeds](../modes/tapered-ball-
 
 - **Stepdown suggested** (unlike a chamfer, a Line goes down in passes): the largest `ap` with `ap ≤ apSlot × apFactor × De(ap)`, closed form on each piece of De (the large end, the cone where De is linear in ap, the ball), at most `fluteLength` (`taperedStepdown` in `formulas.ts`; derivation step `taperAp`). R0.25, 3.6°, k = apSlot × apFactor = 1: 0.54 mm; hobby (0.5): 0.25 mm. `ap` then sets F6/F7 with `ae = De` at the deepest depth (an upper bound).
 - A taper engagement needs a tapered ball and a tapered ball a taper engagement, else `feeds.noData` (never a flat end mill of the large end Ø, whose chip load would break the tip). Recommended presets use depth = 1 mm (a typical carving depth), not the full cone.
+- **The final-value check and the display take RE = 0 too** (DF189, `cornerRadiusOf` in `suggest.ts`): until then `checkModel` and `cuttingAt` credited chip thinning on the tip radius that the suggestion leaves out, so the calculator's own values for a 60° R1 tapered ball 3 mm deep warned `feeds.rubbing` (IM10's finger notch). A recommended preset (1 mm) used on a much deeper Line can still warn: De there is larger, and so is the chip the data asks for.
 
 Stepdown suggestion: `ap = apSlot(material) × D × rigidityFactor`, ≤ `fluteLength` (none when the stepdown is locked); stepover suggestion is left to the strategy fallback in v0.1 (the strategies fix engagement, not the calculator).
 

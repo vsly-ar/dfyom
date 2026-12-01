@@ -40,16 +40,26 @@ Feature kind `joint`, id prefix `joint` (`joint1`), label "Layer joint". Stored 
 
 `ridge` → in design order (h = the ridge height):
 
-| Role         | Operation                                                                                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `outerStep`  | pocket on `on`, depth h, owned shape `<id>_outerStep` = d(−8 mm) − d(`flat`): the ring outside the ridge, 8 mm past the outline (`STEP_MARGIN`) |
-| `innerStep`  | pocket on `on`, depth h, owned shape `<id>_innerStep` = d(`flat` + `width`): everything inside the ridge                                        |
-| `outerBevel` | chamfer of `<id>_outerStep`'s inner loop (`loops: [1]`), on `on`, width = `width` / 2, `angle`                                                  |
-| `innerBevel` | chamfer of `<id>_innerStep` (every loop), on `on`, width = `width` / 2, `angle`                                                                 |
+| Role         | Operation                                                                                                                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outerStep`  | pocket on `on`, depth h, owned shape `<id>_outerStep` = d(−8 mm) − d(`flat`): the ring outside the ridge, 8 mm past the outline (`STEP_MARGIN`)                                                      |
+| `innerStep`  | pocket on `on`, depth h, owned shape `<id>_innerStep` = d(`flat` + `width`): everything inside the ridge; on a ring the band d(`flat` + `width`) − d(`flat` + `width` + b) ([§ Rings](#rings-df187)) |
+| `outerBevel` | chamfer of `<id>_outerStep`'s inner loop (`loops: [1]`), on `on`, width = `width` / 2, `angle`                                                                                                       |
+| `innerBevel` | chamfer of `<id>_innerStep` (every loop; a band's outer loop, `loops: [0]`), on `on`, width = `width` / 2, `angle`                                                                                   |
 
 - Each bevel is `width` / 2 wide and h deep, so the two meet at the apex and reach the step floors exactly: the DF183 case, which evaluates since its fix ([edge-chamfers.md § Removal solid](edge-chamfers.md#removal-solid)).
 - `STEP_MARGIN` 8 mm: the outer step's ring is 9 mm wide with the default flat, so the facing's usual end mill clears it in one pass; outside the outline it is waste the cut-out removes anyway (the hand-built Mirror ridge used the same 8 mm). Not a field.
-- The inner step clears the whole inside down h (the hand-built ridge did the same with cavity + 1); a cavity pocket goes on `<id>_innerStep.floor` (Mirror: depth 17) or on the wall top.
+- The inner step clears the whole inside down h (the hand-built ridge did the same with cavity + 1); a cavity pocket goes on `<id>_innerStep.floor` (Mirror: depth 17) or on the wall top. On a ring it clears a band only ([§ Rings](#rings-df187)).
+
+### Rings (DF187)
+
+IM10 ([report § F8](../research/2026-12-01-im10-import-agent-run.md#findings)): on the box's layers 2 and 3 the inside is a through opening, and the inner step pocketed all of it 2 mm deep before the opening's profile cut it out. Now the inner step is a **band** along the wall when through openings take everything inside it:
+
+- **Openings:** the part's through inside profiles (no roughing) cut from the outline's face, wherever they are in the list (the follow hook re-expands the joint when one is added, changed or removed). `inner` is not needed for it.
+- **Band width b:** the wall top left inside the ridge, d(`flat` + `width`) less the openings, measured from the outline (sampled every 1 mm along its boundary, as the wall check): its farthest place − (`flat` + `width`) + 1 mm into the opening, rounded up to 0.5 mm. The Mirror-like 6 mm wall with the default profile: b = 2 (the band 5–7 mm in, the opening at 6).
+- **Only when it is safe:** the band is used only when the openings cover all of d(`flat` + `width` + b) and that core is not empty; otherwise (a tray's cavity, a small hole in a floor, an opening from the other face, no 2D port) the step clears the whole inside as before, so a cavity pocket on `<id>_innerStep.floor` never starts below a 2 mm lip.
+- The band's inner loop lies in the opening, so the inner bevel takes its outer loop only (`loops: [0]`). The finished ring is the same; only the opening's slug keeps its top.
+- Code: `innerBand` in `src/core/design/joint/joint.ts`; tests in `joint.test.ts` ("a ring: …", "a ring follows its opening", "a tray keeps the whole inside").
 
 `groove` →
 

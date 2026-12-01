@@ -5,7 +5,7 @@ import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { deg, len, libraryInput, machineValues, num } from '../library/library.fixture'
+import { deg, feed, len, libraryInput, machineValues, num, rpm } from '../library/library.fixture'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
@@ -64,8 +64,14 @@ describe('tile layout', () => {
   })
 })
 
-/** The test part (100 × 60 stock, outline 84 × 44) on a machine with 70 mm of X travel. */
-async function tiled(travel = { x: '70', y: '800' }): Promise<{ s: PlanSetup; planId: string }> {
+/**
+ * The test part (100 × 60 stock, outline 84 × 44) on a machine with 70 mm of X travel by default;
+ * the V-bit has `vbitPresets` (none by default).
+ */
+async function tiled(
+  travel = { x: '70', y: '800' },
+  vbitPresets: object[] = [],
+): Promise<{ s: PlanSetup; planId: string }> {
   const s = await planSetup()
   await s.run('library.tool.add', {
     values: libraryInput({
@@ -77,7 +83,7 @@ async function tiled(travel = { x: '70', y: '800' }): Promise<{ s: PlanSetup; pl
       overallLength: len('50'),
       fluteCount: num('2'),
       toolMaterial: 'carbide' as const,
-      presets: [],
+      presets: vbitPresets,
     }),
   })
   const values = libraryInput({
@@ -126,6 +132,40 @@ describe('plan.setup.update tiling', () => {
     // the workholding is tile 1's (none here), the stock fit per tile
     expect(warnings(s, planId).some(travel)).toBe(false)
     expect(warnings(s, planId).filter((w) => w.code === 'plan.tiling')).toEqual([])
+  })
+
+  it("the tile marks' feeds come from the calculator, not the V-bit's preset (DF192)", async () => {
+    // a chamfering preset: at 1 flute its chip is past the data maximum on a 1 mm spot
+    const { s, planId } = await tiled(undefined, [
+      {
+        name: 'Alu chamfer',
+        materialClass: 'aluminum' as const,
+        spindleSpeed: rpm('18000'),
+        feedRate: feed('3000'),
+        plungeRate: feed('300'),
+      },
+    ])
+    const leader = s.plan(planId).setups[0]!
+    await s.run('plan.setup.update', { planId, setupId: leader.id, tiling: { overlap: '20' } })
+    const marks = s.plan(planId).setups[0]!.operations.filter((o) => o.source === 'aid')
+    expect(marks).toHaveLength(2)
+    expect(marks.map((m) => m.auto)).toEqual([true, true])
+    const onMarks = warnings(s, planId).filter((w) => marks.some((m) => m.id === w.planOperationId))
+    expect(onMarks.filter((w) => w.code.startsWith('feeds.') && w.severity === 'warning')).toEqual(
+      onMarks.filter((w) => w.code === 'feeds.rpmAboveMachine'),
+    )
+    expect(onMarks.some((w) => w.code === 'feeds.chipLoadHigh')).toBe(false)
+    // the same mark on the preset (auto off) warns: the test's preset is the thick one
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: marks[0]!.id,
+      presetName: 'Alu chamfer',
+    })
+    expect(
+      warnings(s, planId).some(
+        (w) => w.planOperationId === marks[0]!.id && w.code === 'feeds.chipLoadHigh',
+      ),
+    ).toBe(true)
   })
 
   it('copies follow an edit of tile 1 and of a copy; merge and split are refused', async () => {
