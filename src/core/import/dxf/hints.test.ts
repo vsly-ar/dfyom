@@ -27,12 +27,37 @@ describe('nameHint', () => {
     ['LAYER_1_234', { words: [], depth: 234 }],
     ['CAPA1', { words: [] }],
     ['0', { words: [], depth: 0 }],
+    // IM10: a round-over's radius is no depth, nor the decimals of a number glued to a letter
+    ['REDONDEAR_R2_00_AMBAS_CARAS', { words: ['roundOver'], radius: 2 }],
+    ['ROUND_R1.5', { words: ['roundOver'], radius: 1.5 }],
+    ['CAPA1_50', { words: [] }],
+    ['CAPA1_PROF_3_00', { words: ['pocket'], depth: 3 }],
   ])('%s', (name, expected) => {
     expect(nameHint(name)).toEqual(expected)
   })
 })
 
 describe('layerHints', () => {
+  it('a round-over layer is information, a depth of 0 is none (IM10)', () => {
+    const dxf = expectOk(importDxf(DXF_FIXTURES['tray-top']!))
+    const rename = (from: string, to: string) => ({
+      ...dxf,
+      layers: dxf.layers.map((l) => (l.name === from ? { ...l, name: to } : l)),
+    })
+    const round = layerHints(rename('MUESCA_EJE_FRESA_PROF_3_00', 'REDONDEAR_R2_00_AMBAS_CARAS'))
+    expect(round.get('REDONDEAR_R2_00_AMBAS_CARAS')).toEqual({
+      hint: { role: 'info', from: 'name' },
+      checked: false,
+      unchecked: 'info',
+    })
+    const zero = layerHints(rename('MUESCA_EJE_FRESA_PROF_3_00', 'MUESCA_0'))
+    expect(zero.get('MUESCA_0')).toEqual({
+      hint: { role: 'groove', from: 'geometry' },
+      checked: false,
+      unchecked: 'noDepth',
+    })
+  })
+
   const hints = (fixture: string) =>
     Object.fromEntries(layerHints(expectOk(importDxf(DXF_FIXTURES[fixture]!))))
 

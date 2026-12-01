@@ -17,6 +17,8 @@ export const LAYER_WORDS = {
   groove: ['ENGRAVE', 'GROOVE', 'MUESCA', 'EJE', 'CENTER', 'CENTRE'],
   thickness: ['THICK', 'ESPESOR', 'STARKE', 'EPAISSEUR', 'ALTO', 'HEIGHT'],
   info: ['REF', 'REFERENCIA', 'INFO'],
+  // IM10: an edge to round over is not 2.5D (IQ11): reported, never cut from the drawing
+  roundOver: ['REDONDEAR', 'ROUND', 'ROUNDOVER', 'FILLET', 'ABRUNDEN', 'ARRONDIR', 'CONGE'],
 } as const
 
 export type LayerWord = keyof typeof LAYER_WORDS
@@ -28,13 +30,17 @@ export interface NameHint {
   readonly depth?: number
   /** The name's number read as a thickness (a thickness word or `H<number>`), mm. */
   readonly thickness?: number
+  /** `R<number>`: a radius (a round-over's), mm; never a depth. */
+  readonly radius?: number
 }
 /**
  * Numbers standing alone between separators: `17_00`, `2,00` (`_` or `,` as the decimal mark
- * only before exactly two digits), `3.5`, `40`; `H` before one (`H9_00`) makes it a thickness.
- * Digits glued to other letters (`CAPA1`) are no number.
+ * only before exactly two digits), `3.5`, `40`; `H` before one (`H9_00`) makes it a thickness,
+ * `R` a radius (`R2_00`). Digits glued to other letters (`CAPA1`) are no number, nor are the
+ * decimals after them (`CAPA1_50`'s `50`, IM10).
  */
-const NUMBER = /(?:^|[^A-Z0-9])(H?)(\d+)(?:[_,](\d{2})(?![0-9])|\.(\d+))?(?=$|[^A-Z0-9])/g
+const NUMBER =
+  /(?:^|[^A-Z0-9])(?<![A-Z][0-9]+[_,])([HR]?)(\d+)(?:[_,](\d{2})(?![0-9])|\.(\d+))?(?=$|[^A-Z0-9])/g
 
 /** The hint of a layer name. */
 export function nameHint(name: string): NameHint {
@@ -46,11 +52,13 @@ export function nameHint(name: string): NameHint {
   // the last number stands for the layer (CAPA1_ABAJO_REBAJE_2_00 → 2)
   let value: number | undefined
   let thickness: number | undefined
+  let radius: number | undefined
   for (const m of upper.matchAll(NUMBER)) {
     const frac = m[3] ?? m[4]
     const v = Number(frac === undefined ? m[2]! : `${m[2]!}.${frac}`)
     if (!Number.isFinite(v)) continue
     if (m[1] === 'H') thickness = v
+    else if (m[1] === 'R') radius = v
     else value = v
   }
   if (value !== undefined && words.includes('thickness')) thickness = value
@@ -58,5 +66,6 @@ export function nameHint(name: string): NameHint {
     words,
     ...(value !== undefined && thickness === undefined ? { depth: value } : {}),
     ...(thickness === undefined ? {} : { thickness }),
+    ...(radius === undefined ? {} : { radius }),
   }
 }

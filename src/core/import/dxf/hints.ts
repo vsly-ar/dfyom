@@ -105,13 +105,16 @@ export function layerHints(dxf: DxfImport): Map<string, LayerHintRow> {
             : 'pocket'
     const geometryRole = role
     // the name refines it
-    if (w('info')) role = 'info'
+    // a round-over is reported, not cut (IQ11, IM10: `REDONDEAR_R2_00_AMBAS_CARAS`)
+    if (w('info') || w('roundOver')) role = 'info'
     else if (w('groove') && (paths.length > 0 || role !== 'outline')) role = 'groove'
     else if (role === 'outline')
       role = name.depth !== undefined && !w('through') ? 'step' : 'outline'
     else if (w('through') && role !== 'drill') role = 'opening'
     else if (w('pocket') && role !== 'drill') role = 'pocket'
-    const depth = role === 'outline' || role === 'opening' ? undefined : name.depth
+    // a depth of 0 cuts nothing: no depth (IM10)
+    const depth =
+      role === 'outline' || role === 'opening' || !(name.depth! > 0) ? undefined : name.depth
     const fromName = role !== geometryRole || depth !== undefined || name.thickness !== undefined
     const hint: LayerHint = {
       role,
