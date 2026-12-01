@@ -6,7 +6,7 @@
  */
 import { arcRadius, chainBounds, type Bounds2, type Element } from '../../geometry/2d/model'
 import type { DxfImport, DxfShape } from './import'
-import { nameHint, type LayerRole } from './layer-words'
+import { isInfoLayer, nameHint, type LayerRole } from './layer-words'
 
 /** Circles under this diameter (mm) are drilled. */
 export const DRILL_MAX_DIAMETER = 25
@@ -106,7 +106,7 @@ export function layerHints(dxf: DxfImport): Map<string, LayerHintRow> {
     const geometryRole = role
     // the name refines it
     // a round-over is reported, not cut (IQ11, IM10: `REDONDEAR_R2_00_AMBAS_CARAS`)
-    if (w('info') || w('roundOver')) role = 'info'
+    if (isInfoLayer(l.name)) role = 'info'
     else if (w('groove') && (paths.length > 0 || role !== 'outline')) role = 'groove'
     else if (role === 'outline')
       role = name.depth !== undefined && !w('through') ? 'step' : 'outline'

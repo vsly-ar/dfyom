@@ -1,6 +1,7 @@
 // Sending recognised operations (v0.6 IM8/IM9): a row's `suggest.from` first, then its command
 // with the placeholders filled – `$from` = the shape `from` made, `$placeAt` = that call's placed
-// centre, `$op:<n>` = the operation made for row n – then its `also` rows and clones. Shared by
+// centre, `$op:<n>` = the operation made for row n (`$op:<n>.floor`: its floor surface, DF188) –
+// then its `also` rows and clones. Shared by
 // the "Recreate operations…" dialog and the tests, so the UI sends exactly what an agent is told
 // to send.
 // Doc: docs/modes/import.md#recognition-from-a-model-to-operations
@@ -17,12 +18,23 @@ export interface SuggestionFill {
   readonly opIds: readonly (string | undefined)[]
 }
 
+/** `$op:<n>` or `$op:<n>.<surface>`: the row and the surface suffix (with its dot, or ''). */
+const OP_PLACEHOLDER = /^\$op:(\d+)(\.[A-Za-z][\w[\].]*)?$/
+const opPlaceholder = (v: unknown): { row: number; surface: string } | undefined => {
+  if (typeof v !== 'string') return undefined
+  const m = OP_PLACEHOLDER.exec(v)
+  return m === null ? undefined : { row: Number(m[1]), surface: m[2] ?? '' }
+}
+
 /** `value` with every placeholder replaced (one without a value stays as written). */
 export function fillSuggestion(value: unknown, fill: SuggestionFill): unknown {
   if (value === '$from') return fill.shapeId ?? value
   if (value === '$placeAt') return fill.center === undefined ? value : fill.center.map(String)
-  if (typeof value === 'string' && value.startsWith('$op:'))
-    return fill.opIds[Number(value.slice(4))] ?? value
+  const op = opPlaceholder(value)
+  if (op !== undefined) {
+    const id = fill.opIds[op.row]
+    return id === undefined ? value : `${id}${op.surface}`
+  }
   if (Array.isArray(value)) return value.map((v) => fillSuggestion(v, fill))
   if (typeof value === 'object' && value !== null)
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillSuggestion(v, fill)]))
@@ -33,7 +45,8 @@ export function fillSuggestion(value: unknown, fill: SuggestionFill): unknown {
 export function rowNeeds(row: RecognisedOperation): number[] {
   const out = new Set<number>()
   const walk = (v: unknown): void => {
-    if (typeof v === 'string' && v.startsWith('$op:')) out.add(Number(v.slice(4)))
+    const op = opPlaceholder(v)
+    if (op !== undefined) out.add(op.row)
     else if (Array.isArray(v)) v.forEach(walk)
     else if (typeof v === 'object' && v !== null) Object.values(v).forEach(walk)
   }

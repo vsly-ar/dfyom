@@ -827,7 +827,8 @@ const up = (mm: number) => Math.ceil(mm * 10 - 1e-6) / 10
 /**
  * A new part for a body (IM7): its own block of the target part's stock values (material, name)
  * with length and width = the oriented body + 2 × margin (up to 0.1 mm) and the given or the
- * body's thickness.
+ * body's thickness. With `into` (an empty part, `isEmptyPart`) that part becomes it instead: renamed,
+ * its stock replaced (DF190: a DXF's parts leave no empty host behind).
  */
 export function partForBody(
   draft: Draft<ProjectDoc>,
@@ -839,6 +840,7 @@ export function partForBody(
   thickness: number,
   ctx: CommandContext,
   where: string,
+  into?: string,
 ): AppResult<{ partId: string; l: LoadedPart }> {
   const doc = draft as ProjectDoc
   const snapshot = doc.snapshots[doc.parts[targetPartId]!.stock]
@@ -862,10 +864,37 @@ export function partForBody(
     ownSnapshot(v, snapshotId, new Date(ctx.clock.now()).toISOString()),
   )
   if (snap.isErr()) return Err(snap.unwrapErr().withContext(where))
-  const partId = ctx.ids.next('part')
   draft.snapshots[snapshotId] = snap.unwrap().toDTO()
+  if (into !== undefined) {
+    const part = draft.parts[into]!
+    const old = part.stock
+    part.name = name
+    part.stock = snapshotId
+    if (!Object.values(draft.parts).some((p) => p.stock === old)) delete draft.snapshots[old]
+    return loadPart(draft as ProjectDoc, into, where).map((l) => ({ partId: into, l }))
+  }
+  const partId = ctx.ids.next('part')
   draft.parts[partId] = { id: partId, name, stock: snapshotId, operations: [] }
   return loadPart(draft as ProjectDoc, partId, where).map((l) => ({ partId, l }))
+}
+
+/**
+ * A part with nothing of its own yet (DF190): no operations, shapes or features, no references
+ * or plans, not split and no piece of a split. A drawing's new parts reuse it.
+ */
+export function isEmptyPart(doc: ProjectDoc, partId: string): boolean {
+  const p = doc.parts[partId]
+  if (p === undefined) return false
+  return (
+    p.operations.length === 0 &&
+    (p.shapes ?? []).length === 0 &&
+    (p.features ?? []).length === 0 &&
+    p.split === undefined &&
+    p.derivedFrom === undefined &&
+    !Object.values(doc.parts).some((q) => q.derivedFrom?.partId === partId) &&
+    !Object.values(doc.references).some((r) => r.partId === partId) &&
+    !Object.values(doc.plans).some((x) => x.design.partId === partId)
+  )
 }
 
 /**
@@ -1431,7 +1460,11 @@ const RecognisedSchema = z.object({
   kind: z.enum(['profile', 'pocket', 'hole', 'chamfer', 'facing']),
   role: z.enum(['outline', 'opening', 'pocket', 'step', 'holes', 'edge', 'facing']),
   face: z.string(),
-  depth: z.number().optional().describe('Below face, mm; none: through'),
+  depth: z
+    .number()
+    .optional()
+    .describe("Below face (below row onRow's floor when set), mm; none: through"),
+  onRow: z.number().int().optional().describe('The facing row whose floor depth is from'),
   shape: OpShapeSchema.optional(),
   suggest: z.object({
     command: z.string(),

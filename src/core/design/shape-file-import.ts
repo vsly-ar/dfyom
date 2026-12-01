@@ -10,7 +10,14 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { CommandContext } from '../commands/context'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { DxfImport } from '../import/dxf'
-import { defaultParts, outerLoops, partGroups, subImport, type DxfParts } from '../import/dxf/parts'
+import {
+  defaultParts,
+  infoLayers,
+  outerLoops,
+  partGroups,
+  subImport,
+  type DxfParts,
+} from '../import/dxf/parts'
 import { dxfImportTask } from '../import/dxf/task'
 import type { SvgImport, SvgShape } from '../import/svg'
 import { svgImportTask } from '../import/svg/task'
@@ -29,7 +36,7 @@ import { fingerprint, fingerprintFields, groupsOf, type FileFingerprint } from '
 import type { ImportSource } from './import-source.dto'
 import type { LoadedPart } from './load'
 import type { Operation } from './operation'
-import { ABSOLUTE_PATH, partForBody } from './reference-commands'
+import { ABSOLUTE_PATH, isEmptyPart, partForBody } from './reference-commands'
 import { shapeName } from './shape'
 import type { ShapeDTO } from './shape.dto'
 import { svgShapeItems } from './shape-import'
@@ -319,17 +326,34 @@ export function runFile(
       where,
     )
   }
-  const made = newParts(draft, args, ctx, loaded, port, dxf, link, prepared.parts, where)
+  // the empty open part becomes the first new part (DF190), checked before any is made
+  const reuse = isEmptyPart(draft as ProjectDoc, args.partId)
+  const made = newParts(draft, args, ctx, loaded, port, dxf, link, prepared.parts, reuse, where)
   if (made.isErr()) return made
   const { parts, layers } = made.unwrap()
-  return withWarnings({ shapeIds: [], report, layers, parts }, loaded, ops, ctx, where)
+  // information layers (a round-over, a reference) go into no part: the report says so
+  const info = infoLayers(dxf)
+  const withInfo =
+    info.length === 0
+      ? report
+      : {
+          ...report,
+          warnings: [
+            ...report.warnings,
+            {
+              rule: 'infoLayersLeftOut',
+              message: `information layer(s) not cut and left out of the parts: ${info.join(', ')}`,
+            },
+          ],
+        }
+  return withWarnings({ shapeIds: [], report: withInfo, layers, parts }, loaded, ops, ctx, where)
 }
 
 /**
  * One new part per layer or outline (IQ9): its own block of the open part's stock values,
  * length and width the outlines' bounds + 2 × 10 mm (up to 0.1 mm), thickness the outline
  * layer's thickness hint (else the open part's); the group's shapes in it and its layer rows
- * placed with the outlines centred on its face.
+ * placed with the outlines centred on its face. With `reuse` the open part (empty) is the first.
  */
 function newParts(
   draft: Draft<ProjectDoc>,
@@ -340,6 +364,7 @@ function newParts(
   dxf: DxfImport,
   link: SourceLink,
   mode: 'layer' | 'outline',
+  reuse: boolean,
   where: string,
 ): AppResult<{ parts: z.output<typeof ImportedPartSchema>[]; layers: DxfLayerRow[] }> {
   const parts: z.output<typeof ImportedPartSchema>[] = []
@@ -359,6 +384,7 @@ function newParts(
       thickness,
       ctx,
       where,
+      reuse && parts.length === 0 ? args.partId : undefined,
     )
     if (made.isErr()) return made
     const { partId, l } = made.unwrap()
