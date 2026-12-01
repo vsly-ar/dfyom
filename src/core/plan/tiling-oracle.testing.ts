@@ -152,7 +152,9 @@ export function compare(
 
 /** The span (max − min) of an axis word over a program's G0–G3 lines (mm). */
 export function programSpan(text: string, axis: 'X' | 'Y'): number {
-  const re = new RegExp(`^G[0-3][^(\\n]*${axis}(-?[\\d.]+)`, 'gm')
+  // every work-coordinate move, modal ones too (a tool change's "X226 Y316" to its touch-off
+  // spot, IM10); not G53 machine moves, not comments
+  const re = new RegExp(`^(?!G53)[^(;\\n]*?${axis}(-?[\\d.]+)`, 'gm')
   const v = [...text.matchAll(re)].map((m) => Number(m[1]))
   return Math.max(...v) - Math.min(...v)
 }

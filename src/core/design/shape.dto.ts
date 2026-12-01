@@ -436,14 +436,18 @@ export const ShapeDtoSchema = z
           s.pattern === undefined &&
           s.engraving === undefined &&
           SHAPE_ID_PATTERN.test(s.id)
-        : s.id === `${s.owner}_hex`
+        : // items: a hex recess's hexagon (DF180), a layer joint's offset loops (DF185, IM10)
+          OWNED_WITH_ITEMS.some((suffix) => s.id === `${s.owner}${suffix}`)
           ? s.items.length > 0 && s.pattern === undefined && s.engraving === undefined
           : s.items.length === 0 &&
             (s.pattern !== undefined
               ? s.engraving === undefined && s.id === `${s.owner}_cells`
               : s.engraving !== undefined && s.id === `${s.owner}_lines`),
-    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines), or items (a hex recess, <owner>_hex)',
+    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines), or items (a hex recess, <owner>_hex; a layer joint, <owner>_outerStep, _innerStep, _groove)',
   )
+
+/** Owned shapes made of items (the rest hold a pattern or an engraving). */
+const OWNED_WITH_ITEMS = ['_hex', '_outerStep', '_innerStep', '_groove'] as const
 export interface ShapeDTO {
   id: string
   name: string

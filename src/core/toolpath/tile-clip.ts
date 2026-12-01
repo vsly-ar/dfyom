@@ -63,6 +63,8 @@ const RAMP_MIN = 1
 const RAMP_MAX = 60
 /** Above the level before, where a re-entry's ramp starts (mm). */
 const RAMP_ABOVE = 0.5
+/** Most legs of a zig-zag ramp along a short head. */
+const MAX_RAMP_LEGS = 64
 
 /** The range a mode cuts in (tool centre), `[lo, hi]`. */
 export function clipRange(clip: TileClip, mode: ClipMode): [number, number] {
@@ -286,26 +288,47 @@ function headOf(piece: Piece, len: number): { move: Move; at: Vec3; t: number } 
 
 /**
  * Re-entry into a feed piece at its start (TL-G): down to `above` over the start, ramp along the
- * piece's head to its own depth, back along it at depth, then the piece itself follows.
+ * piece's head to its own depth, back along it at depth, then the piece itself follows. A head
+ * shorter than the ramp needs (a piece cut short by the range) is ramped back and forth along it,
+ * each leg at most `RAMP_DEG` steep (IM10: one 33° ramp at the cutting feed).
  */
 function reenter(out: Out, piece: Piece, step: number): void {
   const s = piece.start
   const top = Math.min(out.clearance, s[2] + step + RAMP_ABOVE)
   out.link([s[0], s[1], top])
   if (top <= s[2] + EPS) return
-  const want = Math.min(
-    RAMP_MAX,
-    Math.max(RAMP_MIN, (top - s[2]) / Math.tan((RAMP_DEG * Math.PI) / 180)),
-  )
+  const tan = Math.tan((RAMP_DEG * Math.PI) / 180)
+  const want = Math.min(RAMP_MAX, Math.max(RAMP_MIN, (top - s[2]) / tan))
   const head = headOf(piece, want)
   const m = head.move
   const feed = (m as { feed: number }).feed
-  // the ramp: the head's own path, from `top` down to its depth at its end
-  if (m.kind === 'arc') out.push({ ...m, to: head.at })
-  else out.push({ kind: 'line', to: head.at, feed })
-  // back at depth along the same path to the start
-  if (m.kind === 'arc') out.push({ kind: 'arc', to: s, center: m.center, cw: !m.cw, feed })
-  else out.push({ kind: 'line', to: s, feed })
+  const length = headLength(s, m)
+  const legs = Math.min(
+    MAX_RAMP_LEGS,
+    Math.max(1, Math.ceil((top - s[2]) / Math.max(length * tan, EPS) - 1e-9)),
+  )
+  const at = (k: number) => top - ((top - s[2]) * k) / legs
+  for (let k = 1; k <= legs; k++) {
+    const forward = k % 2 === 1
+    const to: Vec3 = forward ? [head.at[0], head.at[1], at(k)] : [s[0], s[1], at(k)]
+    if (m.kind === 'arc') out.push({ ...m, to, cw: forward ? m.cw : !m.cw })
+    else out.push({ kind: 'line', to, feed })
+  }
+  // an odd count ends at the head's end: back at depth along the same path to the start
+  if (legs % 2 === 1) {
+    if (m.kind === 'arc') out.push({ kind: 'arc', to: s, center: m.center, cw: !m.cw, feed })
+    else out.push({ kind: 'line', to: s, feed })
+  }
+}
+
+/** The head's length in XY (mm). */
+function headLength(start: Vec3, m: Move): number {
+  if (m.kind === 'arc') {
+    const g = arcGeom(start, m)
+    return Math.abs(g.sweep) * g.r
+  }
+  if (m.kind === 'drill') return 0
+  return Math.hypot(m.to[0] - start[0], m.to[1] - start[1])
 }
 
 /**
