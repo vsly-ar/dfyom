@@ -15,6 +15,7 @@ import { expectOk } from '../../shared/testing/result'
 import { testFs } from '../persistence/fs.testing'
 import { createProjectStorage } from '../persistence/storage'
 import { createGcodeFiles } from '../persistence/gcode-file'
+import { createSourceFiles } from '../persistence/source-files'
 import { createAppHost, type AppHost } from './app-host'
 
 /** A temp folder removed by `cleanup()`. */
@@ -48,6 +49,7 @@ export async function testHost(
       workers: createInProcessWorkers(o.files === undefined ? {} : { files: o.files }),
       exportFiles: { write: async (target) => Ok({ filePath: target }) },
       gcodeFiles: createGcodeFiles(),
+      sourceFiles: createSourceFiles(),
       ...(o.machine === undefined ? {} : { machine: o.machine }),
     }),
   )

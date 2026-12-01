@@ -21,8 +21,8 @@ export interface LayerHint {
   readonly from: 'name' | 'geometry'
 }
 
-/** Why a row starts unchecked. */
-export type Unchecked = 'outside' | 'info' | 'noDepth' | 'hidden'
+/** Why a row starts unchecked (`face`: an outline on the bottom face, set by the placement, IM4). */
+export type Unchecked = 'outside' | 'info' | 'noDepth' | 'hidden' | 'face'
 
 export interface LayerHintRow {
   readonly hint: LayerHint
@@ -123,7 +123,11 @@ export function layerHints(dxf: DxfImport): Map<string, LayerHintRow> {
       ? 'hidden'
       : role === 'info'
         ? 'info'
-        : outline !== undefined && l.bounds !== undefined && !inside(l.bounds, outline.bounds)
+        : // the outline layer's own further loops are outlines too (a sheet of parts, IM4)
+          outline !== undefined &&
+            l.name !== outline.layer &&
+            l.bounds !== undefined &&
+            !inside(l.bounds, outline.bounds)
           ? 'outside'
           : (role === 'pocket' || role === 'step' || role === 'groove') && depth === undefined
             ? 'noDepth'

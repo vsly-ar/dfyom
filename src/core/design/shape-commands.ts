@@ -38,7 +38,6 @@ import { inlineElement, inlineGeometry } from './line-inline'
 import { OperationIdSchema, PartIdSchema } from './part.dto'
 import {
   definitionOf,
-  itemToDTO,
   lookupInDtos,
   mapItem,
   requirePort,
@@ -47,7 +46,6 @@ import {
   shapeName,
   shapeSummary,
   withOffsetSources,
-  type ShapeLookup,
 } from './shape'
 import {
   ShapeDtoSchema,
@@ -64,8 +62,16 @@ import {
 import { featuresUsingShape, operationsUsingShape, shapesOffsetting } from './shape-users'
 import { SurfaceTable } from './surfaces'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted } from './round'
-import { ABSOLUTE_PATH } from './reference-commands'
-import { sectionShapeItems, svgShapeItems } from './shape-import'
+import { sectionShapeItems } from './shape-import'
+import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
+import { runUpdate, SourceDiffSchema, updateArgs } from './shape-source-update'
+import {
+  ImportedPartSchema,
+  PlacementSchema,
+  prepareFile,
+  runFile,
+  type PreparedFile,
+} from './shape-file-import'
 import {
   FaceArg,
   fitOptions,
@@ -80,11 +86,9 @@ import {
 import type { FittedLoop } from './reference-section'
 import { sectionShapes } from './section-shapes'
 import { chainBounds, type ArcElement } from '../geometry/2d/model'
-import type { SvgImport } from '../import/svg'
-import { svgImportTask, SvgImportReportSchema } from '../import/svg/task'
-import type { DxfImport } from '../import/dxf'
-import { dxfImportTask, DxfImportReportSchema } from '../import/dxf/task'
-import { dxfLayerRows, DxfLayerRowSchema, inchHint } from './dxf-layers'
+import { SvgImportReportSchema } from '../import/svg/task'
+import { DxfImportReportSchema } from '../import/dxf/task'
+import { DxfLayerRowSchema } from './dxf-layers'
 import { issueSummary } from '../../shared/errors/app-error'
 
 // ── args ────────────────────────────────────────────────────────────────────────────────────
@@ -287,54 +291,6 @@ function findShape(shapes: readonly ShapeDTO[], shapeId: string, where: string):
     issues: [{ path: ['shapeId'], rule: 'unknownShape', message: 'no such shape in the part' }],
     where,
   })
-}
-
-function nextShapeNumber(shapes: readonly ShapeDTO[]): number {
-  let max = 0
-  // owned shapes (patterns P1, `<featureId>_cells`) are not numbered
-  for (const s of shapes)
-    if (s.owner === undefined) max = Math.max(max, Number(s.id.slice('shape'.length)))
-  return max + 1
-}
-
-/**
- * Resolves the items of shape `self` (the shape's invariants, offset sources from the part's
- * `shapes`) and returns their DTOs. The shapes offsetting `self` through any chain are resolved
- * again with the new items: one that would no longer resolve refuses the edit, its issues at
- * `shapes.<id>.items.<n>.<param>` (docs/modes/design-llm-first.md#offset-item).
- */
-function settleItems(
-  port: Region2dPort,
-  items: readonly ShapeItem<Quantity>[],
-  where: string,
-  shapes: readonly ShapeDTO[],
-  self: string,
-): AppResult<ShapeItemDTO[]> {
-  const stored = lookupInDtos(shapes)
-  const mine = definitionOf(items)
-  const lookup: ShapeLookup = (id) => (id === self ? mine : stored(id))
-  const r = resolveShape(port, withOffsetSources(mine, lookup, new Set([self])))
-  if (r.isErr()) return Err(r.unwrapErr().withContext(where))
-  for (const id of shapesOffsetting({ shapes }, self)) {
-    const def = lookup(id)
-    if (def === undefined) continue
-    const d = resolveShape(port, withOffsetSources(def, lookup, new Set([id])))
-    if (d.isErr())
-      return Err(
-        d
-          .unwrapErr()
-          .prefixIssues('shapes', id)
-          .withContext(where, { dependant: id, offsets: self }),
-      )
-  }
-  return Ok(items.map(itemToDTO))
-}
-
-/** The part's shape list in the draft (created on the first shape). */
-function draftShapes(draft: Draft<ProjectDoc>, partId: string): ShapeDTO[] {
-  const part = draft.parts[partId]!
-  part.shapes ??= []
-  return part.shapes
 }
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────
@@ -872,8 +828,7 @@ const SectionReportSchema = z.object({
 })
 
 type Prepared =
-  | { readonly kind: 'svg'; readonly svg: SvgImport }
-  | { readonly kind: 'dxf'; readonly dxf: DxfImport }
+  | PreparedFile
   | {
       readonly kind: 'section'
       readonly referenceId: string
@@ -896,9 +851,11 @@ const shapeImport = defineCommand({
   title: (a) =>
     a.from !== undefined
       ? 'Section to shape'
-      : /\.dxf$/i.test(a.path ?? '')
-        ? 'Import DXF'
-        : 'Import SVG',
+      : a.update !== undefined
+        ? 'Update from file'
+        : /\.dxf$/i.test(a.path ?? '')
+          ? 'Import DXF'
+          : 'Import SVG',
   machine: false,
   args: z.object({
     ...PartArg,
@@ -919,18 +876,54 @@ const shapeImport = defineCommand({
     fitPolylines: z.boolean().optional().describe('DXF: arcs from dense polylines; default true'),
     fitTolerance: z.number().min(0.001).max(1).optional().describe('DXF: mm, default 0.01'),
     layers: z.array(z.string().max(255)).max(1000).optional().describe('DXF: only these layers'),
+    // IM4 (import.md § Placement and faces, § Several parts in one file)
+    face: z.enum(['stock.top', 'stock.bottom']).optional().describe('DXF: for the suggestions'),
+    seenFrom: z
+      .enum(['top', 'bottom'])
+      .optional()
+      .describe('DXF: drawn as seen from; default top (a bottom face mirrored)'),
+    place: z
+      .union([z.enum(['center', 'origin', 'corner']), z.tuple([z.number(), z.number()])])
+      .optional()
+      .describe(
+        'DXF: outline centred (default), drawing origin at face centre/corner, or an offset',
+      ),
+    parts: z
+      .enum(['one', 'layer', 'outline', 'auto'])
+      .optional()
+      .describe('DXF: new parts with own stock per layer/outline; default one'),
+    // IM5 (import.md § Change detection and update)
+    update: z
+      .object({
+        shapeIds: z.array(ShapeIdSchema).min(1).max(1000),
+        preview: z.boolean().optional().describe('Diff only'),
+      })
+      .optional()
+      .describe('Re-read the linked file into these shapes, ids kept; path: a moved file'),
   }),
   result: z.object({
     shapeIds: z.array(ShapeIdSchema),
     report: z.union([DxfImportReportSchema, SvgImportReportSchema]).optional(),
     layers: z.array(DxfLayerRowSchema).optional(),
+    placement: PlacementSchema.optional(),
+    parts: z.array(ImportedPartSchema).optional().describe('The new parts and their shapes'),
+    partsHint: z
+      .enum(['layer', 'outline'])
+      .optional()
+      .describe('Several outlines: the parts choice to consider'),
     section: SectionReportSchema.optional(),
+    diff: SourceDiffSchema.optional(),
     warnings: Warnings,
   }),
   async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Prepared>> {
     const where = 'design.shape.import'
     const c = load(doc, args.partId, ctx, where)
     if (c.isErr()) return c
+    // IM5: an update re-reads the shapes' file (the stored path unless one is given: Locate)
+    if (args.update !== undefined && args.from === undefined) {
+      const u = updateArgs(doc, args, where)
+      return u.isErr() ? u : prepareFile(u.unwrap(), ctx, where)
+    }
     if ((args.path === undefined) === (args.from === undefined))
       return fail('input.malformed', 'give either path or from', {
         issues: [{ path: ['from'], rule: 'pathOrFrom', message: 'give either path or from' }],
@@ -979,200 +972,123 @@ const shapeImport = defineCommand({
         loops: loops.unwrap(),
       })
     }
-    const path = args.path!
-    if (!ABSOLUTE_PATH.test(path))
-      return fail('input.malformed', `${path}: not an absolute path`, {
-        issues: [{ path: ['path'], rule: 'absolutePath', message: 'must be an absolute path' }],
-        where,
-      })
-    if (/\.dwg$/i.test(path))
-      return fail('input.malformed', `${path}: DWG is a closed format; save the drawing as DXF`, {
-        issues: [{ path: ['path'], rule: 'dxfDwg', message: 'save the drawing as DXF' }],
-        where,
-      })
-    if (/\.dxf$/i.test(path)) {
-      if (args.unit === 'px96' || args.unit === 'px72')
-        return fail('input.malformed', 'unit: a DXF is in mm or in', {
-          issues: [{ path: ['unit'], rule: 'dxfUnit', message: 'mm or in for a DXF' }],
-          where,
-        })
-      // `element` reads as `loop` for a DXF (its entities are not elements of a drawing tree)
-      const split = args.split === 'element' ? 'loop' : args.split
-      const d = await ctx.services.workers.run(
-        dxfImportTask,
-        {
-          path,
-          unit: args.unit,
-          split,
-          joinTolerance: args.joinTolerance,
-          fitPolylines: args.fitPolylines,
-          fitTolerance: args.fitTolerance,
-          layers: args.layers,
-        },
-        { signal: new AbortController().signal, progress: () => undefined },
-      )
-      return d.isErr()
-        ? Err(d.unwrapErr().withContext(where, { path }))
-        : Ok({ kind: 'dxf' as const, dxf: d.unwrap() })
-    }
-    const r = await ctx.services.workers.run(
-      svgImportTask,
-      // `layer` reads as `element` for an SVG (an editor's layers are its top-level groups)
-      { path, unit: args.unit, split: args.split === 'layer' ? 'element' : args.split },
-      { signal: new AbortController().signal, progress: () => undefined },
-    )
-    return r.isErr()
-      ? Err(r.unwrapErr().withContext(where, { path }))
-      : Ok({ kind: 'svg' as const, svg: r.unwrap() })
+    return prepareFile(args, ctx, where)
   },
   run(draft, args, ctx, prepared: Prepared) {
     const where = 'design.shape.import'
     const c = load(draft as ProjectDoc, args.partId, ctx, where)
     if (c.isErr()) return c
     const { loaded, port, shapes } = c.unwrap()
+    if (prepared.kind !== 'section')
+      return args.update === undefined
+        ? runFile(draft, args, ctx, loaded, port, prepared, where)
+        : runUpdate(draft, args, ctx, loaded, port, prepared, where)
     let n = nextShapeNumber(shapes)
     const added: ShapeDTO[] = []
-    if (prepared.kind === 'section') {
-      const from = args.from!
-      let roundInside: number | undefined
-      if (from.roundInside !== undefined) {
-        const r = lengthArg(from.roundInside, loaded, ['from', 'roundInside'], where)
-        if (r.isErr()) return r
-        if (r.unwrap() < 0)
-          return fail('model.invariant', 'from.roundInside: must be 0 or more', {
-            issues: [
-              { path: ['from', 'roundInside'], rule: 'nonNegative', message: 'must be 0 or more' },
-            ],
-            where,
-          })
-        roundInside = r.unwrap()
-      }
-      const split = args.split === 'loop' ? 'loop' : 'file'
-      const made = sectionShapes(
-        port,
-        prepared.loops,
-        {
-          loops: from.loops ?? 'all',
-          split,
-          roundInside,
-          bounds: (l) => {
-            const b = chainBounds(l.elements)
-            return b === undefined ? undefined : [b.min, b.max]
-          },
-        },
-        where,
-      )
-      if (made.isErr()) return made
-      const m = made.unwrap()
-      if (m.shapes.length === 0)
-        return fail('input.malformed', 'the section has no closed loop to make a shape of', {
+    const from = args.from!
+    let roundInside: number | undefined
+    if (from.roundInside !== undefined) {
+      const r = lengthArg(from.roundInside, loaded, ['from', 'roundInside'], where)
+      if (r.isErr()) return r
+      if (r.unwrap() < 0)
+        return fail('model.invariant', 'from.roundInside: must be 0 or more', {
           issues: [
-            {
-              path: ['from', 'depth'],
-              rule: 'emptySection',
-              message:
-                prepared.loops.length === 0
-                  ? 'the plane misses the reference at this depth'
-                  : 'no closed loop of the kind asked for at this depth',
-            },
+            { path: ['from', 'roundInside'], rule: 'nonNegative', message: 'must be 0 or more' },
           ],
           where,
         })
-      // X2-4: the loop kind in the default name, and a number when the part already has the
-      // name, so two sections at one depth (outline and cavity, top and bottom) read apart
-      const kind = from.loops === 'outer' ? ' outline' : from.loops === 'holes' ? ' cavity' : ''
-      const base = args.name ?? `${sectionName(prepared.depth, loaded.units)}${kind}`
-      const taken = new Set(shapes.map((x) => x.name))
-      let serial = 1
-      const nextName = (): string => {
-        for (;;) {
-          const name = (serial === 1 ? base : `${base} ${serial}`).slice(0, NAME_MAX)
-          serial++
-          if (!taken.has(name)) {
-            taken.add(name)
-            return name
-          }
+      roundInside = r.unwrap()
+    }
+    const split = args.split === 'loop' ? 'loop' : 'file'
+    const made = sectionShapes(
+      port,
+      prepared.loops,
+      {
+        loops: from.loops ?? 'all',
+        split,
+        roundInside,
+        bounds: (l) => {
+          const b = chainBounds(l.elements)
+          return b === undefined ? undefined : [b.min, b.max]
+        },
+      },
+      where,
+    )
+    if (made.isErr()) return made
+    const m = made.unwrap()
+    if (m.shapes.length === 0)
+      return fail('input.malformed', 'the section has no closed loop to make a shape of', {
+        issues: [
+          {
+            path: ['from', 'depth'],
+            rule: 'emptySection',
+            message:
+              prepared.loops.length === 0
+                ? 'the plane misses the reference at this depth'
+                : 'no closed loop of the kind asked for at this depth',
+          },
+        ],
+        where,
+      })
+    // X2-4: the loop kind in the default name, and a number when the part already has the
+    // name, so two sections at one depth (outline and cavity, top and bottom) read apart
+    const kind = from.loops === 'outer' ? ' outline' : from.loops === 'holes' ? ' cavity' : ''
+    const base = args.name ?? `${sectionName(prepared.depth, loaded.units)}${kind}`
+    const taken = new Set(shapes.map((x) => x.name))
+    let serial = 1
+    const nextName = (): string => {
+      for (;;) {
+        const name = (serial === 1 ? base : `${base} ${serial}`).slice(0, NAME_MAX)
+        serial++
+        if (!taken.has(name)) {
+          taken.add(name)
+          return name
         }
       }
-      const rows: z.output<typeof SectionReportSchema>['shapes'] = []
-      for (const s of m.shapes) {
-        const items = sectionShapeItems(s.items, loaded.units)
-        if (items.isErr()) return Err(items.unwrapErr().withContext(where))
-        const id = `shape${n++}`
-        const dtos = settleItems(port, items.unwrap(), where, shapes, id)
-        if (dtos.isErr()) return dtos
-        const name = nextName()
-        added.push({ id, name, items: dtos.unwrap() })
-        rows.push({
-          shapeId: id,
-          ...(s.minInsideRadius === undefined ? {} : { minInsideRadius: r3(s.minInsideRadius) }),
-          sharpCount: s.sharpCount,
-          placeAt: { center: [r3(s.min[0]), r3(s.min[1])], anchor: { u: 'min', v: 'min' } },
-        })
-      }
-      draftShapes(draft, args.partId).push(...added)
-      const used = m.shapes.flatMap((s) => s.items)
-      const elements = used.flatMap((i) => (i.circle ? [] : i.loop.elements))
-      const closed = prepared.loops.filter((l) => !l.open)
-      const section = {
-        referenceId: prepared.referenceId,
-        face: prepared.face,
-        depth: r3(prepared.depth),
-        tolerance: prepared.tolerance,
-        loops: used.length,
-        lines: elements.filter((e) => e.kind === 'line').length,
-        arcs: elements.filter((e) => e.kind === 'arc').length,
-        circles: used.filter((i) => i.circle !== undefined).length,
-        maxDeviation: r3(closed.reduce((x, l) => Math.max(x, l.maxDeviation), 0)),
-        skippedOpen: m.skippedOpen,
-        ...(m.rounded
-          ? { rounded: { corners: m.rounded.corners, maxChange: r3(m.rounded.maxChange) } }
-          : {}),
-        shapes: rows,
-      }
-      return withWarnings(
-        { shapeIds: added.map((s) => s.id), section },
-        loaded,
-        loaded.part.operations,
-        ctx,
-        where,
-      )
     }
-    const path = args.path ?? ''
-    const file = path.split(/[\\/]/).pop() || path
-    const drawing = prepared.kind === 'dxf' ? prepared.dxf : prepared.svg
-    for (const s of drawing.shapes) {
-      const items = svgShapeItems(s, loaded.units)
+    const rows: z.output<typeof SectionReportSchema>['shapes'] = []
+    for (const s of m.shapes) {
+      const items = sectionShapeItems(s.items, loaded.units)
       if (items.isErr()) return Err(items.unwrapErr().withContext(where))
-      const dtos = settleItems(port, items.unwrap(), where, shapes, `shape${n}`)
-      if (dtos.isErr()) return Err(dtos.unwrapErr().withContext(where, { shape: s.name }))
-      const name = s.name.trim().slice(0, NAME_MAX)
-      added.push({
-        id: `shape${n}`,
-        name: name.length > 0 ? name : shapeName(n),
-        items: dtos.unwrap(),
-        source: { file: file.slice(-1024), element: s.source.element.slice(0, NAME_MAX) },
+      const id = `shape${n++}`
+      const dtos = settleItems(port, items.unwrap(), where, shapes, id)
+      if (dtos.isErr()) return dtos
+      const name = nextName()
+      added.push({ id, name, items: dtos.unwrap() })
+      rows.push({
+        shapeId: id,
+        ...(s.minInsideRadius === undefined ? {} : { minInsideRadius: r3(s.minInsideRadius) }),
+        sharpCount: s.sharpCount,
+        placeAt: { center: [r3(s.min[0]), r3(s.min[1])], anchor: { u: 'min', v: 'min' } },
       })
-      n++
     }
     draftShapes(draft, args.partId).push(...added)
-    const shapeIds = added.map((s) => s.id)
-    if (prepared.kind === 'dxf') {
-      const stock = {
-        length: loaded.stock.length.canonical,
-        width: loaded.stock.width.canonical,
-        thickness: loaded.stock.thickness.canonical,
-      }
-      const hint = inchHint(prepared.dxf.report, stock)
-      const report =
-        hint === undefined
-          ? prepared.dxf.report
-          : { ...prepared.dxf.report, warnings: [...prepared.dxf.report.warnings, hint] }
-      const layers = dxfLayerRows(prepared.dxf, shapeIds, stock)
-      return withWarnings({ shapeIds, report, layers }, loaded, loaded.part.operations, ctx, where)
+    const used = m.shapes.flatMap((s) => s.items)
+    const elements = used.flatMap((i) => (i.circle ? [] : i.loop.elements))
+    const closed = prepared.loops.filter((l) => !l.open)
+    const section = {
+      referenceId: prepared.referenceId,
+      face: prepared.face,
+      depth: r3(prepared.depth),
+      tolerance: prepared.tolerance,
+      loops: used.length,
+      lines: elements.filter((e) => e.kind === 'line').length,
+      arcs: elements.filter((e) => e.kind === 'arc').length,
+      circles: used.filter((i) => i.circle !== undefined).length,
+      maxDeviation: r3(closed.reduce((x, l) => Math.max(x, l.maxDeviation), 0)),
+      skippedOpen: m.skippedOpen,
+      ...(m.rounded
+        ? { rounded: { corners: m.rounded.corners, maxChange: r3(m.rounded.maxChange) } }
+        : {}),
+      shapes: rows,
     }
-    const result = { shapeIds, report: prepared.svg.report }
-    return withWarnings(result, loaded, loaded.part.operations, ctx, where)
+    return withWarnings(
+      { shapeIds: added.map((s) => s.id), section },
+      loaded,
+      loaded.part.operations,
+      ctx,
+      where,
+    )
   },
 })
 

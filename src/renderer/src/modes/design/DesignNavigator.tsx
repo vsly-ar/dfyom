@@ -4,7 +4,7 @@
 // each with a one-line tooltip, DF17/DF18; Chamfer and Make Clones… are in the row menu), select
 // (the viewport and inspector follow), move by drag and Alt+↑/↓, remove with an undo toast
 // instead of a confirmation; tools re-chosen because of the library get a toast too (X2 F6). Rows carry warning badges and the error marker of a failed
-// evaluation. Without a part an empty state opens the Stock dialog. Stock setup, shapes and
+// evaluation; an "Imports" group lists the linked files (IM5, ImportsGroup). Without a part an empty state opens the Stock dialog. Stock setup, shapes and
 // reference models are in the part-setup dialogs (PartSetupDialogs.tsx, D45). The part menu after the
 // name switches, adds and removes parts (split parts S0); it and the part row's context menu
 // also hold Clear cut marks (DF135 Q199: a new blank, docs/modes/cut-state.md#a-new-blank-q199).
@@ -35,6 +35,7 @@ import { useAddOperation } from './useAddOperation'
 import { addItemDescription, addItemLabel, addItemsFor, runAddItem } from './add-items'
 import { autoChangeReason } from './ToolField'
 import { OperationList } from './OperationList'
+import { ImportsGroup } from './ImportsGroup'
 import { operationUnits } from './feature-view'
 import { stockReadout } from './PartSetupDialogs'
 import { partMenuOrder, piecesOf } from './split-view'
@@ -326,6 +327,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
           onRemoved={setRemovedToast}
         />
       )}
+      {piece === undefined ? <ImportsGroup part={part} /> : null}
       <ToastRegion>
         {removed !== null ? (
           <Toast

@@ -31,7 +31,8 @@ export const DxfLayerRowSchema = z.object({
     from: z.enum(['name', 'geometry']),
   }),
   checked: z.boolean().describe('Suggested to add'),
-  unchecked: z.enum(['outside', 'info', 'noDepth', 'hidden']).optional(),
+  unchecked: z.enum(['outside', 'info', 'noDepth', 'hidden', 'face']).optional(),
+  partId: z.string().optional().describe('parts: the new part this row belongs to'),
   suggest: z
     .object({
       command: z.enum([
@@ -40,7 +41,7 @@ export const DxfLayerRowSchema = z.object({
         'design.line.add',
         'design.drilling.add',
       ]),
-      args: Args.describe('Centred on stock.top; noDepth: add depth'),
+      args: Args.describe('Placed as the import says; noDepth: add depth'),
       also: z.array(Args).optional().describe('Same command, more calls'),
     })
     .optional(),
@@ -57,33 +58,99 @@ const centre = (b: Bounds2): [number, number] => [
   (b.min[1] + b.max[1]) / 2,
 ]
 
-/** The stock's face size the suggestions centre the drawing on (mm). */
+/** The stock's face size the suggestions place the drawing on (mm). */
 export interface StockSize {
   readonly length: number
   readonly width: number
 }
 
+/** Where the drawing lands (IM4): one transform for the whole file. */
+export type DxfPlace = 'center' | 'origin' | 'corner' | readonly [number, number]
+
+/**
+ * The drawing's placement on the stock (import.md § Placement and faces): a drawing point `p`
+ * lands at `p + offset` in the frame the drawing is seen from (the top face when seen from the
+ * top), then on the target face, flipped in `v` when the face is not the one it is seen from
+ * (`mirror`: the operations get `mirror: true` and a half turn, which together flip `v`).
+ */
+export interface DxfPlacement {
+  readonly face: 'stock.top' | 'stock.bottom'
+  readonly mirror: boolean
+  /** mm, added to drawing points. */
+  readonly offset: [number, number]
+}
+
+const r6 = (v: number) => {
+  const r = Math.round(v * 1e6) / 1e6
+  return r === 0 ? 0 : r
+}
+
+/**
+ * The placement of `place` (default `center`: the outline layer's largest loop, else the
+ * drawing's bounds, centred on the stock; `origin`: the drawing origin at the face centre;
+ * `corner`: at the face's lower-left corner; `[dx, dy]`: an earlier import's `offset`).
+ */
+export function dxfPlacement(
+  dxf: DxfImport,
+  stock: StockSize,
+  opts: {
+    readonly face?: 'stock.top' | 'stock.bottom' | undefined
+    readonly seenFrom?: 'top' | 'bottom' | undefined
+    readonly place?: DxfPlace | undefined
+  } = {},
+): DxfPlacement {
+  const face = opts.face ?? 'stock.top'
+  const mirror = (face === 'stock.bottom') !== (opts.seenFrom === 'bottom')
+  const place = opts.place ?? 'center'
+  let offset: readonly [number, number]
+  if (typeof place !== 'string') offset = [place[0], place[1]]
+  else if (place === 'origin') offset = [stock.length / 2, stock.width / 2]
+  else if (place === 'corner') offset = [0, 0]
+  else {
+    const frame = outlineOf(dxf)
+    const fc = frame === undefined ? ([0, 0] as const) : centre(frame.bounds)
+    offset = [stock.length / 2 - fc[0], stock.width / 2 - fc[1]]
+  }
+  return { face, mirror, offset: [r6(offset[0]), r6(offset[1])] }
+}
+
+/** How the suggestions place shapes: the face point of a drawing point, orientation, face. */
+interface Placement {
+  readonly at: (p: readonly [number, number]) => [string, string]
+  readonly orient?: { readonly mirror: true; readonly rotation: string }
+  readonly on?: string
+}
+
 /**
  * The import's layers with the created shape ids (`shapeIds[i]` was made from `shapes[i]`), their
- * hints and suggestions. Placement: the file's outline (else its bounds) centred on `stock.top`,
- * one offset for every layer so they stay together (IM4 adds faces, mirror and origin placement).
+ * hints and suggestions, placed by `placement` (default: centred on `stock.top`), one offset for
+ * every layer so they stay together. On the bottom face the outline row starts unchecked
+ * (`face`: it is cut from the top).
  */
 export function dxfLayerRows(
   dxf: DxfImport,
   shapeIds: readonly string[],
   stock: StockSize,
+  placement: DxfPlacement = dxfPlacement(dxf, stock),
 ): DxfLayerRow[] {
   const hints = layerHints(dxf)
-  const frame = outlineOf(dxf)
-  const fc = frame === undefined ? ([0, 0] as const) : centre(frame.bounds)
-  const at = (p: readonly [number, number]): [string, string] => [
-    mmSource(stock.length / 2 + p[0] - fc[0]),
-    mmSource(stock.width / 2 + p[1] - fc[1]),
-  ]
+  const { offset, mirror, face } = placement
+  const place: Placement = {
+    at: (p) => {
+      const v = p[1] + offset[1]
+      return [mmSource(p[0] + offset[0]), mmSource(mirror ? stock.width - v : v)]
+    },
+    ...(mirror ? { orient: { mirror: true, rotation: '180°' } } : {}),
+    ...(face === 'stock.top' ? {} : { on: face }),
+  }
   return dxf.layers.map((l) => {
-    const h = hints.get(l.name)!
+    const h0 = hints.get(l.name)!
+    const h: LayerHintRow =
+      face !== 'stock.top' && h0.hint.role === 'outline' && h0.unchecked === undefined
+        ? { hint: h0.hint, checked: false, unchecked: 'face' }
+        : h0
     const ids = l.shapes.flatMap((i) => (shapeIds[i] === undefined ? [] : [{ i, id: shapeIds[i] }]))
-    const suggest = suggestion(dxf, h, ids, at)
+    const suggest = suggestion(dxf, h, ids, place)
     return {
       name: l.name,
       color: l.color,
@@ -113,15 +180,21 @@ function suggestion(
   dxf: DxfImport,
   h: LayerHintRow,
   ids: readonly { i: number; id: string }[],
-  at: (p: readonly [number, number]) => [string, string],
+  { at, orient, on }: Placement,
 ): Suggest | undefined {
   const { role, depth } = h.hint
+  const onArg = on === undefined ? {} : { on }
   const depthArg = depth === undefined ? {} : { depth: mmSource(depth) }
   const elementsOf = (i: number): Element[] =>
     dxf.shapes[i]!.items.flatMap((it) => [...(it.kind === 'loop' ? it.loop : it.path).elements])
   const named = ({ i, id }: { i: number; id: string }) => {
     const b = chainBounds(elementsOf(i))
-    return { kind: 'named', shapeId: id, center: at(b === undefined ? [0, 0] : centre(b)) }
+    return {
+      kind: 'named',
+      shapeId: id,
+      center: at(b === undefined ? [0, 0] : centre(b)),
+      ...orient,
+    }
   }
   const many = (
     command: Suggest['command'],
@@ -129,7 +202,11 @@ function suggestion(
   ): Suggest | undefined =>
     args.length === 0
       ? undefined
-      : { command, args: args[0]!, ...(args.length > 1 ? { also: args.slice(1) } : {}) }
+      : {
+          command,
+          args: { ...onArg, ...args[0]! },
+          ...(args.length > 1 ? { also: args.slice(1).map((a) => ({ ...onArg, ...a })) } : {}),
+        }
   switch (role) {
     case 'outline':
     case 'opening':
@@ -153,9 +230,10 @@ function suggestion(
         return {
           command: 'design.line.add',
           args: {
+            ...onArg,
             paths: open.map((x) => {
               const { shapeId, center } = named(x)
-              return { shapeId, center }
+              return { shapeId, center, ...orient }
             }),
             ...depthArg,
           },

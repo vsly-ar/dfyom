@@ -205,6 +205,51 @@ describe('design.reference.import', () => {
     const s = await designSetup()
     await s.fail('design.reference.import', { partId: s.partId, path: BOX }, 'internal.unexpected')
   })
+
+  it('links the file (IM5); "Update from file" swaps the mesh and keeps the placement', async () => {
+    const onDisk: Record<string, Uint8Array> = { [BOX]: SOURCES[BOX] }
+    const p = fakeProject(onDisk)
+    const s = await designSetup({ services: { project: p.session, workers: p.workers } })
+    const { referenceId } = await importRef(s, { path: BOX, sourceUnit: 'mm' })
+    expect(ref(s, referenceId).source).toEqual({
+      path: BOX,
+      format: 'stl',
+      sha256: await hex(SOURCES[BOX]),
+      importedAt: Date.UTC(2026, 10, 17, 10),
+      options: { sourceUnit: 'mm' },
+    })
+    const rows = expectOk(
+      await s.d.queryAsync('design.source.list', {}, { kind: 'ui', id: 'w' }),
+    ).value
+    expect(rows).toEqual({
+      sources: [
+        {
+          path: BOX,
+          name: 'box.stl',
+          format: 'stl',
+          state: 'unknown',
+          shapes: [],
+          references: [{ partId: s.partId, referenceId, name: 'box' }],
+        },
+      ],
+    })
+    const before = ref(s, referenceId)
+    onDisk[BOX] = binaryStl(boxSoup(30, 10, 5))
+    const r = (await s.run('design.reference.import', {
+      partId: s.partId,
+      path: BOX,
+      update: { referenceId },
+    })) as { changed: boolean }
+    expect(r.changed).toBe(true)
+    const after = ref(s, referenceId)
+    expect(after.asset.bounds.max.x - after.asset.bounds.min.x).toBe(30)
+    expect(sources(after)).toEqual(sources(before))
+    expect(after.name).toBe(before.name)
+    expect(after.source?.sha256).toBe(await hex(onDisk[BOX]!))
+    expect(Object.keys(s.d.doc.references)).toEqual([referenceId])
+    await s.undo()
+    expect(ref(s, referenceId).asset).toEqual(before.asset)
+  })
 })
 
 describe('design.reference.update / remove / list', () => {

@@ -45,14 +45,27 @@ export type ImportReportStep =
       readonly layers?: readonly DxfLayerRow[]
       /** IM3: "Add operations" was used. */
       readonly added?: boolean
+      /** IM4: the new parts' names (a DXF of several parts), by part id. */
+      readonly parts?: Readonly<Record<string, string>>
+      /** IM4: several outlines imported as one part; the choice to consider. */
+      readonly partsHint?: 'layer' | 'outline'
     }
 
-/** The options step's choices; a DXF (IM2) has mm/in, a layer split and the polyline fit. */
+/**
+ * The options step's choices; a DXF (IM2) has mm/in, a layer split and the polyline fit, and
+ * (IM4) the face, where it is seen from, the placement and the parts choice.
+ */
 export interface ImportOptions {
   readonly unit: SvgUnit
   readonly split: SvgSplit | 'layer'
   readonly fitPolylines?: boolean
+  readonly face?: DxfFace
+  readonly seenFrom?: 'top' | 'bottom'
+  readonly place?: 'center' | 'origin' | 'corner'
+  readonly parts?: 'auto' | 'one' | 'layer' | 'outline'
 }
+
+type DxfFace = 'stock.top' | 'stock.bottom'
 
 /** A DXF path (by its extension): the options step offers the DXF's choices. */
 export const isDxfPath = (path: string | undefined): boolean => /\.dxf$/i.test(path ?? '')
@@ -103,31 +116,37 @@ export function ImportReportDialog(props: ImportReportDialogProps): React.JSX.El
     .join(' · ')
   const fitted = r.beziersFitted + r.ellipticalArcsFitted
   const skipped = t.total(r.skipped)
+  const partNames = step.parts === undefined ? [] : Object.values(step.parts)
   return (
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
       modal={props.modal ?? true}
-      title={t.title(step.shapes)}
+      title={partNames.length > 0 ? t.newParts(partNames) : t.title(step.shapes)}
       description={summary}
       size="lg"
       footer={
         <>
           <Button onClick={close}>{t.close}</Button>
-          <Button
-            variant="primary"
-            icon={<Icon name="edit" />}
-            onClick={() => {
-              props.onEdit?.()
-              close()
-            }}
-          >
-            {t.edit(step.shapes)}
-          </Button>
+          {step.shapes.length > 0 ? (
+            <Button
+              variant="primary"
+              icon={<Icon name="edit" />}
+              onClick={() => {
+                props.onEdit?.()
+                close()
+              }}
+            >
+              {t.edit(step.shapes)}
+            </Button>
+          ) : null}
         </>
       }
     >
       {step.note !== undefined ? <p className={styles['note']}>{step.note}</p> : null}
+      {step.partsHint !== undefined ? (
+        <p className={styles['note']}>{t.partsHint(step.partsHint)}</p>
+      ) : null}
       <div className={styles['body']}>
         <section aria-label={t.facts}>
           <h3 className={styles['heading']}>{t.facts}</h3>
@@ -173,6 +192,7 @@ export function ImportReportDialog(props: ImportReportDialogProps): React.JSX.El
       {step.layers !== undefined && step.layers.length > 0 ? (
         <DxfLayerTable
           rows={step.layers}
+          {...(step.parts === undefined ? {} : { parts: step.parts })}
           added={step.added === true}
           onAdd={(calls) => props.onAddOperations?.(calls)}
         />
@@ -238,6 +258,10 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
   const [unit, setUnit] = useState<SvgUnit>(dxf ? 'mm' : 'px96')
   const [split, setSplit] = useState<SvgSplit | 'layer'>(dxf ? 'layer' : 'element')
   const [fit, setFit] = useState(true)
+  const [face, setFace] = useState<DxfFace>('stock.top')
+  const [seenFrom, setSeenFrom] = useState<'top' | 'bottom'>('top')
+  const [place, setPlace] = useState<'center' | 'origin' | 'corner'>('center')
+  const [parts, setParts] = useState<'auto' | 'one' | 'layer' | 'outline'>('auto')
   const units = dxf ? (['mm', 'in'] as const) : (['px96', 'px72', 'mm', 'in'] as const)
   const splits = dxf ? (['layer', 'file', 'loop'] as const) : (['element', 'file', 'loop'] as const)
   return (
@@ -253,7 +277,13 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
           <Button
             variant="primary"
             icon={<Icon name="shape-import" />}
-            onClick={() => props.onImport?.({ unit, split, ...(dxf ? { fitPolylines: fit } : {}) })}
+            onClick={() =>
+              props.onImport?.({
+                unit,
+                split,
+                ...(dxf ? { fitPolylines: fit, face, seenFrom, place, parts } : {}),
+              })
+            }
           >
             {t.import}
           </Button>
@@ -284,12 +314,58 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
           />
         </Field>
         {dxf ? (
-          <Checkbox
-            id="dxf-import-fit"
-            label={t.fitPolylines}
-            checked={fit}
-            onCheckedChange={(c) => setFit(c === true)}
-          />
+          <>
+            <Checkbox
+              id="dxf-import-fit"
+              label={t.fitPolylines}
+              checked={fit}
+              onCheckedChange={(c) => setFit(c === true)}
+            />
+            <Field label={t.face}>
+              <Select
+                id="dxf-import-face"
+                options={(['stock.top', 'stock.bottom'] as const).map((f) => ({
+                  value: f,
+                  label: t.faces[f],
+                }))}
+                value={face}
+                onValueChange={setFace}
+              />
+            </Field>
+            <Field label={t.seenFrom}>
+              <Select
+                id="dxf-import-seen"
+                options={(['top', 'bottom'] as const).map((f) => ({
+                  value: f,
+                  label: t.seenFroms[f],
+                }))}
+                value={seenFrom}
+                onValueChange={setSeenFrom}
+              />
+            </Field>
+            <Field label={t.place}>
+              <Select
+                id="dxf-import-place"
+                options={(['center', 'origin', 'corner'] as const).map((p) => ({
+                  value: p,
+                  label: t.places[p],
+                }))}
+                value={place}
+                onValueChange={setPlace}
+              />
+            </Field>
+            <Field label={t.parts} info={t.partsDescription}>
+              <Select
+                id="dxf-import-parts"
+                options={(['auto', 'one', 'layer', 'outline'] as const).map((p) => ({
+                  value: p,
+                  label: t.partsChoices[p],
+                }))}
+                value={parts}
+                onValueChange={setParts}
+              />
+            </Field>
+          </>
         ) : null}
       </div>
     </Dialog>

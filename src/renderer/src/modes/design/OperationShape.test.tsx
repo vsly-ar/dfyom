@@ -16,6 +16,9 @@ import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { memorySourceFiles } from '../../../../core/design/import-source.testing'
+import { trayTop } from '../../../../core/import/dxf/testing/fixtures'
+import { polylineE, roundedRect, writeDxf } from '../../../../core/import/dxf/testing/write'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { registerTabKeyRun } from './tab-key-run'
@@ -62,12 +65,16 @@ const port = loadRegion2dSync(read('vendor/cavalier-contours/cavalier_contours.w
 )
 const SVG = '/drawings/enclosure-sections.svg'
 const DXF = '/drawings/tray-top.dxf'
-const files = memoryFiles(
-  new Map([
-    [SVG, new Uint8Array(read('src/core/design/__fixtures__/enclosure-sections.svg'))],
-    [DXF, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
-  ]),
-)
+const PARTS = '/drawings/parts.dxf'
+/** A linked drawing the Imports test edits (IM5). */
+const LINKED = '/drawings/linked.dxf'
+const onDisk = new Map<string, Uint8Array>([
+  [SVG, new Uint8Array(read('src/core/design/__fixtures__/enclosure-sections.svg'))],
+  [DXF, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
+  [PARTS, new Uint8Array(read('src/core/import/dxf/__fixtures__/parts.dxf'))],
+  [LINKED, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
+])
+const files = memoryFiles(onDisk)
 
 const src = { kind: 'ui', id: 'test' } as const
 
@@ -77,6 +84,7 @@ async function renderOps(kind: 'project' | 'shapes' = 'project') {
   const d: Dispatcher = await designDispatcher('Bracket', 'mm', {
     region2d: port,
     workers: createInProcessWorkers({ files }),
+    sourceFiles: memorySourceFiles(onDisk),
   })
   const stock = await d.dispatch(
     'library.stock.add',
@@ -523,6 +531,39 @@ describe('operation inspector for shapes', () => {
     expect(part().shapes ?? []).toEqual([])
   })
 
+  it('imports a sheet of parts: placement options, a part per layer, operations to each (IM4)', async () => {
+    const { user, bridge, d } = await renderOps()
+    bridge.setFileChoice({ svg: PARTS })
+    const tools = screen.getByRole('toolbar', { name: 'Part setup' })
+    act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
+    const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
+    await user.click(within(shapes).getByRole('button', { name: 'Import drawing…' }))
+    const options = await screen.findByRole('dialog', { name: 'Import DXF' })
+    expect(within(options).getByRole('combobox', { name: 'Face' })).toHaveTextContent('Top')
+    expect(within(options).getByRole('combobox', { name: 'Drawn as seen from' })).toBeVisible()
+    expect(within(options).getByRole('combobox', { name: 'Placement' })).toHaveTextContent(
+      'Outline centred on the stock',
+    )
+    expect(within(options).getByRole('combobox', { name: 'Parts' })).toHaveTextContent('Automatic')
+    await expectNoAxeViolations(options)
+    await user.click(within(options).getByRole('button', { name: 'Import' }))
+    const report = await screen.findByRole('dialog', { name: /^New parts with their own stock/ })
+    expect(bridge.calls.find((c) => c.name === 'design.shape.import')?.args).toMatchObject({
+      path: PARTS,
+      parts: 'auto',
+    })
+    expect(within(report).queryByRole('button', { name: /^Edit/ })).toBeNull()
+    const ids = Object.keys(d.doc.parts)
+    expect(ids).toHaveLength(4)
+    const layers = within(report).getByRole('region', { name: 'Operations from layers' })
+    expect(within(layers).getAllByText(/in BLOQUE_ESQUINA_ALTO_40_00/).length).toBe(1)
+    await expectNoAxeViolations(report)
+    await user.click(within(layers).getByRole('button', { name: 'Add operations' }))
+    await waitFor(() =>
+      expect(ids.map((id) => d.doc.parts[id]!.operations.length)).toEqual([0, 1, 1, 2]),
+    )
+  })
+
   it('"Import drawing…" in a profile\'s shape picker uses the first shape, one undo step (DF49)', async () => {
     const { user, d, part, bridge } = await renderOps()
     bridge.setFileChoice({ svg: SVG })
@@ -573,5 +614,65 @@ describe('operation inspector for shapes', () => {
     // later access: the inspector of the window that imported reopens the report
     await user.click(within(inspector()).getByRole('button', { name: 'Import report' }))
     expect(await screen.findByRole('dialog', { name: /^Imported/ })).toBeInTheDocument()
+  })
+})
+
+describe('the navigator\'s "Imports" group (IM5)', () => {
+  it('shows a changed file, previews the update, applies it in one undo step', async () => {
+    const original = onDisk.get(LINKED)!
+    try {
+      const { user, d, part, partId } = await renderOps()
+      await d.dispatch('design.shape.import', { partId, path: LINKED }, src)
+      const ids = part().shapes!.map((s) => s.id)
+      const group = await within(navigator()).findByRole('region', { name: 'Imports' })
+      expect(within(group).getByText('linked.dxf')).toBeVisible()
+      expect(await within(group).findByText('Up to date')).toBeVisible()
+      await expectNoAxeViolations(group)
+      // the cavity 10 mm wider, the flat gone, a new recess
+      onDisk.set(
+        LINKED,
+        new TextEncoder().encode(
+          writeDxf({
+            ...trayTop,
+            layers: [
+              ...trayTop.layers.filter((l) => l.name !== 'CARA_SUPERIOR'),
+              { name: 'REBAJE_1_00', color: 4 },
+            ],
+            entities: [
+              ...trayTop.entities.filter(
+                (e) => e.layer !== 'CARA_SUPERIOR' && e.layer !== 'PROF_17_00',
+              ),
+              polylineE('PROF_17_00', roundedRect([15, 0], 90, 60, 8, 60), true),
+              polylineE('REBAJE_1_00', roundedRect([-40, 25], 20, 10, 2, 8), true),
+            ],
+          }),
+        ),
+      )
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(await within(group).findByText('Changed')).toBeVisible()
+      act(() => within(group).getByRole('button', { name: 'Actions for linked.dxf' }).focus())
+      await user.keyboard('{Enter}')
+      await user.click(await screen.findByRole('menuitem', { name: 'Update…' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Update from linked.dxf' })
+      expect(within(dialog).getByText('Not in the file any more (kept)')).toBeVisible()
+      expect(within(dialog).getByText('New in the file')).toBeVisible()
+      await expectNoAxeViolations(dialog)
+      const before = d.history.undoable.length
+      expect(part().shapes!.map((s) => s.id)).toEqual(ids)
+      await user.click(within(dialog).getByRole('button', { name: 'Update' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(d.history.undoable).toHaveLength(before + 1)
+      expect(d.history.undoable.at(-1)?.title).toBe('Update from file')
+      expect(
+        part()
+          .shapes!.map((s) => s.id)
+          .slice(0, ids.length),
+      ).toEqual(ids)
+      expect(await within(group).findByText('Up to date')).toBeVisible()
+    } finally {
+      onDisk.set(LINKED, original)
+    }
   })
 })

@@ -2353,3 +2353,60 @@
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
+
+/* IM5: the navigator's "Imports" group (ImportsGroup.tsx) */
+.imports {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+
+.importRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  min-height: 32px;
+  color: var(--text);
+}
+
+.importText {
+  /* the name over its links; takes the row's free width and gives it up last */
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 3em;
+}
+
+.importName,
+.importMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.importName {
+  font-size: var(--text-sm);
+}
+
+.importMeta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.importDiff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.importDiff th,
+.importDiff td {
+  padding: var(--space-1) var(--space-2);
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+
+.importDiff th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
