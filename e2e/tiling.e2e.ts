@@ -27,6 +27,7 @@ interface PlanView {
       id: string
       name: string
       tile?: { index: number; count: number }
+      zero?: { at?: [number, number]; point?: string }
       operations: { id: string; aid?: { kind: string } }[]
     }[]
   }
@@ -157,6 +158,10 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   // the V-bit (the tile marks' tool) has no presets: cutting values through the bridge
   const { plan } = await bridgeCall<PlanView>(page, 'plan.get', { planId })
   expect(plan.setups.map((s) => s.tile?.index)).toEqual([0, 1])
+  // TG #559: the corner lies before tile 1's reach, so tiling put its zero on the window start
+  const zx = plan.setups[0]!.zero?.at?.[0] ?? 0
+  expect(zx).toBeGreaterThan(0)
+  expect(plan.setups[0]!.zero?.at?.[1]).toBe(0)
   for (const op of plan.setups[0]!.operations.filter((o) => o.aid !== undefined))
     await bridgeCall(page, 'plan.operation.update', {
       planId,
@@ -217,10 +222,11 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
     }
     await zeroXyz(page)
   }
-  // tile 1 cuts X 27 … 325 (its tile marks): its zero lies 15 mm past the X travel, at machine
-  // X −335 (the position, X −311, gets X 24)
+  // tile 1 cuts stock X 27 … 325 (its tile marks): the stock corner lies 15 mm past the X
+  // travel, at machine X −335 (the position, X −311, is stock X 24); tile 1's zero is on the
+  // window start, stock X `zx` (TG #559)
   await toZero(3, 1)
-  await bridgeCall(page, 'run.workZero.set', { axes: ['x'], values: [24, 0, 0] })
+  await bridgeCall(page, 'run.workZero.set', { axes: ['x'], values: [24 - zx, 0, 0] })
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await preflight.getByRole('button', { name: 'Start run' }).click()

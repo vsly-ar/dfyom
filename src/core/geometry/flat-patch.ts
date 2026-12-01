@@ -229,9 +229,22 @@ export class FlatPatches {
     )
   }
 
-  /** Applies one cut; `flatFloor`: its floor (facing, pocket, blind profile) becomes a surface. */
-  apply(op: OperationGeometry, flatFloor: boolean): void {
-    const cuts = cutOf(op, this.stock, this.port)
+  /**
+   * Applies one cut; `flatFloor`: its floor (facing, pocket, blind profile) becomes a surface.
+   * `within` (face frame of the operation's direction): only that part is cut, a tile's clipped
+   * toolpath (hardening DF184, TG #559); a floor cut again (another tile) grows its surface.
+   */
+  apply(op: OperationGeometry, flatFloor: boolean, within?: Region): void {
+    const direction = op.direction ?? '+z'
+    const inside = (r: Region | undefined): Region | undefined =>
+      within === undefined || r === undefined
+        ? r
+        : this.port.intersect(r, within).mapOr<Region | undefined>(undefined, (x) => x)
+    const cuts = cutOf(op, this.stock, this.port).map((c) =>
+      within === undefined || c.direction !== direction
+        ? c
+        : { ...c, region: c.region === 'face' ? within : inside(c.region) },
+    )
     for (let i = 0; i < this.surfaces.length; i++) {
       const s = this.surfaces[i]!
       let patch = s.patch
@@ -240,12 +253,18 @@ export class FlatPatches {
     }
     if (flatFloor) {
       const f = floorOf(op, this.stock, this.port)
-      const direction = op.direction ?? '+z'
-      if (f !== undefined && f.region !== undefined) {
+      const region = inside(f?.region)
+      if (f !== undefined && region !== undefined) {
         const base = { id: `${op.id}.floor`, owner: op.id, direction, level: f.level }
-        let patch: Region = f.region
+        let patch: Region = region
         for (const c of this.history) patch = this.lower({ ...base, patch }, patch, c)
-        this.surfaces.push({ ...base, patch })
+        const i = this.surfaces.findIndex((s) => s.id === base.id)
+        if (i < 0) this.surfaces.push({ ...base, patch })
+        else {
+          const had = this.surfaces[i]!
+          const both = this.port.union(had.patch, patch).mapOr(had.patch, (r) => r)
+          this.surfaces[i] = { ...had, patch: both }
+        }
       }
     }
     this.history.push(...cuts)

@@ -141,6 +141,9 @@ export const planMessages = {
     tiled: (index: number, count: number, window: string, push: string) =>
       `Tile ${index} of ${count} · window ${window} · push ${push}`,
     copy: 'Its operations follow tile 1; re-clamp after the push.',
+    zeroOutside: (x: string, y: string) =>
+      `The work zero lies outside this tile's reach: the operator cannot touch it off. Move it to X ${x} Y ${y}, in the window.`,
+    zeroFix: 'Move the zero into the window',
     tile: 'Tile this setup',
     update: 'Update tiling',
     remove: 'Remove tiling',

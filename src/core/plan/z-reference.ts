@@ -25,7 +25,7 @@ import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { toGeometryInput } from '../design/geometry-input'
 import { DIRECTION_LABEL } from '../geometry/face'
 import { setupWcs, toWcs, fromWcs } from '../toolpath/wcs'
-import { clipRange } from '../toolpath/tile-clip'
+import { clipRange, type ClipMode } from '../toolpath/tile-clip'
 import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import { planOperationLabel } from './labels'
@@ -180,7 +180,17 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
         : { toWcs: (p) => toWcs(p, wcs), fromWcs: (p) => fromWcs(p, wcs) }
     // IM10: a tile touches off where it cuts: in the range it owns, inside its reach
     // (docs/modes/z-reference.md#default-rule, docs/modes/tiling.md#ownership-and-clipping)
-    const band = setup.tile === undefined ? undefined : tileBand(setup.tile, zero, frame)
+    const band = setup.tile === undefined ? undefined : tileBand(setup.tile, zero, frame, 'point')
+    // TG #559: a tile cuts only its clipped range: clearing its owned range and seam, paths and
+    // holes up to the lead past it (holes go whole by their centre: the lead covers the usual
+    // ones); the patches see what each tile (and the tiles before it) actually cut
+    const cutBand =
+      setup.tile === undefined
+        ? undefined
+        : {
+            clear: tileBand(setup.tile, zero, frame, 'clear'),
+            path: tileBand(setup.tile, zero, frame, 'path'),
+          }
     const numbers = new Map<string, number>()
     const runs = toolRuns(setup.operations, isCut)
     const starts = new Map(runs.map((r, i) => [r.start, i]))
@@ -246,7 +256,13 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
         const g = byId.get(id)
         if (g === undefined) continue
         const flat = flatTool && (g.kind !== 'profile' || g.depth !== undefined)
-        patches.apply(g, flat)
+        const within =
+          cutBand === undefined || (g.direction ?? '+z') !== direction
+            ? undefined
+            : g.kind === 'facing' || g.kind === 'pocket'
+              ? cutBand.clear
+              : cutBand.path
+        patches.apply(g, flat, within)
         cutBy.set(id, { op, index, flat })
         // DF151: a cut-off frees its offcut: no later touch-off spot on it
         if (g.kind === 'line' && g.through === true && (g.direction ?? '+z') === direction) {
@@ -296,10 +312,13 @@ interface CutOffSoFar {
   readonly pieces: readonly CutOffPiece[]
 }
 
-/** A tile's owned range within its reach (`clipRange` of a point clip) as a face-frame band. */
-function tileBand(tile: TileDTO, zero: Vec2, frame: SpotFrame): Region {
+/**
+ * A tile's range on its axis within its reach as a face-frame band: `point` its owned range (where
+ * it touches off), `clear` and `path` what its clearing and paths cut (`clipRange`).
+ */
+function tileBand(tile: TileDTO, zero: Vec2, frame: SpotFrame, mode: ClipMode): Region {
   const clip = tileClipOf(tile, zero)
-  const [lo, hi] = clipRange(clip, 'point')
+  const [lo, hi] = clipRange(clip, mode)
   const far = 1e5
   const wcs: Vec2[] =
     clip.axis === 0

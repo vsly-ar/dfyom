@@ -25,6 +25,7 @@ import {
   stockSizeOf,
   touchesPart,
 } from './aids'
+import { setupZero } from './alignment'
 import { AID, type AidDTO, type AlignmentPointDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
@@ -194,6 +195,18 @@ export function tileSetup(
     ...(o.islands === undefined ? {} : { islands: o.islands }),
   }
   leader.tile = tile
+  // TG #559: tile 1's zero must lie in its reach (the operator touches it off there): a zero
+  // outside it (the stock corner when the cut starts further along) moves onto the window start,
+  // keeping the other axis; stored touch-off spots move with it (alignment.md, S3)
+  const before = plan.setups.find((s) => s.id === setupId)
+  const moved =
+    before === undefined ? undefined : zeroIntoReach(setupZero(plan, before, port), tile)
+  if (moved !== undefined) {
+    leader.zero = { at: moved.at }
+    for (const op of leader.operations)
+      if (op.zRef?.at !== undefined)
+        op.zRef.at = [r3(op.zRef.at[0] - moved.by[0]), r3(op.zRef.at[1] - moved.by[1])]
+  }
   const work = leader.operations.filter((p) => !isAid(p))
   const tiles: SetupDTO[] = [leader]
   for (let k = 1; k < layout.count; k++) {
@@ -203,7 +216,15 @@ export function tileSetup(
       id: ids.setup(),
       name: `${leader.name}, tile ${k + 1}`,
       tile: { ...tile, index: k },
-      operations: work.map((p) => ({ ...copy(p), id: ids.op(), tileOf: p.id })),
+      // the spot is each tile's own (TG #559): copies keep the surface, not tile 1's spot
+      operations: work.map((p) => ({
+        ...withZRef(
+          copy(p),
+          p.zRef?.surface === undefined ? undefined : { surface: p.zRef.surface },
+        ),
+        id: ids.op(),
+        tileOf: p.id,
+      })),
     })
   }
   // the overlap aids: tile k cuts them at the end of its list, tile k + 1 zeroes on the first
@@ -252,6 +273,26 @@ export function tileSetup(
   }
   base.setups.splice(at, 1, ...tiles)
   return { plan: base, aidIds }
+}
+
+const r3 = (v: number): number => Math.round(v * 1000) / 1000
+
+/**
+ * Where a tile's zero goes when `zero` (setup frame) lies outside the tile's reach on its axis:
+ * the window start rounded up to 1 mm (its end for a zero past it), the other axis kept; `by` is
+ * the move. Undefined when the zero is in reach. Doc: docs/modes/tiling.md#run-t5
+ */
+export function zeroIntoReach(
+  zero: Vec2,
+  t: TileDTO,
+): { at: [number, number]; by: Vec2 } | undefined {
+  const i = axisIndex(t.axis)
+  const [w0, w1] = tileWindow(t)
+  const v = zero[i]
+  if (v >= w0 - t.margin - EPS && v <= w1 + t.margin + EPS) return undefined
+  const to = v < w0 ? Math.min(Math.ceil(w0 - EPS), w1) : Math.max(Math.floor(w1 + EPS), w0)
+  const at: [number, number] = i === 0 ? [to, zero[1]] : [zero[0], to]
+  return { at, by: [at[0] - zero[0], at[1] - zero[1]] }
 }
 
 /**
@@ -392,10 +433,14 @@ export function syncTiles(
     }
     // a foreign operation in a copy tile becomes a tile-1 operation (its id stays on tile 1)
     tiles.forEach((s, k) => {
+      // TG #559: the touch-off spot is each tile's own (its WCS has its own zero)
+      const own = new Map(work(s).map((p) => [p.tileOf ?? p.id, p.zRef]))
+      const spot = (p: PlanOperationDTO): PlanOperationDTO =>
+        withZRef(p, tileZRef(p.zRef, own.get(p.id)))
       if (k === 0) {
         s.operations = withAids(
           s,
-          list.map((p) => copy(p)),
+          list.map((p) => spot(copy(p))),
         )
         return
       }
@@ -412,12 +457,31 @@ export function syncTiles(
             while (taken.has(id))
             taken.add(id)
           }
-          return { ...copy(p), id, tileOf: p.id }
+          return { ...spot(copy(p)), id, tileOf: p.id }
         }),
       )
     })
   }
   return JSON.stringify(next) === JSON.stringify(plan) ? plan : next
+}
+
+/**
+ * A tile's Z reference after a follow (TG #559): the surface follows the group; the spot (`at`,
+ * WCS) is each tile's own, kept while the surface stays, dropped when it changes.
+ * Doc: docs/modes/tiling.md#tile-copies-follow-tile-1
+ */
+function tileZRef(
+  followed: PlanOperationDTO['zRef'],
+  own: PlanOperationDTO['zRef'],
+): PlanOperationDTO['zRef'] {
+  if (followed?.surface === own?.surface) return own
+  return followed?.surface === undefined ? undefined : { surface: followed.surface }
+}
+
+/** `p` with `zRef` set (absent when undefined). */
+function withZRef(p: PlanOperationDTO, zRef: PlanOperationDTO['zRef']): PlanOperationDTO {
+  const { zRef: _old, ...rest } = p
+  return zRef === undefined ? rest : { ...rest, zRef: copy(zRef) }
 }
 
 // ── findings ────────────────────────────────────────────────────────────────────────────────
@@ -481,6 +545,18 @@ export function tilingFindings(plan: LoadedPlan, c: TilingFindingsContext = {}):
         ),
       )
     }
+    // TG #559: a zero the tile does not reach cannot be touched off (export's travel check
+    // caught it only at the end)
+    const zero = setupZero(plan, s, c.port)
+    const fix = zeroIntoReach(zero, t)
+    if (fix !== undefined)
+      out.push(
+        warn(
+          'zeroOutsideReach',
+          `the work zero of ${s.name} (X ${fmt(zero[0])} Y ${fmt(zero[1])}) lies outside its reach (${t.axis.toUpperCase()} ${fmt(w0 - t.margin)}–${fmt(w1 + t.margin)} mm): move it to X ${fmt(fix.at[0])} Y ${fmt(fix.at[1])}`,
+          { setupId: s.id, fixAt: `${fix.at[0]},${fix.at[1]}` },
+        ),
+      )
     out.push(...markFindings(plan, s, t, c.port))
     if (t.index === 0) out.push(...groupFindings(plan, s, t, c))
   }
