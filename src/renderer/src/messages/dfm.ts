@@ -251,6 +251,11 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `The bevels meet on a ${L(p['wall'])} wall: its top becomes a ridge. Use a width of at most ${L(num(p['wall']) / 2)}.`,
   'dfm.chamferIncomplete': (p, L, name) =>
     `The ${L(p['tipDiameter'])} tip of the ${String(p['tool'])} does not fit where the air beside ${name.item(String(p['edgeOf']))} is narrower: ${L(p['length'])} of its edge is not chamfered fully.`,
+  // layer joints DF185 (layer-joints.md § DFM)
+  'dfm.jointWallThin': (p, L) =>
+    num(p['innerFlat']) < 0
+      ? `The ${String(p['side'])} breaks into the inside: the wall is only ${L(p['wall'])} there. Make the joint narrower or the glue flat smaller.`
+      : `The inner glue flat is only ${L(p['innerFlat'])} (the wall is ${L(p['wall'])}): the wall breaks away there. Make the joint narrower or the glue flat smaller.`,
   'dfm.lineTooDeep': (p, L) =>
     `The line is ${L(p['depth'])} deep but the tool cuts only ${L(p['cuts'])} deep. Make it shallower or pick a longer tool.`,
   'dfm.lineShallow': (p, L) =>

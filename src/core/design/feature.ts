@@ -27,6 +27,7 @@ import { holeSpec } from './hole'
 import { clonesKindSpec } from './clones/clones'
 import { patternSpec } from './pattern/pattern'
 import { engravingSpec } from './engraving/engraving'
+import { jointSpec } from './joint/joint'
 
 /** Fields every feature model has; a kind adds its parameters (as quantities). */
 export interface FeatureBase {
@@ -228,6 +229,7 @@ const BUILT_IN_KINDS: readonly FeatureKindSpec[] = [
   clonesKindSpec as unknown as FeatureKindSpec,
   patternSpec as unknown as FeatureKindSpec,
   engravingSpec as unknown as FeatureKindSpec,
+  jointSpec as unknown as FeatureKindSpec,
 ]
 
 const kinds = new Map<string, FeatureKindSpec>(BUILT_IN_KINDS.map((k) => [k.kind, k]))

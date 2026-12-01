@@ -381,6 +381,11 @@ export function featureReadout(feature: FeatureDTO, instances?: number): string 
       ? `${motif.shapeIds?.length ?? 0} shapes`
       : (engravingMessages.presetNames[motif.preset] ?? motif.preset)
   }
+  // layer joints DF185: side, width and angle ("ridge · 4 mm · 90°")
+  if (feature.kind === 'joint')
+    return [String(feature['side']), source(feature['width']), source(feature['angle'])]
+      .filter((x) => x !== undefined)
+      .join(' · ')
   if (feature.kind === 'hole') {
     const type = HOLE_TYPES[String(feature['type'])] ?? String(feature['type'])
     const fastener = typeof feature['fastener'] === 'string' ? feature['fastener'] : undefined

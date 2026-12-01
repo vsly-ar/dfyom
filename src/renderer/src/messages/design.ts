@@ -45,7 +45,8 @@ export const designMessages = {
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
     engraving: 'A decorative motif of V-bit grooves over a face, from a preset or your shapes.',
-  } satisfies Record<OperationKind | 'hole' | 'pattern' | 'engraving', string>,
+    joint: 'A V ridge or V-bit groove along the cut-out, so glued layers line up.',
+  } satisfies Record<OperationKind | 'hole' | 'pattern' | 'engraving' | 'joint', string>,
 
   /** Features in the navigator and inspector (v0.4 task U1, ui.md § Features (v0.4)). */
   features: {
@@ -56,6 +57,48 @@ export const designMessages = {
     addPattern: 'Pattern',
     /** Engraved patterns E3 (engraved-patterns.md § UI). */
     addEngraving: 'Engraved pattern',
+    /** Layer joints DF185 (layer-joints.md § UI). */
+    addJoint: 'Layer joint',
+    /** Layer joint inspector DF185 (layer-joints.md § UI, ui.md § Layer joint inspector). */
+    joint: {
+      groups: { joint: 'Joint', profile: 'Profile', cut: 'Cut' },
+      readout: (height: string | undefined, innerFlat: string | undefined): string =>
+        [
+          height === undefined ? undefined : `Height ${height}`,
+          innerFlat === undefined ? undefined : `inner glue flat ${innerFlat}`,
+        ]
+          .filter((x) => x !== undefined)
+          .join(' · '),
+      side: 'Side',
+      sides: { ridge: 'Ridge', groove: 'Groove' },
+      sideNote:
+        'Ridge: a V on top of the wall, cut on the outline’s face. Groove: the V-bit groove that takes it, cut on the opposite face of the next layer.',
+      outline: 'Outline',
+      outlineNote:
+        'The operation whose shape is the wall’s outer face (the cut-out). Every cut is an offset of it, so both layers line up.',
+      inner: 'Inner wall',
+      innerNote:
+        'The operation whose shape is the wall’s inner face. Only the wall check reads it.',
+      noInner: 'None',
+      width: 'Width',
+      widthNote: 'The ridge’s width at its base.',
+      angle: 'Angle',
+      angleNote: 'The V’s included angle: the V-bit that cuts the groove.',
+      flat: 'Glue flat',
+      flatNote: 'The flat between the outline and the ridge.',
+      clearance: 'Clearance',
+      clearanceNote: 'How much deeper the groove is than the ridge is tall, so the faces meet.',
+      tool: (role: string): string =>
+        (
+          ({
+            outerStep: 'Outer step',
+            innerStep: 'Inner step',
+            outerBevel: 'Outer bevel',
+            innerBevel: 'Inner bevel',
+            groove: 'Groove',
+          }) as Record<string, string>
+        )[role] ?? role,
+    },
     pattern: {
       groups: { cell: 'Cell', layout: 'Layout', area: 'Area', cut: 'Cut', chamfer: 'Chamfer' },
       cell: 'Cell',

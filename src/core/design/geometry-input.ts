@@ -459,6 +459,7 @@ function operationGeometry(
             }
           : {}),
         cutter: lineCutter(op, ctx.snapshots, walled),
+        ...(op.angle !== undefined ? { vAngle: op.angle.canonical } : {}),
         ...(op.depth.kind === 'through' ? { through: true as const } : {}),
         ...(walled ? { walled: true as const } : {}),
       })

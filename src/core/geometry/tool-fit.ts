@@ -379,6 +379,21 @@ export function toolFit(
               : 'a Line with a one-sided chamfer needs a flat end mill (straight walls)',
           values: { needs: 'flatEndMill' },
         }
+      // DF185: a layer joint's groove takes only a V-bit of its angle (layer-joints.md LJ-F)
+      if (op.vAngle !== undefined) {
+        if (tool.type !== 'chamferMill' || tool.angle === undefined)
+          return {
+            rule: 'type',
+            detail: `a layer joint's groove needs a ${op.vAngle}° V-bit`,
+            values: { needs: 'chamferMill', angle: op.vAngle },
+          }
+        if (Math.abs(tool.angle - op.vAngle) > CHAMFER_ANGLE_TOLERANCE)
+          return {
+            rule: 'angle',
+            detail: `tool angle ${tool.angle}° ≠ groove angle ${op.vAngle}°`,
+            values: { toolAngle: tool.angle, angle: op.vAngle },
+          }
+      }
       // a V-bit (chamfer mill with an angle), a tapered ball (tapered-ball-nose.md), a ball or a
       // flat end mill (engraved-patterns.md § Tools); its cutting length is the DFM's `lineTooDeep`, the reach here
       const ok =

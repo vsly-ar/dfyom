@@ -386,6 +386,12 @@ export interface Line extends Common {
    * split, None everywhere else.
    */
   readonly within: Option<{ readonly min: Point; readonly max: Point }>
+  /**
+   * DF185: the groove's V angle, set only by a layer joint's groove: only a V-bit (chamfer mill)
+   * of this angle cuts it (tool fit rule `angle`). Absent = any Line tool.
+   * Doc: docs/modes/layer-joints.md#decisions-proposed (LJ-F)
+   */
+  readonly angle?: Quantity | undefined
 }
 
 /**
@@ -570,6 +576,11 @@ export const DEFAULTS = {
   // chamfer operation (design-v0.4.md#chamfer-operation-v04-circular-edges): width (D45)
   chamferAngle: { mm: '90°', inch: '90°' },
   chamferWidth: { mm: '0.5 mm', inch: '1/64"' },
+  // layer joint DF185 (docs/modes/layer-joints.md#model)
+  jointWidth: { mm: '4 mm', inch: '0.16"' },
+  jointAngle: { mm: '90°', inch: '90°' },
+  jointFlat: { mm: '1 mm', inch: '0.04"' },
+  jointClearance: { mm: '0.2 mm', inch: '0.008"' },
   // patterns P1 (docs/modes/patterns.md#model)
   patternCell: { mm: '8 mm', inch: '5/16"' },
   patternGap: { mm: '2 mm', inch: '1/16"' },
@@ -1097,7 +1108,8 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
               pointFromDTO(w.min, 'within', 'min'),
               pointFromDTO(w.max, 'within', 'max'),
             ]).map(([min, max]) => Some({ min: min!, max: max! }))
-      return collect<unknown>([paths, depth, blend, within]).map(() => ({
+      const angle = optQ(dto.angle, 'angle')
+      return collect<unknown>([paths, depth, blend, within, angle]).map(() => ({
         ...base,
         kind: 'line',
         on: dto.on,
@@ -1105,6 +1117,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         depth: depth.unwrap(),
         blend: blend.unwrap(),
         within: within.unwrap(),
+        ...(angle.unwrap().isSome() ? { angle: angle.unwrap().unwrap() } : {}),
       }))
     }
   }
@@ -1289,6 +1302,7 @@ export function operationToDTO(op: Operation): OperationDTO {
                 ? 'through'
                 : { min: op.depth.min.toDTO(), max: op.depth.max.toDTO() },
         ...(op.blend.isSome() ? { blend: op.blend.unwrap().toDTO() } : {}),
+        ...(op.angle !== undefined ? { angle: op.angle.toDTO() } : {}),
         ...(op.within.isSome()
           ? {
               within: {

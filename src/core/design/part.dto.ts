@@ -315,6 +315,8 @@ export const LineDtoSchema = z.object({
    * lines are cut there. Absent everywhere else.
    */
   within: z.object({ min: PointDtoSchema, max: PointDtoSchema }).optional(),
+  /** DF185: a layer joint's groove: only a V-bit of this angle cuts it (layer-joints.md LJ-F). */
+  angle: quantityDto('angle').optional(),
 })
 
 export const OperationDtoSchema = z.discriminatedUnion('kind', [

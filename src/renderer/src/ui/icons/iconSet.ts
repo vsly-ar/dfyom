@@ -293,6 +293,18 @@ export const ICON_SET = {
       { d: 'M1.5 8c1.6-1.6 3.2-1.6 4.8 0s3.2 1.6 4.8 0c1.1-1.1 2.2-1.4 3.4-.8', a: true },
     ],
   },
+  // Layer joints DF185 (layer-joints.md § UI): two glued layers in section, the lower one's V
+  // ridge (the accent) in the upper one's groove.
+  'layer-joint': {
+    label: 'Layer joint',
+    group: 'feature',
+    src: 'b22',
+    parts: [
+      { d: 'M1.5 2.5v4h4.5l2 2 2-2h4.5v-4' },
+      { d: 'M1.5 13.5v-4h4.5l2-2 2 2h4.5v4' },
+      { d: 'M6 9.5l2-2 2 2', a: true },
+    ],
+  },
   // Clones path-row kinds (the Add row menu): dots in the row's layout; may fall back to the label
   // alone if they don't read at 16 px (L2).
   'row-grid': {

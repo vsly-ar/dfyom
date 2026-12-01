@@ -29,13 +29,18 @@ import { operationToDTO } from '../operation'
 const WHERE = 'design.patternFollow'
 
 /**
- * Kinds whose owned records are expanded from the stock and earlier operations: patterns, and
- * engraved patterns (engraved-patterns.md E3: the face rectangle in their owned shape record).
+ * Kinds whose owned records are expanded from the stock and earlier operations: patterns,
+ * engraved patterns (engraved-patterns.md E3: the face rectangle in their owned shape record) and
+ * layer joints (DF185: the outline's placement, layer-joints.md § Model).
  */
-const FOLLOWING = new Set(['pattern', 'engraving'])
+const FOLLOWING = new Set(['pattern', 'engraving', 'joint'])
 
 /** Does expanding the pattern now give exactly its stored owned operations and shape? */
-function isCurrent(l: LoadedPart, { spec, feature }: LoadedFeature): boolean {
+function isCurrent(
+  l: LoadedPart,
+  { spec, feature }: LoadedFeature,
+  region2d: ExpansionContext['region2d'],
+): boolean {
   const ops = l.part.operations
   const { start, end } = featureBlock(ops, feature.id)
   const ctx: ExpansionContext = {
@@ -45,6 +50,8 @@ function isCurrent(l: LoadedPart, { spec, feature }: LoadedFeature): boolean {
     ownedId: (role) => ownedOperationId(feature.id, role),
     shapes: l.dto.shapes ?? [],
     after: ops.slice(end),
+    // a joint's owned placement reads the resolved shapes (DF185)
+    region2d,
   }
   // an expansion that fails now is not current: the placement reports why
   const owned = spec
@@ -97,7 +104,7 @@ export function followPatterns(draft: Draft<ProjectDoc>, ctx: CommandContext): A
           (a, b) => featureBlock(ops, a.feature.id).start - featureBlock(ops, b.feature.id).start,
         )
         .find((f) => {
-          if (isCurrent(l, f)) {
+          if (isCurrent(l, f, ctx.services.region2d)) {
             done.add(f.feature.id)
             return false
           }

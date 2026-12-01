@@ -73,6 +73,7 @@ const FeatureResult = z.object({
   length: z.number().optional().describe('engraving: total line length (mm)'),
   size: z.number().optional().describe("engraving: the motif's width as placed (mm)"),
   maxWidth: z.number().optional().describe('engraving: widest groove (mm)'),
+  height: z.number().optional().describe('joint: the ridge height (mm)'),
   adjusted: AdjustedSchema.optional(),
   warnings: Warnings,
 })
@@ -194,6 +195,7 @@ export function placeFeature<F extends FeatureBase>(
       before: ops.slice(0, start),
       ownedId: (role) => ownedOperationId(feature.id, role),
       shapes: env.dto.shapes ?? [],
+      after: ops.slice(end),
     }) ?? Ok(undefined)
   if (ownedShapes.isErr()) return Err(ownedShapes.unwrapErr().withContext(where))
   if (ownedShapes.unwrap() !== undefined)
@@ -365,6 +367,22 @@ export interface FeatureCommandSpec<
    * (one arg per tool in tools/list).
    */
   readonly dryRun?: true
+  /**
+   * DF185: one folded tool `design.<kind>.set` instead of add and update (the tools/list budget,
+   * docs/modes/layer-joints.md#agent-api): without `featureId` it adds, with it it updates.
+   */
+  readonly folded?: { readonly summary: string }
+  /**
+   * The face a feature takes when `on` is not given (DF185: a joint's follows its side and
+   * outline): on add, and on update when it returns a face; undefined = the usual default (add:
+   * the last top facing floor, update: the previous face).
+   */
+  defaultOn?(
+    args: Readonly<Record<string, unknown>>,
+    prev: F | undefined,
+    ops: readonly Operation[],
+    stock: Stock,
+  ): string | undefined
   /** The feature from args as entered (parsed through `c.f`) and its previous version. */
   build(args: Partial<z.output<z.ZodObject<P>>>, prev: F | undefined, c: FeatureBuildContext): F
 }
@@ -429,7 +447,10 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         f,
         id,
         name,
-        on: args.on ?? defaultOn(ops, featureCentre(args, l, f)),
+        on:
+          args.on ??
+          spec.defaultOn?.(args, undefined, ops, l.stock) ??
+          defaultOn(ops, featureCentre(args, l, f)),
         before: ops,
         features: l.features,
       })
@@ -490,7 +511,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         f,
         id: prev.id,
         name: args.name ?? prev.name,
-        on: args.on ?? prev.on,
+        on: args.on ?? spec.defaultOn?.(args, prev, l.part.operations, l.stock) ?? prev.on,
         before: l.part.operations.slice(0, start),
         features: l.features,
       })
@@ -501,7 +522,32 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       })
     },
   })
-  return Ok([add, update])
+  if (spec.folded === undefined) return Ok([add, update])
+  // DF185: add and update behind one tool, chosen by `featureId`
+  const set = defineCommand({
+    kind: 'document',
+    name: `design.${spec.kind}.set`,
+    summary: spec.folded.summary,
+    title: (a) =>
+      (a as { featureId?: string }).featureId === undefined ? `Add ${lower}` : `Update ${lower}`,
+    machine: false,
+    args: z.object({
+      ...PartArg,
+      featureId: FeatureIdSchema.optional(),
+      name: NameArg.optional(),
+      ...(spec.onArg === false ? {} : { on: OnArg.optional() }),
+      ...optional(false),
+      ...dryRunArg,
+    }),
+    result: FeatureResult,
+    run(draft, rawArgs, ctx) {
+      const a = rawArgs as { featureId?: string }
+      return a.featureId === undefined
+        ? add.run(draft, rawArgs as never, ctx, undefined as never)
+        : update.run(draft, rawArgs as never, ctx, undefined as never)
+    },
+  })
+  return Ok([set])
 }
 
 function finish<F extends FeatureBase>(
