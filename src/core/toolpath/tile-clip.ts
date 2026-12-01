@@ -1,0 +1,389 @@
+/**
+ * Tiling (alignment phase 3, T2–T3): a plan operation's toolpath clipped to the region its tile
+ * owns, in the tile's WCS. Clearing (facings, pockets) runs a seam past each boundary, paths
+ * (profiles, Lines, edge chamfers) a lead, point work (holes, hole chamfers) goes whole to the
+ * tile holding its centre; nothing is cut past the tile's reach (window ± margin). A feed move cut
+ * by the range is re-entered by ramp and retrace along the path, never by a plunge at depth.
+ * Doc: docs/modes/tiling.md#ownership-and-clipping, docs/modes/tiling.md#re-entry-ramp-and-retrace
+ *
+ * Works on the tool centre; pure, plain numbers (mm). Headless.
+ */
+import { z } from 'zod'
+import type { ArcMove, AxisRates, Move, Pass, Toolpath, Vec2, Vec3 } from './model'
+import { toolpathStats } from './stats'
+
+/** The clip of one tile, in its WCS (mm). `from`/`to` absent: the stock's end tile. */
+export interface TileClip {
+  /** 0 = X, 1 = Y. */
+  readonly axis: 0 | 1
+  /** The owned range on the axis. */
+  readonly from?: number
+  readonly to?: number
+  /** The reach (window ± margin): nothing is cut outside it. */
+  readonly reachFrom: number
+  readonly reachTo: number
+  readonly seam: number
+  readonly lead: number
+}
+
+export const TileClipSchema = z
+  .object({
+    axis: z.union([z.literal(0), z.literal(1)]),
+    from: z.number().exactOptional(),
+    to: z.number().exactOptional(),
+    reachFrom: z.number(),
+    reachTo: z.number(),
+    seam: z.number().min(0),
+    lead: z.number().min(0),
+  })
+  .readonly()
+
+export type ClipMode = 'clear' | 'path' | 'point'
+
+/** How a generator kind is clipped (docs/modes/tiling.md#ownership-and-clipping). */
+export function clipModeOf(kind: string): ClipMode {
+  switch (kind) {
+    case 'facing':
+    case 'pocket':
+    case 'regionPocket':
+      return 'clear'
+    case 'drilling':
+    case 'chamfer':
+    case 'mark':
+      return 'point'
+    default:
+      return 'path'
+  }
+}
+
+const EPS = 1e-9
+/** Ramp angle of a re-entry (deg) and its length limits (mm). */
+const RAMP_DEG = 10
+const RAMP_MIN = 1
+const RAMP_MAX = 60
+/** Above the level before, where a re-entry's ramp starts (mm). */
+const RAMP_ABOVE = 0.5
+
+/** The range a mode cuts in (tool centre), `[lo, hi]`. */
+export function clipRange(clip: TileClip, mode: ClipMode): [number, number] {
+  const grow = mode === 'clear' ? clip.seam : mode === 'path' ? clip.lead : 0
+  const lo = clip.from === undefined ? -Infinity : clip.from - grow
+  const hi = clip.to === undefined ? Infinity : clip.to + grow
+  return [Math.max(lo, clip.reachFrom), Math.min(hi, clip.reachTo)]
+}
+
+/** Whether a centre belongs to the tile (a centre on a boundary goes to the later tile). */
+export function ownsCentre(clip: TileClip, c: number): boolean {
+  const from = clip.from ?? -Infinity
+  const to = clip.to ?? Infinity
+  return (
+    c >= from - EPS &&
+    (clip.to === undefined || c < to - EPS) &&
+    c >= clip.reachFrom - EPS &&
+    c <= clip.reachTo + EPS
+  )
+}
+
+// ── geometry of one move ────────────────────────────────────────────────────────────────────
+
+/** A piece of a move: its start, the move to its end, and whether it lies in the range. */
+interface Piece {
+  readonly start: Vec3
+  readonly move: Move
+  readonly inside: boolean
+}
+
+const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+]
+
+interface ArcGeom {
+  readonly c: Vec2
+  readonly r: number
+  readonly a0: number
+  readonly sweep: number
+}
+
+function arcGeom(p: Vec3, m: ArcMove): ArcGeom {
+  const c = m.center
+  const a0 = Math.atan2(p[1] - c[1], p[0] - c[0])
+  const a1 = Math.atan2(m.to[1] - c[1], m.to[0] - c[0])
+  const twoPi = 2 * Math.PI
+  let sweep = m.cw
+    ? -((((a0 - a1) % twoPi) + twoPi) % twoPi)
+    : (((a1 - a0) % twoPi) + twoPi) % twoPi
+  // a closed arc (start = end) sweeps a full turn
+  if (Math.abs(sweep) < 1e-12) sweep = m.cw ? -twoPi : twoPi
+  return { c, r: Math.hypot(p[0] - c[0], p[1] - c[1]), a0, sweep }
+}
+
+function arcPoint(p: Vec3, m: ArcMove, g: ArcGeom, t: number): Vec3 {
+  if (t <= 0) return p
+  if (t >= 1) return m.to
+  const a = g.a0 + g.sweep * t
+  return [g.c[0] + g.r * Math.cos(a), g.c[1] + g.r * Math.sin(a), p[2] + (m.to[2] - p[2]) * t]
+}
+
+/** Fractions in (0, 1) where an arc crosses the plane `axis = v`. */
+function arcCrossings(g: ArcGeom, axis: 0 | 1, v: number): number[] {
+  if (!Number.isFinite(v) || g.r < EPS) return []
+  const k = (v - g.c[axis]) / g.r
+  if (k < -1 || k > 1) return []
+  const base = axis === 0 ? Math.acos(k) : Math.asin(k)
+  const angles = axis === 0 ? [base, -base] : [base, Math.PI - base]
+  const out: number[] = []
+  const twoPi = 2 * Math.PI
+  for (const a of angles) {
+    // the angle as a fraction of the sweep
+    let d = a - g.a0
+    if (g.sweep > 0) d = ((d % twoPi) + twoPi) % twoPi
+    else d = -(((-d % twoPi) + twoPi) % twoPi)
+    const t = d / g.sweep
+    if (t > 1e-9 && t < 1 - 1e-9) out.push(t)
+  }
+  return out
+}
+
+/** A move from `p` cut into pieces by `[lo, hi]` on `axis`. */
+function split(p: Vec3, m: Move, axis: 0 | 1, lo: number, hi: number): Piece[] {
+  const inRange = (q: Vec3) => q[axis] >= lo - 1e-7 && q[axis] <= hi + 1e-7
+  if (m.kind === 'drill') {
+    const end: Vec3 = [m.at[0], m.at[1], m.retract]
+    return [{ start: p, move: m, inside: inRange(end) }]
+  }
+  if (m.kind === 'arc') {
+    const g = arcGeom(p, m)
+    const ts = [0, ...arcCrossings(g, axis, lo), ...arcCrossings(g, axis, hi), 1].sort(
+      (a, b) => a - b,
+    )
+    const out: Piece[] = []
+    for (let i = 0; i + 1 < ts.length; i++) {
+      const t0 = ts[i]!
+      const t1 = ts[i + 1]!
+      if (t1 - t0 < 1e-12) continue
+      const a = arcPoint(p, m, g, t0)
+      const b = arcPoint(p, m, g, t1)
+      const mid = arcPoint(p, m, g, (t0 + t1) / 2)
+      out.push({ start: a, move: { ...m, to: b }, inside: inRange(mid) })
+    }
+    return out
+  }
+  const q = m.to
+  const d = q[axis] - p[axis]
+  const ts = [0, 1]
+  if (Math.abs(d) > EPS)
+    for (const v of [lo, hi]) {
+      if (!Number.isFinite(v)) continue
+      const t = (v - p[axis]) / d
+      if (t > 1e-9 && t < 1 - 1e-9) ts.push(t)
+    }
+  ts.sort((a, b) => a - b)
+  const out: Piece[] = []
+  for (let i = 0; i + 1 < ts.length; i++) {
+    const a = lerp3(p, q, ts[i]!)
+    const b = lerp3(p, q, ts[i + 1]!)
+    out.push({ start: a, move: { ...m, to: b }, inside: inRange(lerp3(a, b, 0.5)) })
+  }
+  return out
+}
+
+const endOf = (m: Move): Vec3 => (m.kind === 'drill' ? [m.at[0], m.at[1], m.retract] : m.to)
+const same = (a: Vec3, b: Vec3) =>
+  Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7 && Math.abs(a[2] - b[2]) < 1e-7
+
+/** The clearance height: the highest Z the toolpath reaches. */
+function clearanceOf(tp: Toolpath): number {
+  let z = -Infinity
+  for (const p of tp.passes) for (const m of p.moves) z = Math.max(z, endOf(m)[2])
+  return z
+}
+
+/** The largest step between the cutting levels, from the top (Z 0) down (mm). */
+function levelStep(tp: Toolpath): number {
+  const zs = new Set<number>()
+  for (const p of tp.passes)
+    for (const m of p.moves)
+      if (m.kind === 'line' || m.kind === 'arc') zs.add(Math.round(m.to[2] * 1e4) / 1e4)
+  const levels = [...zs].filter((z) => z < 0).sort((a, b) => b - a)
+  let d = 0
+  let prev = 0
+  for (const z of levels) {
+    d = Math.max(d, prev - z)
+    prev = z
+  }
+  return d
+}
+
+// ── the clip ────────────────────────────────────────────────────────────────────────────────
+
+class Out {
+  readonly passes: Pass[] = []
+  moves: Move[] = []
+  pos: Vec3 | undefined
+  constructor(readonly clearance: number) {}
+  push(m: Move): void {
+    this.moves.push(m)
+    this.pos = endOf(m)
+  }
+  /** Up to clearance, over, and down by rapid to `to` (in air). */
+  link(to: Vec3): void {
+    const c = this.clearance
+    if (this.pos !== undefined && same(this.pos, to)) return
+    if (this.pos !== undefined && this.pos[2] < c - EPS)
+      this.push({ kind: 'rapid', to: [this.pos[0], this.pos[1], c] })
+    if (
+      this.pos === undefined ||
+      Math.abs(this.pos[0] - to[0]) > EPS ||
+      Math.abs(this.pos[1] - to[1]) > EPS
+    )
+      this.push({ kind: 'rapid', to: [to[0], to[1], Math.max(c, to[2])] })
+    if (to[2] < c - EPS) this.push({ kind: 'rapid', to })
+  }
+  endPass(kind: Pass['kind'], operationId: string | undefined): void {
+    if (this.moves.some((m) => m.kind !== 'rapid'))
+      this.passes.push({
+        kind,
+        moves: this.moves,
+        ...(operationId === undefined ? {} : { operationId }),
+      })
+    else if (this.moves.length > 0 && this.passes.length > 0) {
+      // links only: keep them on the pass before (the tool's position stays continuous)
+      const last = this.passes.pop()!
+      this.passes.push({ ...last, moves: [...last.moves, ...this.moves] })
+    }
+    this.moves = []
+  }
+  /** Back at clearance at the end. */
+  finish(): void {
+    if (this.pos === undefined || this.pos[2] >= this.clearance - EPS) return
+    const last = this.passes.pop()
+    const up: Move = { kind: 'rapid', to: [this.pos[0], this.pos[1], this.clearance] }
+    if (last === undefined) return
+    this.passes.push({ ...last, moves: [...last.moves, up] })
+    this.pos = up.to
+  }
+}
+
+/** The part of a piece's move from its start for `len` mm (a line or arc), and its point there. */
+function headOf(piece: Piece, len: number): { move: Move; at: Vec3; t: number } {
+  const m = piece.move
+  const p = piece.start
+  if (m.kind === 'arc') {
+    const g = arcGeom(p, m)
+    const L = Math.abs(g.sweep) * g.r
+    const t = L < EPS ? 1 : Math.min(1, len / L)
+    const at = arcPoint(p, m, g, t)
+    return { move: { ...m, to: at }, at, t }
+  }
+  if (m.kind === 'drill') return { move: m, at: endOf(m), t: 1 }
+  const L = Math.hypot(m.to[0] - p[0], m.to[1] - p[1])
+  const t = L < EPS ? 1 : Math.min(1, len / L)
+  const at = lerp3(p, m.to, t)
+  return { move: { ...m, to: at }, at, t }
+}
+
+/**
+ * Re-entry into a feed piece at its start (TL-G): down to `above` over the start, ramp along the
+ * piece's head to its own depth, back along it at depth, then the piece itself follows.
+ */
+function reenter(out: Out, piece: Piece, step: number): void {
+  const s = piece.start
+  const top = Math.min(out.clearance, s[2] + step + RAMP_ABOVE)
+  out.link([s[0], s[1], top])
+  if (top <= s[2] + EPS) return
+  const want = Math.min(
+    RAMP_MAX,
+    Math.max(RAMP_MIN, (top - s[2]) / Math.tan((RAMP_DEG * Math.PI) / 180)),
+  )
+  const head = headOf(piece, want)
+  const m = head.move
+  const feed = (m as { feed: number }).feed
+  // the ramp: the head's own path, from `top` down to its depth at its end
+  if (m.kind === 'arc') out.push({ ...m, to: head.at })
+  else out.push({ kind: 'line', to: head.at, feed })
+  // back at depth along the same path to the start
+  if (m.kind === 'arc') out.push({ kind: 'arc', to: s, center: m.center, cw: !m.cw, feed })
+  else out.push({ kind: 'line', to: s, feed })
+}
+
+/**
+ * The toolpath clipped to the tile (docs/modes/tiling.md#ownership-and-clipping); stats
+ * recomputed. A toolpath with nothing in the tile has no passes.
+ */
+export function clipToolpath(
+  tp: Toolpath,
+  clip: TileClip,
+  mode: ClipMode,
+  maxFeedRate?: AxisRates,
+): Toolpath {
+  const out = new Out(clearanceOf(tp))
+  if (mode === 'point') clipPoints(tp, clip, out)
+  else clipPaths(tp, clip, mode, out)
+  out.finish()
+  return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate) }
+}
+
+function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out): void {
+  const [lo, hi] = clipRange(clip, mode)
+  const axis = clip.axis
+  const step = levelStep(tp)
+  let orig: Vec3 | undefined
+  // whether the output follows the original path (nothing left out since the last move)
+  let connected = true
+  for (const pass of tp.passes) {
+    for (const m of pass.moves) {
+      if (orig === undefined) {
+        // the first move: a horizontal rapid at clearance (Toolpath's contract)
+        orig = endOf(m)
+        if (m.kind === 'rapid' && m.to[axis] >= lo - 1e-7 && m.to[axis] <= hi + 1e-7) out.push(m)
+        else connected = false
+        continue
+      }
+      for (const piece of split(orig, m, axis, lo, hi)) {
+        if (!piece.inside) connected = false
+        else if (connected) out.push(piece.move)
+        else {
+          if (piece.move.kind === 'rapid' || piece.move.kind === 'drill') {
+            out.link(piece.start)
+            out.push(piece.move)
+          } else {
+            reenter(out, piece, step)
+            out.push(piece.move)
+          }
+          connected = true
+        }
+      }
+      orig = endOf(m)
+    }
+    out.endPass(pass.kind, pass.operationId)
+  }
+}
+
+function clipPoints(tp: Toolpath, clip: TileClip, out: Out): void {
+  const axis = clip.axis
+  let orig: Vec3 | undefined
+  for (const pass of tp.passes) {
+    const start = orig
+    const drills = pass.moves.filter((m) => m.kind === 'drill')
+    if (drills.length > 0) {
+      for (const m of pass.moves) {
+        if (m.kind !== 'drill' || !ownsCentre(clip, m.at[axis])) continue
+        out.link([m.at[0], m.at[1], m.retract])
+        out.push(m)
+      }
+    } else {
+      // a ring (helical bore, hole chamfer): whole, by the centre of its cuts
+      const cuts = pass.moves.filter((m) => m.kind !== 'rapid')
+      const c =
+        cuts.length === 0 ? undefined : cuts.reduce((s, m) => s + endOf(m)[axis], 0) / cuts.length
+      if (c !== undefined && ownsCentre(clip, c)) {
+        if (start !== undefined) out.link(start)
+        for (const m of pass.moves) out.push(m)
+      }
+    }
+    for (const m of pass.moves) orig = endOf(m)
+    out.endPass(pass.kind, pass.operationId)
+  }
+}

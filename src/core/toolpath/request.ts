@@ -48,6 +48,7 @@ import {
 } from './schemas'
 import { toolpathStats } from './stats'
 import { turnToolpath, type SetupWcs } from './wcs'
+import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
 import { Vec2Schema } from '../geometry/schemas'
 
@@ -64,6 +65,8 @@ export interface GroupRequest {
   readonly operationIds: readonly string[]
   /** The parts' unmachined material (WH-D), host side only. */
   readonly unmachined?: readonly Unmachined[]
+  /** Tiling: the tile's clip, applied to the joined toolpath (docs/modes/tiling.md). */
+  readonly tile?: TileClip
 }
 
 export type GeneratorRequest = SingleRequest | GroupRequest
@@ -92,6 +95,11 @@ export type SingleRequest = (
    * `plan.workholding.unmachined` finding; host side only (the worker ignores it).
    */
   readonly unmachined?: readonly Unmachined[]
+  /**
+   * Tiling (docs/modes/tiling.md#ownership-and-clipping): the tile's owned range and reach in its
+   * WCS; the toolpath is clipped after the turn and shift. Absent = not tiled.
+   */
+  readonly tile?: TileClip
 }
 
 const one = <S extends z.ZodType>(s: S) => z.array(s).length(1).readonly()
@@ -104,30 +112,40 @@ const wcs = z
   })
   .exactOptional()
 
+const tile = TileClipSchema.exactOptional()
+
 const SingleRequestSchema: z.ZodType<SingleRequest> = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('facing'), inputs: one(FacingInputSchema), wcs }),
-  z.object({ kind: z.literal('pocket'), inputs: one(PocketInputSchema), wcs }),
+  z.object({ kind: z.literal('facing'), inputs: one(FacingInputSchema), wcs, tile }),
+  z.object({ kind: z.literal('pocket'), inputs: one(PocketInputSchema), wcs, tile }),
   z.object({
     kind: z.literal('drilling'),
     inputs: z.array(DrillingInputSchema).min(1).readonly(),
     wcs,
+    tile,
   }),
-  z.object({ kind: z.literal('profile'), inputs: one(ProfileInputSchema), wcs }),
+  z.object({ kind: z.literal('profile'), inputs: one(ProfileInputSchema), wcs, tile }),
   z.object({
     kind: z.literal('regionPocket'),
     inputs: z.array(RegionPocketInputSchema).min(1).max(2).readonly(),
     wcs,
+    tile,
   }),
-  z.object({ kind: z.literal('regionProfile'), inputs: one(RegionProfileInputSchema), wcs }),
+  z.object({ kind: z.literal('regionProfile'), inputs: one(RegionProfileInputSchema), wcs, tile }),
   z.object({
     kind: z.literal('chamfer'),
     inputs: z.array(ChamferInputSchema).min(1).readonly(),
     wcs,
+    tile,
   }),
-  z.object({ kind: z.literal('edgeChamfer'), inputs: one(EdgeChamferInputSchema), wcs }),
-  z.object({ kind: z.literal('mark'), inputs: one(MarkInputSchema), wcs }),
+  z.object({ kind: z.literal('edgeChamfer'), inputs: one(EdgeChamferInputSchema), wcs, tile }),
+  z.object({ kind: z.literal('mark'), inputs: one(MarkInputSchema), wcs, tile }),
   // DF147 SL4: a one-sided chamfer's rings, one Line each
-  z.object({ kind: z.literal('line'), inputs: z.array(LineInputSchema).min(1).readonly(), wcs }),
+  z.object({
+    kind: z.literal('line'),
+    inputs: z.array(LineInputSchema).min(1).readonly(),
+    wcs,
+    tile,
+  }),
 ])
 
 export const GeneratorRequestSchema: z.ZodType<GeneratorRequest> = z.union([
@@ -137,6 +155,7 @@ export const GeneratorRequestSchema: z.ZodType<GeneratorRequest> = z.union([
       kind: z.literal('group'),
       parts: z.array(SingleRequestSchema).min(1).readonly(),
       operationIds: z.array(z.string()).readonly(),
+      tile,
     })
     .refine((g) => g.parts.length === g.operationIds.length, {
       message: 'one operation id per part',
@@ -158,6 +177,15 @@ export function generateRequest(
   steps: Steps = noSteps,
   region2d: PortSource = noPort,
 ): AppResult<Toolpath> {
+  const tile = request.tile
+  if (tile !== undefined) {
+    // tiling: generated whole, then clipped to the tile (the parts of a group are not clipped)
+    const { tile: _tile, ...whole0 } = request
+    const whole = generateRequest(whole0 as GeneratorRequest, steps, region2d)
+    const first = request.kind === 'group' ? request.parts[0] : request
+    const mode = clipModeOf(first?.kind ?? 'profile')
+    return whole.map((t) => clipToolpath(t, tile, mode, first?.inputs[0]?.maxFeedRate))
+  }
   if (request.kind === 'group') return generateGroup(request, steps, region2d)
   const tp = generateLocal(request, steps, region2d)
   const turn = request.wcs

@@ -3,6 +3,7 @@
  * reuse, duplicate. Pure functions over plain DTOs; the commands write the result.
  * Doc: docs/modes/plan-v0.1.md#plans-are-snapshots, docs/modes/plan-v0.1.md#plan-record
  */
+import { syncTiles } from './tiling'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { IdGenerator } from '../commands/context'
 import {
@@ -455,6 +456,9 @@ export function rebuildPlan(
   if (taken.isErr()) return Err(taken.unwrapErr())
   const { design, stock, tools } = taken.unwrap()
   const plan = copy(current)
+  // tiling (DF184): the tile copies sit out the rebuild and follow tile 1 after it
+  const aside = plan.setups.filter((s) => s.tile !== undefined && s.tile.index > 0)
+  plan.setups = plan.setups.filter((s) => !aside.includes(s))
   const oldStock = plan.design.part.stock
   const before = current.design.taken
   plan.design = design
@@ -667,7 +671,15 @@ export function rebuildPlan(
     if (s.operations.some(isCut))
       s.operations = repairOrder(cutFirst(s.operations, isCut), part.unwrap())
   }
-  return Ok(plan)
+  for (const t of aside) {
+    const at = plan.setups.findIndex((s) => s.id === t.tile!.group)
+    if (at < 0) continue
+    let k = at
+    while (plan.setups[k + 1]?.tile?.group === t.tile!.group) k++
+    plan.setups.splice(k + 1, 0, t)
+  }
+  const synced = syncTiles(plan, undefined, () => c.ids.next('planOp'))
+  return Ok(synced)
 }
 
 /**

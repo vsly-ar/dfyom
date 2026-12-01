@@ -76,6 +76,17 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                   ],
                 },
         )
+  // tiling (DF184): a pushed tile's step instead of the turn
+  const tile = plan.setups.find((s) => s.id === info.setup.id)?.tile
+  const push =
+    tile === undefined || tile.index === 0
+      ? undefined
+      : m.push(
+          tile.index + 1,
+          tile.count,
+          formatHeight(tile.window - tile.overlap, units),
+          tile.axis,
+        )
   return (
     <Dialog
       open={open}
@@ -110,7 +121,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         />
       ) : null}
       <ol className={styles['steps']}>
-        {m.steps(up, zeroText).map((s) => (
+        {m.steps(up, zeroText, push).map((s) => (
           <li key={s}>{s}</li>
         ))}
       </ol>

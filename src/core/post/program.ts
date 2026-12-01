@@ -108,6 +108,16 @@ export interface SetupHeader {
   readonly zero?: readonly [number, number]
   /** The alignment point the zero is on, by name. */
   readonly zeroOn?: string
+  /**
+   * Tiling (DF184): the tile's place in its group and the push before it (mm along the setup
+   * axis, the stock moving towards −axis); docs/modes/tiling.md#run-t5.
+   */
+  readonly tile?: {
+    readonly index: number
+    readonly count: number
+    readonly axis: 'x' | 'y'
+    readonly push: number
+  }
   /** Alignment points in cycle order: name and WCS X, Y (mm); absent or empty = none. */
   readonly alignment?: readonly { readonly name: string; readonly at: readonly [number, number] }[]
   /**

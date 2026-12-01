@@ -1569,15 +1569,18 @@ export const runMessages = {
     offsetCorner: (corner: string) => `That corner is the part’s ${corner} corner.`,
     stockOnMachine: 'Stock on the machine',
     zeroLabel: 'X0 Y0',
-    steps: (up: string, zero = 'the front-left corner of the top') => [
+    steps: (up: string, zero = 'the front-left corner of the top', push?: string) => [
       'Raise the spindle clear of the stock (jog Z+).',
-      `Turn the stock so its ${up} face is up, as in the picture, and clamp it.`,
+      push ?? `Turn the stock so its ${up} face is up, as in the picture, and clamp it.`,
       zero === 'the front-left corner of the top'
         ? 'Set the work zero on the new top: X and Y at its front-left corner, Z on its surface.'
         : `Set the work zero on the new top: X and Y ${zero.replace(/^the /, 'at the ')}, Z on its surface.`,
       'Start the setup.',
     ],
     start: (n: number) => `Start setup ${n}`,
+    /** Tiling (DF184): the push before a tile, docs/modes/tiling.md#run-t5. */
+    push: (tile: number, count: number, distance: string, axis: 'x' | 'y') =>
+      `Tile ${tile} of ${count}: push the stock ${distance} ${axis === 'x' ? 'to the left (−X)' : 'towards you (−Y)'}, keep it against the fence, and re-clamp it.`,
     /** DF78: the alignment step (docs/modes/alignment.md#run-the-alignment-step). */
     align: {
       title: 'Alignment',

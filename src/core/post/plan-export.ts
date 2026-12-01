@@ -278,6 +278,10 @@ export async function exportPlan(
     reaches.push(inputOverreach(input, toolpath))
     generated.push({ toolpath, ids, label })
   }
+  // tiling (DF184): an operation with nothing in this tile is left out of its program
+  const program = kept.filter(
+    (i) => all[i]!.tileClip === undefined || generated[i]!.toolpath.passes.length > 0,
+  )
   // DF64: links between operations over the in-process stock (docs/modes/safe-links.md)
   const settings = linkSettings(setup, plan.stock, plan.machine)
   // a section resume (M5) links only from its operation on: the resumed operation starts as
@@ -307,9 +311,9 @@ export async function exportPlan(
   const linkedPath = (i: number) =>
     (i < from ? undefined : links?.toolpaths[i - from]) ?? generated[i]!.toolpath
   // from here on the exported operations only (DF135: cut ones left out)
-  const inProgram = kept.map((i) => all[i]!)
-  const finalPath = (k: number) => linkedPath(kept[k]!)
-  const exportedFrom = resumeFrom === undefined ? undefined : kept.indexOf(resumeFrom)
+  const inProgram = program.map((i) => all[i]!)
+  const finalPath = (k: number) => linkedPath(program[k]!)
+  const exportedFrom = resumeFrom === undefined ? undefined : program.indexOf(resumeFrom)
   // the items are in the setup frame, the moves in the WCS: a moved work zero is added back
   // (docs/modes/alignment.md S12, as workholdingFindings does)
   const zero = all[0]!.setup.zero ?? [0, 0]
@@ -355,7 +359,7 @@ export async function exportPlan(
   const programUnits = plan.machine.unwrap().programUnits
   const operations: ExportOperation[] = inProgram.map((input, i) => {
     const { needed: stickoutNeeded, reason: stickoutReason } = runOf[i]!
-    const { ids, label } = generated[kept[i]!]!
+    const { ids, label } = generated[program[i]!]!
     const toolpath = finalPath(i)
     const positions: Record<string, string> = {}
     for (const id of ids) {

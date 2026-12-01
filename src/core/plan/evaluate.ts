@@ -33,6 +33,7 @@ import {
 } from './feeds'
 import { orderFindings } from './order'
 import { setupFindings, setupStockSize } from './setups'
+import { tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
 import { planFaceWaste, planThroughDepths } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
@@ -503,6 +504,7 @@ export function planFindings(
     ),
   )
   out.push(...setupFindings(plan.setups, plan.part))
+  out.push(...tilingFindings(plan))
   // DF135 C1: docs/modes/cut-state.md#setups-and-work-zero
   out.push(...cutFindings(plan))
   const stock = plan.dto.snapshots.find((x) => x.id === plan.dto.design.part.stock)
@@ -526,7 +528,12 @@ export function planFindings(
     for (const s of plan.setups) {
       // the clearance height the program uses: it follows the workholding (WH-C)
       const clearance = setupWorkholding(s, plan.stock).clearance
-      const size = setupStockSize(plan.stock, s)
+      const whole = setupStockSize(plan.stock, s)
+      // tiling (DF184): a tile holds only its window and margins under the travel
+      const size =
+        s.tile === undefined
+          ? whole
+          : { ...whole, [s.tile.axis]: [whole[s.tile.axis][0], tileReach(s.tile)] }
       for (const f of stockFindings(size, clearance, m))
         out.push({
           ...f,

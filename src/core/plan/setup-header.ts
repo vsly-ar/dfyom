@@ -135,7 +135,7 @@ export function setupMotion(
  * its items (WH-E).
  */
 export function setupHeader(
-  setups: readonly Pick<SetupDTO, 'direction' | 'rotation'>[],
+  setups: readonly Pick<SetupDTO, 'direction' | 'rotation' | 'tile'>[],
   index: number,
   stock: StockSize,
   overreach?: Overreach,
@@ -162,5 +162,15 @@ export function setupHeader(
       ? {}
       : { alignment: alignment.alignment }),
     ...(workholding === undefined ? {} : { workholding }),
+    ...(setup.tile === undefined
+      ? {}
+      : {
+          tile: {
+            index: setup.tile.index,
+            count: setup.tile.count,
+            axis: setup.tile.axis,
+            push: setup.tile.window - setup.tile.overlap,
+          },
+        }),
   }
 }

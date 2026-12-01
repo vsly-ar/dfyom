@@ -243,7 +243,16 @@ class Writer {
     if (h.zero === undefined && h.zeroOn === undefined)
       this.comment(`Work zero G54 X0 Y0: ${corner} corner of the ${h.up} face`)
     else this.comment(`Corner: ${corner} corner of the ${h.up} face`)
-    this.comment('That corner sits front left on the machine')
+    // tiling (DF184): docs/modes/tiling.md#run-t5
+    const t = h.tile
+    if (t === undefined || t.index === 0) this.comment('That corner sits front left on the machine')
+    if (t !== undefined && t.index === 0) this.comment(`Tile 1 of ${t.count}`)
+    if (t !== undefined && t.index > 0) {
+      const dir = t.axis === 'x' ? 'to the left, -X,' : 'towards you, -Y,'
+      this.comment(
+        `Tile ${t.index + 1} of ${t.count}: push the stock ${this.coord(t.push)} ${this.p.units} ${dir} after tile ${t.index}`,
+      )
+    }
     this.alignmentComments(h)
     // DF69: tool runs touching off elsewhere: docs/modes/z-reference.md#exported-gcode
     const refs = this.p.blocks.flatMap((b) => (b.kind === 'toolChange' ? [b.zRef] : []))

@@ -101,6 +101,7 @@ import {
 } from './workholding/findings'
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
+import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
@@ -775,8 +776,11 @@ const setupUpdate = defineCommand({
     zero: SetupZeroArgSchema.optional().describe(
       'At [x, y] from the up face front-left corner (negative ok) or on a point; null = corner',
     ),
+    tiling: TilingArgSchema.nullable()
+      .optional()
+      .describe('Tile the setup along X or Y (stock longer than the travel); null = untile'),
   }),
-  result: Empty,
+  result: z.object({ setupIds: z.array(PlanRecordIdSchema).optional() }),
   run(draft, args, ctx) {
     const where = 'plan.setup.update'
     const found = planFor(draft, args.planId, where)
@@ -842,6 +846,21 @@ const setupUpdate = defineCommand({
       )
       if (z.isErr()) return z
     }
+    // tiling (DF184): docs/modes/tiling.md#agent-api
+    if (args.tiling !== undefined) {
+      const loaded = loadPlanDTO(draft.plans[args.planId]!, draft.unitSystem, where)
+      if (loaded.isErr()) return loaded
+      const t = applyTiling(
+        loaded.unwrap(),
+        args.setupId,
+        args.tiling,
+        buildContext(ctx, draft.unitSystem),
+        where,
+      )
+      if (t.isErr()) return t
+      writePlan(draft, t.unwrap().plan)
+      return Ok({ setupIds: t.unwrap().setupIds })
+    }
     return Ok({})
   },
 })
@@ -864,6 +883,8 @@ const setupSplit = defineCommand({
     const loaded = loadedFor(draft, args.planId, where)
     if (loaded.isErr()) return loaded
     const plan = loaded.unwrap()
+    const tiled = refuseTiled(plan.dto, [args.setupId], where)
+    if (tiled.isErr()) return tiled
     // DF135: already-cut operations keep their place (docs/modes/cut-state.md)
     const cut = firstCut(plan.dto, args.planOperationIds)
     if (cut !== undefined) return cutLocked(plan.dto, cut, where)
@@ -897,6 +918,8 @@ const setupMerge = defineCommand({
         .flatMap((x) => x.operations.map((o) => o.id)),
     )
     if (cut !== undefined) return cutLocked(plan.dto, cut, where)
+    const tiled = refuseTiled(plan.dto, args.setupIds, where)
+    if (tiled.isErr()) return tiled
     const setups = mergeSetups(plan.dto, args.setupIds, where)
     if (setups.isErr()) return setups
     const into = setups.unwrap().find((x) => args.setupIds.includes(x.id))!
@@ -1602,65 +1625,69 @@ const operationList = defineQuery({
       ? planStickouts(plan, inputs, (i) => cache?.get(i.inputHash), port)
       : new Map()
     return Ok({
-      operations: plan.operations.map((op) => {
-        const e = evaluateOperation(plan, op, undefined, undefined, port)
-        const so = stickouts.get(op.id)
-        const snap = plan.dto.snapshots.find((s) => s.id === op.tool)
-        const feeds = Object.fromEntries(
-          FEED_FIELDS.map((f) => [
-            f,
-            e.feeds.mapOr(null, (r) =>
-              r.fields[f].mapOr(null, (v) => ({
-                value: v.value,
-                unit: v.unit,
-                source: v.source,
-                ...adaptedOf(v),
-                locked: r.locked.includes(f),
-                recommended: r.recommended[f].mapOr(null, (value) => ({ value, unit: v.unit })),
-                lock: lockDTO(r.locks[f]),
-              })),
-            ),
-          ]),
-        ) as Record<FeedField, z.output<typeof FeedValue>>
-        const auto = e.feeds.mapOr<z.output<typeof AutoDTO>>(e.autoRequested ? 'on' : 'off', (r) =>
-          typeof r.auto === 'string' ? r.auto : { unavailable: r.auto.unavailable },
-        )
-        const { kind: _, ...strategy } = e.strategy
-        return {
-          id: op.id,
-          kind: e.kind,
-          designOperationIds: [...op.designOperationIds],
-          tool:
-            snap === undefined || e.tool.isNone()
+      // tile copies too (DF184): their rows show their own values
+      operations: plan.setups
+        .flatMap((x) => x.operations)
+        .map((op) => {
+          const e = evaluateOperation(plan, op, undefined, undefined, port)
+          const so = stickouts.get(op.id)
+          const snap = plan.dto.snapshots.find((s) => s.id === op.tool)
+          const feeds = Object.fromEntries(
+            FEED_FIELDS.map((f) => [
+              f,
+              e.feeds.mapOr(null, (r) =>
+                r.fields[f].mapOr(null, (v) => ({
+                  value: v.value,
+                  unit: v.unit,
+                  source: v.source,
+                  ...adaptedOf(v),
+                  locked: r.locked.includes(f),
+                  recommended: r.recommended[f].mapOr(null, (value) => ({ value, unit: v.unit })),
+                  lock: lockDTO(r.locks[f]),
+                })),
+              ),
+            ]),
+          ) as Record<FeedField, z.output<typeof FeedValue>>
+          const auto = e.feeds.mapOr<z.output<typeof AutoDTO>>(
+            e.autoRequested ? 'on' : 'off',
+            (r) => (typeof r.auto === 'string' ? r.auto : { unavailable: r.auto.unavailable }),
+          )
+          const { kind: _, ...strategy } = e.strategy
+          return {
+            id: op.id,
+            kind: e.kind,
+            designOperationIds: [...op.designOperationIds],
+            tool:
+              snap === undefined || e.tool.isNone()
+                ? null
+                : {
+                    snapshotId: snap.id,
+                    // tool copies always come from the library
+                    libraryItemId: snap.libraryItemId ?? '',
+                    name: e.tool.unwrap().name,
+                  },
+            presetName: e.preset.mapOr(null, (p) => p.name),
+            auto,
+            stickout: e.stickout.unwrapOr(null as unknown as number),
+            stickoutNeeded:
+              so?.clamps === 'checked' && e.stickoutNeeded.isSome()
+                ? so.needed
+                : e.stickoutNeeded.unwrapOr(null as unknown as number),
+            stickoutReason: e.stickoutNeeded.isNone()
               ? null
-              : {
-                  snapshotId: snap.id,
-                  // tool copies always come from the library
-                  libraryItemId: snap.libraryItemId ?? '',
-                  name: e.tool.unwrap().name,
-                },
-          presetName: e.preset.mapOr(null, (p) => p.name),
-          auto,
-          stickout: e.stickout.unwrapOr(null as unknown as number),
-          stickoutNeeded:
-            so?.clamps === 'checked' && e.stickoutNeeded.isSome()
-              ? so.needed
-              : e.stickoutNeeded.unwrapOr(null as unknown as number),
-          stickoutReason: e.stickoutNeeded.isNone()
-            ? null
-            : so?.clamps === 'checked'
-              ? { ...so.reason, clamps: 'checked' as const }
-              : {
-                  kind: 'cut' as const,
-                  planOperationId: op.id,
-                  clamps: so === undefined ? ('none' as const) : ('pending' as const),
-                },
-          feeds,
-          chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
-          strategy: strategy as Record<string, number | string>,
-          throughDepth: planThroughDepth(plan, e.ops, port),
-        }
-      }),
+              : so?.clamps === 'checked'
+                ? { ...so.reason, clamps: 'checked' as const }
+                : {
+                    kind: 'cut' as const,
+                    planOperationId: op.id,
+                    clamps: so === undefined ? ('none' as const) : ('pending' as const),
+                  },
+            feeds,
+            chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
+            strategy: strategy as Record<string, number | string>,
+            throughDepth: planThroughDepth(plan, e.ops, port),
+          }
+        }),
     })
   },
 })
