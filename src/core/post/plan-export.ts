@@ -329,16 +329,29 @@ export async function exportPlan(
     resolveHolder(input.tool, plan.machine).map(holderSizes),
   )
   const ownHolder = inProgram.map((input) => input.tool.holder.isSome())
+  // DF202: whether the plan sets the operation's stickout (else the library tool's applies)
+  const setStickout = new Set(
+    plan.setups.flatMap((x) =>
+      x.operations.filter((o) => o.stickout !== undefined).map((o) => o.id),
+    ),
+  )
   const runNeeded = toolRuns(
     inProgram.map((x, i) => ({
       tool: x.toolSnapshotId,
       needed: needs?.get(x.planOperationId)?.needed ?? x.stickoutNeeded,
       reason: needs?.get(x.planOperationId)?.reason,
       holder: holderOf[i]!,
+      stickout: x.stickout,
+      set: setStickout.has(x.planOperationId),
     })),
   )
   const runOf = runNeeded.flatMap((r) => {
     const needed = runStickoutNeeded(r.operations.map((o) => o.needed))
+    // DF202: the planned stickouts of the run, when the plan sets any (all of them then: one
+    // left at the tool's differs from the set one)
+    const stickouts = r.operations.some((o) => o.set)
+      ? [...new Set(r.operations.map((o) => o.stickout))].sort((a, b) => a - b)
+      : undefined
     // the operation that decides the run's number (the first on a tie)
     const decides = r.operations.find((o) => o.needed === needed)?.reason
     const reason =
@@ -354,11 +367,11 @@ export async function exportPlan(
                 h.name === undefined ? {} : { holder: h.name },
               ) ?? {}),
           }
-    return r.operations.map(() => ({ needed, reason }))
+    return r.operations.map(() => ({ needed, reason, stickouts }))
   })
   const programUnits = plan.machine.unwrap().programUnits
   const operations: ExportOperation[] = inProgram.map((input, i) => {
-    const { needed: stickoutNeeded, reason: stickoutReason } = runOf[i]!
+    const { needed: stickoutNeeded, reason: stickoutReason, stickouts } = runOf[i]!
     const { ids, label } = generated[program[i]!]!
     const toolpath = finalPath(i)
     const positions: Record<string, string> = {}
@@ -387,6 +400,7 @@ export async function exportPlan(
           }),
         }),
         ...(stickoutNeeded === undefined ? {} : { stickoutNeeded }),
+        ...(stickouts === undefined ? {} : { stickouts }),
         ...(stickoutReason === undefined ? {} : { stickoutReason }),
         // H6: the tool's own holder for the header (the machine's is the workholding line)
         ...(ownHolder[i] && holderOf[i]!.isSome()

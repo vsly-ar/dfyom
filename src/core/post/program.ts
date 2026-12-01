@@ -24,6 +24,12 @@ export interface ProgramTool {
    */
   readonly stickoutNeeded?: number
   /**
+   * DF202: the stickouts the plan sets on the tool run's operations (mm, distinct, ascending), for
+   * the header tool line: what the operator sets, which the checks and Z headroom assume; absent
+   * = none set (the library tool's own stickout applies; grbl.md#pause-messages-hardening-df63).
+   */
+  readonly stickouts?: readonly number[]
+  /**
    * DF132 H3: the workholding item under the collet nut or spindle body that decides
    * `stickoutNeeded`, and the holder's preset name; written as a comment before the tool-change
    * marker for Run mode's dialog (docs/modes/tool-holder.md#run-mode). Absent = the deepest cut.

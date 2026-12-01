@@ -107,6 +107,7 @@ import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { cutIds, cutLocked, firstCut } from './cut'
+import { toolRuns } from './tool-runs'
 import { applyStrategyArgs, StrategyArgSchema, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { designToolFindings } from './tool-resolution'
@@ -986,7 +987,9 @@ const operationUpdate = defineCommand({
       .describe(
         'true: auto mode, feeds from the calculator (clears presetName); false: back to the default (clears locks)',
       ),
-    stickout: Src.nullable().optional().describe("null = the tool's stickout, else flute length"),
+    stickout: Src.nullable()
+      .optional()
+      .describe("For its tool run; null = the tool's stickout, else flute length"),
     overrides: z
       .object(
         Object.fromEntries(FEED_FIELDS.map((f) => [f, Src.nullable().optional()])) as Record<
@@ -1274,6 +1277,19 @@ const operationUpdate = defineCommand({
     const { setup, index: i } = index.unwrap()
     const target = draft.plans[args.planId]!.setups[setup]!.operations
     if (!deepEqual(target[i], op)) target[i] = op
+    // DF201: the tool is chucked once per tool change, so a stickout is its whole tool run's
+    // (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130)
+    if (args.stickout !== undefined) {
+      const cut = cutIds(plan.dto)
+      const run = toolRuns(target, (o) => cut.has(o.id)).find((r) =>
+        r.operations.some((o) => o.id === op.id),
+      )
+      for (const other of run?.operations ?? []) {
+        if (other.id === op.id || deepEqual(other.stickout, op.stickout)) continue
+        if (op.stickout === undefined) delete other.stickout
+        else other.stickout = plainCopy(op.stickout)
+      }
+    }
     return Ok({})
   },
 })

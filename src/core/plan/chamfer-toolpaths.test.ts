@@ -200,3 +200,42 @@ describe('chamfer plan operations', () => {
     expect(e.issues.map((i) => i.rule)).toContain('edgeBefore')
   })
 })
+
+// hardening DF201 (Mirror S04 layer 3): a ridge's two bevels are two plan operations of one
+// V-bit run; a stickout set on one left the other at the tool's and its shortStickout listed
+describe('the stickout of a tool run (DF201)', () => {
+  it('a stickout set on one chamfer is its whole tool run’s; null resets the run', async () => {
+    const s = await planSetup()
+    const vbit = (
+      (await s.run('library.tool.add', {
+        values: libraryInput(chamferMill('12', { stickout: len('5') })),
+      })) as { id: string }
+    ).id
+    // widths differ, so the chamfers are two plan operations
+    await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'drill1' })
+    await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'drill2', width: '1' })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const planOp = (design: string) =>
+      opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes(design))!
+    const [a, b] = [planOp('chamfer1').id, planOp('chamfer2').id]
+    for (const planOperationId of [a, b])
+      await s.run('plan.tool.assign', { planId, planOperationId, toolLibraryItemId: vbit })
+    const ops = opsOf(s.plan(planId)).map((o) => o.id)
+    expect(Math.abs(ops.indexOf(a) - ops.indexOf(b))).toBe(1)
+    const short = () =>
+      (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
+        .filter((w) => w.rule === 'shortStickout' && [a, b].includes(w.planOperationId!))
+        .map((w) => [w.planOperationId, w.params['stickout']])
+    expect(short()).toEqual([
+      [a, 5],
+      [b, 5],
+    ])
+    await s.run('plan.operation.update', { planId, planOperationId: a, stickout: '20' })
+    expect(planOp('chamfer2').stickout).toMatchObject({ source: '20' })
+    expect(short()).toEqual([])
+    await s.run('plan.operation.update', { planId, planOperationId: b, stickout: null })
+    expect(planOp('chamfer1').stickout).toBeUndefined()
+    expect(short()).toHaveLength(2)
+  })
+})

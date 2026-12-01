@@ -196,6 +196,8 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
     expect(row.stickoutReason).toEqual({ kind: 'cut', planOperationId: row.id, clamps: 'none' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     expect(text).toContain('min stickout 11 mm')
+    // DF202: no stickout set in the plan: the library tool's applies, the header names none
+    expect(text).not.toContain(', stickout ')
     expect(text).not.toContain('(Holder:')
   })
 
@@ -249,6 +251,8 @@ describe('the minimum stickout with the clamp under the ER11 nut (DF132 H3)', ()
     await s.run('plan.operation.update', { planId, planOperationId, stickout: '36' })
     const text = withoutAppVersion(expectOk(await exportPlan(s.d.doc, planId, services())).text)
     expect(text).toContain('min stickout 36 mm')
+    // DF202: the header names the stickout the plan sets, beside the minimum
+    expect(text).toMatch(/\(Tool 1: [^)]*, stickout 36 mm, min stickout 36 mm\)/)
     expect(text).toMatch(
       /\(Workholding: Toe clamp 1[^)]*\)\n\(Holder: ER11 nut dia 19 x 12 mm, body dia 52 mm\)\n/,
     )
