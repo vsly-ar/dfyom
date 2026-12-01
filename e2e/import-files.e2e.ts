@@ -42,27 +42,49 @@ async function menuImport(app: ElectronApplication): Promise<void> {
   })
 }
 
+/** What the drop helper uses of the renderer (this tsconfig has no DOM lib, hence `globalThis`). */
+interface FileInput {
+  type: string
+  id: string
+  hidden: boolean
+  readonly files: ArrayLike<unknown> | null
+  remove(): void
+}
+interface DropWindow {
+  readonly document: {
+    createElement(tag: 'input'): FileInput
+    getElementById(id: string): FileInput | null
+    readonly body: { append(node: FileInput): void }
+  }
+  readonly DataTransfer: new () => { readonly items: { add(file: unknown): void } }
+  readonly DragEvent: new (type: string, init: object) => unknown
+  dispatchEvent(event: unknown): boolean
+  e2eDrop?: () => void
+}
+
 /** A real file from disk, dragged over the window (`dragenter`); then dropped unless `hold`. */
 async function dragFile(page: Page, file: string, { hold = false } = {}): Promise<void> {
   await page.evaluate(() => {
-    const input = document.createElement('input')
+    const w = globalThis as unknown as DropWindow
+    const input = w.document.createElement('input')
     input.type = 'file'
     input.id = 'e2e-drop-file'
     input.hidden = true
-    document.body.append(input)
+    w.document.body.append(input)
   })
   await page.setInputFiles('#e2e-drop-file', file)
   await page.evaluate((hold) => {
-    const input = document.getElementById('e2e-drop-file') as HTMLInputElement
-    const data = new DataTransfer()
-    data.items.add(input.files![0]!)
+    const w = globalThis as unknown as DropWindow
+    const input = w.document.getElementById('e2e-drop-file')!
+    const data = new w.DataTransfer()
+    data.items.add(input.files![0])
     input.remove()
     const send = (type: string) =>
-      window.dispatchEvent(new DragEvent(type, { dataTransfer: data, cancelable: true }))
+      w.dispatchEvent(new w.DragEvent(type, { dataTransfer: data, cancelable: true }))
     send('dragenter')
     send('dragover')
     if (!hold) send('drop')
-    else (window as unknown as { e2eDrop?: () => void }).e2eDrop = () => send('drop')
+    else w.e2eDrop = () => send('drop')
   }, hold)
 }
 
@@ -118,7 +140,7 @@ test('IM9: File › Import… and a drop open the drawing import of a DXF', asyn
   // a file over the window shows the overlay; the drop opens the same options step
   await dragFile(page, TRAY_BOTTOM, { hold: true })
   await expect(page.getByText('Drop SVG, DXF, STL or STEP')).toBeVisible()
-  await page.evaluate(() => (window as unknown as { e2eDrop: () => void }).e2eDrop())
+  await page.evaluate(() => (globalThis as unknown as DropWindow).e2eDrop?.())
   await expect(page.getByText('Drop SVG, DXF, STL or STEP')).toHaveCount(0)
   const dropped = page.getByRole('dialog', { name: 'Import DXF' })
   await expect(dropped.getByText('tray-bottom.dxf')).toBeVisible()

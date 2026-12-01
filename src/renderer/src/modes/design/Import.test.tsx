@@ -267,6 +267,7 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
       return {
         ok: false,
         error: { code: 'input.malformed', message: 'stub', issues: [], frames: [] },
+        retryable: false,
       }
     })
     await user.click(within(dialog).getByRole('button', { name: 'Import' }))
