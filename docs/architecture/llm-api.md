@@ -8,7 +8,7 @@ How agents reach DFYOM: an **MCP server** (stdio for a headless instance, local 
 
 Settled with the user when this doc was accepted; the sections below specify them.
 
-1. **One MCP tool per command and query**, input schemas with shared `$ref` definitions, a size-budget test and an `--areas` filter ([Exposure](#exposure-commands-and-queries-as-mcp-tools)).
+1. **One MCP tool per command and query**, input schemas with shared `$ref` definitions, a size-budget test and an `--areas` filter ([Exposure](#exposure-commands-and-queries-as-mcp-tools)). The listing is at its budget; [proposal-code-execution-mcp.md](../plans/proposal-code-execution-mcp.md) (draft, DF186) proposes replacing it with code mode.
 2. **Output schemas are not listed** in `tools/list`; they are served by `dfyom://schema/{name}` and `dfyom tools` ([Schemas](#schemas)).
 3. **App-scope dispatcher** (same pipeline, empty document) holding `library.*`, `feedsSpeeds.*` and the new `project.*` lifecycle commands ([App scope](#app-scope-and-project-scope)).
 4. **One bound project per session** (`project.bind`; open, create and restore bind) ([Sessions](#sessions-and-sources)).
