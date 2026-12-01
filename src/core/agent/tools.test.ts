@@ -183,6 +183,20 @@ describe('agent tools', () => {
     expect(PRIMER).toContain('construction surface')
   })
 
+  it('the primer names the import loop (v0.6 IM9, import.md#agent-api)', () => {
+    const line = PRIMER.split('\n').find((l) => l.startsWith('- Import'))
+    expect(line).toBeDefined()
+    for (const s of [
+      'design_shape_import',
+      'design_reference_import',
+      'kind: "operations"',
+      'suggest.from',
+      'design_reference_compare',
+      'design_source_list',
+    ])
+      expect(line).toContain(s)
+  })
+
   it('tools/list has no output schema, no title and no safe-integer bounds', () => {
     const list = mcpToolList(allTools())
     expect(JSON.stringify(list)).not.toContain(String(Number.MAX_SAFE_INTEGER))
