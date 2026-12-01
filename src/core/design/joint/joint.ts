@@ -13,7 +13,7 @@ import { parseWith } from '../../../shared/parse'
 import { collect, fail, None, Ok, Some, type AppResult, type Option } from '../../../shared/result'
 import type { Region2dPort } from '../../geometry/2d/port'
 import { closestOnChains, chainLength, chainSampler } from '../../geometry/2d/measure'
-import { regionLoops, type Loop } from '../../geometry/2d/model'
+import { regionArea, regionLoops, type Loop, type Region } from '../../geometry/2d/model'
 import { translateRegion } from '../../geometry/2d/place'
 import { faceToFace, oppositeDirection, STOCK_FACE, type Direction } from '../../geometry/face'
 import type { DfmWarning, Vec2 } from '../../geometry/model'
@@ -292,6 +292,7 @@ function ownedItems(
   j: Joint,
   wall: Wall,
   units: UnitSystem,
+  band: number | undefined,
 ): AppResult<{ id: string; name: string; items: ShapeItemDTO[] }[]> {
   const flat = j.flat.exact
   const inner = flat.add(j.width.exact)
@@ -309,9 +310,88 @@ function ownedItems(
       offsetItems(wall.shape, margin, 'add', units),
       offsetItems(wall.shape, flat, 'subtract', units),
     ]),
-    one(innerStepShapeId(j.id), 'inner step', [offsetItems(wall.shape, inner, 'add', units)]),
+    // DF187: on a ring only the band of wall top inside the ridge (the opening cuts the rest)
+    one(innerStepShapeId(j.id), 'inner step', [
+      offsetItems(wall.shape, inner, 'add', units),
+      ...(band === undefined
+        ? []
+        : [offsetItems(wall.shape, inner.add(exactMm(band)), 'subtract', units)]),
+    ]),
   ])
 }
+
+/** The inner step's band is a multiple of this (mm), so small edits do not change it. */
+const BAND_STEP_MM = 0.5
+/** The band reaches at least this far past the wall's widest place into the opening (mm). */
+const BAND_MARGIN_MM = 1
+
+/**
+ * DF187 (layer-joints.md § Rings): the width of the inner step's band when through openings
+ * (through inside profiles cut from the outline's face) take away everything inside the ridge
+ * beyond it, so the step need not pocket the inside the opening cuts out anyway. Undefined
+ * (the whole inside, as before) without the 2D port, for a groove, without such an opening, or
+ * when material is left inside past the band (a tray's cavity: its pocket starts on the step's
+ * floor).
+ */
+function innerBand(j: Joint, wall: Wall, ctx: ExpansionContext): number | undefined {
+  const port = ctx.region2d
+  if (port === undefined || j.side !== 'ridge') return undefined
+  const shapes = loadedShapes(ctx.shapes)
+  const outer = placedLoops(port, opById(ctx, j.outline), shapes)
+  if (outer === undefined || outer.length === 0) return undefined
+  const openings = [...ctx.before, ...(ctx.after ?? [])].filter(
+    (o) =>
+      o.kind === 'profile' &&
+      o.side === 'inside' &&
+      o.depth.isNone() &&
+      o.roughing !== true &&
+      directionOf(o.on, ctx) === wall.from,
+  )
+  if (openings.length === 0) return undefined
+  let cut: Region | undefined
+  for (const o of openings) {
+    const loops = placedLoops(port, o, shapes)
+    if (loops === undefined) continue
+    const r = port.normalise(loops)
+    if (r.isErr()) return undefined
+    const u = cut === undefined ? r : port.union(cut, r.unwrap())
+    if (u.isErr()) return undefined
+    cut = u.unwrap()
+  }
+  if (cut === undefined) return undefined
+  const outline = port.normalise(outer)
+  if (outline.isErr()) return undefined
+  const inner = j.flat.canonical + j.width.canonical
+  const ridgeIn = port.offset(outline.unwrap(), inner)
+  if (ridgeIn.isErr()) return undefined
+  const left = port.difference(ridgeIn.unwrap(), cut)
+  if (left.isErr() || regionArea(left.unwrap()) < AREA_EPS) return undefined
+  // the band reaches the wall top's farthest place from the outline (and a margin past it)
+  const boundary = regionLoops(left.unwrap())
+  const total = boundary.reduce((sum, l) => sum + chainLength(l), 0)
+  const step = Math.max(WALL_STEP_MM, total / WALL_SAMPLES)
+  let far = inner
+  for (const loop of boundary) {
+    const len = chainLength(loop)
+    const at = chainSampler(loop, true)
+    for (let d = 0; d < len; d += step) {
+      const p = at(d)
+      if (p.isErr()) continue
+      const c = closestOnChains(outer, p.unwrap().point)
+      if (c !== undefined) far = Math.max(far, c.distance)
+    }
+  }
+  const band = Math.ceil((far - inner + BAND_MARGIN_MM - 1e-6) / BAND_STEP_MM) * BAND_STEP_MM
+  // only when the openings take every place past the band, and the band leaves a core
+  const core = port.offset(outline.unwrap(), inner + band)
+  if (core.isErr() || regionArea(core.unwrap()) < AREA_EPS) return undefined
+  const rest = port.difference(core.unwrap(), cut)
+  if (rest.isErr() || regionArea(rest.unwrap()) > AREA_EPS) return undefined
+  return band
+}
+
+/** Areas below this (mm²) count as empty (boolean slivers). */
+const AREA_EPS = 1e-3
 
 /** The part's named shapes (and the owned ones given) as loaded models, by id. */
 function loadedShapes(
@@ -457,7 +537,8 @@ const mapNumbers = (item: NamedShape['items'][number]): ShapeDefinition[number] 
 function expandJoint(j: Joint, ctx: ExpansionContext): AppResult<readonly ExpandedOperation[]> {
   const wall = wallOf(j, ctx)
   if (wall.isErr()) return wall
-  const items = ownedItems(j, wall.unwrap(), ctx.units)
+  const band = innerBand(j, wall.unwrap(), ctx)
+  const items = ownedItems(j, wall.unwrap(), ctx.units, band)
   if (items.isErr()) return items
   const placed = collect(items.unwrap().map((o) => ownedPlacement(j, wall.unwrap(), o, ctx)))
   if (placed.isErr()) return placed
@@ -510,7 +591,11 @@ function expandJoint(j: Joint, ctx: ExpansionContext): AppResult<readonly Expand
       { role: 'innerStep', operation: step(second!) },
       // the outer step's inner loop: the ridge's outer base (its outer loop is in the waste)
       { role: 'outerBevel', operation: chamfer('outerStep', Some([1])) },
-      { role: 'innerBevel', operation: chamfer('innerStep', None) },
+      // a band's outer loop only (DF187: its inner loop lies in the opening)
+      {
+        role: 'innerBevel',
+        operation: chamfer('innerStep', band === undefined ? None : Some([0])),
+      },
     ]
   })
 }
@@ -518,7 +603,7 @@ function expandJoint(j: Joint, ctx: ExpansionContext): AppResult<readonly Expand
 function jointShapes(j: Joint, ctx: ExpansionContext): AppResult<readonly ShapeDTO[]> {
   const wall = wallOf(j, ctx)
   if (wall.isErr()) return wall
-  return ownedItems(j, wall.unwrap(), ctx.units).map((list) =>
+  return ownedItems(j, wall.unwrap(), ctx.units, innerBand(j, wall.unwrap(), ctx)).map((list) =>
     list.map((o): ShapeDTO => ({ id: o.id, name: o.name, owner: j.id, items: o.items })),
   )
 }

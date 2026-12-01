@@ -54,6 +54,36 @@ async function tray(): Promise<DesignSetup> {
   return s
 }
 
+/**
+ * A ring (DF187, IM10's layers 2 and 3): the tray's outline with a through opening 6 mm in
+ * (profile2 on shape2) instead of the cavity pocket; the opening after the joint with `late`.
+ */
+async function ring(joint?: object): Promise<DesignSetup> {
+  const s = await designSetup({ services: { region2d } })
+  await s.run('design.facing.add', { partId: s.partId, depth: '1' })
+  await s.run('design.shape.add', {
+    partId: s.partId,
+    items: [{ kind: 'obround', op: 'add', center: ['0', '0'], length: '80', width: '44' }],
+  })
+  await s.run('design.shape.add', {
+    partId: s.partId,
+    items: [{ kind: 'offset', op: 'add', shapeId: 'shape1', distance: '6', direction: 'inward' }],
+  })
+  const at = { center: ['50', '30'] }
+  await s.run('design.profile.add', {
+    partId: s.partId,
+    side: 'outside',
+    shape: { kind: 'named', shapeId: 'shape1', ...at },
+  })
+  if (joint !== undefined) await set(s, joint)
+  await s.run('design.profile.add', {
+    partId: s.partId,
+    side: 'inside',
+    shape: { kind: 'named', shapeId: 'shape2', ...at },
+  })
+  return s
+}
+
 const set = async (s: DesignSetup, args: object) =>
   (await s.run('design.joint.set', { partId: s.partId, ...args })) as Result
 
@@ -152,6 +182,75 @@ describe('layer joint (DF185)', () => {
     const a = evaluate(auto)
     const b = evaluate(hand)
     expect(Math.abs(a.volume - b.volume)).toBeLessThan(1e-3 * b.volume)
+  })
+
+  // DF187: the inside of a ring is cut through, so the inner step pockets only a band of the
+  // wall top (to 1 mm past the wall's widest place, in 0.5 mm steps), not the whole inside
+  const innerItems = (s: DesignSetup) =>
+    (s.part().shapes ?? [])
+      .find((x) => x.id === 'joint1_innerStep')!
+      .items.map((i) => {
+        const o = i as { op: string; direction?: string; distance?: unknown }
+        return `${o.op} ${o.direction ?? ''} ${o.distance ? src(o.distance) : ''}`
+      })
+
+  it('a ring: the inner step is a band along the wall, its bevel on the outer loop (DF187)', async () => {
+    const s = await ring()
+    await set(s, { side: 'ridge' })
+    // the wall is 6: the band from 5 (flat + width) to 7, 1 mm into the opening
+    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 7 mm'])
+    expect(s.op('joint1_innerBevel')).toMatchObject({ edgeOf: 'joint1_innerStep', loops: [0] })
+    // the part is what the whole-inside step made: the opening takes the rest
+    const whole = await ring()
+    const shape = (items: object[]) =>
+      whole.run('design.shape.add', { partId: whole.partId, items })
+    const off = (op: string, direction: string, distance: string) => ({
+      kind: 'offset',
+      op,
+      shapeId: 'shape1',
+      distance,
+      direction,
+    })
+    await shape([off('add', 'outward', '8'), off('subtract', 'inward', '1')])
+    await shape([off('add', 'inward', '5')])
+    for (const shapeId of ['shape3', 'shape4'])
+      await whole.run('design.pocket.add', {
+        partId: whole.partId,
+        on: 'facing1.floor',
+        depth: '2',
+        shape: { kind: 'named', shapeId, center: ['50', '30'] },
+      })
+    const chamfer = (args: object) =>
+      whole.run('design.chamfer.add', { partId: whole.partId, width: '2', angle: '90', ...args })
+    await chamfer({ edgeOf: 'pocket1', loops: [1] })
+    await chamfer({ edgeOf: 'pocket2' })
+    // the same ring; only the opening's slug (inside the 6 mm tool's kerf: a 56 × 20 obround,
+    // a loose piece the evaluation counts) keeps the 2 mm the whole-inside step took off its top
+    const a = evaluate(s)
+    const b = evaluate(whole)
+    const slug = 36 * 20 + Math.PI * 10 ** 2
+    expect(a.volume - b.volume).toBeCloseTo(2 * slug, -1)
+    expect(a.pieces).toBe(b.pieces)
+    expect(a.surfaces).toEqual(expect.arrayContaining(['joint1_innerBevel.bevel']))
+  })
+
+  it('a ring follows its opening: added after the joint, then removed (DF187)', async () => {
+    const s = await ring({ side: 'ridge' })
+    expect(innerItems(s)).toEqual(['add inward 5 mm', 'subtract inward 7 mm'])
+    await s.run('design.operation.remove', { partId: s.partId, operationId: 'profile2' })
+    expect(innerItems(s)).toEqual(['add inward 5 mm '.trimEnd()])
+    expect((s.op('joint1_innerBevel') as { loops?: unknown }).loops).toBeUndefined()
+  })
+
+  it('a tray keeps the whole inside: a small through hole leaves the cavity floor (DF187)', async () => {
+    const s = await tray()
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      side: 'inside',
+      shape: { kind: 'circle', center: ['50', '30'], diameter: '6' },
+    })
+    await set(s, { side: 'ridge', inner: 'pocket1' })
+    expect(innerItems(s)).toEqual(['add inward 5 mm'])
   })
 
   it('a groove: a V-bit Line of the angle on the opposite face, h + clearance deep', async () => {

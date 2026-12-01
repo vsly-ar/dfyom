@@ -195,6 +195,7 @@ export function placeFeature<F extends FeatureBase>(
       before: ops.slice(0, start),
       ownedId: (role) => ownedOperationId(feature.id, role),
       shapes: env.dto.shapes ?? [],
+      region2d: env.port,
       after: ops.slice(end),
     }) ?? Ok(undefined)
   if (ownedShapes.isErr()) return Err(ownedShapes.unwrapErr().withContext(where))
