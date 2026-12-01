@@ -1,5 +1,5 @@
 // The native application menu (ui.md decision 12): the macOS app menu (with Settings… Cmd+,), File
-// (Settings… Ctrl+, on Windows and Linux), Edit, View, Window (with Library and Shape Editor), Help (with
+// (Import… Cmd/Ctrl+I, v0.6 IM9; Settings… Ctrl+, on Windows and Linux), Edit, View, Window (with Library and Shape Editor), Help (with
 // Connect an agent…, Open-source licences) with accelerators. File → Open Recent lists the recent
 // projects (DF114) and opens one like a file from Finder. Items that act on a project or the shell are sent to the focused window (`IPC.menuAction`), which
 // runs them like the matching button or key, so menu, toolbar and shortcuts dispatch the same
@@ -12,7 +12,7 @@ import { IPC, type MenuAction } from '../shared/preload-api'
 /** Menu actions that open an empty window when there is none (its start panel offers both). */
 const WITHOUT_WINDOW: readonly MenuAction[] = ['project.new', 'project.open']
 /** Menu actions that open a dialog: their window comes to the front (it may not be the focused one). */
-const TO_FRONT: readonly MenuAction[] = ['app.settings', 'help.connectAgent']
+const TO_FRONT: readonly MenuAction[] = ['app.settings', 'help.connectAgent', 'file.import']
 
 /** What the menu needs from the app (src/main/index.ts). */
 export interface MenuHooks {
@@ -124,6 +124,9 @@ export function menuTemplate(
         { type: 'separator' },
         item('Save', 'project.save', 'CmdOrCtrl+S'),
         item('Save as…', 'project.saveAs', 'CmdOrCtrl+Shift+S'),
+        { type: 'separator' },
+        // v0.6 IM9: SVG, DXF, STL or STEP into the shown part (docs/modes/import.md#ui)
+        item('Import…', 'file.import', 'CmdOrCtrl+I'),
         { type: 'separator' },
         // DF93: in every window, without a project too (docs/modes/run.md#run-an-external-g-code-file-df93)
         { label: 'Run gCode file…', click: () => hooks.openRunFile?.() },

@@ -12,6 +12,8 @@
 // #confirmations, #undo-and-redo, #part-menu-split-parts-s0; docs/modes/design.md#ordering-and-composition
 import { useEffect, useRef, useState } from 'react'
 import { designMessages } from '../../messages/design'
+import { importMessages } from '../../messages/import'
+import { shortcutLabel } from '../../shell/shortcuts'
 import { undoEdit } from '../../shell/hooks'
 import { usePending, useShell, useUi } from '../../shell/ShellContext'
 import {
@@ -241,6 +243,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
   // the list's rows: plain operations and features (a hole's or a Clones' operations nest)
   const rows = operationUnits(part).length
   const openDialog = useUi((st) => st.setDesignDialog)
+  const requestImport = useUi((st) => st.requestImport)
   const splitEntry = useSplitEntry(part)
   const clearCut = useClearCutEntry(part)
 
@@ -315,7 +318,12 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
                 {addItemLabel(i.id, 'empty')}
               </Button>
             ))}
+            {/* v0.6 IM9: the way in for drawings and models, named where a new part starts */}
+            <Button size="sm" icon={<Icon name="import" />} onClick={() => requestImport({})}>
+              {importMessages.importButton}
+            </Button>
           </div>
+          <p className={styles['note']}>{importMessages.hint(shortcutLabel('I'))}</p>
         </div>
       ) : (
         <OperationList

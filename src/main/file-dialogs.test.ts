@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
 
 const {
   chooseExportFile,
+  chooseImportFile,
   chooseOpenFile,
   chooseReferenceFile,
   chooseSaveFile,
@@ -60,12 +61,14 @@ describe('dialog titles', () => {
     await chooseExportFile(null, f, 'Lid')
     await chooseReferenceFile(null, f)
     await chooseSvgFile(null, f)
+    await chooseImportFile(null, f)
     expect(shown.map((o) => o.title)).toEqual([
       DIALOG_TITLES.openProject,
       DIALOG_TITLES.saveProject,
       DIALOG_TITLES.exportGcode,
       DIALOG_TITLES.importReference,
       DIALOG_TITLES.importDrawing,
+      DIALOG_TITLES.importAny,
     ])
   })
 
@@ -73,5 +76,12 @@ describe('dialog titles', () => {
     shown.length = 0
     await chooseSvgFile(null, folders({}))
     expect(shown[0]?.filters?.[0]?.extensions).toEqual(['svg', 'dxf'])
+  })
+
+  it('offers all four formats in File › Import… (IM9), in its own remembered folder', async () => {
+    shown.length = 0
+    const map: Record<string, string> = {}
+    await chooseImportFile(null, folders(map))
+    expect(shown[0]?.filters?.[0]?.extensions).toEqual(['svg', 'dxf', 'stl', 'step', 'stp'])
   })
 })

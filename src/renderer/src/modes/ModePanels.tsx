@@ -10,6 +10,7 @@ import { Icon, EmptyState, PanelHeader } from '../ui'
 import { DesignInspector } from './design/DesignInspector'
 import { DesignNavigator } from './design/DesignNavigator'
 import { DesignStatus } from './design/DesignStatus'
+import { ImportHost } from './design/ImportHost'
 import { PartSetupDialogs, PartSetupTools } from './design/PartSetupDialogs'
 import { useDesignPartOf } from './design/useDesign'
 import { useDesignScene, type SceneProps } from './design/useDesignScene'
@@ -104,6 +105,8 @@ export function ModeDialogs({
   return (
     <>
       {doc === undefined ? null : <PartSetupDialogs doc={doc} active={mode === 'design'} />}
+      {/* v0.6 IM9: File › Import… and drops, in every mode with a project */}
+      {doc === undefined ? null : <ImportHost doc={doc} />}
       {/* DF88: jog hotkeys work in Run mode whichever panels are shown */}
       {mode === 'run' ? <JogHotkeys doc={doc} /> : null}
     </>

@@ -9,6 +9,7 @@ import { partGeometryInput } from './load'
 import { region2d, testKernel } from './reference-compare.testing'
 import type { Finding, RecognisedOperation } from './reference-operations'
 import { importStep, stepSetup } from './reference-step.testing'
+import { recreateOperations } from './reference-suggest'
 
 interface Found {
   operations: RecognisedOperation[]
@@ -28,49 +29,20 @@ const find = async (s: DesignSetup, partId: string, referenceId: string) =>
 const rows = (f: Found) =>
   f.operations.map((o) => [o.kind, o.role, o.face, o.depth ?? 'through'].join(' '))
 
-/** Sends each suggestion the way an agent would, the placeholders filled in. */
+/** Sends every suggestion the way an agent would (the dialog's helper); each `from` one shape. */
 async function apply(s: DesignSetup, partId: string, f: Found) {
-  const ids: string[] = []
-  for (const o of f.operations) {
-    let shapeId: string | undefined
-    let center: number[] | undefined
-    if (o.suggest.from !== undefined) {
-      const made = (await s.run('design.shape.import', { partId, from: o.suggest.from })) as {
-        shapeIds: string[]
-        section: { shapes: { placeAt: { center: number[] } }[] }
-      }
-      expect(made.shapeIds).toHaveLength(1)
-      shapeId = made.shapeIds[0]
-      center = made.section.shapes[0]!.placeAt.center
-    }
-    const fill = (v: unknown): unknown =>
-      v === '$from'
-        ? shapeId
-        : v === '$placeAt'
-          ? center!.map(String)
-          : typeof v === 'string' && v.startsWith('$op:')
-            ? ids[Number(v.slice(4))]
-            : Array.isArray(v)
-              ? v.map(fill)
-              : typeof v === 'object' && v !== null
-                ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]))
-                : v
-    const r = (await s.run(o.suggest.command, { partId, ...(fill(o.suggest.args) as object) })) as {
-      operationId?: string
-      featureId?: string
-    }
-    ids.push(r.operationId ?? r.featureId ?? '')
-    for (const a of o.suggest.also ?? []) await s.run(o.suggest.command, { partId, ...a })
-    if (o.suggest.clones !== undefined)
-      await s.run('design.clones.add', {
-        partId,
-        source:
-          r.featureId === undefined
-            ? { operationIds: [r.operationId] }
-            : { featureId: r.featureId },
-        ...o.suggest.clones,
-      })
-  }
+  const added = await recreateOperations(
+    f.operations,
+    new Set(f.operations.keys()),
+    partId,
+    async (command, args) => {
+      const r = (await s.d.dispatch(command, args, { kind: 'ui', id: 'w' })).map((o) => o.value)
+      if (command === 'design.shape.import')
+        expect((expectOk(r) as { shapeIds: string[] }).shapeIds).toHaveLength(1)
+      return r
+    },
+  )
+  expect(expectOk(added)).toBe(f.operations.length)
 }
 
 describe('design.reference.find { kind: operations }', () => {

@@ -161,6 +161,30 @@ describe('menu actions', () => {
     expect(send).toHaveBeenCalledWith('dfyom:menu.action', 'window.shapeEditor')
   })
 
+  it('File → Import… (Ctrl/Cmd+I) sends file.import and brings its window to the front (IM9)', () => {
+    const send = vi.fn()
+    const focus = vi.fn()
+    const win = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      isFocused: () => false,
+      focus,
+      webContents: { send },
+    }
+    const template = menuTemplate('darwin', false, {
+      noWindow: vi.fn(),
+      openLibrary: vi.fn(),
+      target: () => win as never,
+    })
+    const file = template.find((m) => m.label === 'File')
+    const items = file?.submenu as { label?: string; accelerator?: string; click?: () => void }[]
+    const item = items.find((i) => i.label === 'Import…')
+    expect(item?.accelerator).toBe('CmdOrCtrl+I')
+    item?.click?.()
+    expect(focus).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledWith('dfyom:menu.action', 'file.import')
+  })
+
   it('File → Open Recent lists the recent projects and clears them (DF114)', () => {
     const open = vi.fn()
     const clear = vi.fn()

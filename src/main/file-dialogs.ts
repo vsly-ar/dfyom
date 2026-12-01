@@ -121,7 +121,7 @@ export async function chooseExportFile(
   return isGcodeFileName(file) ? file : `${file}.nc`
 }
 
-// STEP since v0.6 IM6 (docs/modes/import.md#step-import); the panel's labels change with IM9
+// STEP since v0.6 IM6 (docs/modes/import.md#step-import)
 const STL_FILTERS = [{ name: 'Model (STL, STEP)', extensions: ['stl', 'step', 'stp'] }]
 
 /**
@@ -156,6 +156,31 @@ export function chooseSvgFile(
   return showOpen(win, folders, 'svg-import', {
     title: DIALOG_TITLES.importDrawing,
     filters: SVG_FILTERS,
+    properties: ['openFile'],
+  })
+}
+
+/** The extensions File › Import… accepts (IM9); a dropped file is checked against the same list. */
+export const IMPORT_EXTENSIONS = ['svg', 'dxf', 'stl', 'step', 'stp'] as const
+
+const IMPORT_FILTERS = [
+  { name: 'Drawing or model (SVG, DXF, STL, STEP)', extensions: [...IMPORT_EXTENSIONS] },
+  { name: 'Drawing (SVG, DXF)', extensions: ['svg', 'dxf'] },
+  { name: 'Model (STL, STEP)', extensions: ['stl', 'step', 'stp'] },
+]
+
+/**
+ * File › Import… (v0.6 IM9, docs/modes/import.md#ui): any of the four formats, starting in the
+ * last such import's folder; the window sends a drawing to the drawing import and a model to the
+ * model import.
+ */
+export function chooseImportFile(
+  win: BrowserWindow | null,
+  folders: DialogFolders,
+): Promise<string | null> {
+  return showOpen(win, folders, 'import', {
+    title: DIALOG_TITLES.importAny,
+    filters: IMPORT_FILTERS,
     properties: ['openFile'],
   })
 }

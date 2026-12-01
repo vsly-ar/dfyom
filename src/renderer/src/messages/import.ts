@@ -1,0 +1,119 @@
+// User-facing strings of File › Import…, the drop target, the model dialog (STEP) and
+// "Recreate operations…" (v0.6 IM9). Terms from docs/glossary.md.
+// Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
+import type { Orientation, ZTurn } from '../../../core/design/reference-orient'
+
+const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
+const mm = (v: number) => `${Number(v.toFixed(2))}`
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+export const importMessages = {
+  /** The drop overlay over the whole window. */
+  drop: 'Drop SVG, DXF, STL or STEP',
+  dropHint: 'Drawings become shapes, models a reference.',
+  /** The empty operations list's button (File › Import… in the navigator). */
+  importButton: 'Import drawing or model…',
+  /** The empty states' line naming the ways in. */
+  hint: (shortcut: string) =>
+    `Import a drawing or model with File › Import… (${shortcut}) or drop an SVG, DXF, STL or STEP on the window.`,
+
+  noPart: {
+    title: 'Set up the stock first',
+    description: 'A drawing or model is imported into a part. Set up its stock, then import again.',
+    setUp: 'Set up stock…',
+    cancel: 'Cancel',
+  },
+  unsupported: {
+    title: 'This file cannot be imported',
+    dwg: (name: string) =>
+      `${name} is a DWG file. Save it as DXF in your CAD program and import that.`,
+    other: (name: string) => `${name} is not an SVG, DXF, STL or STEP file.`,
+    close: 'Close',
+  },
+
+  model: {
+    title: (file: string) => `Import ${file}`,
+    reading: 'Reading the model…',
+    importing: 'Importing…',
+    refused: 'The model could not be imported.',
+    description:
+      'Each body becomes a reference model. It shows on the stock as a ghost and never changes the part.',
+    bodies: 'Bodies',
+    body: (name: string) => name,
+    bodySize: (size: readonly number[], triangles: number) =>
+      `${size.map(mm).join(' × ')} mm · ${count(triangles)} triangles`,
+    orientation: 'Orientation',
+    orientations: {
+      file: 'As in the file',
+      layFlat: 'Lay flat (largest flat face down)',
+      '+x': '+X up',
+      '-x': '−X up',
+      '+y': '+Y up',
+      '-y': '−Y up',
+      '+z': '+Z up',
+      '-z': '−Z up (turned over)',
+    } satisfies Record<Orientation, string>,
+    turnZ: 'Turn about Z',
+    turnAuto: 'Automatic (longer side along X)',
+    turns: (t: ZTurn) => `${t}°`,
+    into: 'Into',
+    intos: { part: 'This part', parts: 'New parts, one per body' },
+    thickness: 'Stock thickness',
+    thicknessHint: 'Empty: the body’s height. Enter the board’s measured thickness if you know it.',
+    import: 'Import',
+    cancel: 'Cancel',
+    close: 'Close',
+    noBody: 'Choose at least one body.',
+    done: (n: number) => (n === 1 ? 'Imported 1 reference' : `Imported ${n} references`),
+    doneDescription:
+      'Recreate operations reads the model from both faces and suggests the operations that cut it.',
+    inPart: (part: string) => `in ${part}`,
+    recreate: 'Recreate operations…',
+    recreateOf: (name: string) => `Recreate operations of ${name}…`,
+  },
+
+  recreate: {
+    title: (name: string) => `Recreate operations · ${name}`,
+    description:
+      'Suggested from the model, in cut order. Check the ones to add; they are added in one undo step.',
+    reading: 'Reading the model from both faces…',
+    failed: 'The model could not be read.',
+    operations: 'Suggested operations',
+    columns: { operation: 'Operation', face: 'Face', depth: 'Depth', radius: 'Min. inside radius' },
+    roles: {
+      outline: 'Outline profile',
+      opening: 'Opening',
+      pocket: 'Pocket',
+      step: 'Step',
+      holes: 'Holes',
+      edge: 'Edge chamfer',
+      facing: 'Facing',
+    } as Record<string, string>,
+    faces: { 'stock.top': 'Top', 'stock.bottom': 'Bottom' } as Record<string, string>,
+    through: 'Through',
+    depth: (d: number) => `${mm(d)} mm`,
+    radius: (r: number | undefined) => (r === undefined ? '–' : `R ${mm(r)} mm`),
+    sharp: (n: number) => plural(n, 'sharp corner', 'sharp corners'),
+    needs: (row: number) => `Needs row ${row + 1}`,
+    none: 'No operations were recognised.',
+    findings: 'Not recreated (not 2.5D)',
+    findingsHint: 'Noted for you to cut another way; no operation is added for them.',
+    findingKinds: {
+      nonVerticalWall: 'Sloped wall',
+      undercut: 'Undercut',
+      roundOver: 'Round-over',
+      notch: 'Notch',
+      unrecognised: 'Not recognised',
+    } as Record<string, string>,
+    coverage: (recognised: number, removed: number) =>
+      removed <= 0
+        ? 'Nothing to remove.'
+        : `The suggestions remove ${Math.round((100 * recognised) / removed)} % of the material the model removes.`,
+    add: (n: number) => (n === 1 ? 'Add 1 operation' : `Add ${n} operations`),
+    adding: 'Adding…',
+    added: (n: number) =>
+      `Added ${plural(n, 'operation', 'operations')}. Compare with the reference to see what is left.`,
+    addFailed: 'The operations could not be added.',
+    close: 'Close',
+  },
+}

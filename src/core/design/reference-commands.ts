@@ -537,9 +537,11 @@ const referenceImport = defineCommand({
       .object({ referenceId: ReferenceIdSchema })
       .optional()
       .describe('Re-read the file into this reference, placement kept'),
+    // IM9: the model dialog's bodies list (import.md § UI)
+    preview: z.boolean().optional().describe('STEP: list the bodies only'),
   }),
   result: z.object({
-    referenceId: ReferenceIdSchema,
+    referenceId: ReferenceIdSchema.optional().describe('Absent with preview'),
     referenceIds: z.array(ReferenceIdSchema).optional().describe('STEP: one per imported body'),
     partIds: z.array(PartIdSchema).optional().describe('STEP asParts: the new parts, per body'),
     sourceUnit: SourceUnitSchema,
@@ -547,7 +549,7 @@ const referenceImport = defineCommand({
     bodies: z.array(BodySchema).optional().describe("STEP: the file's bodies"),
     fileUnit: z.string().optional().describe('STEP: the unit the file declares (read as mm)'),
     changed: z.boolean().optional().describe('update: the mesh changed'),
-    ...PlacedFields,
+    ...z.object(PlacedFields).partial().shape,
     warnings: Warnings,
   }),
   async prepare(doc, args, ctx: CommandContext): Promise<AppResult<LinkedImport>> {
@@ -560,6 +562,7 @@ const referenceImport = defineCommand({
   run(draft, args, ctx, prepared: LinkedImport) {
     const where = 'design.reference.import'
     if (args.update !== undefined) return updateReference(draft, args, prepared, where)
+    if (args.preview === true) return Ok(bodiesPreview(prepared as PreparedStep))
     const r = runImport(draft, args, ctx, prepared)
     const made = r as AppResult<{ referenceId: string; referenceIds?: string[] | undefined }>
     if (made.isErr()) return r
@@ -659,11 +662,35 @@ function updateReference(
   return Ok({ referenceId: id, sourceUnit: next.sourceUnit, changed, ...fields, warnings: [] })
 }
 
+/** The file's bodies as the result lists them (mm, as in the file). */
+const bodyRows = (prepared: PreparedStep, ids?: ReadonlyMap<number, string>) =>
+  prepared.all.map((b, index) => ({
+    name: b.name,
+    triangles: b.triangles,
+    size: [
+      r3(b.bounds.max.x - b.bounds.min.x),
+      r3(b.bounds.max.y - b.bounds.min.y),
+      r3(b.bounds.max.z - b.bounds.min.z),
+    ] as [number, number, number],
+    ...(ids?.has(index) === true ? { referenceId: ids.get(index)! } : {}),
+  }))
+
+/** `preview` (IM9): the bodies and the file's unit; nothing written, no undo step. */
+function bodiesPreview(prepared: PreparedStep) {
+  return {
+    sourceUnit: 'mm' as const,
+    bodies: bodyRows(prepared),
+    ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
+    warnings: [],
+  }
+}
+
 async function prepareImport(
   doc: ProjectDoc,
   args: ImportArgs & {
     readonly sourceUnit?: string | undefined
     readonly bodies?: readonly string[] | undefined
+    readonly preview?: boolean | undefined
   },
   ctx: CommandContext,
 ): Promise<AppResult<Imported | PreparedStep>> {
@@ -677,9 +704,9 @@ async function prepareImport(
         where,
       })
     if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
-    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts', 'thickness'] as const).find(
-      (k) => args[k] !== undefined,
-    )
+    const stepOnly = (
+      ['bodies', 'orientation', 'turnZ', 'asParts', 'thickness', 'preview'] as const
+    ).find((k) => args[k] !== undefined)
     if (stepOnly !== undefined)
       return fail('input.malformed', `${stepOnly}: only for a STEP file`, {
         issues: [{ path: [stepOnly], rule: 'stepOnly', message: 'only for a STEP file' }],
@@ -941,16 +968,7 @@ function importStep(
     referenceIds: [...ids.values()],
     ...(partIds.length === 0 ? {} : { partIds }),
     sourceUnit: 'mm' as const,
-    bodies: prepared.all.map((b, index) => ({
-      name: b.name,
-      triangles: b.triangles,
-      size: [
-        r3(b.bounds.max.x - b.bounds.min.x),
-        r3(b.bounds.max.y - b.bounds.min.y),
-        r3(b.bounds.max.z - b.bounds.min.z),
-      ] as [number, number, number],
-      ...(ids.has(index) ? { referenceId: ids.get(index)! } : {}),
-    })),
+    bodies: bodyRows(prepared, ids),
     ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
     ...first!,
     warnings,

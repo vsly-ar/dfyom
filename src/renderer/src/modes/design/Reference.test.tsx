@@ -142,7 +142,7 @@ async function renderReference() {
   const importBox = async () => {
     bridge.setFileChoice({ reference: BOX })
     await openPanel()
-    await r.user.click(within(inspector()).getByRole('button', { name: 'Import STL…' }))
+    await r.user.click(within(inspector()).getByRole('button', { name: 'Import model…' }))
     await waitFor(() => expect(within(inspector()).getByTitle('box')).toBeVisible())
   }
   return { ...r, bridge, d, shell, refs, ui, importBox }
@@ -166,7 +166,9 @@ describe('reference model UI', () => {
     expect(toggle()).toHaveAttribute('aria-pressed', 'false')
     await openPanel()
     expect(toggle()).toHaveAttribute('aria-pressed', 'true')
-    expect(within(inspector()).getByText(/Import an STL to show it on the stock/)).toBeVisible()
+    expect(
+      within(inspector()).getByText(/Import an STL or STEP model to show it on the stock/),
+    ).toBeVisible()
     await expectNoAxeViolations()
     // pressing it again closes it: the part shows
     await pressToggle()
@@ -188,7 +190,7 @@ describe('reference model UI', () => {
     const { user, bridge, refs, ui, importBox } = await renderReference()
     await openPanel()
     // a cancelled dialog imports nothing
-    await user.click(within(inspector()).getByRole('button', { name: 'Import STL…' }))
+    await user.click(within(inspector()).getByRole('button', { name: 'Import model…' }))
     expect(bridge.calls.filter((c) => c.name === 'design.reference.import')).toHaveLength(0)
 
     await importBox()
@@ -842,7 +844,7 @@ describe('reference model UI', () => {
     const { user, bridge, refs } = await renderReference()
     bridge.setFileChoice({ reference: '/models/missing.stl' })
     await openPanel()
-    await user.click(within(inspector()).getByRole('button', { name: 'Import STL…' }))
+    await user.click(within(inspector()).getByRole('button', { name: 'Import model…' }))
     expect(
       await within(inspector()).findByText('The reference could not be imported.'),
     ).toBeInTheDocument()
@@ -854,7 +856,7 @@ describe('reference model UI', () => {
     await importBox()
     const old = refs()[0]!.id
     bridge.setFileChoice({ reference: BIG })
-    await user.click(within(inspector()).getByRole('button', { name: 'Replace STL…' }))
+    await user.click(within(inspector()).getByRole('button', { name: 'Replace model…' }))
     await waitFor(() => expect(refs().map((r) => r.name)).toEqual(['big']))
     expect(refs()[0]!.id).not.toBe(old)
     expect(ui().selection.design).toBe(refs()[0]!.id)
@@ -867,7 +869,9 @@ describe('reference model UI', () => {
     await importBox()
     await user.click(within(inspector()).getByRole('button', { name: 'Remove reference' }))
     await waitFor(() => expect(refs()).toHaveLength(0))
-    expect(within(inspector()).getByText(/Import an STL to show it on the stock/)).toBeVisible()
+    expect(
+      within(inspector()).getByText(/Import an STL or STEP model to show it on the stock/),
+    ).toBeVisible()
     await user.click(await findToastAction('Undo'))
     await waitFor(() => expect(refs()).toHaveLength(1))
     expect(await within(inspector()).findByTitle('box')).toBeInTheDocument()
