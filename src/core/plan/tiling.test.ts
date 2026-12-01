@@ -306,6 +306,31 @@ describe('tiling findings', () => {
     ])
   })
 
+  it('cutoutBeforeSetup on the tile that closes a through profile, not on one that cuts part of it', async () => {
+    // TG #546: the part's outline crosses the boundary (X 58): tile 1 cuts only its half, so no
+    // warning; a through hole wholly in tile 1 is freed there before the push: warned
+    const s = await planSetup({ part: false, services: { region2d } })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '90', width: '50' },
+      tabs: { count: '4', width: '6', thickness: '2' },
+    })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['20', '30'], diameter: '16' },
+      side: 'inside',
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: await machine70(s) })
+    const setupId = s.plan(planId).setups[0]!.id
+    await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: '30', margin: '0' } })
+    const names = new Map(s.d.doc.parts[s.partId]!.operations.map((o) => [o.id, o.name]))
+    const found = warnings(s, planId).filter((w) => w.code === 'plan.cutoutBeforeSetup')
+    expect(
+      found.map((w) => [names.get(w.params['profile'] as string), w.params['setupId']]),
+    ).toEqual([['Profile 2', setupId]])
+  })
+
   it('marks go on an island the next tile faces off; markOnPart without islands', async () => {
     // no outline: the stock is the part, so the marks cannot go into the waste; a 1 mm facing
     // clears them in tile 2 (TG #246)

@@ -129,6 +129,8 @@ All `plan.tiling` findings, listed by `plan.warning.list` and the Plan's finding
 | `markOnPart`         | warning        | the tile aid         | [Islands](#islands-for-marks-tg-246)                                                                                                                                             |
 | `pointOutsideWindow` | warning        | the tile (`setupId`) | [Flipped and tiled](#flipped-and-tiled-df184)                                                                                                                                    |
 
+`plan.cutoutBeforeSetup` (a through profile in a setup before another one, [plan-v0.2](plan-v0.2.md#setups-from-face-directions)) judges a tile by what it cuts (TG #546, `freesProfileInTile`): a tile cuts only the part of the outline it owns, so the profile is freed in the last tile that owns part of it. A tile that cuts part of it with a later tile still to come, or none of it, is not warned; the tile that closes it is (a through hole wholly in tile 1 is freed before the push).
+
 ## Run (T5)
 
 Each tile after the first is a setup change. The setup-change prompt and the program header say:
@@ -166,7 +168,7 @@ The header line replaces "That corner sits front left on the machine" for tiles 
 
 - Result: `{ setupIds? }`: the tiles' setup ids in order (tiling) or the remaining setup (null).
 - Lengths are entered quantities ("50 mm", "2 in") as every length arg; stored in mm.
-- `plan.get` lists each setup's `tile` (`index`, `count`, `axis`, `step`, `window`, `overlap`) and `plan.warning.list` the `plan.tiling` findings; the primer gains one line.
+- `plan.get` lists each setup's `tile` (`index` from 0, `count`, `axis`, `step`: the push, `window`: `[from, to]` on the axis in the setup frame, `overlap`; lengths in the project's units; built 2026-12-01, TG #546) and each tile copy's `tileOf`, and `plan.warning.list` the `plan.tiling` findings; the primer gains one line.
 - Errors: `plan.tiling` (new code in the [registry](../conventions/error-handling/app-error.md#error-code-registry)) for refused tilings; `input.malformed` for bad args.
 
 ## UI

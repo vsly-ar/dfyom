@@ -6,7 +6,7 @@
  *
  * Pure: plain DTOs and numbers (mm), setup frame unless said otherwise. Headless.
  */
-import { chainPointAt } from '../geometry/2d/measure'
+import { chainLength, chainPointAt, chainSampler } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
 import { localStock } from '../geometry/face'
 import { profileChain } from '../geometry/outline'
@@ -616,6 +616,45 @@ function tabFindings(
     }
   }
   return out
+}
+
+/**
+ * Whether a through profile is freed in this tile (TG #546): a tile cuts only the part of the
+ * outline it owns, so the loop closes in the last tile that owns part of it. False for a tile
+ * that owns none of it (its copy is clipped empty) or one a later tile still cuts; true for the
+ * tile that completes it, and for any setup that is not a tile or whose geometry is unknown.
+ * Doc: docs/modes/tiling.md#findings
+ */
+export function freesProfileInTile(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  designOperationId: string,
+  port?: Region2dPort,
+): boolean {
+  const t = setup.tile
+  if (t === undefined) return true
+  const g = partGeometry(plan, port)?.operations.find((o) => o.id === designOperationId)
+  if (g?.kind !== 'profile') return true
+  const map = faceToSetup(plan, setup, g.direction)
+  if (map === undefined) return true
+  const { chain, closed } = profileChain(g)
+  const at = chainSampler(chain, closed)
+  const length = chainLength(chain)
+  const n = Math.max(8, Math.ceil(length))
+  const i = axisIndex(t.axis)
+  let lo = Infinity
+  let hi = -Infinity
+  for (let k = 0; k <= n; k++) {
+    const p = at((k * length) / n)
+    if (p.isErr()) continue
+    const v = map(p.unwrap().point)[i]
+    lo = Math.min(lo, v)
+    hi = Math.max(hi, v)
+  }
+  if (lo > hi) return true
+  const from = t.index === 0 ? -Infinity : tileBoundary(t, t.index - 1)
+  const to = t.index === t.count - 1 ? Infinity : tileBoundary(t, t.index)
+  return hi > from && hi <= to
 }
 
 /** The tiles' reach on the axis (setup frame): tile 1's window start to the last's end, ± margin. */

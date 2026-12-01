@@ -12,6 +12,8 @@ import { Warnings } from '../design/commands'
 import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
 import type { PlanDTO } from '../plan/plan.dto'
+import { tileStep } from '../plan/tiling'
+import type { TileDTO } from '../plan/tiling.dto'
 import {
   runLinkSavings,
   runStickoutNeeded,
@@ -427,6 +429,8 @@ export class ResultShaper {
             : {}),
           // an alignment aid (alignment.md S13): its kind, name and setup-frame position
           ...(isObj(o['aid']) ? { aid: o['aid'] } : {}),
+          // a tile copy: the tile 1 operation it follows (tiling.md#agent-api)
+          ...(typeof o['tileOf'] === 'string' ? { tileOf: o['tileOf'] } : {}),
           ...(cut.has(id) ? { alreadyCut: true } : {}),
           tool: nameOf(o['tool']),
           feeds,
@@ -509,6 +513,8 @@ export class ResultShaper {
         name: s['name'],
         direction: s['direction'] ?? '+z',
         rotation: s['rotation'] ?? 0,
+        // DF184: a tile of a tiled setup (tiling.md#agent-api), lengths in the project's units
+        ...(isObj(s['tile']) ? { tile: tileRow(s['tile'] as unknown as TileDTO, length) } : {}),
         ...(al === undefined
           ? {}
           : {
@@ -559,6 +565,22 @@ export class ResultShaper {
 
 type Side = 'xMin' | 'xMax' | 'yMin' | 'yMax'
 const SIDES: readonly Side[] = ['xMin', 'xMax', 'yMin', 'yMax']
+
+/**
+ * A tile's row in the `plan.get` summary (DF184, tiling.md#agent-api): `index` from 0 (tile 1),
+ * `step` the push between tiles, `window` the tile's span on the axis (setup frame).
+ */
+function tileRow(t: TileDTO, length: (v: number) => number) {
+  const a = t.start + t.index * tileStep(t)
+  return {
+    index: t.index,
+    count: t.count,
+    axis: t.axis,
+    step: length(tileStep(t)),
+    window: [length(a), length(a + t.window)],
+    overlap: length(t.overlap),
+  }
+}
 
 /**
  * A setup's reach past the stock (mm) in the project's units, rounded up to 0.1 mm or 0.01 in

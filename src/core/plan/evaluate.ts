@@ -33,7 +33,7 @@ import {
 } from './feeds'
 import { orderFindings } from './order'
 import { setupFindings, setupStockSize } from './setups'
-import { isTileAid, tileReach, tilingFindings } from './tiling'
+import { freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
 import { planFaceWaste, planThroughDepths } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
@@ -507,7 +507,15 @@ export function planFindings(
       (w) => w.code !== 'plan.loosePiece' || !surface.has(w.planOperationId ?? ''),
     ),
   )
-  out.push(...setupFindings(plan.setups, plan.part))
+  // TG #546: a tile frees a through profile only when it cuts the outline's last part
+  const setupById = new Map(plan.setups.map((x) => [x.id, x]))
+  out.push(
+    ...setupFindings(plan.setups, plan.part).filter((w) => {
+      const setup = setupById.get(w.params['setupId'] as string)
+      const profile = w.params['profile'] as string
+      return setup === undefined || freesProfileInTile(plan, setup, profile, port)
+    }),
+  )
   out.push(...tilingFindings(plan, { port, toolRadius: (id) => radius.get(id) }))
   // DF135 C1: docs/modes/cut-state.md#setups-and-work-zero
   out.push(...cutFindings(plan))

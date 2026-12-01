@@ -44,9 +44,14 @@ describe('tiling exit X3: the Mirror-shaped tray on 300 × 200 mm of travel', ()
 
     for (const face of faces)
       await s.run('plan.setup.update', { planId, setupId: face.id, tiling: {} })
+    // TG #546: top tile 1 cuts only its part of the outline, so the part stays attached while
+    // the stock is pushed: no plan.cutoutBeforeSetup on it (the last tile closes the loop)
     const tiling = () =>
       warnings()
-        .filter((w) => w.code === 'plan.tiling' || w.rule === 'inPart')
+        .filter(
+          (w) =>
+            w.code === 'plan.tiling' || w.rule === 'inPart' || w.code === 'plan.cutoutBeforeSetup',
+        )
         .map((w) => [w.rule, w.severity])
     // the 310 mm oval along Y: extent 320 mm, window 190, one push of 140 mm per face; the top's
     // boundary at Y 205 falls on the two tabs at the oval's middle (Y 200)
