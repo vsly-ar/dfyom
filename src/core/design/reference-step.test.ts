@@ -68,6 +68,25 @@ describe('design.reference.import of a STEP', () => {
     ).toBeCloseTo(20, 3)
   })
 
+  it('preview lists the bodies and writes nothing (IM9: the model dialog)', async () => {
+    const s = await stepSetup()
+    const before = s.d.doc
+    const r = await importStep(s, 'two-bodies', { preview: true })
+    expect(r.referenceId).toBeUndefined()
+    expect(r.bodies!.map((b) => [b.name, b.referenceId])).toEqual([
+      ['Body 1', undefined],
+      ['Body 2', undefined],
+    ])
+    expect(r.bodies![1]!.size[0]).toBeCloseTo(20, 3)
+    expect(s.d.doc).toBe(before)
+    const stl = await s.fail(
+      'design.reference.import',
+      { partId: s.partId, path: '/models/x.stl', preview: true },
+      'input.malformed',
+    )
+    expect(stl.issues[0]?.rule).toBe('stepOnly')
+  })
+
   it('refuses an unknown body, bodies for an STL, and a non-STEP file named .step', async () => {
     const s = await stepSetup({
       extra: { '/models/fake.step': new TextEncoder().encode('solid x') },
