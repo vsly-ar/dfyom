@@ -424,7 +424,7 @@ describe('operation inspector for shapes', () => {
     act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
     const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
     // no shapes yet: the explanation, then "Add shape" and "Import drawing…" (DF49)
-    expect(within(shapes).getByText(/import an SVG drawing/)).toBeVisible()
+    expect(within(shapes).getByText(/import an SVG or DXF drawing/)).toBeVisible()
     // "Choose one to edit it." only once there is one (DF48)
     expect(shapes).toHaveAccessibleDescription('Outlines that pockets and profiles can cut.')
     await expectNoAxeViolations(shapes)
