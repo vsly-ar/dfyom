@@ -145,7 +145,7 @@ The header line replaces "That corner sits front left on the machine" for tiles 
 
 ## Agent API
 
-`plan.setup.update` gains one arg (estimate 0.45 K; measured `tools/list` 118,597 → **119,273** chars, +676, 727 under the 120,000-char budget; [llm-api.md](../architecture/llm-api.md), hardening P11):
+`plan.setup.update` gains one arg (estimate 0.45 K; measured `tools/list` 118,669 → **119,345** chars on main of 2026-12-01, +676, 655 under the 120,000-char budget; [llm-api.md](../architecture/llm-api.md), hardening P11):
 
 | Arg      | Values                                                                                                                                                                          |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -267,5 +267,5 @@ describe("the user's plate job (dogfood TG #492)", () => {
         }
       }
     expect(bad).toEqual({})
-  })
+  }, 60_000) // heavy (geometry + toolpaths): ~5 s alone, slow under the full suite's load
 })

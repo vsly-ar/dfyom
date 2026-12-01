@@ -271,7 +271,7 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
 
   // ── The STL in the Reference panel, its default fit (X0's placement) ─────────────────────
   let panel = await openReferencePanel(page)
-  await panel.getByRole('button', { name: 'Import STL…' }).click()
+  await panel.getByRole('button', { name: 'Import model…' }).click()
   await expect(panel.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
   await expect(input(panel, 'Position Z')).toHaveValue('-39 mm')
 

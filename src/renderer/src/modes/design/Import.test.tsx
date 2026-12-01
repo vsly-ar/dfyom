@@ -1,0 +1,354 @@
+// File › Import…, drag and drop, the model dialog and "Recreate operations…" (v0.6 IM9) against
+// the fake bridge bound to a real project runtime: the menu asks for the file and the extension
+// picks the flow (a DXF the drawing options, an STL the Reference panel), the drop overlay and a
+// drop, a DWG refused, no part → set up the stock, the STEP dialog's arguments and the
+// recognition list sent in one gesture (the STEP converter itself is covered in core and e2e:
+// here its answers are stubbed).
+// Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
+import { act, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { createInProcessWorkers, memoryFiles } from '../../../../core/commands/jobs'
+import { binaryStl, boxSoup } from '../../../../core/design/stl.testing'
+import { assetPathOf, type AssetRef } from '../../../../core/project/assets'
+import type { ProjectSession } from '../../../../core/project/storage'
+import { Ok } from '../../../../shared/result'
+import { App } from '../../App'
+import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { expectNoAxeViolations, renderUi } from '../../test/render'
+import type { Recognised } from './RecreateOperationsDialog'
+
+vi.mock('@react-three/fiber', () => ({
+  Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
+    <div data-testid={rest['data-testid']} />
+  ),
+}))
+vi.mock('../../viewport/Scene', () => ({
+  Scene: () => null,
+  CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
+}))
+
+const BOX = '/models/box.stl'
+const BOX_STL = binaryStl(boxSoup(20, 10, 5))
+const STEP = '/models/two-bodies.step'
+
+function fakeProject(sources: Record<string, Uint8Array>) {
+  const files = new Map<string, Uint8Array>()
+  let n = 0
+  const session = {
+    importAsset(source: string) {
+      const bytes = sources[source]!
+      const sha256 = (++n).toString(16).padStart(64, '0')
+      const path = assetPathOf(sha256, 'stl')
+      files.set(`/work/${path}`, bytes)
+      return Promise.resolve(Ok({ path, sha256, size: bytes.length } satisfies AssetRef))
+    },
+    assetFile: (path: string) => Ok(`/work/${path}`),
+  } as unknown as ProjectSession
+  return { session, workers: createInProcessWorkers({ files: memoryFiles(files) }) }
+}
+
+async function renderWindow({ part = true } = {}) {
+  const bridge = createFakeBridge()
+  const p = fakeProject({ [BOX]: BOX_STL })
+  const d = await designDispatcher('Bracket', 'mm', { project: p.session, workers: p.workers })
+  const src = { kind: 'ui', id: 'test' } as const
+  if (part) {
+    const stock = await d.dispatch(
+      'library.stock.add',
+      {
+        values: {
+          name: 'Block',
+          shape: 'block',
+          length: '100',
+          width: '60',
+          thickness: '20',
+          material: { name: 'Pine', class: 'softwood' },
+        },
+      },
+      src,
+    )
+    await d.dispatch(
+      'design.part.add',
+      { name: 'Bracket', stockLibraryItemId: (stock.unwrap().value as { id: string }).id },
+      src,
+    )
+  }
+  bridge.bind(d, 'p1', { file: '/p/bracket.dfyom' })
+  const shell = createShell(bridge)
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <App />
+    </ShellProvider>,
+  )
+  await screen.findByRole('navigation', { name: 'Navigator' })
+  return { ...r, bridge, d, shell }
+}
+
+const importCalls = (bridge: { calls: readonly { name: string; args: unknown }[] }) =>
+  bridge.calls.filter((c) => c.name === 'design.reference.import').map((c) => c.args)
+
+/** A file drag over the window, as Chromium sends it (`types` names Files). */
+function drag(type: 'dragenter' | 'dragover' | 'dragleave' | 'drop', path?: string): void {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  const files = path === undefined ? [] : [new File([''], path)]
+  Object.defineProperty(event, 'dataTransfer', {
+    value: { types: ['Files'], files, dropEffect: 'none' },
+  })
+  act(() => {
+    window.dispatchEvent(event)
+  })
+}
+
+describe('File › Import… and drops (IM9)', () => {
+  it('the menu asks for the file: a DXF opens the drawing options, an STL lands in the Reference panel', async () => {
+    const { bridge, user } = await renderWindow()
+    // the empty operations list names the way in
+    const navigator = screen.getByRole('navigation', { name: 'Navigator' })
+    expect(
+      within(navigator).getByText(/File › Import… .* or drop an SVG, DXF, STL or STEP/),
+    ).toBeVisible()
+    expect(
+      within(navigator).getByRole('button', { name: 'Import drawing or model…' }),
+    ).toBeVisible()
+
+    // cancelled: nothing
+    act(() => bridge.emitMenu('file.import'))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    bridge.setFileChoice({ import: '/drawings/tray-top.dxf' })
+    act(() => bridge.emitMenu('file.import'))
+    const options = await screen.findByRole('dialog', { name: 'Import DXF' })
+    expect(within(options).getByText('tray-top.dxf')).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(options).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // the navigator's button runs the same request
+    bridge.setFileChoice({ import: BOX })
+    await user.click(within(navigator).getByRole('button', { name: 'Import drawing or model…' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await waitFor(() => expect(within(inspector).getByTitle('box')).toBeVisible())
+    expect(importCalls(bridge)).toEqual([{ partId: expect.any(String), path: BOX }])
+  })
+
+  it('a file dragged over the window shows the drop overlay; a drop imports it, a DWG is refused', async () => {
+    const { bridge, user } = await renderWindow()
+    drag('dragenter')
+    const overlay = screen.getByTestId('drop-overlay')
+    expect(within(overlay).getByText('Drop SVG, DXF, STL or STEP')).toBeVisible()
+    await expectNoAxeViolations()
+    drag('dragleave')
+    expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument()
+
+    drag('dragenter')
+    drag('dragover')
+    drag('drop', '/drawings/plate.svg')
+    expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument()
+    const options = await screen.findByRole('dialog', { name: 'Import SVG' })
+    expect(within(options).getByText('plate.svg')).toBeVisible()
+    await user.click(within(options).getByRole('button', { name: 'Cancel' }))
+
+    drag('dragenter')
+    drag('drop', '/drawings/plate.dwg')
+    const refused = await screen.findByRole('dialog', { name: 'This file cannot be imported' })
+    expect(within(refused).getByText(/plate\.dwg is a DWG file\. Save it as DXF/)).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(refused).getByRole('button', { name: 'Close' }))
+    expect(bridge.calls.filter((c) => c.name.endsWith('.import'))).toEqual([])
+  })
+
+  it('without a part it asks to set up the stock first', async () => {
+    const { bridge, user } = await renderWindow({ part: false })
+    // a new project opens the Stock dialog by itself: close it first
+    const stock = screen.queryByRole('dialog', { name: 'Stock' })
+    if (stock !== null) await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    bridge.setFileChoice({ import: BOX })
+    act(() => bridge.emitMenu('file.import'))
+    const dialog = await screen.findByRole('dialog', { name: 'Set up the stock first' })
+    await user.click(within(dialog).getByRole('button', { name: 'Set up stock…' }))
+    expect(await screen.findByRole('dialog', { name: 'Stock' })).toBeVisible()
+  })
+})
+
+const BODIES = [
+  { name: 'Body 1', triangles: 1200, size: [50, 40, 10] },
+  { name: 'Body 2', triangles: 300, size: [30, 30, 10] },
+]
+
+const FOUND: Recognised = {
+  operations: [
+    {
+      kind: 'profile',
+      role: 'outline',
+      face: 'stock.top',
+      shape: {
+        bounds: [
+          [0, 0],
+          [50, 40],
+        ],
+        area: 2000,
+        sharpCount: 0,
+      },
+      suggest: {
+        command: 'design.profile.add',
+        args: { shape: { kind: 'named', shapeId: '$from' }, side: 'outside' },
+        from: { face: 'stock.top', depth: '5' },
+      },
+    },
+    {
+      kind: 'pocket',
+      role: 'pocket',
+      face: 'stock.bottom',
+      depth: 3,
+      shape: {
+        bounds: [
+          [10, 10],
+          [20, 20],
+        ],
+        area: 91,
+        minInsideRadius: 3,
+        sharpCount: 0,
+      },
+      suggest: {
+        command: 'design.pocket.add',
+        args: { shape: { kind: 'named', shapeId: '$from' }, center: '$placeAt', depth: '3' },
+        from: { face: 'stock.bottom', depth: '1.5' },
+      },
+    },
+    {
+      kind: 'chamfer',
+      role: 'edge',
+      face: 'stock.top',
+      suggest: { command: 'design.chamfer.add', args: { edgeOf: '$op:0', width: '1' } },
+    },
+  ],
+  findings: [
+    {
+      kind: 'roundOver',
+      face: 'stock.top',
+      depth: 0,
+      bounds: [
+        [0, 0],
+        [50, 40],
+      ],
+      note: 'outer top edge rounded, R ≈ 1.5 mm',
+    },
+  ],
+  coverage: { removedVolume: 100, recognisedVolume: 90 },
+}
+
+describe('the model dialog and Recreate operations… (IM9)', () => {
+  it('a STEP: bodies, orientation, new parts and thickness become the import’s args', async () => {
+    const { bridge, user } = await renderWindow()
+    bridge.handle('design.reference.import', () => ({
+      ok: true,
+      value: { sourceUnit: 'mm', bodies: BODIES, warnings: [] },
+      revision: 1,
+    }))
+    drag('dragenter')
+    drag('drop', STEP)
+    const bodies = await screen.findByRole('region', { name: 'Bodies' })
+    const dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
+    expect(within(bodies).getByRole('checkbox', { name: 'Body 1' })).toBeChecked()
+    expect(within(bodies).getByText('50 × 40 × 10 mm · 1 200 triangles')).toBeVisible()
+    await expectNoAxeViolations()
+    await user.click(within(bodies).getByRole('checkbox', { name: 'Body 2' }))
+    // several bodies: new parts by default, with the thickness field
+    await user.type(within(dialog).getByLabelText('Stock thickness'), '9.5')
+    const stubbed: unknown[] = []
+    bridge.handle('design.reference.import', (args) => {
+      stubbed.push(args)
+      return {
+        ok: false,
+        error: { code: 'input.malformed', message: 'stub', issues: [], frames: [] },
+        retryable: false,
+      }
+    })
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(stubbed).toHaveLength(1))
+    expect(stubbed[0]).toEqual({
+      partId: expect.any(String),
+      path: STEP,
+      bodies: ['Body 1'],
+      asParts: true,
+      thickness: '9.5 mm',
+    })
+    expect(await screen.findByText('The model could not be imported.')).toBeVisible()
+  })
+
+  it('Recreate operations… lists the suggestions and the findings, and adds the checked ones in one gesture', async () => {
+    const { bridge, user } = await renderWindow()
+    let n = 0
+    bridge.handle('design.reference.import', (args) => {
+      const a = args as { preview?: boolean }
+      return a.preview === true
+        ? { ok: true, value: { sourceUnit: 'mm', bodies: [BODIES[0]], warnings: [] }, revision: 1 }
+        : {
+            ok: true,
+            value: {
+              referenceId: 'ref-1',
+              referenceIds: ['ref-1'],
+              sourceUnit: 'mm',
+              bodies: [{ ...BODIES[0], referenceId: 'ref-1' }],
+              warnings: [],
+            },
+            revision: 2,
+          }
+    })
+    bridge.handle('design.reference.find', () => ({ ok: true, value: FOUND, revision: 2 }))
+    bridge.handle('design.shape.import', () => ({
+      ok: true,
+      value: { shapeIds: [`sh${++n}`], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
+      revision: 3,
+    }))
+    for (const c of ['design.profile.add', 'design.pocket.add', 'design.chamfer.add'])
+      bridge.handle(c, () => ({ ok: true, value: { operationId: `op-${c}` }, revision: 4 }))
+    bridge.setFileChoice({ import: STEP })
+    act(() => bridge.emitMenu('file.import'))
+    await screen.findByRole('region', { name: 'Bodies' })
+    const dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
+    // one body: into this part
+    expect(within(dialog).queryByLabelText('Stock thickness')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    const done = await screen.findByRole('dialog', { name: 'Imported 1 reference' })
+    await user.click(within(done).getByRole('button', { name: 'Recreate operations…' }))
+
+    const list = await screen.findByRole('dialog', { name: 'Recreate operations · two-bodies' })
+    const ops = within(list).getByRole('region', { name: 'Suggested operations' })
+    expect(within(ops).getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
+    expect(within(ops).getByText('R 3 mm')).toBeVisible()
+    expect(within(ops).getByText('Bottom')).toBeVisible()
+    const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
+    expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()
+    expect(within(findings).queryByRole('checkbox')).not.toBeInTheDocument()
+    await expectNoAxeViolations()
+
+    // the chamfer builds on the outline: unchecking the outline takes it out
+    await user.click(within(ops).getByRole('checkbox', { name: '1 · Outline profile' }))
+    expect(within(ops).getByRole('checkbox', { name: '3 · Edge chamfer' })).toBeDisabled()
+    expect(within(ops).getByText(/Needs row 1/)).toBeVisible()
+    await user.click(within(ops).getByRole('checkbox', { name: '1 · Outline profile' }))
+    await user.click(within(list).getByRole('button', { name: 'Add 3 operations' }))
+    expect(await within(list).findByText(/Added 3 operations/)).toBeVisible()
+
+    const sent = bridge.calls.filter((c) =>
+      /^design\.(shape\.import|profile\.add|pocket\.add|chamfer\.add)$/.test(c.name),
+    )
+    expect(sent.map((c) => c.name)).toEqual([
+      'design.shape.import',
+      'design.profile.add',
+      'design.shape.import',
+      'design.pocket.add',
+      'design.chamfer.add',
+    ])
+    expect(new Set(sent.map((c) => c.gesture)).size).toBe(1)
+    expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh2' }, center: ['5', '6'] })
+    expect(sent[4]!.args).toMatchObject({ edgeOf: 'op-design.profile.add' })
+  })
+})

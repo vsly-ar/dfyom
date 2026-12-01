@@ -113,6 +113,8 @@ export function useSvgImport(
   { onChosen, onImported }: SvgImportHooks = {},
 ): {
   start: () => void
+  /** IM9: File › Import… or a drop already chose the file: the options step. */
+  startWith: (path: string) => void
   dialog: React.JSX.Element | null
 } {
   const { bridge, ui } = useShell()
@@ -233,7 +235,7 @@ export function useSvgImport(
         }}
       />
     )
-  return { start, dialog }
+  return { start, startWith: (path) => setState({ kind: 'options', path }), dialog }
 }
 
 export function ShapeList({

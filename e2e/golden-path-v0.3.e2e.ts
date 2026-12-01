@@ -2,7 +2,7 @@
 // mirroring the headless golden path of X1 (src/main/cli/exit-criteria.v03.fixture.ts) from a fresh
 // install: the three tools of X1 with their hardwood presets drafted and saved in the Library
 // window; a project on a 255 × 185 × 40 hardwood board; the enclosure STL imported through the
-// stubbed "Import STL…" dialog and fitted onto the stock bottom; the X0 drawing imported with
+// stubbed "Import model…" dialog and fitted onto the stock bottom; the X0 drawing imported with
 // "Import drawing…" (report: two shapes, Béziers fitted to arcs, the deviation); facing; the cavity
 // picked as a named shape on the facing floor, opened face-on in the Shape Editor window (DF94) where the back
 // wall is measured (a shape midpoint to a snapped point on the reference section), the corner fix
@@ -313,7 +313,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // ── Import the STL reference, fitted onto the stock bottom ───────────────────────────────
   // in the Reference panel (DF3); Fit mode without scaling, height Bottom (DF5)
   const references = await openReferencePanel(page)
-  await references.getByRole('button', { name: 'Import STL…' }).click()
+  await references.getByRole('button', { name: 'Import model…' }).click()
   await expect(references.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
   await fitReference(references, { scale: false, height: 'Bottom' })
   await expect(input(inspector, 'Position Z')).toHaveValue('-40 mm')

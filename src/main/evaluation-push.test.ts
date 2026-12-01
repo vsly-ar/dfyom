@@ -114,6 +114,7 @@ describe('evaluation push', () => {
       'CmdOrCtrl+O',
       'CmdOrCtrl+S',
       'CmdOrCtrl+Shift+S',
+      'CmdOrCtrl+I',
       'CmdOrCtrl+,',
       'CmdOrCtrl+Z',
       'Ctrl+Y',

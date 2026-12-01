@@ -367,7 +367,8 @@ export const CHAMFER_RUN_IN = 4 * CHORD_TOLERANCE
  * or, stepped (F7), the terraces the end mill cuts (`chamferTerraces`, a stack of cylinders),
  * built around the edge's axis in the same face frame as the edge, so both are placed by the same
  * float64 transform (coaxial). Above the face a cylinder of `diameter` up to the overshoot (the
- * mouth's column is the edge's own removal); the bottom cap lies inside the edge's removal (air).
+ * mouth's column is the edge's own removal); the bottom cap lies inside the edge's removal, but is
+ * labelled `cone`: a cone reaching a blind edge's floor ends on it (DF183).
  * Doc: docs/modes/design-v0.4.md#implementation-c2
  */
 function chamfer(op: CircleChamferGeometry): AppResult<LocalSolids> {
@@ -402,7 +403,9 @@ function chamfer(op: CircleChamferGeometry): AppResult<LocalSolids> {
   return offsetLoft({ kind: 'circle', radius: R }, levels, {
     band: () => cone,
     top: AIR,
-    bottom: AIR,
+    // DF183: the cap lies in the edge's removal, except where the cone reaches a blind edge's
+    // floor (`dfm.chamferTooDeep`): there it ends in the material, so it is the cone's too
+    bottom: cone,
   }).map((mesh) =>
     result(op.id, table, { removal: [{ mesh, at: [op.center[0], op.center[1], 0] }] }),
   )

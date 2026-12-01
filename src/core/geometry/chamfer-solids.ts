@@ -62,6 +62,12 @@ import type { Region2dPort } from './2d/port'
  */
 export const LOOP_CHAMFER_RUN = 4 * CHORD_TOLERANCE
 
+/**
+ * How far above a blind edge's floor the solid stops (mm, DF183): well below the chord tolerance,
+ * well above the kernel's coplanarity tolerance.
+ */
+export const FLOOR_CLEARANCE = CHORD_TOLERANCE / 10
+
 /** Largest radius step between two loft levels (mm), as spike S7. */
 const LEVEL_STEP = 0.5
 
@@ -97,12 +103,21 @@ function sweepOf(
   const tan = Math.tan(((op.angle / 2) * Math.PI) / 180)
   const tipZ = op.onZ - loopChamferDepth(op) - LOOP_CHAMFER_RUN / tan
   const rhoB = Math.max(r0, LOOP_CHAMFER_RUN / 2)
+  // DF183: the solid stops just above a blind edge's floor. A bevel that reaches the floor ends
+  // on it (the tip only touches it), and the run's cone below would leave its cap in the
+  // material; a deeper one (`dfm.chamferTooDeep`) would lower the whole floor of an inside sweep.
+  // Not on the floor: a coplanar cap would take the floor's surface id in the kernel
+  const stop = op.edge.depth === undefined ? undefined : op.onZ - op.edge.depth + FLOOR_CLEARANCE
+  const bottom =
+    stop !== undefined && tipZ + (rhoB - r0) / tan < stop
+      ? { rho: r0 + (stop - tipZ) * tan, z: stop }
+      : { rho: rhoB, z: tipZ + (rhoB - r0) / tan }
   return loopChamferAxis(op, port, r0 + LOOP_CHAMFER_RUN, true).map((path) =>
     path.pieces.length === 0
       ? undefined
       : {
           path,
-          bottom: { rho: rhoB, z: tipZ + (rhoB - r0) / tan },
+          bottom,
           faceRho: r0 + (op.onZ - tipZ) * tan,
           faceZ: op.onZ,
         },
@@ -452,8 +467,9 @@ function piecesMesh(
   let v = 0
   let t = 0
   let base = 0
-  // band triangles first (labelled), then the caps (air), as `loftMesh`
+  // band triangles first, then the caps, as `loftMesh`: the bands and bottom caps labelled
   const caps: number[] = []
+  const capFaces: number[] = []
   for (const { loft, at } of parts) {
     const counts = loft.rings[0]!.map((r) => r.length)
     const perLevel = counts.reduce((a, b) => a + b, 0)
@@ -483,14 +499,18 @@ function piecesMesh(
       }
       start += n
     }
-    for (let k = 0; k < loft.capB.length; k += 3)
+    for (let k = 0; k < loft.capB.length; k += 3) {
       caps.push(base + loft.capB[k]!, base + loft.capB[k + 2]!, base + loft.capB[k + 1]!)
+      capFaces.push(label)
+    }
+    for (let k = 0; k < loft.capT.length; k += 3) capFaces.push(AIR)
     const top = base + (levels.length - 1) * perLevel
     for (let k = 0; k < loft.capT.length; k += 3)
       caps.push(top + loft.capT[k]!, top + loft.capT[k + 1]!, top + loft.capT[k + 2]!)
     base += perLevel * levels.length
   }
   tris.set(caps, t)
+  faces.set(capFaces, t / 3)
   return { positions, triangles: tris, faces }
 }
 
@@ -829,9 +849,11 @@ function loftMesh(
     tris.push(topBase + capT[t]!, topBase + capT[t + 1]!, topBase + capT[t + 2]!)
   // collapsed arcs give coincident points (distinct vertices): their degenerate band triangles
   // keep the mesh closed and the kernel drops them, as in spike S7
-  const bandCount = (tris.length - capB.length - capT.length) / 3
+  // the bottom cap is labelled too (DF183): it lies in the edge's removal, but a bevel that
+  // reaches the edge's floor ends on it and one cut deeper (`dfm.chamferTooDeep`) ends below it
+  const labelled = (tris.length - capT.length) / 3
   const faces = new Uint32Array(tris.length / 3)
-  faces.fill(label, 0, bandCount)
+  faces.fill(label, 0, labelled)
   return Ok({ positions, triangles: Uint32Array.from(tris), faces })
 }
 
@@ -1083,7 +1105,7 @@ function sweptChords(s: ChamferSweep, label: number): AppResult<LabelledMesh[]> 
           { offset: 0, z: s.faceZ },
           { offset: s.faceRho - s.bottom.rho, z: s.bottom.z },
         ],
-        { band: () => label, top: AIR, bottom: AIR },
+        { band: () => label, top: AIR, bottom: label },
       )
       if (mesh.isErr()) return Err(mesh.unwrapErr())
       out.push(placeChord(mesh.unwrap(), a, b))

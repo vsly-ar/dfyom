@@ -1,5 +1,5 @@
 // The window's app commands from the native menu and the keyboard (task 3.6): New / Open / Save /
-// Save as (Ctrl/Cmd+N, O, S, Shift+S), undo/redo, modes, panel toggles, the shortcut list (`?`)
+// Save as (Ctrl/Cmd+N, O, S, Shift+S), File › Import… (Ctrl/Cmd+I, v0.6 IM9), undo/redo, modes, panel toggles, the shortcut list (`?`)
 // Apply (Ctrl/Cmd+Enter, task P3), Settings (Ctrl/Cmd+,), Help → Connect an agent… (A4), Window →
 // Shape Editor (DF94: the project's Shape Editor window on the shown part) and files
 // handed over by main to open (U5). Menu items and keys run the same handlers as the buttons. A key the window handled is not
@@ -45,6 +45,11 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
           return void f.save()
         case 'project.saveAs':
           return void f.saveAs()
+        case 'file.import':
+          // v0.6 IM9: Design mode's import host asks for the file (docs/modes/import.md#ui)
+          if (replica.getState().status !== 'open' || modalDialogOpen()) return
+          h.onMode('design')
+          return ui.getState().requestImport({})
         case 'edit.undo':
         case 'edit.redo':
           // in a text field the menu edits the text, as the keys do there (ui.md#undo-and-redo)
@@ -127,13 +132,15 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
             ? 'project.new'
             : key === 'o' && !e.shiftKey
               ? 'project.open'
-              : key === 's'
-                ? e.shiftKey
-                  ? 'project.saveAs'
-                  : 'project.save'
-                : key === ',' && !e.shiftKey
-                  ? 'app.settings'
-                  : undefined
+              : key === 'i' && !e.shiftKey
+                ? 'file.import'
+                : key === 's'
+                  ? e.shiftKey
+                    ? 'project.saveAs'
+                    : 'project.save'
+                  : key === ',' && !e.shiftKey
+                    ? 'app.settings'
+                    : undefined
         if (action === undefined) return
         e.preventDefault()
         noteKeyAction(action)

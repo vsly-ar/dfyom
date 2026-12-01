@@ -9,4 +9,6 @@ export const DIALOG_TITLES = {
   importReference: 'Import reference',
   /** SVG and DXF since IM2 (docs/plans/v0.6-import.md). */
   importDrawing: 'Import drawing',
+  /** File › Import… (IM9): every format; the window picks the flow by the extension. */
+  importAny: 'Import',
 } as const

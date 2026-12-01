@@ -1,7 +1,7 @@
 // The v0.2 exit criteria's app flow (task X2), through the UI only (roles and accessible names),
 // mirroring the headless golden path of X1 (src/main/cli/exit-criteria.v02.fixture.ts) from the
 // empty library of a fresh install: a project on a 255 × 185 × 40 hardwood board; the user's
-// enclosure STL imported through the stubbed "Import STL…" dialog, fitted onto the stock bottom,
+// enclosure STL imported through the stubbed "Import model…" dialog, fitted onto the stock bottom,
 // hidden and shown; the enclosure recreated on three faces (top: facing, a cavity on the facing
 // floor placed by its front-left corner with the anchor picker, a through profile with tabs;
 // right side, picked in the `on` dropdown: two holes; bottom: a recess), applied with Enter and
@@ -145,9 +145,9 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await expect(navigator.getByText(/^Stock: 255 × 185 × 40/)).toBeVisible()
 
   // ── Import the STL reference (read as mm, fitted centre + top), onto the bottom ──────────
-  // the Stock dialog closed with Create part; Import STL… is in the Reference panel (DF3)
+  // the Stock dialog closed with Create part; Import model… is in the Reference panel (DF3)
   const references = await openReferencePanel(page)
-  await references.getByRole('button', { name: 'Import STL…' }).click()
+  await references.getByRole('button', { name: 'Import model…' }).click()
   await expect(inspector.getByText(/Unit guess: Read as mm/)).toBeVisible({ timeout: 30_000 })
   await expect(input(inspector, 'Position Z')).toHaveValue('-39 mm')
   // the board is faced by 1 mm: the reference sits on the stock bottom, its top on the faced top
