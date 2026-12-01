@@ -4,8 +4,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { filterAreas, toMcpName } from '../../core/agent/tools'
-import { PRIMER } from '../../core/agent/primer'
+import { CODE_TOOLS_LIST_BUDGET_CHARS, type ToolsMode } from '../../core/agent/code-tools'
+import { toMcpName } from '../../core/agent/tools'
+import { CODE_PRIMER, PRIMER } from '../../core/agent/primer'
 import { uiSource } from '../../core/commands/testing'
 import { noopLogger } from '../../shared/logging'
 import type { AppHost } from '../host/app-host'
@@ -24,7 +25,7 @@ interface Result {
   _meta?: Record<string, unknown>
 }
 
-async function connect(o: { areas?: string[]; host?: AppHost } = {}) {
+async function connect(o: { areas?: string[]; host?: AppHost; tools?: ToolsMode | null } = {}) {
   const t = tempDir()
   cleanups.push(t.cleanup)
   const host = o.host ?? (await testHost(t.dir))
@@ -33,7 +34,9 @@ async function connect(o: { areas?: string[]; host?: AppHost } = {}) {
   const server = createMcpServer({
     host,
     session,
-    listed: filterAreas(host.tools, o.areas),
+    // the classic listing unless a test asks for a mode (null: the server's default, code mode)
+    ...(o.tools === null ? {} : { tools: o.tools ?? 'all' }),
+    ...(o.areas === undefined ? {} : { areas: o.areas }),
     version: '0.0.0',
     log: noopLogger,
   })
@@ -69,7 +72,22 @@ describe('MCP server', () => {
     ])
   })
 
-  it('api_search and dfyom://api/… serve the code-mode API, unlisted until C4 (llm-api.md#code-tools)', async () => {
+  it('lists code mode by default: the code tools, the classic core, the code primer (llm-api.md#listings-tools-code-all)', async () => {
+    const { client, call } = await connect({ tools: null })
+    const { tools } = await client.listTools()
+    const names = tools.map((t) => t.name)
+    expect(names.slice(0, 3)).toEqual(['api_search', 'execute_read', 'execute'])
+    expect(names).toEqual(
+      expect.arrayContaining(['project_open', 'job_wait', 'history_undo', 'run_connection_open']),
+    )
+    expect(names).not.toContain('design_pocket_add')
+    expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(CODE_TOOLS_LIST_BUDGET_CHARS)
+    expect(client.getInstructions()).toBe(CODE_PRIMER)
+    // unlisted classic tools stay callable (confirm: true and machine calls are made this way)
+    expect(await call('library.tool.list')).toMatchObject({ items: [] })
+  })
+
+  it('api_search and dfyom://api/… serve the code-mode API, also when not listed (--tools all)', async () => {
     const { client } = await connect()
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).not.toContain('api_search')
@@ -105,7 +123,7 @@ describe('MCP server', () => {
     )
   })
 
-  it('--areas restricts the list; every tool stays callable', async () => {
+  it('--tools all --areas restricts the list; every tool stays callable', async () => {
     const { client, call } = await connect({ areas: ['plan'] })
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).toContain('plan_create')

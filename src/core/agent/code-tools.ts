@@ -1,14 +1,24 @@
 /**
  * The code-mode tools beside the classic ones: `api_search` (C2), `execute_read` and `execute`
- * (C3). Not registry entries and not in the API; callable on every MCP session, listed from C4.
- * Doc: docs/architecture/llm-api.md#code-tools
+ * (C3), and the two listings (C4): code mode (the default) lists them with the classic core,
+ * `--tools all` lists every classic tool. Not registry entries and not in the API; callable on
+ * every MCP session whatever the listing.
+ * Doc: docs/architecture/llm-api.md#code-tools, #listings-tools-code-all
  */
 import { z } from 'zod'
 import { parseArgs } from '../commands/args'
 import type { AgentApi } from './api'
 import { agentError, errorText, resultText, type ToolCallResult } from './results'
 import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS, type ScriptResult } from './script'
-import type { ToolAnnotations } from './tools'
+import {
+  compactSchema,
+  filterAreas,
+  listedAnnotations,
+  mcpToolList,
+  type AgentTool,
+  type JsonObject,
+  type ToolAnnotations,
+} from './tools'
 
 /** MCP names of the code tools (they keep the `_` form; `fromMcpName` never applies). */
 export const API_SEARCH = 'api_search'
@@ -151,4 +161,78 @@ export function scriptToolResult(r: ScriptResult): ToolCallResult {
     structuredContent: structured,
     content: [{ type: 'text', text: [resultText(structured), ...tail].join('\n') }],
   }
+}
+
+// ---------------------------------------------------------------------------
+// Listings (C4): `dfyom mcp --tools code|all`
+
+/** What `tools/list` shows: `code` (default) the code tools and the classic core, `all` every tool. */
+export type ToolsMode = 'code' | 'all'
+export const TOOLS_MODES: readonly ToolsMode[] = ['code', 'all']
+export const DEFAULT_TOOLS_MODE: ToolsMode = 'code'
+
+export function isToolsMode(v: unknown): v is ToolsMode {
+  return v === 'code' || v === 'all'
+}
+
+/**
+ * The classic core listed in code mode: what must be one visible call (session setup, undo, job
+ * wait and stop), plus every `run` tool (machine and run commands are refused in scripts, CQ4).
+ * Doc: docs/plans/proposal-code-execution-mcp.md#listed-tools-code-mode
+ */
+export const CODE_CORE_TOOLS: ReadonlySet<string> = new Set([
+  'project.open',
+  'project.create',
+  'project.bind',
+  'project.list',
+  'project.close',
+  'project.save',
+  'history.undo',
+  'history.list',
+  'job.wait',
+  'job.abort',
+  'job.pause',
+  'job.resume',
+])
+/** Areas listed whole in code mode. */
+export const CODE_CORE_AREAS: ReadonlySet<string> = new Set(['run'])
+
+/**
+ * Budget of the serialized code-mode `tools/list` result, in characters (plan C4 exit: ≤ 20 K;
+ * `TOOLS_LIST_BUDGET_CHARS` stays for `--tools all`). Raise it deliberately.
+ */
+export const CODE_TOOLS_LIST_BUDGET_CHARS = 20_000
+
+export function isCodeCoreTool(t: Pick<AgentTool, 'name' | 'area'>): boolean {
+  return CODE_CORE_TOOLS.has(t.name) || CODE_CORE_AREAS.has(t.area)
+}
+
+/** One `tools/list` entry (no `title`, no `outputSchema`: llm-api.md decision 2). */
+export type McpToolEntry = ReturnType<typeof mcpToolList>[number]
+
+function codeToolEntry(def: CodeToolDef): McpToolEntry {
+  const input = compactSchema(z.toJSONSchema(def.args, { io: 'input' }) as JsonObject)
+  return {
+    name: def.name,
+    description: def.description,
+    inputSchema: input as McpToolEntry['inputSchema'],
+    annotations: listedAnnotations(def.annotations),
+  }
+}
+
+/**
+ * The `tools/list` entries of a mode: `code` = `api_search`, `execute_read`, `execute`, then the
+ * classic core in registry order; `all` = every classic tool, filtered by `areas` (`--areas`
+ * filters the classic listing only).
+ */
+export function toolsListing(
+  mode: ToolsMode,
+  tools: readonly AgentTool[],
+  areas?: readonly string[],
+): McpToolEntry[] {
+  if (mode === 'all') return mcpToolList(filterAreas(tools, areas))
+  return [
+    ...[API_SEARCH_TOOL, EXECUTE_READ_TOOL, EXECUTE_TOOL].map(codeToolEntry),
+    ...mcpToolList(tools.filter(isCodeCoreTool)),
+  ]
 }

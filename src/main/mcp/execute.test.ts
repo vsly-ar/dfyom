@@ -1,10 +1,12 @@
 // Code mode over MCP on a real host and sandbox: execute / execute_read results, the undo group
-// over automatic applies, refusals end to end, progress, unlisted tools.
+// over automatic applies, refusals end to end, progress, the listings, the primer's example.
 // Spec: docs/architecture/llm-api.md#amendment-code-mode-df186, commands.md#script-undo-groups-code-mode
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { filterAreas, toMcpName } from '../../core/agent/tools'
+import type { ToolsMode } from '../../core/agent/code-tools'
+import { CODE_PRIMER, PRIMER_SCRIPT_EXAMPLE } from '../../core/agent/primer'
+import { toMcpName } from '../../core/agent/tools'
 import { noopLogger } from '../../shared/logging'
 import { buildSmallPlan, tempDir, testHost } from '../host/host.fixture'
 import { createMcpServer } from './server'
@@ -23,7 +25,7 @@ interface Result {
   content: { text: string }[]
 }
 
-async function connect() {
+async function connect(tools?: ToolsMode) {
   const t = tempDir()
   cleanups.push(t.cleanup)
   const host = await testHost(t.dir)
@@ -32,7 +34,7 @@ async function connect() {
   const server = createMcpServer({
     host,
     session,
-    listed: filterAreas(host.tools, undefined),
+    ...(tools === undefined ? {} : { tools }),
     version: '0.0.0',
     log: noopLogger,
   })
@@ -61,11 +63,32 @@ async function connect() {
 }
 
 describe('execute over MCP', { timeout: 60_000 }, () => {
-  it('is callable but not listed (until C4)', async () => {
-    const { client } = await connect()
+  it('is listed in code mode (the default); with --tools all callable but not listed', async () => {
+    const listed = (await (await connect()).client.listTools()).tools
+    expect(listed.find((t) => t.name === 'execute')?.annotations).toEqual({
+      destructiveHint: false,
+    })
+    expect(listed.find((t) => t.name === 'execute_read')?.annotations).toEqual({
+      readOnlyHint: true,
+    })
+    const { client, exec } = await connect('all')
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).not.toContain('execute')
     expect(names).not.toContain('execute_read')
+    expect((await exec('return 1 + 1')).structuredContent?.value).toBe(2)
+  })
+
+  it("the code primer's example script runs as written", async () => {
+    const { call, exec } = await connect()
+    await buildSmallPlan(call)
+    const r = await exec(PRIMER_SCRIPT_EXAMPLE)
+    expect(r.isError, r.content[0]?.text).toBe(false)
+    expect(r.structuredContent?.value).toEqual([
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+    ])
+    expect(CODE_PRIMER).toContain(PRIMER_SCRIPT_EXAMPLE)
   })
 
   it('a script edits the project in one undo step over automatic applies; result as documented', async () => {

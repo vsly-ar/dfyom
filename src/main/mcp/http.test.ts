@@ -11,7 +11,7 @@ import { noopLogger } from '../../shared/logging'
 import type { AppHost } from '../host/app-host'
 import { InstanceRecordSchema, listInstances } from '../host/discovery'
 import { tempDir, testHost } from '../host/host.fixture'
-import { connectTransport } from './bridge'
+import { connectTransport, type BridgeListing } from './bridge'
 import {
   createLocalHttpControl,
   IDLE_MS,
@@ -63,6 +63,7 @@ function post(
   port: number,
   headers: Record<string, string>,
   body: unknown = INIT,
+  path = '/mcp',
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body)
@@ -70,7 +71,7 @@ function post(
       {
         host: LOOPBACK,
         port,
-        path: '/mcp',
+        path,
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -89,22 +90,49 @@ function post(
   })
 }
 
-async function client(server: McpHttpServer, host: AppHost, name: string) {
+async function client(
+  server: McpHttpServer,
+  host: AppHost,
+  name: string,
+  listing: BridgeListing = {},
+) {
   const c = new Client({ name, version: '1.0.0' })
-  const transport = connectTransport({
-    instanceId: host.instanceId,
-    pid: process.pid,
-    port: server.port,
-    token: server.token,
-    startedAt: '',
-    appVersion: '',
-  })
+  const transport = connectTransport(
+    {
+      instanceId: host.instanceId,
+      pid: process.pid,
+      port: server.port,
+      token: server.token,
+      startedAt: '',
+      appVersion: '',
+    },
+    listing,
+  )
   await c.connect(transport)
   cleanups.push(() => c.close())
   return { c, transport }
 }
 
 describe('local HTTP', () => {
+  it('lists code mode by default; a session asks for the classic listing with ?tools=all (llm-api.md#listings-tools-code-all)', async () => {
+    const { host, server } = await setup()
+    const code = (await (await client(server, host, 'a')).c.listTools()).tools.map((t) => t.name)
+    expect(code).toContain('execute')
+    expect(code).not.toContain('design_pocket_add')
+    const all = (await (await client(server, host, 'b', { tools: 'all' })).c.listTools()).tools.map(
+      (t) => t.name,
+    )
+    expect(all).toContain('design_pocket_add')
+    expect(all).not.toContain('execute')
+    const plan = (
+      await (await client(server, host, 'c', { tools: 'all', areas: ['plan'] })).c.listTools()
+    ).tools.map((t) => t.name)
+    expect(plan).toContain('plan_create')
+    expect(plan).not.toContain('design_pocket_add')
+    const auth = { host: `127.0.0.1:${server.port}`, authorization: `Bearer ${server.token}` }
+    expect(await post(server.port, auth, INIT, '/mcp?tools=some')).toBe(400)
+  })
+
   it('listens on 127.0.0.1 only and needs the bearer token (401)', async () => {
     const { server } = await setup()
     expect(server.url).toBe(`http://127.0.0.1:${server.port}/mcp`)

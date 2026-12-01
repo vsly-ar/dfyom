@@ -8,17 +8,31 @@ import type { Readable, Writable } from 'node:stream'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
+import type { ToolsMode } from '../../core/agent/code-tools'
 import type { Logger } from '../../shared/logging'
 import type { InstanceRecord } from '../host/discovery'
 import { LOOPBACK, MCP_PATH } from './http'
 
-export function instanceUrl(rec: InstanceRecord): URL {
-  return new URL(`http://${LOOPBACK}:${rec.port}${MCP_PATH}`)
+/** The listing a bridged session asks for (`--tools`, `--areas`; llm-api.md#listings-tools-code-all). */
+export interface BridgeListing {
+  readonly tools?: ToolsMode
+  readonly areas?: readonly string[]
+}
+
+export function instanceUrl(rec: InstanceRecord, listing: BridgeListing = {}): URL {
+  const url = new URL(`http://${LOOPBACK}:${rec.port}${MCP_PATH}`)
+  if (listing.tools !== undefined) url.searchParams.set('tools', listing.tools)
+  if (listing.areas !== undefined && listing.areas.length > 0)
+    url.searchParams.set('areas', listing.areas.join(','))
+  return url
 }
 
 /** HTTP client transport to an instance, with its bearer token. */
-export function connectTransport(rec: InstanceRecord): StreamableHTTPClientTransport {
-  return new StreamableHTTPClientTransport(instanceUrl(rec), {
+export function connectTransport(
+  rec: InstanceRecord,
+  listing: BridgeListing = {},
+): StreamableHTTPClientTransport {
+  return new StreamableHTTPClientTransport(instanceUrl(rec, listing), {
     requestInit: { headers: { Authorization: `Bearer ${rec.token}` } },
   })
 }
@@ -44,9 +58,10 @@ export async function runBridge(o: {
   readonly stdout: Writable
   readonly log: Logger
   readonly drainMs?: number
+  readonly listing?: BridgeListing
 }): Promise<boolean> {
   const log = o.log.child({ scope: 'mcp.bridge', instance: o.instance.instanceId })
-  const http = connectTransport(o.instance)
+  const http = connectTransport(o.instance, o.listing)
   const stdio = new StdioServerTransport(o.stdin, o.stdout)
   const pending = new Set<Id>()
   let drained: (() => void) | undefined
