@@ -29,6 +29,14 @@ describe('recognised operations sent', () => {
     expect(rowNeeds(row({ args: { edgeOf: '$op:0', also: ['$op:2'] } }))).toEqual([0, 2])
   })
 
+  it("fills $op:n.floor with the operation's floor surface, a need of the row (DF188)", () => {
+    expect(fillSuggestion({ on: '$op:1.floor' }, { opIds: ['o0', 'facing2'] })).toEqual({
+      on: 'facing2.floor',
+    })
+    expect(fillSuggestion('$op:3.floor', { opIds: [] })).toBe('$op:3.floor')
+    expect(rowNeeds(row({ args: { on: '$op:1.floor', depth: '6' } }))).toEqual([1])
+  })
+
   it('sends the chosen rows in order (from first), with also and clones; one refusal stops it', async () => {
     const rows = [
       row({ from: { face: 'stock.top' }, args: { shape: '$from', center: '$placeAt' } }),

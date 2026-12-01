@@ -1419,7 +1419,11 @@ const RecognisedSchema = z.object({
   kind: z.enum(['profile', 'pocket', 'hole', 'chamfer', 'facing']),
   role: z.enum(['outline', 'opening', 'pocket', 'step', 'holes', 'edge', 'facing']),
   face: z.string(),
-  depth: z.number().optional().describe('Below face, mm; none: through'),
+  depth: z
+    .number()
+    .optional()
+    .describe("Below face (below row onRow's floor when set), mm; none: through"),
+  onRow: z.number().int().optional().describe('The facing row whose floor depth is from'),
   shape: OpShapeSchema.optional(),
   suggest: z.object({
     command: z.string(),

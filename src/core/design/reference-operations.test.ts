@@ -85,6 +85,64 @@ describe('design.reference.find { kind: operations }', () => {
     expect(ev.volume).toBeLessThan(103_863.5 + 400)
   })
 
+  it('tray inside a thicker stock: facings on both faces, the pockets from their floors (DF188); rebuilt to its volume', async () => {
+    // 24 mm stock, the 20 mm tray 2 mm below its top: 2 mm facings on top and bottom, the pocket
+    // 8 and the recess 3 deep from the faced surfaces (as a drawing of the part gives them)
+    const s = await stepSetup({
+      stock: {
+        name: 'Thick block',
+        shape: 'block',
+        length: '100',
+        width: '60',
+        thickness: '24',
+        material: { name: 'Oak', class: 'hardwood' },
+      },
+    })
+    const r = await importStep(s, 'tray')
+    await s.run('design.reference.update', {
+      partId: s.partId,
+      referenceId: r.referenceId,
+      position: { z: '-22 mm' },
+    })
+    const f = await find(s, s.partId, r.referenceId)
+    expect(rows(f)).toEqual([
+      'facing facing stock.top 2',
+      'facing facing stock.bottom 2',
+      'profile outline stock.top through',
+      'hole holes stock.top through',
+      'pocket pocket stock.top 8',
+      'pocket pocket stock.bottom 3',
+    ])
+    expect(f.operations[4]).toMatchObject({
+      onRow: 0,
+      suggest: { args: { on: '$op:0.floor', depth: '8' } },
+      note: "From the facing's floor (row 1); 10 mm below the stock face",
+    })
+    expect(f.operations[5]).toMatchObject({
+      onRow: 1,
+      suggest: { args: { on: '$op:1.floor', depth: '3' } },
+      note: "From the facing's floor (row 2); 5 mm below the stock face",
+    })
+
+    await apply(s, s.partId, f)
+    const ops = s.d.doc.parts[s.partId]!.operations
+    // the pockets and the counterbored holes on the facing floors
+    expect(Object.fromEntries(ops.map((o) => [o.id, o.on]))).toMatchObject({
+      facing2: 'stock.bottom',
+      hole1_counterbore: 'facing1.floor',
+      clones1_2_hole1_counterbore: 'facing1.floor',
+      pocket1: 'facing1.floor',
+      pocket2: 'facing2.floor',
+    })
+    const kernel = await testKernel()
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    const ev = expectOk(kernel.withSolids((x) => evaluatePart(input, x, undefined, region2d)))
+    // the same tray as above (its volume), the faced material gone
+    expect(ev.volume).toBeGreaterThan(103_863.5 - 60)
+    expect(ev.volume).toBeLessThan(103_863.5 + 400)
+    expect(f.operations[3]!.suggest.args['on']).toBe('$op:0.floor')
+  })
+
   it('ring: outline and opening, the round-over a finding', async () => {
     const s = await stepSetup({
       stock: {

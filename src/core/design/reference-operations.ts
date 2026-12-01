@@ -31,6 +31,8 @@ export interface HoleGroupIn {
   readonly holes: readonly P2[]
   readonly size: {
     readonly diameter: number
+    /** The mouth's depth below the face (mm). */
+    readonly top?: number | undefined
     readonly mouth?: { readonly diameter: number } | undefined
     readonly steps?: readonly { readonly diameter: number }[] | undefined
   }
@@ -39,6 +41,8 @@ export interface HoleGroupIn {
     readonly args: Record<string, unknown>
     readonly also?: readonly Record<string, unknown>[] | undefined
     readonly clones?: { readonly rows: readonly Record<string, unknown>[] } | undefined
+    /** `belowFace`: the mouth is below the face, the depths are from the surface there. */
+    readonly note?: 'belowFace' | undefined
   }
 }
 
@@ -79,8 +83,13 @@ export interface RecognisedOperation {
   readonly kind: OperationKind
   readonly role: OperationRole
   readonly face: string
-  /** Below `face` (mm); absent: through. */
+  /** Below `face` (mm), or below row `onRow`'s floor when that is set; absent: through. */
   readonly depth?: number
+  /**
+   * The row (a facing of the same face) whose floor `depth` is measured from: the pocket's
+   * `on` is `$op:<onRow>.floor`, so its depth reads as a drawing gives it (DF188).
+   */
+  readonly onRow?: number
   readonly shape?: ShapeSummary
   readonly suggest: {
     readonly command: string
@@ -336,8 +345,12 @@ export async function recogniseOperations(
   if (outline === undefined)
     return Ok({ operations, findings, coverage: { removedVolume: 0, recognisedVolume: 0 } })
 
-  // facings when the body is thinner than the stock
-  if (top > merge)
+  // facings when the body is thinner than the stock; pockets from a faced side are measured from
+  // the facing's floor (DF188)
+  let topFacing: number | undefined
+  let bottomFacing: number | undefined
+  if (top > merge) {
+    topFacing = operations.length
     operations.push({
       kind: 'facing',
       role: 'facing',
@@ -345,7 +358,9 @@ export async function recogniseOperations(
       depth: r3(top),
       suggest: { command: 'design.facing.add', args: { depth: String(r3(top)) } },
     })
-  if (bottom < T - merge)
+  }
+  if (bottom < T - merge) {
+    bottomFacing = operations.length
     operations.push({
       kind: 'facing',
       role: 'facing',
@@ -356,6 +371,26 @@ export async function recogniseOperations(
         args: { on: input.opposite, depth: String(r3(T - bottom)) },
       },
     })
+  }
+  /** A pocket `depth` below `face`: from the facing floor of that face when there is one. */
+  const pocketOn = (row: number | undefined, depth: number, faced: number, on?: string) => {
+    if (row === undefined) {
+      const d = String(r3(depth))
+      return {
+        args: { ...(on === undefined ? {} : { on }), depth: d },
+        depth: r3(depth),
+        onRow: undefined,
+        note: undefined,
+      }
+    }
+    const d = r3(depth - faced)
+    return {
+      args: { on: `$op:${row}.floor`, depth: String(d) },
+      depth: d,
+      onRow: row,
+      note: `From the facing's floor (row ${row + 1}); ${r3(depth)} mm below the stock face`,
+    }
+  }
 
   const fromArgs = (face: 'face' | 'opposite', depth: number, c: Column) => {
     const b = face === 'face' ? c.bounds : mirrored(c.bounds, input.toOpposite)
@@ -413,7 +448,14 @@ export async function recogniseOperations(
       },
       suggest: {
         command: g.suggest.command,
-        args: { ...g.suggest.args },
+        // a Bolt hole whose mouth is the top facing's floor goes on it (its depths are from there)
+        args:
+          topFacing !== undefined &&
+          g.suggest.note === 'belowFace' &&
+          g.size.top !== undefined &&
+          Math.abs(g.size.top - top) <= tolB
+            ? { ...g.suggest.args, on: `$op:${topFacing}.floor` }
+            : { ...g.suggest.args },
         ...(g.suggest.also === undefined ? {} : { also: g.suggest.also.map((a) => ({ ...a })) }),
         ...(g.suggest.clones === undefined
           ? {}
@@ -482,32 +524,38 @@ export async function recogniseOperations(
       })
     } else if (fromTop.has(c)) {
       recognised += area * height
+      const p = pocketOn(topFacing, b, top)
       add(c, {
         kind: 'pocket',
         role: 'pocket',
         face: input.face,
-        depth: r3(b),
+        depth: p.depth,
+        ...(p.onRow === undefined ? {} : { onRow: p.onRow }),
         shape: summary(c.loop),
         suggest: {
           command: 'design.pocket.add',
-          args: { shape: named, anchor, depth: String(r3(b)) },
+          args: { shape: named, anchor, ...p.args },
           from: fromArgs('face', mid, c),
         },
+        ...(p.note === undefined ? {} : { note: p.note }),
       })
     } else if (fromBottom.has(c)) {
       recognised += area * height
       const midLast = (bands[c.last]!.a + bands[c.last]!.b) / 2
+      const p = pocketOn(bottomFacing, T - a, T - bottom, input.opposite)
       add(c, {
         kind: 'pocket',
         role: 'pocket',
         face: input.opposite,
-        depth: r3(T - a),
+        depth: p.depth,
+        ...(p.onRow === undefined ? {} : { onRow: p.onRow }),
         shape: { ...summary(c.loop), bounds: rb(mirrored(c.bounds, input.toOpposite)) },
         suggest: {
           command: 'design.pocket.add',
-          args: { on: input.opposite, shape: named, anchor, depth: String(r3(T - a)) },
+          args: { shape: named, anchor, ...p.args },
           from: fromArgs('opposite', T - midLast, c),
         },
+        ...(p.note === undefined ? {} : { note: p.note }),
       })
     } else
       findings.push({
