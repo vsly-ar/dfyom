@@ -238,8 +238,13 @@ export function tileSetup(
   }
   const sized = { ...plan, dto: base } as LoadedPlan
   let counter = 0
+  // DF197: tile k's zero, which its reach across the axis is laid from (tile 1: its zero after
+  // the move above; tile k + 1: Witness mark 1 of the overlap before)
+  let zero: Vec2 = moved?.at ?? (before === undefined ? [0, 0] : setupZero(plan, before, port))
   for (let k = 0; k + 1 < layout.count; k++) {
-    const spots = overlapSpots(sized, leader, tile, k, port)
+    const reach = acrossReach(sized, leader, tile, zero[1 - axisIndex(tile.axis)]!, port)
+    const spots = overlapSpots(sized, leader, tile, k, reach, port)
+    zero = spots[0]
     const ops = spots.map((spot) => {
       counter++
       const aid: AidDTO =
@@ -301,13 +306,14 @@ export function zeroIntoReach(
 /**
  * The two spots of the overlap aids between tiles k and k + 1 (setup frame): along the axis
  * `b_k + markShare × overlap`, across one near each edge, from 8 mm in, stepping inward until
- * clear of the part (docs/modes/tiling.md#overlap-aids-t4).
+ * clear of the part, and within `reach` across (DF197; docs/modes/tiling.md#overlap-aids-t4).
  */
 function overlapSpots(
   plan: LoadedPlan,
   setup: SetupDTO,
   t: TileDTO,
   k: number,
+  reach: readonly [number, number] | undefined,
   port?: Region2dPort,
 ): [[number, number], [number, number]] {
   const i = axisIndex(t.axis)
@@ -316,7 +322,7 @@ function overlapSpots(
   const along = tileBoundary(t, k) + TILING.markShare * t.overlap
   const across = size[j]!
   const outline = partOutline(plan, setup, port)
-  const r = (t.aids === 'holes' ? AID.holeDiameter : AID.markDiameter) / 2 + 3
+  const r = (t.aids === 'holes' ? AID.holeDiameter : AID.markDiameter) / 2 + REACH_RING
   const spotAt = (c: number): [number, number] => (i === 0 ? [along, c] : [c, along])
   const inWaste = (c: number) => {
     const p = spotAt(c)
@@ -329,13 +335,45 @@ function overlapSpots(
   // 8 mm in, else nearer the edge (down to 4 mm), else further in up to the middle
   const tries = [8, 7, 6, 5, 4]
   for (let d = 9; d <= across / 2; d += 1) tries.push(d)
+  // DF197: the aid with its ring inside the tile's reach across (none without a machine)
+  const reachable = (c: number) => reach === undefined || inReach(c, r, reach)
   const find = (edge: number, dir: 1 | -1): number => {
     for (const ok of [inWaste, island])
-      for (const d of tries) if (ok(edge + dir * d)) return edge + dir * d
-    // neither: 8 mm in, `markOnPart` says so
-    return edge + dir * 8
+      for (const d of tries)
+        if (reachable(edge + dir * d) && ok(edge + dir * d)) return edge + dir * d
+    // neither: 8 mm in (moved into the reach when it has room), `markOnPart` or
+    // `markOutsideReach` says so
+    const c = edge + dir * 8
+    if (reach === undefined || reach[1] - reach[0] < 2 * r) return c
+    return Math.min(Math.max(c, Math.ceil(reach[0] + r)), Math.floor(reach[1] - r))
   }
   return [spotAt(find(0, 1)), spotAt(find(across, -1))]
+}
+
+/** The ring kept around a tile aid inside the reach (mm): as against the part (`touchesPart`). */
+const REACH_RING = 3
+
+const inReach = (c: number, r: number, reach: readonly [number, number]): boolean =>
+  c - r >= reach[0] - EPS && c + r <= reach[1] + EPS
+
+/**
+ * DF197: the range across the tiled axis (setup frame) a tile reaches standing on a zero at
+ * `zeroAcross`: the program spans the cut extent across and the zero, so it may reach the usable
+ * travel across from either end of them, `[max(hi, zero) − travel, min(lo, zero) + travel]`.
+ * Undefined without a machine. Doc: docs/modes/tiling.md#travel-check-per-tile
+ */
+export function acrossReach(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  t: TileDTO,
+  zeroAcross: number,
+  port?: Region2dPort,
+): [number, number] | undefined {
+  if (plan.machine.isNone()) return undefined
+  const other: TileAxis = t.axis === 'x' ? 'y' : 'x'
+  const travel = plan.machine.unwrap().usableTravel(other)
+  const [lo, hi] = cutExtent(plan, setup, other, port)
+  return [Math.max(hi, zeroAcross) - travel, Math.min(lo, zeroAcross) + travel]
 }
 
 // ── tile copies follow ──────────────────────────────────────────────────────────────────────
@@ -603,7 +641,11 @@ export function onIsland(plan: LoadedPlan, s: SetupDTO, aid: AidDTO, port?: Regi
   )
 }
 
-/** `markOnPart` (docs/modes/tiling.md#islands-for-marks-tg-246). */
+/**
+ * `markOnPart` (docs/modes/tiling.md#islands-for-marks-tg-246) and `markOutsideReach` (DF197,
+ * docs/modes/tiling.md#travel-check-per-tile): a tile aid across the axis outside the reach of
+ * the tile that cuts it or of the next tile, which jogs to it.
+ */
 function markFindings(
   plan: LoadedPlan,
   s: SetupDTO,
@@ -613,11 +655,33 @@ function markFindings(
   const out: PlanWarning[] = []
   const size = setupXY(s, stockSizeOf(plan))
   const outline = partOutline(plan, s, port)
+  const next = plan.setups.find((x) => x.tile?.group === t.group && x.tile.index === t.index + 1)
+  const j = 1 - axisIndex(t.axis)
+  const A = (j === 0 ? 'x' : 'y').toUpperCase()
+  const reaches = [s, ...(next === undefined ? [] : [next])].flatMap((x) => {
+    const reach = acrossReach(plan, s, t, setupZero(plan, x, port)[j]!, port)
+    return reach === undefined ? [] : [{ setup: x, reach }]
+  })
+  const travel = plan.machine.mapOr(0, (m) => m.usableTravel(j === 0 ? 'x' : 'y'))
   for (const op of s.operations) {
     const aid = op.aid
     if (!isTileAid(op) || aid === undefined) continue
+    const c = aidAt(aid)[j]!
+    const r = aidFootprint(aid).r + REACH_RING
+    const out1 = reaches.find((x) => !inReach(c, r, x.reach))
+    if (out1 !== undefined) {
+      const [lo, hi] = out1.reach
+      out.push(
+        warn(
+          'markOutsideReach',
+          `${aid.name} at ${A} ${fmt(c)} lies outside the ${A} reach of ${out1.setup.name} (${A} ${fmt(lo)}–${fmt(hi)} mm on ${fmt(travel)} mm of travel, with ${fmt(r)} mm around it): move it nearer the part`,
+          { setupId: s.id, from: lo, to: hi },
+          'warning',
+          op.id,
+        ),
+      )
+    }
     if (!touchesPart(aidFootprint(aid), outline, size) || onIsland(plan, s, aid, port)) continue
-    const next = plan.setups.find((x) => x.tile?.group === t.group && x.tile.index === t.index + 1)
     out.push(
       warn(
         'markOnPart',

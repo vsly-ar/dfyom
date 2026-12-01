@@ -3,8 +3,10 @@
 // that tile (and the ones before) actually cut, and tile 1's zero lies in its reach.
 // Docs: docs/modes/tiling.md#tile-copies-follow-tile-1, docs/modes/z-reference.md#touch-off-spot
 import { describe, expect, it } from 'vitest'
+import { clipRange } from '../toolpath/tile-clip'
 import type { PlanWarning } from './checks'
 import { planSetup, type PlanSetup } from './plan.fixture'
+import { tileClipOf } from './tiling'
 import { MIRROR_STOCK, MIRROR_TRAVEL } from './tiling-mirror.testing'
 import {
   addMachine,
@@ -13,6 +15,7 @@ import {
   region2d,
   setCutting,
   sweepSetups,
+  zeroOf,
 } from './tiling-oracle.testing'
 
 interface Run {
@@ -20,6 +23,7 @@ interface Run {
   planOperationId: string
   run: number
   zRef: { surface: string; at: [number, number]; chosen: boolean; rule: string } | null
+  candidates: { surface: string }[]
 }
 
 /** The IM10 tray: a top facing, a cavity and the through outline; the top tiled along Y. */
@@ -164,5 +168,91 @@ describe("tiling: tile 1's work zero in its reach (TG #559 item 7)", () => {
     expect(zeroFindings()[0]!.message).toBe(
       'the work zero of Top (X 0 Y 0) lies outside its reach (Y 65–265 mm): move it to X 0 Y 70',
     )
+  })
+})
+
+describe('a region facing floor as the chosen Z reference (DF195)', () => {
+  /**
+   * The bottom of the board faced in a band from the front edge, leaving a 28 mm strip at the
+   * back, then a recess and a hole (another tool): the hole's run defaults to the strip (rule 1;
+   * a region facing is no default) but may choose the faced band, also by its plan operation id.
+   */
+  async function bandBottom(): Promise<{ s: PlanSetup; planId: string }> {
+    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    const partId = s.partId
+    const on = 'stock.bottom'
+    const region = { band: { edge: 'front', width: '260' } }
+    await s.run('design.facing.add', { partId, on, depth: '0.5', region })
+    await s.run('design.pocket.add', {
+      partId,
+      on,
+      shape: { kind: 'rectangle', center: ['200', '144'], length: '200', width: '110' },
+      depth: '3',
+    })
+    await s.run('design.drilling.add', { partId, on, center: ['60', '60'], diameter: '6' })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: await addMachine(s, MIRROR_TRAVEL) })
+    for (const setup of s.plan(planId).setups)
+      await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
+    return { s, planId }
+  }
+
+  const holeRun = (s: PlanSetup, planId: string, setupId: string) =>
+    runsOf(s, planId, setupId).find((r) =>
+      opOf(s, planId, r.planOperationId).designOperationIds.includes('drill1'),
+    )!
+
+  it('offers the band floor and takes it by its plan operation id too', async () => {
+    const { s, planId } = await bandBottom()
+    const [bottom] = s.plan(planId).setups
+    const run = holeRun(s, planId, bottom!.id)
+    expect(run.zRef).toMatchObject({ surface: 'stock.bottom', rule: 'top' })
+    expect(run.candidates.map((c) => c.surface)).toContain('facing1.floor')
+    // the facing's plan operation id names the same floor; stored as the design id
+    const facingOp = bottom!.operations.find((o) => o.designOperationIds[0] === 'facing1')!
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: run.planOperationId,
+      zRef: { surface: `${facingOp.id}.floor` },
+    })
+    expect(opOf(s, planId, run.planOperationId).zRef).toEqual({ surface: 'facing1.floor' })
+    expect(holeRun(s, planId, bottom!.id).zRef).toMatchObject({
+      surface: 'facing1.floor',
+      chosen: true,
+    })
+    // an unknown id is still refused, naming what the run can touch off on
+    const bad = await s.failWith(
+      'plan.operation.update',
+      { planId, planOperationId: run.planOperationId, zRef: { surface: 'nothing.floor' } },
+      'model.invariant',
+    )
+    expect(bad.issues[0]!.message).toMatch(/can touch off on stock\.bottom, facing1\.floor/)
+  })
+
+  it("tiled: each tile's spot lies on that tile's part of the band floor", async () => {
+    const { s, planId } = await bandBottom()
+    for (const face of s.plan(planId).setups)
+      await s.run('plan.setup.update', { planId, setupId: face.id, tiling: {} })
+    const [one, two] = s.plan(planId).setups
+    expect(two!.tile).toBeDefined()
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: holeRun(s, planId, one!.id).planOperationId,
+      zRef: { surface: 'facing1.floor' },
+    })
+    const plan = s.plan(planId)
+    const spots = [one!, two!].map((setup) => {
+      const z = holeRun(s, planId, setup.id).zRef!
+      expect(z).toMatchObject({ surface: 'facing1.floor', chosen: true })
+      const clip = tileClipOf(setup.tile!, zeroOf(plan, setup))
+      const [lo, hi] = clipRange(clip, 'point')
+      expect(z.at[clip.axis]).toBeGreaterThanOrEqual(lo)
+      expect(z.at[clip.axis]).toBeLessThanOrEqual(hi)
+      return z.at
+    })
+    expect(spots[0]).not.toEqual(spots[1])
+    expect(
+      list(s, planId).warnings.filter((w) => w.code === 'plan.zRef' && w.severity === 'error'),
+    ).toEqual([])
   })
 })

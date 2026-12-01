@@ -77,7 +77,9 @@ export const USAGE = `Usage:
   dfyom mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   dfyom tools [--json] [<name>]
   dfyom api [<name>]
-Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.`
+Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.
+With --project, a changed project is saved to its file at the end (no project.save needed);
+--no-save discards the changes and leaves the file as it was.`
 
 function parse(argv: readonly string[]): AppResult<Parsed> {
   const positionals: string[] = []
@@ -372,6 +374,8 @@ async function finishProject(c: Ctx, s: AgentSession, key: string): Promise<AppR
   if (info.dirty && !discard) {
     const saved = await s.call('project.save', info.file === null ? { target: saveAs } : {})
     if (saved.result.isErr()) return saved.result.map(() => undefined)
+    // DF196: the save at exit is the default; say so on stderr (stdout holds only results)
+    c.io.stderr.write(`saved ${info.file ?? saveAs ?? ''} (use --no-save to discard)\n`)
   }
   const closed = await s.call('project.close', { key, confirm: true })
   if (closed.result.isErr()) return closed.result.map(() => undefined)

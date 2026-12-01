@@ -50,6 +50,7 @@ import { planThroughDepth } from './through'
 import {
   knownSurfaceId,
   planZReferences,
+  storedSurfaceId,
   zRefFindings,
   type ZRefCandidate,
   type ZRefOutline,
@@ -1014,7 +1015,7 @@ const operationUpdate = defineCommand({
           .min(1)
           .max(200)
           .optional()
-          .describe('stock.top or <operation id>.floor'),
+          .describe('stock.top or <operation id>.floor (toolRuns[].zRef.candidates)'),
         at: z.tuple([Src, Src]).optional().describe('Touch-off spot X, Y in the setup WCS'),
       })
       .nullable()
@@ -1024,7 +1025,7 @@ const operationUpdate = defineCommand({
       ),
   }),
   result: Empty,
-  run(draft, args) {
+  run(draft, args, ctx) {
     const where = 'plan.operation.update'
     const loaded = loadedFor(draft, args.planId, where)
     if (loaded.isErr()) return loaded
@@ -1202,13 +1203,24 @@ const operationUpdate = defineCommand({
     else if (args.zRef !== undefined) {
       // docs/modes/z-reference.md#agent-api-compact: an unknown surface id is refused here, the
       // rest (eligibility, spot) is reported by the plan.zRef findings
-      const { surface, at } = args.zRef
-      if (surface !== undefined && !knownSurfaceId(plan, surface))
+      // DF195: a floor named by its plan operation is stored as its design operation's floor
+      const surface =
+        args.zRef.surface === undefined ? undefined : storedSurfaceId(plan, args.zRef.surface)
+      const { at } = args.zRef
+      if (surface !== undefined && !knownSurfaceId(plan, surface)) {
+        // DF195: the run's eligible surfaces, so the caller can choose without another query
+        const offered =
+          planZReferences(plan, ctx.services.region2d)
+            .find((r) => r.planOperationId === op.id)
+            ?.candidates.map((c) => c.surface) ?? []
         issues.push({
           path: ['zRef', 'surface'],
           rule: 'unknownSurface',
-          message: "no such surface: the setup's stock face (stock.top …) or <operation id>.floor",
+          message:
+            "no such surface: the setup's stock face (stock.top …) or <operation id>.floor" +
+            (offered.length === 0 ? '' : `; this tool run can touch off on ${offered.join(', ')}`),
         })
+      }
       let spot: [number, number] | undefined
       if (at !== undefined) {
         const xy = at.map((src, k) =>
