@@ -1,6 +1,7 @@
 // The Reference panel (dogfood DF2, DF3, DF5–DF8; replaced D45's Reference dialog and the R3
 // reference inspector): shown in the right sidebar while the toolbar's "Reference" toggle is
-// pressed. Import / replace / remove the STL, the visibility toggle, "See through stock", the
+// pressed. Import ("Import model…": an STL at once, a STEP through the model dialog, IM9) / replace /
+// remove the model, "Recreate operations…" (IM9), the visibility toggle, "See through stock", the
 // placed size, source unit, scale with its anchor (a scale change keeps the anchor point),
 // rotation, position, the Levels and Section rows (DF60, ReferenceTools.tsx) and the warnings;
 // "Fit to stock…" swaps the body for Fit mode (scale to fit,
@@ -24,6 +25,7 @@ import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { dfmMessages } from '../../messages/dfm'
+import { importMessages } from '../../messages/import'
 import { referenceMessages } from '../../messages/reference'
 import { useCancelGesture } from '../../shell/hooks'
 import { useShell, useUi } from '../../shell/ShellContext'
@@ -48,6 +50,7 @@ import {
 import styles from './Design.module.css'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { placeErrors, type FieldError } from './OperationFields'
+import { isStepFile, useModelImport } from './ModelImportDialog'
 import { ReferenceTools } from './ReferenceTools'
 import {
   fitPreview,
@@ -127,6 +130,7 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
   const setRemovedToast = useUi((s) => s.setRemovedToast)
   const [busy, setBusy] = useState<'importing' | 'replacing' | null>(null)
   const [error, setError] = useState<{ error: AppErrorData; replace: boolean } | undefined>()
+  const model = useModelImport(part)
   const current = references.find((r) => r.ref.id === selected) ?? references[0]
   // the panel's reference is the design selection (an agent's import while it is open, a remove)
   const currentId = current?.ref.id ?? null
@@ -134,10 +138,14 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
     if (currentId !== selected) openPanel(currentId)
   }, [currentId, selected, openPanel])
 
-  /** Import a chosen STL (fitted centre + top); with `replace`, then remove that reference. */
+  /**
+   * Import a chosen STL (fitted centre + top); with `replace`, then remove that reference. A new
+   * STEP opens the model dialog (IM9: bodies, orientation, parts).
+   */
   const importReference = async (replace?: DesignReference) => {
     const path = await bridge.files.chooseReference()
     if (path === null) return
+    if (replace === undefined && isStepFile(path)) return model.start(path)
     setBusy(replace ? 'replacing' : 'importing')
     const r = await call('design.reference.import', { partId: part.dto.id, path })
     if (r.ok && replace)
@@ -181,21 +189,33 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
         </div>
         {status}
         {failure}
+        {model.dialog}
       </div>
     )
   return (
-    <ReferenceBody
-      key={current.ref.id}
-      part={part}
-      current={current}
-      references={references}
-      busy={busy !== null}
-      status={status}
-      failure={failure}
-      onChoose={openPanel}
-      onReplace={() => void importReference(current)}
-      onRemove={() => void remove(current.ref)}
-    />
+    <>
+      {model.dialog}
+      <ReferenceBody
+        key={current.ref.id}
+        part={part}
+        current={current}
+        references={references}
+        busy={busy !== null}
+        status={status}
+        failure={failure}
+        onChoose={openPanel}
+        onReplace={() => void importReference(current)}
+        onRemove={() => void remove(current.ref)}
+        onRecreate={() =>
+          model.recreate({
+            referenceId: current.ref.id,
+            partId: part.dto.id,
+            name: current.ref.name,
+            partName: part.dto.name,
+          })
+        }
+      />
+    </>
   )
 }
 
@@ -209,6 +229,7 @@ function ReferenceBody({
   onChoose,
   onReplace,
   onRemove,
+  onRecreate,
 }: {
   part: DesignPart
   current: DesignReference
@@ -219,6 +240,8 @@ function ReferenceBody({
   onChoose: (id: string) => void
   onReplace: () => void
   onRemove: () => void
+  /** IM9: the recognition list (Recreate operations…). */
+  onRecreate: () => void
 }): React.JSX.Element {
   const { ref, visible, mesh } = current
   const call = useCommand()
@@ -389,6 +412,9 @@ function ReferenceBody({
               }}
             >
               {m.panel.fitOpen}
+            </Button>
+            <Button size="sm" icon={<Icon name="add" />} onClick={onRecreate}>
+              {importMessages.model.recreate}
             </Button>
           </div>
           {summary ? <ErrorMessage error={summary} message={t.commandFailed} /> : null}

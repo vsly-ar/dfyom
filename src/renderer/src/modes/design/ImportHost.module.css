@@ -1,0 +1,60 @@
+/* The drop overlay (v0.6 IM9): the whole window dims, a card names the formats.
+   Doc: docs/conventions/ui.md#import-files-v06-im9 */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--bg-overlay);
+  /* the drop lands on the window; the overlay never takes pointer events from it */
+  pointer-events: none;
+  animation: fade-in var(--motion-fast) ease-out;
+}
+
+.card {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  min-width: min(22rem, 100%);
+  padding: var(--space-6) var(--space-8);
+  border: 2px dashed var(--accent-border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-3);
+  text-align: center;
+}
+
+.card svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  color: var(--text-accent);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay {
+    animation: none;
+  }
+}
