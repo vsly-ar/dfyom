@@ -137,6 +137,7 @@ export const IPC = {
   fileChooseReference: 'dfyom:file.chooseReference',
   /** Renderer → main (invoke): the native "Import SVG" dialog; the path or null (I1). */
   fileChooseSvg: 'dfyom:file.chooseSvg',
+  fileChooseImport: 'dfyom:file.chooseImport',
   /** Renderer → main (invoke): a reference's triangles for the ghost (`ReferenceMeshReply`, R3). */
   referenceMesh: 'dfyom:reference.mesh',
   /**
@@ -357,6 +358,7 @@ export const MENU_ACTIONS = [
   'project.open',
   'project.save',
   'project.saveAs',
+  'file.import',
   'project.apply',
   'edit.undo',
   'edit.redo',
@@ -574,6 +576,10 @@ export interface PreloadApi {
     chooseReference(): Promise<string | null>
     /** An SVG to import as shapes (I1); the window then calls `design.shape.import`. */
     chooseSvg(): Promise<string | null>
+    /** File › Import… (IM9): an SVG, DXF, STL or STEP; the window picks the import by extension. */
+    chooseImport(): Promise<string | null>
+    /** A dropped file's path (Electron's `webUtils.getPathForFile`; '' when it has none, IM9). */
+    pathOf(file: File): string
     /** Reveals an exported file (a path from `chooseExport`) in Finder (DF48); whether it did. */
     showInFolder(path: string): Promise<boolean>
     /** The recently opened or saved projects, newest first (DF114). */

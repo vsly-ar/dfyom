@@ -21,6 +21,15 @@ import {
 import type { Box } from '../viewport/mesh'
 
 /** The Design navigator's multi-selection (DF135): top-level row ids in design order. */
+/** Numbers the import requests (IM9), so a request is handled once. */
+let importSeq = 0
+
+/** A pending import (v0.6 IM9): a path (a drop), else File › Import… asks for one. */
+export interface ImportRequest {
+  readonly path?: string
+  readonly at: number
+}
+
 export interface DesignMulti {
   readonly ids: readonly string[]
   /** The row Shift ranges start from (the last row clicked or Cmd/Ctrl-clicked). */
@@ -204,6 +213,12 @@ export interface UiState {
   /** The last SVG import's report (task U2), reopened from the shape inspector; not persisted. */
   readonly lastImport: LastImport | null
   setLastImport(last: LastImport | null): void
+  /**
+   * v0.6 IM9: File › Import… (`{ choose: true }`: ask for the file) or a dropped file (`path`),
+   * waiting for the design mode's import host (`ImportHost.tsx`); `at` tells two requests apart.
+   */
+  readonly importRequest: ImportRequest | null
+  requestImport(request: { readonly path?: string } | null): void
   /** The viewport's measure tool is on (the main toolbar's Measure and `D`, DF19; per window). */
   readonly measuring: boolean
   setMeasuring(on: boolean): void
@@ -452,6 +467,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     rememberStep: (key, step) => set((s) => ({ steps: { ...s.steps, [key]: step } })),
     lastImport: null,
     setLastImport: (lastImport) => set({ lastImport }),
+    importRequest: null,
+    requestImport: (r) => set({ importRequest: r === null ? null : { ...r, at: ++importSeq } }),
     measuring: false,
     setMeasuring: (measuring) => set({ measuring }),
     snapOn: true,

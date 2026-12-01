@@ -143,6 +143,9 @@ function createAppWindow(
   starts.set(win, start)
   win.once('ready-to-show', () => ready.set(win, true))
   win.webContents.once('did-finish-load', () => loaded.add(win))
+  // A file dropped where the window does not take it must not replace the app with the file
+  // (v0.6 IM9: the project window imports drops itself, docs/modes/import.md#ui).
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
   // The native title adds the app name and version to the document title (ui.md#app-shell).
   win.on('page-title-updated', (event, title) => {
     event.preventDefault()

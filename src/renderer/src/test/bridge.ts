@@ -129,6 +129,8 @@ export interface FakeBridge extends PreloadApi {
     export?: string | null
     reference?: string | null
     svg?: string | null
+    /** File › Import… (IM9). */
+    import?: string | null
   }): void
   /** DF114: the recent projects `files.recent` answers. */
   setRecentProjects(projects: readonly RecentProjectView[]): void
@@ -266,7 +268,8 @@ export function createFakeBridge(
     export: string | null
     reference: string | null
     svg: string | null
-  } = { open: null, save: null, export: null, reference: null, svg: null }
+    import: string | null
+  } = { open: null, save: null, export: null, reference: null, svg: null, import: null }
   const referenceMeshCalls: string[] = []
   let referenceMesh = (_id: string): ReferenceMeshReply | Promise<ReferenceMeshReply> => ({
     ok: true,
@@ -446,6 +449,9 @@ export function createFakeBridge(
       },
       chooseReference: () => Promise.resolve(fileChoice.reference),
       chooseSvg: () => Promise.resolve(fileChoice.svg),
+      chooseImport: () => Promise.resolve(fileChoice.import),
+      // a test's dropped File carries its path as its name (jsdom has no webUtils)
+      pathOf: (file) => file.name,
       showInFolder: (path) => {
         shownInFolder.push(path)
         return Promise.resolve(true)

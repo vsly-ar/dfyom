@@ -1,5 +1,5 @@
 // Preload bridge. Contract: src/shared/preload-api.ts
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { flagValue, isLogLevel, LOG_IPC_CHANNEL, RENDERER_LOG_LEVEL_ARG } from '../shared/logging'
 import {
   IPC,
@@ -158,6 +158,8 @@ const api: PreloadApi = {
       ipcRenderer.invoke(IPC.fileChooseExport, defaultName) as Promise<string | null>,
     chooseReference: () => ipcRenderer.invoke(IPC.fileChooseReference) as Promise<string | null>,
     chooseSvg: () => ipcRenderer.invoke(IPC.fileChooseSvg) as Promise<string | null>,
+    chooseImport: () => ipcRenderer.invoke(IPC.fileChooseImport) as Promise<string | null>,
+    pathOf: (file) => webUtils.getPathForFile(file),
     showInFolder: (path) => ipcRenderer.invoke(IPC.fileShowInFolder, path) as Promise<boolean>,
     recent: () => ipcRenderer.invoke(IPC.fileRecent) as Promise<readonly RecentProjectView[]>,
     forgetRecent: (path) => ipcRenderer.invoke(IPC.fileForgetRecent, path) as Promise<void>,

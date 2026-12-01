@@ -120,6 +120,8 @@ export const projectMessages = {
       openProject: 'Open project',
       save: 'Save',
       saveAs: 'Save as',
+      /** v0.6 IM9: File › Import… (docs/modes/import.md#ui). */
+      importFile: 'Import a drawing or model (SVG, DXF, STL, STEP)',
       apply: 'Apply changes (also in a text field)',
       settings: 'Settings',
       undo: 'Undo (in a text field: the text)',

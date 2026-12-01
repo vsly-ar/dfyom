@@ -33,6 +33,7 @@ import {
   chooseOpenFile,
   chooseReferenceFile,
   chooseSvgFile,
+  chooseImportFile,
   chooseSaveFile,
   type DialogFolders,
 } from './file-dialogs'
@@ -312,6 +313,10 @@ export function registerProjectIpc(
   ipcMain.handle(IPC.fileChooseSvg, (event) => {
     const ws = sessionOf(event)
     return ws === undefined ? null : chooseSvgFile(ws.win, folders)
+  })
+  ipcMain.handle(IPC.fileChooseImport, (event) => {
+    const ws = sessionOf(event)
+    return ws === undefined ? null : chooseImportFile(ws.win, folders)
   })
   // The ghost's triangles (task R3): read by the worker, copied once to the renderer, which keeps
   // them per asset (docs/modes/reference-model.md#ghost-mesh-task-r3).
