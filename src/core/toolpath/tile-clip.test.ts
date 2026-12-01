@@ -99,6 +99,28 @@ describe('tile clip', () => {
     }
   })
 
+  it('ramps back and forth along a short piece, never steeper than 10° (IM10)', () => {
+    // a 6 mm range: the second level's 2.5 mm re-entry needs 14 mm of ramp at 10°
+    const b = clipToolpath(tp(slot), clip(45, 50), 'clear')
+    const moves = b.passes.flatMap((p) => p.moves)
+    let prev: Vec3 = [0, 0, 10]
+    let legs = 0
+    for (const m of moves) {
+      if (m.kind === 'line' && m.feed === 1000 && m.to[2] < prev[2] - 1e-9) {
+        const dxy = Math.hypot(m.to[0] - prev[0], m.to[1] - prev[1])
+        expect((prev[2] - m.to[2]) / dxy).toBeLessThanOrEqual(Math.tan(Math.PI / 18) + 1e-9)
+        legs++
+      }
+      if (m.kind !== 'drill') prev = m.to
+    }
+    expect(legs).toBeGreaterThan(2)
+    // the level is still cut: the tool reaches -4 at both ends of the range
+    expect(
+      positions(b).some((p) => p.cut && Math.abs(p.at[0] - 44.5) < 1e-9 && p.at[2] === -4),
+    ).toBe(true)
+    expect(positions(b).some((p) => p.cut && p.at[0] === 50.5 && p.at[2] === -4)).toBe(true)
+  })
+
   it('splits arcs at the range edges, keeping their centre', () => {
     const half: Move[] = [
       { kind: 'rapid', to: [-10, 0, 10] },

@@ -70,7 +70,7 @@ Tile k **owns** `[b_(k−1), b_k]` along the axis (−∞ for the first, +∞ fo
 
 ### Re-entry: ramp and retrace
 
-Where the clip cuts a feed move, the tool re-enters **along the path**: rapid to clearance, over to the entry point, rapid down to `D + 0.5 mm` above the entry's Z (D the largest step between the toolpath's cutting levels, at least to the stock top for the first level), ramp along the following path for `ℓ = clamp(D / tan 10°, 1, 60) mm` (or the path's length up to the next exit) down to its Z, run back along the same moves at depth to the entry point, and continue. Arcs stay arcs (helical on the ramp). No plunge at full depth into the boundary wall; a profile's ramp and retrace lie in the lead, which the owner re-cuts.
+Where the clip cuts a feed move, the tool re-enters **along the path**: rapid to clearance, over to the entry point, rapid down to `D + 0.5 mm` above the entry's Z (D the largest step between the toolpath's cutting levels, at least to the stock top for the first level), ramp along the following path for `ℓ = clamp(D / tan 10°, 1, 60) mm` (or the path's length up to the next exit) down to its Z, run back along the same moves at depth to the entry point, and continue. Arcs stay arcs (helical on the ramp). No plunge at full depth into the boundary wall; a profile's ramp and retrace lie in the lead, which the owner re-cuts. When the path up to the next exit is shorter than ℓ (a pocket row cut short by the range, a few mm inside the seam), the ramp runs back and forth along it, each leg at most 10° steep, then continues at depth; until IM10 it went down that short path in one leg (33° at the cutting feed on the developer's layer, flagged by export's Z max feed rate check).
 
 ### Profiles, holes and tabs
 
