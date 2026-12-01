@@ -13,6 +13,8 @@ import type { DfmWarning } from '../../geometry/model'
 import type { SolidKernel } from '../../geometry/solid-port'
 import { designSetup, type DesignSetup } from '../design.fixture'
 import { partGeometryInput } from '../load'
+import { PartDtoSchema } from '../part.dto'
+import { ShapeDtoSchema } from '../shape.dto'
 import { ridgeHeight } from './joint'
 
 const region2d = nodeRegion2d()
@@ -177,6 +179,22 @@ describe('layer joint (DF185)', () => {
     const items = (s.part().shapes ?? []).find((x) => x.id === 'joint1_groove')!.items
     expect(items).toHaveLength(1)
     expect(src((items[0] as { distance: unknown }).distance)).toBe('3 mm')
+  })
+
+  it('the owned offset shapes store and load: the part passes its file schema (IM10)', async () => {
+    const s = await tray()
+    await set(s, { side: 'ridge' })
+    await set(s, { side: 'groove' })
+    const owned = (s.part().shapes ?? []).filter((x) => x.owner !== undefined)
+    expect(owned.map((x) => x.id)).toEqual([
+      'joint1_outerStep',
+      'joint1_innerStep',
+      'joint2_groove',
+    ])
+    // IM10: save refused a project with a joint ("a named shape has items; an owned shape …")
+    for (const shape of s.part().shapes ?? [])
+      expect(ShapeDtoSchema.safeParse(shape).error).toBeUndefined()
+    expect(PartDtoSchema.safeParse(s.part()).error).toBeUndefined()
   })
 
   it('dfm.jointWallThin: the inner glue flat under 0.5 mm', async () => {
