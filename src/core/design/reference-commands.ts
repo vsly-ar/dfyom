@@ -104,6 +104,7 @@ import { fingerprint, fingerprintFields, type FileFingerprint } from './import-s
 import type { ImportSource } from './import-source.dto'
 import { recogniseOperations } from './reference-operations'
 import {
+  flatSize,
   orient,
   ORIENTATIONS,
   Z_TURNS,
@@ -416,6 +417,10 @@ const BodySchema = z.object({
   name: z.string(),
   triangles: z.number().int(),
   size: z.tuple([z.number(), z.number(), z.number()]).describe('mm, as in the file'),
+  flatSize: z
+    .tuple([z.number(), z.number(), z.number()])
+    .optional()
+    .describe('mm, laid flat (X the longer side): the stock a new part needs'),
   referenceId: ReferenceIdSchema.optional().describe('When imported'),
 })
 
@@ -672,8 +677,15 @@ const bodyRows = (prepared: PreparedStep, ids?: ReadonlyMap<number, string>) =>
       r3(b.bounds.max.y - b.bounds.min.y),
       r3(b.bounds.max.z - b.bounds.min.z),
     ] as [number, number, number],
+    // DF194: laid flat, for a body whose mesh was read (every body unless `bodies` chose some)
+    ...flatSizeOf(prepared.bodies.find((p) => p.index === index)),
     ...(ids?.has(index) === true ? { referenceId: ids.get(index)! } : {}),
   }))
+
+const flatSizeOf = (body: PreparedStep['bodies'][number] | undefined) =>
+  body === undefined
+    ? {}
+    : { flatSize: flatSize(body).map(r3) as unknown as [number, number, number] }
 
 /** `preview` (IM9): the bodies and the file's unit; nothing written, no undo step. */
 function bodiesPreview(prepared: PreparedStep) {

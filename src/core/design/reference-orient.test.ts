@@ -5,7 +5,13 @@ import { describe, expect, it } from 'vitest'
 import type { ProjectDoc } from '../project/document'
 import { stepPath } from '../import/step/step.testing'
 import { placedExtent, rotationMatrix } from './reference'
-import { largestFlatFace, layFlatFace, orient, type Orientation } from './reference-orient'
+import {
+  flatSize,
+  largestFlatFace,
+  layFlatFace,
+  orient,
+  type Orientation,
+} from './reference-orient'
 import type { ReferenceDTO } from './reference.dto'
 import { importStep, stepSetup } from './reference-step.testing'
 
@@ -90,6 +96,11 @@ describe('orientation', () => {
     const t = placedExtent(plate.bounds, { sourceUnit: 'mm', scale: 1, rotation: turned })
     expect(t.z).toBeCloseTo(6, 6)
     expect(orient('file', 270, plate).rotation).toEqual({ x: 0, y: 0, z: -90 })
+  })
+
+  it('flatSize: a standing plate reports its size laid flat (DF194)', () => {
+    expect(flatSize(boxMesh(6, 100, 40)).map((v) => Number(v.toFixed(6)))).toEqual([100, 40, 6])
+    expect(flatSize(boxMesh(60, 100, 20)).map((v) => Number(v.toFixed(6)))).toEqual([100, 60, 20])
   })
 
   it('lays a wedge on its triangle, not on its larger slope (the walls stay vertical)', () => {
