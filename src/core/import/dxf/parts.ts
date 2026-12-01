@@ -3,7 +3,8 @@
  * one a part outline), the default choice between one part as drawn and one part per layer, the
  * groups of shapes per new part (per layer or per outline, everything inside an outline going
  * with it) and the import restricted to one group, so its layer rows and hints read as a file of
- * their own. Pure. Doc: docs/modes/import.md#several-parts-in-one-file
+ * their own. Information layers (reference words, a round-over: `isInfoLayer`) neither make a part
+ * nor go into one (DF190). Pure. Doc: docs/modes/import.md#several-parts-in-one-file
  */
 import { elementPointAt, windingNumber } from '../../geometry/2d/measure'
 import {
@@ -14,7 +15,7 @@ import {
   type Loop,
 } from '../../geometry/2d/model'
 import type { DxfImport, DxfLayerSummary, DxfShape } from './import'
-import { nameHint } from './layer-words'
+import { isInfoLayer, nameHint, readableLayerName } from './layer-words'
 
 /** How a drawing becomes parts: `one` part as drawn, a part per `layer` or per `outline`. */
 export type DxfParts = 'one' | 'layer' | 'outline'
@@ -30,7 +31,7 @@ export interface OuterLoop {
 
 /** One new part's shapes. */
 export interface DxfPartGroup {
-  /** Default part name: the layer (per layer) or the shape's name (per outline). */
+  /** Default part name: the layer's readable name, numbered per outline when it has several. */
   readonly name: string
   /** The layer of its outline(s). */
   readonly layer: string
@@ -79,10 +80,18 @@ const union = (bs: readonly Bounds2[]): Bounds2 => ({
   max: [Math.max(...bs.map((b) => b.max[0])), Math.max(...bs.map((b) => b.max[1]))],
 })
 
-/** The outer (`add`) loops no other loop of the drawing holds, in the import's order. */
+/** The layers of a drawing that are information (`isInfoLayer`), in the file's order. */
+export const infoLayers = (dxf: DxfImport): string[] =>
+  dxf.layers.filter((l) => l.shapes.length > 0 && isInfoLayer(l.name)).map((l) => l.name)
+
+/**
+ * The outer (`add`) loops no other loop of the drawing holds, in the import's order; loops on
+ * information layers are none (a round-over path round an outline is not a part).
+ */
 export function outerLoops(dxf: DxfImport): OuterLoop[] {
   const all: OuterLoop[] = []
   dxf.shapes.forEach((s, shape) => {
+    if (isInfoLayer(s.layer)) return
     for (const it of s.items) {
       if (it.kind !== 'loop' || it.op !== 'add') continue
       const bounds = chainBounds(it.loop.elements)
@@ -111,7 +120,9 @@ export function defaultParts(dxf: DxfImport): DxfParts {
 /**
  * The new parts of a drawing imported per loop (`split: 'loop'`, one outer loop per shape): one
  * per outline layer (`layer`) or per outer loop (`outline`). Every other shape goes with the
- * part whose outline holds it, else with the part nearest to it.
+ * part whose outline holds it, else with the part nearest to it; shapes on information layers go
+ * into none. Names are the layer's readable name (`readableLayerName`), numbered "Name 1",
+ * "Name 2" per outline when one layer has several.
  */
 export function partGroups(dxf: DxfImport, mode: 'layer' | 'outline'): DxfPartGroup[] {
   const outers = outerLoops(dxf)
@@ -122,7 +133,7 @@ export function partGroups(dxf: DxfImport, mode: 'layer' | 'outline'): DxfPartGr
     if (g < 0) {
       g = groups.length
       groups.push({
-        name: mode === 'layer' ? o.layer : dxf.shapes[o.shape]!.name,
+        name: readableLayerName(o.layer),
         layer: o.layer,
         outers: [],
         shapes: new Set(),
@@ -133,8 +144,14 @@ export function partGroups(dxf: DxfImport, mode: 'layer' | 'outline'): DxfPartGr
     groupOf.set(o, g)
   }
   if (groups.length === 0) return []
+  // several outlines of one layer, a part each: numbered in the file's order
+  if (mode === 'outline')
+    for (const layer of new Set(groups.map((g) => g.layer))) {
+      const same = groups.filter((g) => g.layer === layer)
+      if (same.length > 1) same.forEach((g, k) => (g.name = `${g.name} ${k + 1}`))
+    }
   dxf.shapes.forEach((s, i) => {
-    if (groups.some((g) => g.shapes.has(i))) return
+    if (groups.some((g) => g.shapes.has(i)) || isInfoLayer(s.layer)) return
     const els = s.items.flatMap((it) => [...(it.kind === 'loop' ? it.loop : it.path).elements])
     const b = chainBounds(els)
     if (b === undefined) return

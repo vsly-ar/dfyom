@@ -6,8 +6,8 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers, memoryFiles } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { DXF_FIXTURES } from '../import/dxf/testing/fixtures'
-import { circleE, writeDxf } from '../import/dxf/testing/write'
+import { DXF_FIXTURES, parts } from '../import/dxf/testing/fixtures'
+import { circleE, lineE, polylineE, roundedRect, writeDxf } from '../import/dxf/testing/write'
 import { designSetup, testStock, type DesignSetup } from './design.fixture'
 import type { DxfLayerRow } from './dxf-layers'
 import type { ShapeDTO } from './shape.dto'
@@ -19,12 +19,36 @@ const enc = (s: string) => new TextEncoder().encode(s)
 const TRAY = '/drawings/tray-top.dxf'
 const BOTTOM = '/drawings/tray-bottom.dxf'
 const PARTS = '/drawings/parts.dxf'
+const PARTS_INFO = '/drawings/parts-info.dxf'
 const INCH = 'C:\\drawings\\inch.DXF'
 const SMALL = '/drawings/small.dxf'
 const FILES = new Map<string, Uint8Array>([
   [TRAY, enc(DXF_FIXTURES['tray-top']!)],
   [BOTTOM, enc(DXF_FIXTURES['tray-bottom']!)],
   [PARTS, enc(DXF_FIXTURES['parts']!)],
+  // the sheet with a round-over path over the back divider's outline and a dimension line (DF190)
+  [
+    PARTS_INFO,
+    enc(
+      writeDxf({
+        ...parts,
+        layers: [
+          ...parts.layers,
+          { name: 'REDONDEAR_R2_00_AMBAS_CARAS', color: 4 },
+          { name: 'INFO_COTAS', color: 5 },
+        ],
+        entities: [
+          ...parts.entities,
+          polylineE(
+            'REDONDEAR_R2_00_AMBAS_CARAS',
+            roundedRect([0, 0], 180, 40, 0.001, 1, [false, false, false, false]),
+            true,
+          ),
+          lineE('INFO_COTAS', [-90, 30], [90, 30]),
+        ],
+      }),
+    ),
+  ],
   [INCH, enc(DXF_FIXTURES['inch']!)],
   // a unitless Ø2 circle: 2 mm on the 100 × 60 test stock, 50.8 mm if it is in inches
   [SMALL, enc(writeDxf({ version: 'R12', layers: [], entities: [circleE('0', [0, 0], 1)] }))],
@@ -289,12 +313,18 @@ describe('design.shape.import (DXF) placement and parts (IM4)', () => {
     await s.undo()
     const r = (await importDxf(s, { path: PARTS, parts: 'auto' })) as PartsImport
     expect(r.shapeIds).toEqual([])
-    expect(shapes(s)).toEqual([])
+    // readable names from the layer names; the empty open part is the first (DF190)
     expect(r.parts!.map((p) => [p.name, p.shapeIds, p.thickness])).toEqual([
-      ['DIVISION_TRASERA_ESPESOR_4_00', ['shape1'], 4],
-      ['DIVISION_LARGA_ESPESOR_4_00', ['shape1'], 4],
-      ['BLOQUE_ESQUINA_ALTO_40_00', ['shape1', 'shape2'], 40],
+      ['Division trasera', ['shape1'], 4],
+      ['Division larga', ['shape1'], 4],
+      ['Bloque esquina', ['shape1', 'shape2'], 40],
     ])
+    expect(r.parts![0]!.partId).toBe(s.partId)
+    expect(Object.keys(s.d.doc.parts)).toHaveLength(3)
+    expect(s.part().name).toBe('Division trasera')
+    expect(shapes(s).map((x) => x.id)).toEqual(['shape1'])
+    // its old stock snapshot went with it (no other part used it)
+    expect(Object.values(s.d.doc.snapshots).filter((x) => x.kind === 'stock')).toHaveLength(3)
     const stockOf = (partId: string) => {
       const snap = s.d.doc.snapshots[s.d.doc.parts[partId]!.stock]!
       const v = snap.values as unknown as Record<string, { source: string }>
@@ -307,8 +337,8 @@ describe('design.shape.import (DXF) placement and parts (IM4)', () => {
       ['50 mm', '110 mm', '40 mm'],
     ])
     // every outline row is checked and cuts its own part: two blocks, two profiles
-    expect(r.layers.map((l) => [l.name, l.partId, l.checked])).toEqual(
-      r.parts!.map((p) => [p.name, p.partId, true]),
+    expect(r.layers.map((l) => [l.partId, l.checked])).toEqual(
+      r.parts!.map((p) => [p.partId, true]),
     )
     expect(r.layers[2]!.suggest).toMatchObject({
       command: 'design.profile.add',
@@ -324,12 +354,39 @@ describe('design.shape.import (DXF) placement and parts (IM4)', () => {
     // one part per outline: four parts, one undo step
     const per = (await importDxf(s, { path: PARTS, parts: 'outline' })) as PartsImport
     expect(per.parts!.map((p) => p.name)).toEqual([
+      'Division trasera',
+      'Division larga',
+      'Bloque esquina 1',
+      'Bloque esquina 2',
+    ])
+    // the open part has a shape and an operation now: kept, four new parts
+    expect(per.parts!.map((p) => p.partId)).not.toContain(s.partId)
+    expect(Object.keys(s.d.doc.parts)).toHaveLength(7)
+    await s.undo()
+    expect(Object.keys(s.d.doc.parts)).toHaveLength(3)
+  })
+
+  it('information layers stay out of the new parts, the report names them (DF190)', async () => {
+    const s = await tray()
+    const r = (await importDxf(s, { path: PARTS_INFO, parts: 'auto' })) as PartsImport
+    expect(r.parts!.map((p) => [p.name, p.shapeIds])).toEqual([
+      ['Division trasera', ['shape1']],
+      ['Division larga', ['shape1']],
+      ['Bloque esquina', ['shape1', 'shape2']],
+    ])
+    expect(r.layers.map((l) => l.name)).toEqual([
       'DIVISION_TRASERA_ESPESOR_4_00',
       'DIVISION_LARGA_ESPESOR_4_00',
-      'BLOQUE_ESQUINA_ALTO_40_00 1',
-      'BLOQUE_ESQUINA_ALTO_40_00 2',
+      'BLOQUE_ESQUINA_ALTO_40_00',
     ])
-    await s.undo()
-    expect(Object.keys(s.d.doc.parts)).toHaveLength(4)
+    const elements = Object.values(s.d.doc.parts).flatMap((p) =>
+      (p.shapes ?? []).map((x) => JSON.stringify(x.source)),
+    )
+    expect(elements.join()).not.toMatch(/REDONDEAR|INFO_COTAS/)
+    expect(r.report.warnings).toContainEqual({
+      rule: 'infoLayersLeftOut',
+      message:
+        'information layer(s) not cut and left out of the parts: REDONDEAR_R2_00_AMBAS_CARAS, INFO_COTAS',
+    })
   })
 })

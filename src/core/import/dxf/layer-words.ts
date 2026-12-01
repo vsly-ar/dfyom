@@ -69,3 +69,30 @@ export function nameHint(name: string): NameHint {
     ...(radius === undefined ? {} : { radius }),
   }
 }
+
+/** An information layer by its name (reference words, a round-over): never cut, never a part. */
+export function isInfoLayer(name: string): boolean {
+  const { words } = nameHint(name)
+  return words.includes('info') || words.includes('roundOver')
+}
+
+/** A number token, also with a thickness or radius letter (`17`, `00`, `H9`, `R2`). */
+const NUMBER_TOKEN = /^[HR]?\d+$/i
+
+/**
+ * A readable part name from a layer name (IM10 F10, DF190): the name's words without the table's
+ * words (thickness, depth, role) and its numbers, `DIVISION_TRASERA_ESPESOR_4_00` → "Division
+ * trasera"; an all-capitals name goes to sentence case. A name that is nothing but table words
+ * and numbers stays as it is.
+ */
+export function readableLayerName(name: string): string {
+  const words = new Set<string>(Object.values(LAYER_WORDS).flat())
+  const kept = name
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length > 0 && !NUMBER_TOKEN.test(t) && !words.has(t.toUpperCase()))
+  if (kept.length === 0) return name
+  const joined = kept.join(' ')
+  if (joined !== joined.toUpperCase()) return joined
+  const lower = joined.toLowerCase()
+  return lower.charAt(0).toUpperCase() + lower.slice(1)
+}

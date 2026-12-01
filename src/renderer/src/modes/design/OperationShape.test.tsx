@@ -553,14 +553,20 @@ describe('operation inspector for shapes', () => {
       parts: 'auto',
     })
     expect(within(report).queryByRole('button', { name: /^Edit/ })).toBeNull()
+    // the empty open part is the first new part (DF190), the parts named readably
     const ids = Object.keys(d.doc.parts)
-    expect(ids).toHaveLength(4)
+    expect(ids).toHaveLength(3)
+    expect(ids.map((id) => d.doc.parts[id]!.name)).toEqual([
+      'Division trasera',
+      'Division larga',
+      'Bloque esquina',
+    ])
     const layers = within(report).getByRole('region', { name: 'Operations from layers' })
-    expect(within(layers).getAllByText(/in BLOQUE_ESQUINA_ALTO_40_00/).length).toBe(1)
+    expect(within(layers).getAllByText(/in Bloque esquina/).length).toBe(1)
     await expectNoAxeViolations(report)
     await user.click(within(layers).getByRole('button', { name: 'Add operations' }))
     await waitFor(() =>
-      expect(ids.map((id) => d.doc.parts[id]!.operations.length)).toEqual([0, 1, 1, 2]),
+      expect(ids.map((id) => d.doc.parts[id]!.operations.length)).toEqual([1, 1, 2]),
     )
   })
 
