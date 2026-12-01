@@ -8,7 +8,7 @@ import type { SourceRow } from '../../../../core/design/source-commands'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { shapeMessages } from '../../messages/shape'
-import { useShell } from '../../shell/ShellContext'
+import { useShell, useUi } from '../../shell/ShellContext'
 import {
   Button,
   Dialog,
@@ -18,8 +18,6 @@ import {
   Menu,
   PanelHeader,
   StatusChip,
-  Toast,
-  ToastRegion,
   type StatusTone,
 } from '../../ui'
 import styles from './Design.module.css'
@@ -77,7 +75,7 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
   const call = useCommand()
   const rows = useSources(part)
   const [update, setUpdate] = useState<UpdateState>({ kind: 'closed' })
-  const [forgotten, setForgotten] = useState<string | null>(null)
+  const setRemovedToast = useUi((st) => st.setRemovedToast)
   const partId = part.dto.id
 
   const shapeIds = (row: SourceRow) =>
@@ -117,10 +115,11 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
   }
   const forget = async (row: SourceRow) => {
     const r = await call('design.source.forget', { path: row.path })
-    if (r.ok) setForgotten(row.name)
+    // the navigator's undo toast (one region per window)
+    if (r.ok) setRemovedToast(t.forgotten(row.name))
   }
 
-  if (rows.length === 0 && forgotten === null) return null
+  if (rows.length === 0) return null
   return (
     <section aria-label={t.title}>
       <PanelHeader title={t.title} />
@@ -173,26 +172,6 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
           }}
         />
       )}
-      <ToastRegion>
-        {forgotten !== null ? (
-          <Toast
-            key={forgotten}
-            open
-            onOpenChange={(o) => {
-              if (!o) setForgotten(null)
-            }}
-            message={t.forgotten(forgotten)}
-            action={{
-              label: t.undo,
-              altText: t.undo,
-              onClick: () => {
-                void bridge.call('history.undo', {})
-                setForgotten(null)
-              },
-            }}
-          />
-        ) : null}
-      </ToastRegion>
     </section>
   )
 }

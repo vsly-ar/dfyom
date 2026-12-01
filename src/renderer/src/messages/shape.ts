@@ -422,7 +422,6 @@ export const shapeMessages = {
     locate: 'Locate…',
     forget: 'Forget',
     forgotten: (file: string) => `${file} is no longer linked; the shapes stay.`,
-    undo: 'Undo',
     dialogTitle: (file: string) => `Update from ${file}`,
     dialogDescription:
       'The changes the file brings. Shapes keep their ids, so every operation using them follows.',
