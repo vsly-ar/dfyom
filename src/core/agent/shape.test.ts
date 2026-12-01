@@ -597,7 +597,8 @@ describe('plan.get', () => {
           chosen: false,
           rule: 'facing',
         },
-        candidates: [],
+        // DF195: the run's surfaces by id
+        candidates: [{ surface: 'facing1.floor' }, { surface: 'pocket1.floor' }],
       },
     ]
     const key = 'plan.warning.list {"planId":"plan-1"}'
@@ -609,7 +610,12 @@ describe('plan.get', () => {
         .plan.setups
       return setups[0]!.toolRuns.map((t) => t['zRef'])
     }
-    const z = { surface: 'facing1.floor', label: 'Facing 1 floor', chosen: false }
+    const z = {
+      surface: 'facing1.floor',
+      label: 'Facing 1 floor',
+      chosen: false,
+      candidates: ['facing1.floor', 'pocket1.floor'],
+    }
     expect(run('mm')).toEqual([{ ...z, level: -0.5, at: [50.8, 25.4] }, undefined])
     expect(run('inch')).toEqual([{ ...z, level: -0.0197, at: [2, 1] }, undefined])
   })

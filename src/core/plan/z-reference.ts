@@ -145,6 +145,28 @@ export function knownSurfaceId(plan: LoadedPlan, surface: string): boolean {
   return m !== null && plan.part.operations.some((o) => o.id === m[1])
 }
 
+/**
+ * Hardening DF195: the surface id as stored. A floor named by the plan operation that cuts it
+ * (`planOp-13.floor`, the id `plan_get` lists) is that operation's design floor (`facing1.floor`):
+ * the design id is what tile copies and rebuilds keep. Unchanged when it is no plan operation
+ * that machines exactly one design operation with a floor (facing, pocket, profile).
+ * Doc: docs/modes/z-reference.md#agent-api-compact
+ */
+export function storedSurfaceId(plan: LoadedPlan, surface: string): string {
+  if (knownSurfaceId(plan, surface)) return surface
+  const m = /^(.+)\.floor$/.exec(surface)
+  // tile copies included: each has its own id (docs/modes/tiling.md#model)
+  const op =
+    m === null ? undefined : plan.setups.flatMap((s) => s.operations).find((o) => o.id === m[1])
+  const ids = op?.designOperationIds ?? []
+  const floors = ids.filter((id) =>
+    plan.part.operations.some(
+      (o) => o.id === id && (o.kind === 'facing' || o.kind === 'pocket' || o.kind === 'profile'),
+    ),
+  )
+  return floors.length === 1 && ids.length === 1 ? `${floors[0]!}.floor` : surface
+}
+
 function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
   const input = toGeometryInput(plan.part, plan.stock, port)
   if (input.isErr()) return []

@@ -328,8 +328,15 @@ export class ResultShaper {
     const findings = (warningList?.['warnings'] as Obj[]) ?? []
     // DF69: the Z reference per tool run, by its first operation
     const zRefOf = new Map<string, Obj | null>()
-    for (const r of (warningList?.['zRefs'] as Obj[] | undefined) ?? [])
+    // DF195: every surface the run may touch off on, by id (a region facing's floor included)
+    const zRefCandidatesOf = new Map<string, string[]>()
+    for (const r of (warningList?.['zRefs'] as Obj[] | undefined) ?? []) {
       zRefOf.set(r['planOperationId'] as string, (r['zRef'] as Obj | null) ?? null)
+      zRefCandidatesOf.set(
+        r['planOperationId'] as string,
+        ((r['candidates'] as Obj[] | undefined) ?? []).map((c) => c['surface'] as string),
+      )
+    }
     // DF64: the links summary per setup (null until its toolpaths are current)
     const linksOf = new Map<string, Obj | null>()
     // DF64 L3: the lowered links' moves are for the scenes; their savings time the tool runs
@@ -514,6 +521,7 @@ export class ResultShaper {
                         level: length(z['level'] as number),
                         at: at === undefined ? null : [length(at[0]), length(at[1])],
                         chosen: z['chosen'],
+                        candidates: zRefCandidatesOf.get(r.operations[0]!.id) ?? [],
                       },
               }),
         }
