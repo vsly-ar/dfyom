@@ -15,8 +15,10 @@ import type { Vec2 } from '../geometry/model'
 import type { TileClip } from '../toolpath/tile-clip'
 import {
   aidFootprint,
+  clearedAt,
   faceToSetup,
   isAid,
+  markDepth,
   partGeometry,
   partOutline,
   setupXY,
@@ -33,6 +35,12 @@ const EPS = 1e-9
 const axisIndex = (axis: TileAxis): 0 | 1 => (axis === 'x' ? 0 : 1)
 const fmt = (mm: number): string => String(Math.round(mm * 100) / 100 || 0)
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+/**
+ * The depth a tile mark may need cleared to vanish (mm): the Ø 1 mm mark of a 60° V-bit, the
+ * deepest common one (docs/modes/tiling.md#islands-for-marks-tg-246).
+ */
+export const TILE_MARK_DEPTH = markDepth(AID.markDiameter, 60)
 
 // ── layout ──────────────────────────────────────────────────────────────────────────────────
 
@@ -270,12 +278,17 @@ function overlapSpots(
     const p = spotAt(c)
     return !touchesPart({ a: p, b: p, r }, outline, size)
   }
+  // islands (TG #246): on the part where the next tile clears at least the mark's depth
+  const islands = t.aids !== 'holes' && t.islands !== false
+  const island = (c: number) =>
+    islands && clearedAt(plan, setup, spotAt(c), AID.markDiameter / 2, TILE_MARK_DEPTH, port)
   // 8 mm in, else nearer the edge (down to 4 mm), else further in up to the middle
   const tries = [8, 7, 6, 5, 4]
   for (let d = 9; d <= across / 2; d += 1) tries.push(d)
   const find = (edge: number, dir: 1 | -1): number => {
-    for (const d of tries) if (inWaste(edge + dir * d)) return edge + dir * d
-    // none: 8 mm in, `markOnPart` says so
+    for (const ok of [inWaste, island])
+      for (const d of tries) if (ok(edge + dir * d)) return edge + dir * d
+    // neither: 8 mm in, `markOnPart` says so
     return edge + dir * 8
   }
   return [spotAt(find(0, 1)), spotAt(find(across, -1))]
@@ -474,6 +487,15 @@ export function tilingFindings(plan: LoadedPlan, c: TilingFindingsContext = {}):
   return out
 }
 
+/** Whether a tile aid sits on an island: on the part where the next tile clears it (TG #246). */
+export function onIsland(plan: LoadedPlan, s: SetupDTO, aid: AidDTO, port?: Region2dPort): boolean {
+  return (
+    aid.kind === 'witnessMark' &&
+    s.tile?.islands !== false &&
+    clearedAt(plan, s, aidAt(aid), aidFootprint(aid).r, TILE_MARK_DEPTH, port)
+  )
+}
+
 /** `markOnPart` (docs/modes/tiling.md#islands-for-marks-tg-246). */
 function markFindings(
   plan: LoadedPlan,
@@ -487,12 +509,12 @@ function markFindings(
   for (const op of s.operations) {
     const aid = op.aid
     if (!isTileAid(op) || aid === undefined) continue
-    if (!touchesPart(aidFootprint(aid), outline, size)) continue
+    if (!touchesPart(aidFootprint(aid), outline, size) || onIsland(plan, s, aid, port)) continue
     const next = plan.setups.find((x) => x.tile?.group === t.group && x.tile.index === t.index + 1)
     out.push(
       warn(
         'markOnPart',
-        `${aid.name} sits on the part where ${next?.name ?? 'the next tile'} does not cut it away: it stays visible; move it into the waste`,
+        `${aid.name} sits on the part where ${next?.name ?? 'the next tile'} does not cut it away: it stays visible; move it into the waste${t.islands === false ? ' or turn on islands' : ''}`,
         { setupId: s.id },
         'warning',
         op.id,

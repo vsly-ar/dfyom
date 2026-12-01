@@ -11,6 +11,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import type { PlanDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
+import { clearedAt } from './aids'
 import { loadPlanDTO } from './plan'
 import {
   syncTiles,
@@ -305,19 +306,38 @@ describe('tiling findings', () => {
     ])
   })
 
-  it('markOnPart: a tile mark on the part the next tile does not clear', async () => {
-    // no outline: the stock is the part, so the marks cannot go into the waste
+  it('marks go on an island the next tile faces off; markOnPart without islands', async () => {
+    // no outline: the stock is the part, so the marks cannot go into the waste; a 1 mm facing
+    // clears them in tile 2 (TG #246)
     const s = await planSetup({ part: false, services: { region2d } })
     await s.run('design.facing.add', { partId: s.partId, depth: '1' })
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: await machine70(s) })
     const setupId = s.plan(planId).setups[0]!.id
     await s.run('plan.setup.update', { planId, setupId, tiling: { overlap: '20' } })
-    const marks = s
-      .plan(planId)
-      .setups[0]!.operations.filter((o) => o.aid?.name.startsWith('Tile mark'))
-    const found = warnings(s, planId).filter((x) => x.code === 'plan.tiling' || x.rule === 'inPart')
+    const marks = () =>
+      s.plan(planId).setups[0]!.operations.filter((o) => o.aid?.name.startsWith('Tile mark'))
+    const aidFindings = () =>
+      warnings(s, planId).filter((x) => x.code === 'plan.tiling' || x.rule === 'inPart')
+    expect(marks()).toHaveLength(2)
+    expect(aidFindings()).toEqual([])
+    await s.run('plan.setup.update', { planId, setupId, tiling: { islands: false } })
+    expect(s.plan(planId).setups[0]!.tile!.islands).toBe(false)
+    const found = aidFindings()
     expect(found.map((w) => w.rule)).toEqual(['markOnPart', 'markOnPart'])
-    expect(found.map((w) => w.planOperationId)).toEqual(marks.map((m) => m.id))
+    expect(found[0]!.message).toContain('or turn on islands')
+    expect(found.map((w) => w.planOperationId)).toEqual(marks().map((m) => m.id))
+  })
+
+  it('a pocket deeper than the mark is an island, off its edge', async () => {
+    const s = await planSetup({ services: { region2d } })
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const plan = expectOk(loadPlanDTO(s.plan(planId), 'mm', 'test'))
+    const setup = plan.setups[0]!
+    // Pocket 1: 40 × 25 at (50, 30), 8 deep; the facing is 0.5 mm, shallower than a mark
+    const at = (x: number, y: number) => clearedAt(plan, setup, [x, y], 0.5, 0.87, region2d)
+    expect(at(50, 30)).toBe(true)
+    expect(at(30.2, 30)).toBe(false)
+    expect(at(50, 10)).toBe(false)
   })
 })
