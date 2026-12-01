@@ -463,6 +463,7 @@ describe('implicit apply (applyFirst)', () => {
       'design.patternFollow',
       'design.disabledFollow',
       'design.splitFollow',
+      'plan.tilesFollow',
     ])
   })
 })

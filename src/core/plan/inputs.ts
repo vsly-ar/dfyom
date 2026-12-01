@@ -30,7 +30,7 @@ import { cutTest } from './cut'
 import { evaluateOperation, planFindings } from './evaluate'
 import { namedPlanMessages } from './labels'
 import type { ResolvedFeeds } from './feeds'
-import type { SetupRotation } from './plan.dto'
+import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import { planMaterialBands, planThroughDepths } from './through'
@@ -42,7 +42,9 @@ import type { ResolvedStrategy } from './strategy'
 import type { KeepOut } from '../toolpath/keep-out'
 import { setupWorkholding } from './workholding/setup'
 import { SINGLE_KINDS } from '../toolpath/inputs'
-import { aidGeometry, type AidGeometry } from './aids'
+import { aidGeometry, isAid, type AidGeometry } from './aids'
+import type { TileClip } from '../toolpath/tile-clip'
+import { tileClipOf } from './tiling'
 
 /** One plan operation, ready for a generator. Lengths in mm, feeds in mm/min, speed in rpm. */
 export interface PlanOperationInput {
@@ -136,6 +138,11 @@ export interface PlanOperationInput {
    */
   readonly edgeSlot?: number
   /**
+   * Tiling: the tile's owned range and reach in its WCS (absent = not tiled, or an aid); the
+   * toolpath is clipped to it (docs/modes/tiling.md#ownership-and-clipping).
+   */
+  readonly tileClip?: TileClip
+  /**
    * Already cut (DF135, its design operations are marked in Design, docs/modes/cut-state.md):
    * generated (later operations and the links read its removal) but left out of the program.
    * Not in the hash.
@@ -185,7 +192,14 @@ export function planOperationInputs(
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
   const plan = loaded.unwrap()
-  const wanted = (id: string) => planOperationIds === undefined || planOperationIds.includes(id)
+  const asked = (id: string) => planOperationIds === undefined || planOperationIds.includes(id)
+  // tiling (DF184): a tile copy is tile 1's operation in its own setup (docs/modes/tiling.md#model)
+  const copies = new Map<string, { op: PlanOperationDTO; setup: SetupDTO }[]>()
+  for (const s of plan.setups)
+    for (const o of s.operations)
+      if (o.tileOf !== undefined && asked(o.id))
+        copies.set(o.tileOf, [...(copies.get(o.tileOf) ?? []), { op: o, setup: s }])
+  const wanted = (id: string) => asked(id) || copies.has(id)
   // D4: the failure names the operation ("Pocket 1 (op3): no tool assigned")
   const errors = namedPlanMessages(
     plan.dto,
@@ -209,6 +223,34 @@ export function planOperationInputs(
   const length = (dto: Parameters<typeof Quantity.fromDTO>[0]) =>
     Quantity.fromDTO(dto).mapOr(0, (q) => q.canonical)
   const out: PlanOperationInput[] = []
+  const setupInput = (own: SetupDTO) => {
+    const zero = setupZero(plan, own, port)
+    const moved = zero[0] !== 0 || zero[1] !== 0
+    // the clearance height follows the workholding unless the user set it (WH-C)
+    const holding = setupWorkholding(own, plan.stock)
+    const setup = {
+      id: own.id,
+      direction: setupDirection(own),
+      rotation: setupRotation(own),
+      ...(moved ? { zero } : {}),
+      workOffset: own.workOffset,
+      clearanceHeight: holding.clearance,
+      retractHeight: length(own.retractHeight),
+    }
+    return { zero, moved, holding, setup }
+  }
+  const setupHash = (own: SetupDTO, s: ReturnType<typeof setupInput>) => ({
+    ...own,
+    operations: undefined,
+    alignment: undefined,
+    zero: s.moved ? s.zero : undefined,
+    workholding: undefined,
+    retraction: undefined,
+    clampHeight: undefined,
+    workholdingMargin: undefined,
+    clearanceHeightSet: undefined,
+    ...(s.holding.clearanceFrom === undefined ? {} : { clearance: s.holding.clearance }),
+  })
   // Chained over the machining order: an operation starts where the previous one ended, so its
   // hash covers its position and everything before it. The whole part (`on` surfaces and
   // formulas depend on other operations) enters by its hash, taken once: hashing it per plan
@@ -229,19 +271,7 @@ export function planOperationInputs(
   let previous: string | undefined
   plan.operations.forEach((op, index) => {
     const own = setupOf(plan, op.id)
-    const zero = setupZero(plan, own, port)
-    const moved = zero[0] !== 0 || zero[1] !== 0
-    // the clearance height follows the workholding unless the user set it (WH-C)
-    const holding = setupWorkholding(own, plan.stock)
-    const setup = {
-      id: own.id,
-      direction: setupDirection(own),
-      rotation: setupRotation(own),
-      ...(moved ? { zero } : {}),
-      workOffset: own.workOffset,
-      clearanceHeight: holding.clearance,
-      retractHeight: length(own.retractHeight),
-    }
+    const { zero, moved, holding, setup } = setupInput(own)
     const used = plan.dto.snapshots.filter(
       (s) => s.id === op.tool || s.id === plan.dto.design.part.stock || s.id === plan.dto.machine,
     )
@@ -256,18 +286,7 @@ export function planOperationInputs(
       // S5: the resolved zero, not the points (docs/modes/alignment.md#implementation-slice-1);
       // workholding enters through the clearance height and region operations' own hash only, so
       // moving a clamp regenerates facings and pockets, not every operation (WH-D)
-      setup: {
-        ...own,
-        operations: undefined,
-        alignment: undefined,
-        zero: moved ? zero : undefined,
-        workholding: undefined,
-        retraction: undefined,
-        clampHeight: undefined,
-        workholdingMargin: undefined,
-        clearanceHeightSet: undefined,
-        ...(holding.clearanceFrom === undefined ? {} : { clearance: holding.clearance }),
-      },
+      setup: setupHash(own, { zero, moved, holding, setup }),
       // strategy defaults depend on the unit system (e.g. overshoot 1 mm vs 0.04")
       units: plan.units,
     })
@@ -295,17 +314,18 @@ export function planOperationInputs(
         const m = planMaterialBands(plan, port).get(o.id)
         if (m !== undefined) materials.set(o.id, m)
       }
-    const keepOut: KeepOut | undefined =
-      (e.kind === 'facing' || e.kind === 'pocket') && holding.prisms.length > 0
+    const keepOutOf = (h: typeof holding): KeepOut | undefined =>
+      (e.kind === 'facing' || e.kind === 'pocket') && h.prisms.length > 0
         ? {
-            zones: holding.prisms.map((p) => ({
+            zones: h.prisms.map((p) => ({
               itemId: p.itemId,
               footprint: p.footprint,
               zMax: p.zMax,
             })),
-            margin: holding.margin,
+            margin: h.margin,
           }
         : undefined
+    const keepOut = keepOutOf(holding)
     // no error findings: tool, stickout and feeds are present
     const toolSnapshotId = op.tool!
     const aid =
@@ -347,7 +367,7 @@ export function planOperationInputs(
           )
         : undefined
     const edgeSlot = e.kind === 'chamfer' ? wallSlot(plan, e.ops[0]) : undefined
-    out.push({
+    const input: PlanOperationInput = {
       planId,
       planOperationId: op.id,
       kind: e.kind,
@@ -375,10 +395,35 @@ export function planOperationInputs(
       ...(leave === undefined || leave.floor <= 0 ? {} : { roughingFloor: leave.floor }),
       ...(instances === undefined ? {} : { instances }),
       ...(edgeSlot === undefined ? {} : { edgeSlot }),
+      // tiling (DF184): an aid belongs whole to the tile that cuts it
+      ...(own.tile === undefined || isAid(op) ? {} : { tileClip: tileClipOf(own.tile, zero) }),
       // the keep-out joins this operation's hash, not the chain (later operations keep theirs)
       inputHash: keepOut === undefined ? chain : hashJson({ chain, keepOut }),
-    })
+    }
+    if (asked(op.id)) out.push(input)
+    // its tile copies: the same work in their setups, clipped to their tiles (DF184)
+    for (const c of copies.get(op.id) ?? []) {
+      const si = setupInput(c.setup)
+      const k = keepOutOf(si.holding)
+      const before = c.setup.operations[c.setup.operations.findIndex((o) => o.id === c.op.id) - 1]
+      const { keepOut: _k, previousPlanOperationId: _p, tileClip: _t, ...rest } = input
+      const hash = hashJson({ chain, copy: c.op.id, setup: setupHash(c.setup, si) })
+      out.push({
+        ...rest,
+        planOperationId: c.op.id,
+        setup: si.setup,
+        ...(before === undefined ? {} : { previousPlanOperationId: before.id }),
+        ...(k === undefined ? {} : { keepOut: k }),
+        ...(c.setup.tile === undefined ? {} : { tileClip: tileClipOf(c.setup.tile, si.zero) }),
+        inputHash: k === undefined ? hash : hashJson({ hash, keepOut: k }),
+      })
+    }
   })
+  if (copies.size > 0) {
+    // machining order: setups in order, each in its order
+    const order = new Map(plan.setups.flatMap((x) => x.operations).map((o, i) => [o.id, i]))
+    out.sort((a, b) => order.get(a.planOperationId)! - order.get(b.planOperationId)!)
+  }
   return Ok(out)
 }
 

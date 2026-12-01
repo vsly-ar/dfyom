@@ -1,0 +1,248 @@
+// Spec: docs/modes/tiling.md (DF184): layout, tiling a setup, copies follow tile 1, findings,
+// the tiles' clipped toolpaths and programs.
+import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
+import { createInProcessWorkers } from '../commands/jobs'
+import { deg, len, libraryInput, machineValues, num } from '../library/library.fixture'
+import { exportPlan } from '../post/plan-export'
+import { createToolpathCache } from '../toolpath/cache'
+import type { PlanWarning } from './checks'
+import type { PlanDTO } from './plan.dto'
+import { planSetup, type PlanSetup } from './plan.fixture'
+import { syncTiles, tileBoundary, tileClipOf, tileLayout, tileWindow } from './tiling'
+import type { TileDTO } from './tiling.dto'
+
+describe('tile layout', () => {
+  it('500 mm on a 300 mm travel: window 290, step 240, 2 tiles', () => {
+    expect(tileLayout(500, 300, 50, 5)).toEqual({ window: 290, step: 240, count: 2 })
+  })
+  it("the Mirror S04 layer: ≈ 320 mm on the 3020's 200 mm Y travel, one push", () => {
+    expect(tileLayout(320, 200, 50, 5)).toEqual({ window: 190, step: 140, count: 2 })
+  })
+  it('refuses what fits, a bad overlap and too many tiles', () => {
+    expect(tileLayout(250, 300, 50, 5)).toBe('fits')
+    expect(tileLayout(500, 300, 5, 5)).toBe('range')
+    expect(tileLayout(500, 300, 200, 5)).toBe('range')
+    expect(tileLayout(5000, 100, 40, 5)).toBe('tooMany')
+  })
+  it('windows overlap, boundaries in the middle, clips in the WCS', () => {
+    const t: TileDTO = {
+      group: 'setup-1',
+      index: 1,
+      count: 3,
+      axis: 'y',
+      window: 190,
+      start: 10,
+      overlap: 50,
+      margin: 5,
+      seam: 0.5,
+    }
+    expect(tileWindow(t, 0)).toEqual([10, 200])
+    expect(tileWindow(t)).toEqual([150, 340])
+    expect(tileBoundary(t, 0)).toBe(175)
+    expect(tileClipOf(t, [3, 100])).toEqual({
+      axis: 1,
+      from: 75,
+      to: 215,
+      reachFrom: 45,
+      reachTo: 245,
+      seam: 0.5,
+      lead: 10,
+    })
+  })
+})
+
+/** The test part (100 × 60 stock, outline 84 × 44) on a machine with 70 mm of X travel. */
+async function tiled(): Promise<{ s: PlanSetup; planId: string }> {
+  const s = await planSetup()
+  await s.run('library.tool.add', {
+    values: libraryInput({
+      name: 'V-bit 90',
+      type: 'chamferMill' as const,
+      diameter: len('6'),
+      angle: deg('90'),
+      fluteLength: len('8'),
+      overallLength: len('50'),
+      fluteCount: num('2'),
+      toolMaterial: 'carbide' as const,
+      presets: [],
+    }),
+  })
+  const values = libraryInput({
+    ...machineValues(),
+    travel: { x: len('70'), y: len('800'), z: len('100') },
+  })
+  const { kind: _k, ...m } = values as { kind?: string }
+  const machine = ((await s.run('library.machine.add', { values: m })) as { id: string }).id
+  const planId = await s.create({ machineLibraryItemId: machine })
+  const ops = s.plan(planId).setups[0]!.operations
+  for (const op of ops.filter((o) => o.tool === ops[1]!.tool))
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op.id,
+      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+    })
+  return { s, planId }
+}
+
+const warnings = (s: PlanSetup, planId: string) =>
+  (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
+
+describe('plan.setup.update tiling', () => {
+  it('tiles a setup: copies follow tile 1, marks for tile 2, the travel warning gone', async () => {
+    const { s, planId } = await tiled()
+    const travel = (w: PlanWarning) => w.code === 'plan.machine' && w.rule === 'travel'
+    expect(warnings(s, planId).some(travel)).toBe(true)
+    const leader = s.plan(planId).setups[0]!
+    const r = (await s.run('plan.setup.update', {
+      planId,
+      setupId: leader.id,
+      tiling: { axis: 'x', overlap: '20' },
+    })) as { setupIds: string[] }
+    expect(r.setupIds).toHaveLength(2)
+    const [t1, t2] = s.plan(planId).setups
+    expect(t1!.tile).toMatchObject({ index: 0, count: 2, axis: 'x', window: 60, overlap: 20 })
+    expect(t2!.tile).toMatchObject({ index: 1, group: t1!.id })
+    const work1 = t1!.operations.filter((o) => o.source !== 'aid')
+    const work2 = t2!.operations.filter((o) => o.source !== 'aid')
+    expect(work2.map((o) => o.tileOf)).toEqual(work1.map((o) => o.id))
+    // two tile marks cut by tile 1, tile 2 zeroed on the first
+    const marks = t1!.operations.filter((o) => o.aid?.name.startsWith('Tile mark'))
+    expect(marks).toHaveLength(2)
+    expect(t2!.alignment?.map((p) => p.source)).toEqual(marks.map((m) => ({ aid: m.id })))
+    expect(t2!.zero).toEqual({ point: t2!.alignment![0]!.id })
+    // the workholding is tile 1's (none here), the stock fit per tile
+    expect(warnings(s, planId).some(travel)).toBe(false)
+    expect(warnings(s, planId).filter((w) => w.code === 'plan.tiling')).toEqual([])
+  })
+
+  it('copies follow an edit of tile 1 and of a copy; merge and split are refused', async () => {
+    const { s, planId } = await tiled()
+    const leader = s.plan(planId).setups[0]!
+    await s.run('plan.setup.update', { planId, setupId: leader.id, tiling: { overlap: '20' } })
+    const op1 = s.plan(planId).setups[0]!.operations[0]!
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op1.id,
+      overrides: { feedRate: '321' },
+    })
+    const copyOf = (p: PlanDTO, id: string) => p.setups[1]!.operations.find((o) => o.tileOf === id)!
+    expect(copyOf(s.plan(planId), op1.id).overrides).toEqual(
+      s.plan(planId).setups[0]!.operations[0]!.overrides,
+    )
+    const c = copyOf(s.plan(planId), op1.id)
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: c.id,
+      overrides: { feedRate: '222' },
+    })
+    expect(JSON.stringify(s.plan(planId).setups[0]!.operations[0]!.overrides)).toContain('222')
+    // the copy keeps its id
+    expect(copyOf(s.plan(planId), op1.id).id).toBe(c.id)
+    const [t1, t2] = s.plan(planId).setups
+    await s.failWith('plan.setup.merge', { planId, setupIds: [t1!.id, t2!.id] }, 'plan.tiling')
+    await s.failWith(
+      'plan.setup.split',
+      { planId, setupId: t2!.id, planOperationIds: [c.id] },
+      'plan.tiling',
+    )
+    // a rebuild keeps the tiles
+    await s.run('plan.rebuild', { planId, discardPlanEdits: true })
+    expect(s.plan(planId).setups.map((x) => x.tile?.index)).toEqual([0, 1])
+    const after = s.plan(planId)
+    expect(
+      after.setups[1]!.operations.filter((o) => o.source !== 'aid').map((o) => o.tileOf),
+    ).toEqual(after.setups[0]!.operations.filter((o) => o.source !== 'aid').map((o) => o.id))
+    // untiling removes the copies and the tile marks
+    await s.run('plan.setup.update', { planId, setupId: t2!.id, tiling: null })
+    const one = s.plan(planId)
+    expect(one.setups).toHaveLength(1)
+    expect(one.setups[0]!.tile).toBeUndefined()
+    expect(one.setups[0]!.operations.some((o) => o.aid?.name.startsWith('Tile'))).toBe(false)
+  })
+
+  it('refuses a setup that fits and a plan without a machine', async () => {
+    const s = await planSetup()
+    const bare = await s.create()
+    const setupId = s.plan(bare).setups[0]!.id
+    await s.failWith('plan.setup.update', { planId: bare, setupId, tiling: {} }, 'plan.tiling')
+    const fits = await s.create({ machineLibraryItemId: s.machineId })
+    await s.failWith(
+      'plan.setup.update',
+      { planId: fits, setupId: s.plan(fits).setups[0]!.id, tiling: {} },
+      'plan.tiling',
+    )
+  })
+
+  it('exports each tile within its reach, the push in the header', async () => {
+    const { s, planId } = await tiled()
+    const leader = s.plan(planId).setups[0]!
+    await s.run('plan.setup.update', { planId, setupId: leader.id, tiling: { overlap: '20' } })
+    for (const m of s.plan(planId).setups[0]!.operations.filter((o) => o.source === 'aid'))
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: m.id,
+        overrides: { spindleSpeed: '12000', feedRate: '300', plungeRate: '100' },
+      })
+    const services = { workers: createInProcessWorkers(), toolpaths: createToolpathCache() }
+    const [t1, t2] = s.plan(planId).setups
+    const one = expectOk(await exportPlan(s.d.doc, planId, services, { setupId: t1!.id }))
+    const two = expectOk(await exportPlan(s.d.doc, planId, services, { setupId: t2!.id }))
+    expect(one.text).toContain('(Tile 1 of 2)')
+    expect(two.text).toContain('(Tile 2 of 2: push the stock 40 mm to the left, -X, after tile 1)')
+    expect(two.text).toContain('(Work zero on Tile mark 1)')
+    // every X of each program lies within the travel span (the reach: window + 2 × margin)
+    for (const e of [one, two]) {
+      const xs = [...e.text.matchAll(/^G[0-3][^(\n]*X(-?[\d.]+)/gm)].map((m) => Number(m[1]))
+      expect(xs.length).toBeGreaterThan(0)
+      expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(70 + 1e-6)
+    }
+  })
+})
+
+describe('syncTiles', () => {
+  const op = (id: string, extra = {}) => ({
+    id,
+    designOperationIds: [id],
+    overrides: {},
+    strategy: {},
+    ...extra,
+  })
+  const tile = (index: number) => ({
+    group: 's1',
+    index,
+    count: 2,
+    axis: 'x' as const,
+    window: 60,
+    start: 0,
+    overlap: 20,
+    margin: 5,
+    seam: 0.5,
+  })
+  const setup = (id: string, index: number | undefined, ops: object[]) => ({
+    id,
+    name: id,
+    workOffset: 'G54',
+    operations: ops,
+    ...(index === undefined ? {} : { tile: tile(index) }),
+  })
+  const plan = (setups: object[]) => ({ setups }) as unknown as PlanDTO
+  let n = 0
+  const next = () => `n${++n}`
+
+  it('a new operation in tile 1 is copied; a removed one goes', () => {
+    const before = plan([setup('s1', 0, [op('a')]), setup('s2', 1, [op('a2', { tileOf: 'a' })])])
+    const after = plan([setup('s1', 0, [op('b')]), setup('s2', 1, [op('a2', { tileOf: 'a' })])])
+    const r = syncTiles(after, before, next)
+    expect(r.setups[1]!.operations.map((o) => o.tileOf)).toEqual(['b'])
+    expect(Ok(r).isOk()).toBe(true)
+  })
+
+  it('a broken group is dissolved, its operations stay', () => {
+    const p = plan([setup('s2', 1, [op('a2', { tileOf: 'a' })])])
+    const r = syncTiles(p, undefined, next)
+    expect(r.setups[0]!.tile).toBeUndefined()
+    expect(r.setups[0]!.operations[0]!.tileOf).toBeUndefined()
+  })
+})

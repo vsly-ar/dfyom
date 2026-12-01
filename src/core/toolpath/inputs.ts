@@ -307,6 +307,17 @@ export function toGeneratorInputs(
   input: PlanOperationInput,
   region2d?: Region2dPort,
 ): AppResult<GeneratorRequest> {
+  const clip = input.tileClip
+  if (clip === undefined) return requestOf(input, region2d)
+  // tiling (docs/modes/tiling.md): the whole operation, clipped to the tile in the worker
+  const { tileClip: _clip, ...rest } = input
+  return requestOf(rest, region2d).map((r) => ({ ...r, tile: clip }))
+}
+
+function requestOf(
+  input: PlanOperationInput,
+  region2d?: Region2dPort,
+): AppResult<GeneratorRequest> {
   const id = input.planOperationId
   const geometry = partGeometry(input, region2d)
   if (geometry.isErr()) return Err(geometry.unwrapErr().withContext(WHERE, { planOperationId: id }))

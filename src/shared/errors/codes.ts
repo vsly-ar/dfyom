@@ -226,6 +226,12 @@ export const ERROR_CODES = {
     userMessage: 'This alignment aid cannot be placed or cut like this.',
     retryable: false,
   },
+  // Tiling (DF184): docs/modes/tiling.md#agent-api
+  'plan.tiling': {
+    severity: 'warn',
+    userMessage: 'This setup cannot be tiled like this.',
+    retryable: false,
+  },
   // Plan mode (task 2.10): docs/modes/plan-v0.1.md#toolpath-generators-task-210
   'plan.check': {
     severity: 'warn',

@@ -124,6 +124,20 @@ export const planMessages = {
   },
 
   // setup panel (v0.2 task F6): docs/conventions/ui.md#design-and-plan-controls-v02
+  /** Tiling (DF184): docs/modes/tiling.md#ui. */
+  tiling: {
+    group: 'Tiling',
+    intro: (axis: string, size: string, travel: string) =>
+      `The stock is ${size} along ${axis}, longer than the ${travel} travel: cut it in tiles, pushing the stock between them.`,
+    axis: 'Push along',
+    overlap: 'Overlap',
+    tiled: (index: number, count: number, window: string, push: string) =>
+      `Tile ${index} of ${count} · window ${window} · push ${push}`,
+    copy: 'Its operations follow tile 1; re-clamp after the push.',
+    tile: 'Tile this setup',
+    update: 'Update tiling',
+    remove: 'Remove tiling',
+  },
   setup: {
     title: 'Setups',
     listLabel: 'Setups in machining order',

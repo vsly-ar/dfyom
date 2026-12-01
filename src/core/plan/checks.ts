@@ -49,6 +49,8 @@ export const PLAN_WARNING_CODES = [
   'plan.links.collision',
   'plan.alignment',
   'plan.aid',
+  // tiling (DF184): docs/modes/tiling.md#findings
+  'plan.tiling',
   'plan.workholding.none',
   'plan.workholding.clearanceLow',
   'plan.workholding.collision',

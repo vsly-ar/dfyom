@@ -25,6 +25,7 @@ import { PRESET_NAME_MAX } from '../library/tool.dto'
 import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
+import { TileDtoSchema } from './tiling.dto'
 
 export type LengthDTO = QuantityDTO & { kind: 'length' }
 
@@ -190,6 +191,10 @@ export const PlanOperationDtoSchema = z
     zRef: ZRefDtoSchema.optional().describe(
       'Z reference of the tool run this operation starts; absent = the default rule',
     ),
+    // tiling (docs/modes/tiling.md#tile-copies-follow-tile-1)
+    tileOf: PlanRecordIdSchema.optional().describe(
+      'A tile copy: the id of the operation in tile 1 it follows',
+    ),
   })
   .superRefine((op, ctx) => {
     // an aid has parameters and no design operation; every other plan operation has one or more
@@ -259,6 +264,8 @@ export const SetupDtoSchema = z.object({
     .max(ALIGNMENT_POINTS_MAX)
     .optional()
     .describe('Alignment points in cycle order (after the zero)'),
+  // tiling (docs/modes/tiling.md#model)
+  tile: TileDtoSchema.optional().describe('A tile of a tiled setup'),
 })
 export type SetupDTO = z.output<typeof SetupDtoSchema>
 

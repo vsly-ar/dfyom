@@ -28,7 +28,11 @@ export interface LoadedPlan {
   readonly machine: Option<Machine>
   /** Setups in machining order (at least one). */
   readonly setups: readonly SetupDTO[]
-  /** Every plan operation in machining order: the setups in order, each in its order. */
+  /**
+   * Every plan operation in machining order: the setups in order, each in its order; tile copies
+   * (`tileOf`, DF184) left out: they machine tile 1's work again, after a push, so the in-process
+   * stock, order and findings are tile 1's (docs/modes/tiling.md#model).
+   */
   readonly operations: readonly PlanOperationDTO[]
 }
 
@@ -134,7 +138,7 @@ export function loadPlanDTO(
         })
     }
   const { setups } = plan
-  const operations = setups.flatMap((x) => x.operations)
+  const operations = setups.flatMap((x) => x.operations.filter((o) => o.tileOf === undefined))
   return Ok({ dto: plan, part: part.unwrap(), stock, units, tools, machine, setups, operations })
 }
 

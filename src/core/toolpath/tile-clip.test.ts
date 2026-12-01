@@ -1,0 +1,143 @@
+// Tiling T3: toolpath clipping per tile (docs/modes/tiling.md#ownership-and-clipping).
+import { describe, expect, it } from 'vitest'
+import type { Move, Toolpath, Vec3 } from './model'
+import { clipModeOf, clipRange, clipToolpath, ownsCentre, type TileClip } from './tile-clip'
+import { toolpathStats } from './stats'
+
+const tp = (moves: Move[], kind: 'rough' | 'drill' = 'rough'): Toolpath => {
+  const passes = [{ kind, moves }]
+  return {
+    planOperationId: 'p1',
+    tool: 't',
+    spindleSpeed: 1000,
+    passes,
+    stats: toolpathStats(passes),
+  }
+}
+
+/** Every position the tool reaches, with whether it cuts there (a feed move's end). */
+function positions(t: Toolpath): { at: Vec3; cut: boolean }[] {
+  return t.passes.flatMap((p) =>
+    p.moves.map((m) =>
+      m.kind === 'drill'
+        ? { at: [m.at[0], m.at[1], m.bottom] as Vec3, cut: true }
+        : { at: m.to, cut: m.kind !== 'rapid' },
+    ),
+  )
+}
+
+const clip = (from: number | undefined, to: number | undefined, over = {}): TileClip => ({
+  axis: 0,
+  ...(from === undefined ? {} : { from }),
+  ...(to === undefined ? {} : { to }),
+  reachFrom: -1000,
+  reachTo: 1000,
+  seam: 0.5,
+  lead: 10,
+  ...over,
+})
+
+// a two-level slot along X from 0 to 100 (a "pocket" row)
+const slot: Move[] = [
+  { kind: 'rapid', to: [0, 0, 10] },
+  { kind: 'rapid', to: [0, 0, 1] },
+  { kind: 'line', to: [0, 0, -2], feed: 100 },
+  { kind: 'line', to: [100, 0, -2], feed: 1000 },
+  { kind: 'line', to: [100, 0, -4], feed: 100 },
+  { kind: 'line', to: [0, 0, -4], feed: 1000 },
+  { kind: 'rapid', to: [0, 0, 10] },
+]
+
+describe('tile clip', () => {
+  it('maps generator kinds to clip modes', () => {
+    expect(clipModeOf('pocket')).toBe('clear')
+    expect(clipModeOf('facing')).toBe('clear')
+    expect(clipModeOf('profile')).toBe('path')
+    expect(clipModeOf('line')).toBe('path')
+    expect(clipModeOf('drilling')).toBe('point')
+  })
+
+  it('grows the owned range by the seam (clear) or the lead (path), capped by the reach', () => {
+    expect(clipRange(clip(40, 60), 'clear')).toEqual([39.5, 60.5])
+    expect(clipRange(clip(40, 60), 'path')).toEqual([30, 70])
+    expect(clipRange(clip(undefined, 60, { reachFrom: -5 }), 'clear')).toEqual([-5, 60.5])
+    expect(ownsCentre(clip(40, 60), 40)).toBe(true)
+    expect(ownsCentre(clip(40, 60), 60)).toBe(false)
+  })
+
+  it('cuts clearing only up to the boundary plus the seam, and stays within the range', () => {
+    const a = clipToolpath(tp(slot), clip(undefined, 50), 'clear')
+    const b = clipToolpath(tp(slot), clip(50, undefined), 'clear')
+    for (const p of positions(a).filter((x) => x.cut))
+      expect(p.at[0]).toBeLessThanOrEqual(50.5 + 1e-9)
+    for (const p of positions(b).filter((x) => x.cut))
+      expect(p.at[0]).toBeGreaterThanOrEqual(49.5 - 1e-9)
+    // both levels reach the seam on each side
+    expect(positions(a).some((p) => p.cut && p.at[0] === 50.5 && p.at[2] === -4)).toBe(true)
+    expect(positions(b).some((p) => p.cut && p.at[0] === 49.5 && p.at[2] === -2)).toBe(true)
+    // every rapid is in the range too (travel)
+    for (const p of positions(b)) expect(p.at[0]).toBeGreaterThanOrEqual(49.5 - 1e-9)
+    // ends at clearance
+    expect(positions(a).at(-1)!.at[2]).toBe(10)
+    expect(positions(b).at(-1)!.at[2]).toBe(10)
+  })
+
+  it('re-enters by a ramp and a retrace, never a plunge at depth', () => {
+    const b = clipToolpath(tp(slot), clip(50, undefined), 'clear')
+    const moves = b.passes.flatMap((p) => p.moves)
+    // the second level re-enters at the boundary: ramp down along the row, then back at depth
+    expect(moves.some((m) => m.kind === 'line' && m.to[0] === 49.5 && m.to[2] === -4)).toBe(true)
+    let prev: Vec3 = [0, 0, 10]
+    for (const m of moves) {
+      if (m.kind === 'line') {
+        const dz = prev[2] - m.to[2]
+        const dxy = Math.hypot(m.to[0] - prev[0], m.to[1] - prev[1])
+        // at the boundary a feed move going down travels along the path (no vertical plunge)
+        if (dz > 1e-9 && Math.abs(prev[0] - 49.5) < 1e-6) expect(dxy).toBeGreaterThan(0)
+      }
+      if (m.kind !== 'drill') prev = m.to
+    }
+  })
+
+  it('splits arcs at the range edges, keeping their centre', () => {
+    const half: Move[] = [
+      { kind: 'rapid', to: [-10, 0, 10] },
+      { kind: 'rapid', to: [-10, 0, 1] },
+      { kind: 'line', to: [-10, 0, -1], feed: 100 },
+      { kind: 'arc', to: [10, 0, -1], center: [0, 0], cw: true, feed: 500 },
+      { kind: 'rapid', to: [10, 0, 10] },
+    ]
+    const a = clipToolpath(tp(half), clip(undefined, 0, { seam: 0 }), 'clear')
+    const arcs = a.passes.flatMap((p) => p.moves).filter((m) => m.kind === 'arc')
+    expect(arcs.length).toBeGreaterThan(0)
+    for (const m of arcs) {
+      expect(m.kind === 'arc' && m.center).toEqual([0, 0])
+      expect(m.to[0]).toBeLessThanOrEqual(1e-9)
+    }
+    // the arc ends at the top of the circle, on the boundary
+    expect(arcs[0]!.to[0]).toBeCloseTo(0, 9)
+    expect(arcs[0]!.to[1]).toBeCloseTo(10, 9)
+  })
+
+  it('gives each hole whole to the tile holding its centre', () => {
+    const holes: Move[] = [
+      { kind: 'rapid', to: [20, 5, 10] },
+      { kind: 'drill', at: [20, 5], top: 0, bottom: -5, cycle: 'simple', retract: 2, feed: 100 },
+      { kind: 'rapid', to: [50, 5, 10] },
+      { kind: 'drill', at: [50, 5], top: 0, bottom: -5, cycle: 'simple', retract: 2, feed: 100 },
+      { kind: 'rapid', to: [80, 5, 10] },
+    ]
+    const a = clipToolpath(tp(holes, 'drill'), clip(undefined, 50), 'point')
+    const b = clipToolpath(tp(holes, 'drill'), clip(50, undefined), 'point')
+    const at = (t: Toolpath) =>
+      t.passes.flatMap((p) => p.moves).flatMap((m) => (m.kind === 'drill' ? [m.at[0]] : []))
+    expect(at(a)).toEqual([20])
+    expect(at(b)).toEqual([50])
+  })
+
+  it('leaves no passes when nothing lies in the tile', () => {
+    const a = clipToolpath(tp(slot), clip(200, undefined), 'clear')
+    expect(a.passes).toEqual([])
+    expect(a.stats.cutLength).toBe(0)
+  })
+})

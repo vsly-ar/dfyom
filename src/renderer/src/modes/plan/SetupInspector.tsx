@@ -62,6 +62,7 @@ import { AlignmentFields } from './AlignmentFields'
 import { usePlanCommand, usePlanState } from './plan-store'
 import styles from './Plan.module.css'
 import { NameField, planWarningLabels, planWarningView } from './PlanInspector'
+import { Tiling } from './Tiling'
 import { ToolChanges } from './ToolChanges'
 import { usePlanSelection } from './usePlan'
 import { Workholding } from './Workholding'
@@ -352,6 +353,13 @@ export function SetupInspector({
           }
         />
         <ToolChanges plan={plan} setup={setup} units={units} toolpaths={toolpaths} />
+        <Tiling
+          setup={setup}
+          units={units}
+          readOnly={readOnly}
+          warnings={plan.setups.length === 1 ? warnings : mine}
+          onUpdate={(args) => void update(args)}
+        />
         <Workholding doc={doc} plan={plan} setup={setup} warnings={mine} />
         {mine.length > 0 ? (
           <InspectorGroup title={m.findings}>
