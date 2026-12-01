@@ -564,7 +564,7 @@ A name that is not an API name is `command.unknown`, as for a tool. A refusal is
 | `src/main/script/node.ts`      | `SandboxPort` over `worker_threads` (the compiled wasm module, termination, captured stderr)           |
 | `src/main/script/bundled.ts`   | Path of the bundled worker entry (`?modulePath`)                                                       |
 
-Tests: `src/core/agent/api.test.ts` (generation, search, `tsc` compile), `src/core/agent/script.test.ts` (refusals, undo group, results over a fake sandbox), `src/main/script/sandbox.test.ts` (the real worker: escapes, limits, cancellation), `src/main/cli/code-mode.mcp.test.ts` (the X1 flow as scripts through `dfyom mcp`, byte-equal goldens; refusals end to end).
+Tests: `src/core/agent/api.test.ts` (generation, search), `src/main/mcp/api-dts.test.ts` (`index.d.ts` and a script compile with `tsc --strict`), `src/main/mcp/server.test.ts` (`api_search`, the resources), `src/main/cli/cli.test.ts` (`dfyom api`), `src/core/agent/script.test.ts` (refusals, undo group, results over a fake sandbox), `src/main/script/sandbox.test.ts` (the real worker: escapes, limits, cancellation), `src/main/cli/code-mode.mcp.test.ts` (the X1 flow as scripts through `dfyom mcp`, byte-equal goldens; refusals end to end).
 
 ## Implementation (task 3.10)
 

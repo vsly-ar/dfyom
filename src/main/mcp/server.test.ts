@@ -69,6 +69,42 @@ describe('MCP server', () => {
     ])
   })
 
+  it('api_search and dfyom://api/… serve the code-mode API, unlisted until C4 (llm-api.md#code-tools)', async () => {
+    const { client } = await connect()
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    expect(names).not.toContain('api_search')
+    const found = (await client.callTool({
+      name: 'api_search',
+      arguments: { query: 'pocket add', detail: 'summaries' },
+    })) as Result
+    expect(found.isError).toBe(false)
+    expect((found.structuredContent?.value as { functions: unknown[] }).functions[0]).toMatchObject(
+      {
+        name: 'design.pocket.add',
+        call: 'dfyom.design.pocket.add',
+        summary: expect.stringMatching(/^Add a pocket/) as unknown,
+      },
+    )
+    const bad = (await client.callTool({
+      name: 'api_search',
+      arguments: { detail: 'all' },
+    })) as Result
+    expect(bad.isError).toBe(true)
+    expect(bad.structuredContent?.error?.code).toBe('input.malformed')
+    const templates = (await client.listResourceTemplates()).resourceTemplates.map(
+      (t) => t.uriTemplate,
+    )
+    expect(templates).toContain('dfyom://api/{name}.d.ts')
+    const one = await client.readResource({ uri: 'dfyom://api/job.wait.d.ts' })
+    expect(one.contents[0]).toMatchObject({ mimeType: 'text/plain' })
+    expect((one.contents[0] as { text: string }).text).toContain('"job.wait"(args: JobWaitArgs)')
+    const index = await client.readResource({ uri: 'dfyom://api/index.d.ts' })
+    expect((index.contents[0] as { text: string }).text).toContain('declare const dfyom')
+    await expect(client.readResource({ uri: 'dfyom://api/nope.d.ts' })).rejects.toThrow(
+      /no API function/,
+    )
+  })
+
   it('--areas restricts the list; every tool stays callable', async () => {
     const { client, call } = await connect({ areas: ['plan'] })
     const names = (await client.listTools()).tools.map((t) => t.name)

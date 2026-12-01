@@ -68,6 +68,17 @@ describe('dfyom CLI', { timeout: 60_000 }, () => {
     })
   })
 
+  it('api prints the code-mode index.d.ts; api <name> one function (llm-api.md#the-generated-api)', async () => {
+    const index = await cli(['api'])
+    expect(index.code, index.stderr).toBe(0)
+    expect(index.stdout).toContain('declare const dfyom: {')
+    const one = await cli(['api', 'design.pocket.add'])
+    expect(one.stdout).toMatch(/^\/\/ dfyom\.design\.pocket\.add\ntype DesignPocketAddArgs = \{/)
+    const unknown = await cli(['api', 'nope.x'])
+    expect(unknown.code).toBe(2)
+    expect(unknown.stderr).toBe('command.unknown: no API function nope.x\n')
+  })
+
   it('app-scope one-shot without a project (library is app data)', async () => {
     stock = (
       (await ok(['library.stock.add', JSON.stringify({ values: testStock() })])) as { id: string }

@@ -22,6 +22,8 @@ import {
   type ServerRequest,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
+import { apiOf } from '../../core/agent/api'
+import { API_SEARCH, apiSearchResult } from '../../core/agent/code-tools'
 import { PRIMER } from '../../core/agent/primer'
 import { toToolResult } from '../../core/agent/results'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
@@ -41,6 +43,8 @@ export const RUN_STATUS_INTERVAL_MS = 1000
 const RUN_STATUS_URI = 'dfyom://run/status'
 const LOG_URI = /^dfyom:\/\/project\/([^/?#]+)\/log(?:\?after=(\d+))?$/
 const SCHEMA_URI = /^dfyom:\/\/schema\/([A-Za-z0-9._-]+)$/
+/** The generated API of code mode (docs/architecture/llm-api.md#the-generated-api). */
+const API_URI = /^dfyom:\/\/api\/([A-Za-z0-9.]+)\.d\.ts$/
 
 export interface McpServerOptions {
   readonly host: Pick<AppHost, 'project' | 'tools'>
@@ -103,7 +107,11 @@ export function createMcpServer(o: McpServerOptions): Server {
     }
   })
 
+  // code mode (docs/architecture/llm-api.md#code-tools): callable, listed from C4
+  const api = () => apiOf(o.host.tools)
+
   const callTool = async (req: CallToolRequest, extra: Extra) => {
+    if (req.params.name === API_SEARCH) return apiSearchResult(api(), req.params.arguments)
     const tool = byMcpName.get(req.params.name)
     if (tool === undefined)
       throw new McpError(ErrorCode.InvalidParams, `unknown tool ${req.params.name}`)
@@ -163,6 +171,13 @@ export function createMcpServer(o: McpServerOptions): Server {
         mimeType: 'application/json',
       },
       {
+        uriTemplate: 'dfyom://api/{name}.d.ts',
+        name: 'API types',
+        description:
+          'TypeScript types of a dfyom API function for execute scripts (index: every function)',
+        mimeType: 'text/plain',
+      },
+      {
         uriTemplate: 'dfyom://schema/{name}',
         name: 'tool schema',
         description: 'Full descriptor of a tool, with its output schema',
@@ -185,6 +200,13 @@ export function createMcpServer(o: McpServerOptions): Server {
       const log = d.unwrap().log
       const after = Number(logMatch[2] ?? 0)
       return json(uri, { events: log.since(after, { withPatches: false }), lastSeq: log.lastSeq })
+    }
+    const apiMatch = API_URI.exec(uri)
+    if (apiMatch !== null) {
+      const name = apiMatch[1] ?? ''
+      const text = name === 'index' ? api().index : api().byName(name)?.types
+      if (text === undefined) throw new McpError(ErrorCode.InvalidParams, `no API function ${name}`)
+      return { contents: [{ uri, mimeType: 'text/plain', text }] }
     }
     const schemaMatch = SCHEMA_URI.exec(uri)
     if (schemaMatch !== null) {
