@@ -171,9 +171,9 @@ The header line replaces "That corner sits front left on the machine" for tiles 
 
 ## UI
 
-- **Setup inspector, Tiling section** (`src/renderer/src/modes/plan/Tiling.tsx`; built: Push along, Overlap, the read-out "Tile 1 of 2 · window 290 mm · push 240 mm", Tile this setup / Update tiling / Remove tiling; Margin, Seam, Marks and islands are agent args only so far) (in the setup's inspector, below Work zero): shown when the stock is longer than the travel on X or Y, or the setup is tiled. Fields: Push along (X / Y), Overlap, Margin, Seam, Marks (Witness marks / Registration holes), "Marks on the part where the next tile clears" (islands). A read-out "2 tiles · window 290 mm · push 240 mm". Buttons "Tile this setup" (primary) / "Update tiling" and "Remove tiling".
-- **Setup list:** tiles show "Tile 1 of 2" under the setup name, grouped by an accent edge; tile copies' operation rows show a "follows tile 1" hint on hover.
-- **Viewport:** the shown tile's window (shaded band outside it) and the ownership boundaries (dashed, `--aid`), drawn in the WCS like the toolpaths (later slice if needed; the toolpaths already show the clip).
+- **Setup inspector, Tiling section** (`src/renderer/src/modes/plan/Tiling.tsx`, built; Margin, Seam, Marks and the islands box added 2026-12-01; the islands box shows with witness marks only, and the section sends every field, so "Update tiling" re-tiles with what it shows) (in the setup's inspector, below Work zero): shown when the stock is longer than the travel on X or Y, or the setup is tiled. Fields: Push along (X / Y), Overlap, Margin, Seam, Marks (Witness marks / Registration holes), "Marks on the part where the next tile clears" (islands). A read-out "2 tiles · window 290 mm · push 240 mm". Buttons "Tile this setup" (primary) / "Update tiling" and "Remove tiling".
+- **Setup list:** tiles show a "Tile 1 of 2" chip before the setup's meta, under the name, and share a 2 px edge in `--aid` (the colour of the viewport's boundaries, the accent stays for selection), built 2026-12-01 (`SetupList.tsx`); tile copies' operation rows show a "follows tile 1" hint on hover (not built).
+- **Viewport:** the shown tile's window (the stock outside it tinted `--aid` at 18 % on the up face) and the group's ownership boundaries (dashed, `--aid`), drawn in the WCS like the toolpaths; built 2026-12-01 (`RunScene.tileWindow`, `tile-window.ts`, `viewport/TileLayer.tsx`).
 - **Run:** the setup-change prompt's first step is the push; the picture draws the zero ring on mark 1.
 
 ## Persistence
@@ -193,13 +193,13 @@ Optional fields only (pre-alpha, no `schemaVersion` bump, no migration): `SetupD
 
 ## What is left
 
-- UI: Margin, Seam, Marks and islands fields; the setup list's "Tile 1 of 2" badge and grouping edge; the viewport's window band and boundaries.
+- UI: the "follows tile 1" hint on tile copies' operation rows.
 - A simulated-union core test (both tiles' heightmaps = the untiled cut) and a repo fixture of the Mirror plan for X3 (run so far on a scratch copy, never the developer's file).
 
 ## Testing
 
 - **Core:** layout (count, step, boundaries, refusals), the follow hook (edit in tile 1 / a copy / a move / rebuild; dissolve), clipping each kind on synthetic toolpaths (lines, arcs, helices, drill moves; range edges; ramp-and-retrace inside the range; stats), the union of tile clips equals the untiled toolpath's cut area (simulated heightmap, `simulate.ts`), aids placement in waste / on an island / `markOnPart`, findings.
-- **UI:** the Tiling section (component test with axe): read-out, Tile this setup, Remove; the Run prompt's push step.
+- **UI:** the Tiling section (component test with axe): read-out, every field sent, islands only with marks, Tile this setup, Remove; the viewport band (`tile-window.test.ts`); the Run prompt's push step.
 - **Exit (headless):** the Mirror S04 plan as in [Slices](#slices) X3, from a fixture copy of its plan in the repo (no developer files touched).
 - **E2E (hidden):** `e2e/tiling.e2e.ts`: a 500 × 120 mm stock on a 320 mm travel machine (the virtual machine's soft limits leave room for tile 1's marks), a pocket across the boundary and a through outline; Tile this setup; both tiles exported (each program within the travel); tile 1 run on the virtual machine, the setup change shows the push, tile 2 zeroed on mark 1, aligned and run to Idle.
 

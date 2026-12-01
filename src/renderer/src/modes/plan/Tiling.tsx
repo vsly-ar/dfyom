@@ -5,15 +5,28 @@
 import { useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
-import { TILING, type TileAxis } from '../../../../core/plan/tiling.dto'
+import { TILING, type TileAxis, type TileDTO } from '../../../../core/plan/tiling.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { formatHeight, planMessages } from '../../messages/plan'
-import { Button, Field, Icon, InspectorGroup, QuantityInput, SegmentedControl } from '../../ui'
+import {
+  Button,
+  Checkbox,
+  Field,
+  Icon,
+  InspectorGroup,
+  QuantityInput,
+  SegmentedControl,
+} from '../../ui'
 import { defaultUnit } from '../design/model'
 import styles from './Plan.module.css'
 
 const m = planMessages.tiling
+
+type Aids = NonNullable<TileDTO['aids']>
+
+const mm = (v: number): Quantity | undefined =>
+  Quantity.parse(String(v), { kind: 'length', defaultUnit: 'mm' }).mapOr(undefined, (q) => q)
 
 export function Tiling({
   setup,
@@ -39,14 +52,31 @@ export function Tiling({
   const [axis, setAxis] = useState<TileAxis>(
     tile?.axis ?? (over?.params['axis'] === 'x' ? 'x' : 'y'),
   )
-  const [overlap, setOverlap] = useState<Quantity | undefined>(() =>
-    Quantity.parse(String(tile?.overlap ?? TILING.overlap), {
-      kind: 'length',
-      defaultUnit: 'mm',
-    }).mapOr(undefined, (q) => q),
-  )
+  const [overlap, setOverlap] = useState(() => mm(tile?.overlap ?? TILING.overlap))
+  const [margin, setMargin] = useState(() => mm(tile?.margin ?? TILING.margin))
+  const [seam, setSeam] = useState(() => mm(tile?.seam ?? TILING.seam))
+  const [aids, setAids] = useState<Aids>(tile?.aids ?? 'marks')
+  const [islands, setIslands] = useState(tile?.islands !== false)
   if (tile === undefined && over === undefined) return null
-  const tiling = { axis, ...(overlap === undefined ? {} : { overlap: overlap.source }) }
+  const tiling = {
+    axis,
+    ...(overlap === undefined ? {} : { overlap: overlap.source }),
+    ...(margin === undefined ? {} : { margin: margin.source }),
+    ...(seam === undefined ? {} : { seam: seam.source }),
+    aids,
+    islands,
+  }
+  const length = (label: string, value: Quantity | undefined, set: (q: Quantity) => void) => (
+    <QuantityInput
+      label={label}
+      stepKind="xy"
+      kind="length"
+      defaultUnit={defaultUnit('length', units)}
+      value={value}
+      readOnly={readOnly}
+      onCommit={set}
+    />
+  )
   return (
     <InspectorGroup title={m.group}>
       {tile === undefined ? (
@@ -80,15 +110,29 @@ export function Tiling({
           onValueChange={setAxis}
         />
       </Field>
-      <QuantityInput
-        label={m.overlap}
-        stepKind="xy"
-        kind="length"
-        defaultUnit={defaultUnit('length', units)}
-        value={overlap}
-        readOnly={readOnly}
-        onCommit={(q) => setOverlap(q)}
-      />
+      {length(m.overlap, overlap, setOverlap)}
+      {length(m.margin, margin, setMargin)}
+      {length(m.seam, seam, setSeam)}
+      <Field label={m.aids} kind="toggle" readOnly={readOnly}>
+        <SegmentedControl<Aids>
+          label={m.aids}
+          options={[
+            { value: 'marks', label: m.marks },
+            { value: 'holes', label: m.holes },
+          ]}
+          value={aids}
+          disabled={readOnly}
+          onValueChange={setAids}
+        />
+      </Field>
+      {aids === 'marks' ? (
+        <Checkbox
+          label={m.islands}
+          checked={islands}
+          disabled={readOnly}
+          onCheckedChange={(c) => setIslands(c === true)}
+        />
+      ) : null}
       {readOnly ? null : (
         <div className={styles['actions']}>
           <Button

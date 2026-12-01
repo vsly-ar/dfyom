@@ -276,7 +276,12 @@ export function SetupList({
             data?.alignment.find((a) => a.setupId === setup.id),
           )
           return (
-            <li key={setup.id} {...setupReorder.itemProps(si)} className={styles['setupItem']}>
+            <li
+              key={setup.id}
+              {...setupReorder.itemProps(si)}
+              className={styles['setupItem']}
+              data-tile={setup.tile === undefined ? undefined : ''}
+            >
               <RowMenu
                 enabled={canMove}
                 label={m.setup.actions(name)}
@@ -339,6 +344,11 @@ export function SetupList({
                         {several ? `${si + 1}. ${name}` : name}
                       </span>
                       <span className={styles['opMeta']}>
+                        {setup.tile === undefined ? null : (
+                          <span className={styles['tileChip']} data-tile-badge="">
+                            {m.tiling.badge(setup.tile.index + 1, setup.tile.count)}
+                          </span>
+                        )}
                         <span className={styles['opTool']} title={meta}>
                           {meta}
                         </span>

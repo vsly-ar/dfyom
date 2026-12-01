@@ -131,6 +131,13 @@ export const planMessages = {
       `The stock is ${size} along ${axis}, longer than the ${travel} travel: cut it in tiles, pushing the stock between them.`,
     axis: 'Push along',
     overlap: 'Overlap',
+    margin: 'Margin',
+    seam: 'Seam',
+    aids: 'Marks',
+    marks: 'Witness marks',
+    holes: 'Registration holes',
+    islands: 'Marks on the part where the next tile clears',
+    badge: (index: number, count: number) => `Tile ${index} of ${count}`,
     tiled: (index: number, count: number, window: string, push: string) =>
       `Tile ${index} of ${count} · window ${window} · push ${push}`,
     copy: 'Its operations follow tile 1; re-clamp after the push.',
