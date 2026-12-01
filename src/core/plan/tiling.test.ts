@@ -23,6 +23,8 @@ import {
   tileWindow,
 } from './tiling'
 import type { TileDTO } from './tiling.dto'
+import { buildMirrorLayer, MIRROR_STOCK } from './tiling-mirror.testing'
+import { addMachine } from './tiling-oracle.testing'
 
 describe('tile layout', () => {
   it('500 mm on a 300 mm travel: window 290, step 240, 2 tiles', () => {
@@ -439,5 +441,67 @@ describe('tiling findings', () => {
     expect(at(50, 30)).toBe(true)
     expect(at(30.2, 30)).toBe(false)
     expect(at(50, 10)).toBe(false)
+  })
+})
+
+describe('tile marks within the reach across the axis (DF197)', () => {
+  const region2d = nodeRegion2d()
+
+  /**
+   * The Mirror-shaped tray (310 × 219 oval in a 400 × 288 board) turned 90° and tiled along Y on
+   * 270 mm of X travel: the cut extent across is X 29.5–258.5 (the tray's 219 mm and 5 mm), so
+   * from tile 1's zero (X 0) the machine reaches X −11.5–270; the back mark's old spot (X 280)
+   * is past it.
+   */
+  async function narrowX(x: string): Promise<{
+    s: PlanSetup
+    planId: string
+    marks: () => PlanDTO['setups'][number]['operations']
+  }> {
+    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    await buildMirrorLayer(s)
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: await addMachine(s, { x, y: '200' }) })
+    for (const setup of s.plan(planId).setups)
+      await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
+    const first = s.plan(planId).setups[0]!.id
+    await s.run('plan.setup.update', { planId, setupId: first, tiling: {} })
+    const marks = () =>
+      s.plan(planId).setups[0]!.operations.filter((o) => o.aid?.name.startsWith('Tile mark'))
+    return { s, planId, marks }
+  }
+
+  const reachFindings = (s: PlanSetup, planId: string) =>
+    warnings(s, planId).filter((w) => w.rule === 'markOutsideReach')
+
+  it('places the far mark inside the reach, not 8 mm from the stock edge', async () => {
+    const wide = await narrowX('300')
+    expect(wide.marks().map((o) => (o.aid as { at: number[] }).at[0])).toEqual([8, 280])
+    const { s, planId, marks } = await narrowX('270')
+    // the far mark: its centre and 3.5 mm around it within X 270, in the waste beside the tray
+    expect(marks().map((o) => (o.aid as { at: number[] }).at[0])).toEqual([8, 266])
+    expect(reachFindings(s, planId)).toEqual([])
+  })
+
+  it('a mark moved past the reach: markOutsideReach on the mark', async () => {
+    const { s, planId, marks } = await narrowX('270')
+    const far = marks()[1]!
+    const y = (far.aid as { at: number[] }).at[1]!
+    await s.run('plan.aid.set', {
+      planId,
+      planOperationId: far.id,
+      aid: { at: ['280', String(y)] },
+    })
+    const found = reachFindings(s, planId)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      code: 'plan.tiling',
+      severity: 'warning',
+      planOperationId: far.id,
+    })
+    // (the plan's findings name the aid with its id)
+    expect(found[0]!.message).toMatch(
+      /^Tile mark 2 .*at X 280 lies outside the X reach of Bottom \(X -11\.5–270 mm on 270 mm of travel, with 3\.5 mm around it\): move it nearer the part$/,
+    )
   })
 })
