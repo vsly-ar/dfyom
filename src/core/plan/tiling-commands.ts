@@ -101,7 +101,7 @@ export function applyTiling(
       overlap: overlap.unwrap(),
       margin: margin.unwrap(),
       seam: seam.unwrap(),
-      ...(aids === undefined ? {} : { aids }),
+      ...(aids === undefined || aids === 'marks' ? {} : { aids }),
       ...(islands === undefined ? {} : { islands }),
     },
     { setup: () => c.ids.next('setup'), op: () => c.ids.next('planOp') },

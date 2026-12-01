@@ -6,10 +6,25 @@
  *
  * Pure: plain DTOs and numbers (mm), setup frame unless said otherwise. Headless.
  */
+import { chainLength, chainPointAt, chainSampler } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
+import { localStock } from '../geometry/face'
+import { profileChain } from '../geometry/outline'
+import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Vec2 } from '../geometry/model'
 import type { TileClip } from '../toolpath/tile-clip'
-import { aidFootprint, isAid, partOutline, setupXY, stockSizeOf, touchesPart } from './aids'
+import {
+  aidFootprint,
+  clearedAt,
+  faceToSetup,
+  isAid,
+  markDepth,
+  partGeometry,
+  partOutline,
+  setupXY,
+  stockSizeOf,
+  touchesPart,
+} from './aids'
 import { AID, type AidDTO, type AlignmentPointDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
@@ -20,6 +35,12 @@ const EPS = 1e-9
 const axisIndex = (axis: TileAxis): 0 | 1 => (axis === 'x' ? 0 : 1)
 const fmt = (mm: number): string => String(Math.round(mm * 100) / 100 || 0)
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+/**
+ * The depth a tile mark may need cleared to vanish (mm): the Ø 1 mm mark of a 60° V-bit, the
+ * deepest common one (docs/modes/tiling.md#islands-for-marks-tg-246).
+ */
+export const TILE_MARK_DEPTH = markDepth(AID.markDiameter, 60)
 
 // ── layout ──────────────────────────────────────────────────────────────────────────────────
 
@@ -253,15 +274,21 @@ function overlapSpots(
   const outline = partOutline(plan, setup, port)
   const r = (t.aids === 'holes' ? AID.holeDiameter : AID.markDiameter) / 2 + 3
   const spotAt = (c: number): [number, number] => (i === 0 ? [along, c] : [c, along])
-  const clear = (c: number) => {
+  const inWaste = (c: number) => {
     const p = spotAt(c)
     return !touchesPart({ a: p, b: p, r }, outline, size)
   }
+  // islands (TG #246): on the part where the next tile clears at least the mark's depth
+  const islands = t.aids !== 'holes' && t.islands !== false
+  const island = (c: number) =>
+    islands && clearedAt(plan, setup, spotAt(c), AID.markDiameter / 2, TILE_MARK_DEPTH, port)
   // 8 mm in, else nearer the edge (down to 4 mm), else further in up to the middle
   const tries = [8, 7, 6, 5, 4]
   for (let d = 9; d <= across / 2; d += 1) tries.push(d)
   const find = (edge: number, dir: 1 | -1): number => {
-    for (const d of tries) if (clear(edge + dir * d)) return edge + dir * d
+    for (const ok of [inWaste, island])
+      for (const d of tries) if (ok(edge + dir * d)) return edge + dir * d
+    // neither: 8 mm in, `markOnPart` says so
     return edge + dir * 8
   }
   return [spotAt(find(0, 1)), spotAt(find(across, -1))]
@@ -401,11 +428,36 @@ function aidAt(aid: AidDTO): Vec2 {
   return [(f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2]
 }
 
+/** What the findings need beside the plan: the 2D port and each operation's tool radius. */
+export interface TilingFindingsContext {
+  readonly port?: Region2dPort | undefined
+  /** Tool radius of a plan operation (mm); absent = 0. */
+  readonly toolRadius?: (planOperationId: string) => number | undefined
+}
+
+const warn = (
+  rule: string,
+  message: string,
+  params: PlanWarning['params'],
+  severity: PlanWarning['severity'] = 'warning',
+  planOperationId?: string,
+): PlanWarning => ({
+  code: 'plan.tiling',
+  severity,
+  message,
+  rule,
+  params,
+  ...(planOperationId === undefined ? {} : { planOperationId }),
+})
+
 /**
- * The `plan.tiling` findings (docs/modes/tiling.md#findings): `pointOutsideWindow` (an aid point
- * outside the reach of the tile aligning on it), `tabOnBoundary` is left to the toolpaths.
+ * The `plan.tiling` findings (docs/modes/tiling.md#findings): per tile `pointOutsideWindow` (an
+ * aid point outside the reach of the tile aligning on it) and `markOnPart` (a tile aid on the part
+ * that the next tile does not clear); per group, on tile 1, `unreached` (stock beyond the tiles'
+ * reach: info; the part: warning), `travelChanged` (the travel is now shorter than the tiles'
+ * reach) and, with the port, `tabOnBoundary` (a tab within lead plus tool radius of a boundary).
  */
-export function tilingFindings(plan: LoadedPlan): PlanWarning[] {
+export function tilingFindings(plan: LoadedPlan, c: TilingFindingsContext = {}): PlanWarning[] {
   const out: PlanWarning[] = []
   const aids = new Map<string, AidDTO>()
   for (const s of plan.setups)
@@ -419,18 +471,195 @@ export function tilingFindings(plan: LoadedPlan): PlanWarning[] {
       if (!('aid' in point.source)) continue
       const aid = aids.get(point.source.aid)
       if (aid === undefined) continue
-      const c = aidAt(aid)[i]
-      if (c >= w0 - t.margin - EPS && c <= w1 + t.margin + EPS) continue
-      out.push({
-        code: 'plan.tiling',
-        severity: 'warning',
-        message: `${aid.name} lies outside the window of ${s.name} (${t.axis.toUpperCase()} ${fmt(w0)}–${fmt(w1)} mm): reference it from the tile that reaches it, or move it`,
-        rule: 'pointOutsideWindow',
-        params: { setupId: s.id, alignmentPointId: point.id },
-      })
+      const at = aidAt(aid)[i]
+      if (at >= w0 - t.margin - EPS && at <= w1 + t.margin + EPS) continue
+      out.push(
+        warn(
+          'pointOutsideWindow',
+          `${aid.name} lies outside the window of ${s.name} (${t.axis.toUpperCase()} ${fmt(w0)}–${fmt(w1)} mm): reference it from the tile that reaches it, or move it`,
+          { setupId: s.id, alignmentPointId: point.id },
+        ),
+      )
+    }
+    out.push(...markFindings(plan, s, t, c.port))
+    if (t.index === 0) out.push(...groupFindings(plan, s, t, c))
+  }
+  return out
+}
+
+/** Whether a tile aid sits on an island: on the part where the next tile clears it (TG #246). */
+export function onIsland(plan: LoadedPlan, s: SetupDTO, aid: AidDTO, port?: Region2dPort): boolean {
+  return (
+    aid.kind === 'witnessMark' &&
+    s.tile?.islands !== false &&
+    clearedAt(plan, s, aidAt(aid), aidFootprint(aid).r, TILE_MARK_DEPTH, port)
+  )
+}
+
+/** `markOnPart` (docs/modes/tiling.md#islands-for-marks-tg-246). */
+function markFindings(
+  plan: LoadedPlan,
+  s: SetupDTO,
+  t: TileDTO,
+  port?: Region2dPort,
+): PlanWarning[] {
+  const out: PlanWarning[] = []
+  const size = setupXY(s, stockSizeOf(plan))
+  const outline = partOutline(plan, s, port)
+  for (const op of s.operations) {
+    const aid = op.aid
+    if (!isTileAid(op) || aid === undefined) continue
+    if (!touchesPart(aidFootprint(aid), outline, size) || onIsland(plan, s, aid, port)) continue
+    const next = plan.setups.find((x) => x.tile?.group === t.group && x.tile.index === t.index + 1)
+    out.push(
+      warn(
+        'markOnPart',
+        `${aid.name} sits on the part where ${next?.name ?? 'the next tile'} does not cut it away: it stays visible; move it into the waste${t.islands === false ? ' or turn on islands' : ''}`,
+        { setupId: s.id },
+        'warning',
+        op.id,
+      ),
+    )
+  }
+  return out
+}
+
+/** The group's findings, on tile 1: `unreached`, `travelChanged`, `tabOnBoundary`. */
+function groupFindings(
+  plan: LoadedPlan,
+  leader: SetupDTO,
+  t: TileDTO,
+  c: TilingFindingsContext,
+): PlanWarning[] {
+  const out: PlanWarning[] = []
+  const A = t.axis.toUpperCase()
+  const [r0, r1] = tileReachRange(t)
+  const size = setupXY(leader, stockSizeOf(plan))[axisIndex(t.axis)]
+  const extent = cutExtent(plan, leader, t.axis, c.port)
+  const params = { setupId: leader.id, from: r0, to: r1 }
+  if (extent[0] < r0 - 1e-6 || extent[1] > r1 + 1e-6)
+    out.push(
+      warn(
+        'unreached',
+        `the part of ${leader.name} reaches past its tiles (${A} ${fmt(r0)} to ${fmt(r1)} mm): update the tiling`,
+        params,
+      ),
+    )
+  else if (r0 > EPS || r1 < size - EPS) {
+    const sides = [r0 > EPS ? `below ${fmt(r0)}` : '', r1 < size - EPS ? `beyond ${fmt(r1)}` : '']
+    out.push(
+      warn(
+        'unreached',
+        `${leader.name}: nothing is cut along ${A} ${sides.filter((x) => x !== '').join(' or ')} mm: waste beyond the tiles' reach`,
+        params,
+        'info',
+      ),
+    )
+  }
+  plan.machine.map((m) => {
+    const travel = m.travel[t.axis].canonical
+    if (travel < tileReach(t) - 1e-6)
+      out.push(
+        warn(
+          'travelChanged',
+          `${leader.name} was tiled for ${fmt(tileReach(t))} mm of ${A} travel; the machine has ${fmt(travel)} mm: update the tiling`,
+          { setupId: leader.id, travel, reach: tileReach(t) },
+        ),
+      )
+  })
+  if (c.port !== undefined) out.push(...tabFindings(plan, leader, t, c))
+  return out
+}
+
+/** `tabOnBoundary` (TL-O, docs/modes/tiling.md#profiles-holes-and-tabs). */
+function tabFindings(
+  plan: LoadedPlan,
+  leader: SetupDTO,
+  t: TileDTO,
+  c: TilingFindingsContext,
+): PlanWarning[] {
+  const input = partGeometry(plan, c.port)
+  if (input === undefined) return []
+  const i = axisIndex(t.axis)
+  const lead = TILING.leadShare * t.overlap
+  const byId = new Map(input.operations.map((g) => [g.id, g]))
+  const names = new Map(plan.dto.design.part.operations.map((o) => [o.id, o.name]))
+  const out: PlanWarning[] = []
+  for (const op of leader.operations) {
+    if (isAid(op)) continue
+    const R = c.toolRadius?.(op.id) ?? 0
+    for (const id of op.designOperationIds) {
+      const g = byId.get(id)
+      if (g?.kind !== 'profile' || g.roughing === true) continue
+      const map = faceToSetup(plan, leader, g.direction)
+      const { chain, closed } = profileChain(g)
+      if (map === undefined || !closed) continue
+      const face = localStock(g.direction ?? '+z', input.stock)
+      for (const centre of resolveProfileTabs(g, face).centres) {
+        const p = chainPointAt(chain, centre, true)
+        if (p.isErr()) continue
+        const along = map(p.unwrap().point)[i]
+        for (let k = 0; k + 1 < t.count; k++) {
+          const gap = Math.abs(along - tileBoundary(t, k)) - g.tabs.width / 2
+          if (gap >= lead + R - 1e-9) continue
+          out.push(
+            warn(
+              'tabOnBoundary',
+              `${names.get(id) ?? id} has a tab ${fmt(Math.max(0, gap))} mm from the boundary of tile ${k + 1} and tile ${k + 2}: move the tab or change the overlap`,
+              { setupId: leader.id, planOperationId: op.id, boundary: k },
+              'warning',
+              op.id,
+            ),
+          )
+        }
+      }
     }
   }
   return out
+}
+
+/**
+ * Whether a through profile is freed in this tile (TG #546): a tile cuts only the part of the
+ * outline it owns, so the loop closes in the last tile that owns part of it. False for a tile
+ * that owns none of it (its copy is clipped empty) or one a later tile still cuts; true for the
+ * tile that completes it, and for any setup that is not a tile or whose geometry is unknown.
+ * Doc: docs/modes/tiling.md#findings
+ */
+export function freesProfileInTile(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  designOperationId: string,
+  port?: Region2dPort,
+): boolean {
+  const t = setup.tile
+  if (t === undefined) return true
+  const g = partGeometry(plan, port)?.operations.find((o) => o.id === designOperationId)
+  if (g?.kind !== 'profile') return true
+  const map = faceToSetup(plan, setup, g.direction)
+  if (map === undefined) return true
+  const { chain, closed } = profileChain(g)
+  const at = chainSampler(chain, closed)
+  const length = chainLength(chain)
+  const n = Math.max(8, Math.ceil(length))
+  const i = axisIndex(t.axis)
+  let lo = Infinity
+  let hi = -Infinity
+  for (let k = 0; k <= n; k++) {
+    const p = at((k * length) / n)
+    if (p.isErr()) continue
+    const v = map(p.unwrap().point)[i]
+    lo = Math.min(lo, v)
+    hi = Math.max(hi, v)
+  }
+  if (lo > hi) return true
+  const from = t.index === 0 ? -Infinity : tileBoundary(t, t.index - 1)
+  const to = t.index === t.count - 1 ? Infinity : tileBoundary(t, t.index)
+  return hi > from && hi <= to
+}
+
+/** The tiles' reach on the axis (setup frame): tile 1's window start to the last's end, ± margin. */
+export function tileReachRange(t: TileDTO): [number, number] {
+  return [t.start - t.margin, t.start + (t.count - 1) * tileStep(t) + t.window + t.margin]
 }
 
 /** The stock size a tiled setup needs on its axis: the window and its margins. */

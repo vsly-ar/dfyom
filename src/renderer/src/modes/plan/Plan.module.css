@@ -654,6 +654,21 @@
   display: grid;
 }
 
+/* tiling (DF184): the tiles of one stock share an edge in the aid colour, as the viewport's
+   boundaries (tiling.md § UI); the badge "Tile 1 of 2" sits before the setup's meta */
+.setupItem[data-tile] {
+  box-shadow: inset 2px 0 0 var(--aid);
+}
+
+.tileChip {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--aid);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .setupSelect {
   /* outdented against its operations (their icons sit 8 px further in): nesting at full width */
   grid-template-columns: var(--icon-lg) minmax(0, 1fr);

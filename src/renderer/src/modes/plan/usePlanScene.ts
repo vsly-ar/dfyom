@@ -97,6 +97,7 @@ import { shownZRefRun, snapSpot } from './z-spot'
 import { aidAnchor, movedAidArgs, snapAid } from './aid-drag'
 import { usePlanSelection } from './usePlan'
 import { useInProcessStock } from './useInProcessStock'
+import { tileWindowOverlay } from './tile-window'
 
 type P = readonly [number, number]
 
@@ -457,6 +458,9 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const toolpaths = linked.filter(shown)
     const shownOutdated = outdated.filter(shown)
     const stock = planStockSize(doc, plan)
+    // DF184: the shown tile's window band and its group's boundaries
+    const tileWindow =
+      stock === undefined ? undefined : tileWindowOverlay(setup, stock, setupZeroOf(setup, info))
     // workholding.md#ui-summary: the setup's items, the open item's keep-out, collision hits;
     // a dragged clamp drawn where it is held (X2-6)
     const overlay =
@@ -527,6 +531,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(alignment.length === 0 ? {} : { alignment }),
       ...(targets.length === 0 ? {} : { alignmentTargets: targets }),
       ...(flipAxes.length === 0 ? {} : { flipAxes }),
+      ...(tileWindow === undefined ? {} : { tileWindow }),
       ...(aids === undefined ? {} : { aids }),
       ...(workholding === undefined ? {} : { workholding }),
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),

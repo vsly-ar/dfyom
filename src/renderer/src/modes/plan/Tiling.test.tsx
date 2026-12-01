@@ -1,5 +1,6 @@
 // The setup inspector's Tiling section (DF184): hidden while the stock fits, "Tile this setup"
-// with the axis and overlap, the read-out and "Remove tiling" on a tile, read-only, axe.
+// with the axis, overlap, margin, seam, marks and islands, the read-out and "Remove tiling" on a
+// tile, read-only, axe.
 // Doc: docs/modes/tiling.md#ui
 import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -46,7 +47,43 @@ describe('Tiling', () => {
     )
     expect(screen.getByText(/longer than the 200 mm travel/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Tile this setup' }))
-    expect(onUpdate).toHaveBeenCalledWith({ tiling: { axis: 'y', overlap: '50' } })
+    expect(onUpdate).toHaveBeenCalledWith({
+      tiling: { axis: 'y', overlap: '50', margin: '5', seam: '0.5', aids: 'marks', islands: true },
+    })
+    await expectNoAxeViolations()
+  })
+
+  it('sends margin, seam, registration holes; islands only with marks', async () => {
+    const onUpdate = vi.fn()
+    const { user } = renderUi(
+      <Tiling
+        setup={setup()}
+        units="mm"
+        readOnly={false}
+        warnings={[travel]}
+        onUpdate={onUpdate}
+      />,
+    )
+    const islands = () =>
+      screen.queryByRole('checkbox', { name: 'Marks on the part where the next tile clears' })
+    await user.click(islands()!)
+    expect(islands()!.getAttribute('aria-checked')).toBe('false')
+    const margin = screen.getByLabelText('Margin')
+    await user.clear(margin)
+    await user.type(margin, '8{Enter}')
+    const seam = screen.getByLabelText('Seam')
+    await user.clear(seam)
+    await user.type(seam, '1{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Tile this setup' }))
+    expect(onUpdate).toHaveBeenLastCalledWith({
+      tiling: { axis: 'y', overlap: '50', margin: '8', seam: '1', aids: 'marks', islands: false },
+    })
+    await user.click(screen.getByRole('radio', { name: 'Registration holes' }))
+    expect(islands()).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Tile this setup' }))
+    expect(onUpdate).toHaveBeenLastCalledWith({
+      tiling: { axis: 'y', overlap: '50', margin: '8', seam: '1', aids: 'holes', islands: false },
+    })
     await expectNoAxeViolations()
   })
 

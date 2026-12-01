@@ -639,6 +639,43 @@ describe('plan.get', () => {
     expect(run('inch')).toMatchObject({ zero: [-1, 2] })
   })
 
+  // DF184, TG #546: docs/modes/tiling.md#agent-api
+  it('gives a tile setup its tile (index, count, axis, step, window, overlap) and copies tileOf', () => {
+    const tile = {
+      group: 'g1',
+      index: 1,
+      count: 2,
+      axis: 'y',
+      window: 190,
+      start: 40,
+      overlap: 50.8,
+      margin: 5,
+      seam: 0.3,
+    }
+    const op = { id: 'op2', designOperationIds: ['pocket1'], tool: 'snap-tool', overrides: {} }
+    const tiled = {
+      ...plan,
+      setups: [{ ...plan.setups[0]!, tile, operations: [{ ...op, strategy: {}, tileOf: 'op1' }] }],
+    }
+    const run = (unitSystem: 'mm' | 'inch') => {
+      const shaper = new ResultShaper({ ...fakeSession(peeks), unitSystem: () => unitSystem })
+      const r = shaper.shape(call('plan.get', { plan: tiled }), { planId: 'plan-1' }, SUMMARY)
+      return (valueOf(r) as { plan: { setups: Record<string, unknown>[] } }).plan.setups[0]!
+    }
+    const s = run('mm')
+    expect(s['tile']).toEqual({
+      index: 1,
+      count: 2,
+      axis: 'y',
+      step: 139.2,
+      window: [179.2, 369.2],
+      overlap: 50.8,
+    })
+    expect((s['operations'] as Record<string, unknown>[])[0]).toMatchObject({ tileOf: 'op1' })
+    expect(run('inch')['tile']).toMatchObject({ overlap: 2 })
+    expect(run('mm')).not.toHaveProperty('tile.group')
+  })
+
   // DF64 L3: docs/modes/safe-links.md#where-it-runs
   it('times setups and tool runs with the links and keeps the lowered moves out', () => {
     const tool = (id: string, d: string) => ({

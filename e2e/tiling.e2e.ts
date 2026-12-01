@@ -142,9 +142,17 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   const overlap = tiling.getByLabel('Overlap', { exact: true })
   await overlap.fill('50')
   await overlap.press('Enter')
+  await expect(tiling.getByLabel('Margin', { exact: true })).toHaveValue(/^5/)
+  await expect(tiling.getByLabel('Seam', { exact: true })).toHaveValue(/^0\.5/)
+  await expect(
+    tiling.getByRole('checkbox', { name: 'Marks on the part where the next tile clears' }),
+  ).toBeChecked()
   await tiling.getByRole('button', { name: 'Tile this setup' }).click()
   await expect(setups.getByRole('button', { name: /^2\. Top, tile 2/ })).toBeVisible()
   await expect(tiling.getByText(/Tile 1 of 2 · window 310 mm · push 260 mm/)).toBeVisible()
+  // the setup list's badges
+  await expect(setups.getByText('Tile 1 of 2', { exact: true })).toBeVisible()
+  await expect(setups.getByText('Tile 2 of 2', { exact: true })).toBeVisible()
 
   // the V-bit (the tile marks' tool) has no presets: cutting values through the bridge
   const { plan } = await bridgeCall<PlanView>(page, 'plan.get', { planId })

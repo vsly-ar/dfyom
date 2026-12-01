@@ -18,9 +18,9 @@ import {
   type Vec2,
   type Vec3,
 } from '../geometry/model'
-import { shapeOutline } from '../geometry/outline'
+import { pocketRegion, shapeOutline } from '../geometry/outline'
 import { flattenLoop } from '../geometry/prism'
-import { regionLoops } from '../geometry/2d/model'
+import { regionLoops, type Loop, type Region } from '../geometry/2d/model'
 import type { Tool } from '../library/tool'
 import { setupFrame } from '../toolpath/wcs'
 import { AID, type AidDTO } from './alignment.dto'
@@ -464,6 +464,78 @@ export function partOutline(
       }
   }
   return out.length === 0 ? undefined : out
+}
+
+/** The part's operations (memoized geometry input); `undefined` when it does not map. */
+export const partGeometry = (
+  plan: LoadedPlan,
+  port?: Region2dPort,
+): PartGeometryInput | undefined => geometry(plan, port)
+
+/**
+ * A face-frame point of an operation on the setup's own face in the setup frame; `undefined` when
+ * the operation is on another face (tiling: tab positions, docs/modes/tiling.md#profiles-holes-and-tabs).
+ */
+export function faceToSetup(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  direction: string | undefined,
+): ((p: Vec2) => Vec2) | undefined {
+  if ((direction ?? '+z') !== setupDirection(setup)) return undefined
+  const stock = stockSizeOf(plan)
+  const frame = cornerFrame(setup, stock)
+  const face = faceFrame(setupDirection(setup), stock)
+  return (p) => {
+    const s = unapplyPlacement(frame, applyPlacement(face, [p[0], p[1], 0]))
+    return [s[0], s[1]]
+  }
+}
+
+/** Whether a disc (face frame) lies in a region: inside an outer loop, off its holes, `r` clear. */
+function discInRegion(p: Vec2, r: number, region: Region): boolean {
+  const ring = (loop: Loop) => flattenLoop(loop, 'grow').points as readonly Vec2[]
+  const clear = (poly: readonly Vec2[]) =>
+    poly.every((a, i) => segmentDistance(p, a, poly[(i + 1) % poly.length]!) >= r - 1e-9)
+  return region.pieces.some((piece) => {
+    const outer = ring(piece.outer)
+    if (!inPolygon(p, outer) || !clear(outer)) return false
+    return piece.holes.every((h) => {
+      const hole = ring(h)
+      return !inPolygon(p, hole) && clear(hole)
+    })
+  })
+}
+
+/**
+ * Whether a cut on the setup's own face clears at least `depth` below the up face over a disc at
+ * `p` (setup frame) of radius `r`: a whole-face facing, a region facing, or a pocket off its
+ * islands. Where a tile's overlap marks may sit on the part (TG #246,
+ * docs/modes/tiling.md#islands-for-marks-tg-246).
+ */
+export function clearedAt(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  p: Vec2,
+  r: number,
+  depth: number,
+  port?: Region2dPort,
+): boolean {
+  const input = geometry(plan, port)
+  if (input === undefined) return false
+  const dir = setupDirection(setup)
+  const f = setupToFace(setup, stockSizeOf(plan), p)
+  for (const g of input.operations) {
+    if ((g.direction ?? '+z') !== dir) continue
+    if (g.kind === 'facing' && g.depth >= depth - 1e-9) {
+      if (g.region === undefined) return true
+      const o = shapeOutline(g.region)
+      if (o.kind === 'region' && discInRegion(f, r, o.region)) return true
+    }
+    if (g.kind === 'pocket' && g.roughing !== true && g.depth - g.onZ >= depth - 1e-9) {
+      if (discInRegion(f, r, pocketRegion(g).region)) return true
+    }
+  }
+  return false
 }
 
 function inPolygon(p: Vec2, poly: readonly Vec2[]): boolean {
