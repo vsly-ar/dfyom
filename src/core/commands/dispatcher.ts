@@ -677,13 +677,13 @@ class ProjectDispatcher implements Dispatcher {
     // DF153: an auto-Apply joins the undo entry of the command it follows, so one undo takes
     // back the edit and its Apply (docs/architecture/apply.md#agents-mcp-and-cli)
     const top = this.undo.peekUndo()
-    const joins =
+    const follows =
       mode.kind === 'auto' &&
-      changed &&
       top !== undefined &&
       top.revisionAfter === revisionBefore &&
       top.source.kind === source.kind &&
       top.source.id === source.id
+    const joins = follows && changed
     if (changed) this.commit(ran.next, frozenSource, ran.patches, { derived: true })
     const runs = starts.map(({ start, def }) => {
       const superseded = this.applyRuns.get(start.key)
@@ -724,7 +724,8 @@ class ProjectDispatcher implements Dispatcher {
       if (joins) this.undo.mergeTop(entry, size)
       else this.undo.push(entry, size)
     }
-    this.undo.markApplied(this.current)
+    // an automatic Apply right after its command lets a script's next step merge over it
+    this.undo.markApplied(this.current, follows)
     this.openMarks = []
     this.lastApplyInfo = {
       entrySeq: outcome.entrySeq,
@@ -827,13 +828,15 @@ class ProjectDispatcher implements Dispatcher {
   /**
    * The top undo entry is this gesture's, by this source, with nothing committed since and no
    * Apply in between (an Apply without changes marks the top entry). The command may differ: a
-   * compound gesture ("New shape…": add the shape, then place it) is one undo step too.
+   * compound gesture ("New shape…": add the shape, then place it) is one undo step too. An
+   * automatic Apply that followed the entry's own step does not end it: a code-mode script's
+   * steps are auto-applied (commands.md#script-undo-groups-code-mode); UI gestures never are.
    */
   private continuesGesture(gesture: string, source: Source): boolean {
     const top = this.undo.peekUndo()
     return (
       top !== undefined &&
-      !this.undo.topApplied() &&
+      (!this.undo.topApplied() || this.undo.topAutoApplied()) &&
       top.gesture === gesture &&
       sourceKey(top.source) === sourceKey(source) &&
       top.revisionAfter === this.rev

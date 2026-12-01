@@ -1,6 +1,7 @@
 // "Agent connected" indicator in the status bar: visible while at least one agent session is
-// attached, naming the sessions (client name and source id, bound project) and linking to the
-// "Allow local agents to connect" setting. Doc: docs/architecture/llm-api.md#local-http
+// attached, naming the sessions (client name and source id, bound project, a running script with
+// Stop) and linking to the "Allow local agents to connect" setting.
+// Doc: docs/architecture/llm-api.md#local-http, #progress-cancellation-the-gui
 import type { AgentSessionInfo } from '../../../shared/preload-api'
 import { shellMessages } from '../messages/shell'
 import { Icon, Button, Popover } from '../ui'
@@ -11,11 +12,14 @@ const m = shellMessages.agents
 export interface AgentIndicatorProps {
   sessions: readonly AgentSessionInfo[]
   onOpenSettings: () => void
+  /** Stops a session's running script (code mode). */
+  onStopScript: (source: string) => void
 }
 
 export function AgentIndicator({
   sessions,
   onOpenSettings,
+  onStopScript,
 }: AgentIndicatorProps): React.JSX.Element | null {
   if (sessions.length === 0) return null
   return (
@@ -33,6 +37,18 @@ export function AgentIndicator({
                 <span className={styles['muted']}>
                   {s.key === undefined ? m.noProject : m.boundTo(s.key)}
                 </span>
+                {s.script === undefined ? null : (
+                  <span className={styles['agentScript']}>
+                    <span>{m.script(s.script.calls)}</span>
+                    <Button
+                      size="sm"
+                      aria-label={m.stopScriptLabel(s.client ?? m.unknownClient)}
+                      onClick={() => onStopScript(s.source)}
+                    >
+                      {m.stopScript}
+                    </Button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>

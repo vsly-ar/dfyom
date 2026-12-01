@@ -36,6 +36,7 @@ import { createExportFiles } from '../persistence/export-file'
 import { createGcodeFiles } from '../persistence/gcode-file'
 import { createSourceFiles } from '../persistence/source-files'
 import { loadHostRegion2d } from '../region2d/node'
+import { createScriptSandbox } from '../script/node'
 import { createNodeWorkerPool } from '../workers/node'
 
 export const APP_VERSION: string = version
@@ -48,6 +49,8 @@ export interface WorkerEntries {
   readonly worker: string
   readonly machine: string
   readonly region2dWasm: string
+  /** The code-mode script sandbox worker (llm-api.md#scripts). */
+  readonly script: string
 }
 
 export interface HeadlessOptions {
@@ -147,6 +150,7 @@ export async function startHeadless(o: HeadlessOptions): AsyncAppResult<Headless
     gcodeFiles: createGcodeFiles(),
     sourceFiles: createSourceFiles(),
     region2d: region2d.unwrap().port,
+    sandbox: createScriptSandbox({ entryPath: o.entries.script }),
   })
   if (host.isErr()) {
     workers.terminate()

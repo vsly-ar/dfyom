@@ -258,6 +258,27 @@ export const ERROR_CODES = {
     userMessage: 'Choose a machine for this plan before exporting gCode.',
     retryable: false,
   },
+  // Code mode (DF186): docs/architecture/llm-api.md#script-results-and-errors
+  'script.syntax': {
+    severity: 'info',
+    userMessage: 'The script does not parse.',
+    retryable: false,
+  },
+  'script.runtime': {
+    severity: 'info',
+    userMessage: 'The script threw an error.',
+    retryable: false,
+  },
+  'script.limit': {
+    severity: 'warn',
+    userMessage: 'The script went over a sandbox limit and was stopped.',
+    retryable: false,
+  },
+  'script.busy': {
+    severity: 'info',
+    userMessage: 'Too many scripts are running; wait for one to finish.',
+    retryable: true,
+  },
   'internal.unexpected': {
     severity: 'error',
     userMessage: 'Something went wrong. This is a bug.',

@@ -33,7 +33,8 @@ export const VENDORED = [
  * Libraries compiled into an npm package's binary whose own licence files do not cover them:
  * manifold-3d's manifold.wasm builds in Clipper2 (its CrossSection API) and the Emscripten runtime;
  * occt-import-js.wasm builds in OCCT (its text read from `file`, relative to the repo root) and the
- * Emscripten runtime. Re-check when either package changes version.
+ * Emscripten runtime; the QuickJS variant's emscripten-module.wasm builds in the Emscripten runtime
+ * (QuickJS's own text is in the package's LICENSE). Re-check when any of them changes version.
  */
 export const EMBEDDED = [
   {
@@ -72,7 +73,7 @@ DEALINGS IN THE SOFTWARE.`,
     file: 'node_modules/occt-import-js/dist/license.occt.txt',
   },
   {
-    name: 'Emscripten runtime (in manifold-3d and occt-import-js)',
+    name: 'Emscripten runtime (in manifold-3d, occt-import-js and the QuickJS variant)',
     licence: 'MIT',
     source: 'https://github.com/emscripten-core/emscripten',
     // libc++/libc++abi (Apache-2.0 WITH LLVM-exception) are linked in too; the exception waives

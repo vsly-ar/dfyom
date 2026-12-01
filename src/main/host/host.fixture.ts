@@ -13,6 +13,7 @@ import { noopLogger } from '../../shared/logging'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { testFs } from '../persistence/fs.testing'
+import { createScriptSandbox } from '../script/node'
 import { createProjectStorage } from '../persistence/storage'
 import { createGcodeFiles } from '../persistence/gcode-file'
 import { createSourceFiles } from '../persistence/source-files'
@@ -25,6 +26,8 @@ export function tempDir(prefix = 'dfyom-host-'): { dir: string; cleanup(): void 
 }
 
 let instances = 0
+
+const scriptEntry = process.env['DFYOM_TEST_SCRIPT_ENTRY']
 
 export async function testHost(
   appData: string,
@@ -51,6 +54,10 @@ export async function testHost(
       gcodeFiles: createGcodeFiles(),
       sourceFiles: createSourceFiles(),
       ...(o.machine === undefined ? {} : { machine: o.machine }),
+      // code mode's sandbox (bundled by the Vitest global setup)
+      ...(scriptEntry === undefined
+        ? {}
+        : { sandbox: createScriptSandbox({ entryPath: scriptEntry }) }),
     }),
   )
 }

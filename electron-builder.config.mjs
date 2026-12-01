@@ -17,6 +17,9 @@ export const MAIN_EXTERNALS = [
   'manifold-3d',
   // STEP import, loaded only in the short-lived import worker (ADR 0022)
   'occt-import-js',
+  // code mode's script sandbox (QuickJS-wasm), loaded only in its worker; ADR 0023
+  '@jitl/quickjs-wasmfile-release-sync',
+  'quickjs-emscripten-core',
   'oxide.ts',
   'pino',
   'pino-roll',

@@ -1,6 +1,6 @@
 # LLM / agent API
 
-Status: implemented ([below](#implementation-task-310)); the [code mode amendment](#amendment-code-mode-df186) (DF186, [ADR 0023](../decisions/0023-code-execution-agent-surface.md)) is accepted (developer 2026-12-01, TG #559); the [hardening amendment](#amendment-hardening-a1-a2-a5-a7-agent-friction) (A1, A2, A5, A7) is accepted (user 2026-11-25, TG #331 "go", Q123) · Task: 1.6 of the [v0.1 plan](../plans/v0.1.md#1-docs-and-decisions-accepted-before-implementation) (implementation: 3.10, end-to-end: 3.11) · Principle: [principles.md §1](../principles.md#1-llm-first) · Decision: [ADR 0011](../decisions/0011-mcp-and-cli-agent-api.md) · Commands: [commands.md](commands.md)
+Status: implemented ([below](#implementation-task-310)); the [code mode amendment](#amendment-code-mode-df186) (DF186, [ADR 0023](../decisions/0023-code-execution-agent-surface.md)) is accepted (developer 2026-12-01, TG #559) and implemented through slice C3 (the tools callable, not listed until C4); the [hardening amendment](#amendment-hardening-a1-a2-a5-a7-agent-friction) (A1, A2, A5, A7) is accepted (user 2026-11-25, TG #331 "go", Q123) · Task: 1.6 of the [v0.1 plan](../plans/v0.1.md#1-docs-and-decisions-accepted-before-implementation) (implementation: 3.10, end-to-end: 3.11) · Principle: [principles.md §1](../principles.md#1-llm-first) · Decision: [ADR 0011](../decisions/0011-mcp-and-cli-agent-api.md) · Commands: [commands.md](commands.md)
 
 How agents reach DFYOM: an **MCP server** (stdio for a headless instance, local HTTP for attaching to a running app) and a **CLI**, both thin adapters over the [command layer](commands.md). This doc maps commands, queries, jobs, errors and the action log onto MCP and the CLI, and defines agent sessions, project binding, coexistence with the GUI and safety. The [decisions](#decisions) were settled with the user; the sections after them specify them.
 
@@ -270,7 +270,7 @@ The CLI reuses the session core: same names (dotted registry names), same descri
 
 - Options: `--data-dir` ([persistence.md](persistence.md#files-and-folders)), `--log-level` ([logging.md](../conventions/logging.md#levels)), `--json` (print the `ResultWire` instead of the value), `--expected-revision`, `--connect`, `--confirm` (sets `confirm: true` only if the args schema has it).
 - Output: value as pretty JSON on stdout; errors as `code: message` plus issues on stderr; logs `warn`+ on stderr only.
-- **Exit codes** (the mapping [boundaries.md](../conventions/error-handling/boundaries.md#entry-points-ui-agent-cli-automation) leaves to this doc): `0` ok · `1` `internal.unexpected` · `2` usage, `command.unknown`, `input.malformed` and other input/model codes (`quantity.*`, `expression.*`, `model.invariant`) · `3` retryable conflicts (`command.conflict`, `persist.locked`) · `4` `permission.denied` · `5` `op.aborted`, `op.timeout` · `6` any other `AppError` (domain, persistence, machine). Mapping by code in `src/core/agent/exit-codes.ts`; a test covers every `ERROR_CODES` key.
+- **Exit codes** (the mapping [boundaries.md](../conventions/error-handling/boundaries.md#entry-points-ui-agent-cli-automation) leaves to this doc): `0` ok · `1` `internal.unexpected` · `2` usage, `command.unknown`, `input.malformed` and other input/model codes (`quantity.*`, `expression.*`, `model.invariant`, `script.syntax`) · `3` retryable conflicts (`command.conflict`, `persist.locked`, `script.busy`) · `4` `permission.denied` · `5` `op.aborted`, `op.timeout` · `6` any other `AppError` (domain, persistence, machine). Mapping by code in `src/core/agent/exit-codes.ts`; a test covers every `ERROR_CODES` key.
 
 ## Files
 
@@ -534,17 +534,17 @@ A name that is not an API name is `command.unknown`, as for a tool. A refusal is
 ### Script results and errors
 
 - **Ok:** `structuredContent` `{ value, logs, calls, committed, jobIds, revision? }`: `value` the returned value (JSON; `undefined` → `null`), `logs` the console lines, `calls` the number of API calls, `committed` the names of the successful calls that were not reads, `jobIds` the jobs started (they keep running after the script), `revision` the bound project's at the end. Text: the JSON up to 32,000 chars, else the outline ([Result size](#result-size) rule 6), then the digest line.
-- **Error:** `isError: true`, `structuredContent` `{ error, retryable, logs, calls, committed, jobIds, failed? }`. An uncaught `DfyomError` returns the failing call's `AppError` with a frame `{ where: 'execute', data: { call, index } }` and `failed: { name, index }`; any other throw is `script.runtime` (message and `data.line`); a parse error `script.syntax`; a limit `script.limit` (`data.limit`: `memory`, `calls`, `bytes`, `output`; the script cannot catch it); the timeout `op.timeout`; a cancel or Stop `op.aborted`. Jobs started by the script keep running in every case; `jobIds` names them.
+- **Error:** `isError: true`, `structuredContent` `{ error, retryable, logs, calls, committed, jobIds, failed? }`. An uncaught `DfyomError` returns the failing call's `AppError` with a frame `{ where: 'execute', data: { call, index } }` and `failed: { name, index }`; any other throw is `script.runtime` (message and `data.line`); a parse error `script.syntax`; a limit `script.limit` (`data.limit`: `memory`, `calls`, `bytes`, `output`; the host enforces calls, bytes and output, so the script cannot catch them); the timeout `op.timeout`; a cancel or Stop `op.aborted`. Jobs started by the script keep running in every case; `jobIds` names them.
 
-| Limit                  | Default                                                                                       |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| Wall time              | 60 s (`timeoutSeconds` up to 300): the interpreter is interrupted, then the worker terminated |
-| Memory                 | 64 MB QuickJS heap; the worker's `resourceLimits` as a second cap                             |
-| Stack                  | 1 MB (an overflow is a catchable `RangeError`, uncaught `script.runtime`)                     |
-| API calls per script   | 2,000                                                                                         |
-| Bytes into the sandbox | 64 MB of results per script                                                                   |
-| Output                 | the return value's JSON ≤ 1 MB; 200 log lines of ≤ 1,000 chars (more are counted, not kept)   |
-| Concurrent scripts     | 1 per session, 4 per instance                                                                 |
+| Limit                  | Default                                                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wall time              | 60 s (`timeoutSeconds` up to 300): the interpreter is interrupted, then the worker terminated                                                       |
+| Memory                 | 64 MB QuickJS heap (the heap cannot grow past it; an uncaught out-of-memory error is `script.limit`); the worker's `resourceLimits` as a second cap |
+| Stack                  | 1 MB (an overflow is a catchable `InternalError: stack overflow`, uncaught `script.runtime`)                                                        |
+| API calls per script   | 2,000                                                                                                                                               |
+| Bytes into the sandbox | 64 MB of results per script                                                                                                                         |
+| Output                 | the return value's JSON ≤ 1 MB; 200 log lines of ≤ 1,000 chars (more are counted, not kept)                                                         |
+| Concurrent scripts     | 1 per session, 4 per instance                                                                                                                       |
 
 ### Progress, cancellation, the GUI
 
@@ -562,9 +562,10 @@ A name that is not an API name is `command.unknown`, as for a tool. A refusal is
 | `src/core/agent/code-tools.ts` | The three code tools' descriptors and their MCP results                                                |
 | `src/main/script/worker.ts`    | The sandbox worker: QuickJS runtime and context, the prelude, the worker side of the bridge            |
 | `src/main/script/node.ts`      | `SandboxPort` over `worker_threads` (the compiled wasm module, termination, captured stderr)           |
+| `src/main/script/protocol.ts`  | The worker's messages (JSON strings and plain data only)                                               |
 | `src/main/script/bundled.ts`   | Path of the bundled worker entry (`?modulePath`)                                                       |
 
-Tests: `src/core/agent/api.test.ts` (generation, search), `src/main/mcp/api-dts.test.ts` (`index.d.ts` and a script compile with `tsc --strict`), `src/main/mcp/server.test.ts` (`api_search`, the resources), `src/main/cli/cli.test.ts` (`dfyom api`), `src/core/agent/script.test.ts` (refusals, undo group, results over a fake sandbox), `src/main/script/sandbox.test.ts` (the real worker: escapes, limits, cancellation), `src/main/cli/code-mode.mcp.test.ts` (the X1 flow as scripts through `dfyom mcp`, byte-equal goldens; refusals end to end).
+Tests: `src/core/agent/api.test.ts` (generation, search), `src/main/mcp/api-dts.test.ts` (`index.d.ts` and a script compile with `tsc --strict`), `src/main/mcp/server.test.ts` (`api_search`, the resources), `src/main/cli/cli.test.ts` (`dfyom api`), `src/core/agent/script.test.ts` (refusals, limits, results, busy, Stop over a fake sandbox and session), `src/main/script/sandbox.test.ts` (the real worker: TypeScript, errors, escapes – Node and host objects absent, prototype pollution, non-JSON args – infinite loops, memory bombs, stack overflow, stop), `src/main/mcp/execute.test.ts` (real host and sandbox: results, one undo step over automatic applies, refusals, jobs and progress, the indicator's Stop), `src/main/cli/code-mode.mcp.test.ts` (the X1 flow as two scripts through `dfyom mcp`, byte-equal to the X1 goldens; machine commands refused from a script), `src/renderer/src/shell/AppShell.test.tsx` (the indicator's script line and Stop).
 
 ## Implementation (task 3.10)
 

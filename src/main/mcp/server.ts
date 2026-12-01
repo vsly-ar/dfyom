@@ -23,15 +23,24 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
 import { apiOf } from '../../core/agent/api'
-import { API_SEARCH, apiSearchResult } from '../../core/agent/code-tools'
+import {
+  API_SEARCH,
+  apiSearchResult,
+  EXECUTE,
+  EXECUTE_READ,
+  executeArgs,
+  scriptToolResult,
+} from '../../core/agent/code-tools'
+import { ScriptRunner } from '../../core/agent/script'
 import { PRIMER } from '../../core/agent/primer'
 import { toToolResult } from '../../core/agent/results'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
 import type { AgentSession } from '../../core/agent/session'
 import { fromMcpName, mcpToolList, type AgentTool } from '../../core/agent/tools'
-import { systemTimers, type Timers } from '../../core/commands/context'
+import { systemTimers, type JobProgress, type Timers } from '../../core/commands/context'
 import type { MachineService } from '../../core/run/service'
 import type { Logger } from '../../shared/logging'
+import { AppError } from '../../shared/errors/app-error'
 import { Err } from '../../shared/result'
 import type { AppHost } from '../host/app-host'
 
@@ -47,7 +56,7 @@ const SCHEMA_URI = /^dfyom:\/\/schema\/([A-Za-z0-9._-]+)$/
 const API_URI = /^dfyom:\/\/api\/([A-Za-z0-9.]+)\.d\.ts$/
 
 export interface McpServerOptions {
-  readonly host: Pick<AppHost, 'project' | 'tools'>
+  readonly host: Pick<AppHost, 'project' | 'tools' | 'registries' | 'scripts'>
   readonly session: AgentSession
   /** Listed tools (`--areas`); every tool of `host.tools` stays callable. */
   readonly listed: readonly AgentTool[]
@@ -109,9 +118,46 @@ export function createMcpServer(o: McpServerOptions): Server {
 
   // code mode (docs/architecture/llm-api.md#code-tools): callable, listed from C4
   const api = () => apiOf(o.host.tools)
+  let runner: ScriptRunner | undefined
+  const execute = async (req: CallToolRequest, extra: Extra) => {
+    const name = req.params.name
+    const parsed = executeArgs(req.params.arguments, name)
+    if ('result' in parsed) return parsed.result
+    const scripts = o.host.scripts
+    if (scripts === undefined)
+      return scriptToolResult({
+        result: Err(
+          new AppError('external.failure', 'code mode is not available in this instance', {
+            where: 'execute',
+          }),
+        ),
+        summary: { logs: [], calls: 0, committed: [], jobIds: [] },
+        digests: [],
+      })
+    runner ??= new ScriptRunner({
+      session: o.session,
+      registries: o.host.registries,
+      names: o.host.tools.map((t) => t.name),
+      host: scripts,
+      timers,
+      log,
+    })
+    const token = req.params._meta?.progressToken
+    const { code, timeoutSeconds } = parsed.ok
+    return scriptToolResult(
+      await runner.run({
+        code,
+        readOnly: name === EXECUTE_READ,
+        ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+        signal: extra.signal,
+        ...(token === undefined ? {} : { onProgress: progressSender(extra, token) }),
+      }),
+    )
+  }
 
   const callTool = async (req: CallToolRequest, extra: Extra) => {
     if (req.params.name === API_SEARCH) return apiSearchResult(api(), req.params.arguments)
+    if (req.params.name === EXECUTE || req.params.name === EXECUTE_READ) return execute(req, extra)
     const tool = byMcpName.get(req.params.name)
     if (tool === undefined)
       throw new McpError(ErrorCode.InvalidParams, `unknown tool ${req.params.name}`)
@@ -122,22 +168,7 @@ export function createMcpServer(o: McpServerOptions): Server {
     const { args, view } = split.unwrap()
     const call = await o.session.call(name, args, {
       signal: extra.signal,
-      ...(token === undefined
-        ? {}
-        : {
-            onProgress: (p) =>
-              void extra
-                .sendNotification({
-                  method: 'notifications/progress',
-                  params: {
-                    progressToken: token,
-                    progress: p.done,
-                    ...(p.total === undefined ? {} : { total: p.total }),
-                    ...(p.label === undefined ? {} : { message: p.label }),
-                  },
-                })
-                .catch(() => undefined),
-          }),
+      ...(token === undefined ? {} : { onProgress: progressSender(extra, token) }),
     })
     return toToolResult(shaper.shape(call, args, view))
   }
@@ -261,6 +292,22 @@ export function createMcpServer(o: McpServerOptions): Server {
     log.info('agent session ended')
   }
   return server
+}
+
+/** MCP progress notifications for a request's `progressToken`. */
+function progressSender(extra: Extra, token: string | number) {
+  return (p: JobProgress) =>
+    void extra
+      .sendNotification({
+        method: 'notifications/progress',
+        params: {
+          progressToken: token,
+          progress: p.done,
+          ...(p.total === undefined ? {} : { total: p.total }),
+          ...(p.label === undefined ? {} : { message: p.label }),
+        },
+      })
+      .catch(() => undefined)
 }
 
 /** Status changes trigger `fn` at most once per interval (the last change always reported). */

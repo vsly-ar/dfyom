@@ -1,7 +1,7 @@
 {
   "name": "dfyom",
   "productName": "DFYOM",
-  "version": "0.5.49",
+  "version": "0.5.50",
   "private": true,
   "description": "Design For Your Own Manufacturing – design, plan and run parts on your own CNC machines.",
   "main": "./out/main/index.js",
@@ -63,6 +63,7 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
@@ -73,6 +74,7 @@
     "oxide.ts": "1.1.0",
     "pino": "^10.4.0",
     "pino-roll": "^4.0.0",
+    "quickjs-emscripten-core": "0.32.0",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

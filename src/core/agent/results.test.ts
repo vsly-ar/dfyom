@@ -131,6 +131,8 @@ describe('CLI exit codes', () => {
     'model.invariant': 2,
     'command.conflict': 3,
     'persist.locked': 3,
+    'script.syntax': 2,
+    'script.busy': 3,
     'permission.denied': 4,
     'op.aborted': 5,
     'op.timeout': 5,

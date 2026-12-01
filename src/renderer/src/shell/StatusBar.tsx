@@ -7,7 +7,7 @@ import { JobIndicator } from '../ui'
 import { AgentIndicator } from './AgentIndicator'
 import styles from './AppShell.module.css'
 import { useAgentSessions, useJobs } from './hooks'
-import { useReplica, useUi } from './ShellContext'
+import { useReplica, useShell, useUi } from './ShellContext'
 
 const m = shellMessages.status
 
@@ -15,6 +15,7 @@ export function StatusBar(): React.JSX.Element {
   const replica = useReplica()
   const jobs = useJobs()
   const sessions = useAgentSessions()
+  const { bridge } = useShell()
   const openSettings = useUi((s) => s.setSettingsOpen)
   const mode = useUi((s) => s.mode)
   const open = replica.status === 'open' ? replica : undefined
@@ -46,7 +47,11 @@ export function StatusBar(): React.JSX.Element {
         </span>
       ) : null}
       <span aria-live="polite" className={styles['statusLive']}>
-        <AgentIndicator sessions={sessions} onOpenSettings={() => openSettings(true)} />
+        <AgentIndicator
+          sessions={sessions}
+          onOpenSettings={() => openSettings(true)}
+          onStopScript={(source) => void bridge.agents.stopScript(source)}
+        />
       </span>
     </>
   )
