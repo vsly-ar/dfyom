@@ -237,6 +237,18 @@ describe('design.shape.import (DXF) placement and parts (IM4)', () => {
     expect(outline.placed.max).toEqual([160, 115])
   })
 
+  it('a faced bottom: the bottom rows start from the facing floor, as the drawing measures (IM10)', async () => {
+    const s = await tray()
+    await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '1' })
+    const bottom = (await importDxf(s, { path: BOTTOM, face: 'stock.bottom' })) as PartsImport
+    const row = bottom.layers.find((l) => l.name === 'REBAJE_6_00')!
+    expect(row.suggest!.args).toMatchObject({ on: 'facing1.floor', depth: '6 mm' })
+    const recess = await send(s, row)
+    // 6 mm below the faced bottom (1 mm up from the stock's −25)
+    expect(recess.placed.box.min[2]).toBeCloseTo(-24, 6)
+    expect(recess.placed.box.max[2]).toBeCloseTo(-18, 6)
+  })
+
   it('drawn as seen from the bottom: no mirror; origin, corner and offset placements', async () => {
     const s = await tray()
     const seen = (await importDxf(s, {

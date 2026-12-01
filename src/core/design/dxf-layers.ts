@@ -124,7 +124,8 @@ interface Placement {
 /**
  * The import's layers with the created shape ids (`shapeIds[i]` was made from `shapes[i]`), their
  * hints and suggestions, placed by `placement` (default: centred on `stock.top`), one offset for
- * every layer so they stay together. On the bottom face the outline row starts unchecked
+ * every layer so they stay together. A bottom-face row starts from `bottomOn` (the last whole-face
+ * bottom facing's floor) when given, as a top row starts from the top facing's by default. On the bottom face the outline row starts unchecked
  * (`face`: it is cut from the top).
  */
 export function dxfLayerRows(
@@ -132,6 +133,7 @@ export function dxfLayerRows(
   shapeIds: readonly string[],
   stock: StockSize,
   placement: DxfPlacement = dxfPlacement(dxf, stock),
+  bottomOn?: string,
 ): DxfLayerRow[] {
   const hints = layerHints(dxf)
   const { offset, mirror, face } = placement
@@ -141,7 +143,8 @@ export function dxfLayerRows(
       return [mmSource(p[0] + offset[0]), mmSource(mirror ? stock.width - v : v)]
     },
     ...(mirror ? { orient: { mirror: true, rotation: '180°' } } : {}),
-    ...(face === 'stock.top' ? {} : { on: face }),
+    // on the bottom: from the last bottom facing's floor, as a top row from the top's (IM10)
+    ...(face === 'stock.top' ? {} : { on: bottomOn ?? face }),
   }
   return dxf.layers.map((l) => {
     const h0 = hints.get(l.name)!

@@ -28,6 +28,7 @@ import {
 import { fingerprint, fingerprintFields, groupsOf, type FileFingerprint } from './import-source'
 import type { ImportSource } from './import-source.dto'
 import type { LoadedPart } from './load'
+import type { Operation } from './operation'
 import { ABSOLUTE_PATH, partForBody } from './reference-commands'
 import { shapeName } from './shape'
 import type { ShapeDTO } from './shape.dto'
@@ -296,7 +297,7 @@ export function runFile(
     if (added.isErr()) return added
     const shapeIds = added.unwrap().map((s) => s.id)
     const placement = dxfPlacement(dxf, stock, args)
-    const layers = dxfLayerRows(dxf, shapeIds, stock, placement)
+    const layers = dxfLayerRows(dxf, shapeIds, stock, placement, bottomFacingFloor(ops))
     // several outlines and no choice made: say which choice IQ9 would make
     const partsHint =
       args.parts === undefined && outerLoops(dxf).length >= 2
@@ -386,4 +387,12 @@ function newParts(
     layers.push(...dxfLayerRows(sub, shapeIds, size, placement).map((r) => ({ ...r, partId })))
   }
   return Ok({ parts, layers })
+}
+
+/** The last whole-face bottom facing's floor (IM10): where a bottom drawing's depths start. */
+function bottomFacingFloor(ops: readonly Operation[]): string | undefined {
+  const f = ops.findLast(
+    (o) => o.kind === 'facing' && o.on === 'stock.bottom' && o.region === undefined,
+  )
+  return f === undefined ? undefined : `${f.id}.floor`
 }
