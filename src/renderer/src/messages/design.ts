@@ -1187,7 +1187,7 @@ export const designMessages = {
       named: 'Shapes',
       newShape: 'New shape…',
       /** DF49: imports a drawing and uses its first shape here (ui.md § Import SVG where it is looked for). */
-      importSvg: 'Import SVG…',
+      importSvg: 'Import drawing…',
       importUsed: (op: string, shape: string) => `${op} now cuts ${shape}.`,
       importNotUsed: (op: string, shape: string) =>
         `${op} could not use ${shape}; the reason shows at its Shape field.`,

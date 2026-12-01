@@ -2,7 +2,7 @@
 // `design.shape.list` gives it (shape icon, name, "used by n", the failed marker when it does not
 // resolve), in the operation-row pattern without move actions (shapes have no order). Remove is
 // disabled while an operation uses the shape, with the reason in the menu and as visible text. "Add
-// shape" offers the primitives and a path; "Import SVG…" is a button beside it (DF49; task U2: the
+// shape" offers the primitives and a path; "Import drawing…" is a button beside it (DF49; task U2: the
 // file dialog, the options step of the import dialog, `design.shape.import`, then its report;
 // "Edit shape" opens the first created shape). With no shapes the empty-state text comes first
 // and the two buttons follow it. `useSvgImport` also serves the operation shape picker and the
@@ -62,7 +62,7 @@ export const SHAPE_KINDS: readonly DrawnItemKind[] = [
   'path',
 ]
 
-/** The "Add shape" entries: the kinds ("Import SVG…" is a button of its own since DF49). */
+/** The "Add shape" entries: the kinds ("Import drawing…" is a button of its own since DF49). */
 export function addShapeEntries(onAdd: (kind: DrawnItemKind) => void): MenuEntry[] {
   return SHAPE_KINDS.map((k) => ({
     label: m.addKind(k),

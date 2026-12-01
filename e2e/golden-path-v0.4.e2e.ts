@@ -2,7 +2,7 @@
 // mirroring the headless golden path of X1 (src/main/cli/exit-criteria.v04.fixture.ts) and the
 // lid's constants (src/core/design/enclosure-lid.testing.ts) from a fresh install: X1's three
 // tools with plywood presets (Flat 6, Flat 3 and the chamfer mill 90° × Ø 12) drafted and saved in
-// the Library window; a project on a 255 × 200 × 6 plywood board (D40); "Import SVG…" of the
+// the Library window; a project on a 255 × 200 × 6 plywood board (D40); "Import drawing…" of the
 // v0.3 drawing, the cavity removed so the outline stays; the outline profiled outside with six
 // tabs (two relocate, D42); the countersunk M3 hole through "Add › Features › Bolt hole" with the
 // fastener picker and a Make Clones… grid 2 × 2; the Ø 22 cutout as an inside circle profile with
@@ -301,10 +301,10 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     .click()
   await expect(navigator.getByText(/^Stock: 255 × 200 × 6/)).toBeVisible()
 
-  // ── Import SVG…: two shapes; the cavity removed, the outline kept ────────────────────────
+  // ── Import drawing…: two shapes; the cavity removed, the outline kept ────────────────────────
   // in the Shapes dialog (D45); the import's dialogs stack over it
   let shapes = await openPartSetup(page, 'Shapes')
-  await shapes.getByRole('button', { name: 'Import SVG…' }).click()
+  await shapes.getByRole('button', { name: 'Import drawing…' }).click()
   await page
     .getByRole('dialog', { name: 'Import SVG' })
     .getByRole('button', { name: 'Import' })

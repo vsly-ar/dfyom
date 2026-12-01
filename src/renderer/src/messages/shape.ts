@@ -73,8 +73,8 @@ export const shapeMessages = {
     listLabel: 'Shapes of the part',
     add: 'Add shape',
     addKind: (k: ShapeItemKind) => KIND[k],
-    importSvg: 'Import SVG…',
-    empty: 'No shapes yet: draw one, or import an SVG drawing.',
+    importSvg: 'Import drawing…',
+    empty: 'No shapes yet: draw one, or import an SVG or DXF drawing.',
     usedBy: (n: number) => (n === 0 ? 'Not used' : `Used by ${n}`),
     /** A row's read-out (DF48): its kind ("Path", "3 items") and box size, "Path · 250 × 178". */
     readout: (kind: string, size: readonly [number, number] | undefined, units: UnitSystem) =>

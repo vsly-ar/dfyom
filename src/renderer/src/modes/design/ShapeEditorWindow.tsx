@@ -1,5 +1,5 @@
 // The Shape Editor window (DF94, one per project): toolbar (undo/redo, the part, the machine group
-// with Stop), the part's shape rows ("Shapes": Add shape, Import SVG…, the row menu), the flat view
+// with Stop), the part's shape rows ("Shapes": Add shape, Import drawing…, the row menu), the flat view
 // of the chosen shape and its inspector. A session bound to the same project as its project
 // window: edits are the same `design.shape.*` commands and undo is the project's one history.
 // Main tells it which part and shape to show (`shapeEditor.target`, again on every open); the

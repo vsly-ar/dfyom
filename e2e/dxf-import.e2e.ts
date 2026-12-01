@@ -1,5 +1,5 @@
 // DXF import in the built app (v0.6 IM2–IM3), through roles and labels: the stubbed open dialog
-// answers our R12 tray fixture; "Import SVG…" (renamed in IM9) shows the DXF options (mm, one
+// answers our R12 tray fixture; "Import drawing…" (renamed in IM9) shows the DXF options (mm, one
 // shape per layer, the polyline fit), the report lists the layers with their suggested operations,
 // nothing is added until "Add operations", which adds the checked rows in the import's undo step;
 // one undo removes both. Windows stay hidden (app.fixture.ts).
@@ -53,7 +53,7 @@ test('IM3: import a DXF, add the suggested operations in one undo step', async (
   await newPart(page)
 
   const shapes = await openPartSetup(page, 'Shapes')
-  await shapes.getByRole('button', { name: 'Import SVG…' }).click()
+  await shapes.getByRole('button', { name: 'Import drawing…' }).click()
   const options = page.getByRole('dialog', { name: 'Import DXF' })
   await expect(options.getByText('tray-top.dxf')).toBeVisible()
   await expect(options.getByRole('checkbox', { name: 'Fit arcs to dense polylines' })).toBeChecked()

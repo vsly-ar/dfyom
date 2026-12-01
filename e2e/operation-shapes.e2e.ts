@@ -1,5 +1,5 @@
 // v0.3 operation inspector for shapes in the built app (task U2), through roles and labels: import
-// the enclosure drawing through the stubbed open dialog ("Import SVG…" → options → report), place
+// the enclosure drawing through the stubbed open dialog ("Import drawing…" → options → report), place
 // one of its named shapes on a pocket with the shape picker, then drag a profile's tab marker in
 // the viewport (one gesture: the count becomes entered positions) and undo it; and DF49: "Import
 // SVG…" from a Profile's shape field uses the first imported shape, one undo step. Windows stay
@@ -79,9 +79,9 @@ test('shapes on operations: import SVG, pick a named shape, drag a tab, undo', a
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   await newPart(page)
 
-  // ── Import SVG… from the Shapes dialog (D45) ─────────────────────────────────────────────
+  // ── Import drawing… from the Shapes dialog (D45) ─────────────────────────────────────────────
   const shapes = await openPartSetup(page, 'Shapes')
-  await shapes.getByRole('button', { name: 'Import SVG…' }).click()
+  await shapes.getByRole('button', { name: 'Import drawing…' }).click()
   const options = page.getByRole('dialog', { name: 'Import SVG' })
   await options.getByRole('button', { name: 'Import' }).click()
   const report = page.getByRole('dialog', { name: /^Imported/ })
@@ -128,7 +128,7 @@ test('shapes on operations: import SVG, pick a named shape, drag a tab, undo', a
   await expect(input(inspector, 'Tab count')).toHaveValue('2')
 })
 
-test("DF49: Import SVG… from a profile's shape field uses the first shape, one undo", async ({
+test("DF49: Import drawing… from a profile's shape field uses the first shape, one undo", async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -142,8 +142,8 @@ test("DF49: Import SVG… from a profile's shape field uses the first shape, one
 
   // the Shapes dialog's empty state offers the import beside Add shape
   const shapes = await openPartSetup(page, 'Shapes')
-  await expect(shapes.getByText(/import an SVG drawing/)).toBeVisible()
-  await expect(shapes.getByRole('button', { name: 'Import SVG…' })).toBeVisible()
+  await expect(shapes.getByText(/import an SVG or DXF drawing/)).toBeVisible()
+  await expect(shapes.getByRole('button', { name: 'Import drawing…' })).toBeVisible()
   await render(page, 'shapes-empty')
   await closeDialog(shapes)
 
@@ -152,7 +152,7 @@ test("DF49: Import SVG… from a profile's shape field uses the first shape, one
   await expect(inspector.getByRole('heading', { name: 'Profile 1' })).toBeVisible()
   const field = inspector.getByRole('combobox', { name: 'Shape' })
   await field.click()
-  const entry = page.getByRole('listbox').getByRole('option', { name: 'Import SVG…' })
+  const entry = page.getByRole('listbox').getByRole('option', { name: 'Import drawing…' })
   await expect(entry).toBeVisible()
   await render(page, 'picker')
   await entry.click()
@@ -173,6 +173,6 @@ test("DF49: Import SVG… from a profile's shape field uses the first shape, one
   await page.keyboard.press('ControlOrMeta+z')
   await expect(field).toContainText('Rectangle')
   const again = await openPartSetup(page, 'Shapes')
-  await expect(again.getByText(/import an SVG drawing/)).toBeVisible()
+  await expect(again.getByText(/import an SVG or DXF drawing/)).toBeVisible()
   await closeDialog(again)
 })
