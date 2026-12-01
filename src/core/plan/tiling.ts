@@ -563,6 +563,34 @@ export function tilingFindings(plan: LoadedPlan, c: TilingFindingsContext = {}):
   return out
 }
 
+/**
+ * DF191 (TL-A, docs/modes/tiling.md#findings): an untiled setup whose stock is longer than the
+ * travel on both X and Y cannot be tiled along one axis. The hint: turn it 90° when the turned
+ * stock then fits along X and tiles along Y (`fix: 'turnAndTile'`; it never fits whole: the
+ * longer side exceeds both travels), else split the part (`'split'`). `rotation` is the setup
+ * rotation to set (`plan.setup.update { rotation }`).
+ */
+export function bothAxesFinding(
+  s: Pick<SetupDTO, 'id' | 'name' | 'rotation' | 'tile'>,
+  size: { readonly x: number; readonly y: number },
+  travel: { readonly x: number; readonly y: number },
+): PlanWarning | undefined {
+  if (s.tile !== undefined || size.x <= travel.x + EPS || size.y <= travel.y + EPS) return undefined
+  const over = `the stock (${fmt(size.x)} × ${fmt(size.y)} mm) is longer than the travel on both X (${fmt(travel.x)}) and Y (${fmt(travel.y)})`
+  if (size.y > travel.x + EPS)
+    return warn(
+      'bothAxes',
+      `${s.name}: ${over}; tiling pushes along one axis only: split the part into pieces that fit, or use a larger machine`,
+      { setupId: s.id, fix: 'split' },
+    )
+  const rotation = ((s.rotation ?? 0) + 90) % 360
+  return warn(
+    'bothAxes',
+    `${s.name}: ${over}; turn the setup 90° (rotation ${rotation}°) so ${fmt(size.y)} mm lies along X, then tile it along Y`,
+    { setupId: s.id, fix: 'turnAndTile', rotation },
+  )
+}
+
 /** Whether a tile aid sits on an island: on the part where the next tile clears it (TG #246). */
 export function onIsland(plan: LoadedPlan, s: SetupDTO, aid: AidDTO, port?: Region2dPort): boolean {
   return (

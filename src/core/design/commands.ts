@@ -39,7 +39,7 @@ import {
   type SnapshotDTO,
 } from '../library/snapshot'
 import { StockValuesDtoSchema } from '../library/stock.dto'
-import { valuesFromInput, valuesInputSchema } from '../library/values-input'
+import { valuesFromInput, valuesInputFromDTO, valuesInputSchema } from '../library/values-input'
 import type { Stock } from '../library/stock'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
@@ -1659,6 +1659,10 @@ const STOCK_VALUES = StockValuesDtoSchema.omit({ kind: true })
 const StockArg = valuesInputSchema(STOCK_VALUES).describe(
   'Own block, not from the library: values as library.stock.add, bare numbers in project units',
 )
+/** DF193: `design.part.update` takes only the values that change; the rest are the part's own. */
+const StockPatchArg = valuesInputSchema(STOCK_VALUES.partial()).describe(
+  'Values that change; the rest are kept from the current stock',
+)
 
 const partAdd = defineCommand({
   kind: 'document',
@@ -1755,7 +1759,7 @@ const partUpdate = defineCommand({
     ...PartArg,
     name: NameArg.optional(),
     generalTolerance: ToleranceArg.optional(),
-    stock: StockArg.optional() as z.ZodOptional<z.ZodType<object>>,
+    stock: StockPatchArg.optional() as z.ZodOptional<z.ZodType<object>>,
     stockLibraryItemId: ItemIdSchema.optional(),
     blank: z
       .union([z.enum(['auto', 'own']), z.object({ stockLibraryItemId: ItemIdSchema })])
@@ -1801,10 +1805,21 @@ const partUpdate = defineCommand({
           where,
         )
       const target = draft.parts[args.partId]!
-      const snap = stockSnapshot(draft, args, target.stock, ctx, where)
+      const prev = draft.snapshots[target.stock]
+      // DF193: a partial stock keeps the other values of the current one (design.md#changing-the-stock-df95)
+      const stockArg =
+        args.stock !== undefined && prev !== undefined
+          ? { ...valuesInputFromDTO(prev.values, draft.unitSystem), ...args.stock }
+          : args.stock
+      const snap = stockSnapshot(
+        draft,
+        { stock: stockArg, stockLibraryItemId: args.stockLibraryItemId },
+        target.stock,
+        ctx,
+        where,
+      )
       if (snap.isErr()) return snap
       // the same values and link write nothing (not even a new takenAt)
-      const prev = draft.snapshots[target.stock]
       const next = snap.unwrap()
       if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values))
         draft.snapshots[target.stock] = next

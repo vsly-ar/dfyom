@@ -33,7 +33,7 @@ import {
 } from './feeds'
 import { orderFindings } from './order'
 import { setupFindings, setupStockSize } from './setups'
-import { freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
+import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
 import { planFaceWaste, planThroughDepths } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
@@ -553,6 +553,13 @@ export function planFindings(
           severity: 'warning',
           ...(several ? { params: { ...f.params, setupId: s.id } } : {}),
         })
+      // DF191: past both travels, one-axis tiling needs the setup turned first (or a split)
+      const both = bothAxesFinding(
+        s,
+        { x: size.x[1], y: size.y[1] },
+        { x: m.travel.x.canonical, y: m.travel.y.canonical },
+      )
+      if (both !== undefined) out.push(both)
       // DF68: the top only (the lowest Z needs the toolpath: export checks it)
       out.push(
         ...zHeadroomFindings(m, {

@@ -14,6 +14,7 @@ import { planSetup, type PlanSetup } from './plan.fixture'
 import { clearedAt } from './aids'
 import { loadPlanDTO } from './plan'
 import {
+  bothAxesFinding,
   syncTiles,
   tileBoundary,
   tileClipOf,
@@ -64,7 +65,7 @@ describe('tile layout', () => {
 })
 
 /** The test part (100 × 60 stock, outline 84 × 44) on a machine with 70 mm of X travel. */
-async function tiled(): Promise<{ s: PlanSetup; planId: string }> {
+async function tiled(travel = { x: '70', y: '800' }): Promise<{ s: PlanSetup; planId: string }> {
   const s = await planSetup()
   await s.run('library.tool.add', {
     values: libraryInput({
@@ -81,7 +82,7 @@ async function tiled(): Promise<{ s: PlanSetup; planId: string }> {
   })
   const values = libraryInput({
     ...machineValues(),
-    travel: { x: len('70'), y: len('800'), z: len('100') },
+    travel: { x: len(travel.x), y: len(travel.y), z: len('100') },
   })
   const { kind: _k, ...m } = values as { kind?: string }
   const machine = ((await s.run('library.machine.add', { values: m })) as { id: string }).id
@@ -170,6 +171,38 @@ describe('plan.setup.update tiling', () => {
     expect(one.setups).toHaveLength(1)
     expect(one.setups[0]!.tile).toBeUndefined()
     expect(one.setups[0]!.operations.some((o) => o.aid?.name.startsWith('Tile'))).toBe(false)
+  })
+
+  it('past both travels: turn 90° then tile, or split (DF191)', async () => {
+    const { s, planId } = await tiled({ x: '70', y: '50' })
+    const both = () => warnings(s, planId).filter((w) => w.rule === 'bothAxes')
+    expect(both()).toEqual([
+      expect.objectContaining({
+        code: 'plan.tiling',
+        severity: 'warning',
+        params: expect.objectContaining({ fix: 'turnAndTile', rotation: 90 }),
+      }),
+    ])
+    expect(both()[0]!.message).toContain('then tile it along Y')
+    const setupId = s.plan(planId).setups[0]!.id
+    await s.run('plan.setup.update', { planId, setupId, rotation: 90 })
+    expect(both()).toEqual([])
+    const travel = warnings(s, planId).filter((w) => w.rule === 'travel')
+    expect(travel.map((w) => w.params['axis'])).toEqual(['y'])
+    const at = { id: 's', name: 'Top' }
+    expect(bothAxesFinding(at, { x: 310, y: 219 }, { x: 300, y: 200 })?.params).toEqual({
+      setupId: 's',
+      fix: 'turnAndTile',
+      rotation: 90,
+    })
+    expect(bothAxesFinding(at, { x: 210, y: 220 }, { x: 300, y: 200 })).toBeUndefined()
+    expect(
+      bothAxesFinding({ ...at, rotation: 270 }, { x: 210, y: 205 }, { x: 208, y: 200 })?.params,
+    ).toEqual({ setupId: 's', fix: 'turnAndTile', rotation: 0 })
+    expect(bothAxesFinding(at, { x: 400, y: 350 }, { x: 300, y: 200 })?.params).toEqual({
+      setupId: 's',
+      fix: 'split',
+    })
   })
 
   it('refuses a setup that fits and a plan without a machine', async () => {

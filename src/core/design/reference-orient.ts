@@ -270,3 +270,11 @@ export function orient(
   const rotation = { x: xy.x, y: xy.y, z: tidy(z > 180 ? z - 360 : z) }
   return noFlatFace ? { rotation, noFlatFace: true } : { rotation }
 }
+
+/**
+ * DF194: a body's size (mm) laid flat (`orient('layFlat')`, X the longer side): what the stock
+ * of a new part holds, as `preview` and `asParts` report it next to the file's size.
+ */
+export function flatSize(body: Parameters<typeof orient>[2]): Vec {
+  return extentOf(body.bounds, orient('layFlat', undefined, body).rotation)
+}
