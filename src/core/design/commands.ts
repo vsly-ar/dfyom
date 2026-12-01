@@ -1659,10 +1659,13 @@ const STOCK_VALUES = StockValuesDtoSchema.omit({ kind: true })
 const StockArg = valuesInputSchema(STOCK_VALUES).describe(
   'Own block, not from the library: values as library.stock.add, bare numbers in project units',
 )
-/** DF193: `design.part.update` takes only the values that change; the rest are the part's own. */
-const StockPatchArg = valuesInputSchema(STOCK_VALUES.partial()).describe(
-  'Values that change; the rest are kept from the current stock',
-)
+/**
+ * DF193: `design.part.update` takes only the values that change; the rest are the part's own.
+ * Strict, so an unknown key is refused rather than dropped (every key is optional here).
+ */
+const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
+  .strict()
+  .describe('Values that change; the rest are kept from the current stock')
 
 const partAdd = defineCommand({
   kind: 'document',
