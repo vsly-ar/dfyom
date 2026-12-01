@@ -2370,20 +2370,27 @@
   color: var(--text);
 }
 
-.importName {
+.importText {
+  /* the name over its links; takes the row's free width and gives it up last */
+  display: grid;
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 3em;
+}
+
+.importName,
+.importMeta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.importName {
   font-size: var(--text-sm);
 }
 
 .importMeta {
-  flex: 0 1 auto;
   font-size: var(--text-xs);
   color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .importDiff {

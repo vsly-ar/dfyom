@@ -130,10 +130,13 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
           return (
             <li key={row.path} className={styles['importRow']}>
               <Icon name="import" />
-              <span className={styles['importName']} title={t.stateTip(row.state, row.path)}>
-                {row.name}
+              {/* the name over what it links, so a narrow navigator still shows the name */}
+              <span className={styles['importText']}>
+                <span className={styles['importName']} title={t.stateTip(row.state, row.path)}>
+                  {row.name}
+                </span>
+                <span className={styles['importMeta']}>{t.linked(own, refs)}</span>
               </span>
-              <span className={styles['importMeta']}>{t.linked(own, refs)}</span>
               <StatusChip tone={TONE[row.state]}>{t.states[row.state] ?? row.state}</StatusChip>
               <Menu
                 label={t.actionsOf(row.name)}
