@@ -180,6 +180,65 @@ describe('default order: the freeing cut last', () => {
     ).toEqual([])
   })
 
+  it('DF200: a chamfer on the outline of a ring is not inside its opening', async () => {
+    const s = await planSetup({ part: false })
+    const circle = (diameter: string, side: string) =>
+      s.run('design.profile.add', {
+        partId: s.partId,
+        shape: { kind: 'circle', center: ['50', '30'], diameter },
+        side,
+        slotWidth: '6',
+        tabs: { count: '0' },
+      })
+    await circle('20', 'inside') // profile1: the opening
+    await circle('50', 'outside') // profile2: the outline
+    await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'profile2' })
+    await s.run('project.apply', {})
+    const planId = await s.create()
+    expect(designIds(s.plan(planId))).toEqual(['profile1', 'profile2', 'chamfer1'])
+    expect(
+      warnings(s, planId).filter((w) => w.code === 'plan.loosePiece' || w.code === 'plan.order'),
+    ).toEqual([])
+  })
+
+  it('DF200: a chamfer on a hole inside a cutout is still inside it', async () => {
+    const s = await planSetup({ part: false })
+    await outline(s)
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: rect('50', '30', '40', '30', '3'),
+      side: 'inside',
+      slotWidth: '6',
+      tabs: { count: '0' },
+    })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['50', '30'], diameter: '12' },
+      side: 'inside',
+      slotWidth: '6',
+      tabs: { count: '0' },
+    })
+    await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'profile3' })
+    await s.run('project.apply', {})
+    const planId = await s.create()
+    const ids = designIds(s.plan(planId))
+    expect(ids.indexOf('chamfer1')).toBeLessThan(ids.indexOf('profile2'))
+    expect(warnings(s, planId).filter((w) => w.code === 'plan.loosePiece')).toEqual([])
+    // cutting the cutout first leaves the hole and its chamfer on the loose slug
+    const cutout = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('profile2'))!
+    await s.run('plan.operation.move', { planId, planOperationId: cutout.id, toIndex: 0 })
+    expect(
+      warnings(s, planId)
+        .filter((w) => w.code === 'plan.loosePiece')
+        .map((w) => [w.rule, w.params]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['profileFirst', { profile: 'profile2', operation: 'profile3' }],
+        ['profileFirst', { profile: 'profile2', operation: 'chamfer1' }],
+      ]),
+    )
+  })
+
   it('a blind groove frees nothing: no loose-piece warning', async () => {
     const s = await planSetup({ part: false })
     await s.run('design.profile.add', {

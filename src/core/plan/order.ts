@@ -437,13 +437,9 @@ function inside(shape: Shape, part: Part, port: Region2dPort | undefined, p: Vec
   return b !== undefined && p[0] > b.min[0] && p[0] < b.max[0] && p[1] > b.min[1] && p[1] < b.max[1]
 }
 
-/** Where an operation lies: a hole's centre, a shape's bounding-box centre, a chamfer's edge's. */
+/** Where an operation lies: a hole's centre, a shape's bounding-box centre (a chamfer: `frees`). */
 function centerOf(op: Operation, part: Part, port: Region2dPort | undefined): Vec2 | undefined {
   if (op.kind === 'drilling') return [op.center[0].canonical, op.center[1].canonical]
-  if (op.kind === 'chamfer') {
-    const edge = part.operations.find((o) => o.id === op.edgeOf)
-    return edge === undefined || edge.kind === 'chamfer' ? undefined : centerOf(edge, part, port)
-  }
   if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
   const b = shapeBox(op.shape, part, port)
   return b === undefined ? undefined : [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]
@@ -466,8 +462,9 @@ const boxArea = (b: Box) => (b.max[0] - b.min[0]) * (b.max[1] - b.min[1])
 
 /**
  * Whether a through profile frees `op` (plan-v0.4.md § Machining order v2): a facing always;
- * another profile when its centre lies inside and its bounding box is smaller; any other operation
- * when its centre lies inside (the loose-piece test). A release profile (`release`, DF57) frees
+ * another profile when its centre lies inside and its bounding box is smaller; a chamfer when it
+ * frees the chamfer's edge operation (DF200); any other operation when its centre lies inside
+ * (the loose-piece test). A release profile (`release`, DF57) frees
  * every operation of its face direction except the other release profiles. The face direction is
  * the caller's.
  */
@@ -488,6 +485,12 @@ function frees(
   if (op.kind === 'facing') return true
   // DF57: the cut that releases the part comes after everything else of its setup
   if (release.has(profile.id) && !release.has(op.id)) return true
+  // DF200: a chamfer lies on its edge, so it is inside a profile only where its edge is (a
+  // chamfer on the outline round an opening is not inside the opening)
+  if (op.kind === 'chamfer') {
+    const edge = part.operations.find((o) => o.id === op.edgeOf)
+    return edge !== undefined && edge.kind !== 'chamfer' && frees(profile, edge, part, port)
+  }
   const c = centerOf(op, part, port)
   if (c === undefined || !inside(profile.shape, part, port, c)) return false
   if (op.kind !== 'profile') return true
