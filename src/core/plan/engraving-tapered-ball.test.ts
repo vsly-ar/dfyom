@@ -9,7 +9,7 @@ import { expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
 import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { deg, len, libraryInput, num } from '../library/library.fixture'
+import { deg, feed, len, libraryInput, machineValues, num, rpm } from '../library/library.fixture'
 import { taperedGrooveWidth } from '../library/tool'
 import { exportPlan } from '../post/plan-export'
 import { streamProgram } from '../run/grbl/sender.fixture'
@@ -150,5 +150,68 @@ describe('DF124 T2: an engraved pattern with a tapered ball end mill', { timeout
       fluteLength: len('6'),
     })
     expect(candidates().slice(0, 2)).toEqual([vbit, taper])
+  })
+
+  // DF189 (IM10 F3): the box's finger notch, a Line 3 mm deep cut by a 60° tapered ball (30° per
+  // side, R1), with a 90° V-bit in the library too; a hobby router at 12,000 rpm and Z 600 mm/min
+  it('a 60° notch takes the 60° tapered ball over a 90° V-bit, and its feeds do not rub', async () => {
+    const svc = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const s = await planSetup({ part: false, services: svc, stock: { ...BOARD, thickness: '25' } })
+    const add = async (kind: string, values: object) =>
+      ((await s.run(`library.${kind}.add`, { values: libraryInput(values) })) as { id: string }).id
+    const v90 = await add('tool', {
+      ...TAPER,
+      name: 'V-bit 90°',
+      type: 'chamferMill',
+      diameter: len('6'),
+      tipDiameter: undefined,
+      taperAngle: undefined,
+      angle: deg('90'),
+      fluteLength: len('8'),
+    })
+    const ball60 = await add('tool', {
+      ...TAPER,
+      name: 'Tapered ball R1 30°',
+      diameter: len('6'),
+      tipDiameter: len('2'),
+      taperAngle: deg('30'),
+      fluteLength: len('20'),
+      overallLength: len('50'),
+    })
+    const { kind: _k, ...m } = libraryInput({
+      ...machineValues(),
+      name: '3020',
+      maxFeedRate: { x: feed('2000'), y: feed('2000'), z: feed('600') },
+      spindle: { control: 'manual', maxSpeed: rpm('12000') },
+    }) as { kind?: string }
+    const machine = await add('machine', m)
+    await s.run('design.line.add', {
+      partId: s.partId,
+      paths: [{ segment: { start: ['60', '5'], end: ['85', '5'] } }],
+      depth: '3',
+    })
+    await s.run('project.apply', {})
+    const fitting = (
+      expectOk(s.d.query('design.tool.candidates', { partId: s.partId, operationId: 'line1' }, ui))
+        .value as { fitting: { toolLibraryItemId: string }[] }
+    ).fitting.map((c) => c.toolLibraryItemId)
+    expect(fitting.slice(0, 2)).toEqual([ball60, v90])
+
+    const planId = await s.create({ machineLibraryItemId: machine })
+    const op = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('line1'))!
+    expect(JSON.stringify(s.plan(planId).snapshots.find((x) => x.id === op.tool))).toContain(ball60)
+    const onOp = (
+      s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
+    ).warnings.filter((w) => w.planOperationId === op.id)
+    expect(onOp.map((w) => w.code)).not.toContain('feeds.rubbing')
+    expect(onOp.filter((w) => w.severity === 'error')).toEqual([])
+    const view = (
+      s.query('plan.operation.list', { planId }) as { operations: OpView[] }
+    ).operations.find((o) => o.id === op.id)!
+    expect(view.feeds['feedRate']!.source).toBe('calculator')
   })
 })

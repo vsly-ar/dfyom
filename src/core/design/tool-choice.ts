@@ -288,25 +288,28 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
   }
   const size = sizeClasses(out.map((c) => c.tool.diameter.canonical))
   const cls = (c: LibraryCandidate) => size.get(c.tool.diameter.canonical) ?? 0
-  // a Line's default tool is a V-bit (engraved-patterns.md § Tools): chamfer mills first, then
-  // tapered ball end mills before a fragile straight one (tapered-ball-nose.md Q152)
-  const vBit = (c: LibraryCandidate) =>
-    input.op.kind !== 'line'
-      ? 1
-      : c.tool.type === 'chamferMill'
-        ? 0
-        : c.tool.type === 'taperedBallEndMill'
-          ? 1
-          : 2
-  // among V-bits, the angle nearest the default 60° (DF123): a sharp 10°–20° engraving bit cuts a
-  // groove a quarter as wide, so it is taken when locked or when it is the only V-bit
-  // DF185: a layer joint's groove wants its own angle (the fit refuses the others)
-  const want =
-    input.op.kind === 'line' && input.op.angle !== undefined ? input.op.angle.canonical : 60
-  const off60 = (c: LibraryCandidate) =>
-    input.op.kind === 'line' && c.tool.type === 'chamferMill'
-      ? Math.abs(c.tool.angle.mapOr(60, (q) => q.canonical) - want)
-      : 0
+  // a Line's default tool is a shaped cutter (engraved-patterns.md § Tools): V-bits and tapered
+  // ball end mills before a fragile straight one (tapered-ball-nose.md Q152)
+  const line = input.op.kind === 'line'
+  const shaped = (c: LibraryCandidate) =>
+    line && (c.tool.type === 'chamferMill' || c.tool.type === 'taperedBallEndMill') ? 0 : 1
+  // among them, the included angle nearest the Line's groove, the default 60° (DF123: a sharp
+  // 10°–20° engraving bit cuts a groove a quarter as wide, so it is taken when locked or when it
+  // is the only one); DF189: a tapered ball of that angle (a 60° notch) before a 90° V-bit; at an
+  // equal angle the V-bit first. DF185: a layer joint's groove wants its own angle (the fit
+  // refuses the others)
+  const want = line && input.op.angle !== undefined ? input.op.angle.canonical : 60
+  const included = (t: Tool): number | undefined =>
+    t.type === 'chamferMill'
+      ? t.angle.mapOr(60, (q) => q.canonical)
+      : t.type === 'taperedBallEndMill'
+        ? t.taperAngle.mapOr<number | undefined>(undefined, (q) => 2 * q.canonical)
+        : undefined
+  const offAngle = (c: LibraryCandidate) => {
+    const a = line ? included(c.tool) : undefined
+    return a === undefined ? 0 : Math.abs(a - want)
+  }
+  const vBitFirst = (c: LibraryCandidate) => (line && c.tool.type === 'taperedBallEndMill' ? 1 : 0)
   // DF142: a chamfer mill that cuts the chamfer in one pass (plunge or one ring) before one that
   // needs levels (plan-v0.4.md § Chamfers wider than the cutting edge)
   const g = input.geometry
@@ -316,8 +319,9 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
       : 0
   return out.sort(
     (a, b) =>
-      vBit(a) - vBit(b) ||
-      off60(a) - off60(b) ||
+      shaped(a) - shaped(b) ||
+      offAngle(a) - offAngle(b) ||
+      vBitFirst(a) - vBitFirst(b) ||
       levels(a) - levels(b) ||
       Number(a.leavesRest) - Number(b.leavesRest) ||
       Number(b.hasPreset) - Number(a.hasPreset) ||
