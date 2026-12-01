@@ -37,7 +37,14 @@ import { Snapshot, type SnapshotDTO } from '../../core/library/snapshot'
 import { Stock } from '../../core/library/stock'
 import { loadArchive } from '../persistence/archive'
 import { nodeFs } from '../persistence/fs'
-import { agentSession, type Call, programEnd, type RunJobStatus } from './exit-criteria.fixture'
+import {
+  addedWarnings,
+  agentSession,
+  type Call,
+  type EditWarnings,
+  programEnd,
+  type RunJobStatus,
+} from './exit-criteria.fixture'
 import { ENCLOSURE_SVG } from './exit-criteria.v03.fixture'
 import { withoutAppVersion } from '../../core/post/plan-export'
 
@@ -236,14 +243,14 @@ export async function exitCriteriaV04Flow(rawCall: Call, dir: string): Promise<F
       },
     })
   ).value
-  const relocated = (profile.warnings.added ?? []).filter((w) => w.code === 'dfm.tabsRelocated')
+  const relocated = addedWarnings(profile.warnings).filter((w) => w.code === 'dfm.tabsRelocated')
   expect(relocated).toEqual([
     expect.objectContaining({
       operation: profile.operationId,
       params: expect.objectContaining({ moved: 2, count: LID_PROFILE.tabs.count }),
     }),
   ])
-  expect((profile.warnings.added ?? []).map((w) => w.code)).not.toContain('dfm.tabsNoHold')
+  expect(addedWarnings(profile.warnings).map((w) => w.code)).not.toContain('dfm.tabsNoHold')
 
   // ── Criterion: the fastener table (design.fastener.list) ─────────────────────────────────
   const m3 = (await ok<FastenerList>('design.fastener.list', { size: SCREWS.fastener })).value
@@ -744,7 +751,7 @@ interface Warning {
 }
 interface AddResult {
   operationId: string
-  warnings: { count: number; added?: Warning[]; changed?: Warning[]; removed?: unknown[] }
+  warnings: EditWarnings<Warning>
 }
 interface FeatureResult {
   featureId: string

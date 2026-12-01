@@ -4,6 +4,8 @@
  * Doc: docs/architecture/llm-api.md#local-http
  *
  * None of the protections can be turned off; the whole server can (the app setting, `--mcp-http`).
+ * Each session picks its listing on its `initialize` request: `/mcp?tools=code|all[&areas=a,b]`
+ * (default code mode; `dfyom mcp --connect --tools all` sends it). Doc: llm-api.md#listings-tools-code-all
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
@@ -16,7 +18,7 @@ import type { AddressInfo } from 'node:net'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { filterAreas } from '../../core/agent/tools'
+import { DEFAULT_TOOLS_MODE, isToolsMode, type ToolsMode } from '../../core/agent/code-tools'
 import type { MachineService } from '../../core/run/service'
 import type { Logger } from '../../shared/logging'
 import { AppError } from '../../shared/errors/app-error'
@@ -38,7 +40,6 @@ export interface McpHttpOptions {
   readonly machine?: MachineService
   /** Fixed port; default random. */
   readonly port?: number
-  readonly areas?: readonly string[]
   /** Idle sessions are ended after this (default 30 min). */
   readonly idleMs?: number
   readonly now?: () => number
@@ -92,6 +93,23 @@ async function readBody(
   }
 }
 
+interface Listing {
+  readonly tools: ToolsMode
+  readonly areas?: readonly string[]
+}
+
+/** The listing a session asks for in its `initialize` URL; undefined: an unknown mode. */
+export function listingOf(url: URL): Listing | undefined {
+  const tools = url.searchParams.get('tools') ?? DEFAULT_TOOLS_MODE
+  if (!isToolsMode(tools)) return undefined
+  const areas = url.searchParams
+    .get('areas')
+    ?.split(',')
+    .map((a) => a.trim())
+    .filter((a) => a !== '')
+  return { tools, ...(areas === undefined || areas.length === 0 ? {} : { areas }) }
+}
+
 /** Starts the server and writes the discovery file. */
 export async function startMcpHttp(o: McpHttpOptions): AsyncAppResult<McpHttpServer> {
   const log = o.log.child({ scope: 'mcp.http' })
@@ -100,7 +118,6 @@ export async function startMcpHttp(o: McpHttpOptions): AsyncAppResult<McpHttpSer
   const tokenDigest = digest(token)
   const sessions = new Map<string, HttpSession>()
   let initializing = 0
-  const listed = filterAreas(o.host.tools, o.areas)
   let port = 0
 
   const authorized = (req: IncomingMessage): boolean => {
@@ -147,24 +164,32 @@ export async function startMcpHttp(o: McpHttpOptions): AsyncAppResult<McpHttpSer
     }
     if (req.method !== 'POST' || !isInitializeRequest(body))
       return deny(res, 400, 'no session: send initialize first')
+    const listing = listingOf(url)
+    if (listing === undefined) return deny(res, 400, 'tools must be code or all')
     // Initializations in progress count too: concurrent initializes cannot pass the limit.
     if (sessions.size + initializing >= MAX_SESSIONS) return deny(res, 503, 'too many sessions')
     initializing += 1
     try {
-      await initialize(req, res, body)
+      await initialize(req, res, body, listing)
     } finally {
       initializing -= 1
     }
   }
 
   /** A new MCP session; a rejected initialize (e.g. 406) ends its host session at once. */
-  const initialize = async (req: IncomingMessage, res: ServerResponse, body: unknown) => {
+  const initialize = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    body: unknown,
+    listing: Listing,
+  ) => {
     const source = { kind: 'agent' as const, id: o.host.nextSourceId('http') }
     const session = o.host.openSession(source)
     const server = createMcpServer({
       host: o.host,
       session,
-      listed,
+      tools: listing.tools,
+      ...(listing.areas === undefined ? {} : { areas: listing.areas }),
       version: o.appVersion,
       log: o.log,
       ...(o.machine === undefined ? {} : { machine: o.machine }),

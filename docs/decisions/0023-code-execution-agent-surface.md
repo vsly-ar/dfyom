@@ -16,7 +16,7 @@ Options weighed in the plan: (a) only `execute` and discovery; (b) a code-first 
 4. **Scripts never move a machine and never confirm** (CQ4 a): every `machine: true` command, every `run.*` command that is not a read and `job.resume` are refused inside scripts, on the virtual machine too, and so is any call with `confirm: true`; those stay classic tool calls.
 5. **One undo step per script, no automatic rollback** (CQ5 a): a script's document commands share one undo group ([commands.md § Script undo groups](../architecture/commands.md#script-undo-groups-code-mode)); after a throw the committed calls stay and are listed.
 6. **No state between scripts** (CQ6 a): the project is the state; saved scripts are a later proposal.
-7. **The classic per-command listing** stays the default until C4 and then behind `dfyom mcp --tools all` until the C5 measurements decide its removal (CQ7 a). Until C4 the code tools are callable but not listed (the listing is at its budget).
+7. **The classic per-command listing** stays the default until C4 and then behind `dfyom mcp --tools all` until the C5 measurements decide its removal (CQ7 a). Until C4 the code tools are callable but not listed (the listing is at its budget). Done in C4 (2026-12-01): `dfyom mcp --tools code|all` (default `code`; over HTTP `/mcp?tools=…` on `initialize`), the code-mode listing 17.9 K chars against a 20 K budget, one primer per listing ([llm-api.md § Listings](../architecture/llm-api.md#listings-tools-code-all)); `dfyom exec` runs a script from the CLI.
 8. **A typed client for agents with their own sandbox** comes after C5 (CQ8 a).
 
 ## Consequences

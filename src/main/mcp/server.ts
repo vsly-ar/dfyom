@@ -1,7 +1,10 @@
 /**
- * MCP `Server` of one agent session: tools (one per command/query plus the session tools),
- * resources (action log, run status, schemas), progress and cancellation.
- * Doc: docs/architecture/llm-api.md#exposure-commands-and-queries-as-mcp-tools
+ * MCP `Server` of one agent session: tools (one per command/query plus the session tools, and
+ * the code tools), resources (action log, run status, schemas, API types), progress and
+ * cancellation. The listing and primer follow the session's mode (`--tools code|all`); every tool
+ * stays callable whatever is listed.
+ * Doc: docs/architecture/llm-api.md#exposure-commands-and-queries-as-mcp-tools,
+ * docs/architecture/llm-api.md#listings-tools-code-all
  *
  * The SDK's low-level `Server` with our own JSON Schemas and `parseArgs` (not `McpServer` with
  * Zod shapes), so our Zod 4 schemas are not coupled to the SDK's Zod and unknown keys are refused.
@@ -26,17 +29,20 @@ import { apiOf } from '../../core/agent/api'
 import {
   API_SEARCH,
   apiSearchResult,
+  DEFAULT_TOOLS_MODE,
   EXECUTE,
   EXECUTE_READ,
   executeArgs,
   scriptToolResult,
+  toolsListing,
+  type ToolsMode,
 } from '../../core/agent/code-tools'
 import { ScriptRunner } from '../../core/agent/script'
-import { PRIMER } from '../../core/agent/primer'
+import { primerFor } from '../../core/agent/primer'
 import { toToolResult } from '../../core/agent/results'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
 import type { AgentSession } from '../../core/agent/session'
-import { fromMcpName, mcpToolList, type AgentTool } from '../../core/agent/tools'
+import { fromMcpName, type AgentTool } from '../../core/agent/tools'
 import { systemTimers, type JobProgress, type Timers } from '../../core/commands/context'
 import type { MachineService } from '../../core/run/service'
 import type { Logger } from '../../shared/logging'
@@ -58,8 +64,13 @@ const API_URI = /^dfyom:\/\/api\/([A-Za-z0-9.]+)\.d\.ts$/
 export interface McpServerOptions {
   readonly host: Pick<AppHost, 'project' | 'tools' | 'registries' | 'scripts'>
   readonly session: AgentSession
-  /** Listed tools (`--areas`); every tool of `host.tools` stays callable. */
-  readonly listed: readonly AgentTool[]
+  /**
+   * What `tools/list` shows and which primer is sent (`--tools`, default `code`); every tool of
+   * `host.tools` and every code tool stays callable whatever is listed.
+   */
+  readonly tools?: ToolsMode
+  /** `--areas`: filters the classic listing (`tools: 'all'` only). */
+  readonly areas?: readonly string[]
   readonly version: string
   readonly log: Logger
   readonly machine?: MachineService
@@ -80,6 +91,7 @@ export function whenIdle(server: Server): Promise<void> {
 /** Builds the server; the caller connects a transport and calls `session.end()` on close. */
 export function createMcpServer(o: McpServerOptions): Server {
   const timers = o.timers ?? systemTimers
+  const mode = o.tools ?? DEFAULT_TOOLS_MODE
   const log = o.log.child({ scope: 'mcp', source: o.session.source })
   const server = new Server(
     { name: SERVER_NAME, version: o.version },
@@ -88,18 +100,18 @@ export function createMcpServer(o: McpServerOptions): Server {
         tools: { listChanged: false },
         resources: { subscribe: true, listChanged: false },
       },
-      instructions: PRIMER,
+      instructions: primerFor(mode),
     },
   )
   const byMcpName = new Map(o.host.tools.map((t) => [t.mcpName, t]))
-  const list = mcpToolList(o.listed)
+  const list = toolsListing(mode, o.host.tools, o.areas)
   // summaries, warning changes and compact numbers (docs/architecture/llm-api.md#result-size)
   const shaper = new ResultShaper(o.session)
 
   server.oninitialized = () => {
     const client = server.getClientVersion()?.name
     if (client !== undefined) o.session.setClient(client)
-    log.info({ client }, 'agent session started')
+    log.info({ client, tools: mode }, 'agent session started')
   }
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: list }))
@@ -116,7 +128,7 @@ export function createMcpServer(o: McpServerOptions): Server {
     }
   })
 
-  // code mode (docs/architecture/llm-api.md#code-tools): callable, listed from C4
+  // code mode (docs/architecture/llm-api.md#code-tools): listed by default, always callable
   const api = () => apiOf(o.host.tools)
   let runner: ScriptRunner | undefined
   const execute = async (req: CallToolRequest, extra: Extra) => {

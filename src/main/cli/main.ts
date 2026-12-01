@@ -1,7 +1,8 @@
 /**
- * The `dfyom` CLI: one-shot calls, `batch` (JSON lines), `mcp` (stdio server or `--connect`
- * bridge) and `tools`. Same names, descriptors, results and session tools as MCP; only the
- * framing differs. Stdout carries only results; logs go to the log file and `warn`+ to stderr.
+ * The `dfyom` CLI: one-shot calls, `batch` (JSON lines), `exec` (a code-mode script), `mcp`
+ * (stdio server or `--connect` bridge; `--tools code|all`), `tools` and `api`. Same names,
+ * descriptors, results and session tools as MCP; only the framing differs. Stdout carries only
+ * results; logs go to the log file and `warn`+ to stderr.
  * Doc: docs/architecture/llm-api.md#cli
  */
 import { readFile } from 'node:fs/promises'
@@ -11,10 +12,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { EXIT, exitCodeOf } from '../../core/agent/exit-codes'
 import { buildApi } from '../../core/agent/api'
+import { isToolsMode, scriptToolResult, type ToolsMode } from '../../core/agent/code-tools'
 import { agentError, errorText } from '../../core/agent/results'
 import { SESSION_TOOLS, type AgentSession } from '../../core/agent/session'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
-import { buildAgentTools, filterAreas, toMcpName, type AgentTool } from '../../core/agent/tools'
+import { MAX_SCRIPT_SECONDS, ScriptRunner } from '../../core/agent/script'
+import { buildAgentTools, toMcpName, type AgentTool } from '../../core/agent/tools'
 import type { CommandOutcome } from '../../core/commands/dispatcher'
 import type { OpenProjectInfo } from '../../core/project/lifecycle'
 import { createAppScopeRegistry, createProjectRegistry } from '../../core/commands/registry'
@@ -50,8 +53,10 @@ const VALUE_OPTIONS = new Set([
   '--save-as',
   '--expected-revision',
   '--areas',
+  '--tools',
+  '--timeout',
 ])
-const FLAGS = new Set(['--json', '--no-save', '--confirm', '--no-wait', '--help'])
+const FLAGS = new Set(['--json', '--no-save', '--confirm', '--no-wait', '--help', '--read'])
 /** Options whose value is optional: only `--x=v`, or `--x v` when `v` looks like one. */
 const OPTIONAL_VALUE: Record<string, RegExp> = {
   '--connect': /^[0-9A-Za-z][0-9A-Za-z-]{7,63}$/,
@@ -67,7 +72,9 @@ export const USAGE = `Usage:
   dfyom <name> [<json> | @file.json | -] [--project <file> | --new <name> [--save-as <file>]]
         [--no-save] [--json] [--expected-revision <n>] [--confirm] [--connect [<instance>] [--no-wait]]
   dfyom batch [--project <file> | --new <name> [--save-as <file>]] [--no-save]
-  dfyom mcp [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
+  dfyom exec <file.js | -> [--project <file> | --new <name> [--save-as <file>]] [--no-save]
+        [--read] [--timeout <seconds>] [--json]
+  dfyom mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   dfyom tools [--json] [<name>]
   dfyom api [<name>]
 Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.`
@@ -137,6 +144,7 @@ export async function runCli(
   if (command === 'api') return apiCommand(ctx, rest)
   if (command === 'mcp') return mcpCommand(ctx)
   if (command === 'batch') return batchCommand(ctx)
+  if (command === 'exec') return execCommand(ctx, rest)
   if (!command.includes('.')) {
     printError(usage(`unknown command ${command}`).unwrapErr())
     io.stderr.write(`${USAGE}\n`)
@@ -207,7 +215,30 @@ function apiCommand(c: Ctx, rest: readonly string[]): number {
 
 // --- mcp ----------------------------------------------------------------------------------
 
+/**
+ * `--tools code|all` (default `code`); `--areas` filters the classic listing, so alone it means
+ * `all` (docs/architecture/llm-api.md#listings-tools-code-all).
+ */
+function listingOptions(p: Parsed): AppResult<{ tools: ToolsMode; areas: string[] | undefined }> {
+  const areas = str(p, '--areas')
+    ?.split(',')
+    .map((a) => a.trim())
+    .filter((a) => a !== '')
+  const tools = str(p, '--tools')
+  if (tools !== undefined && !isToolsMode(tools)) return usage('--tools must be code or all')
+  if (tools === 'code' && areas !== undefined)
+    return usage('--areas filters the classic listing: use it with --tools all')
+  return Ok({ tools: tools ?? (areas === undefined ? 'code' : 'all'), areas })
+}
+
 async function mcpCommand(c: Ctx): Promise<number> {
+  const listing = listingOptions(c.p)
+  if (listing.isErr()) {
+    c.printError(listing.unwrapErr())
+    c.io.stderr.write(`${USAGE}\n`)
+    return EXIT.input
+  }
+  const { tools, areas } = listing.unwrap()
   const connect = c.p.opts.get('--connect')
   if (connect !== undefined) {
     const { logging } = await startCliLogging(c.dataDir, { argv: [], env: c.io.env })
@@ -222,6 +253,7 @@ async function mcpCommand(c: Ctx): Promise<number> {
       stdin: c.io.stdin,
       stdout: c.io.stdout,
       log: logging.log,
+      listing: { tools, ...(areas === undefined ? {} : { areas }) },
     })
     logging.flushSync()
     if (!clean) c.io.stderr.write('external.failure: the DFYOM instance failed or went away\n')
@@ -229,15 +261,12 @@ async function mcpCommand(c: Ctx): Promise<number> {
   }
   const h = await headless(c)
   if (h === undefined) return EXIT.internal
-  const areas = str(c.p, '--areas')
-    ?.split(',')
-    .map((a) => a.trim())
-    .filter((a) => a !== '')
   const session = h.host.openSession({ kind: 'agent', id: h.host.nextSourceId('stdio') })
   const server = createMcpServer({
     host: h.host,
     session,
-    listed: filterAreas(h.host.tools, areas),
+    tools,
+    ...(areas === undefined ? {} : { areas }),
     version: APP_VERSION,
     log: h.log,
     machine: h.machine,
@@ -544,6 +573,88 @@ async function connectedCalls(
     }
   }
   return result
+}
+
+// --- exec ----------------------------------------------------------------------------------
+
+/**
+ * `dfyom exec <file.js | ->`: one code-mode script in the same sandbox and with the same rules as
+ * `execute` (`--read`: as `execute_read`), on this process's session and project
+ * (docs/architecture/llm-api.md#cli-exec). Prints the script's result; jobs it did not wait for
+ * are aborted at exit, as at the end of `dfyom mcp`.
+ */
+async function execCommand(c: Ctx, rest: readonly string[]): Promise<number> {
+  const printFail = (e: AppError) => {
+    c.printError(e)
+    return exitCodeOf(e.code)
+  }
+  const [file, ...extra] = rest
+  if (file === undefined || extra.length > 0)
+    return printFail(usage('dfyom exec needs one script file (or - for stdin)').unwrapErr())
+  if (c.p.opts.has('--connect'))
+    return printFail(
+      usage('dfyom exec runs headless; over --connect call the execute tool').unwrapErr(),
+    )
+  const timeout = str(c.p, '--timeout')
+  if (
+    timeout !== undefined &&
+    !(/^\d+$/.test(timeout) && +timeout >= 1 && +timeout <= MAX_SCRIPT_SECONDS)
+  )
+    return printFail(usage(`--timeout needs 1 to ${MAX_SCRIPT_SECONDS} seconds`).unwrapErr())
+  let code: string
+  try {
+    code = file === '-' ? await streamText(c.io.stdin) : await readFile(file, 'utf8')
+  } catch (cause) {
+    return printFail(
+      fail('input.malformed', `cannot read the script: ${String(cause)}`, {
+        where: 'cli.exec',
+      }).unwrapErr(),
+    )
+  }
+  const h = await headless(c)
+  if (h === undefined) return EXIT.internal
+  const s = h.host.openSession(cliSource())
+  let exit: number = EXIT.ok
+  const key = await openProject(c, s)
+  if (key.isErr()) exit = printFail(key.unwrapErr())
+  else if (h.host.scripts === undefined)
+    exit = printFail(
+      new AppError('external.failure', 'code mode is not available', { where: 'cli.exec' }),
+    )
+  else {
+    const runner = new ScriptRunner({
+      session: s,
+      registries: h.host.registries,
+      names: h.host.tools.map((t) => t.name),
+      host: h.host.scripts,
+      log: h.log,
+    })
+    const r = scriptToolResult(
+      await runner.run({
+        code,
+        readOnly: c.p.opts.has('--read'),
+        ...(timeout === undefined ? {} : { timeoutSeconds: Number(timeout) }),
+      }),
+    )
+    const sc = r.structuredContent as { error?: AppErrorData }
+    if (r.isError) {
+      const e = AppError.fromJSON(sc.error!)
+      exit = exitCodeOf(e.code)
+      if (c.p.opts.has('--json')) c.out({ ok: false, ...sc })
+      else c.io.stderr.write(`${r.content.map((x) => x.text).join('\n')}\n`)
+    } else c.out(c.p.opts.has('--json') ? { ok: true, ...sc } : sc)
+    const projectKey = key.unwrap()
+    if (projectKey !== undefined) {
+      const finished = await finishProject(c, s, projectKey)
+      if (finished.isErr()) {
+        const e = finished.unwrapErr()
+        c.printError(e)
+        if (exit === EXIT.ok) exit = exitCodeOf(e.code)
+      }
+    }
+  }
+  s.end()
+  return unsavedExit(c, await h.shutdown(), exit)
 }
 
 async function batchCommand(c: Ctx): Promise<number> {

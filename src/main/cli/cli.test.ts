@@ -29,6 +29,7 @@ function cli(args: readonly string[], stdin = ''): Promise<Run> {
         ...process.env,
         DFYOM_TEST_WORKER_ENTRY: inject('productionWorkerEntry'),
         DFYOM_TEST_MACHINE_ENTRY: inject('machineEntry'),
+        DFYOM_TEST_SCRIPT_ENTRY: inject('scriptEntry'),
       },
     })
     let stdout = ''
@@ -153,6 +154,51 @@ describe('dfyom CLI', { timeout: 60_000 }, () => {
       retryable: true,
     })
     expect(await get()).toBe('Kept')
+  })
+
+  it('exec runs a script on the project (saved on change), --read refuses edits, errors exit non-zero (llm-api.md#cli-exec)', async () => {
+    const rename = `const { parts } = await dfyom.design.part.list({})
+await dfyom.design.part.update({ partId: parts[0].id, name: 'Scripted' })
+console.log('renamed')
+return (await dfyom.design.part.get({ partId: parts[0].id })).part.name`
+    const r = await cli(['exec', '-', '--project', file], rename)
+    expect(r.code, r.stderr).toBe(0)
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      value: 'Scripted',
+      logs: ['renamed'],
+      calls: 3,
+      committed: ['design.part.update'],
+      jobIds: [],
+    })
+    const name = (await ok(['design.part.get', JSON.stringify({ partId }), '--project', file])) as {
+      part: { name: string }
+    }
+    expect(name.part.name).toBe('Scripted')
+    // execute_read's rule: an edit is refused (permission, 4); the failure goes to stderr
+    const read = await cli(['exec', '-', '--project', file, '--read'], rename)
+    expect(read.code).toBe(4)
+    expect(read.stdout).toBe('')
+    expect(read.stderr).toMatch(
+      /^permission\.denied: design\.part\.update: execute_read only reads/,
+    )
+    // --json: the structured error on stdout; a script fault is script.runtime (6)
+    const thrown = await cli(['exec', '-', '--json'], 'throw new Error("boom")')
+    expect(thrown.code).toBe(6)
+    expect(JSON.parse(thrown.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'script.runtime' },
+      calls: 0,
+    })
+    expect((await cli(['exec'])).code).toBe(2)
+    expect((await cli(['exec', join(t.dir, 'missing.js')])).code).toBe(2)
+  })
+
+  it('mcp --tools: unknown modes and --areas with code mode are usage errors', async () => {
+    const bad = await cli(['mcp', '--tools', 'some'])
+    expect(bad.code).toBe(2)
+    expect(bad.stderr).toMatch(/^input\.malformed: --tools must be code or all/)
+    const mixed = await cli(['mcp', '--tools', 'code', '--areas', 'design'])
+    expect(mixed.code).toBe(2)
   })
 
   it('imports an STL reference (the real enclosure file), saves and reopens it', async () => {

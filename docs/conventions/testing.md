@@ -44,7 +44,7 @@ Status: draft · Principle: [principles.md §2](../principles.md#2-testability)
 
 The [v0.1 exit criteria](../plans/v0.1.md#exit-criteria) as tests (task 3.11). **Headless (done):** `src/main/cli/exit-criteria.fixture.ts` holds the flow once, with an assertion per criterion; two transports run it against the bundled CLI (`node_modules/.cache`, built by the Vitest global setup) with a temp `--data-dir`:
 
-- `exit-criteria.mcp.test.ts`: an MCP SDK client spawns `dfyom mcp` over stdio; also checks the run's MCP progress notifications, and that CI runs `npm run check` (the third criterion).
+- `exit-criteria.mcp.test.ts`: an MCP SDK client spawns `dfyom mcp --tools all` (the classic listing) over stdio; also checks the run's MCP progress notifications, and that CI runs `npm run check` (the third criterion). `exit-criteria.code-mode.test.ts` runs the same flows (`exit-criteria.mcp.fixture.ts`) in code mode, the default listing: each call a one-call `execute`/`execute_read` script, except what scripts may not call and `job.wait` ([llm-api.md § Listings](../architecture/llm-api.md#listings-tools-code-all)).
 - `exit-criteria.batch.test.ts`: `dfyom batch`, one JSON line per call, answered line by line (so tool changes can be continued).
 
 | Criterion step                                                            | Asserted                                                                                                                                                                                                                                                                                             |

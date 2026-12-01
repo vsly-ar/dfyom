@@ -23,7 +23,14 @@ import { Snapshot, type SnapshotDTO } from '../../core/library/snapshot'
 import { Stock } from '../../core/library/stock'
 import { loadArchive } from '../persistence/archive'
 import { nodeFs } from '../persistence/fs'
-import { agentSession, type Call, programEnd, type RunJobStatus } from './exit-criteria.fixture'
+import {
+  addedWarnings,
+  agentSession,
+  type Call,
+  type EditWarnings,
+  programEnd,
+  type RunJobStatus,
+} from './exit-criteria.fixture'
 import { ENCLOSURE_STL } from './exit-criteria.v02.fixture'
 import { withoutAppVersion } from '../../core/post/plan-export'
 
@@ -273,7 +280,7 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
   ).value
   // X0: two sharp convex corners where the back wall meets its 2 mm step; the warnings say where
   // an edit's result lists the warnings that changed since this session last saw the part's
-  const sharp = (pocket.warnings.added ?? []).filter(
+  const sharp = addedWarnings(pocket.warnings).filter(
     (w) => w.code === 'dfm.cornerSharp' && w.operation === pocket.operationId,
   )
   expect(sharp).toHaveLength(2)
@@ -856,7 +863,7 @@ interface AddResult {
   tool?: unknown
   toolLocked: boolean
   /** The part's DFM warnings as changes (llm-api.md#result-size). */
-  warnings: { count: number; added?: Warning[]; changed?: Warning[]; removed?: unknown[] }
+  warnings: EditWarnings<Warning>
 }
 interface Op {
   id: string

@@ -26,6 +26,19 @@ export interface CallResult {
   readonly error?: { readonly code: string; readonly message?: string | undefined }
 }
 
+/**
+ * An edit result's DFM warnings: the changes since the session last saw the part's over MCP and
+ * `batch` ({ count, added, changed, removed }), the complete list in a code-mode script
+ * (llm-api.md#scripts). Returns the added ones, or all: the flows filter them by code and
+ * operation, so both read the same.
+ */
+export type EditWarnings<W> =
+  { count: number; added?: W[]; changed?: W[]; removed?: unknown[] } | readonly W[]
+
+export function addedWarnings<W>(w: EditWarnings<W>): readonly W[] {
+  return Array.isArray(w) ? w : ((w as { added?: W[] }).added ?? [])
+}
+
 /** Calls a tool by its registry (dotted) name; the transport maps the name. */
 export type Call = (name: string, args?: object) => Promise<CallResult>
 

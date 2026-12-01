@@ -93,7 +93,7 @@ Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP impor
 
 ## Code mode – code execution over MCP (accepted)
 
-**Accepted** (proposed 2026-12-01 from the developer's request TG #554 to replace the per-command MCP listing, at its 120 K budget; every recommendation of CQ1–CQ8 accepted the same day, TG #559). Agents discover a generated, typed `dfyom` API (`api_search`, `dfyom://api/…`) and run JavaScript against it (`execute`, `execute_read`) in a QuickJS-wasm sandbox in a worker; a small set of classic tools stays for session setup, stop and the runs. C0–C3 done 2026-12-01 (the tools callable, not yet listed); C4 makes them the default listing. Slices C0–C6, measurements and questions: [plans/proposal-code-execution-mcp.md](plans/proposal-code-execution-mcp.md).
+**Accepted** (proposed 2026-12-01 from the developer's request TG #554 to replace the per-command MCP listing, at its 120 K budget; every recommendation of CQ1–CQ8 accepted the same day, TG #559). Agents discover a generated, typed `dfyom` API (`api_search`, `dfyom://api/…`) and run JavaScript against it (`execute`, `execute_read`) in a QuickJS-wasm sandbox in a worker; a small set of classic tools stays for session setup, stop and the runs. C0–C4 done 2026-12-01: code mode is the default listing (`dfyom mcp --tools code|all`, 17.9 K chars; the classic listing behind `--tools all` until C5 measures both). Slices C0–C6, measurements and questions: [plans/proposal-code-execution-mcp.md](plans/proposal-code-execution-mcp.md).
 
 ## Later (unordered)
 
