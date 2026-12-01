@@ -40,11 +40,12 @@ export function facingIconRotation(on: string | undefined): IconRotation {
         : 0
 }
 
-/** A feature's icon (L1, ui.md § Icons (v0.4)): the hole type, Clones, a pattern or an engraving. */
+/** A feature's icon (L1, ui.md § Icons (v0.4)): the hole type, Clones, a pattern, an engraving or a layer joint. */
 export function featureIcon(feature: Pick<FeatureDTO, 'kind'> & Record<string, unknown>): IconName {
   if (feature.kind === 'clones') return 'clones'
   if (feature.kind === 'pattern') return 'pattern'
   if (feature.kind === 'engraving') return 'engraving'
+  if (feature.kind === 'joint') return 'layer-joint'
   if (feature.kind !== 'hole') return 'design'
   return feature['type'] === 'counterbore'
     ? 'hole-counterbore'

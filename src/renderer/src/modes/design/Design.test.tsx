@@ -15,7 +15,7 @@ import { createFakeBridge, designDispatcher, errorReply, type FakeBridge } from 
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 import { revealInInspector } from '../../ui'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
-import { ADD_ITEMS, addItemLabel, addItemsFor, type AddSurface } from './add-items'
+import { ADD_EXCEPTIONS, ADD_ITEMS, addItemLabel, addItemsFor, type AddSurface } from './add-items'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -496,9 +496,11 @@ describe('design mode', () => {
     expect(ids(listed, 'menu')).toEqual(want('menu'))
     expect(ids(empty, 'empty')).toEqual(want('empty'))
     expect(ids(face, 'face')).toEqual(want('face'))
-    // one list: what one surface has, the others have too (ADD_EXCEPTIONS lists the gaps; none)
-    expect(want('empty')).toEqual(want('menu'))
-    expect(want('face')).toEqual(want('menu'))
+    // one list: what one surface has, the others have too (ADD_EXCEPTIONS lists the gaps: the
+    // layer joint, DF185, is in the menu only)
+    const but = (s: AddSurface) => want('menu').filter((id) => ADD_EXCEPTIONS[s][id] === undefined)
+    expect(want('empty')).toEqual(but('empty'))
+    expect(want('face')).toEqual(but('face'))
     // Pattern from a face sends the pattern on it (the test host has no 2D port to place it)
     await user.click(within(inspector()).getByRole('button', { name: 'Add pattern here' }))
     await waitFor(() =>

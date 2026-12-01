@@ -1,0 +1,223 @@
+// The layer joint (DF185) on its own fixture, an oval tray's wall: an 80 × 44 obround cut out
+// (profile1) round a cavity 6 mm in (pocket1, an offset of the outline). The ridge's two steps
+// and two bevels (offsets of the outline, owned shapes), its height and evaluation; the groove's
+// V-bit Line on the opposite face; the wall check; following the outline; issues at the fields.
+// Doc: docs/modes/layer-joints.md#tests
+import { beforeAll, describe, expect, it } from 'vitest'
+import { expectOk } from '../../../shared/testing/result'
+import { uiSource } from '../../commands/testing'
+import { evaluatePart, type PartEvaluation } from '../../geometry/evaluate'
+import { loadManifold } from '../../geometry/manifold'
+import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
+import type { DfmWarning } from '../../geometry/model'
+import type { SolidKernel } from '../../geometry/solid-port'
+import { designSetup, type DesignSetup } from '../design.fixture'
+import { partGeometryInput } from '../load'
+import { ridgeHeight } from './joint'
+
+const region2d = nodeRegion2d()
+const ui = uiSource()
+
+interface Result {
+  featureId: string
+  operationIds: string[]
+  height?: number
+  warnings: DfmWarning[]
+}
+
+/** The tray: facing1, the outline shape1 and the cavity shape2 (6 in), pocket1, profile1. */
+async function tray(): Promise<DesignSetup> {
+  const s = await designSetup({ services: { region2d } })
+  await s.run('design.facing.add', { partId: s.partId, depth: '1' })
+  await s.run('design.shape.add', {
+    partId: s.partId,
+    items: [{ kind: 'obround', op: 'add', center: ['0', '0'], length: '80', width: '44' }],
+  })
+  await s.run('design.shape.add', {
+    partId: s.partId,
+    items: [{ kind: 'offset', op: 'add', shapeId: 'shape1', distance: '6', direction: 'inward' }],
+  })
+  const at = { center: ['50', '30'] }
+  await s.run('design.pocket.add', {
+    partId: s.partId,
+    on: 'facing1.floor',
+    depth: '10',
+    shape: { kind: 'named', shapeId: 'shape2', ...at },
+  })
+  await s.run('design.profile.add', {
+    partId: s.partId,
+    side: 'outside',
+    shape: { kind: 'named', shapeId: 'shape1', ...at },
+  })
+  return s
+}
+
+const set = async (s: DesignSetup, args: object) =>
+  (await s.run('design.joint.set', { partId: s.partId, ...args })) as Result
+
+const codes = (s: DesignSetup) =>
+  (
+    expectOk(s.d.query('design.warning.list', { partId: s.partId }, ui)).value as {
+      warnings: DfmWarning[]
+    }
+  ).warnings
+
+const src = (q: unknown) => (q as { source: string }).source
+
+describe('layer joint (DF185)', () => {
+  let kernel: SolidKernel
+  beforeAll(async () => {
+    kernel = expectOk(await loadManifold())
+  })
+  const evaluate = (s: DesignSetup): PartEvaluation => {
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    return expectOk(kernel.withSolids((solids) => evaluatePart(input, solids, undefined, region2d)))
+  }
+
+  it('h = width / (2 tan(angle / 2)): 2 for the 4 mm 90° ridge', () => {
+    expect(ridgeHeight(4, 90)).toBeCloseTo(2, 12)
+    expect(ridgeHeight(4, 60)).toBeCloseTo(2 * Math.sqrt(3), 9)
+  })
+
+  it('a ridge: two steps h deep and two bevels width / 2 wide, offsets of the outline', async () => {
+    const s = await tray()
+    const r = await set(s, { side: 'ridge', inner: 'pocket1' })
+    expect(r.featureId).toBe('joint1')
+    expect(r.operationIds).toEqual([
+      'joint1_outerStep',
+      'joint1_innerStep',
+      'joint1_outerBevel',
+      'joint1_innerBevel',
+    ])
+    expect(r.height).toBe(2)
+    const outer = s.op('joint1_outerStep') as { on: string; depth: unknown; shape: object }
+    // the outline's face, the cut-out profile by default
+    expect(outer.on).toBe('facing1.floor')
+    expect(src(outer.depth)).toBe('2 mm')
+    expect(outer.shape).toMatchObject({ kind: 'named', shapeId: 'joint1_outerStep' })
+    const bevel = s.op('joint1_outerBevel') as { edgeOf: string; loops: number[]; width: unknown }
+    expect(bevel).toMatchObject({ edgeOf: 'joint1_outerStep', loops: [1] })
+    expect(src(bevel.width)).toBe('2 mm')
+    const shapes = s.part().shapes ?? []
+    const items = (id: string) =>
+      shapes
+        .find((x) => x.id === id)!
+        .items.map((i) => {
+          const o = i as { kind: string; op: string; direction?: string; distance?: unknown }
+          return `${o.op} ${o.kind} ${o.direction ?? ''} ${o.distance ? src(o.distance) : ''}`
+        })
+    expect(items('joint1_outerStep')).toEqual([
+      'add offset outward 8 mm',
+      'subtract offset inward 1 mm',
+    ])
+    expect(items('joint1_innerStep')).toEqual(['add offset inward 5 mm'])
+    expect(shapes.find((x) => x.id === 'joint1_innerStep')!.owner).toBe('joint1')
+    // the wall is 6: an inner glue flat of 1, no warning
+    expect(codes(s).map((w) => w.code)).not.toContain('dfm.jointWallThin')
+    const e = evaluate(s)
+    expect(e.surfaces).toEqual(
+      expect.arrayContaining(['joint1_outerBevel.bevel', 'joint1_innerBevel.bevel']),
+    )
+  })
+
+  it('the ridge cut equals the hand-built one (pockets and chamfers on the same loops)', async () => {
+    const auto = await tray()
+    await set(auto, { side: 'ridge', inner: 'pocket1' })
+    const hand = await tray()
+    const shape = (items: object[]) => hand.run('design.shape.add', { partId: hand.partId, items })
+    const off = (op: string, direction: string, distance: string) => ({
+      kind: 'offset',
+      op,
+      shapeId: 'shape1',
+      distance,
+      direction,
+    })
+    await shape([off('add', 'outward', '8'), off('subtract', 'inward', '1')])
+    await shape([off('add', 'inward', '5')])
+    const step = (shapeId: string) =>
+      hand.run('design.pocket.add', {
+        partId: hand.partId,
+        on: 'facing1.floor',
+        depth: '2',
+        shape: { kind: 'named', shapeId, center: ['50', '30'] },
+      })
+    await step('shape3')
+    await step('shape4')
+    const chamfer = (args: object) =>
+      hand.run('design.chamfer.add', { partId: hand.partId, width: '2', angle: '90', ...args })
+    await chamfer({ edgeOf: 'pocket2', loops: [1] })
+    await chamfer({ edgeOf: 'pocket3' })
+    const a = evaluate(auto)
+    const b = evaluate(hand)
+    expect(Math.abs(a.volume - b.volume)).toBeLessThan(1e-3 * b.volume)
+  })
+
+  it('a groove: a V-bit Line of the angle on the opposite face, h + clearance deep', async () => {
+    const s = await tray()
+    const r = await set(s, { side: 'groove' })
+    expect(r.operationIds).toEqual(['joint1_groove'])
+    const line = s.op('joint1_groove') as {
+      kind: string
+      on: string
+      angle: unknown
+      depth: unknown
+      paths: { mirror: boolean; center: unknown[] }[]
+    }
+    expect(line.kind).toBe('line')
+    expect(line.on).toBe('stock.bottom')
+    expect(src(line.angle)).toBe('90°')
+    expect(src(line.depth)).toBe('2.2 mm')
+    // mirrored onto the bottom face: v → W − v (60 − 30)
+    expect(line.paths[0]!.mirror).toBe(true)
+    expect(line.paths[0]!.center.map((q) => parseFloat(src(q)))).toEqual([50, 30])
+    const g = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    const op = g.operations.find((o) => o.id === 'joint1_groove')
+    expect(op).toMatchObject({ kind: 'line', vAngle: 90 })
+    // the groove centre line is 3 in from the outline (flat + width / 2)
+    const items = (s.part().shapes ?? []).find((x) => x.id === 'joint1_groove')!.items
+    expect(items).toHaveLength(1)
+    expect(src((items[0] as { distance: unknown }).distance)).toBe('3 mm')
+  })
+
+  it('dfm.jointWallThin: the inner glue flat under 0.5 mm', async () => {
+    const s = await tray()
+    await set(s, { side: 'ridge', inner: 'pocket1', width: '4.8' })
+    const w = codes(s).find((x) => x.code === 'dfm.jointWallThin')
+    expect(w).toMatchObject({ operation: 'joint1', parameter: 'width' })
+    expect(w!.params).toMatchObject({ wall: 6, innerFlat: 0.2 })
+    await set(s, { featureId: 'joint1', width: '4.5' })
+    expect(codes(s).map((x) => x.code)).not.toContain('dfm.jointWallThin')
+  })
+
+  it('follows the outline: a moved cut-out moves the steps', async () => {
+    const s = await tray()
+    await set(s, { side: 'ridge' })
+    await s.run('design.profile.update', {
+      partId: s.partId,
+      operationId: 'profile1',
+      shape: { kind: 'named', shapeId: 'shape1', center: ['45', '30'] },
+    })
+    const outer = s.op('joint1_outerStep') as { shape: { center: unknown[] } }
+    expect(outer.shape.center.map((q) => parseFloat(src(q)))).toEqual([45, 30])
+  })
+
+  it('removing the outline while the joint names it is refused', async () => {
+    const s = await tray()
+    await set(s, { side: 'ridge' })
+    const e = await s.fail(
+      'design.operation.remove',
+      { partId: s.partId, operationId: 'profile1' },
+      'input.malformed',
+    )
+    expect(JSON.stringify(e)).toMatch(/layer joint: profile1 does not exist/)
+  })
+
+  it('issues at the fields: no outline, a bad angle', async () => {
+    const s = await designSetup({ services: { region2d } })
+    const e = await s.fail('design.joint.set', { partId: s.partId }, 'model.invariant')
+    expect(e.issues?.map((i) => i.path.join('.'))).toContain('outline')
+    const t = await tray()
+    const a = await t.fail('design.joint.set', { partId: t.partId, angle: '10' }, 'model.invariant')
+    expect(a.issues?.map((i) => i.rule)).toContain('jointAngle')
+  })
+})

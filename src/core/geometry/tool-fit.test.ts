@@ -375,3 +375,33 @@ describe('chamferFit (chamfer mill fit row)', () => {
     expect(toolFit(vbit(), drill(), TEST_STOCK, 'metric')?.rule).toBe('type')
   })
 })
+
+// Doc: docs/modes/layer-joints.md#tests (DF185, LJ-F)
+describe("a layer joint's groove Line (vAngle)", () => {
+  const groove = (vAngle?: number): Op<'line'> => ({
+    kind: 'line',
+    id: 'joint1_groove',
+    onZ: 0,
+    paths: [rect(40, 25, 4)],
+    depth: { start: 2.2, end: 2.2 },
+    cutter: { kind: 'vBit', diameter: 12, angle: 90, tipDiameter: 0 },
+    ...(vAngle === undefined ? {} : { vAngle }),
+  })
+  const vbit = (angle: number): DfmTool => ({
+    type: 'chamferMill',
+    diameter: 12,
+    angle,
+    tipDiameter: 0,
+  })
+
+  it('takes only a V-bit of its angle (within 0.5°)', () => {
+    expect(rule(vbit(90), groove(90))).toBe('fits')
+    expect(rule(vbit(90.4), groove(90))).toBe('fits')
+    expect(rule(vbit(60), groove(90))).toBe('angle')
+    expect(rule({ type: 'flatEndMill', diameter: 3 }, groove(90))).toBe('type')
+  })
+
+  it('a Line without an angle takes any V-bit', () => {
+    expect(rule(vbit(60), groove())).toBe('fits')
+  })
+})

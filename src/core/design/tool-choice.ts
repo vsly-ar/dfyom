@@ -300,9 +300,12 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
           : 2
   // among V-bits, the angle nearest the default 60° (DF123): a sharp 10°–20° engraving bit cuts a
   // groove a quarter as wide, so it is taken when locked or when it is the only V-bit
+  // DF185: a layer joint's groove wants its own angle (the fit refuses the others)
+  const want =
+    input.op.kind === 'line' && input.op.angle !== undefined ? input.op.angle.canonical : 60
   const off60 = (c: LibraryCandidate) =>
     input.op.kind === 'line' && c.tool.type === 'chamferMill'
-      ? Math.abs(c.tool.angle.mapOr(60, (q) => q.canonical) - 60)
+      ? Math.abs(c.tool.angle.mapOr(60, (q) => q.canonical) - want)
       : 0
   // DF142: a chamfer mill that cuts the chamfer in one pass (plunge or one ring) before one that
   // needs levels (plan-v0.4.md § Chamfers wider than the cutting edge)
@@ -408,10 +411,11 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
   const g = input.geometry
   const straightWalls = g.kind === 'line' && (g.through === true || g.walled === true)
   if (op.kind === 'chamfer' || (op.kind === 'line' && !straightWalls)) {
-    // a Line's generalized tool is a 60° V-bit (engraved-patterns.md § Tools)
+    // a Line's generalized tool is a 60° V-bit (engraved-patterns.md § Tools); a layer joint's
+    // groove a V-bit of its angle (DF185)
     const angle =
       op.kind === 'line'
-        ? Quantity.parse('60°', { kind: 'angle', defaultUnit: 'deg' }).unwrap()
+        ? (op.angle ?? Quantity.parse('60°', { kind: 'angle', defaultUnit: 'deg' }).unwrap())
         : Quantity.create({
             kind: 'angle',
             source: `${Number(op.angle.canonical.toFixed(4))}°`,
@@ -601,7 +605,12 @@ export function lineCutter(
   // DF147 SL3: a through Line is cut by a flat end mill (another chosen type is the plan's unfit);
   // SL4: so is a Line whose groove a one-sided chamfer bevels (`walled`)
   const through = (op.kind === 'line' && op.depth.kind === 'through') || walled
-  const fallback = through ? DEFAULT_THROUGH_CUTTER : DEFAULT_LINE_CUTTER
+  // DF185: a layer joint's groove without a tool is cut by a V-bit of its angle
+  const vBit: LineCutter =
+    op.kind === 'line' && op.angle !== undefined
+      ? { kind: 'vBit', diameter: 12, angle: op.angle.canonical, tipDiameter: 0 }
+      : DEFAULT_LINE_CUTTER
+  const fallback = through ? DEFAULT_THROUGH_CUTTER : vBit
   if (op.tool.isNone()) return fallback
   const t = resolveDesignTool(op.tool.unwrap(), snapshots ?? {})
   if (t.isNone()) return fallback
@@ -628,5 +637,5 @@ export function lineCutter(
     }
   if (tool.type === 'ballEndMill') return { kind: 'ball', diameter: tool.diameter }
   if (tool.type === 'flatEndMill') return { kind: 'flat', diameter: tool.diameter }
-  return DEFAULT_LINE_CUTTER
+  return vBit
 }

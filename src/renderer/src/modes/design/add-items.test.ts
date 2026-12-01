@@ -18,6 +18,10 @@ const SURFACES: readonly AddSurface[] = ['menu', 'empty', 'face']
 const addCommands = PROJECT_COMMANDS.map((c) => c.name).filter((n) =>
   /^design\.[a-zA-Z]+\.add$/.test(n),
 )
+// DF185: a folded feature tool (add without featureId) can be an item
+const setCommands = PROJECT_COMMANDS.map((c) => c.name).filter((n) =>
+  /^design\.[a-zA-Z]+\.set$/.test(n),
+)
 
 describe('Add items (DF98)', () => {
   it('every design add command is an Add item or explicitly offered elsewhere', () => {
@@ -27,7 +31,7 @@ describe('Add items (DF98)', () => {
   })
 
   it('every item and every exception names a registered command', () => {
-    const known = new Set(addCommands)
+    const known = new Set([...addCommands, ...setCommands])
     for (const i of ADD_ITEMS) expect(known.has(i.command), i.command).toBe(true)
     for (const n of Object.keys(NOT_ADDED)) expect(known.has(n), n).toBe(true)
   })
@@ -38,8 +42,8 @@ describe('Add items (DF98)', () => {
       expect(left, s).toEqual(Object.keys(ADD_EXCEPTIONS[s]))
       for (const why of Object.values(ADD_EXCEPTIONS[s])) expect(why, s).toMatch(/\S/)
     }
-    // today no surface leaves anything out: Pattern was missing from the empty list and the face
-    expect(SURFACES.map((s) => addItemsFor(s).length)).toEqual([8, 8, 8])
+    // Pattern was missing from the empty list and the face; a layer joint is in the menu only
+    expect(SURFACES.map((s) => addItemsFor(s).length)).toEqual([9, 8, 8])
   })
 
   it('labels each item once per surface', () => {

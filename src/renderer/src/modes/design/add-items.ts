@@ -14,7 +14,7 @@ const f = designMessages.features
 
 /** An operation kind Add makes from the stock (not a chamfer: it needs an edge). */
 export type AddKind = Exclude<OperationKind, 'chamfer'>
-export type AddItemId = AddKind | 'hole' | 'pattern' | 'engraving'
+export type AddItemId = AddKind | 'hole' | 'pattern' | 'engraving' | 'joint'
 /** Where Add items are offered. */
 export type AddSurface = 'menu' | 'empty' | 'face'
 
@@ -36,12 +36,20 @@ export const ADD_ITEMS: readonly AddItem[] = [
   { id: 'hole', group: 'features', icon: 'hole-counterbore', command: 'design.hole.add' },
   { id: 'pattern', group: 'features', icon: 'pattern', command: 'design.pattern.add' },
   { id: 'engraving', group: 'features', icon: 'engraving', command: 'design.engraving.add' },
+  // DF185 (layer-joints.md § UI): one folded tool adds it
+  { id: 'joint', group: 'features', icon: 'layer-joint', command: 'design.joint.set' },
 ]
 
-/** Items a surface leaves out on purpose, with the reason (none today). */
+/** Items a surface leaves out on purpose, with the reason. */
 export const ADD_EXCEPTIONS: Readonly<
   Record<AddSurface, Readonly<Partial<Record<AddItemId, string>>>>
-> = { menu: {}, empty: {}, face: {} }
+> = {
+  menu: {},
+  // DF185: a layer joint runs along the cut-out profile, which an empty part does not have
+  empty: { joint: 'needs a cut-out profile, which an empty part does not have' },
+  // DF185: its face follows the outline (ridge) or is the opposite one (groove), not a selection
+  face: { joint: "takes the outline's face or the opposite one, not the selected face" },
+}
 
 /** `design.<x>.add` commands that are not Add items, and where they are offered instead. */
 export const NOT_ADDED: Readonly<Record<string, string>> = {
@@ -70,6 +78,7 @@ export function addItemLabel(id: AddItemId, surface: AddSurface): string {
       : surface === 'empty'
         ? m.navigator.empty.addPattern
         : m.face.addPattern
+  if (id === 'joint') return f.addJoint
   if (id === 'engraving')
     return surface === 'menu'
       ? f.addEngraving
@@ -89,5 +98,6 @@ export function runAddItem(add: AddOperation, id: AddItemId): Promise<void> {
   if (id === 'hole') return add.addHole()
   if (id === 'pattern') return add.addPattern()
   if (id === 'engraving') return add.addEngraving()
+  if (id === 'joint') return add.addJoint()
   return add.add(id)
 }

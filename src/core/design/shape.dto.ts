@@ -19,11 +19,13 @@ export const ShapeIdSchema = z.string().regex(SHAPE_ID_PATTERN)
 /**
  * A feature's owned shape (patterns P1, docs/modes/patterns.md#owned-shape-and-operations):
  * `<featureId>_cells`; an engraved pattern's (engraved-patterns.md E3) `<featureId>_lines`; a
- * hex recess hole's (DF180, docs/modes/hex-recess.md#expansion) `<featureId>_hex`, with items.
+ * hex recess hole's (DF180, docs/modes/hex-recess.md#expansion) `<featureId>_hex`, with items; a
+ * layer joint's (DF185, docs/modes/layer-joints.md#model) `_outerStep`, `_innerStep`, `_groove`.
  * Stored and placed like a named shape, never an argument of the shape tools (which take
  * `ShapeIdSchema`).
  */
-export const OWNED_SHAPE_ID_PATTERN = /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|hex)$/
+export const OWNED_SHAPE_ID_PATTERN =
+  /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|hex|outerStep|innerStep|groove)$/
 /** Any stored shape id: a named shape's or a feature's owned shape's. */
 export const StoredShapeIdSchema = z
   .string()

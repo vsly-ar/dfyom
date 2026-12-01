@@ -28,6 +28,8 @@ export interface AddOperation {
   addPattern(): Promise<void>
   /** An engraved pattern (engraved-patterns.md E3) on the selected face, else the top. */
   addEngraving(): Promise<void>
+  /** DF185: a ridge along the cut-out profile (layer-joints.md § UI). */
+  addJoint(): Promise<void>
 }
 
 export function useAddOperation(part: DesignPart): AddOperation {
@@ -86,5 +88,10 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
-  return { face, add, addHole, addPattern, addEngraving }
+  // DF185: a ridge on the cut-out profile's face; core picks the outline and the face
+  const addJoint = async () => {
+    const r = await call('design.joint.set', { partId: part.dto.id, side: 'ridge' })
+    if (r.ok) select((r.value as { featureId: string }).featureId)
+  }
+  return { face, add, addHole, addPattern, addEngraving, addJoint }
 }

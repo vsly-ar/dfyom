@@ -323,6 +323,11 @@ interface LineFields {
    * Doc: docs/modes/engraved-patterns.md#implementation-sl3sl4
    */
   readonly walled?: true
+  /**
+   * DF185: a layer joint's groove: only a V-bit (chamfer mill) of this included angle (degrees)
+   * cuts it. Doc: docs/modes/layer-joints.md#decisions-proposed (LJ-F)
+   */
+  readonly vAngle?: number
 }
 
 export type LineGeometry = FacePlacement & LineFields
@@ -602,6 +607,8 @@ export const DFM_WARNING_CODES = [
   // edge chamfers (E3): docs/modes/edge-chamfers.md#dfm-findings
   'dfm.chamferMeets',
   'dfm.chamferIncomplete',
+  // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
+  'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b
   'dfm.chamferTabs',
   // Clones features (v0.4 F5; `operation` = the feature id): docs/modes/features.md#checks-and-dfm
