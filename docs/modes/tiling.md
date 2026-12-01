@@ -87,6 +87,7 @@ Tiling adds, per overlap between tiles k and k+1, two aids **cut by tile k** (at
 - **Where across:** as far apart as the stock allows, one near each long edge (front and back for an X push): from 8 mm in from the edge, stepping inward until the spot is clear of the part (`touchesPart` with a 3 mm safety ring), as the phase 1 helpers do.
 - **Kind:** `marks` = spot witness marks (V-bit plunge, Ø 1 mm); `holes` = registration holes (Ø 6.2 mm into the spoilboard, `noBase` as in phase 1). Both are sighted with the pointer; a dowel fit would need a second spoilboard hole one step over (not built).
 - Aids are ordinary aid operations ([alignment.md § Alignment aids](alignment.md#alignment-aids)): editable, draggable, removable; re-tiling replaces the ones tiling made (by name prefix "Tile mark", "Tile hole").
+- **Feeds:** tiling creates its aids in auto mode (`auto: true`), so their feeds come from the calculator at the aid's own cut (a mark: F10 at its depth, plunged; a hole: as drilling), not from the tool's preset: a V-bit's preset is set for its usual chamfers and ran past the chip-load maximum on a Ø 1 mm spot (DF192, `feeds.chipLoadHigh` on every tile mark in the IM10 run). With no calculator data for the tool the preset applies as before; choosing a preset or entering feeds on the aid works as on any operation.
 
 ### Islands for marks (TG #246)
 
