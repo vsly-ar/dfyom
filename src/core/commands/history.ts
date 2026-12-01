@@ -220,6 +220,11 @@ interface Sized {
    * (docs/architecture/apply.md#baseline-and-undo). Moves with the entry through undo and redo.
    */
   marker?: ProjectDoc
+  /**
+   * The marker came from an automatic Apply that followed this entry's own command (an agent's
+   * edit, DF153): a script's next step may still merge into it (commands.md#script-undo-groups-code-mode).
+   */
+  autoMarker?: boolean
 }
 
 /** Linear, memory-only undo/redo stacks of one project. */
@@ -256,9 +261,11 @@ export class History {
     const e = top.entry
     const named =
       step.command === e.command ? {} : { command: e.command, args: e.args, title: e.title }
+    const gesture = e.gesture ?? step.gesture
     const merged: HistoryEntry = {
       ...step,
       ...named,
+      ...(gesture === undefined ? {} : { gesture }),
       seq: e.seq,
       revisionBefore: e.revisionBefore,
       patches: freeze([...e.patches, ...step.patches], true),
@@ -266,6 +273,12 @@ export class History {
     }
     this.totalSize -= top.size
     this.push(merged, top.size + size)
+    // a script step merged over an automatic Apply keeps its marker until its own Apply moves it
+    const now = this.undoStack.at(-1)
+    if (now !== undefined && top.marker !== undefined) {
+      now.marker = top.marker
+      if (top.autoMarker === true) now.autoMarker = true
+    }
   }
 
   /** Drops the top undo entry without keeping it for redo (a cancelled gesture). */
@@ -286,10 +299,20 @@ export class History {
   }
 
   /** Puts the apply marker on the top undo entry (with none, it becomes the floor marker). */
-  markApplied(doc: ProjectDoc): void {
+  markApplied(doc: ProjectDoc, auto = false): void {
     const top = this.undoStack.at(-1)
     if (top === undefined) this.floorMarker = doc
-    else top.marker = doc
+    else {
+      top.marker = doc
+      if (auto) top.autoMarker = true
+      else delete top.autoMarker
+    }
+  }
+
+  /** The top entry's marker is from an automatic Apply after its own command (see `autoMarker`). */
+  topAutoApplied(): boolean {
+    const top = this.undoStack.at(-1)
+    return top?.marker !== undefined && top.autoMarker === true
   }
 
   /** Whether the top undo entry carries an apply marker (an Apply ended its gesture). */

@@ -3,6 +3,7 @@
 // and by the app's binary with `ELECTRON_RUN_AS_NODE=1` when packaged.
 import { MACHINE_WORKER_ENTRY_PATH } from '../machine/bundled'
 import { CAVALIER_WASM_PATH } from '../region2d/bundled'
+import { SCRIPT_ENTRY_PATH } from '../script/bundled'
 import { WORKER_ENTRY_PATH } from '../workers/bundled'
 import { runCli } from './main'
 
@@ -19,6 +20,7 @@ void runCli(
     worker: WORKER_ENTRY_PATH,
     machine: MACHINE_WORKER_ENTRY_PATH,
     region2dWasm: CAVALIER_WASM_PATH,
+    script: SCRIPT_ENTRY_PATH,
   },
 ).then((code) => {
   // Let stdout drain, then exit (idle workers are unref'ed, but sockets may linger).

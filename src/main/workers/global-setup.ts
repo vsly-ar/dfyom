@@ -16,6 +16,8 @@ declare module 'vitest' {
     machineEntry: string
     /** The production compute worker entry (src/main/workers/entry.ts). */
     productionWorkerEntry: string
+    /** The code-mode script sandbox worker (src/main/script/worker.ts; QuickJS bundled in). */
+    scriptEntry: string
     /**
      * The CLI (src/main/cli/test-entry.ts; worker entries from `DFYOM_TEST_*` env vars), built
      * into `node_modules/.cache` so its external dependencies resolve. Docs: llm-api.md#testing
@@ -85,6 +87,20 @@ export default async function setup(project: TestProject): Promise<() => void> {
       },
     },
   })
+  await build({
+    configFile: false,
+    logLevel: 'warn',
+    ssr: { noExternal: true },
+    build: {
+      ssr: resolve(import.meta.dirname, '../script/worker.ts'),
+      outDir,
+      emptyOutDir: false,
+      minify: false,
+      target: 'node22',
+      rollupOptions: { output: { format: 'es', entryFileNames: 'script-entry.mjs' } },
+    },
+  })
+  process.env['DFYOM_TEST_SCRIPT_ENTRY'] = join(outDir, 'script-entry.mjs')
   // Dependencies stay external (pino, the MCP SDK, manifold's wasm lookup): the bundle lives
   // under node_modules/.cache so Node resolves them from the repo's node_modules.
   const cacheDir = resolve(import.meta.dirname, '../../../node_modules/.cache')
@@ -105,6 +121,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
   project.provide('workerEntry', join(outDir, 'test-entry.mjs'))
   project.provide('machineEntry', join(outDir, 'machine-entry.mjs'))
   project.provide('productionWorkerEntry', join(outDir, 'worker-entry.mjs'))
+  project.provide('scriptEntry', join(outDir, 'script-entry.mjs'))
   project.provide('cliEntry', join(cliDir, 'cli.mjs'))
   return () => {
     rmSync(outDir, { recursive: true, force: true })

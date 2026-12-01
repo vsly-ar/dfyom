@@ -50,7 +50,12 @@ export interface SessionInfo {
   readonly client?: string
   /** The bound project. */
   readonly key?: string
+  /** A code-mode script is running (llm-api.md#progress-cancellation-the-gui): its calls so far. */
+  readonly script?: { readonly calls: number }
 }
+
+/** The indicator's script call count is refreshed at most this often. */
+export const SCRIPT_INFO_INTERVAL_MS = 1000
 
 export type CallKind = 'command' | 'job' | 'query' | 'session'
 
@@ -310,6 +315,8 @@ export class AgentSession {
   private readonly report: ErrorReporter
   private readonly timers: Timers
   private ended = false
+  /** The running script (code mode): its call count and how to stop it. */
+  private script: { calls: number; shownAt: number; stop?: () => void } | undefined
 
   constructor(
     private readonly host: SessionHost,
@@ -356,7 +363,54 @@ export class AgentSession {
       source: this.source,
       ...(this.client === undefined ? {} : { client: this.client }),
       ...(this.key === undefined ? {} : { key: this.key }),
+      ...(this.script === undefined ? {} : { script: { calls: this.script.calls } }),
     }
+  }
+
+  // --- code mode (docs/architecture/llm-api.md#scripts) ------------------------------------
+
+  /** A script starts; false when one already runs (`script.busy`). */
+  beginScript(): boolean {
+    if (this.script !== undefined) return false
+    this.script = { calls: 0, shownAt: Date.now() }
+    if (!this.ended) this.host.sessionChanged(this.info())
+    return true
+  }
+
+  /** How the running script is stopped (the indicator's Stop). */
+  onStopScript(stop: () => void): void {
+    if (this.script !== undefined) this.script.stop = stop
+  }
+
+  /** The running script's call count (the indicator, refreshed at most once a second). */
+  scriptCalls(calls: number): void {
+    const s = this.script
+    if (s === undefined) return
+    s.calls = calls
+    const now = Date.now()
+    if (now - s.shownAt < SCRIPT_INFO_INTERVAL_MS || this.ended) return
+    s.shownAt = now
+    this.host.sessionChanged(this.info())
+  }
+
+  endScript(): void {
+    if (this.script === undefined) return
+    this.script = undefined
+    if (!this.ended) this.host.sessionChanged(this.info())
+  }
+
+  /** Stops the running script (the indicator's Stop); false when none runs. */
+  stopScript(): boolean {
+    const stop = this.script?.stop
+    if (stop === undefined) return false
+    stop()
+    return true
+  }
+
+  /** The bound project's revision, or undefined (a script's result). */
+  boundRevision(): number | undefined {
+    const d = this.bound()
+    return d.isSome() ? d.unwrap().revision : undefined
   }
 
   /** Session end (MCP session closed, CLI exit, window closed): unbinds; projects stay open. */

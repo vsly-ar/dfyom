@@ -58,6 +58,8 @@ import {
   type WindowStart,
 } from './window-state'
 import { WORKER_ENTRY_PATH } from './workers/bundled'
+import { SCRIPT_ENTRY_PATH } from './script/bundled'
+import { createScriptSandbox } from './script/node'
 import { CAVALIER_WASM_PATH } from './region2d/bundled'
 import { loadHostRegion2d } from './region2d/node'
 import { createNodeWorkerPool } from './workers/node'
@@ -329,6 +331,7 @@ void app.whenReady().then(async () => {
     gcodeFiles,
     sourceFiles: createSourceFiles(),
     region2d: region2dPort,
+    sandbox: createScriptSandbox({ entryPath: SCRIPT_ENTRY_PATH }),
   })
   if (created.isErr()) {
     report(created.unwrapErr(), { kind: 'system', name: 'app.start' })

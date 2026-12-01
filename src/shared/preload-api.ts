@@ -39,6 +39,8 @@ export const IPC = {
   agentSessions: 'dfyom:agents.sessions',
   /** Renderer → main (invoke): the attached agent sessions. */
   agentsList: 'dfyom:agents.list',
+  /** Renderer → main (invoke): stop an agent session's running script (code mode). */
+  agentsStopScript: 'dfyom:agents.stopScript',
   /** Renderer → main (invoke): local HTTP state (switched by the `allowLocalAgents` setting). */
   localHttpGet: 'dfyom:agents.localHttp.get',
   /** Renderer → main (invoke): the bound project's document for the replica, or null. */
@@ -399,6 +401,8 @@ export interface AgentSessionInfo {
   readonly client?: string
   /** The project it is bound to. */
   readonly key?: string
+  /** A code-mode script it is running, with its API calls so far (llm-api.md#progress-cancellation-the-gui). */
+  readonly script?: { readonly calls: number }
 }
 
 /**
@@ -536,6 +540,8 @@ export interface PreloadApi {
   readonly agents: {
     list(): Promise<readonly AgentSessionInfo[]>
     onSessions(listener: (sessions: readonly AgentSessionInfo[]) => void): () => void
+    /** Stops the session's running script (`source` as listed); false when none runs. */
+    stopScript(source: string): Promise<boolean>
     localHttp(): Promise<LocalHttpState>
     /** The "Connect an agent" lines for this installation (window plumbing). */
     connectInfo(): Promise<ConnectInfo>

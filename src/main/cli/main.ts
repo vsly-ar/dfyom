@@ -10,6 +10,7 @@ import type { Readable, Writable } from 'node:stream'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { EXIT, exitCodeOf } from '../../core/agent/exit-codes'
+import { buildApi } from '../../core/agent/api'
 import { agentError, errorText } from '../../core/agent/results'
 import { SESSION_TOOLS, type AgentSession } from '../../core/agent/session'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
@@ -68,6 +69,7 @@ export const USAGE = `Usage:
   dfyom batch [--project <file> | --new <name> [--save-as <file>]] [--no-save]
   dfyom mcp [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   dfyom tools [--json] [<name>]
+  dfyom api [<name>]
 Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.`
 
 function parse(argv: readonly string[]): AppResult<Parsed> {
@@ -132,6 +134,7 @@ export async function runCli(
   const dataDir = resolveAppData(argv) ?? defaultAppData()
   const ctx: Ctx = { p, io, entries, dataDir, out, printError }
   if (command === 'tools') return toolsCommand(ctx, rest)
+  if (command === 'api') return apiCommand(ctx, rest)
   if (command === 'mcp') return mcpCommand(ctx)
   if (command === 'batch') return batchCommand(ctx)
   if (!command.includes('.')) {
@@ -179,6 +182,26 @@ function toolsCommand(c: Ctx, rest: readonly string[]): number {
   }
   if (c.p.opts.has('--json')) c.out(tools.unwrap().map(describeTool))
   else for (const t of tools.unwrap()) c.io.stdout.write(`${t.name.padEnd(30)} ${t.description}\n`)
+  return EXIT.ok
+}
+
+// --- api ----------------------------------------------------------------------------------
+
+/** `dfyom api [<name>]`: the code-mode API's `index.d.ts`, or one function's file. */
+function apiCommand(c: Ctx, rest: readonly string[]): number {
+  const tools = allTools()
+  if (tools.isErr()) {
+    c.printError(tools.unwrapErr())
+    return EXIT.internal
+  }
+  const api = buildApi(tools.unwrap())
+  const name = rest[0]
+  const text = name === undefined ? api.index : api.byName(name)?.types
+  if (text === undefined) {
+    c.printError(fail('command.unknown', `no API function ${name ?? ''}`).unwrapErr())
+    return EXIT.input
+  }
+  c.io.stdout.write(text)
   return EXIT.ok
 }
 

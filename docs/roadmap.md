@@ -91,6 +91,10 @@ Items with what exists and the gap, slices RV0–RV11, exit criteria and questio
 
 Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP import is v0.6 above): assisted recreation and deviation view, the golden-path reference cycle with a UX pass, real-machine readiness, LLM-first readiness for full cycles, from-scratch complex parts.
 
+## Code mode – code execution over MCP (accepted)
+
+**Accepted** (proposed 2026-12-01 from the developer's request TG #554 to replace the per-command MCP listing, at its 120 K budget; every recommendation of CQ1–CQ8 accepted the same day, TG #559). Agents discover a generated, typed `dfyom` API (`api_search`, `dfyom://api/…`) and run JavaScript against it (`execute`, `execute_read`) in a QuickJS-wasm sandbox in a worker; a small set of classic tools stays for session setup, stop and the runs. C0–C3 done 2026-12-01 (the tools callable, not yet listed); C4 makes them the default listing. Slices C0–C6, measurements and questions: [plans/proposal-code-execution-mcp.md](plans/proposal-code-execution-mcp.md).
+
 ## Later (unordered)
 
 Workholding library (items per setup arrive with the v0.4 follow-up) and in-process stock (air-cut avoidance across setups); walls and user planes as face targets; optimization; simulation and collision checks; vector carving and engraving; real-machine control with the safety spec; sensors and automation.

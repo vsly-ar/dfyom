@@ -117,7 +117,14 @@ export class ResultShaper {
   /** Running `design.part.evaluate` jobs → their part, to shape the outcome's warnings. */
   private evaluations = new Map<string, string>()
 
-  constructor(private readonly session: ShaperSession) {}
+  /**
+   * `fullWarnings`: DFM warnings stay complete lists, never changes (code-mode scripts, where they
+   * cost no tokens: llm-api.md#scripts).
+   */
+  constructor(
+    private readonly session: ShaperSession,
+    private readonly opts: { readonly fullWarnings?: boolean } = {},
+  ) {}
 
   /** The call with its value shaped for an agent; errors pass unchanged. */
   shape(call: SessionCallResult, args: unknown, view: View): SessionCallResult {
@@ -142,11 +149,17 @@ export class ResultShaper {
     const partId = isObj(args) && typeof args['partId'] === 'string' ? args['partId'] : undefined
     if (call.name === 'design.warning.list' && partId !== undefined && isObj(value))
       this.remember(partId, value['warnings'])
-    else if (partId !== undefined && isObj(value) && this.carriesDfmWarnings(call.name))
+    else if (
+      this.opts.fullWarnings !== true &&
+      partId !== undefined &&
+      isObj(value) &&
+      this.carriesDfmWarnings(call.name)
+    )
       value = { ...value, warnings: this.delta(partId, value['warnings']) }
     if (call.name === 'design.part.evaluate' && partId !== undefined && isObj(value))
       if (typeof value['jobId'] === 'string') this.evaluations.set(value['jobId'], partId)
-    if (call.name === 'job.wait' || call.name === 'job.get') value = this.evaluationOutcome(value)
+    if ((call.name === 'job.wait' || call.name === 'job.get') && this.opts.fullWarnings !== true)
+      value = this.evaluationOutcome(value)
     value = this.namedTools(value)
     const applied = this.namedTools(outcome.applied) as Obj | undefined
     const shapedApplied =

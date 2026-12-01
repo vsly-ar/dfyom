@@ -93,6 +93,7 @@ function agentSessions(sessions: readonly SessionInfo[]): AgentSessionInfo[] {
       source: sourceKey(s.source),
       ...(s.client === undefined ? {} : { client: s.client }),
       ...(s.key === undefined ? {} : { key: s.key }),
+      ...(s.script === undefined ? {} : { script: { calls: s.script.calls } }),
     }))
 }
 
@@ -236,6 +237,14 @@ export function registerProjectIpc(
   ipcMain.handle(IPC.agentsList, (event) =>
     sessionOf(event) === undefined ? [] : agentSessions(host.sessions()),
   )
+  // the indicator's Stop of an agent's script (llm-api.md#progress-cancellation-the-gui)
+  ipcMain.handle(IPC.agentsStopScript, (event, source: unknown): boolean => {
+    if (sessionOf(event) === undefined || typeof source !== 'string') return false
+    const s = host
+      .sessions()
+      .find((x) => x.source.kind === 'agent' && sourceKey(x.source) === source)
+    return s === undefined ? false : host.stopScript(s.source)
+  })
   ipcMain.handle(IPC.localHttpGet, (event): LocalHttpState => {
     if (sessionOf(event) === undefined || http.server === undefined) return { enabled: false }
     return { enabled: true, port: http.server.port }

@@ -135,6 +135,7 @@ const api: PreloadApi = {
   agents: {
     list: () => ipcRenderer.invoke(IPC.agentsList) as Promise<readonly AgentSessionInfo[]>,
     onSessions: (listener) => on<readonly AgentSessionInfo[]>(IPC.agentSessions, listener),
+    stopScript: (source) => ipcRenderer.invoke(IPC.agentsStopScript, source) as Promise<boolean>,
     localHttp: () => ipcRenderer.invoke(IPC.localHttpGet) as Promise<LocalHttpState>,
     connectInfo: () => ipcRenderer.invoke(IPC.agentsConnectInfo) as Promise<ConnectInfo>,
   },

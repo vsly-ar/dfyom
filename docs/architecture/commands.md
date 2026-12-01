@@ -179,6 +179,16 @@ A **gesture** is one user interaction that commits several steps live, e.g. the 
 - **Cancel:** `history.undo { gesture }` undoes the top entry only if it belongs to that gesture and to the calling source, and **discards** it (it never reaches the redo stack, so a cancelled preview cannot be redone). Logged as an `undo` event like any undo. If the top entry is anything else (someone committed after the gesture, or it was undone), it does nothing and returns `{ entrySeq: null }`; the UI keeps the value and says so, it never forces the revert.
 - Stale writes are unchanged: steps and cancels follow the [rule](#stale-writes) of their source (UI sources are never rejected).
 
+### Script undo groups (code mode)
+
+A script run by `execute` ([llm-api.md § Code mode](llm-api.md#amendment-code-mode-df186)) is one undo step (CQ5, [ADR 0023](../decisions/0023-code-execution-agent-surface.md)). It reuses the gesture mechanism:
+
+- The script runner dispatches every call of one script with `opts.gesture = "script:<id>"` (the session passes it to project-scope document commands only). The id is the runner's; the dispatcher keeps no script state.
+- **Merging over automatic applies:** each agent edit is auto-applied, and the Apply joins the edit's entry (DF153, [apply.md](apply.md#agents-mcp-and-cli)) and marks it. A gesture step may merge into a top entry with an apply marker **when that marker came from an automatic Apply joined into the entry** (`History.topAutoApplied`); the merged entry keeps the marker until the step's own Apply moves it, so the baseline stays the document after the last Apply and pending changes are computed as before. An explicit `project.apply` (after `apply: false` edits) or the UI's Apply still ends a gesture. UI gestures never auto-apply, so their rule is unchanged.
+- **The entry** keeps the first step's command, args and title ("Undo Add pocket") and its `gesture`; a merged automatic Apply keeps the entry's gesture too.
+- **Ends of the group:** as for gestures, any commit, undo or redo by another source (or by the same source outside the script) in between ends the merge; the script's next edit starts a new entry. A script then takes more than one undo; `history.list` shows it.
+- **No rollback:** a script that throws leaves its committed steps in the entry; the agent undoes them with one `history_undo`.
+
 ## Action log
 
 Observable stream of everything dispatched, for attached agents ([principles §1](../principles.md#1-llm-first)), the UI history panel and tests.

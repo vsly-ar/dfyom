@@ -85,6 +85,8 @@ type Handler = (args: unknown) => CallReply | Promise<CallReply>
 
 export interface FakeBridge extends PreloadApi {
   readonly calls: { readonly name: string; readonly args: unknown; readonly gesture?: string }[]
+  /** `agents.stopScript` calls (the indicator's Stop), their sources in order. */
+  readonly stoppedScripts: readonly string[]
   readonly settingsPatches: unknown[]
   readonly closeCalls: boolean[]
   /** Replace the reply of one call name. */
@@ -301,11 +303,13 @@ export function createFakeBridge(
   let project:
     { d: Dispatcher; key: string; file: string | null; dirty: boolean; off: () => void } | undefined
   let agents: readonly AgentSessionInfo[] = []
+  const stoppedScripts: string[] = []
   let localHttp: LocalHttpState = { enabled: true, port: 41234 }
   let current = initial
 
   const bridge: FakeBridge = {
     calls,
+    stoppedScripts,
     settingsPatches,
     closeCalls,
     windowKind,
@@ -400,6 +404,10 @@ export function createFakeBridge(
     agents: {
       list: () => Promise.resolve(agents),
       onSessions: sessions.on,
+      stopScript: (source) => {
+        stoppedScripts.push(source)
+        return Promise.resolve(true)
+      },
       localHttp: () => Promise.resolve(localHttp),
       connectInfo: () => Promise.resolve(connectInfo),
     },

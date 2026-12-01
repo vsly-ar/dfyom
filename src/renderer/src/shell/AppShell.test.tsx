@@ -286,6 +286,20 @@ describe('AppShell', () => {
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
   })
 
+  it('shows an agent’s running script with Stop (code mode)', async () => {
+    const { user, bridge } = renderShell()
+    act(() =>
+      bridge.emitSessions([
+        { source: 'agent:stdio-1', client: 'Claude Code', script: { calls: 12 } },
+      ]),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Agent connected' }))
+    const pop = await screen.findByRole('dialog', { name: 'Connected agents' })
+    expect(within(pop).getByText('Running a script · 12 calls')).toBeInTheDocument()
+    await user.click(within(pop).getByRole('button', { name: 'Stop the script of Claude Code' }))
+    expect(bridge.stoppedScripts).toEqual(['agent:stdio-1'])
+  })
+
   it('confirms closing a project with unsaved changes with its last window', async () => {
     const { user, bridge } = renderShell()
     act(() => bridge.emitCloseRequest({ kind: 'unsavedChanges', name: 'Bracket' }))

@@ -14,6 +14,7 @@ import {
   type SessionHost,
   type SessionInfo,
 } from '../../core/agent/session'
+import { ScriptSlots, type SandboxPort, type ScriptHost } from '../../core/agent/script'
 import { buildAgentTools, type AgentTool } from '../../core/agent/tools'
 import {
   sourceKey,
@@ -113,6 +114,8 @@ export interface AppHostOptions {
   readonly timers?: Timers
   /** Evaluation debounce (tests). */
   readonly evaluationDebounceMs?: number
+  /** Code mode's script sandbox (llm-api.md#scripts); absent: `execute` is unavailable. */
+  readonly sandbox?: SandboxPort
 }
 
 /** The source of the host's own dispatches (aborting jobs on close, following the library). */
@@ -150,6 +153,10 @@ export interface AppHost extends SessionHost, HostPort {
   nextSourceId(prefix: string): string
   /** Sessions currently attached (all kinds). */
   sessions(): readonly SessionInfo[]
+  /** Code mode: the sandbox and the instance's script slots; undefined without a sandbox. */
+  readonly scripts: ScriptHost | undefined
+  /** Stops the running script of a session (the indicator's Stop); false when none runs. */
+  stopScript(source: Source): boolean
   /** Called whenever a session starts, ends or changes its binding. Returns the unsubscribe. */
   onSessions(listener: (sessions: readonly SessionInfo[]) => void): () => void
   /** Called after a project was opened, created or restored, with the source that did it. */
@@ -249,6 +256,9 @@ class Host implements AppHost {
   private readonly storage: ProjectStorage
   private readonly runtimes = new Map<string, ProjectRuntime>()
   private readonly attached = new Map<string, SessionInfo>()
+  /** Live sessions by source key (the indicator's Stop reaches their script). */
+  private readonly live = new Map<string, AgentSession>()
+  readonly scripts: ScriptHost | undefined
   private readonly sessionListeners = new Set<(s: readonly SessionInfo[]) => void>()
   private readonly openListeners = new Set<(key: string, source: Source) => void>()
   private readonly counters = new Map<string, number>()
@@ -267,6 +277,8 @@ class Host implements AppHost {
   ) {
     this.instanceId = o.instanceId
     this.appData = o.appData
+    this.scripts =
+      o.sandbox === undefined ? undefined : { sandbox: o.sandbox, slots: new ScriptSlots() }
     this.log = o.log.child({ scope: 'host' })
     this.storage =
       o.storage ??
@@ -321,8 +333,10 @@ class Host implements AppHost {
 
   sessionChanged(info: SessionInfo, ended = false): void {
     const k = sourceKey(info.source)
-    if (ended) this.attached.delete(k)
-    else this.attached.set(k, info)
+    if (ended) {
+      this.attached.delete(k)
+      this.live.delete(k)
+    } else this.attached.set(k, info)
     this.notifySessions()
   }
 
@@ -332,12 +346,18 @@ class Host implements AppHost {
   }
 
   openSession(source: Source, client?: string): AgentSession {
-    return new AgentSession(this, {
+    const session = new AgentSession(this, {
       source,
       ...(client === undefined ? {} : { client }),
       report: this.o.report,
       ...(this.o.timers === undefined ? {} : { timers: this.o.timers }),
     })
+    this.live.set(sourceKey(source), session)
+    return session
+  }
+
+  stopScript(source: Source): boolean {
+    return this.live.get(sourceKey(source))?.stopScript() ?? false
   }
 
   nextSourceId(prefix: string): string {

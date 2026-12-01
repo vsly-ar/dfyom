@@ -67,6 +67,9 @@ export const shellMessages = {
     unknownClient: 'Unknown client',
     boundTo: (key: string) => `Project ${key}`,
     noProject: 'No project',
+    script: (calls: number) => `Running a script · ${calls} ${calls === 1 ? 'call' : 'calls'}`,
+    stopScript: 'Stop',
+    stopScriptLabel: (client: string) => `Stop the script of ${client}`,
     openSettings: 'Agent settings',
     explain:
       'Agents act through the same commands as you; their changes appear in place and can be undone.',

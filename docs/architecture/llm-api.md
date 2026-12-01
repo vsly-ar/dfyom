@@ -1,6 +1,6 @@
 # LLM / agent API
 
-Status: implemented ([below](#implementation-task-310)); the [hardening amendment](#amendment-hardening-a1-a2-a5-a7-agent-friction) (A1, A2, A5, A7) is accepted (user 2026-11-25, TG #331 "go", Q123) · Task: 1.6 of the [v0.1 plan](../plans/v0.1.md#1-docs-and-decisions-accepted-before-implementation) (implementation: 3.10, end-to-end: 3.11) · Principle: [principles.md §1](../principles.md#1-llm-first) · Decision: [ADR 0011](../decisions/0011-mcp-and-cli-agent-api.md) · Commands: [commands.md](commands.md)
+Status: implemented ([below](#implementation-task-310)); the [code mode amendment](#amendment-code-mode-df186) (DF186, [ADR 0023](../decisions/0023-code-execution-agent-surface.md)) is accepted (developer 2026-12-01, TG #559) and implemented through slice C3 (the tools callable, not listed until C4); the [hardening amendment](#amendment-hardening-a1-a2-a5-a7-agent-friction) (A1, A2, A5, A7) is accepted (user 2026-11-25, TG #331 "go", Q123) · Task: 1.6 of the [v0.1 plan](../plans/v0.1.md#1-docs-and-decisions-accepted-before-implementation) (implementation: 3.10, end-to-end: 3.11) · Principle: [principles.md §1](../principles.md#1-llm-first) · Decision: [ADR 0011](../decisions/0011-mcp-and-cli-agent-api.md) · Commands: [commands.md](commands.md)
 
 How agents reach DFYOM: an **MCP server** (stdio for a headless instance, local HTTP for attaching to a running app) and a **CLI**, both thin adapters over the [command layer](commands.md). This doc maps commands, queries, jobs, errors and the action log onto MCP and the CLI, and defines agent sessions, project binding, coexistence with the GUI and safety. The [decisions](#decisions) were settled with the user; the sections after them specify them.
 
@@ -8,7 +8,7 @@ How agents reach DFYOM: an **MCP server** (stdio for a headless instance, local 
 
 Settled with the user when this doc was accepted; the sections below specify them.
 
-1. **One MCP tool per command and query**, input schemas with shared `$ref` definitions, a size-budget test and an `--areas` filter ([Exposure](#exposure-commands-and-queries-as-mcp-tools)). The listing is at its budget; [proposal-code-execution-mcp.md](../plans/proposal-code-execution-mcp.md) (draft, DF186) proposes replacing it with code mode.
+1. **One MCP tool per command and query**, input schemas with shared `$ref` definitions, a size-budget test and an `--areas` filter ([Exposure](#exposure-commands-and-queries-as-mcp-tools)). The listing is at its budget; **amended by [ADR 0023](../decisions/0023-code-execution-agent-surface.md)** (DF186): code mode ([below](#amendment-code-mode-df186)) adds `api_search`, `execute_read` and `execute` and becomes the default listing in slice C4 of [its plan](../plans/proposal-code-execution-mcp.md), the classic listing then behind `--tools all`.
 2. **Output schemas are not listed** in `tools/list`; they are served by `dfyom://schema/{name}` and `dfyom tools` ([Schemas](#schemas)).
 3. **App-scope dispatcher** (same pipeline, empty document) holding `library.*`, `feedsSpeeds.*` and the new `project.*` lifecycle commands ([App scope](#app-scope-and-project-scope)).
 4. **One bound project per session** (`project.bind`; open, create and restore bind) ([Sessions](#sessions-and-sources)).
@@ -254,7 +254,7 @@ One project has exactly one owner instance: the [lock](persistence.md#lock) hold
 
 - Agents use `history_undo`/`history_redo` on the one linear, shared history ([commands.md](commands.md#undo--redo)) ([decision 10](#decisions)). The stale-write rule makes an agent's undo safe by default: without a fresh read it may undo only while nobody else committed, i.e. its own step; after a query it undoes the top entry, whoever made it.
 - `history.list` shows whose step is on top before undoing; undo/redo events name the entry in the log and the digest.
-- **Live edits by the user** ([gestures](commands.md#gestures-live-edits)): a field's adjust panel in the GUI commits every −/+ step as its own command, so agents see each intermediate commit in the action log and the digest (`design.pocket.update ×5`), each with its own revision, and each `command` event carries the `gesture` id. The steps share one undo entry: after the session, `history.list` shows one step and one `history_undo` reverts the whole session. While the user is still adjusting, the entry grows; an agent commit in between ends the merge (the next step starts a new entry), so an agent never has its change folded into the user's. When the user cancels with Escape, the GUI sends `history.undo { gesture }`: logged as an `undo` event, the entry is discarded rather than kept for redo. The `gesture` arg of `history_undo` is for the GUI; an agent has no gestures (the option is not offered to agents), so it never needs it.
+- **Live edits by the user** ([gestures](commands.md#gestures-live-edits)): a field's adjust panel in the GUI commits every −/+ step as its own command, so agents see each intermediate commit in the action log and the digest (`design.pocket.update ×5`), each with its own revision, and each `command` event carries the `gesture` id. The steps share one undo entry: after the session, `history.list` shows one step and one `history_undo` reverts the whole session. While the user is still adjusting, the entry grows; an agent commit in between ends the merge (the next step starts a new entry), so an agent never has its change folded into the user's. When the user cancels with Escape, the GUI sends `history.undo { gesture }`: logged as an `undo` event, the entry is discarded rather than kept for redo. The `gesture` arg of `history_undo` is for the GUI; an agent has no gestures (the option is not offered to agents), so it never needs it. A code-mode script's edits share one undo entry the same way ([commands.md § Script undo groups](commands.md#script-undo-groups-code-mode)).
 - Library edits (`effect`) are not undoable; the tool description says so.
 
 ## CLI
@@ -270,7 +270,7 @@ The CLI reuses the session core: same names (dotted registry names), same descri
 
 - Options: `--data-dir` ([persistence.md](persistence.md#files-and-folders)), `--log-level` ([logging.md](../conventions/logging.md#levels)), `--json` (print the `ResultWire` instead of the value), `--expected-revision`, `--connect`, `--confirm` (sets `confirm: true` only if the args schema has it).
 - Output: value as pretty JSON on stdout; errors as `code: message` plus issues on stderr; logs `warn`+ on stderr only.
-- **Exit codes** (the mapping [boundaries.md](../conventions/error-handling/boundaries.md#entry-points-ui-agent-cli-automation) leaves to this doc): `0` ok · `1` `internal.unexpected` · `2` usage, `command.unknown`, `input.malformed` and other input/model codes (`quantity.*`, `expression.*`, `model.invariant`) · `3` retryable conflicts (`command.conflict`, `persist.locked`) · `4` `permission.denied` · `5` `op.aborted`, `op.timeout` · `6` any other `AppError` (domain, persistence, machine). Mapping by code in `src/core/agent/exit-codes.ts`; a test covers every `ERROR_CODES` key.
+- **Exit codes** (the mapping [boundaries.md](../conventions/error-handling/boundaries.md#entry-points-ui-agent-cli-automation) leaves to this doc): `0` ok · `1` `internal.unexpected` · `2` usage, `command.unknown`, `input.malformed` and other input/model codes (`quantity.*`, `expression.*`, `model.invariant`, `script.syntax`) · `3` retryable conflicts (`command.conflict`, `persist.locked`, `script.busy`) · `4` `permission.denied` · `5` `op.aborted`, `op.timeout` · `6` any other `AppError` (domain, persistence, machine). Mapping by code in `src/core/agent/exit-codes.ts`; a test covers every `ERROR_CODES` key.
 
 ## Files
 
@@ -483,6 +483,89 @@ No new tools: one optional arg on each of two existing tools ([design.md § Disa
 - `design_part_update { partId, disabled: [ids] }` replaces the part's list of switched-off top-level operations and features (`[]` enables all). Unknown ids are `input.malformed` (`unknownItem`), owned or nested ones `model.invariant` (`insideFeature`, params name the feature to switch instead). The list shows in `design_part_get`; `design_operation_list` returns `disabled` (every item that is off, dependants included; absent = none). A command that would build on a disabled item fails with `model.invariant` (`disabledTarget`).
 - `plan_update { planId, disabled: [ids] }` (`name` is now optional) replaces the plan's own list and rebuilds the plan from its snapshot; `plan_get` shows it. Follow-up: `plan_get` also shows `parked` (plan operations kept while their items are off; they come back with their settings), and `plan_stale_list` reports `disabledInDesign` per operation (switched off in Design, not removed); output only, `tools/list` unchanged.
 - The ids are validated by the commands, not by the listed schemas (plain strings, A8). `tools/list` 114,198 → **114,401** chars (+203, target ≤ 0.2 K) of 120,000.
+
+## Amendment (code mode, DF186)
+
+Accepted 2026-12-01 with every recommendation of CQ1–CQ8 (TG #559); decision: [ADR 0023](../decisions/0023-code-execution-agent-surface.md), plan and slices: [proposal-code-execution-mcp.md](../plans/proposal-code-execution-mcp.md). Code mode adds three tools beside the classic ones: the agent finds functions of a generated, typed `dfyom` API with `api_search` and runs JavaScript against it with `execute_read` or `execute` in a sandbox inside DFYOM. Every API function is `AgentSession.call` of the session that runs the script, so everything in this doc (routing, binding, reserved args, permissions, stale writes, apply, jobs, the action log, the digest) holds for each call a script makes.
+
+**Listing until C4:** the three tools are **callable on every MCP session (stdio, HTTP, `--connect`) but not listed**: `tools/list` is at its budget, and code mode becomes the default listing only in slice C4 (`dfyom mcp --tools code|all`, the classic listing behind `all` until C5). The primer names them in one line.
+
+### Code tools
+
+| Tool           | Args                                                                     | Annotations                              | Result                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api_search`   | `{ query?, names?, detail? }`; `detail`: `names` · `summaries` · `types` | read-only, idempotent                    | `{ functions: [{ name, call, summary?, types? }], total, more, unknown? }` ([API](#the-generated-api))                                          |
+| `execute_read` | `{ code, timeoutSeconds? }` (default 60, max 300)                        | read-only                                | As `execute`; a call that is not a read is refused ([Refusals](#refusals-in-scripts))                                                           |
+| `execute`      | `{ code, timeoutSeconds? }` (default 60, max 300)                        | `destructiveHint: false` (one undo step) | `{ value, logs, calls, committed, jobIds, revision? }` ([Results](#script-results-and-errors)), then the [digest](#action-log-and-user-actions) |
+
+They are not registry entries and not in the API (a script cannot start a script). Their names keep the `_` form; `fromMcpName` is never applied to them.
+
+### The generated API
+
+Generated from the registries and the session tools at start-up (`src/core/agent/api.ts`), never hand-written:
+
+- **Names:** registry name = path. `design.pocket.add` → `await dfyom.design.pocket.add(args)`; session tools too (`dfyom.job.wait`, `dfyom.project.bind`, `dfyom.project.log.list`); UI-only commands (`agentTool: false`) are left out as from `tools/list`. A test checks every tool name has a function and no name is a prefix path of another.
+- **Types:** one `.d.ts` per name, read only when needed (no budget): a JSDoc (summary, kind line, the call), `type <Pascal>Args` from the full input schema (every field description as JSDoc, never the listed sketches) plus the reserved args the tool takes (`expectedRevision?`, `apply?`, `detail?`, `from?`, `count?`), `type <Pascal>Result` from the output schema with every quantity DTO typed `Quantity` (`number | { source, value, tolerance? }`, rule 4 of [Result size](#result-size)), and its member of the `DfyomFunctions` interface. The summarized reads (`plan.get`, `plan.toolpath.get`, `plan.warning.list`, `design.operation.list`, `design.clones.preview`) return `Summarized<…Result>`: a summary unless `detail: "full"`. `index.d.ts` = a preamble (`Quantity`, `Summarized`, `DfyomError`, `console`) + every file + `declare const dfyom` as the nested tree with `progress`. A test compiles `index.d.ts` with `tsc`.
+- **`api_search`:** `query` matches every word (case-insensitive) in a name or summary, matches in the name first, at most 40; `names` returns those exact names (unknown ones in `unknown`); neither = every name. `detail` defaults to `names` for a query and the index, `types` for `names`. `call` is the JS call form (`dfyom.design.pocket.add`).
+- **Resources:** `dfyom://api/index.d.ts` and `dfyom://api/{name}.d.ts` (`text/plain`, in the resource templates). **CLI:** `dfyom api` prints `index.d.ts`, `dfyom api <name>` one file.
+
+### Scripts
+
+- **Code** is the body of an `async` function: top-level `await`, `return` gives the result. TypeScript is accepted with its types stripped (strip-only: `enum`, `namespace` and parameter properties are `script.syntax`), never checked.
+- **Globals:** `dfyom` (the API tree and `dfyom.progress(done, total?, label?)`), `DfyomError`, `console.log/info/warn/error` (each a log line), and the language built-ins (`JSON`, `Math`, `Array`, `Map`, `Promise`, …). Nothing else: no `require`/`import`, `process`, file system, network, timers, `fetch`, `WebAssembly`; host objects never enter the sandbox (only JSON strings cross the bridge).
+- **Args and results** are JSON: `undefined` keys are dropped, a non-JSON arg (a function, a cycle, a `BigInt`) throws. A call returns what the tool's `structuredContent.value` would be (the same summaries, `detail`, compact quantities and rounded floats), except that DFM warnings are **complete** (no change lists: inside the sandbox they cost no tokens). `applied` is not returned; `dfyom.project.pending.get()` lists what an Apply left pending.
+- **Failed calls throw** `DfyomError` (`code`, `message`, `issues`, `retryable`, `call`: the name), so `try`/`catch` works as usual.
+- **Jobs:** job functions return `{ jobId }`; `await dfyom.job.wait({ jobId })` waits inside the script.
+- **Undo:** the script's document commands form one undo group ([commands.md § Script undo groups](commands.md#script-undo-groups-code-mode)): one `history_undo` takes the script back while nobody committed in between. No automatic rollback: after a throw the committed calls stay and are listed.
+- **Concurrency:** one script per session (a second is `script.busy`), at most 4 per instance (`script.busy`). Calls inside one script may overlap (`Promise.all`); they queue on the project like any calls. Urgent tools (`job_abort`, `run_machine_reset`, …) stay classic and run while a script runs.
+
+### Refusals in scripts
+
+Checked by the host on every call, before the session (`permission.denied`, `where: 'execute'`), so no alias, prototype trick or direct use of the bridge avoids them:
+
+| Rule              | Calls refused                                                                                                                                                   | Instead                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `fromScript`      | Every `machine: true` command; every `run.*` command except the reads (`run.status.get`, `run.job.check`, `run.settings.check`, `run.ports.scan`); `job.resume` | The classic tool, one call each |
+| `confirmInScript` | Any call whose args carry `confirm: true`                                                                                                                       | The classic tool                |
+| `readOnlyScript`  | In `execute_read`: anything but queries, read-only effects (`readOnly: true`), `job.wait`, `job.get`, `job.list` and `project.log.list`                         | `execute`                       |
+
+A name that is not an API name is `command.unknown`, as for a tool. A refusal is thrown into the script as a `DfyomError` like any failed call.
+
+### Script results and errors
+
+- **Ok:** `structuredContent` `{ value, logs, calls, committed, jobIds, revision? }`: `value` the returned value (JSON; `undefined` → `null`), `logs` the console lines, `calls` the number of API calls, `committed` the names of the successful calls that were not reads, `jobIds` the jobs started (they keep running after the script), `revision` the bound project's at the end. Text: the JSON up to 32,000 chars, else the outline ([Result size](#result-size) rule 6), then the digest line.
+- **Error:** `isError: true`, `structuredContent` `{ error, retryable, logs, calls, committed, jobIds, failed? }`. An uncaught `DfyomError` returns the failing call's `AppError` with a frame `{ where: 'execute', data: { call, index } }` and `failed: { name, index }`; any other throw is `script.runtime` (message and `data.line`); a parse error `script.syntax`; a limit `script.limit` (`data.limit`: `memory`, `calls`, `bytes`, `output`; the host enforces calls, bytes and output, so the script cannot catch them); the timeout `op.timeout`; a cancel or Stop `op.aborted`. Jobs started by the script keep running in every case; `jobIds` names them.
+
+| Limit                  | Default                                                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wall time              | 60 s (`timeoutSeconds` up to 300): the interpreter is interrupted, then the worker terminated                                                       |
+| Memory                 | 64 MB QuickJS heap (the heap cannot grow past it; an uncaught out-of-memory error is `script.limit`); the worker's `resourceLimits` as a second cap |
+| Stack                  | 1 MB (an overflow is a catchable `InternalError: stack overflow`, uncaught `script.runtime`)                                                        |
+| API calls per script   | 2,000                                                                                                                                               |
+| Bytes into the sandbox | 64 MB of results per script                                                                                                                         |
+| Output                 | the return value's JSON ≤ 1 MB; 200 log lines of ≤ 1,000 chars (more are counted, not kept)                                                         |
+| Concurrent scripts     | 1 per session, 4 per instance                                                                                                                       |
+
+### Progress, cancellation, the GUI
+
+- **Progress:** with a `progressToken`, `execute` sends `notifications/progress` for the jobs a script waits on (as `job_wait`) and for `dfyom.progress(done, total?, label?)`, at most 10 per second.
+- **Cancellation:** `notifications/cancelled`, the timeout or the indicator's Stop terminate the worker; never the jobs (as cancelling `job_wait`). A call already in the dispatcher finishes (commands are atomic) and counts as committed.
+- **Indicator:** the "agent connected" popover shows a session's running script ("Running a script · N calls") with a **Stop** button (IPC `agents.stopScript`); the GUI never blocks: the script runs in a worker and its calls queue like any agent call.
+- **Audit:** the script text is logged at `debug` with the session's source; every inner call is an action-log event as before, so the digest and `project.log.list` show each step.
+
+### Files (code mode)
+
+| File                           | Contents                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `src/core/agent/api.ts`        | The generated API: `.d.ts` per name, `index.d.ts`, `api_search`                                        |
+| `src/core/agent/script.ts`     | `ScriptRunner`: limits, refusals, the bridge to `AgentSession`, undo group, results; the `SandboxPort` |
+| `src/core/agent/code-tools.ts` | The three code tools' descriptors and their MCP results                                                |
+| `src/main/script/worker.ts`    | The sandbox worker: QuickJS runtime and context, the prelude, the worker side of the bridge            |
+| `src/main/script/node.ts`      | `SandboxPort` over `worker_threads` (the compiled wasm module, termination, captured stderr)           |
+| `src/main/script/protocol.ts`  | The worker's messages (JSON strings and plain data only)                                               |
+| `src/main/script/bundled.ts`   | Path of the bundled worker entry (`?modulePath`)                                                       |
+
+Tests: `src/core/agent/api.test.ts` (generation, search), `src/main/mcp/api-dts.test.ts` (`index.d.ts` and a script compile with `tsc --strict`), `src/main/mcp/server.test.ts` (`api_search`, the resources), `src/main/cli/cli.test.ts` (`dfyom api`), `src/core/agent/script.test.ts` (refusals, limits, results, busy, Stop over a fake sandbox and session), `src/main/script/sandbox.test.ts` (the real worker: TypeScript, errors, escapes – Node and host objects absent, prototype pollution, non-JSON args – infinite loops, memory bombs, stack overflow, stop), `src/main/mcp/execute.test.ts` (real host and sandbox: results, one undo step over automatic applies, refusals, jobs and progress, the indicator's Stop), `src/main/cli/code-mode.mcp.test.ts` (the X1 flow as two scripts through `dfyom mcp`, byte-equal to the X1 goldens; machine commands refused from a script), `src/renderer/src/shell/AppShell.test.tsx` (the indicator's script line and Stop).
 
 ## Implementation (task 3.10)
 
