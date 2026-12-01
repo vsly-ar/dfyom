@@ -119,4 +119,62 @@ describe('Tiling', () => {
     )
     expect(screen.queryByRole('button', { name: 'Remove tiling' })).toBeNull()
   })
+
+  it("offers to move a zero outside the tile's reach into its window (TG #559)", async () => {
+    const onUpdate = vi.fn()
+    const tile = {
+      group: 'setup-1',
+      index: 0,
+      count: 2,
+      axis: 'y' as const,
+      window: 190,
+      start: 70,
+      overlap: 50,
+      margin: 5,
+      seam: 0.5,
+    }
+    const outside: PlanWarning = {
+      code: 'plan.tiling',
+      severity: 'warning',
+      message: 'the work zero of Top (X 0 Y 0) lies outside its reach',
+      rule: 'zeroOutsideReach',
+      params: { setupId: 'setup-1', fixAt: '0,70' },
+    }
+    const { user, unmount } = renderUi(
+      <Tiling
+        setup={setup({ tile })}
+        units="mm"
+        readOnly={false}
+        warnings={[outside]}
+        onUpdate={onUpdate}
+      />,
+    )
+    expect(screen.getByText(/Move it to X 0 mm Y 70 mm, in the window/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Move the zero into the window' }))
+    expect(onUpdate).toHaveBeenCalledWith({ zero: { at: ['0 mm', '70 mm'] } })
+    await expectNoAxeViolations()
+    unmount()
+    // read-only: the note without the button; no finding: neither
+    const { unmount: again } = renderUi(
+      <Tiling
+        setup={setup({ tile })}
+        units="mm"
+        readOnly
+        warnings={[outside]}
+        onUpdate={onUpdate}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Move the zero into the window' })).toBeNull()
+    again()
+    renderUi(
+      <Tiling
+        setup={setup({ tile })}
+        units="mm"
+        readOnly={false}
+        warnings={[]}
+        onUpdate={onUpdate}
+      />,
+    )
+    expect(screen.queryByText(/outside this tile's reach/)).toBeNull()
+  })
 })

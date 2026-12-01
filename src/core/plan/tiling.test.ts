@@ -300,7 +300,9 @@ describe('tiling findings', () => {
     }
     const loaded = expectOk(loadPlanDTO(shrunk, 'mm', 'test'))
     const group = tilingFindings(loaded).filter((w) => w.params['setupId'] === leader.id)
+    // tile 1's corner zero (X 0) now lies before its reach (X 20–100): TG #559
     expect(group.map((w) => [w.rule, w.severity])).toEqual([
+      ['zeroOutsideReach', 'warning'],
       ['unreached', 'warning'],
       ['travelChanged', 'warning'],
     ])

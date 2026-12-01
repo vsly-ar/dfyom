@@ -48,6 +48,12 @@ export function Tiling({
       w.rule === 'travel' &&
       (w.params['axis'] === 'x' || w.params['axis'] === 'y'),
   )
+  // TG #559: a zero the tile does not reach, with its one-click fix (`plan.tiling`
+  // `zeroOutsideReach`, docs/modes/tiling.md#run-t5)
+  const zero = warnings.find((w) => w.code === 'plan.tiling' && w.rule === 'zeroOutsideReach')
+  const fixAt = String(zero?.params['fixAt'] ?? '')
+    .split(',')
+    .map(Number)
   const tile = setup.tile
   const [axis, setAxis] = useState<TileAxis>(
     tile?.axis ?? (over?.params['axis'] === 'x' ? 'x' : 'y'),
@@ -97,6 +103,20 @@ export function Tiling({
           )}
           {tile.index > 0 ? ` ${m.copy}` : ''}
         </p>
+      )}
+      {zero === undefined || fixAt.length !== 2 || fixAt.some((v) => !Number.isFinite(v)) ? null : (
+        <div data-tile-zero="">
+          <p className={styles['note']}>
+            {m.zeroOutside(formatHeight(fixAt[0]!, units), formatHeight(fixAt[1]!, units))}
+          </p>
+          {readOnly ? null : (
+            <Button
+              onClick={() => onUpdate({ zero: { at: [`${fixAt[0]} mm`, `${fixAt[1]} mm`] } })}
+            >
+              {m.zeroFix}
+            </Button>
+          )}
+        </div>
       )}
       <Field label={m.axis} kind="toggle" readOnly={readOnly}>
         <SegmentedControl<TileAxis>
