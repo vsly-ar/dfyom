@@ -201,30 +201,56 @@ class Writer {
     const seen = new Set<number>()
     // DF130: a tool's minimum stickout over all its runs in the program
     const needed = new Map<number, number>()
-    for (const b of p.blocks)
-      if (b.kind === 'toolChange' && b.tool.stickoutNeeded !== undefined)
+    // DF202: the stickouts the plan sets on its runs (what the operator sets)
+    const planned = new Map<number, number[]>()
+    for (const b of p.blocks) {
+      if (b.kind !== 'toolChange') continue
+      if (b.tool.stickoutNeeded !== undefined)
         needed.set(b.number, Math.max(needed.get(b.number) ?? 0, b.tool.stickoutNeeded))
+      if (b.tool.stickouts !== undefined)
+        planned.set(b.number, [...(planned.get(b.number) ?? []), ...b.tool.stickouts])
+    }
     for (const b of p.blocks) {
       if (b.kind !== 'toolChange' || seen.has(b.number)) continue
       seen.add(b.number)
       const d = this.coord(b.tool.diameter)
       const s = needed.get(b.number)
       const stickout = s === undefined ? '' : this.minStickout(s)
+      const set = planned.get(b.number)
+      const values = [...new Set((set ?? []).sort((x, y) => x - y).map((v) => this.coord(v)))]
+      const plannedText = set === undefined ? '' : `, stickout ${values.join('/')} ${p.units}`
       // DF69: a reference off the up face is named (the run where the tool first comes in)
       const z0 = b.zRef !== undefined && !b.zRef.top ? `, Z0 on ${b.zRef.label}` : ''
       const head = `Tool ${b.number}: `
       const dia = `, dia ${d} ${p.units}`
       const room = MAX_LINE_BYTES - 2
       const whole = (tail: string) => fitName(head, b.tool.name, tail, 999).length <= room
-      if (z0 === '' && stickout === '') this.comment(`${head}${b.tool.name}${dia}`)
-      else if (whole(dia + z0 + stickout))
-        this.lines.push(`(${fitName(head, b.tool.name, dia + z0 + stickout, room)})`)
+      if (z0 === '' && stickout === '' && plannedText === '')
+        this.comment(`${head}${b.tool.name}${dia}`)
+      else if (whole(dia + z0 + plannedText + stickout))
+        this.lines.push(`(${fitName(head, b.tool.name, dia + z0 + plannedText + stickout, room)})`)
       else {
         // DF138 F6: the name is never cut for the optional facts; they go on a second line
-        const first = stickout !== '' && whole(dia + stickout) ? dia + stickout : dia
+        // (the stickouts stay on the first while they fit, the set one first)
+        let first = dia
+        const rest: string[] = []
+        for (const t of [plannedText, stickout].filter((x) => x !== ''))
+          if (rest.length === 0 && whole(first + t)) first += t
+          else rest.push(t)
+        if (z0 !== '') rest.push(z0)
         this.lines.push(`(${fitName(head, b.tool.name, first, room)})`)
-        const rest = [first === dia ? stickout : '', z0].filter((t) => t !== '')
-        this.comment(`Tool ${b.number} ${rest.map((t) => t.slice(2)).join(', ')}`)
+        // one line while they fit, else one more line each (DF202: the set stickout adds one)
+        const more = `Tool ${b.number} `
+        let line = ''
+        for (const t of rest.map((x) => x.slice(2))) {
+          const joined = line === '' ? t : `${line}, ${t}`
+          if (line === '' || (more + joined).length <= room) line = joined
+          else {
+            this.comment(more + line)
+            line = t
+          }
+        }
+        this.comment(more + line)
       }
     }
     this.comment(`Generator: ${this.opts.generator}`)

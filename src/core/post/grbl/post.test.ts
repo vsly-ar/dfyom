@@ -1027,6 +1027,48 @@ describe('postGrbl', () => {
     )
   })
 
+  // hardening DF202 (Mirror S04 layer 3): the plan raised a V-bit's stickout for zReach, and the
+  // header showed only the minimum
+  it('the planned stickout (DF202): header tool line, every value of the tool’s runs', () => {
+    const change = (number: number, name: string, stickouts?: number[]): Block => ({
+      kind: 'toolChange',
+      number,
+      tool: {
+        name,
+        diameter: 6,
+        type: 'chamferMill',
+        stickoutNeeded: 21,
+        ...(stickouts === undefined ? {} : { stickouts }),
+      },
+    })
+    const header = (blocks: Block[], units: 'mm' | 'in' = 'mm') =>
+      expectOk(postGrblLines(program(blocks, { units }), OPTS)).filter((l) => /^\(Tool \d/.test(l))
+    const steps = [spin(), rapid(1, 2, 10)]
+    expect(
+      header([
+        change(1, 'V 60', [30]),
+        ...steps,
+        change(2, 'Flat 6'),
+        ...steps,
+        change(1, 'V 60', [25, 30]),
+        ...steps,
+      ]),
+    ).toEqual([
+      '(Tool 1: V 60, dia 6 mm, stickout 25/30 mm, min stickout 21 mm)',
+      '(Tool 2: Flat 6, dia 6 mm, min stickout 21 mm)',
+    ])
+    expect(header([change(1, 'V 60', [30]), ...steps], 'in')).toEqual([
+      '(Tool 1: V 60, dia 0.2362 in, stickout 1.1811 in)',
+      '(Tool 1 min stickout 0.83 in)',
+    ])
+    // a long name: the set stickout stays on the first line, the rest goes below
+    const lines = header([change(1, 'Wexme 1/4 inch 60 deg V-bit', [30]), ...steps])
+    expect(lines).toEqual([
+      '(Tool 1: Wexme 1/4 inch 60 deg V-bit, dia 6 mm, stickout 30 mm)',
+      '(Tool 1 min stickout 21 mm)',
+    ])
+  })
+
   // DF132 H3: docs/modes/tool-holder.md#run-mode
   it('a clamp that decides the stickout: a reason line before a pausing marker, the M0 keeps the number', () => {
     const change = (number: number, item: string, holder?: string): Block => ({
