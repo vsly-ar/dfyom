@@ -7,6 +7,7 @@
  */
 import { z } from 'zod'
 import { NAME_MAX, quantityDto } from '../library/item'
+import { ImportSourceSchema } from './import-source.dto'
 import { ASSET_PATH, STL_ASSET_PATH } from '../project/assets'
 
 const xyz = <T extends z.ZodType>(t: () => T) => z.object({ x: t(), y: t(), z: t() })
@@ -46,6 +47,7 @@ export const ReferenceDtoSchema = z.object({
   name: z.string().min(1).max(NAME_MAX).describe('Display label; defaults to the file name'),
   asset: ReferenceAssetDtoSchema,
   step: ReferenceStepDtoSchema.optional().describe('The STEP body this mesh was made from'),
+  source: ImportSourceSchema.optional().describe('Linked import source'),
   sourceUnit: z.enum(['mm', 'inch']).describe('What one STL unit means'),
   scale: quantityDto('scalar').describe('Uniform factor on top of sourceUnit'),
   rotation: xyz(() => quantityDto('angle')).describe('Applied x, then y, then z, about part axes'),

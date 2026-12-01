@@ -25,6 +25,8 @@ import {
   type DxfPlace,
   type StockSize,
 } from './dxf-layers'
+import { fingerprint, fingerprintFields, groupsOf, type FileFingerprint } from './import-source'
+import type { ImportSource } from './import-source.dto'
 import type { LoadedPart } from './load'
 import { ABSOLUTE_PATH, partForBody } from './reference-commands'
 import { shapeName } from './shape'
@@ -49,11 +51,47 @@ export interface FileImportArgs {
   readonly seenFrom?: 'top' | 'bottom' | undefined
   readonly place?: DxfPlace | undefined
   readonly parts?: DxfParts | 'auto' | undefined
+  /** IM5: re-read the file into these shapes (ids kept); `preview`: the diff only. */
+  readonly update?:
+    { readonly shapeIds: readonly string[]; readonly preview?: boolean | undefined } | undefined
 }
 
-export type PreparedFile =
+/** The link an import writes on its shapes (IM5): file, fingerprint and read options. */
+export interface SourceLink {
+  readonly path: string
+  readonly format: 'svg' | 'dxf'
+  readonly fingerprint?: FileFingerprint | undefined
+  /** The read options used, repeated by an update. */
+  readonly options: Readonly<Record<string, unknown>>
+  readonly importedAt: number
+}
+
+export type PreparedFile = (
   | { readonly kind: 'svg'; readonly svg: SvgImport }
   | { readonly kind: 'dxf'; readonly dxf: DxfImport; readonly parts: DxfParts }
+) & { readonly link: SourceLink }
+
+/** The read options an import records and an update repeats (IM5). */
+export const READ_OPTIONS = [
+  'unit',
+  'split',
+  'joinTolerance',
+  'fitPolylines',
+  'fitTolerance',
+  'layers',
+] as const
+
+/** The shapes' records: the link and each drawn shape's group (its element, its order in it). */
+export function sourcesOf(link: SourceLink, drawn: readonly SvgShape[]): ImportSource[] {
+  return groupsOf(drawn.map((s) => s.source.element.slice(0, NAME_MAX))).map((group) => ({
+    path: link.path,
+    format: link.format,
+    group,
+    ...fingerprintFields(link.fingerprint),
+    importedAt: link.importedAt,
+    options: { ...link.options },
+  }))
+}
 
 /** The IM4 options that only a DXF takes. */
 const DXF_ONLY = ['face', 'seenFrom', 'place', 'parts'] as const
@@ -112,17 +150,20 @@ export async function prepareFile(
         },
         noSignal,
       )
-    // new parts take a shape per outer loop (a profile cuts one loop)
-    const wanted = args.parts ?? 'one'
-    let d = await read(wanted === 'one' || wanted === 'auto' ? asked : 'loop')
+    // new parts take a shape per outer loop (a profile cuts one loop); an update reads as one part
+    const wanted = args.update === undefined ? (args.parts ?? 'one') : 'one'
+    let split = wanted === 'one' || wanted === 'auto' ? asked : 'loop'
+    let d = await read(split)
     if (d.isErr()) return Err(d.unwrapErr().withContext(where, { path }))
     let parts: DxfParts = wanted === 'auto' ? defaultParts(d.unwrap()) : wanted
     if (wanted === 'auto' && parts !== 'one' && asked !== 'loop') {
-      d = await read('loop')
+      d = await read((split = 'loop'))
       if (d.isErr()) return Err(d.unwrapErr().withContext(where, { path }))
       parts = defaultParts(d.unwrap()) === 'one' ? 'one' : parts
     }
-    return Ok({ kind: 'dxf' as const, dxf: d.unwrap(), parts })
+    const options = readOptions({ ...args, split: split ?? 'layer' })
+    const link = await linkOf(ctx, path, 'dxf', options)
+    return Ok({ kind: 'dxf' as const, dxf: d.unwrap(), parts, link })
   }
   const dxfOnly = DXF_ONLY.find((k) => args[k] !== undefined)
   if (dxfOnly !== undefined)
@@ -130,15 +171,38 @@ export async function prepareFile(
       issues: [{ path: [dxfOnly], rule: 'dxfOnly', message: 'only for a DXF' }],
       where,
     })
+  // `layer` reads as `element` for an SVG (an editor's layers are its top-level groups)
+  const split = args.split === 'layer' ? 'element' : args.split
   const r = await ctx.services.workers.run(
     svgImportTask,
-    // `layer` reads as `element` for an SVG (an editor's layers are its top-level groups)
-    { path, unit: args.unit, split: args.split === 'layer' ? 'element' : args.split },
+    { path, unit: args.unit, split },
     noSignal,
   )
-  return r.isErr()
-    ? Err(r.unwrapErr().withContext(where, { path }))
-    : Ok({ kind: 'svg' as const, svg: r.unwrap() })
+  if (r.isErr()) return Err(r.unwrapErr().withContext(where, { path }))
+  const link = await linkOf(ctx, path, 'svg', readOptions({ unit: args.unit, split }))
+  return Ok({ kind: 'svg' as const, svg: r.unwrap(), link })
+}
+
+/** The read options given (only those set). */
+function readOptions(args: Partial<Record<(typeof READ_OPTIONS)[number], unknown>>) {
+  return Object.fromEntries(
+    READ_OPTIONS.flatMap((k) => (args[k] === undefined ? [] : [[k, args[k]]])),
+  )
+}
+
+async function linkOf(
+  ctx: CommandContext,
+  path: string,
+  format: 'svg' | 'dxf',
+  options: Readonly<Record<string, unknown>>,
+): Promise<SourceLink> {
+  return {
+    path,
+    format,
+    fingerprint: await fingerprint(ctx, path),
+    options,
+    importedAt: ctx.clock.now(),
+  }
 }
 
 const stockOf = (l: LoadedPart) => ({
@@ -147,12 +211,9 @@ const stockOf = (l: LoadedPart) => ({
   thickness: l.stock.thickness.canonical,
 })
 
-/** The file name of a path (either separator). */
-export const fileName = (path: string): string => path.split(/[\\/]/).pop() || path
-
 /**
- * Writes the drawing's shapes as named shapes of the part (`shape<n>` on), in order; the shapes'
- * `source` names the file and the element (layer) each came from.
+ * Writes the drawing's shapes as named shapes of the part (`shape<n>` on), in order; each
+ * shape's `source` (`sources[i]`, IM5) links it to the file and the group it came from.
  */
 export function writeShapes(
   draft: Draft<ProjectDoc>,
@@ -160,29 +221,41 @@ export function writeShapes(
   port: Region2dPort,
   units: LoadedPart['units'],
   drawn: readonly SvgShape[],
-  path: string,
+  sources: readonly ImportSource[],
   where: string,
 ): AppResult<ShapeDTO[]> {
   const shapes = draft.parts[partId]!.shapes ?? []
   let n = nextShapeNumber(shapes)
-  const file = fileName(path)
   const added: ShapeDTO[] = []
-  for (const s of drawn) {
-    const items = svgShapeItems(s, units)
-    if (items.isErr()) return Err(items.unwrapErr().withContext(where))
-    const dtos = settleItems(port, items.unwrap(), where, [...shapes, ...added], `shape${n}`)
-    if (dtos.isErr()) return Err(dtos.unwrapErr().withContext(where, { shape: s.name }))
+  for (const [i, s] of drawn.entries()) {
+    const dtos = drawnItems(port, units, s, [...shapes, ...added], `shape${n}`, where)
+    if (dtos.isErr()) return dtos
     const name = s.name.trim().slice(0, NAME_MAX)
     added.push({
       id: `shape${n}`,
       name: name.length > 0 ? name : shapeName(n),
       items: dtos.unwrap(),
-      source: { file: file.slice(-1024), element: s.source.element.slice(0, NAME_MAX) },
+      ...(sources[i] === undefined ? {} : { source: sources[i] }),
     })
     n++
   }
   draftShapes(draft, partId).push(...added)
   return Ok(added)
+}
+
+/** A drawn shape's items, settled as shape `id` among `shapes`. */
+export function drawnItems(
+  port: Region2dPort,
+  units: LoadedPart['units'],
+  s: SvgShape,
+  shapes: readonly ShapeDTO[],
+  id: string,
+  where: string,
+): AppResult<ShapeDTO['items']> {
+  const items = svgShapeItems(s, units)
+  if (items.isErr()) return Err(items.unwrapErr().withContext(where))
+  const dtos = settleItems(port, items.unwrap(), where, shapes, id)
+  return dtos.isErr() ? Err(dtos.unwrapErr().withContext(where, { shape: s.name })) : dtos
 }
 
 /** The run of a file import: shapes, and for a DXF the placed layer rows (and new parts). */
@@ -195,16 +268,17 @@ export function runFile(
   prepared: PreparedFile,
   where: string,
 ) {
-  const path = args.path ?? ''
   const ops = loaded.part.operations
+  const { link } = prepared
   if (prepared.kind === 'svg') {
+    const drawn = prepared.svg.shapes
     const added = writeShapes(
       draft,
       args.partId,
       port,
       loaded.units,
-      prepared.svg.shapes,
-      path,
+      drawn,
+      sourcesOf(link, drawn),
       where,
     )
     if (added.isErr()) return added
@@ -217,7 +291,8 @@ export function runFile(
   const report =
     hint === undefined ? dxf.report : { ...dxf.report, warnings: [...dxf.report.warnings, hint] }
   if (prepared.parts === 'one') {
-    const added = writeShapes(draft, args.partId, port, loaded.units, dxf.shapes, path, where)
+    const sources = sourcesOf(link, dxf.shapes)
+    const added = writeShapes(draft, args.partId, port, loaded.units, dxf.shapes, sources, where)
     if (added.isErr()) return added
     const shapeIds = added.unwrap().map((s) => s.id)
     const placement = dxfPlacement(dxf, stock, args)
@@ -243,7 +318,7 @@ export function runFile(
       where,
     )
   }
-  const made = newParts(draft, args, ctx, loaded, port, dxf, prepared.parts, where)
+  const made = newParts(draft, args, ctx, loaded, port, dxf, link, prepared.parts, where)
   if (made.isErr()) return made
   const { parts, layers } = made.unwrap()
   return withWarnings({ shapeIds: [], report, layers, parts }, loaded, ops, ctx, where)
@@ -262,12 +337,13 @@ function newParts(
   loaded: LoadedPart,
   port: Region2dPort,
   dxf: DxfImport,
+  link: SourceLink,
   mode: 'layer' | 'outline',
   where: string,
 ): AppResult<{ parts: z.output<typeof ImportedPartSchema>[]; layers: DxfLayerRow[] }> {
   const parts: z.output<typeof ImportedPartSchema>[] = []
   const layers: DxfLayerRow[] = []
-  const path = args.path ?? ''
+  const sources = sourcesOf(link, dxf.shapes)
   for (const g of partGroups(dxf, mode)) {
     const w = g.bounds.max[0] - g.bounds.min[0]
     const h = g.bounds.max[1] - g.bounds.min[1]
@@ -286,7 +362,15 @@ function newParts(
     if (made.isErr()) return made
     const { partId, l } = made.unwrap()
     const sub = subImport(dxf, g.shapes)
-    const added = writeShapes(draft, partId, port, l.units, sub.shapes, path, where)
+    const added = writeShapes(
+      draft,
+      partId,
+      port,
+      l.units,
+      sub.shapes,
+      g.shapes.map((i) => sources[i]!),
+      where,
+    )
     if (added.isErr()) return added
     const shapeIds = added.unwrap().map((s) => s.id)
     const size: StockSize = { length: l.stock.length.canonical, width: l.stock.width.canonical }

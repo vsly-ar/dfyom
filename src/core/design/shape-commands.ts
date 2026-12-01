@@ -64,6 +64,7 @@ import { SurfaceTable } from './surfaces'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted } from './round'
 import { sectionShapeItems } from './shape-import'
 import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
+import { runUpdate, SourceDiffSchema, updateArgs } from './shape-source-update'
 import {
   ImportedPartSchema,
   PlacementSchema,
@@ -850,9 +851,11 @@ const shapeImport = defineCommand({
   title: (a) =>
     a.from !== undefined
       ? 'Section to shape'
-      : /\.dxf$/i.test(a.path ?? '')
-        ? 'Import DXF'
-        : 'Import SVG',
+      : a.update !== undefined
+        ? 'Update from file'
+        : /\.dxf$/i.test(a.path ?? '')
+          ? 'Import DXF'
+          : 'Import SVG',
   machine: false,
   args: z.object({
     ...PartArg,
@@ -889,6 +892,14 @@ const shapeImport = defineCommand({
       .enum(['one', 'layer', 'outline', 'auto'])
       .optional()
       .describe('DXF: new parts with own stock per layer/outline; default one'),
+    // IM5 (import.md § Change detection and update)
+    update: z
+      .object({
+        shapeIds: z.array(ShapeIdSchema).min(1).max(1000),
+        preview: z.boolean().optional().describe('Diff only'),
+      })
+      .optional()
+      .describe('Re-read the linked file into these shapes, ids kept; path: a moved file'),
   }),
   result: z.object({
     shapeIds: z.array(ShapeIdSchema),
@@ -901,12 +912,18 @@ const shapeImport = defineCommand({
       .optional()
       .describe('Several outlines: the parts choice to consider'),
     section: SectionReportSchema.optional(),
+    diff: SourceDiffSchema.optional(),
     warnings: Warnings,
   }),
   async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Prepared>> {
     const where = 'design.shape.import'
     const c = load(doc, args.partId, ctx, where)
     if (c.isErr()) return c
+    // IM5: an update re-reads the shapes' file (the stored path unless one is given: Locate)
+    if (args.update !== undefined && args.from === undefined) {
+      const u = updateArgs(doc, args, where)
+      return u.isErr() ? u : prepareFile(u.unwrap(), ctx, where)
+    }
     if ((args.path === undefined) === (args.from === undefined))
       return fail('input.malformed', 'give either path or from', {
         issues: [{ path: ['from'], rule: 'pathOrFrom', message: 'give either path or from' }],
@@ -962,7 +979,10 @@ const shapeImport = defineCommand({
     const c = load(draft as ProjectDoc, args.partId, ctx, where)
     if (c.isErr()) return c
     const { loaded, port, shapes } = c.unwrap()
-    if (prepared.kind !== 'section') return runFile(draft, args, ctx, loaded, port, prepared, where)
+    if (prepared.kind !== 'section')
+      return args.update === undefined
+        ? runFile(draft, args, ctx, loaded, port, prepared, where)
+        : runUpdate(draft, args, ctx, loaded, port, prepared, where)
     let n = nextShapeNumber(shapes)
     const added: ShapeDTO[] = []
     const from = args.from!

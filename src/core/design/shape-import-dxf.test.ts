@@ -72,7 +72,7 @@ describe('design.shape.import (DXF)', () => {
     ])
     expect(shapes(s)[0]).toMatchObject({
       name: 'CONTORNO_EXTERIOR',
-      source: { file: 'tray-top.dxf', element: 'CONTORNO_EXTERIOR' },
+      source: { path: TRAY, format: 'dxf', group: { element: 'CONTORNO_EXTERIOR' } },
     })
     const resolved = expectOk(
       s.d.query('design.shape.get', { partId: s.partId, shapeId: 'shape1' }, ui),

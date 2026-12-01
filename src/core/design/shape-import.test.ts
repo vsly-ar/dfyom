@@ -93,9 +93,13 @@ describe('design.shape.import', () => {
     expect(outline).toMatchObject({
       id: 'shape1',
       name: 'outline',
-      source: { file: 'enclosure-sections.svg', element: '#outline' },
+      source: { path: ENCLOSURE, format: 'svg', group: { element: '#outline' }, options: {} },
     })
-    expect(cavity).toMatchObject({ id: 'shape2', name: 'cavity', source: { element: '#cavity' } })
+    expect(cavity).toMatchObject({
+      id: 'shape2',
+      name: 'cavity',
+      source: { group: { element: '#cavity' } },
+    })
     for (const sh of [outline!, cavity!]) {
       expect(sh.items).toHaveLength(1)
       const item = sh.items[0]!
@@ -158,10 +162,10 @@ describe('design.shape.import', () => {
     const s = await setup()
     const byElement = await importSvg(s, { path: PLATE })
     expect(byElement.shapeIds).toHaveLength(3)
-    expect(shapes(s).map((x) => [x.name, x.source?.file, x.source?.element])).toEqual([
-      ['plate', 'plate.svg', '#plate'],
-      ['bore', 'plate.svg', '#bore'],
-      ['Path 3', 'plate.svg', 'path[3]'],
+    expect(shapes(s).map((x) => [x.name, x.source?.path, x.source?.group?.element])).toEqual([
+      ['plate', PLATE, '#plate'],
+      ['bore', PLATE, '#bore'],
+      ['Path 3', PLATE, 'path[3]'],
     ])
     const open = shapes(s)[2]!.items[0]!
     expect(open.kind === 'path' && open.closed).toBe(false)

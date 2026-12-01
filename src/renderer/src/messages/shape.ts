@@ -401,4 +401,53 @@ export const shapeMessages = {
     /** DF48: the options step names the file it imports. */
     file: 'File',
   },
+  /** IM5: the navigator's "Imports" group and "Update from file" (import.md § Change detection). */
+  imports: {
+    title: 'Imports',
+    states: {
+      current: 'Up to date',
+      changed: 'Changed',
+      missing: 'Missing',
+      unknown: 'Not checked',
+    } as Readonly<Record<string, string>>,
+    stateTip: (state: string, path: string) =>
+      state === 'missing' ? `${path} is not there any more` : `${path}`,
+    linked: (shapes: number, references: number) =>
+      [
+        ...(shapes > 0 ? [plural(shapes, 'shape')] : []),
+        ...(references > 0 ? [plural(references, 'reference model')] : []),
+      ].join(', '),
+    update: 'Update…',
+    actionsOf: (file: string) => `Actions for ${file}`,
+    locate: 'Locate…',
+    forget: 'Forget',
+    forgotten: (file: string) => `${file} is no longer linked; the shapes stay.`,
+    undo: 'Undo',
+    dialogTitle: (file: string) => `Update from ${file}`,
+    dialogDescription:
+      'The changes the file brings. Shapes keep their ids, so every operation using them follows.',
+    columns: { shape: 'Shape', change: 'Change', size: 'Size' },
+    changes: {
+      same: 'Unchanged',
+      changed: 'Changed',
+      gone: 'Not in the file any more (kept)',
+      added: 'New in the file',
+    } as Readonly<Record<string, string>>,
+    sizeChange: (
+      before: readonly [number, number] | undefined,
+      after: readonly [number, number] | undefined,
+      units: UnitSystem,
+    ) =>
+      before === undefined || after === undefined
+        ? ''
+        : before[0] === after[0] && before[1] === after[1]
+          ? `${num(after[0], units)} × ${num(after[1], units)} ${unitLabel(units)}`
+          : `${num(before[0], units)} × ${num(before[1], units)} → ${num(after[0], units)} × ${num(after[1], units)} ${unitLabel(units)}`,
+    references: (n: number) => `${plural(n, 'reference model')} re-read, placement kept`,
+    nothing: 'The shapes are the same as in the file.',
+    apply: 'Update',
+    cancel: 'Cancel',
+    failed: 'The file could not be read',
+    gone: 'not in the file any more',
+  },
 }

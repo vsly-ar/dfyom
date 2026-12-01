@@ -26,6 +26,7 @@ import { installAppMenu, type MenuHooks } from './menu'
 import { createFileQueue, fileRoute, projectFilesFromArgv, takesInstanceLock } from './open-file'
 import { createExportFiles } from './persistence/export-file'
 import { createGcodeFiles } from './persistence/gcode-file'
+import { createSourceFiles } from './persistence/source-files'
 import { openRunFile, registerRunFileIpc, type RunFileDeps } from './run-file'
 import { recentMenuLabels, registerRecentProjectsIpc } from './recent-projects'
 import { resolveAppData } from './persistence/paths'
@@ -323,6 +324,7 @@ void app.whenReady().then(async () => {
     machine,
     exportFiles: createExportFiles(),
     gcodeFiles,
+    sourceFiles: createSourceFiles(),
     region2d: region2dPort,
   })
   if (created.isErr()) {

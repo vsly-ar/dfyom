@@ -13,6 +13,7 @@ import {
 } from '../design/tool-commands'
 import { REFERENCE_COMMANDS, REFERENCE_QUERIES } from '../design/reference-commands'
 import { SHAPE_COMMANDS, SHAPE_QUERIES } from '../design/shape-commands'
+import { SOURCE_COMMANDS, SOURCE_QUERIES } from '../design/source-commands'
 import { designMeasure } from '../design/measure'
 import { FASTENER_QUERIES } from '../design/fastener/commands'
 import { FEATURE_COMMANDS, FEATURE_QUERIES } from '../design/feature-commands'
@@ -94,6 +95,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...SPLIT_COMMANDS,
   ...TEST_FIT_COMMANDS,
   ...REFERENCE_COMMANDS,
+  ...SOURCE_COMMANDS,
   ...PLAN_COMMANDS,
   toolpathGenerateJob,
   planExport,
@@ -108,6 +110,7 @@ export const PROJECT_QUERIES: readonly AnyQueryDef[] = [
   ...CLONES_QUERIES,
   ...SPLIT_QUERIES,
   ...REFERENCE_QUERIES,
+  ...SOURCE_QUERIES,
   ...PLAN_QUERIES,
   toolpathGet,
   ...RUN_QUERIES,

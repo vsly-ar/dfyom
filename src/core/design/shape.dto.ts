@@ -9,6 +9,7 @@
  */
 import { z } from 'zod'
 import { NAME_MAX, quantityDto } from '../library/item'
+import { ImportSourceSchema, type ImportSource } from './import-source.dto'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 
 /** `shape1`, `shape2`, …: immutable (design.md § Implementation). */
@@ -128,11 +129,8 @@ export type OffsetSource = ShapeItem<number>[] | 'unknownShape' | 'shapeCycle'
 
 export type ShapeItemKind = ShapeItem<unknown>['kind']
 
-/** Where an imported shape came from (information only; the SVG is not stored). */
-export interface ShapeSource {
-  file: string
-  element?: string | undefined
-}
+/** Where an imported shape came from: its linked source (IM5, import-source.dto.ts). */
+export type ShapeSource = ImportSource
 
 // ── schemas ─────────────────────────────────────────────────────────────────────────────────
 
@@ -249,10 +247,7 @@ export const ShapeItemDtoSchema = itemSchema(quantityDtoOf, 'dto') as unknown as
 >
 export type ShapeItemDTO = ShapeItem<QuantityDTO>
 
-export const ShapeSourceDtoSchema = z.object({
-  file: z.string().min(1).max(1024),
-  element: z.string().min(1).max(NAME_MAX).optional(),
-})
+export const ShapeSourceDtoSchema = ImportSourceSchema
 
 // ── pattern (owned shape of a pattern feature, patterns P1) ─────────────────────────────────
 
@@ -427,7 +422,7 @@ export const ShapeDtoSchema = z
     id: StoredShapeIdSchema,
     name: z.string().min(1).max(NAME_MAX),
     items: z.array(ShapeItemDtoSchema).max(SHAPE_ITEMS_MAX),
-    source: ShapeSourceDtoSchema.optional().describe('Import origin, information only'),
+    source: ShapeSourceDtoSchema.optional().describe('Linked import source'),
     owner: z.string().optional().describe('The feature owning this shape (read-only)'),
     pattern: PatternRecordSchema.optional(),
     engraving: EngravingRecordSchema.optional(),

@@ -100,6 +100,8 @@ import {
 } from './reference-compare'
 import type { FittedLoop } from './reference-section'
 import { isStepPath, prepareStep, type PreparedStep } from './reference-step'
+import { fingerprint, fingerprintFields, type FileFingerprint } from './import-source'
+import type { ImportSource } from './import-source.dto'
 import { recogniseOperations } from './reference-operations'
 import {
   orient,
@@ -530,6 +532,11 @@ const referenceImport = defineCommand({
     thickness: Src.optional().describe(
       'STEP asParts: the stock thickness (default the body height)',
     ),
+    // IM5 (import.md § Change detection and update)
+    update: z
+      .object({ referenceId: ReferenceIdSchema })
+      .optional()
+      .describe('Re-read the file into this reference, placement kept'),
   }),
   result: z.object({
     referenceId: ReferenceIdSchema,
@@ -539,10 +546,128 @@ const referenceImport = defineCommand({
     guess: z.object({ unit: SourceUnitSchema, reason: z.string() }).optional(),
     bodies: z.array(BodySchema).optional().describe("STEP: the file's bodies"),
     fileUnit: z.string().optional().describe('STEP: the unit the file declares (read as mm)'),
+    changed: z.boolean().optional().describe('update: the mesh changed'),
     ...PlacedFields,
     warnings: Warnings,
   }),
-  async prepare(doc, args, ctx: CommandContext): Promise<AppResult<Imported | PreparedStep>> {
+  async prepare(doc, args, ctx: CommandContext): Promise<AppResult<LinkedImport>> {
+    const r = await prepareImport(doc, args, ctx)
+    if (r.isErr()) return r
+    // IM5: the file's fingerprint for its link (the asset hash when there is no port)
+    const fp = await fingerprint(ctx, args.path)
+    return Ok({ ...r.unwrap(), fingerprint: fp, importedAt: ctx.clock.now() })
+  },
+  run(draft, args, ctx, prepared: LinkedImport) {
+    const where = 'design.reference.import'
+    if (args.update !== undefined) return updateReference(draft, args, prepared, where)
+    const r = runImport(draft, args, ctx, prepared)
+    const made = r as AppResult<{ referenceId: string; referenceIds?: string[] | undefined }>
+    if (made.isErr()) return r
+    const v = made.unwrap()
+    for (const id of v.referenceIds ?? [v.referenceId]) {
+      const ref = draft.references[id]
+      if (ref !== undefined) ref.source = referenceSource(args, prepared, ref.step?.body)
+    }
+    return r
+  },
+})
+
+type LinkedImport = (Imported | PreparedStep) & {
+  readonly fingerprint: FileFingerprint | undefined
+  readonly importedAt: number
+}
+
+/** A reference's link (IM5): the file, its fingerprint, the body, the options repeated. */
+function referenceSource(
+  args: ImportArgs & { readonly sourceUnit?: string | undefined },
+  prepared: LinkedImport,
+  body: string | undefined,
+): ImportSource {
+  const sha256 = prepared.kind === 'stl' ? prepared.asset.sha256 : prepared.step.sha256
+  const options = {
+    ...(args.sourceUnit === undefined ? {} : { sourceUnit: args.sourceUnit }),
+    ...(args.orientation === undefined ? {} : { orientation: args.orientation }),
+    ...(args.turnZ === undefined ? {} : { turnZ: args.turnZ }),
+  }
+  return {
+    path: args.path,
+    format: prepared.kind,
+    ...(body === undefined ? {} : { group: { body } }),
+    ...(prepared.fingerprint === undefined ? { sha256 } : fingerprintFields(prepared.fingerprint)),
+    importedAt: prepared.importedAt,
+    ...(Object.keys(options).length === 0 ? {} : { options }),
+  }
+}
+
+/**
+ * "Update from file" of a reference (IM5): the re-read mesh (a STEP: the body of the same name)
+ * replaces the asset; name, unit, scale, rotation and position stay.
+ */
+function updateReference(
+  draft: Draft<ProjectDoc>,
+  args: ImportArgs & { readonly update?: { readonly referenceId: string } | undefined },
+  prepared: LinkedImport,
+  where: string,
+) {
+  const id = args.update!.referenceId
+  const ref = draft.references[id]
+  if (ref === undefined || ref.partId !== args.partId) return unknownReference(id, where)
+  const loaded = loadPart(draft as ProjectDoc, args.partId, where)
+  if (loaded.isErr()) return loaded
+  let asset: ReferenceDTO['asset']
+  let step: ReferenceDTO['step']
+  if (prepared.kind === 'stl') {
+    if (ref.step !== undefined)
+      return invalid('path', 'formatChanged', 'the reference is from a STEP', where)
+    const { asset: a, mesh } = prepared
+    asset = {
+      path: a.path,
+      sha256: a.sha256,
+      format: 'stl',
+      triangles: mesh.triangles,
+      bounds: mesh.bounds,
+    }
+  } else {
+    const name = ref.step?.body
+    const b =
+      prepared.bodies.find((x) => x.name.slice(0, NAME_MAX) === name) ??
+      (name === undefined && prepared.bodies.length === 1 ? prepared.bodies[0] : undefined)
+    if (b === undefined)
+      return invalid('path', 'bodyGone', `no body ${name ?? ''} in the file any more`, where)
+    asset = {
+      path: b.asset.path,
+      sha256: b.asset.sha256,
+      format: 'stl',
+      triangles: b.triangles,
+      bounds: b.bounds,
+    }
+    step = {
+      path: prepared.step.path,
+      sha256: prepared.step.sha256,
+      body: b.name.slice(0, NAME_MAX),
+      index: b.index,
+    }
+  }
+  const changed = asset.sha256 !== ref.asset.sha256
+  ref.asset = asset
+  if (step !== undefined) ref.step = step
+  ref.source = referenceSource({ ...args, ...(ref.source?.options ?? {}) }, prepared, step?.body)
+  const next = JSON.parse(JSON.stringify(ref)) as ReferenceDTO
+  const p = placementOf(next, where)
+  if (p.isErr()) return p
+  const fields = placedFields(next, p.unwrap(), loaded.unwrap())
+  return Ok({ referenceId: id, sourceUnit: next.sourceUnit, changed, ...fields, warnings: [] })
+}
+
+async function prepareImport(
+  doc: ProjectDoc,
+  args: ImportArgs & {
+    readonly sourceUnit?: string | undefined
+    readonly bodies?: readonly string[] | undefined
+  },
+  ctx: CommandContext,
+): Promise<AppResult<Imported | PreparedStep>> {
+  {
     const where = 'design.reference.import'
     const loaded = loadPart(doc, args.partId, where)
     if (loaded.isErr()) return loaded
@@ -575,8 +700,16 @@ const referenceImport = defineCommand({
     )
     if (mesh.isErr()) return Err(mesh.unwrapErr().withContext(where, { path: args.path }))
     return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap() })
-  },
-  run(draft, args, ctx, prepared: Imported | PreparedStep) {
+  }
+}
+
+function runImport(
+  draft: Draft<ProjectDoc>,
+  args: ImportArgs & { readonly sourceUnit?: 'mm' | 'inch' | undefined },
+  ctx: CommandContext,
+  prepared: Imported | PreparedStep,
+) {
+  {
     const where = 'design.reference.import'
     const loaded = loadPart(draft as ProjectDoc, args.partId, where)
     if (loaded.isErr()) return loaded
@@ -633,8 +766,8 @@ const referenceImport = defineCommand({
       })
     warnings.push(...added.unwrap().warnings)
     return Ok({ referenceId: id, sourceUnit, guess, ...fields, warnings })
-  },
-})
+  }
+}
 
 interface ImportArgs {
   readonly partId: string

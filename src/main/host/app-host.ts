@@ -41,6 +41,7 @@ import {
 import { Library } from '../../core/library/library'
 import type { ExportFiles } from '../../core/post/plan-export'
 import type { GcodeFiles } from '../../core/run/gcode-file'
+import type { SourceFiles } from '../../core/design/import-source'
 import { newProjectDoc, type UnitSystem } from '../../core/project/document'
 import { INCOMPATIBLE_PROJECT, isIncompatibleProject } from '../../core/project/layout'
 import type { HostPort, OpenedResult, OpenProjectInfo } from '../../core/project/lifecycle'
@@ -99,6 +100,8 @@ export interface AppHostOptions {
   readonly exportFiles?: ExportFiles
   /** Reads external gCode files for a run (DF93); absent = `run.job.start { file }` fails. */
   readonly gcodeFiles?: GcodeFiles
+  /** Fingerprints linked import sources (IM5); absent = their state is unknown. */
+  readonly sourceFiles?: SourceFiles
   /** The 2D port of the instance (`services.region2d` of every project). */
   readonly region2d?: Region2dPort
   /** Defaults: storage under `appData`, library under `<appData>/library`. */
@@ -551,6 +554,7 @@ class Host implements AppHost {
       ...(this.o.machine === undefined ? {} : { machine: this.o.machine }),
       ...(this.o.exportFiles === undefined ? {} : { exportFiles: this.o.exportFiles }),
       ...(this.o.gcodeFiles === undefined ? {} : { gcodeFiles: this.o.gcodeFiles }),
+      ...(this.o.sourceFiles === undefined ? {} : { sourceFiles: this.o.sourceFiles }),
       ...(this.o.region2d === undefined ? {} : { region2d: this.o.region2d }),
       appVersion: this.o.appVersion,
     }

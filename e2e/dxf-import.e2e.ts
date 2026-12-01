@@ -2,7 +2,8 @@
 // answers our R12 tray fixture; "Import SVG…" (renamed in IM9) shows the DXF options (mm, one
 // shape per layer, the polyline fit), the report lists the layers with their suggested operations,
 // nothing is added until "Add operations", which adds the checked rows in the import's undo step;
-// one undo removes both. Windows stay hidden (app.fixture.ts).
+// one undo removes both; the navigator's Imports group shows the linked file (IM5). Windows stay
+// hidden (app.fixture.ts).
 // Docs: docs/modes/import.md#layer-mapping, docs/conventions/ui.md#import-report
 import { resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
@@ -75,7 +76,12 @@ test('IM3: import a DXF, add the suggested operations in one undo step', async (
   // the operations are in the navigator; one undo takes them and the shapes away
   await expect(navigator.getByRole('button', { name: /^Pocket 1/ })).toBeVisible()
   await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  // IM5: the file is linked, fingerprinted by main (stat + sha-256) and up to date
+  const imports = navigator.getByRole('region', { name: 'Imports' })
+  await expect(imports.getByText('tray-top.dxf')).toBeVisible()
+  await expect(imports.getByText('Up to date')).toBeVisible({ timeout: 15_000 })
   await page.keyboard.press('ControlOrMeta+z')
   await expect(navigator.getByRole('button', { name: /^Pocket 1/ })).toHaveCount(0)
   await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toHaveCount(0)
+  await expect(imports).toHaveCount(0)
 })
