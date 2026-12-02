@@ -2516,3 +2516,38 @@
     transition: none;
   }
 }
+
+/* DF219: Quick cuts (docs/modes/run-quick-cuts.md) */
+.quickCuts {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.quickCuts > .hint {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+/* a point: X and Y side by side, "Here" at the end */
+.quickCutsPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.quickCutsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.quickCutsSummary {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  list-style: none;
+}

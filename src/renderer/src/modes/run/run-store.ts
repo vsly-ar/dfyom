@@ -422,6 +422,8 @@ export interface RunState {
   readonly followSurface: object | undefined
   /** v0.5 RV9: the checked calibration program the viewport previews instead of the plan's. */
   readonly calibrationPreview: readonly string[] | undefined
+  /** DF219: the checked quick cut the viewport previews instead of the plan's (run-quick-cuts.md). */
+  readonly quickCutPreview: readonly string[] | undefined
   /**
    * v0.5 RV5: the last X/Y zero this window set, for "Undo zero change": G54 X/Y before and
    * after (MPos mm); dropped when the connection closes.
@@ -571,6 +573,7 @@ export interface RunState {
   /** RV10: tick (the map) or untick (undefined) "Follow the surface map". */
   setFollowSurface(map: object | undefined): void
   setCalibrationPreview(lines: readonly string[] | undefined): void
+  setQuickCutPreview(lines: readonly string[] | undefined): void
   /**
    * v0.5 RV4: a probing routine (`run.machine.probe`, a job): its result, or undefined when it
    * failed or was stopped (the banner or the alarm panel says why).
@@ -932,6 +935,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       repeatOpen: false,
       calibrationOpen: false,
       calibrationPreview: undefined,
+      quickCutPreview: undefined,
       surfaceMapOpen: false,
       bedMapOpen: false,
       followSurface: undefined,
@@ -1321,6 +1325,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
             : { calibrationOpen, calibrationPreview: undefined },
         ),
       setCalibrationPreview: (calibrationPreview) => set({ calibrationPreview }),
+      setQuickCutPreview: (quickCutPreview) => set({ quickCutPreview }),
       async probeRoutine(args) {
         const r = await call('run.machine.probe', args)
         if (!r.ok) return undefined

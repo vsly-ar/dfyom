@@ -35,6 +35,7 @@ import {
 import { SURFACE_DEFAULTS } from './surface-probe'
 import { STILL_STATES } from './grbl/sender'
 import { runCalibrationCheck, runCalibrationStart } from './calibration-job'
+import { runQuickCutCheck, runQuickCutStart } from './quick-cut-job'
 import { machineOf, runJobCheck, runJobStart } from './job'
 import { machineKeyOf } from './machine-key'
 import {
@@ -1400,6 +1401,8 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runTimeScaleSet,
   runCalibrationCheck,
   runCalibrationStart,
+  runQuickCutCheck,
+  runQuickCutStart,
 ]
 export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck]
 
@@ -1436,4 +1439,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   // DF93: with `file` only (`planId` answers noProject before it gets here)
   runJobStart,
   runJobCheck,
+  // DF219: quick cuts need no plan (docs/modes/run-quick-cuts.md)
+  runQuickCutCheck,
+  runQuickCutStart,
 ]

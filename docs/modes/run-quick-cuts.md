@@ -1,0 +1,98 @@
+# Run: quick cuts
+
+Status: accepted (user request 2026-12-02, hardening [DF219](../plans/hardening.md#intake-user-feedback-goes-here); the choices below were delegated), implemented ([§ Implementation](#implementation)); the Run inspector tab that hosts the panel is wired after the inspector's tabs land · Rules: [run.md § Safety](run.md#safety) · Post: [grbl.md § Post-processor](../architecture/grbl.md#post-processor-task-211) · Guard: [run-workholding.md § The guard](run-workholding.md#the-guard) · Precedent: [run-calibration.md](run-calibration.md) (a program DFYOM generates in Run mode) · Terms: [glossary.md](../glossary.md) (quick cut, surfacing, peck drilling, helical boring, ramp entry)
+
+A **quick cut** is a small machining operation run straight from Run mode, with no project or plan: surface an area of the stock or the spoilboard, drill one hole, cut one straight line. It is what a sender's "surface the work area" tool does, with DFYOM's post, checks and stop paths.
+
+## Goals and not goals
+
+- **Goals:** three cuts (surface, drill, line) generated in core from a few fields; the tool in the spindle (a library tool or a typed diameter) with feeds from its preset or the feeds and speeds suggestion; a preview in the Run 3D view and a summary before Start; every run check of a gCode file run ([run.md § 4](run.md#4-before-a-real-run-streams)) plus the safe height clamped to the machine's top; the workholding guard on the path when a plan's setup is shown.
+- **Not goals:** pockets, profiles, text or anything that needs a drawing (that is Design and Plan); several tools; saving quick cuts in a project; a resume of a stopped quick cut (it is short: run it again); agents (Q50: UI commands only, `agentTool: false`, as the calibration cut).
+
+## The cuts
+
+All coordinates are **work coordinates** (G54, Z0 = the surface the user zeroed Z on), lengths in the Run unit (mm or inch, `useRunUnits`); the commands take mm.
+
+### Surface an area
+
+Faces a rectangle flat at a depth below Z0: a stock top, a spoilboard, a warped board.
+
+| Field                   | Meaning                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Corner 1, 2**         | Two opposite corners (X, Y). "Here" fills a corner from the spindle's current work X/Y (the quick pick: jog to one corner, Here, jog to the other, Here). Any order: the rectangle is their bounding box.                                                                                                   |
+| **Depth**, **per pass** | Total depth below Z0 and the stepdown; passes at `−min(k × step, depth)`, the last one at the depth.                                                                                                                                                                                                        |
+| **Stepover**            | % of the tool Ø, 10–90 (default 40).                                                                                                                                                                                                                                                                        |
+| **Pattern**             | **X raster** (rows along X, stepping +Y), **Y raster** (rows along Y, stepping +X), **Spiral** (rectangular, outside in).                                                                                                                                                                                   |
+| **Direction**           | **Climb**, **Conventional** or **Both ways** (zigzag: every row cut, the fastest, half climb and half conventional). Rasters climb/conventional cut each row one way and return above the material; the spiral goes clockwise (climb) or counter-clockwise (conventional), Both ways is not offered for it. |
+
+**Decided:** the **cut covers the rectangle exactly**: the tool's edge reaches its sides, so the centre path is the rectangle inset by the tool radius. To face past a board's edge, draw the rectangle past it. A rectangle narrower than the tool on a side is refused (`tooNarrow`). Rows are spaced evenly at no more than the stepover, the first and last on the inset's edges, so nothing is left between rows or at the far side.
+
+**Climb, for a clockwise spindle (`M3`):** the uncut material on the cutter's right. X raster climb rows go −X (the uncut side +Y on the right), conventional +X; Y raster climb rows go +Y, conventional −Y. A one-way row returns at the **pass top + 1 mm** (the level the previous pass left, above the uncut next row), then plunges at the plunge rate.
+
+### Drill a hole
+
+One hole at X, Y ("Here" fills them) to a depth.
+
+- **Peck drilling** (`peck`): **Peck** depth (default the tool Ø, at most the depth) and **Retract** height above Z0 (the R plane, default 1 mm). Feeds down one peck at the plunge rate, rapids up to the R plane to clear chips, rapids back to 0.5 mm above the last depth (the post's `PECK_CLEARANCE`), and the next peck; the hole is the tool's Ø. For a drill or an end mill that cuts at the centre.
+- **Helical boring** (`helix`): **Hole Ø** (more than the tool Ø by at least 0.1 mm; more than 2 × the tool Ø leaves a core, warned) and **Pitch** per turn (default 0.5 mm, at most the tool Ø / 2). From the R plane at the centre the tool feeds out to the helix radius `(hole − D) / 2`, descends in half-circle arcs (G2/G3, each turn by the pitch) to the depth, makes one full circle at the depth (a flat floor), feeds back to the centre and rapids up. Climb = counter-clockwise (G3: the wall is on the right), conventional = clockwise. The arcs' centre feed is the feed at the cutting edge scaled by `r_helix / (r_helix + r_tool)` (as the plan's inside arcs, DF166 R1), not below the lower of the feed and the plunge rate. End mills only (a drill cannot cut sideways): `notEndMill`.
+
+### Cut a straight line
+
+A slot of the tool's width from **A** to **B** ("Here" fills either), **Depth** and **per pass**.
+
+- **Plain:** plunge at A at the plunge rate, feed to B, plunge, feed back to A, and so on (each pass one way, alternating): every pass at a level.
+- **Ramped entry** (checkbox): each level ramps down along the line instead of plunging (A → B down to the first level, B → A down to the next, …), then one flat pass back at the full depth cleans the last ramp's slope. A ramp steeper than 1:10 (≈ 5.7°) goes at the plunge rate, a flatter one at the feed. A line shorter than the tool Ø with a ramp is refused (`tooShortToRamp`: plunge instead).
+
+## Tool and feeds
+
+- **The tool:** a **library tool** (Select, `library.tool.list`: flat, bull nose and ball end mills and drills; a chamfer mill or tapered ball is not offered) or **Diameter** typed ("Other tool"). The generator needs only the diameter, the type (end mill or drill) and, when known, the flute length (a depth over it is refused, `fluteLength`). **Decided:** the Run store's spindle tool (Q189, the plan's) is not used: a quick cut has no plan, and the tool in the spindle is what the user names here.
+- **Feeds:** **Spindle** (rpm), **Feed** and **Plunge** (mm/min or in/min). A library tool fills them from its first preset (with the preset's stepdown into "per pass"); **Suggest feeds** asks the feeds and speeds calculator (`feedsSpeeds.suggest`) with the tool, a **Material** class and the cut's engagement (surface: stepover; drill: drill, or helix with the pitch; line: slot) and the connection's machine (its clamps), and fills what it suggests. A typed tool has no suggestion: the user types the feeds.
+- **Spindle control:** the connection's machine (`spindle.control`): `gcode` starts it with `M3 S…` and the post's spin-up dwell; `manual` pauses with "Set spindle to N rpm" first and "Stop the spindle" at the end, and the panel shows **Continue** (as the calibration cut).
+
+## The program
+
+`quickCutProgram(spec, context)` (`src/core/run/quick-cuts.ts`, pure, headless) validates the spec, builds a `MachiningProgram` (one `toolChange` block for the tool already in the spindle, no pause; `spindle`; rapids, feeds and arcs) and posts it with the GRBL post (`postGrblLines`, `firstToolLoaded: true`), so the header, units, modal state, spin-up dwell, the end retract, `M5` and `M30` are the plan exports' ([grbl.md](../architecture/grbl.md#output-dialect)). The header's program line reads "Quick cut: surface 120 x 80 mm", its setup line "Run mode quick cut".
+
+- **Safe height:** **Safe Z** (default 5 mm above Z0) is the program's clearance height: the start, the moves between passes and the end. It is **clamped to the machine's reachable top** (`machineTopZ` of the controller's envelope less the G54 Z, as Go to since DF214): the summary says "Safe Z lowered to 3.2 mm: the machine's top". A top lower than 1 mm above Z0 is refused (`noClearance`: "The spindle cannot rise 1 mm above Z0 here: raise the Z zero or shorten the tool").
+- **Moves:** every cut starts with a rapid at the safe height to above its first point and a rapid down to the **retract** level (1 mm above Z0, at most the safe height), then feeds; nothing rapids below a level already cut + 1 mm (the 0.5 mm of a peck excepted).
+- **Summary** (`QuickCutProgram.summary`): what is cut ("Surface 120 x 80 mm, 2 passes to 1 mm", "Hole dia 8 mm, 12 mm deep, helix", "Line 40 mm, 3 passes to 3 mm"), the extent of the tool (its edge, work X/Y, min and max), the bottom Z, the safe Z used, the passes, the line count and the **time** (feeds at their rate, rapids at the machine's max rates when known, each dwell).
+- **Warnings** (shown, the cut may run): `core` (a helix hole over 2 × D), `safeZClamped`, `throughStock` (the bottom reaches the stock's thickness when a plan's setup is shown: "Cuts 0.5 mm into the spoilboard"), `drillPeck` (a peck deeper than the tool Ø for an end mill).
+- **Refusals** (`input.malformed`, one issue each, the panel shows them at the field): every number finite and in range (diameter 0.1–50 mm, depth 0–100 mm, step > 0, stepover 10–90 %, feeds > 0, rpm > 0); `tooNarrow`, `zeroLength` (A = B), `holeTooSmall`, `notEndMill`, `pitch`, `fluteLength`, `tooShortToRamp`, `noClearance`, more than 200 000 lines (`tooLong`: a smaller stepover on a large area).
+
+## Checks and Start
+
+`run.quickCut.check { cut }` (effect, `machine: false`) builds the program and, while connected and homed, the soft-limit and work-area findings of the program text at the live G54 (`fileSoftLimits`, as a file run); it moves nothing. `run.quickCut.start { cut }` (job, `machine: true`) makes the file run's checks ([run.md § 4](run.md#4-before-a-real-run-streams), gates 2–4: connected and Idle without a job, a real controller's `$$` against the connection's machine with homing on, homed in this connection, the position verified), and in addition:
+
+- **A work zero set:** G54 not 0 0 0 (`zeroUnset`: "Set the work zero first: a quick cut runs at G54"), the DRO's hint (DF88).
+- **The program built again at the live G54** (the safe height from the live envelope) and refused on a soft-limit or work-area finding (`run.softLimit`). The host re-checks the work zero at `jobStart` (`workZeroChanged`).
+- **No plan or file about the job** (as the calibration cut): it marks nothing cut and leaves no run to resume; the journal records a `program` job, so the recovery after a crash shows the kept program only.
+
+**The workholding guard** runs in the panel, where the items are (as the jog guard, [run-workholding.md](run-workholding.md#the-guard)): when a plan's setup with items is shown and the guard is on and trusted, `quickCutGuard` checks every move of the program (arcs as chords of 0.05 mm) with `jogGuard`, the tool's envelope and the setup's prisms. The first contact is a problem: "Comes within the margin of Toe clamp 2 (collet nut) at X 12 Y 40", Start disabled. With the guard off, no items or no plan, the summary says "Not checked against workholding" (no plan) or the guard's status line. **Decided:** a quick cut checks the tool tip against the stock top **not at all** (it cuts it on purpose), the nut and body against the stock top as the jog guard does.
+
+**Start** (primary) is enabled when the program builds, the check has no finding and checked the travel, the workholding guard finds no contact, connected, Idle, homed, a work zero set and no job. On a real connection it is confirmed once (run.md § 3, "Start run"): "Start the quick cut? The spindle starts at 18000 rpm and the tool cuts at once: the tool in the spindle must be the one named, its Z zero set." Confirm **Start on the machine**. While it runs: the progress, Continue at a manual spindle's pause, **Stop** (`job.abort`: feed hold and reset, run.md § 1), the toolbar's Stop as always.
+
+## Preview
+
+**Preview** (and every change of a field after it, 0.2 s later) checks the cut and draws the program in the Run 3D view instead of the plan's or the file's program, as the calibration cut does (`quickCutPreview` in the Run store, drawn as a file's moves: rapids, feeds, plunges); leaving the panel or a run's end clears it. The summary lists what is cut, the time, the extent within the travel ("Inside the travel and the work area" or the finding), the bottom against the stock ("Bottom Z −1.000; stock 18 mm" or "no stock known: check the spoilboard"), the safe Z and the warnings.
+
+## UI
+
+`QuickCutsPanel` (`src/renderer/src/modes/run/QuickCutsPanel.tsx`), a standalone section for the Run inspector's "Quick cuts" tab:
+
+- **Cut:** segmented control Surface / Drill / Line, with a one-line hint each.
+- The cut's fields (above), the tool and feeds group, **Safe Z**.
+- **Preview** (secondary), the summary (`role="status"`), the warnings and problems, **Start** (primary, `aria-describedby` its reason when disabled) and Stop while running.
+- Quantity fields in the Run unit; "Here" buttons are disabled until connected (they read the live work position).
+- Nothing in the panel is remembered across windows; the fields keep their values while the window lives (per unit system, in the panel's module), so switching tabs does not lose them.
+- Below the summary, the travel line and the workholding guard's line (clear, the contact, off, or not checked); the last line is the status (`role="status"`): why Start is disabled, or Done / Stopped.
+
+## Run.md § 7
+
+Run.md § 7 gains: **streaming a quick cut DFYOM generated in Run mode** from the panel's fields, with every check of a file run, a work zero set and the safe height clamped to the machine top.
+
+## Implementation
+
+- **Core:** `src/core/run/quick-cuts.ts` (`QuickCutSpecSchema`, `quickCutProgram`, `quickCutGuard`), `src/core/run/quick-cut-job.ts` (`run.quickCut.check`, `run.quickCut.start`, in `RUN_COMMANDS` and the machine scope's `MANUAL_RUN_COMMANDS`; UI commands, `agentTool: false`).
+- **Renderer:** `QuickCutsPanel.tsx`, the Run store's `quickCutPreview` and the scene drawing it (`useRunScene.ts`), messages `runMessages.quickCuts`.
+- **Tests:** `src/core/run/quick-cuts.test.ts` (geometry: the inset, rows to the far edge, climb and conventional directions, spiral, passes and the last at the depth; peck cycle; helix arcs, turns and the floor circle, inside-arc feed; line passes and ramps; the safe Z clamp and `noClearance`; bounds; refusals; warnings), goldens `src/core/run/__golden__/quick-cut-*.nc` (one per cut), `src/core/run/quick-cut-job.test.ts` (each cut on the virtual machine without a project, headless: check with and without a connection, the refusals before homing and without a work zero, a soft-limit finding, a run of each to its end, no `lastRun`), `QuickCutsPanel.test.tsx` (fields, Here, preview summary, Start gates, start and stop, axe).
+- **Not yet:** the inspector tab (waits for the Run inspector's tabs); a circle pocket and a frame (rectangle profile); an overhang option for surfacing; remembering the fields across sessions.

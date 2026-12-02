@@ -224,6 +224,10 @@ A G-code file from another CAM (Fusion, Estlcam, Carbide Create, an earlier DFYO
 - **Not yet:** G28/G30 with the controller's stored positions (`$#`), G55–G59, dry run, section resume of a file, a preview of a file in a project window, a file's units for the DRO.
 - **Tests:** `src/core/run/gcode-file.test.ts` (preparation, M6, refusals and warnings, inch files, the extent and the soft-limit findings; samples: a DFYOM export from the user's `temp/`, Fusion-, Estlcam- and gSender-style files under `src/core/run/__fixtures__/`), `src/main/host/machine-scope.test.ts` (a file run on the in-process virtual machine without a project, headless: check, tool changes and continue, the status's `job.file`, no `lastRun`, an unbound agent's run; refusals, soft limits, file names, `oneOf`, a missing file; agents on a real connection are refused by the per-command policy, `dispatcher.test.ts`), `src/main/persistence/gcode-file.test.ts` (reading: absolute paths, folders, the size cap), `app-state.test.ts` (recent files), `RunMode.test.tsx` (main hands the window a file: Run mode, the file card, the gCode panel, the pre-flight and start; refusals, the open button and recent files; an unreadable file), `e2e/run-file.e2e.ts` (hidden: a fixture `.nc` opened through the bridge in a window without a project, card and gCode panel, run on the virtual machine through both tool changes to the end; from a window with a project, a new window shows it).
 
+### Quick cuts (DF219)
+
+Surface an area, drill a hole or cut a straight line from Run mode without a plan, with the tool in the spindle: generated in core through the GRBL post, previewed in the 3D view, checked and run like a gCode file. Spec: [run-quick-cuts.md](run-quick-cuts.md).
+
 ### Work area (RV7)
 
 Status: accepted by delegation D88 ([v0.5-run.md § 5](../plans/v0.5-run.md#5-explore-the-real-work-area-after-homing), Q223; Q219 for the `$13n` lines) · Pure math: [`src/core/run/work-area.ts`](../../src/core/run/work-area.ts) · Fields: [library.md § Machine](../architecture/library.md#machine) · UI: [ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)
@@ -366,6 +370,7 @@ A lost USB link **cannot be made safe by DFYOM**: GRBL keeps executing what is i
 - Stream a program it did not export, in the same job, from a finalized plan at the live work zero; except an external G-code file the user starts from the app after its own checks ([DF93](#run-an-external-g-code-file-df93)), streamed as the file says (only `M6` becomes the tool-change marker).
 - Change a plan's machine copy to match the controller silently ([library.md](../architecture/library.md#grbl--import)).
 - **Accepted (v0.5 RV9, Q222):** streaming a calibration program DFYOM generated for the open plan's setup, with every check of a plan run ([run-calibration.md](run-calibration.md#running)).
+- **Accepted (hardening DF219, user request 2026-12-02):** streaming a quick cut (surface, drill, line) DFYOM generated in Run mode from the panel's fields, with every check of a file run, a work zero set and the safe height clamped to the machine top ([run-quick-cuts.md](run-quick-cuts.md#checks-and-start)).
 - **Accepted (DF129, D79; in force when built):** starting at a line with a generated lead-in instead of never at an arbitrary line ([run-recovery.md § Start from a line](run-recovery.md#start-from-a-line)).
 
 ### Advanced user (DF143)
