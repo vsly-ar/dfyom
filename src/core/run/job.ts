@@ -299,7 +299,7 @@ export function areaFindings(
 }
 
 /** The controller's envelope, needed for the lead-in's machine top and the soft-limit check. */
-function envelopeFor(m: MachineService, where: string): AppResult<Envelope> {
+export function envelopeFor(m: MachineService, where: string): AppResult<Envelope> {
   const envelope = envelopeOf(m.controllerSettings ?? {}, m.controllerBuild?.options)
   if (envelope === undefined)
     return fail('run.state', "the machine's travel is not known ($130–$132)", {
@@ -1156,28 +1156,9 @@ async function fileChecks(
         },
       ],
     })
-  const machine = machineOf(services, where)
-  if (machine.isErr()) return machine
-  const m = machine.unwrap()
-  const status = m.status()
-  if (status.job !== undefined || status.connection.state !== 'open')
-    return fail(
-      'run.busy',
-      status.job ? `job ${status.job.jobId} is running` : 'still connecting',
-      { where },
-    )
-  if (m.target === 'serial') {
-    const real = fileSettingsCheck(m, status.state, where)
-    if (real.isErr()) return real
-  }
-  if (status.state !== 'Idle' || !status.homed)
-    return fail(
-      'run.state',
-      `the machine must be Idle and homed (is ${status.state}${status.homed ? '' : ', not homed'})`,
-      { where, data: { state: status.state, homed: status.homed } },
-    )
-  const verified = positionVerified(status, where)
-  if (verified.isErr()) return verified
+  const ready = machineReady(services, where)
+  if (ready.isErr()) return ready
+  const { m, status } = ready.unwrap()
   const reader = services.gcodeFiles
   if (reader === undefined)
     return fail('internal.unexpected', 'no gCode file reader', { where, data })
@@ -1227,6 +1208,40 @@ async function fileChecks(
     workArea: status.envelope?.workArea,
   })
   return Ok({ m, file, workZero: status.workZero, findings, resume: r.unwrap() })
+}
+
+/**
+ * The machine gates of a run without a plan (DF93 file runs, DF219 quick cuts): connected without
+ * a job, on a real connection the controller's `$$` against the connection's machine with homing
+ * on, Idle and homed, the position verified (docs/modes/run.md#4-before-a-real-run-streams).
+ */
+export function machineReady(
+  services: Services,
+  where: string,
+): AppResult<{ m: MachineService; status: RunStatus }> {
+  const machine = machineOf(services, where)
+  if (machine.isErr()) return machine
+  const m = machine.unwrap()
+  const status = m.status()
+  if (status.job !== undefined || status.connection.state !== 'open')
+    return fail(
+      'run.busy',
+      status.job ? `job ${status.job.jobId} is running` : 'still connecting',
+      { where },
+    )
+  if (m.target === 'serial') {
+    const real = fileSettingsCheck(m, status.state, where)
+    if (real.isErr()) return real
+  }
+  if (status.state !== 'Idle' || !status.homed)
+    return fail(
+      'run.state',
+      `the machine must be Idle and homed (is ${status.state}${status.homed ? '' : ', not homed'})`,
+      { where, data: { state: status.state, homed: status.homed } },
+    )
+  const verified = positionVerified(status, where)
+  if (verified.isErr()) return verified
+  return Ok({ m, status })
 }
 
 /** A real connection: the controller's `$$` against the connection's machine, homing on. */
