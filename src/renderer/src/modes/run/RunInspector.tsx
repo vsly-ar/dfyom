@@ -181,12 +181,22 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             onGoZero: (axis) => a.openGoTo({ frame: 'work', axis, zero: true }),
           }}
         />
-        {workholding?.line === undefined ? null : (
-          <p
-            className={styles['hint']}
-            data-workholding-trust={workholding.trust}
-            data-tone={workholding.warn === true ? 'warning' : undefined}
-          >
+        {workholding?.line === undefined ? null : workholding.warn === true ? (
+          // DF213: the guard switched off by the user: the warning line offers it back
+          <div className={styles['guardRow']}>
+            <p
+              className={styles['hint']}
+              data-workholding-trust={workholding.trust}
+              data-tone="warning"
+            >
+              {workholding.line}
+            </p>
+            <Button size="sm" onClick={() => a.setGuardOff(false)}>
+              {runMessages.guard.turnOn}
+            </Button>
+          </div>
+        ) : (
+          <p className={styles['hint']} data-workholding-trust={workholding.trust}>
             {workholding.line}
           </p>
         )}

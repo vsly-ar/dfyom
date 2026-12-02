@@ -276,6 +276,112 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
   })
 })
 
+// ── DF213: turning the guard off where the red chip and the refusal are ──────────────────────────
+
+describe('turning the guard off from the chip and the notice (DF213)', () => {
+  it('the red chip offers "Turn the guard off"; the warning line and the pad offer it back', async () => {
+    const t = await renderGuard()
+    const c = await clamp(t)
+    // the tool kept 1 mm from the clamp on purpose (inside the 2 mm margin)
+    t.at([c.minX - c.radius - 1, c.midY, 5])
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const chip = await waitFor(() => {
+      const el = document.querySelector('[data-clearance]')
+      expect(el).toHaveAttribute('data-clearance', 'inside')
+      return el!
+    })
+    expect(chip).toHaveTextContent('Within the margin: 1 mm to Toe clamp 1 (tool)')
+    const off = screen.getByRole('button', { name: 'Turn the guard off' })
+    expect(off).toHaveAccessibleDescription(
+      'Jogs and Go to are not checked against the workholding until you turn it back on, reconnect or change the setup.',
+    )
+    expect(off).not.toHaveAttribute('aria-keyshortcuts')
+    await expectNoAxeViolations()
+    await t.user.click(off)
+    expect(t.run().getState().guardOff).toBe(true)
+    // the chip stays (information), its button goes; the warning line offers it back
+    await waitFor(() =>
+      expect(document.querySelector('[data-workholding-trust]')).toHaveTextContent(
+        'Workholding guard off.',
+      ),
+    )
+    expect(screen.queryByRole('button', { name: 'Turn the guard off' })).toBeNull()
+    expect(document.querySelector('[data-clearance]')).toHaveTextContent(/^Within the margin/)
+    // the navigator's pad says so too, with the same way back
+    expect(notice(t)).toHaveTextContent('Workholding guard off.')
+    expect(within(t.nav()).getByRole('button', { name: 'Turn it back on' })).toBeInTheDocument()
+    // off: today's step, even toward the clamp
+    await t.user.click(jogButton(t, 'Jog X+'))
+    await waitFor(() => expect(t.jogs()).toHaveLength(1))
+    expect(t.jogs()[0]).toEqual({ by: [10, 0, 0], feed: expect.any(Number) })
+    await expectNoAxeViolations()
+    // back on from the warning line
+    const panel = document.querySelector('[data-workholding-trust]')!.parentElement!
+    await t.user.click(within(panel).getByRole('button', { name: 'Turn it back on' }))
+    expect(t.run().getState().guardOff).toBe(false)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Turn the guard off' })).toBeInTheDocument(),
+    )
+    expect(notice(t)).toHaveTextContent(/^$/)
+  })
+
+  it('a clear chip offers nothing; after a refusal the notice offers Jog past once and Turn the guard off', async () => {
+    const t = await renderGuard()
+    const c = await clamp(t)
+    t.at([c.minX - 30, c.midY, 5])
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await waitFor(() =>
+      expect(document.querySelector('[data-clearance]')).toHaveAttribute('data-clearance', 'clear'),
+    )
+    expect(screen.queryByRole('button', { name: 'Turn the guard off' })).toBeNull()
+    // inside the margin, a step toward the clamp is refused
+    t.at([c.minX - c.radius - 1, c.midY, 5])
+    act(() => t.run().getState().setJogStep(1))
+    await t.user.click(jogButton(t, 'Jog X+'))
+    await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved/))
+    expect(t.jogs()).toHaveLength(0)
+    const line = t.nav().querySelector('[data-guard-notice]') as HTMLElement
+    expect(within(line).getByRole('button', { name: 'Jog past once' })).toBeInTheDocument()
+    await t.user.click(within(line).getByRole('button', { name: 'Turn the guard off' }))
+    expect(t.run().getState().guardOff).toBe(true)
+    expect(notice(t)).toHaveTextContent('Workholding guard off.')
+    // until turned on again: every jog is today's command
+    await t.user.click(jogButton(t, 'Jog X+'))
+    await t.user.click(jogButton(t, 'Jog X+'))
+    await waitFor(() => expect(t.jogs()).toHaveLength(2))
+    expect(t.jogs()).toEqual([
+      { by: [1, 0, 0], feed: expect.any(Number) },
+      { by: [1, 0, 0], feed: expect.any(Number) },
+    ])
+  })
+
+  it('the tool-change dialog’s pad shows the same notice and buttons', async () => {
+    const t = await renderGuard()
+    const c = await clamp(t)
+    t.at([c.minX - c.radius - 1, c.midY, 5], {
+      job: {
+        jobId: 'run-1',
+        phase: 'toolChange',
+        line: 1,
+        startedAt: '2026-11-27T10:00:00Z',
+        elapsedSeconds: 1,
+        toolChange: { n: 1, name: 'Flat 6' },
+      },
+    })
+    const dialog = await screen.findByRole('dialog', { name: /tool/i })
+    act(() => t.run().getState().setJogStep(1))
+    await t.user.click(within(dialog).getByRole('button', { name: 'Jog X+' }))
+    const line = () => dialog.querySelector('[data-guard-notice]') as HTMLElement
+    await waitFor(() => expect(within(line()).getByRole('status')).toHaveTextContent(/^Not moved/))
+    expect(within(line()).getByRole('button', { name: 'Jog past once' })).toBeInTheDocument()
+    await t.user.click(within(line()).getByRole('button', { name: 'Turn the guard off' }))
+    expect(within(line()).getByRole('status')).toHaveTextContent('Workholding guard off.')
+    await expectNoAxeViolations()
+    await t.user.click(within(line()).getByRole('button', { name: 'Turn it back on' }))
+    expect(t.run().getState().guardOff).toBe(false)
+  })
+})
+
 // ── DF133 RW4: Go to and the dialogs' moves through the guard ────────────────────────────────────
 
 const goTo = () => screen.getByRole('dialog', { name: 'Go to' })
