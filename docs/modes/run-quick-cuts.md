@@ -83,7 +83,8 @@ A slot of the tool's width from **A** to **B** ("Here" fills either), **Depth** 
 - The cut's fields (above), the tool and feeds group, **Safe Z**.
 - **Preview** (secondary), the summary (`role="status"`), the warnings and problems, **Start** (primary, `aria-describedby` its reason when disabled) and Stop while running.
 - Quantity fields in the Run unit; "Here" buttons are disabled until connected (they read the live work position).
-- Nothing in the panel is remembered across windows; the fields keep their values while the window lives (the Run store).
+- Nothing in the panel is remembered across windows; the fields keep their values while the window lives (per unit system, in the panel's module), so switching tabs does not lose them.
+- Below the summary, the travel line and the workholding guard's line (clear, the contact, off, or not checked); the last line is the status (`role="status"`): why Start is disabled, or Done / Stopped.
 
 ## Run.md § 7
 

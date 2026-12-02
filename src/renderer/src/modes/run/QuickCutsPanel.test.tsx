@@ -1,0 +1,189 @@
+// Quick cuts (hardening DF219) against the fake bridge: the fields make the spec, Preview checks
+// it and the viewport previews the checked program, Start waits for a connected, homed machine
+// with a work zero and a travel check, then runs the cut to its end; a library tool fills Ø and
+// its preset, the drill's helix fields, a typed non-number refused at the field; axe.
+// Spec: docs/modes/run-quick-cuts.md#ui
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { planSetup } from '../../../../core/plan/plan.fixture'
+import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import type { CallReply } from '../../../../shared/preload-api'
+import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { createFakeBridge } from '../../test/bridge'
+import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { QuickCutsPanel } from './QuickCutsPanel'
+import { runStoreOf } from './run-store'
+
+const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
+const envelope = { travel: [800, 600, 100] as const, homingMask: 0, pullOff: 1, softLimits: true }
+
+const checked = (over: object = {}) => ({
+  lines: ['G90', 'G0 Z5', 'X3 Y3', 'G1 Z-0.5 F300', 'X27', 'M30'],
+  summary: {
+    kind: 'surface',
+    title: 'a 30 × 20 mm area 0.5 mm deep',
+    extent: { x: [0, 30], y: [0, 20] },
+    bottom: -0.5,
+    safeZ: 5,
+    passes: 1,
+    lines: 6,
+    seconds: 80,
+  },
+  warnings: [],
+  findings: [],
+  travelChecked: false,
+  ...over,
+})
+
+async function renderPanel() {
+  const s = await planSetup()
+  await s.create()
+  const bridge = createFakeBridge()
+  bridge.bind(s.d)
+  let status: RunStatus = closedStatus()
+  const push = (patch: Partial<RunStatus>) => {
+    status = { ...status, ...patch }
+    act(() => bridge.emitRunStatus(status))
+  }
+  bridge.handle('run.status.get', () => ok(status))
+  let check: object = checked()
+  bridge.handle('run.quickCut.check', () => ok(check))
+  bridge.handle('run.quickCut.start', () => ok({ jobId: 'qc-1' }))
+  bridge.handle('job.get', () => ok({ state: 'running', progress: { done: 3, total: 6 } }))
+  bridge.handle('job.wait', () =>
+    ok({ state: 'finished', outcome: { ok: true, value: { lines: 6, toolChanges: 0 } } }),
+  )
+  const shell = createShell(bridge)
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <QuickCutsPanel />
+    </ShellProvider>,
+  )
+  const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
+  const panel = () => screen.getByRole('region', { name: 'Quick cuts' })
+  const field = (name: string) => within(panel()).getByRole('textbox', { name })
+  const setCheck = (c: object) => {
+    check = c
+  }
+  return { ...r, push, callsOf, panel, field, setCheck, store: () => runStoreOf(bridge) }
+}
+
+type T = Awaited<ReturnType<typeof renderPanel>>
+
+async function type(t: T, name: string, text: string) {
+  const f = t.field(name)
+  await t.user.clear(f)
+  await t.user.type(f, text)
+}
+
+describe('Quick cuts panel (DF219)', () => {
+  it('previews a surface cut, gates Start and runs it to the end', async () => {
+    const t = await renderPanel()
+    const start = () => within(t.panel()).getByRole('button', { name: 'Start' })
+    const preview = () => within(t.panel()).getByRole('button', { name: 'Preview' })
+    // the corners empty: nothing to check yet
+    expect(preview()).toBeDisabled()
+    expect(start()).toHaveAccessibleDescription('Fix the fields first.')
+    await type(t, 'Corner 1 X (mm)', '0')
+    await type(t, 'Corner 1 Y (mm)', '0')
+    await type(t, 'Corner 2 X (mm)', '30')
+    await type(t, 'Corner 2 Y (mm)', '20')
+    await t.user.click(preview())
+    // the check with the spec in mm; the viewport previews the checked program
+    await waitFor(() => expect(t.callsOf('run.quickCut.check')).toHaveLength(1))
+    expect(t.callsOf('run.quickCut.check')[0]).toMatchObject({
+      cut: {
+        kind: 'surface',
+        corners: [
+          [0, 0],
+          [30, 20],
+        ],
+        depth: 0.5,
+        stepdown: 1,
+        stepover: 40,
+        pattern: 'x',
+        direction: 'climb',
+        tool: { diameter: 6 },
+        spindleSpeed: 18000,
+        feedRate: 1000,
+        plungeRate: 300,
+        safeZ: 5,
+      },
+    })
+    expect(await within(t.panel()).findByText('Cuts a 30 × 20 mm area 0.5 mm deep.')).toBeVisible()
+    expect(within(t.panel()).getByText(/6 lines, about/)).toBeVisible()
+    expect(within(t.panel()).getByText('Connect and home to check the travel.')).toBeVisible()
+    expect(t.store().getState().quickCutPreview).toHaveLength(6)
+    expect(start()).toHaveAccessibleDescription('Connect to a machine first.')
+    // connected and homed without a work zero: refused before the check matters
+    t.push({
+      connection: { state: 'open', target: 'virtual', timeScale: 1 },
+      state: 'Idle',
+      homed: true,
+      envelope: { ...envelope, travel: [...envelope.travel] },
+      mpos: [-400, -300, -1],
+      wpos: [-400, -300, -1],
+    })
+    await waitFor(() =>
+      expect(start()).toHaveAccessibleDescription(
+        'Set the work zero first: a quick cut runs at G54.',
+      ),
+    )
+    // a work zero, the travel checked: Start
+    t.setCheck(checked({ travelChecked: true }))
+    t.push({ workZero: [-410, -310, -50], wpos: [10, 10, 49] })
+    await waitFor(() => expect(start()).toBeEnabled())
+    expect(within(t.panel()).getByText('Inside the travel and the work area.')).toBeVisible()
+    // "Here" fills a corner with the work X and Y
+    await t.user.click(within(t.panel()).getByRole('button', { name: 'Corner 2: Here' }))
+    expect(t.field('Corner 2 X (mm)')).toHaveValue('10')
+    await type(t, 'Corner 2 X (mm)', '30')
+    await type(t, 'Corner 2 Y (mm)', '20')
+    await waitFor(() => expect(start()).toBeEnabled())
+    await expectNoAxeViolations()
+
+    await t.user.click(start())
+    await waitFor(() => expect(t.callsOf('run.quickCut.start')).toHaveLength(1))
+    expect(t.callsOf('run.quickCut.start')[0]).toMatchObject({ cut: { kind: 'surface' } })
+    expect(await within(t.panel()).findByText('Done.')).toBeVisible()
+    // the run's end clears the preview
+    expect(t.store().getState().quickCutPreview).toBeUndefined()
+  })
+
+  it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {
+    const t = await renderPanel()
+    await t.user.click(within(t.panel()).getByRole('radio', { name: 'Drill' }))
+    await type(t, 'Hole at X (mm)', '10')
+    await type(t, 'Hole at Y (mm)', '10')
+    // the library's tools in the Tool select
+    await t.user.click(within(t.panel()).getByRole('combobox', { name: 'Tool' }))
+    const options = await screen.findAllByRole('option')
+    const flat = options.find((o) => /flat/i.test(o.textContent ?? ''))!
+    await t.user.click(flat)
+    // the Ø field gives way to the tool's own
+    expect(within(t.panel()).queryByRole('textbox', { name: 'Tool Ø (mm)' })).toBeNull()
+    expect(within(t.panel()).getByRole('button', { name: 'Suggest feeds' })).toBeVisible()
+    await t.user.click(within(t.panel()).getByRole('radio', { name: 'Helix' }))
+    await type(t, 'Hole Ø (mm)', '10')
+    await t.user.click(within(t.panel()).getByRole('button', { name: 'Preview' }))
+    await waitFor(() => expect(t.callsOf('run.quickCut.check')).toHaveLength(1))
+    expect(t.callsOf('run.quickCut.check')[0]).toMatchObject({
+      cut: {
+        kind: 'drill',
+        at: [10, 10],
+        method: 'helix',
+        holeDiameter: 10,
+        pitch: 0.5,
+        direction: 'climb',
+        tool: { type: 'flatEndMill' },
+      },
+    })
+    // a non-number: the field says so and nothing is checked
+    await type(t, 'Pitch per turn (mm)', 'abc')
+    expect(within(t.panel()).getByText('Enter a number.')).toBeVisible()
+    expect(within(t.panel()).getByRole('button', { name: 'Start' })).toHaveAccessibleDescription(
+      'Fix the fields first.',
+    )
+    await expectNoAxeViolations()
+  })
+})

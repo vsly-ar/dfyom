@@ -72,6 +72,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const fileLines = file?.state === 'ready' ? file.prepared.lines : undefined
   // v0.5 RV9: a checked calibration cut is drawn instead of the plan's program (run-calibration.md)
   const calibration = useRun((s) => s.calibrationPreview)
+  // DF219: a checked quick cut is drawn instead of the plan's or the file's (run-quick-cuts.md)
+  const quickCut = useRun((s) => s.quickCutPreview)
   const plan =
     fileLines === undefined && replica.status === 'open' && planId !== undefined
       ? replica.doc.plans[planId]
@@ -168,6 +170,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
   // out: they are not in the program (DF137, docs/modes/cut-state.md#run-df137)
   const cut = info?.cut
   const lines = useMemo((): ToolpathLines | null => {
+    if (quickCut !== undefined) return fileToolpathLines(quickCut)
     if (fileLines !== undefined) return fileToolpathLines(fileLines)
     if (calibration !== undefined) return fileToolpathLines(calibration)
     if (read === null) return null
@@ -175,7 +178,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       read.current && lowered.length > 0 ? linkedToolpaths(read.toolpaths, lowered) : read.toolpaths
     const program = linked.filter((_, i) => cut?.has(read.ids[i]!) !== true)
     return program.length === 0 ? null : toolpathLines(program)
-  }, [read, lowered, fileLines, calibration, cut])
+  }, [read, lowered, fileLines, calibration, quickCut, cut])
 
   // playback: a cursor that only moves forward during one run
   const cursor = useRef({ jobId: undefined as string | undefined, done: 0 })
