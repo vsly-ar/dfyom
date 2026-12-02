@@ -102,6 +102,43 @@ export function planRunInfo(plan: PlanDTO, setupId?: string): PlanRunInfo {
   }
 }
 
+/** A tool of the plan: its snapshot id and name. */
+export interface RunTool {
+  readonly id: string
+  readonly name: string
+}
+
+/**
+ * Hardening DF208: the tools at a setup change: the first tool of `setupId`'s program and the tool
+ * in the spindle, the last tool of the setup before it in machining order (the one that just ran;
+ * its already-cut marks are not read: the run just marked them). `change`: they differ or either
+ * is unknown, so the run waits at its first tool's change (`toolChangeFirst`).
+ * Doc: docs/modes/plan-v0.2.md#setup-change-in-run
+ */
+export function setupChangeTools(
+  plan: PlanDTO,
+  setupId: string,
+): { readonly first?: RunTool; readonly inSpindle?: RunTool; readonly change: boolean } {
+  const tool = (id: string | undefined): RunTool | undefined => {
+    const name = snapshotName(plan, id)
+    return id === undefined || name === undefined ? undefined : { id, name }
+  }
+  const i = plan.setups.findIndex((s) => s.id === setupId)
+  const isCut = cutTest(plan.design.part)
+  const first = tool(plan.setups[i]?.operations.find((o) => !isCut(o) && o.tool)?.tool)
+  const before = i > 0 ? plan.setups[i - 1] : undefined
+  const inSpindle = tool(before?.operations.findLast((o) => o.tool !== undefined)?.tool)
+  const same =
+    first !== undefined &&
+    inSpindle !== undefined &&
+    (first.id === inSpindle.id || first.name === inSpindle.name)
+  return {
+    ...(first === undefined ? {} : { first }),
+    ...(inSpindle === undefined ? {} : { inSpindle }),
+    change: !same,
+  }
+}
+
 /** An operation start a stopped run may resume at (M5): the program's label and tool. */
 export interface ResumePoint {
   readonly planOperationId: string

@@ -4,12 +4,16 @@
 // disabled while decelerating or while the door is open), and
 // the Stop control (never confirmed, above every overlay). `Escape` holds the feed whenever a job
 // streams, wherever the focus is. Also mounts the run dialogs, so waits and failures show in any
-// mode. Doc: docs/conventions/ui.md#run-mode-safety-ui
+// mode. DF210: while a tool or setup change waits, the badge is a button that opens its dialog
+// again (in Run mode). DF205: the probe beep. Doc: docs/conventions/ui.md#run-mode-safety-ui,
+// docs/modes/run.md#tool-and-setup-change-dialogs-df206
 import { useEffect } from 'react'
 import { runMessages } from '../../messages/run'
 import { Icon, Button, MachineStateBadge, Tooltip } from '../../ui'
 import { activeJob, canResume, isHeld, machineView } from './machine-state'
-import { useRun, useRunStore } from './run-store'
+import { useRun, useRunStore, waitKey } from './run-store'
+import { useShell } from '../../shell/ShellContext'
+import { useProbeBeep } from './probe-beep'
 import { RunDialogs } from './RunDialogs'
 import { RunStop } from './RunStop'
 import styles from './Run.module.css'
@@ -42,12 +46,40 @@ export function MachineToolbar(): React.JSX.Element {
   const setupChange = useRun((s) => s.setupChange !== undefined)
   const view = machineView(status, { setupChange })
   const open = status.connection.state !== 'closed'
+  const { ui } = useShell()
+  useProbeBeep()
+  // DF210: the badge of a waiting tool or setup change brings its dialog back
+  const reopen =
+    view.state !== 'action'
+      ? undefined
+      : job?.phase === 'toolChange' && waitKey(status) !== undefined
+        ? () => store.getState().dismissWait(undefined)
+        : setupChange && job === undefined
+          ? () => store.getState().setSetupChangeOpen(true)
+          : undefined
+  const badge = <MachineStateBadge state={view.state} label={view.label} />
   return (
     <>
       {open ? (
         <div className={styles['machine']} role="group" aria-label={runMessages.machineRegion}>
           <span aria-live="polite" className={styles['machineState']}>
-            <MachineStateBadge state={view.state} label={view.label} />
+            {reopen === undefined ? (
+              badge
+            ) : (
+              <Tooltip content={m.showChange}>
+                <button
+                  type="button"
+                  className={styles['badgeButton']}
+                  aria-label={m.showChangeLabel(view.label)}
+                  onClick={() => {
+                    ui.getState().setMode('run')
+                    reopen()
+                  }}
+                >
+                  {badge}
+                </button>
+              </Tooltip>
+            )}
           </span>
           {status.connection.target === 'virtual' ? (
             <span className={styles['virtualChip']}>

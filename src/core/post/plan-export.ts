@@ -122,6 +122,11 @@ export interface PlanExportOptions {
    * `unknownOperation`.
    */
   readonly resumeFrom?: string
+  /**
+   * Hardening DF208: false = the first tool is not in the spindle (a setup change from another
+   * tool): its tool change pauses like any other (`PostOptions.firstToolLoaded`). Default true.
+   */
+  readonly firstToolLoaded?: boolean
   /** v0.5 RV10: follow a surface map (`ExportInput.heightMap`, docs/modes/run-surface.md). */
   readonly heightMap?: ExportInput['heightMap']
 }
@@ -496,8 +501,11 @@ export async function exportPlan(
     },
     {
       generator: opts.generator ?? programGenerator(services.appVersion),
-      // a resume always waits at its tool (run-machine.md#section-resume-m5)
-      ...(exportedFrom === undefined ? {} : { firstToolLoaded: false }),
+      // a resume always waits at its tool (run-machine.md#section-resume-m5); so does a setup
+      // started with another tool in the spindle (DF208)
+      ...(exportedFrom === undefined && opts.firstToolLoaded !== false
+        ? {}
+        : { firstToolLoaded: false }),
     },
   )
   return exported

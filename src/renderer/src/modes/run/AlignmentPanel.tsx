@@ -13,7 +13,7 @@ import type { ProjectDoc } from '../../../../core/project/document'
 import { formatHeight } from '../../messages/plan'
 import { runMessages } from '../../messages/run'
 import { Button, Icon } from '../../ui'
-import { AlignmentStep, stepOf } from './AlignmentStep'
+import { AlignmentStep, pointerAt, stepOf } from './AlignmentStep'
 import { activeJob, runGates } from './machine-state'
 import { firstRunSetup, planRunInfo, setupPlacement } from './plan-info'
 import { useRun, useRunStore } from './run-store'
@@ -95,7 +95,7 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
           zero={placed.zero}
           zeroText={zeroText}
           points={placed.points}
-          current={step?.current}
+          current={pointerAt(step, status.wpos)}
           compact
         />
       ) : null}
@@ -105,6 +105,7 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
         gate={gate}
         reasonId={reasonId}
         units={units}
+        zeroPoint={placed?.zeroPoint}
       />
       {gate === null ? null : (
         <p id={reasonId} className={styles['why']}>

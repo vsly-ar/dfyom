@@ -578,6 +578,8 @@ export interface RunState {
     setupId?: string,
     from?: string,
     at?: { readonly fromLine: number; readonly programHash: string; readonly leadIn: number },
+    /** DF208: another tool is in the spindle: the run waits at its first tool's change. */
+    opts?: { readonly toolChangeFirst?: boolean },
   ): Promise<void>
   /**
    * Runs `run.job.check` for the pre-flight dialog unless `key` is checked or being checked;
@@ -1337,7 +1339,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
       override: async (change) => void (await call('run.override.set', change)),
       reset: async () => void (await call('run.machine.reset')),
-      async startRun(chosen, from, at) {
+      async startRun(chosen, from, at, opts) {
         const file = get().file
         const startAt =
           at === undefined ? {} : { fromLine: at.fromLine, programHash: at.programHash }
@@ -1376,6 +1378,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           ...(from === undefined || from === '' ? {} : { from }),
           ...startAt,
           ...(surfaceMap === undefined ? {} : { surfaceMap }),
+          ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
         })
         if (!r.ok) return
         const { jobId } = r.value as { jobId: string }

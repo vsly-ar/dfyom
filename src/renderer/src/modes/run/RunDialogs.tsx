@@ -30,6 +30,7 @@ import { guardToolLabel } from './run-workholding'
 import { useRunWorkholding } from './useRunWorkholding'
 import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
+import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToDialog } from './GoToDialog'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
@@ -522,17 +523,21 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   if (job.phase === 'toolChange' && job.toolChange) {
     const tc = job.toolChange
     const m = runMessages.toolChange
+    const raisedTo =
+      tc.raisedTo === undefined
+        ? undefined
+        : `${formatLength(tc.raisedTo, units)} ${runMessages.dro.units[units]}`
     return (
       <Dialog
         open={open}
+        size="xl"
         onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
         title={m.title(tc.n)}
         description={m.description(tc.name)}
         footer={
           <RunDialogFooter>
-            <Button variant="ghost" onClick={later}>
-              {m.later}
-            </Button>
+            {/* DF206: outlined, so Continue never reads as the way out */}
+            <Button onClick={later}>{m.later}</Button>
             <Button
               variant="primary"
               icon={<Icon name="run" />}
@@ -544,72 +549,75 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           </RunDialogFooter>
         }
       >
-        {/* DF129 RC3 (Q167): the tool wait of a start at a line's lead-in */}
-        {leadIn?.jobId === job.jobId && job.line <= leadIn.lines ? (
-          <div className={styles['notice']} role="note">
-            <Icon name="info" />
-            <div>
-              <p className={styles['why']}>{runMessages.startAt.waitNote}</p>
-            </div>
-          </div>
-        ) : null}
-        {/* DF132 H3: the clamp under the collet nut that decides the stickout (tool-holder.md#run-mode) */}
-        {tc.stickoutReason === undefined ? null : (
-          <div className={styles['notice']} role="note">
-            <Icon name="info" />
-            <div>
-              <p className={styles['why']}>{m.stickoutReason(tc.stickoutReason)}</p>
-            </div>
-          </div>
-        )}
-        <ol className={styles['steps']}>
-          {m
-            .steps(
-              tc.name,
-              tc.surface,
-              tc.spot,
-              tc.raisedTo === undefined
-                ? undefined
-                : `${formatLength(tc.raisedTo, units)} ${runMessages.dro.units[units]}`,
-            )
-            .map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-        </ol>
-        <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
-        <ToolChangeGuardLine units={units} />
-        {/* DF69: back over the surface's touch-off spot after jogging away */}
-        <TouchOffButton doc={doc} toolChange={tc} gate={gates.jog} reasonId={ids.jog} />
-        <WorkZeroButtons
-          only="z"
-          gate={gates.workZero}
-          reasonId={ids.zero}
-          onZero={(axes) => void a.setWorkZero(axes)}
-        />
-        <ProbeZButton
-          doc={doc}
-          thickness={plate}
-          gate={gates.workZero}
-          reasonId={ids.zero}
-          units={units}
-          busy={pending.includes('run.machine.probeZ')}
-          hint={false}
-          {...(tc.surface === undefined ? {} : { surface: surfaceName(tc.surface) })}
-          onProbe={(t) => void a.probeZ(t)}
-        />
-        {/* a probe that missed: the alarm and its unlock right here (the navigator is behind) */}
-        {inAlarm(status) ? (
-          <>
-            <AlarmPanel status={status} />
-            {status.alarm?.code === 4 || status.alarm?.code === 5 ? (
-              <div className={styles['buttons']}>
-                <Button size="lg" onClick={() => void a.unlock()}>
-                  {runMessages.navigator.unlock}
-                </Button>
+        <ChangeLayout
+          controlsLabel={m.controls}
+          controls={
+            <>
+              <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
+              <ToolChangeGuardLine units={units} />
+              <div className={styles['changeZero']}>
+                {/* DF69: back over the surface's touch-off spot after jogging away */}
+                <TouchOffButton doc={doc} toolChange={tc} gate={gates.jog} reasonId={ids.jog} />
+                <WorkZeroButtons
+                  only="z"
+                  gate={gates.workZero}
+                  reasonId={ids.zero}
+                  onZero={(axes) => void a.setWorkZero(axes)}
+                />
+                {/* DF204: the touch inline, no "Probe Z?" on top of this dialog */}
+                <ProbeZButton
+                  doc={doc}
+                  thickness={plate}
+                  gate={gates.workZero}
+                  reasonId={ids.zero}
+                  units={units}
+                  busy={pending.includes('run.machine.probeZ')}
+                  hint={false}
+                  inline
+                  {...(tc.surface === undefined ? {} : { surface: surfaceName(tc.surface) })}
+                  onProbe={(t) => void a.probeZ(t)}
+                />
               </div>
-            ) : null}
-          </>
-        ) : null}
+              {/* a probe that missed: the alarm and its unlock right here (the navigator is behind) */}
+              {inAlarm(status) ? (
+                <>
+                  <AlarmPanel status={status} />
+                  {status.alarm?.code === 4 || status.alarm?.code === 5 ? (
+                    <div className={styles['buttons']}>
+                      <Button size="lg" onClick={() => void a.unlock()}>
+                        {runMessages.navigator.unlock}
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          }
+        >
+          {/* DF129 RC3 (Q167): the tool wait of a start at a line's lead-in */}
+          {leadIn?.jobId === job.jobId && job.line <= leadIn.lines ? (
+            <div className={styles['notice']} role="note">
+              <Icon name="info" />
+              <div>
+                <p className={styles['why']}>{runMessages.startAt.waitNote}</p>
+              </div>
+            </div>
+          ) : null}
+          {/* DF132 H3: the clamp under the collet nut that decides the stickout (tool-holder.md#run-mode) */}
+          {tc.stickoutReason === undefined ? null : (
+            <div className={styles['notice']} role="note">
+              <Icon name="info" />
+              <div>
+                <p className={styles['why']}>{m.stickoutReason(tc.stickoutReason)}</p>
+              </div>
+            </div>
+          )}
+          <StepCards
+            label={m.steps}
+            cards={m.cards(tc.name, tc.surface, tc.spot, raisedTo)}
+            last={<ZUnsetLine />}
+          />
+        </ChangeLayout>
       </Dialog>
     )
   }
@@ -625,7 +633,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       footer={
         <RunDialogFooter>
           {/* the safe first focus: neither Stop nor Continue (no single-key continue) */}
-          <Button variant="ghost" autoFocus onClick={later}>
+          <Button autoFocus onClick={later}>
             {m.later}
           </Button>
           <Button
@@ -817,6 +825,20 @@ function Announcer({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
     <div aria-live="assertive" className={styles['srOnly']}>
       {text}
     </div>
+  )
+}
+
+/**
+ * DF204: Continue before Z was set for this tool: a warning inside the last card (never a dialog
+ * on top); continuing stays the operator's deliberate click.
+ */
+function ZUnsetLine(): React.JSX.Element | null {
+  const zUnset = useRun((s) => s.zUnset)
+  if (!zUnset) return null
+  return (
+    <p className={styles['hint']} data-tone="warning" data-z-unset="">
+      {runMessages.toolChange.zUnset}
+    </p>
   )
 }
 

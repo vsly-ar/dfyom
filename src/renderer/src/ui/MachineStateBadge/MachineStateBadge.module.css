@@ -93,7 +93,8 @@
   );
 }
 
-/* Tool change: blue, a light band sweeps across while the swap icon turns */
+/* Tool change: blue, a faint light band drifts across now and then while the swap icon turns
+   slowly: a waiting state, not an alarm (DF210) */
 .badge[data-state='action'] {
   overflow: hidden;
   isolation: isolate;
@@ -109,20 +110,22 @@
   background: linear-gradient(
     100deg,
     transparent 30%,
-    rgb(255 255 255 / 0.28) 50%,
+    rgb(255 255 255 / 0.16) 50%,
     transparent 70%
   );
   background-size: 250% 100%;
-  animation: sweep 1.8s var(--ease-standard) infinite;
+  animation: sweep 5s var(--ease-standard) infinite;
 }
 .badge[data-state='action'] .shape {
-  animation: swap 1.8s var(--ease-emphasized) infinite;
+  animation: swap 5s var(--ease-standard) infinite;
 }
 
+/* the band crosses in the first 40 % of the cycle, then rests */
 @keyframes sweep {
   from {
     background-position: 100% 0;
   }
+  40%,
   to {
     background-position: -150% 0;
   }
@@ -130,10 +133,10 @@
 
 @keyframes swap {
   0%,
-  30% {
+  60% {
     transform: rotate(0);
   }
-  70%,
+  85%,
   100% {
     transform: rotate(180deg);
   }

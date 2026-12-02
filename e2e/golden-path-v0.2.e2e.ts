@@ -438,9 +438,12 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await expect(preflight.getByText('Bottom (1 of 3)')).toBeVisible()
   await expect(preflight.getByText('Router, tall Z')).toBeVisible()
   await preflight.getByRole('button', { name: 'Start run' }).click()
+  const startedAtToolChange: boolean[] = []
   for (const i of SETUPS.keys()) {
     // each run waits at its tool changes; it ends complete with every line of its program
-    const complete = page.getByText(new RegExp(`^Run complete: ${lineCounts[i]} lines in`))
+    // DF208: a setup started at tool change 1 streams more lines than the exported file
+    const lines = startedAtToolChange[i] === true ? String.raw`\d+` : String(lineCounts[i])
+    const complete = page.getByText(new RegExp(`^Run complete: ${lines} lines in`))
     for (;;) {
       const wait = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
       await expect(wait.or(complete)).toBeVisible({ timeout: 60_000 })
@@ -456,7 +459,12 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
     await expect(change).toBeVisible()
     await expect(machine.getByText('Setup change')).toBeAttached()
     await expect(change.getByRole('img', { name: /^The stock on the machine:/ })).toBeVisible()
-    await change.getByRole('button', { name: `Start setup ${i + 2}` }).click()
+    // DF208: "Start cutting setup n", or "… at tool change 1" when its first tool differs
+    const start = change.getByRole('button', {
+      name: new RegExp(`^Start (cutting )?setup ${i + 2}\\b`),
+    })
+    startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
+    await start.click()
     await expect(change).toBeHidden()
   }
   await expect(page.getByRole('dialog', { name: /^Setup change/ })).toHaveCount(0)

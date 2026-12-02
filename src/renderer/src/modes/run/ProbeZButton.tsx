@@ -3,9 +3,11 @@
 // DF143: enabled once the probe check passed (the live probe input beside it). DF168: every
 // Probe Z asks first, also for an advanced user, and its Probe button waits for a touch of the
 // plate to the bit since the dialog opened (touching, then open), the input live in the dialog.
+// DF204: `inline` (the tool-change dialog and the setup-change prompt): no "Probe Z?" on top of the
+// dialog; the same touch and plate text sit inside it, and Probe Z itself waits for the touch.
 // Doc: docs/modes/run-machine.md#probing-and-re-zero-m4, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run-probing.md#probe-check-df143, #a-touch-before-each-probe-z-df168
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
 import { Button, ConfirmDialog, Icon, StatusChip } from '../../ui'
@@ -30,7 +32,13 @@ export function ProbeZButton({
   hint = true,
   surface,
   input,
+  inline = false,
 }: {
+  /**
+   * DF204: inside a run dialog: the touch and the plate text inline, no confirmation on top;
+   * Probe Z enables after a touch since the dialog opened (or since the last probe).
+   */
+  inline?: boolean
   doc: ProjectDoc | undefined
   /**
    * DF143: the live probe input under the button (default); a string: it shows elsewhere, this
@@ -55,6 +63,19 @@ export function ProbeZButton({
   const checked = useProbeCheck(doc)
   const inputId = useId()
   if (thickness === undefined) return null
+  if (inline)
+    return (
+      <InlineProbeZ
+        thickness={thickness}
+        units={units}
+        surface={surface}
+        gate={gate}
+        reasonId={reasonId}
+        checked={checked}
+        busy={busy}
+        onProbe={onProbe}
+      />
+    )
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
   const disabled = gate !== null || !checked || busy
   const why = gate !== null ? reasonId : !checked ? (input ?? inputId) : undefined
@@ -103,10 +124,29 @@ function ProbeZConfirm({
   onClose: () => void
   onProbe: () => void
 }): React.JSX.Element {
+  const { fresh, touching } = useFreshTouch()
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => (o ? undefined : onClose())}
+      title={m.confirmTitle}
+      description={m.confirmDescription(plate, surface)}
+      confirmLabel={m.confirm}
+      confirmDisabled={fresh !== 'seen' || touching}
+      onConfirm={onProbe}
+      extra={<FreshTouch fresh={fresh} touching={touching} />}
+    />
+  )
+}
+
+/**
+ * DF168: the touch since mount (or since `reset`): none, touching, then open; every status push
+ * counts (a short touch shows in one report).
+ */
+function useFreshTouch(): { fresh: Fresh; touching: boolean; reset: () => void } {
   const status = useRun((s) => s.status)
   const touching = probeTouching(status)
   const [fresh, setFresh] = useState<Fresh>(touching ? 'touching' : 'none')
-  // every status push (a short touch shows in one report): touching, then open
   const store = useRunStore()
   useEffect(
     () =>
@@ -116,6 +156,24 @@ function ProbeZConfirm({
       }),
     [store],
   )
+  const reset = () => setFresh(probeTouching(store.getState().status) ? 'touching' : 'none')
+  return { fresh, touching, reset }
+}
+
+/** The "Probe touch" group: the live input, the touch line, "Touch probe" on the virtual machine. */
+function FreshTouch({
+  fresh,
+  touching,
+  id,
+  plate,
+}: {
+  fresh: Fresh
+  touching: boolean
+  id?: string
+  /** DF204 inline: the plate text the confirmation said. */
+  plate?: string
+}): React.JSX.Element {
+  const status = useRun((s) => s.status)
   const touch = useVirtualTouch()
   const virtual = status.connection.state === 'open' && status.connection.target === 'virtual'
   const line =
@@ -127,43 +185,96 @@ function ProbeZConfirm({
         ? m.fresh.release
         : m.fresh.prompt
   return (
-    <ConfirmDialog
-      open
-      onOpenChange={(o) => (o ? undefined : onClose())}
-      title={m.confirmTitle}
-      description={m.confirmDescription(plate, surface)}
-      confirmLabel={m.confirm}
-      confirmDisabled={fresh !== 'seen' || touching}
-      onConfirm={onProbe}
-      extra={
-        <div
-          className={styles['notice']}
-          data-tone={fresh === 'seen' ? undefined : 'warning'}
-          role="group"
-          aria-label={m.fresh.region}
-        >
-          <Icon name="probe" />
-          <div>
-            <p className={styles['probeInputRow']}>
-              <span>{m.check.label}</span>
-              <StatusChip tone={touching ? 'success' : 'neutral'}>
-                {touching ? m.check.touching : m.check.open}
-              </StatusChip>
-            </p>
-            <p className={styles['why']} role="status">
-              {line}
-            </p>
-            {virtual ? (
-              <div className={styles['buttons']}>
-                <Button size="sm" title={m.check.touchHint} onClick={touch}>
-                  {m.check.touch}
-                </Button>
-              </div>
-            ) : null}
+    <div
+      className={styles['notice']}
+      data-tone={fresh === 'seen' ? undefined : 'warning'}
+      role="group"
+      aria-label={m.fresh.region}
+    >
+      <Icon name="probe" />
+      <div>
+        <p className={styles['probeInputRow']}>
+          <span>{m.check.label}</span>
+          <StatusChip tone={touching ? 'success' : 'neutral'}>
+            {touching ? m.check.touching : m.check.open}
+          </StatusChip>
+        </p>
+        <p id={id} className={styles['why']} role="status">
+          {line}
+        </p>
+        {plate === undefined ? null : <p className={styles['hint']}>{plate}</p>}
+        {virtual ? (
+          <div className={styles['buttons']}>
+            <Button size="sm" title={m.check.touchHint} onClick={touch}>
+              {m.check.touch}
+            </Button>
           </div>
-        </div>
-      }
-    />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * DF204: Probe Z inside a run dialog: the touch group inline and the button, which waits for a
+ * touch since the dialog opened (or since the last probe) and the input open again; no
+ * confirmation on top of the dialog.
+ */
+function InlineProbeZ({
+  thickness,
+  units,
+  surface,
+  gate,
+  reasonId,
+  checked,
+  busy,
+  onProbe,
+}: {
+  thickness: number
+  units: UnitSystem
+  surface: string | undefined
+  gate: string | null
+  reasonId: string
+  checked: boolean
+  busy: boolean
+  onProbe: (thickness: number) => void
+}): React.JSX.Element {
+  const { fresh, touching, reset } = useFreshTouch()
+  const lineId = useId()
+  // the probe touches the plate itself: the next Probe Z waits for a new touch after it ends
+  const probing = useRun((s) => s.probeJobId !== undefined)
+  const was = useRef(probing)
+  useEffect(() => {
+    if (was.current && !probing) reset()
+    was.current = probing
+  })
+  const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
+  const ready = fresh === 'seen' && !touching && checked
+  const disabled = gate !== null || !ready || busy || probing
+  const why = gate !== null ? reasonId : !ready ? lineId : undefined
+  return (
+    <>
+      <FreshTouch
+        fresh={fresh}
+        touching={touching}
+        id={lineId}
+        plate={m.confirmDescription(plate, surface)}
+      />
+      <div className={styles['buttons']}>
+        <Button
+          size="lg"
+          icon={<Icon name="probe" />}
+          disabled={disabled}
+          {...(why === undefined ? {} : { 'aria-describedby': why })}
+          onClick={() => {
+            reset()
+            onProbe(thickness)
+          }}
+        >
+          {m.button}
+        </Button>
+      </div>
+    </>
   )
 }
 

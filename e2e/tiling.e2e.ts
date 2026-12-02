@@ -245,7 +245,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   await expect(
     change.getByText(/Tile 2 of 2: push the stock 260 mm to the left \(−X\)/),
   ).toBeVisible()
-  await expect(change.getByRole('button', { name: 'Start setup 2' })).toBeDisabled()
+  await expect(change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ })).toBeDisabled()
   // the operator pushed the stock and jogs over Tile mark 1: zero there (2 × 100 mm in)
   await change.getByRole('button', { name: 'Align in the Run panel' }).click()
   await expect(change).toBeHidden()
@@ -269,7 +269,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   await panel.getByRole('button', { name: 'Confirm alignment' }).click()
   await expect(panel.getByText('Alignment confirmed.')).toBeVisible()
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
-  await change.getByRole('button', { name: 'Start setup 2' }).click()
+  await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: [\d,]+ lines in/))
   await expect(machine.getByText('Idle')).toBeVisible()

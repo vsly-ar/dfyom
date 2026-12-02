@@ -2149,3 +2149,164 @@
   height: 10px;
   border-radius: 2px;
 }
+
+/* DF206/DF207: the tool-change dialog and the setup-change prompt: controls left, step cards right
+   (docs/modes/run.md#tool-and-setup-change-dialogs-df206) */
+.changeLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .changeLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.changeControls {
+  display: grid;
+  gap: var(--space-3);
+  padding-right: var(--space-4);
+  border-right: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+  .changeControls {
+    padding-right: 0;
+    border-right: none;
+  }
+}
+
+/* the touch-off spot, Set Z zero and Probe Z buttons: one per row, full width, evenly spaced */
+.changeZero {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.changeZero .buttons > button {
+  flex: 1 1 auto;
+}
+
+.changeSteps {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stepCards {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepCard {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
+}
+
+/* the last card is what continuing does: a stronger edge, never a coloured fill */
+.stepCard[data-last] {
+  border-color: var(--border-control);
+  background: var(--bg-field);
+}
+
+.stepNo {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-control);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.stepBody {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.stepBody > p {
+  margin: 0;
+  line-height: var(--lh-md);
+}
+
+.stepBody strong {
+  font-weight: var(--weight-bold);
+  color: var(--text);
+}
+
+.stepNote {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+}
+
+/* DF210: the toolbar badge opens the waiting dialog again */
+.badgeButton {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: none;
+  cursor: pointer;
+}
+
+.badgeButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* DF211: a reason line under a control, reserved so its appearing never moves what is below */
+.whySlot {
+  min-height: var(--lh-sm);
+}
+
+/* DF212: a click on an alignment entry's row moves the pointer there (the checkbox only ticks) */
+.alignEntry:not([data-blocked]) {
+  cursor: pointer;
+}
+
+.alignEntry:not([data-blocked]):hover {
+  background: var(--bg-hover);
+}
+
+.alignTick {
+  display: inline-flex;
+  cursor: default;
+}
+
+.alignGo {
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: inherit;
+  cursor: inherit;
+}
+
+.alignGo:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.alignGo:disabled {
+  color: var(--text-muted);
+}
