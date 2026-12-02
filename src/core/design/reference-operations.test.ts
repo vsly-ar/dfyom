@@ -222,9 +222,11 @@ describe('design.reference.find { kind: operations }', () => {
       expect(f.findings).toEqual([])
       if (k === 1) expect(f.operations[0]!.shape!.circle?.diameter).toBeCloseTo(20, 1)
     }
-    // into the 20 mm test block the 10 mm box leaves a bottom facing
-    const into = await importStep(s, 'two-bodies', { bodies: ['Body 1'] })
-    const f = await find(s, s.partId, into.referenceId)
+    // into the 20 mm test block the 10 mm box leaves a bottom facing (a fresh one: the empty
+    // block became Body 1's part above, DF223)
+    const t = await stepSetup()
+    const into = await importStep(t, 'two-bodies', { bodies: ['Body 1'] })
+    const f = await find(t, t.partId, into.referenceId)
     expect(rows(f)).toEqual(['facing facing stock.bottom 10', 'profile outline stock.top through'])
   })
 })
