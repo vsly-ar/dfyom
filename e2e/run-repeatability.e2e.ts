@@ -98,6 +98,8 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
     )
     await expect(machine.getByText('Idle')).toBeVisible()
 
+    // DF215: in the navigator's Calibration tab
+    await navigator.getByRole('tab', { name: 'Calibration' }).click()
     await navigator.getByRole('button', { name: 'Test homing repeatability…' }).click()
     const dialog = page.getByRole('dialog', { name: 'Homing repeatability' })
     await expect(dialog).toBeVisible()

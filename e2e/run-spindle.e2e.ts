@@ -2,7 +2,7 @@
 // no hardware): on in Idle after the confirmation, "Start spindle" refused in a jog with its reason,
 // the cutting jog feed while it turns, and "Stop spindle" during a jog stopping both the jog and the
 // spindle. Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: rv1-spindle-light.png there.
-// Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1
+// Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1, docs/modes/run.md#tool-panels-in-tabs-df215
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
@@ -62,6 +62,8 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   const stop = navigator.getByRole('button', { name: 'Stop spindle' })
 
   await navigator.getByRole('button', { name: 'Go to Run' }).click()
+  // DF215: the spindle panel is the navigator's Spindle tab
+  await navigator.getByRole('tab', { name: /^Spindle/ }).click()
   await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()

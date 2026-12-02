@@ -3,7 +3,7 @@
 // homing switch's ends have no Mark (DF171), the `$13n=` line to copy, Clear; axe. The library
 // list answers late.
 // Spec: docs/modes/run.md#work-area-rv7
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { Machine } from '../../../../core/library/machine'
 import { planSetup } from '../../../../core/plan/plan.fixture'
@@ -88,6 +88,9 @@ const dialog = () => screen.getByRole('dialog', { name: 'Work area' })
 describe('Work area (v0.5 RV7)', () => {
   it('marks after homing, refuses a crossed mark, offers the $13n line, clears', async () => {
     const t = await renderRun()
+    // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
+    // group prevents the pointerdown, so no user-event click)
+    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Work area…' }))
     // not homed yet: Mark waits, with the reason
     const markXmin = () => within(dialog()).getByRole('button', { name: 'Mark X min' })

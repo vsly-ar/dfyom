@@ -2,7 +2,7 @@
 // it, Start waits for homing and a start, Use this position takes the MPos, the test's result
 // (spread per axis, pass/fail) is kept per machine with the date, the lost-steps check; axe.
 // Spec: docs/modes/run-machine.md#homing-repeatability-rv8
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
@@ -77,6 +77,9 @@ const axis = (spread: number, mean: number) => ({ spread, stdDev: spread / 3, me
 describe('Homing repeatability (v0.5 RV8)', () => {
   it('takes the start, runs the test, keeps the result per machine; the lost-steps check', async () => {
     const t = await renderRun()
+    // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
+    // group prevents the pointerdown, so no user-event click)
+    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Test homing repeatability…' }))
     const start = () => within(dialog()).getByRole('button', { name: 'Start test' })
     expect(start()).toBeDisabled()

@@ -225,6 +225,7 @@ Inside an open group, rarely used fields go last behind a quiet text button "Mor
 - The first tab holds what is changed on almost every edit. The tab strip sits right under the header, sticky while the body scrolls.
 - **Remembered** selected tab per inspector kind (session and launches, as accordions).
 - A tab with an error or warning in it shows a severity dot; selecting a message's target switches the tab first.
+- Outside the inspectors the same `Tabs` group the Run navigator's tool panels (Probing, Calibration, Spindle; DF215, [run.md](../modes/run.md#tool-panels-in-tabs-df215)): under the always-visible jog section, not at the panel's top; remembered the same way (`run.tools`). A tab may show a small accent dot for a live state (the spindle turning), separate from the severity dot.
 - Inactive tab panels stay **mounted but hidden** (`forceMount` + `hidden`), so field state and in-flight edits survive and tests can address them after selecting the tab.
 
 ### Field order rules

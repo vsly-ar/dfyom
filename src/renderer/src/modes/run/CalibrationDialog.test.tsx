@@ -3,7 +3,7 @@
 // Run waits for homing, the cut is kept per machine, readings give the suggestions ($101 line to
 // copy, the library tool Ø with Undo), the ladder's chosen step its preset; axe.
 // Spec: docs/modes/run-calibration.md
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
@@ -96,6 +96,9 @@ const run = () => within(dialog()).getByRole('button', { name: 'Run calibration 
 describe('Calibration cut (v0.5 RV9)', () => {
   it('suggests a spot, refuses problems, runs, keeps the cut and suggests corrections', async () => {
     const t = await renderRun()
+    // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
+    // group prevents the pointerdown, so no user-event click)
+    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Calibration cut…' }))
     // the check without a spot: the suggested one fills the fields
     await waitFor(() =>
@@ -185,6 +188,9 @@ describe('Calibration cut (v0.5 RV9)', () => {
   it("the feed ladder's chosen step gives the preset", async () => {
     const t = await renderRun()
     t.push({ state: 'Idle', homed: true, envelope })
+    // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
+    // group prevents the pointerdown, so no user-event click)
+    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Calibration cut…' }))
     t.setCheck(
       checked({

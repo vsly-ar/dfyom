@@ -30,6 +30,21 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'Depth' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('DF215: a live state shows an accent dot and its text for screen readers', () => {
+    renderUi(
+      <Tabs
+        label="Tool panels"
+        items={[
+          { value: 'a', label: 'Probing', content: <p>A</p> },
+          { value: 'b', label: 'Spindle', content: <p>B</p>, active: 'on' },
+        ]}
+      />,
+    )
+    const tab = screen.getByRole('tab', { name: 'Spindle, on' })
+    expect(tab.querySelector('[data-active]')).not.toBeNull()
+    expect(screen.getByRole('tab', { name: 'Probing' }).querySelector('[data-active]')).toBeNull()
+  })
+
   it('follows a controlled value', () => {
     renderUi(<Tabs label="Sections" items={ITEMS} value="depth" />)
     expect(screen.getByRole('tab', { name: 'Depth' })).toHaveAttribute('aria-selected', 'true')

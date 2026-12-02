@@ -9,7 +9,8 @@ import type { Tool } from '../../../../core/library/tool'
 import type { UnitSystem } from '../../../../core/project/document'
 import { resolveHolder } from '../../../../core/library/holder'
 import { cutTest } from '../../../../core/plan/cut'
-import { stickoutOf } from '../../../../core/plan/evaluate'
+import { overridesOf, stickoutOf } from '../../../../core/plan/evaluate'
+import { pickPreset } from '../../../../core/plan/feeds'
 import type { LoadedPlan } from '../../../../core/plan/plan'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import {
@@ -76,6 +77,11 @@ export interface GuardTool {
   readonly stickout: number
   /** Its holder (H6: the tool's own, else the machine's); absent: the tool cylinder alone. */
   readonly holder?: HolderSizes
+  /**
+   * DF215: the planned spindle speed of its first operation (rpm): the operation's own, else its
+   * cutting preset's; absent in auto mode (the calculator decides in Plan) or without either.
+   */
+  readonly rpm?: number
 }
 
 /**
@@ -101,12 +107,33 @@ export function guardTool(
   const hit = firsts[index]
   if (hit?.tool === undefined) return undefined
   const holder = resolveHolder(hit.tool, plan.machine).mapOr(undefined, holderSizes)
+  const rpm = plannedRpm(plan, hit.op, hit.tool)
   return {
     n: index + 1,
     tool: hit.tool,
     stickout: stickoutOf(hit.op, hit.tool),
     ...(holder === undefined ? {} : { holder }),
+    ...(rpm === undefined ? {} : { rpm }),
   }
+}
+
+/**
+ * DF215: a plan operation's spindle speed as planned without the calculator (rpm): its own entry,
+ * else its preset's (`pickPreset`, as Plan picks it); undefined in auto mode or without a preset.
+ * Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1
+ */
+export function plannedRpm(
+  plan: LoadedPlan,
+  op: SetupDTO['operations'][number],
+  tool: Tool,
+): number | undefined {
+  const own = overridesOf(op).spindleSpeed
+  if (own !== undefined) return own.canonical
+  if (op.auto === true) return undefined
+  return pickPreset(tool, plan.stock.material.class, op.presetName).mapOr(
+    undefined,
+    (p) => p.spindleSpeed.canonical,
+  )
 }
 
 /** The guard's envelope of the tool (`toolEnvelope` with its planned stickout and holder). */

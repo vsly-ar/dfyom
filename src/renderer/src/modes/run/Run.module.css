@@ -318,18 +318,106 @@
 /* DF133 RW3: the workholding guard's notice line, reserved (two lines and the button's height)
    while the guard is on so a stop never moves the controls (DF34) */
 /* v0.5 RV1: the spindle under the pad (docs/modes/run-machine.md#spindle-while-jogging-rv1) */
+/* DF215: the tool panels' tabs in the 16 rem navigator: the column never widens the panel (DF103);
+   tighter tabs so three fit at the minimum width (12 rem) */
+.toolTabs {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.toolTabs [role='tab'] {
+  padding: 0 var(--space-2);
+}
+
+/* DF215: the Spindle tab's panel (under the tab strip, no rule of its own) */
 .spindle {
   display: grid;
-  gap: var(--space-1);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+  gap: var(--space-2);
+}
+
+/* the state readout: the label left, the state in mono right, a size up from the hints */
+.spindleReadout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
 }
 
 .spindleState {
   font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
   font-variant-numeric: tabular-nums;
   color: var(--text);
   transition: color var(--motion-fast);
+}
+
+/* the expected tool and its planned speed; "Use … rpm" wraps under a long name */
+.spindleTool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.spindleTool p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* the presets on the segmented track, as the jog steps (JogStepPicker) */
+.spindlePresets {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+}
+
+.spindlePreset {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(var(--control-sm) + 4px);
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.spindlePreset:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.spindlePreset[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--bg-raised);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.14),
+    inset 0 0 0 1px var(--border-control);
+}
+
+.spindlePreset:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .spindleState[data-on] {
@@ -752,6 +840,20 @@
 
 .runOf .hint {
   font-weight: 400;
+}
+
+/* DF216: the expected tool, its name in bold (ToolName.tsx) */
+.expectedTool {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+}
+
+.expectedTool strong,
+.wait strong {
+  font-weight: var(--weight-bold);
+  color: var(--text);
 }
 
 .endNote {

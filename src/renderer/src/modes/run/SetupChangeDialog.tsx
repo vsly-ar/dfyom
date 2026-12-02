@@ -32,6 +32,7 @@ import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { useRunWorkholding } from './useRunWorkholding'
+import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
 const m = runMessages.setupChange
@@ -196,12 +197,15 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           ) : null}
           {/* DF208: the tools, named before Start */}
           <dt>{m.firstTool}</dt>
-          <dd data-first-tool="">{tools.first?.name ?? m.unknownTool}</dd>
+          {/* DF216: the tool names in bold */}
+          <dd data-first-tool="">
+            {tools.first === undefined ? m.unknownTool : <strong>{tools.first.name}</strong>}
+          </dd>
           <dt>{m.inSpindle}</dt>
           <dd data-spindle-tool="">
             {tools.inSpindle === undefined
               ? m.unknownTool
-              : m.spindleTool(tools.inSpindle.name, n - 1)}
+              : withToolName(m.spindleTool(tools.inSpindle.name, n - 1), tools.inSpindle.name)}
           </dd>
         </dl>
         <StepCards
