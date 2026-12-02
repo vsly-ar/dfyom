@@ -6,7 +6,8 @@
 // reference and touch-off spot (DF69, ZRefLayer.tsx) and the setup's workholding
 // (WorkholdingLayer.tsx, workholding.md; in the run scene too, outlined until the place is
 // known, DF133 RW1); an operation's rest after its roughing (DF122,
-// RestLayer.tsx); the shown operation's holder ghost (DF132 H5, HolderGhost.tsx); the open Go to dialog's path and target (DF128 GT2, GoToPath.tsx); an interrupted
+// RestLayer.tsx); the shown operation's holder ghost (DF132 H5, HolderGhost.tsx); the open Go to dialog's path and target (DF128 GT2, GoToPath.tsx); a hovered quick slot's or
+// "→0"'s target (DF218, HoverTarget.tsx); an interrupted
 // run's last seen tool position as a translucent ghost tool (DF129 RC6; `--danger` when it was
 // inside an item, DF133 RW5). Props only.
 // Doc: docs/conventions/ui.md#viewport-task-35 (run scene), #run-mode-safety-ui
@@ -31,6 +32,7 @@ import { ZRefLayer, type ZRefOverlay } from './ZRefLayer'
 import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
 import { GoToPath, type GoToOverlay } from './GoToPath'
+import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
 import { InProcessStockLayer, type InProcessStockView } from './InProcessStockLayer'
 
@@ -95,6 +97,11 @@ export interface RunScene {
    * path from the tool to a target marker; absent: none (docs/modes/run-goto.md#preview).
    */
   readonly goTo?: GoToOverlay | undefined
+  /**
+   * DF218: a hovered quick slot's or "→0"'s target (run scene), in work coordinates: axial guides
+   * and an arrow from the tool; absent: none (docs/modes/run-goto.md#hover-preview-df218).
+   */
+  readonly hoverTarget?: HoverTargetOverlay | undefined
   /**
    * DF129 RC6: an interrupted run's last seen tool tip, in work coordinates: a translucent ghost
    * tool (docs/modes/run-recovery.md#implementation-rc6); absent: none.
@@ -314,6 +321,15 @@ export function RunLayer({
         ) : null}
         {run.goTo ? (
           <GoToPath goTo={run.goTo} palette={palette} reducedMotion={reducedMotion} />
+        ) : null}
+        {run.hoverTarget && !run.goTo ? (
+          <HoverTarget
+            hover={run.hoverTarget}
+            tool={tool}
+            bounds={envelope}
+            palette={palette}
+            reducedMotion={reducedMotion}
+          />
         ) : null}
         {run.alignmentTargets && run.alignmentTargets.length > 0 ? (
           <AlignmentTargets targets={run.alignmentTargets} palette={palette} />

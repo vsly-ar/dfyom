@@ -8,7 +8,8 @@
 // DF173 G5: an "Inputs" line while connected: GRBL's live `Pn:` inputs, lit when active (a sticky
 // switch shows before it alarms; the wiring checks without a wizard). DF173 G3: connected and not
 // homed, the numbers show muted with "Not homed: positions count from power-up.", and only the
-// work column opens Go to (no machine-frame targets before homing).
+// work column opens Go to (no machine-frame targets before homing). DF218: hovering or focusing a
+// "→0" previews its target in the 3D view (`goZero.onHover`).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui (DRO), #jog-position-and-probing-df88,
 // docs/modes/run-goto.md#what-the-user-does, #go-to-work-zero-per-axis-df140;
 // look: ui-design-system.html (.dro)
@@ -52,7 +53,12 @@ export function Dro({
    * DF140: the "→0" buttons after the work coordinates: why they cannot move now (the Go to
    * dialog's Go gate: Idle, homed, no run job, spindle off), and the action.
    */
-  goZero?: { gate: string | null; onGoZero: (axis: Axis) => void }
+  goZero?: {
+    gate: string | null
+    onGoZero: (axis: Axis) => void
+    /** DF218: hovered or focused (the axis) and left (undefined): the 3D view's preview. */
+    onHover?: ((axis: Axis | undefined) => void) | undefined
+  }
 }): React.JSX.Element {
   const unit = m.units[units]
   const known = positionKnown(status)
@@ -136,7 +142,14 @@ export function Dro({
                       aria-label={m.goZero(axis)}
                       disabled={goZeroDisabled}
                       {...(goZeroDisabled ? { 'aria-describedby': goZeroWhyId } : {})}
-                      onClick={() => goZero.onGoZero(axis.toLowerCase() as Axis)}
+                      onClick={() => {
+                        goZero.onHover?.(undefined)
+                        goZero.onGoZero(axis.toLowerCase() as Axis)
+                      }}
+                      onPointerEnter={() => goZero.onHover?.(axis.toLowerCase() as Axis)}
+                      onPointerLeave={() => goZero.onHover?.(undefined)}
+                      onFocus={() => goZero.onHover?.(axis.toLowerCase() as Axis)}
+                      onBlur={() => goZero.onHover?.(undefined)}
                     >
                       {m.goZeroLabel}
                     </button>

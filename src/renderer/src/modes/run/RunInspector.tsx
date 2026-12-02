@@ -32,6 +32,7 @@ import { useShell } from '../../shell/ShellContext'
 import { AlignmentPanel } from './AlignmentPanel'
 import { ClearanceChip } from './ClearanceChip'
 import { Dro } from './Dro'
+import { QuickSlots, useZeroHover } from './QuickSlots'
 import { OverridesSection, useMachineOverrideLimits } from './OverridesSection'
 import { MachineSettingsGroup } from './MachineSettingsGroup'
 import { canResume, planRunInfo } from './plan-info'
@@ -154,6 +155,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const powerWhy = useId()
   const workholding = useRunWorkholding()
   const goToOptions = useGoToOptions()
+  const zeroHover = useZeroHover(doc)
 
   return (
     <>
@@ -179,8 +181,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           goZero={{
             gate: goToGate(status, goToOptions),
             onGoZero: (axis) => a.openGoTo({ frame: 'work', axis, zero: true }),
+            onHover: zeroHover,
           }}
         />
+        <QuickSlots doc={doc} />
         {workholding?.line === undefined ? null : workholding.warn === true ? (
           // DF213: the guard switched off by the user: the warning line offers it back
           <div className={styles['guardRow']}>
