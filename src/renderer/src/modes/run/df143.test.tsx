@@ -127,6 +127,27 @@ describe('Unlock and back off (DF143)', () => {
   })
 })
 
+describe('a homed lift into the Z switch (DF214)', () => {
+  it('says the Z home may be off and to home again; not for other axes or unhomed', () => {
+    const z = (over: Partial<RunStatus> = {}): RunStatus =>
+      open({
+        state: 'Alarm',
+        homed: true,
+        positionUnverified: true,
+        alarm: { code: 1, text: 'Hard limit', jog: [0, 0, 1] },
+        pins: 'Z',
+        ...over,
+      })
+    const { rerender } = renderUi(<AlarmPanel status={z()} />)
+    expect(screen.getByText(/the Z home may be off\. Home again/)).toBeInTheDocument()
+    rerender(<AlarmPanel status={z({ alarm: { code: 1, text: '', jog: [1, 0, 0] } })} />)
+    expect(screen.queryByText(/the Z home may be off/)).toBeNull()
+    const { positionUnverified: _unverified, ...unhomed } = z({ homed: false })
+    rerender(<AlarmPanel status={unhomed} />)
+    expect(screen.queryByText(/the Z home may be off/)).toBeNull()
+  })
+})
+
 describe('pressed home switch (DF173 G4)', () => {
   it('says Home works from a switch at the homing end', async () => {
     renderUi(

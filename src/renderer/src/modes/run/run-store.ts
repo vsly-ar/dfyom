@@ -29,6 +29,7 @@ import {
 } from '../../../../core/run/guarded-jog'
 import type { Vec3 } from '../../../../core/toolpath/model'
 import { entryTo, pointerMoves } from '../../../../core/run/alignment'
+import { machineTopZ } from '../../../../core/run/goto'
 import {
   arrived,
   contactItem,
@@ -1267,6 +1268,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
               { mpos: from, workZero: s.status.workZero, zeroLevel: s.status.zeroLevel },
               target,
               g.clearance,
+              machineTopZ(s.status.envelope),
             )
             const hit = moveGuard(
               s.status,

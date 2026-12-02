@@ -13,8 +13,12 @@
 // DF140: the DRO's "→0" opens it with the axis's work zero filled (`goToZeroTarget`, exact until
 // a field is edited) and goes at once when Go may; otherwise it stays open with the reason.
 // DF173 G3: before homing (a work zero set in this connection, or the stored one with the setting)
-// it moves in the work frame only: no machine frame, no machine top, no "Lift to the top"; the
-// travel check only with soft limits on (GRBL's boot frame); a warning line says why.
+// it moves in the work frame only: no machine frame, no machine top ("Lift to the top" lifts to
+// the safe height); the travel check only with soft limits on (GRBL's boot frame); a warning line
+// says why.
+// DF214: "Lift to the top first" unticked lifts nothing (X/Y at the higher of the current and the
+// target Z); no step passes the machine top (a target above it is a finding on Z); a note when the
+// path runs at the top below the setup's clearance, or X/Y below the safe height without a lift.
 // Doc: docs/modes/run-goto.md, docs/modes/run-workholding.md#go-to-and-the-touch-off-spot
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -25,10 +29,12 @@ import {
   goToSafeZ,
   goToSeconds,
   goToTarget,
+  goToTopShort,
   goToLimits,
   goToZeroTarget,
   machineTopZ,
   type GoToFrame,
+  type GoToLift,
   type GoToMode,
   type GoToStep,
   type Vec3,
@@ -168,6 +174,8 @@ function GoToOpen({
   const planId = useRun((s) => s.planId)
   const setupId = useRun((s) => s.setupId)
   const liftSetting = useRun((s) => s.goToLiftTop)
+  const guardSetup = useRun((s) => s.guardSetup)
+  const guardOff = useRun((s) => s.guardOff)
   const goToOptions = useGoToOptions()
   const actionError = useRun((s) => s.actionError)
   const units = useRunUnits(doc)
@@ -182,7 +190,8 @@ function GoToOpen({
   const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
   // DF173 G3: not homed: the work frame only, no machine top
   const unhomed = !status.homed
-  const liftToTop = liftSetting && !unhomed
+  // DF214: unticked, no lift; not homed the top is unknown, so the box lifts to the safe height
+  const lift: GoToLift = !liftSetting ? 'none' : unhomed ? 'safe' : 'top'
   const envelope = goToLimits(status)
   const wco = wcoOf(status)
   const safeZ = goToSafeZ({
@@ -193,6 +202,14 @@ function GoToOpen({
     unhomed,
   })
   const top = machineTopZ(envelope)
+  /** DF214: the top every lift stops at, while homed. */
+  const knownTop = unhomed ? undefined : top
+  const short = goToTopShort({
+    wcoZ: wco[2],
+    zeroLevel: status.zeroLevel,
+    clearance,
+    top: knownTop,
+  })
 
   const [frame, setFrame] = useState<GoToFrame>(unhomed ? 'work' : request.frame)
   const [mode, setMode] = useState<GoToMode>('absolute')
@@ -243,13 +260,31 @@ function GoToOpen({
   const target = exact ? zero.target : ((valid ? values : [0, 0, 0]) as unknown as Vec3)
   const plannedFrom: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
   const planned = valid
-    ? goToMoves({ from: plannedFrom, wco, target, frame, mode, safeZ, liftToTop, envelope })
+    ? goToMoves({
+        from: plannedFrom,
+        wco,
+        target,
+        frame,
+        mode,
+        safeZ,
+        lift,
+        top: knownTop,
+        envelope,
+      })
     : undefined
   const steps = planned?.isOk() === true ? planned.unwrap() : undefined
   const travel =
     planned?.isErr() === true
       ? (planned.unwrapErr().frames[0]?.data as
-          { axis: Axis; target: number; min: number; max: number; workArea?: true } | undefined)
+          | {
+              axis: Axis
+              target: number
+              min: number
+              max: number
+              workArea?: true
+              top?: true
+            }
+          | undefined)
       : undefined
 
   // DF133 RW4: the steps through the guard; "Go anyway" is for this very move
@@ -304,7 +339,8 @@ function GoToOpen({
       frame,
       mode,
       safeZ,
-      liftToTop,
+      lift,
+      top: s.homed ? machineTopZ(goToLimits(s)) : undefined,
       envelope: goToLimits(s),
     })
     if (r.isErr() || r.unwrap().length === 0) return
@@ -396,6 +432,18 @@ function GoToOpen({
 
   const fieldMessages = (i: number): FieldMessage[] => {
     if (values[i] === undefined) return [{ id: 'invalid', severity: 'error', text: m.invalid }]
+    if (travel?.top === true && i === 2)
+      return [
+        {
+          id: 'travel',
+          severity: 'error',
+          text: m.aboveTop(
+            formatLength(travel.target, units),
+            formatLength(travel.max, units),
+            unit,
+          ),
+        },
+      ]
     if (travel !== undefined && travel.axis === AXES[i])
       return [
         {
@@ -447,6 +495,23 @@ function GoToOpen({
       )
   }, [previewKey, store])
   useEffect(() => () => store.getState().setGoToPreview(undefined), [store])
+
+  // DF214: X/Y at the top below the setup's clearance, or below the safe height without a lift
+  const xyAt = steps?.find((st) => st.axis === 'xy')?.to[2]
+  const guarded = guardActive(status, guardSetup, guardOff)
+  const heightNote =
+    xyAt === undefined
+      ? undefined
+      : short !== undefined && knownTop !== undefined && xyAt >= knownTop - 1e-3
+        ? m.topShort(
+            formatLength(short.above, units),
+            formatLength(short.clearance, units),
+            unit,
+            guarded,
+          )
+        : lift === 'none' && xyAt < safeZ - 1e-3
+          ? m.noLift(shown(xyAt, 2), shown(safeZ, 2))
+          : undefined
 
   const stopAt: Vec3 | undefined =
     phase.kind !== 'stopped'
@@ -568,14 +633,13 @@ function GoToOpen({
           <p className={styles['hint']} data-tone="warning" data-goto-unhomed="">
             {status.workZeroSet === true ? m.unhomed : m.unhomedStored}
           </p>
-        ) : (
-          <Checkbox
-            label={m.liftTop}
-            checked={liftToTop}
-            disabled={moving}
-            onCheckedChange={(c) => store.getState().setGoToLiftTop(c === true)}
-          />
-        )}
+        ) : null}
+        <Checkbox
+          label={m.liftTop}
+          checked={liftSetting}
+          disabled={moving}
+          onCheckedChange={(c) => store.getState().setGoToLiftTop(c === true)}
+        />
         <div className={styles['goToSteps']}>
           <p className={styles['sectionLabel']}>
             {m.steps}{' '}
@@ -611,6 +675,11 @@ function GoToOpen({
             })}
           </ol>
         </div>
+        {phase.kind === 'editing' && heightNote !== undefined ? (
+          <p className={styles['hint']} data-tone="warning" data-goto-height="">
+            {heightNote}
+          </p>
+        ) : null}
         {phase.kind === 'editing' && steps !== undefined ? (
           <MoveGuardFinding
             id={findingId}

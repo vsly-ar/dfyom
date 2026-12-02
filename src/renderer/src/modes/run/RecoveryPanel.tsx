@@ -16,7 +16,13 @@
 // docs/conventions/ui.md#run-mode-safety-ui
 import { useEffect, useId, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import { goToMoves, goToSafeZ, goToSeconds, type Vec3 } from '../../../../core/run/goto'
+import {
+  goToMoves,
+  goToSafeZ,
+  goToSeconds,
+  machineTopZ,
+  type Vec3,
+} from '../../../../core/run/goto'
 import type { Interruption, LaunchInfo } from '../../../../core/run/interruption'
 import { programHash } from '../../../../core/run/recovery'
 import type { LastRun, RunStatus } from '../../../../core/run/service'
@@ -663,7 +669,9 @@ function RecoveryGoTo({
     frame: 'machine',
     mode: 'absolute',
     safeZ,
-    liftToTop: false,
+    lift: 'safe',
+    // DF214: never above the machine top
+    top: status.homed ? machineTopZ(envelope) : undefined,
     envelope,
   })
   const steps = planned.isOk() ? planned.unwrap() : undefined

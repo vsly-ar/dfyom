@@ -22,6 +22,7 @@ import {
   tickEntry,
   type AlignmentStep,
 } from './alignment'
+import { machineTopZ } from './goto'
 import { machineOf } from './job'
 import type { MachineService } from './service'
 
@@ -99,7 +100,9 @@ export const runAlignGoto = defineCommand({
         issues: [{ path: ['to'], rule: 'unknownEntry', message: 'not an entry of this step' }],
       })
     m.setAlignmentStep({ ...step, current: entry.id })
-    for (const move of pointerMoves(status, entry.target, clearance)) {
+    // DF214: never above the machine top
+    const top = machineTopZ(status.envelope)
+    for (const move of pointerMoves(status, entry.target, clearance, top)) {
       const r = await m.machine({ kind: 'jog', to: [...move.to], feed: move.feed })
       if (r.isErr()) return Err(r.unwrapErr().withContext(where))
     }

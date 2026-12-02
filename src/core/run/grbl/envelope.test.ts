@@ -81,7 +81,7 @@ describe('envelope with HOMING_FORCE_SET_ORIGIN (DF174)', () => {
       frame: 'machine' as const,
       mode: 'absolute' as const,
       safeZ: 0,
-      liftToTop: false,
+      lift: 'safe' as const,
       envelope: env,
     }
     expect(expectOk(goToMoves({ ...p, target: [100, 50, -5] }))).toHaveLength(2)

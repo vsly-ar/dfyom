@@ -288,7 +288,8 @@ export function checkMoves(p: CheckMoveInput): AppResult<CheckStep[]> {
       frame: 'machine',
       mode: 'absolute',
       safeZ: p.safeZ,
-      liftToTop: false,
+      lift: 'safe',
+      top: machineTopZ(p.envelope),
       envelope: p.envelope,
     })
     return r.map((steps) => steps.map((s) => ({ ...s, feed: 'jog' as const })))

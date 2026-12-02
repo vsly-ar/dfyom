@@ -1,10 +1,11 @@
 /**
  * Go to coordinates (hardening DF128): the steps of a move to a typed point in the work or machine
- * frame, in the safe order – Z up first when the target is higher, a lift to the safe height (or
- * the machine top) before an X/Y move made below it, X and Y together, Z down last – each step an
- * absolute machine target for one `run.machine.jog { to }`. Every step's end is checked against
- * the controller's travel. Pure; the run dialog uses it, a later agent tool could too.
- * Doc: docs/modes/run-goto.md#the-move-safe-order
+ * frame, in the safe order – Z up first when the target is higher, the chosen lift before an X/Y
+ * move (none, the safe height or the machine top; DF214), X and Y together, Z down last – each step
+ * an absolute machine target for one `run.machine.jog { to }`. Every step's end is checked against
+ * the controller's travel and, while homed, the machine top: no lift passes it (DF214). Pure; the
+ * run dialog uses it, a later agent tool could too.
+ * Doc: docs/modes/run-goto.md#the-move-safe-order, #implementation-df214
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { homedInset, homesNegative, travelRange, type Envelope } from './grbl/envelope'
@@ -35,6 +36,16 @@ export interface GoToStep {
 /** Within this (mm) the target equals the position ("Already there"), per axis. */
 export const GOTO_EPS_MM = 0.001
 
+/**
+ * The lift before an X/Y move (DF214): `'none'` X/Y at the higher of the current and the target Z
+ * (the Go to dialog with "Lift to the top first" unticked); `'safe'` up to `safeZ` first (recovery,
+ * Check alignment); `'top'` up to the machine top first. Every lift stops at `top` when known.
+ */
+export type GoToLift = 'none' | 'safe' | 'top'
+
+/** GRBL's default pull-off (`$27`, mm): the top's margin below the Z switch without an envelope. */
+export const DEFAULT_PULL_OFF_MM = 1
+
 /** The safe height above the stock top without a plan's setup clearance (mm). */
 export const DEFAULT_GOTO_CLEARANCE_MM = 5
 
@@ -47,10 +58,16 @@ export interface GoToInput {
   readonly target: Vec3
   readonly frame: GoToFrame
   readonly mode: GoToMode
-  /** The safe height (machine Z, mm, `goToSafeZ`): X/Y never move below it unless already above. */
+  /** The safe height (machine Z, mm, `goToSafeZ`): the height of the `'safe'` lift. */
   readonly safeZ: number
-  /** "Lift to the top first": raise Z to the machine top before any X/Y move. */
-  readonly liftToTop: boolean
+  /** The lift before an X/Y move (DF214). */
+  readonly lift: GoToLift
+  /**
+   * DF214: the machine top while homed (machine Z, mm, `machineTopZ`): every lift stops there and
+   * a step ending above it (higher than the start) is refused (`run.travel`, `data.top`); absent
+   * = not homed, the top unknown (only the envelope's travel is checked).
+   */
+  readonly top?: number | undefined
   /** The controller's travel (and the work area); unknown = no check (the host's and GRBL's stay). */
   readonly envelope?: MoveLimits | undefined
 }
@@ -58,10 +75,11 @@ export interface GoToInput {
 /**
  * The highest point Z reaches without touching its switch (machine Z, mm): −pull-off, as after
  * `$H` (Z homes up), 0 on a forced-origin build (DF174), or the work area's top when lower (RV7);
- * 0 without a known envelope.
+ * without a known envelope GRBL's default pull-off below the switch (DF214: never MPos 0, the
+ * switch itself).
  */
 export function machineTopZ(envelope: MoveLimits | undefined): number {
-  if (envelope === undefined) return 0
+  if (envelope === undefined) return -DEFAULT_PULL_OFF_MM
   const [bottom, ceiling] = travelRange(envelope, 2)
   const top = homesNegative(envelope.homingMask ?? 0, 2)
     ? ceiling
@@ -106,6 +124,24 @@ export function goToLimits(s: {
   return travel
 }
 
+/**
+ * DF214: the room under the machine top when the safe height cannot be reached there: the top's
+ * height above the stock top of the work zero (mm) and the clearance wanted; undefined when the
+ * safe height fits (or the top is unknown).
+ */
+export function goToTopShort(p: {
+  readonly wcoZ: number
+  readonly zeroLevel?: number | undefined
+  readonly clearance?: number | undefined
+  readonly top: number | undefined
+}): { readonly above: number; readonly clearance: number } | undefined {
+  if (p.top === undefined) return undefined
+  const stockTop = p.wcoZ - (p.zeroLevel ?? 0)
+  const clearance = p.clearance ?? DEFAULT_GOTO_CLEARANCE_MM
+  if (stockTop + clearance <= p.top + GOTO_EPS_MM) return undefined
+  return { above: p.top - stockTop, clearance }
+}
+
 /** The target as a machine point (mm). */
 export function goToTarget(p: Pick<GoToInput, 'from' | 'wco' | 'target' | 'frame' | 'mode'>): Vec3 {
   const t = p.target
@@ -127,8 +163,14 @@ export function goToMoves(p: GoToInput): AppResult<GoToStep[]> {
   if (!xy && !moves(tz, fz)) return Ok([])
 
   const steps: GoToStep[] = []
-  // up first: to the target Z when higher, and before X/Y to the safe height (or the top)
-  const lift = xy ? (p.liftToTop ? machineTopZ(p.envelope) : p.safeZ) : -Infinity
+  // up first: to the target Z when higher, and before X/Y to the chosen lift, never past the top
+  const wanted =
+    !xy || p.lift === 'none'
+      ? -Infinity
+      : p.lift === 'top'
+        ? (p.top ?? machineTopZ(p.envelope))
+        : p.safeZ
+  const lift = p.top === undefined ? wanted : Math.min(wanted, p.top)
   const up = Math.max(fz, tz, lift)
   let z = fz
   if (up > fz + GOTO_EPS_MM) {
@@ -137,6 +179,27 @@ export function goToMoves(p: GoToInput): AppResult<GoToStep[]> {
   }
   if (xy) steps.push({ to: [tx, ty, z], axis: 'xy' })
   if (moves(tz, z)) steps.push({ to: [tx, ty, tz], axis: 'z' })
+
+  // DF214: no step rises above the machine top (a start above it may stay there, never higher)
+  if (p.top !== undefined) {
+    const top = p.top
+    let at = fz
+    for (const [i, s] of steps.entries()) {
+      const end = s.to[2]
+      if (end > top + GOTO_EPS_MM && end > at + GOTO_EPS_MM) {
+        const min = p.envelope === undefined ? top : travelRange(p.envelope, 2)[0]
+        return fail(
+          'run.travel',
+          `Z would rise above the machine top: the go-to would reach ${end.toFixed(3)} mm, the top is ${top.toFixed(3)} mm`,
+          {
+            where: 'goToMoves',
+            data: { axis: 'z', target: end, min, max: top, step: i, top: true },
+          },
+        )
+      }
+      at = end
+    }
+  }
 
   const outside = stepsViolation(p.from, steps, p.envelope, 'goToMoves', 'the go-to')
   return outside === undefined ? Ok(steps) : outside

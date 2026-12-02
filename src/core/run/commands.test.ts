@@ -13,6 +13,7 @@ import { planSetup, type PlanSetup } from '../plan/plan.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import { systemTimerHost } from './clock'
 import { checkNoRunJob, prepareWorkZero } from './commands'
+import { goToMoves, goToSafeZ, machineTopZ } from './goto'
 import { machineKeyOf } from './machine-key'
 import { prepareGcodeFile } from './gcode-file'
 import { runPlanHash } from './plan-hash'
@@ -2366,6 +2367,110 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     const home = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
     expectOk(await t.d.job(home.jobId).unwrap().result)
     expect(t.status().positionUnverified).toBeUndefined()
+  })
+
+  it('DF214: Go to with the top only 3 mm above the stock (a long tool) never passes the top', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    const env = t.status().envelope!
+    const top = machineTopZ(env)
+    const stockTop = top - 3
+    const m0 = t.status().mpos
+    // G54 Z on a stock top 3 mm under the machine top; the setup's clearance (10 mm) cannot fit
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, m0[2] - stockTop] }, ui))
+    let highest = -Infinity
+    const settle = (end: readonly number[]) =>
+      waitFor(() => {
+        const s = t.status()
+        highest = Math.max(highest, s.mpos[2])
+        return s.state === 'Idle' && s.mpos.every((v, i) => Math.abs(v - end[i]!) < 1e-3)
+      })
+    const send = async (steps: readonly { to: readonly number[] }[]) => {
+      for (const st of steps)
+        expectOk(await t.run('run.machine.jog', { to: [...st.to], feed: 5000 }, ui))
+      expect(await settle(steps[steps.length - 1]!.to)).toBe(true)
+    }
+    for (const [i, lift] of (['top', 'safe', 'none'] as const).entries()) {
+      // start 1 mm inside the stock, then go 40 mm across to 1 mm above it
+      const s0 = t.status()
+      await send([{ to: [s0.mpos[0], s0.mpos[1], stockTop - 1] }])
+      const s = t.status()
+      const wco = [0, 1, 2].map((k) => s.mpos[k]! - s.wpos[k]!) as [number, number, number]
+      const safeZ = goToSafeZ({ wcoZ: wco[2], clearance: 10, envelope: env })
+      expect(safeZ).toBe(top)
+      const steps = expectOk(
+        goToMoves({
+          from: s.mpos,
+          wco,
+          target: [s.wpos[0] + (i % 2 === 0 ? -40 : 40), s.wpos[1], 1],
+          frame: 'work',
+          mode: 'absolute',
+          safeZ,
+          lift,
+          top,
+          envelope: env,
+        }),
+      )
+      expect(Math.max(...steps.map((st) => st.to[2]))).toBeLessThanOrEqual(top)
+      highest = -Infinity
+      await send(steps)
+      expect(highest).toBeLessThanOrEqual(top + 1e-3)
+      expect(t.status().alarm).toBeUndefined()
+      expect(t.status().wpos[2]).toBeCloseTo(1, 3)
+    }
+    // a typed target above the top is refused, nothing to send
+    const s = t.status()
+    const wco = [0, 1, 2].map((k) => s.mpos[k]! - s.wpos[k]!) as [number, number, number]
+    expectErrCode(
+      goToMoves({
+        from: s.mpos,
+        wco,
+        target: [0, 0, 3.5],
+        frame: 'work',
+        mode: 'absolute',
+        safeZ: top,
+        lift: 'top',
+        top,
+        envelope: env,
+      }),
+      'run.travel',
+    )
+  })
+
+  it('DF214: a Go to’s Z lift into the top switch backs off Z−, not along the X/Y queued after it', async () => {
+    const t = await setup()
+    // real time: the lift is still under way when the switch closes
+    expectOk(await t.open({ prepare: true, timeScale: 1 }))
+    const top = machineTopZ(t.status().envelope!)
+    const [x, y] = t.status().mpos
+    expectOk(await t.run('run.machine.jog', { to: [x, y, top - 20], feed: 5000 }, ui))
+    expect(await waitFor(() => t.status().state === 'Idle' && t.status().mpos[2] < top - 19)).toBe(
+      true,
+    )
+    // the Go to's steps, queued at once: up slowly, across, down
+    for (const [to, feed] of [
+      [[x, y, top], 300],
+      [[x - 30, y - 20, top], 5000],
+      [[x - 30, y - 20, top - 10], 5000],
+    ] as const)
+      expectOk(await t.run('run.machine.jog', { to: [...to], feed }, ui))
+    expect(await waitFor(() => t.status().state.startsWith('Jog'))).toBe(true)
+    await sleep(400)
+    // the Z switch closes on the way up
+    expectOk(await t.client.simulateInput('z', true))
+    expect(await waitFor(() => t.status().alarm?.code === 1)).toBe(true)
+    expect(t.status().alarm?.jog).toEqual([0, 0, 1])
+    const zAt = t.status().mpos[2]
+    const backed = expectOk(await t.run('run.machine.backOff', { distance: 3 }, ui)) as {
+      jobId: string
+    }
+    expectOk(await t.d.job(backed.jobId).unwrap().result)
+    const st = t.status()
+    expect(st.state).toBe('Idle')
+    // down off the switch, X and Y where the lift was
+    expect(st.mpos[2]).toBeLessThan(zAt - 1)
+    expect(st.mpos[0]).toBeCloseTo(x, 3)
+    expect(st.mpos[1]).toBeCloseTo(y, 3)
   })
 
   it('a hard limit outside a jog has no direction: back off is refused (DF143)', async () => {

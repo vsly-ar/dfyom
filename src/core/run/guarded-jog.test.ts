@@ -216,7 +216,7 @@ describe('guardedMoves: the steps of a Go to (DF133 RW4)', () => {
       frame: 'machine',
       mode: 'absolute',
       safeZ: 25,
-      liftToTop: false,
+      lift: 'safe',
     })
       .unwrap()
       .map((s) => s.to)
@@ -447,7 +447,7 @@ describe('guarded jogs on the virtual machine (DF133 RW3)', { timeout: 60_000 },
         frame: 'work',
         mode: 'absolute',
         safeZ: wco[2] + 25,
-        liftToTop: false,
+        lift: 'safe',
         ...(st.envelope === undefined ? {} : { envelope: st.envelope }),
       })
         .unwrap()
