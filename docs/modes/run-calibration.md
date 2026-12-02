@@ -6,7 +6,7 @@ A calibration cut is a small test program DFYOM generates for the open plan's se
 
 ## The dialog
 
-Run navigator → **Calibration cut…** (shown with a plan chosen, disabled while a job runs). An end-placed dialog:
+Run navigator → Calibration tab (DF215) → **Calibration cut…** (shown with a plan chosen, disabled while a job runs). An end-placed dialog:
 
 - **Test:** Dimension test / Feed ladder, with one line saying what it measures.
 - **Tool:** the setup's flat end mills with their milling feeds resolved (the first one by default; a select when there are several).

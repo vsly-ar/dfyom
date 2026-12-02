@@ -1,10 +1,11 @@
-// The spindle under the jog pad (v0.5 RV1): the state from the status report ("Off", or
-// "12 000 rpm · CW" in the accent while it turns), the speed slider over the machine's
+// The spindle panel (v0.5 RV1; the navigator's Spindle tab since DF215): the state from the status
+// report ("Off", or "12 000 rpm · CW" in the accent while it turns), the expected tool with its
+// planned speed and "Use … rpm", speed presets (DF215), the speed slider over the machine's
 // minSpeed–maxSpeed, "Start spindle" (confirmed; Idle only, its gate's reason as the description)
 // (DF143: not for an advanced user) and "Stop spindle" (never confirmed, whenever connected outside a run: in a jog the host cancels
 // the jog first). While it turns, a committed speed is sent at once (in a jog through the spindle
 // override). A manual spindle or laser mode shows why there is no control.
-// Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1
+// Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1, docs/modes/run.md#tool-panels-in-tabs-df215
 import { useId, useState } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
@@ -33,16 +34,39 @@ export function spindleRange(machine: MachineOverrideLimits): {
   return { min, max, initial: Math.min(max, Math.max(min, mid)) }
 }
 
+/**
+ * DF215: the speed presets: 25, 50, 75 and 100 % of the maximum, rounded to 1000 rpm and clamped
+ * into the range, duplicates dropped.
+ */
+export function spindlePresets(range: { min: number; max: number }): number[] {
+  const out: number[] = []
+  for (const f of [0.25, 0.5, 0.75, 1]) {
+    const v = Math.min(range.max, Math.max(range.min, Math.round((range.max * f) / 1000) * 1000))
+    if (!out.includes(v)) out.push(v)
+  }
+  return out
+}
+
+/** DF215/DF216: the tool expected in the spindle, its program number and planned speed (rpm). */
+export interface SpindleTool {
+  readonly name: string
+  readonly n: number
+  readonly rpm?: number | undefined
+}
+
 export function SpindleControl({
   status,
   machine,
   onSpindle,
+  tool,
   sharedReason = () => '',
   confirmStart = true,
 }: {
   status: RunStatus
   machine: MachineOverrideLimits
   onSpindle: (on: boolean, rpm?: number) => Promise<void> | void
+  /** DF215: the expected tool (a plan whose setup has one). */
+  tool?: SpindleTool | undefined
   /**
    * The id of a reason the navigator already shows (its notice line), or '': each reason is said
    * once and the buttons point at it (DF34).
@@ -67,9 +91,19 @@ export function SpindleControl({
   const startShared = startGate === null ? '' : sharedReason(startGate)
   const stopShared = stopGate === null ? '' : sharedReason(stopGate)
   const state = turning ? m.on(formatRpm(status.spindle), status.spindleDirection) : m.off
+  const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v))
+  // a slider commit, a preset or "Use … rpm": while it turns a new speed applies at once (Idle, or
+  // a jog of a spindle started here: the host changes it through the spindle override)
+  const commit = (v: number) => {
+    setDrag(undefined)
+    setSpeed(v)
+    const jogging = status.state.startsWith('Jog') && status.manualSpindle !== undefined
+    if (turning && (startGate === null || jogging)) void onSpindle(true, v)
+  }
+  const planned = tool?.rpm === undefined ? undefined : clamp(tool.rpm)
   return (
     <div className={styles['spindle']} data-spindle="">
-      <div className={styles['jogFeedHead']}>
+      <div className={styles['spindleReadout']}>
         <span>{m.title}</span>
         <span
           className={styles['spindleState']}
@@ -80,10 +114,45 @@ export function SpindleControl({
           {state}
         </span>
       </div>
+      {tool === undefined ? null : (
+        // DF216: the expected tool's name in bold
+        <div className={styles['spindleTool']} data-planned-tool="">
+          <p>
+            {m.tool} <strong>{tool.name}</strong>
+            {tool.rpm === undefined ? null : (
+              <span className={styles['hint']}> · {m.planned(formatRpm(tool.rpm))}</span>
+            )}
+          </p>
+          {planned === undefined || unavailable !== undefined ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={planned === shown}
+              onClick={() => commit(planned)}
+            >
+              {m.usePlanned(formatRpm(planned))}
+            </Button>
+          )}
+        </div>
+      )}
       {unavailable !== undefined ? (
         <p className={styles['why']}>{unavailable}</p>
       ) : (
         <>
+          <div className={styles['spindlePresets']} role="group" aria-label={m.presets}>
+            {spindlePresets(range).map((v) => (
+              <button
+                key={v}
+                type="button"
+                className={styles['spindlePreset']}
+                aria-label={m.preset(formatRpm(v))}
+                aria-pressed={v === shown}
+                onClick={() => commit(v)}
+              >
+                {formatRpm(v)}
+              </button>
+            ))}
+          </div>
           <Slider
             label={m.speed}
             min={range.min}
@@ -92,14 +161,7 @@ export function SpindleControl({
             value={shown}
             valueText={(v) => m.rpm(formatRpm(v))}
             onValueChange={setDrag}
-            onValueCommit={(v) => {
-              setDrag(undefined)
-              setSpeed(v)
-              // while it turns a new speed applies at once: Idle, or a jog of a spindle started
-              // here (the host changes it through the spindle override)
-              const jogging = status.state.startsWith('Jog') && status.manualSpindle !== undefined
-              if (turning && (startGate === null || jogging)) void onSpindle(true, v)
-            }}
+            onValueCommit={commit}
           />
           <div className={styles['buttons']}>
             <Button

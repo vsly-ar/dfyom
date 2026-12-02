@@ -4,6 +4,7 @@
 // mounted, the inactive ones hidden (field state and in-flight edits survive), a tab with a
 // problem shows a severity dot, the selected tab is remembered per inspector kind (`rememberKey`),
 // the strip can stick to the top of a scrolling body, and a revealed field selects its tab.
+// DF215: a tab may show a live state (`active`, an accent dot), as the Run navigator's Spindle tab.
 // Docs: docs/conventions/ui.md#inventory-v01, docs/conventions/inspector-layout.md#tabs
 import { Tabs as RadixTabs } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -20,6 +21,11 @@ export interface TabItem<V extends string> {
   disabled?: boolean
   /** A problem in this tab's fields: a dot after the label (and its text for screen readers). */
   severity?: 'error' | 'warning' | undefined
+  /**
+   * A live state behind this tab (DF215: "on" while the spindle turns): an accent dot after the
+   * label and this text for screen readers. Not a problem: a severity dot wins.
+   */
+  active?: string | undefined
 }
 
 export interface TabsProps<V extends string> {
@@ -110,6 +116,11 @@ export function Tabs<V extends string>({
                 <span className={styles['srOnly']}>
                   {`, ${inspectorMessages.severity[i.severity]}`}
                 </span>
+              </>
+            ) : i.active !== undefined ? (
+              <>
+                <span className={styles['dot']} data-active="" aria-hidden="true" />
+                <span className={styles['srOnly']}>{`, ${i.active}`}</span>
               </>
             ) : null}
           </RadixTabs.Trigger>

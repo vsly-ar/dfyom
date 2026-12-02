@@ -113,6 +113,8 @@ test('run: a calibration cut on a free spot, run to its end, readings give sugge
   await expect(machine.getByText('Idle')).toBeVisible()
   await zeroXyz(page)
 
+  // DF215: in the navigator's Calibration tab
+  await navigator.getByRole('tab', { name: 'Calibration' }).click()
   await navigator.getByRole('button', { name: 'Calibration cut…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Calibration cut' })
   await expect(dialog).toBeVisible()

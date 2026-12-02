@@ -44,6 +44,7 @@ import { StartAtSection, usePreflightStart } from './StartAt'
 import { FilePreflightDialog } from './RunFile'
 import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
+import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
 export function RunDialogs(): React.JSX.Element {
@@ -533,7 +534,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         size="xl"
         onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
         title={m.title(tc.n)}
-        description={m.description(tc.name)}
+        description={withToolName(m.description(tc.name), tc.name)}
         footer={
           <RunDialogFooter>
             {/* DF206: outlined, so Continue never reads as the way out */}

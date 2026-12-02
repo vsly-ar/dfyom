@@ -91,6 +91,11 @@
   background: var(--warning);
 }
 
+/* DF215: a live state (the spindle turning), not a problem */
+.dot[data-active] {
+  background: var(--accent);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

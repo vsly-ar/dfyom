@@ -288,6 +288,12 @@ async function renderRun(
 
 const machineGroup = () => screen.queryByRole('group', { name: 'Machine' })
 
+/**
+ * DF215: a click on a tab. Radix selects on `mousedown`; in jsdom the panel group's resize-handle
+ * hit test (zero-size rects) prevents the `pointerdown`, so user-event sends no `mousedown`.
+ */
+const selectTab = (tab: HTMLElement) => fireEvent.mouseDown(tab, { button: 0 })
+
 /** Presses Tab until `target` has the focus (the dialog traps it, so Tab wraps); fails if never. */
 async function tabTo(t: Awaited<ReturnType<typeof renderRun>>, target: HTMLElement) {
   for (let i = 0; i < 60 && document.activeElement !== target; i++) await t.user.tab()
@@ -318,7 +324,102 @@ describe('Run mode', () => {
     }
     // DF88: no "Zero X Y Z"; the per-axis zero buttons are in the Position table
     expect(within(t.nav()).queryByRole('button', { name: /^Zero / })).toBeNull()
-    expect(within(t.nav()).getByRole('heading', { name: 'Probing' })).toBeInTheDocument()
+    // DF215: Probing is the tool panels' first tab
+    expect(within(t.nav()).getByRole('tab', { name: 'Probing' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('DF215: the tool panels are tabs (Probing, Spindle) under the jog pad; arrow keys, remembered', async () => {
+    const t = await renderRun()
+    const nav = within(t.nav())
+    const list = nav.getByRole('tablist', { name: 'Tool panels' })
+    expect(
+      within(list)
+        .getAllByRole('tab')
+        .map((x) => x.textContent),
+    ).toEqual(['Probing', 'Calibration', 'Spindle'])
+    // the jog pad stays above the strip, always visible
+    const jog = nav.getByRole('button', { name: 'Jog X+' })
+    expect(jog.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Probing: everything probing; the spindle hidden
+    const probing = nav.getByRole('tabpanel', { name: 'Probing' })
+    expect(within(probing).getByRole('button', { name: 'Set X/Y zero…' })).toBeInTheDocument()
+    expect(within(probing).getByRole('button', { name: 'Map stock surface…' })).toBeInTheDocument()
+    expect(nav.queryByRole('button', { name: 'Start spindle' })).toBeNull()
+    // arrow keys move between the tabs (a proper tablist)
+    nav.getByRole('tab', { name: 'Probing' }).focus()
+    await t.user.keyboard('{ArrowRight}')
+    // Calibration: the work area, homing repeatability and the calibration cut (from Homing),
+    // disabled until connected, described by the notice's "Connect to a machine first."
+    expect(nav.getByRole('tab', { name: 'Calibration' })).toHaveAttribute('aria-selected', 'true')
+    const calibration = within(nav.getByRole('tabpanel', { name: 'Calibration' }))
+    const why = nav.getByText('Connect to a machine first.')
+    for (const name of ['Work area…', 'Test homing repeatability…', 'Calibration cut…']) {
+      const button = calibration.getByRole('button', { name })
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('aria-describedby', why.id)
+    }
+    await t.user.keyboard('{ArrowRight}')
+    const spindleTab = nav.getByRole('tab', { name: 'Spindle' })
+    expect(spindleTab).toHaveFocus()
+    expect(spindleTab).toHaveAttribute('aria-selected', 'true')
+    const spindle = nav.getByRole('tabpanel', { name: 'Spindle' })
+    expect(within(spindle).getByRole('button', { name: 'Start spindle' })).toBeInTheDocument()
+    expect(nav.queryByRole('button', { name: 'Set X/Y zero…' })).toBeNull()
+    // remembered as UI state in the app settings, not in the project
+    expect(t.bridge.settingsPatches.at(-1)).toEqual({ inspectorTabs: { 'run.tools': 'spindle' } })
+    await t.user.keyboard('{Home}')
+    expect(nav.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    await expectNoAxeViolations()
+  })
+
+  it('DF215/DF216: the Spindle tab: the expected tool in bold with its planned speed, presets, the dot while it turns', async () => {
+    const t = await renderRun()
+    const nav = within(t.nav())
+    selectTab(nav.getByRole('tab', { name: 'Spindle' }))
+    const panel = within(nav.getByRole('tabpanel', { name: 'Spindle' }))
+    // the setup's first tool and its preset's speed (Flat 6, Alu finish 18000 rpm)
+    const tool = t.nav().querySelector('[data-planned-tool]')!
+    expect(tool).toHaveTextContent('Tool Flat 6 · planned 18000 rpm')
+    expect(tool.querySelector('strong')).toHaveTextContent('Flat 6')
+    const slider = panel.getByRole('slider', { name: 'Spindle speed' })
+    expect(slider).toHaveAttribute('aria-valuetext', '12000 rpm')
+    // presets at 25/50/75/100 % of the range's top; the chosen one pressed
+    const presets = within(panel.getByRole('group', { name: 'Speed presets' }))
+    expect(presets.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      '6000',
+      '12000',
+      '18000',
+      '24000',
+    ])
+    expect(presets.getByRole('button', { name: '12000 rpm' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await t.user.click(presets.getByRole('button', { name: '6000 rpm' }))
+    expect(slider).toHaveAttribute('aria-valuetext', '6000 rpm')
+    // "Use 18000 rpm": the planned speed
+    await t.user.click(panel.getByRole('button', { name: 'Use 18000 rpm' }))
+    expect(slider).toHaveAttribute('aria-valuetext', '18000 rpm')
+    expect(panel.getByRole('button', { name: 'Use 18000 rpm' })).toBeDisabled()
+    // off: a preset only chooses the speed Start uses (nothing sent)
+    expect(t.callsOf('run.machine.spindle')).toEqual([])
+    // the Probing tab shows the spindle turning behind it
+    await connectAndHome(t)
+    selectTab(nav.getByRole('tab', { name: 'Probing' }))
+    t.machine.push({ spindle: 18000, spindleDirection: 'cw' })
+    expect(await nav.findByRole('tab', { name: 'Spindle, on' })).toBeInTheDocument()
+    t.machine.push({ spindle: 0 })
+    expect(await nav.findByRole('tab', { name: 'Spindle' })).toBeInTheDocument()
+    // DF216: the Run group names the expected tool in bold
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const line = inspector.querySelector('[data-expected-tool]')!
+    expect(line).toHaveTextContent('Expected tool Flat 6 (T1)')
+    expect(line.querySelector('strong')).toHaveTextContent('Flat 6')
+    await expectNoAxeViolations()
   })
 
   it('connects to the virtual machine; the badge, chip and Stop then show in every mode', async () => {
@@ -851,6 +952,8 @@ describe('Run mode', () => {
     ])
     expect(cards[1]).toHaveTextContent('Change to Drill 6.')
     expect(cards[3]).toHaveTextContent(/^4Continue once Drill 6 is in and Z is set/)
+    // DF216: the description names the tool in bold
+    expect(dialog.querySelector('[data-tool-name]')).toHaveTextContent('Drill 6')
     // DF204: Z not set yet: said inside the last card, no dialog on top
     expect(cards[3]).toHaveTextContent('Z is not set for this tool yet')
     const controls = within(dialog).getByRole('region', { name: 'Jog and Z zero' })
@@ -876,7 +979,11 @@ describe('Run mode', () => {
 
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    expect(within(inspector).getByText('Waiting for tool change 2: Drill 6')).toBeInTheDocument()
+    // DF216: the tool's name in bold
+    const waiting = within(inspector).getByText(
+      (_, el) => el?.tagName === 'SPAN' && el.textContent === 'Waiting for tool change 2: Drill 6',
+    )
+    expect(waiting.querySelector('strong')).toHaveTextContent('Drill 6')
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const again = screen.getByRole('dialog', { name: 'Tool change 2' })
     await t.user.click(within(again).getByRole('button', { name: 'Continue' }))
@@ -1112,9 +1219,12 @@ describe('Run mode', () => {
     expect(cards[1]).toHaveTextContent(/front-left corner, Z on its surface/)
     // DF208: the same tool stays in: Start says it cuts at once
     expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    // DF216: the tool names in bold
+    expect(prompt.querySelector('[data-first-tool] strong')).toHaveTextContent('Flat 6')
     expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(
       'Flat 6 (last tool of setup 1)',
     )
+    expect(prompt.querySelector('[data-spindle-tool] strong')).toHaveTextContent('Flat 6')
     expect(cards[2]).toHaveTextContent(
       /^3Start cutting setup 2 with Flat 6 in the spindle: the spindle starts and the machine cuts at once\. No tool change comes first\./,
     )

@@ -71,6 +71,8 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   await expect(machine.getByText('Idle')).toBeVisible()
   await expect(cell('Machine position X')).toHaveText('-1.000')
 
+  // DF215: in the navigator's Calibration tab
+  await navigator.getByRole('tab', { name: 'Calibration' }).click()
   await navigator.getByRole('button', { name: 'Work area…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Work area' })
   await expect(dialog).toBeVisible()

@@ -98,7 +98,7 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   // no jog mode: the step picker, the feed slider and the pad; no "Zero X Y Z"
   await expect(navigator.getByRole('radio', { name: 'Continuous' })).toHaveCount(0)
   await expect(navigator.getByRole('button', { name: 'Zero X Y Z' })).toHaveCount(0)
-  await expect(navigator.getByRole('heading', { name: 'Probing' })).toBeVisible()
+  await expect(navigator.getByRole('tab', { name: 'Probing' })).toBeVisible()
   const feed = navigator.getByRole('slider', { name: 'Jog feed' })
   await expect(feed).toHaveAttribute('aria-valuetext', '2000 mm/min')
   await expect(feed).toHaveAttribute('aria-valuemax', '5000')

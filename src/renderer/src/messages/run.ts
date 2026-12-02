@@ -167,6 +167,12 @@ export const runMessages = {
     },
     /** DF88: only Probe Z is left of the former "Work zero" section. */
     probing: 'Probing',
+    /** DF215: the tab strip of the tool panels under the Jog section. */
+    toolTabs: 'Tool panels',
+    calibrationTab: 'Calibration',
+    spindleTab: 'Spindle',
+    /** The Spindle tab's live state while it turns (after its dot, for screen readers). */
+    spindleOn: 'on',
     noPlate: 'Set the machine’s touch plate thickness in the Library to probe Z.',
     zeroAxis: (axis: string) => `Zero ${axis}`,
   },
@@ -1066,6 +1072,12 @@ export const runMessages = {
     rpm: (rpm: string) => `${rpm} rpm`,
     start: 'Start spindle',
     stop: 'Stop spindle',
+    /** DF215: the Spindle tab's presets and the expected tool's planned speed. */
+    presets: 'Speed presets',
+    preset: (rpm: string) => `${rpm} rpm`,
+    tool: 'Tool',
+    planned: (rpm: string) => `planned ${rpm} rpm`,
+    usePlanned: (rpm: string) => `Use ${rpm} rpm`,
     notIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
     runOwns: 'The run controls the spindle: Stop stops the run and the spindle.',
     manual: 'The spindle speed is set by hand: switch the router on and off at the router.',
@@ -1373,6 +1385,8 @@ export const runMessages = {
     stopped: 'Run stopped. The machine kept its position.',
     failed: 'Run failed.',
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
+    /** DF216: the tool expected in the spindle (the guard's, Q189), its name in bold. */
+    expectedTool: (name: string, n: number) => `Expected tool ${name} (T${n})`,
     waitingPause: (message: string) => `Paused: ${message}`,
     openWait: 'Show instructions',
     waitingSetupChange: (n: number, name: string) =>

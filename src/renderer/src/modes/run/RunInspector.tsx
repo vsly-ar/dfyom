@@ -11,7 +11,8 @@
 // DF133 RW1: under the DRO, one line on the setup's workholding in the view (outlined until homed,
 // hidden until the work zero is set; docs/modes/run-workholding.md#trust-what-the-guard-knows);
 // RW5: under it the live clearance chip (#live-clearance).
-// Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93
+// DF216: the expected tool's line in the Run group and the tool names in bold.
+// Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-expected-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
 import { useId, useRef, useState } from 'react'
@@ -43,6 +44,7 @@ import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './mach
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useGoToOptions } from './useJogHotkeys'
+import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
 const m = runMessages.progress
@@ -222,6 +224,15 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               )}
             </p>
           ) : null}
+          {/* DF216: the tool expected in the spindle (the guard's, Q189), its name in bold */}
+          {workholding?.tool === undefined ? null : (
+            <p className={styles['expectedTool']} data-expected-tool="">
+              {withToolName(
+                m.expectedTool(workholding.tool.tool.name, workholding.tool.n),
+                workholding.tool.tool.name,
+              )}
+            </p>
+          )}
           {showProgress ? (
             <RunProgressView
               done={progress?.done ?? 0}
@@ -287,7 +298,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             <div className={styles['wait']} data-kind={job.phase}>
               <span>
                 {job.phase === 'toolChange' && job.toolChange
-                  ? m.waitingToolChange(job.toolChange.n, job.toolChange.name)
+                  ? withToolName(
+                      m.waitingToolChange(job.toolChange.n, job.toolChange.name),
+                      job.toolChange.name,
+                    )
                   : m.waitingPause(pauseMessage(progress?.label))}
               </span>
               <Button size="sm" onClick={() => a.dismissWait(undefined)}>

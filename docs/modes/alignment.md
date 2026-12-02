@@ -131,7 +131,7 @@ A plain stock has no alignment points, so the [alignment step](#run-the-alignmen
 
 ### Where and when
 
-- The navigator's Probing section, **Check alignment…** beside Set X/Y zero. Enabled with Set X/Y zero's gate (connected, homed, no run job) and G54 X/Y set (not 0, 0: "Set the X/Y zero first: the stops are where the plan puts the stock."). Moves additionally need Go's gate (Idle, not jogging, spindle not reported on).
+- The navigator's Probing tab (DF215), **Check alignment…** beside Set X/Y zero. Enabled with Set X/Y zero's gate (connected, homed, no run job) and G54 X/Y set (not 0, 0: "Set the X/Y zero first: the stops are where the plan puts the stock."). Moves additionally need Go's gate (Idle, not jogging, spindle not reported on).
 - A dialog at the window's end edge (no scrim, the 3D view beside it, as Go to and Set X/Y zero). The next move is drawn in the view as Go to's dashed path to a target marker.
 - **The stock:** the run setup's stock seen from above (length along X, width along Y, the setup's work zero on it: "Stock 250.000 × 100.000 mm, from top."). **Without a plan** (manual control, a gCode file): length and width fields and "Work zero at" one of the four corners (decided here: a zero elsewhere needs a plan).
 

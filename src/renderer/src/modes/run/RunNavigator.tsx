@@ -2,7 +2,9 @@
 // and, when it has several, the setup (one program per setup, task E2), the virtual machine connection and its time scale, homing and unlock (unconfirmed
 // since DF173 G9; "Reset and unlock" while a limit alarm waits for its reset, G2; the real-machine
 // Home confirmation can be skipped per machine, DF88), the jog pad and probing
-// (the per-axis zero buttons are in the inspector's Position table since DF88). Disabled controls
+// (the per-axis zero buttons are in the inspector's Position table since DF88); since DF215 the
+// probing and the spindle are tabs under the jog section (docs/modes/run.md#tool-panels-in-tabs-df215).
+// Disabled controls
 // say why: once, in one notice above the homing, jog and probing sections (one reason usually
 // disables them all), each control described by its line.
 // Without a plan ("No plan (manual control)") it connects with a library machine (DF31). Without a
@@ -29,6 +31,7 @@ import {
   Menu,
   Select,
   StatusChip,
+  Tabs,
 } from '../../ui'
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
@@ -57,10 +60,20 @@ import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { ProbeInput } from './ProbeInput'
 import { SpindleControl } from './SpindleControl'
+import { useRunWorkholding } from './useRunWorkholding'
 import { useMachineOverrideLimits } from './OverridesSection'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
+
+/**
+ * DF215: the tool panels' tabs under the jog section, in order; a new panel (the planned "Quick
+ * cuts", `QuickCutsPanel`) is one more entry here, with its label and content in `RunNavigator`.
+ */
+export const RUN_TOOL_TABS = ['probing', 'calibration', 'spindle'] as const
+export type RunToolTab = (typeof RUN_TOOL_TABS)[number]
+/** DF215: the remembered tab's key (app settings, `inspectorTabs`). */
+export const RUN_TOOLS_KEY = 'run.tools'
 
 const TIME_SCALES: readonly TimeScale[] = [1, 10, 100, 'max']
 const scaleValue = (s: TimeScale) => String(s)
@@ -304,6 +317,131 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     connect: reasonId(gates.disconnect),
     check: `${whyBase}-check`,
     probe: `${whyBase}-probe`,
+  }
+
+  // DF215: the tool panels' tabs (docs/modes/run.md#tool-panels-in-tabs-df215)
+  const expected = useRunWorkholding()?.tool
+  const tabLabel: Record<RunToolTab, string> = {
+    probing: m.probing,
+    calibration: m.calibrationTab,
+    spindle: m.spindleTab,
+  }
+  const tabContent: Record<RunToolTab, () => React.ReactNode> = {
+    // DF88: the zero buttons moved to the Position table; Probe Z is what is left
+    probing: () => (
+      <div className={styles['section']} data-run-tab="probing">
+        <ProbeZButton
+          doc={doc}
+          input={ids.probe}
+          thickness={plate}
+          gate={gates.workZero}
+          reasonId={ids.zero}
+          units={units}
+          busy={busy('run.machine.probeZ')}
+          onProbe={(t) => void a.probeZ(t)}
+        />
+        {plate === undefined ? <p className={styles['hint']}>{m.noPlate}</p> : null}
+        {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
+        <div className={styles['buttons']}>
+          <Button
+            disabled={xyZeroGate !== null}
+            {...(gates.workZero === null ? {} : { 'aria-describedby': ids.zero })}
+            onClick={() => a.setXyZeroOpen(true)}
+          >
+            {runMessages.xyZero.button}
+          </Button>
+          {/* v0.5 RV6: Check alignment (alignment.md#check-alignment-rv6), after the X/Y zero */}
+          <Button
+            disabled={checkGate !== null}
+            {...(checkGate === null
+              ? {}
+              : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.zero })}
+            onClick={() => a.setCheckAlignOpen(true)}
+          >
+            {runMessages.checkAlign.button}
+          </Button>
+          {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
+          {!manual ? (
+            <Button disabled={xyZeroGate !== null} onClick={() => a.setSurfaceMapOpen(true)}>
+              {runMessages.surface.button}
+            </Button>
+          ) : null}
+          {zeroUndo === undefined ? null : (
+            <Button
+              variant="ghost"
+              icon={<Icon name="undo" />}
+              disabled={gates.workZero !== null}
+              title={runMessages.xyZero.undoHint(
+                formatLength(zeroUndo.before[0], units),
+                formatLength(zeroUndo.before[1], units),
+                runMessages.dro.units[units],
+              )}
+              onClick={() => void a.undoXyZero()}
+            >
+              {runMessages.xyZero.undo}
+            </Button>
+          )}
+        </div>
+        {xyZeroGate === null && checkGate !== null ? (
+          <p id={ids.check} className={styles['hint']}>
+            {checkGate}
+          </p>
+        ) : null}
+        {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
+        <ProbeInput doc={doc} id={ids.probe} />
+      </div>
+    ),
+    // DF215: the machine's measurements, moved from the Homing section (enabled while connected,
+    // outside a run); before connecting they point at the notice's "Connect … first"
+    calibration: () => (
+      <div className={styles['section']} data-run-tab="calibration">
+        <div className={styles['buttons']}>
+          {/* v0.5 RV7: the work area, marked after homing (run.md#work-area-rv7) */}
+          <Button
+            disabled={!connected || activeJob(status) !== undefined}
+            {...(connected || ids.home === '' ? {} : { 'aria-describedby': ids.home })}
+            onClick={() => a.setWorkAreaOpen(true)}
+          >
+            {runMessages.workArea.button}
+          </Button>
+          {/* v0.5 RV8: homing repeatability (run-machine.md#homing-repeatability-rv8) */}
+          <Button
+            disabled={!connected || activeJob(status) !== undefined}
+            {...(connected || ids.home === '' ? {} : { 'aria-describedby': ids.home })}
+            onClick={() => a.setRepeatOpen(true)}
+          >
+            {runMessages.repeat.button}
+          </Button>
+          {/* v0.5 RV9: calibration cuts on the plan's stock (run-calibration.md) */}
+          {!manual ? (
+            <Button
+              disabled={!connected || activeJob(status) !== undefined}
+              {...(connected || ids.home === '' ? {} : { 'aria-describedby': ids.home })}
+              onClick={() => a.setCalibrationOpen(true)}
+            >
+              {runMessages.calibration.button}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    ),
+    // v0.5 RV1: the spindle panel; DF215/DF216: the expected tool with its planned speed
+    spindle: () => (
+      <div className={styles['section']} data-run-tab="spindle">
+        <SpindleControl
+          status={status}
+          machine={spindleMachine}
+          onSpindle={a.spindle}
+          sharedReason={reasonId}
+          confirmStart={!advanced}
+          tool={
+            expected === undefined
+              ? undefined
+              : { name: expected.tool.name, n: expected.n, rpm: expected.rpm }
+          }
+        />
+      </div>
+    ),
   }
 
   return (
@@ -556,33 +694,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
           />
         ) : null}
-        {/* v0.5 RV7: the work area, marked after homing (run.md#work-area-rv7) */}
-        {connected ? (
-          <div className={styles['buttons']}>
-            <Button
-              disabled={activeJob(status) !== undefined}
-              onClick={() => a.setWorkAreaOpen(true)}
-            >
-              {runMessages.workArea.button}
-            </Button>
-            {/* v0.5 RV8: homing repeatability (run-machine.md#homing-repeatability-rv8) */}
-            <Button
-              disabled={activeJob(status) !== undefined}
-              onClick={() => a.setRepeatOpen(true)}
-            >
-              {runMessages.repeat.button}
-            </Button>
-            {/* v0.5 RV9: calibration cuts on the plan's stock (run-calibration.md) */}
-            {!manual ? (
-              <Button
-                disabled={activeJob(status) !== undefined}
-                onClick={() => a.setCalibrationOpen(true)}
-              >
-                {runMessages.calibration.button}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
         <ConfirmDialog
           open={homeOpen}
           onOpenChange={setHomeOpen}
@@ -629,78 +740,21 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         }
       >
         <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} reasonShown={false} />
-        {/* v0.5 RV1: under the pad, so nothing above it moves (DF34) */}
-        <SpindleControl
-          status={status}
-          machine={spindleMachine}
-          onSpindle={a.spindle}
-          sharedReason={reasonId}
-          confirmStart={!advanced}
-        />
       </Section>
 
-      {/* DF88: the zero buttons moved to the Position table; Probe Z is what is left */}
-      <Section title={m.probing}>
-        <ProbeZButton
-          doc={doc}
-          input={ids.probe}
-          thickness={plate}
-          gate={gates.workZero}
-          reasonId={ids.zero}
-          units={units}
-          busy={busy('run.machine.probeZ')}
-          onProbe={(t) => void a.probeZ(t)}
-        />
-        {plate === undefined ? <p className={styles['hint']}>{m.noPlate}</p> : null}
-        {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
-        <div className={styles['buttons']}>
-          <Button
-            disabled={xyZeroGate !== null}
-            {...(gates.workZero === null ? {} : { 'aria-describedby': ids.zero })}
-            onClick={() => a.setXyZeroOpen(true)}
-          >
-            {runMessages.xyZero.button}
-          </Button>
-          {/* v0.5 RV6: Check alignment (alignment.md#check-alignment-rv6), after the X/Y zero */}
-          <Button
-            disabled={checkGate !== null}
-            {...(checkGate === null
-              ? {}
-              : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.zero })}
-            onClick={() => a.setCheckAlignOpen(true)}
-          >
-            {runMessages.checkAlign.button}
-          </Button>
-          {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
-          {!manual ? (
-            <Button disabled={xyZeroGate !== null} onClick={() => a.setSurfaceMapOpen(true)}>
-              {runMessages.surface.button}
-            </Button>
-          ) : null}
-          {zeroUndo === undefined ? null : (
-            <Button
-              variant="ghost"
-              icon={<Icon name="undo" />}
-              disabled={gates.workZero !== null}
-              title={runMessages.xyZero.undoHint(
-                formatLength(zeroUndo.before[0], units),
-                formatLength(zeroUndo.before[1], units),
-                runMessages.dro.units[units],
-              )}
-              onClick={() => void a.undoXyZero()}
-            >
-              {runMessages.xyZero.undo}
-            </Button>
-          )}
-        </div>
-        {xyZeroGate === null && checkGate !== null ? (
-          <p id={ids.check} className={styles['hint']}>
-            {checkGate}
-          </p>
-        ) : null}
-        {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
-        <ProbeInput doc={doc} id={ids.probe} />
-      </Section>
+      {/* DF215: the tool panels in tabs under the always-visible jog section; the selected tab is
+          remembered (UI state, `run.tools`); a tab is one entry in RUN_TOOL_TABS */}
+      <Tabs
+        className={styles['toolTabs']}
+        label={m.toolTabs}
+        rememberKey={RUN_TOOLS_KEY}
+        items={RUN_TOOL_TABS.map((t) => ({
+          value: t,
+          label: tabLabel[t],
+          content: tabContent[t](),
+          ...(t === 'spindle' && status.spindle > 0 ? { active: m.spindleOn } : {}),
+        }))}
+      />
 
       {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
       {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users) */}
