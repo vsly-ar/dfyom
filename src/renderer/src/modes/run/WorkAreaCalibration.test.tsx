@@ -3,7 +3,7 @@
 // pre-flight confirm, the progress from the run status, the result (travel, far switch, lost steps),
 // Save to the library machine, the `$130` line to copy, the restored-settings notice; axe.
 // Spec: docs/modes/run.md#work-area-calibration-df221
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { Machine } from '../../../../core/library/machine'
 import { planSetup } from '../../../../core/plan/plan.fixture'
@@ -95,6 +95,8 @@ describe('Work area calibration (DF221)', () => {
         positionUnverified: true,
       },
     }))
+    // DF215: the button is in the Calibration tab (Radix tabs select on mouse down)
+    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Work area…' }))
     const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
     // not homed: waits
@@ -143,6 +145,8 @@ describe('Work area calibration (DF221)', () => {
         frames: [{ where: 'runWorkAreaSeek', data: { restored: true } }],
       },
     }))
+    // DF215: the button is in the Calibration tab (Radix tabs select on mouse down)
+    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Work area…' }))
     t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
     const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
