@@ -166,6 +166,47 @@ describe('jogGuard: starting inside an item', () => {
   })
 })
 
+describe('jogGuard: starting inside the margin of a bolt (DF213)', () => {
+  // the screw Ø8 at (50, 50), top Z3; a Ø6 tool, margin 2; the tip below the head's top
+  const input = { envelope: tool, prisms: [SCREW], margin: M }
+  const go = (from: Vec3, to: Vec3) => jogGuard({ ...input, from, to })
+  /** The tool's axis `d` mm from the head, straight in front of it (−Y), `dx` off its centre. */
+  const front = (d: number, dx = 0): Vec3 => [50 + dx, 50 - 4 - d, -2]
+
+  it('within the margin (1 mm): along it both ways and away are free; closer and down refused', () => {
+    const p = front(3 + 1)
+    for (const to of [
+      [40, p[1], p[2]],
+      [60, p[1], p[2]],
+      [p[0], 30, p[2]],
+      [p[0], p[1], 20],
+    ] satisfies Vec3[])
+      expect(go(p, to)).toEqual({ allowed: to })
+    expect(go(p, [p[0], 45, p[2]]).allowed).toEqual(p)
+    expect(go(p, [p[0], p[1], -10]).allowed).toEqual(p)
+  })
+
+  it('touching it ("0 mm", the tool over the head’s edge): along it and away free, closer refused', () => {
+    const p = front(2)
+    expect(go(p, [30, p[1], p[2]])).toEqual({ allowed: [30, p[1], p[2]] })
+    expect(go(p, [70, p[1], p[2]])).toEqual({ allowed: [70, p[1], p[2]] })
+    expect(go(p, [p[0], 20, p[2]])).toEqual({ allowed: [p[0], 20, p[2]] })
+    const closer = go(p, [p[0], 50, p[2]])
+    expect(closer.allowed).toEqual(p)
+    expect(closer.contact).toMatchObject({ itemId: 'wh2', part: 'tool', gap: 0 })
+  })
+
+  it('a hair off the tangent: the sideways jog toward the centre line still goes (it dips by µm)', () => {
+    // 0.05 mm off: X− first comes 0.0002 mm closer, then opens; the slope at the start refused it
+    const p = front(3 + 1, 0.05)
+    expect(go(p, [40, p[1], p[2]])).toEqual({ allowed: [40, p[1], p[2]] })
+    // well off (3 mm, 15° round the head): X− comes 0.5 mm closer, refused
+    const q = front(3 + 1, 3)
+    expect(go(q, [40, q[1], q[2]]).allowed).toEqual(q)
+    expect(go(q, [60, q[1], q[2]])).toEqual({ allowed: [60, q[1], q[2]] })
+  })
+})
+
 describe('jogGuard: the stock top (Q188)', () => {
   const stock = { length: 100, width: 50 }
   it('stops the nut at Z0 over the stock; the tip may go in; no holder, no stop', () => {

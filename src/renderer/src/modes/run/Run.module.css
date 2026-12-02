@@ -372,6 +372,19 @@
   color: var(--text);
 }
 
+/* DF213: the clearance chip and the guard-off line with their button ("Turn the guard off",
+   "Turn it back on") on one row, wrapping under it when narrow */
+.guardRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.guardRow > .hint {
+  flex: 1 1 10rem;
+}
+
 /* DF133 RW5: the live clearance chip under the Position table; amber close, red at the margin */
 .clearance {
   display: inline-flex;

@@ -290,6 +290,41 @@ describe('JogPad: the workholding guard’s notice (DF133 RW3)', () => {
   })
 })
 
+describe('JogPad: turning the guard off from the notice (DF213)', () => {
+  it('after a refusal: Jog past once and Turn the guard off; off: Turn it back on; axe', async () => {
+    const s = controls({
+      guard: {
+        notice: 'Not moved: the tool would come within the margin of Screw 1.',
+        pastOnce: () => s.log.push('past once'),
+        turnOff: () => s.log.push('off'),
+      },
+    })
+    const r = renderUi(<JogPad controls={s} disabledReason={null} reasonId="why" />)
+    const off = screen.getByRole('button', { name: 'Turn the guard off' })
+    expect(off).toHaveAccessibleDescription(
+      'Jogs and Go to are not checked against the workholding until you turn it back on, reconnect or change the setup.',
+    )
+    await r.user.click(off)
+    expect(s.log).toEqual(['off'])
+    expect(screen.queryByRole('button', { name: 'Turn it back on' })).toBeNull()
+    await expectNoAxeViolations()
+    r.unmount()
+    const o = controls({
+      guard: {
+        notice: 'Workholding guard off.',
+        pastOnce: undefined,
+        turnOn: () => o.log.push('on'),
+      },
+    })
+    const p = renderUi(<JogPad controls={o} disabledReason={null} reasonId="why" />)
+    expect(screen.queryByRole('button', { name: 'Jog past once' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Turn the guard off' })).toBeNull()
+    await p.user.click(screen.getByRole('button', { name: 'Turn it back on' }))
+    expect(o.log).toEqual(['on'])
+    await expectNoAxeViolations()
+  })
+})
+
 describe('jog hotkeys', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())

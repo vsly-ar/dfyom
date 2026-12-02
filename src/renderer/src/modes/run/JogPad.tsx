@@ -69,9 +69,16 @@ export interface JogControls {
   readonly keys?: JogKeyStyle
   /**
    * DF133 RW3: the workholding guard while it is on (the notice line is reserved then): its
-   * notice and "Jog past once" (offered after a stop). Absent: no guard, no line.
+   * notice and "Jog past once" (offered after a stop). DF213: "Turn the guard off" beside it, and
+   * while the user has it off, "Workholding guard off." with "Turn it back on". Absent: no guard,
+   * no line.
    */
-  guard?: { readonly notice: string | undefined; readonly pastOnce: (() => void) | undefined }
+  guard?: {
+    readonly notice: string | undefined
+    readonly pastOnce: (() => void) | undefined
+    readonly turnOff?: (() => void) | undefined
+    readonly turnOn?: (() => void) | undefined
+  }
 }
 
 /** The jog limits and key of the chosen plan's machine, or the manual-control machine. */
@@ -118,6 +125,8 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
   const stepMm = jogStepMm(step, units)
   const notice = useRun((s) => s.guardNotice)
   const on = useRun((s) => guardActive(s.status, s.guardSetup, s.guardOff))
+  // DF213: off by the user's switch, and on otherwise (not off for a state reason)
+  const userOff = useRun((s) => s.guardOff && guardActive(s.status, s.guardSetup, false))
   const stopped = notice?.kind === 'stopped' || notice?.kind === 'blocked'
   return {
     units,
@@ -149,9 +158,18 @@ export function useJogControls(doc: ProjectDoc | undefined): JogControls {
           guard: {
             notice: notice === undefined ? undefined : guardNoticeText(notice, units),
             pastOnce: stopped ? a.jogPastOnce : undefined,
+            turnOff: stopped ? () => a.setGuardOff(true) : undefined,
           },
         }
-      : {}),
+      : userOff
+        ? {
+            guard: {
+              notice: runMessages.guard.off,
+              pastOnce: undefined,
+              turnOn: () => a.setGuardOff(false),
+            },
+          }
+        : {}),
   }
 }
 
@@ -350,7 +368,12 @@ export function JogPad({
         </p>
       </div>
       {controls.guard === undefined ? null : (
-        <GuardNoticeLine notice={controls.guard.notice} onPastOnce={controls.guard.pastOnce} />
+        <GuardNoticeLine
+          notice={controls.guard.notice}
+          onPastOnce={controls.guard.pastOnce}
+          onTurnOff={controls.guard.turnOff}
+          onTurnOn={controls.guard.turnOn}
+        />
       )}
       {disabledReason !== null && reasonShown ? (
         <p id={reasonId} className={styles['why']}>
@@ -374,17 +397,23 @@ export function dropPointerFocus(e: React.MouseEvent): void {
 /**
  * DF133 RW3: the guard's notice line under the pad (reserved height while the guard is on, DF34:
  * nothing moves): "Stopped 2 mm from Toe clamp 2 (collet nut)." and "Jog past once" (Q186: a
- * deliberate click, no hotkey).
+ * deliberate click, no hotkey). DF213: "Turn the guard off" beside it (the Jog menu's switch);
+ * with the guard off by the user, "Workholding guard off." and "Turn it back on".
  */
 export function GuardNoticeLine({
   notice,
   onPastOnce,
+  onTurnOff,
+  onTurnOn,
 }: {
   notice: string | undefined
   onPastOnce: (() => void) | undefined
+  onTurnOff?: (() => void) | undefined
+  onTurnOn?: (() => void) | undefined
 }): React.JSX.Element {
   const g = runMessages.guard
   const hintId = useId()
+  const offHintId = useId()
   return (
     <div className={styles['guardNotice']} data-guard-notice="">
       <p role="status" className={styles['guardNoticeText']}>
@@ -399,6 +428,21 @@ export function GuardNoticeLine({
             {g.pastOnceHint}
           </span>
         </>
+      )}
+      {onTurnOff === undefined ? null : (
+        <>
+          <Button size="sm" onClick={onTurnOff} aria-describedby={offHintId}>
+            {g.turnOff}
+          </Button>
+          <span id={offHintId} hidden>
+            {g.turnOffHint}
+          </span>
+        </>
+      )}
+      {onTurnOn === undefined ? null : (
+        <Button size="sm" onClick={onTurnOn}>
+          {g.turnOn}
+        </Button>
       )}
     </div>
   )

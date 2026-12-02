@@ -1244,6 +1244,14 @@ export const runMessages = {
     pastOnce: 'Jog past once',
     pastOnceHint: 'The next jog or Go to within 30 s is not checked against the workholding.',
     pastOnceArmed: 'Next jog unguarded.',
+    /**
+     * DF213: beside the amber/red clearance chip and "Jog past once": the Jog menu's switch as a
+     * button (a deliberate click, no hotkey); the warning line and the jog pads' notice offer it back.
+     */
+    turnOff: 'Turn the guard off',
+    turnOffHint:
+      'Jogs and Go to are not checked against the workholding until you turn it back on, reconnect or change the setup.',
+    turnOn: 'Turn it back on',
     /** RW4 (Q187): a Go to's or a touch-off move's finding, under its steps. */
     moveHit: (
       n: number,

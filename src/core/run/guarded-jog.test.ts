@@ -181,6 +181,29 @@ describe('guardedJog: the jog command', () => {
     ).toMatchObject({ kind: 'send', args: { by: [-1, 0, 0] } })
     expect(MIN_JOG_MM).toBeGreaterThan(0)
   })
+
+  it('DF213: inside the margin of a bolt, steps and holds along it and away are today’s jogs', () => {
+    // a Ø8 bolt head at (50, 50), top Z3; the tool's axis 1 mm inside the margin in front of it,
+    // 0.3 mm off its centre line, the tip below the head's top; machine = setup + WCO
+    const bolt: Prism = {
+      itemId: 'wh9',
+      footprint: { kind: 'circle', center: [50, 50], radius: 4 },
+      zMin: -Infinity,
+      zMax: 3,
+    }
+    const setup: GuardSetup = { ...SETUP, prisms: [bolt] }
+    const wco: Vec3 = [-200, -150, -60]
+    const from: Vec3 = [50.3 - 200, 50 - 4 - 3 - 1 - 150, -2 - 60]
+    const jog = (request: JogRequest) =>
+      guardedJog({ request, from, wco, offset: ZERO, travel: [800, 600, 100], setup })
+    for (const r of [step(0, -10), step(0, 10), step(1, -5), step(2, 5)])
+      expect(jog(r)).toMatchObject({ kind: 'send', args: plainJogArgs(r) })
+    for (const r of [hold(0, -1), hold(0, 1), hold(1, -1)])
+      expect(jog(r)).toMatchObject({ kind: 'send', args: plainJogArgs(r) })
+    // toward it and down: deeper, nothing sent
+    expect(jog(step(1, 1))).toMatchObject({ kind: 'blocked', contact: { itemId: 'wh9' } })
+    expect(jog(step(2, -1))).toMatchObject({ kind: 'blocked', contact: { itemId: 'wh9' } })
+  })
 })
 
 describe('guardedMoves: the steps of a Go to (DF133 RW4)', () => {

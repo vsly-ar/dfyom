@@ -157,17 +157,17 @@ function hits(
 
 /**
  * May a move that starts inside obstacle `o` go from→to? Only when it never goes deeper: the tip
- * does not go down and its axis never comes closer to the footprint (the distance from a point
- * moving on a line to a convex footprint is convex in the move, so its slope at the start says).
+ * does not go down and its axis never comes closer to the footprint than at the start, less the
+ * guard's resolution (`GAP_TOLERANCE`): the nearest the whole move comes. DF213: a sideways jog
+ * along a bolt that starts a hair off its tangent dips by micrometres before it opens up; the
+ * slope at the start called that deeper and refused it.
  */
 function leaves(from: Vec3, to: Vec3, o: Obstacle): boolean {
   if (to[2] < from[2] - 1e-9) return false
-  const len = Math.hypot(to[0] - from[0], to[1] - from[1])
-  if (len < 1e-9) return true
+  if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1e-9) return true
   const d0 = segmentDistance(o.footprint, xy(from), xy(from)).distance
-  const step = lerp(from, to, Math.min(1, 1e-3 / len))
-  const d1 = segmentDistance(o.footprint, xy(step), xy(step)).distance
-  return d1 >= d0 - 1e-9
+  const nearest = segmentDistance(o.footprint, xy(from), xy(to)).distance
+  return nearest >= d0 - GAP_TOLERANCE
 }
 
 /**
