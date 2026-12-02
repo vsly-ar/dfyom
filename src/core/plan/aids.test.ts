@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
-import { deg, len, libraryInput, num } from '../library/library.fixture'
+import { deg, feed, len, libraryInput, num, rpm } from '../library/library.fixture'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { toGeneratorInputs } from '../toolpath/inputs'
@@ -190,6 +190,56 @@ describe('alignment aids (S13–S19)', { timeout: 60_000 }, () => {
     expect(opOf(s.plan(planId), id).aid).toMatchObject({ name: 'Dowel A', center: [3, 3] })
     await aidSet(s, { planId, planOperationId: id })
     expect(opOf(s.plan(planId), id)).toBeUndefined()
+  })
+
+  it("hand-added aids take the calculator's feeds as tiling's do (DF222)", async () => {
+    // the V-bit's preset: a chamfering one, its chip past the data maximum on a 1 mm spot
+    const s = await planSetup()
+    await s.run('library.tool.add', {
+      values: libraryInput({
+        ...vbit(),
+        presets: [
+          {
+            name: 'Alu chamfer',
+            materialClass: 'aluminum' as const,
+            spindleSpeed: rpm('18000'),
+            feedRate: feed('3000'),
+            plungeRate: feed('300'),
+          },
+        ],
+      }),
+    })
+    await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const [first, second] = s.plan(planId).setups
+    const one = await aidSet(s, {
+      planId,
+      setupId: first!.id,
+      aid: { kind: 'witnessMark', at: ['2', '2'] },
+    })
+    const placed = await aidSet(s, {
+      planId,
+      setupId: first!.id,
+      place: 'marks',
+      forSetupId: second!.id,
+    })
+    const ids = [...one.planOperationIds, ...placed.planOperationIds]
+    const p = s.plan(planId)
+    expect(ids.map((id) => opOf(p, id).auto)).toEqual([true, true, true])
+    // the tool by the same resolution as a tile mark's: the pointed V-bit, no preset named
+    expect(ids.every((id) => opOf(p, id).tool !== undefined)).toBe(true)
+    expect(ids.every((id) => opOf(p, id).presetName === undefined)).toBe(true)
+    const chip = (id: string) =>
+      warnings(s, planId).some((w) => w.planOperationId === id && w.code === 'feeds.chipLoadHigh')
+    expect(ids.some(chip)).toBe(false)
+    // on the preset (auto off) the same mark warns: the preset is the thick one
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: ids[0]!,
+      presetName: 'Alu chamfer',
+    })
+    expect(chip(ids[0]!)).toBe(true)
   })
 
   it('a mark without a pointed V-bit is an error finding', async () => {

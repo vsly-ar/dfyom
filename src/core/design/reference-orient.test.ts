@@ -232,10 +232,31 @@ describe('design.reference.import of STEP bodies as parts', () => {
     const refs = r.referenceIds!.map((id) => doc.references[id] as ReferenceDTO)
     expect(refs.map((x) => x.partId)).toEqual(r.partIds)
     expect(r.warnings).toEqual([])
-    // the material and the target part are unchanged
-    expect(Object.keys(doc.parts)).toHaveLength(3)
+    // DF223: the empty open part is Body 1's part, no empty host left; the material kept
+    expect(r.partIds![0]).toBe(s.partId)
+    expect(Object.keys(doc.parts)).toHaveLength(2)
+    expect(
+      Object.values(doc.parts).every((p) =>
+        Object.values(doc.references).some((x) => x.partId === p.id),
+      ),
+    ).toBe(true)
+    const host = s.d.doc.parts[s.partId]!
+    // one undo step: the open part back with its name and stock, the new one gone
     await s.undo()
-    expect(Object.keys(s.d.doc.parts)).toHaveLength(1)
+    expect(Object.keys(s.d.doc.parts)).toEqual([s.partId])
+    expect(s.d.doc.parts[s.partId]!.name).not.toBe('Body 1')
+    expect(s.d.doc.parts[s.partId]!.stock).not.toBe(host.stock)
+    expect(s.d.doc.snapshots[s.d.doc.parts[s.partId]!.stock]).toBeDefined()
+    expect(Object.keys(s.d.doc.references)).toEqual([])
+  })
+
+  it('a part with something of its own stays: the bodies go into new parts (DF223)', async () => {
+    const s = await stepSetup()
+    await importStep(s, 'bevel')
+    const r = await importStep(s, 'two-bodies', { asParts: true })
+    expect(r.partIds).toHaveLength(2)
+    expect(r.partIds).not.toContain(s.partId)
+    expect(Object.keys(s.d.doc.parts)).toHaveLength(3)
   })
 
   it('lays the bevelled plate flat: 6 mm thick, 100 along X; thickness for the real board', async () => {

@@ -178,7 +178,8 @@ export function useModelImport(part: DesignPart): {
         referenceId: b.referenceId!,
         partId,
         name: single ? stem(path) : b.name,
-        partName: partId === part.dto.id ? part.dto.name : single ? stem(path) : b.name,
+        // a body's own part, also when it is the open part renamed (empty before, DF223)
+        partName: v.partIds?.[i] === undefined ? part.dto.name : single ? stem(path) : b.name,
       }
     })
     setState({ kind: 'done', path, refs })

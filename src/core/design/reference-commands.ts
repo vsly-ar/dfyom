@@ -932,6 +932,9 @@ function importStep(
     thickness = t.unwrap()
     if (!(thickness > 0)) return invalid('thickness', 'positive', 'must be positive', where)
   }
+  // DF223: the empty open part becomes the first body's part (as a DXF's parts, DF190), checked
+  // before any is made, so no empty host is left behind
+  const reuse = args.asParts === true && isEmptyPart(draft as ProjectDoc, args.partId)
   for (const b of prepared.bodies) {
     const o = orient(args.orientation ?? 'file', args.turnZ, b)
     let into = { partId: args.partId, l }
@@ -949,6 +952,7 @@ function importStep(
         t,
         ctx,
         where,
+        reuse && partIds.length === 0 ? args.partId : undefined,
       )
       if (made.isErr()) return made
       into = made.unwrap()

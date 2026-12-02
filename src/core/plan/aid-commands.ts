@@ -488,6 +488,9 @@ export const planAidSet = defineCommand({
           aid,
           overrides: {},
           strategy: {},
+          // DF222: as tiling's aids (DF192), the calculator's feeds at the aid's own cut, not
+          // the tool's preset (a V-bit's is set for chamfers); the preset without calculator data
+          auto: true,
         }
         setup.operations.splice(start + k, 0, op)
         touched.push(op.id)
