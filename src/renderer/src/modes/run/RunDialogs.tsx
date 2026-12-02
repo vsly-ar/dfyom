@@ -610,6 +610,9 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             ) : null}
           </>
         ) : null}
+        {status.connection.target === 'serial' ? (
+          <p className={styles['hint']}>{runMessages.savedHere}</p>
+        ) : null}
       </Dialog>
     )
   }

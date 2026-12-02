@@ -125,4 +125,72 @@ describe('launchRecord (DF129 RC6)', () => {
     for (const state of ['done', 'stopped', 'failed'] as const)
       expect(launchRecord({ journal: { ...journal(), state }, program: original })).toBeUndefined()
   })
+
+  const plan = {
+    planId: 'p1',
+    planName: 'Lid',
+    setupId: 's1',
+    setupName: 'Top',
+    setup: 1,
+    setups: 2,
+    planHash: 'h1',
+    operations: [
+      { planOperationId: 'op1', fromLine: 1 },
+      { planOperationId: 'op2', fromLine: 26 },
+    ],
+  }
+  const planJournal = (over: Partial<RunJournal> = {}): RunJournal => {
+    const { resumed: _r, file: _f, ...job } = journal().job
+    return {
+      ...journal(),
+      job: { ...job, kind: 'plan', plan, programHash: 'original', lines: original.length },
+      machine: {
+        target: 'serial',
+        port: { path: '/dev/cu.usbmodem1101', baud: 115200 },
+        machineKey: 'k',
+      },
+      ...over,
+    }
+  }
+
+  it('DF209: a plan run that finished is the completed run, its operations finished', () => {
+    const r = launchRecord({ journal: planJournal({ state: 'done' }) })!
+    expect(r.program).toBeUndefined()
+    expect(r.lastRun).toEqual({
+      jobId: 'job-r',
+      planId: 'p1',
+      setupId: 's1',
+      outcome: 'done',
+      planHash: 'h1',
+      operations: ['op1', 'op2'],
+      finished: ['op1', 'op2'],
+      real: true,
+      completed: {
+        at: '2026-11-27T10:05:00.000Z',
+        plan: { planName: 'Lid', setupName: 'Top', setup: 1, setups: 2 },
+      },
+    })
+  })
+
+  it('DF203/DF209: closed while it waited at a tool change: the wait, the next tool suggested', () => {
+    // the first pass (lines 1–24) done, waiting before the second (its first feed move: line 28)
+    const r = launchRecord({
+      journal: planJournal({
+        reason: 'appClosed',
+        progress: { ...journal().progress, sent: 24, acknowledged: 24, executing: 22 },
+        waiting: {
+          kind: 'toolChange',
+          line: 24,
+          at: '2026-11-27T10:04:00.000Z',
+          tool: { n: 2, name: '3 mm flat' },
+        },
+      }),
+      program: original,
+    })!
+    const i = r.lastRun.interruption!
+    expect(i.reason).toBe('appClosed')
+    expect(i.waiting).toEqual({ kind: 'toolChange', tool: { n: 2, name: '3 mm flat' } })
+    expect(i.suggestion?.line).toBeGreaterThan(24)
+    expect(i.suggestion?.line).toBeLessThanOrEqual(28)
+  })
 })

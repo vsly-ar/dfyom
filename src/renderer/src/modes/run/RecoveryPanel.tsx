@@ -65,7 +65,19 @@ export function reasonText(i: Interruption): string {
       return m.happened.machinePowerLost(time)
     case 'appCrashed':
       return m.happened.appCrashed(time)
+    case 'appClosed':
+      return i.waiting === undefined
+        ? m.happened.appClosed(time)
+        : m.happened.appClosedWaiting(time, waitingText(i.waiting))
   }
+}
+
+/** DF203: what the run waited at: "at the tool change to tool 2: 3 mm flat". */
+export function waitingText(w: NonNullable<Interruption['waiting']>): string {
+  const at = m.waitingAt
+  if (w.kind === 'toolChange')
+    return w.tool === undefined ? at.toolChangeBare : at.toolChange(w.tool.n, w.tool.name)
+  return w.message === undefined ? at.programPauseBare : at.programPause(w.message)
 }
 
 const xyz = (v: readonly number[], units: UnitSystem): string =>
@@ -110,10 +122,13 @@ export function RecoveryFacts({
   const opIndex =
     i.operation?.planOperationId === undefined ? -1 : ops.indexOf(i.operation.planOperationId)
   // a file's section is a tool run: the Tool row says it (no operation without a plan)
+  // DF203: waiting at a change, the last operation was finished: the Lines row says the wait
+  const w = i.waiting
   const opLabel =
-    i.operation?.planOperationId === undefined && i.tool !== undefined
+    w !== undefined || (i.operation?.planOperationId === undefined && i.tool !== undefined)
       ? undefined
       : i.operation?.label
+  const nextTool = w?.kind === 'toolChange' ? w.tool : undefined
   const percent = i.lines > 0 ? Math.round((i.executing / i.lines) * 100) : 0
   return (
     <dl className={`${styles['facts']} ${styles['recoveryFacts']}`} aria-label={m.factsLabel}>
@@ -126,7 +141,11 @@ export function RecoveryFacts({
       {i.tool === undefined ? null : (
         <>
           <dt>{m.tool}</dt>
-          <dd>{m.toolName(i.tool.n, i.tool.name)}</dd>
+          <dd>
+            {nextTool === undefined || nextTool.n === i.tool.n
+              ? m.toolName(i.tool.n, i.tool.name)
+              : m.nextTool(nextTool.n, nextTool.name, i.tool.n)}
+          </dd>
         </>
       )}
       {r === undefined ? null : (
@@ -153,7 +172,9 @@ export function RecoveryFacts({
       )}
       <dt>{m.lines}</dt>
       <dd>
-        {i.executing === 0 ? (
+        {w !== undefined ? (
+          m.waiting(waitingText(w), Math.max(i.acknowledged, i.executing))
+        ) : i.executing === 0 ? (
           m.notYet
         ) : (
           <>
@@ -195,7 +216,8 @@ export function RecoveryPanel({ doc }: { doc: ProjectDoc | undefined }): React.J
   const mayMove =
     launch === undefined
       ? i.reason === 'connectionLost' || i.reason === 'hostExit'
-      : launch.machine.target === 'serial'
+      : // DF209: a quit stopped the machine under control (hold, reset) before the app closed
+        launch.machine.target === 'serial' && i.reason !== 'appClosed'
   const connect =
     launch === undefined ? undefined : <LaunchConnect doc={doc} last={last} launch={launch} />
   const done: Record<StepKey, boolean> = {
@@ -776,15 +798,18 @@ function ChooseStep({
     if (s !== undefined)
       options.push({
         key: 'near',
-        title: c.near,
+        // DF203: waiting at a change, the suggestion is that change (nothing is cut again)
+        title: i.waiting === undefined ? c.near : c.nearWaiting,
         text:
-          i.executing <= s.line
-            ? c.nearStart(s.line)
-            : c.nearText(
-                s.line,
-                s.kind === 'operation' ? s.label : undefined,
-                Math.max(s.line, i.executing),
-              ),
+          i.waiting !== undefined
+            ? c.nearWaitingText(s.line, i.waiting.tool?.n)
+            : i.executing <= s.line
+              ? c.nearStart(s.line)
+              : c.nearText(
+                  s.line,
+                  s.kind === 'operation' ? s.label : undefined,
+                  Math.max(s.line, i.executing),
+                ),
         onClick: () => a.openRecoveryStart({ kind: 'point', line: s.line }, hash),
         recommended: true,
       })

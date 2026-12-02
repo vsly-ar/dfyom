@@ -198,6 +198,9 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           {startGate}
         </p>
       )}
+      {status.connection.target === 'serial' ? (
+        <p className={styles['hint']}>{runMessages.savedHere}</p>
+      ) : null}
     </Dialog>
   )
 }

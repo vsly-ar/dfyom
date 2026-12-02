@@ -86,6 +86,22 @@ export const LastRunSchema = z.object({
    * or the record is dismissed (docs/modes/run-recovery.md#agent-api).
    */
   interruption: InterruptionSchema.exactOptional(),
+  /**
+   * DF209: read from the run journal at launch: the plan run the last session finished (`done`),
+   * when (ISO) and its plan and setup by name; Run says so and offers the next setup's change
+   * (docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209).
+   */
+  completed: z
+    .object({
+      at: z.string(),
+      plan: z.object({
+        planName: z.string(),
+        setupName: z.string(),
+        setup: z.number().int(),
+        setups: z.number().int(),
+      }),
+    })
+    .exactOptional(),
 })
 export type LastRun = z.output<typeof LastRunSchema>
 

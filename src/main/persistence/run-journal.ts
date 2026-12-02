@@ -141,7 +141,8 @@ async function readText(fs: PersistFs, file: string): Promise<string | undefined
  * DF129 RC6: the interrupted run the last session left, as the recovery panel's record, or
  * undefined (no journal, or a run that ended without an interruption). The kept program counts
  * only when it hashes as the journal says; a plan run's project file and a file run's file are
- * looked up (the file hashed as read for a run, Q170).
+ * looked up (the file hashed as read for a run, Q170). DF209: a plan run's `done` journal is the
+ * completed run (docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209).
  * Doc: docs/modes/run-recovery.md#implementation-rc6
  */
 export async function readLaunchRecord(
@@ -150,7 +151,10 @@ export async function readLaunchRecord(
   fs: PersistFs = nodeFs,
 ): Promise<LaunchRecord | undefined> {
   const journal = await loadRunJournal(appData, log, fs)
-  if (journal === undefined || journal.state !== 'interrupted') return undefined
+  if (journal === undefined) return undefined
+  // DF209: a plan run that finished reopens as the completed run (no program copy needed)
+  if (journal.state === 'done') return launchRecord({ journal })
+  if (journal.state !== 'interrupted') return undefined
   const expected = originalProgramHash(journal)
   const kept = await readText(fs, join(appData, RUN_PROGRAM_FILE))
   const program =

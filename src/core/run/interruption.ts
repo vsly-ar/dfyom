@@ -20,6 +20,8 @@ export const INTERRUPTION_REASONS = [
   'hostExit',
   'machinePowerLost',
   'appCrashed',
+  // DF209: DFYOM was quit during the run (the host stopped it under control); reopened at launch
+  'appClosed',
 ] as const
 export type InterruptionReason = (typeof INTERRUPTION_REASONS)[number]
 
@@ -29,6 +31,19 @@ export type InterruptionReason = (typeof INTERRUPTION_REASONS)[number]
  * `planner` – the acknowledged lines minus a full planner (no estimate yet).
  */
 export const EXECUTING_SOURCES = ['reported', 'estimate', 'planner'] as const
+
+/**
+ * DF203: what the run was waiting at when it ended: a tool change (the tool it waited for) or a
+ * program pause (its message). Nothing was cutting then.
+ * Doc: docs/modes/run-recovery.md#waiting-at-a-change-hardening-df203
+ */
+export const WAIT_KINDS = ['toolChange', 'programPause'] as const
+export const WaitingSchema = z.object({
+  kind: z.enum(WAIT_KINDS),
+  tool: z.object({ n: z.number().int(), name: z.string().max(500) }).exactOptional(),
+  message: z.string().max(500).exactOptional(),
+})
+export type Waiting = z.output<typeof WaitingSchema>
 
 const PointSchema = z.object({
   line: z.number().int(),
@@ -112,6 +127,8 @@ export const InterruptionSchema = z.object({
   operation: z
     .object({ planOperationId: z.string().exactOptional(), label: z.string().exactOptional() })
     .exactOptional(),
+  /** DF203: the run was waiting at a tool change or a program pause (nothing was cutting). */
+  waiting: WaitingSchema.exactOptional(),
   /** The programmed spindle at the executing line (rpm; `off` when stopped). */
   spindle: z.object({ dir: z.enum(['off', 'cw', 'ccw']), rpm: z.number() }),
   /** SHA-256 of the original program: pass it with `fromLine` to `run.job.start`. */
@@ -177,7 +194,10 @@ export function interruptionOf(
     readonly program: readonly string[]
     readonly operationStarts?: readonly number[] | undefined
     readonly origin?: RunOrigin | undefined
-    /** The run was waiting at a tool change or pause when it ended. */
+    /**
+     * The run was waiting at a tool change or pause when it ended (the client's own view; the
+     * record's `waiting` says it too since DF203, also after a launch).
+     */
     readonly waiting?: boolean | undefined
   },
 ): Interruption {
@@ -204,10 +224,13 @@ export function interruptionOf(
   }
   const executing = map(p.executing)
   const acknowledged = map(p.acknowledged)
+  const wait = record.waiting
+  const waitingAt =
+    wait !== undefined ? map(wait.line) : input.waiting === true ? acknowledged : undefined
   const s = suggestResume(points, {
     executing,
     acknowledged,
-    ...(input.waiting === true ? { waitingAt: acknowledged } : {}),
+    ...(waitingAt === undefined ? {} : { waitingAt }),
     plannerBlocks: record.machine.plannerBlocks,
   })
   const suggestion = reason === 'machinePowerLost' ? s?.safest : s?.suggestion
@@ -248,6 +271,15 @@ export function interruptionOf(
           operation: {
             ...(op === undefined ? {} : { planOperationId: op }),
             ...(section === undefined ? {} : { label: section }),
+          },
+        }),
+    ...(wait === undefined
+      ? {}
+      : {
+          waiting: {
+            kind: wait.kind,
+            ...(wait.tool === undefined ? {} : { tool: { ...wait.tool } }),
+            ...(wait.message === undefined ? {} : { message: wait.message }),
           },
         }),
     spindle: { dir: record.position.modal.spindle, rpm: record.position.modal.spindleSpeed },

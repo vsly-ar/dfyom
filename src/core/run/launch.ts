@@ -46,10 +46,13 @@ export function originalProgramHash(j: RunJournal): string | undefined {
 
 /**
  * The record of the journal's run as the recovery panel needs it, or undefined when it needs
- * none (a run that ended `done`, `stopped` or `failed`: nothing to recover).
+ * none (a run that ended `stopped` or `failed`: the operator ended it). DF209: a plan run that
+ * ended `done` is the completed run (`lastRun.completed`), so Run says so and offers the next
+ * setup; a file's or a bare program's `done` run is nothing to come back to.
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
   const j = input.journal
+  if (j.state === 'done') return completedRecord(j)
   if (j.state !== 'interrupted' || j.reason === undefined) return undefined
   const lines = input.program
   const r = j.job.resumed
@@ -134,4 +137,36 @@ export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
     fromLine: back(o.fromLine),
   }))
   return { lastRun, program: { jobId: j.job.jobId, lines, sections, operations } }
+}
+
+/**
+ * DF209: a plan run's `done` journal as the last run: finished, every operation it streamed
+ * finished (Run marks them cut on a real machine), with `completed` naming the plan and setup.
+ * Doc: docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209
+ */
+function completedRecord(j: RunJournal): LaunchRecord | undefined {
+  const plan = j.job.plan
+  if (plan === undefined) return undefined
+  const operations = plan.operations.map((o) => o.planOperationId)
+  return {
+    lastRun: {
+      jobId: j.job.jobId,
+      planId: plan.planId,
+      setupId: plan.setupId,
+      outcome: 'done',
+      ...(plan.planHash === undefined ? {} : { planHash: plan.planHash }),
+      operations,
+      ...(operations.length === 0 ? {} : { finished: operations }),
+      ...(j.machine.target === 'serial' ? { real: true as const } : {}),
+      completed: {
+        at: j.updatedAt,
+        plan: {
+          planName: plan.planName,
+          setupName: plan.setupName,
+          setup: plan.setup,
+          setups: plan.setups,
+        },
+      },
+    },
+  }
 }

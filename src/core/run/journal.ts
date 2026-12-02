@@ -24,6 +24,7 @@ import { RunFileSchema, RunPlanSchema, type FileJobAbout, type JobAbout } from '
 import {
   EXECUTING_SOURCES,
   INTERRUPTION_REASONS,
+  WAIT_KINDS,
   type InterruptionReason,
   type RunOrigin,
 } from './interruption'
@@ -146,6 +147,20 @@ export const RunJournalSchema = z.object({
       spindle: Num,
       overrides: z.object({ feed: Num, rapid: Num, spindle: Num }).exactOptional(),
       buffer: z.object({ blocks: Num, rx: Num }).exactOptional(),
+    })
+    .exactOptional(),
+  /**
+   * DF203: the run waits at a tool change (the tool it waits for) or a program pause (its
+   * message); `line`: the lines done (acknowledged) when the wait began, `at` its time. Cleared
+   * when the job streams again or is held (docs/modes/run-recovery.md#waiting-at-a-change-hardening-df203).
+   */
+  waiting: z
+    .object({
+      kind: z.enum(WAIT_KINDS),
+      line: Line,
+      at: Time,
+      tool: z.object({ n: z.number().int(), name: z.string().max(500) }).exactOptional(),
+      message: z.string().max(500).exactOptional(),
     })
     .exactOptional(),
   /** At the executing line: the tool, the operation or section, and the modal state it starts in. */
@@ -316,6 +331,13 @@ export interface RecorderStart {
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString()
+
+/** The record without its `waiting` (DF203: the job streams on, or finished). */
+function withoutWaiting(j: RunJournal): RunJournal {
+  const copy = { ...j }
+  delete copy.waiting
+  return copy
+}
 
 /** The section label holding 1-based `line` (the last section starting at or before it). */
 function sectionAt(sections: SenderProgram['sections'], line: number): string | undefined {
@@ -498,11 +520,40 @@ export class RunRecorder {
     return this.throttle.take(now)
   }
 
-  /** A phase of the job: a tool change, a program pause or a hold writes at once. */
-  phase(phase: string, now: number): boolean {
+  /**
+   * A phase of the job: a tool change, a program pause or a hold writes at once. DF203: a tool
+   * change (with the tool it waits for) or a program pause (with its message) is recorded as
+   * `waiting` until the job streams again or is held; stopping keeps it (a Stop during the wait).
+   */
+  phase(
+    phase: string,
+    now: number,
+    detail: {
+      readonly toolChange?: { readonly n: number; readonly name: string } | undefined
+      readonly message?: string | undefined
+    } = {},
+  ): boolean {
     if (this.journal.state !== 'running') return false
+    if (phase === 'streaming' && this.journal.waiting !== undefined)
+      this.journal = withoutWaiting(this.journal)
     if (phase !== 'toolChange' && phase !== 'programPause' && phase !== 'held') return false
-    this.journal = { ...this.journal, updatedAt: iso(now) }
+    const rest = withoutWaiting(this.journal)
+    const t = iso(now)
+    const tool = detail.toolChange
+    this.journal =
+      phase === 'held'
+        ? { ...rest, updatedAt: t }
+        : {
+            ...rest,
+            updatedAt: t,
+            waiting: {
+              kind: phase,
+              line: rest.progress.acknowledged,
+              at: t,
+              ...(tool === undefined ? {} : { tool: { n: tool.n, name: tool.name } }),
+              ...(detail.message === undefined ? {} : { message: detail.message.slice(0, 500) }),
+            },
+          }
     return this.throttle.take(now, true)
   }
 
@@ -521,15 +572,18 @@ export class RunRecorder {
     now: number,
   ): boolean {
     if (this.journal.state !== 'running') return false
+    // DF209: a quit stops the run under control (an abort), yet the next launch offers it
     const reason: InterruptionReason | undefined =
-      result.ok || result.code === 'op.aborted'
-        ? undefined
-        : (this.flagged ??
-          (result.code === 'machine.connection'
-            ? 'connectionLost'
-            : result.code === 'machine.reset'
-              ? 'controllerReset'
-              : undefined))
+      !result.ok && this.flagged === 'appClosed'
+        ? 'appClosed'
+        : result.ok || result.code === 'op.aborted'
+          ? undefined
+          : (this.flagged ??
+            (result.code === 'machine.connection'
+              ? 'connectionLost'
+              : result.code === 'machine.reset'
+                ? 'controllerReset'
+                : undefined))
     const state: JournalState = result.ok
       ? 'done'
       : reason !== undefined
@@ -538,7 +592,8 @@ export class RunRecorder {
           ? 'stopped'
           : 'failed'
     this.journal = {
-      ...this.journal,
+      // a run that finished waits for nothing
+      ...(result.ok ? withoutWaiting(this.journal) : this.journal),
       state,
       ...(reason === undefined ? {} : { reason }),
       updatedAt: iso(now),

@@ -96,14 +96,16 @@ export function registerRunRecoveryIpc(
 }
 
 /**
- * DF129: keeps the computer from sleeping while a run streams on a real connection (system sleep
- * suspends USB, a classic cause of mid-job disconnects); `prevent-app-suspension` lets the
- * display sleep (docs/modes/run-recovery.md#what-can-go-wrong-and-how-dfyom-notices).
+ * DF129: keeps the computer from sleeping while a run job is active on a real connection, from
+ * its start to its end through every wait (a tool change, a pause): system sleep suspends USB, a
+ * classic cause of mid-job disconnects. DF203: `prevent-display-sleep` keeps the display awake too
+ * (the operator reads the tool-change dialog; a sleeping display can power down a monitor's or
+ * dock's USB hub). Doc: docs/modes/run-recovery.md#waiting-at-a-change-hardening-df203
  */
 export function keepAwake(): (on: boolean) => void {
   let id: number | undefined
   return (on) => {
-    if (on && id === undefined) id = powerSaveBlocker.start('prevent-app-suspension')
+    if (on && id === undefined) id = powerSaveBlocker.start('prevent-display-sleep')
     else if (!on && id !== undefined) {
       powerSaveBlocker.stop(id)
       id = undefined
