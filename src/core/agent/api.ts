@@ -44,10 +44,17 @@ export interface ApiSearchResult {
   readonly more: boolean
   /** Names asked for that are no API function. */
   readonly unknown?: readonly string[]
+  /** `detail: "types"` over the cap: how many matches came without types, and what to do. */
+  readonly note?: string
 }
 
 /** Most functions one `api_search` query returns. */
 export const MAX_SEARCH_RESULTS = 40
+/**
+ * Most `.d.ts` chars one `api_search` returns (`detail: "types"`): types are added in match order
+ * while they fit (the first always), the rest come as summaries with a `note` (C7 M2).
+ */
+export const SEARCH_TYPES_BUDGET_CHARS = 12_000
 
 /** The API of one instance (built once from its tools). */
 export interface AgentApi {
@@ -391,16 +398,30 @@ export function buildApi(tools: readonly AgentTool[]): AgentApi {
       } else found = functions
       const capped =
         asked !== undefined || query.length === 0 ? found : found.slice(0, MAX_SEARCH_RESULTS)
+      let typed = 0
+      let chars = 0
+      if (detail === 'types')
+        for (const f of capped) {
+          if (typed > 0 && chars + f.types.length > SEARCH_TYPES_BUDGET_CHARS) break
+          chars += f.types.length
+          typed += 1
+        }
+      const untyped = detail === 'types' ? capped.length - typed : 0
       return {
-        functions: capped.map((f) => ({
+        functions: capped.map((f, i) => ({
           name: f.name,
           call: f.call,
           ...(detail === 'names' ? {} : { summary: f.summary }),
-          ...(detail === 'types' ? { types: f.types } : {}),
+          ...(detail === 'types' && i < typed ? { types: f.types } : {}),
         })),
         total: found.length,
         more: capped.length < found.length,
         ...(unknown.length > 0 ? { unknown } : {}),
+        ...(untyped > 0
+          ? {
+              note: `types of the first ${typed} only (${SEARCH_TYPES_BUDGET_CHARS} chars per search); ${untyped} more without: narrow your query, or ask for the few you need by names`,
+            }
+          : {}),
       }
     },
   }

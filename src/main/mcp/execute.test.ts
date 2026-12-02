@@ -184,6 +184,49 @@ describe('execute over MCP', { timeout: 60_000 }, () => {
     expect(await call('run.status.get')).toBeDefined()
   })
 
+  it('confirm (listed in code mode) makes the call a script refuses for confirm: true (C7 M1)', async () => {
+    const { client, exec } = await connect()
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    expect(names).toContain('confirm')
+    expect(names).not.toContain('library_workholding_remove')
+    const added = (
+      await exec(
+        `return await dfyom.library.workholding.add({ values: { name: 'Strap', type: 'toeClamp', width: '25', length: '70', top: '30' } })`,
+      )
+    ).structuredContent?.value as { id: string; revision: number }
+    const args = { id: added.id, revision: added.revision }
+    const refused = await exec(
+      `return await dfyom.library.workholding.remove(${JSON.stringify({ ...args, confirm: true })})`,
+    )
+    expect(refused.structuredContent?.error?.issues[0]?.rule).toBe('confirmInScript')
+    const r = (await client.callTool({
+      name: 'confirm',
+      arguments: { name: 'library.workholding.remove', args },
+    })) as Result
+    expect(r.isError, r.content[0]?.text).toBe(false)
+    const left = (await exec(`return await dfyom.library.workholding.list({ type: 'toeClamp' })`))
+      .structuredContent?.value as { items: { id: string }[] }
+    expect(left.items.map((i) => i.id)).toEqual(['builtin-toe-clamp'])
+    const none = (await client.callTool({
+      name: 'confirm',
+      arguments: { name: 'design.pocket.add', args: {} },
+    })) as Result
+    expect(none.structuredContent?.error?.issues[0]?.rule).toBe('noConfirm')
+  })
+
+  it('scripts sent together on one session run one after the other, in order (C7 M3)', async () => {
+    const { client } = await connect()
+    const run = (code: string, name = 'execute_read') =>
+      client.callTool({ name, arguments: { code } }) as Promise<Result>
+    const [a, b, c] = await Promise.all([
+      run('let n = 0; for (let i = 0; i < 2e6; i++) n += i; return "a"'),
+      run('return "b"'),
+      run('await dfyom.library.tool.list({}); return "c"', 'execute'),
+    ])
+    expect([a, b, c].map((r) => r.isError)).toEqual([false, false, false])
+    expect([a, b, c].map((r) => r.structuredContent?.value)).toEqual(['a', 'b', 'c'])
+  })
+
   it('jobs: started from a script, waited in it, progress sent; the session shows the script', async () => {
     const { host, call, client, exec } = await connect()
     const { planId } = await buildSmallPlan(call)

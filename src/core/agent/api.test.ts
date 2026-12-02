@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
-import { buildApi, MAX_SEARCH_RESULTS, pascalName, schemaToTs } from './api'
+import {
+  buildApi,
+  MAX_SEARCH_RESULTS,
+  pascalName,
+  schemaToTs,
+  SEARCH_TYPES_BUDGET_CHARS,
+} from './api'
 import { SESSION_TOOLS } from './session'
 import { buildAgentTools } from './tools'
 
@@ -97,6 +103,31 @@ describe('api_search', () => {
     expect(t.functions).toHaveLength(1)
     expect(t.functions[0]!.types).toContain('type PlanExportArgs')
     expect(t.unknown).toEqual(['nope.x'])
+  })
+
+  it(`types are capped at ${SEARCH_TYPES_BUDGET_CHARS} chars per search (the first always), the rest as summaries with a note (C7 M2)`, () => {
+    const broad = api.search({ query: 'design operation', detail: 'types' })
+    const typed = broad.functions.filter((f) => f.types !== undefined)
+    expect(typed.length).toBeGreaterThan(0)
+    expect(typed.length).toBeLessThan(broad.functions.length)
+    // types come first, in match order; the rest keep their summaries
+    expect(broad.functions.slice(0, typed.length)).toEqual(typed)
+    expect(broad.functions.every((f) => f.summary !== undefined)).toBe(true)
+    expect(typed.reduce((n, f) => n + f.types!.length, 0)).toBeLessThanOrEqual(
+      SEARCH_TYPES_BUDGET_CHARS,
+    )
+    expect(broad.note).toMatch(
+      new RegExp(
+        `^types of the first ${typed.length} only .*narrow your query, or ask for the few you need by names$`,
+      ),
+    )
+    // one function over the budget still comes with its types
+    const biggest = [...api.functions].sort((a, b) => b.types.length - a.types.length)[0]!
+    expect(biggest.types.length).toBeGreaterThan(SEARCH_TYPES_BUDGET_CHARS)
+    const one = api.search({ names: [biggest.name] })
+    expect(one.functions[0]!.types).toBe(biggest.types)
+    expect(one.note).toBeUndefined()
+    expect(api.search({ names: ['plan.export', 'job.wait'] }).note).toBeUndefined()
   })
 
   it('without query or names lists every function', () => {

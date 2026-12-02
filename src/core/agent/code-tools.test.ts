@@ -1,5 +1,6 @@
 // The two listings (C4): code mode (code tools + the classic core, ≤ 20 K chars) and `--tools all`
-// (every classic tool, ≤ 120 K chars); parity: every registry name has an API function.
+// (every classic tool, ≤ 120 K chars); parity: every registry name has an API function; the
+// `confirm` tool (C7 M1) reaches every tool that takes confirm.
 // Spec: docs/architecture/llm-api.md#listings-tools-code-all,
 // docs/plans/proposal-code-execution-mcp.md#migration-of-tests-and-exit-criteria
 import { describe, expect, it } from 'vitest'
@@ -10,8 +11,11 @@ import {
   API_SEARCH,
   CODE_CORE_TOOLS,
   CODE_TOOLS_LIST_BUDGET_CHARS,
+  CONFIRM,
+  confirmCall,
   EXECUTE,
   EXECUTE_READ,
+  takesConfirm,
   toolsListing,
 } from './code-tools'
 import { scriptRefusal } from './script'
@@ -29,7 +33,7 @@ describe('tools listings (--tools code|all)', () => {
   it(`code mode lists the code tools and the classic core within ${CODE_TOOLS_LIST_BUDGET_CHARS} chars`, () => {
     const listed = toolsListing('code', tools)
     const names = listed.map((t) => t.name)
-    expect(names.slice(0, 3)).toEqual([API_SEARCH, EXECUTE_READ, EXECUTE])
+    expect(names.slice(0, 4)).toEqual([API_SEARCH, EXECUTE_READ, EXECUTE, CONFIRM])
     for (const n of CODE_CORE_TOOLS) expect(names).toContain(toMcpName(n))
     expect(names).toContain('run_connection_open')
     expect(names).toContain('run_machine_jogCancel')
@@ -41,14 +45,43 @@ describe('tools listings (--tools code|all)', () => {
     expect(listed.find((t) => t.name === EXECUTE_READ)?.annotations).toEqual({
       readOnlyHint: true,
     })
+    expect(listed.find((t) => t.name === CONFIRM)?.annotations).toEqual({ destructiveHint: true })
   })
 
-  it('code mode lists every tool a script may not call (machine and run commands, job.resume)', () => {
+  it('code mode reaches every call a script refuses: listed (machine, run, job.resume) or through confirm (C7 M1)', () => {
     const names = new Set(toolsListing('code', tools).map((t) => t.name))
+    const viaConfirm: string[] = []
     for (const t of tools) {
-      const refused = scriptRefusal(registries, t.name, {}, false)
-      if (refused?.issues[0]?.rule === 'fromScript') expect(names, t.name).toContain(t.mcpName)
+      if (scriptRefusal(registries, t.name, {}, false)?.issues[0]?.rule === 'fromScript')
+        expect(names, t.name).toContain(t.mcpName)
+      if (scriptRefusal(registries, t.name, { confirm: true }, false) !== undefined) {
+        if (!takesConfirm(t)) continue
+        const c = confirmCall(tools, { name: t.name, args: { x: 1 } })
+        expect('ok' in c && c.ok.tool === t, t.name).toBe(true)
+        if ('ok' in c) expect(c.ok.args).toEqual({ x: 1, confirm: true })
+        if (!names.has(t.mcpName)) viaConfirm.push(t.name)
+      }
     }
+    // the ones C5 found unreachable from Claude Code
+    expect(viaConfirm).toEqual(
+      expect.arrayContaining(['plan.export', 'design.split.set', 'library.tool.remove']),
+    )
+  })
+
+  it('confirm: MCP names too; refuses unknown names and tools without confirm', () => {
+    const c = confirmCall(tools, { name: 'plan_export', args: { confirm: false } })
+    expect('ok' in c && c.ok.tool.name).toBe('plan.export')
+    if ('ok' in c) expect(c.ok.args['confirm']).toBe(true)
+    const unknown = confirmCall(tools, { name: 'nope.x' })
+    expect('result' in unknown && unknown.result.structuredContent).toMatchObject({
+      error: { code: 'command.unknown' },
+    })
+    const none = confirmCall(tools, { name: 'design.pocket.add', args: {} })
+    expect('result' in none && none.result.structuredContent).toMatchObject({
+      error: { code: 'input.malformed', issues: [{ rule: 'noConfirm' }] },
+    })
+    const bad = confirmCall(tools, { name: 'plan.export', extra: 1 })
+    expect('result' in bad && bad.result.isError).toBe(true)
   })
 
   it(`--tools all lists every classic tool (no code tools) within ${TOOLS_LIST_BUDGET_CHARS} chars; --areas filters it`, () => {
