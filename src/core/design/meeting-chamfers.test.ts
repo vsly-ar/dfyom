@@ -1,5 +1,5 @@
 // DF183: edge chamfers whose bevel reaches the edge's floor, alone or meeting another bevel at a
-// ridge (the Mirror S04 V-ridge: a 4 mm band between two 2 mm steps, both edges 2 × 45°). The
+// ridge (the jewellery box V-ridge: a 4 mm band between two 2 mm steps, both edges 2 × 45°). The
 // part evaluates (the removal solid stops at the floor, its bottom cap is labelled), the walls
 // vanish exactly at the floor's depth and `dfm.chamferTooDeep` waits for a deeper bevel.
 // Doc: docs/modes/edge-chamfers.md#removal-solid, docs/plans/hardening.md (DF183)

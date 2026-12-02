@@ -201,7 +201,7 @@ describe('chamfer plan operations', () => {
   })
 })
 
-// hardening DF201 (Mirror S04 layer 3): a ridge's two bevels are two plan operations of one
+// hardening DF201 (jewellery box layer 3): a ridge's two bevels are two plan operations of one
 // V-bit run; a stickout set on one left the other at the tool's and its shortStickout listed
 describe('the stickout of a tool run (DF201)', () => {
   it('a stickout set on one chamfer is its whole tool run’s; null resets the run', async () => {

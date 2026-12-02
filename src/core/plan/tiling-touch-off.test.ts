@@ -1,5 +1,5 @@
-// Tiling and the Z touch-off spots and work zero (TG #559, hardening DF184) on a Mirror-shaped
-// board (tiling-mirror.testing.ts, own geometry): each tile's spot is its own and lies in what
+// Tiling and the Z touch-off spots and work zero (TG #559, hardening DF184) on a box-shaped
+// board (tiling-box.testing.ts, own geometry): each tile's spot is its own and lies in what
 // that tile (and the ones before) actually cut, and tile 1's zero lies in its reach.
 // Docs: docs/modes/tiling.md#tile-copies-follow-tile-1, docs/modes/z-reference.md#touch-off-spot
 import { describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { clipRange } from '../toolpath/tile-clip'
 import type { PlanWarning } from './checks'
 import { planSetup, type PlanSetup } from './plan.fixture'
 import { tileClipOf } from './tiling'
-import { MIRROR_STOCK, MIRROR_TRAVEL } from './tiling-mirror.testing'
+import { BOX_STOCK, BOX_TRAVEL } from './tiling-box.testing'
 import {
   addMachine,
   addVBit,
@@ -28,7 +28,7 @@ interface Run {
 
 /** The IM10 tray: a top facing, a cavity and the through outline; the top tiled along Y. */
 async function facedTray(centreY = '170'): Promise<{ s: PlanSetup; planId: string }> {
-  const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+  const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
   const partId = s.partId
   await s.run('design.facing.add', { partId, depth: '0.5' })
   const at = [centreY, '144']
@@ -44,7 +44,7 @@ async function facedTray(centreY = '170'): Promise<{ s: PlanSetup; planId: strin
   })
   await addVBit(s)
   await s.run('project.apply', {})
-  const planId = await s.create({ machineLibraryItemId: await addMachine(s, MIRROR_TRAVEL) })
+  const planId = await s.create({ machineLibraryItemId: await addMachine(s, BOX_TRAVEL) })
   for (const setup of s.plan(planId).setups)
     await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
   for (const face of s.plan(planId).setups)
@@ -178,7 +178,7 @@ describe('a region facing floor as the chosen Z reference (DF195)', () => {
    * a region facing is no default) but may choose the faced band, also by its plan operation id.
    */
   async function bandBottom(): Promise<{ s: PlanSetup; planId: string }> {
-    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
     const partId = s.partId
     const on = 'stock.bottom'
     const region = { band: { edge: 'front', width: '260' } }
@@ -191,7 +191,7 @@ describe('a region facing floor as the chosen Z reference (DF195)', () => {
     })
     await s.run('design.drilling.add', { partId, on, center: ['60', '60'], diameter: '6' })
     await s.run('project.apply', {})
-    const planId = await s.create({ machineLibraryItemId: await addMachine(s, MIRROR_TRAVEL) })
+    const planId = await s.create({ machineLibraryItemId: await addMachine(s, BOX_TRAVEL) })
     for (const setup of s.plan(planId).setups)
       await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
     return { s, planId }

@@ -1027,7 +1027,7 @@ describe('postGrbl', () => {
     )
   })
 
-  // hardening DF202 (Mirror S04 layer 3): the plan raised a V-bit's stickout for zReach, and the
+  // hardening DF202 (jewellery box layer 3): the plan raised a V-bit's stickout for zReach, and the
   // header showed only the minimum
   it('the planned stickout (DF202): header tool line, every value of the tool’s runs', () => {
     const change = (number: number, name: string, stickouts?: number[]): Block => ({

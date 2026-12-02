@@ -2,7 +2,7 @@
 
 Status: draft (exit run of [v0.6-import.md § IM10](../plans/v0.6-import.md#slices), 2026-12-01) · Example: [2026-11-30-dxf-step-import.md § 1](2026-11-30-dxf-step-import.md#1-the-example-job) · Design: [modes/import.md](../modes/import.md), [layer-joints.md](../modes/layer-joints.md), [tiling.md](../modes/tiling.md) · API: [llm-api.md](../architecture/llm-api.md)
 
-**What was run.** An agent with no tools beyond the shipped ones, headless through `dfyom mcp` (the built `out/main/cli.js` of the worktree, rebuilt after each fix, last 0.5.47) with a scratch `--data-dir` and a scratch project file; no window opened, the running app was not touched. The example's files (`Mirror_S04_madera_v2/`, its `dxf_v3/` and `step/`) were only read; one DXF was copied into the scratch folder for the update check. Nothing of the example is committed: the regression tests below use our own fixtures; this page gives sizes only (as the research page already does).
+**What was run.** An agent with no tools beyond the shipped ones, headless through `dfyom mcp` (the built `out/main/cli.js` of the worktree, rebuilt after each fix, last 0.5.47) with a scratch `--data-dir` and a scratch project file; no window opened, the running app was not touched. The example's files (the example job folder, its `dxf_v3/` and `step/`) were only read; one DXF was copied into the scratch folder for the update check. Nothing of the example is committed: the regression tests below use our own fixtures; this page gives sizes only (as the research page already does).
 
 **The job.** The three layers of the 310 × 219 box from DXF (layer 1 from its top- and bottom-face drawings, layers 2 and 3 with their through opening and the finger notch), each checked against its STEP through `design.reference.find { kind: 'operations' }` and compare; the dividers and corner blocks from `divisiones_planas.dxf` (`parts: 'auto'`) and `divisiones.step` (`asParts`, seven bodies). Each layer has the new joint: a ridge on the top of layers 1 and 2 (`design.joint.set { side: 'ridge' }`, 4 × 2 mm, 90°), a groove under layers 2 and 3. Machine: a 3020 profile (travel 300 × 200 × 80, Z 600 mm/min), laurel as hardwood, a 6 mm long flat, a 3 mm flat, a 90° V-bit, a 60° tapered ball.
 
@@ -42,7 +42,7 @@ Status: draft (exit run of [v0.6-import.md § IM10](../plans/v0.6-import.md#slic
 
 One commit per fix, each with a regression test on our own fixtures:
 
-- **F1** `z-reference.ts` clips the touch-off candidates to the tile's owned range; test "a tool change touches off inside the tile" in `tiling-mirror.test.ts` (a tray shifted so its waste sits at the far end; failed with a Y span of 349); `tiling-oracle.testing.ts` counts modal X/Y words. Doc: [z-reference.md](../modes/z-reference.md).
+- **F1** `z-reference.ts` clips the touch-off candidates to the tile's owned range; test "a tool change touches off inside the tile" in `tiling-box.test.ts` (a tray shifted so its waste sits at the far end; failed with a Y span of 349); `tiling-oracle.testing.ts` counts modal X/Y words. Doc: [z-reference.md](../modes/z-reference.md).
 - **F2** `layer-words.ts` / `hints.ts`; cases in `hints.test.ts`. Doc: [import.md § Layer mapping](../modes/import.md#layer-mapping).
 - **F5** `dxfLayerRows(…, bottomOn)`; test "a faced bottom" in `shape-import-dxf.test.ts`. Doc: [import.md § Placement and faces](../modes/import.md#placement-and-faces).
 - **F4** `ShapeDtoSchema` allows items on `<owner>_outerStep`, `_innerStep`, `_groove`; test in `joint.test.ts`. Doc: [layer-joints.md](../modes/layer-joints.md).

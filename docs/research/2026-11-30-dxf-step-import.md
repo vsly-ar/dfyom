@@ -2,11 +2,11 @@
 
 Status: draft (2026-11-30; research for [modes/import.md](../modes/import.md) and [plans/v0.6-import.md](../plans/v0.6-import.md)) · Base: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [reference-model.md](../modes/reference-model.md), [reference-tools.md](../modes/reference-tools.md), [ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md) · Terms: [glossary.md](../glossary.md)
 
-The user asked for "support for referencing (importing) either DXF or STEP files" and gave a real job as the example: a folder `Mirror_S04_madera_v2/` (not in the repo; see [§ Fixtures](#fixtures-and-ownership)). This page records what the example holds, what DFYOM already has, the candidate libraries and a throwaway spike that read the example's STEP files and recognised their 2.5D features. The design is in [import.md](../modes/import.md).
+The user asked for "support for referencing (importing) either DXF or STEP files" and gave a real job as the example: an example job folder (not in the repo; see [§ Fixtures](#fixtures-and-ownership)). This page records what the example holds, what DFYOM already has, the candidate libraries and a throwaway spike that read the example's STEP files and recognised their 2.5D features. The design is in [import.md](../modes/import.md).
 
 ## 1. The example job
 
-A wooden jewellery box body ("joyero «Girasol» S04 – cuerpo de madera", drawn 2026-11-28 in FreeCAD), written for a carpenter in Spanish (`LEEME.txt`, a 9-sheet A3 PDF, the same sheets as PNGs, 7 DXFs, 5 STEPs). Summary of the readme and sheets in English:
+A wooden jewellery box body (drawn 2026-11-28 in FreeCAD), written for a carpenter in Spanish (`LEEME.txt`, a 9-sheet A3 PDF, the same sheets as PNGs, 7 DXFs, 5 STEPs). Summary of the readme and sheets in English:
 
 - **What is made:** an oval box 310 × 219 × 76 mm (a superellipse at the front, a fuller curve at the back with a straight run in the middle of the back wall), from three layers of 30 mm laurel finger-jointed board, glued face to face, grain along the 310 mm:
   - **Layer 1** (bottom tray, 310 × 219 × 26): a 17 mm deep cavity from the top leaves a 9 mm floor; from the **bottom face** a 2 mm recess over almost the whole floor (for a brass sheet) and a 6 mm recess in the front half (for an iron sheet); at least 3 mm of wood must stay above the iron recess, and the thin floor needs a support when the other face is milled.

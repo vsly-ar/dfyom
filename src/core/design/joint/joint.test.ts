@@ -254,7 +254,7 @@ describe('layer joint (DF185)', () => {
     expect((s.op('joint1_innerBevel') as { loops?: unknown }).loops).toBeUndefined()
   })
 
-  // DF199 (Mirror S04 layer 2): the step 13 mm below the stock top (a facing 11 deep); the
+  // DF199 (jewellery box layer 2): the step 13 mm below the stock top (a facing 11 deep); the
   // library's only end mill reaching it is a long 1/4″ one, beside a short 8 mm one
   it('a deep ring step gets the long 1/4″ end mill: the band fits it, no tool findings (DF199)', async () => {
     const s = await ring(undefined, { facing: '11' })

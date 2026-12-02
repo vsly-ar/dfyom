@@ -23,14 +23,14 @@ import {
   tileWindow,
 } from './tiling'
 import type { TileDTO } from './tiling.dto'
-import { buildMirrorLayer, MIRROR_STOCK } from './tiling-mirror.testing'
+import { buildMirrorLayer, BOX_STOCK } from './tiling-box.testing'
 import { addMachine } from './tiling-oracle.testing'
 
 describe('tile layout', () => {
   it('500 mm on a 300 mm travel: window 290, step 240, 2 tiles', () => {
     expect(tileLayout(500, 300, 50, 5)).toEqual({ window: 290, step: 240, count: 2 })
   })
-  it("the Mirror S04 layer: ≈ 320 mm on the 3020's 200 mm Y travel, one push", () => {
+  it("the jewellery box layer: ≈ 320 mm on the 3020's 200 mm Y travel, one push", () => {
     expect(tileLayout(320, 200, 50, 5)).toEqual({ window: 190, step: 140, count: 2 })
   })
   it('refuses what fits, a bad overlap and too many tiles', () => {
@@ -448,7 +448,7 @@ describe('tile marks within the reach across the axis (DF197)', () => {
   const region2d = nodeRegion2d()
 
   /**
-   * The Mirror-shaped tray (310 × 219 oval in a 400 × 288 board) turned 90° and tiled along Y on
+   * The box-shaped tray (310 × 219 oval in a 400 × 288 board) turned 90° and tiled along Y on
    * 270 mm of X travel: the cut extent across is X 29.5–258.5 (the tray's 219 mm and 5 mm), so
    * from tile 1's zero (X 0) the machine reaches X −11.5–270; the back mark's old spot (X 280)
    * is past it.
@@ -458,7 +458,7 @@ describe('tile marks within the reach across the axis (DF197)', () => {
     planId: string
     marks: () => PlanDTO['setups'][number]['operations']
   }> {
-    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
     await buildMirrorLayer(s)
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: await addMachine(s, { x, y: '200' }) })

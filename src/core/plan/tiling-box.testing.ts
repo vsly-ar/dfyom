@@ -1,4 +1,4 @@
-// Test-only: tiling's exit fixture (hardening DF184, X3), shaped like the developer's Mirror S04
+// Test-only: tiling's exit fixture (hardening DF184, X3), shaped like the developer's jewellery box
 // layer 1 but with its own geometry (none of the developer's files): an oval tray of 310 × 219 mm
 // in a 400 × 288 × 18 mm walnut board, cut from both faces, planned on a 3020-like router of
 // 300 × 200 mm travel with both setups turned 90° (the 400 mm along Y, one push per face).
@@ -7,7 +7,7 @@
 import type { DesignSetup } from '../design/design.fixture'
 
 /** The board as the stock library takes it. */
-export const MIRROR_STOCK = {
+export const BOX_STOCK = {
   name: 'Walnut board',
   shape: 'block',
   length: '400',
@@ -17,7 +17,7 @@ export const MIRROR_STOCK = {
 } as const
 
 /** The router's travel (mm): X 300 fits the board's 288, Y 200 does not fit its 400. */
-export const MIRROR_TRAVEL = { x: '300', y: '200', z: '80' } as const
+export const BOX_TRAVEL = { x: '300', y: '200', z: '80' } as const
 
 /** The tray's outline: a stadium-like oval 310 × 219 mm in the middle of the board. */
 const OUTLINE = {

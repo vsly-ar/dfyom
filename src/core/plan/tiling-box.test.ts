@@ -1,5 +1,5 @@
 // Tiling's exit X3, headless (hardening DF184, docs/modes/tiling.md#slices) on the repo fixture
-// shaped like the developer's Mirror S04 layer 1 (tiling-mirror.testing.ts, own geometry): both
+// shaped like the developer's jewellery box layer 1 (tiling-box.testing.ts, own geometry): both
 // setups turned 90° and tiled along Y in 2 tiles each (bottom tiles, the flip, top tiles), the "exceeds the Y travel" warnings gone,
 // overlap marks for each second tile, every tile's program within the 300 × 200 mm travel, and
 // the tiles of each face cutting what the untiled face cuts (heightmap within 0.05 mm).
@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanWarning } from './checks'
 import { planSetup } from './plan.fixture'
-import { buildMirrorLayer, MIRROR_STOCK, MIRROR_TRAVEL } from './tiling-mirror.testing'
+import { buildMirrorLayer, BOX_STOCK, BOX_TRAVEL } from './tiling-box.testing'
 import {
   addMachine,
   addVBit,
@@ -18,14 +18,14 @@ import {
   sweepSetups,
 } from './tiling-oracle.testing'
 
-describe('tiling exit X3: the Mirror-shaped tray on 300 × 200 mm of travel', () => {
+describe('tiling exit X3: the box-shaped tray on 300 × 200 mm of travel', () => {
   it('both faces turned 90° and tiled along Y: 2 tiles each, within the travel, the same cut', async () => {
-    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
     await buildMirrorLayer(s)
     await addVBit(s)
     await s.run('project.apply', {})
     const plans = {
-      tiled: await s.create({ machineLibraryItemId: await addMachine(s, MIRROR_TRAVEL) }),
+      tiled: await s.create({ machineLibraryItemId: await addMachine(s, BOX_TRAVEL) }),
       reference: await s.create({
         machineLibraryItemId: await addMachine(s, { x: '800', y: '800', z: '80' }),
       }),
@@ -110,7 +110,7 @@ describe('tiling exit X3: the Mirror-shaped tray on 300 × 200 mm of travel', ()
 
 describe('tiling: a tool change touches off inside the tile (IM10)', () => {
   it("after a top facing, each tile's V-bit touch-off spot lies within the tile's reach", async () => {
-    const s = await planSetup({ part: false, stock: MIRROR_STOCK, services: { region2d } })
+    const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
     // the facing first: every later tool of the top touches off on what is left of its floor;
     // the tray sits 30 mm towards the board's start, so its widest waste is at the far end, which
     // tile 1 does not reach
@@ -129,7 +129,7 @@ describe('tiling: a tool change touches off inside the tile (IM10)', () => {
     })
     await addVBit(s)
     await s.run('project.apply', {})
-    const planId = await s.create({ machineLibraryItemId: await addMachine(s, MIRROR_TRAVEL) })
+    const planId = await s.create({ machineLibraryItemId: await addMachine(s, BOX_TRAVEL) })
     for (const setup of s.plan(planId).setups)
       await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
     for (const face of s.plan(planId).setups)
