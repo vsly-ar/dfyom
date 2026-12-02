@@ -1,9 +1,10 @@
 // Test-only: an MCP SDK client of a spawned `dfyom mcp` (the bundled CLI, temp data dir) for the
 // exit-criteria flows, in either listing (`--tools all`: every call a classic tool; `--tools
 // code`: every call a code-mode script, `execute_read` for reads, `execute` otherwise, except what
-// scripts may not do – machine and run commands, `job.resume`, `confirm: true` – and `job.wait`
-// (its progress notifications), which stay classic tools as the code primer says). The flows see
-// the same `Call` either way. Not app code.
+// scripts may not do – machine and run commands and `job.resume` (listed classic tools),
+// `confirm: true` (the `confirm` tool unless the tool is listed) – and `job.wait` (its progress
+// notifications), as the code primer says; like a client, code mode calls listed tools only).
+// The flows see the same `Call` either way. Not app code.
 // Docs: docs/plans/proposal-code-execution-mcp.md#migration-of-tests-and-exit-criteria,
 // docs/architecture/llm-api.md#listings-tools-code-all, docs/conventions/testing.md#end-to-end
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -15,6 +16,7 @@ import type { Progress } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, describe, expect, inject, it } from 'vitest'
 import {
   CODE_TOOLS_LIST_BUDGET_CHARS,
+  CONFIRM,
   EXECUTE,
   EXECUTE_READ,
   type ToolsMode,
@@ -43,14 +45,23 @@ const registries = () => {
   return { app: app.unwrap(), project: project.unwrap() }
 }
 
-/** How code mode makes a call: a classic tool, or a one-call script. */
+/**
+ * How code mode makes a call: a listed classic tool, `confirm` (a refused `confirm: true` call of
+ * a tool that is not listed), or a one-call script. A refused call of an unlisted tool throws: a
+ * client like Claude Code could not make it (C5 M1).
+ */
 export function codeModeRoute(
   regs: ReturnType<typeof registries>,
   name: string,
   args: object,
-): 'classic' | typeof EXECUTE | typeof EXECUTE_READ {
+  listed: ReadonlySet<string>,
+): 'classic' | typeof CONFIRM | typeof EXECUTE | typeof EXECUTE_READ {
   if (name === 'job.wait') return 'classic'
-  if (scriptRefusal(regs, name, args, false) !== undefined) return 'classic'
+  if (scriptRefusal(regs, name, args, false) !== undefined) {
+    if (listed.has(toMcpName(name))) return 'classic'
+    if ((args as { confirm?: unknown }).confirm === true) return CONFIRM
+    throw new Error(`code mode cannot call ${name}: refused in scripts and not listed`)
+  }
   return scriptRefusal(regs, name, args, true) === undefined ? EXECUTE_READ : EXECUTE
 }
 
@@ -89,16 +100,19 @@ export async function connectMcp(dataDir: string, mode: ToolsMode): Promise<McpC
       undefined,
       { timeout: 120_000, onprogress: (p) => notifications.push({ name: mcpName, p }) },
     )) as ToolResult
+  const listed = new Set((await client.listTools()).tools.map((t) => t.name))
   const call = async (name: string, args: object = {}): Promise<CallResult> => {
-    const route = mode === 'all' ? 'classic' : codeModeRoute(regs, name, args)
-    if (route !== 'classic') scripts.count++
+    const route = mode === 'all' ? 'classic' : codeModeRoute(regs, name, args, listed)
+    if (route === EXECUTE || route === EXECUTE_READ) scripts.count++
     const r =
       route === 'classic'
         ? await tool(toMcpName(name), args)
-        : await tool(route, {
-            code: `return await dfyom.${name}(${JSON.stringify(args)})`,
-            timeoutSeconds: 120,
-          })
+        : route === CONFIRM
+          ? await tool(CONFIRM, { name, args })
+          : await tool(route, {
+              code: `return await dfyom.${name}(${JSON.stringify(args)})`,
+              timeoutSeconds: 120,
+            })
     const sc = r.structuredContent
     if (r.isError === true)
       return { ok: false, error: sc?.error ?? { code: 'unknown', message: r.content[0]?.text } }

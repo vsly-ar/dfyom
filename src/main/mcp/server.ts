@@ -29,6 +29,8 @@ import { apiOf } from '../../core/agent/api'
 import {
   API_SEARCH,
   apiSearchResult,
+  CONFIRM,
+  confirmCall,
   DEFAULT_TOOLS_MODE,
   EXECUTE,
   EXECUTE_READ,
@@ -170,12 +172,21 @@ export function createMcpServer(o: McpServerOptions): Server {
   const callTool = async (req: CallToolRequest, extra: Extra) => {
     if (req.params.name === API_SEARCH) return apiSearchResult(api(), req.params.arguments)
     if (req.params.name === EXECUTE || req.params.name === EXECUTE_READ) return execute(req, extra)
+    if (req.params.name === CONFIRM) {
+      // a call with confirm: true as one classic call (llm-api.md#code-tools)
+      const c = confirmCall(o.host.tools, req.params.arguments)
+      return 'result' in c ? c.result : classic(c.ok.tool, c.ok.args, req, extra)
+    }
     const tool = byMcpName.get(req.params.name)
     if (tool === undefined)
       throw new McpError(ErrorCode.InvalidParams, `unknown tool ${req.params.name}`)
+    return classic(tool, req.params.arguments ?? {}, req, extra)
+  }
+
+  const classic = async (tool: AgentTool, rawArgs: object, req: CallToolRequest, extra: Extra) => {
     const token = req.params._meta?.progressToken
     const name = fromMcpName(tool.mcpName)
-    const split = splitDetail(name, req.params.arguments ?? {})
+    const split = splitDetail(name, rawArgs)
     if (split.isErr()) return toToolResult({ name, kind: 'query', result: Err(split.unwrapErr()) })
     const { args, view } = split.unwrap()
     const call = await o.session.call(name, args, {

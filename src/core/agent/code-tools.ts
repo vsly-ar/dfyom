@@ -1,11 +1,13 @@
 /**
  * The code-mode tools beside the classic ones: `api_search` (C2), `execute_read` and `execute`
- * (C3), and the two listings (C4): code mode (the default) lists them with the classic core,
- * `--tools all` lists every classic tool. Not registry entries and not in the API; callable on
- * every MCP session whatever the listing.
+ * (C3), `confirm` (C7: the calls with `confirm: true` that scripts refuse), and the two listings
+ * (C4): code mode (the default) lists them with the classic core, `--tools all` lists every
+ * classic tool. Not registry entries and not in the API; callable on every MCP session whatever
+ * the listing.
  * Doc: docs/architecture/llm-api.md#code-tools, #listings-tools-code-all
  */
 import { z } from 'zod'
+import { AppError } from '../../shared/errors/app-error'
 import { parseArgs } from '../commands/args'
 import type { AgentApi } from './api'
 import { agentError, errorText, resultText, type ToolCallResult } from './results'
@@ -24,7 +26,13 @@ import {
 export const API_SEARCH = 'api_search'
 export const EXECUTE_READ = 'execute_read'
 export const EXECUTE = 'execute'
-export const CODE_TOOL_NAMES: ReadonlySet<string> = new Set([API_SEARCH, EXECUTE_READ, EXECUTE])
+export const CONFIRM = 'confirm'
+export const CODE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  API_SEARCH,
+  EXECUTE_READ,
+  EXECUTE,
+  CONFIRM,
+])
 
 export const ApiSearchArgs = z.object({
   query: z
@@ -35,7 +43,9 @@ export const ApiSearchArgs = z.object({
   detail: z
     .enum(['names', 'summaries', 'types'])
     .optional()
-    .describe('names (default for a query), summaries, or types: the .d.ts (default for names)'),
+    .describe(
+      'names (default for a query), summaries, or types: the .d.ts (default for names; capped, so ask by names)',
+    ),
 })
 
 export interface CodeToolDef {
@@ -105,14 +115,29 @@ export const EXECUTE_READ_TOOL: CodeToolDef = {
   annotations: { readOnlyHint: true },
 }
 
-/** Parses `execute` / `execute_read` args; an error is the tool's result. */
-export function executeArgs(
-  rawArgs: unknown,
-  name: string,
-): { ok: z.infer<typeof ExecuteArgs> } | { result: ToolCallResult } {
-  const parsed = parseArgs(ExecuteArgs, rawArgs ?? {}, name)
-  if (parsed.isOk()) return { ok: parsed.unwrap() as z.infer<typeof ExecuteArgs> }
-  const e = parsed.unwrapErr()
+export const ConfirmArgs = z.object({
+  name: z.string().min(1).describe('API name of a function with a confirm arg, e.g. plan.export'),
+  args: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Its args (reserved args too); confirm: true is added'),
+})
+
+export const CONFIRM_TOOL: CodeToolDef = {
+  name: CONFIRM,
+  description:
+    'Make one call with confirm: true, which scripts refuse (replace a file, discard changes, remove an item). Only after the user agreed to that step.',
+  args: ConfirmArgs,
+  annotations: { destructiveHint: true },
+}
+
+/** Whether a classic tool takes `confirm` (the `confirm` tool can call it). */
+export function takesConfirm(t: Pick<AgentTool, 'fullInputSchema'>): boolean {
+  const props = t.fullInputSchema['properties']
+  return typeof props === 'object' && props !== null && 'confirm' in props
+}
+
+function toolError(e: AppError): { result: ToolCallResult } {
   return {
     result: {
       isError: true,
@@ -120,6 +145,44 @@ export function executeArgs(
       content: [{ type: 'text', text: errorText(e) }],
     },
   }
+}
+
+/**
+ * Parses `confirm` args: the classic tool (by API or MCP name) and its args with `confirm: true`;
+ * an error (bad args, unknown name, a tool without `confirm`) is the tool's result.
+ */
+export function confirmCall(
+  tools: readonly AgentTool[],
+  rawArgs: unknown,
+): { ok: { tool: AgentTool; args: JsonObject } } | { result: ToolCallResult } {
+  const parsed = parseArgs(ConfirmArgs, rawArgs ?? {}, CONFIRM)
+  if (parsed.isErr()) return toolError(parsed.unwrapErr())
+  const { name, args } = parsed.unwrap() as z.infer<typeof ConfirmArgs>
+  const tool = tools.find((t) => t.name === name || t.mcpName === name)
+  if (tool === undefined)
+    return toolError(
+      new AppError('command.unknown', `${name}: no such API function`, { where: CONFIRM }),
+    )
+  if (!takesConfirm(tool)) {
+    const message = `${tool.name} takes no confirm; call it without the confirm tool`
+    return toolError(
+      new AppError('input.malformed', `${CONFIRM}: ${message}`, {
+        where: CONFIRM,
+        issues: [{ path: ['name'], rule: 'noConfirm', message }],
+      }),
+    )
+  }
+  return { ok: { tool, args: { ...(args ?? {}), confirm: true } as JsonObject } }
+}
+
+/** Parses `execute` / `execute_read` args; an error is the tool's result. */
+export function executeArgs(
+  rawArgs: unknown,
+  name: string,
+): { ok: z.infer<typeof ExecuteArgs> } | { result: ToolCallResult } {
+  const parsed = parseArgs(ExecuteArgs, rawArgs ?? {}, name)
+  if (parsed.isOk()) return { ok: parsed.unwrap() as z.infer<typeof ExecuteArgs> }
+  return toolError(parsed.unwrapErr())
 }
 
 /** The MCP result of a script (llm-api.md#script-results-and-errors). */
@@ -221,8 +284,8 @@ function codeToolEntry(def: CodeToolDef): McpToolEntry {
 }
 
 /**
- * The `tools/list` entries of a mode: `code` = `api_search`, `execute_read`, `execute`, then the
- * classic core in registry order; `all` = every classic tool, filtered by `areas` (`--areas`
+ * The `tools/list` entries of a mode: `code` = `api_search`, `execute_read`, `execute`, `confirm`,
+ * then the classic core in registry order; `all` = every classic tool, filtered by `areas` (`--areas`
  * filters the classic listing only).
  */
 export function toolsListing(
@@ -232,7 +295,7 @@ export function toolsListing(
 ): McpToolEntry[] {
   if (mode === 'all') return mcpToolList(filterAreas(tools, areas))
   return [
-    ...[API_SEARCH_TOOL, EXECUTE_READ_TOOL, EXECUTE_TOOL].map(codeToolEntry),
+    ...[API_SEARCH_TOOL, EXECUTE_READ_TOOL, EXECUTE_TOOL, CONFIRM_TOOL].map(codeToolEntry),
     ...mcpToolList(tools.filter(isCodeCoreTool)),
   ]
 }

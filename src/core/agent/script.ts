@@ -122,6 +122,11 @@ export const DEFAULT_SCRIPT_SECONDS = 60
 export const MAX_SCRIPT_SECONDS = 300
 /** Scripts running at once in one instance (one per session). */
 export const MAX_INSTANCE_SCRIPTS = 4
+/**
+ * Scripts waiting on one session behind the running one (FIFO; one more is `script.busy`). Each
+ * waits at most its own `timeoutSeconds` for its turn (llm-api.md#scripts, C7 M3).
+ */
+export const MAX_QUEUED_SCRIPTS = 4
 
 /** The instance's script slots (`script.busy` beyond `MAX_INSTANCE_SCRIPTS`). */
 export class ScriptSlots {
@@ -274,13 +279,26 @@ export interface ScriptRunnerOptions {
 
 let scriptCounter = 0
 
-/** One per agent session (MCP session): at most one script at a time. */
+/** A script waiting for its session's turn. */
+interface Waiter {
+  /** Its turn came (it runs now). */
+  readonly start: () => void
+  /** It leaves the queue with this error (timeout, cancel, Stop). */
+  readonly fail: (e: AppError) => void
+}
+
+/**
+ * One per agent session (MCP session): one script at a time, the next ones queued in arrival
+ * order (at most `MAX_QUEUED_SCRIPTS`).
+ */
 export class ScriptRunner {
   private readonly limits: ScriptLimits
   private readonly names: ReadonlySet<string>
   private readonly shaper: ResultShaper
   private readonly timers: Timers
   private readonly clock: () => number
+  private active = false
+  private readonly waiting: Waiter[] = []
 
   constructor(private readonly o: ScriptRunnerOptions) {
     this.limits = { ...SCRIPT_LIMITS, ...o.limits }
@@ -290,8 +308,79 @@ export class ScriptRunner {
     this.clock = o.clock ?? (() => Date.now())
   }
 
-  /** Runs one script; never rejects. */
+  /** Runs one script once the session's earlier ones ended; never rejects. */
   async run(req: ScriptRequest): Promise<ScriptResult> {
+    const seconds = Math.min(req.timeoutSeconds ?? DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS)
+    const refused = await this.turn(req.signal, seconds)
+    if (refused !== undefined)
+      return {
+        result: errResult(refused),
+        summary: { logs: [], calls: 0, committed: [], jobIds: [] },
+        digests: [],
+      }
+    try {
+      return await this.runNow(req, seconds)
+    } finally {
+      this.next()
+    }
+  }
+
+  /** Waits for this session's turn: undefined when it is ours, else why the script never ran. */
+  private turn(signal: AbortSignal | undefined, seconds: number): Promise<AppError | undefined> {
+    if (signal?.aborted === true)
+      return Promise.resolve(
+        new AppError('op.aborted', 'the script was cancelled', { where: 'execute' }),
+      )
+    if (!this.active) {
+      this.active = true
+      return Promise.resolve(undefined)
+    }
+    if (this.waiting.length >= MAX_QUEUED_SCRIPTS)
+      return Promise.resolve(
+        new AppError(
+          'script.busy',
+          `this session already runs a script and ${MAX_QUEUED_SCRIPTS} wait; wait for them`,
+          { where: 'execute' },
+        ),
+      )
+    return new Promise((resolve) => {
+      let done = false
+      const leave = (e: AppError | undefined) => {
+        if (done) return
+        done = true
+        this.timers.clear(timer)
+        signal?.removeEventListener('abort', onCancel)
+        const i = this.waiting.indexOf(waiter)
+        if (i >= 0) this.waiting.splice(i, 1)
+        resolve(e)
+      }
+      const onCancel = () =>
+        leave(new AppError('op.aborted', 'the script was cancelled', { where: 'execute' }))
+      const waiter: Waiter = { start: () => leave(undefined), fail: leave }
+      const timer = this.timers.set(
+        () =>
+          leave(
+            new AppError(
+              'script.busy',
+              `waited ${seconds} s for this session's earlier script; try again`,
+              { where: 'execute', data: { timeoutSeconds: seconds } },
+            ),
+          ),
+        seconds * 1000,
+      )
+      signal?.addEventListener('abort', onCancel, { once: true })
+      this.waiting.push(waiter)
+    })
+  }
+
+  /** The running script ended: the first waiting one runs (it keeps the turn), else none. */
+  private next(): void {
+    const w = this.waiting[0]
+    if (w === undefined) this.active = false
+    else w.start()
+  }
+
+  private async runNow(req: ScriptRequest, seconds: number): Promise<ScriptResult> {
     const session = this.o.session
     const logs: string[] = []
     let dropped = 0
@@ -321,7 +410,6 @@ export class ScriptRunner {
     }
     const id = `script:${++scriptCounter}`
     this.o.log?.debug({ source: session.source, script: id, code: req.code }, 'script started')
-    const seconds = Math.min(req.timeoutSeconds ?? DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS)
     const abort = new AbortController()
     let stopped: AppError | undefined
     let run: SandboxRun | undefined
@@ -383,9 +471,12 @@ export class ScriptRunner {
     const onCancel = () =>
       stop(new AppError('op.aborted', 'the script was cancelled', { where: 'execute' }))
     req.signal?.addEventListener('abort', onCancel, { once: true })
-    session.onStopScript(() =>
-      stop(new AppError('op.aborted', 'the script was stopped in DFYOM', { where: 'execute' })),
-    )
+    session.onStopScript(() => {
+      const e = new AppError('op.aborted', 'the script was stopped in DFYOM', { where: 'execute' })
+      // Stop ends the session's scripting: the queued scripts never run
+      for (const w of [...this.waiting]) w.fail(e)
+      stop(e)
+    })
     const timer = this.timers.set(
       () =>
         stop(

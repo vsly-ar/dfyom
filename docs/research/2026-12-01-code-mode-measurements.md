@@ -133,6 +133,7 @@ Severity as in [hardening.md Q54](../plans/hardening.md#questions-for-the-user).
   - The agent exported under a new name and asked the user to delete the stale file.
 - **Effect:** the server answers every classic tool on every session ([Listings](../architecture/llm-api.md#listings-tools-code-all)), but clients call only listed tools. So in code mode no `confirm: true` call can be made from a client like Claude Code: overwrite an export, `project_close { confirm }`, the library removals.
 - **Fix:** list the classic tools whose calls a script may refuse for `confirm` (the tools with a `confirm` arg) in the code listing, or name them in a smaller "confirm tools" group, within the 20,000-char budget. Recheck the budget.
+- **Done in C7:** a listed `confirm { name, args }` tool ([llm-api.md § Listings](../architecture/llm-api.md#listings-tools-code-all)).
 
 ### M2 (S2, cost): `api_search` with `types` is the largest cost in code mode
 
@@ -141,11 +142,13 @@ Severity as in [hardening.md Q54](../plans/hardening.md#questions-for-the-user).
   - Cap `types` to a few matches, or to a byte budget with `more: true`.
   - Have the primer say: search with `names` or `summaries`, then ask for `types` by exact `names`.
   - Trim the types themselves, for example by leaving out the reserved args' JSDoc that the primer already explains.
+- **Done in C7:** the first two (12,000 chars of `types` per search, with a `note`); the types are not trimmed ([llm-api.md § The generated API](../architecture/llm-api.md#the-generated-api)).
 
 ### M3 (S3, AX): parallel tool calls hit `script.busy`
 
 - **Evidence (x3-code-3):** Claude Code sent two `execute_read` calls in one turn, and the second was refused with `script.busy: this session already runs a script`. Classic tools queue on the project instead.
 - **Fix:** queue a second script on the session, as calls queue, rather than refusing it. At least allow `execute_read` beside a running `execute_read`.
+- **Done in C7:** a FIFO queue per session ([llm-api.md § Scripts](../architecture/llm-api.md#scripts)).
 
 ### M4 (S3, AX): scripts fail on guessed result shapes
 

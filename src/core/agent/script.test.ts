@@ -1,5 +1,5 @@
-// Code mode's script runner over a fake sandbox and session: refusals, limits, results, busy,
-// cancellation. (The real sandbox: src/main/script/sandbox.test.ts; end to end with the undo
+// Code mode's script runner over a fake sandbox and session: refusals, limits, results, the
+// session queue and instance slots, cancellation. (The real sandbox: src/main/script/sandbox.test.ts; end to end with the undo
 // group: src/main/mcp/execute.test.ts.) Spec: docs/architecture/llm-api.md#scripts
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
@@ -7,7 +7,9 @@ import { Err, Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
 import { agentSource } from '../commands/testing'
+import type { Timers } from '../commands/context'
 import {
+  MAX_QUEUED_SCRIPTS,
   ScriptRunner,
   ScriptSlots,
   scriptRefusal,
@@ -137,7 +139,7 @@ const ok = (name: string, value: unknown, kind: SessionCallResult['kind'] = 'com
 function runner(
   session: ReturnType<typeof fakeSession>,
   scripts: Record<string, FakeScript>,
-  o: { limits?: Partial<ScriptLimits>; slots?: ScriptSlots } = {},
+  o: { limits?: Partial<ScriptLimits>; slots?: ScriptSlots; timers?: Timers } = {},
 ) {
   const sandbox = fakeSandbox(scripts)
   return {
@@ -154,6 +156,7 @@ function runner(
       ],
       host: { sandbox, slots: o.slots ?? new ScriptSlots() },
       ...(o.limits === undefined ? {} : { limits: o.limits }),
+      ...(o.timers === undefined ? {} : { timers: o.timers }),
     }),
   }
 }
@@ -281,7 +284,8 @@ describe('script runner', () => {
     expect(res.summary.logs.at(-1)).toBe('(5 more log lines not kept)')
   })
 
-  it('busy: one script per session, the instance slots; Stop and cancel abort, in-flight calls finish', async () => {
+  /** A session whose calls wait for `release()` (the latest call's). */
+  function heldSession() {
     let release: () => void = () => undefined
     const s = fakeSession(
       (name) =>
@@ -290,17 +294,30 @@ describe('script runner', () => {
             void res({ name, kind: 'command', result: Ok({ value: {}, revision: 8 }) })
         }),
     )
+    return { s, release: () => release() }
+  }
+  const tick = () => new Promise((res) => setTimeout(res, 0))
+
+  it('queue: a second script on the session waits and runs after the first, in arrival order; the instance slots stay script.busy', async () => {
+    const { s, release } = heldSession()
     const slots = new ScriptSlots(1)
-    const { r, sandbox } = runner(
+    const { r } = runner(
       s,
-      { wait: async (call) => call('design.pocket.add', {}), quick: async () => 1 },
+      {
+        wait: async (call) => call('design.pocket.add', {}),
+        one: async () => 1,
+        two: async () => 2,
+      },
       { slots },
     )
-    const first = r.run({ code: 'wait', readOnly: false })
-    await new Promise((res) => setTimeout(res, 0))
-    const second = await r.run({ code: 'quick', readOnly: false })
-    expect(second.result.unwrapErr().code).toBe('script.busy')
-    // another session of the instance: no slot left
+    const order: string[] = []
+    const first = r.run({ code: 'wait', readOnly: false }).finally(() => order.push('wait'))
+    await tick()
+    const second = r.run({ code: 'one', readOnly: true }).finally(() => order.push('one'))
+    const third = r.run({ code: 'two', readOnly: false }).finally(() => order.push('two'))
+    await tick()
+    expect(order).toEqual([])
+    // another session of the instance: no slot left (not queued)
     const other = runner(
       fakeSession((n) => ok(n, {})),
       { quick: async () => 1 },
@@ -309,18 +326,80 @@ describe('script runner', () => {
     expect((await other.r.run({ code: 'quick', readOnly: false })).result.unwrapErr().code).toBe(
       'script.busy',
     )
+    release()
+    expect(expectOk((await first).result).value).toEqual({})
+    expect(expectOk((await second).result).value).toBe(1)
+    expect(expectOk((await third).result).value).toBe(2)
+    expect(order).toEqual(['wait', 'one', 'two'])
+    // idle again: the next one runs at once
+    expect(expectOk((await r.run({ code: 'one', readOnly: true })).result).value).toBe(1)
+  })
+
+  it(`queue: at most ${MAX_QUEUED_SCRIPTS} wait; each waits at most its timeoutSeconds, then script.busy (retryable)`, async () => {
+    const { s, release } = heldSession()
+    const timers: { fn: () => void; ms: number }[] = []
+    const fake: Timers = {
+      set: (fn, ms) => {
+        const t = { fn, ms }
+        timers.push(t)
+        return t
+      },
+      clear: (h) => {
+        const i = timers.indexOf(h as { fn: () => void; ms: number })
+        if (i >= 0) timers.splice(i, 1)
+      },
+    }
+    const { r } = runner(
+      s,
+      { wait: async (call) => call('design.pocket.add', {}), one: async () => 1 },
+      { timers: fake },
+    )
+    const first = r.run({ code: 'wait', readOnly: false })
+    await tick()
+    const queued = Array.from({ length: MAX_QUEUED_SCRIPTS }, () =>
+      r.run({ code: 'one', readOnly: true, timeoutSeconds: 5 }),
+    )
+    const over = await r.run({ code: 'one', readOnly: true })
+    expect(over.result.unwrapErr().code).toBe('script.busy')
+    expect(over.result.unwrapErr().message).toMatch(/4 wait/)
+    expect(timers.filter((t) => t.ms === 5000)).toHaveLength(MAX_QUEUED_SCRIPTS)
+    for (const t of timers.filter((t) => t.ms === 5000)) t.fn()
+    for (const q of queued) {
+      const e = (await q).result.unwrapErr()
+      expect(e.code).toBe('script.busy')
+      expect(e.message).toMatch(/waited 5 s/)
+    }
+    release()
+    expect(expectOk((await first).result).value).toEqual({})
+    expect(timers).toEqual([])
+  })
+
+  it('Stop aborts the running script and drops the queued ones; cancel aborts a queued or a new one; in-flight calls finish', async () => {
+    const { s, release } = heldSession()
+    const { r, sandbox } = runner(s, {
+      wait: async (call) => call('design.pocket.add', {}),
+      quick: async () => 1,
+    })
+    const first = r.run({ code: 'wait', readOnly: false })
+    await tick()
+    const cancelled = new AbortController()
+    const leaving = r.run({ code: 'quick', readOnly: false, signal: cancelled.signal })
+    const dropped = r.run({ code: 'quick', readOnly: false })
+    cancelled.abort()
+    expect((await leaving).result.unwrapErr().code).toBe('op.aborted')
     s.stopScript()
-    await new Promise((res) => setTimeout(res, 0))
+    expect((await dropped).result.unwrapErr().message).toMatch(/stopped in DFYOM/)
+    await tick()
     release() // the call in the dispatcher finishes and counts
     const stopped = await first
     expect(stopped.result.unwrapErr().code).toBe('op.aborted')
     expect(stopped.summary.committed).toEqual(['design.pocket.add'])
     expect(sandbox.stops).toBe(1)
-    // the slot is free again
+    // the session and its slot are free again
     expect(expectOk((await r.run({ code: 'quick', readOnly: false })).result).value).toBe(1)
-    const cancelled = new AbortController()
-    cancelled.abort()
-    const c = await r.run({ code: 'quick', readOnly: false, signal: cancelled.signal })
+    const pre = new AbortController()
+    pre.abort()
+    const c = await r.run({ code: 'quick', readOnly: false, signal: pre.signal })
     expect(c.result.unwrapErr().code).toBe('op.aborted')
   })
 })
