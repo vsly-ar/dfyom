@@ -250,7 +250,8 @@ async function resumeAt(
     program,
     at.fromLine,
     {
-      topZ: o.toolChange?.z ?? machineTopZ(o.envelope),
+      // DF214: the lead-in never lifts above the machine top, even to a higher tool-change Z
+      topZ: Math.min(o.toolChange?.z ?? Infinity, machineTopZ(o.envelope)),
       toolChangeXY: o.toolChange?.xy,
       spinUpSeconds: o.kind === 'plan' ? DEFAULT_SPIN_UP_SECONDS : FILE_SPIN_UP_SECONDS,
       spindleControl: o.spindleControl,

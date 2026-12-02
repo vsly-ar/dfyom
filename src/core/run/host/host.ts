@@ -51,7 +51,9 @@ import {
   jogDirection,
   jogIntoSwitch,
   pressedEnd,
+  runningJog,
   type AxisEnd,
+  type QueuedJog,
   type JogDirection,
   type SwitchEnds,
 } from '../back-off'
@@ -158,6 +160,12 @@ interface Connection {
     | undefined
   /** DF143: the last jog sent (direction, wall time): a hard limit right after it is the jog's. */
   lastJog?: { readonly dir: JogDirection; readonly at: number } | undefined
+  /**
+   * DF214: the jogs queued since the machine last stood (a Go to's Z up, X/Y, Z down): which one
+   * ran onto a switch (`runningJog`), not merely the last one sent. Restarted by a jog sent while
+   * nothing is queued (`jogEnd` unknown).
+   */
+  jogQueue?: readonly QueuedJog[] | undefined
   /** DF143: `homed` before the hard limit the jog raised (a back-off keeps it, unverified). */
   homedBeforeLimit?: boolean | undefined
   /** DF173 G4/G8: the end of its axis each pressed limit switch is at, when known. */
@@ -684,7 +692,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       c.alarm?.jog ??
       (last !== undefined &&
       (s.state.startsWith('Jog') || timers.now() - last.at <= JOG_ALARM_WINDOW_MS)
-        ? last.dir
+        ? (runningJog(c.jogQueue ?? [], s.mpos) ?? last.dir)
         : undefined)
     const next: Partial<Record<'X' | 'Y' | 'Z', AxisEnd>> = {}
     for (const a of pressed) {
@@ -835,6 +843,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           (base === undefined ? undefined : [base[0] + v[0], base[1] + v[1], base[2] + v[2]])
         const outside = end === undefined ? undefined : jogViolation(c, end, base)
         if (outside !== undefined) return travelError(outside)
+        // DF214: queued after the jogs still running (a fresh queue when none is)
+        const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
         const r = await c.sender.command(line)
         if (r.isErr()) {
           const e = r.unwrapErr()
@@ -848,6 +858,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           return Err(e)
         }
         c.jogEnd = end
+        c.jogQueue =
+          base === undefined || end === undefined ? [] : [...queued, { from: base, to: end, dir }]
         return Ok(undefined)
       }
       case 'workArea':
@@ -1275,7 +1287,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         const reset = await resetAfterLimit(c)
         if (reset.isErr()) return Err(reset.unwrapErr().withContext(where))
         const fresh = await c.sender.freshStatus()
-        const move = backOffMove(dir, fresh?.pins ?? c.sender.status?.pins, a.distance, where)
+        const move = backOffMove(
+          dir,
+          fresh?.pins ?? c.sender.status?.pins,
+          a.distance,
+          where,
+          c.switchEnds,
+        )
         if (move.isErr()) return move
         if (attempt > 0 && limitSwitches(fresh?.pins).length > 0)
           return fail('run.state', 'the limit switch is still pressed after backing off', {
@@ -1726,7 +1744,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return Err(e)
     }
     const at = (k: number) => (k === i ? edge : (base?.[k] ?? 0))
+    const queued = c.jogEnd === undefined ? [] : (c.jogQueue ?? [])
     c.jogEnd = base === undefined ? undefined : [at(0), at(1), at(2)]
+    // DF214: the hold's segment, after the jogs still queued
+    const dir: JogDirection = [0, 0, 0].map((_, k) => (k === i ? (by[i]! > 0 ? 1 : -1) : 0)) as [
+      -1 | 0 | 1,
+      -1 | 0 | 1,
+      -1 | 0 | 1,
+    ]
+    c.jogQueue =
+      base === undefined || c.jogEnd === undefined
+        ? []
+        : [...queued, { from: base, to: c.jogEnd, dir }]
     return Ok(undefined)
   }
 
@@ -2056,7 +2085,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           last !== undefined &&
           ((c.sender.status?.state ?? '').startsWith('Jog') ||
             timers.now() - last.at <= JOG_ALARM_WINDOW_MS)
-        c.alarm = { code: e.code, text: e.text, ...(byJog ? { jog: last.dir } : {}) }
+        // DF214: the jog that was running (a Go to queues several), not merely the last one sent
+        const ran = byJog
+          ? (runningJog(c.jogQueue ?? [], c.sender.status?.mpos) ?? last.dir)
+          : undefined
+        c.jogQueue = undefined
+        c.alarm = { code: e.code, text: e.text, ...(ran === undefined ? {} : { jog: ran }) }
         if (c.backingOff !== true) c.homedBeforeLimit = byJog ? c.homed : undefined
         // DF173 G3: a work zero set before homing does not survive a lost position
         if (POSITION_ALARMS.has(e.code) || (UNVERIFIED_ALARMS.has(e.code) && !c.homed))

@@ -1,6 +1,7 @@
 /**
  * Hardening DF143: "Unlock and back off" after a limit switch hit while jogging (every user since
- * DF173 G2); DF173 G4/G8: which end of its axis a pressed limit switch is at.
+ * DF173 G2); DF173 G4/G8: which end of its axis a pressed limit switch is at; DF214: which of the
+ * queued jogs was running when the switch closed, and away from a switch's known end.
  * Which way and how far to jog off the switch. Pure; the machine host runs the sequence.
  * Doc: docs/modes/run-machine.md#unlock-and-back-off-df143, #after-a-hard-limit-df134
  */
@@ -30,20 +31,78 @@ export function jogDirection(v: Vec3, from?: Vec3): JogDirection {
   return [d(0), d(1), d(2)]
 }
 
+/** DF214: a jog the host queued (machine coordinates, mm): where it starts and ends, its way. */
+export interface QueuedJog {
+  readonly from: Vec3
+  readonly to: Vec3
+  readonly dir: JogDirection
+}
+
+/** Distance (mm) from `p` to the segment `a`–`b`. */
+function segmentDistance(p: Vec3, a: Vec3, b: Vec3): number {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const len2 = d[0]! ** 2 + d[1]! ** 2 + d[2]! ** 2
+  const t =
+    len2 === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            ((p[0] - a[0]) * d[0]! + (p[1] - a[1]) * d[1]! + (p[2] - a[2]) * d[2]!) / len2,
+          ),
+        )
+  return Math.hypot(p[0] - a[0] - t * d[0]!, p[1] - a[1] - t * d[1]!, p[2] - a[2] - t * d[2]!)
+}
+
 /**
- * The relative move (mm) off the switch: on each pressed limit switch's axis (`Pn:`), or without
- * one reported on each axis the last jog moved, `distance` against the last jog's direction there.
- * A pressed switch on an axis the jog did not move (its end is unknown) is refused.
+ * DF214: the direction of the jog that was running at `at` (the last reported MPos) among the
+ * jogs queued one after the other (a Go to's Z up, X/Y, Z down): the one whose segment is nearest
+ * `at`, the later one at a joint (within 0.001 mm). One jog: that one; none, or several with the
+ * position unknown: undefined (the caller falls back to the last jog sent).
+ */
+export function runningJog(
+  queue: readonly QueuedJog[],
+  at: Vec3 | undefined,
+): JogDirection | undefined {
+  if (queue.length === 1) return queue[0]!.dir
+  if (queue.length === 0 || at === undefined) return undefined
+  let best: QueuedJog | undefined
+  let bestD = Infinity
+  for (const q of queue) {
+    const d = segmentDistance(at, q.from, q.to)
+    if (d <= bestD + 1e-3) {
+      best = q
+      bestD = Math.min(d, bestD)
+    }
+  }
+  return best?.dir
+}
+
+/**
+ * The relative move (mm) off the switch: on each pressed limit switch's axis (`Pn:`), against the
+ * running jog's direction there, or (DF214) away from the switch's known end (`ends`, DF173 G4)
+ * on an axis the jog did not move; without one reported, on each axis the running jog moved,
+ * against it. A pressed switch on an axis the jog did not move whose end is unknown is refused
+ * (never guessed).
  */
 export function backOffMove(
   last: JogDirection,
   pins: string | undefined,
   distance: number,
   where = 'backOffMove',
+  ends?: SwitchEnds | undefined,
 ): AppResult<Vec3> {
   const pressed = limitSwitches(pins).map((a) => ({ X: 0, Y: 1, Z: 2 })[a] as 0 | 1 | 2)
+  // the running jog's way first (a switch closes ahead of the motion); a known end only on an axis
+  // the jog did not move
+  const away = (i: 0 | 1 | 2): number => {
+    if (last[i] !== 0) return -last[i]
+    const end = pressed.includes(i) ? ends?.['XYZ'[i] as 'X' | 'Y' | 'Z'] : undefined
+    return end === undefined ? 0 : -end
+  }
   const axes = pressed.length > 0 ? pressed : ([0, 1, 2] as const).filter((i) => last[i] !== 0)
-  const unknown = axes.filter((i) => last[i] === 0)
+  const unknown = axes.filter((i) => away(i) === 0)
   if (axes.length === 0 || unknown.length > 0) {
     const names = unknown.map((i) => 'XYZ'[i]).join(', ')
     const message =
@@ -57,7 +116,7 @@ export function backOffMove(
     })
   }
   const move: [number, number, number] = [0, 0, 0]
-  for (const i of axes) move[i] = -last[i] * distance
+  for (const i of axes) move[i] = away(i) * distance
   return Ok(move)
 }
 

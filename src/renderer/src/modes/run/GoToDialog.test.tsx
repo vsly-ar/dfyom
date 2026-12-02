@@ -124,14 +124,19 @@ describe('Go to (DF128)', () => {
     })
     await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X 0.000 work' }))
     expect(within(dialog()).getByRole('radio', { name: 'Machine (G53)' })).toBeDisabled()
-    expect(within(dialog()).queryByRole('checkbox', { name: 'Lift to the top first' })).toBeNull()
     expect(within(dialog()).queryByRole('button', { name: 'Machine top Z' })).toBeNull()
     expect(within(dialog()).getByText(runMessages.goTo.unhomed)).toBeInTheDocument()
     await t.user.clear(field('X'))
     await t.user.type(field('X'), '10')
-    // lifts to the safe height above the work zero (the setup's 10 mm clearance), never capped
-    // at a machine top (homed, machine Z −1 would cap it at work Z 9)
+    // DF214: "Lift to the top first" unticked: no lift, X at the current Z
+    const lift = within(dialog()).getByRole('checkbox', { name: 'Lift to the top first' })
+    expect(lift).not.toBeChecked()
     const steps = within(dialog()).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(steps).getAllByRole('listitem')[0]).toHaveTextContent(/^1 · To X 10\.000/)
+    // ticked: the top is unknown, so it lifts to the safe height above the work zero (the setup's
+    // 10 mm clearance), never capped at a machine top (homed, machine Z −1 would cap it at work Z 9)
+    await t.user.click(lift)
     expect(within(steps).getAllByRole('listitem')[0]).toHaveTextContent(/^1 · Up to Z 10\.000/)
     expect(goButton()).toBeEnabled()
     await expectNoAxeViolations()
@@ -169,6 +174,9 @@ describe('Go to (DF128)', () => {
     const t = await renderRun()
     await connectAndHome(t)
     await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X -50.000 work' }))
+    await t.user.click(within(dialog()).getByRole('checkbox', { name: 'Lift to the top first' }))
+    await t.user.click(field('X'))
+    await t.user.clear(field('X'))
     await t.user.keyboard('0')
     await t.user.clear(field('Y'))
     await t.user.type(field('Y'), '10 - 10')
@@ -186,8 +194,8 @@ describe('Go to (DF128)', () => {
     await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(3))
     const jogs = t.callsOf('run.machine.jog') as { to: number[]; feed: number }[]
     const safe = jogs[0]!.to[2]!
-    // lifted above the stock top before X/Y, X/Y at that height, down last
-    expect(safe).toBeGreaterThan(-80)
+    // lifted to the machine top (−pull-off, DF214) before X/Y, X/Y at that height, down last
+    expect(safe).toBe(-1)
     expect(jogs).toEqual([
       { to: [-300, -200, safe], feed: 2000 },
       { to: [-250, -150, safe], feed: 2000 },
@@ -444,6 +452,66 @@ describe('the DRO’s =0 and →0 (DF140)', () => {
   })
 })
 
+// DF214 (docs/modes/run-goto.md#implementation-df214): an extralong tool, the stock top 3 mm under
+// the machine top (−1), the setup's 10 mm clearance out of reach
+describe('Go to: the machine top (DF214)', () => {
+  async function nearTheTop() {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.push({ mpos: [-300, -200, -5], wpos: [-50, -50, -1], workZero: [-250, -150, -4] })
+    await t.user.click(within(t.dro()).getByRole('button', { name: 'Go to: X -50.000 work' }))
+    await t.user.keyboard('0')
+    return t
+  }
+  const steps = () =>
+    within(within(dialog()).getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
+
+  it('ticked: up to the top only, and says the clearance cannot be reached there', async () => {
+    const t = await nearTheTop()
+    await t.user.click(within(dialog()).getByRole('checkbox', { name: 'Lift to the top first' }))
+    expect(steps()[0]).toHaveTextContent(/^1 · Up to Z 3\.000/)
+    expect(steps()[1]).toHaveTextContent(/^2 · To X 0\.000 Y -50\.000/)
+    expect(steps()[2]).toHaveTextContent(/^3 · Down to Z -1\.000/)
+    expect(
+      within(dialog()).getByText(
+        'The top is only 3.000 mm above the stock top (the clearance is 10.000 mm): the path at the top is not checked against the clamps: the workholding guard is not on.',
+      ),
+    ).toBeInTheDocument()
+    await t.user.click(goButton())
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(3))
+    const jogs = t.callsOf('run.machine.jog') as { to: number[] }[]
+    // never above the machine top (−pull-off)
+    expect(Math.max(...jogs.map((j) => j.to[2]!))).toBe(-1)
+    await expectNoAxeViolations()
+  })
+
+  it('unticked: no lift; X/Y at the current Z, and the dialog says so', async () => {
+    const t = await nearTheTop()
+    expect(steps()).toHaveLength(1)
+    expect(steps()[0]).toHaveTextContent(/^1 · To X 0\.000 Y -50\.000/)
+    expect(
+      within(dialog()).getByText(
+        'X and Y move at Z -1.000, below the safe height Z 3.000: tick Lift to the top first to rise first.',
+      ),
+    ).toBeInTheDocument()
+    await t.user.keyboard('{Enter}')
+    await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(1))
+    expect(t.callsOf('run.machine.jog')).toEqual([{ to: [-250, -200, -5], feed: 2000 }])
+  })
+
+  it('a target above the top is a finding on Z, and Go is disabled', async () => {
+    const t = await nearTheTop()
+    await t.user.clear(field('Z'))
+    await t.user.type(field('Z'), '3.5')
+    expect(
+      within(dialog()).getByText(
+        'Z would rise above the machine top: the target is at machine -0.500, the top is -1.000 mm.',
+      ),
+    ).toBeInTheDocument()
+    expect(goButton()).toBeDisabled()
+  })
+})
+
 describe('Go to (DF128 GT2)', () => {
   it('publishes the planned steps for the 3D path as the fields change, and clears them on close', async () => {
     const t = await renderRun()
@@ -452,16 +520,12 @@ describe('Go to (DF128 GT2)', () => {
     // already there: no path
     expect(t.run().getState().goToPreview).toBeUndefined()
     await t.user.keyboard('0')
-    // machine coordinates: from the position, lifted to the safe height (stock top + the setup's
-    // clearance), across, down
+    // machine coordinates: from the position, across at its Z ("Lift to the top first" unticked:
+    // no lift, DF214)
     await waitFor(() =>
       expect(t.run().getState().goToPreview).toEqual({
         from: [-300, -200, -82],
-        points: [
-          [-300, -200, -70],
-          [-250, -200, -70],
-          [-250, -200, -82],
-        ],
+        points: [[-250, -200, -82]],
       }),
     )
     // live: another target, another path; an invalid field, none

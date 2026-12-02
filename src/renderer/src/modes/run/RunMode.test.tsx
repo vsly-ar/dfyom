@@ -2747,7 +2747,10 @@ describe('Recovery panel (DF129 RC5)', () => {
     // Go to the last position: GoTo's safe order, confirmed first
     await t.user.click(within(panel).getByRole('button', { name: 'Go to the last position' }))
     const go = await screen.findByRole('dialog', { name: 'Go to the last position?' })
-    expect(within(go).getByRole('list')).toHaveTextContent(/Up to Z .*Across to X/)
+    // DF214: homed at the top (no envelope: GRBL's default pull-off, Z −1): no lift to MPos 0,
+    // the Z switch, as before; across at the top
+    expect(within(go).getByRole('list')).toHaveTextContent(/Across to X/)
+    expect(within(go).getByRole('list')).not.toHaveTextContent('Up to Z')
     await t.user.click(within(go).getByRole('button', { name: 'Move' }))
     await waitFor(() =>
       expect(t.callsOf('run.machine.jog').map((a) => (a as { to?: number[] }).to?.[0])).toContain(

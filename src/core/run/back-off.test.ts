@@ -8,6 +8,8 @@ import {
   jogDirection,
   jogIntoSwitch,
   pressedEnd,
+  runningJog,
+  type QueuedJog,
 } from './back-off'
 
 // DF173 G4/G8: switches at both ends of an axis on one pin (the developer's machine)
@@ -74,5 +76,51 @@ describe('back off a limit switch (DF143)', () => {
     expect(r.issues[0]?.rule).toBe('backOffDirection')
     expect(r.message).toContain('the Y limit switch is pressed')
     expectErrCode(backOffMove([0, 0, 0], undefined, 3), 'run.state')
+  })
+})
+
+// DF214: a Go to queues Z up, X/Y, Z down; the Z lift ran into the top switch
+describe('runningJog and the back-off after a queued move (DF214)', () => {
+  const q: QueuedJog[] = [
+    { from: [-100, -100, -20], to: [-100, -100, 0], dir: [0, 0, 1] },
+    { from: [-100, -100, 0], to: [-150, -120, 0], dir: [-1, -1, 0] },
+    { from: [-150, -120, 0], to: [-150, -120, -18], dir: [0, 0, -1] },
+  ]
+
+  it('the jog nearest the last reported position ran, not the last one sent', () => {
+    expect(runningJog(q, [-100, -100, -4])).toEqual([0, 0, 1])
+    expect(runningJog(q, [-120, -108, 0])).toEqual([-1, -1, 0])
+    // at a joint: the later jog
+    expect(runningJog(q, [-100, -100, 0])).toEqual([-1, -1, 0])
+    // one jog: that one; several without a position: unknown
+    expect(runningJog(q.slice(0, 1), undefined)).toEqual([0, 0, 1])
+    expect(runningJog(q, undefined)).toBeUndefined()
+    expect(runningJog([], [0, 0, 0])).toBeUndefined()
+  })
+
+  it('the Z lift into the top switch backs off Z− (with or without Pn:Z), never X/Y or up', () => {
+    const ran = runningJog(q, [-100, -100, -4])!
+    expect(expectOk(backOffMove(ran, undefined, 3))).toEqual([0, 0, -3])
+    expect(expectOk(backOffMove(ran, 'Z', 3))).toEqual([0, 0, -3])
+    // the old guess (the last jog sent: Z down) would have lifted
+    expect(expectOk(backOffMove(q[2]!.dir, 'Z', 3))).toEqual([0, 0, 3])
+  })
+
+  it('an X move into the X switch backs off X', () => {
+    const ran = runningJog(
+      [
+        { from: [-10, -50, -5], to: [0, -50, -5], dir: [1, 0, 0] },
+        { from: [0, -50, -5], to: [0, -50, -20], dir: [0, 0, -1] },
+      ],
+      [-3, -50, -5],
+    )!
+    expect(expectOk(backOffMove(ran, 'X', 3))).toEqual([-3, 0, 0])
+    expect(expectOk(backOffMove(ran, undefined, 3))).toEqual([-3, 0, 0])
+  })
+
+  it('a pressed switch on an axis the running jog did not move, end unknown: not guessed', () => {
+    expectErrCode(backOffMove([1, 0, 0], 'Z', 3), 'run.state')
+    // its end known: away from it
+    expect(expectOk(backOffMove([1, 0, 0], 'Z', 3, 'test', { Z: 1 }))).toEqual([0, 0, -3])
   })
 })

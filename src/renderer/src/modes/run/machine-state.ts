@@ -4,6 +4,7 @@
 import type { UnitSystem } from '../../../../core/project/document'
 import { limitSwitches } from '../../../../core/run/grbl/status'
 import { homeFromPressed } from '../../../../core/run/back-off'
+import { machineTopZ } from '../../../../core/run/goto'
 import type { RunStatus } from '../../../../core/run/service'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages as m } from '../../messages/run'
@@ -399,10 +400,12 @@ const AT_SPOT_MM = 0.01
  * The jogs (machine coordinates, mm) of "Move to touch-off spot" at a tool-change wait (DF69,
  * docs/modes/z-reference.md#dfyom-run): up to the setup's clearance height if lower (never down),
  * then X Y to the spot at that height. The clearance is reckoned from the stock top of the current
- * work zero (`zeroLevel`) and capped at the machine top. Empty: already at the spot. Pure.
+ * work zero (`zeroLevel`) and capped at the machine top (hardening DF214: while homed −pull-off,
+ * `machineTopZ`, not MPos 0, which is the Z switch). Empty: already at the spot. Pure.
  */
 export function touchOffMoves(
-  s: Pick<RunStatus, 'mpos' | 'workZero' | 'zeroLevel'>,
+  s: Pick<RunStatus, 'mpos' | 'workZero' | 'zeroLevel'> &
+    Partial<Pick<RunStatus, 'homed' | 'envelope'>>,
   at: readonly [number, number],
   clearance: number,
 ): Xyz[] {
@@ -410,7 +413,8 @@ export function touchOffMoves(
   const tx = s.workZero[0] + at[0]
   const ty = s.workZero[1] + at[1]
   if (Math.abs(x - tx) <= AT_SPOT_MM && Math.abs(y - ty) <= AT_SPOT_MM) return []
-  const safe = Math.min(s.workZero[2] - (s.zeroLevel ?? 0) + clearance, 0)
+  const top = s.homed === true ? machineTopZ(s.envelope) : 0
+  const safe = Math.min(s.workZero[2] - (s.zeroLevel ?? 0) + clearance, top)
   const up = Math.max(z, safe)
   return [...(up > z + 1e-6 ? [[x, y, up] as Xyz] : []), [tx, ty, up]]
 }

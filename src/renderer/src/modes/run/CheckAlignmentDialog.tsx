@@ -24,7 +24,13 @@ import {
   type EdgePoint,
   type MeasureEdge,
 } from '../../../../core/run/check-alignment'
-import { goToMoves, goToSafeZ, type GoToStep, type Vec3 } from '../../../../core/run/goto'
+import {
+  goToMoves,
+  goToSafeZ,
+  machineTopZ,
+  type GoToStep,
+  type Vec3,
+} from '../../../../core/run/goto'
 import {
   ROUTINE_DEFAULTS,
   routinePath,
@@ -304,7 +310,8 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
       frame: 'machine',
       mode: 'absolute',
       safeZ,
-      liftToTop: false,
+      lift: 'safe',
+      top: machineTopZ(status.envelope),
       envelope: status.envelope,
     })
   // the whole measure path for the guard: to A, A's routine, A to B, B's routine
@@ -418,7 +425,8 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
         frame: 'machine',
         mode: 'absolute',
         safeZ: safeZOf(s),
-        liftToTop: false,
+        lift: 'safe',
+        top: machineTopZ(s.envelope),
         envelope: s.envelope,
       })
       if (moves.isErr()) return setMeasure({ kind: 'failed' })

@@ -9,6 +9,7 @@ import {
   goToSafeZ,
   goToSeconds,
   goToTarget,
+  goToTopShort,
   goToZeroTarget,
   machineTopZ,
   type GoToInput,
@@ -25,7 +26,7 @@ const base: GoToInput = {
   frame: 'work',
   mode: 'absolute',
   safeZ: -75,
-  liftToTop: false,
+  lift: 'safe',
   envelope,
 }
 const plan = (over: Partial<GoToInput>) => expectOk(goToMoves({ ...base, ...over }))
@@ -75,7 +76,7 @@ describe('goToMoves: the safe order', () => {
   })
 
   it('"Lift to the top first" raises Z to the machine top before X/Y, whatever the target', () => {
-    expect(plan({ from: [-450, -350, -50], target: [0, 0, 1], liftToTop: true })).toEqual([
+    expect(plan({ from: [-450, -350, -50], target: [0, 0, 1], lift: 'top' })).toEqual([
       { to: [-450, -350, -1], axis: 'z' },
       { to: [-400, -300, -1], axis: 'xy' },
       { to: [-400, -300, -79], axis: 'z' },
@@ -155,7 +156,7 @@ describe('safe height, top, lengths and time', () => {
     expect(goToSafeZ({ wcoZ: -83, zeroLevel: -3, envelope })).toBe(-75)
     expect(goToSafeZ({ wcoZ: -3, envelope })).toBe(-1)
     expect(machineTopZ(envelope)).toBe(-1)
-    expect(machineTopZ(undefined)).toBe(0)
+    expect(machineTopZ(undefined)).toBe(-1)
   })
 
   it('lengths per step and the time at the jog feeds, rounded up', () => {
@@ -221,7 +222,97 @@ describe('go to before homing (DF173 G3)', () => {
 
   it('the safe height has no machine top unhomed without soft limits', () => {
     expect(goToSafeZ({ wcoZ: 20, unhomed: true })).toBe(25)
-    expect(goToSafeZ({ wcoZ: 20 })).toBe(0)
+    expect(goToSafeZ({ wcoZ: 20 })).toBe(-1)
     expect(goToSafeZ({ wcoZ: 20, unhomed: true, envelope })).toBe(-1)
+  })
+})
+
+// DF214: the user's run: an extralong 1/4" tool, homed, only a few mm of Z travel above the stock
+describe('goToMoves: the machine top is never passed (DF214)', () => {
+  // pull-off 2: the top is machine Z −2; the stock top 3 mm under it, the setup's clearance 10 mm
+  const env = { travel: [300, 200, 60] as const, pullOff: 2 }
+  const top = machineTopZ(env)
+  const stockTop = -5
+  const long: GoToInput = {
+    from: [-100, -100, -6], // 1 mm into the stock
+    wco: [-150, -120, stockTop],
+    target: [0, 0, 1],
+    frame: 'work',
+    mode: 'absolute',
+    safeZ: goToSafeZ({ wcoZ: stockTop, clearance: 10, envelope: env }),
+    lift: 'top',
+    top,
+    envelope: env,
+  }
+  const steps = (over: Partial<GoToInput>) => expectOk(goToMoves({ ...long, ...over }))
+  const highest = (s: readonly { to: readonly number[] }[]) => Math.max(...s.map((x) => x.to[2]!))
+
+  it('the top is −pull-off while homed, and GRBL’s default pull-off without an envelope', () => {
+    expect(top).toBe(-2)
+    expect(machineTopZ(undefined)).toBe(-1)
+    // the safe height (stock top + 10) is capped at the top
+    expect(long.safeZ).toBe(-2)
+  })
+
+  it('"Lift to the top first": up to the top, never higher; X/Y there; then down', () => {
+    const s = steps({})
+    expect(s).toEqual([
+      { to: [-100, -100, -2], axis: 'z' },
+      { to: [-150, -120, -2], axis: 'xy' },
+      { to: [-150, -120, -4], axis: 'z' },
+    ])
+    expect(highest(s)).toBeLessThanOrEqual(top)
+  })
+
+  it('a safe height above the top (the clearance unreachable) lifts only to the top', () => {
+    const s = steps({ lift: 'safe', safeZ: stockTop + 10 })
+    expect(highest(s)).toBe(top)
+  })
+
+  it('a start above the top (inside the pull-off) is never lifted higher', () => {
+    const s = steps({ from: [-100, -100, -1.5] })
+    expect(s[0]).toEqual({ to: [-150, -120, -1.5], axis: 'xy' })
+    expect(highest(s)).toBe(-1.5)
+  })
+
+  it('a target above the top is refused on Z, with the top as its bound', () => {
+    const e = expectErrCode(goToMoves({ ...long, target: [0, 0, 4] }), 'run.travel')
+    expect(e.message).toContain('above the machine top')
+    expect(e.frames[0]?.data).toMatchObject({ axis: 'z', target: -1, max: -2, top: true })
+    // the target exactly at the top goes
+    expect(highest(steps({ target: [0, 0, 3] }))).toBe(-2)
+  })
+
+  it('unticked ("none"): no lift; X/Y at the current Z, then Z to the target', () => {
+    expect(steps({ lift: 'none', target: [0, 0, -3] })).toEqual([
+      { to: [-150, -120, -6], axis: 'xy' },
+      { to: [-150, -120, -8], axis: 'z' },
+    ])
+  })
+
+  it('unticked with the target higher than the current Z: Z up to the target first, then X/Y', () => {
+    expect(steps({ lift: 'none', target: [0, 0, 2] })).toEqual([
+      { to: [-100, -100, -3], axis: 'z' },
+      { to: [-150, -120, -3], axis: 'xy' },
+    ])
+  })
+
+  it('not homed (no top): unticked never lifts above the current Z or the target', () => {
+    const s = steps({ lift: 'none', top: undefined, envelope: undefined, target: [0, 0, -2] })
+    expect(highest(s)).toBe(-6)
+  })
+
+  it('goToTopShort: the room under the top when the clearance cannot be reached', () => {
+    expect(goToTopShort({ wcoZ: stockTop, clearance: 10, top })).toEqual({
+      above: 3,
+      clearance: 10,
+    })
+    expect(goToTopShort({ wcoZ: stockTop, clearance: 3, top })).toBeUndefined()
+    expect(goToTopShort({ wcoZ: stockTop, top: undefined })).toBeUndefined()
+    // a Z zero on a lower surface: the stock top is above it
+    expect(goToTopShort({ wcoZ: -8, zeroLevel: -3, clearance: 10, top })).toEqual({
+      above: 3,
+      clearance: 10,
+    })
   })
 })

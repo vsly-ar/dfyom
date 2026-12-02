@@ -128,13 +128,17 @@ test('go to (DF128): open from the DRO, jog keys off, safe order to a work coord
   expect(await at('Machine position X')).toBeCloseTo(-550, 3)
   expect(await at('Machine position Y')).toBeCloseTo(-420, 3)
 
-  // the work zero, 2 mm above it: lift to the safe height, across, down
+  // the work zero, 2 mm above it: unticked (DF214) no lift: up to the target Z, across
   await field('X').fill('0')
   await field('Y').fill('0')
   await field('Z').fill('2')
   const steps = dialog.getByRole('list', { name: 'Steps' }).getByRole('listitem')
+  await expect(steps).toHaveCount(2)
+  await expect(steps.nth(0)).toHaveText(/^1 · Up to Z 2\.000/)
+  // "Lift to the top first": up to the machine top (−pull-off, never higher), across, down
+  await dialog.getByRole('checkbox', { name: 'Lift to the top first' }).click()
   await expect(steps).toHaveCount(3)
-  await expect(steps.nth(0)).toHaveText(/^1 · Up to Z 5\.000/)
+  await expect(steps.nth(0)).toHaveText(/^1 · Up to Z 59\.000/)
   await expect(steps.nth(1)).toHaveText(/^2 · To X 0\.000 Y 0\.000/)
   await expect(steps.nth(2)).toHaveText(/^3 · Down to Z 2\.000/)
   // GT2: the path and the target marker in the 3D view, which the dialog leaves visible
@@ -151,7 +155,7 @@ test('go to (DF128): open from the DRO, jog keys off, safe order to a work coord
     marker.y >= box.y + box.height
   expect(apart, JSON.stringify({ box, marker })).toBe(true)
   await field('Z').press('Enter')
-  // X/Y only move once Z is up at the safe height (work Z 5)
+  // X/Y only move once Z is up (at the top, work Z 59; above the safe height, work Z 5)
   let lowest = Infinity
   await expect
     .poll(async () => {
@@ -255,13 +259,17 @@ test('go to before homing (DF173 G3): the work frame only, after a work zero set
   await workX.click()
   const dialog = page.getByRole('dialog', { name: 'Go to' })
   await expect(dialog.getByRole('radio', { name: 'Machine (G53)' })).toBeDisabled()
-  await expect(dialog.getByRole('checkbox', { name: 'Lift to the top first' })).toHaveCount(0)
+  // DF214: offered, but the top is unknown: ticked it lifts to the safe height
+  await expect(dialog.getByRole('checkbox', { name: 'Lift to the top first' })).toHaveCount(1)
   await expect(dialog.getByText(/^Not homed: positions count from power-up\./)).toBeVisible()
   const field = (axis: string) => dialog.getByRole('textbox', { name: axis, exact: true })
   await field('X').fill('0')
   await field('Y').fill('0')
   await field('Z').fill('2')
   const steps = dialog.getByRole('list', { name: 'Steps' }).getByRole('listitem')
+  // unticked: no lift beyond the target (up to it first, then across)
+  await expect(steps.nth(0)).toHaveText(/^1 · Up to Z 2\.000/)
+  await dialog.getByRole('checkbox', { name: 'Lift to the top first' }).click()
   await expect(steps.nth(0)).toHaveText(/^1 · Up to Z 5\.000/)
   await field('Z').press('Enter')
   await expect(dialog).toHaveCount(0, { timeout: 30_000 })

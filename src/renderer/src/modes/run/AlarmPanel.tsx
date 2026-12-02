@@ -5,13 +5,14 @@
 // Also the warning after a real connection was lost without a reset (M2), and auto-reconnect's
 // state after a connection lost during a run (DF129 RC4: polite, neutral, "Stop trying").
 // DF143 (advanced user): "Unlock and back off" after a hard limit hit while jogging, outside a run.
+// DF214: a homed jog up into the Z switch says the Z home may be off (home again).
 // Doc: docs/modes/run-machine.md#machine-readiness-m3, #lost-connection-m2, #unlock-and-back-off-df143,
 // docs/modes/run.md#run-mode-presentation-df46, docs/modes/run-recovery.md#implementation-rc4
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
 import { Button, Icon } from '../../ui'
 import { limitSwitches } from '../../../../core/run/grbl/status'
-import { backOffMove, type JogDirection } from '../../../../core/run/back-off'
+import { backOffMove, type JogDirection, type SwitchEnds } from '../../../../core/run/back-off'
 import type { UnitSystem } from '../../../../core/project/document'
 import {
   activeJob,
@@ -51,6 +52,7 @@ function moveText(v: readonly number[], units: UnitSystem): string {
 function BackOffOffer({
   jog,
   pins,
+  ends,
   distance,
   units,
   busy,
@@ -58,12 +60,14 @@ function BackOffOffer({
 }: {
   jog: JogDirection
   pins: string | undefined
+  /** DF214: the pressed switches' known ends: the back-off goes away from them. */
+  ends: SwitchEnds | undefined
   distance: number
   units: UnitSystem
   busy: boolean
   onBackOff: () => void
 }): React.JSX.Element {
-  const move = backOffMove(jog, pins, distance)
+  const move = backOffMove(jog, pins, distance, 'BackOffOffer', ends)
   if (move.isErr()) return <p className={styles['hint']}>{m.backOff.unknown}</p>
   return (
     <div className={styles['backOff']}>
@@ -144,11 +148,24 @@ export function AlarmPanel({
             {m.grbl}: {status.alarm.text}
           </p>
         ) : null}
+        {code === 1 &&
+        status.alarm?.jog?.[2] === 1 &&
+        status.positionUnverified === true &&
+        !activeJob(status) ? (
+          <p className={styles['why']} data-z-home="">
+            {m.backOff.zHome}
+          </p>
+        ) : null}
         {backOff !== undefined &&
         code === 1 &&
         status.alarm?.jog !== undefined &&
         !activeJob(status) ? (
-          <BackOffOffer jog={status.alarm.jog} pins={status.pins} {...backOff} />
+          <BackOffOffer
+            jog={status.alarm.jog}
+            pins={status.pins}
+            ends={status.switchEnds}
+            {...backOff}
+          />
         ) : null}
       </div>
     </section>

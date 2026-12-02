@@ -300,6 +300,9 @@ export const runMessages = {
       what: (move: string, unit: string) =>
         `Resets the controller if needed, unlocks it and jogs ${move} ${unit} off the switch, slowly. Jogging waits meanwhile.`,
       unknown: 'The way off the switch is not known: home, or unlock and jog off it by hand.',
+      /** DF214: a homed lift ran into the Z switch below the top the homing gave. */
+      zHome:
+        'The Z limit switch closed on the way up while homed: Z is higher than the homing says, so the Z home may be off. Home again (Home does Z first) before the next Go to.',
       after:
         'The position may be off (a hard stop can lose steps): it stays unverified until you home again, and runs wait for that.',
     },
@@ -1329,13 +1332,22 @@ export const runMessages = {
     already: 'Already there.',
     travel: (axis: string, target: string, min: string, max: string, unit: string) =>
       `${axis} would leave the travel: the target is at machine ${target}, the travel is ${min} to ${max} ${unit}.`,
+    /** DF214: a step ending above the machine top (−pull-off while homed). */
+    aboveTop: (target: string, top: string, unit: string) =>
+      `Z would rise above the machine top: the target is at machine ${target}, the top is ${top} ${unit}.`,
+    /** DF214: the safe height is above the machine top; the path runs at the top. */
+    topShort: (above: string, clearance: string, unit: string, guarded: boolean) =>
+      `The top is only ${above} ${unit} above the stock top (the clearance is ${clearance} ${unit}): ${guarded ? 'the path at the top is checked against the clamps.' : 'the path at the top is not checked against the clamps: the workholding guard is not on.'}`,
+    /** DF214: "Lift to the top first" unticked and X/Y below the safe height. */
+    noLift: (z: string, safe: string) =>
+      `X and Y move at Z ${z}, below the safe height Z ${safe}: tick Lift to the top first to rise first.`,
     /** v0.5 RV7: a step outside the work area (its bound, the margin in). */
     workArea: (axis: string, target: string, min: string, max: string, unit: string) =>
       `${axis} would leave the work area: the target is at machine ${target}, the work area is ${min} to ${max} ${unit}.`,
     unknown: 'Home the machine first: the position is unknown.',
     /** DF173 G3: Go to before homing, with a work zero set in this connection. */
     unhomed:
-      'Not homed: positions count from power-up. Moves in the work frame only, lifting to the safe height above the work zero.',
+      'Not homed: positions count from power-up. Moves in the work frame only; the machine top is unknown, so Lift to the top first lifts to the safe height above the work zero.',
     /** DF177: the controller's stored work zero before homing (the setting). */
     unhomedStored:
       'Not homed: this work zero is from an earlier session, but positions now count from where the machine was switched on. It is only right if the machine was switched on at its home position.',

@@ -170,19 +170,21 @@ export interface PointerMove {
 
 /**
  * The jogs to an entry's target (WCS X/Y): up to the clearance height above the surface G54 Z is
- * on (`min(G54.z − zeroLevel + clearance, −0.5)`, never lower than now), then X/Y at that height.
+ * on (`min(G54.z − zeroLevel + clearance, −0.5, top)`, never lower than now), then X/Y at that
+ * height. `top` (hardening DF214): the machine top (`machineTopZ`, −pull-off), never passed.
  * None when the pointer is there already.
  */
 export function pointerMoves(
   status: Pick<StepStatus, 'mpos' | 'workZero' | 'zeroLevel'>,
   target: readonly [number, number],
   clearance: number,
+  top = -TOP_MARGIN,
 ): PointerMove[] {
   const [x, y, z0] = status.mpos
   const tx = status.workZero[0] + target[0]
   const ty = status.workZero[1] + target[1]
   if (Math.abs(x - tx) <= AT_ENTRY_MM && Math.abs(y - ty) <= AT_ENTRY_MM) return []
-  const safe = Math.min(status.workZero[2] - (status.zeroLevel ?? 0) + clearance, -TOP_MARGIN)
+  const safe = Math.min(status.workZero[2] - (status.zeroLevel ?? 0) + clearance, -TOP_MARGIN, top)
   const up = Math.max(z0, safe)
   return [
     ...(up > z0 + 1e-6 ? [{ to: [x, y, up] as const, feed: POINTER_FEED.z }] : []),
