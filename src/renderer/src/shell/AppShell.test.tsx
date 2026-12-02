@@ -263,6 +263,7 @@ describe('AppShell', () => {
         surfaceMapMaxRange: 1,
         bedMaps: {},
         bedMapMaxAge: 30,
+        quickSlots: {},
       }),
     )
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('light'))

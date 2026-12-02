@@ -150,6 +150,17 @@ export const BedMapRecordSchema = z.object({
 })
 export type BedMapRecord = z.output<typeof BedMapRecordSchema>
 
+/** Hardening DF217: slots per quick slot row (docs/modes/run-goto.md#quick-slots-df217). */
+export const QUICK_SLOT_COUNT = 4
+/** DF217: one stored value, machine mm (a G54 offset or a machine position); null: empty. */
+const QuickSlotSchema = z.object({ at: Vec3, date: z.string().min(1).max(40) }).nullable()
+/** DF217: one project's quick slots: the work zero row and the position row. */
+export const QuickSlotsRecordSchema = z.object({
+  zero: z.array(QuickSlotSchema).max(QUICK_SLOT_COUNT),
+  position: z.array(QuickSlotSchema).max(QUICK_SLOT_COUNT),
+})
+export type QuickSlotsRecord = z.output<typeof QuickSlotsRecordSchema>
+
 const fields = {
   /** Light / Dark / System (follow the OS); `data-theme` on the root (ui.md decision 1). */
   theme: z.enum(THEMES),
@@ -272,6 +283,11 @@ const fields = {
   bedMaps: z.record(z.string().min(1), BedMapRecordSchema.nullable()),
   /** v0.5 RV11: days after which a bed map warns as old (Settings › Run, default 30). */
   bedMapMaxAge: z.number().int().min(BED_MAP_AGE.min).max(BED_MAP_AGE.max),
+  /**
+   * Hardening DF217: the Position panel's quick slots per project id (`*` without a project; app
+   * state, not in the project; docs/modes/run-goto.md#quick-slots-df217).
+   */
+  quickSlots: z.record(z.string().min(1).max(200), QuickSlotsRecordSchema),
 }
 
 /** The settings file; a missing field takes its default (new settings need no migration). */
@@ -303,6 +319,7 @@ export const AppSettingsSchema = z.object({
   surfaceMapMaxRange: fields.surfaceMapMaxRange.default(SURFACE_MAX_RANGE.default),
   bedMaps: fields.bedMaps.default({}),
   bedMapMaxAge: fields.bedMapMaxAge.default(BED_MAP_AGE.default),
+  quickSlots: fields.quickSlots.default({}),
 })
 
 export type AppSettings = Readonly<z.output<typeof AppSettingsSchema>>
@@ -316,8 +333,8 @@ export const DEFAULT_SETTINGS: AppSettings = AppSettingsSchema.parse({})
 /**
  * Applies a validated patch: plain fields replace, `layouts`, `sidePanels`, `jogFeed`,
  * `cuttingJogFeed`, `jogStep`,
- * `inspectorGroups`, `inspectorTabs`, `homingRepeatability`, `calibration`, `surfaceMaps` and
- * `bedMaps` merge by key (a null `surfaceMaps` or `bedMaps` entry removes that map).
+ * `inspectorGroups`, `inspectorTabs`, `homingRepeatability`, `calibration`, `surfaceMaps`,
+ * `bedMaps` and `quickSlots` merge by key (a null `surfaceMaps` or `bedMaps` entry removes that map).
  */
 export function mergeSettings(
   current: AppSettings,
@@ -362,5 +379,6 @@ export function mergeSettings(
       ),
     ),
     bedMapMaxAge: patch.bedMapMaxAge ?? current.bedMapMaxAge,
+    quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
   }
 }

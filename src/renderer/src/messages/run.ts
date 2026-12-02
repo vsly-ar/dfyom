@@ -1214,6 +1214,36 @@ export const runMessages = {
     workZeroHint: 'Set the work zero (G54) per axis at the current tool position with its =0.',
   },
 
+  /** Hardening DF217: the Position panel's quick slots (docs/modes/run-goto.md#quick-slots-df217). */
+  quickSlots: {
+    title: 'Quick slots',
+    rows: { zero: 'Zero', position: 'Pos' },
+    rowNames: { zero: 'Work zero slots', position: 'Position slots' },
+    empty: '+',
+    slotName: (kind: 'zero' | 'position', n: number) =>
+      `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}`,
+    /** The accessible name: the stored value (or empty) and what a click does. */
+    label: (kind: 'zero' | 'position', n: number, coords: string | undefined) =>
+      coords === undefined
+        ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty; store the current ${kind === 'zero' ? 'work zero' : 'position'}`
+        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} machine; ${kind === 'zero' ? 'set the work zero' : 'go there'}`,
+    tip: (kind: 'zero' | 'position', n: number, coords: string | undefined, unit: string) =>
+      coords === undefined
+        ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty. Click: store the current ${kind === 'zero' ? 'work zero (G54)' : 'machine position'}. Right-click: Set, Clear.`
+        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} ${unit} (machine). Click: ${kind === 'zero' ? 'set the work zero (G54) to it, after a confirmation' : 'go there'}. Right-click: Set, Clear.`,
+    set: 'Set',
+    setHint: (kind: 'zero' | 'position') =>
+      kind === 'zero' ? 'Store the current work zero (G54)' : 'Store the current machine position',
+    clear: 'Clear',
+    clearEmpty: 'The slot is empty.',
+    /** Storing or using a slot before homing (decided: refused). */
+    notHomed: 'Home the machine first: machine coordinates count from power-up.',
+    confirmTitle: (n: number) => `Set the work zero from slot ${n}?`,
+    confirmDescription: (from: string, to: string, unit: string) =>
+      `G54 ${from} → ${to} ${unit} (machine). Nothing moves; the toolpaths move with the work zero.`,
+    confirm: 'Set work zero',
+  },
+
   /**
    * DF133: the workholding in the Run scene and the jog guard: the Position panel's status line
    * per trust state (docs/modes/run-workholding.md#trust-what-the-guard-knows), the jog notice and

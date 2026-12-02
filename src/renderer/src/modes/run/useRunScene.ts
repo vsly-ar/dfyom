@@ -38,6 +38,7 @@ import {
   toolpathLines,
   type RunEnvelope,
   type GoToOverlay,
+  type HoverTargetOverlay,
   type RunScene,
   type ToolpathLines,
   type ZRefOverlay,
@@ -288,6 +289,14 @@ export function useRunScene(mode: AppMode): RunScene | null {
     }
     // the offset by value (a new status each report)
   }, [preview, wco?.[0], wco?.[1], wco?.[2], level])
+  // DF218: a hovered quick slot's or "→0"'s target, machine → work coordinates (as the Go to path)
+  const hovered = useRun((s) => s.hoverTarget)
+  const hoverTarget = useMemo((): HoverTargetOverlay | undefined => {
+    if (hovered === undefined || wco === undefined) return undefined
+    return {
+      target: [hovered[0] - wco[0]!, hovered[1] - wco[1]!, hovered[2] - wco[2]! + level],
+    }
+  }, [hovered, wco?.[0], wco?.[1], wco?.[2], level])
   const workholding = useSceneWorkholding(tool, units, ghost)
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
   const inProcessStock = useInProcessStock(plan, units, active)
@@ -304,12 +313,26 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(envelope === undefined ? {} : { envelope }),
             ...(zRef === undefined ? {} : { zRef }),
             ...(goTo === undefined ? {} : { goTo }),
+            ...(hoverTarget === undefined ? {} : { hoverTarget }),
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
           }
         : null,
-    [active, lines, done, tool, frame, envelope, zRef, goTo, ghost, workholding, inProcessStock],
+    [
+      active,
+      lines,
+      done,
+      tool,
+      frame,
+      envelope,
+      zRef,
+      goTo,
+      hoverTarget,
+      ghost,
+      workholding,
+      inProcessStock,
+    ],
   )
 }
 

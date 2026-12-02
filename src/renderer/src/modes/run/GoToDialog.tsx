@@ -12,6 +12,7 @@
 // move changes) or an armed "Jog past once" lets it go. Guard not on: exactly as before.
 // DF140: the DRO's "→0" opens it with the axis's work zero filled (`goToZeroTarget`, exact until
 // a field is edited) and goes at once when Go may; otherwise it stays open with the reason.
+// DF217: a quick position slot opens it the same way with its machine point (`request.point`).
 // DF173 G3: before homing (a work zero set in this connection, or the stored one with the setting)
 // it moves in the work frame only: no machine frame, no machine top ("Lift to the top" lifts to
 // the safe height); the travel check only with soft limits on (GRBL's boot frame); a warning line
@@ -217,6 +218,12 @@ function GoToOpen({
   // DF140: "→0" fills the axis's work zero; the exact point counts until a field is edited (the
   // texts are rounded to the display precision, which must not turn "Z only" into an X/Y move)
   const [zero] = useState<{ target: Vec3; texts: Texts } | undefined>(() => {
+    // DF217: a quick position slot's machine point, in the work frame (as "→0")
+    if (request.point !== undefined) {
+      const p = request.point
+      const target: Vec3 = [p[0] - wco[0], p[1] - wco[1], p[2] - wco[2]]
+      return { target, texts: textsOf(target, units) }
+    }
     if (request.zero === undefined) return undefined
     const target = goToZeroTarget({
       wpos: positionIn(status, 'work'),
@@ -375,7 +382,7 @@ function GoToOpen({
   }
 
   // DF140: "→0" goes at once when Go may (once, on opening); else the dialog shows why
-  const autoGo = useRef(request.zero !== undefined)
+  const autoGo = useRef(request.zero !== undefined || request.point !== undefined)
   useEffect(() => {
     if (!autoGo.current) return
     autoGo.current = false

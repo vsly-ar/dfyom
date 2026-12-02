@@ -134,6 +134,12 @@ export interface GoToRequest {
    * to work zero": X and Y together (docs/modes/run.md#work-zero-across-sessions-df167).
    */
   readonly zero?: true | 'xy'
+  /**
+   * Hardening DF217: a quick position slot: the fields filled with this machine point (mm, shown
+   * in the work frame, exact until a field is edited) and the move started at once when nothing
+   * stops it, as `zero` (docs/modes/run-goto.md#quick-slots-df217).
+   */
+  readonly point?: readonly [number, number, number]
 }
 
 /**
@@ -368,6 +374,12 @@ export interface RunState {
   /** DF128 GT2: the open dialog's planned steps, drawn in the run scene; absent: none. */
   readonly goToPreview: GoToPreview | undefined
   /**
+   * Hardening DF218: the target a hovered quick slot or "→0" would go to (machine mm), drawn in the
+   * run scene with axial guides and an arrow from the tool; absent: none
+   * (docs/modes/run-goto.md#hover-preview-df218).
+   */
+  readonly hoverTarget: readonly [number, number, number] | undefined
+  /**
    * DF129 RC5: the program hash a start line opened from the recovery panel refers to (the
    * interrupted run's program); the pre-flight refuses a preview of another program.
    */
@@ -434,6 +446,8 @@ export interface RunState {
   closeGoTo(): void
   setGoToLiftTop(on: boolean): void
   setGoToPreview(preview: GoToPreview | undefined): void
+  /** DF218: the hovered target (machine mm), or undefined to clear it. */
+  setHoverTarget(target: readonly [number, number, number] | undefined): void
   setGcode(patch: Partial<GcodePanelState>): void
   setMachine(machineId: string | undefined): void
   setSetup(setupId: string | undefined): void
@@ -936,10 +950,12 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       recentFiles: [],
       goTo: undefined,
       goToLiftTop: false,
-      openGoTo: (goTo) => set({ goTo }),
+      openGoTo: (goTo) => set({ goTo, hoverTarget: undefined }),
       goToPreview: undefined,
       closeGoTo: () => set({ goTo: undefined, goToPreview: undefined }),
       setGoToPreview: (goToPreview) => set({ goToPreview }),
+      hoverTarget: undefined,
+      setHoverTarget: (hoverTarget) => set({ hoverTarget }),
       setGoToLiftTop: (goToLiftTop) => set({ goToLiftTop }),
       async loadFile(path) {
         const name = fileNameOf(path)

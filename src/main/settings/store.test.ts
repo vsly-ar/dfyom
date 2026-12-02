@@ -58,6 +58,7 @@ describe('settings store', () => {
       surfaceMapMaxRange: 1,
       bedMaps: {},
       bedMapMaxAge: 30,
+      quickSlots: {},
     })
 
     await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ reduceMotion: true }))
