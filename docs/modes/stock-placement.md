@@ -1,0 +1,119 @@
+# Stock placement on the machine
+
+Status: draft (proposed 2026-12-02 for DF198; awaiting the user's OK) · Item: hardening [DF198](../plans/hardening.md) (after [DF197](../plans/hardening.md)) · Base: [alignment.md § Frames](alignment.md#frames) (setup frame, work zero), [tiling.md § Overlap aids](tiling.md#overlap-aids-t4) and [§ Travel check per tile](tiling.md#travel-check-per-tile), [run.md § Work area (RV7)](run.md#work-area-rv7), [run.md § Machine coordinates](run.md#machine-coordinates-and-the-homing-corner-df33), [library.md § Machine](../architecture/library.md#machine), [workholding.md](workholding.md) · Terms: [glossary.md](../glossary.md)
+
+**In one paragraph.** A setup may say **where its stock sits on the machine**: the distance from the left (X min) end of the travel to the stock's left edge, and from the front (Y min) end to its front edge, each optional. With it, Plan knows the stock's **reach** (the part of the stock the spindle can get to) before Run, so the fit check, tiling's mark placement and `markOutsideReach`, the work zero and export can use the real reach instead of assuming the stock can be put anywhere on the travel. Without it, everything stays as today.
+
+## Problem
+
+Found by a design agent on the jewellery box layer (DF198): the stock (288 mm wide, turned 90°) is bolted to the 3020's bed, and the bolt pattern fixes it so its right edge sits past the X reach: the V-bit reaches stock X 0…277.2 only. Every Plan check assumes the stock can be placed anywhere on the travel:
+
+- the **fit check** (`plan.machine`, rules `travel`/`workArea`) compares the stock's _size_ with the travel or work area, so a 288 mm stock on 300 mm of travel "fits";
+- **tiling** lays each tile's reach across the tiled axis from its own program (`acrossReach`: the cut extent and the zero fit in `T`, DF197), so Tile mark 2 near the far edge counts as reachable and `markOutsideReach` stays quiet;
+- **export** checks the program's span against the travel; only a connected zero gives a soft-limit check in machine coordinates.
+
+Run's pre-flight catches it (it uses the live G54), but only at the machine, after the marks were planned and the stock bolted down. A machine-wide work-area margin is the wrong fix: it limits every job.
+
+## Goals and non-goals
+
+Goals:
+
+- One optional, per-setup, per-axis field that places the stock on the travel.
+- Plan's checks that today assume "anywhere" use the placement when it is set: fit, tiling marks and zero, the export's reach check.
+- Three ways to set it: typed, taken in Run from the work zero, picked from the bed's bolt holes (last, see [SQ4](#open-questions)).
+- An agent can set and read it (`plan.setup.update`, `plan.setup.list`).
+
+Non-goals:
+
+- No automatic placement (DFYOM never chooses where the stock goes; it may suggest a value with a fix).
+- No change to Run's motion checks: jogs, Go to, probing and the pre-flight keep using the live G54, the travel and the work area ([run.md § Work area](run.md#work-area-rv7)).
+- No machine-wide margin; no change to the work area model.
+- No bed model in the first slices (bolt holes as obstacles or pick targets come with SQ4).
+
+## Model
+
+- **Field:** a setup gains `placement?: { x?: length, y?: length }` (absent = not placed, today's behaviour; each axis independent, so "X fixed by the bolts, Y anywhere" is `{ x: 22.8 }`).
+- **What it measures:** machine X/Y, from the **travel's left (X min) end** and **front (Y min) end**, to the setup frame's origin: the **front-left corner of the up face** ([alignment.md § Frames](alignment.md#frames); the same corner workholding's "Stock corner" uses). The setup frame is already turned with the setup's rotation, so `u` is machine +X and `v` machine +Y in every setup.
+- **Why from the travel's ends:** a positive distance the user can measure with a rule, independent of the homing corner, GRBL's negative machine coordinates and a forced origin ([run.md § Machine coordinates](run.md#machine-coordinates-and-the-homing-corner-df33), DF174); and it does not move when the work area is re-marked. Conversion to machine coordinates: `machine = travelMin(axis) + placement + u` (`travelMin` = `−travel`, or 0 with a forced origin on that axis).
+- **Units:** lengths ([quantities.md](../architecture/quantities.md)), stored in mm, shown and entered in the project's units. Any finite value: negative means the stock overhangs the travel's left/front end. Invariant (`model.invariant`, path `setups.<id>.placement.x`): finite. A value that puts the whole stock outside the travel is a finding, not an invariant (the plan's machine copy can change).
+- **Reach** (derived, per placed axis, in the setup frame): `[lo − placement, hi − placement]`, where `[lo, hi]` is `Machine.usableTravel` on that axis measured from the travel's min end (the travel, less the marked work-area sides and their margin, [run.md § Work area](run.md#work-area-rv7)). DF198: placement X 22.8 on 300 mm → reach X −22.8…277.2, the stock's last 10.8 mm unreachable.
+- **Persistence:** part of the setup record and its `inputHash` (tiling marks depend on it). **Migrations: none** – an optional field, absent in every existing plan; pre-alpha, no `schemaVersion` bump ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
+- **Statuses:** editable where `plan.setup.update` is (draft, settled design), as the work zero ([alignment.md § Setup work zero](alignment.md#setup-work-zero-q61)).
+
+### How it is set
+
+1. **Typed** in the setup inspector (X, Y, each blank = anywhere).
+2. **From Run's work zero.** In Run the placement is already known: G54 is the machine position of the setup's work zero, so the stock corner sits at `G54 − zero` and `placement = G54 − zero − travelMin` (with the zero on the corner, the default, simply `G54 − travelMin`). After the user sets X/Y zero, Run shows it and offers to store it ([UI](#ui-sketch)). Nothing new is needed for Run's own checks: G54 = the stock corner already _is_ the placement there.
+3. **Picked from the bed's bolt holes** (later, [SQ4](#open-questions)): with a bed hole pattern on the library machine (e.g. a 3020-class bed's T-nut holes: a 260 mm span, 40/20 mm pitch), the user picks the hole or bolt line the stock is set against, and the placement is that hole's position plus the stand-off.
+
+## Checks that use it
+
+Each check uses the placement only on a placed axis; an unplaced axis keeps today's "anywhere" rule.
+
+| Check                       | Today                                                                                  | With a placement                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan fit (`plan.machine`)   | stock size against the travel / work area (`travel`, `workArea`)                       | additionally the setup's **cut extent** (the part's outline + 5 mm clamped to the stock, as [tiling's layout](tiling.md#layout)) against the reach: warning `outsideReach` ("Top cuts to X 290 mm; placed at X 22.8 the machine reaches X 277.2: move the stock 12.8 mm left"), `fixAt` the placement that would fit |
+| Stock past the reach        | –                                                                                      | info `stockPastReach` ("The stock's right 10.8 mm lies beyond the X reach; nothing is cut there")                                                                                                                                                                                                                    |
+| Work zero                   | tiles only: `plan.tiling` `zeroOutsideReach`                                           | any placed setup: `plan.machine` `zeroOutsideReach` when the zero (corner, `at` or point) is outside the reach (it cannot be touched off)                                                                                                                                                                            |
+| Toolpaths / export          | span against the travel; soft-limit check only at a connected zero                     | the generated toolpath's X/Y bounds against the reach, in Plan's findings and `plan.export`'s checks, without a connection (`outsideReach` on the operation that leaves it)                                                                                                                                          |
+| Tiling marks (DF197)        | `acrossReach` from the tile's program: `[max(hi, zero) − T, min(lo, zero) + T]`        | across a placed axis, the placement's reach (intersected with today's): marks are stepped inward into it and `markOutsideReach` fires on the DF198 case ([Tiling](#tiling))                                                                                                                                          |
+| Workholding / bed bolts     | items in the setup frame; bed bolts not modelled (DF213's bolt was a hand-placed item) | unchanged in the first slices; with SQ4, bed bolts in reach become obstacles placed through the placement                                                                                                                                                                                                            |
+| Run pre-flight, jogs, Go to | live G54, travel, work area                                                            | unchanged; Run adds a **placement check** (info) comparing the live corner with the planned placement ([UI](#ui-sketch))                                                                                                                                                                                             |
+
+All new rules are `plan.machine` findings (`setupId`, `axis`, `reach: [lo, hi]`, `placement`), listed by `plan.warning.list`; tiling's keep their `plan.tiling` code.
+
+## Tiling
+
+- **Across the tiled axis** the push keeps the stock against the same fence or bolt line, so every tile shares tile 1's placement on that axis ([tiling.md § Tile copies follow tile 1](tiling.md#tile-copies-follow-tile-1): the field is copied, an edit on tile 1 follows). `overlapSpots` takes the reach from it; the DF198 stock with placement X 22.8 gets its far mark at ≤ X 274.2 (277.2 less the 3 mm ring) instead of 280, or `markOutsideReach` when no spot fits.
+- **Along the tiled axis** the operator pushes so each window comes under the travel; the layout stays as [TL-D](tiling.md#decisions). A placement along the axis is read for **tile 1 only**: its window must lie in the reach (else `zeroOutsideReach`/`outsideReach` with the push that would fix it); tiles 2… derive theirs (tile 1's less k × step) and show it read-only ([SQ3](#open-questions)).
+
+## UI sketch
+
+**Plan, setup inspector**, a section **On the machine** below Work zero, above Tiling:
+
+```text
+On the machine                                    (i)
+  Stock left edge   [ 22.8 ] mm from the X travel's left end    ✕
+  Stock front edge  [      ] anywhere                          ✕
+  Reach on the stock: X −22.8 – 277.2 mm (right 10.8 mm out) · Y anywhere
+  [Take from Run]   (enabled while connected with an X/Y zero set for this setup)
+```
+
+- (i): "Where the stock sits on the machine. Leave blank when it can go anywhere. Plan checks marks, the zero and the cut against what the machine reaches there."
+- The Plan 3D view draws, for a placed setup, the travel and work-area outline (dashed, as Run's) around the stock on the placed axes, so the unreachable strip is visible.
+- Findings with `fixAt` offer "Move the stock to X …" (sets the field).
+
+**Run**, Work zero section, after X/Y zero is set for a plan setup:
+
+```text
+Stock corner at X 22.8  Y 41.0 mm from the travel's left/front ends
+Planned: X 22.8 · Y anywhere              [Save as the setup's placement]
+```
+
+- A difference over 0.5 mm on a placed axis turns the line into an info notice ("The stock sits 6 mm further right than planned: Tile mark 2 may be out of reach"); the pre-flight still decides what may run.
+- The save button shows only when the plan is editable (draft, settled design); a finalized plan shows the comparison only ([SQ5](#open-questions)).
+
+## Agent API
+
+- `plan.setup.update { planId, setupId, placement }`: `placement: { x?: length | null, y?: length | null } | null` (`null` clears the whole field, an axis `null` clears that axis). Statuses as the existing tool.
+- `plan.setup.list`: each setup carries `placement` and the derived `reach: { x?: [lo, hi], y?: [lo, hi] }` (setup frame, mm), so an agent sees what the machine reaches without computing it.
+- `run.status`: `stockCorner: { x, y }` (from the travel's ends) for the active setup once X/Y zero is set; an agent stores it with `plan.setup.update`. No new Run command (nothing moves).
+- Findings as above in `plan.warning.list`; the tool descriptions name the field once (one line in `plan.setup.update`'s description).
+
+## Slices
+
+| Slice | Content                                                                                                                                                           | Done when                                                                                                                                                                                                                                 |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SP1   | Model, invariant, `inputHash`, `plan.setup.update`/`list` (`reach`), the `plan.machine` rules `outsideReach`, `stockPastReach`, `zeroOutsideReach`; glossary term | Core tests: the DF198 stock (288 wide, turned 90°, 3020 travel, placement X 22.8) gives `stockPastReach` and, with a cut to X 290, `outsideReach` with `fixAt`; an unplaced setup's findings and gCode unchanged (goldens byte-identical) |
+| SP2   | Tiling uses the placement across the axis; tile copies follow tile 1; tile 1 along the axis checked                                                               | `tiling.test.ts`: the DF198 case places Tile mark 2 ≤ X 274.2 or reports `markOutsideReach`; the Mirror fixture unplaced keeps X 8 / 280                                                                                                  |
+| SP3   | Toolpath bounds against the reach in Plan findings and `plan.export`                                                                                              | Export of a placed setup whose toolpath leaves the reach is flagged without a connection; inside it, no finding                                                                                                                           |
+| SP4   | Inspector section, Plan view outline, fixes; Run's stock-corner line, comparison, save; `run.status.stockCorner`                                                  | UI tests (fields, clear, readout, axe); a hidden e2e on the virtual machine: set zero, save, the placement equals `G54 − travelMin`; docs (tiling.md, run.md, ui.md) updated                                                              |
+| SP5   | (after SQ4) bed hole pattern on the library machine, pick from holes, bed bolts as obstacles                                                                      | Its own doc first                                                                                                                                                                                                                         |
+
+## Open questions
+
+1. **SQ1 – Reference of the numbers.** _Options:_ (a) distance from the travel's left/front ends; (b) machine coordinates (negative, homing-corner dependent); (c) from the work area's ends. _Recommendation: (a);_ measurable with a rule, the same on every homing corner and forced origin, and stable when the work area is re-marked.
+2. **SQ2 – Placement or a reachable range.** _Options:_ (a) store the placement, show the reach as a readout; (b) store the reachable stock range (the design agent's "stock X 0…277.2"). _Recommendation: (a);_ the range follows from it and stays right when the travel, work area or margin change, and Run can measure the placement from G54.
+3. **SQ3 – Tiling along the pushed axis.** _Options:_ (a) placement across the axis for all tiles, along it for tile 1 only (later tiles derived); (b) a placement per tile on both axes. _Recommendation: (a);_ the push already places tiles 2…, and the DF198 problem is across the axis.
+4. **SQ4 – Bed bolt pattern now or later.** _Options:_ (a) later, in its own doc (machine bed holes, pick, bolts as obstacles); (b) in this work. _Recommendation: (a);_ typed and "Take from Run" cover DF198, and a bed model touches workholding and the Run guard too.
+5. **SQ5 – Saving from Run into a finalized plan.** _Options:_ (a) only editable plans; a finalized one shows the comparison; (b) allow it as a non-toolpath edit. _Recommendation: (a);_ the placement moves tile marks, so it is a plan edit, as the work zero ([alignment.md § Setup work zero](alignment.md#setup-work-zero-q61)).
