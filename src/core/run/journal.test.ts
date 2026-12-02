@@ -179,6 +179,45 @@ describe('RunRecorder', () => {
     expect(r.phase('held', 30)).toBe(true)
   })
 
+  it('DF203: records the wait at a tool change or pause until it streams on', () => {
+    const r = recorder()
+    r.progress(3, 5)
+    r.phase('toolChange', 20, { toolChange: { n: 2, name: 'V-bit' } })
+    expect(r.snapshot().waiting).toEqual({
+      kind: 'toolChange',
+      line: 3,
+      at: new Date(20).toISOString(),
+      tool: { n: 2, name: 'V-bit' },
+    })
+    expectOk(parseWith(RunJournalSchema, r.snapshot(), 'test'))
+    // stopping during the wait keeps it; streaming on clears it
+    r.phase('stopping', 25)
+    expect(r.snapshot().waiting?.kind).toBe('toolChange')
+    r.phase('streaming', 30)
+    expect(r.snapshot().waiting).toBeUndefined()
+    r.phase('programPause', 40, { message: 'Flip the part' })
+    expect(r.snapshot().waiting).toMatchObject({ kind: 'programPause', message: 'Flip the part' })
+    // a hold is not a change
+    r.phase('held', 50)
+    expect(r.snapshot().waiting).toBeUndefined()
+    // a finished run waits for nothing
+    r.phase('toolChange', 60, { toolChange: { n: 2, name: 'V-bit' } })
+    r.end({ ok: true }, 70)
+    expect(r.snapshot().waiting).toBeUndefined()
+  })
+
+  it('DF209: a quit during the run ends it interrupted (appClosed), not stopped', () => {
+    const r = recorder()
+    r.phase('toolChange', 20, { toolChange: { n: 2, name: 'V-bit' } })
+    r.flag('appClosed')
+    r.end({ ok: false, code: 'op.aborted' }, 30)
+    expect(r.snapshot()).toMatchObject({
+      state: 'interrupted',
+      reason: 'appClosed',
+      waiting: { kind: 'toolChange', tool: { n: 2 } },
+    })
+  })
+
   it('ends done, stopped, failed or interrupted with its reason', () => {
     const end = (
       result: Parameters<RunRecorder['end']>[0],
@@ -233,7 +272,7 @@ describe('the run journal of a real run (loopback)', { timeout: 60_000 }, () => 
     return cond()
   }
 
-  async function realRun() {
+  async function realRun(run = program) {
     const ports = loopbackSerialPorts(systemTimerHost, {
       emulator: { settings: { ...FAST } },
       timeScale: 'max',
@@ -259,7 +298,7 @@ describe('the run journal of a real run (loopback)', { timeout: 60_000 }, () => 
     const started = expectOk(
       await client.startJob(
         'job-1',
-        program,
+        run,
         { progress: () => {}, phase: () => {} },
         { workZero: client.status().workZero, machineKey: 'k' },
       ),
@@ -337,6 +376,58 @@ describe('the run journal of a real run (loopback)', { timeout: 60_000 }, () => 
     expectOk(await r.ended)
     expect(await waitFor(() => r.saved.at(-1)?.state === 'done')).toBe(true)
     expect(r.saved.at(-1)!.progress).toMatchObject({ sent: MOVES + 2, acknowledged: MOVES + 2 })
+    expect(r.awake).toEqual([true, false])
+  })
+
+  // DF203: the user's run waited at a tool change when the computer slept and the link dropped
+  const changeProgram = {
+    lines: [
+      'G21 G91',
+      'M3 S1000',
+      ...Array.from({ length: 5 }, () => 'G1 X-1 F600'),
+      'M5',
+      '(DFYOM TOOL CHANGE 2: 3 mm flat)',
+      'M0',
+      'M3 S1000',
+      ...Array.from({ length: 5 }, () => 'G1 X-1 F600'),
+    ],
+    sections: [],
+  }
+
+  it('DF203: awake through a tool change wait; a lost link there records the wait', async () => {
+    const r = await realRun(changeProgram)
+    r.port.setTimeScale('max')
+    expect(await waitFor(() => r.client.status().job?.phase === 'toolChange')).toBe(true)
+    // the wait does not release the computer
+    expect(r.awake).toEqual([true])
+    expect(await waitFor(() => r.saved.at(-1)?.waiting !== undefined)).toBe(true)
+    expect(r.saved.at(-1)!.waiting).toMatchObject({
+      kind: 'toolChange',
+      tool: { n: 2, name: '3 mm flat' },
+    })
+    r.port.unplug()
+    await r.ended
+    expect(await waitFor(() => r.saved.at(-1)?.state !== 'running')).toBe(true)
+    expect(r.saved.at(-1)).toMatchObject({
+      state: 'interrupted',
+      reason: 'connectionLost',
+      waiting: { kind: 'toolChange', tool: { n: 2 } },
+    })
+    expect(r.awake).toEqual([true, false])
+  })
+
+  it('DF209: quitting while it waits at a tool change ends the journal appClosed', async () => {
+    const r = await realRun(changeProgram)
+    r.port.setTimeScale('max')
+    expect(await waitFor(() => r.client.status().job?.phase === 'toolChange')).toBe(true)
+    await r.client.shutdown(3000)
+    await r.ended
+    expect(await waitFor(() => r.saved.at(-1)?.state !== 'running')).toBe(true)
+    expect(r.saved.at(-1)).toMatchObject({
+      state: 'interrupted',
+      reason: 'appClosed',
+      waiting: { kind: 'toolChange', tool: { n: 2 } },
+    })
     expect(r.awake).toEqual([true, false])
   })
 })

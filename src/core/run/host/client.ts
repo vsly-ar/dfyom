@@ -98,8 +98,9 @@ export interface MachineClientOptions {
   /** DF129: SHA-256 (hex) of a program's text for the journal; absent = not hashed. */
   readonly hashProgram?: (text: string) => string
   /**
-   * DF129: keeps the computer awake while a job streams on a real connection (`true` at the
-   * start, `false` at the end; Electron `powerSaveBlocker` in the app).
+   * DF129: keeps the computer awake while a job is active on a real connection (`true` at the
+   * start, `false` only at its end: every wait in between, a tool change or a pause, keeps it,
+   * DF203; Electron `powerSaveBlocker` in the app).
    */
   readonly keepAwake?: (on: boolean) => void
   /**
@@ -1100,6 +1101,9 @@ export class MachineClient implements MachineService {
    */
   async shutdown(timeoutMs = 3000): Promise<void> {
     this.reconnecting?.r.cancel()
+    // DF209: the app quits during a run: its record ends `appClosed`, offered at the next launch
+    // (docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209)
+    this.recorder(this.job?.jobId)?.flag('appClosed')
     const host = this.host
     if (host === undefined) return
     host.expectExit = true
@@ -1200,7 +1204,12 @@ export class MachineClient implements MachineService {
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
         if (this.job?.jobId === m.jobId)
-          this.journal(this.recorder(m.jobId)?.phase(m.phase, this.now()) === true)
+          this.journal(
+            this.recorder(m.jobId)?.phase(m.phase, this.now(), {
+              toolChange: m.toolChange,
+              message: m.message,
+            }) === true,
+          )
         if (this.job?.jobId === m.jobId)
           this.job.listener.phase({
             phase: m.phase,

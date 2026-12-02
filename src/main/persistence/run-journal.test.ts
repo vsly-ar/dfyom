@@ -293,5 +293,15 @@ describe('the interrupted run at launch (RC6)', () => {
       JSON.stringify({ ...plan(project), state: 'stopped' }),
     )
     expect(await readLaunchRecord(tmp.dir, log, testFs)).toBeUndefined()
+    // DF209: a finished plan run reopens as completed
+    await writeFile(
+      join(tmp.dir, RUN_JOURNAL_FILE),
+      JSON.stringify({ ...plan(project), state: 'done' }),
+    )
+    expect((await readLaunchRecord(tmp.dir, log, testFs))?.lastRun).toMatchObject({
+      outcome: 'done',
+      finished: ['op1'],
+      completed: { plan: { setup: 1, setups: 2 } },
+    })
   })
 })

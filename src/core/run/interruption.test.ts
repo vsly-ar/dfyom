@@ -160,6 +160,34 @@ describe('the interruption record', () => {
     expect(i.reason).toBe('machinePowerLost')
   })
 
+  it('DF203: the record’s wait: said in the interruption, the first point after it suggested', () => {
+    const op = points.filter((p) => p.kind === 'operation')[1]!
+    const base = record(program.lines, {
+      sent: op.line - 1,
+      acknowledged: op.line - 1,
+      executing: op.line - 6,
+    })
+    const i = interruptionOf(
+      {
+        ...base,
+        waiting: {
+          kind: 'toolChange',
+          line: op.line - 2,
+          at: base.updatedAt,
+          tool: { n: 2, name: 'V' },
+        },
+      },
+      'connectionLost',
+      { program: program.lines },
+    )
+    expect(i.waiting).toEqual({ kind: 'toolChange', tool: { n: 2, name: 'V' } })
+    expect(i.suggestion?.line).toBe(op.line)
+    // without a wait: no `waiting`
+    expect(
+      interruptionOf(base, 'connectionLost', { program: program.lines }).waiting,
+    ).toBeUndefined()
+  })
+
   it('waiting at a tool change: the first point after the wait', () => {
     const op = points.filter((p) => p.kind === 'operation')[1]!
     const i = interruptionOf(

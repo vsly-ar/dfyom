@@ -1679,7 +1679,23 @@ export const runMessages = {
         `You said the machine lost power (marked at ${time}). DFYOM cannot tell when it went, so it counts the position as lost.`,
       appCrashed: (time: string) =>
         `DFYOM was closed unexpectedly while the run was streaming (last saved ${time}).`,
+      /** DF209: quit during the run; the host stopped the machine first. */
+      appClosed: (time: string) =>
+        `DFYOM was closed during the run at ${time}; it stopped the machine first.`,
+      /** DF209: quit while the run waited at a change (`at`: `waitingAt`'s text). */
+      appClosedWaiting: (time: string, at: string) =>
+        `DFYOM was closed at ${time} while the run waited ${at}.`,
     },
+    /** DF203: the run was waiting at a change when it ended (nothing was cutting). */
+    waitingAt: {
+      toolChange: (n: number, name: string) => `at the tool change to tool ${n}: ${name}`,
+      toolChangeBare: 'at a tool change',
+      programPause: (message: string) => `at the program pause “${message}”`,
+      programPauseBare: 'at a program pause',
+    },
+    waiting: (at: string, line: number) =>
+      `It was waiting ${at}. Nothing was cutting: the lines before it (up to ${line}) were done.`,
+    nextTool: (n: number, name: string, done: number) => `Tool ${n}: ${name} (tool ${done} done)`,
     practice: 'A practice run on the virtual machine.',
     factsLabel: 'Where the job was',
     operation: 'Operation',
@@ -1791,6 +1807,12 @@ export const runMessages = {
       near: 'Resume near where it stopped',
       nearText: (line: number, label: string | undefined, from: number) =>
         `From ${label === undefined ? 'the pass start' : label} at line ${line}, just before the interrupted lines. Lines ${line}–${from} are cut again, mostly in air.`,
+      /** DF203: the suggestion is the change the run waited at. */
+      nearWaiting: 'Resume at the change it waited at',
+      nearWaitingText: (line: number, n: number | undefined) =>
+        n === undefined
+          ? `From line ${line}: the run waits at the change first, as it did. Nothing is cut again.`
+          : `From line ${line}: the run waits for tool ${n} first, as it did. Nothing is cut again.`,
       nearStart: (line: number) =>
         `From line ${line}, where the cut it had reached starts. Whatever it already cut there is cut again, mostly in air.`,
       operation: 'Resume from the operation’s start',
@@ -1811,7 +1833,7 @@ export const runMessages = {
     keep: 'Keep',
     why: 'Why does this happen?',
     causes: [
-      'The computer went to sleep (DFYOM keeps it awake during real runs).',
+      'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; closing a laptop’s lid still sleeps it).',
       'The USB cable runs next to the spindle or VFD wires; a shielded cable with a ferrite helps.',
       'An unpowered USB hub, or a loose connector.',
       'Electrical noise from the spindle through a shared ground.',
@@ -1863,4 +1885,22 @@ export const runMessages = {
   },
 
   noPlan: 'Choose a plan in the navigator.',
+
+  /**
+   * DF209: one line in the tool-change and setup-change dialogs on a real connection: the run
+   * journal holds this point (docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209).
+   */
+  savedHere: 'DFYOM saved the run here. If the app closes, it reopens at this change.',
+
+  /** DF209: the run the last session finished, read at launch. */
+  completed: {
+    note: (time: string, plan: string, setup: number, setups: number, setupName: string) =>
+      setups > 1
+        ? `The last run finished at ${time}: ${plan}, setup ${setup} of ${setups} (${setupName}).`
+        : `The last run finished at ${time}: ${plan} (${setupName}).`,
+    allDone: 'Every setup is done.',
+    next: (setup: number, name: string) => `Next: setup ${setup} (${name}).`,
+    continue: (setup: number) => `Continue with setup ${setup}`,
+    connectFirst: 'Connect the machine to continue.',
+  },
 }

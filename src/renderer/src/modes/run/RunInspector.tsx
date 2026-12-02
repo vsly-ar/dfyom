@@ -37,7 +37,7 @@ import { MachineSettingsGroup } from './MachineSettingsGroup'
 import { canResume, planRunInfo } from './plan-info'
 import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
-import { RecoveryPanel } from './RecoveryPanel'
+import { clockTime, RecoveryPanel } from './RecoveryPanel'
 import { RunFileSection } from './RunFile'
 import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
@@ -224,6 +224,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             />
           ) : null}
           {job === undefined && ended && !recovering ? <EndNote ended={ended} /> : null}
+          {/* DF209: the run the last session finished, read at launch */}
+          {job === undefined && !ended && !recovering && status.lastRun?.completed ? (
+            <CompletedNote doc={doc} />
+          ) : null}
           {/* DF135 C2: the run's finished operations marked or offered as already cut */}
           {job === undefined && !recovering ? <CutMarksNote doc={doc} /> : null}
           {/* DF129 RC5: the recovery panel in place of "Start run" after an interrupted run */}
@@ -259,7 +263,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {doc === undefined ? <RunFileSection idle={job === undefined} /> : null}
           {/* RC6: never under the recovery panel (an interrupted run is not "no run yet") */}
-          {job === undefined && !ended && !recovering && (doc !== undefined || fileReady) ? (
+          {job === undefined &&
+          !ended &&
+          !recovering &&
+          status.lastRun?.completed === undefined &&
+          (doc !== undefined || fileReady) ? (
             <p id={idleId} className={styles['hint']}>
               {m.idle}
             </p>
@@ -419,6 +427,53 @@ function SetupChangeNote({
       <Button size="sm" onClick={() => store.getState().setSetupChangeOpen(true)}>
         {m.openWait}
       </Button>
+    </div>
+  )
+}
+
+/**
+ * DF209: the plan run the last session finished (its journal read at launch): when, and the next
+ * setup's change, opened once connected
+ * (docs/modes/run-recovery.md#the-run-reopens-where-it-was-saved-hardening-df209).
+ */
+function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
+  const store = useRunStore()
+  const status = useRun((s) => s.status)
+  const setupChange = useRun((s) => s.setupChange)
+  const why = useId()
+  const last = status.lastRun
+  const done = last?.completed
+  if (last === undefined || done === undefined) return null
+  const c = runMessages.completed
+  const p = done.plan
+  const plan = last.planId === undefined ? undefined : doc?.plans[last.planId]
+  const at = plan?.setups.findIndex((x) => x.id === last.setupId) ?? -1
+  const next = at < 0 ? undefined : plan?.setups[at + 1]
+  const connected = isConnected(status)
+  return (
+    <div className={styles['endNote']} data-kind="done" role="status">
+      <p>
+        {c.note(clockTime(done.at), p.planName, p.setup, p.setups, p.setupName)}{' '}
+        {p.setup >= p.setups ? c.allDone : next === undefined ? null : c.next(at + 2, next.name)}
+      </p>
+      {next === undefined || plan === undefined || setupChange !== undefined ? null : (
+        <>
+          <Button
+            size="sm"
+            variant="default"
+            disabled={!connected}
+            {...(connected ? {} : { 'aria-describedby': why })}
+            onClick={() => store.getState().openSetupChange(plan.id, next.id)}
+          >
+            {c.continue(at + 2)}
+          </Button>
+          {connected ? null : (
+            <p id={why} className={styles['hint']}>
+              {c.connectFirst}
+            </p>
+          )}
+        </>
+      )}
     </div>
   )
 }

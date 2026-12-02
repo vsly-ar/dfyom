@@ -2805,3 +2805,115 @@ describe('After a crash (DF129 RC6)', () => {
     expect(t.bridge.recoveries).toEqual(['powerLost'])
   })
 })
+
+describe('Saved at a change, reopened at launch (DF203, DF209)', () => {
+  it('closed while it waited at a tool change: the wait, not "cutting", and the change suggested', async () => {
+    const t = await renderRun()
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    t.machine.push({
+      lastRun: {
+        jobId: 'run-7',
+        planId: plan.id,
+        setupId: setup.id,
+        outcome: 'failed',
+        operations: setup.operations.map((o) => o.id),
+        interruption: {
+          reason: 'appClosed',
+          at: '2026-12-01T14:32:07Z',
+          startedAt: '2026-12-01T13:09:07Z',
+          lines: 4780,
+          sent: 4154,
+          acknowledged: 4154,
+          executing: 4151,
+          executingFrom: 'estimate',
+          lastReport: {
+            at: '2026-12-01T14:32:06.800Z',
+            state: 'Hold:0',
+            mpos: [-290, -190, -1],
+            wpos: [12, 10, 40],
+            feed: 0,
+            spindle: 0,
+          },
+          workZero: { start: [0, 0, 0], last: [0, 0, 0] },
+          tool: { n: 1, name: 'V 60' },
+          operation: { planOperationId: setup.operations[0]!.id, label: 'Chamfer 1' },
+          waiting: { kind: 'toolChange', tool: { n: 2, name: '3 mm flat' } },
+          spindle: { dir: 'off', rpm: 0 },
+          programHash: 'hash-7',
+          suggestion: { line: 4160, kind: 'operation', label: 'Pocket 2 · tool 2: 3 mm flat' },
+          safest: { line: 4160, kind: 'operation', label: 'Pocket 2 · tool 2: 3 mm flat' },
+          launch: {
+            machine: { target: 'serial', port: { path: '/dev/cu.usbmodem1101', baud: 115_200 } },
+            program: true,
+          },
+        },
+      },
+    })
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const panel = await within(inspector).findByRole('region', { name: 'The run was interrupted' })
+    expect(panel).toHaveTextContent(
+      /DFYOM was closed at \d\d:\d\d:\d\d while the run waited at the tool change to tool 2: 3 mm flat\./,
+    )
+    expect(panel).toHaveTextContent(
+      'It was waiting at the tool change to tool 2: 3 mm flat. Nothing was cutting: the lines before it (up to 4154) were done.',
+    )
+    expect(panel).toHaveTextContent('Tool 2: 3 mm flat (tool 1 done)')
+    expect(panel).not.toHaveTextContent('cutting around')
+    expect(panel).not.toHaveTextContent('into the program')
+    expect(panel).not.toHaveTextContent('Chamfer 1')
+    // quitting stopped the machine under control: no "Make it safe"
+    expect(within(panel).queryByRole('button', { name: /Make it safe/ })).toBeNull()
+    await t.user.click(within(panel).getByRole('button', { name: /Choose how to continue/ }))
+    const card = within(panel).getByRole('button', { name: /Resume at the change it waited at/ })
+    expect(card).toHaveTextContent(
+      'From line 4160: the run waits for tool 2 first, as it did. Nothing is cut again.',
+    )
+    await expectNoAxeViolations()
+  })
+
+  it('the run the last session finished: said, and the next setup’s change once connected; the dialog says it is saved', async () => {
+    const t = await renderRun({ bottom: true })
+    const [bottom] = t.plan().setups
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    t.machine.push({
+      lastRun: {
+        jobId: 'run-8',
+        planId: t.plan().id,
+        setupId: bottom!.id,
+        outcome: 'done',
+        operations: bottom!.operations.map((o) => o.id),
+        completed: {
+          at: '2026-12-01T14:32:07Z',
+          plan: { planName: t.plan().name, setupName: 'Bottom', setup: 1, setups: 2 },
+        },
+      },
+    })
+    const note = await within(inspector).findByText(/The last run finished at/)
+    expect(note).toHaveTextContent(`${t.plan().name}, setup 1 of 2 (Bottom). Next: setup 2 (Top).`)
+    expect(within(inspector).queryByText(/^No run yet/)).toBeNull()
+    const go = within(inspector).getByRole('button', { name: 'Continue with setup 2' })
+    expect(go).toBeDisabled()
+    expect(within(inspector).getByText('Connect the machine to continue.')).toBeVisible()
+    await expectNoAxeViolations()
+    await connectAndHome(t)
+    // a real connection: the setup-change dialog says the run is saved there
+    t.machine.push({
+      connection: {
+        state: 'open',
+        target: 'serial',
+        port: { path: '/dev/cu.usbmodem1101', baud: 115_200 },
+        timeScale: 1,
+      },
+    })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Continue with setup 2' }))
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    expect(
+      within(prompt).getByText(
+        'DFYOM saved the run here. If the app closes, it reopens at this change.',
+      ),
+    ).toBeVisible()
+  })
+})

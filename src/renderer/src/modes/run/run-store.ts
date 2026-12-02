@@ -437,6 +437,11 @@ export interface RunState {
   setMachine(machineId: string | undefined): void
   setSetup(setupId: string | undefined): void
   setSetupChangeOpen(open: boolean): void
+  /**
+   * DF209: the setup change to `setupId` of `planId`, as after its previous setup's run (the run
+   * the last session finished, read at launch); on an open connection only.
+   */
+  openSetupChange(planId: string, setupId: string): void
   /** Closes the setup-change prompt and focuses the alignment panel (Q107). */
   showAlignPanel(): void
   setTimeScale(scale: TimeScale): void
@@ -979,6 +984,15 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           s.setupId === setupId ? {} : { setupId, setupChange: undefined, setupChangeOpen: false },
         ),
       setSetupChangeOpen: (setupChangeOpen) => set({ setupChangeOpen }),
+      openSetupChange: (planId, setupId) => {
+        get().setPlan(planId)
+        set((s) => ({
+          setupId,
+          setupChange: setupId,
+          setupChangeOpen: true,
+          setupChangeZero: [...s.status.workZero] as Vec3,
+        }))
+      },
       showAlignPanel: () => set((s) => ({ setupChangeOpen: false, alignFocus: s.alignFocus + 1 })),
       setTimeScale: (timeScale) => {
         set({ timeScale })
