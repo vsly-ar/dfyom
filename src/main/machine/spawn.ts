@@ -6,6 +6,7 @@ import { MachineClient, type MachineHostFactory } from '../../core/run/host/clie
 import type { LogLevel, Logger } from '../../shared/logging'
 import type { ForwardReceiver } from '../logging/forward'
 import type { RunJournalPort } from '../../core/run/journal'
+import type { SettingsRestorePort } from '../../core/run/work-area-seek'
 import { sha256 } from '../persistence/run-journal'
 import { parseBuildOptions } from '../../core/run/grbl/status'
 
@@ -37,6 +38,8 @@ export interface MachineClientSetup {
   readonly keepAwake?: (on: boolean) => void
   /** DF129 RC4: the setting "Reconnect automatically after a lost connection" (default on). */
   readonly autoReconnect?: () => boolean
+  /** DF221: the pending `$20`/`$21` restore of Work area calibration (docs/modes/run.md#work-area-calibration-df221). */
+  readonly settingsRestore?: SettingsRestorePort
 }
 
 /** The app instance's one machine connection (`services.machine`). */
@@ -47,6 +50,7 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     logLevel: o.logLevel,
     ...(o.journal === undefined ? {} : { journal: o.journal, hashProgram: sha256 }),
     ...(o.keepAwake === undefined ? {} : { keepAwake: o.keepAwake }),
+    ...(o.settingsRestore === undefined ? {} : { settingsRestore: o.settingsRestore }),
     ...(o.autoReconnect === undefined ? {} : { reconnect: { enabled: o.autoReconnect } }),
     // DF135 C2 test seam: e2e tests mark already cut from a virtual machine's run
     ...(process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] === '1' ? { virtualCutMarks: true } : {}),

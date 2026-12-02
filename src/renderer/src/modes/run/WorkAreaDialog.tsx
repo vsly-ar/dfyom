@@ -3,7 +3,8 @@
 // machine through `run.workArea.set`, and the open connection follows at once (jogs, Go to, "→0",
 // probing and the run's soft-limit check stop at the marks less the margin). The marks are compared
 // with `$130–$132`: a `$13n=` line to copy, never written (Q219). Nothing here moves the machine
-// except the jog pad. Doc: docs/modes/run.md#work-area-rv7
+// except the jog pad and, above it, Work area calibration (DF221, WorkAreaCalibration.tsx).
+// Doc: docs/modes/run.md#work-area-rv7
 import { useId, useMemo, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import {
@@ -28,6 +29,7 @@ import { formatLength, isConnected, runGates } from './machine-state'
 import { workAreaOfValues } from './plan-info'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { RunDialogFooter } from './RunStop'
+import { WorkAreaCalibration } from './WorkAreaCalibration'
 import styles from './Run.module.css'
 
 const m = runMessages.workArea
@@ -164,6 +166,18 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
       }
     >
       <div className={styles['xyZero']} data-work-area="">
+        <WorkAreaCalibration
+          env={env}
+          marks={stored.marks}
+          margin={stored.margin}
+          units={units}
+          why={why}
+          whyId={ids.why}
+          saving={saving}
+          write={write}
+          copy={copy}
+        />
+        <p className={styles['sectionLabel']}>{m.calibrate.manual}</p>
         <p className={styles['hint']}>{m.steps}</p>
         <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
         <table className={styles['settingsTable']} aria-label={m.table}>

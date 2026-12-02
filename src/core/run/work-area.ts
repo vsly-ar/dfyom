@@ -278,3 +278,127 @@ export function machineWorkArea(m: {
   if (marksEmpty(marks)) return undefined
   return { marks, margin: m.workAreaMargin.mapOr(DEFAULT_WORK_AREA_MARGIN, (q) => q.canonical) }
 }
+
+// ── Calibration by the stop switches (hardening DF221) ───────────────────────────────────────
+// Doc: docs/modes/run.md#work-area-calibration-df221
+
+/** The fast seek's feed never exceeds this (mm/min). */
+export const SEEK_FAST_MAX = 1000
+/** The fast seek's feed is at least this when `$25` is lower (mm/min). */
+export const SEEK_FAST_MIN = 100
+/** The slow approach that measures (mm/min). */
+export const SEEK_SLOW_FEED = 60
+/** The far seek ends this far from the home touch at most: `$13n` × this + `SEEK_BOUND_EXTRA_MM`. */
+export const SEEK_BOUND_FACTOR = 1.1
+/** Room past the 110 % for switches just outside a short travel (mm). */
+export const SEEK_BOUND_EXTRA_MM = 10
+/** The home switch is looked for at most the pull-off plus this beyond the homed position (mm). */
+export const SEEK_HOME_EXTRA_MM = 5
+/** A slow approach runs at most the backed-off distance plus this (mm). */
+export const SEEK_APPROACH_EXTRA_MM = 3
+/** Two home touches further apart than this (mm) are lost steps. */
+export const SEEK_LOST_STEPS_MM = 0.2
+/** A fresh status report this often (ms, machine time) while a seek jog runs. */
+export const SEEK_POLL_MS = 20
+
+/** The side of axis `i` away from its homing switch (where the far switch is). */
+export function farSide(homingMask: number, i: number): 'min' | 'max' {
+  return switchSide(homingMask, i) === 'max' ? 'min' : 'max'
+}
+
+/** The axes to calibrate in the order the seek takes them: Z first (it then ends at its top), X, Y. */
+export function seekOrder(axes: readonly WorkAreaAxis[]): WorkAreaAxis[] {
+  return (['z', 'x', 'y'] as const).filter((a) => axes.includes(a))
+}
+
+/**
+ * The seek's feeds on axis `i` (mm/min) from the controller's `$$`: fast = the lowest of
+ * `SEEK_FAST_MAX`, half the axis's maximum rate (`$110–$112`) and the homing seek feed (`$25`, at
+ * least `SEEK_FAST_MIN`); slow = `SEEK_SLOW_FEED`, never above fast.
+ */
+export function seekFeeds(
+  settings: Readonly<Record<string, number>>,
+  i: number,
+): { readonly fast: number; readonly slow: number } {
+  const rate = settings[`11${i}`]
+  const homing = settings['25']
+  let fast = SEEK_FAST_MAX
+  if (rate !== undefined && rate > 0) fast = Math.min(fast, rate / 2)
+  if (homing !== undefined && homing > 0) fast = Math.min(fast, Math.max(homing, SEEK_FAST_MIN))
+  return { fast, slow: Math.min(SEEK_SLOW_FEED, fast) }
+}
+
+/** One calibrated axis (MPos, mm): where the switches closed. */
+export interface SeekAxisResult {
+  readonly axis: WorkAreaAxis
+  /** The first touch of the homing switch. */
+  readonly home: number
+  /** The slow touch of the far switch. */
+  readonly far: number
+  /** The second touch of the homing switch, after the far one; absent: not found where expected. */
+  readonly homeAgain?: number | undefined
+  /** |far − home|: the travel between the switches. */
+  readonly travel: number
+  /** homeAgain − home (mm); without a second touch, how far it was looked for. */
+  readonly shift: number
+  /** |shift| > `SEEK_LOST_STEPS_MM` (or no second touch): lost steps; the result is not saved. */
+  readonly lostSteps: boolean
+}
+
+/** An axis's result from its touches (`homeAgain` undefined: the second touch was not found). */
+export function seekAxisResult(
+  axis: WorkAreaAxis,
+  home: number,
+  far: number,
+  homeAgain: number | undefined,
+  searched = 0,
+): SeekAxisResult {
+  const shift = homeAgain === undefined ? searched : homeAgain - home
+  return {
+    axis,
+    home,
+    far,
+    ...(homeAgain === undefined ? {} : { homeAgain }),
+    travel: Math.abs(far - home),
+    shift,
+    lostSteps: homeAgain === undefined || Math.abs(shift) > SEEK_LOST_STEPS_MM,
+  }
+}
+
+/**
+ * The marks a calibration suggests: each axis without lost steps gets its far side at the far
+ * touch (the margin then keeps moves before the switch); the switch side and the other axes keep
+ * what `current` has.
+ */
+export function seekMarks(
+  current: WorkAreaMarks,
+  results: readonly SeekAxisResult[],
+  homingMask: number,
+): WorkAreaMarks {
+  let marks = current
+  for (const r of results) {
+    if (r.lostSteps) continue
+    const i = WORK_AREA_AXES.indexOf(r.axis)
+    marks = withMark(marks, r.axis, farSide(homingMask, i), r.far)
+  }
+  return marks
+}
+
+/**
+ * The `$13n` lines a calibration suggests: per axis without lost steps, the distance from the
+ * travel's end at the switch to the far touch less the margin (where DFYOM's moves stop) against
+ * `$13n` (`travelSuggestions`: 0.5 mm or more apart).
+ */
+export function seekSuggestions(
+  envelope: Pick<Envelope, 'travel' | 'homingMask' | 'forcedOrigin'>,
+  results: readonly SeekAxisResult[],
+  margin: number,
+): TravelSuggestion[] {
+  const marks: Record<string, AxisMarks> = {}
+  for (const r of results) {
+    if (r.lostSteps) continue
+    const side = farSide(envelope.homingMask, WORK_AREA_AXES.indexOf(r.axis))
+    marks[r.axis] = side === 'min' ? { min: r.far + margin } : { max: r.far - margin }
+  }
+  return travelSuggestions(envelope, marks)
+}

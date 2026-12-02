@@ -7,6 +7,11 @@ import {
   limitViolation,
   markProblem,
   marksEmpty,
+  seekAxisResult,
+  seekFeeds,
+  seekMarks,
+  seekOrder,
+  seekSuggestions,
   travelSuggestions,
   withMark,
   workAreaBounds,
@@ -147,5 +152,50 @@ describe('work area (RV7)', () => {
     marks = withMark(marks, 'x', 'min', undefined)
     expect(marks).toEqual({ x: { max: -3 } })
     expect(marksEmpty(withMark(marks, 'x', 'max', undefined))).toBe(true)
+  })
+})
+
+describe('work area calibration (DF221)', () => {
+  it('feeds: the lowest of 1000, half the max rate and $25 (at least 100); slow 60', () => {
+    expect(seekFeeds({ '110': 6000, '25': 500 }, 0)).toEqual({ fast: 500, slow: 60 })
+    expect(seekFeeds({ '110': 1200, '25': 2000 }, 0)).toEqual({ fast: 600, slow: 60 })
+    expect(seekFeeds({ '112': 5000 }, 2)).toEqual({ fast: 1000, slow: 60 })
+    expect(seekFeeds({ '110': 5000, '25': 20 }, 0)).toEqual({ fast: 100, slow: 60 })
+    expect(seekFeeds({ '111': 80 }, 1)).toEqual({ fast: 40, slow: 40 })
+  })
+
+  it('takes Z first, then X and Y', () => {
+    expect(seekOrder(['y', 'x', 'z'])).toEqual(['z', 'x', 'y'])
+    expect(seekOrder(['y'])).toEqual(['y'])
+  })
+
+  it('suggests the far marks and the $13n lines, skipping an axis that lost steps', () => {
+    const x = seekAxisResult('x', 0.01, -782.3, 0.02)
+    const y = seekAxisResult('y', 0.01, -590, 0.5)
+    expect(x).toMatchObject({ travel: 782.31, lostSteps: false })
+    expect(x.shift).toBeCloseTo(0.01)
+    expect(y.lostSteps).toBe(true)
+    expect(seekAxisResult('z', 0, -90, undefined, 9)).toMatchObject({ lostSteps: true, shift: 9 })
+    // homing to +: the far side is min; Y's old mark stays, Z's too
+    const current: WorkAreaMarks = { y: { min: -500 }, z: { min: -80 } }
+    expect(seekMarks(current, [x, y], PLUS)).toEqual({
+      x: { min: -782.3 },
+      y: { min: -500 },
+      z: { min: -80 },
+    })
+    // X homing to −: its far side is max
+    expect(seekMarks({}, [seekAxisResult('x', -800.01, -10, -800)], X_MINUS)).toEqual({
+      x: { max: -10 },
+    })
+    // the bound (the far touch less the margin) from the switch's travel end against $130
+    const env = { travel: TRAVEL, homingMask: PLUS }
+    expect(seekSuggestions(env, [x, y], 2)).toEqual([
+      expect.objectContaining({ setting: '$130', kind: 'lower', line: '$130=780.300' }),
+    ])
+    expect(seekSuggestions(env, [seekAxisResult('x', 0, -803.3, 0)], 2)).toEqual([
+      expect.objectContaining({ kind: 'raise', line: '$130=801.300' }),
+    ])
+    // within 0.5 mm of $130: no line
+    expect(seekSuggestions(env, [seekAxisResult('x', 0, -802.2, 0)], 2)).toEqual([])
   })
 })

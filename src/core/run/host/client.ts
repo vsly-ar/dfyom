@@ -32,6 +32,12 @@ import {
   type RunStatus,
 } from '../service'
 import type { WorkAreaSetting } from '../work-area'
+import {
+  restoreNeeded,
+  seekErrorFlags,
+  settingLines,
+  type SettingsRestorePort,
+} from '../work-area-seek'
 import type { MachineValuesDTO } from '../../library/machine.dto'
 import type { SerialPortInfo } from '../serial'
 import { programmedRates, type ProgrammedRates } from '../override'
@@ -131,6 +137,12 @@ export interface MachineClientOptions {
    * (docs/architecture/grbl.md#build-options-df174).
    */
   readonly virtualBuild?: BuildOptions
+  /**
+   * DF221: keeps the original `$20`/`$21` while Work area calibration has them off, so the next
+   * connect for the machine writes them back after a lost connection or a crash; absent (tests):
+   * nothing kept (docs/modes/run.md#work-area-calibration-df221).
+   */
+  readonly settingsRestore?: SettingsRestorePort
 }
 
 type ConnectProfile = {
@@ -855,11 +867,77 @@ export class MachineClient implements MachineService {
       })
       if (sent.isErr()) this.log.warn({ err: sent.unwrapErr() }, 'work area not sent to the host')
     }
+    await this.applyPendingRestore(machineKey, connected.settings)
     // auto-reconnect kept the lost warning while trying (the user's connect cleared it at once)
     if (auto) this.lost = undefined
     this.log.info({ target: connected.target, version: connected.version }, 'connected')
     this.notify()
     return info
+  }
+
+  /**
+   * DF221: a calibration that could not write `$20`/`$21` back (lost connection, crash) left a
+   * pending restore; this connect to the same machine writes them back, then forgets it
+   * (docs/modes/run.md#work-area-calibration-df221). Another machine's record stays.
+   */
+  private async applyPendingRestore(
+    machineKey: string,
+    settings: Readonly<Record<string, number>>,
+  ): Promise<void> {
+    const store = this.opts.settingsRestore
+    if (store === undefined) return
+    const pending = await store.load()
+    if (pending === undefined || pending.machineKey !== machineKey) return
+    const needed = restoreNeeded(pending, settings)
+    if (Object.keys(needed).length === 0) {
+      await store.clear()
+      return
+    }
+    const r = await this.request({
+      type: 'machine',
+      requestId: '',
+      action: { kind: 'restoreSettings', settings: needed },
+    })
+    if (r.isErr()) {
+      this.log.warn(
+        { err: r.unwrapErr(), needed },
+        'settings not restored; kept for the next connect',
+      )
+      return
+    }
+    if (this.conn?.state === 'open')
+      this.conn = { ...this.conn, settings: { ...settings, ...needed } }
+    await store.clear()
+    this.log.info({ lines: settingLines(needed) }, 'settings restored after a calibration')
+  }
+
+  /**
+   * DF221: Work area calibration: the pending restore is durable before the host turns `$20`/`$21`
+   * off (refused otherwise), and forgotten once the host wrote them back.
+   */
+  private async calibrate(action: MachineAction & { kind: 'workAreaCalibrate' }) {
+    const where = `${WHERE}.workAreaCalibrate`
+    const settings = this.conn?.settings ?? {}
+    const store = this.opts.settingsRestore
+    const machineKey = this.conn?.machineKey
+    if (store !== undefined && machineKey !== undefined) {
+      const saved = await store.save({
+        format: 1,
+        machineKey,
+        settings: { '20': settings['20'] ?? 0, '21': settings['21'] ?? 0 },
+        at: new Date(this.now()).toISOString(),
+      })
+      if (saved.isErr())
+        return Err(
+          saved
+            .unwrapErr()
+            .withContext(where, { message: 'the original settings could not be kept' }),
+        )
+    }
+    const r = await this.request({ type: 'machine', requestId: '', action })
+    const restored = r.isOk() || seekErrorFlags(r.unwrapErr()).restored
+    if (restored) await store?.clear()
+    return r
   }
 
   /** DF129 RC4: the open connection's USB identity (a method: narrowing does not see `open`). */
@@ -937,6 +1015,7 @@ export class MachineClient implements MachineService {
         where: `${WHERE}.machine`,
         data: { jobId: this.reserved },
       })
+    if (action.kind === 'workAreaCalibrate') return this.calibrate(action)
     return this.request({ type: 'machine', requestId: '', action })
   }
 

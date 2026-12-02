@@ -805,6 +805,51 @@ export const runMessages = {
     copied: (line: string) => `${line} copied to the clipboard.`,
     copyFailed: 'Could not copy to the clipboard.',
     close: 'Close',
+    /** Hardening DF221: Work area calibration (docs/modes/run.md#work-area-calibration-df221). */
+    calibrate: {
+      heading: 'Calibrate between the stop switches',
+      intro:
+        'If your machine has a stop switch at both ends of an axis, DFYOM can find them: the axis moves slowly from switch to switch and the far one becomes the mark.',
+      axes: 'Axes to calibrate',
+      axis: (axis: string) => axis,
+      zHint: 'Z has a bottom switch',
+      start: 'Calibrate…',
+      confirmTitle: 'Calibrate the work area?',
+      confirm: (axes: string) =>
+        `The machine moves ${axes} from end to end at a slow feed, onto each stop switch and back. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.`,
+      confirmLabel: 'Calibrate',
+      stop: 'Stop calibration',
+      steps: {
+        settings: 'Turning hard and soft limits off',
+        raise: 'Raising Z to the top',
+        home: 'Finding the homing switch',
+        far: 'Seeking the far switch',
+        back: 'Back to the homing switch',
+        restore: 'Turning hard and soft limits back on',
+      } as Record<string, string>,
+      progress: (step: string, axis: string | undefined) =>
+        axis === undefined ? `${step}…` : `${axis}: ${step.toLowerCase()}…`,
+      stopped: 'Calibration stopped. Hard and soft limits are back on.',
+      notRestored:
+        'The connection was lost before hard and soft limits were back on: DFYOM writes them back when it connects to this machine again.',
+      restored: (lines: string) =>
+        `Restored ${lines}: an interrupted work area calibration had turned them off.`,
+      result: 'Calibration result',
+      columns: {
+        axis: 'Axis',
+        travel: 'Between the switches',
+        far: 'Far switch',
+        current: 'Current mark',
+        setting: 'Controller',
+      },
+      lostSteps: (axis: string, shift: string, unit: string) =>
+        `${axis} came back ${shift} ${unit} off its home switch: it lost steps on the way. Check belts, pulleys and the feed, home again and calibrate again.`,
+      unverified: 'Home the machine before a run: its position is unverified.',
+      save: 'Save to the machine in the library',
+      saved: 'The far marks were saved to the library machine.',
+      nothingToSave: 'No axis can be saved: every calibrated axis lost steps.',
+      manual: 'Or mark the ends by hand',
+    },
   },
 
   checkAlign: {

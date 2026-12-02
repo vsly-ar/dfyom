@@ -214,6 +214,21 @@ export const HostStatusSchema = z.object({
     .exactOptional(),
   timeScale: TimeScaleSchema,
   /**
+   * Hardening DF221: Work area calibration is running: its step and axis
+   * (docs/modes/run.md#work-area-calibration-df221).
+   */
+  calibration: z
+    .object({
+      step: z.enum(['settings', 'raise', 'home', 'far', 'back', 'restore']),
+      axis: z.enum(['x', 'y', 'z']).exactOptional(),
+    })
+    .exactOptional(),
+  /**
+   * DF221: `$20`/`$21` lines this connection wrote back at its start because a calibration was
+   * interrupted (main's pending restore), e.g. `$21=1`.
+   */
+  settingsRestored: z.array(z.string().max(20)).max(2).exactOptional(),
+  /**
    * DF69: the level (mm, setup frame, < 0) of the surface the work zero Z was last set on during
    * a run (Set Z zero, Probe Z at a tool change); absent = the stock top
    * (docs/modes/z-reference.md#dfyom-run).
@@ -257,6 +272,9 @@ export const FloorSettingSchema = z.object({
 
 // ── main → host ───────────────────────────────────────────────────────────────────────────
 
+/** DF221: where an axis's stop switches close (MPos, mm). */
+const SwitchEndsSchema = z.object({ min: Num.exactOptional(), max: Num.exactOptional() })
+
 export const VirtualTargetSchema = z.object({
   kind: z.literal('virtual'),
   /** GRBL settings by number (`machineSettings(machine)`). */
@@ -292,6 +310,21 @@ export const VirtualTargetSchema = z.object({
    * docs/architecture/grbl.md#build-options-df174); absent: `V,15,128`.
    */
   build: BuildOptionsSchema.exactOptional(),
+  /**
+   * Hardening DF221: the virtual machine's stop switches (MPos, mm): `travelEnds` puts them just
+   * outside the travel (X and Y both ends, Z its top; docs/modes/run.md#work-area-calibration-df221),
+   * or at given positions (tests); absent: none.
+   */
+  limitSwitches: z
+    .union([
+      z.literal('travelEnds'),
+      z.object({
+        x: SwitchEndsSchema.exactOptional(),
+        y: SwitchEndsSchema.exactOptional(),
+        z: SwitchEndsSchema.exactOptional(),
+      }),
+    ])
+    .exactOptional(),
 })
 export type VirtualTarget = z.output<typeof VirtualTargetSchema>
 
@@ -547,6 +580,28 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    * `envelope.workArea` follow it while homed. Moves nothing.
    */
   z.object({ kind: z.literal('workArea'), area: WorkAreaSettingSchema.exactOptional() }),
+  /**
+   * Hardening DF221: Work area calibration: `$20=0` `$21=0`, the seek between the stop switches of
+   * each axis, the settings back (docs/modes/run.md#work-area-calibration-df221). Homed, Idle, no
+   * run; other machine actions but Stop, jog cancel and `workAreaCalibrateStop` wait meanwhile.
+   */
+  z.object({
+    kind: z.literal('workAreaCalibrate'),
+    axes: z.array(z.enum(AXES)).min(1).max(3).readonly(),
+  }),
+  /** DF221: the dialog's "Stop calibration": a jog cancel; the calibration ends, settings back. */
+  z.object({ kind: z.literal('workAreaCalibrateStop') }),
+  /**
+   * DF221: writes `$20`/`$21` back after a calibration the connection lost (main's pending restore);
+   * Idle or Alarm, no run. Only these two settings.
+   */
+  z.object({
+    kind: z.literal('restoreSettings'),
+    settings: z.object({
+      '20': z.number().int().min(0).max(1).exactOptional(),
+      '21': z.number().int().min(0).max(1).exactOptional(),
+    }),
+  }),
   /**
    * v0.5 RV11: the connection's floor (absent: none): every probe cycle stays 1 mm above it while
    * homed (docs/modes/run-surface.md#uses). Moves nothing.

@@ -20,6 +20,7 @@ import {
 } from './machine/electron'
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
 import { createMachineClient } from './machine/spawn'
+import { createSettingsRestoreStore } from './persistence/settings-restore'
 import { createLocalHttpControl, localHttpSetting } from './mcp/http'
 import { libraryHandlesMenuAction } from './library-context'
 import { installAppMenu, type MenuHooks } from './menu'
@@ -312,6 +313,11 @@ void app.whenReady().then(async () => {
     forward,
     proc: 'utility',
     journal: runJournal,
+    // DF221: the original $20/$21 while Work area calibration has them off
+    settingsRestore: createSettingsRestoreStore({
+      appData: app.getPath('userData'),
+      log: log.child({ scope: 'run.settingsRestore' }),
+    }),
     keepAwake: keepAwake(),
     autoReconnect: () => autoReconnect(),
   })
