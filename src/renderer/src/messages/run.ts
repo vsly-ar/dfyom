@@ -18,6 +18,15 @@ const ALARM_NAMES: Readonly<Record<number, string>> = {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/**
+ * A step card of the tool-change and setup-change dialogs (DF206): `bold`, its important part,
+ * then `rest` (starting with its own space or punctuation).
+ */
+export interface StepCard {
+  readonly bold: string
+  readonly rest: string
+}
+
 export const runMessages = {
   state: {
     offline: 'Not connected',
@@ -51,6 +60,9 @@ export const runMessages = {
   timeScale: (scale: number | 'max') => (scale === 'max' ? 'Max' : `${scale}×`),
 
   controls: {
+    /** DF210: the badge of a waiting tool or setup change opens its dialog again. */
+    showChange: 'Show the instructions',
+    showChangeLabel: (state: string) => `${state}: show the instructions`,
     stop: 'Stop',
     stopHint: 'Controlled stop: feed hold, then reset. Never asks for confirmation.',
     feedHold: 'Feed hold',
@@ -1520,30 +1532,56 @@ export const runMessages = {
   toolChange: {
     title: (n: number) => `Tool change ${n}`,
     description: (name: string) => `The run waits. Change to ${name}, set Z zero, then continue.`,
-    steps: (name: string, surface?: string, spot?: string, raisedTo?: string) => [
-      // DF169: the program raised it (G53); Machine settings › Tool change sets where
-      raisedTo === undefined
-        ? 'Raise the spindle clear of the part (jog Z+). DFYOM’s own programs rise to the tool-change height set in Machine settings › Tool change.'
-        : `The spindle is raised to the tool-change height (machine Z ${raisedTo}). Change it in Machine settings › Tool change.`,
-      `Change to ${name}.`,
+    /**
+     * DF206: the steps as cards, the important part bold; raising and continuing share the last
+     * card when the program raised the spindle (DF169: Machine settings › Tool change sets where).
+     */
+    cards: (name: string, surface?: string, spot?: string, raisedTo?: string): StepCard[] => [
+      ...(raisedTo === undefined
+        ? [
+            {
+              bold: 'Raise the spindle',
+              rest: ' clear of the part (jog Z+). DFYOM’s own programs rise to the tool-change height set in Machine settings › Tool change.',
+            },
+          ]
+        : []),
+      { bold: `Change to ${name}`, rest: '.' },
       surface === undefined
-        ? `Touch off the new tool${spot === undefined ? '' : ` on the stock top at ${spot}`} and set Z zero.`
-        : `Touch off the new tool on ${surface}${spot === undefined ? '' : ` at ${spot}`} and set Z zero there.`,
-      'Continue the run.',
+        ? {
+            bold: 'Touch off the new tool',
+            rest: `${spot === undefined ? '' : ` on the stock top at ${spot}`} and set Z zero.`,
+          }
+        : {
+            bold: 'Touch off the new tool',
+            rest: ` on ${surface}${spot === undefined ? '' : ` at ${spot}`} and set Z zero there.`,
+          },
+      {
+        bold: 'Continue',
+        rest:
+          raisedTo === undefined
+            ? ` once ${name} is in and Z is set: the spindle starts and the run goes on.`
+            : ` once ${name} is in and Z is set: the spindle starts and goes back down from the tool-change height (machine Z ${raisedTo}; Machine settings › Tool change sets it).`,
+      },
     ],
+    /** DF204: Continue before Z was set for this tool (inline, in the last card). */
+    zUnset: 'Z is not set for this tool yet: set Z zero or probe Z before you continue.',
     /** DF132 H3: the program's reason line before the marker ("Collet nut must clear Toe clamp 2, holder ER11"). */
     stickoutReason: (reason: string) =>
       `${reason}: chuck the tool with at least the stickout above.`,
     setZ: 'Set Z zero here',
     continue: 'Continue',
     later: 'Close (stay paused)',
+    /** DF206: the left column's regions. */
+    controls: 'Jog and Z zero',
+    steps: 'Steps',
     announce: (n: number, name: string) => `Tool change ${n}: change to ${name}. The run waits.`,
   },
 
   setupChange: {
     title: (n: number, name: string) => `Setup change: setup ${n}, ${name}`,
-    description: (face: string) =>
-      `The previous setup is done. Turn the stock so its ${face} face is up, set the work zero, then start.`,
+    /** DF207: the setup's state to check, not a flip instruction (the stock may already lie so). */
+    description: (n: number, face: string) =>
+      `Setup ${n - 1} is done. Setup ${n} cuts the ${face} face: check the stock, set the work zero, then start.`,
     picture: (
       up: string,
       front: string,
@@ -1569,23 +1607,70 @@ export const runMessages = {
     offsetCorner: (corner: string) => `That corner is the part’s ${corner} corner.`,
     stockOnMachine: 'Stock on the machine',
     zeroLabel: 'X0 Y0',
-    steps: (up: string, zero = 'the front-left corner of the top', push?: string) => [
-      'Raise the spindle clear of the stock (jog Z+).',
-      push ?? `Turn the stock so its ${up} face is up, as in the picture, and clamp it.`,
+    /** DF207: the cards; the last one is the start (`startCard`). */
+    cards: (
+      n: number,
+      up: string,
+      zero = 'the front-left corner of the top',
+      push?: string,
+    ): StepCard[] => [
+      push === undefined
+        ? {
+            bold: `Setup ${n} cuts the ${up} face`,
+            rest: `: the stock sits ${up} face up, as in the picture, and is clamped. Raise the spindle clear (jog Z+) before you turn or re-clamp it.`,
+          }
+        : { bold: push, rest: ' Raise the spindle clear (jog Z+) first.' },
       zero === 'the front-left corner of the top'
-        ? 'Set the work zero on the new top: X and Y at its front-left corner, Z on its surface.'
-        : `Set the work zero on the new top: X and Y ${zero.replace(/^the /, 'at the ')}, Z on its surface.`,
-      'Start the setup.',
+        ? {
+            bold: 'Set the work zero',
+            rest: ' on the top: X and Y at its front-left corner, Z on its surface.',
+          }
+        : zero.startsWith('on ')
+          ? {
+              bold: `Set the work zero ${zero}`,
+              rest: ': X and Y on the mark, Z on the top surface.',
+            }
+          : {
+              bold: 'Set the work zero',
+              rest: ` on the top: X and Y ${zero.replace(/^the /, 'at the ')}, Z on its surface.`,
+            },
     ],
-    start: (n: number) => `Start setup ${n}`,
+    /**
+     * DF208: the last card: the tools and what Start does. `change`: another tool is in the spindle
+     * (or unknown), so the run starts at tool change 1.
+     */
+    startCard: (
+      n: number,
+      first: string | undefined,
+      inSpindle: string | undefined,
+      change: boolean,
+    ): StepCard =>
+      change
+        ? {
+            bold: `Start setup ${n} at tool change 1`,
+            rest: `: setup ${n} starts with ${first ?? 'another tool'}${inSpindle === undefined ? '' : `, not the ${inSpindle} in the spindle`}. The spindle rises to the tool-change height and the run waits for you to change the tool and touch it off; cutting begins when you continue there.`,
+          }
+        : {
+            bold: `Start cutting setup ${n}`,
+            rest: ` with ${first ?? 'the tool'} in the spindle: the spindle starts and the machine cuts at once. No tool change comes first.`,
+          },
+    firstTool: 'First tool',
+    inSpindle: 'In the spindle',
+    /** DF208: the spindle's tool, from the setup before (`lastOf` setup n − 1). */
+    spindleTool: (name: string, n: number) => `${name} (last tool of setup ${n})`,
+    unknownTool: 'Unknown',
+    /** DF208: says what Start does: cut at once, or wait at the first tool's change. */
+    start: (n: number, change: boolean) =>
+      change ? `Start setup ${n} at tool change 1` : `Start cutting setup ${n}`,
     /** Tiling (DF184): the push before a tile, docs/modes/tiling.md#run-t5. */
     push: (tile: number, count: number, distance: string, axis: 'x' | 'y') =>
       `Tile ${tile} of ${count}: push the stock ${distance} ${axis === 'x' ? 'to the left (−X)' : 'towards you (−Y)'}, keep it against the fence, and re-clamp it.`,
     /** DF78: the alignment step (docs/modes/alignment.md#run-the-alignment-step). */
     align: {
       title: 'Alignment',
-      intro: (n: number) =>
-        `After the work zero is set, the spindle points at the zero and ${n === 1 ? 'the alignment point' : `the ${n} alignment points`} in turn. Turn or slide the stock until each lines up, check it, then confirm.`,
+      /** DF207: the work zero is set first, on the mark when the setup puts it on one. */
+      intro: (n: number, zeroPoint?: string) =>
+        `${zeroPoint === undefined ? 'Set the work zero first.' : `Set the work zero on ${zeroPoint} first (X and Y on the mark, Z on the top).`} Then the spindle points at the zero and ${n === 1 ? 'the alignment point' : `the ${n} alignment points`} in turn. Turn or slide the stock until each lines up, check it, then confirm.`,
       start: 'Start alignment',
       confirmTitle: 'Move the spindle over the alignment points?',
       confirmDescription:
@@ -1598,9 +1683,9 @@ export const runMessages = {
       linesUp: (name: string) => `${name} lines up`,
       setZeroHere: 'Set zero here',
       setZeroHereHint: 'Sets X and Y of the work zero at the pointer; clears every check.',
-      zeroOnPoint: 'Zero on this point',
-      zeroOnPointHint:
-        'For a sawn or cut-away corner: the work zero follows this point. Clears every check.',
+      /** DF212: the row's move, for the keyboard and screen readers. */
+      goToEntry: (name: string, x: string, y: string) =>
+        `Move the pointer to ${name} (X ${x} · Y ${y})`,
       confirm: 'Confirm alignment',
       confirmed: (skipped: number) =>
         skipped === 0 ? 'Alignment confirmed.' : `Alignment confirmed, ${skipped} not checked.`,
@@ -1616,8 +1701,8 @@ export const runMessages = {
         `On a side of the stock: it checks ${axis.toUpperCase()} only. Lower the pointer beside the side to sight it.`,
       /** Q107 (assumed): the step is a docked Run panel; the prompt points to it. */
       panelLabel: (setup: string) => `Alignment of ${setup}`,
-      handover: (n: number) =>
-        `Line up the stock in the Alignment panel beside the DRO (${n === 1 ? '1 point' : `${n} points`}): the jog pad and the position stay in view while you nudge it. Come back here to start.`,
+      handover: (n: number, zeroPoint?: string) =>
+        `${zeroPoint === undefined ? 'Set the work zero, then line' : `Set the work zero on ${zeroPoint}, then line`} up the stock in the Alignment panel beside the DRO (${n === 1 ? '1 point' : `${n} points`}): the jog pad and the position stay in view while you nudge it. Come back here to start.`,
       handoverDone: 'Alignment confirmed in the Alignment panel.',
       openPanel: 'Align in the Run panel',
       backToChange: (n: number) => `Back to the setup change (start setup ${n})`,
@@ -1626,7 +1711,7 @@ export const runMessages = {
     /** Like the pauses' "Close (stay paused)" (DF46): says what closing does (DF48). */
     later: 'Close (start later)',
     announce: (n: number, name: string) =>
-      `Setup ${n - 1} done. Setup change to setup ${n}, ${name}: turn the stock and set the work zero.`,
+      `Setup ${n - 1} done. Setup change to setup ${n}, ${name}: check the stock and set the work zero.`,
   },
 
   pause: {

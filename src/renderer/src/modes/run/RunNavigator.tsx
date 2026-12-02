@@ -812,7 +812,10 @@ function GoToWorkZero({
         </Button>
       </div>
       {hint === null ? null : <p className={styles['hint']}>{hint}</p>}
-      <Why id={whyId} reason={gate} />
+      {/* DF211: a reserved line, so "The machine is still jogging." never moves the jog pad */}
+      <p id={whyId} className={`${styles['why']} ${styles['whySlot']}`} data-go-zero-why="">
+        {gate ?? ''}
+      </p>
     </>
   )
 }

@@ -6,7 +6,12 @@
 // Stop. It never continues by itself; "Close (start later)" puts it off to the inspector. A setup
 // with alignment points aligns in the docked Run panel (AlignmentPanel, Q107 assumed): the prompt
 // says so with "Align in the Run panel" and keeps "Start setup n" disabled until it is confirmed.
+// DF206/DF207: laid out like the tool-change dialog (controls left, step cards right); the stock's
+// state worded from the setup, not as a flip. DF208: the last card and the facts name the setup's
+// first tool and the one in the spindle; when they differ (or either is unknown) Start runs the
+// setup from tool change 1 (`toolChangeFirst`), else it says Start cuts at once.
 // Doc: docs/modes/plan-v0.2.md#setup-change-in-run, docs/conventions/ui.md#run-mode-safety-ui,
+// docs/modes/run.md#tool-and-setup-change-dialogs-df206,
 // docs/modes/run-machine.md#run-status-and-the-zero-to-set-m7,
 // docs/modes/run-workholding.md#implementation-rw6 (the guard's line until the new zero is set)
 import { useId } from 'react'
@@ -19,12 +24,13 @@ import { runMessages } from '../../messages/run'
 import { Icon, Button, Dialog } from '../../ui'
 import { JogPad, useJogControls } from './JogPad'
 import { formatLength, runGates } from './machine-state'
-import { planRunInfo, setupPlacement } from './plan-info'
+import { planRunInfo, setupChangeTools, setupPlacement } from './plan-info'
+import { ChangeLayout, StepCards } from './ChangeLayout'
 import { useRun, useRunStore } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
-import { stepOf } from './AlignmentStep'
+import { pointerAt, stepOf } from './AlignmentStep'
 import { useRunWorkholding } from './useRunWorkholding'
 import styles from './Run.module.css'
 
@@ -48,6 +54,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const info = planRunInfo(plan, setupId)
   const n = info.setups.findIndex((s) => s.id === info.setup.id) + 1
   const up = DIRECTION_LABEL[info.setup.direction]
+  // DF208: the first tool against the one in the spindle
+  const tools = setupChangeTools(plan, info.setup.id)
   const placed = setupPlacement(plan, setupId, doc.unitSystem)
   const gates = runGates(status, { planChosen: true })
   const units = doc.unitSystem
@@ -87,120 +95,154 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           formatHeight(tile.window - tile.overlap, units),
           tile.axis,
         )
+  const startCard = m.startCard(n, tools.first?.name, tools.inSpindle?.name, tools.change)
   return (
     <Dialog
       open={open}
+      size="xl"
       onOpenChange={(o) => a.setSetupChangeOpen(o)}
       title={m.title(n, info.setup.name)}
-      description={m.description(up)}
+      description={m.description(n, up)}
       footer={
         <RunDialogFooter>
-          <Button variant="ghost" onClick={() => a.setSetupChangeOpen(false)}>
-            {m.later}
-          </Button>
+          {/* DF206: outlined, so Start never reads as the way out */}
+          <Button onClick={() => a.setSetupChangeOpen(false)}>{m.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
             disabled={startGate !== null || starting}
             {...(startGate === null ? {} : { 'aria-describedby': ids.start })}
-            onClick={() => void a.startRun(info.setup.id)}
+            onClick={() =>
+              void a.startRun(
+                info.setup.id,
+                undefined,
+                undefined,
+                tools.change ? { toolChangeFirst: true } : {},
+              )
+            }
           >
-            {m.start(n)}
+            {m.start(n, tools.change)}
           </Button>
         </RunDialogFooter>
       }
     >
-      {placed ? (
-        <SetupPicture
-          orientation={placed.orientation}
-          zero={placed.zero}
-          zeroText={zeroText}
-          points={placed.points}
-          current={stepOf(status.alignment, planId, info.setup.id)?.current}
-          caption={planPartName(doc, plan)}
-        />
-      ) : null}
-      <ol className={styles['steps']}>
-        {m.steps(up, zeroText, push).map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
-      <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
-      {wh?.trust === 'zeroStale' ? (
-        <p className={styles['hint']} data-setup-change-guard>
-          {runMessages.guard.setupChange}
-        </p>
-      ) : null}
-      <WorkZeroButtons
-        gate={gates.workZero}
-        reasonId={ids.zero}
-        onZero={(axes) => void a.setWorkZero(axes)}
-      />
-      <ProbeZButton
-        doc={doc}
-        thickness={plate}
-        gate={gates.workZero}
-        reasonId={ids.zero}
-        units={units}
-        busy={pending.includes('run.machine.probeZ')}
-        hint={false}
-        onProbe={(t) => void a.probeZ(t)}
-      />
-      <dl className={styles['facts']}>
-        <dt>{m.zeroToSet}</dt>
-        <dd>
-          {m.zeroText(moved ? zeroText?.replace(/^X /, 'at X ') : undefined)}
-          {placed && placed.zeroPoint === undefined
-            ? ` ${moved ? m.offsetCorner(placed.corner) : m.zeroCorner(placed.corner)}`
-            : ''}
-        </dd>
-        {placed ? (
+      <ChangeLayout
+        controlsLabel={runMessages.toolChange.controls}
+        controls={
           <>
-            <dt>{m.stockOnMachine}</dt>
-            <dd className={styles['mono']}>
-              {placed.orientation.size
-                .map((v, i) => `${'XYZ'[i]} ${formatLength(v, units)}`)
-                .join(' × ')}{' '}
-              {runMessages.dro.units[units]}
-            </dd>
+            <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
+            {wh?.trust === 'zeroStale' ? (
+              <p className={styles['hint']} data-setup-change-guard>
+                {runMessages.guard.setupChange}
+              </p>
+            ) : null}
+            <div className={styles['changeZero']}>
+              <WorkZeroButtons
+                gate={gates.workZero}
+                reasonId={ids.zero}
+                onZero={(axes) => void a.setWorkZero(axes)}
+              />
+              {/* DF204: the touch inline, no "Probe Z?" on top of this prompt */}
+              <ProbeZButton
+                doc={doc}
+                thickness={plate}
+                gate={gates.workZero}
+                reasonId={ids.zero}
+                units={units}
+                busy={pending.includes('run.machine.probeZ')}
+                hint={false}
+                inline
+                onProbe={(t) => void a.probeZ(t)}
+              />
+            </div>
+            <dl className={styles['facts']}>
+              <dt>{m.workZero}</dt>
+              <dd className={styles['mono']}>
+                {status.workZero.map((v) => formatLength(v, units)).join(' · ')}{' '}
+                {runMessages.dro.units[units]}
+              </dd>
+            </dl>
           </>
+        }
+      >
+        {placed ? (
+          <SetupPicture
+            orientation={placed.orientation}
+            zero={placed.zero}
+            zeroText={zeroText}
+            points={placed.points}
+            current={pointerAt(stepOf(status.alignment, planId, info.setup.id), status.wpos)}
+            caption={planPartName(doc, plan)}
+          />
         ) : null}
-        <dt>{m.workZero}</dt>
-        <dd className={styles['mono']}>
-          {status.workZero.map((v) => formatLength(v, units)).join(' · ')}{' '}
-          {runMessages.dro.units[units]}
-        </dd>
-      </dl>
-      {points === 0 ? null : (
-        // Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad
-        <section className={styles['alignHandover']} aria-label={m.align.title}>
-          <h3 className={styles['alignTitle']}>
-            <Icon name="pick" /> {m.align.title}
-          </h3>
-          {aligned ? (
-            <p className={styles['alignDone']} role="status">
-              <Icon name="success" /> {m.align.handoverDone}
-            </p>
-          ) : (
+        <dl className={styles['facts']}>
+          <dt>{m.zeroToSet}</dt>
+          <dd>
+            {m.zeroText(moved ? zeroText?.replace(/^X /, 'at X ') : undefined)}
+            {placed && placed.zeroPoint === undefined
+              ? ` ${moved ? m.offsetCorner(placed.corner) : m.zeroCorner(placed.corner)}`
+              : ''}
+          </dd>
+          {placed ? (
             <>
-              <p className={styles['hint']}>{m.align.handover(points)}</p>
-              <div className={styles['buttons']}>
-                <Button icon={<Icon name="pick" />} onClick={() => a.showAlignPanel()}>
-                  {m.align.openPanel}
-                </Button>
-              </div>
+              <dt>{m.stockOnMachine}</dt>
+              <dd className={styles['mono']}>
+                {placed.orientation.size
+                  .map((v, i) => `${'XYZ'[i]} ${formatLength(v, units)}`)
+                  .join(' × ')}{' '}
+                {runMessages.dro.units[units]}
+              </dd>
             </>
-          )}
-        </section>
-      )}
-      {startGate === null ? null : (
-        <p id={ids.start} className={styles['why']}>
-          {startGate}
-        </p>
-      )}
-      {status.connection.target === 'serial' ? (
-        <p className={styles['hint']}>{runMessages.savedHere}</p>
-      ) : null}
+          ) : null}
+          {/* DF208: the tools, named before Start */}
+          <dt>{m.firstTool}</dt>
+          <dd data-first-tool="">{tools.first?.name ?? m.unknownTool}</dd>
+          <dt>{m.inSpindle}</dt>
+          <dd data-spindle-tool="">
+            {tools.inSpindle === undefined
+              ? m.unknownTool
+              : m.spindleTool(tools.inSpindle.name, n - 1)}
+          </dd>
+        </dl>
+        <StepCards
+          label={runMessages.toolChange.steps}
+          cards={[...m.cards(n, up, zeroText, push), startCard]}
+          note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
+          last={
+            <>
+              {points === 0 ? null : (
+                // Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad
+                <section className={styles['alignHandover']} aria-label={m.align.title}>
+                  <h3 className={styles['alignTitle']}>
+                    <Icon name="pick" /> {m.align.title}
+                  </h3>
+                  {aligned ? (
+                    <p className={styles['alignDone']} role="status">
+                      <Icon name="success" /> {m.align.handoverDone}
+                    </p>
+                  ) : (
+                    <>
+                      <p className={styles['hint']}>
+                        {m.align.handover(points, placed?.zeroPoint)}
+                      </p>
+                      <div className={styles['buttons']}>
+                        <Button icon={<Icon name="pick" />} onClick={() => a.showAlignPanel()}>
+                          {m.align.openPanel}
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
+              {startGate === null ? null : (
+                <p id={ids.start} className={styles['why']}>
+                  {startGate}
+                </p>
+              )}
+            </>
+          }
+        />
+      </ChangeLayout>
     </Dialog>
   )
 }

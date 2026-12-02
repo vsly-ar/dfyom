@@ -411,6 +411,17 @@ describe('the DRO’s =0 and →0 (DF140)', () => {
         'Rises to the safe height, then moves over the work zero (machine X -250.000 Y -150.000 mm).',
       ),
     ).toBeInTheDocument()
+    // DF211: the reason line under it is reserved: jogging fills it, nothing below moves
+    const goZero = nav.getByRole('button', { name: 'Go to work zero' })
+    const line = t.nav().querySelector('[data-go-zero-why]')!
+    expect(line).toHaveTextContent('')
+    t.push({ state: 'Jog' })
+    await waitFor(() => expect(goZero).toHaveAccessibleDescription('The machine is still jogging.'))
+    expect(t.nav().querySelector('[data-go-zero-why]')).toBe(line)
+    t.push({ state: 'Idle' })
+    await waitFor(() => expect(goZero).toBeEnabled())
+    expect(t.nav().querySelector('[data-go-zero-why]')).toBe(line)
+    expect(line).toHaveTextContent('')
     await t.user.click(nav.getByRole('button', { name: 'Go to work zero' }))
     await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
     const jogs = t.callsOf('run.machine.jog') as { to: number[]; feed: number }[]

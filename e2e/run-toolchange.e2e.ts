@@ -138,11 +138,10 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169)'
 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
-    await expect(
-      change.getByText(
-        'The spindle is raised to the tool-change height (machine Z -5.000 mm). Change it in Machine settings › Tool change.',
-      ),
-    ).toBeVisible()
+    // DF206: the last card says where it waits and that Continue goes back down
+    await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
+      'goes back down from the tool-change height (machine Z -5.000 mm; Machine settings › Tool change sets it).',
+    )
     // the machine waits there (machine Z), not at the clearance height above the work zero
     const status = await bridgeCall<{ mpos: number[]; workZero: number[] }>(page, 'run.status.get')
     expect(status.mpos[2]).toBeCloseTo(-5, 3)

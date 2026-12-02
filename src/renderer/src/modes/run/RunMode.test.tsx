@@ -218,6 +218,8 @@ function scriptMachine(bridge: FakeBridge): Machine {
 async function renderRun(
   opts: {
     bottom?: boolean
+    /** DF208: the bottom setup cut with Flat 4 (the top starts with Flat 6). */
+    bottomTool?: boolean
     plate?: string
     points?: boolean
     /** DF135 Q199: every top-level operation marked already cut; the plan in this status. */
@@ -250,6 +252,13 @@ async function renderRun(
   )
   if (opts.allCut === 'settledDesign')
     await s.run('plan.status.set', { planId, status: 'settledDesign' })
+  if (opts.bottomTool === true)
+    for (const op of s.plan(planId).setups[0]!.operations)
+      await s.run('plan.tool.assign', {
+        planId,
+        planOperationId: op.id,
+        toolLibraryItemId: s.tools.flat4,
+      })
   // DF78: an alignment point on the last setup
   if (opts.points === true)
     await s.run('plan.alignment.set', {
@@ -831,12 +840,39 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    expect(within(dialog).getByText('Change to Drill 6.')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Jog Z+' })).toBeEnabled()
+    // DF206: the steps as cards, the important part bold; the controls on the left
+    const steps = within(dialog).getByRole('list', { name: 'Steps' })
+    const cards = within(steps).getAllByRole('listitem')
+    expect(cards.map((c) => c.querySelector('strong')?.textContent)).toEqual([
+      'Raise the spindle',
+      'Change to Drill 6',
+      'Touch off the new tool',
+      'Continue',
+    ])
+    expect(cards[1]).toHaveTextContent('Change to Drill 6.')
+    expect(cards[3]).toHaveTextContent(/^4Continue once Drill 6 is in and Z is set/)
+    // DF204: Z not set yet: said inside the last card, no dialog on top
+    expect(cards[3]).toHaveTextContent('Z is not set for this tool yet')
+    const controls = within(dialog).getByRole('region', { name: 'Jog and Z zero' })
+    expect(within(controls).getByRole('button', { name: 'Jog Z+' })).toBeEnabled()
+    // DF206: Close is an outlined button, not a text link
+    expect(within(dialog).getByRole('button', { name: 'Close (stay paused)' })).toHaveAttribute(
+      'data-variant',
+      'default',
+    )
     expect(within(machineGroup()!).getByText('Tool change')).toHaveAttribute('data-state', 'action')
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Close (stay paused)' }))
     expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull()
+    // DF210: the badge brings it back, switching to Run mode from another mode
+    t.shell.ui.getState().setMode('design')
+    await t.user.click(
+      within(machineGroup()!).getByRole('button', { name: 'Tool change: show the instructions' }),
+    )
+    expect(t.shell.ui.getState().mode).toBe('run')
+    const back = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await t.user.click(within(back).getByRole('button', { name: 'Close (stay paused)' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull())
 
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
@@ -868,11 +904,9 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    expect(
-      within(dialog).getByText(
-        'Touch off the new tool on Facing 1 floor, 0.50 below the stock top at X50 Y30 and set Z zero there.',
-      ),
-    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+      'Touch off the new tool on Facing 1 floor, 0.50 below the stock top at X50 Y30 and set Z zero there.',
+    )
     await expectNoAxeViolations()
     // back over the spot: confirmed, X Y at the current (higher) Z, never down
     await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
@@ -900,8 +934,10 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     expect(
-      within(await dialogOf()).getByText(/^Raise the spindle clear of the part \(jog Z\+\)\./),
-    ).toBeInTheDocument()
+      within(within(await dialogOf()).getByRole('list', { name: 'Steps' })).getAllByRole(
+        'listitem',
+      )[0],
+    ).toHaveTextContent(/^1Raise the spindle clear of the part \(jog Z\+\)\./)
     // DFYOM's program: G53 to the tool-change position, away from the stock-top spot
     t.machine.push({
       state: 'Idle',
@@ -912,16 +948,17 @@ describe('Run mode', () => {
       }),
     })
     const dialog = await dialogOf()
-    expect(
-      await within(dialog).findByText(
-        'The spindle is raised to the tool-change height (machine Z -1.000 mm). Change it in Machine settings › Tool change.',
+    // DF206: raised: no raise card; the last card says where it waits and that Continue goes down
+    await waitFor(() =>
+      expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+        'goes back down from the tool-change height (machine Z -1.000 mm; Machine settings › Tool change sets it).',
       ),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(
-        'Touch off the new tool on the stock top at X50 Y30 and set Z zero.',
-      ),
-    ).toBeInTheDocument()
+    )
+    const steps = within(dialog).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(3)
+    expect(steps).toHaveTextContent(
+      'Touch off the new tool on the stock top at X50 Y30 and set Z zero.',
+    )
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
     const confirm = await screen.findByRole('alertdialog', { name: 'Move to the touch-off spot?' })
@@ -1064,7 +1101,23 @@ describe('Run mode', () => {
     t.machine.push({ state: 'Idle', ...t.machine.job('done') })
     const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
     expect(within(prompt).getByRole('img', { name: /top face up/ })).toBeInTheDocument()
-    expect(within(prompt).getByText(/front-left corner, Z on its surface/)).toBeInTheDocument()
+    // DF207: the setup's state to check, not a flip; the cards in the right column
+    expect(prompt).toHaveAccessibleDescription(
+      'Setup 1 is done. Setup 2 cuts the top face: check the stock, set the work zero, then start.',
+    )
+    const cards = within(within(prompt).getByRole('list', { name: 'Steps' })).getAllByRole(
+      'listitem',
+    )
+    expect(cards[0]).toHaveTextContent(/^1Setup 2 cuts the top face: the stock sits top face up/)
+    expect(cards[1]).toHaveTextContent(/front-left corner, Z on its surface/)
+    // DF208: the same tool stays in: Start says it cuts at once
+    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(
+      'Flat 6 (last tool of setup 1)',
+    )
+    expect(cards[2]).toHaveTextContent(
+      /^3Start cutting setup 2 with Flat 6 in the spindle: the spindle starts and the machine cuts at once\. No tool change comes first\./,
+    )
     // the zero to set and the part corner it is (M7)
     expect(within(prompt).getByText('Zero to set')).toBeInTheDocument()
     expect(
@@ -1084,8 +1137,80 @@ describe('Run mode', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
-    await t.user.click(within(again).getByRole('button', { name: 'Start setup 2' }))
+    await t.user.click(within(again).getByRole('button', { name: 'Start cutting setup 2' }))
     expect(t.callsOf('run.job.start').at(-1)).toEqual({ planId: t.plan().id, setupId: top!.id })
+  })
+
+  // DF208: docs/modes/run.md#tool-and-setup-change-dialogs-df206
+  it('a setup change to another tool names both tools and starts the setup at tool change 1', async () => {
+    const t = await renderRun({ bottom: true, bottomTool: true })
+    const [bottom, top] = t.plan().setups
+    await connectAndHome(t)
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(
+      'Flat 4 (last tool of setup 1)',
+    )
+    const steps = within(prompt).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem').at(-1)).toHaveTextContent(
+      /Start setup 2 at tool change 1: setup 2 starts with Flat 6, not the Flat 4 in the spindle\. .*cutting begins when you continue there\./,
+    )
+    await expectNoAxeViolations()
+    await t.user.click(
+      within(prompt).getByRole('button', { name: 'Start setup 2 at tool change 1' }),
+    )
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: t.plan().id,
+      setupId: top!.id,
+      toolChangeFirst: true,
+    })
+  })
+
+  it('the Setup change badge opens the closed prompt again, in Run mode (DF210)', async () => {
+    const t = await renderRun({ bottom: true })
+    const [bottom, top] = t.plan().setups
+    await connectAndHome(t)
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    await t.user.click(within(prompt).getByRole('button', { name: 'Close (start later)' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    t.shell.ui.getState().setMode('plan')
+    await t.user.click(
+      within(machineGroup()!).getByRole('button', { name: 'Setup change: show the instructions' }),
+    )
+    expect(t.shell.ui.getState().mode).toBe('run')
+    expect(
+      await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' }),
+    ).toBeInTheDocument()
   })
 
   // DF78: docs/modes/alignment.md#run-the-alignment-step; Q107 (assumed): the step is docked in
@@ -1115,7 +1240,7 @@ describe('Run mode', () => {
     }
     t.machine.push({ state: 'Idle', ...t.machine.job('done') })
     const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
-    const start = within(prompt).getByRole('button', { name: 'Start setup 2' })
+    const start = within(prompt).getByRole('button', { name: 'Start cutting setup 2' })
     expect(start).toBeDisabled()
     expect(start).toHaveAccessibleDescription('Confirm the alignment first.')
     // the prompt points to the panel; no step inside it
@@ -1155,23 +1280,44 @@ describe('Run mode', () => {
     await t.user.click(zero)
     expect(t.callsOf('run.align.tick')).toEqual([{ entry: 'zero', ticked: true }])
 
-    // Next: the point; "Zero on this point" offered there; the picture highlights it
+    // Next: the point; the picture and "pointer here" show it once the spindle is there; no
+    // "Zero on this point" (DF212)
     await t.user.click(within(step).getByRole('button', { name: 'Next' }))
     expect(t.callsOf('run.align.goto').at(-1)).toMatchObject({ to: 'next' })
     await waitFor(() =>
       expect(within(list).getByRole('checkbox', { name: 'Back right lines up' })).toBeEnabled(),
     )
-    expect(within(step).getByRole('button', { name: 'Zero on this point' })).toBeEnabled()
+    expect(within(step).queryByRole('button', { name: 'Zero on this point' })).toBeNull()
     expect(panel.querySelector('[data-align-point][data-current]')).not.toBeNull()
+    expect(within(list).getByText('pointer here')).toBeInTheDocument()
+    // DF212: jogged off the point: no "pointer here", the picture's highlight goes too
+    t.machine.push({ wpos: [80.5, 50, 5] })
+    await waitFor(() => expect(within(list).queryByText('pointer here')).toBeNull())
+    expect(panel.querySelector('[data-align-point][data-current]')).toBeNull()
+    // DF212: a click on a row moves the pointer there; a click on its checkbox only ticks
+    const goes = t.callsOf('run.align.goto').length
+    await t.user.click(list.querySelector('[data-align-entry="zero"]')!)
+    expect(t.callsOf('run.align.goto').at(-1)).toMatchObject({ to: 'zero' })
+    await waitFor(() => expect(within(list).getByText('pointer here')).toBeInTheDocument())
+    await t.user.click(within(list).getByRole('checkbox', { name: 'Work zero lines up' }))
+    expect(t.callsOf('run.align.goto')).toHaveLength(goes + 1)
+    expect(t.callsOf('run.align.tick').at(-1)).toEqual({ entry: 'zero', ticked: false })
+    // the row's button: the keyboard's way to the same move
+    await t.user.click(
+      within(list).getByRole('button', { name: /^Move the pointer to Back right/ }),
+    )
+    expect(t.callsOf('run.align.goto')).toHaveLength(goes + 2)
+    expect(t.callsOf('run.align.goto').at(-1)).toMatchObject({ to: 'al1' })
+    await waitFor(() => expect(within(list).getByText('pointer here')).toBeInTheDocument())
 
     // confirming with an unchecked point asks once; then back to the prompt, Start enabled
     await t.user.click(within(step).getByRole('button', { name: 'Confirm alignment' }))
     const skip = screen.getByRole('alertdialog', {
-      name: '1 of 2 points not checked. Continue anyway?',
+      name: '2 of 2 points not checked. Continue anyway?',
     })
     await t.user.click(within(skip).getByRole('button', { name: 'Continue' }))
     expect(t.callsOf('run.align.tick').at(-1)).toEqual({ confirm: true, skipUnticked: true })
-    await within(step).findByText('Alignment confirmed, 1 not checked.')
+    await within(step).findByText('Alignment confirmed, 2 not checked.')
     await t.user.click(
       within(panel).getByRole('button', { name: 'Back to the setup change (start setup 2)' }),
     )
@@ -1179,7 +1325,7 @@ describe('Run mode', () => {
     expect(
       within(again).getByText('Alignment confirmed in the Alignment panel.'),
     ).toBeInTheDocument()
-    expect(within(again).getByRole('button', { name: 'Start setup 2' })).toBeEnabled()
+    expect(within(again).getByRole('button', { name: 'Start cutting setup 2' })).toBeEnabled()
   })
 
   it('a run started elsewhere names its plan; once stopped, "Resume from…" restarts at an operation (M5, M7)', async () => {
@@ -1765,18 +1911,22 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    // DF143: the probe input live in the dialog too, the probe check first
-    expect(within(dialog).getByRole('button', { name: 'Probe Z' })).toBeDisabled()
-    expect(within(dialog).getByRole('group', { name: 'Probe input' })).toBeInTheDocument()
-    touchProbe(t)
-    await t.user.click(within(dialog).getByRole('button', { name: 'Probe Z' }))
-    touchProbe(t)
-    await t.user.click(
-      within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
-        name: 'Probe',
-      }),
+    // DF204: the touch inline (one group, no "Probe Z?" on top); Probe Z waits for it
+    const probe = within(dialog).getByRole('button', { name: 'Probe Z' })
+    expect(probe).toBeDisabled()
+    const touch = within(dialog).getByRole('group', { name: 'Probe touch' })
+    expect(probe).toHaveAccessibleDescription(
+      'Touch the plate to the bit: Probe waits until it sees the touch.',
     )
+    expect(within(dialog).queryByRole('group', { name: 'Probe input' })).toBeNull()
+    touchProbe(t)
+    await waitFor(() => expect(probe).toBeEnabled())
+    expect(within(touch).getByText('Touch seen: the probe works.')).toBeInTheDocument()
+    await t.user.click(probe)
+    expect(screen.queryByRole('alertdialog', { name: 'Probe Z?' })).toBeNull()
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+    // the next Probe Z waits for a new touch
+    await waitFor(() => expect(probe).toBeDisabled())
     t.machine.push({
       state: 'Alarm',
       alarm: {
@@ -1803,17 +1953,16 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    touchProbe(t)
-    await t.user.click(within(dialog).getByRole('button', { name: 'Probe Z' }))
-    const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
+    // DF204: the plate text inline in the dialog's touch group
+    const touch = within(dialog).getByRole('group', { name: 'Probe touch' })
     expect(
-      within(confirm).getByText(
+      within(touch).getByText(
         /moves down from where it is until it touches the plate \(homed: at most to the bottom of the Z travel\), backs off and touches it again slowly/,
       ),
     ).toBeInTheDocument()
     await expectNoAxeViolations()
     touchProbe(t)
-    await t.user.click(within(confirm).getByRole('button', { name: 'Probe' }))
+    await t.user.click(within(dialog).getByRole('button', { name: 'Probe Z' }))
     // no distance from the UI: the host bounds the seek by the travel and the bed
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
   })

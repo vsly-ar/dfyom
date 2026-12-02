@@ -340,7 +340,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
 
   // ── the setup change points to the docked alignment panel (Q107) ─────────────────────────────
   await expect(change.locator('[data-align-point]')).toHaveCount(5)
-  await expect(change.getByRole('button', { name: 'Start setup 2' })).toBeDisabled()
+  await expect(change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ })).toBeDisabled()
   await expect(change.getByRole('button', { name: 'Start alignment' })).toHaveCount(0)
   await change.getByRole('button', { name: 'Align in the Run panel' }).click()
   await expect(change).toBeHidden()
@@ -398,7 +398,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await expect(panel.getByText('Alignment confirmed.')).toBeVisible()
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
   await expect(change.getByText('Alignment confirmed in the Alignment panel.')).toBeVisible()
-  await change.getByRole('button', { name: 'Start setup 2' }).click()
+  await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: \d+ lines in/))
   await expect(machine.getByText('Idle')).toBeVisible()

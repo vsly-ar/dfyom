@@ -406,11 +406,10 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     await waits().getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
-  await expect(
-    change.getByText(
-      /^Touch off the new tool on Facing 2 floor, 0\.50 below the stock top at X\S+ Y\S+ and set Z zero there\.$/,
-    ),
-  ).toBeVisible()
+  // DF206: the steps as cards, the important part bold
+  await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
+    /Touch off the new tool on Facing 2 floor, 0\.50 below the stock top at X\S+ Y\S+ and set Z zero there\./,
+  )
   // the run scene shows the surface's spot; the program's rapid already put the tool over it
   await expect(page.locator('[data-zref-spot]')).toBeAttached()
   const moveTo = change.getByRole('button', { name: 'Move to touch-off spot' })
@@ -424,30 +423,22 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await move.getByRole('button', { name: 'Move' }).click()
   await expect(moveTo).toHaveCount(0)
   // the touch plate on the faced floor: Z0 there, 0.5 mm below the stock top
-  // DF143: the probe check: "Touch probe" closes the virtual probe input for a moment
-  await change
-    .getByRole('group', { name: 'Probe input' })
-    .getByRole('button', { name: 'Touch probe' })
-    .click()
-  await expect(change.getByText('Probe tested: probing is enabled.')).toBeVisible()
   // DF169: the tool change waits at the machine's tool-change height (machine Z −1 here), far
   // more than 25 mm above the plate; DF170: Probe Z from right there seeks down to the plate
   const st = await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')
   expect(st.mpos[2]).toBeCloseTo(-1, 3)
   expect(st.mpos[2]! - top).toBeGreaterThan(25)
-  await change.getByRole('button', { name: 'Probe Z' }).click()
-  const probe = page.getByRole('alertdialog', { name: 'Probe Z?' })
+  // DF204: the touch and the plate text inline in the dialog, no "Probe Z?" on top of it
+  const touch = change.getByRole('group', { name: 'Probe touch' })
   await expect(
-    probe.getByText(/^Put the touch plate on Facing 2 floor under the bit/),
+    touch.getByText(/^Put the touch plate on Facing 2 floor under the bit/),
   ).toBeVisible()
-  // DF168: a touch in the dialog before each Probe Z
-  await expect(probe.getByRole('button', { name: 'Probe', exact: true })).toBeDisabled()
-  await probe
-    .getByRole('group', { name: 'Probe touch' })
-    .getByRole('button', { name: 'Touch probe' })
-    .click()
-  await expect(probe.getByText('Touch seen: the probe works.')).toBeVisible()
-  await probe.getByRole('button', { name: 'Probe', exact: true }).click()
+  const probeZ = change.getByRole('button', { name: 'Probe Z' })
+  await expect(probeZ).toBeDisabled()
+  await touch.getByRole('button', { name: 'Touch probe' }).click()
+  await expect(touch.getByText('Touch seen: the probe works.')).toBeVisible()
+  await probeZ.click()
+  await expect(page.getByRole('alertdialog', { name: 'Probe Z?' })).toHaveCount(0)
   await expect.poll(zeroZ).toBeCloseTo(top - 0.5, 3)
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)

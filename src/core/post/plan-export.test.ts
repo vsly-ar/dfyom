@@ -384,6 +384,16 @@ describe('exportPlan (the path run mode shares)', () => {
     expect(without.lines.length).toBeGreaterThan(0)
   })
 
+  it('waits at the first tool too when another tool is in the spindle (DF208)', async () => {
+    const t = await setup()
+    const services = { workers: createInProcessWorkers(), toolpaths: t.cache }
+    const loaded = expectOk(await exportPlan(t.d.doc, t.planId, services))
+    const swap = expectOk(await exportPlan(t.d.doc, t.planId, services, { firstToolLoaded: false }))
+    const pauses = (lines: readonly string[]) => lines.filter((l) => /^M0\b/.test(l)).length
+    expect(pauses(swap.lines)).toBe(pauses(loaded.lines) + 1)
+    expect(swap.stats.toolChanges).toBe(loaded.stats.toolChanges + 1)
+  })
+
   it('gives the work-zero window offline; a zero inside it passes the soft-limit check (DF90)', async () => {
     const t = await setup()
     const r = expectOk(await t.exportCmd()) as Result

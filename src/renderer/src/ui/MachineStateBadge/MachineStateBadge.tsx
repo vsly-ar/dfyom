@@ -1,7 +1,8 @@
 // MachineStateBadge: every machine state has a label and a shape, so none depends on hue alone.
-// Running is amber with a dot circling the edge; tool change is blue with a turning swap icon and a
-// light band sweeping across; under reduced motion both are static. Needs homing (GRBL's start-up
-// lock) is neutral with a house in the hold colour, not the red alarm (DF46). Safety tokens only.
+// Running is amber with a dot circling the edge; tool change is blue with a slowly turning swap icon
+// and a faint band drifting across now and then (DF210: calm, a wait); under reduced motion both
+// are static. Needs homing (GRBL's start-up lock) is neutral with a house in the hold colour, not
+// the red alarm (DF46). Safety tokens only.
 // Doc: docs/conventions/ui.md#run-mode-safety-ui (decision 20); the live state wiring is task 3.12.
 import type { ReactNode } from 'react'
 import { useReducedMotion } from '../motion'

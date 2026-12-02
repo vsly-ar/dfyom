@@ -50,6 +50,12 @@ Hardening DF168 (dogfood: "Z probing should require touching the probe before ea
 - **Scope:** Probe Z only (the Z touch plate). Set X/Y zero and Check alignment's Measure keep the session check; their own dialogs are the start. Agents and the host are not gated, as for the probe check.
 - Code: `ProbeZButton.tsx` (`ProbeZConfirm`, mounted per opening), `ProbeInput.tsx` (`useVirtualTouch`). Tests: `RunMode.test.tsx` (disabled until touching then open, the check before does not count, the next Probe Z asks again, an advanced user gets the dialog; axe), `e2e/run-df143.e2e.ts` (virtual, advanced user), `e2e/tool-changes.e2e.ts` (virtual, tool-change dialog), `e2e/run-serial.e2e.ts` (loopback serial: the tool jogged onto the plate and back while the dialog is open).
 
+- **Inline in the run dialogs (DF204, user: "double protection" in the tool-change dialog):** the tool-change dialog and the setup-change prompt show no "Probe Z?" on top of themselves: the "Probe touch" group (live input, touch line, the plate text) is inline in their left column in place of the probe input, and Probe Z itself enables after the touch since the dialog opened (or since the last probe ended); one warning, inside the dialog. `ProbeZButton { inline }` (`InlineProbeZ`). The navigator keeps "Probe Z?". [run.md § Tool and setup change dialogs](run.md#tool-and-setup-change-dialogs-df206).
+
+## Probe beep (DF205)
+
+Hardening DF205 (user run 2026-12-01: the operator watches the probe touching the bit, not the screen): each window beeps once when the probe input closes (`Pn:P` appears: a touch of the plate, a touch-off, Probe Z's contact, the probe test), wherever the controls are. A Web Audio sine (1.2 kHz, 90 ms, a soft fade), no sound file; on the rising edge only and at most once per 800 ms, so a chattering input does not buzz. No audio device: silent, the input stays shown. Code: `probe-beep.ts` (`beepGate`, `createBeeper`, `useProbeBeep`, mounted with the machine toolbar). Test: `probe-beep.test.ts`.
+
 ## Probe Z from any height (DF170)
 
 Hardening DF170 (follow-up of [DF169](../architecture/grbl.md#tool-change-position-hardening-df169)): a tool change now waits at the machine's tool-change height, by default near the top of Z, usually far more than Probe Z's old 25 mm above the plate, so Probe Z from there missed (`ALARM:5`) and the operator had to jog down first.

@@ -754,10 +754,13 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // the first operation: the whole program, but waiting at the first tool too
   await resume.getByRole('button', { name: 'Resume run' }).click()
   await expect(page.getByRole('dialog', { name: 'Tool change 1' })).toBeVisible()
+  const startedAtToolChange: boolean[] = []
   for (const i of SETUPS.keys()) {
     // each run waits at its tool changes; it ends complete with every line of its program (the
     // resumed bottom run: a few more, its first tool change)
-    const lines = i === 0 ? String.raw`\d+` : String(lineCounts[i])
+    // DF208: a setup started at tool change 1 streams more lines than the exported file
+    const lines =
+      i === 0 || startedAtToolChange[i] === true ? String.raw`\d+` : String(lineCounts[i])
     const complete = page.getByText(new RegExp(`^Run complete: ${lines} lines in`))
     for (;;) {
       const wait = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
@@ -777,7 +780,12 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
       change.getByText(/^X0 Y0 at the front-left corner of the top.* corner\.$/),
     ).toBeVisible()
     await render(page, 'm7-setup-change')
-    await change.getByRole('button', { name: `Start setup ${i + 2}` }).click()
+    // DF208: "Start cutting setup n", or "… at tool change 1" when its first tool differs
+    const start = change.getByRole('button', {
+      name: new RegExp(`^Start (cutting )?setup ${i + 2}\\b`),
+    })
+    startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
+    await start.click()
     await expect(change).toBeHidden()
   }
   await expect(page.getByRole('dialog', { name: /^Setup change/ })).toHaveCount(0)

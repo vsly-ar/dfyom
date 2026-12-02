@@ -141,6 +141,8 @@ interface StartAt {
   readonly programHash?: string | undefined
   /** RV10: the stock map to follow (`SurfaceMapSchema`, parsed by `followMap`). */
   readonly surfaceMap?: unknown
+  /** DF208: another tool is in the spindle: the run waits at the first tool's change too. */
+  readonly toolChangeFirst?: boolean | undefined
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -820,6 +822,7 @@ async function checkAndStart(
     ...(box === undefined ? {} : { travelBox: box }),
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
+    ...(run.at.toolChangeFirst === true ? { firstToolLoaded: false } : {}),
     signal: ctx.signal,
     progress: (p) => ctx.progress({ done: 0, label: `Export: ${p.label ?? ''}`.trim() }),
   })
@@ -943,7 +946,7 @@ export const runJobStart = defineCommand({
   kind: 'job',
   name: 'run.job.start',
   summary:
-    "Run a plan's program (one setup), or a gCode file, on the connected machine: exports it with the live work zero, refuses soft-limit violations, streams it and waits at each tool change for run.job.continue.",
+    "Run a plan's program (one setup) or a gCode file on the connected machine: exports with the live work zero, refuses soft-limit violations, streams, waits at each tool change for run.job.continue.",
   title: (a) => ((a as { file?: string }).file === undefined ? 'Run plan' : 'Run gCode file'),
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)
@@ -955,14 +958,15 @@ export const runJobStart = defineCommand({
     setupId: PlanRecordIdSchema.optional().describe(
       'Setup to run; required when the plan has several',
     ),
-    from: PlanRecordIdSchema.optional().describe(
-      "Resume at this operation's start (after a stop): waits at its tool first",
-    ),
+    from: PlanRecordIdSchema.optional().describe('Resume at this operation (waits at its tool)'),
     fromLine: FromLineArg.describe('Or start at this line, after a lead-in'),
     // undescribed (tools/list budget): run.job.check's result says what it is
     programHash: z.string().optional(),
     file: FileArg,
     surfaceMap: SurfaceMapArg,
+    // DF208: another tool is in the spindle: the run waits at tool 1 too. Undescribed (tools/list
+    // budget; "from" and the summary were shortened for it): docs/modes/run.md#tool-and-setup-change-dialogs-df206
+    toolChangeFirst: z.boolean().optional(),
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -974,6 +978,7 @@ export const runJobStart = defineCommand({
       fromLine: args.fromLine,
       programHash: args.programHash,
       surfaceMap: args.surfaceMap,
+      toolChangeFirst: args.toolChangeFirst,
     }
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
