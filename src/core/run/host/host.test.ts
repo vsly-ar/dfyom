@@ -8,6 +8,7 @@ import { FakeTimers } from '../clock.fixture'
 import { FAST } from '../grbl/emulator.fixture'
 import { heightAt } from '../grbl/emulator/probe-scene'
 import { virtualBed } from '../bed-map'
+import { seekErrorFlags } from '../work-area-seek'
 import { runMachineHost } from './host'
 import { HostMessage, MainMessage, PROTOCOL_VERSION, type ConnectedInfo } from './protocol'
 
@@ -809,5 +810,84 @@ describe('machine host', () => {
     const h = harness()
     const info = (await connectedHost(h)) as ConnectedInfo & { target?: string }
     expect(info.target).toBe('virtual')
+  })
+})
+
+describe('Work area calibration (hardening DF221)', () => {
+  const CAL = { ...SETTINGS, 20: 1, 21: 1, 22: 1, 25: 800, 27: 1, 130: 400, 131: 300, 132: 80 }
+
+  it('seeks the virtual switches, refuses other moves meanwhile, restores $20/$21', async () => {
+    const h = harness()
+    await connectedHost(h, { settings: CAL, limitSwitches: 'travelEnds' })
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    const requestId = 'cal'
+    h.send({ type: 'machine', requestId, action: { kind: 'workAreaCalibrate', axes: ['x', 'y'] } })
+    expect(await h.pump(() => lastStatus(h)?.calibration?.step === 'far')).toBe(true)
+    // other moves wait while it runs
+    expectErrCode(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [1, 0, 0], feed: 500 } }),
+      'run.busy',
+    )
+    const found = () => h.out.find((x) => x.type === 'reply' && x.requestId === requestId)
+    expect(await h.pump(() => found() !== undefined)).toBe(true)
+    const r = found()
+    if (r?.type !== 'reply') throw new Error('no reply')
+    const v = expectOk(fromWire(r.result)) as {
+      axes: { axis: string; travel: number; lostSteps: boolean }[]
+      positionUnverified: boolean
+    }
+    // the switches lie 3 mm beyond each end of the travel: 406 and 306 mm between them
+    expect(v.axes.map((a) => a.axis)).toEqual(['x', 'y'])
+    expect(v.axes[0]!.travel).toBeCloseTo(406, 0)
+    expect(v.axes[1]!.travel).toBeCloseTo(306, 0)
+    expect(v.axes.every((a) => !a.lostSteps)).toBe(true)
+    expect(v.positionUnverified).toBe(false)
+    const s = lastStatus(h)
+    expect(s?.calibration).toBeUndefined()
+    expect(s?.positionUnverified ?? false).toBe(false)
+    expect(s?.state).toBe('Idle')
+    // moves again
+    expectOk(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [-1, 0, 0], feed: 500 } }),
+    )
+  })
+
+  it("Run's Stop (a reset) ends it, settings written back", async () => {
+    const h = harness()
+    await connectedHost(h, { settings: CAL, limitSwitches: 'travelEnds' })
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    const requestId = 'cal'
+    h.send({ type: 'machine', requestId, action: { kind: 'workAreaCalibrate', axes: ['x'] } })
+    expect(await h.pump(() => lastStatus(h)?.calibration?.step === 'far')).toBe(true)
+    expectOk(await h.request({ type: 'machine', action: { kind: 'reset' } }))
+    const found = () => h.out.find((x) => x.type === 'reply' && x.requestId === requestId)
+    expect(await h.pump(() => found() !== undefined)).toBe(true)
+    const r = found()
+    if (r?.type !== 'reply') throw new Error('no reply')
+    const e = fromWire(r.result)
+    expect(e.isErr()).toBe(true)
+    expect(seekErrorFlags(e.unwrapErr()).restored).toBe(true)
+    expect(lastStatus(h)?.calibration).toBeUndefined()
+  })
+
+  it('refuses unhomed; restoreSettings writes only $20/$21 and reports them', async () => {
+    const h = harness()
+    await connectedHost(h, { settings: { ...CAL, 20: 0, 21: 0 }, limitSwitches: 'travelEnds' })
+    const e = expectErrCode(
+      await h.request({ type: 'machine', action: { kind: 'workAreaCalibrate', axes: ['x'] } }),
+      'run.state',
+    )
+    expect(e.issues[0]?.rule).toBe('notHomed')
+    // in Alarm (homing on, not homed): GRBL takes `$` writes
+    expect(
+      expectOk(
+        await h.request({
+          type: 'machine',
+          action: { kind: 'restoreSettings', settings: { '20': 1, '21': 1 } },
+        }),
+      ),
+    ).toEqual({ lines: ['$20=1', '$21=1'] })
+    expect(lastStatus(h)?.settingsRestored).toEqual(['$20=1', '$21=1'])
+    expect(lastStatus(h)?.envelope?.softLimits).toBe(true)
   })
 })

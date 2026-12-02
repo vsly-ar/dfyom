@@ -57,6 +57,15 @@ import {
   type JogDirection,
   type SwitchEnds,
 } from '../back-off'
+import {
+  runWorkAreaSeek,
+  seekErrorFlags,
+  settingLines,
+  SEEK_SETTINGS,
+  virtualLimitSwitches,
+  type SeekPort,
+  type SeekStep,
+} from '../work-area-seek'
 import { overrideLimits, overrideSteps } from '../override'
 import { runProbeCycle, type ProbeFloor, type ProbePort } from '../probe-cycle'
 import { runProbeRoutine } from '../probe-routines'
@@ -181,7 +190,13 @@ interface Connection {
   lastMessage?: string | undefined
   job?: Job | undefined
   /** From the controller's `$$` at connect; undefined when it reports no travel. */
-  readonly envelope: Envelope | undefined
+  envelope: Envelope | undefined
+  /** DF221: the controller's `$$` by number (kept current by `restoreSettings`). */
+  settings: Record<string, number>
+  /** DF221: Work area calibration is running: its step, and whether Stop calibration was asked. */
+  calibrating?: { step: SeekStep; axis?: 'x' | 'y' | 'z' | undefined; stop: boolean } | undefined
+  /** DF221: the `$20`/`$21` lines written back at this connection's start (a pending restore). */
+  settingsRestored?: string[] | undefined
   /** `$32=1` at connect (DF85). */
   readonly laserMode: boolean
   /** v0.5 RV7: the work area marks and margin main sent (docs/modes/run.md#work-area-rv7). */
@@ -271,6 +286,21 @@ const fmt = (v: number) => {
   const s = v.toFixed(3).replace(/\.?0+$/, '')
   return s === '-0' ? '0' : s
 }
+
+/** DF221: a virtual machine's time scale during Work area calibration, at most. */
+const CALIBRATION_TIME_SCALE = 5
+
+/** DF221: the machine actions that pass while Work area calibration runs. */
+const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
+  'reset',
+  'jogCancel',
+  'feedHold',
+  'workAreaCalibrateStop',
+  'workArea',
+  'floor',
+  'simulateInput',
+  'simulateLostConnection',
+])
 
 export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): MachineHost {
   const timers = opts.timers
@@ -370,6 +400,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             },
           }),
       timeScale: conn.clock.scale,
+      ...(conn.calibrating === undefined
+        ? {}
+        : {
+            calibration: {
+              step: conn.calibrating.step,
+              ...(conn.calibrating.axis === undefined ? {} : { axis: conn.calibrating.axis }),
+            },
+          }),
+      ...(conn.settingsRestored === undefined
+        ? {}
+        : { settingsRestored: [...conn.settingsRestored] }),
       ...(conn.zeroLevel === 0 ? {} : { zeroLevel: conn.zeroLevel }),
       ...(job === undefined
         ? {}
@@ -457,6 +498,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     })
     if (created.isErr()) return Err(created.unwrapErr().withContext('machineHost.connect'))
     const emu = created.unwrap()
+    // DF221: the stop switches (docs/modes/run.md#work-area-calibration-df221)
+    const switches = target.limitSwitches
+    if (switches === 'travelEnds') {
+      const frame = envelopeOf(
+        Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, v])),
+        target.build,
+      )
+      if (frame !== undefined) emu.setLimitSwitches(virtualLimitSwitches(frame))
+    } else if (switches !== undefined) emu.setLimitSwitches(switches)
     connecting = true
     const clock = new ScaledClock(timers, { scale: target.timeScale })
     const transport = new VirtualGrblTransport(emu, clock)
@@ -509,6 +559,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       workZero: info.unwrap().workZero,
       zeroLevel: 0,
       envelope: envelopeOf(info.unwrap().settings, info.unwrap().build),
+      settings: { ...info.unwrap().settings },
       ...(hasBuildOption(info.unwrap().build, 'H') ? { singleAxis: true } : {}),
       laserMode: info.unwrap().settings['32'] === 1,
       emulator,
@@ -720,6 +771,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const state = machineState(c)
     const phase = c.job?.phase
     const jobBusy = c.job !== undefined && phase !== 'toolChange'
+    // DF221: while the calibration runs only the ways to stop it and bookkeeping pass
+    if (c.calibrating !== undefined && !DURING_CALIBRATION.has(action.kind))
+      return fail('run.busy', 'the work area calibration is running', {
+        where: 'machineHost.machine',
+        data: { state, action: action.kind },
+      })
+    // a reset or jog cancel also ends it (between two jogs the reset alone would stop nothing)
+    if (c.calibrating !== undefined && (action.kind === 'reset' || action.kind === 'jogCancel'))
+      c.calibrating.stop = true
     switch (action.kind) {
       case 'home':
         if (c.job !== undefined) return stateError('cannot home during a run', state)
@@ -872,6 +932,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         // v0.5 RV11: bookkeeping only; the next probe follows it
         c.floor = action.floor
         return Ok(undefined)
+      case 'workAreaCalibrate':
+        return workAreaCalibrate(c, action.axes)
+      case 'workAreaCalibrateStop':
+        if (c.calibrating === undefined) return Ok(undefined)
+        c.calibrating.stop = true
+        return c.sender.realtime(REALTIME.jogCancel)
+      case 'restoreSettings':
+        return restoreSettings(c, action.settings)
       case 'jogCancel':
         c.jogEnd = undefined
         return c.sender.realtime(REALTIME.jogCancel)
@@ -1360,6 +1428,136 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     log.info({ homed: c.homed }, 'backed off the limit switch')
     status.now()
     return Ok({ positionUnverified: homedBefore })
+  }
+
+  /** DF221: the calibration's port onto the connection (a fresh `?` per status). */
+  function seekPort(c: Connection): SeekPort {
+    const lost = () =>
+      fail('machine.connection', 'no status report from the controller', {
+        where: 'machineHost.workAreaCalibrate',
+      })
+    return {
+      status: async () => {
+        if (conn !== c) return notConnected()
+        const s = await c.sender.freshStatus()
+        if (s === undefined || conn !== c) return lost()
+        return Ok({
+          state: s.state,
+          mpos: s.mpos,
+          ...(s.pins === undefined ? {} : { pins: s.pins }),
+        })
+      },
+      command: (line) => (conn !== c ? Promise.resolve(notConnected()) : c.sender.command(line)),
+      jogCancel: () => c.sender.realtime(REALTIME.jogCancel),
+      resetCritical: () => resetAfterLimit(c),
+      onAlarm: (listener) =>
+        c.sender.onEvent((e) => {
+          if (e.kind === 'alarm') listener(e.code)
+        }),
+      pause: (ms) => pause(c, ms),
+      now: () => c.clock.now(),
+    }
+  }
+
+  /**
+   * DF221, Work area calibration (docs/modes/run.md#work-area-calibration-df221): homed (verified),
+   * Idle, no run, homing on; `runWorkAreaSeek` with the controller's `$$`. Other actions wait
+   * meanwhile (`DURING_CALIBRATION`). Lost steps or a missing far switch leave the position
+   * unverified (runs wait for `$H`).
+   */
+  async function workAreaCalibrate(
+    c: Connection,
+    axes: readonly ('x' | 'y' | 'z')[],
+  ): Promise<AppResult<unknown>> {
+    const where = 'machineHost.workAreaCalibrate'
+    const state = machineState(c)
+    if (c.job !== undefined) return stateError('never during a run', state)
+    if (!c.homed || c.positionUnverified === true)
+      return fail(
+        'run.state',
+        'home the machine first: the calibration starts from the home switches',
+        {
+          where,
+          data: { state },
+          issues: [{ path: [], rule: 'notHomed', message: 'home first' }],
+        },
+      )
+    if (state !== 'Idle') return stateError(`cannot calibrate in state ${state}`, state)
+    const env = c.envelope
+    if (env === undefined || (c.settings['22'] ?? 0) === 0)
+      return fail('run.state', 'the controller reports no travel or has homing off ($22)', {
+        where,
+        data: { state },
+        issues: [{ path: [], rule: 'noHoming', message: 'homing must be on' }],
+      })
+    if (c.backingOff === true) return fail('run.busy', 'backing off a limit switch', { where })
+    c.calibrating = { step: 'settings', stop: false }
+    c.jogEnd = undefined
+    // a virtual machine at `max` (or a high scale) runs whole jogs between two polls: the seek
+    // watches the pins every 20 ms of machine time, so it runs at most CALIBRATION_TIME_SCALE×
+    const scale = c.clock.scale
+    const slowed = scale === 'max' || scale > CALIBRATION_TIME_SCALE
+    if (slowed) c.clock.setScale(CALIBRATION_TIME_SCALE)
+    status.now()
+    log.info(
+      { axes, settings: { 20: c.settings['20'], 21: c.settings['21'] } },
+      'calibrating the work area',
+    )
+    const r = await runWorkAreaSeek(seekPort(c), {
+      axes,
+      envelope: env,
+      settings: c.settings,
+      cancelled: () => c.calibrating?.stop === true || conn !== c,
+      progress: (p) => {
+        if (c.calibrating === undefined) return
+        c.calibrating = { ...p, stop: c.calibrating.stop }
+        status.now()
+      },
+    })
+    c.calibrating = undefined
+    c.jogEnd = undefined
+    if (slowed && conn === c) c.clock.setScale(scale)
+    const unverified = r.isOk()
+      ? r.unwrap().positionUnverified
+      : seekErrorFlags(r.unwrapErr()).positionUnverified
+    if (unverified && c.homed) c.positionUnverified = true
+    if (conn === c) await c.sender.freshStatus()
+    status.now()
+    if (r.isErr()) {
+      log.warn({ err: r.unwrapErr().toJSON() }, 'work area calibration stopped')
+      return Err(r.unwrapErr().withContext(where))
+    }
+    log.info({ result: r.unwrap() }, 'work area calibrated')
+    return Ok(r.unwrap())
+  }
+
+  /**
+   * DF221: `$20`/`$21` written back after a calibration the connection lost (main's pending
+   * restore); Idle or Alarm, no run. Answers the lines written.
+   */
+  async function restoreSettings(
+    c: Connection,
+    settings: Partial<Record<'20' | '21', number>>,
+  ): Promise<AppResult<unknown>> {
+    const where = 'machineHost.restoreSettings'
+    const state = machineState(c)
+    if (c.job !== undefined) return stateError('never during a run', state)
+    if (state !== 'Idle' && !state.startsWith('Alarm'))
+      return stateError(`cannot write settings in state ${state}`, state)
+    const lines = settingLines(settings)
+    for (const k of SEEK_SETTINGS) {
+      const v = settings[k]
+      if (v === undefined) continue
+      const w = await c.sender.command(`$${k}=${v}`)
+      if (w.isErr()) return Err(w.unwrapErr().withContext(where))
+      c.settings[k] = v
+      if (k === '20' && c.envelope !== undefined)
+        c.envelope = { ...c.envelope, softLimits: v !== 0 }
+    }
+    c.settingsRestored = lines
+    log.info({ lines }, 'settings restored after an interrupted work area calibration')
+    status.now()
+    return Ok({ lines })
   }
 
   /**
@@ -1857,6 +2055,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const c = conn
     if (c === undefined) return notConnected()
     if (c.job !== undefined) return fail('run.busy', `job ${c.job.jobId} is running`, { where })
+    if (c.calibrating !== undefined)
+      return fail('run.busy', 'the work area calibration is running', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
     let checked: () => void = () => {}

@@ -107,7 +107,21 @@ export interface EmulatorOptions {
    * (docs/architecture/grbl.md#build-options-df174).
    */
   readonly build?: BuildOptions
+  /**
+   * Hardening DF221: stop switches at fixed machine positions (`setLimitSwitches`); absent: none
+   * (the pins only through `setLimitPin`).
+   */
+  readonly limitSwitches?: LimitSwitches
 }
+
+/**
+ * Hardening DF221: where each axis's stop switches close (MPos, mm, physical: the homing scatter
+ * and lost steps move the machine, not the switches): at or below `min`, at or above `max`. Both
+ * of an axis share its limit pin, as GRBL machines are usually wired.
+ */
+export type LimitSwitches = Readonly<
+  Partial<Record<'x' | 'y' | 'z', { readonly min?: number; readonly max?: number }>>
+>
 
 export interface EmulatorStatus {
   /** As reported, e.g. `Hold:0`. */
@@ -238,6 +252,10 @@ export class GrblEmulator {
   private doorAfterJog = false
   /** Limit pins held closed (DF134 test hook), in `Pn:` order. */
   private readonly limitPins = new Set<'X' | 'Y' | 'Z'>()
+  /** DF221: the stop switches at machine positions. */
+  private switches: LimitSwitches = {}
+  /** DF221: the switch pins closed at the last report (a newly closed one with `$21=1` alarms). */
+  private switchesClosed = ''
   /** RV3: the probe scene (the touch plate is its `plane` target). */
   private scene: ProbeScene
   private tip: ProbeTip
@@ -327,6 +345,7 @@ export class GrblEmulator {
         const w = options.homingScatter
         e.scatter = [w?.x ?? 0, w?.y ?? 0, w?.z ?? 0]
         e.seed = (options.homingSeed ?? 1) >>> 0 || 1
+        if (options.limitSwitches !== undefined) e.setLimitSwitches(options.limitSwitches)
         return e
       }),
     )
@@ -504,6 +523,37 @@ export class GrblEmulator {
    * pressed pin shows in status reports as `Pn:X`/`Y`/`Z`
    * (docs/architecture/grbl.md#fault-injection).
    */
+  /**
+   * Hardening DF221 test hook: stop switches at fixed machine positions (physical). A switch the
+   * machine is at or beyond shows in `Pn:` (with the pins held by `setLimitPin`); one that closed
+   * since the last report with `$21=1`, outside Alarm and homing, raises the hard limit when the
+   * report is taken (GRBL raises it at once; the emulator at the next report, so the stop is late by
+   * up to one poll). Doc: docs/architecture/grbl.md#fault-injection
+   */
+  setLimitSwitches(switches: LimitSwitches): void {
+    this.switches = switches
+    this.switchesClosed = this.switchPins()
+  }
+
+  /** DF221: the axes whose stop switch the machine is at now (`Pn:` letters, sorted). */
+  private switchPins(): string {
+    const at = shift(this.position(), this.slip, 1)
+    return (['x', 'y', 'z'] as const)
+      .filter((a, i) => {
+        const s = this.switches[a]
+        const v = at[i]!
+        return (s?.min !== undefined && v <= s.min) || (s?.max !== undefined && v >= s.max)
+      })
+      .map((a) => a.toUpperCase())
+      .join('')
+  }
+
+  /** The limit pins closed: held by `setLimitPin` or at a stop switch. */
+  private limitPinText(): string {
+    const pins = new Set<string>([...this.limitPins, ...this.switchPins()])
+    return [...pins].sort().join('')
+  }
+
   setLimitPin(axis: 'x' | 'y' | 'z', pressed: boolean): void {
     const pin = axis.toUpperCase() as 'X' | 'Y' | 'Z'
     if (this.limitPins.has(pin) === pressed) return
@@ -1215,7 +1265,7 @@ export class GrblEmulator {
   private banner(): void {
     // GRBL 1.1 protocol_main_loop() with CHECK_LIMITS_AT_INIT (default): a limit pin still
     // pressed with hard limits on locks the controller (DF134)
-    const checkLimits = this.settings.get(21) !== 0 && this.limitPins.size > 0
+    const checkLimits = this.settings.get(21) !== 0 && this.limitPinText() !== ''
     if (checkLimits) this.state = 'Alarm'
     if (this.silent) return
     this.output.push('\r\n')
@@ -1420,6 +1470,19 @@ export class GrblEmulator {
   }
 
   private statusReport(): void {
+    // DF221: a stop switch reached since the last report, with hard limits on (outside Alarm and
+    // homing): the hard limit (GRBL's pin interrupt), late by up to one poll
+    const closed = this.switchPins()
+    const newly = [...closed].some((p) => !this.switchesClosed.includes(p))
+    this.switchesClosed = closed
+    if (
+      newly &&
+      this.settings.get(21) &&
+      this.state !== 'Alarm' &&
+      this.state !== 'Home' &&
+      !this.critical
+    )
+      this.triggerHardLimit()
     if (this.critical) return
     if (this.silentHoming !== false && this.state === 'Home') {
       if (this.silentHoming === true) this.reportAfterHoming = true
@@ -1438,7 +1501,7 @@ export class GrblEmulator {
     parts.push(`FS:${this.rateText(this.speed() * 60)},${fixed(this.spindleRpm(), 0)}`)
     // GRBL 1.1 report_realtime_status(): `Pn:` after `FS` (probe, limits, then the control pins)
     const probe = this.probeClosed(pos) ? 'P' : ''
-    const pins = `${probe}${[...this.limitPins].sort().join('')}${this.doorAjar ? 'D' : ''}`
+    const pins = `${probe}${this.limitPinText()}${this.doorAjar ? 'D' : ''}`
     if (pins !== '') parts.push(`Pn:${pins}`)
     if (this.reportWco > 0) this.reportWco--
     else {

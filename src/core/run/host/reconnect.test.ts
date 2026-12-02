@@ -11,6 +11,7 @@ import { FAST } from '../grbl/emulator.fixture'
 import { loopbackSerialNumber, loopbackSerialPorts } from '../grbl/loopback.fixture'
 import type { SerialPortInfo } from '../serial'
 import type { RunStatus } from '../service'
+import type { PendingRestore, SettingsRestorePort } from '../work-area-seek'
 import { MachineClient, SIMULATED_UNPLUG_MS } from './client'
 import { inProcessHostFactory } from './in-process'
 import { matchPort, RECONNECT_WINDOW_MS, Reconnector, type ReconnectProgress } from './reconnect'
@@ -593,5 +594,92 @@ describe('the interrupted run found at launch (DF129 RC6)', () => {
     expect(client.status().connection.state).toBe('closed')
     client.dismissInterruption()
     expect(client.status().lastRun).toBeUndefined()
+  })
+})
+
+// Hardening DF221: the pending `$20`/`$21` restore of Work area calibration
+// (docs/modes/run.md#work-area-calibration-df221).
+describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
+  function memoryStore(initial?: PendingRestore) {
+    let record = initial
+    const saves: PendingRestore[] = []
+    const store: SettingsRestorePort = {
+      load: () => Promise.resolve(record),
+      save: (r) => {
+        saves.push(r)
+        record = r
+        return Promise.resolve(Ok(undefined))
+      },
+      clear: () => {
+        record = undefined
+        return Promise.resolve()
+      },
+    }
+    return { store, saves, record: () => record }
+  }
+  const settings = (over: Record<number, number>) =>
+    Object.fromEntries(
+      Object.entries({ ...FAST, 22: 1, 25: 800, 27: 1, 130: 60, 131: 60, ...over }).map(
+        ([k, v]) => [k, v],
+      ),
+    )
+  const pending: PendingRestore = {
+    format: 1,
+    machineKey: 'k',
+    settings: { '20': 1, '21': 1 },
+    at: '2026-12-02T10:00:00.000Z',
+  }
+
+  it('the next connect for the same machine writes them back; another machine leaves them', async () => {
+    const m = memoryStore(pending)
+    const client = new MachineClient({
+      factory: inProcessHostFactory({ timers: systemTimerHost }),
+      logLevel: 'warn',
+      settingsRestore: m.store,
+    })
+    clients.push(client)
+    const target = {
+      kind: 'virtual' as const,
+      settings: settings({ 20: 0, 21: 0 }),
+      homing: true,
+      timeScale: 'max' as const,
+    }
+    // another machine: nothing written, the record kept
+    expectOk(await client.connect({ ...target, machineKey: 'other' }))
+    expect(client.status().settingsRestored).toBeUndefined()
+    expect(m.record()).toEqual(pending)
+    expectOk(await client.disconnect())
+    // the machine the calibration was interrupted on
+    expectOk(await client.connect({ ...target, machineKey: 'k' }))
+    expect(client.status().settingsRestored).toEqual(['$20=1', '$21=1'])
+    expect(m.record()).toBeUndefined()
+  })
+
+  it('a calibration keeps the originals while it runs and forgets them once restored', async () => {
+    const m = memoryStore()
+    const client = new MachineClient({
+      factory: inProcessHostFactory({ timers: systemTimerHost }),
+      logLevel: 'warn',
+      settingsRestore: m.store,
+      now: () => Date.parse('2026-12-02T10:00:00.000Z'),
+    })
+    clients.push(client)
+    expectOk(
+      await client.connect({
+        kind: 'virtual',
+        settings: settings({ 20: 1, 21: 1 }),
+        homing: true,
+        timeScale: 'max',
+        machineKey: 'k',
+        limitSwitches: 'travelEnds',
+      }),
+    )
+    expectOk(await client.machine({ kind: 'home' }))
+    const r = expectOk(await client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })) as {
+      axes: { travel: number }[]
+    }
+    expect(r.axes[0]!.travel).toBeCloseTo(66, 0)
+    expect(m.saves).toEqual([pending])
+    expect(m.record()).toBeUndefined()
   })
 })

@@ -367,6 +367,8 @@ export const runConnectionOpen = defineCommand({
         homing: args.homing,
         timeScale: args.timeScale,
         machineKey: key,
+        // DF221: stop switches just outside the travel, for Work area calibration
+        limitSwitches: 'travelEnds',
         // powers up at the centre of its travel (grbl.md#homing-and-machine-coordinates)
         ...(args.homing ? { position } : {}),
         ...(prepare === undefined ? {} : { prepare }),
@@ -497,6 +499,72 @@ export const runMachineBackOff = defineCommand({
     )
     return r.map((v) => v as { positionUnverified: boolean })
   },
+})
+
+const SeekAxisResultSchema = z.object({
+  axis: z.enum(['x', 'y', 'z']),
+  home: z.number(),
+  far: z.number(),
+  homeAgain: z.number().optional(),
+  travel: z.number(),
+  shift: z.number(),
+  lostSteps: z.boolean(),
+})
+
+/**
+ * Hardening DF221: Work area calibration (docs/modes/run.md#work-area-calibration-df221): with
+ * `$20`/`$21` off for its length (always written back), each selected axis seeks its far stop
+ * switch and back to the homing switch. A job: Run's Stop resets; the dialog's Stop calibration is
+ * `run.workArea.calibrateStop`. Writes nothing to the library (the dialog saves with
+ * `run.workArea.set`). Not an agent tool.
+ */
+export const runWorkAreaCalibrate = defineCommand({
+  kind: 'job',
+  name: 'run.workArea.calibrate',
+  summary:
+    'Seek the stop switches at both ends of the given axes (homed, Idle; $20/$21 off meanwhile, always restored) and report the travel between them.',
+  title: () => 'Calibrate the work area',
+  machine: true,
+  agentTool: false,
+  pause: {
+    kind: 'refuse',
+    message: "The calibration can't be paused; use Stop calibration or Stop",
+  },
+  args: z.object({
+    axes: z
+      .array(z.enum(['x', 'y', 'z']))
+      .min(1)
+      .max(3)
+      .describe('The axes to seek'),
+  }),
+  result: z.object({
+    axes: z.array(SeekAxisResultSchema),
+    positionUnverified: z.boolean(),
+  }),
+  async run(_doc, args, ctx) {
+    const axes = [...new Set(args.axes)]
+    const r = await actStoppable(ctx, { kind: 'workAreaCalibrate', axes }, 'run.workArea.calibrate')
+    return r.map((v) => {
+      const o = v as { axes: z.output<typeof SeekAxisResultSchema>[]; positionUnverified: boolean }
+      return { axes: o.axes, positionUnverified: o.positionUnverified }
+    })
+  },
+})
+
+/** DF221: the dialog's Stop calibration: a jog cancel; the calibration ends, settings back. */
+export const runWorkAreaCalibrateStop = defineCommand({
+  kind: 'effect',
+  name: 'run.workArea.calibrateStop',
+  summary: 'Stop a running work area calibration (jog cancel; the settings are written back).',
+  title: () => 'Stop calibration',
+  machine: true,
+  agentTool: false,
+  args: Empty,
+  result: Done,
+  run: async (_doc, _args, ctx) =>
+    (await act(ctx.services, { kind: 'workAreaCalibrateStop' }, 'run.workArea.calibrateStop')).map(
+      () => ({}),
+    ),
 })
 
 export const runMachineJog = defineCommand({
@@ -1391,6 +1459,8 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineFloor,
   runVirtualStock,
   runWorkAreaSet,
+  runWorkAreaCalibrate,
+  runWorkAreaCalibrateStop,
   runMachineSpindle,
   runOverrideSet,
   runAlignGoto,
@@ -1432,6 +1502,8 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineFloor,
   runVirtualStock,
   runWorkAreaSet,
+  runWorkAreaCalibrate,
+  runWorkAreaCalibrateStop,
   runMachineSpindle,
   runOverrideSet,
   runJobContinue,
