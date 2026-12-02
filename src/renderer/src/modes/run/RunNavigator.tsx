@@ -62,6 +62,7 @@ import { ProbeInput } from './ProbeInput'
 import { SpindleControl } from './SpindleControl'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useMachineOverrideLimits } from './OverridesSection'
+import { QuickCutsPanel } from './QuickCutsPanel'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
@@ -70,7 +71,7 @@ const m = runMessages.navigator
  * DF215: the tool panels' tabs under the jog section, in order; a new panel (the planned "Quick
  * cuts", `QuickCutsPanel`) is one more entry here, with its label and content in `RunNavigator`.
  */
-export const RUN_TOOL_TABS = ['probing', 'calibration', 'spindle'] as const
+export const RUN_TOOL_TABS = ['probing', 'calibration', 'spindle', 'quickCuts'] as const
 export type RunToolTab = (typeof RUN_TOOL_TABS)[number]
 /** DF215: the remembered tab's key (app settings, `inspectorTabs`). */
 export const RUN_TOOLS_KEY = 'run.tools'
@@ -325,6 +326,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     probing: m.probing,
     calibration: m.calibrationTab,
     spindle: m.spindleTab,
+    quickCuts: m.quickCutsTab,
   }
   const tabContent: Record<RunToolTab, () => React.ReactNode> = {
     // DF88: the zero buttons moved to the Position table; Probe Z is what is left
@@ -440,6 +442,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               : { name: expected.tool.name, n: expected.n, rpm: expected.rpm }
           }
         />
+      </div>
+    ),
+    // DF219: quick cuts (docs/modes/run-quick-cuts.md)
+    quickCuts: () => (
+      <div className={styles['section']} data-run-tab="quickCuts">
+        <QuickCutsPanel />
       </div>
     ),
   }

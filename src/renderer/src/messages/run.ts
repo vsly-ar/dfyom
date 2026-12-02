@@ -171,6 +171,8 @@ export const runMessages = {
     toolTabs: 'Tool panels',
     calibrationTab: 'Calibration',
     spindleTab: 'Spindle',
+    /** DF219: the Quick cuts tab. */
+    quickCutsTab: 'Quick cuts',
     /** The Spindle tab's live state while it turns (after its dot, for screen readers). */
     spindleOn: 'on',
     noPlate: 'Set the machine’s touch plate thickness in the Library to probe Z.',

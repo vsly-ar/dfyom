@@ -339,7 +339,7 @@ describe('Run mode', () => {
       within(list)
         .getAllByRole('tab')
         .map((x) => x.textContent),
-    ).toEqual(['Probing', 'Calibration', 'Spindle'])
+    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts'])
     // the jog pad stays above the strip, always visible
     const jog = nav.getByRole('button', { name: 'Jog X+' })
     expect(jog.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
