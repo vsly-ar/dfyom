@@ -20,6 +20,7 @@ import {
   ALIGNMENT_POINTS_MAX,
   AlignmentPointDtoSchema,
   SetupZeroDtoSchema,
+  ZERO_LIMIT_MM,
 } from './alignment.dto'
 import { PRESET_NAME_MAX } from '../library/tool.dto'
 import type { Quantity } from '../quantity/quantity'
@@ -214,6 +215,21 @@ export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema>
 export const SETUP_ROTATIONS = [0, 90, 180, 270] as const
 export type SetupRotation = (typeof SETUP_ROTATIONS)[number]
 
+/** Placement values are within this distance of the travel's ends (mm), as a work zero. */
+export const PLACEMENT_LIMIT_MM = ZERO_LIMIT_MM
+
+const placementMm = z.number().min(-PLACEMENT_LIMIT_MM).max(PLACEMENT_LIMIT_MM)
+
+/**
+ * Hardening DF198: where a setup's stock sits on the machine, per axis, mm from the travel's
+ * left (X min) and front (Y min) end to the setup frame's origin (the up face's front-left
+ * corner); an absent axis = anywhere. Doc: docs/modes/stock-placement.md#model
+ */
+export const PlacementDtoSchema = z
+  .object({ x: placementMm.optional(), y: placementMm.optional() })
+  .strict()
+export type PlacementDTO = z.output<typeof PlacementDtoSchema>
+
 /**
  * One setup (v0.2: one per approach direction, docs/modes/plan-v0.2.md#setups-from-face-directions).
  * `direction` and `rotation` are omitted for `+z` and 0° (v0.1 records stay valid unchanged).
@@ -266,6 +282,10 @@ export const SetupDtoSchema = z.object({
     .describe('Alignment points in cycle order (after the zero)'),
   // tiling (docs/modes/tiling.md#model)
   tile: TileDtoSchema.optional().describe('A tile of a tiled setup'),
+  // hardening DF198: docs/modes/stock-placement.md#model
+  placement: PlacementDtoSchema.optional().describe(
+    'Where the stock sits on the machine (mm from the travel left/front ends); absent = anywhere',
+  ),
 })
 export type SetupDTO = z.output<typeof SetupDtoSchema>
 

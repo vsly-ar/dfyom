@@ -103,6 +103,7 @@ import {
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
+import { applyPlacement, PlacementArgSchema, setupReach } from './placement'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
@@ -762,7 +763,7 @@ const setupUpdate = defineCommand({
   kind: 'document',
   name: 'plan.setup.update',
   summary:
-    'Rename or rotate a setup, move its work zero, set its safe heights, links or clamp height.',
+    'Rename/rotate a setup; set its work zero, stock placement, safe heights, links, clamp height.',
   title: () => 'Update setup',
   machine: false,
   args: z.object({
@@ -776,11 +777,14 @@ const setupUpdate = defineCommand({
     retraction: z.enum(RETRACTIONS).optional().describe('full: links at clearance'),
     clampHeight: Src.nullable().optional().describe('Above stock top; null = unknown'),
     zero: SetupZeroArgSchema.optional().describe(
-      'At [x, y] from the up face front-left corner (negative ok) or on a point; null = corner',
+      '[x, y] from the up face front-left corner, or a point; null = corner',
     ),
     tiling: TilingArgSchema.nullable()
       .optional()
-      .describe('Tile the setup along X or Y (stock longer than the travel); null = untile'),
+      .describe('Tile along X or Y (stock past the travel); null = untile'),
+    placement: PlacementArgSchema.optional().describe(
+      'Stock corner from the travel left/front ends; null = anywhere',
+    ),
   }),
   result: z.object({ setupIds: z.array(PlanRecordIdSchema).optional() }),
   run(draft, args, ctx) {
@@ -847,6 +851,11 @@ const setupUpdate = defineCommand({
         ctx.services.region2d,
       )
       if (z.isErr()) return z
+    }
+    // hardening DF198: docs/modes/stock-placement.md#agent-api
+    if (args.placement !== undefined) {
+      const p = applyPlacement(draft, args.planId, args.setupId, args.placement, where)
+      if (p.isErr()) return p
     }
     // tiling (DF184): docs/modes/tiling.md#agent-api
     if (args.tiling !== undefined) {
@@ -1488,15 +1497,54 @@ const planGet = defineQuery({
       .describe(
         "The setups' programmed clearance heights; setups[].clearanceHeight is the setting",
       ),
+    reach: z
+      .array(
+        z.object({
+          setupId: z.string(),
+          x: z.tuple([z.number(), z.number()]).optional(),
+          y: z.tuple([z.number(), z.number()]).optional(),
+        }),
+      )
+      .optional()
+      .describe(
+        'DF198: per placed setup on the plan machine, what the machine reaches on the stock (setup frame, mm); absent = none placed',
+      ),
   }),
   run(doc, args) {
     const where = 'plan.get'
-    return findPlanDTO(doc, args.planId, where).map((plan) => ({
-      plan,
-      effectiveClearance: effectiveClearances(plan, doc.unitSystem),
-    }))
+    return findPlanDTO(doc, args.planId, where).map((plan) => {
+      const reach = placedReach(plan, doc.unitSystem)
+      return {
+        plan,
+        effectiveClearance: effectiveClearances(plan, doc.unitSystem),
+        ...(reach.length === 0 ? {} : { reach }),
+      }
+    })
   },
 })
+
+/**
+ * The reach of each placed setup (DF198, docs/modes/stock-placement.md#agent-api): none without
+ * a machine, for an unplaced setup or a plan that does not load.
+ */
+function placedReach(plan: PlanDTO, units: UnitSystem) {
+  if (!plan.setups.some((s) => s.placement !== undefined)) return []
+  const loaded = loadPlanDTO(plan, units, 'plan.get')
+  if (loaded.isErr()) return []
+  const r3 = (v: number) => Math.round(v * 1000) / 1000 || 0
+  return plan.setups.flatMap((setup) => {
+    const reach = setupReach(loaded.unwrap().machine, setup)
+    if (reach.x === undefined && reach.y === undefined) return []
+    const pair = (r: [number, number]): [number, number] => [r3(r[0]), r3(r[1])]
+    return [
+      {
+        setupId: setup.id,
+        ...(reach.x === undefined ? {} : { x: pair(reach.x) }),
+        ...(reach.y === undefined ? {} : { y: pair(reach.y) }),
+      },
+    ]
+  })
+}
 
 /**
  * The clearance height each setup's program uses (DF90): the stored setting, or raised by the

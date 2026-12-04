@@ -397,6 +397,24 @@ export class ResultShaper {
         },
       }
     }
+    // DF198: a placed setup's placement and reach, in the project's units (stock-placement.md)
+    const reachList = Array.isArray(isObj(value) ? value['reach'] : undefined)
+      ? ((value as Obj)['reach'] as Obj[])
+      : []
+    const placementOf = (s: Obj) => {
+      const p = s['placement']
+      if (!isObj(p)) return {}
+      const r = reachList.find((x) => x['setupId'] === s['id'])
+      const axes = (o: Obj, f: (v: unknown) => unknown) =>
+        Object.fromEntries(
+          (['x', 'y'] as const).flatMap((a) => (o[a] === undefined ? [] : [[a, f(o[a])]])),
+        )
+      const pair = (v: unknown) => (v as number[]).map((n) => length(n))
+      return {
+        placement: axes(p, (v) => length(v as number)),
+        ...(r === undefined ? {} : { reach: axes(r, pair) }),
+      }
+    }
     const setups = ((plan['setups'] as Obj[]) ?? []).map((s, si) => {
       let setupSeconds: number | null = 0
       // DF59: the per-side maximum of the current toolpaths' reach past the stock (mm)
@@ -547,6 +565,7 @@ export class ResultShaper {
                 wcs: xy(p['wcs']),
               })),
             }),
+        ...placementOf(s),
         clearanceHeight: s['clearanceHeight'],
         // DF90: the height the program uses when the workholding raised it
         ...effectiveOf(s['id']),

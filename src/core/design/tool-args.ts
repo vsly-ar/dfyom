@@ -17,7 +17,8 @@ import { Quantity } from '../quantity/quantity'
 import { fieldContext } from './operation'
 import { checkGeneralizedTool, type DesignTool } from './tool'
 
-const Len = z.string().min(1).max(64)
+// a quantity string as every other quantity arg (max 256 is not listed: llm-api.md § A8)
+const Len = z.string().min(1).max(256)
 
 export const ToolArg = z.discriminatedUnion('kind', [
   z.object({
@@ -25,7 +26,7 @@ export const ToolArg = z.discriminatedUnion('kind', [
     type: z.enum(GENERALIZED_TOOL_TYPES),
     diameter: Len,
     cornerRadius: Len.optional(),
-    angle: z.string().min(1).max(64).optional(),
+    angle: Len.optional(),
   }),
   z.object({ kind: z.literal('specific'), toolLibraryItemId: ItemIdSchema }),
 ])
