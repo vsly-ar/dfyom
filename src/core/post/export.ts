@@ -13,6 +13,7 @@ import { toolpathReachFindings } from '../plan/placement'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from '../plan/z-headroom'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
+import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblLines, type PostOptions } from './grbl/post'
@@ -431,24 +432,6 @@ export function programStats(
 
 const AXES = ['x', 'y', 'z'] as const
 
-/** Axis-aligned bounds of an arc (or helix) from `from`: ends plus the quadrant points it passes. */
-function arcBounds(from: Vec3, b: Extract<Block, { kind: 'arc' }>): Vec3[] {
-  const cx = from[0] + b.i
-  const cy = from[1] + b.j
-  const r = Math.hypot(b.i, b.j)
-  const full = b.to[0] === from[0] && b.to[1] === from[1]
-  const a0 = Math.atan2(from[1] - cy, from[0] - cx)
-  const s = full ? (b.cw ? -2 * Math.PI : 2 * Math.PI) : arcSweep(from, { ...b, center: [cx, cy] })
-  const pts: Vec3[] = [from, b.to]
-  const zMin = Math.min(from[2], b.to[2])
-  for (let k = -8; k <= 8; k++) {
-    const a = (k * Math.PI) / 2
-    const t = (a - a0) / s
-    if (t > 0 && t < 1) pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a), zMin])
-  }
-  return pts
-}
-
 /**
  * `plan.machine` warnings (docs/architecture/grbl.md#export-checks): feed rates against the
  * max feed rate of every axis a move moves, spindle speeds against the spindle range, the
@@ -575,22 +558,29 @@ export function machineChecks(
       })
     }
   })
-  // DF198 SP3: the toolpaths against the reach of a placed stock, without a connection
+  // DF198 SP3: the toolpaths, and the touch-off spots the program rapids to, against the reach
+  // of a placed stock, without a connection
   const placed = input.setup.placement
-  if (placed !== undefined)
+  if (placed !== undefined) {
+    const spots = touchOffSpots(input, firstToolLoaded)
     out.push(
       ...toolpathReachFindings(
         machine,
         { id: input.setup.id ?? '', placement: placed.at },
         placed.zero,
-        spans.map((s) => ({
-          planOperationId: s.op.toolpath.planOperationId,
-          label: s.op.label,
-          lo: s.lo,
-          hi: s.hi,
-        })),
+        spans.map((s, k) => {
+          const touchOff = spots.get(k)
+          return {
+            planOperationId: s.op.toolpath.planOperationId,
+            label: s.op.label,
+            lo: s.lo,
+            hi: s.hi,
+            ...(touchOff && { touchOff }),
+          }
+        }),
       ),
     )
+  }
   // DF169: the tool-change position never lower than the clearance at this work zero (G53)
   const lift = p.toolChangeAt?.z
   const zeroZ = input.workZero?.[2]
@@ -610,6 +600,40 @@ export function machineChecks(
       params: { axis: 'z', toolChangeZ: lift, clearanceZ: zeroZ + p.clearanceZ },
     })
   out.push(...zHeadroomChecks(input, p, machine))
+  return out
+}
+
+/**
+ * DF198 SP3 follow-up: the touch-off spot (`zRef.at`, WCS) the program rapids to before an
+ * operation, by its index among the operations run (after `resumeFrom`): at each tool change
+ * `toMachiningProgram` writes that pauses (`toolChangePauses`) and has a Z reference.
+ */
+function touchOffSpots(
+  input: ExportInput,
+  firstToolLoaded: boolean,
+): Map<number, readonly [number, number]> {
+  const out = new Map<number, readonly [number, number]>()
+  const resumeFrom = input.resumeFrom ?? 0
+  let runTool: string | undefined
+  let runZRef: ProgramZRef | undefined
+  let tool: string | undefined
+  let first = true
+  for (const [k, op] of input.operations.entries()) {
+    const t = op.toolpath.tool
+    if (t !== runTool) {
+      runTool = t
+      runZRef = op.zRef
+    }
+    if (k < resumeFrom) continue
+    if (t === tool && !(k === resumeFrom && resumeFrom > 0)) continue
+    tool = t
+    const zRef = runZRef
+    if (zRef !== undefined) {
+      const change = { kind: 'toolChange', number: 0, tool: op.tool, zRef } as const
+      if (toolChangePauses(change, first, firstToolLoaded)) out.set(k - resumeFrom, zRef.at)
+    }
+    first = false
+  }
   return out
 }
 
@@ -650,48 +674,6 @@ function programExtent(
     },
   )
   return { lo, hi, zLo, zHi }
-}
-
-/** XY extent (WCS mm) of a toolpath's moves, arcs and drill cycles included. */
-export function toolpathSpan(tp: Toolpath): { lo: number[]; hi: number[]; along?: 0 | 1 } {
-  const lo = [Infinity, Infinity]
-  const hi = [-Infinity, -Infinity]
-  let longest = 0
-  let along: 0 | 1 | undefined
-  let from: Vec3 | undefined
-  const visit = (m: Exclude<Move, { kind: 'drill' }>) => {
-    const pts =
-      m.kind === 'arc' && from !== undefined
-        ? arcBounds(from, {
-            kind: 'arc',
-            to: m.to,
-            i: m.center[0] - from[0],
-            j: m.center[1] - from[1],
-            cw: m.cw,
-            feed: m.feed,
-          })
-        : [m.to]
-    for (const q of pts)
-      for (const k of [0, 1]) {
-        lo[k] = Math.min(lo[k]!, q[k]!)
-        hi[k] = Math.max(hi[k]!, q[k]!)
-      }
-    // the longest cut at one Z: a facing's row, so the axis it runs along
-    if (m.kind === 'line' && from !== undefined && m.to[2] === from[2] && m.to[2] < 0) {
-      const dx = Math.abs(m.to[0] - from[0])
-      const dy = Math.abs(m.to[1] - from[1])
-      if (Math.max(dx, dy) > longest) {
-        longest = Math.max(dx, dy)
-        along = dx >= dy ? 0 : 1
-      }
-    }
-    from = m.to
-  }
-  for (const pass of tp.passes)
-    for (const m of pass.moves)
-      if (m.kind === 'drill') expandDrill(m).forEach(visit)
-      else visit(m)
-  return along === undefined ? { lo, hi } : { lo, hi, along }
 }
 
 const mm2 = (v: number): string => String(Math.round(v * 100) / 100)

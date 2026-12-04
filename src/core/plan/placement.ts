@@ -185,8 +185,19 @@ export function axisPlacementFindings(c: AxisPlacement): PlanWarning[] {
  * window (within the cut extent) as the cut and no `stockPastReach` (later tiles cut the rest);
  * tiles 2… derive theirs from tile 1's. Across, the copies share tile 1's placement and cut
  * extent, so they report only their own `zeroOutsideReach` (tile 1 the rest).
+ *
+ * `toolpaths`: by setup id, the extent of a setup whose toolpaths are all current
+ * (`toolpathExtent`, touch-off spots included). On its axes the toolpaths decide (SP3 follow-up,
+ * docs/modes/stock-placement.md#implementation-notes-sp3-follow-ups): the setup-level
+ * `outsideReach` is left out, as `toolpathReachFindings` reports it per operation with one `fixAt`
+ * for the setup, and `stockPastReach` is only given on a side neither the cut extent nor the
+ * toolpaths pass.
  */
-export function placementFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[] {
+export function placementFindings(
+  plan: LoadedPlan,
+  port?: Region2dPort,
+  toolpaths?: ReadonlyMap<string, ToolpathExtent>,
+): PlanWarning[] {
   if (plan.machine.isNone()) return []
   const m = plan.machine.unwrap()
   const out: PlanWarning[] = []
@@ -205,6 +216,10 @@ export function placementFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
         const [w0, w1] = tileWindow(t)
         cut = [Math.max(cut[0], w0), Math.min(cut[1], w1)]
       }
+      // current toolpaths: no `stockPastReach` on a side either extent passes (the tool's edge
+      // cuts past its centre's toolpath), and `outsideReach` is the operations' (below)
+      const moved = toolpaths?.get(s.id)?.[axis]
+      if (moved !== undefined) cut = [Math.min(cut[0], moved[0]), Math.max(cut[1], moved[1])]
       const found = axisPlacementFindings({
         setupId: s.id,
         setupName: s.name,
@@ -216,9 +231,11 @@ export function placementFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
         zero: zero[i]!,
       })
       const keep = (f: PlanWarning) =>
-        along
-          ? f.rule !== 'stockPastReach'
-          : t === undefined || t.index === 0 || f.rule === 'zeroOutsideReach'
+        moved !== undefined && f.rule === 'outsideReach'
+          ? false
+          : along
+            ? f.rule !== 'stockPastReach'
+            : t === undefined || t.index === 0 || f.rule === 'zeroOutsideReach'
       out.push(...found.filter(keep))
     }
   }
@@ -233,16 +250,69 @@ export interface OperationExtent {
   /** X, Y minimum and maximum (WCS); not finite for an empty toolpath (not checked). */
   readonly lo: readonly number[]
   readonly hi: readonly number[]
+  /**
+   * The touch-off spot (WCS X, Y) the program rapids to before this operation, when it starts a
+   * tool run whose tool change pauses (DF69 `zRef.at`): part of the reach the program needs.
+   */
+  readonly touchOff?: readonly [number, number]
 }
 
 /** Toolpath extents within this of the reach count as inside (mm; float noise). */
 const TOOLPATH_EPS = 1e-6
 
+/** One axis of an operation's extent in the setup frame: the toolpath's, then with the spot. */
+interface OpRange {
+  /** The toolpath alone (`Infinity`/`−Infinity` when empty). */
+  readonly path: readonly [number, number]
+  /** The touch-off spot along the axis, when the run starts here. */
+  readonly spot?: number
+  /** Both: what the program needs. */
+  readonly min: number
+  readonly max: number
+}
+
+function opRange(op: OperationExtent, k: number, zero: readonly [number, number]): OpRange {
+  const lo = op.lo[k]! + zero[k]!
+  const hi = op.hi[k]! + zero[k]!
+  const path: [number, number] = Number.isFinite(hi - lo) ? [lo, hi] : [Infinity, -Infinity]
+  if (op.touchOff === undefined) return { path, min: path[0], max: path[1] }
+  const spot = op.touchOff[k]! + zero[k]!
+  return { path, spot, min: Math.min(path[0], spot), max: Math.max(path[1], spot) }
+}
+
+/** The toolpaths' extent per axis in the setup frame (mm); an axis is absent when nothing moves. */
+export type ToolpathExtent = Partial<Record<PlacementAxis, readonly [number, number]>>
+
 /**
- * Slice SP3 (docs/modes/stock-placement.md#checks-that-use-it): each operation's toolpath
- * against the reach of the setup's placed axes, without a connection: warning `outsideReach` on
- * the operation that leaves it (`planOperationId`; params `min`/`max` its extent in the setup
- * frame, `fixAt` the nearest placement that holds it, absent when it is longer than the reach).
+ * The union of `ops`' extents (touch-off spots included) per axis in the setup frame: the one
+ * extent a setup's reach findings use once its toolpaths are current (`placementFindings`'
+ * `toolpaths`; docs/modes/stock-placement.md#implementation-notes-sp3-follow-ups).
+ */
+export function toolpathExtent(
+  zero: readonly [number, number],
+  ops: readonly OperationExtent[],
+): ToolpathExtent {
+  const out: ToolpathExtent = {}
+  for (const [k, axis] of PLACEMENT_AXES.entries()) {
+    let lo = Infinity
+    let hi = -Infinity
+    for (const op of ops) {
+      const r = opRange(op, k, zero)
+      lo = Math.min(lo, r.min)
+      hi = Math.max(hi, r.max)
+    }
+    if (Number.isFinite(hi - lo)) out[axis] = [lo, hi]
+  }
+  return out
+}
+
+/**
+ * Slice SP3 (docs/modes/stock-placement.md#checks-that-use-it): each operation's toolpath, with
+ * the touch-off spot of the tool run it starts, against the reach of the setup's placed axes,
+ * without a connection: warning `outsideReach` on the operation that leaves it
+ * (`planOperationId`; params `min`/`max` its extent in the setup frame, `touchOff` the spot when
+ * it is what leaves the reach, `fixAt` the nearest placement that holds every operation of `ops`
+ * (one value per axis for the setup), absent when they are longer than the reach).
  * `zero` is the setup's work zero (setup frame): the WCS is the setup frame less it.
  * `plan.warning.list` (toolpaths current in the cache) and `plan.export` (the program's final
  * moves) share it.
@@ -255,12 +325,13 @@ export function toolpathReachFindings(
 ): PlanWarning[] {
   const out: PlanWarning[] = []
   if (setup.placement === undefined) return out
+  const all = toolpathExtent(zero, ops)
   for (const op of ops)
     for (const [k, axis] of PLACEMENT_AXES.entries()) {
       const p = setup.placement[axis]
-      if (p === undefined) continue
-      const min = op.lo[k]! + zero[k]!
-      const max = op.hi[k]! + zero[k]!
+      const union = all[axis]
+      if (p === undefined || union === undefined) continue
+      const { path, spot, min, max } = opRange(op, k, zero)
       if (!Number.isFinite(max - min)) continue
       const range = machine.usableRange(axis)
       const reach = placementReach(range, p)
@@ -269,15 +340,25 @@ export function toolpathReachFindings(
       if (!pastLo && !pastHi) continue
       const A = axis.toUpperCase()
       const [moveUp, moveDown] = MOVES[axis]
-      const fix = nearestInside(p, range[0] - min, range[1] - max)
+      // one fix for the setup: the placement that holds all its toolpaths and spots
+      const fix = nearestInside(p, range[0] - union[0], range[1] - union[1])
       const at = `placed at ${A} ${fmt(p)}`
+      const edge = pastHi ? max : min
+      // the spot is what leaves the reach when it lies past the toolpath on that side
+      const bySpot = spot !== undefined && (pastHi ? spot > path[1] : spot < path[0])
+      const subject = bySpot
+        ? `the touch-off spot of ${op.label}'s tool run is at ${A} ${fmt(edge)} mm on the stock`
+        : `${op.label} runs ${pastHi ? 'to' : 'from'} ${A} ${fmt(edge)} mm on the stock`
       const what = pastHi
-        ? `${op.label} runs to ${A} ${fmt(max)} mm on the stock; ${at} the machine reaches ${A} ${fmt(reach[1])}`
-        : `${op.label} runs from ${A} ${fmt(min)} mm on the stock; ${at} the machine reaches from ${A} ${fmt(reach[0])}`
+        ? `${subject}; ${at} the machine reaches ${A} ${fmt(reach[1])}`
+        : `${subject}; ${at} the machine reaches from ${A} ${fmt(reach[0])}`
+      const length = (lo: number, hi: number) => fmt(hi - lo)
       const remedy =
-        fix === undefined
-          ? `its toolpath (${fmt(max - min)} mm) is longer than the ${A} reach (${fmt(reach[1] - reach[0])} mm)`
-          : `move the stock ${fmt(Math.abs(fix - p))} mm ${fix < p ? moveDown : moveUp}`
+        fix !== undefined
+          ? `move the stock ${fmt(Math.abs(fix - p))} mm ${fix < p ? moveDown : moveUp}`
+          : max - min > reach[1] - reach[0] + TOOLPATH_EPS
+            ? `its toolpath (${length(min, max)} mm) is longer than the ${A} reach (${length(...reach)} mm)`
+            : `the setup's toolpaths (${length(...union)} mm) are longer than the ${A} reach (${length(...reach)} mm)`
       out.push({
         ...finding(
           'outsideReach',
@@ -289,6 +370,7 @@ export function toolpathReachFindings(
             operation: op.label,
             min: r3(min),
             max: r3(max),
+            ...(bySpot ? { touchOff: r3(edge) } : {}),
             ...(fix === undefined ? {} : { fixAt: fix }),
           },
         ),
@@ -374,4 +456,35 @@ export function applyPlacement(
   if (v === undefined) delete target.placement
   else target.placement = v
   return Ok(undefined)
+}
+
+/** What `touchOffSpots` needs of a tool run's Z reference (`ToolRunZRef.zRef`). */
+interface TouchOffRef {
+  readonly at: readonly [number, number]
+  readonly top: boolean
+}
+
+/**
+ * The touch-off spots (DF69 `zRef.at`, WCS) the setup's program rapids to, by the plan operation
+ * that starts the tool run, as `plan.export` writes them: runs split over `kept` (the setup's
+ * operations in the program, in order) where the tool changes; a run's reference is its first
+ * operation's (none when that one starts no tool run in the plan, e.g. its run's start is already
+ * cut); every tool change pauses but the first one's on the up face (the first tool loaded,
+ * `plan.export`'s default; `toolChangePauses`). `zRefs`: `setupZReferences`. For
+ * `plan.warning.list`'s reach check
+ * (docs/modes/stock-placement.md#implementation-notes-sp3-follow-ups).
+ */
+export function touchOffSpots(
+  zRefs: ReadonlyMap<string, { readonly zRef?: TouchOffRef | undefined }>,
+  kept: readonly { id: string; tool: string }[],
+): Map<string, readonly [number, number]> {
+  const out = new Map<string, readonly [number, number]>()
+  let tool: string | undefined
+  for (const [k, op] of kept.entries()) {
+    if (op.tool === tool) continue
+    tool = op.tool
+    const z = zRefs.get(op.id)?.zRef
+    if (z !== undefined && (k > 0 || !z.top)) out.set(op.id, [z.at[0], z.at[1]])
+  }
+  return out
 }
