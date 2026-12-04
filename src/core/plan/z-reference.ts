@@ -35,7 +35,7 @@ import { setupDirection, setupRotation } from './setups'
 import { toolRuns } from './tool-runs'
 import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
-import { tileClipOf } from './tiling'
+import { tileClipOf, tileDeferred } from './tiling'
 import type { TileDTO } from './tiling.dto'
 
 /** Touch-off clearance past the tool or plate (mm). */
@@ -206,13 +206,8 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
     // TG #559: a tile cuts only its clipped range: clearing its owned range and seam, paths and
     // holes up to the lead past it (holes go whole by their centre: the lead covers the usual
     // ones); the patches see what each tile (and the tiles before it) actually cut
-    const cutBand =
-      setup.tile === undefined
-        ? undefined
-        : {
-            clear: tileBand(setup.tile, zero, frame, 'clear'),
-            path: tileBand(setup.tile, zero, frame, 'path'),
-          }
+    const tile = setup.tile
+    const clearBand = tile === undefined ? undefined : tileBand(tile, zero, frame, 'clear')
     const numbers = new Map<string, number>()
     const runs = toolRuns(setup.operations, isCut)
     const starts = new Map(runs.map((r, i) => [r.start, i]))
@@ -278,12 +273,17 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
         const g = byId.get(id)
         if (g === undefined) continue
         const flat = flatTool && (g.kind !== 'profile' || g.depth !== undefined)
+        // DF224: a deferred operation's paths stop a tool radius short of the seam past the
+        // later boundary (docs/modes/tiling.md#material-past-the-boundary-df224)
         const within =
-          cutBand === undefined || (g.direction ?? '+z') !== direction
+          tile === undefined || (g.direction ?? '+z') !== direction
             ? undefined
             : g.kind === 'facing' || g.kind === 'pocket'
-              ? cutBand.clear
-              : cutBand.path
+              ? clearBand
+              : tileBand(tile, zero, frame, 'path', {
+                  deferred: tileDeferred(setup, op.id),
+                  radius: tool === undefined ? 0 : tool.diameter.canonical / 2,
+                })
         patches.apply(g, flat, within)
         cutBy.set(id, { op, index, flat })
         // DF151: a cut-off frees its offcut: no later touch-off spot on it
@@ -336,11 +336,18 @@ interface CutOffSoFar {
 
 /**
  * A tile's range on its axis within its reach as a face-frame band: `point` its owned range (where
- * it touches off), `clear` and `path` what its clearing and paths cut (`clipRange`).
+ * it touches off), `clear` and `path` what its clearing and paths cut (`clipRange`; a deferred
+ * operation's paths with its tool radius, DF224).
  */
-function tileBand(tile: TileDTO, zero: Vec2, frame: SpotFrame, mode: ClipMode): Region {
-  const clip = tileClipOf(tile, zero)
-  const [lo, hi] = clipRange(clip, mode)
+function tileBand(
+  tile: TileDTO,
+  zero: Vec2,
+  frame: SpotFrame,
+  mode: ClipMode,
+  path: { deferred: boolean; radius: number } = { deferred: false, radius: 0 },
+): Region {
+  const clip = tileClipOf(tile, zero, path.deferred)
+  const [lo, hi] = clipRange(clip, mode, path.radius)
   const far = 1e5
   const wcs: Vec2[] =
     clip.axis === 0

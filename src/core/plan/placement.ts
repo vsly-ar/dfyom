@@ -20,7 +20,7 @@ import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
 import { PLACEMENT_LIMIT_MM, type PlacementDTO, type SetupDTO } from './plan.dto'
 import { setupStockSize } from './setups'
-import { cutExtent } from './tiling'
+import { cutExtent, tileWindow } from './tiling'
 
 export const PLACEMENT_AXES = ['x', 'y'] as const
 export type PlacementAxis = (typeof PLACEMENT_AXES)[number]
@@ -179,8 +179,11 @@ export function axisPlacementFindings(c: AxisPlacement): PlanWarning[] {
 }
 
 /**
- * The placement findings of every placed setup on the plan's machine (none without one). A
- * tiled setup's tiled axis is left to tiling (slice SP2, docs/modes/stock-placement.md#tiling).
+ * The placement findings of every placed setup on the plan's machine (none without one). A tiled
+ * setup (slice SP2, docs/modes/stock-placement.md#tiling): along the tiled axis tile 1 only, its
+ * window (within the cut extent) as the cut and no `stockPastReach` (later tiles cut the rest);
+ * tiles 2… derive theirs from tile 1's. Across, the copies share tile 1's placement and cut
+ * extent, so they report only their own `zeroOutsideReach` (tile 1 the rest).
  */
 export function placementFindings(plan: LoadedPlan, port?: Region2dPort): PlanWarning[] {
   if (plan.machine.isNone()) return []
@@ -192,19 +195,30 @@ export function placementFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
     const zero = setupZero(plan, s, port)
     for (const [i, axis] of PLACEMENT_AXES.entries()) {
       const placement = s.placement[axis]
-      if (placement === undefined || s.tile?.axis === axis) continue
-      out.push(
-        ...axisPlacementFindings({
-          setupId: s.id,
-          setupName: s.name,
-          axis,
-          placement,
-          range: m.usableRange(axis),
-          stock: size[axis][1],
-          cut: cutExtent(plan, s, axis, port),
-          zero: zero[i]!,
-        }),
-      )
+      if (placement === undefined) continue
+      const t = s.tile
+      const along = t?.axis === axis
+      if (along && t.index > 0) continue
+      let cut = cutExtent(plan, s, axis, port)
+      if (along) {
+        const [w0, w1] = tileWindow(t)
+        cut = [Math.max(cut[0], w0), Math.min(cut[1], w1)]
+      }
+      const found = axisPlacementFindings({
+        setupId: s.id,
+        setupName: s.name,
+        axis,
+        placement,
+        range: m.usableRange(axis),
+        stock: size[axis][1],
+        cut,
+        zero: zero[i]!,
+      })
+      const keep = (f: PlanWarning) =>
+        along
+          ? f.rule !== 'stockPastReach'
+          : t === undefined || t.index === 0 || f.rule === 'zeroOutsideReach'
+      out.push(...found.filter(keep))
     }
   }
   return out
@@ -259,7 +273,10 @@ export function nextPlacement(
   return Ok(next.x === undefined && next.y === undefined ? undefined : next)
 }
 
-/** Sets a setup's placement (`plan.setup.update { placement }`). */
+/**
+ * Sets a setup's placement (`plan.setup.update { placement }`). A tile copy's follows tile 1
+ * (SP2, docs/modes/stock-placement.md#tiling): refused there (`plan.tiling`, rule `tiled`).
+ */
 export function applyPlacement(
   draft: Draft<ProjectDoc>,
   planId: string,
@@ -267,7 +284,16 @@ export function applyPlacement(
   arg: PlacementArg,
   where: string,
 ): AppResult<void> {
-  const target = draft.plans[planId]!.setups.find((s) => s.id === setupId)!
+  const setups = draft.plans[planId]!.setups
+  const target = setups.find((s) => s.id === setupId)!
+  if (target.tile !== undefined && target.tile.index > 0) {
+    const first = setups.find((s) => s.id === target.tile!.group)?.name ?? 'tile 1'
+    const message = `${target.name} is a tile copy: its placement follows tile 1; set it on ${first}`
+    return fail('plan.tiling', message, {
+      issues: [{ path: ['placement'], rule: 'tiled', message, params: { setupId } }],
+      where,
+    })
+  }
   const next = nextPlacement(target.placement, arg, draft.unitSystem, where)
   if (next.isErr()) return Err(next.unwrapErr())
   const v = next.unwrap()
