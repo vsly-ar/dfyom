@@ -44,7 +44,7 @@ import { setupWorkholding } from './workholding/setup'
 import { SINGLE_KINDS } from '../toolpath/inputs'
 import { aidGeometry, isAid, type AidGeometry } from './aids'
 import type { TileClip } from '../toolpath/tile-clip'
-import { tileClipOf } from './tiling'
+import { tileClipOf, tileDeferred } from './tiling'
 
 /** One plan operation, ready for a generator. Lengths in mm, feeds in mm/min, speed in rpm. */
 export interface PlanOperationInput {
@@ -396,7 +396,9 @@ export function planOperationInputs(
       ...(instances === undefined ? {} : { instances }),
       ...(edgeSlot === undefined ? {} : { edgeSlot }),
       // tiling (DF184): an aid belongs whole to the tile that cuts it
-      ...(own.tile === undefined || isAid(op) ? {} : { tileClip: tileClipOf(own.tile, zero) }),
+      ...(own.tile === undefined || isAid(op)
+        ? {}
+        : { tileClip: tileClipOf(own.tile, zero, tileDeferred(own, op.id)) }),
       // the keep-out joins this operation's hash, not the chain (later operations keep theirs)
       inputHash: keepOut === undefined ? chain : hashJson({ chain, keepOut }),
     }
@@ -414,7 +416,9 @@ export function planOperationInputs(
         setup: si.setup,
         ...(before === undefined ? {} : { previousPlanOperationId: before.id }),
         ...(k === undefined ? {} : { keepOut: k }),
-        ...(c.setup.tile === undefined ? {} : { tileClip: tileClipOf(c.setup.tile, si.zero) }),
+        ...(c.setup.tile === undefined
+          ? {}
+          : { tileClip: tileClipOf(c.setup.tile, si.zero, tileDeferred(c.setup, c.op.id)) }),
         inputHash: k === undefined ? hash : hashJson({ hash, keepOut: k }),
       })
     }

@@ -184,7 +184,10 @@ export function generateRequest(
     const whole = generateRequest(whole0 as GeneratorRequest, steps, region2d)
     const first = request.kind === 'group' ? request.parts[0] : request
     const mode = clipModeOf(first?.kind ?? 'profile')
-    return whole.map((t) => clipToolpath(t, tile, mode, first?.inputs[0]?.maxFeedRate))
+    const input = first?.inputs[0]
+    return whole.map((t) =>
+      clipToolpath(t, tile, mode, input?.maxFeedRate, (input?.tool.diameter ?? 0) / 2),
+    )
   }
   if (request.kind === 'group') return generateGroup(request, steps, region2d)
   const tp = generateLocal(request, steps, region2d)

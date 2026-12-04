@@ -72,6 +72,20 @@ Tile k **owns** `[b_(k−1), b_k]` along the axis (−∞ for the first, +∞ fo
 
 Where the clip cuts a feed move, the tool re-enters **along the path**: rapid to clearance, over to the entry point, rapid down to `D + 0.5 mm` above the entry's Z (D the largest step between the toolpath's cutting levels, at least to the stock top for the first level), ramp along the following path for `ℓ = clamp(D / tan 10°, 1, 60) mm` (or the path's length up to the next exit) down to its Z, run back along the same moves at depth to the entry point, and continue. Arcs stay arcs (helical on the ramp). No plunge at full depth into the boundary wall; a profile's ramp and retrace lie in the lead, which the owner re-cuts. When the path up to the next exit is shorter than ℓ (a pocket row cut short by the range, a few mm inside the seam), the ramp runs back and forth along it, each leg at most 10° steep, then continues at depth; until IM10 it went down that short path in one leg (33° at the cutting feed on the developer's layer, flagged by export's Z max feed rate check).
 
+### Material past the boundary (DF224)
+
+Past tile k's later boundary its clearing stops at the seam, so there the tile still has the material the setup started with, not what the untiled cut had removed before the next operation. A path that relied on that removal crashed on the user's 3020 (TG #614, the Mirror tray, `Capa 1`, setup 3 of 4): the joint's outer bevel (90° V-bit, tip at Z −12 on the step's floor) re-entered at its lead's end, 10 mm past the boundary, and ramped down into stock the step clearing had left at Z 0: the V-bit's cone is 3.2 mm tall, the shank met the ledge.
+
+**Decision (built 2026-12-04, DF224):** an operation that comes **after another one of the setup** (aids do not count; copies follow tile 1's order) is **deferred** past the later boundary (`TileClip.deferred`):
+
+- **Paths** run past `b_k` only by `seam − tool radius` (at least `−lead / 2`): the tool's side stays off the wall the clearing left at `b_k + seam`; the lead past the boundary is the next tile's, which cuts it with its own lead before the boundary (in tile k's region, everything cut there), so the contour is still cut twice over about a lead. The re-entry ramp and retrace lie in the owned, cleared region.
+- **Holes and rings** (point work) crossing a boundary past the seam go whole to the later tile when they lie within its lead before the boundary; else by the centre as before.
+- The **first** operation of a setup keeps its lead: it starts from the material the setup starts with, in every tile alike.
+- A **plan finding** names it: `plan.tiling`, rule `leadDeferred` (info, on each tile with a next one; params `setupId`, `boundary`, `operations`): "2 · Top stops Outer bevel, Inner bevel, … at its boundary (Y 235 mm): past it the material is not cut yet, so 2 · Top, tile 2 cuts the rest after the push".
+- **Export check:** whatever still meets material is refused by the export's material check ([safe-links.md § Material check](safe-links.md#material-check-df224)); on the user's file it flags the old program (`cutIntoMaterial` on both bevels) and passes the new one.
+
+Alternatives not taken: clip each path by a simulated cut of the tile (needs every earlier toolpath in the worker: a cross-operation dependency of the toolpath cache) and dropping the lead only where an earlier operation's footprint reaches the boundary (needs the earlier toolpaths too; the conservative rule costs nothing, since the next tile owns and cuts that part anyway). The re-entry's level step counts level cuts only (a helix ending in air at Z −0.5 made a first-level re-entry come down by rapid 0.5 mm into the stock top; found by the same check).
+
 ### Profiles, holes and tabs
 
 - A profile is split at the boundaries; each piece starts and ends one lead inside the neighbour's region, in the overlap, never on the part edge away from the overlap.

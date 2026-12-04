@@ -54,6 +54,8 @@ import type { HolderSizes } from '../plan/workholding/envelope'
 import { deviceLabel } from '../plan/workholding/devices'
 import { itemSummary, lengthText } from '../plan/workholding/items'
 import { setupWorkholding } from '../plan/workholding/setup'
+import { setupMaterialHits } from '../plan/material-check'
+import { TRAVEL_MARGIN, type MaterialHit } from '../toolpath/material-check'
 
 /** The generator string of exported programs' header, without the app version. */
 export const PROGRAM_GENERATOR = 'DFYOM'
@@ -315,6 +317,36 @@ export async function exportPlan(
     })
   const linkedPath = (i: number) =>
     (i < from ? undefined : links?.toolpaths[i - from]) ?? generated[i]!.toolpath
+  // DF224: no cutting or travel move into material still there (other tiles, earlier setups)
+  const inProgramSet = new Set(program.filter((i) => i >= from))
+  const material = await setupMaterialHits(
+    doc,
+    plan,
+    all,
+    all.map((_, i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
+    generated.map((g) => g.toolpath),
+    { workers: services.workers, toolpaths: cache.unwrap() },
+    opts.signal ?? neverAborted,
+    services.region2d,
+  )
+  if (material.isErr()) return Err(material.unwrapErr().withContext(where, { planId }))
+  const blocked = material.unwrap()
+  if (blocked.length > 0)
+    return fail('plan.check', materialMessage(blocked[0]!, generated[blocked[0]!.index]!.label), {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: blocked.map((h) => ({
+        path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
+        rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
+        message: materialMessage(h, generated[h.index]!.label),
+        params: {
+          x: round(h.at[0]),
+          y: round(h.at[1]),
+          z: round(h.at[2]),
+          material: round(h.material),
+        },
+      })),
+    })
   // from here on the exported operations only (DF135: cut ones left out)
   const inProgram = program.map((i) => all[i]!)
   const finalPath = (k: number) => linkedPath(program[k]!)
@@ -787,3 +819,16 @@ export const planExport = defineCommand({
     })
   },
 })
+
+const round = (v: number) => Math.round(v * 1000) / 1000
+
+/**
+ * DF224's export message (docs/modes/safe-links.md#material-check-df224): "Outer bevel: the tool
+ * cuts at X 244.4 Y 145 Z −12 under material up to Z 0 (above its cutting height): …".
+ */
+function materialMessage(h: MaterialHit, label: string): string {
+  const at = `X ${round(h.at[0])} Y ${round(h.at[1])} Z ${round(h.at[2])}`
+  return h.kind === 'travel'
+    ? `${label}: a rapid at ${at} passes material up to Z ${round(h.material)}; travel stays ${TRAVEL_MARGIN} mm above the material: regenerate, or check the setups before it`
+    : `${label}: the tool cuts at ${at} under material up to Z ${round(h.material)}, above its cutting height: the material there is not cut yet (another tile or a later operation cuts it)`
+}
