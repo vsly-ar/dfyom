@@ -314,7 +314,11 @@ export function generateRegionPocket(
     2 * helixRadius + tool.diameter,
     tool.diameter,
   )
-  const b = new MoveBuilder()
+  // DF220 A3: the material lies outside the rings (right of the travel for climb: the region
+  // lies left of its loops), so their arcs, the leads and the slots' loops feed at the
+  // concave-arc feed; links and the helix (already F13) do not
+  const b = new MoveBuilder({ diameter: tool.diameter, floor: cutting.plungeRate })
+  const materialLeft = cw
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const xy = (): Vec2 | undefined => {
     const p = b.position
@@ -394,7 +398,7 @@ export function generateRegionPocket(
   // DF220 A2: where and heading which way the last ring cut ended (a blended link leaves there)
   let ringEnd: Pose | undefined
   const cutRing = (ring: readonly Seg[], z: number, f = feed) => {
-    for (const s of flat(ring, z)) b.seg(s, f, 'cut')
+    for (const s of flat(ring, z)) b.seg(s, f, 'cut', materialLeft)
     const last = ring.at(-1)
     ringEnd = last === undefined ? undefined : { at: segPoint(last, 1), t: tangentEnd(last) }
   }
@@ -450,7 +454,7 @@ export function generateRegionPocket(
     if (allowed.includes('ramp') && segsLength(ring) >= tool.diameter - EPSILON) {
       b.line(at(s0, top), cutting.plungeRate, 'approach')
       const { walked, lap } = walkRing(ring, (top - z) / tan)
-      for (const s of slope(walked, top, z)) b.seg(s, feed, 'ramp')
+      for (const s of slope(walked, top, z)) b.seg(s, feed, 'ramp', materialLeft)
       return { loop: 0, ring: lap }
     }
     b.line(at(s0, z), cutting.plungeRate, 'plunge')
@@ -821,9 +825,9 @@ export function generateRegionPocket(
         const s = pass(roughZ.length + k)
         if (s.isErr()) return Err(s.unwrapErr())
         b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
-        for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed, 'leadIn')
+        for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed, 'leadIn', materialLeft)
         cutRing(lead.ring, z, finishFeed)
-        for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed, 'leadOut')
+        for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed, 'leadOut', materialLeft)
         if (k < finishZ.length - 1) b.line(at(lead.start, z), finishFeed, 'link')
       }
       const pos = b.position!
@@ -868,7 +872,7 @@ export function generateRegionPocket(
         b.line(at(loop.start, z), cutting.plungeRate, 'plunge')
         // out from the centre line to the wall, the loop, back to the centre line
         for (const [i, sg] of flat(loop.segs, z).entries())
-          b.seg(sg, finishFeed, i === 0 ? 'leadIn' : i === last ? 'leadOut' : 'cut')
+          b.seg(sg, finishFeed, i === 0 ? 'leadIn' : i === last ? 'leadOut' : 'cut', materialLeft)
       }
       const pos = b.position!
       b.rapid([pos[0], pos[1], retract], 'retract')

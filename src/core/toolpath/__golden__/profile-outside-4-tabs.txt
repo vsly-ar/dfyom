@@ -1,5 +1,5 @@
 toolpath op-profile1 tool em6 S18000
-stats cut 997.1573 rapid 108.3521 s 64.7849
+stats cut 997.1573 rapid 108.3521 s 65.2561
 pass rough
   rapid 41.8562 5 10
   rapid 41.8562 5 2
@@ -160,7 +160,7 @@ pass rough
 pass finish
   rapid 43.3562 5.5 2
   line 43.3562 5.5 -3.5 F300
-  arc 41.8562 7 -3.5 c 41.8562 5.5 ccw F1200
+  arc 41.8562 7 -3.5 c 41.8562 5.5 ccw F400
   line 35 7 -3.5 F1200
   line 35 7 -1.5 F300
   line 25 7 -1.5 F1200
@@ -186,6 +186,6 @@ pass finish
   line 48 13 -3.5 F1200
   arc 42 7 -3.5 c 42 13 cw F1200
   line 41.8562 7 -3.5 F1200
-  arc 40.3562 5.5 -3.5 c 41.8562 5.5 ccw F1200
+  arc 40.3562 5.5 -3.5 c 41.8562 5.5 ccw F400
   rapid 40.3562 5.5 2
   rapid 40.3562 5.5 10

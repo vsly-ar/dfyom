@@ -1,16 +1,16 @@
 toolpath op-pocket1 tool em6 S18000
-stats cut 142.1345 rapid 26.4986 s 9.5727
+stats cut 142.1345 rapid 26.4986 s 11.4577
 pass rough
   rapid 30 20 10
   rapid 30 20 2
   line 30 20 -1 F300
   line 30 18.8 -1 F1200
   line 34 18.8 -1 F1200
-  arc 35.2 20 -1 c 34 20 ccw F1200
-  arc 34 21.2 -1 c 34 20 ccw F1200
+  arc 35.2 20 -1 c 34 20 ccw F342.8571
+  arc 34 21.2 -1 c 34 20 ccw F342.8571
   line 26 21.2 -1 F1200
-  arc 24.8 20 -1 c 26 20 ccw F1200
-  arc 26 18.8 -1 c 26 20 ccw F1200
+  arc 24.8 20 -1 c 26 20 ccw F342.8571
+  arc 26 18.8 -1 c 26 20 ccw F342.8571
   line 30 18.8 -1 F1200
   arc 30.9 17.9 -1 c 30 17.9 cw F1200
   arc 31.8 17 -1 c 31.8 17.9 ccw F1200
@@ -26,11 +26,11 @@ pass rough
   line 30 20 -2 F300
   line 30 18.8 -2 F1200
   line 34 18.8 -2 F1200
-  arc 35.2 20 -2 c 34 20 ccw F1200
-  arc 34 21.2 -2 c 34 20 ccw F1200
+  arc 35.2 20 -2 c 34 20 ccw F342.8571
+  arc 34 21.2 -2 c 34 20 ccw F342.8571
   line 26 21.2 -2 F1200
-  arc 24.8 20 -2 c 26 20 ccw F1200
-  arc 26 18.8 -2 c 26 20 ccw F1200
+  arc 24.8 20 -2 c 26 20 ccw F342.8571
+  arc 26 18.8 -2 c 26 20 ccw F342.8571
   line 30 18.8 -2 F1200
   arc 30.9 17.9 -2 c 30 17.9 cw F1200
   arc 31.8 17 -2 c 31.8 17.9 ccw F1200

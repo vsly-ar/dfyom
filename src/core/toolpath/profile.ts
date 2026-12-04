@@ -166,18 +166,28 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const xy = (p: Vec3): Vec2 => [p[0], p[1]]
 
-  const b = new MoveBuilder()
+  const b = new MoveBuilder({ diameter: tool.diameter, floor: cutting.plungeRate })
+  // DF220 A3: the part lies on the passes' part side (left of the travel unless the offcut is);
+  // their arcs with the part outside them (an inside profile's corners, the leads) feed at the
+  // concave-arc feed, links do not
+  const partLeft = outside !== cw
   /**
    * Pieces in order, with vertical moves between them (lifts over tabs and drops after them) at
    * the plunge rate: a purely vertical move never exceeds it (the Z axis is the slowest). The
-   * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top.
+   * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top. Pieces on a pass
+   * (`onPass`) feed arcs by the concave-arc rule (DF220 A3).
    */
-  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed) => {
+  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed, onPass = role !== 'link') => {
     for (const piece of pieces) {
       const pos = b.position!
       if (Math.abs(pos[2] - piece.z0) > EPSILON)
         b.line([pos[0], pos[1], piece.z0], cutting.plungeRate, 'cut')
-      b.seg(piece, f, role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role)
+      b.seg(
+        piece,
+        f,
+        role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role,
+        onPass ? partLeft : undefined,
+      )
     }
   }
   const lineTo = (p: Vec2, z: number): Seg3[] => {

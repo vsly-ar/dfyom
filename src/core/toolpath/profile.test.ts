@@ -347,8 +347,14 @@ describe('generateProfile', () => {
     const finishOf = (over: object) => {
       const tp = generateProfile({ ...base, ...over }).unwrap()
       const finish = tp.passes.filter((p) => p.kind === 'finish').flatMap((p) => p.moves)
+      // the lead arcs (r = R) feed at half the feed (DF220 A3, concave-arcs.test.ts)
       const cuts = finish.flatMap((m) =>
-        (m.kind === 'line' || m.kind === 'arc') && m.feed !== base.cutting.plungeRate ? [m] : [],
+        (m.kind === 'line' || m.kind === 'arc') &&
+        m.feed !== base.cutting.plungeRate &&
+        m.role !== 'leadIn' &&
+        m.role !== 'leadOut'
+          ? [m]
+          : [],
       )
       return {
         levels: [...new Set(cuts.map((m) => Math.round(m.to[2] * 1e6) / 1e6))],

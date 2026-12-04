@@ -164,7 +164,10 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const entryStart = entry === 'helix' ? helixStart : entry === 'ramp' ? rampA : c
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
 
-  const b = new MoveBuilder()
+  // DF220 A3: the material lies outside the rings (right of the travel for climb), so their
+  // corner arcs, the finishing ring's and the leads feed at the concave-arc feed
+  const b = new MoveBuilder({ diameter: tool.diameter, floor: cutting.plungeRate })
+  const materialLeft = cw
   const finishing = finishing0(outermost, wall)
   // over the material earlier cuts left (DF61): no passes wholly in air
   const roughZ = cutLevels(op.onZ, floor, cutting.stepdown, input.material)
@@ -226,7 +229,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
           segs = blend.ring
         }
       }
-      for (const s of flat(segs, z)) b.seg(s, feed, 'cut')
+      for (const s of flat(segs, z)) b.seg(s, feed, 'cut', materialLeft)
       const last = segs.at(-1)!
       from = { o, pose: { at: segPoint(last, 1), t: tangentEnd(last) } }
     }
@@ -260,9 +263,9 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       if (step.isErr()) return Err(step.unwrapErr())
       if (k > 0) relead(b, lead.start, roughed, retract, finishFeed)
       b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
-      for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn')
-      for (const s of flat(lead.ring, z)) b.seg(s, finishFeed, 'cut')
-      for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut')
+      for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn', materialLeft)
+      for (const s of flat(lead.ring, z)) b.seg(s, finishFeed, 'cut', materialLeft)
+      for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut', materialLeft)
     }
     b.rapid(at(xyOf(b.position!), retract), 'retract')
   }
