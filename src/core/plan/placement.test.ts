@@ -6,11 +6,21 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { len, machineValues } from '../library/library.fixture'
 import { Machine } from '../library/machine'
+import { exportGrbl, type ExportOperation } from '../post/export'
 import { exportPlan } from '../post/plan-export'
+import { exportInput, operation, OPTS, testMachine } from '../post/post.fixture'
 import { createToolpathCache } from '../toolpath/cache'
+import type { Toolpath, Vec3 } from '../toolpath/model'
+import { toolpathStats } from '../toolpath/stats'
+import { endMill } from '../toolpath/testing/fixtures'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
-import { axisPlacementFindings, toolpathReachFindings, type AxisPlacement } from './placement'
+import {
+  axisPlacementFindings,
+  toolpathReachFindings,
+  touchOffSpots,
+  type AxisPlacement,
+} from './placement'
 import { loadPlanDTO } from './plan'
 import { expectUndoRedo, planSetup, type PlanSetup } from './plan.fixture'
 import { BOX_STOCK, buildMirrorLayer } from './tiling-box.testing'
@@ -219,6 +229,140 @@ describe('toolpathReachFindings (SP3)', () => {
     // unplaced: nothing
     expect(toolpathReachFindings(m, { id: 's1' }, [0, 0], [op([-50, -50], [500, 500])])).toEqual([])
   })
+
+  it('one fixAt for the setup: the placement that holds every operation', () => {
+    const two = (b: number) =>
+      toolpathReachFindings(
+        m,
+        { id: 's1', placement: { x: 22.8 } },
+        [0, 0],
+        [
+          op([10, 0], [280, 10]),
+          { ...op([b, 0], [10, 10]), planOperationId: 'op2', label: 'Drill' },
+        ],
+      )
+    // alone the facing would move to X 20; the drill from X −15 needs at least 15: 20 holds both
+    expect(two(-15).map((w) => [w.planOperationId, w.params['fixAt']])).toEqual([['op1', 20]])
+    // from X −25 (past the reach too) no placement holds both (305 mm): no fix, said so
+    const none = two(-25)
+    expect(none.map((w) => [w.planOperationId, w.params['fixAt']])).toEqual([
+      ['op1', undefined],
+      ['op2', undefined],
+    ])
+    expect(none[0]!.message).toMatch(
+      /: the setup's toolpaths \(305 mm\) are longer than the X reach \(300 mm\)$/,
+    )
+  })
+
+  it('the touch-off spot of a tool run is in the reach check (DF69 zRef.at)', () => {
+    const spot = (at: [number, number]) =>
+      toolpathReachFindings(
+        m,
+        { id: 's1', placement: { x: 22.8 } },
+        [0, 0],
+        [{ ...op([0, 0], [100, 10]), touchOff: at }],
+      )
+    const out = spot([280, 5])
+    expect(out.map((w) => [w.params['touchOff'], w.params['max'], w.params['fixAt']])).toEqual([
+      [280, 280, 20],
+    ])
+    expect(out[0]!.message).toBe(
+      "the touch-off spot of Facing's tool run is at X 280 mm on the stock; placed at X 22.8 the machine reaches X 277.2: move the stock 2.8 mm left",
+    )
+    expect(spot([50, 5])).toEqual([])
+  })
+})
+
+describe('touchOffSpots (Plan: the spots the program rapids to)', () => {
+  const ref = (x: number, top: boolean) => ({ zRef: { at: [x, 5] as const, top } })
+  const spots = (
+    refs: Record<string, { zRef: { at: readonly [number, number]; top: boolean } }>,
+    kept: [string, string][],
+  ) => [
+    ...touchOffSpots(
+      new Map(Object.entries(refs)),
+      kept.map(([id, tool]) => ({ id, tool })),
+    ),
+  ]
+
+  it('every run but the first one on the up face (the first tool loaded)', () => {
+    expect(
+      spots({ a: ref(10, true), b: ref(20, true) }, [
+        ['a', 't1'],
+        ['b', 't2'],
+      ]),
+    ).toEqual([['b', [20, 5]]])
+    // the first run's reference is not the up face: its tool change pauses too
+    expect(spots({ a: ref(10, false) }, [['a', 't1']])).toEqual([['a', [10, 5]]])
+  })
+
+  it('runs as the program has them: a cut run start carries none, a same tool joins the run', () => {
+    // the run started on a cut operation: its next operation has no reference of its own
+    expect(
+      spots({ a: ref(10, true) }, [
+        ['a', 't1'],
+        ['c', 't2'],
+      ]),
+    ).toEqual([])
+    // the operation between two runs of one tool is cut: one run, the second reference unused
+    expect(
+      spots({ a: ref(10, false), c: ref(30, true) }, [
+        ['a', 't1'],
+        ['c', 't1'],
+      ]),
+    ).toEqual([['a', [10, 5]]])
+  })
+})
+
+describe('touch-off spots in the export reach check', () => {
+  const m = testMachine({ travel: { x: len('300'), y: len('200'), z: len('80') } })
+  const at = (tool: string, x0: number): Toolpath => {
+    const passes = [
+      {
+        kind: 'rough' as const,
+        moves: [
+          { kind: 'rapid' as const, to: [x0, 0, 10] as Vec3, role: 'traverse' as const },
+          { kind: 'line' as const, to: [x0, 0, -1] as Vec3, feed: 300, role: 'plunge' as const },
+          { kind: 'line' as const, to: [x0 + 10, 0, -1] as Vec3, feed: 300, role: 'cut' as const },
+          { kind: 'rapid' as const, to: [x0 + 10, 0, 10] as Vec3, role: 'retract' as const },
+        ],
+      },
+    ]
+    return {
+      planOperationId: tool,
+      tool,
+      spindleSpeed: 12000,
+      passes,
+      stats: toolpathStats(passes),
+    }
+  }
+  const zRef = (top: boolean) => ({ label: 'Top face', level: 0, at: [280, 5] as const, top })
+  const reach = (ops: ExportOperation[], firstToolLoaded?: boolean) =>
+    expectOk(
+      exportGrbl(
+        exportInput(ops, m, {
+          setup: {
+            name: 'Setup 1',
+            clearanceHeight: 10,
+            id: 's1',
+            placement: { at: { x: 22.8 }, zero: [0, 0] },
+          },
+        }),
+        { ...OPTS, ...(firstToolLoaded === undefined ? {} : { firstToolLoaded }) },
+      ),
+    )
+      .warnings.filter((w) => w.rule === 'outsideReach')
+      .map((w) => [w.planOperationId, w.params['touchOff'], w.params['fixAt']])
+
+  it('a spot the program rapids to counts; the first tool loaded on the up face has none', () => {
+    const first = { ...operation(at('em6', 0), endMill(6), 'Op A'), zRef: zRef(true) }
+    expect(reach([first])).toEqual([])
+    // not loaded: its tool change pauses and the program rapids to the spot
+    expect(reach([first], false)).toEqual([['em6', 280, 20]])
+    // the second tool's run always pauses
+    const second = { ...operation(at('em3', 20), endMill(3), 'Op B'), zRef: zRef(true) }
+    expect(reach([first, second])).toEqual([['em3', 280, 20]])
+  })
 })
 
 describe('toolpaths against the reach in Plan and plan.export (SP3)', () => {
@@ -271,6 +415,24 @@ describe('toolpaths against the reach in Plan and plan.export (SP3)', () => {
     await s.run('plan.setup.update', { planId, setupId, placement: { x: String(fixAt) } })
     expect(await exported()).toEqual([])
     expect(listed()).toEqual([])
+  })
+
+  it('DF198 board: the current toolpaths decide over the cut extent (one fixAt, no 2 mm left)', async () => {
+    const { s, planId, setupId, exported } = await faced()
+    await s.run('plan.setup.update', { planId, setupId, placement: { x: '22.8' } })
+    // toolpaths not generated yet: the cut extent (outline + 5 mm, clamped to X 288) stands in
+    expect(placementRules(s, planId)).toEqual([[setupId, 'outsideReach', 12]])
+    // current (the export generated them): only the operation's finding, with its fixAt
+    const fixAt = (await exported())[0]!.params['fixAt'] as number
+    expect(fixAt).toBe(14)
+    expect(placementRules(s, planId)).toEqual([[setupId, 'outsideReach', 14]])
+    expect(
+      warnings(s, planId).find((w) => w.rule === 'outsideReach')!.planOperationId,
+    ).toBeDefined()
+    // placed at it and generated: nothing; the cut extent past X 286 no longer asks for 2 mm
+    await s.run('plan.setup.update', { planId, setupId, placement: { x: '14' } })
+    expect(await exported()).toEqual([])
+    expect(placementRules(s, planId)).toEqual([])
   })
 })
 

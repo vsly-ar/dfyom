@@ -50,6 +50,7 @@ import { planThroughDepth } from './through'
 import {
   knownSurfaceId,
   planZReferences,
+  setupZReferences,
   storedSurfaceId,
   zRefFindings,
   type ZRefCandidate,
@@ -103,8 +104,16 @@ import {
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
-import { applyPlacement, PlacementArgSchema, setupReach, toolpathReachFindings } from './placement'
-import { toolpathSpan } from '../post/export'
+import {
+  applyPlacement,
+  PlacementArgSchema,
+  setupReach,
+  toolpathExtent,
+  touchOffSpots,
+  toolpathReachFindings,
+  type ToolpathExtent,
+} from './placement'
+import { toolpathSpan } from '../toolpath/span'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
@@ -2173,9 +2182,11 @@ const warningList = defineQuery({
     const dto = findPlanDTO(doc, args.planId, where)
     if (dto.isErr()) return dto
     const loaded = loadPlanDTO(dto.unwrap(), doc.unitSystem, where)
+    // DF198: the current toolpaths decide the placement findings of their setups
+    const reach = loaded.isOk() ? planReach(doc, loaded.unwrap(), ctx.services) : undefined
     const findings: PlanWarning[] = loaded.isOk()
       ? [
-          ...planFindings(loaded.unwrap(), undefined, ctx.services.region2d),
+          ...planFindings(loaded.unwrap(), undefined, ctx.services.region2d, reach?.extents),
           ...(ctx.services.region2d === undefined
             ? []
             : shapeFindings(loaded.unwrap(), ctx.services.region2d)),
@@ -2183,7 +2194,7 @@ const warningList = defineQuery({
           ...zRefFindings(loaded.unwrap(), ctx.services.region2d),
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
-          ...planReachFindings(doc, loaded.unwrap(), ctx.services),
+          ...(reach?.findings ?? []),
         ]
       : [
           {
@@ -2318,36 +2329,48 @@ function planWorkholdingFindings(
 
 /**
  * DF198 SP3 (docs/modes/stock-placement.md#checks-that-use-it): each placed setup's toolpaths
- * that are current in the cache against the reach (`outsideReach` per operation); the export
- * checks its program's final moves the same way.
+ * that are current in the cache, with the touch-off spots its tool runs rapid to, against the
+ * reach (`outsideReach` per operation); the export checks its program's final moves the same
+ * way. `extents`: the setups whose toolpaths are all current, for `planFindings` (there the
+ * toolpaths decide over the cut extent, docs/modes/stock-placement.md#implementation-notes-sp3-follow-ups).
  */
-function planReachFindings(doc: ProjectDoc, plan: LoadedPlan, services: Services): PlanWarning[] {
+function planReach(
+  doc: ProjectDoc,
+  plan: LoadedPlan,
+  services: Services,
+): { findings: PlanWarning[]; extents: Map<string, ToolpathExtent> } {
+  const extents = new Map<string, ToolpathExtent>()
   const cache = services.toolpaths
-  if (cache === undefined || plan.machine.isNone()) return []
+  if (cache === undefined || plan.machine.isNone()) return { findings: [], extents }
   const placed = plan.setups.filter((s) => s.placement !== undefined)
-  if (placed.length === 0) return []
+  if (placed.length === 0) return { findings: [], extents }
   const inputs = planOperationInputs(doc, plan.dto.id, undefined, services.region2d)
-  if (inputs.isErr()) return []
+  if (inputs.isErr()) return { findings: [], extents }
   const part = plan.dto.design.part
-  return placed.flatMap((setup) =>
-    toolpathReachFindings(
-      plan.machine.unwrap(),
-      setup,
-      setupZero(plan, setup, services.region2d),
-      inputs.unwrap().flatMap((input) => {
-        // DF135: already-cut operations are not in the program
-        if (input.setup.id !== setup.id || input.cut === true) return []
-        const tp = cache.get(input.inputHash)
-        if (tp === undefined) return []
-        const id = input.planOperationId
-        const label = planOpLabel(part, {
-          designOperationIds: input.operations.map((o) => o.id),
-          ...aidName(plan.dto, id),
-        })
-        return [{ planOperationId: id, label, ...toolpathSpan(tp) }]
-      }),
-    ),
-  )
+  const findings = placed.flatMap((setup) => {
+    // DF135: already-cut operations are not in the program
+    const kept = inputs.unwrap().filter((i) => i.setup.id === setup.id && i.cut !== true)
+    const spots = touchOffSpots(
+      setupZReferences(plan, setup.id, services.region2d),
+      kept.map((i) => ({ id: i.planOperationId, tool: i.toolSnapshotId })),
+    )
+    const ops = kept.flatMap((input) => {
+      const tp = cache.get(input.inputHash)
+      if (tp === undefined) return []
+      const id = input.planOperationId
+      const label = planOpLabel(part, {
+        designOperationIds: input.operations.map((o) => o.id),
+        ...aidName(plan.dto, id),
+      })
+      const touchOff = spots.get(id)
+      return [{ planOperationId: id, label, ...toolpathSpan(tp), ...(touchOff && { touchOff }) }]
+    })
+    const zero = setupZero(plan, setup, services.region2d)
+    if (ops.length > 0 && ops.length === kept.length)
+      extents.set(setup.id, toolpathExtent(zero, ops))
+    return toolpathReachFindings(plan.machine.unwrap(), setup, zero, ops)
+  })
+  return { findings, extents }
 }
 
 export const PLAN_COMMANDS: readonly AnyCommand[] = [

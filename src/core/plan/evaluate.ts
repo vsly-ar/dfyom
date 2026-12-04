@@ -32,7 +32,7 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { orderFindings } from './order'
-import { placementFindings } from './placement'
+import { placementFindings, type ToolpathExtent } from './placement'
 import { setupFindings, setupStockSize } from './setups'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
@@ -477,12 +477,14 @@ function roughingFindings(plan: LoadedPlan): PlanWarning[] {
  * per setup and tool, always with `params.setupId`, then `zHeadroomUnknown` once). With the 2D port
  * the part's shape checks run as in the design (`tabOutside`, `tabsOverlap`, …); the shape
  * findings that need geometry (`plan.restMaterial`, `plan.stepoverClamped`) are
- * `shapeFindings`' (plan.warning.list only).
+ * `shapeFindings`' (plan.warning.list only). `toolpaths`: the extents of setups whose toolpaths
+ * are current, for the placement findings (`placementFindings`, DF198).
  */
 export function planFindings(
   plan: LoadedPlan,
   data?: readonly MaterialRow[],
   port?: Region2dPort,
+  toolpaths?: ReadonlyMap<string, ToolpathExtent>,
 ): PlanWarning[] {
   const out: PlanWarning[] = []
   const tools = new Map<string, ZHeadroomTool>()
@@ -575,6 +577,6 @@ export function planFindings(
     if (unknown !== undefined) out.push(unknown)
   })
   // DF198: the reach of a placed setup (docs/modes/stock-placement.md#checks-that-use-it)
-  out.push(...placementFindings(plan, port))
+  out.push(...placementFindings(plan, port, toolpaths))
   return out
 }
