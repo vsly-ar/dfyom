@@ -229,3 +229,13 @@ export function render(tp: Toolpath): string {
   }
   return lines.join('\n') + '\n'
 }
+
+/** Role per move, one line each (drill cycles as `drill`): the `*.roles.txt` golden format. */
+export function renderRoles(tp: Toolpath): string {
+  const lines = [`roles ${tp.planOperationId}`]
+  for (const p of tp.passes) {
+    lines.push(`pass ${p.kind}`)
+    for (const m of p.moves) lines.push(m.kind === 'drill' ? '  drill' : `  ${m.kind} ${m.role}`)
+  }
+  return lines.join('\n') + '\n'
+}

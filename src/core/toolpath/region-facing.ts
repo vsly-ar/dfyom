@@ -182,27 +182,27 @@ export function generateRegionFacing(
         last !== undefined &&
         st.pattern === 'zigzag' &&
         ((offStock(last) !== undefined && offStock(last) === offStock(from)) || inside(last, from))
-      if (linked) b.line(at(from, z), cutting.feedRate)
+      if (linked) b.line(at(from, z), cutting.feedRate, 'link')
       else {
-        if (last !== undefined) b.rapid(at(last, retract))
+        if (last !== undefined) b.rapid(at(last, retract), 'retract')
         enter(from, to, z, top)
       }
-      b.line(at(to, z), cutting.feedRate)
+      b.line(at(to, z), cutting.feedRate, 'cut')
       last = to
     }
     // the inner sides: no cusps between the rows' ends on a slanted or curved boundary
     for (const chain of boundary) {
       const start = segPoint(chain[0]!, 0)
-      b.rapid(at(last!, retract))
-      b.rapid(at(start, retract))
-      b.line(at(start, z), cutting.plungeRate)
-      for (const s of chain) b.seg({ seg: s, z0: z, z1: z }, cutting.feedRate)
+      b.rapid(at(last!, retract), 'retract')
+      b.rapid(at(start, retract), 'traverse')
+      b.line(at(start, z), cutting.plungeRate, 'plunge')
+      for (const s of chain) b.seg({ seg: s, z0: z, z1: z }, cutting.feedRate, 'cut')
       last = segPoint(chain.at(-1)!, 1)
     }
-    b.rapid(at(last!, retract))
+    b.rapid(at(last!, retract), 'retract')
   }
   const end = b.position!
-  b.rapid([end[0], end[1], heights.clearanceHeight])
+  b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
   return Ok(toolpath(input, b.build()))
 }
 

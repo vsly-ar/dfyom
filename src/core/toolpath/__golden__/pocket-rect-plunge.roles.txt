@@ -1,0 +1,39 @@
+roles op-pocket1
+pass rough
+  rapid traverse
+  rapid approach
+  line plunge
+  line link
+  line cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  line link
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  rapid retract
+pass rough
+  rapid traverse
+  line plunge
+  line link
+  line cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  line link
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  rapid retract
+  rapid retract

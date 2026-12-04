@@ -18,7 +18,7 @@ import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
-import type { GeneratorInput, ProfileStrategy, Toolpath, ToolpathTool } from './model'
+import type { FeedRole, GeneratorInput, ProfileStrategy, Toolpath, ToolpathTool } from './model'
 import {
   flat,
   MoveBuilder,
@@ -327,13 +327,16 @@ export function generateRegionProfile(
   const b = new MoveBuilder()
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const xy = (): Vec2 => [b.position![0], b.position![1]]
-  /** Pieces in order, vertical moves (tab lifts and drops) between them at the plunge rate. */
-  const emit = (pieces: readonly Seg3[], f = feed) => {
+  /**
+   * Pieces in order, vertical moves (tab lifts and drops) between them at the plunge rate. The
+   * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top.
+   */
+  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed) => {
     for (const piece of pieces) {
       const pos = b.position!
       if (Math.abs(pos[2] - piece.z0) > EPSILON)
-        b.line([pos[0], pos[1], piece.z0], cutting.plungeRate)
-      b.seg(piece, f)
+        b.line([pos[0], pos[1], piece.z0], cutting.plungeRate, 'cut')
+      b.seg(piece, f, role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role)
     }
   }
   const lineTo = (p: Vec2, z: number): Seg3[] => [
@@ -342,9 +345,9 @@ export function generateRegionProfile(
   /** Up to the retract plane (if below it) and over to `p` on it. */
   const goTo = (p: Vec2) => {
     const pos = b.position
-    if (pos === undefined) b.rapid(at(p, heights.clearanceHeight))
-    else if (pos[2] < retract) b.rapid([pos[0], pos[1], retract])
-    b.rapid(at(p, retract))
+    if (pos === undefined) b.rapid(at(p, heights.clearanceHeight), 'traverse')
+    else if (pos[2] < retract) b.rapid([pos[0], pos[1], retract], 'retract')
+    b.rapid(at(p, retract), pos === undefined || pos[2] > retract + 1e-9 ? 'approach' : 'traverse')
   }
   const linkRings = regionLoops(passes.link).map((l) => loopRing(l))
   const canLink = (p: Vec2, q: Vec2, z: number) =>
@@ -354,10 +357,10 @@ export function generateRegionProfile(
     linkInside(port, passes.link, linkRings, p, q)
   /** To `p` at level z: a straight feed inside the roughed band, else retract, rapid, plunge. */
   const reach = (p: Vec2, z: number) => {
-    if (canLink(xy(), p, z)) emit(lift(lineTo(p, z)))
+    if (canLink(xy(), p, z)) emit(lift(lineTo(p, z)), 'link')
     else {
       goTo(p)
-      b.line(at(p, liftZ(p, z)), cutting.plungeRate)
+      b.line(at(p, liftZ(p, z)), cutting.plungeRate, 'plunge')
     }
   }
   /** Cut the rings of a group nearest-first, from their points closest to the tool. */
@@ -376,7 +379,7 @@ export function generateRegionProfile(
       })
       const ring = ringFrom(todo.splice(bi, 1)[0]!.segs, best.index, best.u)
       reach(ringStart(ring), z)
-      emit(lift(flat(ring, z)))
+      emit(lift(flat(ring, z)), 'cut')
     }
   }
   const canRamp = (segs: readonly Seg[], drop: number) =>
@@ -417,14 +420,14 @@ export function generateRegionProfile(
         Math.abs(pos[2] - previous) <= 1e-9
       if (!there) {
         goTo(e0)
-        b.line(at(e0, previous), cutting.plungeRate)
+        b.line(at(e0, previous), cutting.plungeRate, 'approach')
       }
       if (canRamp(path, previous - z)) {
         const { walked, back } = zigzag(path, (previous - z) / tan)
-        emit(slope(walked, previous, z))
-        emit(flat(back, z))
-      } else b.line(at(e0, z), cutting.plungeRate)
-      emit(flat(path, z))
+        emit(slope(walked, previous, z), 'ramp')
+        emit(flat(back, z), 'cut')
+      } else b.line(at(e0, z), cutting.plungeRate, 'plunge')
+      emit(flat(path, z), 'cut')
       fromStart = !fromStart
     } else if (rest !== undefined && z >= op.onZ - op.restAfter!.floorDepth - 1e-9) {
       // DF122 R4: a rest level: each pass clipped to what the roughing left, pass by pass from
@@ -451,33 +454,33 @@ export function generateRegionProfile(
           const level = b.position !== undefined && Math.abs(b.position[2] - z) <= 1e-9
           if (it.run) {
             const s0 = ringStart(it.segs)
-            if (level && restLinkClear(port, rest, [], xy(), s0)) emit(lift(lineTo(s0, z)))
+            if (level && restLinkClear(port, rest, [], xy(), s0)) emit(lift(lineTo(s0, z)), 'link')
             else {
               goTo(s0)
-              b.line(at(s0, liftZ(s0, z)), cutting.plungeRate)
+              b.line(at(s0, liftZ(s0, z)), cutting.plungeRate, 'plunge')
             }
-            emit(lift(flat(it.segs, z)))
+            emit(lift(flat(it.segs, z)), 'cut')
             continue
           }
           const c = ringClosest(it.segs, here)!
           const ring = ringFrom(it.segs, c.index, c.u)
           const p0 = ringStart(ring)
-          if (level && canLink(xy(), p0, z)) emit(lift(lineTo(p0, z)))
+          if (level && canLink(xy(), p0, z)) emit(lift(lineTo(p0, z)), 'link')
           else {
             goTo(p0)
             if (canRamp(ring, previous - z)) {
-              b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate)
+              b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
               const { walked, lap } = walkRing(ring, (previous - z) / tan)
-              emit(lift(slope(walked, previous, z)))
-              emit(lift(flat(lap, z)))
+              emit(lift(slope(walked, previous, z)), 'ramp')
+              emit(lift(flat(lap, z)), 'cut')
               continue
             }
-            b.line(at(p0, liftZ(p0, z)), cutting.plungeRate)
+            b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
           }
-          emit(lift(flat(ring, z)))
+          emit(lift(flat(ring, z)), 'cut')
         }
       }
-      if (b.position !== undefined) b.rapid(at(xy(), retract))
+      if (b.position !== undefined) b.rapid(at(xy(), retract), 'retract')
       previous = z
       continue
     } else {
@@ -500,13 +503,13 @@ export function generateRegionProfile(
       const p0 = ringStart(ring)
       goTo(p0)
       if (canRamp(ring, previous - z)) {
-        b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate)
+        b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
         const { walked, lap } = walkRing(ring, (previous - z) / tan)
-        emit(lift(slope(walked, previous, z)))
-        emit(lift(flat(lap, z)))
+        emit(lift(slope(walked, previous, z)), 'ramp')
+        emit(lift(flat(lap, z)), 'cut')
       } else {
-        b.line(at(p0, liftZ(p0, z)), cutting.plungeRate)
-        emit(lift(flat(ring, z)))
+        b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
+        emit(lift(flat(ring, z)), 'cut')
       }
       cutGroup(group, z)
       groups = groups.slice(first + 1)
@@ -515,7 +518,7 @@ export function generateRegionProfile(
     // closed loops lift after each level (v0.1); an open groove stays down for the way back
     // DF122: a rest level may cut nothing (the roughing reached everything), so no move yet
     if ((passes.centre === undefined || passes.rough.length > 0) && b.position !== undefined)
-      b.rapid(at(xy(), retract))
+      b.rapid(at(xy(), retract), 'retract')
     previous = z
   }
 
@@ -550,14 +553,17 @@ export function generateRegionProfile(
         const s = pass(zs.length + k)
         if (s.isErr()) return Err(s.unwrapErr())
         goTo(lead.start)
-        b.line(at(lead.start, liftZ(lead.start, z)), cutting.plungeRate)
-        emit(lift(flat([...lead.leadIn, ...lead.ring, ...lead.leadOut], z)), finishFeed)
+        b.line(at(lead.start, liftZ(lead.start, z)), cutting.plungeRate, 'plunge')
+        // `lift` works piece by piece, so the three parts lift as one
+        emit(lift(flat(lead.leadIn, z)), 'leadIn', finishFeed)
+        emit(lift(flat(lead.ring, z)), 'cut', finishFeed)
+        emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed)
       }
-      b.rapid(at(xy(), retract))
+      b.rapid(at(xy(), retract), 'retract')
     }
   }
-  if (b.position !== undefined && b.position[2] < retract) b.rapid(at(xy(), retract))
-  b.rapid(at(xy(), heights.clearanceHeight))
+  if (b.position !== undefined && b.position[2] < retract) b.rapid(at(xy(), retract), 'retract')
+  b.rapid(at(xy(), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }
 

@@ -1,6 +1,6 @@
 /** Generic toolpath property checks for tests. Doc: docs/modes/plan-v0.1.md#toolpath-generators-task-210 */
 import type { Vec3 } from '../../geometry/model'
-import type { Toolpath } from '../model'
+import { MOVE_ROLES, type Toolpath } from '../model'
 import { arcSweep, expandDrill } from '../stats'
 import { samples, type FlatMove } from './oracles'
 
@@ -103,6 +103,58 @@ export function violations(tp: Toolpath, rules: PathRules, step = 0.2): string[]
   }
   if (Math.abs(deepest - rules.targetZ) > 1e-9)
     out.push(`deepest cut at ${deepest}, not at the target depth ${rules.targetZ}`)
+  return [...out, ...roleViolations(tp)]
+}
+
+/**
+ * The role oracle (DF225 R1, docs/modes/plan-v0.1.md#move-roles): every move has a role that
+ * matches its geometry. A `plunge` falls with no XY motion, a `retract` rises with no XY motion,
+ * a `traverse` is horizontal, an `approach` falls, a `ramp` falls while moving in XY, and `drill`
+ * is only the expansion of a drill cycle. `cut`, `leadIn`, `leadOut` and `link` are fed (by type)
+ * and otherwise free. Ramp angles and feeds are `violations`' rules. Returns violations.
+ */
+export function roleViolations(tp: Toolpath): string[] {
+  const out: string[] = []
+  let pos: Vec3 | undefined
+  const check = (m: FlatMove, from: Vec3, inDrill: boolean) => {
+    const where = `${m.kind} ${m.role} to ${fmt(m.to)}`
+    if (!MOVE_ROLES.includes(m.role)) {
+      out.push(`no role: ${m.kind} to ${fmt(m.to)}`)
+      return
+    }
+    const dz = m.to[2] - from[2]
+    const xy =
+      m.kind === 'arc'
+        ? Math.hypot(from[0] - m.center[0], from[1] - m.center[1]) * Math.abs(arcSweep(from, m))
+        : Math.hypot(m.to[0] - from[0], m.to[1] - from[1])
+    const moves = xy > 1e-6
+    const ok = {
+      plunge: dz < -1e-9 && !moves,
+      retract: dz > 1e-9 && !moves,
+      traverse: Math.abs(dz) <= 1e-9,
+      approach: dz < -1e-9,
+      ramp: dz < -1e-9 && moves,
+      drill: inDrill,
+      cut: true,
+      leadIn: true,
+      leadOut: true,
+      link: true,
+    }[m.role]
+    if (!ok || (inDrill && m.role !== 'drill')) out.push(`role does not match the move: ${where}`)
+  }
+  for (const p of tp.passes)
+    for (const m of p.moves) {
+      if (pos !== undefined) {
+        if (m.kind === 'drill') {
+          let q = pos
+          for (const e of expandDrill(m)) {
+            check(e, q, true)
+            q = e.to
+          }
+        } else check(m, pos, false)
+      }
+      pos = m.kind === 'drill' ? [m.at[0], m.at[1], m.retract] : m.to
+    }
   return out
 }
 

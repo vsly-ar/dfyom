@@ -313,7 +313,7 @@ function lowered(links: SetupLinks, index: number, z: number): Toolpath[] {
   const link = links.links.find((l) => l.index === index)!
   const move = (m: Move): Move =>
     m.kind === 'rapid' && Math.abs(m.to[2] - link.level) < 1e-9
-      ? { kind: 'rapid', to: [m.to[0], m.to[1], z] as Vec3 }
+      ? { ...m, to: [m.to[0], m.to[1], z] as Vec3 }
       : m
   return links.toolpaths.map((tp, i) => {
     if (i !== index - 1) return tp

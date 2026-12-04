@@ -140,7 +140,7 @@ export function checkMoves(op: CheckOperation): Exclude<Move, { kind: 'drill' }>
   const moves: Exclude<Move, { kind: 'drill' }>[] = []
   for (const m of op.moves)
     if (m.kind === 'drill') {
-      moves.push({ kind: 'rapid', to: [m.at[0], m.at[1], m.retract] })
+      moves.push({ kind: 'rapid', to: [m.at[0], m.at[1], m.retract], role: 'drill' })
       moves.push(...expandDrill(m, PECK_CLEARANCE))
     } else moves.push(m)
   return moves

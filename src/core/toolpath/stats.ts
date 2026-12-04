@@ -2,7 +2,16 @@
  * Toolpath statistics (cut length, rapid length, estimated time) and drill-cycle expansion.
  * Doc: docs/modes/plan-v0.1.md#toolpath-data-model, expansion: docs/architecture/grbl.md#input-boundary
  */
-import type { DrillMove, LineMove, Move, Pass, RapidMove, ToolpathStats, Vec3 } from './model'
+import type {
+  ArcMove,
+  DrillMove,
+  LineMove,
+  Move,
+  Pass,
+  RapidMove,
+  ToolpathStats,
+  Vec3,
+} from './model'
 
 /** Rapid back down to this far above the last peck depth (mm; grbl.md: 0.5 mm / 0.02″). */
 export const PECK_CLEARANCE = 0.5
@@ -11,12 +20,14 @@ export const PECK_CLEARANCE = 0.5
  * A drill cycle as rapid and feed moves, from `[at, retract]` back to it (grbl.md): `simple`
  * feeds to the bottom; `peck` retracts fully after each peck and rapids back to `clearance`
  * above the last depth; `chipBreak` only backs off by `back`. Peck depths count from `top`.
+ * Every expanded move has the role `drill`.
  */
 export function expandDrill(m: DrillMove, clearance = PECK_CLEARANCE): (RapidMove | LineMove)[] {
   const [x, y] = m.at
   const at = (z: number): Vec3 => [x, y, z]
-  const feed = (z: number): LineMove => ({ kind: 'line', to: at(z), feed: m.feed })
-  const rapid = (z: number): RapidMove => ({ kind: 'rapid', to: at(z) })
+  // the expanded moves keep the cycle's role (DF225 R1)
+  const feed = (z: number): LineMove => ({ kind: 'line', to: at(z), feed: m.feed, role: 'drill' })
+  const rapid = (z: number): RapidMove => ({ kind: 'rapid', to: at(z), role: 'drill' })
   const peck = m.peck ?? 0
   if (m.cycle === 'simple' || peck <= 0) return [feed(m.bottom), rapid(m.retract)]
   const out: (RapidMove | LineMove)[] = []
@@ -43,7 +54,7 @@ export function moveEnd(m: Move): Vec3 {
 }
 
 /** Signed sweep (counter-clockwise > 0) of an arc move starting at `from`; at most π. */
-export function arcSweep(from: Vec3, m: Extract<Move, { kind: 'arc' }>): number {
+export function arcSweep(from: Vec3, m: Pick<ArcMove, 'to' | 'center' | 'cw'>): number {
   const a0 = Math.atan2(from[1] - m.center[1], from[0] - m.center[0])
   const a1 = Math.atan2(m.to[1] - m.center[1], m.to[0] - m.center[0])
   let s = a1 - a0

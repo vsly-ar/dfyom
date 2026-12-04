@@ -333,23 +333,23 @@ function slotToolpath(
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const mb = new MoveBuilder()
   mb.pass('rough')
-  mb.rapid(at(a, clearanceHeight))
-  mb.rapid(at(a, retractHeight))
-  mb.line(at(a, 0), t.cutting.plungeRate)
+  mb.rapid(at(a, clearanceHeight), 'traverse')
+  mb.rapid(at(a, retractHeight), 'approach')
+  mb.line(at(a, 0), t.cutting.plungeRate, 'approach')
   let previous = 0
   let end: Vec2 = a
   for (const z of levels(0, -depth, stepdown)) {
     const legs = Math.max(1, Math.ceil((previous - z) / (length * tan) - 1e-9))
     for (let i = 1; i <= legs; i++) {
       end = end === a ? b : a
-      mb.line(at(end, previous + ((z - previous) * i) / legs), rampFeed)
+      mb.line(at(end, previous + ((z - previous) * i) / legs), rampFeed, 'ramp')
     }
     end = end === a ? b : a
-    mb.line(at(end, z), feed)
+    mb.line(at(end, z), feed, 'cut')
     previous = z
   }
-  mb.rapid(at(end, retractHeight))
-  mb.rapid(at(end, clearanceHeight))
+  mb.rapid(at(end, retractHeight), 'retract')
+  mb.rapid(at(end, clearanceHeight), 'retract')
   const passes: Pass[] = mb.build()
   return {
     planOperationId: ID,

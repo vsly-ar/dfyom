@@ -6,7 +6,7 @@
  */
 import { contourElements, offsetContour, type ContourElement } from '../geometry/contour'
 import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '../geometry/model'
-import type { Move, Pass, PassKind } from './model'
+import type { FeedRole, Move, Pass, PassKind, RapidRole } from './model'
 
 /** A planar path piece; an arc runs from `start` by `sweep` (counter-clockwise > 0). */
 export type Seg =
@@ -201,28 +201,29 @@ export class MoveBuilder {
     this.current = to
   }
 
-  rapid(to: Vec3): void {
+  /** Every move states its role (DF225 R1, docs/modes/plan-v0.1.md#move-roles). */
+  rapid(to: Vec3, role: RapidRole): void {
     if (this.current !== undefined && same(this.current, to)) return
-    this.push({ kind: 'rapid', to }, to)
+    this.push({ kind: 'rapid', to, role }, to)
   }
 
-  line(to: Vec3, feed: number): void {
+  line(to: Vec3, feed: number, role: FeedRole): void {
     if (this.current !== undefined && same(this.current, to)) return
-    this.push({ kind: 'line', to, feed }, to)
+    this.push({ kind: 'line', to, feed, role }, to)
   }
 
   /** Move along `s` (assumed to start at the current XY) with Z from `z0` to `z1`. */
-  seg(s: Seg3, feed: number): void {
+  seg(s: Seg3, feed: number, role: FeedRole): void {
     const { seg, z0, z1 } = s
     if (seg.kind === 'line') {
-      this.line([seg.to[0], seg.to[1], z1], feed)
+      this.line([seg.to[0], seg.to[1], z1], feed, role)
       return
     }
     const n = Math.max(1, Math.ceil(Math.abs(seg.sweep) / Math.PI - 1e-9))
     for (let k = 1; k <= n; k++) {
       const [x, y] = segPoint(seg, k / n)
       const to: Vec3 = [x, y, z0 + ((z1 - z0) * k) / n]
-      this.push({ kind: 'arc', to, center: seg.center, cw: seg.sweep < 0, feed }, to)
+      this.push({ kind: 'arc', to, center: seg.center, cw: seg.sweep < 0, feed, role }, to)
     }
   }
 

@@ -13,8 +13,17 @@ const path = (...moves: Move[]): Toolpath => ({
   passes: [{ kind: 'rough', moves }],
   stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
 })
-const rapid = (x: number, y: number, z: number): Move => ({ kind: 'rapid', to: [x, y, z] })
-const line = (x: number, y: number, z: number): Move => ({ kind: 'line', to: [x, y, z], feed: 1 })
+const rapid = (x: number, y: number, z: number): Move => ({
+  kind: 'rapid',
+  to: [x, y, z],
+  role: 'traverse',
+})
+const line = (x: number, y: number, z: number): Move => ({
+  kind: 'line',
+  to: [x, y, z],
+  feed: 1,
+  role: 'cut',
+})
 
 describe('toolpathOverreach', () => {
   const size = [100, 50] as const
@@ -58,6 +67,7 @@ describe('toolpathOverreach', () => {
       center: [50, 3],
       cw: false,
       feed: 1,
+      role: 'cut',
     })
     const cw = path(rapid(55, 3, 1), line(55, 3, -1), {
       kind: 'arc',
@@ -65,6 +75,7 @@ describe('toolpathOverreach', () => {
       center: [50, 3],
       cw: true,
       feed: 1,
+      role: 'cut',
     })
     expect(toolpathOverreach(ccw, 2, size).yMin).toBe(0)
     expect(toolpathOverreach(cw, 2, size).yMin).toBeCloseTo(3, 12)

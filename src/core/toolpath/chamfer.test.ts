@@ -7,7 +7,8 @@ import { chamferCut, generateChamfer } from './chamfer'
 import type { ChamferInput, ChamferOperation, ToolpathTool } from './model'
 import { generateRequest, GeneratorRequestSchema } from './request'
 import { chamferInput, chamferMill } from './testing/fixtures'
-import { Heightmap, render, steps } from './testing/oracles'
+import { Heightmap, steps } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 
 const stock = { length: 30, width: 30, thickness: 10 }
@@ -72,21 +73,21 @@ function checkSurface(input: ChamferInput, tol: number): void {
 describe('generateChamfer', () => {
   it('golden: contour on one ring at the chamfer depth (DC < D)', async () => {
     const tp = generateChamfer(chamferInput(stock, chamfer(), chamferMill(6))).unwrap()
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/chamfer-contour.txt')
+    await expectToolpathGolden(tp, '__golden__/chamfer-contour.txt')
   })
 
   it('golden: plunge at the centre (DC ≥ D)', async () => {
     const tp = generateChamfer(
       chamferInput(stock, chamfer(), chamferMill(12), { entry: 'plunge' }),
     ).unwrap()
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/chamfer-plunge.txt')
+    await expectToolpathGolden(tp, '__golden__/chamfer-plunge.txt')
   })
 
   it('golden: inch sizes (1/4" hole, 1/32" wider, 1/4" 90° mill with a 0.01" tip)', async () => {
     const inch = 25.4
     const op = chamfer({ edgeDiameter: inch / 4, diameter: inch * (1 / 4 + 1 / 32), onZ: 0 })
     const tp = generateChamfer(chamferInput(stock, op, chamferMill(inch / 4, 90, 0.01 * inch)))
-    await expect(render(tp.unwrap())).toMatchFileSnapshot('__golden__/chamfer-contour-inch.txt')
+    await expectToolpathGolden(tp.unwrap(), '__golden__/chamfer-contour-inch.txt')
   })
 
   it('contour: the ring of radius (d − dt) / 2 at the chamfer depth cuts the cone exactly', () => {

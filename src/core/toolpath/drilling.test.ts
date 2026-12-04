@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { generateDrilling, HELIX_PLUNGE_FRACTION, tipLength } from './drilling'
 import type { DrillingOperation, DrillMove, Toolpath } from './model'
 import { drill, drillingInput, endMill } from './testing/fixtures'
-import { Heightmap, render, steps } from './testing/oracles'
+import { Heightmap, steps } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 import { arcSweep } from './stats'
 
@@ -29,7 +30,7 @@ describe('generateDrilling', () => {
         breakthrough: 0.5,
       }),
     ).unwrap()
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/drilling-through.txt')
+    await expectToolpathGolden(tp, '__golden__/drilling-through.txt')
   })
 
   it('golden: flat-bottom hole by helical boring', async () => {
@@ -42,7 +43,7 @@ describe('generateDrilling', () => {
         direction: 'climb',
       }),
     ).unwrap()
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/drilling-helix.txt')
+    await expectToolpathGolden(tp, '__golden__/drilling-helix.txt')
   })
 
   it('puts the drill tip at depth + tip length (+ breakthrough for through holes)', () => {
@@ -194,7 +195,7 @@ describe('generateDrilling', () => {
           contains: () => true,
         }),
       ).toEqual([])
-      await expect(render(tp)).toMatchFileSnapshot(`__golden__/drilling-${strategy.cycle}.txt`)
+      await expectToolpathGolden(tp, `__golden__/drilling-${strategy.cycle}.txt`)
     }
   })
 

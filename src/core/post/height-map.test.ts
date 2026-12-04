@@ -278,14 +278,14 @@ describe('export with a surface map', () => {
   function engravingOp() {
     const tool = endMill(3)
     const moves: Move[] = [
-      { kind: 'rapid', to: [10, 10, 10] },
-      { kind: 'rapid', to: [10, 10, 2] },
-      { kind: 'line', to: [10, 10, -0.3], feed: 300 },
-      { kind: 'line', to: [60, 10, -0.3], feed: 1000 },
-      { kind: 'arc', to: [60, 30, -0.3], center: [60, 20], cw: false, feed: 1000 },
-      { kind: 'line', to: [10, 30, -0.3], feed: 1000 },
-      { kind: 'line', to: [10, 10, -0.3], feed: 1000 },
-      { kind: 'rapid', to: [10, 10, 10] },
+      { kind: 'rapid', to: [10, 10, 10], role: 'traverse' },
+      { kind: 'rapid', to: [10, 10, 2], role: 'approach' },
+      { kind: 'line', to: [10, 10, -0.3], feed: 300, role: 'plunge' },
+      { kind: 'line', to: [60, 10, -0.3], feed: 1000, role: 'cut' },
+      { kind: 'arc', to: [60, 30, -0.3], center: [60, 20], cw: false, feed: 1000, role: 'cut' },
+      { kind: 'line', to: [10, 30, -0.3], feed: 1000, role: 'cut' },
+      { kind: 'line', to: [10, 10, -0.3], feed: 1000, role: 'cut' },
+      { kind: 'rapid', to: [10, 10, 10], role: 'retract' },
     ]
     const tp: Toolpath = {
       planOperationId: 'engraving1',

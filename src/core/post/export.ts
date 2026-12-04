@@ -351,7 +351,7 @@ function arcLength(from: Vec3, b: Extract<Block, { kind: 'arc' }>): number {
   const center: [number, number] = [from[0] + b.i, from[1] + b.j]
   const r = Math.hypot(b.i, b.j)
   const full = b.to[0] === from[0] && b.to[1] === from[1]
-  const s = full ? 2 * Math.PI : Math.abs(arcSweep(from, { ...b, kind: 'arc', center }))
+  const s = full ? 2 * Math.PI : Math.abs(arcSweep(from, { ...b, center }))
   return Math.hypot(r * s, b.to[2] - from[2])
 }
 
@@ -430,11 +430,7 @@ function arcBounds(from: Vec3, b: Extract<Block, { kind: 'arc' }>): Vec3[] {
   const r = Math.hypot(b.i, b.j)
   const full = b.to[0] === from[0] && b.to[1] === from[1]
   const a0 = Math.atan2(from[1] - cy, from[0] - cx)
-  const s = full
-    ? b.cw
-      ? -2 * Math.PI
-      : 2 * Math.PI
-    : arcSweep(from, { ...b, kind: 'arc', center: [cx, cy] })
+  const s = full ? (b.cw ? -2 * Math.PI : 2 * Math.PI) : arcSweep(from, { ...b, center: [cx, cy] })
   const pts: Vec3[] = [from, b.to]
   const zMin = Math.min(from[2], b.to[2])
   for (let k = -8; k <= 8; k++) {

@@ -177,8 +177,8 @@ export function generateDrilling(
 
   if (st.cycle !== 'helix') {
     b.pass('drill')
-    b.rapid(at(c, heights.clearanceHeight))
-    b.rapid(at(c, retract))
+    b.rapid(at(c, heights.clearanceHeight), 'traverse')
+    b.rapid(at(c, retract), 'approach')
     b.drill({
       kind: 'drill',
       at: c,
@@ -190,7 +190,7 @@ export function generateDrilling(
       retract,
       feed: cutting.plungeRate,
     })
-    b.rapid(at(c, heights.clearanceHeight))
+    b.rapid(at(c, heights.clearanceHeight), 'retract')
     return Ok(toolpath(input, b.build()))
   }
 
@@ -212,11 +212,12 @@ export function generateDrilling(
   // DF166: the circle's feed at the tool centre keeps the planned chip at the hole wall (F13)
   const arcFeed = insideArcFeed(cutting.feedRate, cutting.plungeRate, op.diameter, tool.diameter)
   b.pass('rough')
-  b.rapid(at(start, heights.clearanceHeight))
-  b.rapid(at(start, retract))
-  b.line(at(start, top), cutting.plungeRate)
+  b.rapid(at(start, heights.clearanceHeight), 'traverse')
+  b.rapid(at(start, retract), 'approach')
+  b.line(at(start, top), cutting.plungeRate, 'approach')
   if (radius < HELIX_MIN_RADIUS) {
-    for (const z of levels(top, full, st.helixPitch)) b.line(at(start, z), cutting.plungeRate)
+    for (const z of levels(top, full, st.helixPitch))
+      b.line(at(start, z), cutting.plungeRate, 'plunge')
   } else {
     const plunging = radius < (HELIX_PLUNGE_FRACTION * tool.diameter) / 2
     const pitch = helixDescent(op.diameter, tool.diameter, st.helixPitch, st.rampAngle)
@@ -227,10 +228,10 @@ export function generateDrilling(
       plunging ? cutting.feedRate : arcFeed,
       (cutting.plungeRate * Math.hypot(turn, drop)) / drop,
     )
-    for (const s of slope(Array<Seg>(turns).fill(circle), top, full)) b.seg(s, feed)
+    for (const s of slope(Array<Seg>(turns).fill(circle), top, full)) b.seg(s, feed, 'ramp')
   }
-  for (const s of flat([circle], full)) b.seg(s, arcFeed)
-  b.line(at(c, full), cutting.feedRate)
-  b.rapid(at(c, heights.clearanceHeight))
+  for (const s of flat([circle], full)) b.seg(s, arcFeed, 'cut')
+  b.line(at(c, full), cutting.feedRate, 'leadOut')
+  b.rapid(at(c, heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }

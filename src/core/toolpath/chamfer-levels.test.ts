@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { chamferLevels, generateChamfer } from './chamfer'
 import type { ChamferInput, ChamferOperation, Toolpath, ToolpathTool } from './model'
 import { chamferInput, chamferMill } from './testing/fixtures'
-import { Heightmap, render, samples, steps, surfaceOf } from './testing/oracles'
+import { Heightmap, samples, steps, surfaceOf } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 
 const stock = { length: 30, width: 30, thickness: 10 }
@@ -180,8 +181,6 @@ describe('chamfer in levels (DF142)', () => {
   })
 
   it('golden: the M6 countersink in levels', async () => {
-    await expect(render(generateChamfer(input).unwrap())).toMatchFileSnapshot(
-      '__golden__/chamfer-levels-m6.txt',
-    )
+    await expectToolpathGolden(generateChamfer(input).unwrap(), '__golden__/chamfer-levels-m6.txt')
   })
 })

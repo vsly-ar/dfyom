@@ -11,7 +11,8 @@ import { terraceVolume } from '../geometry/testing/analytic'
 import { generateChamfer, terraceRings } from './chamfer'
 import type { ChamferInput, ChamferOperation } from './model'
 import { chamferInput, endMill } from './testing/fixtures'
-import { Heightmap, render, steps } from './testing/oracles'
+import { Heightmap, steps } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 
 const stock = { length: 30, width: 30, thickness: 10 }
@@ -111,7 +112,7 @@ function checkTerraces(input: ChamferInput, tol = 0.01): void {
 describe('generateChamfer, stepped (F7)', () => {
   it('golden: an M3 countersink in 2 terraces with a 2.5 mm end mill', async () => {
     const tp = generateChamfer(stepped(sink(), 2.5)).unwrap()
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/chamfer-stepped.txt')
+    await expectToolpathGolden(tp, '__golden__/chamfer-stepped.txt')
   })
 
   // one sweep per case (each its own test: three heightmap sweeps in one test took 5–6 s under load)

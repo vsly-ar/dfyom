@@ -1,0 +1,48 @@
+roles op-pocket1
+pass rough
+  rapid traverse
+  rapid approach
+  line approach
+  arc ramp
+  arc ramp
+  arc ramp
+  arc ramp
+  arc cut
+  arc cut
+  line link
+  arc cut
+  arc cut
+  line link
+  arc cut
+  arc cut
+  line link
+  arc cut
+  arc cut
+  rapid retract
+pass rough
+  rapid traverse
+  line approach
+  arc ramp
+  arc ramp
+  arc ramp
+  arc ramp
+  arc cut
+  arc cut
+  line link
+  arc cut
+  arc cut
+  line link
+  arc cut
+  arc cut
+  line link
+  arc cut
+  arc cut
+  rapid retract
+pass finish
+  line plunge
+  line leadIn
+  arc cut
+  arc cut
+  line leadOut
+  rapid retract
+  rapid retract

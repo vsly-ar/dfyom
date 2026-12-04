@@ -32,11 +32,11 @@ export function generateMark(input: MarkInput, steps: Steps = noSteps): AppResul
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const b = new MoveBuilder()
   b.pass('finish')
-  b.rapid(at(op.from, heights.clearanceHeight))
-  b.rapid(at(op.from, heights.retractHeight))
-  b.line(at(op.from, -op.depth), cutting.plungeRate)
+  b.rapid(at(op.from, heights.clearanceHeight), 'traverse')
+  b.rapid(at(op.from, heights.retractHeight), 'approach')
+  b.line(at(op.from, -op.depth), cutting.plungeRate, 'plunge')
   const line = Math.hypot(op.to[0] - op.from[0], op.to[1] - op.from[1]) > 1e-9
-  if (line) b.line(at(op.to, -op.depth), cutting.feedRate)
-  b.rapid(at(line ? op.to : op.from, heights.clearanceHeight))
+  if (line) b.line(at(op.to, -op.depth), cutting.feedRate, 'cut')
+  b.rapid(at(line ? op.to : op.from, heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }

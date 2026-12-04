@@ -9,7 +9,7 @@
  * Works on the tool centre; pure, plain numbers (mm). Headless.
  */
 import { z } from 'zod'
-import type { ArcMove, AxisRates, Move, Pass, Toolpath, Vec2, Vec3 } from './model'
+import type { ArcMove, AxisRates, Move, Pass, RapidMove, Toolpath, Vec2, Vec3 } from './model'
 import { toolpathStats } from './stats'
 
 /** The clip of one tile, in its WCS (mm). `from`/`to` absent: the stock's end tile. */
@@ -271,19 +271,19 @@ class Out {
     this.moves.push(m)
     this.pos = endOf(m)
   }
-  /** Up to clearance, over, and down by rapid to `to` (in air). */
+  /** Up to clearance, over, and down by rapid to `to` (in air): retract, traverse, approach. */
   link(to: Vec3): void {
     const c = this.clearance
     if (this.pos !== undefined && same(this.pos, to)) return
     if (this.pos !== undefined && this.pos[2] < c - EPS)
-      this.push({ kind: 'rapid', to: [this.pos[0], this.pos[1], c] })
+      this.push({ kind: 'rapid', to: [this.pos[0], this.pos[1], c], role: 'retract' })
     if (
       this.pos === undefined ||
       Math.abs(this.pos[0] - to[0]) > EPS ||
       Math.abs(this.pos[1] - to[1]) > EPS
     )
-      this.push({ kind: 'rapid', to: [to[0], to[1], Math.max(c, to[2])] })
-    if (to[2] < c - EPS) this.push({ kind: 'rapid', to })
+      this.push({ kind: 'rapid', to: [to[0], to[1], Math.max(c, to[2])], role: 'traverse' })
+    if (to[2] < c - EPS) this.push({ kind: 'rapid', to, role: 'approach' })
   }
   endPass(kind: Pass['kind'], operationId: string | undefined): void {
     if (this.moves.some((m) => m.kind !== 'rapid'))
@@ -303,7 +303,11 @@ class Out {
   finish(): void {
     if (this.pos === undefined || this.pos[2] >= this.clearance - EPS) return
     const last = this.passes.pop()
-    const up: Move = { kind: 'rapid', to: [this.pos[0], this.pos[1], this.clearance] }
+    const up: RapidMove = {
+      kind: 'rapid',
+      to: [this.pos[0], this.pos[1], this.clearance],
+      role: 'retract',
+    }
     if (last === undefined) return
     this.passes.push({ ...last, moves: [...last.moves, up] })
     this.pos = up.to
@@ -350,16 +354,20 @@ function reenter(out: Out, piece: Piece, step: number): void {
     Math.max(1, Math.ceil((top - s[2]) / Math.max(length * tan, EPS) - 1e-9)),
   )
   const at = (k: number) => top - ((top - s[2]) * k) / legs
+  // a head without length (a vertical piece) is entered straight down
+  const role = length > EPS ? 'ramp' : 'plunge'
   for (let k = 1; k <= legs; k++) {
     const forward = k % 2 === 1
     const to: Vec3 = forward ? [head.at[0], head.at[1], at(k)] : [s[0], s[1], at(k)]
-    if (m.kind === 'arc') out.push({ ...m, to, cw: forward ? m.cw : !m.cw })
-    else out.push({ kind: 'line', to, feed })
+    if (m.kind === 'arc') out.push({ ...m, to, cw: forward ? m.cw : !m.cw, role })
+    else out.push({ kind: 'line', to, feed, role })
   }
-  // an odd count ends at the head's end: back at depth along the same path to the start
+  // an odd count ends at the head's end: back at depth along the same path to the start (the
+  // wedge under the last leg: `cut`, as a pocket's or a facing's ramp)
   if (legs % 2 === 1) {
-    if (m.kind === 'arc') out.push({ kind: 'arc', to: s, center: m.center, cw: !m.cw, feed })
-    else out.push({ kind: 'line', to: s, feed })
+    if (m.kind === 'arc')
+      out.push({ kind: 'arc', to: s, center: m.center, cw: !m.cw, feed, role: 'cut' })
+    else out.push({ kind: 'line', to: s, feed, role: 'cut' })
   }
 }
 

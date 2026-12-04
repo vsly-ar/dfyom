@@ -36,8 +36,8 @@ const toolpath = (moves: Move[], id = 'op'): Toolpath => ({
   stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
 })
 
-const rapid = (to: Vec3): Move => ({ kind: 'rapid', to })
-const line = (to: Vec3): Move => ({ kind: 'line', to, feed: 1000 })
+const rapid = (to: Vec3): Move => ({ kind: 'rapid', to, role: 'traverse' })
+const line = (to: Vec3): Move => ({ kind: 'line', to, feed: 1000, role: 'cut' })
 
 function simulate(tool: ToolpathTool, moves: Move[], cell = 0.25, stock = STOCK): CutMap {
   return simulateHeightmap({
@@ -254,8 +254,8 @@ describe('simulateHeightmap', () => {
     const arcs: Move[] = [
       rapid([28, 15, 1]),
       line([28, 15, -1]),
-      { kind: 'arc', to: [12, 15, -1], center: c, cw: false, feed: 1000 }, // upper half, ccw
-      { kind: 'arc', to: [12, 15, -1], center: c, cw: true, feed: 1000 }, // full turn, cw
+      { kind: 'arc', to: [12, 15, -1], center: c, cw: false, feed: 1000, role: 'cut' }, // upper half, ccw
+      { kind: 'arc', to: [12, 15, -1], center: c, cw: true, feed: 1000, role: 'cut' }, // full turn, cw
     ]
     const tool = endMill(3)
     const m = simulate(tool, arcs)
@@ -269,7 +269,7 @@ describe('simulateHeightmap', () => {
     const q = simulate(tool, [
       rapid([28, 15, 1]),
       line([28, 15, -1]),
-      { kind: 'arc', to: [20, 23, -1], center: c, cw: false, feed: 1000 },
+      { kind: 'arc', to: [20, 23, -1], center: c, cw: false, feed: 1000, role: 'cut' },
     ])
     for (let k = 0; k < q.h.length; k++) {
       const [x, y] = centre(q, k)
@@ -285,9 +285,9 @@ describe('simulateHeightmap', () => {
     const helix: Move[] = [
       rapid([24, 15, 1]),
       line([24, 15, 0]),
-      { kind: 'arc', to: [16, 15, -0.7], center: c, cw: false, feed: 1000 },
-      { kind: 'arc', to: [24, 15, -1.3], center: c, cw: false, feed: 1000 },
-      { kind: 'arc', to: [16, 15, -2], center: c, cw: false, feed: 1000 },
+      { kind: 'arc', to: [16, 15, -0.7], center: c, cw: false, feed: 1000, role: 'cut' },
+      { kind: 'arc', to: [24, 15, -1.3], center: c, cw: false, feed: 1000, role: 'cut' },
+      { kind: 'arc', to: [16, 15, -2], center: c, cw: false, feed: 1000, role: 'cut' },
     ]
     for (const t of [endMill(3), ball(3)]) {
       const h = simulate(t, helix)

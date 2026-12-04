@@ -23,6 +23,7 @@ import {
   RATES,
 } from './testing/fixtures'
 import { Heightmap, samples, steps } from './testing/oracles'
+import { roleViolations } from './testing/rules'
 
 const STOCK = { length: 100, width: 60, thickness: 12 }
 const D6 = endMill(6)
@@ -93,9 +94,9 @@ describe('StockHeights', () => {
   it('lowers only the cells the tool covers wholly (conservative rasterisation)', () => {
     const f = new StockHeights([20, 20], { minX: 0, minY: 0, maxX: 20, maxY: 20 })
     const moves: Move[] = [
-      { kind: 'rapid', to: [5, 10, 2] },
-      { kind: 'line', to: [5, 10, -2], feed: 100 },
-      { kind: 'line', to: [15, 10, -2], feed: 100 },
+      { kind: 'rapid', to: [5, 10, 2], role: 'traverse' },
+      { kind: 'line', to: [5, 10, -2], feed: 100, role: 'plunge' },
+      { kind: 'line', to: [15, 10, -2], feed: 100, role: 'cut' },
     ]
     f.cut(D6, undefined, moves, -12)
     expect(f.height(f.cellAt(10.2, 10.2))).toBe(-2)
@@ -109,13 +110,13 @@ describe('StockHeights', () => {
   it('is an upper bound of the simulated cut for every tool shape', () => {
     // a ramp, a helix, a half circle, a level line and a drill cycle
     const moves: Move[] = [
-      { kind: 'rapid', to: [20, 20, 2] },
-      { kind: 'line', to: [40, 25, -1.3], feed: 300 },
-      { kind: 'arc', to: [40, 25, -2.1], center: [44, 25], cw: false, feed: 300 },
-      { kind: 'arc', to: [48, 25, -2.1], center: [44, 25], cw: true, feed: 300 },
-      { kind: 'line', to: [70, 40, -2.1], feed: 300 },
-      { kind: 'rapid', to: [70, 40, 2] },
-      { kind: 'rapid', to: [80, 15, 2] },
+      { kind: 'rapid', to: [20, 20, 2], role: 'retract' },
+      { kind: 'line', to: [40, 25, -1.3], feed: 300, role: 'cut' },
+      { kind: 'arc', to: [40, 25, -2.1], center: [44, 25], cw: false, feed: 300, role: 'cut' },
+      { kind: 'arc', to: [48, 25, -2.1], center: [44, 25], cw: true, feed: 300, role: 'cut' },
+      { kind: 'line', to: [70, 40, -2.1], feed: 300, role: 'cut' },
+      { kind: 'rapid', to: [70, 40, 2], role: 'retract' },
+      { kind: 'rapid', to: [80, 15, 2], role: 'traverse' },
       {
         kind: 'drill',
         at: [80, 15],
@@ -162,9 +163,9 @@ describe('StockHeights', () => {
       D6,
       undefined,
       [
-        { kind: 'rapid', to: [5, 10, 2] },
-        { kind: 'line', to: [5, 10, -12.5], feed: 100 },
-        { kind: 'line', to: [15, 10, -12.5], feed: 100 },
+        { kind: 'rapid', to: [5, 10, 2], role: 'traverse' },
+        { kind: 'line', to: [5, 10, -12.5], feed: 100, role: 'plunge' },
+        { kind: 'line', to: [15, 10, -12.5], feed: 100, role: 'cut' },
       ],
       -12,
     )
@@ -201,7 +202,14 @@ describe('planLinks', () => {
     expect(cuts(r.toolpaths)).toEqual(cuts(ops.map((o) => o.toolpath)))
     // pocket b starts on its retract plane: the link arrives there (no descent)
     expect(allMoves(r.toolpaths[2]!)[0]!.kind).not.toBe('rapid')
-    expect(allMoves(r.toolpaths[1]!).at(-1)).toEqual({ kind: 'rapid', to: [75, 27.6, 2] })
+    expect(allMoves(r.toolpaths[1]!).at(-1)).toEqual({
+      kind: 'rapid',
+      to: [75, 27.6, 2],
+      role: 'traverse',
+    })
+    // the link's rapids have roles that match them (DF225 R1)
+    for (const t of r.toolpaths) expect(roleViolations(t)).toEqual([])
+    expect(allMoves(r.toolpaths[1]!).at(-2)).toMatchObject({ kind: 'rapid', role: 'retract' })
   })
 
   it('keeps links over uncut stock at the clearance height without a clamp height', () => {
@@ -426,7 +434,7 @@ describe('planLinks', () => {
                 ...p,
                 moves: p.moves.map((m): Move =>
                   m.kind === 'rapid' && Math.abs(m.to[2] - 7) < 1e-9
-                    ? { kind: 'rapid', to: [m.to[0], m.to[1], 3.5] }
+                    ? { kind: 'rapid', to: [m.to[0], m.to[1], 3.5], role: 'traverse' }
                     : m,
                 ),
               })),

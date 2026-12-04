@@ -18,7 +18,7 @@ import {
   type SingleRequest,
 } from './request'
 import { toolpathStats } from './stats'
-import { render } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import {
   fromWcs,
   setupFrame,
@@ -173,10 +173,10 @@ describe('setup WCS', () => {
         {
           kind: 'rough',
           moves: [
-            { kind: 'rapid', to: [0, 0, 5] },
-            { kind: 'line', to: [10, 0, 0], feed: 500 },
-            { kind: 'arc', to: [20, 0, 0], center: [15, 0], cw: true, feed: 500 },
-            { kind: 'rapid', to: [20, 30, 5] },
+            { kind: 'rapid', to: [0, 0, 5], role: 'traverse' },
+            { kind: 'line', to: [10, 0, 0], feed: 500, role: 'cut' },
+            { kind: 'arc', to: [20, 0, 0], center: [15, 0], cw: true, feed: 500, role: 'cut' },
+            { kind: 'rapid', to: [20, 30, 5], role: 'retract' },
           ],
         },
       ],
@@ -185,13 +185,14 @@ describe('setup WCS', () => {
     const rates: Vec3 = [6000, 3000, 1000]
     const turned = turnToolpath(tp, { rotation: 90, size: [100, 60] }, rates)
     const moves = turned.passes[0]!.moves
-    expect(moves[1]).toEqual({ kind: 'line', to: [60, 10, 0], feed: 500 })
+    expect(moves[1]).toEqual({ kind: 'line', to: [60, 10, 0], feed: 500, role: 'cut' })
     expect(moves[2]).toEqual({
       kind: 'arc',
       to: [60, 20, 0],
       center: [60, 15],
       cw: true,
       feed: 500,
+      role: 'cut',
     })
     expect(turned.stats).toEqual(toolpathStats(turned.passes, rates))
     expect(turned.stats.cutLength).toBeCloseTo(toolpathStats(tp.passes, rates).cutLength, 9)
@@ -337,14 +338,16 @@ describe('toolpaths per setup', () => {
       ['Bottom', 'setup-bottom'],
       ['Right', 'setup-right'],
     ] as const)
-      await expect(
-        inputsOf(s, planId, name).map(toolpathOf).map(render).join('\n'),
-      ).toMatchFileSnapshot(`__golden__/${file}.txt`)
+      await expectToolpathGolden(
+        inputsOf(s, planId, name).map(toolpathOf),
+        `__golden__/${file}.txt`,
+      )
     const setupId = setupOf(s.plan(planId), 'Bottom').id
     await s.run('plan.setup.update', { planId, setupId, rotation: 90 })
-    await expect(
-      inputsOf(s, planId, 'Bottom').map(toolpathOf).map(render).join('\n'),
-    ).toMatchFileSnapshot('__golden__/setup-bottom-rot90.txt')
+    await expectToolpathGolden(
+      inputsOf(s, planId, 'Bottom').map(toolpathOf),
+      '__golden__/setup-bottom-rot90.txt',
+    )
   })
 
   it('golden: gCode of a bottom-only and a side-only plan (one setup each)', async () => {

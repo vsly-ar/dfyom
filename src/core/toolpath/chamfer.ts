@@ -110,10 +110,10 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
   b.pass('finish')
 
   if (st.entry === 'plunge') {
-    b.rapid(at(c, heights.clearanceHeight))
-    b.rapid(at(c, retract))
-    b.line(at(c, tipZ), cutting.plungeRate)
-    b.rapid(at(c, heights.clearanceHeight))
+    b.rapid(at(c, heights.clearanceHeight), 'traverse')
+    b.rapid(at(c, retract), 'approach')
+    b.line(at(c, tipZ), cutting.plungeRate, 'plunge')
+    b.rapid(at(c, heights.clearanceHeight), 'retract')
     return Ok(toolpath(input, b.build()))
   }
 
@@ -129,11 +129,11 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
   const start: Vec2 = [c[0], c[1] - r]
   const ring: Seg = { kind: 'arc', center: c, radius: r, start: -Math.PI / 2, sweep }
   const z0 = Math.max(tipZ, asCutLevel(op, input.material?.top, tool.angle))
-  b.rapid(at(start, heights.clearanceHeight))
-  b.rapid(at(start, retract))
-  b.line(at(start, z0), cutting.plungeRate)
+  b.rapid(at(start, heights.clearanceHeight), 'traverse')
+  b.rapid(at(start, retract), 'approach')
+  b.line(at(start, z0), cutting.plungeRate, 'approach')
   if (z0 > tipZ + 1e-9) rampRing(b, ring, z0, tipZ, input)
-  for (const s of flat([ring], tipZ)) b.seg(s, cutting.feedRate)
+  for (const s of flat([ring], tipZ)) b.seg(s, cutting.feedRate, 'cut')
   const exit: Seg = {
     kind: 'arc',
     center: [c[0], c[1] - r / 2],
@@ -141,9 +141,9 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
     start: -Math.PI / 2,
     sweep: sweep / 2,
   }
-  if (r < HELIX_MIN_RADIUS) b.line(at(c, tipZ), cutting.feedRate)
-  else for (const s of flat([exit], tipZ)) b.seg(s, cutting.feedRate)
-  b.rapid(at(c, heights.clearanceHeight))
+  if (r < HELIX_MIN_RADIUS) b.line(at(c, tipZ), cutting.feedRate, 'leadOut')
+  else for (const s of flat([exit], tipZ)) b.seg(s, cutting.feedRate, 'leadOut')
+  b.rapid(at(c, heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }
 
@@ -186,10 +186,10 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
   const b = new MoveBuilder()
   let kind: 'rough' | 'finish' = levels[0]?.[0]?.bevel === true ? 'finish' : 'rough'
   b.pass(kind)
-  b.rapid(at(r0, heights.clearanceHeight))
-  b.rapid(at(r0, op.onZ + heights.retractHeight))
+  b.rapid(at(r0, heights.clearanceHeight), 'traverse')
+  b.rapid(at(r0, op.onZ + heights.retractHeight), 'approach')
   let z = asCutLevel(op, input.material?.top, tool.angle)
-  b.line(at(r0, z), cutting.plungeRate)
+  b.line(at(r0, z), cutting.plungeRate, 'approach')
   const kindOf = (g: EdgeChamferRing) => (g.bevel ? 'finish' : 'rough')
   for (const rings of levels) {
     const tipZ = op.onZ - rings[0]!.depth
@@ -201,11 +201,12 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
     for (const g of rings) {
       const rg = op.edgeDiameter / 2 - g.offset
       if (kindOf(g) !== kind) b.pass((kind = kindOf(g)))
-      if (Math.abs(rg - r) > 1e-9) b.line(at(rg, z), cutting.feedRate)
+      if (Math.abs(rg - r) > 1e-9) b.line(at(rg, z), cutting.feedRate, 'link')
       r = rg
-      if (r >= HELIX_MIN_RADIUS) for (const s of flat([ring(r)], z)) b.seg(s, cutting.feedRate)
+      if (r >= HELIX_MIN_RADIUS)
+        for (const s of flat([ring(r)], z)) b.seg(s, cutting.feedRate, 'cut')
     }
-    if (Math.abs(r - r0) > 1e-9) b.line(at(r0, z), cutting.feedRate)
+    if (Math.abs(r - r0) > 1e-9) b.line(at(r0, z), cutting.feedRate, 'link')
   }
   // the last level is the edge ring: leave on a tangent half circle into the centre, as one ring
   const exit: Seg = {
@@ -215,9 +216,9 @@ function levelMoves(input: ChamferInput, all: EdgeChamferRing[][]): MoveBuilder 
     start: -Math.PI / 2,
     sweep: sweep / 2,
   }
-  if (r0 < HELIX_MIN_RADIUS) b.line([c[0], c[1], z], cutting.feedRate)
-  else for (const s of flat([exit], z)) b.seg(s, cutting.feedRate)
-  b.rapid([c[0], c[1], heights.clearanceHeight])
+  if (r0 < HELIX_MIN_RADIUS) b.line([c[0], c[1], z], cutting.feedRate, 'leadOut')
+  else for (const s of flat([exit], z)) b.seg(s, cutting.feedRate, 'leadOut')
+  b.rapid([c[0], c[1], heights.clearanceHeight], 'retract')
   return b
 }
 
@@ -257,7 +258,7 @@ function rampRing(
   // every ring starts at −90°
   const start: Vec2 = [ring.center[0], ring.center[1] - r]
   if (r < HELIX_MIN_RADIUS) {
-    b.line([start[0], start[1], z1], cutting.plungeRate)
+    b.line([start[0], start[1], z1], cutting.plungeRate, 'plunge')
     return
   }
   const drop = z0 - z1
@@ -271,7 +272,7 @@ function rampRing(
     cutting.feedRate,
     (cutting.plungeRate * Math.hypot(turn, perTurn)) / perTurn,
   )
-  for (const s of slope(Array<Seg>(turns).fill(ring), z0, z1)) b.seg(s, feed)
+  for (const s of slope(Array<Seg>(turns).fill(ring), z0, z1)) b.seg(s, feed, 'ramp')
 }
 
 /**
@@ -349,22 +350,23 @@ function generateSteppedChamfer(input: ChamferInput, steps: Steps): AppResult<To
   const b = new MoveBuilder()
   b.pass('rough')
   const first = rings[0]![0]!
-  b.rapid(at(first, heights.clearanceHeight))
-  b.rapid(at(first, op.onZ + heights.retractHeight))
-  b.line(at(first, op.onZ), cutting.plungeRate)
+  b.rapid(at(first, heights.clearanceHeight), 'traverse')
+  b.rapid(at(first, op.onZ + heights.retractHeight), 'approach')
+  b.line(at(first, op.onZ), cutting.plungeRate, 'approach')
   let z = op.onZ
   rings.forEach((rs, k) => {
     const floor = op.onZ - (k + 1) * height
     // back in at the level above (cleared: the terrace above is wider), then down the ring
-    if (k > 0) b.line(at(rs[0]!, z), cutting.feedRate)
+    if (k > 0) b.line(at(rs[0]!, z), cutting.feedRate, 'link')
     rampRing(b, ring(rs[0]!), z, floor, input)
     rs.forEach((r, j) => {
-      if (j > 0) b.line(at(r, floor), cutting.feedRate)
-      if (r >= HELIX_MIN_RADIUS) for (const s of flat([ring(r)], floor)) b.seg(s, cutting.feedRate)
+      if (j > 0) b.line(at(r, floor), cutting.feedRate, 'link')
+      if (r >= HELIX_MIN_RADIUS)
+        for (const s of flat([ring(r)], floor)) b.seg(s, cutting.feedRate, 'cut')
     })
     z = floor
   })
-  b.line([c[0], c[1], z], cutting.feedRate)
-  b.rapid([c[0], c[1], heights.clearanceHeight])
+  b.line([c[0], c[1], z], cutting.feedRate, 'leadOut')
+  b.rapid([c[0], c[1], heights.clearanceHeight], 'retract')
   return Ok(toolpath(input, b.build()))
 }

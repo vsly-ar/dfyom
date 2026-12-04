@@ -39,13 +39,13 @@ const clip = (from: number | undefined, to: number | undefined, over = {}): Tile
 
 // a two-level slot along X from 0 to 100 (a "pocket" row)
 const slot: Move[] = [
-  { kind: 'rapid', to: [0, 0, 10] },
-  { kind: 'rapid', to: [0, 0, 1] },
-  { kind: 'line', to: [0, 0, -2], feed: 100 },
-  { kind: 'line', to: [100, 0, -2], feed: 1000 },
-  { kind: 'line', to: [100, 0, -4], feed: 100 },
-  { kind: 'line', to: [0, 0, -4], feed: 1000 },
-  { kind: 'rapid', to: [0, 0, 10] },
+  { kind: 'rapid', to: [0, 0, 10], role: 'traverse' },
+  { kind: 'rapid', to: [0, 0, 1], role: 'approach' },
+  { kind: 'line', to: [0, 0, -2], feed: 100, role: 'plunge' },
+  { kind: 'line', to: [100, 0, -2], feed: 1000, role: 'cut' },
+  { kind: 'line', to: [100, 0, -4], feed: 100, role: 'plunge' },
+  { kind: 'line', to: [0, 0, -4], feed: 1000, role: 'cut' },
+  { kind: 'rapid', to: [0, 0, 10], role: 'retract' },
 ]
 
 describe('tile clip', () => {
@@ -123,11 +123,11 @@ describe('tile clip', () => {
 
   it('splits arcs at the range edges, keeping their centre', () => {
     const half: Move[] = [
-      { kind: 'rapid', to: [-10, 0, 10] },
-      { kind: 'rapid', to: [-10, 0, 1] },
-      { kind: 'line', to: [-10, 0, -1], feed: 100 },
-      { kind: 'arc', to: [10, 0, -1], center: [0, 0], cw: true, feed: 500 },
-      { kind: 'rapid', to: [10, 0, 10] },
+      { kind: 'rapid', to: [-10, 0, 10], role: 'traverse' },
+      { kind: 'rapid', to: [-10, 0, 1], role: 'approach' },
+      { kind: 'line', to: [-10, 0, -1], feed: 100, role: 'plunge' },
+      { kind: 'arc', to: [10, 0, -1], center: [0, 0], cw: true, feed: 500, role: 'cut' },
+      { kind: 'rapid', to: [10, 0, 10], role: 'retract' },
     ]
     const a = clipToolpath(tp(half), clip(undefined, 0, { seam: 0 }), 'clear')
     const arcs = a.passes.flatMap((p) => p.moves).filter((m) => m.kind === 'arc')
@@ -143,11 +143,11 @@ describe('tile clip', () => {
 
   it('gives each hole whole to the tile holding its centre', () => {
     const holes: Move[] = [
-      { kind: 'rapid', to: [20, 5, 10] },
+      { kind: 'rapid', to: [20, 5, 10], role: 'traverse' },
       { kind: 'drill', at: [20, 5], top: 0, bottom: -5, cycle: 'simple', retract: 2, feed: 100 },
-      { kind: 'rapid', to: [50, 5, 10] },
+      { kind: 'rapid', to: [50, 5, 10], role: 'traverse' },
       { kind: 'drill', at: [50, 5], top: 0, bottom: -5, cycle: 'simple', retract: 2, feed: 100 },
-      { kind: 'rapid', to: [80, 5, 10] },
+      { kind: 'rapid', to: [80, 5, 10], role: 'traverse' },
     ]
     const a = clipToolpath(tp(holes, 'drill'), clip(undefined, 50), 'point')
     const b = clipToolpath(tp(holes, 'drill'), clip(50, undefined), 'point')
