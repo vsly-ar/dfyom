@@ -534,6 +534,28 @@ describe('plan.get', () => {
     expect(setup['effectiveClearance']).toEqual({ value: 14, reason: 'Toe clamp 1 + 2' })
   })
 
+  // DF198: docs/modes/stock-placement.md#agent-api
+  it('gives a placed setup its placement and reach in the project units; unplaced, neither', () => {
+    const placed = { ...plan, setups: [{ ...plan.setups[0]!, placement: { x: 25.4 } }] }
+    const reach = [{ setupId: 's1', x: [-25.4, 274.6] }]
+    const setupOf = (p: object, unitSystem: 'mm' | 'inch') => {
+      const shaper = new ResultShaper({ ...fakeSession(peeks), unitSystem: () => unitSystem })
+      const r = shaper.shape(call('plan.get', { plan: p, reach }), { planId: 'plan-1' }, SUMMARY)
+      return (valueOf(r) as { plan: { setups: Record<string, unknown>[] } }).plan.setups[0]!
+    }
+    expect(setupOf(placed, 'mm')).toMatchObject({
+      placement: { x: 25.4 },
+      reach: { x: [-25.4, 274.6] },
+    })
+    expect(setupOf(placed, 'inch')).toMatchObject({
+      placement: { x: 1 },
+      reach: { x: [-1, 10.811] },
+    })
+    const plain = setupOf(plan, 'mm')
+    expect(plain).not.toHaveProperty('placement')
+    expect(plain).not.toHaveProperty('reach')
+  })
+
   // DF59: docs/modes/plan-v0.2.md#tool-reach-past-the-stock-and-clamps-hardening-df59-interim
   it('gives the setup reach past the stock in the project units once every toolpath is current', () => {
     const current = {

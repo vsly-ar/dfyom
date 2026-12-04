@@ -32,6 +32,7 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { orderFindings } from './order'
+import { placementFindings } from './placement'
 import { setupFindings, setupStockSize } from './setups'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
@@ -573,5 +574,7 @@ export function planFindings(
     const unknown = zHeadroomUnknown(m)
     if (unknown !== undefined) out.push(unknown)
   })
+  // DF198: the reach of a placed setup (docs/modes/stock-placement.md#checks-that-use-it)
+  out.push(...placementFindings(plan, port))
   return out
 }

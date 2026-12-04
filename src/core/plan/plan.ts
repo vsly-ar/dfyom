@@ -116,7 +116,23 @@ export function loadPlanDTO(
     machine = Some(m)
   }
   if (plan.setups.length === 0) return broken(plan, 'the plan has no setup', where)
-  for (const [si, setup] of plan.setups.entries())
+  for (const [si, setup] of plan.setups.entries()) {
+    // DF198: a placement is finite (docs/modes/stock-placement.md#model)
+    for (const axis of ['x', 'y'] as const) {
+      const v = setup.placement?.[axis]
+      if (v !== undefined && !Number.isFinite(v))
+        return fail('model.invariant', `${setup.name} has an invalid stock placement`, {
+          issues: [
+            {
+              path: ['setups', setup.id, 'placement', axis],
+              rule: 'finite',
+              message: 'must be a finite length',
+            },
+          ],
+          where,
+          data: { planId: plan.id, setupId: setup.id },
+        })
+    }
     for (const op of setup.operations) {
       if (op.tool !== undefined && !tools.has(op.tool))
         return broken(
@@ -137,6 +153,7 @@ export function loadPlanDTO(
           data: { planId: plan.id, planOperationId: op.id },
         })
     }
+  }
   const { setups } = plan
   const operations = setups.flatMap((x) => x.operations.filter((o) => o.tileOf === undefined))
   return Ok({ dto: plan, part: part.unwrap(), stock, units, tools, machine, setups, operations })

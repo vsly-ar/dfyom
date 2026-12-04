@@ -595,9 +595,19 @@ export class Machine implements MachineProps {
    * the travel's end, whatever is marked there (work-area.ts `workAreaBounds`).
    */
   usableTravel(axis: 'x' | 'y' | 'z'): number {
+    const [lo, hi] = this.usableRange(axis)
+    return Math.max(0, hi - lo)
+  }
+
+  /**
+   * Hardening DF198: the usable stretch of an axis (`usableTravel`) as `[lo, hi]` mm measured from
+   * the travel's min (left, front, bottom) end, `[0, travel]` without marks. Plan assumes the
+   * default `[−travel, 0]` frame, as `usableTravel` (docs/modes/stock-placement.md#model).
+   */
+  usableRange(axis: 'x' | 'y' | 'z'): [number, number] {
     const travel = this.travel[axis].canonical
     const side = this.workArea.isSome() ? this.workArea.unwrap()[axis] : undefined
-    if (side === undefined) return travel
+    if (side === undefined) return [0, travel]
     const margin = this.workAreaMargin.mapOr(DEFAULT_WORK_AREA_MARGIN, (q) => q.canonical)
     const corner = this.homingCorner.unwrapOr('backRight')
     const homesMinus =
@@ -614,7 +624,7 @@ export class Machine implements MachineProps {
           side.max.mapOr(Infinity, (q) => q.canonical - margin),
         )
       : 0
-    return Math.max(0, hi - lo)
+    return [lo + travel, hi + travel]
   }
 
   /**
