@@ -9,7 +9,7 @@ import type { Issue } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { arcSweep } from '../toolpath/stats'
 import type { Vec3 } from '../toolpath/model'
-import type { Block, MachiningProgram } from './program'
+import { drillBlocks, type Block, type MachiningProgram } from './program'
 
 /** A probed grid of surface heights in a setup's work frame (docs/modes/run-surface.md#the-map). */
 export interface HeightMap {
@@ -214,7 +214,7 @@ const fmt1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1)
  * The program with its Z following the map (docs/modes/run-surface.md#following-the-map): every
  * move with an end below the clearance height split into segments of at most `maxSegment` in X/Y
  * (arcs linearised first), each end below the clearance offset by `h(x, y) − h(spot)` of its tool
- * run's touch-off spot (X0 Y0 without one). Refused (`run.surfaceMap`) for an incomplete map, a range over the limit,
+ * run's touch-off spot (X0 Y0 without one); drill cycles are expanded first (`drillBlocks`). Refused (`run.surfaceMap`) for an incomplete map, a range over the limit,
  * a move or a touch-off spot more than one cell outside the grid, or a dz reaching the clearance.
  */
 export function applyHeightMap(
@@ -312,7 +312,11 @@ export function applyHeightMap(
     return Ok(n)
   }
 
-  for (const b of program.blocks) {
+  // a drill cycle follows the map as its expanded moves (DF225 P1: the post's expansion)
+  const blocks = program.blocks.flatMap((b) =>
+    b.kind === 'drill' ? drillBlocks(b, program.units) : [b],
+  )
+  for (const b of blocks) {
     if (b.kind === 'toolChange') {
       anchorAt = b.zRef?.at ?? WORK_ZERO_SPOT
       anchor = undefined

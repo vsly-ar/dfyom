@@ -11,7 +11,7 @@ import { connected, drive, HOUR, until } from '../run/grbl/sender.fixture'
 import { LINK_RADIAL_MARGIN } from '../toolpath/links'
 import type { ToolpathTool, Vec3 } from '../toolpath/model'
 import { Heightmap, toolSurface } from '../toolpath/testing/oracles'
-import { toolChangePauses, type GrblExport } from './export'
+import { toolChangePauses, type ProgramExport } from './export'
 
 /** The oracle's cell (mm): finer than the field's 0.5 mm. */
 const CELL = 0.1
@@ -95,7 +95,7 @@ export const moveKey = (m: Pick<ReplayMove, 'tool' | 'from' | 'to'>): string =>
  * profiles) lowered by every executed feed line.
  */
 export async function replayRapids(
-  e: GrblExport,
+  e: ProgramExport,
   machine: Machine,
   check: ReplayCheck,
 ): Promise<Replay> {

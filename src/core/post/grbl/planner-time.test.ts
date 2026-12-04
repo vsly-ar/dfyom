@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
-import { exportGrbl } from '../export'
+import { exportProgram } from '../export'
 import { OPTS, testMachine, testPartExport } from '../post.fixture'
 import { flatTime, plannerTime } from './planner-time.fixture'
 
@@ -52,7 +52,7 @@ describe('planner-time harness', () => {
   const machine = testMachine()
 
   it("replays the export's estimate and the virtual machine takes longer", async () => {
-    const e = expectOk(exportGrbl(testPartExport(machine), OPTS))
+    const e = expectOk(exportProgram(testPartExport(machine), OPTS))
     const t = await plannerTime(e.lines, machine)
     // within 0.1 %: the replay chords the arcs
     expect(Math.abs(t.seconds / e.stats.estimatedSeconds - 1)).toBeLessThan(0.001)

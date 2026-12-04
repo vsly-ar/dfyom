@@ -7,9 +7,9 @@ import { scanProgram } from '../run/recovery'
 import { programSections, senderProgram } from '../run/job'
 import { commentLine } from './grbl/format'
 import { postGrblMapped } from './grbl/post'
-import { exportGrbl, programToolChanges, type ExportInput, type GrblExport } from './export'
+import { exportProgram, programToolChanges, type ExportInput, type ProgramExport } from './export'
 import { OPTS, testPartExport } from './post.fixture'
-import { NO_ROLE, roleOfCode, type MachiningProgram } from './program'
+import { drillBlocks, NO_ROLE, roleOfCode, type MachiningProgram } from './program'
 
 const MOTION = /^(G53 )?(G[0-3] )?[XYZ]-?\d/
 
@@ -22,18 +22,18 @@ function zRefExport(): ExportInput {
   return { ...input, operations: ops }
 }
 
-const cases: [string, () => GrblExport][] = [
-  ['test part', () => expectOk(exportGrbl(testPartExport(), OPTS))],
+const cases: [string, () => ProgramExport][] = [
+  ['test part', () => expectOk(exportProgram(testPartExport(), OPTS))],
   [
     'first tool not loaded',
-    () => expectOk(exportGrbl(testPartExport(), { ...OPTS, firstToolLoaded: false })),
+    () => expectOk(exportProgram(testPartExport(), { ...OPTS, firstToolLoaded: false })),
   ],
-  ['Z reference off the top', () => expectOk(exportGrbl(zRefExport(), OPTS))],
+  ['Z reference off the top', () => expectOk(exportProgram(zRefExport(), OPTS))],
   [
     'resumed at the third operation',
     () =>
       expectOk(
-        exportGrbl({ ...testPartExport(), resumeFrom: 2 }, { ...OPTS, firstToolLoaded: false }),
+        exportProgram({ ...testPartExport(), resumeFrom: 2 }, { ...OPTS, firstToolLoaded: false }),
       ),
   ],
 ]
@@ -43,7 +43,7 @@ const MARKER = /^\(DFYOM TOOL CHANGE (\d+): ([^()]*)\)$/
 const MARKER_PAUSE = /^M0( ;.*)?$/
 
 /** The pre-R2 progress labels: comment blocks and markers matched by text. */
-function sectionsByText(e: GrblExport): { fromLine: number; label: string }[] {
+function sectionsByText(e: ProgramExport): { fromLine: number; label: string }[] {
   const labels = new Set(
     e.program.blocks.flatMap((b) => (b.kind === 'comment' ? [commentLine(b.text)] : [])),
   )
@@ -94,6 +94,11 @@ describe.each(cases)('line map: %s', (_, make) => {
       const b = k < 0 ? undefined : e.program.blocks[k]
       if (b !== undefined && (b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc')) {
         expect(roleOfCode(e.lineRoles[i]!), `${i + 1}: ${line}`).toBe(b.role)
+        expect(e.lineOps[i]).toBe(b.op)
+      }
+      // DF225 P1: a drill cycle's expanded lines all map to its block, role `drill`
+      if (b?.kind === 'drill') {
+        expect(roleOfCode(e.lineRoles[i]!), `${i + 1}: ${line}`).toBe('drill')
         expect(e.lineOps[i]).toBe(b.op)
       }
       if (k < 0) expect(e.lineOps[i]).toBe(-1)
@@ -181,5 +186,42 @@ describe('line map: the post', () => {
     const marker = p.lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 1'))
     expect(p.block[marker]).toBe(0)
     expect(p.block.filter((k) => k === 0)).toHaveLength(1)
+  })
+
+  it('writes a drill block as its expansion, every line mapped to it (DF225 P1)', () => {
+    const cycle = {
+      kind: 'drill',
+      at: [5, 5],
+      top: 0,
+      bottom: -6,
+      cycle: 'peck',
+      peck: 2,
+      retract: 2,
+      feed: 100,
+      op: 0,
+    } as const
+    const drilled: MachiningProgram = {
+      ...program,
+      blocks: [
+        ...program.blocks.slice(0, 2),
+        { kind: 'rapid', to: [5, 5, 2], role: 'approach', op: 0 },
+        cycle,
+      ],
+    }
+    const p = expectOk(postGrblMapped(drilled, OPTS))
+    const lines = p.lines.flatMap((l, i) => (p.block[i] === 3 ? [l] : []))
+    // the moves of `drillBlocks`, written by the GRBL post (no G81–G83)
+    expect(lines).toEqual([
+      'G1 Z-2 F100',
+      'G0 Z2',
+      'Z-1.5',
+      'G1 Z-4',
+      'G0 Z2',
+      'Z-3.5',
+      'G1 Z-6',
+      'G0 Z2',
+    ])
+    expect(drillBlocks(cycle, 'mm')).toHaveLength(lines.length)
+    p.block.forEach((k, i) => k === 3 && expect(roleOfCode(p.role[i]!)).toBe('drill'))
   })
 })

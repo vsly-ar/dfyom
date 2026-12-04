@@ -1,6 +1,6 @@
 /**
  * Export of a plan's GRBL program: `exportPlan` (the path `plan.export` and run mode share)
- * regenerates missing or stale toolpaths, maps the plan to `ExportInput` and calls `exportGrbl`;
+ * regenerates missing or stale toolpaths, maps the plan to `ExportInput` and calls `exportProgram`;
  * the `plan.export` effect command writes the text through the `ExportFiles` port.
  * Doc: docs/architecture/grbl.md#plan-export-command; cache: docs/architecture/workers.md#toolpath-cache
  */
@@ -29,10 +29,10 @@ import type { FacingRows } from '../toolpath/facing'
 import { toolpathTool } from '../toolpath/inputs'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
-  exportGrbl,
+  exportProgram,
   type ExportInput,
   type ExportOperation,
-  type GrblExport,
+  type ProgramExport,
   type TravelFit,
 } from './export'
 import { gcodeFileStem } from './file-name'
@@ -133,7 +133,7 @@ export interface PlanExportOptions {
   readonly heightMap?: ExportInput['heightMap']
 }
 
-export interface PlanExport extends GrblExport {
+export interface PlanExport extends ProgramExport {
   /** The exported setup (one program per setup). */
   readonly setupId: string
   /** Plan operations whose toolpath was missing or stale and was generated, in machining order. */
@@ -470,7 +470,7 @@ export async function exportPlan(
       })),
     })
   const holding = setupWorkholding(setup, plan.stock)
-  const exported = exportGrbl(
+  const exported = exportProgram(
     {
       name: plan.dto.name,
       ...pieceLine(doc, plan.dto.design.part),

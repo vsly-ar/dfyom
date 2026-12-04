@@ -20,7 +20,7 @@ import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dt
 import { chooseSetup, setupStockSize } from '../plan/setups'
 import { checkOperations, moveFindings } from '../plan/workholding/findings'
 import type { ProjectDoc } from '../project/document'
-import type { GrblExport } from '../post/export'
+import type { ProgramExport } from '../post/export'
 import { programGenerator } from '../post/plan-export'
 import { cacheOf, ensureToolpath } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
@@ -115,7 +115,7 @@ type ProgramInfo = z.output<typeof ProgramInfoSchema>
 
 interface Built {
   readonly info: ProgramInfo
-  readonly export: GrblExport
+  readonly export: ProgramExport
   /** Placement and workholding problems: the program may not run until the spot moves. */
   readonly problems: readonly { rule: string; message: string; ref?: string }[]
 }
@@ -315,7 +315,7 @@ async function build(
 
 function infoOf(
   p: CalibrationProgram,
-  e: GrblExport,
+  e: ProgramExport,
   at: readonly [number, number],
   toolId: string,
   tools: readonly Candidate[],
@@ -370,7 +370,7 @@ function liveWorkZero(services: Services): readonly [number, number, number] | u
 
 function softFindings(
   services: Services,
-  e: GrblExport,
+  e: ProgramExport,
   workZero: readonly [number, number, number],
 ): PlanWarning[] {
   const m = services.machine

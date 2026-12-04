@@ -4,7 +4,7 @@
 // not). Spec: docs/modes/run-surface.md#following-the-map, docs/plans/v0.5-run.md (RV10)
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { exportGrbl } from '../post/export'
+import { exportProgram } from '../post/export'
 import type { HeightMap } from '../post/height-map'
 import { exportInput, operation, OPTS } from '../post/post.fixture'
 import { endMill } from '../toolpath/testing/fixtures'
@@ -129,13 +129,13 @@ describe('following a surface map on the virtual machine', () => {
     // the operator takes the probe away before the cut
     emu.setProbeScene(undefined)
     const input = exportInput([engraving()])
-    const followed = expectOk(exportGrbl({ ...input, heightMap: { map } }, OPTS))
+    const followed = expectOk(exportProgram({ ...input, heightMap: { map } }, OPTS))
     expect(followed.surface?.maxDz).toBeGreaterThan(0.2)
     const d = depths(stream(emu, followed.lines))
     expect(d.length).toBeGreaterThan(1000)
     for (const v of d) expect(Math.abs(v - DEPTH)).toBeLessThan(0.02)
     // without the map the depth wanders with the surface
-    const plain = expectOk(exportGrbl(input, OPTS))
+    const plain = expectOk(exportProgram(input, OPTS))
     const p = depths(stream(emu, plain.lines))
     expect(Math.max(...p.map((v) => Math.abs(v - DEPTH)))).toBeGreaterThan(0.2)
   })

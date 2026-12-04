@@ -267,7 +267,7 @@ A `Toolpath` is `{ planOperationId, tool (snapshot id), spindleSpeed, passes[], 
 | `arc`   | `to`, `center: [x, y]`, `cw`, `feed`, `role` – XY plane; a Z change makes it a helix                            |
 | `drill` | `at: [x, y]`, `top`, `bottom`, `cycle` (`simple` \| `peck` \| `chipBreak`), `peck?`, `back?`, `retract`, `feed` |
 
-`drill` keeps the cycle semantic; the export expands it to rapid/feed moves (GRBL 1.1 has no canned cycles G81–G83; grblHAL has them – later). `estimatedSeconds` ignores acceleration in v0.1 and uses `maxFeedRate` for rapids.
+`drill` keeps the cycle semantic, also in the program (a `drill` block, hardening DF225 P1); the GRBL post expands it to rapid/feed moves (GRBL 1.1 has no canned cycles G81–G83; grblHAL has them – later). `estimatedSeconds` ignores acceleration in v0.1 and uses `maxFeedRate` for rapids.
 
 ### Move roles
 
@@ -335,7 +335,7 @@ Names follow [commands.md](../architecture/commands.md#naming); `document` unles
 
 ## Export boundary (tasks 1.10 and 2.11)
 
-Export (`effect` command, task 2.11) turns the ordered `Toolpath[]` of one setup, the setup and the plan's machine copy (`programUnits`, `spindle.control`, `toolChanger`) into a `MachiningProgram` ([grbl.md](../architecture/grbl.md#input-boundary)): it expands `drill` moves into rapid/feed blocks, converts arc centers to `I`/`J` offsets (arcs and helices stay G2/G3) and adds tool-change and spindle blocks. `postGrbl` then writes the text; it owns the gCode text and its defaults (e.g. spindle dwell after `M3`, [grbl.md](../architecture/grbl.md#output-dialect)); plan mode never emits text. Implemented (task 2.11) as the pure `exportGrbl` in `src/core/post/export.ts`, with the [export checks](../architecture/grbl.md#export-checks) (machine required, feed rates, spindle range, travel, soft limits); the `plan.export` effect command (`exportPlan`) regenerates missing or stale toolpaths, feeds them to it and writes the file ([grbl.md](../architecture/grbl.md#plan-export-command)).
+Export (`effect` command, task 2.11) turns the ordered `Toolpath[]` of one setup, the setup and the plan's machine copy (`programUnits`, `spindle.control`, `toolChanger`) into a `MachiningProgram` ([grbl.md](../architecture/grbl.md#input-boundary)): it keeps `drill` moves as `drill` blocks (the post expands them, [grbl.md § Post-processor seam](../architecture/grbl.md#post-processor-seam-hardening-df225-p1)), converts arc centers to `I`/`J` offsets (arcs and helices stay G2/G3) and adds tool-change and spindle blocks. `postGrbl` then writes the text; it owns the gCode text and its defaults (e.g. spindle dwell after `M3`, [grbl.md](../architecture/grbl.md#output-dialect)); plan mode never emits text. Implemented (task 2.11) as the pure `exportProgram` in `src/core/post/export.ts`, with the [export checks](../architecture/grbl.md#export-checks) (machine required, feed rates, spindle range, travel, soft limits); the `plan.export` effect command (`exportPlan`) regenerates missing or stale toolpaths, feeds them to it and writes the file ([grbl.md](../architecture/grbl.md#plan-export-command)).
 
 ## Files
 

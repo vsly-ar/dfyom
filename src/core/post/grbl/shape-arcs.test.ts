@@ -28,7 +28,7 @@ import {
   triangle,
   twoIslands,
 } from '../../toolpath/testing/region-fixtures'
-import { exportGrbl, type GrblExport } from '../export'
+import { exportProgram, type ProgramExport } from '../export'
 import { exportInput, operation, OPTS, testMachine } from '../post.fixture'
 
 const port = nodeRegion2d()
@@ -163,8 +163,8 @@ function cases(): Case[] {
   ]
 }
 
-function exported(tp: Toolpath, tool: ToolpathTool, machine: Machine): GrblExport {
-  return expectOk(exportGrbl(exportInput([operation(tp, tool)], machine), OPTS))
+function exported(tp: Toolpath, tool: ToolpathTool, machine: Machine): ProgramExport {
+  return expectOk(exportProgram(exportInput([operation(tp, tool)], machine), OPTS))
 }
 
 interface ArcLine {

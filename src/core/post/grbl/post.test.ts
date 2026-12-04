@@ -46,9 +46,15 @@ import {
   RATES,
   taperedBall,
 } from '../../toolpath/testing/fixtures'
-import { exportGrbl, type ExportOperation, type GrblExport } from '../export'
+import { exportProgram, type ExportOperation, type ProgramExport } from '../export'
 import { exportInput, operation, OPTS, testMachine, testPartExport } from '../post.fixture'
-import type { Block, MachiningProgram, ProgramTool, ProgramZRef } from '../program'
+import {
+  drillBlocks,
+  type Block,
+  type MachiningProgram,
+  type ProgramTool,
+  type ProgramZRef,
+} from '../program'
 import { formatNumber } from './format'
 import { postGrbl, postGrblLines, type PostOptions } from './post'
 
@@ -541,8 +547,8 @@ function exportOf(
   ops: ExportOperation[],
   machine = testMachine(),
   opts: PostOptions = OPTS,
-): GrblExport {
-  return expectOk(exportGrbl(exportInput(ops, machine), opts))
+): ProgramExport {
+  return expectOk(exportProgram(exportInput(ops, machine), opts))
 }
 
 // ── Re-parsing with the virtual machine's parser ─────────────────────────────────────────
@@ -596,7 +602,8 @@ function expectIntendedMotion(p: MachiningProgram, lines: readonly string[]): vo
   let from: Vec3 | undefined
   let level = p.blocks.find((b) => b.kind === 'toolChange')?.zRef?.level ?? 0
   let first = true
-  for (const raw of p.blocks) {
+  // a drill cycle is written as its expansion (DF225 P1)
+  for (const raw of p.blocks.flatMap((b) => (b.kind === 'drill' ? drillBlocks(b, p.units) : [b]))) {
     if (raw.kind === 'toolChange') {
       last = undefined
       const pauses = !first || (raw.zRef !== undefined && !raw.zRef.top)
@@ -1422,7 +1429,7 @@ describe('properties over 40 random toolpaths (mm and inch)', () => {
     })
 
   it('the test part program keeps the same properties', () => {
-    const e = expectOk(exportGrbl(testPartExport(), OPTS))
+    const e = expectOk(exportProgram(testPartExport(), OPTS))
     expectDialect(e.lines, 'mm')
     expectIntendedMotion(e.program, e.lines)
     expect(e.lines.some((l) => /G8[0-9]/.test(l))).toBe(false)
@@ -1460,7 +1467,7 @@ describe('review fixes', () => {
   it('inch fuzz: 300 random toolpaths export and re-parse as intended', { timeout: 60_000 }, () => {
     const machine = testMachine({ programUnits: 'in' })
     for (let seed = 1000; seed < 1300; seed++) {
-      const r = exportGrbl(
+      const r = exportProgram(
         exportInput([operation(randomToolpath(seed), endMill(6))], machine),
         OPTS,
       )

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { endMill } from '../toolpath/testing/fixtures'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
-import { exportGrbl } from './export'
+import { exportProgram } from './export'
 import {
   applyHeightMap,
   filledHeights,
@@ -305,8 +305,8 @@ describe('export with a surface map', () => {
 
   it('writes the followed engraving (golden)', async () => {
     const input = exportInput([engravingOp()])
-    const plain = expectOk(exportGrbl(input, OPTS))
-    const e = expectOk(exportGrbl({ ...input, heightMap: { map: gridMap() } }, OPTS))
+    const plain = expectOk(exportProgram(input, OPTS))
+    const e = expectOk(exportProgram({ ...input, heightMap: { map: gridMap() } }, OPTS))
     expect(plain.surface).toBeUndefined()
     expect(e.surface?.maxDz).toBeGreaterThan(0.1)
     expect(e.lines.length).toBeGreaterThan(plain.lines.length + 40)
@@ -316,8 +316,8 @@ describe('export with a surface map', () => {
 
   it('keeps each move’s role and operation on its pieces (DF225 R2)', () => {
     const input = exportInput([engravingOp()])
-    const plain = expectOk(exportGrbl(input, OPTS))
-    const e = expectOk(exportGrbl({ ...input, heightMap: { map: gridMap() } }, OPTS))
+    const plain = expectOk(exportProgram(input, OPTS))
+    const e = expectOk(exportProgram({ ...input, heightMap: { map: gridMap() } }, OPTS))
     /** The motion blocks' roles, runs of one role as one. */
     const runs = (blocks: readonly Block[]) =>
       blocks.flatMap((b) => ('role' in b ? [b.role] : [])).filter((r, k, a) => r !== a[k - 1])
@@ -334,6 +334,6 @@ describe('export with a surface map', () => {
   it('refuses through the export', () => {
     const input = exportInput([engravingOp()])
     const far = { ...gridMap(), origin: [40, 40] as const }
-    expectErrCode(exportGrbl({ ...input, heightMap: { map: far } }, OPTS), 'run.surfaceMap')
+    expectErrCode(exportProgram({ ...input, heightMap: { map: far } }, OPTS), 'run.surfaceMap')
   })
 })

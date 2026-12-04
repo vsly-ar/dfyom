@@ -11,7 +11,7 @@ import { machineSettings } from '../../run/grbl/emulator/settings'
 import { connected, drive, HOUR, start, until, type Rig } from '../../run/grbl/sender.fixture'
 import type { Machine } from '../../library/machine'
 import type { Vec3 } from '../../toolpath/model'
-import { exportGrbl, type GrblExport } from '../export'
+import { exportProgram, type ProgramExport } from '../export'
 import { OPTS, testMachine, testPartExport } from '../post.fixture'
 
 const WORK_ZERO: Vec3 = [-750, -750, -50]
@@ -25,12 +25,12 @@ interface Ended {
   readonly error: string | undefined
 }
 
-function exported(machine: Machine, resumeFrom?: number): GrblExport {
+function exported(machine: Machine, resumeFrom?: number): ProgramExport {
   const input = { ...testPartExport(machine), workZero: WORK_ZERO }
   return expectOk(
     resumeFrom === undefined
-      ? exportGrbl(input, OPTS)
-      : exportGrbl({ ...input, resumeFrom }, { ...OPTS, firstToolLoaded: false }),
+      ? exportProgram(input, OPTS)
+      : exportProgram({ ...input, resumeFrom }, { ...OPTS, firstToolLoaded: false }),
   )
 }
 

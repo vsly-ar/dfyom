@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { exportGrbl } from '../post/export'
+import { exportProgram } from '../post/export'
 import { OPTS, testMachine, testPartExport } from '../post/post.fixture'
 import { prepareGcodeFile } from './gcode-file'
 import { machineTopZ } from './goto'
@@ -414,7 +414,7 @@ describe('resumed on the virtual machine', () => {
     'every resume point of the test part moves as the full program',
     { timeout: 120_000 },
     async () => {
-      const e = expectOk(exportGrbl(testPartExport(machine), OPTS))
+      const e = expectOk(exportProgram(testPartExport(machine), OPTS))
       const program: SenderProgram = { lines: e.lines, sections: [] }
       const scan = scanProgram(e.lines)
       const points = resumePoints(scan).map((p) => p.line)

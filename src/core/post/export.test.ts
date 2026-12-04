@@ -10,7 +10,8 @@ import type { Move, Toolpath } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
 import { generateFacing } from '../toolpath/facing'
 import { cutting, drill, endMill, facingInput, RATES } from '../toolpath/testing/fixtures'
-import { exportGrbl, toMachiningProgram } from './export'
+import { exportProgram, toMachiningProgram } from './export'
+import { drillBlocks } from './program'
 import { exportInput, operation, OPTS, testMachine, testPartExport } from './post.fixture'
 
 function toolpath(id: string, tool: string, spindleSpeed: number, moves: Move[]): Toolpath {
@@ -110,14 +111,20 @@ describe('toMachiningProgram', () => {
     })
   })
 
-  it('expands drill cycles (never G81–G83); inch programs peck back to 0.02″', () => {
-    const zs = (units: 'mm' | 'in') =>
-      expectOk(
+  it('keeps drill cycles as drill blocks; the post expands them (never G81–G83); inch programs peck back to 0.02″', () => {
+    const zs = (units: 'mm' | 'in') => {
+      const p = expectOk(
         toMachiningProgram(
           exportInput([operation(hole('peck'), drill(6))]),
           testMachine({ programUnits: units }),
         ),
-      ).blocks.flatMap((b) => ('to' in b ? [`${b.kind} ${+b.to[2].toFixed(3)}`] : []))
+      )
+      // DF225 P1: one semantic block per cycle, expanded by the shared `drillBlocks`
+      expect(p.blocks.filter((b) => b.kind === 'drill')).toHaveLength(1)
+      return p.blocks
+        .flatMap((b) => (b.kind === 'drill' ? drillBlocks(b, units) : [b]))
+        .flatMap((b) => ('to' in b ? [`${b.kind} ${+b.to[2].toFixed(3)}`] : []))
+    }
     expect(zs('mm')).toEqual([
       'rapid 10',
       'rapid 2',
@@ -133,7 +140,7 @@ describe('toMachiningProgram', () => {
     ])
     expect(zs('in')).toContain('rapid -3.492')
     const text = expectOk(
-      exportGrbl(exportInput([operation(hole('chipBreak'), drill(6))]), OPTS),
+      exportProgram(exportInput([operation(hole('chipBreak'), drill(6))]), OPTS),
     ).text
     expect(text).not.toMatch(/G8\d/)
     expect(text).toContain('G0 Z-3.5\nG1 Z-8\n')
@@ -160,14 +167,14 @@ describe('toMachiningProgram', () => {
   })
 })
 
-describe('exportGrbl', () => {
+describe('exportProgram', () => {
   it('requires a machine', () => {
     const input = exportInput([operation(square('a'), endMill(6))])
-    expectErrCode(exportGrbl({ ...input, machine: None }, OPTS), 'post.noMachine')
+    expectErrCode(exportProgram({ ...input, machine: None }, OPTS), 'post.noMachine')
   })
 
   it('returns lines and text with a final newline', () => {
-    const e = expectOk(exportGrbl(exportInput([operation(square('a'), endMill(6))]), OPTS))
+    const e = expectOk(exportProgram(exportInput([operation(square('a'), endMill(6))]), OPTS))
     expect(e.text).toBe(`${e.lines.join('\n')}\n`)
     expect(e.warnings).toEqual([])
   })
@@ -178,7 +185,7 @@ describe('exportGrbl', () => {
 
     it('feed rates against each axis they move (as GRBL limits them)', () => {
       const m = testMachine({ maxFeedRate: { x: feed('5000'), y: feed('800'), z: feed('200') } })
-      const e = expectOk(exportGrbl(exportInput([operation(square('a'), endMill(6))], m), OPTS))
+      const e = expectOk(exportProgram(exportInput([operation(square('a'), endMill(6))], m), OPTS))
       // the plunge at 300 > Z 200; the arc and the Y-free lines at 1000 > Y 800
       expect(e.warnings.map((w) => [w.planOperationId, w.field, w.rule, w.params])).toEqual([
         ['a', 'plungeRate', 'maxFeedRate', { feed: 300, axis: 'z', speed: 300, max: 200 }],
@@ -186,7 +193,9 @@ describe('exportGrbl', () => {
       const fast = testMachine({
         maxFeedRate: { x: feed('5000'), y: feed('800'), z: feed('1000') },
       })
-      const f = expectOk(exportGrbl(exportInput([operation(square('a'), endMill(6))], fast), OPTS))
+      const f = expectOk(
+        exportProgram(exportInput([operation(square('a'), endMill(6))], fast), OPTS),
+      )
       expect(f.warnings.map((w) => [w.field, w.params['axis'], w.params['max']])).toEqual([
         ['feedRate', 'y', 800],
       ])
@@ -196,7 +205,7 @@ describe('exportGrbl', () => {
       const m = testMachine({
         spindle: { control: 'gcode', maxSpeed: rpm('24000'), minSpeed: rpm('8000') },
       })
-      const e = expectOk(exportGrbl(exportInput([operation(hole('simple'), drill(6))], m), OPTS))
+      const e = expectOk(exportProgram(exportInput([operation(hole('simple'), drill(6))], m), OPTS))
       expect(e.warnings.map((w) => [w.planOperationId, w.rule, w.params])).toEqual([
         ['hole', 'spindleRange', { spindleSpeed: 3000, min: 8000, max: 24000 }],
       ])
@@ -216,7 +225,7 @@ describe('exportGrbl', () => {
         operation(hole('simple'), drill(6)),
         operation(square('a', 'em6', 30000), endMill(6)),
       ]
-      const e = expectOk(exportGrbl(exportInput(ops, m), OPTS))
+      const e = expectOk(exportProgram(exportInput(ops, m), OPTS))
       const s = e.lines.filter((l) => l.startsWith('M3 S')).map((l) => Number(l.split('S')[1]))
       expect(s).toEqual([6200, 24000])
       expect(e.warnings.map((w) => w.rule)).toContain('spindleRange')
@@ -227,12 +236,12 @@ describe('exportGrbl', () => {
       const tp = testPartExport(m)
       // the test part spans 94.06 mm in X (the Ø12 facing's rows end 2.97 mm inside the stock,
       // DF176), 50 mm in Y (tool centers), 34 mm in Z
-      const e = expectOk(exportGrbl(tp, OPTS))
+      const e = expectOk(exportProgram(tp, OPTS))
       expect(rules(e.warnings.filter((w) => w.rule !== 'maxFeedRate'))).toEqual([
         'travel x',
         'travel y',
       ])
-      const z = expectOk(exportGrbl({ ...tp, workZero: [-90, -5, -5] }, OPTS))
+      const z = expectOk(exportProgram({ ...tp, workZero: [-90, -5, -5] }, OPTS))
       expect(rules(z.warnings.filter((w) => w.rule !== 'maxFeedRate'))).toEqual([
         'travel x',
         'softLimit x',
@@ -275,7 +284,7 @@ describe('exportGrbl', () => {
       const rows = { overshoot: 1, flatRadius: 3.11, step: 0.75 * 6.22 }
       const m = testMachine({ travel: { x: len('300'), y: len('200'), z: len('80') } })
       const out = expectOk(
-        exportGrbl(
+        exportProgram(
           exportInput([{ ...operation(facing(1), tool, 'Facing 1'), facing: rows }], m),
           OPTS,
         ),
@@ -296,7 +305,7 @@ describe('exportGrbl', () => {
       expect(hi0 - lo0).toBeCloseTo(302.3, 9)
       // a soft-limit finding at a work zero says the same: no work zero fits it
       const sl = expectOk(
-        exportGrbl(
+        exportProgram(
           {
             ...exportInput([{ ...operation(facing(1), tool, 'Facing 1'), facing: rows }], m),
             workZero: [-300, -150, -20],
@@ -308,7 +317,7 @@ describe('exportGrbl', () => {
       // a narrower travel: no overshoot fits, a larger tool does
       const narrow = testMachine({ travel: { x: len('297'), y: len('200'), z: len('80') } })
       const none = expectOk(
-        exportGrbl(
+        exportProgram(
           exportInput([{ ...operation(facing(1), tool, 'Facing 1'), facing: rows }], narrow),
           OPTS,
         ),
@@ -319,17 +328,19 @@ describe('exportGrbl', () => {
     it('Z soft limits only for the first tool (later tools re-zero Z)', () => {
       const m = testMachine({ travel: { x: len('800'), y: len('800'), z: len('25') } })
       // facing (first tool) spans -11.5..-1 in MPos; the drills reach about -33 after re-zeroing
-      const e = expectOk(exportGrbl({ ...testPartExport(m), workZero: [-200, -200, -11] }, OPTS))
+      const e = expectOk(exportProgram({ ...testPartExport(m), workZero: [-200, -200, -11] }, OPTS))
       const found = rules(e.warnings.filter((w) => w.rule !== 'maxFeedRate'))
       expect(found).toEqual(['travel z'])
-      const high = expectOk(exportGrbl({ ...testPartExport(m), workZero: [-200, -200, -5] }, OPTS))
+      const high = expectOk(
+        exportProgram({ ...testPartExport(m), workZero: [-200, -200, -5] }, OPTS),
+      )
       expect(rules(high.warnings)).toContain('softLimit z')
     })
 
     it('arc bulges count for the extent', () => {
       const m = testMachine({ travel: { x: len('800'), y: len('800'), z: len('100') } })
       const e = expectOk(
-        exportGrbl(
+        exportProgram(
           { ...exportInput([operation(square('a'), endMill(6))], m), workZero: [-15, -500, -50] },
           OPTS,
         ),
@@ -337,7 +348,7 @@ describe('exportGrbl', () => {
       // the arc around (10, 5) with R5 reaches X 15 → MPos 0: inside; one more mm is not
       expect(e.warnings).toEqual([])
       const out = expectOk(
-        exportGrbl(
+        exportProgram(
           { ...exportInput([operation(square('a'), endMill(6))], m), workZero: [-14.9, -500, -50] },
           OPTS,
         ),
@@ -349,7 +360,7 @@ describe('exportGrbl', () => {
   describe('stats', () => {
     it('count tool changes, dwells and moves from known positions only', () => {
       const e = expectOk(
-        exportGrbl(
+        exportProgram(
           exportInput([operation(square('a'), endMill(6)), operation(hole('simple'), drill(6))]),
           OPTS,
         ),
@@ -359,7 +370,7 @@ describe('exportGrbl', () => {
       // feed: square 3 + 10 + 5π + 10, hole 12
       expect(e.stats.cutLength).toBeCloseTo(3 + 20 + 5 * Math.PI + 12, 9)
       const firstLoaded = expectOk(
-        exportGrbl(exportInput([operation(square('a'), endMill(6))]), {
+        exportProgram(exportInput([operation(square('a'), endMill(6))]), {
           ...OPTS,
           firstToolLoaded: false,
         }),
@@ -369,7 +380,7 @@ describe('exportGrbl', () => {
 
     it('agree with the toolpath estimates plus the moves between them and the dwells', () => {
       const input = testPartExport()
-      const e = expectOk(exportGrbl(input, OPTS))
+      const e = expectOk(exportProgram(input, OPTS))
       const sum = input.operations.reduce((t, o) => t + o.toolpath.stats.estimatedSeconds, 0)
       const cut = input.operations.reduce((t, o) => t + o.toolpath.stats.cutLength, 0)
       expect(e.stats.cutLength).toBeCloseTo(cut, 6)

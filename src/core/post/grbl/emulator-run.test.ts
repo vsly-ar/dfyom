@@ -11,7 +11,7 @@ import { connected, drive, HOUR, start, until, type Rig } from '../../run/grbl/s
 import type { Machine } from '../../library/machine'
 import { len } from '../../library/library.fixture'
 import type { Vec3 } from '../../toolpath/model'
-import { exportGrbl, type GrblExport } from '../export'
+import { exportProgram, type ProgramExport } from '../export'
 import { OPTS, testMachine, testPartExport } from '../post.fixture'
 
 /** G54 in machine coordinates: the test part sits inside the soft limits [-travel, 0]. */
@@ -28,8 +28,8 @@ interface Run {
   readonly error: string | undefined
 }
 
-function exported(machine: Machine): GrblExport {
-  return expectOk(exportGrbl({ ...testPartExport(machine), workZero: WORK_ZERO }, OPTS))
+function exported(machine: Machine): ProgramExport {
+  return expectOk(exportProgram({ ...testPartExport(machine), workZero: WORK_ZERO }, OPTS))
 }
 
 /** Another sender's program: the markers become plain comments, so GRBL pauses at each `M0`. */
@@ -79,7 +79,7 @@ async function run(machine: Machine, lines: readonly string[]): Promise<Run> {
 }
 
 /** The last programmed position (work coordinates) after the footer's retract. */
-function finalWorkPosition(e: GrblExport): Vec3 {
+function finalWorkPosition(e: ProgramExport): Vec3 {
   const last = [...e.program.blocks]
     .reverse()
     .find((b) => b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc')
