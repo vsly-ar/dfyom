@@ -128,8 +128,17 @@ export interface ScannedLine {
   readonly comment?: string
 }
 
-/** Parses a program once, line by line (docs/modes/run-recovery.md#implementation-rc2). */
-export function scanProgram(lines: readonly string[]): ScannedLine[] {
+/**
+ * Parses a program once, line by line (docs/modes/run-recovery.md#implementation-rc2).
+ * `toolChanges`: a DFYOM program's tool changes from the export's line map (DF225 R2); without
+ * them (files, journaled and resumed programs) the markers are read from the text.
+ */
+export function scanProgram(
+  lines: readonly string[],
+  toolChanges?: SenderProgram['toolChanges'],
+): ScannedLine[] {
+  const mapped =
+    toolChanges === undefined ? undefined : new Map(toolChanges.map((c) => [c.line - 1, c]))
   const out: ScannedLine[] = []
   let state = initialModal()
   let pos: Pos = [undefined, undefined, undefined]
@@ -138,13 +147,10 @@ export function scanProgram(lines: readonly string[]): ScannedLine[] {
   let plungeFeed: number | undefined
   lines.forEach((raw, i) => {
     const text = raw.trim()
-    const marker = MARKER.exec(text)
-    const toolChange =
-      marker !== null && MARKER_PAUSE.test((lines[i + 1] ?? '').trim())
-        ? { n: Number(marker[1]), name: marker[2] ?? '' }
-        : undefined
+    const marker = mapped === undefined ? markerOf(text, lines[i + 1]) : mapped.get(i)
+    const toolChange = marker?.pauses === true ? { n: marker.n, name: marker.name } : undefined
     // a marker names the tool from its line on, also the first, loaded one (no M0)
-    if (marker !== null) tool = { n: Number(marker[1]), name: marker[2] ?? '', line: i + 1 }
+    if (marker !== undefined) tool = { n: marker.n, name: marker.name, line: i + 1 }
     const before = state
     const step = stepModal(state, raw)
     let motion: ScannedLine['motion'] = 'none'
@@ -182,7 +188,9 @@ export function scanProgram(lines: readonly string[]): ScannedLine[] {
       state = step.state
     }
     const comment =
-      step.code === '' && /^\(.*\)$/.test(text) && marker === null ? text.slice(1, -1) : undefined
+      step.code === '' && /^\(.*\)$/.test(text) && marker === undefined
+        ? text.slice(1, -1)
+        : undefined
     out.push({
       line: i + 1,
       before,
@@ -199,6 +207,16 @@ export function scanProgram(lines: readonly string[]): ScannedLine[] {
     pos = end
   })
   return out
+}
+
+/** A DFYOM tool-change marker read from the text (files, programs without a line map). */
+function markerOf(
+  text: string,
+  next: string | undefined,
+): { n: number; name: string; pauses: boolean } | undefined {
+  const m = MARKER.exec(text)
+  if (m === null) return undefined
+  return { n: Number(m[1]), name: m[2] ?? '', pauses: MARKER_PAUSE.test((next ?? '').trim()) }
 }
 
 const known = (p: Pos): p is readonly [number, number, number] =>
@@ -417,7 +435,7 @@ export function resumeProgram(
   program: SenderProgram,
   line: number,
   opts: LeadInOptions,
-  scan: readonly ScannedLine[] = scanProgram(program.lines),
+  scan: readonly ScannedLine[] = scanProgram(program.lines, program.toolChanges),
 ): AppResult<ResumedProgram> {
   const where = 'resumeProgram'
   const n = program.lines.length

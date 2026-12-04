@@ -39,7 +39,14 @@ import {
   type KeepOutRect,
   type Rect,
 } from './calibration'
-import { areaFindings, bindJobAbort, programSections, RunPause, startChecks } from './job'
+import {
+  areaFindings,
+  bindJobAbort,
+  programSections,
+  RunPause,
+  senderProgram,
+  startChecks,
+} from './job'
 import type { RunningJob } from './service'
 import { RunSummarySchema } from './host/protocol'
 
@@ -506,7 +513,7 @@ async function buildAndStart(
   // one is cut again on a fresh spot rather than resumed (docs/modes/run-calibration.md)
   const started = await m.startJob(
     ctx.jobId,
-    { lines: e.lines, sections: programSections(e) },
+    senderProgram(e),
     {
       progress: (p) => ctx.progress({ done: p.done, total: p.total, label: p.label }),
       phase: (p) => pause.phase(p),

@@ -16,7 +16,8 @@ import { arcSweep, expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
-import { DEFAULT_SPIN_UP_SECONDS, postGrblLines, type PostOptions } from './grbl/post'
+import { markerText } from './grbl/format'
+import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import type { Block, MachiningProgram, ProgramTool, ProgramZRef, SetupHeader } from './program'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 
@@ -124,6 +125,16 @@ export interface GrblExport {
   readonly travelFit: readonly TravelFit[]
   /** With `ExportInput.heightMap`: what the compensation did (RV10). */
   readonly surface?: SurfaceSummary
+  /**
+   * Hardening DF225 R2, the line map (docs/architecture/grbl.md#line-map-hardening-df225-r2): per
+   * line of `lines` the index of the `program` block it was written for (−1: the header, the footer
+   * and the post's own lines before a tool-change marker).
+   */
+  readonly lineBlocks: Int32Array
+  /** Per line its move role code (`roleOfCode`; `NO_ROLE` for a line that does not move). */
+  readonly lineRoles: Uint8Array
+  /** Per line the index of its export operation (`ExportInput.operations`), −1 for none. */
+  readonly lineOps: Int32Array
 }
 
 /** One axis of `GrblExport.travelFit`. */
@@ -161,11 +172,14 @@ export function exportGrbl(input: ExportInput, opts: PostOptions): AppResult<Grb
     program = followed.unwrap().program
     surface = followed.unwrap().surface
   }
-  return postGrblLines(program, opts).map((lines) => ({
+  return postGrblMapped(program, opts).map(({ lines, block, role }) => ({
     program,
     ...(surface === undefined ? {} : { surface }),
     lines,
     text: `${lines.join('\n')}\n`,
+    lineBlocks: block,
+    lineRoles: role,
+    lineOps: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.op ?? -1))),
     stats: programStats(program, machine, opts),
     warnings: machineChecks(input, program, machine, opts.firstToolLoaded !== false),
     travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
@@ -212,14 +226,26 @@ export function toMachiningProgram(
   let tool: string | undefined
   let rpm: number | undefined
   let pos: Vec3 | undefined
+  // DF225 R2: every block carries the index of its operation, motion blocks the move's role
+  let op = 0
   const push = (m: Exclude<Move, { kind: 'drill' }>) => {
-    if (m.kind === 'rapid') blocks.push({ kind: 'rapid', to: m.to })
-    else if (m.kind === 'line') blocks.push({ kind: 'feed', to: m.to, feed: m.feed })
+    if (m.kind === 'rapid') blocks.push({ kind: 'rapid', to: m.to, role: m.role, op })
+    else if (m.kind === 'line')
+      blocks.push({ kind: 'feed', to: m.to, feed: m.feed, role: m.role, op })
     else {
       // The post rejects an arc from an unknown position; toolpaths start with a rapid.
       const [x, y] = pos ?? [Number.NaN, Number.NaN]
       const [cx, cy] = m.center
-      blocks.push({ kind: 'arc', to: m.to, i: cx - x, j: cy - y, cw: m.cw, feed: m.feed })
+      blocks.push({
+        kind: 'arc',
+        to: m.to,
+        i: cx - x,
+        j: cy - y,
+        cw: m.cw,
+        feed: m.feed,
+        role: m.role,
+        op,
+      })
     }
     pos = m.to
   }
@@ -232,26 +258,28 @@ export function toMachiningProgram(
   // the tool run's Z reference (DF69) is on its first operation; a resume inside a run needs it
   let runTool: string | undefined
   let runZRef: ProgramZRef | undefined
-  for (const [k, op] of input.operations.entries()) {
-    const tp = op.toolpath
+  for (const [k, operation] of input.operations.entries()) {
+    const tp = operation.toolpath
     const n = numbers.get(tp.tool) ?? numbers.size + 1
     numbers.set(tp.tool, n)
     if (tp.tool !== runTool) {
       runTool = tp.tool
-      runZRef = op.zRef
+      runZRef = operation.zRef
     }
     // left out before the resume point: only the tool numbers count
     if (k < resumeFrom) continue
+    op = k
     const resume = k === resumeFrom && resumeFrom > 0
-    blocks.push({ kind: 'comment', text: op.label })
-    if (resume) blocks.push({ kind: 'spindle', rpm: 'off' })
+    blocks.push({ kind: 'comment', text: operation.label, op })
+    if (resume) blocks.push({ kind: 'spindle', rpm: 'off', op })
     if (tp.tool !== tool || resume) {
       tool = tp.tool
       blocks.push({
         kind: 'toolChange',
         number: n,
-        tool: op.tool,
+        tool: operation.tool,
         ...(runZRef === undefined ? {} : { zRef: runZRef }),
+        op,
       })
       rpm = undefined
     }
@@ -260,13 +288,14 @@ export function toMachiningProgram(
     const s = clampRpm(tp.spindleSpeed, machine)
     if (s !== rpm) {
       rpm = s
-      blocks.push({ kind: 'spindle', rpm })
+      blocks.push({ kind: 'spindle', rpm, op })
     }
     const opStart = blocks.length
     let position: string | undefined
     for (const pass of tp.passes) {
-      const text = pass.operationId === undefined ? undefined : op.positions?.[pass.operationId]
-      if (text !== undefined && text !== position) blocks.push({ kind: 'comment', text })
+      const text =
+        pass.operationId === undefined ? undefined : operation.positions?.[pass.operationId]
+      if (text !== undefined && text !== position) blocks.push({ kind: 'comment', text, op })
       position = text
       for (const m of pass.moves)
         if (m.kind === 'drill') expandDrill(m, peckClearance).forEach(push)
@@ -275,7 +304,12 @@ export function toMachiningProgram(
     // re-entry: to the operation's first point at the clearance height, then its own moves
     const first = blocks.slice(opStart).find((b) => b.kind !== 'comment')
     if (resume && first !== undefined && 'to' in first)
-      blocks.splice(opStart, 0, { kind: 'rapid', to: [first.to[0], first.to[1], clearanceZ] })
+      blocks.splice(opStart, 0, {
+        kind: 'rapid',
+        to: [first.to[0], first.to[1], clearanceZ],
+        role: 'traverse',
+        op,
+      })
   }
   return Ok({
     name: input.name,
@@ -288,6 +322,39 @@ export function toMachiningProgram(
     toolChangeAt: machine.toolChangeAt(),
     blocks,
   })
+}
+
+/** A tool change of a program as Run reads it: its marker line, the tool and whether it pauses. */
+export interface ProgramToolChange {
+  /** The marker's line (1-based). */
+  readonly line: number
+  readonly n: number
+  /** The marker's text after the number: the tool's name and facts. */
+  readonly name: string
+  /** The program waits (`M0`) after the marker. */
+  readonly pauses: boolean
+}
+
+/**
+ * The tool changes of an export from its line map (DF225 R2): a `toolChange` block's first line is
+ * its marker, and the block's next line is its `M0` when it pauses
+ * (docs/architecture/grbl.md#line-map-hardening-df225-r2).
+ */
+export function programToolChanges(
+  e: Pick<GrblExport, 'program' | 'lines' | 'lineBlocks'>,
+): ProgramToolChange[] {
+  const out: ProgramToolChange[] = []
+  e.lineBlocks.forEach((k, i) => {
+    const b = k < 0 ? undefined : e.program.blocks[k]
+    if (b?.kind !== 'toolChange' || e.lineBlocks[i - 1] === k) return
+    out.push({
+      line: i + 1,
+      n: b.number,
+      name: markerText(e.lines[i] ?? '', b.number),
+      pauses: e.lineBlocks[i + 1] === k,
+    })
+  })
+  return out
 }
 
 /** The spindle speed within the machine's usable range (library.md#machine). */
@@ -311,6 +378,8 @@ export function toolChangePauses(
 }
 
 type Motion = Extract<Block, { kind: 'rapid' | 'feed' | 'arc' }>
+/** What an arc's length and bounds depend on. */
+type ArcGeometry = Pick<Extract<Block, { kind: 'arc' }>, 'to' | 'i' | 'j' | 'cw'>
 
 /** Position per axis; undefined = unknown (program start, after a tool-change pause). */
 type Pos = [number | undefined, number | undefined, number | undefined]
@@ -346,7 +415,12 @@ function walk(
       if (toolChangePauses(b, first, firstToolLoaded)) {
         // DF69: the rapid to the touch-off spot before the pause
         if (b.zRef !== undefined)
-          go({ kind: 'rapid', to: [b.zRef.at[0], b.zRef.at[1], p.clearanceZ] })
+          go({
+            kind: 'rapid',
+            to: [b.zRef.at[0], b.zRef.at[1], p.clearanceZ],
+            role: 'traverse',
+            op: b.op ?? -1,
+          })
         pos = [undefined, undefined, p.clearanceZ]
       }
     }
@@ -356,7 +430,7 @@ function walk(
 
 const known = (p: Pos): p is [number, number, number] => p.every((v) => v !== undefined)
 
-function arcLength(from: Vec3, b: Extract<Block, { kind: 'arc' }>): number {
+function arcLength(from: Vec3, b: ArcGeometry): number {
   const center: [number, number] = [from[0] + b.i, from[1] + b.j]
   const r = Math.hypot(b.i, b.j)
   const full = b.to[0] === from[0] && b.to[1] === from[1]

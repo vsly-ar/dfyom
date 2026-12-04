@@ -99,7 +99,17 @@ export function fitName(head: string, name: string, tail: string, room: number):
 
 /** Marker of a DFYOM tool change (the whole line; the sender rule in grbl.md matches it). */
 export function toolChangeMarker(number: number, name: string, tail = ''): string {
-  return `(${fitName(`DFYOM TOOL CHANGE ${number}: `, name, tail, MAX_LINE_BYTES - 2)})`
+  return `(${fitName(markerHead(number), name, tail, MAX_LINE_BYTES - 2)})`
+}
+
+const markerHead = (number: number): string => `DFYOM TOOL CHANGE ${number}: `
+
+/**
+ * The text after the number of a marker written by `toolChangeMarker` (name and tool facts, as
+ * Run shows them), for a line the line map names as tool `number`'s marker (DF225 R2).
+ */
+export function markerText(line: string, number: number): string {
+  return line.slice(1 + markerHead(number).length, -1)
 }
 
 /**

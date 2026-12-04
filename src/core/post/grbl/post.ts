@@ -8,9 +8,18 @@
  */
 import type { Issue } from '../../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../../shared/result'
-import type { Vec3 } from '../../toolpath/model'
+import type { MoveRole, Vec3 } from '../../toolpath/model'
 import { shownStickout } from '../../plan/tool-runs'
-import type { Block, MachiningProgram, ProgramTool, ProgramZRef, SetupHeader } from '../program'
+import {
+  NO_ROLE,
+  roleCode,
+  type Block,
+  type MachiningProgram,
+  type PostedProgram,
+  type ProgramTool,
+  type ProgramZRef,
+  type SetupHeader,
+} from '../program'
 import {
   commentLine,
   fitName,
@@ -73,8 +82,14 @@ interface Units {
   readonly decimals: number
 }
 
-/** The gCode lines of `program` (no line ends). */
-export function postGrblLines(program: MachiningProgram, opts: PostOptions): AppResult<string[]> {
+/**
+ * The gCode lines of `program` with the line → block map and the line roles (hardening DF225 R2,
+ * docs/architecture/grbl.md#line-map-hardening-df225-r2). The text does not depend on the roles.
+ */
+export function postGrblMapped(
+  program: MachiningProgram,
+  opts: PostOptions,
+): AppResult<PostedProgram> {
   const issues = validate(program, opts)
   if (issues.length > 0)
     return fail('model.invariant', `${issues.length} invalid program value(s)`, {
@@ -82,6 +97,11 @@ export function postGrblLines(program: MachiningProgram, opts: PostOptions): App
       where: 'postGrbl',
     })
   return new Writer(program, opts).write()
+}
+
+/** The gCode lines of `program` (no line ends). */
+export function postGrblLines(program: MachiningProgram, opts: PostOptions): AppResult<string[]> {
+  return postGrblMapped(program, opts).map((p) => p.lines)
 }
 
 /** gCode text of `program`: LF line ends and a final newline. */
@@ -159,6 +179,10 @@ class Writer {
    */
   private level = 0
   private readonly issues: Issue[] = []
+  /** Line map (DF225 R2): the block each line is written for (−1: the post's own) and its role. */
+  private readonly blockOf: number[] = []
+  private readonly roleOf: number[] = []
+  private at = -1
 
   constructor(
     private readonly p: MachiningProgram,
@@ -168,11 +192,15 @@ class Writer {
       p.units === 'in' ? { perMm: 1 / MM_PER_INCH, decimals: 4 } : { perMm: 1, decimals: 3 }
   }
 
-  write(): AppResult<string[]> {
+  write(): AppResult<PostedProgram> {
     const head = this.p.blocks.find((b) => b.kind === 'toolChange')
     this.level = head?.zRef?.level ?? 0
     this.header()
-    this.p.blocks.forEach((b, k) => this.block(b, k))
+    this.p.blocks.forEach((b, k) => {
+      this.at = k
+      this.block(b, k)
+    })
+    this.at = -1
     this.footer()
     for (const [k, l] of this.lines.entries())
       if (l.length > MAX_LINE_BYTES)
@@ -186,7 +214,11 @@ class Writer {
         issues: this.issues,
         where: 'postGrbl',
       })
-    return Ok(this.lines)
+    return Ok({
+      lines: this.lines,
+      block: Int32Array.from(this.blockOf),
+      role: Uint8Array.from(this.roleOf),
+    })
   }
 
   // ── Sections ──────────────────────────────────────────────────────────────────────────
@@ -228,7 +260,7 @@ class Writer {
       if (z0 === '' && stickout === '' && plannedText === '')
         this.comment(`${head}${b.tool.name}${dia}`)
       else if (whole(dia + z0 + plannedText + stickout))
-        this.lines.push(`(${fitName(head, b.tool.name, dia + z0 + plannedText + stickout, room)})`)
+        this.out(`(${fitName(head, b.tool.name, dia + z0 + plannedText + stickout, room)})`)
       else {
         // DF138 F6: the name is never cut for the optional facts; they go on a second line
         // (the stickouts stay on the first while they fit, the set one first)
@@ -238,7 +270,7 @@ class Writer {
           if (rest.length === 0 && whole(first + t)) first += t
           else rest.push(t)
         if (z0 !== '') rest.push(z0)
-        this.lines.push(`(${fitName(head, b.tool.name, first, room)})`)
+        this.out(`(${fitName(head, b.tool.name, first, room)})`)
         // one line while they fit, else one more line each (DF202: the set stickout adds one)
         const more = `Tool ${b.number} `
         let line = ''
@@ -321,14 +353,14 @@ class Writer {
       this.comment(`Work zero G54 X0 Y0: X ${x} Y ${y} ${unit} from that corner`)
     }
     if (h.zeroOn !== undefined)
-      this.lines.push(`(${fitName('Work zero on ', h.zeroOn, '', MAX_LINE_BYTES - 2)})`)
+      this.out(`(${fitName('Work zero on ', h.zeroOn, '', MAX_LINE_BYTES - 2)})`)
     const points = h.alignment ?? []
     if (points.length === 0) return
     const n = points.length
     this.comment(`Align ${n} point${n === 1 ? '' : 's'} after zeroing, spindle off:`)
     points.forEach((p, i) => {
       const at = ` at X ${this.coord(p.at[0])} Y ${this.coord(p.at[1])}`
-      this.lines.push(`(${fitName(`Align ${i + 1}: `, p.name, at, MAX_LINE_BYTES - 2)})`)
+      this.out(`(${fitName(`Align ${i + 1}: `, p.name, at, MAX_LINE_BYTES - 2)})`)
     })
   }
 
@@ -379,17 +411,17 @@ class Writer {
   }
 
   private modes(): void {
-    this.lines.push(`G90 G94 G17 ${this.p.units === 'in' ? 'G20' : 'G21'}`)
-    this.lines.push('G54')
+    this.out(`G90 G94 G17 ${this.p.units === 'in' ? 'G20' : 'G21'}`)
+    this.out('G54')
   }
 
   private footer(): void {
     this.clearance(false)
-    this.lines.push('M5')
+    this.out('M5')
     if (this.p.spindleControl === 'manual') {
       this.pause('Stop the spindle')
     }
-    this.lines.push('M30')
+    this.out('M30')
   }
 
   private block(b: Block, k: number): void {
@@ -401,9 +433,9 @@ class Writer {
       case 'spindle':
         return this.spindle(b.rpm)
       case 'rapid':
-        return this.move('G0', b.to)
+        return this.move('G0', b.to, b.role)
       case 'feed':
-        return this.move('G1', b.to, b.feed)
+        return this.move('G1', b.to, b.role, b.feed)
       case 'arc':
         return this.arc(b, k)
     }
@@ -420,9 +452,13 @@ class Writer {
     // DF69: a first tool whose Z0 is off the up face pauses like a tool change
     const pauses =
       !first || this.opts.firstToolLoaded === false || (zRef !== undefined && !zRef.top)
+    // line map (DF225 R2): the lines before the marker are the post's own (−1), so the block's
+    // first line is its marker
+    const block = this.at
+    this.at = -1
     if (!first) {
       this.comment(`Tool change to T${number}: spindle off, retract`)
-      this.lines.push('M5')
+      this.out('M5')
       this.clearance(false)
     }
     // DF169: the spot (DF69), then up to the tool-change position (G53), then the spot's lines
@@ -434,7 +470,7 @@ class Writer {
     if (pauses && why !== undefined) {
       const head = `${why.part === 'nut' ? 'Collet nut' : 'Spindle body'} must clear `
       const tail = why.holder === undefined ? '' : `, holder ${why.holder}`
-      this.lines.push(`(${fitName(head, why.item, tail, MAX_LINE_BYTES - 2)})`)
+      this.out(`(${fitName(head, why.item, tail, MAX_LINE_BYTES - 2)})`)
     }
     // Before the marker: the marker line must be followed directly by M0 (sender rule).
     if (!first && manual) this.comment('Stop the spindle')
@@ -448,7 +484,8 @@ class Writer {
       stickout !== '' && whole(markerHead, spec + stickout, MAX_LINE_BYTES - 2)
         ? spec + stickout
         : spec
-    this.lines.push(toolChangeMarker(number, tool.name, markerSpec))
+    this.at = block
+    this.out(toolChangeMarker(number, tool.name, markerSpec))
     if (!pauses) return
     const head = `M0 ;`
     const verb = manual && !first ? `Stop spindle, install T${number} ` : `Install T${number} `
@@ -472,7 +509,7 @@ class Writer {
       `${bare}, then zero Z`,
     ]
     const tail = tails.find((t) => whole(verb, t, room)) ?? `${spec}, then zero Z`
-    this.lines.push(head + fitName(verb, tool.name, tail, room))
+    this.out(head + fitName(verb, tool.name, tail, room))
     this.level = zRef?.level ?? 0
     // The user jogged and re-zeroed Z while paused: forget the position and modal motion/feed,
     // and go back to clearance in the new WCS before the spindle starts.
@@ -492,7 +529,7 @@ class Writer {
    */
   private touchOff(number: number, z: ProgramZRef): void {
     if (this.pos[2] === undefined) this.clearance()
-    this.emit('G0', [z.at[0], z.at[1], undefined], [false, false, false], [])
+    this.emit('G0', [z.at[0], z.at[1], undefined], [false, false, false], [], 'traverse')
     this.toolChangeLift()
     const at = this.p.toolChangeAt
     if (z.top) {
@@ -519,25 +556,25 @@ class Writer {
   private toolChangeLift(): void {
     const at = this.p.toolChangeAt
     if (at === undefined) return
-    this.lines.push(`G53 G0 Z${this.coord(at.z)}`)
+    this.out(`G53 G0 Z${this.coord(at.z)}`, 'retract')
     if (at.xy !== undefined)
-      this.lines.push(`G53 G0 X${this.coord(at.xy[0])} Y${this.coord(at.xy[1])}`)
+      this.out(`G53 G0 X${this.coord(at.xy[0])} Y${this.coord(at.xy[1])}`, 'traverse')
     this.motion = 'G0'
   }
 
   private spindle(rpm: number | 'off'): void {
     if (rpm === 'off') {
-      this.lines.push('M5')
+      this.out('M5')
       return
     }
     const s = formatNumber(rpm, 0)
-    this.lines.push(`M3 S${s}`)
+    this.out(`M3 S${s}`)
     if (this.p.spindleControl === 'manual') {
       this.pause(`Set spindle to ${s} rpm`)
       return
     }
     const p = formatNumber(this.opts.spinUpSeconds ?? DEFAULT_SPIN_UP_SECONDS, 2)
-    if (p !== '0') this.lines.push(`G4 P${p}`)
+    if (p !== '0') this.out(`G4 P${p}`)
   }
 
   // ── Motion ────────────────────────────────────────────────────────────────────────────
@@ -548,11 +585,11 @@ class Writer {
    */
   private clearance(force = true): void {
     const z = this.p.clearanceZ
-    this.emit('G0', [this.pos[0], this.pos[1], z], [false, false, force], [])
+    this.emit('G0', [this.pos[0], this.pos[1], z], [false, false, force], [], 'retract')
   }
 
-  private move(code: 'G0' | 'G1', to: Vec3, feed?: number): void {
-    this.emit(code, to, [false, false, false], [], feed)
+  private move(code: 'G0' | 'G1', to: Vec3, role: MoveRole, feed?: number): void {
+    this.emit(code, to, [false, false, false], [], role, feed)
   }
 
   private arc(b: Extract<Block, { kind: 'arc' }>, k: number): void {
@@ -578,7 +615,7 @@ class Writer {
     const res = 10 ** -u.decimals
     if (!full && Math.hypot(ex - sx, ey - sy) < MIN_ARC_CHORD_UNITS * res - res / 2) {
       // Too short to write as an arc: GRBL would read near-equal ends as a full circle.
-      return this.move('G1', b.to, b.feed)
+      return this.move('G1', b.to, b.role, b.feed)
     }
     // Flat arcs as G1: a line within half a resolution step of the arc is the same cut as
     // written. Huge radii (offsets of fitted curves) as G1 chords within 0.001 mm: GRBL computes
@@ -587,7 +624,7 @@ class Writer {
     if (!full) {
       const half = Math.hypot(b.to[0] - x0, b.to[1] - y0) / 2
       if (r - Math.sqrt(Math.max(0, r * r - half * half)) <= (res / u.perMm) * ARC_FLAT_STEPS)
-        return this.move('G1', b.to, b.feed)
+        return this.move('G1', b.to, b.role, b.feed)
     }
     if (r > ARC_HUGE_RADIUS) {
       const z0 = this.pos[2] ?? b.to[2]
@@ -604,10 +641,11 @@ class Writer {
         this.move(
           'G1',
           [cx + r * Math.cos(a), cy + r * Math.sin(a), z0 + ((b.to[2] - z0) * k) / n],
+          b.role,
           b.feed,
         )
       }
-      return this.move('G1', b.to, b.feed)
+      return this.move('G1', b.to, b.role, b.feed)
     }
     // I/J: center − written start, rounded. GRBL checks that the end lies on that circle
     // (error:33 beyond 0.005 mm and 0.1 %); at 4 inch decimals and small radii rounding can
@@ -655,7 +693,7 @@ class Writer {
       }
     }
     // An arc needs an axis word in the plane (GRBL error:32): full circles write X and Y.
-    this.emit(b.cw ? 'G2' : 'G3', b.to, [full, full, false], [`I${i}`, `J${j}`], b.feed)
+    this.emit(b.cw ? 'G2' : 'G3', b.to, [full, full, false], [`I${i}`, `J${j}`], b.role, b.feed)
   }
 
   /**
@@ -668,6 +706,7 @@ class Writer {
     to: readonly (number | undefined)[],
     force: readonly boolean[],
     ij: readonly string[],
+    role: MoveRole,
     feed?: number,
   ): void {
     const words: string[] = []
@@ -684,7 +723,7 @@ class Writer {
       const f = feed === undefined ? undefined : formatNumber(feed * this.units.perMm, 1)
       const fw = f === undefined || f === this.feed ? [] : [`F${f}`]
       const head = code === this.motion ? [] : [code]
-      this.lines.push([...head, ...words, ...ij, ...fw].join(' '))
+      this.out([...head, ...words, ...ij, ...fw].join(' '), role)
       this.motion = code
       if (f !== undefined) this.feed = f
     }
@@ -726,13 +765,20 @@ class Writer {
   }
 
   private comment(text: string): void {
-    this.lines.push(commentLine(text))
+    this.out(commentLine(text))
+  }
+
+  /** Writes a line with its line-map entry: the block being written (`at`) and `role`. */
+  private out(line: string, role?: MoveRole): void {
+    this.lines.push(line)
+    this.blockOf.push(this.at)
+    this.roleOf.push(role === undefined ? NO_ROLE : roleCode(role))
   }
 
   /** `(text)` then `M0 ;text`: the message before the pause and on it (DF63). */
   private pause(text: string): void {
     this.comment(text)
-    this.lines.push(pauseLine(text))
+    this.out(pauseLine(text))
   }
 }
 

@@ -521,11 +521,18 @@ const tool = (number = 1): Block => ({
   tool: { name: `T${number}`, diameter: 6, type: 'flatEndMill' },
 })
 const spin = (rpm: number | 'off' = 10000): Block => ({ kind: 'spindle', rpm })
-const rapid = (x: number, y: number, z: number): Block => ({ kind: 'rapid', to: [x, y, z] })
+const rapid = (x: number, y: number, z: number): Block => ({
+  kind: 'rapid',
+  to: [x, y, z],
+  role: 'traverse',
+  op: 0,
+})
 const feed = (x: number, y: number, z: number, f = 500): Block => ({
   kind: 'feed',
   to: [x, y, z],
   feed: f,
+  role: 'cut',
+  op: 0,
 })
 
 const body = (lines: readonly string[]) => lines.slice(lines.indexOf('G0 Z10') + 1)
@@ -596,14 +603,14 @@ function expectIntendedMotion(p: MachiningProgram, lines: readonly string[]): vo
       first = false
       if (pauses && raw.zRef !== undefined && from !== undefined) {
         const to: Vec3 = [raw.zRef.at[0], raw.zRef.at[1], from[2]]
-        want.push({ b: { kind: 'rapid', to }, from })
+        want.push({ b: { kind: 'rapid', to, role: 'traverse', op: 0 }, from })
         from = to
       }
       if (pauses && (raw.zRef?.level ?? 0) !== level) {
         level = raw.zRef?.level ?? 0
         if (from !== undefined) {
           const to: Vec3 = [from[0], from[1], p.clearanceZ - level]
-          want.push({ b: { kind: 'rapid', to }, from })
+          want.push({ b: { kind: 'rapid', to, role: 'traverse', op: 0 }, from })
           from = to
         }
       }
@@ -1224,9 +1231,9 @@ describe('postGrbl', () => {
       spin(),
       rapid(10, 0, 10),
       feed(10, 0, 0),
-      { kind: 'arc', to: [10, 0, -1], i: -10, j: 0, cw: false, feed: 500 }, // full-circle helix
-      { kind: 'arc', to: [10, 0, -1], i: -10, j: 0, cw: true, feed: 500 }, // full circle
-      { kind: 'arc', to: [-10, 0, -1], i: -10, j: 0, cw: true, feed: 500 }, // half circle
+      { kind: 'arc', to: [10, 0, -1], i: -10, j: 0, cw: false, feed: 500, role: 'cut', op: 0 }, // full-circle helix
+      { kind: 'arc', to: [10, 0, -1], i: -10, j: 0, cw: true, feed: 500, role: 'cut', op: 0 }, // full circle
+      { kind: 'arc', to: [-10, 0, -1], i: -10, j: 0, cw: true, feed: 500, role: 'cut', op: 0 }, // half circle
     ]
     const lines = expectOk(postGrblLines(program(blocks), OPTS))
     expect(body(lines).slice(5, 8)).toEqual([
@@ -1244,7 +1251,16 @@ describe('postGrbl', () => {
       tool(),
       spin(),
       rapid(r, 0, 0),
-      { kind: 'arc', to: [r * Math.cos(a), r * Math.sin(a), 0], i: -r, j: 0, cw: false, feed: 500 },
+      {
+        kind: 'arc',
+        to: [r * Math.cos(a), r * Math.sin(a), 0],
+        i: -r,
+        j: 0,
+        cw: false,
+        feed: 500,
+        role: 'cut',
+        op: 0,
+      },
       {
         kind: 'arc',
         to: [r * Math.cos(0.1), r * Math.sin(0.1), 0],
@@ -1252,6 +1268,8 @@ describe('postGrbl', () => {
         j: -r * Math.sin(a),
         cw: false,
         feed: 500,
+        role: 'cut',
+        op: 0,
       },
     ]
     const lines = expectOk(postGrblLines(program(blocks), OPTS))
@@ -1265,7 +1283,7 @@ describe('postGrbl', () => {
     const R = 225_000
     const arcTo = (x: number): Block => {
       const y = R - Math.sqrt(R * R - x * x)
-      return { kind: 'arc', to: [x, y, 0], i: 0, j: R, cw: false, feed: 500 }
+      return { kind: 'arc', to: [x, y, 0], i: 0, j: R, cw: false, feed: 500, role: 'cut', op: 0 }
     }
     /** The motion lines after the rapid to the start, before the footer. */
     const moves = (lines: string[]) => body(lines).slice(body(lines).indexOf('X0 Y0 Z0') + 1, -3)
@@ -1289,7 +1307,7 @@ describe('postGrbl', () => {
               tool(),
               spin(),
               rapid(2, 0, 0),
-              { kind: 'arc', to, i: -2, j: 0, cw: false, feed: 500 },
+              { kind: 'arc', to, i: -2, j: 0, cw: false, feed: 500, role: 'cut', op: 0 },
             ]),
             OPTS,
           ),
@@ -1313,14 +1331,18 @@ describe('postGrbl', () => {
     expect(bad([tool(), spin(), rapid(1e6, 0, 0)])).toEqual(['range'])
     expect(bad([tool(0)])).toEqual(['integer'])
     expect(
-      bad([tool(), spin(), { kind: 'arc', to: [1, 1, 0], i: 1, j: 0, cw: true, feed: 100 }]),
+      bad([
+        tool(),
+        spin(),
+        { kind: 'arc', to: [1, 1, 0], i: 1, j: 0, cw: true, feed: 100, role: 'cut', op: 0 },
+      ]),
     ).toEqual(['arcStart'])
     expect(
       bad([
         tool(),
         spin(),
         rapid(0, 0, 0),
-        { kind: 'arc', to: [4, 0, 0], i: 1, j: 0, cw: true, feed: 100 },
+        { kind: 'arc', to: [4, 0, 0], i: 1, j: 0, cw: true, feed: 100, role: 'cut', op: 0 },
       ]),
     ).toEqual(['arcRadius'])
     expect(bad([tool()], {}, { ...OPTS, spinUpSeconds: -1 })).toEqual(['range'])
@@ -1426,6 +1448,8 @@ describe('review fixes', () => {
         j: -5.8831,
         cw: true,
         feed: 500,
+        role: 'cut',
+        op: 0,
       },
     ]
     const lines = expectOk(postGrblLines(inch(blocks), OPTS))
@@ -1450,9 +1474,9 @@ describe('review fixes', () => {
       tool(),
       spin(),
       rapid(0, 0, 0),
-      { kind: 'arc', to: [4, 0, 0], i: 1, j: 0, cw: true, feed: 100 }, // not on its circle
-      { kind: 'arc', to: [8, 0, 0], i: 2, j: 0, cw: true, feed: 100 }, // fine from (4, 0)
-      { kind: 'arc', to: [4, 0, 0], i: -2, j: 0, cw: true, feed: 100 },
+      { kind: 'arc', to: [4, 0, 0], i: 1, j: 0, cw: true, feed: 100, role: 'cut', op: 0 }, // not on its circle
+      { kind: 'arc', to: [8, 0, 0], i: 2, j: 0, cw: true, feed: 100, role: 'cut', op: 0 }, // fine from (4, 0)
+      { kind: 'arc', to: [4, 0, 0], i: -2, j: 0, cw: true, feed: 100, role: 'cut', op: 0 },
     ]
     const e = expectErrCode(postGrbl(program(blocks), OPTS), 'model.invariant')
     expect(e.issues.map((i) => i.path)).toEqual([['blocks', 3]])
@@ -1512,7 +1536,7 @@ describe('review fixes', () => {
       spin(),
       rapid(10, 0, 10),
       feed(10, 0, 0),
-      { kind: 'arc', to: [10, 0, 0], i: -10, j: 0, cw: true, feed: 500 },
+      { kind: 'arc', to: [10, 0, 0], i: -10, j: 0, cw: true, feed: 500, role: 'cut', op: 0 },
     ]
     const lines = expectOk(postGrblLines(program(blocks), OPTS))
     expectIntendedMotion(program(blocks), lines)

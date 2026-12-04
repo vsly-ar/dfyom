@@ -5,7 +5,14 @@
  * Plain float64 data: lengths in mm in the setup's WCS (Z0 = stock top), feeds in mm/min,
  * spindle speeds in rpm. The post converts units and owns every text detail.
  */
-import type { ToolpathToolType, Vec3 } from '../toolpath/model'
+import {
+  MOVE_ROLES,
+  type FeedRole,
+  type MoveRole,
+  type RapidRole,
+  type ToolpathToolType,
+  type Vec3,
+} from '../toolpath/model'
 import type { Overreach } from '../toolpath/overreach'
 
 /** The tool snapshot as the header, tool-change marker and pause message show it. */
@@ -67,6 +74,12 @@ export interface ProgramZRef {
  * program is one. `spindle`: start (or change) the spindle at `rpm`, or stop it. `arc`: XY plane,
  * `i`/`j` = center − start (mm); a Z change makes it a helix; `to` equal to the start in X and Y
  * is a full circle.
+ *
+ * Hardening DF225 R2 (docs/architecture/grbl.md#line-map-hardening-df225-r2): every motion block
+ * carries the `role` of the move it came from and `op`, the index of the export operation it
+ * belongs to; the other blocks carry `op` when they belong to one (the export sets it on all of
+ * its blocks; absent = no operation, e.g. a hand-built program). The gCode does not depend on
+ * either: they reach Run through the post's line map (`PostedProgram`).
  */
 export type Block =
   | {
@@ -75,10 +88,17 @@ export type Block =
       readonly tool: ProgramTool
       /** The run's Z reference (DF69); absent = Z0 on the up face, no spot. */
       readonly zRef?: ProgramZRef
+      readonly op?: number
     }
-  | { readonly kind: 'spindle'; readonly rpm: number | 'off' }
-  | { readonly kind: 'rapid'; readonly to: Vec3 }
-  | { readonly kind: 'feed'; readonly to: Vec3; readonly feed: number }
+  | { readonly kind: 'spindle'; readonly rpm: number | 'off'; readonly op?: number }
+  | { readonly kind: 'rapid'; readonly to: Vec3; readonly role: RapidRole; readonly op: number }
+  | {
+      readonly kind: 'feed'
+      readonly to: Vec3
+      readonly feed: number
+      readonly role: FeedRole
+      readonly op: number
+    }
   | {
       readonly kind: 'arc'
       readonly to: Vec3
@@ -86,8 +106,40 @@ export type Block =
       readonly j: number
       readonly cw: boolean
       readonly feed: number
+      readonly role: FeedRole
+      readonly op: number
     }
-  | { readonly kind: 'comment'; readonly text: string }
+  | { readonly kind: 'comment'; readonly text: string; readonly op?: number }
+
+/**
+ * A line's role in a line map (`PostedProgram.role`, `GrblExport.lineRoles`): `NO_ROLE` for a line
+ * that does not move, else 1 + the role's index in `MOVE_ROLES`.
+ */
+export const NO_ROLE = 0
+
+/** The line-map code of `role` (1 + its index in `MOVE_ROLES`). */
+export function roleCode(role: MoveRole): number {
+  return MOVE_ROLES.indexOf(role) + 1
+}
+
+/** The role of a line-map code; undefined for `NO_ROLE` or an unknown code. */
+export function roleOfCode(code: number): MoveRole | undefined {
+  return code === NO_ROLE ? undefined : MOVE_ROLES[code - 1]
+}
+
+/**
+ * The post's output with its line map (DF225 R2, docs/architecture/grbl.md#line-map-hardening-df225-r2):
+ * per line the index of the block it was written for (−1 for the header, the footer and the
+ * post's own lines before a tool-change marker, so a `toolChange` block's first line is its
+ * marker) and its role code (`NO_ROLE` for a line that does not move; the post's own moves get
+ * the role they mean: the lifts `retract`, the move to the touch-off spot `traverse`).
+ */
+export interface PostedProgram {
+  /** gCode lines without line ends. */
+  readonly lines: string[]
+  readonly block: Int32Array
+  readonly role: Uint8Array
+}
 
 /**
  * How the stock sits for the program's setup (hardening DF58), for the header comments:

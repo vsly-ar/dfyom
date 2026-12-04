@@ -225,7 +225,10 @@ const MARKER = /^\(DFYOM TOOL CHANGE (\d+): ([^()]*)\)$/
 /** A line number word at the start of a line (`N120 G1 X5`). */
 const N_WORD = /^\s*N(\d+)/i
 
-/** The tool changes of a program: the marker's 1-based line, the tool number and name. */
+/**
+ * The tool changes of a program read from its text (files; a DFYOM program brings them with its
+ * line map, `SenderProgram.toolChanges`): the marker's 1-based line, the tool number and name.
+ */
 export function toolChanges(lines: readonly string[]): { line: number; n: number; name: string }[] {
   const out: { line: number; n: number; name: string }[] = []
   lines.forEach((l, i) => {
@@ -372,7 +375,10 @@ export class RunRecorder {
     const { program, about, now } = start
     this.modal = new ModalTracker(program.lines, start.arcTolerance)
     this.index = lineNumberIndex(program.lines)
-    this.changes = toolChanges(program.lines)
+    // DF225 R2: a DFYOM program's tool changes come with its line map; a file's from its text
+    this.changes =
+      program.toolChanges?.map(({ line, n, name }) => ({ line, n, name })) ??
+      toolChanges(program.lines)
     this.operations = about !== undefined && 'operations' in about ? about.operations : []
     const t = iso(now)
     this.journal = {
