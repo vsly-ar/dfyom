@@ -12,6 +12,7 @@ import { AppError } from '../../../shared/errors/app-error'
 import { noopLogger, type Logger } from '../../../shared/logging'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
 import type { Vec3 } from '../../toolpath/model'
+import type { ProgramToolChange } from '../../post/export'
 import type { Clock, TimerHost } from '../clock'
 import type { ControllerTransport } from '../transport'
 import {
@@ -154,6 +155,16 @@ export interface SenderProgram {
   readonly lines: readonly string[]
   /** Labels for progress, by 1-based first line (ascending). */
   readonly sections: readonly { readonly fromLine: number; readonly label: string }[]
+  /**
+   * Hardening DF225 R2, DFYOM programs only (the export's line map,
+   * docs/architecture/grbl.md#line-map-hardening-df225-r2): per line its move role code
+   * (`roleOfCode`) and export operation (−1: none). Absent for files and resumed programs; the
+   * host does not get them (it streams `lines`).
+   */
+  readonly lineRoles?: Uint8Array
+  readonly lineOps?: Int32Array
+  /** DF225 R2, DFYOM programs only: the tool changes from the line map; absent: read from the text. */
+  readonly toolChanges?: readonly ProgramToolChange[]
 }
 
 export type RunPhase =

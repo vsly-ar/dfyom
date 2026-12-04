@@ -36,7 +36,7 @@ import {
   type TravelFit,
 } from './export'
 import { gcodeFileStem } from './file-name'
-import { commentLine, MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
+import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
 import { travelBox } from '../run/grbl/envelope'
 import { cachedSetupLinks, linkSettings } from '../plan/setup-links'
@@ -550,9 +550,8 @@ export async function exportPlan(
       softLimitChecked: opts.workZero !== undefined,
       lowLinks: links?.summary.low ?? 0,
       operationLines: operationLines(
-        e.lines,
-        operations.slice(exportedFrom ?? 0).map((o) => o.label),
-        inProgram.slice(exportedFrom ?? 0).map((x) => x.planOperationId),
+        e.lineOps,
+        inProgram.map((x) => x.planOperationId),
       ),
     }))
     .mapErr((e) => e.withContext(where, { planId }))
@@ -639,21 +638,21 @@ function programZRef(
 }
 
 /**
- * Each operation's first line (1-based): its label comment, matched in machining order (a label
- * text may repeat; position comments come after their operation's label).
+ * Each operation's first line (1-based), in machining order: the first line the line map gives
+ * the export operation (DF225 R2; its label comment). `ids`: the plan operation of each export
+ * operation; operations left out (a resume) have no lines.
  */
 function operationLines(
-  lines: readonly string[],
-  labels: readonly string[],
+  lineOps: Int32Array,
   ids: readonly string[],
 ): { planOperationId: string; fromLine: number }[] {
   const out: { planOperationId: string; fromLine: number }[] = []
-  let at = 0
-  labels.forEach((label, k) => {
-    const i = lines.indexOf(commentLine(label), at)
-    if (i < 0) return
-    out.push({ planOperationId: ids[k]!, fromLine: i + 1 })
-    at = i + 1
+  let last = -1
+  lineOps.forEach((k, i) => {
+    if (k <= last) return
+    last = k
+    const id = ids[k]
+    if (id !== undefined) out.push({ planOperationId: id, fromLine: i + 1 })
   })
   return out
 }

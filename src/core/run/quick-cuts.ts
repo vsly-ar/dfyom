@@ -14,7 +14,7 @@ import { fail, Ok, type AppResult } from '../../shared/result'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblLines } from '../post/grbl/post'
 import type { Block, MachiningProgram } from '../post/program'
 import { PECK_CLEARANCE } from '../toolpath/stats'
-import type { Vec3 } from '../toolpath/model'
+import type { FeedRole, RapidRole, Vec3 } from '../toolpath/model'
 import { jogGuard, type JogContact, type JogGuardInput } from './jog-guard'
 
 export const QUICK_CUT_KINDS = ['surface', 'drill', 'line'] as const
@@ -192,7 +192,10 @@ function spread(a: number, b: number, step: number): number[] {
   return Array.from({ length: n + 1 }, (_, k) => (k === n ? b : a + ((b - a) * k) / n))
 }
 
-/** The path as blocks and segments, tracking the position. */
+/**
+ * The path as blocks and segments, tracking the position. Each move states its role (DF225 R2,
+ * docs/modes/plan-v0.1.md#move-roles); the whole quick cut is operation 0.
+ */
 class Path {
   readonly blocks: Block[] = []
   readonly segments: QuickCutSegment[] = []
@@ -204,17 +207,23 @@ class Path {
     return this.pos
   }
 
-  rapid(to: Vec3): void {
-    this.blocks.push({ kind: 'rapid', to })
+  rapid(to: Vec3, role: RapidRole): void {
+    this.blocks.push({ kind: 'rapid', to, role, op: 0 })
     this.push({ kind: 'rapid', to })
   }
 
-  feed(to: Vec3, feed: number): void {
-    this.blocks.push({ kind: 'feed', to, feed })
+  feed(to: Vec3, feed: number, role: FeedRole): void {
+    this.blocks.push({ kind: 'feed', to, feed, role, op: 0 })
     this.push({ kind: 'feed', to, feed })
   }
 
-  arc(to: Vec3, center: readonly [number, number], cw: boolean, feed: number): void {
+  arc(
+    to: Vec3,
+    center: readonly [number, number],
+    cw: boolean,
+    feed: number,
+    role: FeedRole,
+  ): void {
     const from = this.pos!
     this.blocks.push({
       kind: 'arc',
@@ -223,6 +232,8 @@ class Path {
       j: center[1] - from[1],
       cw,
       feed,
+      role,
+      op: 0,
     })
     this.push({ kind: 'arc', to, feed, center, cw })
   }
@@ -230,9 +241,9 @@ class Path {
   /** Up to the safe height, across, then down to `z` by rapid (never below a level + retract). */
   over(x: number, y: number, z: number): void {
     const p = this.pos
-    if (p !== undefined && p[2] < this.clear - 1e-9) this.rapid([p[0], p[1], this.clear])
-    this.rapid([x, y, this.clear])
-    if (z < this.clear - 1e-9) this.rapid([x, y, z])
+    if (p !== undefined && p[2] < this.clear - 1e-9) this.rapid([p[0], p[1], this.clear], 'retract')
+    this.rapid([x, y, this.clear], 'traverse')
+    if (z < this.clear - 1e-9) this.rapid([x, y, z], 'approach')
   }
 
   private push(s: Omit<QuickCutSegment, 'from'>): void {
@@ -320,7 +331,7 @@ export function quickCutProgram(
   const b = built.unwrap()
   warnings.push(...b.warnings)
   const at = path.at
-  if (at !== undefined && at[2] < clear - 1e-9) path.rapid([at[0], at[1], clear])
+  if (at !== undefined && at[2] < clear - 1e-9) path.rapid([at[0], at[1], clear], 'retract')
   if (ctx.stockThickness !== undefined && spec.depth > ctx.stockThickness + 1e-9)
     warnings.push({
       rule: 'throughStock',
@@ -447,18 +458,18 @@ function rasterLevel(
     if (k === 0) {
       const start = at(s, v)
       path.over(start[0], start[1], above)
-      path.feed(start, p)
+      path.feed(start, p, 'plunge')
     } else if (direction === 'both') {
-      path.feed(at(s, v), f)
+      path.feed(at(s, v), f, 'link')
     } else {
       // one way: back above the uncut material, then down at the plunge rate
       const here = path.at!
-      path.rapid([here[0], here[1], above])
+      path.rapid([here[0], here[1], above], 'retract')
       const start = at(s, v)
-      path.rapid([start[0], start[1], above])
-      path.feed(start, p)
+      path.rapid([start[0], start[1], above], 'traverse')
+      path.feed(start, p, 'plunge')
     }
-    path.feed(at(e, v), f)
+    path.feed(at(e, v), f, 'cut')
   })
 }
 
@@ -485,13 +496,13 @@ function spiralLevel(
   const s = n === 0 ? 0 : m / n
   const cw = direction !== 'conventional'
   path.over(ix[0], iy[0], above)
-  path.feed([ix[0], iy[0], z], p)
+  path.feed([ix[0], iy[0], z], p, 'plunge')
   for (let k = 0; k < n; k++) {
     const a0 = ix[0] + k * s
     const a1 = ix[1] - k * s
     const b0 = iy[0] + k * s
     const b1 = iy[1] - k * s
-    if (k > 0) path.feed([a0, b0, z], f)
+    if (k > 0) path.feed([a0, b0, z], f, 'link')
     const corners: [number, number][] = cw
       ? [
           [a0, b1],
@@ -505,15 +516,15 @@ function spiralLevel(
           [a0, b1],
           [a0, b0],
         ]
-    for (const [x, y] of corners) path.feed([x, y, z], f)
+    for (const [x, y] of corners) path.feed([x, y, z], f, 'cut')
   }
   // the centre: a line along the longer side (a point when square)
   const a0 = ix[0] + m
   const a1 = ix[1] - m
   const b0 = iy[0] + m
   const b1 = iy[1] - m
-  if (n > 0) path.feed([a0, b0, z], f)
-  if (a1 - a0 > 1e-9 || b1 - b0 > 1e-9) path.feed([a1, b1, z], f)
+  if (n > 0) path.feed([a0, b0, z], f, 'link')
+  if (a1 - a0 > 1e-9 || b1 - b0 > 1e-9) path.feed([a1, b1, z], f, 'cut')
 }
 
 // ── Drill ───────────────────────────────────────────────────────────────────────────────
@@ -530,10 +541,10 @@ function drill(spec: Extract<QuickCutSpec, { kind: 'drill' }>, path: Path): AppR
     let last = 0
     levels.forEach((z, k) => {
       if (k > 0) {
-        path.rapid([x, y, R])
-        path.rapid([x, y, Math.min(R, last + PECK_CLEARANCE)])
+        path.rapid([x, y, R], 'drill')
+        path.rapid([x, y, Math.min(R, last + PECK_CLEARANCE)], 'drill')
       }
-      path.feed([x, y, z], spec.plungeRate)
+      path.feed([x, y, z], spec.plungeRate, 'drill')
       last = z
     })
     return Ok({
@@ -571,13 +582,14 @@ function drill(spec: Extract<QuickCutSpec, { kind: 'drill' }>, path: Path): AppR
   const c: [number, number] = [x, y]
   const pt = (k: number, z: number): Vec3 => [k % 2 === 0 ? x + rh : x - rh, y, z]
   path.over(x, y, R)
-  path.feed(pt(0, R), spec.feedRate)
-  path.feed(pt(0, 0), spec.plungeRate)
-  for (let k = 1; k <= halves; k++) path.arc(pt(k, k === halves ? -spec.depth : -k * dz), c, cw, fh)
+  path.feed(pt(0, R), spec.feedRate, 'leadIn')
+  path.feed(pt(0, 0), spec.plungeRate, 'approach')
+  for (let k = 1; k <= halves; k++)
+    path.arc(pt(k, k === halves ? -spec.depth : -k * dz), c, cw, fh, 'ramp')
   // one full circle at the depth: a flat floor
-  path.arc(pt(halves + 1, -spec.depth), c, cw, fh)
-  path.arc(pt(halves + 2, -spec.depth), c, cw, fh)
-  path.feed([x, y, -spec.depth], fh)
+  path.arc(pt(halves + 1, -spec.depth), c, cw, fh, 'cut')
+  path.arc(pt(halves + 2, -spec.depth), c, cw, fh, 'cut')
+  path.feed([x, y, -spec.depth], fh, 'leadOut')
   const warnings: QuickCutWarning[] =
     H > 2 * D + 1e-9
       ? [
@@ -621,23 +633,24 @@ function line(spec: Extract<QuickCutSpec, { kind: 'line' }>, path: Path): AppRes
     for (const z of levels) {
       const p = ends[at]!
       const q = ends[1 - at]!
-      path.feed([p[0], p[1], z], spec.plungeRate)
-      path.feed([q[0], q[1], z], spec.feedRate)
+      path.feed([p[0], p[1], z], spec.plungeRate, 'plunge')
+      path.feed([q[0], q[1], z], spec.feedRate, 'cut')
       at = 1 - at
     }
   else {
-    path.feed([ax, ay, 0], spec.plungeRate)
+    path.feed([ax, ay, 0], spec.plungeRate, 'approach')
     let top = 0
     for (const z of levels) {
       const q = ends[1 - at]!
       const slope = (top - z) / len
-      path.feed([q[0], q[1], z], slope > RAMP_SLOPE + 1e-12 ? spec.plungeRate : spec.feedRate)
+      const feed = slope > RAMP_SLOPE + 1e-12 ? spec.plungeRate : spec.feedRate
+      path.feed([q[0], q[1], z], feed, 'ramp')
       at = 1 - at
       top = z
     }
     // the last ramp's slope: one flat pass back at the depth
     const q = ends[1 - at]!
-    path.feed([q[0], q[1], -spec.depth], spec.feedRate)
+    path.feed([q[0], q[1], -spec.depth], spec.feedRate, 'cut')
   }
   const r = D / 2
   return Ok({

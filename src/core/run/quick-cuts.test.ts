@@ -368,6 +368,39 @@ describe('the program', () => {
     }
   })
 
+  it('gives every move the role its geometry says (DF225 R2)', () => {
+    for (const spec of [
+      surfaceSpec(),
+      surfaceSpec({ pattern: 'spiral', direction: 'both' }),
+      drillSpec(),
+      drillSpec({ method: 'helix', holeDiameter: 10, depth: 3 }),
+      lineSpec(),
+      lineSpec({ ramp: true }),
+    ]) {
+      let from: Vec3 | undefined
+      const roles = new Set<string>()
+      for (const b of build(spec).program.blocks) {
+        if (b.kind !== 'rapid' && b.kind !== 'feed' && b.kind !== 'arc') continue
+        expect(b.op).toBe(0)
+        roles.add(b.role)
+        if (from !== undefined) {
+          const xy = !near(b.to[0], from[0]) || !near(b.to[1], from[1])
+          const dz = b.to[2] - from[2]
+          if (b.role === 'traverse') expect([xy, near(dz, 0)], spec.kind).toEqual([true, true])
+          if (b.role === 'retract') expect([xy, dz > 0], spec.kind).toEqual([false, true])
+          if (b.role === 'plunge') expect([xy, dz < 0], spec.kind).toEqual([false, true])
+          if (b.role === 'cut' || b.role === 'link') expect(near(dz, 0), spec.kind).toBe(true)
+          if (b.role === 'ramp') expect(dz < 0, spec.kind).toBe(true)
+        }
+        from = b.to
+      }
+      expect(
+        [...roles].some((r) => r === 'cut' || r === 'drill'),
+        spec.kind,
+      ).toBe(true)
+    }
+  })
+
   it('matches the golden programs', async () => {
     await expect(build(surfaceSpec()).lines.join('\n') + '\n').toMatchFileSnapshot(
       '__golden__/quick-cut-surface.nc',

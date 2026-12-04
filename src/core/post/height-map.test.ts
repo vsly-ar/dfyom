@@ -18,7 +18,7 @@ import {
   type HeightMap,
 } from './height-map'
 import { exportInput, operation, OPTS } from './post.fixture'
-import type { Block, MachiningProgram, ProgramZRef } from './program'
+import { roleOfCode, type Block, type MachiningProgram, type ProgramZRef } from './program'
 
 /** A tilted plane with a twist (bilinear-exact): h = 0.004 x − 0.002 y + 0.00002 x y. */
 const surf = (x: number, y: number) => 0.004 * x - 0.002 * y + 0.00002 * x * y
@@ -44,15 +44,15 @@ function engraving(): Block[] {
   return [
     { kind: 'toolChange', number: 1, tool: TOOL, zRef: SPOT },
     { kind: 'spindle', rpm: 18000 },
-    { kind: 'rapid', to: [10, 10, 10] },
-    { kind: 'rapid', to: [10, 10, 2] },
-    { kind: 'feed', to: [10, 10, -0.3], feed: 300 },
-    { kind: 'feed', to: [60, 10, -0.3], feed: 1000 },
-    { kind: 'arc', to: [60, 30, -0.3], i: 0, j: 10, cw: false, feed: 1000 },
-    { kind: 'feed', to: [10, 30, -0.3], feed: 1000 },
-    { kind: 'feed', to: [10, 10, -0.3], feed: 1000 },
-    { kind: 'rapid', to: [10, 10, 10] },
-    { kind: 'rapid', to: [40, 20, 10] },
+    { kind: 'rapid', to: [10, 10, 10], role: 'traverse', op: 0 },
+    { kind: 'rapid', to: [10, 10, 2], role: 'traverse', op: 0 },
+    { kind: 'feed', to: [10, 10, -0.3], feed: 300, role: 'cut', op: 0 },
+    { kind: 'feed', to: [60, 10, -0.3], feed: 1000, role: 'cut', op: 0 },
+    { kind: 'arc', to: [60, 30, -0.3], i: 0, j: 10, cw: false, feed: 1000, role: 'cut', op: 0 },
+    { kind: 'feed', to: [10, 30, -0.3], feed: 1000, role: 'cut', op: 0 },
+    { kind: 'feed', to: [10, 10, -0.3], feed: 1000, role: 'cut', op: 0 },
+    { kind: 'rapid', to: [10, 10, 10], role: 'traverse', op: 0 },
+    { kind: 'rapid', to: [40, 20, 10], role: 'traverse', op: 0 },
   ]
 }
 
@@ -188,9 +188,9 @@ describe('following the map', () => {
     const blocks: Block[] = [
       { kind: 'toolChange', number: 1, tool: TOOL, zRef: SPOT },
       { kind: 'spindle', rpm: 18000 },
-      { kind: 'rapid', to: [5, 5, 10] },
-      { kind: 'feed', to: [5, 5, -1], feed: 300 },
-      { kind: 'rapid', to: [5, 5, 10] },
+      { kind: 'rapid', to: [5, 5, 10], role: 'traverse', op: 0 },
+      { kind: 'feed', to: [5, 5, -1], feed: 300, role: 'cut', op: 0 },
+      { kind: 'rapid', to: [5, 5, 10], role: 'traverse', op: 0 },
     ]
     const r = expectOk(applyHeightMap(program(blocks), map))
     const plunge = r.program.blocks.find((b) => b.kind === 'feed')
@@ -203,9 +203,9 @@ describe('following the map', () => {
       ...engraving(),
       { kind: 'toolChange', number: 2, tool: TOOL, zRef: other },
       { kind: 'spindle', rpm: 18000 },
-      { kind: 'rapid', to: [50, 30, 10] },
-      { kind: 'feed', to: [50, 30, -1], feed: 300 },
-      { kind: 'feed', to: [20, 30, -1], feed: 300 },
+      { kind: 'rapid', to: [50, 30, 10], role: 'traverse', op: 0 },
+      { kind: 'feed', to: [50, 30, -1], feed: 300, role: 'cut', op: 0 },
+      { kind: 'feed', to: [20, 30, -1], feed: 300, role: 'cut', op: 0 },
     ]
     const r = expectOk(applyHeightMap(program(blocks), map))
     const last = r.program.blocks.slice(-1)[0]!
@@ -223,10 +223,16 @@ describe('following the map', () => {
       const blocks: Block[] = [
         { kind: 'toolChange', number: 1, tool: TOOL, zRef: SPOT },
         { kind: 'spindle', rpm: 10000 },
-        { kind: 'rapid', to: [rnd() * 60, rnd() * 40, 10] },
+        { kind: 'rapid', to: [rnd() * 60, rnd() * 40, 10], role: 'traverse', op: 0 },
       ]
       for (let k = 0; k < 6; k++)
-        blocks.push({ kind: 'feed', to: [rnd() * 60, rnd() * 40, -rnd() * 2], feed: 500 })
+        blocks.push({
+          kind: 'feed',
+          to: [rnd() * 60, rnd() * 40, -rnd() * 2],
+          feed: 500,
+          role: 'cut',
+          op: 0,
+        })
       const r = expectOk(applyHeightMap(program(blocks), map))
       for (const { from, b } of motions(r.program.blocks)) {
         if (from === undefined || b.to[2] >= 10) continue
@@ -306,6 +312,23 @@ describe('export with a surface map', () => {
     expect(e.lines.length).toBeGreaterThan(plain.lines.length + 40)
     expect(e.lines.some((l) => /^G[23]\b/.test(l))).toBe(false)
     await expect(e.text).toMatchFileSnapshot('__golden__/height-map-engraving.nc')
+  })
+
+  it('keeps each move’s role and operation on its pieces (DF225 R2)', () => {
+    const input = exportInput([engravingOp()])
+    const plain = expectOk(exportGrbl(input, OPTS))
+    const e = expectOk(exportGrbl({ ...input, heightMap: { map: gridMap() } }, OPTS))
+    /** The motion blocks' roles, runs of one role as one. */
+    const runs = (blocks: readonly Block[]) =>
+      blocks.flatMap((b) => ('role' in b ? [b.role] : [])).filter((r, k, a) => r !== a[k - 1])
+    expect(runs(e.program.blocks)).toEqual(runs(plain.program.blocks))
+    expect(runs(plain.program.blocks)).toContain('cut')
+    for (const b of e.program.blocks) if ('role' in b) expect(b.op).toBe(0)
+    // and the line map gives the split lines their block's role
+    e.lines.forEach((_, i) => {
+      const b = e.program.blocks[e.lineBlocks[i]!]
+      if (b !== undefined && 'role' in b) expect(roleOfCode(e.lineRoles[i]!)).toBe(b.role)
+    })
   })
 
   it('refuses through the export', () => {

@@ -64,25 +64,32 @@ describe('toMachiningProgram', () => {
     )
     const head = p.blocks.filter((b) => b.kind !== 'rapid' && b.kind !== 'feed' && b.kind !== 'arc')
     expect(head).toEqual([
-      { kind: 'comment', text: 'Op A' },
+      { kind: 'comment', text: 'Op A', op: 0 },
       {
         kind: 'toolChange',
         number: 1,
         tool: { name: '6 mm flat end mill', diameter: 6, type: 'flatEndMill' },
+        op: 0,
       },
-      { kind: 'spindle', rpm: 12000 },
-      { kind: 'comment', text: 'Op B' },
-      { kind: 'spindle', rpm: 15000 },
-      { kind: 'comment', text: 'Op C' },
-      { kind: 'toolChange', number: 2, tool: { name: '6 mm drill', diameter: 6, type: 'drill' } },
-      { kind: 'spindle', rpm: 3000 },
-      { kind: 'comment', text: 'Op D' },
+      { kind: 'spindle', rpm: 12000, op: 0 },
+      { kind: 'comment', text: 'Op B', op: 1 },
+      { kind: 'spindle', rpm: 15000, op: 1 },
+      { kind: 'comment', text: 'Op C', op: 2 },
+      {
+        kind: 'toolChange',
+        number: 2,
+        tool: { name: '6 mm drill', diameter: 6, type: 'drill' },
+        op: 2,
+      },
+      { kind: 'spindle', rpm: 3000, op: 2 },
+      { kind: 'comment', text: 'Op D', op: 3 },
       {
         kind: 'toolChange',
         number: 1,
         tool: { name: '6 mm flat end mill', diameter: 6, type: 'flatEndMill' },
+        op: 3,
       },
-      { kind: 'spindle', rpm: 12000 },
+      { kind: 'spindle', rpm: 12000, op: 3 },
     ])
     expect(p).toMatchObject({ units: 'mm', spindleControl: 'gcode', clearanceZ: 10 })
   })
@@ -98,6 +105,8 @@ describe('toMachiningProgram', () => {
       j: 5,
       cw: false,
       feed: 1000,
+      role: 'cut',
+      op: 0,
     })
   })
 

@@ -27,8 +27,7 @@ import type { MachineValuesDTO } from '../library/machine.dto'
 import { Machine, type ToolChangeAt } from '../library/machine'
 import { settingsCheck } from './settings-check'
 import type { ProjectDoc } from '../project/document'
-import { commentLine } from '../post/grbl/format'
-import type { GrblExport } from '../post/export'
+import { programToolChanges, type GrblExport } from '../post/export'
 import { connectedTravelBox, exportPlan, type PlanExportOptions } from '../post/plan-export'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
@@ -71,8 +70,6 @@ const FileArg = z
   .max(1000)
   .optional()
   .describe(`Absolute path of a gCode file (${GCODE_RUN_EXTENSIONS.join(' ')}) instead of a plan`)
-
-const MARKER = /^\(DFYOM TOOL CHANGE (\d+): ([^()]*)\)$/
 
 /**
  * `fromLine` of `run.job.start` / `run.job.check` (docs/modes/run-recovery.md#start-from-a-line).
@@ -187,7 +184,7 @@ function checkedProgram(
   operationStarts?: readonly number[],
 ): CheckedProgram {
   const points = resumePoints(
-    scanProgram(program.lines),
+    scanProgram(program.lines, program.toolChanges),
     operationStarts === undefined ? {} : { operationStarts },
   )
   return {
@@ -245,7 +242,7 @@ async function resumeAt(
       issues: [{ path: ['programHash'], rule: 'programChanged', message }],
     })
   }
-  const scan = scanProgram(program.lines)
+  const scan = scanProgram(program.lines, program.toolChanges)
   const resumed = resumeProgram(
     program,
     at.fromLine,
@@ -330,24 +327,38 @@ function oneStart(
 
 /**
  * Progress labels from the program: the operation comments (`pocket1`) and the tool of each
- * marker, so a label reads `pocket1 · tool 2: 6 mm end mill`.
+ * marker, so a label reads `pocket1 · tool 2: 6 mm end mill`. The lines come from the export's
+ * line map (DF225 R2): a comment block's line, a tool change's marker.
  */
 export function programSections(e: GrblExport): SenderProgram['sections'] {
-  const labels = new Set(
-    e.program.blocks.flatMap((b) => (b.kind === 'comment' ? [commentLine(b.text)] : [])),
-  )
+  const markers = new Map(programToolChanges(e).map((c) => [c.line - 1, c]))
   const sections: { fromLine: number; label: string }[] = []
   let op = ''
   let tool = ''
   e.lines.forEach((line, i) => {
-    const m = MARKER.exec(line)
-    if (m) tool = `tool ${m[1]}: ${m[2]}`
-    else if (labels.has(line)) op = line.slice(1, -1)
+    const marker = markers.get(i)
+    const k = e.lineBlocks[i] ?? -1
+    if (marker !== undefined) tool = `tool ${marker.n}: ${marker.name}`
+    else if (k >= 0 && e.program.blocks[k]?.kind === 'comment') op = line.slice(1, -1)
     else return
     const label = [op, tool].filter((x) => x !== '').join(' · ')
     if (sections.at(-1)?.label !== label) sections.push({ fromLine: i + 1, label })
   })
   return sections
+}
+
+/**
+ * The program a run streams from an export, with the line map (DF225 R2,
+ * docs/architecture/grbl.md#line-map-hardening-df225-r2): roles, operations and tool changes.
+ */
+export function senderProgram(e: GrblExport): SenderProgram {
+  return {
+    lines: e.lines,
+    sections: programSections(e),
+    lineRoles: e.lineRoles,
+    lineOps: e.lineOps,
+    toolChanges: programToolChanges(e),
+  }
 }
 
 export function machineOf(services: Services, where: string): AppResult<MachineService> {
@@ -829,7 +840,7 @@ async function checkAndStart(
   })
   if (exported.isErr()) return exported
   const e = exported.unwrap()
-  let program: SenderProgram = { lines: e.lines, sections: programSections(e) }
+  let program: SenderProgram = senderProgram(e)
   let operations = e.operationLines
   let soft = [...e.warnings.filter(blocksRun), ...areaFindings(m, e.lines, workZero)]
   // DF129 RC5: what the run's lines refer to, so an interruption maps them back to this program
@@ -1064,10 +1075,7 @@ export const runJobCheck = defineCommand({
     const program =
       args.program === true
         ? {
-            program: checkedProgram(
-              { lines: e.lines, sections: programSections(e) },
-              operationStarts,
-            ),
+            program: checkedProgram(senderProgram(e), operationStarts),
           }
         : {}
     if (args.fromLine === undefined) {
@@ -1083,7 +1091,7 @@ export const runJobCheck = defineCommand({
     const envelope = envelopeFor(m, where)
     if (envelope.isErr()) return envelope
     const r = await resumeAt(
-      { lines: e.lines, sections: programSections(e) },
+      senderProgram(e),
       { fromLine: args.fromLine },
       {
         kind: 'plan',

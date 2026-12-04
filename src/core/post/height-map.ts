@@ -283,13 +283,15 @@ export function applyHeightMap(
     return Ok([p[0], p[1], p[2] + dz])
   }
 
-  /** A straight move from `from` (unknown: one segment) split and offset. */
+  /**
+   * A straight move from `from` (unknown: one segment) split and offset; every piece keeps the
+   * move's role and operation (DF225 R2).
+   */
   const line = (
-    kind: 'rapid' | 'feed',
+    b: Extract<Block, { kind: 'rapid' | 'feed' }>,
     from: Vec3 | undefined,
-    to: Vec3,
-    feed: number,
   ): AppResult<number> => {
+    const to = b.to
     const n =
       from === undefined
         ? 1
@@ -305,7 +307,7 @@ export function applyHeightMap(
             ]
       const c = comp(p)
       if (c.isErr()) return c
-      out.push(kind === 'rapid' ? { kind, to: c.unwrap() } : { kind, to: c.unwrap(), feed })
+      out.push({ ...b, to: c.unwrap() })
     }
     return Ok(n)
   }
@@ -351,14 +353,14 @@ export function applyHeightMap(
                 center[1] + r * Math.sin(a),
                 from[2] + ((b.to[2] - from[2]) * k) / n,
               ]
-        const done = line('feed', prev, p, b.feed)
+        const done = line({ kind: 'feed', to: p, feed: b.feed, role: b.role, op: b.op }, prev)
         if (done.isErr()) return done
         prev = p
       }
       pos = b.to
       continue
     }
-    const done = line(b.kind, pos, b.to, b.kind === 'feed' ? b.feed : 0)
+    const done = line(b, pos)
     if (done.isErr()) return done
     if (done.unwrap() > 1) split++
     pos = b.to
