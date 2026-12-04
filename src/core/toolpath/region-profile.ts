@@ -330,19 +330,21 @@ export function generateRegionProfile(
   const retract = op.onZ + heights.retractHeight
   const tan = Math.tan((st.rampAngle * Math.PI) / 180)
   const feed = cutting.feedRate
-  const b = new MoveBuilder()
+  const b = new MoveBuilder({ diameter: tool.diameter, floor: cutting.plungeRate })
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
   const xy = (): Vec2 => [b.position![0], b.position![1]]
   /**
    * Pieces in order, vertical moves (tab lifts and drops) between them at the plunge rate. The
-   * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top.
+   * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top. DF220 A3: pieces of
+   * a ring name its part side (`partLeft`: the ring's `offcutLeft` negated), so its arcs with the
+   * part outside them feed at the concave-arc feed; links and the open path's centreline do not.
    */
-  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed) => {
+  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed, partLeft?: boolean) => {
     for (const piece of pieces) {
       const pos = b.position!
       if (Math.abs(pos[2] - piece.z0) > EPSILON)
         b.line([pos[0], pos[1], piece.z0], cutting.plungeRate, 'cut')
-      b.seg(piece, f, role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role)
+      b.seg(piece, f, role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role, partLeft)
     }
   }
   const lineTo = (p: Vec2, z: number): Seg3[] => [
@@ -383,7 +385,8 @@ export function generateRegionProfile(
           best = c
         }
       })
-      let ring = ringFrom(todo.splice(bi, 1)[0]!.segs, best.index, best.u)
+      const picked = todo.splice(bi, 1)[0]!
+      let ring = ringFrom(picked.segs, best.index, best.u)
       const p = ringStart(ring)
       // DF220 A2: arc–line–arc inside the roughed band where the straight link may go and the
       // blend fits, else `reach`
@@ -397,13 +400,13 @@ export function generateRegionProfile(
         emit(lift(flat(blend.link, z)), 'link')
         ring = blend.ring
       }
-      cutRing(ring, z)
+      cutRing(ring, z, !picked.offcutLeft)
     }
   }
   // DF220 A2: where and heading which way the last ring cut ended (a blended link leaves there)
   let ringEnd: Pose | undefined
-  const cutRing = (ring: readonly Seg[], z: number) => {
-    emit(lift(flat(ring, z)), 'cut')
+  const cutRing = (ring: readonly Seg[], z: number, partLeft: boolean) => {
+    emit(lift(flat(ring, z)), 'cut', feed, partLeft)
     const last = ring.at(-1)
     ringEnd = last === undefined ? undefined : { at: segPoint(last, 1), t: tangentEnd(last) }
   }
@@ -464,11 +467,12 @@ export function generateRegionProfile(
       // DF122 R4: a rest level: each pass clipped to what the roughing left, pass by pass from
       // the offcut side; runs start in roughed air (a feed link through air, else a plunge)
       for (const group of groups) {
-        const items: { segs: Seg[]; run: boolean }[] = []
+        const items: { segs: Seg[]; run: boolean; partLeft: boolean }[] = []
         for (const ring of group) {
+          const partLeft = !ring.offcutLeft
           const c = clipRing(port, ring.segs, rest, R)
-          if (c.kind === 'whole') items.push({ segs: ring.segs, run: false })
-          else for (const r of c.runs) items.push({ segs: [...r.segs], run: true })
+          if (c.kind === 'whole') items.push({ segs: ring.segs, run: false, partLeft })
+          else for (const r of c.runs) items.push({ segs: [...r.segs], run: true, partLeft })
         }
         while (items.length > 0) {
           const here = b.position === undefined ? P0 : xy()
@@ -490,7 +494,7 @@ export function generateRegionProfile(
               goTo(s0)
               b.line(at(s0, liftZ(s0, z)), cutting.plungeRate, 'plunge')
             }
-            emit(lift(flat(it.segs, z)), 'cut')
+            emit(lift(flat(it.segs, z)), 'cut', feed, it.partLeft)
             continue
           }
           const c = ringClosest(it.segs, here)!
@@ -502,13 +506,13 @@ export function generateRegionProfile(
             if (canRamp(ring, previous - z)) {
               b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
               const { walked, lap } = walkRing(ring, (previous - z) / tan)
-              emit(lift(slope(walked, previous, z)), 'ramp')
-              emit(lift(flat(lap, z)), 'cut')
+              emit(lift(slope(walked, previous, z)), 'ramp', feed, it.partLeft)
+              emit(lift(flat(lap, z)), 'cut', feed, it.partLeft)
               continue
             }
             b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
           }
-          emit(lift(flat(ring, z)), 'cut')
+          emit(lift(flat(ring, z)), 'cut', feed, it.partLeft)
         }
       }
       if (b.position !== undefined) b.rapid(at(xy(), retract), 'retract')
@@ -530,17 +534,19 @@ export function generateRegionProfile(
           best = c
         }
       })
-      const ring = ringFrom(group.splice(bi, 1)[0]!.segs, best.index, best.u)
+      const picked = group.splice(bi, 1)[0]!
+      const partLeft = !picked.offcutLeft
+      const ring = ringFrom(picked.segs, best.index, best.u)
       const p0 = ringStart(ring)
       goTo(p0)
       if (canRamp(ring, previous - z)) {
         b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
         const { walked, lap } = walkRing(ring, (previous - z) / tan)
-        emit(lift(slope(walked, previous, z)), 'ramp')
-        cutRing(lap, z)
+        emit(lift(slope(walked, previous, z)), 'ramp', feed, partLeft)
+        cutRing(lap, z, partLeft)
       } else {
         b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
-        cutRing(ring, z)
+        cutRing(ring, z, partLeft)
       }
       cutGroup(group, z)
       groups = groups.slice(first + 1)
@@ -586,9 +592,9 @@ export function generateRegionProfile(
         goTo(lead.start)
         b.line(at(lead.start, liftZ(lead.start, z)), cutting.plungeRate, 'plunge')
         // `lift` works piece by piece, so the three parts lift as one
-        emit(lift(flat(lead.leadIn, z)), 'leadIn', finishFeed)
-        emit(lift(flat(lead.ring, z)), 'cut', finishFeed)
-        emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed)
+        emit(lift(flat(lead.leadIn, z)), 'leadIn', finishFeed, !r.offcutLeft)
+        emit(lift(flat(lead.ring, z)), 'cut', finishFeed, !r.offcutLeft)
+        emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed, !r.offcutLeft)
       }
       b.rapid(at(xy(), retract), 'retract')
     }

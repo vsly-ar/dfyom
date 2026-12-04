@@ -302,7 +302,8 @@ describe('generateRegionProfile: finishing levels and feed (DF74, DF76)', () => 
             m.kind === 'rapid' || m.feed === inp.cutting.plungeRate ? [] : [m.feed],
           ),
       )
-    expect([...feeds('finish')]).toEqual([2345])
+    // and the lead arcs (r = R) at half of it (DF220 A3, concave-arcs.test.ts)
+    expect([...feeds('finish')].sort((a, b) => a - b)).toEqual([2345 / 2, 2345])
     expect(feeds('rough').has(2345)).toBe(false)
   })
 })

@@ -148,6 +148,12 @@ export interface ResolvedFeeds {
    * plunges. Doc: docs/architecture/feeds-speeds.md#formulas
    */
   readonly arc: Option<ArcFeed>
+  /**
+   * A pocket's or profile's arcs with the material outside them (DF220 A3, F13): the rule their
+   * tool-centre feed follows. None for other operations and without a plunge rate.
+   * Doc: docs/architecture/feeds-speeds.md#concave-arcs-hardening-df220-a3
+   */
+  readonly concaveArcs: Option<ConcaveArcsFeed>
   /** Calculator warnings, inactive locks and the final-value check. */
   readonly warnings: readonly FeedWarning[]
 }
@@ -162,6 +168,18 @@ export interface ArcFeed {
   readonly feedRate: number
   /** The chip at the wall: `feedRate · Dw / (Dw − D) / (n · z)` (mm). */
   readonly edgeChip: number
+}
+
+/**
+ * The concave-arc rule of a pocket or profile (DF220 A3): an arc with the material outside it
+ * and a tool-centre radius r < `belowRadius` feeds its pass's feed × r/(r + R) (F13), at least
+ * `floor`.
+ */
+export interface ConcaveArcsFeed {
+  /** 2R = D (mm): arcs of a smaller tool-centre radius slow down. */
+  readonly belowRadius: number
+  /** The lowest feed they slow to: the plunge rate (mm/min). */
+  readonly floor: number
 }
 
 /**
@@ -604,6 +622,11 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
           value('plungeRate').unwrapOr(value('feedRate').unwrap()),
         )
       : None
+  // DF220 A3: the generators slow concave arcs of pockets and profiles (toolpath/path.ts)
+  const concaveArcs: Option<ConcaveArcsFeed> =
+    (i.kind === 'pocket' || i.kind === 'profile') && value('plungeRate').isSome()
+      ? Some({ belowRadius: i.tool.diameter.canonical, floor: value('plungeRate').unwrap() })
+      : None
   const chipLoad =
     fields.spindleSpeed.isSome() && fields.feedRate.isSome() && flutes > 0
       ? Some(fields.feedRate.unwrap().value / (fields.spindleSpeed.unwrap().value * flutes))
@@ -620,6 +643,7 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
     used,
     finish,
     arc,
+    concaveArcs,
     warnings,
   }
 }

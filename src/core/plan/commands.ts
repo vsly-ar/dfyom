@@ -1859,6 +1859,15 @@ const operationFeedsGet = defineQuery({
       .describe(
         'Helical bore (DF166): the inside-arc feed that keeps the planned chip at the wall; null otherwise',
       ),
+    concaveArcs: z
+      .object({
+        belowRadius: Num.describe('2R = D: arcs of a smaller tool-centre radius r slow down, mm'),
+        floor: Num.describe('The lowest feed they slow to: the plunge rate, mm/min'),
+      })
+      .nullable()
+      .describe(
+        "Pocket or profile (DF220 A3): arcs with the material outside them (pocket corners, an inside profile's corners, finishing leads) and r < belowRadius feed their pass's feed × r/(r + R) at the tool centre (F13), at least floor; null otherwise",
+      ),
   }),
   run(doc, args) {
     const where = 'plan.operation.feeds.get'
@@ -1946,7 +1955,10 @@ const operationFeedsGet = defineQuery({
         feedRate: a.feedRate,
         edgeChip: a.edgeChip,
       }))
-    return Ok({ auto, inputs, fields, used, finish, arc })
+    const concaveArcs = e.feeds
+      .andThen((r) => r.concaveArcs)
+      .mapOr(null, (a) => ({ belowRadius: a.belowRadius, floor: a.floor }))
+    return Ok({ auto, inputs, fields, used, finish, arc, concaveArcs })
   },
 })
 

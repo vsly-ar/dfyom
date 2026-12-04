@@ -5,6 +5,7 @@
  * Rings come from `offsetContour` + `contourElements` (exact arcs, no flattening).
  */
 import { contourElements, offsetContour, type ContourElement } from '../geometry/contour'
+import { insideArcFeed } from '../feeds-speeds/formulas'
 import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '../geometry/model'
 import type { FeedRole, Move, Pass, PassKind, RapidRole } from './model'
 
@@ -173,6 +174,39 @@ export function slope(segs: readonly Seg[], z0: number, z1: number): Seg3[] {
 export const flat = (segs: readonly Seg[], z: number): Seg3[] =>
   segs.map((seg) => ({ seg, z0: z, z1: z }))
 
+/**
+ * DF220 A3 (AQ4): the tool and floor of the concave-arc feed rule, for `MoveBuilder`. The plunge
+ * rate is the floor (F13, as DF166's helices).
+ */
+export interface ConcaveArcs {
+  /** The tool's cutting diameter D (mm). */
+  readonly diameter: number
+  /** The lowest feed an arc is slowed to (mm/min): the plunge rate. */
+  readonly floor: number
+}
+
+/**
+ * DF220 A3 (AQ4, F13): the tool-centre feed on `s` when the material lies on the left of the
+ * travel (`materialLeft`) or on its right. An arc turning away from the material (its centre on
+ * the other side: the material lies outside it, as in a pocket's corner) with a tool-centre
+ * radius r < 2R = D runs at `feed · r/(r + R)` (`insideArcFeed` on the wall Ø 2r + D), at least
+ * the floor and never above `feed`, so the edge at the wall makes the planned chip. Lines, arcs
+ * with the material inside them (convex part corners: the edge runs slower than the centre) and
+ * arcs of r ≥ D keep `feed`. Doc: docs/architecture/feeds-speeds.md#concave-arcs-hardening-df220-a3
+ */
+export function concaveArcFeed(
+  s: Seg,
+  materialLeft: boolean,
+  feed: number,
+  arcs: ConcaveArcs,
+): number {
+  if (s.kind !== 'arc') return feed
+  // a counter-clockwise arc turns about a centre on the left of the travel
+  const centreLeft = s.sweep > 0
+  if (centreLeft === materialLeft || !(s.radius < arcs.diameter)) return feed
+  return insideArcFeed(feed, arcs.floor, 2 * s.radius + arcs.diameter, arcs.diameter)
+}
+
 const same = (a: Vec3, b: Vec3) =>
   Math.abs(a[0] - b[0]) <= EPSILON &&
   Math.abs(a[1] - b[1]) <= EPSILON &&
@@ -185,6 +219,9 @@ const same = (a: Vec3, b: Vec3) =>
 export class MoveBuilder {
   private readonly passes: { kind: PassKind; moves: Move[] }[] = []
   private current: Vec3 | undefined
+
+  /** `arcs`: the concave-arc feed rule (DF220 A3) for `seg` calls that name the material side. */
+  constructor(private readonly arcs?: ConcaveArcs) {}
 
   get position(): Vec3 | undefined {
     return this.current
@@ -212,9 +249,15 @@ export class MoveBuilder {
     this.push({ kind: 'line', to, feed, role }, to)
   }
 
-  /** Move along `s` (assumed to start at the current XY) with Z from `z0` to `z1`. */
-  seg(s: Seg3, feed: number, role: FeedRole): void {
+  /**
+   * Move along `s` (assumed to start at the current XY) with Z from `z0` to `z1`. With the
+   * material side (`materialLeft`: on the left of the travel) and the builder's `arcs` rule, an
+   * arc with the material outside it feeds at `concaveArcFeed` (DF220 A3); without, at `feed`.
+   */
+  seg(s: Seg3, feed: number, role: FeedRole, materialLeft?: boolean): void {
     const { seg, z0, z1 } = s
+    if (materialLeft !== undefined && this.arcs !== undefined)
+      feed = concaveArcFeed(seg, materialLeft, feed, this.arcs)
     if (seg.kind === 'line') {
       this.line([seg.to[0], seg.to[1], z1], feed, role)
       return
