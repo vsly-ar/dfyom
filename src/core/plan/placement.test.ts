@@ -1,14 +1,20 @@
-// Spec: docs/modes/stock-placement.md (Model; Checks that use it; Agent API; slice SP1).
+// Spec: docs/modes/stock-placement.md (Model; Checks that use it; Agent API; slices SP1, SP3).
 import { describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { len, machineValues } from '../library/library.fixture'
+import { Machine } from '../library/machine'
+import { exportPlan } from '../post/plan-export'
+import { createToolpathCache } from '../toolpath/cache'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
-import { axisPlacementFindings, type AxisPlacement } from './placement'
+import { axisPlacementFindings, toolpathReachFindings, type AxisPlacement } from './placement'
 import { loadPlanDTO } from './plan'
 import { expectUndoRedo, planSetup, type PlanSetup } from './plan.fixture'
 import { BOX_STOCK, buildMirrorLayer } from './tiling-box.testing'
-import { addMachine } from './tiling-oracle.testing'
+import { addMachine, setCutting } from './tiling-oracle.testing'
 
 /** The DF198 case: 288 mm across X (the board turned 90°) on the 3020's 300 mm X travel. */
 const df198 = (over: Partial<AxisPlacement> = {}): AxisPlacement => ({
@@ -104,8 +110,8 @@ const placementRules = (s: PlanSetup, planId: string) =>
     .map((w) => [w.params['setupId'], w.rule, w.params['fixAt'] ?? w.params['beyond']])
 
 /** The box board turned 90° (288 across X) on a 3020-like travel (300 × 200). */
-async function board(mirror: boolean) {
-  const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
+async function board(mirror: boolean, services: object = {}) {
+  const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d, ...services } })
   if (mirror) await buildMirrorLayer(s)
   else await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
   await s.run('project.apply', {})
@@ -151,6 +157,120 @@ describe('placement in a plan (SP1)', () => {
       [setupId, 'outsideReach', 0],
       [setupId, 'zeroOutsideReach', 0],
     ])
+  })
+})
+
+describe('toolpathReachFindings (SP3)', () => {
+  const m = expectOk(
+    Machine.fromDTO({ ...machineValues(), travel: { x: len('300'), y: len('200'), z: len('80') } }),
+  )
+  const op = (lo: number[], hi: number[]) => ({ planOperationId: 'op1', label: 'Facing', lo, hi })
+
+  it('an operation past the reach: outsideReach on it with fixAt; inside it, nothing', () => {
+    // the work zero 10 mm in from the corner: the WCS is the setup frame less it
+    const out = toolpathReachFindings(
+      m,
+      { id: 's1', placement: { x: 22.8 } },
+      [10, 0],
+      [op([-14, -5], [280, 405])],
+    )
+    expect(out).toEqual([
+      {
+        code: 'plan.machine',
+        severity: 'warning',
+        planOperationId: 'op1',
+        field: 'placement.x',
+        rule: 'outsideReach',
+        message:
+          'Facing runs to X 290 mm on the stock; placed at X 22.8 the machine reaches X 277.2: move the stock 12.8 mm left',
+        params: {
+          setupId: 's1',
+          axis: 'x',
+          placement: 22.8,
+          reachMin: -22.8,
+          reachMax: 277.2,
+          operation: 'Facing',
+          min: -4,
+          max: 290,
+          fixAt: 10,
+        },
+      },
+    ])
+    // Y is not placed: anywhere; at the fix the toolpath is in reach
+    expect(
+      toolpathReachFindings(
+        m,
+        { id: 's1', placement: { x: 10 } },
+        [10, 0],
+        [op([-14, -5], [280, 405])],
+      ),
+    ).toEqual([])
+    // longer than the reach: no fix; an empty toolpath (a tile with nothing in it) is not checked
+    const long = toolpathReachFindings(
+      m,
+      { id: 's1', placement: { y: 0 } },
+      [0, 0],
+      [op([0, -1], [10, 201]), op([Infinity, Infinity], [-Infinity, -Infinity])],
+    )
+    expect(long.map((w) => [w.field, w.params['fixAt']])).toEqual([['placement.y', undefined]])
+    expect(long[0]!.message).toMatch(
+      /its toolpath \(202 mm\) is longer than the Y reach \(200 mm\)$/,
+    )
+    // unplaced: nothing
+    expect(toolpathReachFindings(m, { id: 's1' }, [0, 0], [op([-50, -50], [500, 500])])).toEqual([])
+  })
+})
+
+describe('toolpaths against the reach in Plan and plan.export (SP3)', () => {
+  /** The board faced whole, exported without a connection (no work zero). */
+  async function faced() {
+    const svc = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const b = await board(false, svc)
+    await setCutting(b.s, [b.planId])
+    const exported = async () => {
+      const e = expectOk(
+        await exportPlan(b.s.d.doc, b.planId, svc as never, { setupId: b.setupId }),
+      )
+      expect(e.softLimitChecked).toBe(false)
+      return e.warnings.filter((w) => w.rule === 'outsideReach')
+    }
+    // the per-operation findings of plan.warning.list (the setup's cut extent has none)
+    const listed = () =>
+      warnings(b.s, b.planId).filter(
+        (w) => w.rule === 'outsideReach' && w.planOperationId !== undefined,
+      )
+    return { ...b, exported, listed }
+  }
+
+  it('placed so the facing leaves the reach: flagged in the export and in Plan; inside it, none', async () => {
+    const { s, planId, setupId, exported, listed } = await faced()
+    // unplaced: no reach, nothing to flag
+    expect(await exported()).toEqual([])
+    await s.run('plan.setup.update', { planId, setupId, placement: { x: '22.8' } })
+    const out = await exported()
+    const facing = s.plan(planId).setups.at(-1)!.operations[0]!.id
+    expect(out.map((w) => [w.planOperationId, w.field, w.params['setupId']])).toEqual([
+      [facing, 'placement.x', setupId],
+    ])
+    const w = out[0]!
+    expect(w.params['max']).toBeGreaterThan(277.2)
+    expect(w.message).toMatch(
+      /^Facing.* runs to X [\d.]+ mm on the stock; placed at X 22\.8 the machine reaches X 277\.2: move the stock [\d.]+ mm left$/,
+    )
+    // Plan says the same once the toolpaths are current (the export generated them), the
+    // operation named with its id as every plan finding (namedPlanMessages)
+    const label = w.params['operation'] as string
+    expect(listed()).toEqual([{ ...w, message: w.message.replace(label, `${label} (${facing})`) }])
+    // placed where the toolpath fits: no finding, neither in the export nor in Plan
+    const fixAt = w.params['fixAt'] as number
+    expect(fixAt).toBeLessThan(22.8)
+    await s.run('plan.setup.update', { planId, setupId, placement: { x: String(fixAt) } })
+    expect(await exported()).toEqual([])
+    expect(listed()).toEqual([])
   })
 })
 

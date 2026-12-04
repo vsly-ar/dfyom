@@ -1,7 +1,8 @@
 /**
  * Stock placement on the machine (hardening DF198, slice SP1): where a setup's stock sits on the
  * travel per axis, the reach it gives on the stock, the `plan.machine` findings `outsideReach`,
- * `stockPastReach` and `zeroOutsideReach`, and `plan.setup.update`'s `placement` arg.
+ * `stockPastReach` and `zeroOutsideReach`, the toolpaths against the reach (SP3,
+ * `toolpathReachFindings`) and `plan.setup.update`'s `placement` arg.
  * Doc: docs/modes/stock-placement.md
  *
  * Pure: plain DTOs and numbers (mm, setup frame unless said otherwise). Headless.
@@ -97,7 +98,7 @@ const finding = (
   rule: string,
   severity: PlanWarning['severity'],
   message: string,
-  c: AxisPlacement,
+  c: Pick<AxisPlacement, 'setupId' | 'axis' | 'placement'>,
   reach: readonly [number, number],
   params: Record<string, number | string> = {},
 ): PlanWarning => ({
@@ -221,6 +222,79 @@ export function placementFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
       out.push(...found.filter(keep))
     }
   }
+  return out
+}
+
+/** One operation's toolpath extent in its setup's WCS (mm, every move: rapids, arcs, drills). */
+export interface OperationExtent {
+  readonly planOperationId: string
+  /** The operation's name, as the program's comment names it. */
+  readonly label: string
+  /** X, Y minimum and maximum (WCS); not finite for an empty toolpath (not checked). */
+  readonly lo: readonly number[]
+  readonly hi: readonly number[]
+}
+
+/** Toolpath extents within this of the reach count as inside (mm; float noise). */
+const TOOLPATH_EPS = 1e-6
+
+/**
+ * Slice SP3 (docs/modes/stock-placement.md#checks-that-use-it): each operation's toolpath
+ * against the reach of the setup's placed axes, without a connection: warning `outsideReach` on
+ * the operation that leaves it (`planOperationId`; params `min`/`max` its extent in the setup
+ * frame, `fixAt` the nearest placement that holds it, absent when it is longer than the reach).
+ * `zero` is the setup's work zero (setup frame): the WCS is the setup frame less it.
+ * `plan.warning.list` (toolpaths current in the cache) and `plan.export` (the program's final
+ * moves) share it.
+ */
+export function toolpathReachFindings(
+  machine: Machine,
+  setup: Pick<SetupDTO, 'id' | 'placement'>,
+  zero: readonly [number, number],
+  ops: readonly OperationExtent[],
+): PlanWarning[] {
+  const out: PlanWarning[] = []
+  if (setup.placement === undefined) return out
+  for (const op of ops)
+    for (const [k, axis] of PLACEMENT_AXES.entries()) {
+      const p = setup.placement[axis]
+      if (p === undefined) continue
+      const min = op.lo[k]! + zero[k]!
+      const max = op.hi[k]! + zero[k]!
+      if (!Number.isFinite(max - min)) continue
+      const range = machine.usableRange(axis)
+      const reach = placementReach(range, p)
+      const pastLo = min < reach[0] - TOOLPATH_EPS
+      const pastHi = max > reach[1] + TOOLPATH_EPS
+      if (!pastLo && !pastHi) continue
+      const A = axis.toUpperCase()
+      const [moveUp, moveDown] = MOVES[axis]
+      const fix = nearestInside(p, range[0] - min, range[1] - max)
+      const at = `placed at ${A} ${fmt(p)}`
+      const what = pastHi
+        ? `${op.label} runs to ${A} ${fmt(max)} mm on the stock; ${at} the machine reaches ${A} ${fmt(reach[1])}`
+        : `${op.label} runs from ${A} ${fmt(min)} mm on the stock; ${at} the machine reaches from ${A} ${fmt(reach[0])}`
+      const remedy =
+        fix === undefined
+          ? `its toolpath (${fmt(max - min)} mm) is longer than the ${A} reach (${fmt(reach[1] - reach[0])} mm)`
+          : `move the stock ${fmt(Math.abs(fix - p))} mm ${fix < p ? moveDown : moveUp}`
+      out.push({
+        ...finding(
+          'outsideReach',
+          'warning',
+          `${what}: ${remedy}`,
+          { setupId: setup.id, axis, placement: p },
+          reach,
+          {
+            operation: op.label,
+            min: r3(min),
+            max: r3(max),
+            ...(fix === undefined ? {} : { fixAt: fix }),
+          },
+        ),
+        planOperationId: op.planOperationId,
+      })
+    }
   return out
 }
 

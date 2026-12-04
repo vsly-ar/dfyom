@@ -8,6 +8,8 @@
  */
 import type { Machine } from '../library/machine'
 import type { PlanWarning } from '../plan/checks'
+import type { PlacementDTO } from '../plan/plan.dto'
+import { toolpathReachFindings } from '../plan/placement'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from '../plan/z-headroom'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
@@ -54,6 +56,12 @@ export interface ExportInput {
      * (DF68, docs/architecture/grbl.md#z-headroom-hardening-df68).
      */
     readonly stockThickness?: number
+    /**
+     * Hardening DF198 SP3: where the stock sits on the travel (`SetupDTO.placement`) and the work
+     * zero in the setup frame: each operation's toolpath is checked against the reach of the
+     * placed axes (`outsideReach`, docs/modes/stock-placement.md#checks-that-use-it).
+     */
+    readonly placement?: { readonly at: PlacementDTO; readonly zero: readonly [number, number] }
   }
   readonly operations: readonly ExportOperation[]
   /** The plan's machine copy; export requires one (`post.noMachine`). */
@@ -571,6 +579,22 @@ export function machineChecks(
       })
     }
   })
+  // DF198 SP3: the toolpaths against the reach of a placed stock, without a connection
+  const placed = input.setup.placement
+  if (placed !== undefined)
+    out.push(
+      ...toolpathReachFindings(
+        machine,
+        { id: input.setup.id ?? '', placement: placed.at },
+        placed.zero,
+        spans.map((s) => ({
+          planOperationId: s.op.toolpath.planOperationId,
+          label: s.op.label,
+          lo: s.lo,
+          hi: s.hi,
+        })),
+      ),
+    )
   // DF169: the tool-change position never lower than the clearance at this work zero (G53)
   const lift = p.toolChangeAt?.z
   const zeroZ = input.workZero?.[2]
@@ -633,7 +657,7 @@ function programExtent(
 }
 
 /** XY extent (WCS mm) of a toolpath's moves, arcs and drill cycles included. */
-function toolpathSpan(tp: Toolpath): { lo: number[]; hi: number[]; along?: 0 | 1 } {
+export function toolpathSpan(tp: Toolpath): { lo: number[]; hi: number[]; along?: 0 | 1 } {
   const lo = [Infinity, Infinity]
   const hi = [-Infinity, -Infinity]
   let longest = 0
