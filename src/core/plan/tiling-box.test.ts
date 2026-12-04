@@ -50,7 +50,10 @@ describe('tiling exit X3: the box-shaped tray on 300 × 200 mm of travel', () =>
       warnings()
         .filter(
           (w) =>
-            w.code === 'plan.tiling' || w.rule === 'inPart' || w.code === 'plan.cutoutBeforeSetup',
+            // DF224's leadDeferred info is tested on its own (tiling-ledge.test.ts)
+            (w.code === 'plan.tiling' && w.rule !== 'leadDeferred') ||
+            w.rule === 'inPart' ||
+            w.code === 'plan.cutoutBeforeSetup',
         )
         .map((w) => [w.rule, w.severity])
     // the 310 mm oval along Y: extent 320 mm, window 190, one push of 140 mm per face; the top's

@@ -24,6 +24,14 @@ export interface TileClip {
   readonly reachTo: number
   readonly seam: number
   readonly lead: number
+  /**
+   * DF224: an operation after another one of the setup. Past the later boundary (`to`) the tile
+   * still has the material the setup started with (its clearing stopped at the seam), not what the
+   * operation was planned over: its path runs only a seam past it (the lead is left to the next
+   * tile), and a hole or ring that crosses a boundary past the seam goes to the later tile.
+   * Doc: docs/modes/tiling.md#material-past-the-boundary-df224
+   */
+  readonly deferred?: boolean
 }
 
 export const TileClipSchema = z
@@ -35,6 +43,7 @@ export const TileClipSchema = z
     reachTo: z.number(),
     seam: z.number().min(0),
     lead: z.number().min(0),
+    deferred: z.boolean().exactOptional(),
   })
   .readonly()
 
@@ -66,11 +75,17 @@ const RAMP_ABOVE = 0.5
 /** Most legs of a zig-zag ramp along a short head. */
 const MAX_RAMP_LEGS = 64
 
-/** The range a mode cuts in (tool centre), `[lo, hi]`. */
-export function clipRange(clip: TileClip, mode: ClipMode): [number, number] {
+/**
+ * The range a mode cuts in (tool centre), `[lo, hi]`. `radius`: the tool's, for a deferred path
+ * (DF224): it stops a radius short of the seam past the later boundary, so its side stays off the
+ * wall the clearing left there (at least half the lead before the boundary).
+ */
+export function clipRange(clip: TileClip, mode: ClipMode, radius = 0): [number, number] {
   const grow = mode === 'clear' ? clip.seam : mode === 'path' ? clip.lead : 0
+  const later =
+    mode === 'path' && clip.deferred === true ? Math.max(clip.seam - radius, -clip.lead / 2) : grow
   const lo = clip.from === undefined ? -Infinity : clip.from - grow
-  const hi = clip.to === undefined ? Infinity : clip.to + grow
+  const hi = clip.to === undefined ? Infinity : clip.to + later
   return [Math.max(lo, clip.reachFrom), Math.min(hi, clip.reachTo)]
 }
 
@@ -84,6 +99,22 @@ export function ownsCentre(clip: TileClip, c: number): boolean {
     c >= clip.reachFrom - EPS &&
     c <= clip.reachTo + EPS
   )
+}
+
+/**
+ * Whether point work (a hole or a ring) centred at `c` and spanning `[lo, hi]` on the axis (tool
+ * included) belongs to the tile: by its centre, except that a `deferred` operation's work crossing
+ * a boundary past the seam goes to the later tile when it lies within that tile's lead (DF224:
+ * the earlier tile has the setup's start material past the seam, the later one has it all cut).
+ */
+export function ownsWork(clip: TileClip, c: number, lo: number, hi: number): boolean {
+  const own = ownsCentre(clip, c)
+  if (clip.deferred !== true) return own
+  const pushed = (b: number) => hi > b + clip.seam + EPS && lo >= b - clip.lead - EPS
+  if (own && clip.to !== undefined && c < clip.to && pushed(clip.to)) return false
+  if (!own && clip.from !== undefined && c < clip.from && pushed(clip.from))
+    return lo >= clip.reachFrom - EPS && hi <= clip.reachTo + EPS
+  return own
 }
 
 // ── geometry of one move ────────────────────────────────────────────────────────────────────
@@ -204,10 +235,21 @@ function clearanceOf(tp: Toolpath): number {
 
 /** The largest step between the cutting levels, from the top (Z 0) down (mm). */
 function levelStep(tp: Toolpath): number {
+  // DF224: the levels are where the tool cuts level (a plunge's or a helix's end is not one: a
+  // helix ending at Z −0.5 in air made the first level's step 1 mm, so its re-entry came down by
+  // rapid 0.5 mm into the stock top)
   const zs = new Set<number>()
+  let at: Vec3 | undefined
   for (const p of tp.passes)
-    for (const m of p.moves)
-      if (m.kind === 'line' || m.kind === 'arc') zs.add(Math.round(m.to[2] * 1e4) / 1e4)
+    for (const m of p.moves) {
+      if (
+        (m.kind === 'line' || m.kind === 'arc') &&
+        at !== undefined &&
+        Math.abs(at[2] - m.to[2]) < 1e-9
+      )
+        zs.add(Math.round(m.to[2] * 1e4) / 1e4)
+      at = endOf(m)
+    }
   const levels = [...zs].filter((z) => z < 0).sort((a, b) => b - a)
   let d = 0
   let prev = 0
@@ -340,16 +382,17 @@ export function clipToolpath(
   clip: TileClip,
   mode: ClipMode,
   maxFeedRate?: AxisRates,
+  toolRadius = 0,
 ): Toolpath {
   const out = new Out(clearanceOf(tp))
-  if (mode === 'point') clipPoints(tp, clip, out)
-  else clipPaths(tp, clip, mode, out)
+  if (mode === 'point') clipPoints(tp, clip, out, toolRadius)
+  else clipPaths(tp, clip, mode, out, toolRadius)
   out.finish()
   return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate) }
 }
 
-function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out): void {
-  const [lo, hi] = clipRange(clip, mode)
+function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out, R: number): void {
+  const [lo, hi] = clipRange(clip, mode, R)
   const axis = clip.axis
   const step = levelStep(tp)
   let orig: Vec3 | undefined
@@ -384,7 +427,25 @@ function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out): void
   }
 }
 
-function clipPoints(tp: Toolpath, clip: TileClip, out: Out): void {
+/** A pass's span on the axis (move ends and arcs' full circles), without the tool. */
+function passSpan(start: Vec3 | undefined, moves: readonly Move[], axis: 0 | 1): [number, number] {
+  let lo = Infinity
+  let hi = -Infinity
+  let at = start
+  for (const m of moves) {
+    if (m.kind !== 'rapid') {
+      const e = endOf(m)
+      const r = m.kind === 'arc' && at !== undefined ? arcGeom(at, m).r : 0
+      const c = m.kind === 'arc' ? m.center[axis] : e[axis]
+      lo = Math.min(lo, c - r, e[axis])
+      hi = Math.max(hi, c + r, e[axis])
+    }
+    at = endOf(m)
+  }
+  return [lo, hi]
+}
+
+function clipPoints(tp: Toolpath, clip: TileClip, out: Out, R: number): void {
   const axis = clip.axis
   let orig: Vec3 | undefined
   for (const pass of tp.passes) {
@@ -392,7 +453,9 @@ function clipPoints(tp: Toolpath, clip: TileClip, out: Out): void {
     const drills = pass.moves.filter((m) => m.kind === 'drill')
     if (drills.length > 0) {
       for (const m of pass.moves) {
-        if (m.kind !== 'drill' || !ownsCentre(clip, m.at[axis])) continue
+        if (m.kind !== 'drill') continue
+        const c = m.at[axis]
+        if (!ownsWork(clip, c, c - R, c + R)) continue
         out.link([m.at[0], m.at[1], m.retract])
         out.push(m)
       }
@@ -401,7 +464,8 @@ function clipPoints(tp: Toolpath, clip: TileClip, out: Out): void {
       const cuts = pass.moves.filter((m) => m.kind !== 'rapid')
       const c =
         cuts.length === 0 ? undefined : cuts.reduce((s, m) => s + endOf(m)[axis], 0) / cuts.length
-      if (c !== undefined && ownsCentre(clip, c)) {
+      const [lo, hi] = passSpan(start, pass.moves, axis)
+      if (c !== undefined && ownsWork(clip, c, lo - R, hi + R)) {
         if (start !== undefined) out.link(start)
         for (const m of pass.moves) out.push(m)
       }

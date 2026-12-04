@@ -133,7 +133,12 @@ describe('plan.setup.update tiling', () => {
     expect(t2!.zero).toEqual({ point: t2!.alignment![0]!.id })
     // the workholding is tile 1's (none here), the stock fit per tile
     expect(warnings(s, planId).some(travel)).toBe(false)
-    expect(warnings(s, planId).filter((w) => w.code === 'plan.tiling')).toEqual([])
+    // DF224: only the info that tile 1 leaves the rest past its boundary to tile 2
+    expect(
+      warnings(s, planId)
+        .filter((w) => w.code === 'plan.tiling')
+        .map((w) => [w.rule, w.severity, w.params['setupId']]),
+    ).toEqual([['leadDeferred', 'info', t1!.id]])
   })
 
   it("the tile marks' feeds come from the calculator, not the V-bit's preset (DF192)", async () => {
@@ -334,7 +339,9 @@ describe('syncTiles', () => {
 
 describe('tiling findings', () => {
   const region2d = nodeRegion2d()
-  const tiling = (w: PlanWarning[]) => w.filter((x) => x.code === 'plan.tiling')
+  // DF224's leadDeferred info is tested on its own (tiling-ledge.test.ts)
+  const tiling = (w: PlanWarning[]) =>
+    w.filter((x) => x.code === 'plan.tiling' && x.rule !== 'leadDeferred')
 
   async function machine70(s: PlanSetup): Promise<string> {
     const values = libraryInput({
@@ -374,7 +381,9 @@ describe('tiling findings', () => {
       setups: dto.setups.map((x) => ({ ...x, tile: { ...x.tile!, window: 80, start: 20 } })),
     }
     const loaded = expectOk(loadPlanDTO(shrunk, 'mm', 'test'))
-    const group = tilingFindings(loaded).filter((w) => w.params['setupId'] === leader.id)
+    const group = tilingFindings(loaded).filter(
+      (w) => w.params['setupId'] === leader.id && w.rule !== 'leadDeferred',
+    )
     // tile 1's corner zero (X 0) now lies before its reach (X 20–100): TG #559
     expect(group.map((w) => [w.rule, w.severity])).toEqual([
       ['zeroOutsideReach', 'warning'],

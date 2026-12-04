@@ -331,12 +331,20 @@ export function generateRegionPocket(
       b.rapid(at(p, retract))
       return
     }
+    const from: Vec2 = [pos[0], pos[1]]
     const z =
-      low && linkZ !== undefined && pos[2] <= linkZ + 1e-9 && lowLink([pos[0], pos[1]], p)
+      low && linkZ !== undefined && pos[2] <= linkZ + 1e-9 && lowLink(from, p)
         ? linkZ
-        : retract
+        : // DF224: a pocket on a floor (`on` below the stock top) crosses between its pieces
+          // over the stock top: the retract plane over its floor runs through the walls
+          // between them (the lace on a grid's floor rapided through the grid's wall at Z −1)
+          retract < heights.retractHeight - 1e-9 && !lowLink(from, p)
+          ? heights.retractHeight
+          : retract
     if (pos[2] < z) b.rapid([pos[0], pos[1], z])
     b.rapid(at(p, z))
+    // and down over its own piece to the retract plane, where the entries start
+    if (z > retract) b.rapid(at(p, retract))
   }
   // DF164: the level above's Z while a roughing level is cut (undefined: none cut yet)
   let levelTop: number | undefined

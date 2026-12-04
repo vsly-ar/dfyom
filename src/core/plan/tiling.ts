@@ -28,6 +28,7 @@ import {
 import { setupZero } from './alignment'
 import { AID, type AidDTO, type AlignmentPointDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
+import { planOpLabel } from './labels'
 import type { LoadedPlan } from './plan'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { TILING, type TileAxis, type TileDTO } from './tiling.dto'
@@ -87,7 +88,7 @@ export const tileBoundary = (t: TileDTO, k: number): number =>
   t.start + (k + 1) * tileStep(t) + t.overlap / 2
 
 /** The tile's clip in its WCS (the setup frame less the work zero `zero`). */
-export function tileClipOf(t: TileDTO, zero: Vec2): TileClip {
+export function tileClipOf(t: TileDTO, zero: Vec2, deferred = false): TileClip {
   const z = zero[axisIndex(t.axis)]
   const [w0, w1] = tileWindow(t)
   return {
@@ -98,7 +99,19 @@ export function tileClipOf(t: TileDTO, zero: Vec2): TileClip {
     reachTo: w1 + t.margin - z,
     seam: t.seam,
     lead: TILING.leadShare * t.overlap,
+    ...(deferred ? { deferred } : {}),
   }
+}
+
+/**
+ * DF224: whether a tiled setup's operation comes after another one of the setup (an aid does not
+ * count): past its tile's later boundary the material is then not what it was planned over, so
+ * its lead stops at the seam there (`TileClip.deferred`). Copies follow tile 1's order.
+ * Doc: docs/modes/tiling.md#material-past-the-boundary-df224
+ */
+export function tileDeferred(setup: SetupDTO, planOperationId: string): boolean {
+  const i = setup.operations.findIndex((o) => o.id === planOperationId)
+  return setup.operations.slice(0, Math.max(0, i)).some((o) => o.source !== 'aid')
 }
 
 /**
@@ -600,6 +613,8 @@ export function tilingFindings(plan: LoadedPlan, c: TilingFindingsContext = {}):
       )
     out.push(...markFindings(plan, s, t, c.port))
     if (t.index === 0) out.push(...groupFindings(plan, s, t, c))
+    const deferred = deferredFinding(plan, s, t)
+    if (deferred !== undefined) out.push(deferred)
   }
   return out
 }
@@ -693,6 +708,27 @@ function markFindings(
     )
   }
   return out
+}
+
+/**
+ * DF224 `leadDeferred` (info, on the tile): the operations of a tile with a next one that stop a
+ * seam past its boundary, since the material there is still the setup's start (tile.md
+ * § Material past the boundary); the next tile cuts the rest after the push.
+ */
+function deferredFinding(plan: LoadedPlan, s: SetupDTO, t: TileDTO): PlanWarning | undefined {
+  if (t.index >= t.count - 1) return undefined
+  const ops = s.operations.filter((o) => o.source !== 'aid' && tileDeferred(s, o.id))
+  if (ops.length === 0) return undefined
+  const part = plan.dto.design.part
+  const names = ops.map((o) => planOpLabel(part, o))
+  const next = plan.setups.find((x) => x.tile?.group === t.group && x.tile.index === t.index + 1)
+  const at = `${t.axis.toUpperCase()} ${fmt(tileBoundary(t, t.index))} mm`
+  return warn(
+    'leadDeferred',
+    `${s.name} stops ${names.join(', ')} at its boundary (${at}): past it the material is not cut yet, so ${next?.name ?? 'the next tile'} cuts the rest after the push`,
+    { setupId: s.id, boundary: tileBoundary(t, t.index), operations: ops.length },
+    'info',
+  )
 }
 
 /** The group's findings, on tile 1: `unreached`, `travelChanged`, `tabOnBoundary`. */
