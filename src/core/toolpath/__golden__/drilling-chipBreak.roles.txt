@@ -1,0 +1,6 @@
+roles op-drill1
+pass drill
+  rapid traverse
+  rapid approach
+  drill
+  rapid retract

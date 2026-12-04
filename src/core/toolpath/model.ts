@@ -19,15 +19,78 @@ export type { Vec2, Vec3 }
 
 export type DrillCycle = 'simple' | 'peck' | 'chipBreak'
 
+/**
+ * What a move is for (DF225 R1), set where the move is made and kept by every transform; metadata
+ * only (the gCode does not change). Doc: docs/modes/plan-v0.1.md#move-roles,
+ * docs/decisions/0024-move-roles-in-the-neutral-layers.md
+ */
+export type MoveRole =
+  /** Engages material as planned: levels, rings, contours, rows, tab lifts and drops, a bore's bottom circle. */
+  | 'cut'
+  /** Fed straight down into material or to depth. */
+  | 'plunge'
+  /** Fed down while moving in XY: straight or zigzag ramp, helix, tile re-entry ramp. */
+  | 'ramp'
+  /** Fed onto the wall from cleared material or air. */
+  | 'leadIn'
+  /** Fed off the wall. */
+  | 'leadOut'
+  /** Fed between passes at or near depth, through cleared material (ring links, row steps). */
+  | 'link'
+  /** Down through air to where the entry starts (rapid, or fed through air). */
+  | 'approach'
+  /** Up out of the cut (rapid or fed). */
+  | 'retract'
+  /** Sideways at a safe level (retract plane, clearance, a link level). */
+  | 'traverse'
+  /** A drill cycle; its expanded moves keep `drill`. */
+  | 'drill'
+
+export const MOVE_ROLES: readonly MoveRole[] = [
+  'cut',
+  'plunge',
+  'ramp',
+  'leadIn',
+  'leadOut',
+  'link',
+  'approach',
+  'retract',
+  'traverse',
+  'drill',
+]
+
+export type MoveRoleClass = 'cutting' | 'entry' | 'nonCutting'
+
+/** The three classes of MQ2: what the checks and colours group by. */
+export const ROLE_CLASS: Readonly<Record<MoveRole, MoveRoleClass>> = {
+  cut: 'cutting',
+  drill: 'cutting',
+  plunge: 'entry',
+  ramp: 'entry',
+  leadIn: 'entry',
+  leadOut: 'entry',
+  link: 'entry',
+  approach: 'nonCutting',
+  retract: 'nonCutting',
+  traverse: 'nonCutting',
+}
+
+/** A rapid is travel, or part of an expanded drill cycle (`expandDrill`). */
+export type RapidRole = Extract<MoveRole, 'approach' | 'retract' | 'traverse' | 'drill'>
+/** A fed move can be anything but a traverse (sideways travel is rapid). */
+export type FeedRole = Exclude<MoveRole, 'traverse'>
+
 export interface RapidMove {
   readonly kind: 'rapid'
   readonly to: Vec3
+  readonly role: RapidRole
 }
 
 export interface LineMove {
   readonly kind: 'line'
   readonly to: Vec3
   readonly feed: number
+  readonly role: FeedRole
 }
 
 /** XY-plane arc from the previous position; a Z change makes it a helix. Sweeps at most 180°. */
@@ -37,6 +100,7 @@ export interface ArcMove {
   readonly center: Vec2
   readonly cw: boolean
   readonly feed: number
+  readonly role: FeedRole
 }
 
 /**

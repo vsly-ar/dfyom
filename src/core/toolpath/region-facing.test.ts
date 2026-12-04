@@ -15,7 +15,8 @@ import type { FacingInput, ToolpathTool } from './model'
 import { generateRegionFacing } from './region-facing'
 import { generateRequest } from './request'
 import { endMill, facingInput } from './testing/fixtures'
-import { render, steps } from './testing/oracles'
+import { steps } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { pocketDeepCuts, regionCoverage } from './testing/region-coverage'
 import { cuttingLevels, stepsWithin, violations } from './testing/rules'
 
@@ -66,7 +67,7 @@ describe('generateRegionFacing (DF145)', () => {
     // the band, reaching 20 mm past the stock on its three open sides
     const test = port.normalise([rect(-20, -20, 140, 42)]).unwrap()
     const { tp, cov, deep, zs } = check(inp, test)
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/facing-band-front.txt')
+    await expectToolpathGolden(tp, '__golden__/facing-band-front.txt')
     expect(cov.leftover).toBeLessThan(0.05)
     expect(cov.gouge).toBe(0)
     expect(cov.belowFloor).toBe(0)

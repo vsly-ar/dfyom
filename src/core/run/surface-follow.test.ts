@@ -34,14 +34,14 @@ const DEPTH = 0.3
 function engraving() {
   const tool = endMill(3)
   const moves: Move[] = [
-    { kind: 'rapid', to: [8, 8, 10] },
-    { kind: 'rapid', to: [8, 8, 2] },
-    { kind: 'line', to: [8, 8, -DEPTH], feed: 300 },
-    { kind: 'line', to: [80, 8, -DEPTH], feed: 1500 },
-    { kind: 'arc', to: [80, 48, -DEPTH], center: [80, 28], cw: false, feed: 1500 },
-    { kind: 'line', to: [8, 48, -DEPTH], feed: 1500 },
-    { kind: 'line', to: [60, 20, -DEPTH], feed: 1500 },
-    { kind: 'rapid', to: [60, 20, 10] },
+    { kind: 'rapid', to: [8, 8, 10], role: 'traverse' },
+    { kind: 'rapid', to: [8, 8, 2], role: 'approach' },
+    { kind: 'line', to: [8, 8, -DEPTH], feed: 300, role: 'cut' },
+    { kind: 'line', to: [80, 8, -DEPTH], feed: 1500, role: 'cut' },
+    { kind: 'arc', to: [80, 48, -DEPTH], center: [80, 28], cw: false, feed: 1500, role: 'cut' },
+    { kind: 'line', to: [8, 48, -DEPTH], feed: 1500, role: 'cut' },
+    { kind: 'line', to: [60, 20, -DEPTH], feed: 1500, role: 'cut' },
+    { kind: 'rapid', to: [60, 20, 10], role: 'traverse' },
   ]
   const tp: Toolpath = {
     planOperationId: 'engraving1',

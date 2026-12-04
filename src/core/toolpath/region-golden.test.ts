@@ -16,7 +16,7 @@ import {
   type RegionProfileOperation,
 } from './region-profile'
 import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
-import { render } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { placeLoops, pocketDeepCuts, pocketRapids } from './testing/region-coverage'
 import { bracket, hook, slot, svgBracket, triangle, twoIslands } from './testing/region-fixtures'
 import { violations } from './testing/rules'
@@ -125,7 +125,7 @@ describe('golden files: region pockets', () => {
       expect(pocketRapids(tp, inp)).toEqual([])
       // DF144: no feed move meets more than the stepdown of uncut material
       expect(pocketDeepCuts(tp, inp, { cell: 0.2 })).toEqual([])
-      await expect(render(tp)).toMatchFileSnapshot(`__golden__/${name}.txt`)
+      await expectToolpathGolden(tp, `__golden__/${name}.txt`)
     })
 
   it('the slot enters by ramp along its ring, the pocket with islands by helix', () => {
@@ -185,6 +185,6 @@ describe('golden files: region profiles', () => {
       )
       expect(Math.min(...zs)).toBeCloseTo(floor, 9)
       expect(rules(tp, inp, onZ, floor, inp.strategy.rampAngle, () => true)).toEqual([])
-      await expect(render(tp)).toMatchFileSnapshot(`__golden__/${name}.txt`)
+      await expectToolpathGolden(tp, `__golden__/${name}.txt`)
     })
 })

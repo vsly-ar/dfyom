@@ -71,8 +71,11 @@ export function parseGcode(text: string): ProgramToolpath[] {
     const to: Vec3 = [words.get('X') ?? pos[0], words.get('Y') ?? pos[1], words.get('Z') ?? pos[2]]
     const cur = out[out.length - 1]
     if (cur !== undefined) {
-      if (mode === 0) cur.moves.push({ kind: 'rapid', to })
-      else if (mode === 1) cur.moves.push({ kind: 'line', to, feed })
+      // gCode carries no roles (DF225 MQ7): a rapid's follows its direction, a feed is a `cut`
+      const dz = to[2] - pos[2]
+      const role = dz > 1e-9 ? 'retract' : dz < -1e-9 ? 'approach' : 'traverse'
+      if (mode === 0) cur.moves.push({ kind: 'rapid', to, role })
+      else if (mode === 1) cur.moves.push({ kind: 'line', to, feed, role: 'cut' })
       else
         cur.moves.push({
           kind: 'arc',
@@ -80,6 +83,7 @@ export function parseGcode(text: string): ProgramToolpath[] {
           center: [pos[0] + (words.get('I') ?? 0), pos[1] + (words.get('J') ?? 0)],
           cw: mode === 2,
           feed,
+          role: 'cut',
         })
     }
     pos = to

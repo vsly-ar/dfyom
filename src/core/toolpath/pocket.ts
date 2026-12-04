@@ -169,8 +169,9 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     const step = pass(k)
     if (step.isErr()) return Err(step.unwrapErr())
     b.pass('rough')
-    if (b.position === undefined) b.rapid(at(entryStart, heights.clearanceHeight))
-    b.rapid(at(entryStart, retract))
+    const first = b.position === undefined
+    if (first) b.rapid(at(entryStart, heights.clearanceHeight), 'traverse')
+    b.rapid(at(entryStart, retract), first ? 'approach' : 'traverse')
     if (entry === 'helix') {
       const circle: Seg = {
         kind: 'arc',
@@ -183,28 +184,29 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
         1,
         Math.ceil((previous - z) / (2 * Math.PI * helixRadius * tan) - 1e-9),
       )
-      b.line(at(helixStart, previous), cutting.plungeRate)
-      for (const s of slope(Array<Seg>(turns).fill(circle), previous, z)) b.seg(s, helixFeed)
-      for (const s of flat([circle], z)) b.seg(s, helixFeed) // flatten the helix floor
+      b.line(at(helixStart, previous), cutting.plungeRate, 'approach')
+      for (const s of slope(Array<Seg>(turns).fill(circle), previous, z))
+        b.seg(s, helixFeed, 'ramp')
+      for (const s of flat([circle], z)) b.seg(s, helixFeed, 'cut') // flatten the helix floor
     } else if (entry === 'ramp') {
       const legs = Math.max(1, Math.ceil((previous - z) / (rampLength * tan) - 1e-9))
       const leg = (i: number): Seg =>
         i % 2 === 0
           ? { kind: 'line', from: rampA, to: rampB }
           : { kind: 'line', from: rampB, to: rampA }
-      b.line(at(rampA, previous), cutting.plungeRate)
+      b.line(at(rampA, previous), cutting.plungeRate, 'approach')
       const ramp = Array.from({ length: legs }, (_, i) => leg(i))
-      for (const s of slope(ramp, previous, z)) b.seg(s, feed)
-      for (const s of flat([leg(legs)], z)) b.seg(s, feed) // clean the wedge under the last leg
-      b.line(at(c, z), feed)
-    } else b.line(at(c, z), cutting.plungeRate)
+      for (const s of slope(ramp, previous, z)) b.seg(s, feed, 'ramp')
+      for (const s of flat([leg(legs)], z)) b.seg(s, feed, 'cut') // clean the wedge under the last leg
+      b.line(at(c, z), feed, 'link')
+    } else b.line(at(c, z), cutting.plungeRate, 'plunge')
     for (const o of offsets) {
       const segs = ring(o)
       if (segs.length === 0) continue
-      b.line(at(segPoint(segs[0]!, 0), z), feed)
-      for (const s of flat(segs, z)) b.seg(s, feed)
+      b.line(at(segPoint(segs[0]!, 0), z), feed, 'link')
+      for (const s of flat(segs, z)) b.seg(s, feed, 'cut')
     }
-    b.rapid(at(xyOf(b.position!), retract))
+    b.rapid(at(xyOf(b.position!), retract), 'retract')
     previous = z
   }
 
@@ -217,18 +219,18 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     const lead = ring(outermost)
     const leadPoint = lead.length > 0 ? segPoint(lead[0]!, 0) : c
     const wallStart = wallRing.length > 0 ? segPoint(wallRing[0]!, 0) : c
-    b.rapid(at(leadPoint, retract))
+    b.rapid(at(leadPoint, retract), 'traverse')
     for (const [k, z] of finishZ.entries()) {
       const step = pass(roughZ.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
-      b.line(at(leadPoint, z), cutting.plungeRate)
-      b.line(at(wallStart, z), finishFeed)
-      for (const s of flat(wallRing, z)) b.seg(s, finishFeed)
-      b.line(at(leadPoint, z), finishFeed)
+      b.line(at(leadPoint, z), cutting.plungeRate, 'plunge')
+      b.line(at(wallStart, z), finishFeed, 'leadIn')
+      for (const s of flat(wallRing, z)) b.seg(s, finishFeed, 'cut')
+      b.line(at(leadPoint, z), finishFeed, 'leadOut')
     }
-    b.rapid(at(leadPoint, retract))
+    b.rapid(at(leadPoint, retract), 'retract')
   }
-  b.rapid(at(xyOf(b.position!), heights.clearanceHeight))
+  b.rapid(at(xyOf(b.position!), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }
 

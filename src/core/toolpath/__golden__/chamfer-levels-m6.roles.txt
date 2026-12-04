@@ -1,0 +1,36 @@
+roles op-hole1_countersink
+pass rough
+  rapid traverse
+  rapid approach
+  line approach
+  arc ramp
+  arc ramp
+  arc ramp
+  arc ramp
+  arc cut
+  arc cut
+pass finish
+  line link
+  arc cut
+  arc cut
+  line link
+pass rough
+  arc ramp
+  arc ramp
+  arc ramp
+  arc ramp
+  arc cut
+  arc cut
+pass finish
+  line link
+  arc cut
+  arc cut
+  line link
+  arc ramp
+  arc ramp
+  arc ramp
+  arc ramp
+  arc cut
+  arc cut
+  arc leadOut
+  rapid retract

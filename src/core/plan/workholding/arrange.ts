@@ -114,7 +114,7 @@ function sweptSegments(input: ArrangeInput): Segment[] {
       const moves: Exclude<Move, { kind: 'drill' }>[] =
         raw.kind === 'drill'
           ? [
-              { kind: 'rapid', to: [raw.at[0], raw.at[1], raw.retract] },
+              { kind: 'rapid', to: [raw.at[0], raw.at[1], raw.retract], role: 'drill' },
               ...expandDrill(raw, PECK_CLEARANCE),
             ]
           : [raw]

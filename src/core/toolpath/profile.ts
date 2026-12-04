@@ -11,7 +11,7 @@ import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
-import type { ProfileInput, Toolpath } from './model'
+import type { FeedRole, ProfileInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, walkRing, type Seg, type Seg3 } from './path'
 import { inradius, ringOffsets, roughCorners, TOOL_FIT_TOLERANCE, wallMiddle } from './pocket'
 import { ringCornerRadius } from './corner-rounding'
@@ -157,14 +157,15 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   const b = new MoveBuilder()
   /**
    * Pieces in order, with vertical moves between them (lifts over tabs and drops after them) at
-   * the plunge rate: a purely vertical move never exceeds it (the Z axis is the slowest).
+   * the plunge rate: a purely vertical move never exceeds it (the Z axis is the slowest). The
+   * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top.
    */
-  const emit = (pieces: readonly Seg3[], f = feed) => {
+  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed) => {
     for (const piece of pieces) {
       const pos = b.position!
       if (Math.abs(pos[2] - piece.z0) > EPSILON)
-        b.line([pos[0], pos[1], piece.z0], cutting.plungeRate)
-      b.seg(piece, f)
+        b.line([pos[0], pos[1], piece.z0], cutting.plungeRate, 'cut')
+      b.seg(piece, f, role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role)
     }
   }
   const lineTo = (p: Vec2, z: number): Seg3[] => {
@@ -187,27 +188,28 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     b.pass('rough')
     const ring0 = ring(distances[0]!, start)
     const p0 = ring0.length > 0 ? segPoint(ring0[0]!, 0) : c
-    if (b.position === undefined) b.rapid(at(p0, heights.clearanceHeight))
-    b.rapid(at(p0, retract))
+    const first = b.position === undefined
+    if (first) b.rapid(at(p0, heights.clearanceHeight), 'traverse')
+    b.rapid(at(p0, retract), first ? 'approach' : 'traverse')
     if (ring0.length === 0) {
       // the ring collapsed to a point (tool ≈ opening): plunge straight down, as boring
-      b.line(at(p0, liftZ(p0, z)), cutting.plungeRate)
+      b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
     } else if (st.entry === 'ramp' && previous - z > EPSILON) {
-      b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate)
+      b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
       const { walked, lap } = walkRing(ring0, (previous - z) / tan)
-      emit(lift(slope(walked, previous, z)))
-      emit(lift(flat(lap, z)))
+      emit(lift(slope(walked, previous, z)), 'ramp')
+      emit(lift(flat(lap, z)), 'cut')
     } else {
-      b.line(at(p0, liftZ(p0, z)), cutting.plungeRate)
-      emit(lift(flat(ring0, z)))
+      b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
+      emit(lift(flat(ring0, z)), 'cut')
     }
     for (const d of distances.slice(1)) {
       const segs = ring(d, paramOf(xy(b.position!)))
       if (segs.length === 0) continue
-      emit(lift(lineTo(segPoint(segs[0]!, 0), z)))
-      emit(lift(flat(segs, z)))
+      emit(lift(lineTo(segPoint(segs[0]!, 0), z)), 'link')
+      emit(lift(flat(segs, z)), 'cut')
     }
-    b.rapid(at(xy(b.position!), retract))
+    b.rapid(at(xy(b.position!), retract), 'retract')
     previous = z
   }
 
@@ -219,18 +221,18 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     const wall = ring(R, start)
     const leadRing = ring(first, start)
     const lead = leadRing.length > 0 ? segPoint(leadRing[0]!, 0) : c
-    b.rapid(at(lead, retract))
+    b.rapid(at(lead, retract), 'traverse')
     for (const [k, z] of finishZ.entries()) {
       const step = pass(zs.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
-      b.line(at(lead, liftZ(lead, z)), cutting.plungeRate)
-      if (wall.length > 0) emit(lift(lineTo(segPoint(wall[0]!, 0), z)), finishFeed)
-      emit(lift(flat(wall, z)), finishFeed)
-      emit(lift(lineTo(lead, z)), finishFeed)
+      b.line(at(lead, liftZ(lead, z)), cutting.plungeRate, 'plunge')
+      if (wall.length > 0) emit(lift(lineTo(segPoint(wall[0]!, 0), z)), 'leadIn', finishFeed)
+      emit(lift(flat(wall, z)), 'cut', finishFeed)
+      emit(lift(lineTo(lead, z)), 'leadOut', finishFeed)
     }
-    b.rapid(at(lead, retract))
+    b.rapid(at(lead, retract), 'retract')
   }
-  b.rapid(at(xy(b.position!), heights.clearanceHeight))
+  b.rapid(at(xy(b.position!), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }
 

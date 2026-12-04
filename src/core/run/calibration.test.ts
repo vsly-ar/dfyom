@@ -6,6 +6,7 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { OPTS, programTool, testMachine } from '../post/post.fixture'
 import { endMill, RATES } from '../toolpath/testing/fixtures'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
+import { roleViolations } from '../toolpath/testing/rules'
 import { fileSoftLimits } from './gcode-file'
 import {
   calibrationExport,
@@ -41,7 +42,10 @@ const STOCK = { length: 200, width: 120 }
 const stockTop: Rect = { x: [0, STOCK.length], y: [0, STOCK.width] }
 
 function program(spec: CalibrationSpec): CalibrationProgram {
-  return expectOk(calibrationToolpaths(spec, tooling))
+  const p = expectOk(calibrationToolpaths(spec, tooling))
+  // every move has a role that matches it (DF225 R1)
+  for (const t of p.toolpaths) expect(roleViolations(t.toolpath)).toEqual([])
+  return p
 }
 
 function gcode(p: CalibrationProgram): string {

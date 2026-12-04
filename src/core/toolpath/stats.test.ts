@@ -49,11 +49,11 @@ describe('toolpathStats', () => {
       {
         kind: 'rough',
         moves: [
-          { kind: 'rapid', to: [0, 0, 10] },
-          { kind: 'rapid', to: [0, 0, 2] },
-          { kind: 'line', to: [0, 0, -1], feed: 60 },
-          { kind: 'arc', to: [20, 0, -1], center: [10, 0], cw: true, feed: 600 },
-          { kind: 'rapid', to: [20, 0, 10] },
+          { kind: 'rapid', to: [0, 0, 10], role: 'traverse' },
+          { kind: 'rapid', to: [0, 0, 2], role: 'approach' },
+          { kind: 'line', to: [0, 0, -1], feed: 60, role: 'plunge' },
+          { kind: 'arc', to: [20, 0, -1], center: [10, 0], cw: true, feed: 600, role: 'cut' },
+          { kind: 'rapid', to: [20, 0, 10], role: 'retract' },
         ],
       },
     ]
@@ -70,9 +70,9 @@ describe('toolpathStats', () => {
       {
         kind: 'rough',
         moves: [
-          { kind: 'rapid', to: [5, 0, 0] },
-          { kind: 'arc', to: [-5, 0, -2], center: [0, 0], cw: false, feed: 100 },
-          { kind: 'rapid', to: [5, 5, 2] },
+          { kind: 'rapid', to: [5, 0, 0], role: 'approach' },
+          { kind: 'arc', to: [-5, 0, -2], center: [0, 0], cw: false, feed: 100, role: 'cut' },
+          { kind: 'rapid', to: [5, 5, 2], role: 'retract' },
           drill({}),
         ],
       },

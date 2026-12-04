@@ -1350,9 +1350,9 @@ function randomToolpath(seed: number): Toolpath {
   const rnd = random(seed)
   const moves: Move[] = []
   let p: Vec3 = [10 + 80 * rnd(), 10 + 80 * rnd(), 10]
-  moves.push({ kind: 'rapid', to: p })
+  moves.push({ kind: 'rapid', to: p, role: 'traverse' })
   p = [p[0], p[1], -1]
-  moves.push({ kind: 'line', to: p, feed: 300 })
+  moves.push({ kind: 'line', to: p, feed: 300, role: 'cut' })
   for (let k = 0; k < 40; k++) {
     const kind = rnd()
     const z = rnd() < 0.3 ? p[2] - rnd() : p[2]
@@ -1362,7 +1362,7 @@ function randomToolpath(seed: number): Toolpath {
         Math.min(95, Math.max(5, p[1] + 20 * (rnd() - 0.5))),
         p[2],
       ]
-      moves.push({ kind: 'line', to: p, feed: 100 + Math.round(2000 * rnd()) / 3 })
+      moves.push({ kind: 'line', to: p, feed: 100 + Math.round(2000 * rnd()) / 3, role: 'cut' })
       continue
     }
     const r = rnd() < 0.2 ? 0.05 + rnd() : 1 + 8 * rnd()
@@ -1374,9 +1374,9 @@ function randomToolpath(seed: number): Toolpath {
     const c = [p[0] - r * Math.cos(a0), p[1] - r * Math.sin(a0)] as const
     const a1 = a0 + (cw ? -sweep : sweep)
     p = [c[0] + r * Math.cos(a1), c[1] + r * Math.sin(a1), z]
-    moves.push({ kind: 'arc', to: p, center: c, cw, feed: 800 })
+    moves.push({ kind: 'arc', to: p, center: c, cw, feed: 800, role: 'cut' })
   }
-  moves.push({ kind: 'rapid', to: [p[0], p[1], 10] })
+  moves.push({ kind: 'rapid', to: [p[0], p[1], 10], role: 'traverse' })
   const passes = [{ kind: 'rough' as const, moves }]
   return {
     planOperationId: `random${seed}`,

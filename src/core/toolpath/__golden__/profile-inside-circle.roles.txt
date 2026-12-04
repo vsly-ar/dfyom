@@ -1,0 +1,19 @@
+roles op-profile1
+pass rough
+  rapid traverse
+  rapid approach
+  line plunge
+  arc cut
+  arc cut
+  rapid retract
+pass rough
+  line plunge
+  arc cut
+  arc cut
+  rapid retract
+pass rough
+  line plunge
+  arc cut
+  arc cut
+  rapid retract
+  rapid retract

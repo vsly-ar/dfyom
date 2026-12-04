@@ -20,9 +20,9 @@ describe('toolpathLines', () => {
   it('draws moves from the previous position; the first move only places the tool', () => {
     const l = toolpathLines([
       tp([
-        { kind: 'rapid', to: [0, 0, 5] },
-        { kind: 'line', to: [0, 0, -1], feed: 100 },
-        { kind: 'line', to: [10, 0, -1], feed: 500 },
+        { kind: 'rapid', to: [0, 0, 5], role: 'traverse' },
+        { kind: 'line', to: [0, 0, -1], feed: 100, role: 'plunge' },
+        { kind: 'line', to: [10, 0, -1], feed: 500, role: 'cut' },
       ]),
     ])
     expect(l.segments).toBe(2)
@@ -34,8 +34,8 @@ describe('toolpathLines', () => {
   it('tessellates arcs on their circle, in the given direction, with helical Z', () => {
     const l = toolpathLines([
       tp([
-        { kind: 'rapid', to: [10, 0, 0] },
-        { kind: 'arc', to: [-10, 0, -2], center: [0, 0], cw: false, feed: 100 },
+        { kind: 'rapid', to: [10, 0, 0], role: 'retract' },
+        { kind: 'arc', to: [-10, 0, -2], center: [0, 0], cw: false, feed: 100, role: 'cut' },
       ]),
     ])
     expect(l.segments).toBe(60) // 180° in 3° chords
@@ -50,7 +50,7 @@ describe('toolpathLines', () => {
   it('draws a drill cycle down at feed and back up as a rapid', () => {
     const l = toolpathLines([
       tp([
-        { kind: 'rapid', to: [5, 5, 2] },
+        { kind: 'rapid', to: [5, 5, 2], role: 'retract' },
         { kind: 'drill', at: [5, 5], top: 0, bottom: -8, cycle: 'simple', retract: 2, feed: 150 },
       ]),
     ])
@@ -63,12 +63,12 @@ describe('toolpathLines', () => {
 describe('advancePlayback', () => {
   const l = toolpathLines([
     tp([
-      { kind: 'rapid', to: [0, 0, 5] },
-      { kind: 'line', to: [0, 0, 0], feed: 100 },
-      { kind: 'line', to: [10, 0, 0], feed: 100 },
-      { kind: 'rapid', to: [10, 0, 5] },
-      { kind: 'rapid', to: [0, 0, 5] },
-      { kind: 'line', to: [0, 0, 0], feed: 100 },
+      { kind: 'rapid', to: [0, 0, 5], role: 'retract' },
+      { kind: 'line', to: [0, 0, 0], feed: 100, role: 'plunge' },
+      { kind: 'line', to: [10, 0, 0], feed: 100, role: 'cut' },
+      { kind: 'rapid', to: [10, 0, 5], role: 'retract' },
+      { kind: 'rapid', to: [0, 0, 5], role: 'traverse' },
+      { kind: 'line', to: [0, 0, 0], feed: 100, role: 'plunge' },
     ]),
   ])
 
@@ -96,11 +96,11 @@ describe('segmentColours', () => {
   it('dims done segments towards the background; rapids, plunges and feeds apart', () => {
     const l = toolpathLines([
       tp([
-        { kind: 'rapid', to: [0, 0, 5] },
-        { kind: 'rapid', to: [0, 0, 1] },
-        { kind: 'line', to: [0, 0, 0], feed: 100 },
-        { kind: 'line', to: [1, 0, 0], feed: 100 },
-        { kind: 'line', to: [1, 0, -1], feed: 100 },
+        { kind: 'rapid', to: [0, 0, 5], role: 'retract' },
+        { kind: 'rapid', to: [0, 0, 1], role: 'approach' },
+        { kind: 'line', to: [0, 0, 0], feed: 100, role: 'plunge' },
+        { kind: 'line', to: [1, 0, 0], feed: 100, role: 'cut' },
+        { kind: 'line', to: [1, 0, -1], feed: 100, role: 'plunge' },
       ]),
     ])
     const c = segmentColours(l, 2, palette)

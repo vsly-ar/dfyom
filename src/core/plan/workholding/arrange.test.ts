@@ -15,14 +15,14 @@ function loop(x0: number, y0: number, x1: number, y1: number, id = 'op1'): Check
   const z = -5
   const at = (x: number, y: number, zz = z): Vec3 => [x, y, zz]
   const moves: Move[] = [
-    { kind: 'rapid', to: at(x0, y0, 10) },
-    { kind: 'rapid', to: at(x0, y0, 2) },
-    { kind: 'line', to: at(x0, y0), feed: 500 },
-    { kind: 'line', to: at(x1, y0), feed: 500 },
-    { kind: 'line', to: at(x1, y1), feed: 500 },
-    { kind: 'line', to: at(x0, y1), feed: 500 },
-    { kind: 'line', to: at(x0, y0), feed: 500 },
-    { kind: 'rapid', to: at(x0, y0, 10) },
+    { kind: 'rapid', to: at(x0, y0, 10), role: 'traverse' },
+    { kind: 'rapid', to: at(x0, y0, 2), role: 'traverse' },
+    { kind: 'line', to: at(x0, y0), feed: 500, role: 'cut' },
+    { kind: 'line', to: at(x1, y0), feed: 500, role: 'cut' },
+    { kind: 'line', to: at(x1, y1), feed: 500, role: 'cut' },
+    { kind: 'line', to: at(x0, y1), feed: 500, role: 'cut' },
+    { kind: 'line', to: at(x0, y0), feed: 500, role: 'cut' },
+    { kind: 'rapid', to: at(x0, y0, 10), role: 'traverse' },
   ]
   return { planOperationId: id, tool, moves }
 }
@@ -84,7 +84,7 @@ describe('arrangeToeClamps (W6)', () => {
       planOperationId: 'drill',
       tool,
       moves: [
-        { kind: 'rapid', to: [30, 12, 10] },
+        { kind: 'rapid', to: [30, 12, 10], role: 'traverse' },
         {
           kind: 'drill',
           at: [30, 12],
@@ -94,7 +94,7 @@ describe('arrangeToeClamps (W6)', () => {
           cycle: 'simple',
           feed: 200,
         } as Move,
-        { kind: 'rapid', to: [30, 12, 10] },
+        { kind: 'rapid', to: [30, 12, 10], role: 'traverse' },
       ],
     }
     const ops = [loop(60, 40, 140, 110), drill]

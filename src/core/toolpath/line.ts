@@ -17,7 +17,7 @@ import { elementPoint, lineChains, type LineProfile, type ResolvedLine } from '.
 import type { LineGeometry, Vec2, Vec3 } from '../geometry/model'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
-import type { CuttingParams, GeneratorInput, Toolpath, ToolpathTool } from './model'
+import type { CuttingParams, FeedRole, GeneratorInput, Toolpath, ToolpathTool } from './model'
 import { MoveBuilder, segSlice, type Seg } from './path'
 
 /** A Line in the face frame without its direction (generators are top-down). */
@@ -219,7 +219,8 @@ export class LinePath {
 
 /**
  * Moves along the line from `sA` to `sB` (either way; a closed line's unwrapped) at z(s): `G1`s
- * on lines, helical arcs on arcs, split at every break of the path and of `breaks`.
+ * on lines, helical arcs on arcs, split at every break of the path and of `breaks`. A `ramp`'s
+ * pieces that do not descend (held at the pass's own depth) are `cut`.
  */
 function along(
   b: MoveBuilder,
@@ -229,6 +230,7 @@ function along(
   z: (s: number) => number,
   breaks: readonly number[],
   feed: number,
+  role: FeedRole,
 ): void {
   const lo = Math.min(sA, sB)
   const hi = Math.max(sA, sB)
@@ -247,7 +249,9 @@ function along(
         : seg.kind === 'line'
           ? { kind: 'line', from: seg.to, to: seg.from }
           : { ...seg, start: seg.start + seg.sweep, sweep: -seg.sweep }
-    b.seg({ seg: oriented, z0: z(s0), z1: z(s1) }, feed)
+    const z0 = z(s0)
+    const z1 = z(s1)
+    b.seg({ seg: oriented, z0, z1 }, feed, role === 'ramp' && z1 >= z0 - EPS ? 'cut' : role)
   }
 }
 
@@ -444,23 +448,24 @@ export function cutLine(
       const sA = here
       const zA = evalZ(prev, path.fold(sA))
       if (first) {
-        b.rapid(at(sA, heights.clearanceHeight))
-        b.rapid(at(sA, retract))
-        b.line(at(sA, evalZ(prev, path.fold(sA))), c.plungeRate)
+        b.rapid(at(sA, heights.clearanceHeight), 'traverse')
+        b.rapid(at(sA, retract), 'approach')
+        b.line(at(sA, evalZ(prev, path.fold(sA))), c.plungeRate, 'approach')
       }
       let Lr = 0
-      if (st.entry === 'plunge') b.line(at(sA, evalZ(target, path.fold(sA))), c.plungeRate)
+      if (st.entry === 'plunge')
+        b.line(at(sA, evalZ(target, path.fold(sA))), c.plungeRate, 'plunge')
       else {
         const drop = zA - Math.min(...target.z)
         Lr = Math.max(0, drop / tan)
         if (Lr > MIN_MOVE) {
           const ramp = (s: number) => Math.max(zA - (s - sA) * tan, evalZ(target, path.fold(s)))
-          along(b, path, sA, sA + Lr, ramp, target.s, c.feedRate)
+          along(b, path, sA, sA + Lr, ramp, target.s, c.feedRate, 'ramp')
         }
       }
       rampLengths.push(Lr)
       const s0 = sA + Lr
-      along(b, path, s0, s0 + L, zf(target), target.s, c.feedRate)
+      along(b, path, s0, s0 + L, zf(target), target.s, c.feedRate, 'cut')
       here = path.fold(s0 + L)
       prev = target
       continue
@@ -473,17 +478,17 @@ export function cutLine(
     // DF147 SL3: an open end of a through Line is entered from outside the stock at full depth
     if (cut.open?.[fwd ? 0 : 1] === true) {
       if (first) {
-        b.rapid(at(sA, heights.clearanceHeight))
-        b.rapid(at(sA, retract))
+        b.rapid(at(sA, heights.clearanceHeight), 'traverse')
+        b.rapid(at(sA, retract), 'approach')
       }
-      b.line(at(sA, zA), c.plungeRate)
+      b.line(at(sA, zA), c.plungeRate, 'plunge')
       rampLengths.push(0)
     } else if (st.entry === 'plunge') {
       if (first) {
-        b.rapid(at(sA, heights.clearanceHeight))
-        b.rapid(at(sA, retract))
+        b.rapid(at(sA, heights.clearanceHeight), 'traverse')
+        b.rapid(at(sA, retract), 'approach')
       }
-      b.line(at(sA, zA), c.plungeRate)
+      b.line(at(sA, zA), c.plungeRate, 'plunge')
       rampLengths.push(0)
     } else {
       let Lr = Math.max(0, (evalZ(prev, sA) - zA) / tan)
@@ -491,15 +496,15 @@ export function cutLine(
       if (Lr <= L) {
         const sR = sA + dir * Lr
         if (first) {
-          b.rapid(at(sR, heights.clearanceHeight))
-          b.rapid(at(sR, retract))
-          b.line(at(sR, evalZ(prev, sR)), c.plungeRate)
-        } else along(b, path, here, sR, zf(prev), prev.s, c.feedRate)
+          b.rapid(at(sR, heights.clearanceHeight), 'traverse')
+          b.rapid(at(sR, retract), 'approach')
+          b.line(at(sR, evalZ(prev, sR)), c.plungeRate, 'approach')
+        } else along(b, path, here, sR, zf(prev), prev.s, c.feedRate, 'link')
         if (Lr > MIN_MOVE) {
           const zR = evalZ(prev, sR)
           const ramp = (s: number) =>
             Math.max(zR + ((zA - zR) * Math.abs(s - sR)) / Lr, evalZ(target, s))
-          along(b, path, sR, sA, ramp, target.s, c.feedRate)
+          along(b, path, sR, sA, ramp, target.s, c.feedRate, 'ramp')
         }
         rampLengths.push(Lr)
       } else {
@@ -508,9 +513,9 @@ export function cutLine(
         const legs = 2 * Math.ceil(Lr / (2 * L) - 1e-9)
         const drop = zS - zA
         if (first) {
-          b.rapid(at(sA, heights.clearanceHeight))
-          b.rapid(at(sA, retract))
-          b.line(at(sA, zS), c.plungeRate)
+          b.rapid(at(sA, heights.clearanceHeight), 'traverse')
+          b.rapid(at(sA, retract), 'approach')
+          b.line(at(sA, zS), c.plungeRate, 'approach')
         }
         for (let leg = 0; leg < legs; leg++) {
           const from = leg % 2 === 0 ? sA : L - sA
@@ -518,17 +523,17 @@ export function cutLine(
           const t0 = leg * L
           const ramp = (s: number) =>
             Math.max(zS - (drop * (t0 + Math.abs(s - from))) / (legs * L), evalZ(target, s))
-          along(b, path, from, to, ramp, target.s, c.feedRate)
+          along(b, path, from, to, ramp, target.s, c.feedRate, 'ramp')
         }
         rampLengths.push(legs * L)
       }
     }
-    along(b, path, sA, fwd ? L : 0, zf(target), target.s, c.feedRate)
+    along(b, path, sA, fwd ? L : 0, zf(target), target.s, c.feedRate, 'cut')
     here = fwd ? L : 0
     prev = target
   }
   const end = path.point(here)
-  b.rapid([end[0], end[1], heights.clearanceHeight])
+  b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
   return { passes: cuts, rampLengths, end }
 }
 

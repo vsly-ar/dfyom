@@ -1,0 +1,6 @@
+roles op-chamfer1
+pass finish
+  rapid traverse
+  rapid approach
+  line plunge
+  rapid retract

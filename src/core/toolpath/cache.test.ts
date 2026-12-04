@@ -10,7 +10,11 @@ const tp = (id: string, moves: number): Toolpath => ({
   passes: [
     {
       kind: 'rough',
-      moves: Array.from({ length: moves }, (_, i) => ({ kind: 'rapid', to: [i, 0, 10] })),
+      moves: Array.from({ length: moves }, (_, i) => ({
+        kind: 'rapid',
+        to: [i, 0, 10],
+        role: 'traverse',
+      })),
     },
   ],
   stats: { cutLength: 0, rapidLength: moves, estimatedSeconds: 0 },

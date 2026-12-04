@@ -21,19 +21,19 @@ function toolpath(id: string, tool: string, spindleSpeed: number, moves: Move[])
 /** A 10 mm square at Z −1 from (0, 0), with an arc corner; clearance 10. */
 const square = (id: string, tool = 'em6', rpmValue = 12000, f = 1000): Toolpath =>
   toolpath(id, tool, rpmValue, [
-    { kind: 'rapid', to: [0, 0, 10] },
-    { kind: 'rapid', to: [0, 0, 2] },
-    { kind: 'line', to: [0, 0, -1], feed: 300 },
-    { kind: 'line', to: [10, 0, -1], feed: f },
-    { kind: 'arc', to: [10, 10, -1], center: [10, 5], cw: false, feed: f },
-    { kind: 'line', to: [0, 10, -1], feed: f },
-    { kind: 'rapid', to: [0, 10, 10] },
+    { kind: 'rapid', to: [0, 0, 10], role: 'traverse' },
+    { kind: 'rapid', to: [0, 0, 2], role: 'approach' },
+    { kind: 'line', to: [0, 0, -1], feed: 300, role: 'plunge' },
+    { kind: 'line', to: [10, 0, -1], feed: f, role: 'cut' },
+    { kind: 'arc', to: [10, 10, -1], center: [10, 5], cw: false, feed: f, role: 'cut' },
+    { kind: 'line', to: [0, 10, -1], feed: f, role: 'cut' },
+    { kind: 'rapid', to: [0, 10, 10], role: 'retract' },
   ])
 
 const hole = (cycle: 'simple' | 'peck' | 'chipBreak'): Toolpath =>
   toolpath('hole', 'dr6', 3000, [
-    { kind: 'rapid', to: [5, 5, 10] },
-    { kind: 'rapid', to: [5, 5, 2] },
+    { kind: 'rapid', to: [5, 5, 10], role: 'traverse' },
+    { kind: 'rapid', to: [5, 5, 2], role: 'approach' },
     {
       kind: 'drill',
       at: [5, 5],
@@ -45,7 +45,7 @@ const hole = (cycle: 'simple' | 'peck' | 'chipBreak'): Toolpath =>
       retract: 2,
       feed: 100,
     },
-    { kind: 'rapid', to: [5, 5, 10] },
+    { kind: 'rapid', to: [5, 5, 10], role: 'retract' },
   ])
 
 describe('toMachiningProgram', () => {

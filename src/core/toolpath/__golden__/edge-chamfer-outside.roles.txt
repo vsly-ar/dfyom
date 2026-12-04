@@ -1,0 +1,15 @@
+roles op-chamfer1
+pass finish
+  rapid traverse
+  rapid approach
+  line plunge
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  rapid retract

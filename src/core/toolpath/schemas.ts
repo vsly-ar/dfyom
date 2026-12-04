@@ -35,15 +35,30 @@ import type { LineInput } from './line'
 import type { RegionPocketInput } from './region-pocket'
 import type { RegionProfileInput } from './region-profile'
 
+/** DF225 R1: what each move is for (docs/modes/plan-v0.1.md#move-roles). */
+const RapidRoleSchema = z.enum(['approach', 'retract', 'traverse', 'drill'])
+const FeedRoleSchema = z.enum([
+  'cut',
+  'plunge',
+  'ramp',
+  'leadIn',
+  'leadOut',
+  'link',
+  'approach',
+  'retract',
+  'drill',
+])
+
 const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('rapid'), to: Vec3Schema }),
-  z.object({ kind: z.literal('line'), to: Vec3Schema, feed: z.number() }),
+  z.object({ kind: z.literal('rapid'), to: Vec3Schema, role: RapidRoleSchema }),
+  z.object({ kind: z.literal('line'), to: Vec3Schema, feed: z.number(), role: FeedRoleSchema }),
   z.object({
     kind: z.literal('arc'),
     to: Vec3Schema,
     center: Vec2Schema,
     cw: z.boolean(),
     feed: z.number(),
+    role: FeedRoleSchema,
   }),
   z.object({
     kind: z.literal('drill'),

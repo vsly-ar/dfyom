@@ -6,7 +6,8 @@ import { analyticTabCentres } from '../geometry/tab-hold'
 import type { ProfileOperation, ToolpathTool } from './model'
 import { generateProfile } from './profile'
 import { endMill, profileInput } from './testing/fixtures'
-import { Heightmap, insideDistance, render, samples, steps } from './testing/oracles'
+import { Heightmap, insideDistance, samples, steps } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { cuttingLevels, feedDepths, stepsWithin, violations } from './testing/rules'
 
 const stock = { length: 60, width: 40, thickness: 6 }
@@ -177,7 +178,8 @@ describe('generateProfile', () => {
         },
       },
     )
-    await expect(render(generateProfile(input).unwrap())).toMatchFileSnapshot(
+    await expectToolpathGolden(
+      generateProfile(input).unwrap(),
       '__golden__/profile-outside-tabs.txt',
     )
   })
@@ -204,7 +206,8 @@ describe('generateProfile', () => {
         stepover: 1.2,
       },
     })
-    await expect(render(generateProfile(input).unwrap())).toMatchFileSnapshot(
+    await expectToolpathGolden(
+      generateProfile(input).unwrap(),
       '__golden__/profile-inside-circle.txt',
     )
   })
@@ -330,7 +333,8 @@ describe('generateProfile', () => {
     const input = profileInput({ length: 60, width: 40, thickness: 3 }, op, endMill(6), {
       cutting: { spindleSpeed: 18000, feedRate: 1200, plungeRate: 300, stepdown: 1.5, stepover: 2 },
     })
-    await expect(render(generateProfile(input).unwrap())).toMatchFileSnapshot(
+    await expectToolpathGolden(
+      generateProfile(input).unwrap(),
       '__golden__/profile-outside-4-tabs.txt',
     )
   })

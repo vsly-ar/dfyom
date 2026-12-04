@@ -344,8 +344,8 @@ describe('jogGuard property (checkWorkholding as the oracle)', () => {
               planOperationId: 'jog',
               tool: checkTool,
               moves: [
-                { kind: 'rapid', to: a },
-                { kind: 'rapid', to: b },
+                { kind: 'rapid', to: a, role: 'traverse' },
+                { kind: 'rapid', to: b, role: 'traverse' },
               ],
             },
           ],

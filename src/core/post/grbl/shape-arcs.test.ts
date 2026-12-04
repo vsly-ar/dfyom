@@ -223,8 +223,8 @@ function reparse(lines: readonly string[]): { arcs: ArcLine[]; moves: GMove[] } 
 function executed(moves: readonly GMove[], like: Toolpath): Toolpath {
   const out: Move[] = moves.map((m) =>
     m.rapid
-      ? { kind: 'rapid', to: m.target as Vec3 }
-      : { kind: 'line', to: m.target as Vec3, feed: m.feed },
+      ? { kind: 'rapid', to: m.target as Vec3, role: 'traverse' }
+      : { kind: 'line', to: m.target as Vec3, feed: m.feed, role: 'cut' },
   )
   return { ...like, passes: [{ kind: 'rough', moves: out }] }
 }

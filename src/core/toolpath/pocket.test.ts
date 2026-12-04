@@ -4,7 +4,8 @@ import { CHORD_TOLERANCE, type AnalyticContour as Contour } from '../geometry/mo
 import type { PocketOperation, ToolpathTool } from './model'
 import { generatePocket, inradius, ringOffsets } from './pocket'
 import { bullNose, endMill, pocketInput } from './testing/fixtures'
-import { Heightmap, insideDistance, render, samples, steps, toolSurface } from './testing/oracles'
+import { Heightmap, insideDistance, samples, steps, toolSurface } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { cuttingLevels, stepsWithin, violations } from './testing/rules'
 
 const stock = { length: 60, width: 40, thickness: 20 }
@@ -105,9 +106,7 @@ function checkPocket(op: PocketOperation, tool: ToolpathTool, over = {}) {
 describe('generatePocket', () => {
   it('golden: circle, helix entry, finishing pass', async () => {
     const input = pocketInput(stock, pocket({ kind: 'circle', radius: 8 }, 3), endMill(6))
-    await expect(render(generatePocket(input).unwrap())).toMatchFileSnapshot(
-      '__golden__/pocket-circle-helix.txt',
-    )
+    await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-circle-helix.txt')
   })
 
   it('golden: rounded rectangle, plunge entry, no finishing', async () => {
@@ -119,9 +118,7 @@ describe('generatePocket', () => {
         finishAllowance: 0,
       },
     })
-    await expect(render(generatePocket(input).unwrap())).toMatchFileSnapshot(
-      '__golden__/pocket-rect-plunge.txt',
-    )
+    await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-rect-plunge.txt')
   })
 
   // three pockets checked on a heightmap: ~1 s alone, several times that
@@ -197,9 +194,7 @@ describe('generatePocket', () => {
     const op = pocket(rect(30, 10, 3), 2)
     const base = pocketInput(stock, op, endMill(6))
     const input = { ...base, strategy: { ...base.strategy, entry: 'ramp' as const } }
-    await expect(render(generatePocket(input).unwrap())).toMatchFileSnapshot(
-      '__golden__/pocket-rect-ramp.txt',
-    )
+    await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-rect-ramp.txt')
   })
 
   it('ramp and helix entries respect the finishing allowance', () => {

@@ -82,15 +82,16 @@ export function enterRow(
   heights: { readonly clearanceHeight: number; readonly retractHeight: number },
 ): void {
   const at = (p: Vec2, h: number): [number, number, number] => [p[0], p[1], h]
-  if (b.position === undefined) b.rapid(at(from, heights.clearanceHeight))
-  b.rapid(at(from, heights.retractHeight))
+  const first = b.position === undefined
+  if (first) b.rapid(at(from, heights.clearanceHeight), 'traverse')
+  b.rapid(at(from, heights.retractHeight), first ? 'approach' : 'traverse')
   const span = Math.hypot(along[0] - from[0], along[1] - from[1])
   if (clear || span < MIN_RAMP_SPAN || top - z <= EPSILON) {
-    b.line(at(from, z), cutting.plungeRate)
+    b.line(at(from, z), cutting.plungeRate, 'plunge')
     return
   }
   const slope = Math.tan((FACING_RAMP_ANGLE * Math.PI) / 180)
-  b.line(at(from, top), cutting.plungeRate)
+  b.line(at(from, top), cutting.plungeRate, 'approach')
   const lerp = (t: number): Vec2 => [
     from[0] + ((along[0] - from[0]) * t) / span,
     from[1] + ((along[1] - from[1]) * t) / span,
@@ -102,10 +103,10 @@ export function enterRow(
     const d = Math.min(out ? span - s : s, (h - z) / slope)
     s += out ? d : -d
     h = Math.max(z, h - d * slope)
-    b.line(at(lerp(s), h), cutting.feedRate)
+    b.line(at(lerp(s), h), cutting.feedRate, 'ramp')
     out = !out
   }
-  b.line(at(from, z), cutting.feedRate)
+  b.line(at(from, z), cutting.feedRate, 'cut')
 }
 
 /** Row positions from `a` to `b` in equal steps of at most `step` (one row if `b` < `a`). */
@@ -174,16 +175,16 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
     const top = k === 0 ? firstTop : zs[k - 1]!
     b.pass('rough')
     rows.forEach((v, i) => {
-      if (i > 0 && st.pattern === 'zigzag') b.line(at(rowStart(i), v, z), cutting.feedRate)
+      if (i > 0 && st.pattern === 'zigzag') b.line(at(rowStart(i), v, z), cutting.feedRate, 'link')
       else {
-        if (i > 0) b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract))
+        if (i > 0) b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract), 'retract')
         enterRow(b, xy(rowStart(i), v), xy(rowEnd(i), v), z, top, clear, cutting, heights)
       }
-      b.line(at(rowEnd(i), v, z), cutting.feedRate)
+      b.line(at(rowEnd(i), v, z), cutting.feedRate, 'cut')
     })
-    b.rapid(at(rowEnd(rows.length - 1), rows.at(-1)!, retract))
+    b.rapid(at(rowEnd(rows.length - 1), rows.at(-1)!, retract), 'retract')
   }
   const end = b.position!
-  b.rapid([end[0], end[1], heights.clearanceHeight])
+  b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
   return Ok(toolpath(input, b.build()))
 }

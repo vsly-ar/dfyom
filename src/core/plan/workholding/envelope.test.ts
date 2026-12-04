@@ -26,10 +26,10 @@ const CLAMP: Prism = {
 
 /** A feed along Y at `x` (distance x − 10 from the clamp) with the tip at `z`. */
 const cutAt = (x: number, z: number): Move[] => [
-  { kind: 'rapid', to: [x, -20, 40] },
-  { kind: 'rapid', to: [x, -20, z] },
-  { kind: 'line', to: [x, 30, z], feed: 500 },
-  { kind: 'rapid', to: [x, 30, 40] },
+  { kind: 'rapid', to: [x, -20, 40], role: 'traverse' },
+  { kind: 'rapid', to: [x, -20, z], role: 'traverse' },
+  { kind: 'line', to: [x, 30, z], feed: 500, role: 'cut' },
+  { kind: 'rapid', to: [x, 30, 40], role: 'traverse' },
 ]
 
 const check = (moves: Move[], tool: CheckTool) =>

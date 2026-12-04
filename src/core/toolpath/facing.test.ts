@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { facingRowInset, generateFacing, rowPositions } from './facing'
 import { bullNose, endMill, facingInput } from './testing/fixtures'
-import { Heightmap, render, steps } from './testing/oracles'
+import { Heightmap, steps } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { cuttingLevels, stepsWithin, violations } from './testing/rules'
 
 const stock = { length: 30, width: 20, thickness: 10 }
@@ -9,7 +10,7 @@ const stock = { length: 30, width: 20, thickness: 10 }
 describe('generateFacing', () => {
   it('golden: zigzag along X, climb, one level', async () => {
     const tp = generateFacing(facingInput(stock, endMill(10))).unwrap()
-    await expect(render(tp)).toMatchFileSnapshot('__golden__/facing-zigzag.txt')
+    await expectToolpathGolden(tp, '__golden__/facing-zigzag.txt')
   })
 
   it('golden: one-way along Y, conventional, two levels', async () => {
@@ -17,9 +18,7 @@ describe('generateFacing', () => {
       strategy: { pattern: 'oneWay', axis: 'y', overshoot: 1, direction: 'conventional' },
       operation: { kind: 'facing', id: 'facing1', depth: 1 },
     })
-    await expect(render(generateFacing(input).unwrap())).toMatchFileSnapshot(
-      '__golden__/facing-oneway.txt',
-    )
+    await expectToolpathGolden(generateFacing(input).unwrap(), '__golden__/facing-oneway.txt')
   })
 
   for (const pattern of ['zigzag', 'oneWay'] as const)

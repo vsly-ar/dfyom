@@ -334,13 +334,7 @@ export function applyHeightMap(
       const from = pos
       const center: Vec3 = [from[0] + b.i, from[1] + b.j, 0]
       const r = Math.hypot(b.i, b.j)
-      const total = arcSweep(from, {
-        kind: 'arc',
-        to: b.to,
-        center: [center[0], center[1]],
-        cw: b.cw,
-        feed: b.feed,
-      })
+      const total = arcSweep(from, { to: b.to, center: [center[0], center[1]], cw: b.cw })
       const tol = HEIGHT_MAP_DEFAULTS.arcTolerance
       const perChord = r > tol ? 2 * Math.acos(1 - tol / r) : Math.PI / 2
       const n = Math.max(1, Math.ceil(Math.abs(total) / Math.min(perChord, Math.PI / 4) - 1e-9))

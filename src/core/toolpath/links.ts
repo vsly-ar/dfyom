@@ -519,24 +519,42 @@ export function linkedToolpaths(
   edits: readonly ({ readonly index: number } & LinkEdit)[],
 ): Toolpath[] {
   const out = [...toolpaths]
-  const rapids = (ps: readonly Vec3[]): Move[] => ps.map((to) => ({ kind: 'rapid', to }))
   for (const e of edits) {
     const before = out[e.index - 1]
     const after = out[e.index]
     if (before === undefined || after === undefined) continue
-    out[e.index - 1] = withTail(before, 1, rapids(e.tail))
-    out[e.index] = withHead(after, e.trim, rapids(e.head))
+    out[e.index - 1] = withTail(before, 1, tailMoves(flat(before).at(-2), e.tail))
+    out[e.index] = withHead(
+      after,
+      e.trim,
+      e.head.map((to) => ({ kind: 'rapid', to, role: 'approach' })),
+    )
   }
   return out
+}
+
+/**
+ * A link's tail as rapids (`linkMoves`: up at the exit, then across): a point over the one before
+ * it is the `retract`, the other the `traverse`. `before`: the move before the exit's rapid up.
+ */
+function tailMoves(before: Move | undefined, tail: readonly Vec3[]): Move[] {
+  let at = before === undefined ? undefined : moveEnd(before)
+  return tail.map((to) => {
+    const up = at !== undefined && sameXY(at, to)
+    at = to
+    return { kind: 'rapid', to, role: up ? 'retract' : 'traverse' }
+  })
 }
 
 /** Up at the exit (the earlier toolpath's tail), across and down (the later one's head). */
 function linkMoves(exit: Vec3, entry: Vec3, level: number): { tail: Move[]; head: Move[] } {
   const tail: Move[] = []
-  if (level > exit[2] + EPS) tail.push({ kind: 'rapid', to: [exit[0], exit[1], level] })
-  if (!sameXY(exit, entry)) tail.push({ kind: 'rapid', to: [entry[0], entry[1], level] })
+  if (level > exit[2] + EPS)
+    tail.push({ kind: 'rapid', to: [exit[0], exit[1], level], role: 'retract' })
+  if (!sameXY(exit, entry))
+    tail.push({ kind: 'rapid', to: [entry[0], entry[1], level], role: 'traverse' })
   const head: Move[] = []
-  if (level > entry[2] + EPS) head.push({ kind: 'rapid', to: entry })
+  if (level > entry[2] + EPS) head.push({ kind: 'rapid', to: entry, role: 'approach' })
   return { tail, head }
 }
 

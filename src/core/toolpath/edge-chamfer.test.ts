@@ -22,7 +22,8 @@ import {
 import { asCutLevel } from './chamfer'
 import { generateRequest, GeneratorRequestSchema } from './request'
 import { chamferMill, HEIGHTS, RATES } from './testing/fixtures'
-import { Heightmap, render, samples, steps, surfaceOf } from './testing/oracles'
+import { Heightmap, samples, steps, surfaceOf } from './testing/oracles'
+import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 
 const port = nodeRegion2d()
@@ -138,7 +139,8 @@ describe('generateEdgeChamfer', () => {
   })
 
   it('golden: a pocket with an island, 1 × 45°', async () => {
-    await expect(render(generateEdgeChamfer(input(), port).unwrap())).toMatchFileSnapshot(
+    await expectToolpathGolden(
+      generateEdgeChamfer(input(), port).unwrap(),
       '__golden__/edge-chamfer-island.txt',
     )
   })
@@ -236,9 +238,10 @@ describe('generateEdgeChamfer (E2, outside edges)', () => {
   })
 
   it('golden: a part outline, 1 × 45°, climb', async () => {
-    await expect(
-      render(generateEdgeChamfer(input(undefined, outside()), port).unwrap()),
-    ).toMatchFileSnapshot('__golden__/edge-chamfer-outside.txt')
+    await expectToolpathGolden(
+      generateEdgeChamfer(input(undefined, outside()), port).unwrap(),
+      '__golden__/edge-chamfer-outside.txt',
+    )
   })
 })
 
@@ -449,7 +452,8 @@ describe('generateEdgeChamfer (E4a)', () => {
 
   it('golden: several passes, corner lift, the rim of a pocket with an island', async () => {
     const i = input(chamferMill(4, 90, 0), { ...sharp({ loops: [0] }), width: 3, cornerLift: true })
-    await expect(render(generateEdgeChamfer(i, port).unwrap())).toMatchFileSnapshot(
+    await expectToolpathGolden(
+      generateEdgeChamfer(i, port).unwrap(),
       '__golden__/edge-chamfer-passes.txt',
     )
   })

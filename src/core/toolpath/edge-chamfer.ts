@@ -329,25 +329,25 @@ export function generateEdgeChamfer(
       // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
       // the material steps in from the air at its depth (E4b: the cut beside it is cleared)
       const down = ring.entry ?? start
-      b.rapid(at(down, heights.clearanceHeight))
-      b.rapid(at(down, retract))
-      b.line(at(down, ring.z), cutting.plungeRate)
-      if (ring.entry !== undefined) b.line(at(start, ring.z), cutting.feedRate)
+      b.rapid(at(down, heights.clearanceHeight), 'traverse')
+      b.rapid(at(down, retract), 'approach')
+      b.line(at(down, ring.z), cutting.plungeRate, 'plunge')
+      if (ring.entry !== undefined) b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
       let p = start
       for (const it of ring.items) {
         if ('seg' in it) {
-          for (const s of flat([it.seg], ring.z)) b.seg(s, cutting.feedRate)
+          for (const s of flat([it.seg], ring.z)) b.seg(s, cutting.feedRate, 'cut')
           p = segPoint(it.seg, 1)
           continue
         }
-        // the corner lift: along the bisector to the crease, up it to the face, back
-        b.line(at(it.lift.crease, ring.z), cutting.feedRate)
-        b.line(at(it.lift.top, op.onZ), cutting.feedRate)
-        b.line(at(it.lift.crease, ring.z), cutting.feedRate)
-        b.line(at(p, ring.z), cutting.feedRate)
+        // the corner lift: along the bisector to the crease, up it to the face, back (all `cut`)
+        b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
+        b.line(at(it.lift.top, op.onZ), cutting.feedRate, 'cut')
+        b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
+        b.line(at(p, ring.z), cutting.feedRate, 'cut')
       }
       // straight up where the run ends (a closed ring ends at its start)
-      b.rapid(at(p, heights.clearanceHeight))
+      b.rapid(at(p, heights.clearanceHeight), 'retract')
       here = p
       done++
     }

@@ -247,11 +247,11 @@ describe('checkWorkholding (WH-E, WH-F)', () => {
     const rapid = checkWorkholding({
       operations: [
         op([
-          { kind: 'rapid', to: [120, 5, 35] },
-          { kind: 'rapid', to: [120, 5, 1] },
-          { kind: 'line', to: [120, 5, -1], feed: 500 },
-          { kind: 'rapid', to: [120, 5, 1] },
-          { kind: 'rapid', to: [250, 5, 1] },
+          { kind: 'rapid', to: [120, 5, 35], role: 'traverse' },
+          { kind: 'rapid', to: [120, 5, 1], role: 'approach' },
+          { kind: 'line', to: [120, 5, -1], feed: 500, role: 'plunge' },
+          { kind: 'rapid', to: [120, 5, 1], role: 'retract' },
+          { kind: 'rapid', to: [250, 5, 1], role: 'traverse' },
         ]),
       ],
       prisms: clamps,
@@ -264,12 +264,12 @@ describe('checkWorkholding (WH-E, WH-F)', () => {
     const hopped = checkWorkholding({
       operations: [
         op([
-          { kind: 'rapid', to: [120, 5, 35] },
-          { kind: 'rapid', to: [120, 5, 1] },
-          { kind: 'line', to: [120, 5, -1], feed: 500 },
-          { kind: 'rapid', to: [120, 5, 27] },
-          { kind: 'rapid', to: [250, 5, 27] },
-          { kind: 'rapid', to: [250, 5, 1] },
+          { kind: 'rapid', to: [120, 5, 35], role: 'retract' },
+          { kind: 'rapid', to: [120, 5, 1], role: 'approach' },
+          { kind: 'line', to: [120, 5, -1], feed: 500, role: 'plunge' },
+          { kind: 'rapid', to: [120, 5, 27], role: 'retract' },
+          { kind: 'rapid', to: [250, 5, 27], role: 'traverse' },
+          { kind: 'rapid', to: [250, 5, 1], role: 'approach' },
         ]),
       ],
       prisms: clamps,
@@ -283,14 +283,14 @@ describe('checkWorkholding (WH-E, WH-F)', () => {
     const r = checkWorkholding({
       operations: [
         op([
-          { kind: 'rapid', to: [0, 50, 10] },
-          { kind: 'rapid', to: [100, 50, 10] },
+          { kind: 'rapid', to: [0, 50, 10], role: 'retract' },
+          { kind: 'rapid', to: [100, 50, 10], role: 'traverse' },
         ]),
         op(
           [
-            { kind: 'rapid', to: [60, 20, 2] },
+            { kind: 'rapid', to: [60, 20, 2], role: 'approach' },
             // a feed arc around (60, 0) through pad a (x 30–60, y 0–10)
-            { kind: 'arc', to: [40, 0, -1], center: [60, 0], cw: false, feed: 400 },
+            { kind: 'arc', to: [40, 0, -1], center: [60, 0], cw: false, feed: 400, role: 'cut' },
             {
               kind: 'drill',
               at: [205, 5],
@@ -326,8 +326,8 @@ describe('checkWorkholding (WH-E, WH-F)', () => {
             planOperationId: 'op',
             tool: { diameter: 3, ...(shank === undefined ? {} : { shankDiameter: 6 }) },
             moves: [
-              { kind: 'rapid', to: [0, 15.5, 1] },
-              { kind: 'rapid', to: [250, 15.5, 1] },
+              { kind: 'rapid', to: [0, 15.5, 1], role: 'retract' },
+              { kind: 'rapid', to: [250, 15.5, 1], role: 'traverse' },
             ],
           },
         ],
@@ -342,8 +342,8 @@ describe('checkWorkholding (WH-E, WH-F)', () => {
     const plate = checkWorkholding({
       operations: [
         op([
-          { kind: 'rapid', to: [100, 100, 2] },
-          { kind: 'line', to: [100, 100, -41], feed: 100 },
+          { kind: 'rapid', to: [100, 100, 2], role: 'retract' },
+          { kind: 'line', to: [100, 100, -41], feed: 100, role: 'plunge' },
         ]),
       ],
       prisms: [],

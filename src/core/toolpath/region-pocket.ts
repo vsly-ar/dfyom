@@ -351,8 +351,8 @@ export function generateRegionPocket(
   const goTo = (p: Vec2, low = false) => {
     const pos = b.position
     if (pos === undefined) {
-      b.rapid(at(p, heights.clearanceHeight))
-      b.rapid(at(p, retract))
+      b.rapid(at(p, heights.clearanceHeight), 'traverse')
+      b.rapid(at(p, retract), 'approach')
       return
     }
     const from: Vec2 = [pos[0], pos[1]]
@@ -365,10 +365,10 @@ export function generateRegionPocket(
           retract < heights.retractHeight - 1e-9 && !lowLink(from, p)
           ? heights.retractHeight
           : retract
-    if (pos[2] < z) b.rapid([pos[0], pos[1], z])
-    b.rapid(at(p, z))
+    if (pos[2] < z) b.rapid([pos[0], pos[1], z], 'retract')
+    b.rapid(at(p, z), pos[2] > z + 1e-9 ? 'approach' : 'traverse')
     // and down over its own piece to the retract plane, where the entries start
-    if (z > retract) b.rapid(at(p, retract))
+    if (z > retract) b.rapid(at(p, retract), 'approach')
   }
   // DF164: the level above's Z while a roughing level is cut (undefined: none cut yet)
   let levelTop: number | undefined
@@ -387,10 +387,10 @@ export function generateRegionPocket(
     )
       return
     goTo(p, true)
-    if (entryZ !== undefined && b.position![2] > entryZ + 1e-9) b.rapid(at(p, entryZ))
+    if (entryZ !== undefined && b.position![2] > entryZ + 1e-9) b.rapid(at(p, entryZ), 'approach')
   }
   const cutRing = (ring: readonly Seg[], z: number, f = feed) => {
-    for (const s of flat(ring, z)) b.seg(s, f)
+    for (const s of flat(ring, z)) b.seg(s, f, 'cut')
   }
 
   // over the material earlier cuts left (DF61): no passes wholly in air
@@ -420,12 +420,12 @@ export function generateRegionPocket(
       }
       const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * helixRadius * tan) - 1e-9))
       approach(start)
-      b.line(at(start, top), cutting.plungeRate)
-      for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, helixFeed)
-      for (const s of flat([circle], z)) b.seg(s, helixFeed) // flatten the helix floor
+      b.line(at(start, top), cutting.plungeRate, 'approach')
+      for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, helixFeed, 'ramp')
+      for (const s of flat([circle], z)) b.seg(s, helixFeed, 'cut') // flatten the helix floor
       const p = ringClosest(all[loop]!, from)!
       const ring = ringFrom(all[loop]!, p.index, p.u)
-      b.line(at(ringStart(ring), z), feed)
+      b.line(at(ringStart(ring), z), feed, 'link')
       return { loop, ring }
     }
     // ramp along (or plunge onto) the leaf's outer ring, from its point nearest the tool
@@ -436,12 +436,12 @@ export function generateRegionPocket(
     const s0 = ringStart(ring)
     approach(s0)
     if (allowed.includes('ramp') && segsLength(ring) >= tool.diameter - EPSILON) {
-      b.line(at(s0, top), cutting.plungeRate)
+      b.line(at(s0, top), cutting.plungeRate, 'approach')
       const { walked, lap } = walkRing(ring, (top - z) / tan)
-      for (const s of slope(walked, top, z)) b.seg(s, feed)
+      for (const s of slope(walked, top, z)) b.seg(s, feed, 'ramp')
       return { loop: 0, ring: lap }
     }
-    b.line(at(s0, z), cutting.plungeRate)
+    b.line(at(s0, z), cutting.plungeRate, 'plunge')
     return { loop: 0, ring }
   }
 
@@ -471,11 +471,11 @@ export function generateRegionPocket(
       const t = todo.splice(pick.i, 1)[0]!
       const ring = ringFrom(t.ring, pick.p.index, pick.p.u)
       const s0 = ringStart(ring)
-      if (safe !== undefined) b.line(at(s0, z), feed)
+      if (safe !== undefined) b.line(at(s0, z), feed, 'link')
       else {
         // blocked link (or first ring of the level): retract, rapid, plunge (T-I)
         approach(s0)
-        b.line(at(s0, z), cutting.plungeRate)
+        b.line(at(s0, z), cutting.plungeRate, 'plunge')
       }
       cutRing(ring, z)
       down = true
@@ -576,10 +576,10 @@ export function generateRegionPocket(
         if (item.run !== undefined) {
           // a run starts where the ring leaves the roughed area: a link or a plunge into air
           const s0 = ringStart(item.run.segs)
-          if (clear(s0)) b.line(at(s0, z), feed)
+          if (clear(s0)) b.line(at(s0, z), feed, 'link')
           else {
             approach(s0)
-            b.line(at(s0, z), cutting.plungeRate)
+            b.line(at(s0, z), cutting.plungeRate, 'plunge')
           }
           cutRing(item.run.segs, z)
           down = true
@@ -590,7 +590,7 @@ export function generateRegionPocket(
         const from = p === undefined ? ring : ringFrom(ring, p.index, p.u)
         const s0 = ringStart(from)
         if (p !== undefined && clear(s0)) {
-          b.line(at(s0, z), feed)
+          b.line(at(s0, z), feed, 'link')
           cutRing(from, z)
         } else if (item.leaf) {
           // a leaf the roughing never touched: the pocket's own entry (helix, ramp or plunge),
@@ -604,13 +604,13 @@ export function generateRegionPocket(
           const q = air === undefined ? undefined : ringClosest(ring, air)
           if (air !== undefined && q !== undefined) {
             approach(air)
-            b.line(at(air, z), cutting.plungeRate)
+            b.line(at(air, z), cutting.plungeRate, 'plunge')
             const r = ringFrom(ring, q.index, q.u)
-            b.line(at(ringStart(r), z), feed)
+            b.line(at(ringStart(r), z), feed, 'leadIn')
             cutRing(r, z)
           } else {
             approach(s0)
-            b.line(at(s0, z), cutting.plungeRate)
+            b.line(at(s0, z), cutting.plungeRate, 'plunge')
             cutRing(from, z)
           }
         }
@@ -656,12 +656,12 @@ export function generateRegionPocket(
       if (here === undefined || best > 1e-9) goTo(from)
       const above = Math.min(retract, top + SLOT_CLEARANCE)
       const pz = b.position![2]
-      if (pz > above + 1e-9) b.rapid(at(from, above))
+      if (pz > above + 1e-9) b.rapid(at(from, above), 'approach')
       const slotLen = Math.hypot(to[0] - from[0], to[1] - from[1])
       if (open || !allowed.includes('ramp') || slotLen < tool.diameter - EPSILON || top - z <= 0)
-        b.line(at(from, z), cutting.plungeRate)
+        b.line(at(from, z), cutting.plungeRate, 'plunge')
       else {
-        if (b.position![2] > top + 1e-9) b.line(at(from, top), cutting.plungeRate)
+        if (b.position![2] > top + 1e-9) b.line(at(from, top), cutting.plungeRate, 'approach')
         // ramp along the centre line at rampAngle, turning at the ends, then back to the start
         const ramp = (top - z) / tan
         const u: Vec2 = [(to[0] - from[0]) / slotLen, (to[1] - from[1]) / slotLen]
@@ -673,12 +673,12 @@ export function generateRegionPocket(
           pos += forward ? step : -step
           walked += step
           const zz = top - (top - z) * (walked / ramp)
-          b.line([from[0] + u[0] * pos, from[1] + u[1] * pos, zz], feed)
+          b.line([from[0] + u[0] * pos, from[1] + u[1] * pos, zz], feed, 'ramp')
           if (walked < ramp - 1e-9) forward = !forward
         }
-        if (pos > 1e-9) b.line(at(from, z), feed)
+        if (pos > 1e-9) b.line(at(from, z), feed, 'cut')
       }
-      b.line(at(to, z), feed)
+      b.line(at(to, z), feed, 'cut')
     }
     return Ok(undefined)
   }
@@ -793,18 +793,18 @@ export function generateRegionPocket(
       // (its disc lies in their sweep; + the corner radius for a bull nose's scallops)
       const low = finishZ[0]! + SLOT_CLEARANCE + tool.cornerRadius
       if (rest === undefined && low < retract - 1e-9 && port.contains(roots, lead.start))
-        b.rapid(at(lead.start, low))
+        b.rapid(at(lead.start, low), 'approach')
       for (const [k, z] of finishZ.entries()) {
         const s = pass(roughZ.length + k)
         if (s.isErr()) return Err(s.unwrapErr())
-        b.line(at(lead.start, z), cutting.plungeRate)
-        for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed)
+        b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
+        for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed, 'leadIn')
         cutRing(lead.ring, z, finishFeed)
-        for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed)
-        if (k < finishZ.length - 1) b.line(at(lead.start, z), finishFeed)
+        for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed, 'leadOut')
+        if (k < finishZ.length - 1) b.line(at(lead.start, z), finishFeed, 'link')
       }
       const pos = b.position!
-      b.rapid([pos[0], pos[1], retract])
+      b.rapid([pos[0], pos[1], retract], 'retract')
     }
   }
   if (slotFinishes.length > 0 && finishZ.length > 0) {
@@ -837,19 +837,22 @@ export function generateRegionPocket(
       goTo(loop.start)
       // the centre line's column is cleared down to the floor by every roughing level
       const low = finishZ[0]! + SLOT_CLEARANCE + tool.cornerRadius
-      if (rest === undefined && low < retract - 1e-9) b.rapid(at(loop.start, low))
+      if (rest === undefined && low < retract - 1e-9) b.rapid(at(loop.start, low), 'approach')
+      const last = loop.segs.length - 1
       for (const [k, z] of finishZ.entries()) {
         const s = pass(roughZ.length + k)
         if (s.isErr()) return Err(s.unwrapErr())
-        b.line(at(loop.start, z), cutting.plungeRate)
-        cutRing(loop.segs, z, finishFeed)
+        b.line(at(loop.start, z), cutting.plungeRate, 'plunge')
+        // out from the centre line to the wall, the loop, back to the centre line
+        for (const [i, sg] of flat(loop.segs, z).entries())
+          b.seg(sg, finishFeed, i === 0 ? 'leadIn' : i === last ? 'leadOut' : 'cut')
       }
       const pos = b.position!
-      b.rapid([pos[0], pos[1], retract])
+      b.rapid([pos[0], pos[1], retract], 'retract')
     }
   }
   const end = b.position
-  if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight])
+  if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
   return Ok(toolpath(input, b.build()))
 }
 
