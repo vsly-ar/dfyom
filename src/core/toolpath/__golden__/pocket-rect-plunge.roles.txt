@@ -11,7 +11,9 @@ pass rough
   arc cut
   arc cut
   line cut
-  line link
+  arc link
+  arc link
+  line cut
   line cut
   line cut
   line cut
@@ -29,7 +31,9 @@ pass rough
   arc cut
   arc cut
   line cut
-  line link
+  arc link
+  arc link
+  line cut
   line cut
   line cut
   line cut

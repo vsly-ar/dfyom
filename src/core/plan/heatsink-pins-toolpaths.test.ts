@@ -70,8 +70,11 @@ const FLAT2 = {
 /** The pocket's margins (DF136): entries 0.5 over the level above, links 2 + 1 radial. */
 const MARGINS: RapidMargins = { retractZ: 2, vertical: 0.5, horizontal: 2, radial: 1 }
 const D2 = endMill(2, 12)
-/** Plunge entries into uncut material at a 2 mm stepdown: 48 leaves a level × 4 (before DF136 too). */
-const PLUNGES = 192
+/**
+ * Plunge entries into uncut material at a 2 mm stepdown: 48 leaves a level × 4 (before DF136 too),
+ * less 3 whose link now passes as an arc–line–arc blend (DF220 A2: the ring starts 2ρ further on).
+ */
+const PLUNGES = 189
 
 /** A toolpath moved by (dx, dy): the heightmap oracles start at (0, 0). */
 function shifted(tp: Toolpath, dx: number, dy: number): Toolpath {

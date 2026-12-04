@@ -13,7 +13,16 @@ import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { FeedRole, ProfileInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, walkRing, type Seg, type Seg3 } from './path'
-import { inradius, ringOffsets, roughCorners, TOOL_FIT_TOLERANCE, wallMiddle } from './pocket'
+import {
+  BAND_SAMPLES,
+  inBand,
+  inradius,
+  ringOffsets,
+  roughCorners,
+  TOOL_FIT_TOLERANCE,
+  wallMiddle,
+} from './pocket'
+import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from './leads'
 import { ringCornerRadius } from './corner-rounding'
 import { diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
@@ -130,13 +139,16 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
         ringCornerRadius(st.cornerRadius, tool.diameter),
         R,
       )
-  const ring = (d: number, s: number): Seg[] => {
+  /** The pass at `d` as a contour, its corners rounded (DF220 A1). */
+  const ringShape = (d: number): Contour | undefined => {
     const rc0 = ringContour(d)
     const slugRing = !outside && !covers && Math.abs(d - far) <= EPSILON && sw - R > R + EPSILON
-    const rc =
-      rc0?.kind === 'rectangle' && !slugRing && corners.has(d)
-        ? { ...rc0, cornerRadius: corners.get(d)! }
-        : rc0
+    return rc0?.kind === 'rectangle' && !slugRing && corners.has(d)
+      ? { ...rc0, cornerRadius: corners.get(d)! }
+      : rc0
+  }
+  const ring = (d: number, s: number): Seg[] => {
+    const rc = ringShape(d)
     return rc === undefined ? [] : ringSegs(shape, rc, c, s, cw)
   }
   /** Shape arc length nearest to a point. */
@@ -191,6 +203,13 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     const first = b.position === undefined
     if (first) b.rapid(at(p0, heights.clearanceHeight), 'traverse')
     b.rapid(at(p0, retract), first ? 'approach' : 'traverse')
+    // DF220 A2: where and heading which way the last pass ended, and its distance
+    let from: { d: number; pose: Pose } | undefined
+    const cutPass = (d: number, segs: readonly Seg[]) => {
+      emit(lift(flat(segs, z)), 'cut')
+      const last = segs.at(-1)!
+      from = { d, pose: { at: segPoint(last, 1), t: tangentEnd(last) } }
+    }
     if (ring0.length === 0) {
       // the ring collapsed to a point (tool ≈ opening): plunge straight down, as boring
       b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
@@ -198,39 +217,93 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
       const { walked, lap } = walkRing(ring0, (previous - z) / tan)
       emit(lift(slope(walked, previous, z)), 'ramp')
-      emit(lift(flat(lap, z)), 'cut')
+      cutPass(distances[0]!, lap)
     } else {
       b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
-      emit(lift(flat(ring0, z)), 'cut')
+      cutPass(distances[0]!, ring0)
     }
     for (const d of distances.slice(1)) {
-      const segs = ring(d, paramOf(xy(b.position!)))
+      let segs = ring(d, paramOf(xy(b.position!)))
       if (segs.length === 0) continue
-      emit(lift(lineTo(segPoint(segs[0]!, 0), z)), 'link')
-      emit(lift(flat(segs, z)), 'cut')
+      // DF220 A2: an arc–line–arc blend between the two passes where it fits, else straight
+      const pos = b.position!
+      const prev = from
+      const outer = ringShape(d)
+      const band =
+        prev !== undefined &&
+        outer !== undefined &&
+        Math.abs(pos[2] - z) <= 1e-9 &&
+        Math.hypot(pos[0] - prev.pose.at[0], pos[1] - prev.pose.at[1]) <= 1e-9
+          ? inBand(c, outer, ringShape(prev.d))
+          : undefined
+      const blend =
+        band === undefined || prev === undefined
+          ? undefined
+          : blendLink(prev.pose, segs, (link) =>
+              link.every((s) => segInside(s, band, BAND_SAMPLES)),
+            )
+      if (blend === undefined) emit(lift(lineTo(segPoint(segs[0]!, 0), z)), 'link')
+      else {
+        emit(lift(flat(blend.link, z)), 'link')
+        segs = blend.ring
+      }
+      cutPass(d, segs)
     }
     b.rapid(at(xy(b.position!), retract), 'retract')
     previous = z
   }
 
-  // finishing: the part-side ring in levels down to full depth, lead-in/out from the part-side
-  // rough ring, at the finishing feed (DF74)
+  // finishing: the part-side ring in levels down to full depth, at the finishing feed (DF74);
+  // DF220 A2: tangent quarter-arc leads of R (then ½, ¼) on the offcut side inside the slot's
+  // tool-centre band, starting and ending in the roughed band, else straight leads from the
+  // part-side rough pass
   if (finishing) {
     b.pass('finish')
     const finishFeed = cutting.finishFeedRate ?? feed
     const wall = ring(R, start)
     const leadRing = ring(first, start)
-    const lead = leadRing.length > 0 ? segPoint(leadRing[0]!, 0) : c
-    b.rapid(at(lead, retract), 'traverse')
+    // the slot's tool centres (the passes at R and at the far side, unrounded) and the roughed
+    // band (the rough passes from `first` to the far one)
+    const wallShape = ringContour(R)
+    const firstShape = ringShape(first)
+    const farShape = covers ? undefined : ringContour(far)
+    const roughed =
+      firstShape === undefined
+        ? () => false
+        : inBand(c, firstShape, covers ? undefined : ringShape(far))
+    const lead: Lead =
+      wall.length > 0 && wallShape !== undefined
+        ? arcLeads(wall, outside === cw, R, inBand(c, wallShape, farShape), first - R, roughed)
+        : {
+            start: leadRing.length > 0 ? segPoint(leadRing[0]!, 0) : c,
+            leadIn: [],
+            ring: wall,
+            leadOut: [],
+          }
+    b.rapid(at(lead.start, retract), 'traverse')
     for (const [k, z] of finishZ.entries()) {
       const step = pass(zs.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
-      b.line(at(lead, liftZ(lead, z)), cutting.plungeRate, 'plunge')
-      if (wall.length > 0) emit(lift(lineTo(segPoint(wall[0]!, 0), z)), 'leadIn', finishFeed)
-      emit(lift(flat(wall, z)), 'cut', finishFeed)
-      emit(lift(lineTo(lead, z)), 'leadOut', finishFeed)
+      if (k > 0) {
+        // back to the lead-in's start at the level above: through the roughed band, else over
+        // the retract plane
+        const pos = b.position!
+        const to = lead.start
+        if (Math.hypot(to[0] - pos[0], to[1] - pos[1]) > EPSILON) {
+          if (segInside({ kind: 'line', from: xy(pos), to }, roughed, BAND_SAMPLES))
+            emit(lift(lineTo(to, finishZ[k - 1]!)), 'link', finishFeed)
+          else {
+            b.rapid([pos[0], pos[1], retract], 'retract')
+            b.rapid(at(to, retract), 'traverse')
+          }
+        }
+      }
+      b.line(at(lead.start, liftZ(lead.start, z)), cutting.plungeRate, 'plunge')
+      emit(lift(flat(lead.leadIn, z)), 'leadIn', finishFeed)
+      emit(lift(flat(lead.ring, z)), 'cut', finishFeed)
+      emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed)
     }
-    b.rapid(at(lead, retract), 'retract')
+    b.rapid(at(xy(b.position!), retract), 'retract')
   }
   b.rapid(at(xy(b.position!), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))

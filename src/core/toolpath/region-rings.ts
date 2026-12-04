@@ -191,6 +191,76 @@ export function linkInside(
   return true
 }
 
+/** The points where the circle (centre `c`, radius `r`) meets the piece `s`'s line or circle. */
+function circleMeets(c: Vec2, r: number, s: Seg): Vec2[] {
+  if (s.kind === 'line') {
+    const dx = s.to[0] - s.from[0]
+    const dy = s.to[1] - s.from[1]
+    const a = dx * dx + dy * dy
+    if (a === 0) return []
+    const fx = s.from[0] - c[0]
+    const fy = s.from[1] - c[1]
+    const b = 2 * (fx * dx + fy * dy)
+    const k = fx * fx + fy * fy - r * r
+    const disc = b * b - 4 * a * k
+    if (disc < -1e-12 * a * r * r) return []
+    const sq = Math.sqrt(Math.max(0, disc))
+    return [(-b - sq) / (2 * a), (-b + sq) / (2 * a)].map((t) => [
+      s.from[0] + dx * t,
+      s.from[1] + dy * t,
+    ])
+  }
+  const dx = s.center[0] - c[0]
+  const dy = s.center[1] - c[1]
+  const d = Math.hypot(dx, dy)
+  // the same circle: an arc along the boundary has no crossings, its midpoints decide
+  if (d < 1e-12 || d > r + s.radius + 1e-9 || d < Math.abs(r - s.radius) - 1e-9) return []
+  const a = (d * d + r * r - s.radius * s.radius) / (2 * d)
+  const h = Math.sqrt(Math.max(0, r * r - a * a))
+  const mx = c[0] + (a * dx) / d
+  const my = c[1] + (a * dy) / d
+  return [
+    [mx - (h * dy) / d, my + (h * dx) / d],
+    [mx + (h * dy) / d, my - (h * dx) / d],
+  ]
+}
+
+/** Whether `p` lies on the piece `s` (within `tol` mm). */
+function onSeg(s: Seg, p: Vec2, tol: number): boolean {
+  const q = segPoint(s, segClosest(s, p))
+  return Math.hypot(q[0] - p[0], q[1] - p[1]) <= tol
+}
+
+/**
+ * DF220 A2: whether the path `segs` (lines and arcs) stays inside the region bounded by `rings`
+ * (its boundary included): `linkInside` for each line; an arc is split where it meets the
+ * boundary and each stretch's midpoint decides. A blended link passes it wherever it is used.
+ */
+export function pathInside(
+  port: Region2dPort,
+  region: Region,
+  rings: readonly (readonly Seg[])[],
+  segs: readonly Seg[],
+): boolean {
+  for (const s of segs) {
+    if (s.kind === 'line') {
+      if (!linkInside(port, region, rings, s.from, s.to)) return false
+      continue
+    }
+    const us = [0, 1]
+    for (const ring of rings)
+      for (const r of ring)
+        for (const x of circleMeets(s.center, s.radius, r))
+          if (onSeg(r, x, 1e-7) && onSeg(s, x, 1e-7)) us.push(segClosest(s, x))
+    us.sort((x, y) => x - y)
+    for (let i = 1; i < us.length; i++) {
+      if (us[i]! - us[i - 1]! < 1e-9) continue
+      if (regionDistance(port, region, segPoint(s, (us[i - 1]! + us[i]!) / 2)) > 1e-7) return false
+    }
+  }
+  return true
+}
+
 /** Distance from `p` to a region (0 inside). */
 export function regionDistance(port: Region2dPort, region: Region, p: Vec2): number {
   if (port.contains(region, p)) return 0

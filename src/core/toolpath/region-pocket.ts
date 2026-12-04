@@ -35,10 +35,12 @@ import {
   type Seg,
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
+import { blendLink, LEAD_FRACTIONS, tangentAt, tangentEnd, type Pose } from './leads'
 import { LINK_RADIAL_MARGIN } from './links'
 import {
   deepestPoint,
   linkInside,
+  pathInside,
   loopRing,
   regionDistance,
   ringClosest,
@@ -130,13 +132,13 @@ export function stepoverClamped(tool: ToolpathTool, stepover: number): boolean {
   return clearingStep(tool, stepover) < stepover - EPSILON
 }
 
-/** Lead arc radii tried for the finishing ring, as fractions of the tool radius. */
-const LEAD_FRACTIONS = [1, 0.5, 0.25] as const
-
 interface Leaf {
   /** Helix centre and the loop/point where the ring starts after it; undefined: no helix. */
   readonly helix?: { readonly center: Vec2; readonly loop: number; readonly from: Vec2 }
 }
+
+/** Unit tangent at the start of a piece (`leads.ts`). */
+export { tangentAt }
 
 /** `steps.step()` while building the ring tree and before every roughing and finishing level. */
 export function generateRegionPocket(
@@ -389,8 +391,18 @@ export function generateRegionPocket(
     goTo(p, true)
     if (entryZ !== undefined && b.position![2] > entryZ + 1e-9) b.rapid(at(p, entryZ), 'approach')
   }
+  // DF220 A2: where and heading which way the last ring cut ended (a blended link leaves there)
+  let ringEnd: Pose | undefined
   const cutRing = (ring: readonly Seg[], z: number, f = feed) => {
     for (const s of flat(ring, z)) b.seg(s, f, 'cut')
+    const last = ring.at(-1)
+    ringEnd = last === undefined ? undefined : { at: segPoint(last, 1), t: tangentEnd(last) }
+  }
+  /** The pose the tool left its last ring with, if it still stands there at level z. */
+  const heading = (z: number): Pose | undefined => {
+    const pos = b.position
+    if (ringEnd === undefined || pos === undefined || Math.abs(pos[2] - z) > 1e-9) return undefined
+    return Math.hypot(pos[0] - ringEnd.at[0], pos[1] - ringEnd.at[1]) <= 1e-9 ? ringEnd : undefined
   }
 
   // over the material earlier cuts left (DF61): no passes wholly in air
@@ -469,10 +481,21 @@ export function generateRegionPocket(
         : undefined
       const pick = safe ?? cands[0]!
       const t = todo.splice(pick.i, 1)[0]!
-      const ring = ringFrom(t.ring, pick.p.index, pick.p.u)
+      let ring = ringFrom(t.ring, pick.p.index, pick.p.u)
       const s0 = ringStart(ring)
-      if (safe !== undefined) b.line(at(s0, z), feed, 'link')
-      else {
+      if (safe !== undefined) {
+        // DF220 A2: arc–line–arc inside the node's region where it fits, else straight
+        const from = heading(z)
+        const blend =
+          from === undefined
+            ? undefined
+            : blendLink(from, ring, (segs) => pathInside(port, n.region, all, segs))
+        if (blend === undefined) b.line(at(s0, z), feed, 'link')
+        else {
+          for (const s of flat(blend.link, z)) b.seg(s, feed, 'link')
+          ring = blend.ring
+        }
+      } else {
         // blocked link (or first ring of the level): retract, rapid, plunge (T-I)
         approach(s0)
         b.line(at(s0, z), cutting.plungeRate, 'plunge')
@@ -1328,14 +1351,4 @@ export function finishLead(
       leadOut: [{ kind: 'line', from: P, to: L }],
     }
   return { start: P, leadIn: [], ring, leadOut: [] }
-}
-
-/** Unit tangent at the start of a piece. */
-export function tangentAt(s: Seg): Vec2 {
-  if (s.kind === 'line') {
-    const len = segLength(s)
-    return [(s.to[0] - s.from[0]) / len, (s.to[1] - s.from[1]) / len]
-  }
-  const d = s.sweep >= 0 ? 1 : -1
-  return [-Math.sin(s.start) * d, Math.cos(s.start) * d]
 }
