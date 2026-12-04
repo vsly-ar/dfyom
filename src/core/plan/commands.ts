@@ -43,7 +43,7 @@ import {
   type BuildContext,
 } from './build'
 import { PlanWarningSchema, type PlanWarning } from './checks'
-import { namedPlanMessages } from './labels'
+import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings } from './evaluate'
 import { feedModeIssues, type LockState, type ResolvedFeed } from './feeds'
 import { planThroughDepth } from './through'
@@ -103,7 +103,8 @@ import {
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
-import { applyPlacement, PlacementArgSchema, setupReach } from './placement'
+import { applyPlacement, PlacementArgSchema, setupReach, toolpathReachFindings } from './placement'
+import { toolpathSpan } from '../post/export'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
@@ -112,7 +113,7 @@ import { toolRuns } from './tool-runs'
 import { applyStrategyArgs, StrategyArgSchema, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { designToolFindings } from './tool-resolution'
-import { alignmentFindings, alignmentSources } from './alignment'
+import { alignmentFindings, alignmentSources, setupZero } from './alignment'
 import { AlignmentSourceDtoSchema } from './alignment.dto'
 import { checkAlignmentOrder, planAidSet } from './aid-commands'
 import {
@@ -2182,6 +2183,7 @@ const warningList = defineQuery({
           ...zRefFindings(loaded.unwrap(), ctx.services.region2d),
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
+          ...planReachFindings(doc, loaded.unwrap(), ctx.services),
         ]
       : [
           {
@@ -2311,6 +2313,40 @@ function planWorkholdingFindings(
     inputs.isOk() ? inputs.unwrap().filter((i) => i.cut !== true) : undefined,
     (i) => cache?.get(i.inputHash),
     services.region2d,
+  )
+}
+
+/**
+ * DF198 SP3 (docs/modes/stock-placement.md#checks-that-use-it): each placed setup's toolpaths
+ * that are current in the cache against the reach (`outsideReach` per operation); the export
+ * checks its program's final moves the same way.
+ */
+function planReachFindings(doc: ProjectDoc, plan: LoadedPlan, services: Services): PlanWarning[] {
+  const cache = services.toolpaths
+  if (cache === undefined || plan.machine.isNone()) return []
+  const placed = plan.setups.filter((s) => s.placement !== undefined)
+  if (placed.length === 0) return []
+  const inputs = planOperationInputs(doc, plan.dto.id, undefined, services.region2d)
+  if (inputs.isErr()) return []
+  const part = plan.dto.design.part
+  return placed.flatMap((setup) =>
+    toolpathReachFindings(
+      plan.machine.unwrap(),
+      setup,
+      setupZero(plan, setup, services.region2d),
+      inputs.unwrap().flatMap((input) => {
+        // DF135: already-cut operations are not in the program
+        if (input.setup.id !== setup.id || input.cut === true) return []
+        const tp = cache.get(input.inputHash)
+        if (tp === undefined) return []
+        const id = input.planOperationId
+        const label = planOpLabel(part, {
+          designOperationIds: input.operations.map((o) => o.id),
+          ...aidName(plan.dto, id),
+        })
+        return [{ planOperationId: id, label, ...toolpathSpan(tp) }]
+      }),
+    ),
   )
 }
 

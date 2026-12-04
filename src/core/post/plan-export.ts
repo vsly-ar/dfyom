@@ -479,6 +479,8 @@ export async function exportPlan(
         id: setup.id,
         clearanceHeight: all[0]!.setup.clearanceHeight,
         stockThickness: setupStockSize(plan.stock, setup).z[1],
+        // DF198 SP3: the toolpaths against the placed stock's reach
+        ...(setup.placement === undefined ? {} : { placement: { at: setup.placement, zero } }),
         header: {
           ...setupHeader(
             plan.setups,
