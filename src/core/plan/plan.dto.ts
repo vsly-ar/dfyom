@@ -120,6 +120,7 @@ export const StrategyDtoSchema = z
     rampAngle: quantityDto('angle').optional(),
     finishAllowance: length().optional(),
     finishStepdown: length().optional(),
+    cornerRadius: length().optional(),
     cycle: z.enum(DRILL_CYCLES).optional(),
     peckDepth: length().optional(),
     chipBreakBack: length().optional(),

@@ -173,6 +173,7 @@ const PocketStrategySchema = z.object({
   finishAllowance: z.number(),
   finishStepdown: z.number(),
   direction: Direction,
+  cornerRadius: z.number().exactOptional(),
 })
 
 export const PocketInputSchema: z.ZodType<PocketInput> = z.object({
@@ -248,6 +249,7 @@ const ProfileStrategySchema = z.object({
   finishAllowance: z.number(),
   finishStepdown: z.number().exactOptional(),
   direction: Direction,
+  cornerRadius: z.number().exactOptional(),
 })
 
 export const ProfileInputSchema: z.ZodType<ProfileInput> = z.object({

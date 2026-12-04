@@ -798,6 +798,7 @@ export const planMessages = {
         rampAngle: 'Ramp angle',
         finishAllowance: 'Finishing allowance',
         finishStepdown: 'Finish stepdown',
+        cornerRadius: 'Ring corner radius',
         cycle: 'Cycle',
         peckDepth: 'Peck depth',
         chipBreakBack: 'Chip-break retract',

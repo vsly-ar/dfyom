@@ -487,6 +487,8 @@ function requestOf(
                     finishAllowance: 0,
                     finishStepdown: operation.depth,
                     direction: s.direction,
+                    // facing keeps its rings as they are (DF220 A1 rounds roughing only)
+                    cornerRadius: 0,
                   },
                 },
               ],
@@ -521,6 +523,7 @@ function requestOf(
             finishAllowance: s.finishAllowance,
             finishStepdown: s.finishStepdown,
             direction: s.direction,
+            cornerRadius: s.cornerRadius,
           }
           // a through pocket (patterns P4) goes `breakthrough` below the opposite face, or below
           // the material an earlier setup left under it (its `throughDepth`, DF50)
@@ -681,6 +684,7 @@ function requestOf(
             finishAllowance: s.finishAllowance,
             finishStepdown: s.finishStepdown,
             direction: s.direction,
+            cornerRadius: s.cornerRadius,
           }
           // DF122 R4: a roughing profile and its owner's rest machining take the general
           // generator (clipping); profiles without roughing keep theirs (goldens byte-equal)
