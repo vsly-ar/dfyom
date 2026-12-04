@@ -25,6 +25,7 @@ import type { Stock } from '../library/stock'
 import type { CuttingPreset, Tool } from '../library/tool'
 import type { UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
+import { defaultCornerRadius } from '../toolpath/corner-rounding'
 import { edgeChamferPasses } from '../toolpath/edge-chamfer'
 import {
   DIRECTIONS,
@@ -47,10 +48,19 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'rampAngle',
     'finishAllowance',
     'finishStepdown',
+    'cornerRadius',
     'breakthrough',
   ],
   drilling: ['cycle', 'peckDepth', 'chipBreakBack', 'helixPitch', 'rampAngle', 'breakthrough'],
-  profile: ['direction', 'entry', 'rampAngle', 'breakthrough', 'finishAllowance', 'finishStepdown'],
+  profile: [
+    'direction',
+    'entry',
+    'rampAngle',
+    'breakthrough',
+    'finishAllowance',
+    'finishStepdown',
+    'cornerRadius',
+  ],
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1)
   chamfer: ['entry', 'rampAngle'],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
@@ -62,6 +72,7 @@ const LENGTH_KEYS = [
   'helixDiameter',
   'finishAllowance',
   'finishStepdown',
+  'cornerRadius',
   'peckDepth',
   'chipBreakBack',
   'helixPitch',
@@ -80,18 +91,17 @@ export const StrategyArgSchema = z
     axis: clear(z.enum(FACING_AXES)).describe('Facing: x (default, along length) or y'),
     overshoot: clear(Src).describe('Facing: tool edge past the stock edge; default 1 mm / 0.04"'),
     entry: clear(z.enum(ENTRIES)).describe(
-      'Pocket: helix (default), ramp or plunge; profile/line: ramp (default) or plunge; chamfer: plunge or contour (default: plunge when DC ≥ the chamfer Ø)',
+      'Pocket: helix (default), ramp or plunge; profile/line: ramp (default) or plunge; chamfer: plunge or contour (default plunge if DC ≥ the chamfer Ø)',
     ),
     helixDiameter: clear(Src).describe('Pocket: default 0.8 D'),
-    rampAngle: clear(Src).describe(
-      'Pocket/profile/drilling (helix)/chamfer (contour)/line: 0.5°–30°, default 3°, line 10°',
-    ),
+    rampAngle: clear(Src).describe('0.5°–30°; default 3°, line 10°'),
     finishAllowance: clear(Src).describe(
       'Pocket/profile: default 0.2 mm / 0.008" (wood 0.5 mm / 0.02"); 0 = none',
     ),
     finishStepdown: clear(Src).describe(
-      'Pocket/profile: default the depth, ≤ flute length (wood also ≤ 2 D)',
+      'Pocket/profile: default the depth, ≤ flute length (wood ≤ 2 D)',
     ),
+    cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     cycle: clear(z.enum(DRILL_CYCLES)).describe(
       'Drilling: simple, peck or chipBreak (drill), helix (end mill)',
     ),
@@ -100,9 +110,7 @@ export const StrategyArgSchema = z
     helixPitch: clear(Src).describe(
       'Drilling (helix): default preset stepdown, else 0.25 DC (auto, metal: ≤ 2 × slot stepdown)',
     ),
-    breakthrough: clear(Src).describe(
-      'Through drilling/profile/pocket/line: default 0.5 mm / 0.02"',
-    ),
+    breakthrough: clear(Src).describe('Through cuts: default 0.5 mm / 0.02"'),
   })
   .describe('Pass strategy parameters; omitted keys stay, null resets to the default')
 export type StrategyArgs = z.output<typeof StrategyArgSchema>
@@ -210,6 +218,8 @@ export type ResolvedStrategy =
       readonly rampAngle: number
       readonly finishAllowance: number
       readonly finishStepdown: number
+      /** DF220 A1: corner radius of the roughing rings (default D/4 = 0.5 R; 0 = sharp). */
+      readonly cornerRadius: number
       /** A through pocket's (patterns P4) only; absent on a blind pocket. */
       readonly breakthrough?: number
     }
@@ -233,6 +243,8 @@ export type ResolvedStrategy =
       readonly breakthrough: number
       readonly finishAllowance: number
       readonly finishStepdown: number
+      /** DF220 A1: corner radius of the rough passes, as the pocket's. */
+      readonly cornerRadius: number
     }
 
 /**
@@ -313,6 +325,8 @@ export function resolveStrategy(
     defaultFinishAllowance(c.stock.material.class, u),
   )
   const breakthrough = mm(s.breakthrough).unwrapOr(DEF.breakthrough[u])
+  // DF220 A1 (proposal-arcs.md AQ2): half the tool radius
+  const cornerRadius = mm(s.cornerRadius).unwrapOr(defaultCornerRadius(D))
   switch (kind) {
     case 'facing':
       return {
@@ -346,6 +360,7 @@ export function resolveStrategy(
         rampAngle,
         finishAllowance: roughedToWall && s.finishAllowance === undefined ? 0 : finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
+        cornerRadius,
         ...(through ? { breakthrough } : {}),
       }
     }
@@ -386,6 +401,7 @@ export function resolveStrategy(
         breakthrough,
         finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
+        cornerRadius,
       }
     }
     case 'line': {
@@ -605,6 +621,7 @@ export function strategyIssues(
     bad('breakthrough', 'nonNegative', 'must be ≥ 0')
   if (r.kind === 'facing' && r.overshoot < 0) bad('overshoot', 'nonNegative', 'must be ≥ 0')
   if (r.kind === 'pocket' || r.kind === 'profile') {
+    if (r.cornerRadius < 0) bad('cornerRadius', 'nonNegative', 'must be ≥ 0')
     if (set('finishStepdown') && r.finishStepdown <= 0)
       bad('finishStepdown', 'positive', 'must be > 0')
     tool.map((t) => {

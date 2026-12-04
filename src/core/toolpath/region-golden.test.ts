@@ -129,7 +129,11 @@ describe('golden files: region pockets', () => {
     })
 
   it('the slot enters by ramp along its ring, the pocket with islands by helix', () => {
-    /** Arc moves that change Z (helix turns) in the rough passes. */
+    const st = pocketInput(slot(), 3).strategy
+    /**
+     * Arc moves that change Z in the rough passes and have the helix's radius (DF220 A1: a ramp
+     * along a rounded ring also changes Z on its corner arcs).
+     */
     const helixArcs = (tp: Toolpath) =>
       tp.passes
         .filter((p) => p.kind === 'rough')
@@ -140,7 +144,11 @@ describe('golden files: region pockets', () => {
               m.kind === 'arc' &&
               prev !== undefined &&
               prev.kind !== 'drill' &&
-              prev.to[2] !== m.to[2]
+              prev.to[2] !== m.to[2] &&
+              Math.abs(
+                Math.hypot(prev.to[0] - m.center[0], prev.to[1] - m.center[1]) -
+                  Math.min(st.helixDiameter, D6.diameter) / 2,
+              ) < 1e-6
             )
           }),
         )

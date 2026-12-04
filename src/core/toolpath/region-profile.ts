@@ -32,6 +32,7 @@ import {
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { REST_TOLERANCE, tangentAt, type RestAfter } from './region-pocket'
+import { ringCornerRadius, roundCorners } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea } from './region-rest'
 import { elementSeg, linkInside, loopRing, ringClosest, ringFrom, ringStart } from './region-rings'
 import { diskHitsGeneralBands, generalTabBands, type GeneralTabBand } from '../geometry/tab-bands'
@@ -269,7 +270,11 @@ export function generateRegionProfile(
     ? onPathPasses(port, op.chain, R, sw, a, spacing, climb)
     : on
       ? onLoopPasses(port, L, R, sw, a, spacing, climb)
-      : sidePasses(port, L, op.side === 'outside', wallD, R, sw, a, spacing, climb)
+      : sidePasses(port, L, op.side === 'outside', wallD, R, sw, a, spacing, climb, {
+          target: ringCornerRadius(st.cornerRadius, tool.diameter),
+          reach: R - (blind ? tool.cornerRadius : 0),
+          roughing: op.roughing === true,
+        })
   if (plan.isErr())
     return Err(plan.unwrapErr().withContext(where, { planOperationId: input.planOperationId }))
   // DF122 R4: a roughing profile has no finishing pass
@@ -585,6 +590,7 @@ function sidePasses(
   allowance: number,
   spacing: number,
   climb: boolean,
+  rounding?: SideRounding,
 ): AppResult<Passes> {
   const regions = new Map<number, Region>()
   /** The tool-centre region at distance d (cached): outside grows, inside shrinks. */
@@ -600,10 +606,27 @@ function sidePasses(
   const reverse = outside ? climb : !climb
   const offcutIn = !outside
   const rough: Ring[][] = []
-  for (const d of spaced(first, far, spacing).reverse()) {
+  const ds = spaced(first, far, spacing)
+  for (const [i, d] of [...ds.entries()].reverse()) {
     const r = off(d)
     if (r.isErr()) return Err(r.unwrapErr())
-    const rings = ringsOf(r.unwrap(), reverse, offcutIn)
+    // DF220 A1: a pass rounded away from the part (an outside pass's concave corners, an inside
+    // pass's convex ones): never the slot's far side (it would cut past it) nor the wall itself
+    let region = r.unwrap()
+    const limit =
+      rounding === undefined || (i === ds.length - 1 && i > 0)
+        ? undefined
+        : i > 0
+          ? ({ kind: 'coverage', step: d - ds[i - 1]!, reach: rounding.reach } as const)
+          : !rounding.roughing && first - wallD > EPSILON
+            ? ({ kind: 'leftover', allowance: first - wallD } as const)
+            : undefined
+    if (limit !== undefined) {
+      const got = roundCorners(port, region, rounding!.target, limit, outside)
+      if (got.isErr()) return Err(got.unwrapErr())
+      region = got.unwrap().region
+    }
+    const rings = ringsOf(region, reverse, offcutIn)
     if (rings.length > 0) rough.push(rings)
   }
   const wall = off(wallD)
@@ -628,6 +651,16 @@ function sidePasses(
     straight: first - wallD,
     covers: !outside && slug.unwrap().pieces.length === 0,
   })
+}
+
+/** DF220 A1: how `sidePasses` rounds its rough passes (`roundCorners`). */
+interface SideRounding {
+  /** The strategy's corner radius (`ringCornerRadius`). */
+  readonly target: number
+  /** The radius that covers the floor between passes (`profileStep`'s). */
+  readonly reach: number
+  /** A roughing profile (DF122 R4): its part-side pass keeps its corners (its owner's rest). */
+  readonly roughing: boolean
 }
 
 /**

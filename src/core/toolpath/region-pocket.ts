@@ -48,6 +48,12 @@ import {
   walkTree,
   type RingNode,
 } from './region-rings'
+import {
+  MIN_CORNER_RADIUS,
+  ringCornerRadius,
+  roundCorners,
+  type RoundLimit,
+} from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea, type Run } from './region-rest'
 import type { SlotFinish, SlotPass } from '../geometry/slots'
 
@@ -189,19 +195,26 @@ export function generateRegionPocket(
   const a = st.finishAllowance
   const rootPieces: Region['pieces'][number][] = []
   const finishPieces: Region['pieces'][number][] = []
+  // DF220 A1: how far each root's ring may be rounded: shrunk by the allowance (a finishing ring
+  // follows), else at the wall itself (it defines the wall)
+  const rootFinished: boolean[] = []
+  const pushRoots = (pieces: readonly RegionPiece[], finished: boolean) => {
+    rootPieces.push(...pieces)
+    for (const _ of pieces) rootFinished.push(finished)
+  }
   for (const piece of wall.pieces) {
     if (a <= EPSILON) {
-      rootPieces.push(piece)
+      pushRoots([piece], false)
       continue
     }
     const r = port.offset({ pieces: [piece] }, a)
     if (r.isErr()) return Err(r.unwrapErr())
     const got = r.unwrap().pieces
     if (got.length === 0) {
-      rootPieces.push(piece)
+      pushRoots([piece], false)
       continue
     }
-    rootPieces.push(...got)
+    pushRoots(got, true)
     finishPieces.push(piece)
     // DF144: a neck or arm of the piece narrower than 2a (a slot narrower than D + 2a off a wider
     // part) vanishes from the shrunk piece; the finishing ring would cut it alone, as deep as
@@ -209,13 +222,24 @@ export function generateRegionPocket(
     // positions farther than `narrowReach` from the roughing roots are roughed at the wall itself.
     const left = narrowLeft(port, piece, got, narrowReach(a, flatRadius), a)
     if (left.isErr()) return Err(left.unwrapErr())
-    rootPieces.push(...left.unwrap())
+    pushRoots(left.unwrap(), false)
   }
-  const roots: Region = { pieces: rootPieces }
+  const sharpRoots: Region = { pieces: rootPieces }
   const step = clearingStep(tool, cutting.stepover)
-  const treeR = ringTree(port, roots, R + a, step, steps)
+  const treeR = ringTree(port, sharpRoots, R + a, step, steps)
   if (treeR.isErr()) return Err(treeR.unwrapErr())
-  const fullTree = treeR.unwrap()
+  // DF220 A1: rounded roughing rings; a root keeps its corners where it defines the wall, and in
+  // a roughing pocket (its rest or finishing operation takes them, as `roughCleared` assumes)
+  const target = ringCornerRadius(st.cornerRadius, tool.diameter)
+  const roundedR = roundTree(port, treeR.unwrap(), target, step, flatRadius, (i) =>
+    op.roughing !== true && rootFinished[i] === true
+      ? { kind: 'leftover', allowance: a }
+      : undefined,
+  )
+  if (roundedR.isErr()) return Err(roundedR.unwrapErr())
+  const fullTree = roundedR.unwrap()
+  // the roughing's tool-centre region as cut (its roots, rounded)
+  const roots: Region = { pieces: fullTree.map((n) => n.piece) }
   let tree = fullTree
   let restInsideRegion: Region | undefined
   if (op.restAfter !== undefined) {
@@ -943,6 +967,44 @@ export function roughCleared(
         ? Ok(centres)
         : port.offset(centres, -(rough.radius - rough.cornerRadius)),
     )
+}
+
+/**
+ * The ring tree with every node's region rounded (DF220 A1, `roundCorners`): an inner node
+ * within the coverage cap of its parent `step` outside it (`reach`: the flat radius), a root by
+ * `rootLimit` (its index; undefined: kept sharp, it defines the wall). Children and offsets stay.
+ */
+export function roundTree(
+  port: Region2dPort,
+  tree: readonly RingNode[],
+  target: number,
+  step: number,
+  reach: number,
+  rootLimit: (index: number) => RoundLimit | undefined,
+): AppResult<RingNode[]> {
+  if (!(target >= MIN_CORNER_RADIUS)) return Ok([...tree])
+  const inner: RoundLimit = { kind: 'coverage', step, reach }
+  const round = (n: RingNode, limit: RoundLimit | undefined): AppResult<RingNode> => {
+    const children: RingNode[] = []
+    for (const c of n.children) {
+      const got = round(c, inner)
+      if (got.isErr()) return got
+      children.push(got.unwrap())
+    }
+    if (limit === undefined) return Ok({ ...n, children })
+    const r = roundCorners(port, n.region, target, limit)
+    if (r.isErr()) return Err(r.unwrapErr())
+    const { region, radius } = r.unwrap()
+    if (radius === 0) return Ok({ ...n, children })
+    return Ok({ piece: region.pieces[0]!, region, offset: n.offset, children })
+  }
+  const out: RingNode[] = []
+  for (const [i, n] of tree.entries()) {
+    const got = round(n, rootLimit(i))
+    if (got.isErr()) return Err(got.unwrapErr())
+    out.push(got.unwrap())
+  }
+  return Ok(out)
 }
 
 /**

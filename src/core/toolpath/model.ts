@@ -168,6 +168,11 @@ export interface PocketStrategy {
   readonly finishAllowance: number
   readonly finishStepdown: number
   readonly direction: CutDirection
+  /**
+   * DF220 A1: corner radius of the roughing rings (mm; absent: 0.5 · tool radius, 0 = sharp),
+   * capped per ring (`corner-rounding.ts`). Doc: docs/modes/plan-v0.3.md#rounded-roughing-rings-df220-a1
+   */
+  readonly cornerRadius?: number
 }
 
 export type DrillingStrategy = { readonly breakthrough: number } & (
@@ -208,6 +213,8 @@ export interface ProfileStrategy {
   /** Depth per finishing level (DF76); absent = one level at full depth. */
   readonly finishStepdown?: number
   readonly direction: CutDirection
+  /** DF220 A1: corner radius of the rough passes, as `PocketStrategy.cornerRadius`. */
+  readonly cornerRadius?: number
 }
 
 /** Max feed rate per axis (mm/min), from the machine copy; rapids run at it. */

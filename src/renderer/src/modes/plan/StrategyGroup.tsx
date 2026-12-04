@@ -83,6 +83,7 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   rampAngle: 'angle',
   finishAllowance: 'fit',
   finishStepdown: 'stepdown',
+  cornerRadius: 'fit',
   peckDepth: 'stepdown',
   chipBreakBack: 'fit',
   helixPitch: 'stepdown',
@@ -244,6 +245,7 @@ const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
   'rampAngle',
   'finishAllowance',
   'finishStepdown',
+  'cornerRadius',
   'overshoot',
 ])
 

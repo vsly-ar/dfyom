@@ -188,10 +188,13 @@ Concentric offset rings from the center outwards; the last ring follows the pock
 | `finishAllowance` | length | 0.2 mm / 0.008″¹    | ≥ 0; 0 = no finishing pass; radial, walls only                              |
 | `finishStepdown`  | length | pocket depth²       | 0 < s ≤ `fluteLength`                                                       |
 | `breakthrough`    | length | 0.5 mm / 0.02″      | ≥ 0; a through pocket only ([patterns P4](patterns.md#implementation-p4))   |
+| `cornerRadius`    | length | 0.25 D (0.5 R)      | ≥ 0; 0 = sharp; corner radius of the roughing rings (DF220 A1, below)       |
 
 ¹ 0.5 mm / 0.02″ on softwood and hardwood stock; ² at most the flute length (and 2 × D on softwood and hardwood stock); both [Finishing defaults](#finishing-defaults-hardening-df75-df76).
 
 The floor is cut to size by the last roughing level; the finishing pass follows the wall contour at full radial size. A bull-nose tool with RE = `floorRadius` leaves the floor fillet in the same passes.
+
+**Rounded roughing rings (hardening DF220 A1, [proposal-arcs.md](../plans/proposal-arcs.md)).** A rectangle pocket's roughing rings get corner arcs instead of sharp `G1` corners, so GRBL keeps its speed through them: radius min(`cornerRadius`, cap), never less than the ring's own fillet (the shape's corner radius − the offset). An inner ring is capped so the floor between it and the ring outside it stays within the flat radius r_f of a pass at the corner bisector (`cornerCap`: (2 r_f sin 45° − s)/(1 − sin 45°) above the outer ring's own fillet, s the step between them); the last ring before the finishing ring so the extra corner material the finishing pass meets is at most `finishAllowance` (a · sin 45°/(1 − sin 45°) above its own fillet). With no finishing ring the outermost ring is the wall and keeps the shape's corners; the wall and finishing rings are never rounded. A radius gaining less than 0.05 mm is not made. Circles have no corners. Code: `roughCorners` in [`pocket.ts`](../../src/core/toolpath/pocket.ts); general regions in [plan-v0.3.md § Rounded roughing rings](plan-v0.3.md#rounded-roughing-rings-df220-a1).
 
 ### Drilling
 
@@ -219,11 +222,12 @@ Drill tip Z = hole depth (to full diameter) + tip length from SIG, plus `breakth
 | `breakthrough`    | length | 0.5 mm / 0.02″      | ≥ 0; below `stock.bottom`              |
 | `finishAllowance` | length | 0.2 mm / 0.008″¹    | ≥ 0; 0 = no finishing pass             |
 | `finishStepdown`  | length | cut depth²          | 0 < s ≤ `fluteLength` (DF76)           |
+| `cornerRadius`    | length | 0.25 D (0.5 R)      | ≥ 0; 0 = sharp; rough passes (DF220)   |
 
 ¹ ² As for the pocket ([Finishing defaults](#finishing-defaults-hardening-df75-df76)); the cut depth is the groove depth, else the stock thickness + `breakthrough`.
 
 Cut depth (DF23): a through profile (no `depth`) reaches the stock thickness + `breakthrough` below the stock top. `plan.operation.list` gives each plan operation `throughDepth` (mm: the thickness for a through profile, else `null`), so an agent or the inspector turns a wanted cut depth into the breakthrough (cut depth − `throughDepth`, at least 0); the plan inspector shows both, linked ([ui.md § Plan mode](../conventions/ui.md#plan-mode-task-37)). A blind profile (with `depth`) does not use `breakthrough`.
-The first pass runs on the part side of the slot (tool edge on the shape); a slot wider than D adds passes away from the part. In levels below `tabs.thickness` the tool lifts to the tab top over each tab (tab width + D, vertical moves); the finishing pass skips tabs the same way.
+The first pass runs on the part side of the slot (tool edge on the shape); a slot wider than D adds passes away from the part. DF220 A1: an inside profile's rough passes of a rectangle are rounded as the pocket's rings (above; the reach is R, the passes are through cuts), never the slug's ring nor the wall; outside passes of rectangles and circles have no sharp corners. In levels below `tabs.thickness` the tool lifts to the tab top over each tab (tab width + D, vertical moves); the finishing pass skips tabs the same way.
 
 ### Finishing defaults (hardening DF75, DF76)
 

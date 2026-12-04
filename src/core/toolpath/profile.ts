@@ -13,7 +13,8 @@ import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { ProfileInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, walkRing, type Seg, type Seg3 } from './path'
-import { inradius, ringOffsets, TOOL_FIT_TOLERANCE, wallMiddle } from './pocket'
+import { inradius, ringOffsets, roughCorners, TOOL_FIT_TOLERANCE, wallMiddle } from './pocket'
+import { ringCornerRadius } from './corner-rounding'
 import { diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
 /** `steps.step()` before every level and before the finishing pass. */
@@ -117,8 +118,25 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     return offsetContour(shape, d).into()
   }
   const cw = outside === (st.direction === 'climb')
+  // DF220 A1: an inside rectangle's rough passes rounded inwards (away from the part), as the
+  // pocket's rings; never the slug's ring (already round) nor the wall ring itself
+  const corners = outside
+    ? new Map<number, number>()
+    : roughCorners(
+        shape,
+        distances,
+        first,
+        first - R > EPSILON ? first - R : undefined,
+        ringCornerRadius(st.cornerRadius, tool.diameter),
+        R,
+      )
   const ring = (d: number, s: number): Seg[] => {
-    const rc = ringContour(d)
+    const rc0 = ringContour(d)
+    const slugRing = !outside && !covers && Math.abs(d - far) <= EPSILON && sw - R > R + EPSILON
+    const rc =
+      rc0?.kind === 'rectangle' && !slugRing && corners.has(d)
+        ? { ...rc0, cornerRadius: corners.get(d)! }
+        : rc0
     return rc === undefined ? [] : ringSegs(shape, rc, c, s, cw)
   }
   /** Shape arc length nearest to a point. */

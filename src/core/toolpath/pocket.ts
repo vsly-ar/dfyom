@@ -9,7 +9,9 @@ import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { PocketInput, Toolpath } from './model'
-import { flat, MoveBuilder, offsetRing, segPoint, slope, type Seg } from './path'
+import { flat, MoveBuilder, ringSegs, segPoint, slope, type Seg } from './path'
+import { offsetContour } from '../geometry/contour'
+import { cornerCap, MIN_CORNER_RADIUS, ringCornerRadius } from './corner-rounding'
 
 /** Sizes within this count as equal when a tool must fit (mm), as in the DFM tool checks. */
 export const TOOL_FIT_TOLERANCE = 0.01
@@ -103,7 +105,26 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const offsets = ringOffsets(outermost, m, coverSpacing(contour, cutting.stepover, flatRadius))
   const s0 = wallMiddle(contour)
   const cw = st.direction === 'conventional'
-  const ring = (o: number): Seg[] => offsetRing(contour, o, c, s0, cw)
+  // DF220 A1: the roughing rings' corner radii (rectangles); the wall ring keeps the shape's
+  const corners = roughCorners(
+    contour,
+    offsets,
+    outermost,
+    finishing0(outermost, wall) ? st.finishAllowance : undefined,
+    ringCornerRadius(st.cornerRadius, tool.diameter),
+    flatRadius,
+  )
+  const ring = (o: number): Seg[] =>
+    offsetContour(contour, o)
+      .map((rc) =>
+        rc.kind === 'rectangle' && corners.has(o) ? { ...rc, cornerRadius: corners.get(o)! } : rc,
+      )
+      .map((rc) => ringSegs(contour, rc, c, s0, cw))
+      .unwrapOr([])
+  const wallRingOf = (o: number): Seg[] =>
+    offsetContour(contour, o)
+      .map((rc) => ringSegs(contour, rc, c, s0, cw))
+      .unwrapOr([])
   const floor = op.onZ - op.depth
   const retract = op.onZ + heights.retractHeight
   const tan = Math.tan((st.rampAngle * Math.PI) / 180)
@@ -138,7 +159,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
 
   const b = new MoveBuilder()
-  const finishing = outermost - wall > EPSILON
+  const finishing = finishing0(outermost, wall)
   // over the material earlier cuts left (DF61): no passes wholly in air
   const roughZ = cutLevels(op.onZ, floor, cutting.stepdown, input.material)
   const finishZ = finishing ? cutLevels(op.onZ, floor, st.finishStepdown, input.material) : []
@@ -192,7 +213,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     b.pass('finish')
     // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
     const finishFeed = cutting.finishFeedRate ?? feed
-    const wallRing = ring(wall)
+    const wallRing = wallRingOf(wall)
     const lead = ring(outermost)
     const leadPoint = lead.length > 0 ? segPoint(lead[0]!, 0) : c
     const wallStart = wallRing.length > 0 ? segPoint(wallRing[0]!, 0) : c
@@ -212,3 +233,42 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
 }
 
 const xyOf = (p: Vec3): Vec2 => [p[0], p[1]]
+
+/** Whether the roughing rings stop short of the wall (a finishing ring follows). */
+const finishing0 = (outermost: number, wall: number) => outermost - wall > EPSILON
+
+/**
+ * DF220 A1: corner radius per roughing ring offset of a rectangle pocket (absent: the shape's
+ * own, `max(cornerRadius − offset, 0)`), rounded analytically to at most `target`: an inner ring
+ * within the coverage cap of the ring outside it (`cornerCap`, 90° corners, the step between
+ * them, the flat radius), the outermost within the finishing allowance's cap (AQ3), or not at all
+ * when it is the wall ring itself (`allowance` undefined). Radii gaining less than
+ * `MIN_CORNER_RADIUS` are left as they are. Doc: docs/modes/plan-v0.1.md#pocket-offset-clearing
+ */
+export function roughCorners(
+  contour: Contour,
+  offsets: readonly number[],
+  outermost: number,
+  allowance: number | undefined,
+  target: number,
+  flatRadius: number,
+): Map<number, number> {
+  const out = new Map<number, number>()
+  if (contour.kind !== 'rectangle' || !(target >= MIN_CORNER_RADIUS)) return out
+  const natural = (o: number) => Math.max(contour.cornerRadius - o, 0)
+  const right = Math.PI / 2
+  for (const [i, o] of offsets.entries()) {
+    const outer = offsets[i + 1]
+    let cap: number
+    if (outer === undefined || Math.abs(o - outermost) <= EPSILON) {
+      if (allowance === undefined) continue
+      cap = natural(o) + cornerCap(right, { kind: 'leftover', allowance })
+    } else
+      cap =
+        natural(outer) + cornerCap(right, { kind: 'coverage', step: outer - o, reach: flatRadius })
+    const half = Math.min(contour.length, contour.width) / 2 - o
+    const r = Math.min(target, cap, half)
+    if (r - natural(o) >= MIN_CORNER_RADIUS) out.set(o, r)
+  }
+  return out
+}
