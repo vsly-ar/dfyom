@@ -1,5 +1,5 @@
 toolpath op-facing tool em10 S18000
-stats cut 109.2511 rapid 18.5 s 6.8726
+stats cut 116.1007 rapid 18.5 s 7.215
 pass rough
   rapid 27.6928 4 10
   rapid 27.6928 4 2
@@ -7,9 +7,9 @@ pass rough
   line 18.1522 4 -0.5 F1200
   line 27.6928 4 -0.5 F1200
   line 2.3072 4 -0.5 F1200
-  line 2.3072 10 -0.5 F1200
+  arc 2.3072 10 -0.5 c 2.3072 7 cw F1200
   line 27.6928 10 -0.5 F1200
-  line 27.6928 16 -0.5 F1200
+  arc 27.6928 16 -0.5 c 27.6928 13 ccw F1200
   line 2.3072 16 -0.5 F1200
   rapid 2.3072 16 2
   rapid 2.3072 16 10

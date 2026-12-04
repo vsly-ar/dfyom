@@ -17,7 +17,7 @@ import { flattenRegion } from '../geometry/prism'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
-import { enterRow, facingRowInset, MIN_RAMP_SPAN, rowPositions } from './facing'
+import { enterRow, facingRowInset, MIN_RAMP_SPAN, rowPositions, uTurn, uTurnsFit } from './facing'
 import type { FacingInput, Toolpath } from './model'
 import { MoveBuilder, segLength, segPoint, segReverse, type Seg } from './path'
 import { elementSeg } from './region-rings'
@@ -160,6 +160,18 @@ export function generateRegionFacing(
     return true
   }
 
+  // DF220 A2 (AQ5): a zigzag's rows turn on a semicircle past an open (stock-edge) side where
+  // the bulge fits the travel; on inner sides they step straight
+  let uLo = Infinity
+  let uHi = -Infinity
+  for (const cut of cuts) {
+    uLo = Math.min(uLo, cut.from, cut.to)
+    uHi = Math.max(uHi, cut.from, cut.to)
+  }
+  const turns =
+    rows.length > 1 &&
+    uTurnsFit(uHi - uLo, Math.abs(rows[1]! - rows[0]!), input.travel?.[st.axis === 'x' ? 0 : 1])
+
   const retract = heights.retractHeight
   const b = new MoveBuilder()
   const at = (p: Vec2, z: number): [number, number, number] => [p[0], p[1], z]
@@ -175,20 +187,34 @@ export function generateRegionFacing(
     const top = lv === 0 ? firstTop : zs[lv - 1]!
     b.pass('rough')
     let last: Vec2 | undefined
+    let prev: (typeof cuts)[number] | undefined
     for (const cut of cuts) {
       const from = xy(cut.from, cut.v)
       const to = xy(cut.to, cut.v)
+      const offSide =
+        last !== undefined && offStock(last) !== undefined && offStock(last) === offStock(from)
       const linked =
-        last !== undefined &&
-        st.pattern === 'zigzag' &&
-        ((offStock(last) !== undefined && offStock(last) === offStock(from)) || inside(last, from))
-      if (linked) b.line(at(from, z), cutting.feedRate, 'link')
+        last !== undefined && st.pattern === 'zigzag' && (offSide || inside(last, from))
+      // a U-turn: off the stock on the same side, back the way the last row came, one row on
+      const uTurned =
+        linked &&
+        turns &&
+        offSide &&
+        prev !== undefined &&
+        Math.abs(prev.to - cut.from) <= 1e-6 &&
+        Math.abs(prev.v - cut.v) > EPSILON &&
+        prev.to - prev.from > 0 !== cut.to - cut.from > 0
+      if (uTurned) {
+        const out = xy(prev!.to > prev!.from ? 1 : -1, 0)
+        b.seg({ seg: uTurn(last!, from, out), z0: z, z1: z }, cutting.feedRate, 'link')
+      } else if (linked) b.line(at(from, z), cutting.feedRate, 'link')
       else {
         if (last !== undefined) b.rapid(at(last, retract), 'retract')
         enter(from, to, z, top)
       }
       b.line(at(to, z), cutting.feedRate, 'cut')
       last = to
+      prev = cut
     }
     // the inner sides: no cusps between the rows' ends on a slanted or curved boundary
     for (const chain of boundary) {

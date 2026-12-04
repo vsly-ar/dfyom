@@ -16,21 +16,30 @@ pass rough
   arc cut
   arc cut
   arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
+  arc cut
   arc cut
   arc cut
   arc cut
@@ -53,29 +62,39 @@ pass rough
   arc cut
   arc cut
   arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
-  arc cut
+  arc link
   line cut
   arc cut
   arc cut
@@ -86,6 +105,8 @@ pass rough
   arc cut
   arc cut
   arc cut
+  arc cut
+  line cut
 pass rough
   rapid retract
   rapid traverse
@@ -104,21 +125,30 @@ pass rough
   arc cut
   arc cut
   arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
+  arc cut
   arc cut
   arc cut
   arc cut
@@ -142,29 +172,39 @@ pass rough
   arc cut
   arc cut
   arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
-  arc cut
+  arc link
   arc cut
   arc cut
   arc cut
@@ -174,6 +214,8 @@ pass rough
   arc cut
   arc cut
   line cut
+  arc cut
+  arc cut
   arc cut
 pass finish
   rapid retract

@@ -7,7 +7,7 @@ import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import type { CuttingParams, FacingInput, Toolpath } from './model'
-import { MoveBuilder } from './path'
+import { MoveBuilder, type Seg } from './path'
 
 /**
  * Ramp angle of a facing row that starts over the stock (degrees): a whole facing (DF176), a
@@ -109,6 +109,33 @@ export function enterRow(
   b.line(at(from, z), cutting.feedRate, 'cut')
 }
 
+/**
+ * DF220 A2 (AQ5): the semicircle U-turn from the end of one row (`a`) to the start of the next
+ * (`b`), bulging half the row step further `out` (the way the row ran), tangent to both rows.
+ */
+export function uTurn(a: Vec2, b: Vec2, out: Vec2): Seg {
+  const c: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const ra: Vec2 = [a[0] - c[0], a[1] - c[1]]
+  const ccw = ra[0] * out[1] - ra[1] * out[0] > 0
+  return {
+    kind: 'arc',
+    center: c,
+    radius: Math.hypot(ra[0], ra[1]),
+    start: Math.atan2(ra[1], ra[0]),
+    sweep: ccw ? Math.PI : -Math.PI,
+  }
+}
+
+/**
+ * DF220 A2 (AQ5): whether U-turns may bulge past rows spanning `span` along themselves, a row
+ * step `step` apart: the span plus half a step at each end stays within the usable travel along
+ * the rows (`limit`; undefined: no machine copy, no limit), as the export's travel and work-area
+ * checks measure it. Else the rows step straight, as before.
+ */
+export function uTurnsFit(span: number, step: number, limit: number | undefined): boolean {
+  return limit === undefined || span + step <= limit + 1e-9
+}
+
 /** Row positions from `a` to `b` in equal steps of at most `step` (one row if `b` < `a`). */
 export function rowPositions(a: number, b: number, step: number): number[] {
   if (b - a <= EPSILON) return [(a + b) / 2]
@@ -163,6 +190,12 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
   const rowStart = (i: number) => (rowForward(i) ? lo : hi)
   const rowEnd = (i: number) => (rowForward(i) ? hi : lo)
 
+  // DF220 A2 (AQ5): zigzag rows turn on semicircles where the bulge fits the travel
+  const turns =
+    st.pattern === 'zigzag' &&
+    rows.length > 1 &&
+    uTurnsFit(hi - lo, Math.abs(rows[1]! - rows[0]!), input.travel?.[st.axis === 'x' ? 0 : 1])
+
   const retract = heights.retractHeight
   const b = new MoveBuilder()
   const at = (u: number, v: number, z: number): [number, number, number] => [...xy(u, v), z]
@@ -175,7 +208,12 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
     const top = k === 0 ? firstTop : zs[k - 1]!
     b.pass('rough')
     rows.forEach((v, i) => {
-      if (i > 0 && st.pattern === 'zigzag') b.line(at(rowStart(i), v, z), cutting.feedRate, 'link')
+      if (i > 0 && turns) {
+        const out = xy(rowForward(i - 1) ? 1 : -1, 0)
+        const turn = uTurn(xy(rowEnd(i - 1), rows[i - 1]!), xy(rowStart(i), v), out)
+        b.seg({ seg: turn, z0: z, z1: z }, cutting.feedRate, 'link')
+      } else if (i > 0 && st.pattern === 'zigzag')
+        b.line(at(rowStart(i), v, z), cutting.feedRate, 'link')
       else {
         if (i > 0) b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract), 'retract')
         enterRow(b, xy(rowStart(i), v), xy(rowEnd(i), v), z, top, clear, cutting, heights)

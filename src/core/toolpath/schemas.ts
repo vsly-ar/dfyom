@@ -173,6 +173,7 @@ export const FacingInputSchema: z.ZodType<FacingInput> = z.object({
   ...base,
   cutting: CuttingSchema,
   operation: FacingGeometrySchema,
+  travel: Vec2Schema.exactOptional(),
   strategy: z.object({
     pattern: z.enum(['zigzag', 'oneWay']),
     axis: z.enum(['x', 'y']),

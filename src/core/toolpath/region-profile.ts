@@ -31,10 +31,19 @@ import {
   type Seg3,
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
-import { REST_TOLERANCE, tangentAt, type RestAfter } from './region-pocket'
+import { REST_TOLERANCE, type RestAfter } from './region-pocket'
+import { arcLeads, blendLink, tangentEnd, type Lead, type Pose } from './leads'
 import { ringCornerRadius, roundCorners } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea } from './region-rest'
-import { elementSeg, linkInside, loopRing, ringClosest, ringFrom, ringStart } from './region-rings'
+import {
+  elementSeg,
+  linkInside,
+  loopRing,
+  pathInside,
+  ringClosest,
+  ringFrom,
+  ringStart,
+} from './region-rings'
 import { diskHitsGeneralBands, generalTabBands, type GeneralTabBand } from '../geometry/tab-bands'
 import { liftOverTabs } from './tabs'
 
@@ -134,9 +143,6 @@ interface Passes {
 }
 
 const EMPTY: Region = { pieces: [] }
-/** Lead arc radii tried, as fractions of `leadRadius`. */
-const LEAD_FRACTIONS = [1, 0.5, 0.25] as const
-const LEAD_SAMPLES = 16
 
 /** `steps.step()` before every level and before the finishing pass. */
 export function generateRegionProfile(
@@ -377,10 +383,35 @@ export function generateRegionProfile(
           best = c
         }
       })
-      const ring = ringFrom(todo.splice(bi, 1)[0]!.segs, best.index, best.u)
-      reach(ringStart(ring), z)
-      emit(lift(flat(ring, z)), 'cut')
+      let ring = ringFrom(todo.splice(bi, 1)[0]!.segs, best.index, best.u)
+      const p = ringStart(ring)
+      // DF220 A2: arc–line–arc inside the roughed band where the straight link may go and the
+      // blend fits, else `reach`
+      const from = heading(z)
+      const blend =
+        from !== undefined && canLink(xy(), p, z)
+          ? blendLink(from, ring, (segs) => pathInside(port, passes.link, linkRings, segs))
+          : undefined
+      if (blend === undefined) reach(p, z)
+      else {
+        emit(lift(flat(blend.link, z)), 'link')
+        ring = blend.ring
+      }
+      cutRing(ring, z)
     }
+  }
+  // DF220 A2: where and heading which way the last ring cut ended (a blended link leaves there)
+  let ringEnd: Pose | undefined
+  const cutRing = (ring: readonly Seg[], z: number) => {
+    emit(lift(flat(ring, z)), 'cut')
+    const last = ring.at(-1)
+    ringEnd = last === undefined ? undefined : { at: segPoint(last, 1), t: tangentEnd(last) }
+  }
+  /** The pose the tool left its last ring with, if it still stands there at level z. */
+  const heading = (z: number): Pose | undefined => {
+    const pos = b.position
+    if (ringEnd === undefined || pos === undefined || Math.abs(pos[2] - z) > 1e-9) return undefined
+    return Math.hypot(pos[0] - ringEnd.at[0], pos[1] - ringEnd.at[1]) <= 1e-9 ? ringEnd : undefined
   }
   const canRamp = (segs: readonly Seg[], drop: number) =>
     st.entry === 'ramp' && drop > EPSILON && segsLength(segs) >= tool.diameter - EPSILON
@@ -506,10 +537,10 @@ export function generateRegionProfile(
         b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
         const { walked, lap } = walkRing(ring, (previous - z) / tan)
         emit(lift(slope(walked, previous, z)), 'ramp')
-        emit(lift(flat(lap, z)), 'cut')
+        cutRing(lap, z)
       } else {
         b.line(at(p0, liftZ(p0, z)), cutting.plungeRate, 'plunge')
-        emit(lift(flat(ring, z)), 'cut')
+        cutRing(ring, z)
       }
       cutGroup(group, z)
       groups = groups.slice(first + 1)
@@ -855,24 +886,10 @@ export function zigzag(fwd: readonly Seg[], length: number): { walked: Seg[]; ba
 
 // ---------------------------------------------------------------- leads
 
-interface Lead {
-  readonly start: Vec2
-  readonly leadIn: Seg[]
-  readonly ring: Seg[]
-  readonly leadOut: Seg[]
-}
-
-/** Unit tangent at the end of a piece. */
-const tangentEnd = (s: Seg): Vec2 => {
-  const t = tangentAt(segReverse(s))
-  return [-t[0], -t[1]]
-}
-
 /**
- * Lead-in and lead-out of the finishing ring `ring` (closed, from its start): quarter-circle arcs
- * of `leadRadius` (then ½, ¼) tangent to the ring on its offcut side, if both stay in `free` (the
- * slot's tool-centre region, sampled); else straight leads of `straight` along the normal (v0.1:
- * from the part-side rough pass), else none.
+ * Lead-in and lead-out of the finishing ring `ring` (closed, from its start): `arcLeads` (quarter
+ * arcs of `leadRadius`, then ½, ¼, tangent on the offcut side) inside `free` (the slot's
+ * tool-centre region, sampled); else straight leads of `straight` along the normal, else none.
  */
 export function profileLead(
   port: Region2dPort,
@@ -882,47 +899,11 @@ export function profileLead(
   free: Region,
   straight: number,
 ): Lead {
-  const P = ringStart(ring)
-  const t0 = tangentAt(ring[0]!)
-  const t1 = tangentEnd(ring.at(-1)!)
-  const side = offcutLeft ? 1 : -1
-  const normal = (t: Vec2): Vec2 => [-t[1] * side, t[0] * side]
-  const n0 = normal(t0)
-  const n1 = normal(t1)
-  const inFree = (s: Seg) => {
-    for (let k = 1; k <= LEAD_SAMPLES; k++)
-      if (!port.contains(free, segPoint(s, k / LEAD_SAMPLES))) return false
-    return true
-  }
-  if (leadRadius > EPSILON && free.pieces.length > 0)
-    for (const f of LEAD_FRACTIONS) {
-      const r = leadRadius * f
-      const sweep = (side * Math.PI) / 2
-      const c0: Vec2 = [P[0] + r * n0[0], P[1] + r * n0[1]]
-      const S: Vec2 = [c0[0] - r * t0[0], c0[1] - r * t0[1]]
-      const leadIn: Seg = {
-        kind: 'arc',
-        center: c0,
-        radius: r,
-        start: Math.atan2(S[1] - c0[1], S[0] - c0[0]),
-        sweep,
-      }
-      const c1: Vec2 = [P[0] + r * n1[0], P[1] + r * n1[1]]
-      const leadOut: Seg = {
-        kind: 'arc',
-        center: c1,
-        radius: r,
-        start: Math.atan2(P[1] - c1[1], P[0] - c1[0]),
-        sweep,
-      }
-      if (inFree(segReverse(leadIn)) && inFree(leadOut))
-        return { start: S, leadIn: [leadIn], ring, leadOut: [leadOut] }
-    }
-  if (straight > EPSILON) {
-    const L: Vec2 = [P[0] + straight * n0[0], P[1] + straight * n0[1]]
-    const seg: Seg = { kind: 'line', from: P, to: L }
-    if (free.pieces.length > 0 && inFree(seg))
-      return { start: L, leadIn: [{ kind: 'line', from: L, to: P }], ring, leadOut: [seg] }
-  }
-  return { start: P, leadIn: [], ring, leadOut: [] }
+  return arcLeads(
+    ring,
+    offcutLeft,
+    leadRadius,
+    free.pieces.length > 0 ? (p) => port.contains(free, p) : undefined,
+    straight,
+  )
 }

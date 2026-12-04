@@ -12,10 +12,17 @@ pass rough
   line link
   arc cut
   arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
+  arc cut
+  arc cut
   arc cut
   arc cut
   rapid retract
@@ -31,18 +38,26 @@ pass rough
   line link
   arc cut
   arc cut
+  arc link
   line link
+  arc link
   arc cut
   arc cut
+  arc cut
+  arc link
   line link
+  arc link
+  arc cut
+  arc cut
   arc cut
   arc cut
   rapid retract
 pass finish
+  rapid traverse
   line plunge
-  line leadIn
+  arc leadIn
   arc cut
   arc cut
-  line leadOut
+  arc leadOut
   rapid retract
   rapid retract

@@ -333,9 +333,10 @@ describe('generateRegionPocket', () => {
     const tp = generateRegionPocket(inp, port).unwrap()
     const leaves = leavesOf(treeOf(region)).length
     const [n] = retractsPerLevel(tp, 2)
-    // S4: 6 leaves, 2 links blocked by an island
+    // S4: 6 leaves, 2 links blocked by an island; DF220 A2: a blended link starts its ring
+    // further along, and from there one of them is no longer blocked
     expect(leaves).toBe(6)
-    expect(n).toBe(leaves - 1 + 2)
+    expect(n).toBe(leaves - 1 + 1)
     expect(tp.passes).toHaveLength(1)
   })
 
@@ -411,7 +412,13 @@ describe('generateRegionPocket', () => {
     const region = norm([rect(0, 0, 40, 30, 4)])
     const sweeps = (tp: Toolpath) =>
       walk(tp)
-        .filter((s) => s.move.kind === 'arc' && Math.abs(s.move.to[2] - s.from[2]) < 1e-9)
+        // the rings (DF220 A2: a blended link turns both ways)
+        .filter(
+          (s) =>
+            s.move.kind === 'arc' &&
+            s.move.role === 'cut' &&
+            Math.abs(s.move.to[2] - s.from[2]) < 1e-9,
+        )
         .map((s) => (s.move as { cw: boolean }).cw)
     const climb = sweeps(generateRegionPocket(input(region, { depth: 2 }), port).unwrap())
     const conv = sweeps(

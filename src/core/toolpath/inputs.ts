@@ -14,6 +14,7 @@ import {
   isWallChamfer,
   type OperationGeometry,
   type StockGeometry,
+  type Vec2,
 } from '../geometry/model'
 import type { EdgeChamferOperation } from './edge-chamfer'
 import { isCutter } from './line'
@@ -493,6 +494,15 @@ function requestOf(
                 },
               ],
             })
+          // DF220 A2: the usable travel along the face frame's X and Y (a quarter turn swaps
+          // them) bounds the zigzag's U-turns
+          const quarter = input.setup.rotation === 90 || input.setup.rotation === 270
+          const travel: Vec2 | undefined =
+            machine === undefined
+              ? undefined
+              : quarter
+                ? [machine.usableTravel('y'), machine.usableTravel('x')]
+                : [machine.usableTravel('x'), machine.usableTravel('y')]
           return Ok({
             kind: 'facing',
             ...turned,
@@ -500,6 +510,7 @@ function requestOf(
               {
                 ...base,
                 ...material,
+                ...(travel === undefined ? {} : { travel }),
                 cutting: c,
                 operation,
                 strategy: {

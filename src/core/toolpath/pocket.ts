@@ -10,8 +10,10 @@ import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { PocketInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, type Seg } from './path'
-import { offsetContour } from '../geometry/contour'
+import { contourDistance, offsetContour } from '../geometry/contour'
 import { cornerCap, MIN_CORNER_RADIUS, ringCornerRadius } from './corner-rounding'
+import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from './leads'
+import { ringClosest, ringFrom } from './region-rings'
 
 /** Sizes within this count as equal when a tool must fit (mm), as in the DFM tool checks. */
 export const TOOL_FIT_TOLERANCE = 0.01
@@ -114,13 +116,17 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     ringCornerRadius(st.cornerRadius, tool.diameter),
     flatRadius,
   )
-  const ring = (o: number): Seg[] =>
+  /** The ring at offset `o` as a contour, its corners rounded (DF220 A1). */
+  const ringShape = (o: number): Contour | undefined =>
     offsetContour(contour, o)
       .map((rc) =>
         rc.kind === 'rectangle' && corners.has(o) ? { ...rc, cornerRadius: corners.get(o)! } : rc,
       )
-      .map((rc) => ringSegs(contour, rc, c, s0, cw))
-      .unwrapOr([])
+      .into()
+  const ring = (o: number): Seg[] => {
+    const rc = ringShape(o)
+    return rc === undefined ? [] : ringSegs(contour, rc, c, s0, cw)
+  }
   const wallRingOf = (o: number): Seg[] =>
     offsetContour(contour, o)
       .map((rc) => ringSegs(contour, rc, c, s0, cw))
@@ -200,41 +206,112 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       for (const s of flat([leg(legs)], z)) b.seg(s, feed, 'cut') // clean the wedge under the last leg
       b.line(at(c, z), feed, 'link')
     } else b.line(at(c, z), cutting.plungeRate, 'plunge')
+    // DF220 A2: from ring to ring an arc–line–arc blend between the two rings where it fits,
+    // else straight to the next ring's nearest point (the first ring: straight from the entry)
+    let from: { o: number; pose: Pose } | undefined
     for (const o of offsets) {
-      const segs = ring(o)
+      let segs = ring(o)
       if (segs.length === 0) continue
-      b.line(at(segPoint(segs[0]!, 0), z), feed, 'link')
+      if (from === undefined) b.line(at(segPoint(segs[0]!, 0), z), feed, 'link')
+      else {
+        const p = ringClosest(segs, from.pose.at)!
+        segs = ringFrom(segs, p.index, p.u)
+        const band = inBand(c, ringShape(o)!, ringShape(from.o))
+        const blend = blendLink(from.pose, segs, (link) =>
+          link.every((s) => segInside(s, band, BAND_SAMPLES)),
+        )
+        if (blend === undefined) b.line(at(segPoint(segs[0]!, 0), z), feed, 'link')
+        else {
+          for (const s of flat(blend.link, z)) b.seg(s, feed, 'link')
+          segs = blend.ring
+        }
+      }
       for (const s of flat(segs, z)) b.seg(s, feed, 'cut')
+      const last = segs.at(-1)!
+      from = { o, pose: { at: segPoint(last, 1), t: tangentEnd(last) } }
     }
     b.rapid(at(xyOf(b.position!), retract), 'retract')
     previous = z
   }
 
-  // finishing: the wall ring at full size, lead-in and lead-out from the roughed ring
+  // finishing: the wall ring at full size; DF220 A2: tangent quarter-arc leads of R (then ½, ¼)
+  // inside the wall ring, starting and ending in the roughed region, else straight leads from
+  // the roughed ring
   if (finishing) {
     b.pass('finish')
     // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
     const finishFeed = cutting.finishFeedRate ?? feed
     const wallRing = wallRingOf(wall)
-    const lead = ring(outermost)
-    const leadPoint = lead.length > 0 ? segPoint(lead[0]!, 0) : c
-    const wallStart = wallRing.length > 0 ? segPoint(wallRing[0]!, 0) : c
-    b.rapid(at(leadPoint, retract), 'traverse')
+    const roughed = inBand(c, ringShape(outermost)!, undefined)
+    const lead: Lead =
+      wallRing.length > 0
+        ? arcLeads(
+            wallRing,
+            !cw,
+            R,
+            inBand(c, offsetContour(contour, wall).unwrap(), undefined),
+            outermost - wall,
+            roughed,
+          )
+        : { start: c, leadIn: [], ring: [], leadOut: [] }
+    b.rapid(at(lead.start, retract), 'traverse')
     for (const [k, z] of finishZ.entries()) {
       const step = pass(roughZ.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
-      b.line(at(leadPoint, z), cutting.plungeRate, 'plunge')
-      b.line(at(wallStart, z), finishFeed, 'leadIn')
-      for (const s of flat(wallRing, z)) b.seg(s, finishFeed, 'cut')
-      b.line(at(leadPoint, z), finishFeed, 'leadOut')
+      if (k > 0) relead(b, lead.start, roughed, retract, finishFeed)
+      b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
+      for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn')
+      for (const s of flat(lead.ring, z)) b.seg(s, finishFeed, 'cut')
+      for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut')
     }
-    b.rapid(at(leadPoint, retract), 'retract')
+    b.rapid(at(xyOf(b.position!), retract), 'retract')
   }
   b.rapid(at(xyOf(b.position!), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
 }
 
 const xyOf = (p: Vec3): Vec2 => [p[0], p[1]]
+
+/** Samples per piece of the analytic band checks (DF220 A2). */
+export const BAND_SAMPLES = 32
+
+/**
+ * DF220 A2: whether a point lies between two nested analytic contours placed at `at` (inside the
+ * larger, outside the smaller; either order), or inside `a` alone when `b` is undefined, within
+ * 1e-6 mm. Of nested regions the smaller one's signed distance is never below the larger one's,
+ * so the smaller and the larger of the two distances decide.
+ */
+export function inBand(at: Vec2, a: Contour, b: Contour | undefined): (p: Vec2) => boolean {
+  return (p) => {
+    const q: Vec2 = [p[0] - at[0], p[1] - at[1]]
+    const da = contourDistance(a, q)
+    if (b === undefined) return da <= 1e-6
+    const db = contourDistance(b, q)
+    return Math.min(da, db) <= 1e-6 && Math.max(da, db) >= -1e-6
+  }
+}
+
+/**
+ * DF220 A2: from where the last finishing level's lead-out ended to the lead-in's start, at that
+ * level: a feed `link` when the line stays in the roughed region, else over the retract plane.
+ */
+function relead(
+  b: MoveBuilder,
+  start: Vec2,
+  roughed: (p: Vec2) => boolean,
+  retract: number,
+  feed: number,
+): void {
+  const pos = b.position!
+  const from = xyOf(pos)
+  if (Math.hypot(start[0] - from[0], start[1] - from[1]) <= EPSILON) return
+  if (segInside({ kind: 'line', from, to: start }, roughed, BAND_SAMPLES))
+    b.line([start[0], start[1], pos[2]], feed, 'link')
+  else {
+    b.rapid([pos[0], pos[1], retract], 'retract')
+    b.rapid([start[0], start[1], retract], 'traverse')
+  }
+}
 
 /** Whether the roughing rings stop short of the wall (a finishing ring follows). */
 const finishing0 = (outermost: number, wall: number) => outermost - wall > EPSILON

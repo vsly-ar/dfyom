@@ -6,9 +6,9 @@ pass rough
   line ramp
   line cut
   line cut
-  line link
+  arc link
   line cut
-  line link
+  arc link
   line cut
   rapid retract
   rapid retract

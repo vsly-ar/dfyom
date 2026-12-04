@@ -313,7 +313,15 @@ export type ProfileOperation = AnalyticOperation<'profile'>
 /** A circular chamfer (v0.4); general edges go through generateEdgeChamfer (`edgeChamfer`, E1). */
 export type ChamferOperation = CircleChamferGeometry
 
-export type FacingInput = GeneratorInput<FacingOperation, FacingStrategy>
+export type FacingInput = GeneratorInput<FacingOperation, FacingStrategy> & {
+  /**
+   * DF220 A2: the machine's usable travel (the travel, within the marked work area less its
+   * margin) along the face frame's X and Y (mm): a zigzag's semicircle U-turns must keep the rows'
+   * span inside it, else the rows step straight. Absent (no machine copy): no limit.
+   * Doc: docs/modes/plan-v0.1.md#leads-links-and-u-turns-df220-a2
+   */
+  readonly travel?: Vec2
+}
 export type PocketInput = GeneratorInput<PocketOperation, PocketStrategy>
 export type DrillingInput = GeneratorInput<DrillingOperation, DrillingStrategy, DrillCuttingParams>
 export type ProfileInput = GeneratorInput<ProfileOperation, ProfileStrategy>

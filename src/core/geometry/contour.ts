@@ -258,6 +258,18 @@ function frameOn(e: ContourElement, element: number, at: number, length: number)
   return { point, normal: [-Math.cos(a), -Math.sin(a)], element, along, length }
 }
 
+/**
+ * Signed distance from `q` (relative to the contour's centre) to the contour: negative inside,
+ * positive outside (mm). Exact for circles and rounded rectangles (DF220 A2: lead and link checks).
+ */
+export function contourDistance(c: Contour, q: Vec2): number {
+  if (c.kind === 'circle') return Math.hypot(q[0], q[1]) - c.radius
+  const r = c.cornerRadius
+  const dx = Math.abs(q[0]) - (c.length / 2 - r)
+  const dy = Math.abs(q[1]) - (c.width / 2 - r)
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r
+}
+
 /** Arc length (from the start of `wall[0]`) of the contour point nearest to `q`. */
 export function contourParam(c: Contour, q: Vec2): number {
   let best = Infinity
