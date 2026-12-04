@@ -30,7 +30,7 @@ import { AID, type AidDTO, type AlignmentPointDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import { planOpLabel } from './labels'
 import type { LoadedPlan } from './plan'
-import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
+import type { PlacementDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { TILING, type TileAxis, type TileDTO } from './tiling.dto'
 
 const EPS = 1e-9
@@ -229,6 +229,7 @@ export function tileSetup(
       id: ids.setup(),
       name: `${leader.name}, tile ${k + 1}`,
       tile: { ...tile, index: k },
+      ...withPlacement(tilePlacement(leader.placement, tile, k)),
       // the spot is each tile's own (TG #559): copies keep the surface, not tile 1's spot
       operations: work.map((p) => ({
         ...withZRef(
@@ -297,6 +298,26 @@ export function tileSetup(
 }
 
 const r3 = (v: number): number => Math.round(v * 1000) / 1000
+
+/**
+ * DF198 SP2: tile k's placement on the machine from tile 1's (docs/modes/stock-placement.md#tiling):
+ * across the axis the same (the push keeps the stock against the same fence), along it tile 1's
+ * less k × step (the push moves the stock back by a step per tile); undefined when tile 1 is not
+ * placed.
+ */
+export function tilePlacement(
+  first: PlacementDTO | undefined,
+  t: TileDTO,
+  k: number,
+): PlacementDTO | undefined {
+  if (first === undefined) return undefined
+  const along = first[t.axis]
+  if (along === undefined) return { ...first }
+  return { ...first, [t.axis]: r3(along - k * tileStep(t)) || 0 }
+}
+
+const withPlacement = (p: PlacementDTO | undefined): { placement?: PlacementDTO } =>
+  p === undefined ? {} : { placement: p }
 
 /**
  * Where a tile's zero goes when `zero` (setup frame) lies outside the tile's reach on its axis:
@@ -373,7 +394,9 @@ const inReach = (c: number, r: number, reach: readonly [number, number]): boolea
  * DF197: the range across the tiled axis (setup frame) a tile reaches standing on a zero at
  * `zeroAcross`: the program spans the cut extent across and the zero, so it may reach the usable
  * travel across from either end of them, `[max(hi, zero) − travel, min(lo, zero) + travel]`.
- * Undefined without a machine. Doc: docs/modes/tiling.md#travel-check-per-tile
+ * DF198 SP2: on a setup placed across the axis, intersected with the placement's reach
+ * (docs/modes/stock-placement.md#tiling). Undefined without a machine.
+ * Doc: docs/modes/tiling.md#travel-check-per-tile
  */
 export function acrossReach(
   plan: LoadedPlan,
@@ -384,9 +407,18 @@ export function acrossReach(
 ): [number, number] | undefined {
   if (plan.machine.isNone()) return undefined
   const other: TileAxis = t.axis === 'x' ? 'y' : 'x'
-  const travel = plan.machine.unwrap().usableTravel(other)
+  const m = plan.machine.unwrap()
+  const travel = m.usableTravel(other)
   const [lo, hi] = cutExtent(plan, setup, other, port)
-  return [Math.max(hi, zeroAcross) - travel, Math.min(lo, zeroAcross) + travel]
+  const reach: [number, number] = [
+    Math.max(hi, zeroAcross) - travel,
+    Math.min(lo, zeroAcross) + travel,
+  ]
+  const p = setup.placement?.[other]
+  if (p === undefined) return reach
+  // the placement's reach (placement.ts `placementReach`; inlined: placement.ts imports tiling)
+  const [r0, r1] = m.usableRange(other)
+  return [Math.max(reach[0], r0 - p), Math.min(reach[1], r1 - p)]
 }
 
 // ── tile copies follow ──────────────────────────────────────────────────────────────────────
@@ -491,6 +523,12 @@ export function syncTiles(
       const own = new Map(work(s).map((p) => [p.tileOf ?? p.id, p.zRef]))
       const spot = (p: PlanOperationDTO): PlanOperationDTO =>
         withZRef(p, tileZRef(p.zRef, own.get(p.id)))
+      // DF198 SP2: the placement follows tile 1 (across the same, along less k × step)
+      if (k > 0) {
+        const placement = tilePlacement(tiles[0]!.placement, s.tile!, k)
+        if (placement === undefined) delete s.placement
+        else s.placement = placement
+      }
       if (k === 0) {
         s.operations = withAids(
           s,
@@ -674,7 +712,8 @@ function markFindings(
   const j = 1 - axisIndex(t.axis)
   const A = (j === 0 ? 'x' : 'y').toUpperCase()
   const reaches = [s, ...(next === undefined ? [] : [next])].flatMap((x) => {
-    const reach = acrossReach(plan, s, t, setupZero(plan, x, port)[j]!, port)
+    // DF198 SP2: each tile's own placement across (copies follow tile 1's)
+    const reach = acrossReach(plan, x, t, setupZero(plan, x, port)[j]!, port)
     return reach === undefined ? [] : [{ setup: x, reach }]
   })
   const travel = plan.machine.mapOr(0, (m) => m.usableTravel(j === 0 ? 'x' : 'y'))
@@ -686,10 +725,12 @@ function markFindings(
     const out1 = reaches.find((x) => !inReach(c, r, x.reach))
     if (out1 !== undefined) {
       const [lo, hi] = out1.reach
+      const p = out1.setup.placement?.[j === 0 ? 'x' : 'y']
+      const placed = p === undefined ? '' : `, the stock placed at ${A} ${fmt(p)}`
       out.push(
         warn(
           'markOutsideReach',
-          `${aid.name} at ${A} ${fmt(c)} lies outside the ${A} reach of ${out1.setup.name} (${A} ${fmt(lo)}–${fmt(hi)} mm on ${fmt(travel)} mm of travel, with ${fmt(r)} mm around it): move it nearer the part`,
+          `${aid.name} at ${A} ${fmt(c)} lies outside the ${A} reach of ${out1.setup.name} (${A} ${fmt(lo)}–${fmt(hi)} mm on ${fmt(travel)} mm of travel${placed}, with ${fmt(r)} mm around it): move it nearer the part`,
           { setupId: s.id, from: lo, to: hi },
           'warning',
           op.id,

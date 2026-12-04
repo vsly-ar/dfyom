@@ -514,3 +514,93 @@ describe('tile marks within the reach across the axis (DF197)', () => {
     )
   })
 })
+
+describe('stock placement on a tiled setup (DF198 SP2)', () => {
+  const region2d = nodeRegion2d()
+
+  /**
+   * The DF198 case: the Mirror board (288 wide, turned 90°) on the 3020's 300 × 200 travel,
+   * tiled along Y; `placement` (if any) on the bottom setup before it is tiled.
+   */
+  async function board(placement?: { x?: string; y?: string }) {
+    const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
+    await buildMirrorLayer(s)
+    await s.run('project.apply', {})
+    const planId = await s.create({
+      machineLibraryItemId: await addMachine(s, { x: '300', y: '200' }),
+    })
+    for (const setup of s.plan(planId).setups)
+      await s.run('plan.setup.update', { planId, setupId: setup.id, rotation: 90 })
+    const first = s.plan(planId).setups[0]!.id
+    if (placement !== undefined)
+      await s.run('plan.setup.update', { planId, setupId: first, placement })
+    await s.run('plan.setup.update', { planId, setupId: first, tiling: {} })
+    const marks = () =>
+      s.plan(planId).setups[0]!.operations.filter((o) => o.aid?.name.startsWith('Tile mark'))
+    const markX = () => marks().map((o) => (o.aid as { at: number[] }).at[0]!)
+    return { s, planId, first, marks, markX }
+  }
+
+  const rules = (s: PlanSetup, planId: string, rule: string) =>
+    warnings(s, planId).filter((w) => w.rule === rule)
+
+  it('places Tile mark 2 within the placed X reach (≤ X 274.2), copies take the placement', async () => {
+    const { s, planId, markX } = await board({ x: '22.8' })
+    const [near, far] = markX()
+    expect(near).toBe(8)
+    // reach X −22.8–277.2, the mark's 3.5 mm ring inside it
+    expect(far).toBeLessThanOrEqual(274.2)
+    expect(far).toBe(273)
+    expect(rules(s, planId, 'markOutsideReach')).toEqual([])
+    const [t1, t2] = s.plan(planId).setups
+    expect(t2!.tile?.index).toBe(1)
+    expect(t2!.placement).toEqual(t1!.placement)
+    // tile 1 reports the across findings once: the stock's right 10.8 mm
+    const past = rules(s, planId, 'stockPastReach')
+    expect(past.map((w) => [w.params['setupId'], w.params['side']])).toEqual([[t1!.id, 'right']])
+  })
+
+  it('a placement set after tiling: markOutsideReach on the old far mark; copies follow', async () => {
+    const { s, planId, first, marks, markX } = await board()
+    // the Mirror fixture unplaced keeps its marks (DF197)
+    expect(markX()).toEqual([8, 280])
+    await s.run('plan.setup.update', { planId, setupId: first, placement: { x: '22.8' } })
+    const found = rules(s, planId, 'markOutsideReach')
+    expect(found.map((w) => w.planOperationId)).toEqual([marks()[1]!.id])
+    expect(found[0]!.message).toMatch(
+      /at X 280 lies outside the X reach of Bottom \(X -22\.8–277\.2 mm on 300 mm of travel, the stock placed at X 22\.8, with 3\.5 mm around it\)/,
+    )
+    const [, t2] = s.plan(planId).setups
+    expect(t2!.placement).toEqual({ x: 22.8 })
+    // a copy's placement follows tile 1: refused there
+    await s.failWith(
+      'plan.setup.update',
+      { planId, setupId: t2!.id, placement: { x: '10' } },
+      'plan.tiling',
+    )
+    // re-tiling places the mark in the reach
+    await s.run('plan.setup.update', { planId, setupId: first, tiling: {} })
+    expect(markX()[1]).toBeLessThanOrEqual(274.2)
+    expect(rules(s, planId, 'markOutsideReach')).toEqual([])
+  })
+
+  it("along the axis: tile 1's window checked, the copies' placement derived", async () => {
+    const { s, planId, first } = await board()
+    await s.run('plan.setup.update', { planId, setupId: first, placement: { y: '0' } })
+    const [t1, t2] = s.plan(planId).setups
+    const tile = t1!.tile!
+    const step = tile.window - tile.overlap
+    const [, w1] = tileWindow(tile)
+    // placed at Y 0 the reach is Y 0–200: tile 1's window ends past it
+    expect(w1).toBeGreaterThan(200)
+    const alongY = () =>
+      warnings(s, planId).filter((w) => w.code === 'plan.machine' && w.field === 'placement.y')
+    expect(alongY().map((w) => [w.rule, w.params['setupId']])).toEqual([['outsideReach', t1!.id]])
+    const fixAt = alongY()[0]!.params['fixAt'] as number
+    expect(fixAt).toBeCloseTo(200 - w1, 2)
+    expect(t2!.placement?.y).toBeCloseTo(-step, 3)
+    await s.run('plan.setup.update', { planId, setupId: first, placement: { y: String(fixAt) } })
+    expect(alongY()).toEqual([])
+    expect(s.plan(planId).setups[1]!.placement?.y).toBeCloseTo(fixAt - step, 3)
+  })
+})

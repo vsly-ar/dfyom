@@ -13,7 +13,7 @@ pattern-grille-keepout                             56.7     0.7      93.4    64.
 pattern-honeycomb-chamfer                         127.1     2.3     160.0    25.9    23.6     128
 pattern-honeycomb-lid                              78.2     0.8     105.4    34.8    33.4     128
 pattern-honeycomb-roughing                        186.2     2.4     292.6    57.1    55.1     301
-pattern-lace-stack                                 60.2     2.5      83.2    38.3    32.9      40
+pattern-lace-stack                                 72.4     2.5      95.4    31.8    27.4      40
 pattern-through-grille-chamfer-bottom              94.4     0.7     109.6    16.1    15.3       0
 pattern-through-grille-chamfer-top                235.6     2.4     305.0    29.4    28.1     333
 pattern-through-grille                            140.8     0.7     193.8    37.7    37.0     333
@@ -38,8 +38,8 @@ exit-criteria-llm-first-1-bottom                  397.0    12.4     450.4    13.
 exit-criteria-llm-first-2-top                    2040.3     3.1    2136.0     4.7     4.5     710
 exit-criteria-recessed-countersink-m5              20.2     2.5      27.2    34.3    19.7      23
 exit-criteria-shapes-1-bottom                      20.9     2.9      26.4    26.6    11.4       1
-exit-criteria-shapes-2-top                        862.9     9.5     932.0     8.0     6.8     410
-exit-criteria-slotted-recessed-countersink-m5      30.7     2.5      39.8    29.6    19.7      22
+exit-criteria-shapes-2-top                        863.9     9.5     932.8     8.0     6.8     410
+exit-criteria-slotted-recessed-countersink-m5      31.0     2.5      40.0    29.2    19.4      22
 exit-criteria-split-piece-header                    0.0     0.0       0.0       -       -       0
 chamfer-inch                                       14.0     2.3      17.3    23.3     5.9       0
 chamfer                                            13.8     2.3      17.3    24.9     7.1       0
