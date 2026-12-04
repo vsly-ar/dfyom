@@ -6,7 +6,7 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { len, machineValues } from '../library/library.fixture'
 import { Machine } from '../library/machine'
-import { exportGrbl, type ExportOperation } from '../post/export'
+import { exportProgram, type ExportOperation } from '../post/export'
 import { exportPlan } from '../post/plan-export'
 import { exportInput, operation, OPTS, testMachine } from '../post/post.fixture'
 import { createToolpathCache } from '../toolpath/cache'
@@ -339,7 +339,7 @@ describe('touch-off spots in the export reach check', () => {
   const zRef = (top: boolean) => ({ label: 'Top face', level: 0, at: [280, 5] as const, top })
   const reach = (ops: ExportOperation[], firstToolLoaded?: boolean) =>
     expectOk(
-      exportGrbl(
+      exportProgram(
         exportInput(ops, m, {
           setup: {
             name: 'Setup 1',

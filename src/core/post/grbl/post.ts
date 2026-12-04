@@ -1,5 +1,7 @@
 /**
- * GRBL 1.1 post-processor: MachiningProgram → gCode text.
+ * GRBL 1.1 post-processor: MachiningProgram → gCode text. The only post (DF225 P1): the seam a
+ * second one would plug into is written down in
+ * docs/architecture/grbl.md#post-processor-seam-hardening-df225-p1, not built.
  * Doc: docs/architecture/grbl.md#post-processor-task-211
  *
  * Pure and deterministic: same program and options → byte-identical text (LF, final newline,
@@ -11,6 +13,7 @@ import { fail, Ok, type AppResult } from '../../../shared/result'
 import type { MoveRole, Vec3 } from '../../toolpath/model'
 import { shownStickout } from '../../plan/tool-runs'
 import {
+  drillBlocks,
   NO_ROLE,
   roleCode,
   type Block,
@@ -136,7 +139,12 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
     const at = ['blocks', k]
     if (b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc')
       b.to.forEach((v, a) => num([...at, 'to', a], v))
-    if (b.kind === 'feed' || b.kind === 'arc') {
+    // DF225 P1: a drill cycle's values; its expanded moves lie between them
+    if (b.kind === 'drill') {
+      b.at.forEach((v, a) => num([...at, 'at', a], v))
+      for (const z of ['top', 'bottom', 'retract'] as const) num([...at, z], b[z])
+    }
+    if (b.kind === 'feed' || b.kind === 'arc' || b.kind === 'drill') {
       num([...at, 'feed'], b.feed, perMm, 1)
       if (!spindleOn)
         issues.push({ path: at, message: 'feed move with the spindle off', rule: 'spindleOff' })
@@ -438,6 +446,16 @@ class Writer {
         return this.move('G1', b.to, b.role, b.feed)
       case 'arc':
         return this.arc(b, k)
+      case 'drill':
+        // GRBL 1.1 has no canned cycles (G81–G83): the cycle's moves, every line mapped to it
+        for (const m of drillBlocks(b, this.p.units))
+          this.move(
+            m.kind === 'rapid' ? 'G0' : 'G1',
+            m.to,
+            m.role,
+            m.kind === 'feed' ? m.feed : undefined,
+          )
+        return
     }
   }
 

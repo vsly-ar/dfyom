@@ -27,7 +27,7 @@ import type { MachineValuesDTO } from '../library/machine.dto'
 import { Machine, type ToolChangeAt } from '../library/machine'
 import { settingsCheck } from './settings-check'
 import type { ProjectDoc } from '../project/document'
-import { programToolChanges, type GrblExport } from '../post/export'
+import { programToolChanges, type ProgramExport } from '../post/export'
 import { connectedTravelBox, exportPlan, type PlanExportOptions } from '../post/plan-export'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
@@ -330,7 +330,7 @@ function oneStart(
  * marker, so a label reads `pocket1 · tool 2: 6 mm end mill`. The lines come from the export's
  * line map (DF225 R2): a comment block's line, a tool change's marker.
  */
-export function programSections(e: GrblExport): SenderProgram['sections'] {
+export function programSections(e: ProgramExport): SenderProgram['sections'] {
   const markers = new Map(programToolChanges(e).map((c) => [c.line - 1, c]))
   const sections: { fromLine: number; label: string }[] = []
   let op = ''
@@ -351,7 +351,7 @@ export function programSections(e: GrblExport): SenderProgram['sections'] {
  * The program a run streams from an export, with the line map (DF225 R2,
  * docs/architecture/grbl.md#line-map-hardening-df225-r2): roles, operations and tool changes.
  */
-export function senderProgram(e: GrblExport): SenderProgram {
+export function senderProgram(e: ProgramExport): SenderProgram {
   return {
     lines: e.lines,
     sections: programSections(e),

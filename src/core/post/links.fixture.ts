@@ -26,7 +26,7 @@ import {
   profileInput,
 } from '../toolpath/testing/fixtures'
 import { random } from '../toolpath/testing/region-fixtures'
-import { exportGrbl, type GrblExport } from './export'
+import { exportProgram, type ProgramExport } from './export'
 import { moveKey, replayRapids, type HolderReplay, type Replay } from './links-replay.fixture'
 import { exportInput, operation, OPTS, testMachine } from './post.fixture'
 
@@ -61,9 +61,9 @@ function toolNumbers(c: SetupCase): ToolpathTool[] {
   return out
 }
 
-function exported(c: SetupCase, toolpaths: readonly Toolpath[], machine: Machine): GrblExport {
+function exported(c: SetupCase, toolpaths: readonly Toolpath[], machine: Machine): ProgramExport {
   return expectOk(
-    exportGrbl(
+    exportProgram(
       exportInput(
         toolpaths.map((tp, i) => operation(tp, c.ops[i]!.tool)),
         machine,
@@ -74,7 +74,7 @@ function exported(c: SetupCase, toolpaths: readonly Toolpath[], machine: Machine
   )
 }
 
-async function replay(c: SetupCase, e: GrblExport, fullRapids?: ReadonlySet<string>) {
+async function replay(c: SetupCase, e: ProgramExport, fullRapids?: ReadonlySet<string>) {
   return replayRapids(e, MACHINE, {
     tools: toolNumbers(c),
     stock: c.settings.stock,
@@ -90,8 +90,8 @@ export interface Checked {
   readonly links: SetupLinks
   readonly min: Replay
   readonly full: Replay
-  readonly eMin: GrblExport
-  readonly eFull: GrblExport
+  readonly eMin: ProgramExport
+  readonly eFull: ProgramExport
 }
 
 /** Exports `c` with `full` and `minimum`, replays both and checks properties 1–6. */

@@ -24,7 +24,7 @@ Generated in core (`src/core/run/calibration.ts`) from the existing generators, 
 
 - **Dimension test** (left to right, `CALIBRATION_WALL` = 4 mm between features): a square **pocket** N × N (helix entry, corner radius = the tool radius, finishing allowance 0.2 mm, so the walls get a light finishing pass); a square **boss** N × N with sharp corners cut as an outside profile (finishing allowance 0.2 mm) in a groove `g` = max(D + 4, 1.5 D) wide (room for the caliper jaws, no tabs, ramp entry); a **slot** of the tool's width along Y, N long (zigzag ramp). Footprint: (N + 4 + N + 2g + 4 + D) × (N + 2g).
 - **Feed ladder:** `steps` parallel slots along X, 20 mm long, D + 4 mm apart, each a zigzag ramp (≤ 3° per level, at the lower of the step's feed and the preset) then a flat full-depth pass at the step's feed. Factors evenly spaced over ±spread (5 steps at 30 %: 0.7, 0.85, 1, 1.15, 1.3). Feed varies: the step's feed is factor × the resolved feed, capped by the machine's max feed. Stepdown varies: each slot one pass at min(factor × base, D, flute length), base = min(stepdown, D/2, depth).
-- The post is the plan's (`exportGrbl`); the setup line reads "Calibration: dimension test" or "Calibration: feed ladder". Goldens: `src/core/run/__golden__/calibration-*.nc`.
+- The post is the plan's (`exportProgram`); the setup line reads "Calibration: dimension test" or "Calibration: feed ladder". Goldens: `src/core/run/__golden__/calibration-*.nc`.
 
 ## Where it may cut
 

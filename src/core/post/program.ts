@@ -7,6 +7,7 @@
  */
 import {
   MOVE_ROLES,
+  type DrillMove,
   type FeedRole,
   type MoveRole,
   type RapidRole,
@@ -14,6 +15,7 @@ import {
   type Vec3,
 } from '../toolpath/model'
 import type { Overreach } from '../toolpath/overreach'
+import { expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
 
 /** The tool snapshot as the header, tool-change marker and pause message show it. */
 export interface ProgramTool {
@@ -80,6 +82,11 @@ export interface ProgramZRef {
  * belongs to; the other blocks carry `op` when they belong to one (the export sets it on all of
  * its blocks; absent = no operation, e.g. a hand-built program). The gCode does not depend on
  * either: they reach Run through the post's line map (`PostedProgram`).
+ *
+ * `drill` (DF225 P1, docs/architecture/grbl.md#post-processor-seam-hardening-df225-p1): a whole
+ * drill cycle, semantic (the toolpath's `DrillMove`, role `drill`). A post without canned cycles
+ * expands it with `drillBlocks`; stats, checks and the surface map read it through the same
+ * function.
  */
 export type Block =
   | {
@@ -109,10 +116,40 @@ export type Block =
       readonly role: FeedRole
       readonly op: number
     }
+  | DrillBlock
   | { readonly kind: 'comment'; readonly text: string; readonly op?: number }
 
+/** A drill cycle in the program (DF225 P1): the toolpath's `DrillMove` and its operation. */
+export type DrillBlock = DrillMove & { readonly op: number }
+
+/** A block that moves the tool along one line or arc. */
+export type MotionBlock = Extract<Block, { kind: 'rapid' | 'feed' | 'arc' }>
+
+const MM_PER_INCH = 25.4
+
+/** How far above the last peck depth a peck cycle rapids back (mm): 0.02″ in inch programs. */
+export function peckClearance(units: 'mm' | 'in'): number {
+  return units === 'in' ? 0.02 * MM_PER_INCH : PECK_CLEARANCE
+}
+
 /**
- * A line's role in a line map (`PostedProgram.role`, `GrblExport.lineRoles`): `NO_ROLE` for a line
+ * A `drill` block as the rapid and feed blocks it runs (`expandDrill`, role `drill`, the block's
+ * `op`): the one expansion the GRBL post writes and the stats, checks and surface map read
+ * (docs/architecture/grbl.md#input-boundary, drill expansion).
+ */
+export function drillBlocks(
+  b: DrillBlock,
+  units: 'mm' | 'in',
+): Extract<Block, { kind: 'rapid' | 'feed' }>[] {
+  return expandDrill(b, peckClearance(units)).map((m) =>
+    m.kind === 'rapid'
+      ? { kind: 'rapid', to: m.to, role: m.role, op: b.op }
+      : { kind: 'feed', to: m.to, feed: m.feed, role: m.role, op: b.op },
+  )
+}
+
+/**
+ * A line's role in a line map (`PostedProgram.role`, `ProgramExport.lineRoles`): `NO_ROLE` for a line
  * that does not move, else 1 + the role's index in `MOVE_ROLES`.
  */
 export const NO_ROLE = 0

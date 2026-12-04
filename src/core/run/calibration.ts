@@ -26,7 +26,7 @@ import { generatePocket } from '../toolpath/pocket'
 import { generateProfile } from '../toolpath/profile'
 import { toolpathStats } from '../toolpath/stats'
 import type { Machine } from '../library/machine'
-import { exportGrbl, type GrblExport } from '../post/export'
+import { exportProgram, type ProgramExport } from '../post/export'
 import type { ProgramTool } from '../post/program'
 
 export const CALIBRATION_TESTS = ['dimension', 'feedLadder'] as const
@@ -377,8 +377,8 @@ export function calibrationExport(
     readonly workZero?: Vec3
     readonly generator: string
   },
-): AppResult<GrblExport> {
-  return exportGrbl(
+): AppResult<ProgramExport> {
+  return exportProgram(
     {
       name: opts.planName,
       setup: {

@@ -7,7 +7,7 @@ import { machineSettings } from '../../core/run/grbl/emulator/settings'
 import type { MachineHostFactory, MachineHostHandle } from '../../core/run/host/client'
 import { MachineClient } from '../../core/run/host/client'
 import type { RunSummary } from '../../core/run/grbl/sender'
-import { exportGrbl } from '../../core/post/export'
+import { exportProgram } from '../../core/post/export'
 import { OPTS, testMachine, testPartExport } from '../../core/post/post.fixture'
 import type { Vec3 } from '../../core/toolpath/model'
 import { workerHostFactory } from './spawn'
@@ -44,7 +44,7 @@ const settings = () =>
 describe('machine host in worker_threads', { timeout: 60_000 }, () => {
   it('runs the test part at max speed end to end, continuing each tool change', async () => {
     const { c, logs } = client()
-    const e = expectOk(exportGrbl({ ...testPartExport(), workZero: WORK_ZERO }, OPTS))
+    const e = expectOk(exportProgram({ ...testPartExport(), workZero: WORK_ZERO }, OPTS))
     const info = expectOk(
       await c.connect({
         kind: 'virtual',

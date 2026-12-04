@@ -1,10 +1,11 @@
 /**
- * Export of one setup's toolpaths: toolpaths → MachiningProgram → GRBL text, with the machine
+ * Export of one setup's toolpaths: toolpaths → MachiningProgram → gCode text (the GRBL post, the
+ * only one: docs/architecture/grbl.md#post-processor-seam-hardening-df225-p1), with the machine
  * checks and program stats. Doc: docs/architecture/grbl.md#input-boundary and #export-checks;
  * boundary: docs/modes/plan-v0.1.md#export-boundary-tasks-110-and-211
  *
  * Pure and synchronous. `exportPlan` (plan-export.ts, behind `plan.export`) maps a plan's toolpaths
- * and copies to `ExportInput` and calls `exportGrbl`.
+ * and copies to `ExportInput` and calls `exportProgram`.
  */
 import type { Machine } from '../library/machine'
 import type { PlanWarning } from '../plan/checks'
@@ -12,13 +13,21 @@ import type { PlacementDTO } from '../plan/plan.dto'
 import { toolpathReachFindings } from '../plan/placement'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from '../plan/z-headroom'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
-import { arcSweep, expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
+import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
 import { markerText } from './grbl/format'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
-import type { Block, MachiningProgram, ProgramTool, ProgramZRef, SetupHeader } from './program'
+import {
+  drillBlocks,
+  type Block,
+  type MachiningProgram,
+  type MotionBlock,
+  type ProgramTool,
+  type ProgramZRef,
+  type SetupHeader,
+} from './program'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 
 /** One plan operation's toolpath with its tool copy, in machining order. */
@@ -108,7 +117,7 @@ export interface ProgramStats {
   readonly toolChanges: number
 }
 
-export interface GrblExport {
+export interface ProgramExport {
   readonly program: MachiningProgram
   /** gCode lines without line ends (what a sender streams). */
   readonly lines: readonly string[]
@@ -137,7 +146,7 @@ export interface GrblExport {
   readonly lineOps: Int32Array
 }
 
-/** One axis of `GrblExport.travelFit`. */
+/** One axis of `ProgramExport.travelFit`. */
 export interface TravelFit {
   readonly axis: 'x' | 'y' | 'z'
   /** The program's extent along the axis (work coordinates, mm). */
@@ -149,16 +158,15 @@ export interface TravelFit {
   readonly to: number
 }
 
-const MM_PER_INCH = 25.4
 const EPS = 1e-9
 
 /**
- * The GRBL program of one setup. Fails with `post.noMachine` without a machine copy and with
- * `model.invariant` for an empty export or values the post cannot write.
+ * The program of one setup, written by the GRBL post. Fails with `post.noMachine` without a
+ * machine copy and with `model.invariant` for an empty export or values the post cannot write.
  */
-export function exportGrbl(input: ExportInput, opts: PostOptions): AppResult<GrblExport> {
+export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<ProgramExport> {
   if (input.machine.isNone())
-    return fail('post.noMachine', 'gCode export needs a machine', { where: 'exportGrbl' })
+    return fail('post.noMachine', 'gCode export needs a machine', { where: 'exportProgram' })
   const machine = input.machine.unwrap()
   const built = toMachiningProgram(input, machine)
   if (built.isErr()) return built
@@ -188,8 +196,9 @@ export function exportGrbl(input: ExportInput, opts: PostOptions): AppResult<Grb
 
 /**
  * Toolpaths → blocks: a tool change whenever the tool copy changes (tools numbered by first use),
- * a spindle block when the speed changes, the label comment, then the moves with drill cycles
- * expanded and arc centers as I/J offsets; a position comment before each clone position.
+ * a spindle block when the speed changes, the label comment, then the moves with arc centers as
+ * I/J offsets and drill cycles as `drill` blocks (DF225 P1: the post expands them); a position
+ * comment before each clone position.
  */
 export function toMachiningProgram(
   input: ExportInput,
@@ -220,7 +229,6 @@ export function toMachiningProgram(
       ],
     })
   const units = machine.programUnits
-  const peckClearance = units === 'in' ? 0.02 * MM_PER_INCH : PECK_CLEARANCE
   const blocks: Block[] = []
   const numbers = new Map<string, number>()
   let tool: string | undefined
@@ -228,7 +236,12 @@ export function toMachiningProgram(
   let pos: Vec3 | undefined
   // DF225 R2: every block carries the index of its operation, motion blocks the move's role
   let op = 0
-  const push = (m: Exclude<Move, { kind: 'drill' }>) => {
+  const push = (m: Move) => {
+    if (m.kind === 'drill') {
+      blocks.push({ ...m, op })
+      pos = [m.at[0], m.at[1], m.retract]
+      return
+    }
     if (m.kind === 'rapid') blocks.push({ kind: 'rapid', to: m.to, role: m.role, op })
     else if (m.kind === 'line')
       blocks.push({ kind: 'feed', to: m.to, feed: m.feed, role: m.role, op })
@@ -297,16 +310,20 @@ export function toMachiningProgram(
         pass.operationId === undefined ? undefined : operation.positions?.[pass.operationId]
       if (text !== undefined && text !== position) blocks.push({ kind: 'comment', text, op })
       position = text
-      for (const m of pass.moves)
-        if (m.kind === 'drill') expandDrill(m, peckClearance).forEach(push)
-        else push(m)
+      for (const m of pass.moves) push(m)
     }
     // re-entry: to the operation's first point at the clearance height, then its own moves
     const first = blocks.slice(opStart).find((b) => b.kind !== 'comment')
-    if (resume && first !== undefined && 'to' in first)
+    const xy =
+      first?.kind === 'drill'
+        ? first.at
+        : first !== undefined && 'to' in first
+          ? first.to
+          : undefined
+    if (resume && xy !== undefined)
       blocks.splice(opStart, 0, {
         kind: 'rapid',
-        to: [first.to[0], first.to[1], clearanceZ],
+        to: [xy[0], xy[1], clearanceZ],
         role: 'traverse',
         op,
       })
@@ -341,7 +358,7 @@ export interface ProgramToolChange {
  * (docs/architecture/grbl.md#line-map-hardening-df225-r2).
  */
 export function programToolChanges(
-  e: Pick<GrblExport, 'program' | 'lines' | 'lineBlocks'>,
+  e: Pick<ProgramExport, 'program' | 'lines' | 'lineBlocks'>,
 ): ProgramToolChange[] {
   const out: ProgramToolChange[] = []
   e.lineBlocks.forEach((k, i) => {
@@ -377,7 +394,7 @@ export function toolChangePauses(
   return !first || !firstToolLoaded || (b.zRef !== undefined && !b.zRef.top)
 }
 
-type Motion = Extract<Block, { kind: 'rapid' | 'feed' | 'arc' }>
+type Motion = MotionBlock
 /** What an arc's length and bounds depend on. */
 type ArcGeometry = Pick<Extract<Block, { kind: 'arc' }>, 'to' | 'i' | 'j' | 'cw'>
 
@@ -386,7 +403,8 @@ type Pos = [number | undefined, number | undefined, number | undefined]
 
 /**
  * Calls `visit` for every motion block with the position before it, as the post writes the
- * program: Z at clearance after the header and after a tool-change pause, X and Y unknown.
+ * program: Z at clearance after the header and after a tool-change pause, X and Y unknown; a
+ * `drill` block as the blocks of its expansion (`drillBlocks`, DF225 P1).
  */
 function walk(
   p: MachiningProgram,
@@ -408,6 +426,7 @@ function walk(
   for (const b of p.blocks) {
     onBlock?.(b)
     if (b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc') go(b)
+    else if (b.kind === 'drill') drillBlocks(b, p.units).forEach(go)
     else if (b.kind === 'toolChange') {
       const first = !loaded
       loaded = true
@@ -636,7 +655,7 @@ export function machineChecks(
   // of a placed stock, without a connection
   const placed = input.setup.placement
   if (placed !== undefined) {
-    const spots = touchOffSpots(input, firstToolLoaded)
+    const spots = touchOffSpots(p, input.resumeFrom ?? 0, firstToolLoaded)
     out.push(
       ...toolpathReachFindings(
         machine,
@@ -679,33 +698,21 @@ export function machineChecks(
 
 /**
  * DF198 SP3 follow-up: the touch-off spot (`zRef.at`, WCS) the program rapids to before an
- * operation, by its index among the operations run (after `resumeFrom`): at each tool change
- * `toMachiningProgram` writes that pauses (`toolChangePauses`) and has a Z reference.
+ * operation, by its index among the operations run (after `resumeFrom`): read from the program's
+ * tool changes that pause (`toolChangePauses`) and have a Z reference, by their `op` (DF225 P1;
+ * a block without `op` names none).
  */
 function touchOffSpots(
-  input: ExportInput,
+  p: MachiningProgram,
+  resumeFrom: number,
   firstToolLoaded: boolean,
 ): Map<number, readonly [number, number]> {
   const out = new Map<number, readonly [number, number]>()
-  const resumeFrom = input.resumeFrom ?? 0
-  let runTool: string | undefined
-  let runZRef: ProgramZRef | undefined
-  let tool: string | undefined
   let first = true
-  for (const [k, op] of input.operations.entries()) {
-    const t = op.toolpath.tool
-    if (t !== runTool) {
-      runTool = t
-      runZRef = op.zRef
-    }
-    if (k < resumeFrom) continue
-    if (t === tool && !(k === resumeFrom && resumeFrom > 0)) continue
-    tool = t
-    const zRef = runZRef
-    if (zRef !== undefined) {
-      const change = { kind: 'toolChange', number: 0, tool: op.tool, zRef } as const
-      if (toolChangePauses(change, first, firstToolLoaded)) out.set(k - resumeFrom, zRef.at)
-    }
+  for (const b of p.blocks) {
+    if (b.kind !== 'toolChange') continue
+    if (b.zRef !== undefined && b.op !== undefined && toolChangePauses(b, first, firstToolLoaded))
+      out.set(b.op - resumeFrom, b.zRef.at)
     first = false
   }
   return out
