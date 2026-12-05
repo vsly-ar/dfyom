@@ -36,6 +36,8 @@ export const shellMessages = {
     /** RL6: a tab's context menu (the keyboard path of a drag). */
     tabMenu: (tab: string) => `${tab} tab`,
     moveNew: 'Move to new pane on the right',
+    /** RL7: the keyboard path of a drag to a pane's left edge. */
+    moveNewLeft: 'Move to new pane on the left',
     moveLeft: 'Move to the pane on the left',
     moveRight: 'Move to the pane on the right',
     mergeLeft: 'Merge pane into the left one',
@@ -47,6 +49,10 @@ export const shellMessages = {
     beside: (tab: string, other: string) => `${tab} beside ${other}`,
     joined: (tab: string, other: string) => `${tab} with ${other}`,
     panes: (n: number) => (n === 1 ? '1 pane' : `${n} panes`),
+    /** RL7: a refused drop zone's label while a tab is dragged over it (a label, not a sentence). */
+    noRoomShort: 'No room',
+    /** RL7: a refused drop, announced politely with its full reason. */
+    announceNotMoved: (reason: string) => `Not moved: ${reason}`,
   },
   resize: {
     navigator: 'Resize navigator',

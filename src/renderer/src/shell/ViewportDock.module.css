@@ -157,3 +157,152 @@
 .host {
   display: contents;
 }
+
+/* RL7: a tab dragged between panes (docs/modes/run-layout.md#310-motion). The source tab fades
+   while its ghost (lifted, --shadow-2) follows the pointer; the zone under it fades in with a
+   translucent accent fill and a 2 px accent edge, hatched in the danger colour with a short label
+   when the drop is refused. The zone glides between targets; reduced motion zeroes every duration. */
+.dock[data-tab-dragging],
+.dock[data-tab-dragging] * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.dock[data-tab-dragging][data-drop-refused],
+.dock[data-tab-dragging][data-drop-refused] * {
+  cursor: not-allowed;
+}
+
+.dock [role='tab'][data-drag-source] {
+  opacity: 0.35;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: lift var(--motion-fast) var(--ease-emphasized);
+}
+
+.ghost[data-refused] {
+  border-color: var(--danger);
+}
+
+.ghost[data-back] {
+  box-shadow: none;
+  transition: box-shadow var(--motion-base) var(--ease-standard);
+}
+
+@keyframes lift {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    box-shadow: none;
+  }
+}
+
+.dropZone {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent-subtle) 55%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  pointer-events: none;
+  transition:
+    left var(--motion-fast) var(--ease-standard),
+    top var(--motion-fast) var(--ease-standard),
+    width var(--motion-fast) var(--ease-standard),
+    height var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+  animation: zone-in var(--motion-fast) var(--ease-emphasized);
+}
+
+/* an edge zone: the half a new pane takes, its accent edge where the new splitter will be */
+.dropZone[data-drop-kind='edge'] {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.dropZone[data-drop-kind='edge'][data-side='left'] {
+  border-right: 2px solid var(--accent);
+}
+
+.dropZone[data-drop-kind='edge'][data-side='right'] {
+  border-left: 2px solid var(--accent);
+}
+
+/* a strip: the insertion line between two tabs, above the ghost (which follows the pointer onto
+   it) and a little taller than the strip */
+.dropZone[data-drop-kind='strip'] {
+  z-index: 11;
+  margin-top: -3px;
+  padding-bottom: 6px;
+  box-sizing: content-box;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.dropZone[data-refused] {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--danger) 16%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.dropZone[data-refused][data-drop-kind='edge'] {
+  box-shadow: none;
+  border-color: var(--danger);
+}
+
+.dropZone[data-refused][data-drop-kind='strip'] {
+  background: var(--danger);
+}
+
+/* the label stands at the zone's top, clear of the ghost at the pointer */
+.dropLabel {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--danger);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* on an insertion line the label stands below it */
+.dropZone[data-drop-kind='strip'] .dropLabel {
+  top: calc(100% + 4px);
+  translate: -50% 0;
+}
+
+@keyframes zone-in {
+  from {
+    opacity: 0;
+  }
+}

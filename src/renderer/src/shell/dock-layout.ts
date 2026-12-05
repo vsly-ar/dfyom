@@ -589,3 +589,195 @@ export function evenPanes(
     ),
   }
 }
+
+// ── RL7: dragging a tab (docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side) ──
+
+/** A pane's edge zone: this share of its width on each side … */
+export const DOCK_EDGE_SHARE = 0.25
+/** … and at least this much (rem), never more than half the pane. */
+export const DOCK_EDGE_MIN_REM = 4
+
+/**
+ * Where a dragged tab lands: `strip` next to the tab `at` in its pane's strip (`after` it or
+ * before it); `pane` at the end of the pane holding `at` (the pane's body outside its edge
+ * zones); `edge` in a new pane on the `side` of the pane holding `at`. Named by tabs, as every
+ * operation, so a drop on a folded view maps onto the layout.
+ */
+export type DockDrop =
+  | { readonly kind: 'strip'; readonly at: string; readonly after: boolean }
+  | { readonly kind: 'pane'; readonly at: string }
+  | { readonly kind: 'edge'; readonly at: string; readonly side: 'left' | 'right' }
+
+/** Why a drop is refused: the panes would be too many, or too wide for the dock. */
+export type DockDropRefusal = 'maxPanes' | 'noRoom'
+
+/** Whether two layouts arrange the same tabs in the same panes with the same selections. */
+export function sameArrangement(
+  a: Pick<DockLayout, 'panes'>,
+  b: Pick<DockLayout, 'panes'>,
+): boolean {
+  return (
+    a.panes.length === b.panes.length &&
+    a.panes.every((p, i) => {
+      const q = b.panes[i]!
+      return p.selected === q.selected && p.tabs.join('|') === q.tabs.join('|')
+    })
+  )
+}
+
+/**
+ * `tab` in a new pane on the `side` of the pane holding `at`, selected there; the new pane takes
+ * half of that pane's width, then the widths fit the minimums. Unchanged (the same object) for an
+ * unknown tab, a tab alone in its pane put beside itself or where it already is, or more than
+ * `DOCK_MAX_PANES` panes after it (a lone tab leaving its pane keeps the count).
+ */
+export function splitPane(
+  layout: DockLayout,
+  tab: string,
+  at: string,
+  side: 'left' | 'right',
+  tabs: readonly DockTabSpec[],
+  widthRem = 0,
+): DockLayout {
+  const from = paneOf(layout, tab)
+  const to = paneOf(layout, at)
+  if (from < 0 || to < 0) return layout
+  if (from === to && layout.panes[from]!.tabs.length === 1) return layout
+  const half = layout.panes[to]!.fraction / 2
+  const fresh: DockPane = { tabs: [tab], selected: tab, fraction: half }
+  const panes: DockPane[] = []
+  layout.panes.forEach((p, i) => {
+    const q = i === from ? without(p, tab, tabs) : p
+    if (i === to && side === 'left') panes.push(fresh)
+    panes.push(i === to ? { ...q, fraction: half } : q)
+    if (i === to && side === 'right') panes.push(fresh)
+  })
+  const kept = dropEmpty(panes)
+  if (kept.length > DOCK_MAX_PANES) return layout
+  const next = { ...layout, panes: fitted(kept, tabs, widthRem) }
+  return sameArrangement(next, layout) ? layout : next
+}
+
+/**
+ * The layout after dropping `tab` at `drop` (the same object when nothing changes): into a strip
+ * next to a tab (a reorder within its own pane), at the end of a pane, or into a new pane at an
+ * edge. A pane the tab leaves empty goes, giving its width to its neighbour; the tab is selected
+ * where it lands.
+ */
+export function dropTab(
+  layout: DockLayout,
+  tab: string,
+  drop: DockDrop,
+  tabs: readonly DockTabSpec[],
+  widthRem = 0,
+): DockLayout {
+  if (drop.kind === 'edge') return splitPane(layout, tab, drop.at, drop.side, tabs, widthRem)
+  if (drop.kind === 'pane') return moveToPane(layout, tab, drop.at, tabs, widthRem)
+  const from = paneOf(layout, tab)
+  const to = paneOf(layout, drop.at)
+  if (from < 0 || to < 0 || drop.at === tab) return layout
+  const panes = layout.panes.map((p, i) => {
+    const q = i === from ? without(p, tab, tabs) : p
+    if (i !== to) return q
+    const ids = q.tabs.filter((id) => id !== tab)
+    const at = ids.indexOf(drop.at) + (drop.after ? 1 : 0)
+    return { ...q, tabs: [...ids.slice(0, at), tab, ...ids.slice(at)], selected: tab }
+  })
+  const next = { ...layout, panes: fitted(dropEmpty(panes), tabs, widthRem) }
+  return sameArrangement(next, layout) ? layout : next
+}
+
+/**
+ * Why dropping `tab` at `drop` is refused in a dock `widthRem` wide, if it is: a new pane beyond
+ * `DOCK_MAX_PANES`, or a layout that needs more width than the dock has and more than the panes
+ * need now (a drop never makes a pane fold; in a dock already too narrow, a drop that needs no
+ * more is allowed). An unmeasured dock (0) refuses only for the count. A drop that changes
+ * nothing is not refused (it is no target).
+ */
+export function dropRefusal(
+  layout: DockLayout,
+  tab: string,
+  drop: DockDrop,
+  tabs: readonly DockTabSpec[],
+  widthRem: number,
+): DockDropRefusal | undefined {
+  const next = dropTab(layout, tab, drop, tabs)
+  if (next === layout) {
+    if (drop.kind !== 'edge') return undefined
+    const from = paneOf(layout, tab)
+    const to = paneOf(layout, drop.at)
+    if (from < 0 || to < 0 || (from === to && layout.panes[from]!.tabs.length === 1))
+      return undefined
+    const lone = layout.panes[from]!.tabs.length === 1
+    return layout.panes.length + (lone ? 0 : 1) > DOCK_MAX_PANES ? 'maxPanes' : undefined
+  }
+  const need = layoutNeedRem(next.panes, tabs)
+  return widthRem > 0 && need > widthRem + 1e-6 && need > layoutNeedRem(layout.panes, tabs) + 1e-6
+    ? 'noRoom'
+    : undefined
+}
+
+/**
+ * Which edge zone of a pane `widthRem` wide the point `xRem` from its left edge is in: the outer
+ * `DOCK_EDGE_SHARE` of each side, at least `DOCK_EDGE_MIN_REM` and at most half the pane.
+ */
+export function edgeAt(xRem: number, widthRem: number): 'left' | 'right' | undefined {
+  if (!(widthRem > 0)) return undefined
+  const zone = Math.min(widthRem / 2, Math.max(DOCK_EDGE_MIN_REM, widthRem * DOCK_EDGE_SHARE))
+  return xRem < zone ? 'left' : xRem >= widthRem - zone ? 'right' : undefined
+}
+
+/** A shown pane's geometry (px, any one origin for all), for `dropAt`. */
+export interface DockPaneBox {
+  readonly left: number
+  readonly right: number
+  readonly top: number
+  /** Where its strip ends and its body starts. */
+  readonly stripBottom: number
+  readonly bottom: number
+  /** Its strip's visible tabs in order (the ones in the "More tabs" menu left out). */
+  readonly tabs: readonly { readonly id: string; readonly left: number; readonly right: number }[]
+}
+
+/** A drop's target in the view: the shown pane (index) and the drop. */
+export interface DockDropTarget {
+  readonly pane: number
+  readonly drop: DockDrop
+}
+
+/**
+ * The drop under the point (`x`, `y`, px) while a tab of shown pane `source` is dragged: over a
+ * strip, beside the tab whose middle is nearest (the insertion line); over a body, its edge zones
+ * (a new pane) or the rest (the pane's end). The source pane's own strip and body are no target
+ * (moving within a pane is not a drag: the context menu's moves are the keyboard path, and a
+ * reorder has none); its edges are. A collapsed dock (bodies of no height) has strips only.
+ */
+export function dropAt(
+  boxes: readonly DockPaneBox[],
+  source: number,
+  x: number,
+  y: number,
+  remPx: number,
+): DockDropTarget | undefined {
+  const pane = boxes.findIndex((b) => x >= b.left && x < b.right && y >= b.top && y < b.bottom)
+  if (pane < 0) return undefined
+  const b = boxes[pane]!
+  const first = b.tabs[0]
+  const last = b.tabs.at(-1)
+  if (first === undefined || last === undefined) return undefined
+  if (y < b.stripBottom) {
+    if (pane === source) return undefined
+    const before = b.tabs.find((t) => x < (t.left + t.right) / 2)
+    return {
+      pane,
+      drop:
+        before === undefined
+          ? { kind: 'strip', at: last.id, after: true }
+          : { kind: 'strip', at: before.id, after: false },
+    }
+  }
+  const side = edgeAt((x - b.left) / remPx, (b.right - b.left) / remPx)
+  if (side !== undefined)
+    return { pane, drop: { kind: 'edge', at: side === 'left' ? first.id : last.id, side } }
+  return pane === source ? undefined : { pane, drop: { kind: 'pane', at: first.id } }
+}

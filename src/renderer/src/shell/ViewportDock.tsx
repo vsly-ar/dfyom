@@ -26,6 +26,13 @@
 // width); when the dock is narrower than the panes' minimums the rightmost panes fold into their
 // left neighbour and unfold when the width returns by 2 rem (`foldCount`), a view of the layout
 // that never changes it. A pane made or closed by the user is announced politely.
+// RL7: a tab drags with the pointer (3 px lifts it into a ghost that follows the pointer) onto
+// another pane's strip (an insertion line), a pane's body (its end) or a pane's edge zone (a new
+// pane on that side); the zone under the pointer shows what the drop does, hatched with a short
+// label when it is refused (no room, at most 4 panes), and a refused or cancelled drop (Escape,
+// which still reaches feed hold) springs back. The tab's context menu is the keyboard path. Motion:
+// tab labels travel to their new places (FLIP: a drop, a menu move, a fold, an unfold), a new or
+// unfolding pane slides in from its side; reduced motion makes every change instant.
 // Doc: docs/modes/run-layout.md#3-the-dock-under-the-3d-view, docs/conventions/ui.md#app-shell
 import {
   Fragment,
@@ -44,6 +51,10 @@ import { Icon, IconButton, Menu, motionMs, Tabs, type MenuEntry } from '../ui'
 import {
   canShowBeside,
   clampHeight,
+  dropAt,
+  dropRefusal,
+  dropTab,
+  splitPane,
   DOCK_MAX_PANES,
   DOCK_PANE_GAP_REM,
   evenPanes,
@@ -75,7 +86,12 @@ import {
   toggleMaximised,
   DOCK_WIDE_PX,
   DOCK_XWIDE_PX,
+  type DockDrop,
+  type DockDropRefusal,
+  type DockDropTarget,
   type DockLayout,
+  type DockPane,
+  type DockPaneBox,
   type DockSizeClass,
   type DockState,
   type DockTabSpec,
@@ -165,6 +181,90 @@ interface Motion {
   readonly ms: number
   readonly seq: number
 }
+
+/** RL7: pointer travel (px) before a press on a tab becomes a drag (as the reorder lists, D45). */
+export const TAB_DRAG_PX = 3
+
+/** RL7: where a drop zone shows (px, the dock's own coordinates). */
+interface DropZone {
+  readonly kind: DockDrop['kind']
+  readonly side?: 'left' | 'right' | undefined
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+/** RL7: a tab being dragged: its ghost's origin (the tab's box) and what is under the pointer. */
+interface TabDrag {
+  readonly tab: string
+  readonly label: string
+  /** The shown pane it comes from. */
+  readonly source: number
+  /** The tab its pane showed before the press selected the dragged one (shown again after). */
+  readonly showing?: string | undefined
+  readonly origin: {
+    readonly x: number
+    readonly y: number
+    readonly w: number
+    readonly h: number
+  }
+  readonly target?: DockDropTarget | undefined
+  readonly refusal?: DockDropRefusal | undefined
+  readonly zone?: DropZone | undefined
+  /** Released without a drop: the ghost springs back to the tab. */
+  readonly back?: boolean | undefined
+}
+
+/** RL7: the shown panes' geometry (px, the viewport's coordinates) for `dropAt`. */
+function paneBoxes(root: HTMLElement): DockPaneBox[] {
+  return [...root.querySelectorAll<HTMLElement>('[data-dock-pane]')].map((p) => {
+    const r = p.getBoundingClientRect()
+    const strip = p.querySelector<HTMLElement>('[data-tab-strip]')
+    const tabs =
+      strip === null
+        ? []
+        : [...strip.querySelectorAll<HTMLElement>('[role="tab"][data-value]')]
+            .filter((t) => !t.hasAttribute('data-overflow'))
+            .map((t) => {
+              const b = t.getBoundingClientRect()
+              return { id: t.dataset['value']!, left: b.left, right: b.right }
+            })
+    const stripBottom =
+      strip === null ? r.top : Math.min(r.bottom, strip.getBoundingClientRect().bottom)
+    return { left: r.left, right: r.right, top: r.top, stripBottom, bottom: r.bottom, tabs }
+  })
+}
+
+/**
+ * RL7: the zone a drop shows in the dock whose box is `o`: an insertion line in a strip, the body
+ * of a pane, or the half of a body a new pane takes (`showBeside`'s half).
+ */
+function zoneOf(b: DockPaneBox, d: DockDrop, o: DOMRect): DropZone {
+  if (d.kind === 'strip') {
+    const t = b.tabs.find((x) => x.id === d.at)
+    const x = t === undefined ? b.left : d.after ? t.right : t.left
+    return {
+      kind: 'strip',
+      left: x - o.left - 1,
+      top: b.top - o.top,
+      width: 2,
+      height: b.stripBottom - b.top,
+    }
+  }
+  const top = b.stripBottom - o.top
+  const height = b.bottom - b.stripBottom
+  if (d.kind === 'pane')
+    return { kind: 'pane', left: b.left - o.left, top, width: b.right - b.left, height }
+  const w = (b.right - b.left) / 2
+  const left = (d.side === 'left' ? b.left : b.left + w) - o.left
+  return { kind: 'edge', side: d.side, left, top, width: w, height }
+}
+
+const sameZone = (a: TabDrag | undefined, b: TabDrag): boolean =>
+  a !== undefined &&
+  a.refusal === b.refusal &&
+  JSON.stringify([a.target, a.zone]) === JSON.stringify([b.target, b.zone])
 
 export function ViewportDock({
   mode,
@@ -270,6 +370,97 @@ export function ViewportDock({
   const panes = shownView.layout.panes
   // a pane made or closed by the user, announced politely
   const [said, setSaid] = useState('')
+
+  // RL7 motion (docs/modes/run-layout.md#310-motion): when the panes' tabs change (a drop, a menu
+  // move, a split, a fold, an unfold), each tab's label travels from where it was (FLIP) and a new
+  // pane slides in from its side (its width grows from nothing). The tabs' boxes of the last
+  // render are kept for it; `flipFrom` overrides some (a dropped tab starts where it was let go),
+  // `enterTab` names the tab of a pane the user made (else the panes past the old count enter: an
+  // unfold). Reduced motion or no Web Animations (jsdom): nothing animates.
+  const tabRects = useRef(new Map<string, DOMRect>())
+  const flipFrom = useRef<ReadonlyMap<string, DOMRect> | undefined>(undefined)
+  const enterTab = useRef<string | undefined>(undefined)
+  const flips = useRef<Animation[]>([])
+  const paneSig = panes.map((p) => p.tabs.join(',')).join('|')
+  const lastSig = useRef({ sig: paneSig, count: panes.length })
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (root === null) return
+    // the panes' own tabs (not a tab list inside a tab's content)
+    const tabEls = (): HTMLElement[] =>
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          '[data-dock-pane] [data-tab-strip] [role="tab"][data-value]',
+        ),
+      ].filter((el) => el.closest('[role="tabpanel"]') === null)
+    const measure = (): Map<string, DOMRect> =>
+      new Map(tabEls().map((el) => [el.dataset['value']!, el.getBoundingClientRect()]))
+    const last = lastSig.current
+    if (last.sig === paneSig) {
+      // boxes kept only at rest (a running FLIP moves them)
+      if (flips.current.length === 0) tabRects.current = measure()
+      return
+    }
+    lastSig.current = { sig: paneSig, count: panes.length }
+    const before = new Map([...tabRects.current, ...(flipFrom.current ?? [])])
+    flipFrom.current = undefined
+    const hint = enterTab.current
+    enterTab.current = undefined
+    for (const a of flips.current) a.cancel()
+    flips.current = []
+    const after = measure()
+    tabRects.current = after
+    const ms = duration(root, '--motion-base')
+    if (ms === 0) return
+    const entering = new Set<number>()
+    if (panes.length > last.count) {
+      const at = hint === undefined ? -1 : panes.findIndex((p) => p.tabs.includes(hint))
+      if (at >= 0) entering.add(at)
+      else for (let v = last.count; v < panes.length; v++) entering.add(v)
+    }
+    const track = (a: Animation): void => {
+      flips.current.push(a)
+      const done = (): void => {
+        flips.current = flips.current.filter((x) => x !== a)
+      }
+      a.onfinish = done
+      a.oncancel = done
+    }
+    const ease = easing('--ease-standard')
+    for (const el of tabEls()) {
+      const v = Number(el.closest<HTMLElement>('[data-dock-pane]')?.dataset['dockPane'])
+      if (entering.has(v)) continue
+      const id = el.dataset['value']!
+      const a = before.get(id)
+      const b = after.get(id)
+      if (a === undefined || b === undefined) continue
+      const dx = a.left - b.left
+      const dy = a.top - b.top
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
+      track(
+        el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], {
+          duration: ms,
+          easing: ease,
+        }),
+      )
+    }
+    const paneEls = [...root.querySelectorAll<HTMLElement>('[data-dock-pane]')]
+    for (const v of entering) {
+      const el = paneEls[v]
+      const p = panes[v]
+      if (el === undefined || p === undefined) continue
+      track(
+        el.animate(
+          [
+            { flexGrow: 0, minWidth: '0px', opacity: 0 },
+            { flexGrow: p.fraction, minWidth: `${paneMinRem(p, specs)}rem`, opacity: 1 },
+          ],
+          { duration: ms, easing: easing('--ease-emphasized') },
+        ),
+      )
+    }
+  })
+  useEffect(() => () => flips.current.forEach((a) => a.cancel()), [])
 
   // the viewport region's height (below the banner) bounds the expanded dock
   const [regionRem, setRegionRem] = useState(0)
@@ -472,8 +663,17 @@ export function ViewportDock({
   const minOf = (v: number): number => paneMinRem(panes[v]!, specs)
   const split = (tab: string, beside: string): void => {
     setFront(undefined)
+    enterTab.current = tab
     change((l) => showBeside(l, tab, beside, specs, widthRem))
     setSaid(m.beside(labelOf(tab), labelOf(beside)))
+  }
+  /** RL7: "Move to new pane on the left" (the keyboard path of a drag to the left edge). */
+  const splitLeft = (tab: string): void => {
+    setFront(undefined)
+    enterTab.current = tab
+    const next = change((l) => splitPane(l, tab, tab, 'left', specs, widthRem))
+    const right = next.panes[paneOf(next, tab) + 1]
+    setSaid(m.beside(labelOf(tab), labelOf(right?.selected ?? tab)))
   }
   const move = (tab: string, to: string): void => {
     setFront(tab)
@@ -486,6 +686,7 @@ export function ViewportDock({
   }
   const visible = new Set(panes.map((p) => p.selected))
   const offstage = tabs.filter((t) => t.hidden !== true && !visible.has(t.id))
+  const refusalText = (r: DockDropRefusal): string => (r === 'maxPanes' ? m.maxPanes : m.noRoom)
   const full = layout.panes.length >= DOCK_MAX_PANES
   const refusal = (ok: boolean): string | undefined =>
     ok ? undefined : full ? m.maxPanes : m.noRoom
@@ -536,25 +737,29 @@ export function ViewportDock({
       const right = panes[v + 1]
       const alone = paneOf(layout, tab) >= 0 && layout.panes[paneOf(layout, tab)]!.tabs.length === 1
       const why = alone ? undefined : refusal(canShowBeside(layout, tab, tab, specs, widthRem))
+      const newPane = alone
+        ? { disabled: true }
+        : why === undefined
+          ? {}
+          : { disabled: true, disabledReason: why }
+      /** RL7: a move refused as its drop would be (the pane's minimum beyond the dock's width). */
+      const moveTo = (to: DockPane | undefined) => {
+        if (to === undefined) return { disabled: true }
+        const no = dropRefusal(layout, tab, { kind: 'pane', at: to.selected }, specs, widthRem)
+        return no === undefined ? {} : { disabled: true, disabledReason: refusalText(no) }
+      }
       return [
-        {
-          label: m.moveNew,
-          onSelect: () => split(tab, tab),
-          ...(alone
-            ? { disabled: true }
-            : why === undefined
-              ? {}
-              : { disabled: true, disabledReason: why }),
-        },
+        { label: m.moveNew, onSelect: () => split(tab, tab), ...newPane },
+        { label: m.moveNewLeft, onSelect: () => splitLeft(tab), ...newPane },
         {
           label: m.moveLeft,
           onSelect: () => left !== undefined && move(tab, left.selected),
-          disabled: left === undefined,
+          ...moveTo(left),
         },
         {
           label: m.moveRight,
           onSelect: () => right !== undefined && move(tab, right.selected),
-          disabled: right === undefined,
+          ...moveTo(right),
         },
         'separator',
         { label: m.mergeLeft, onSelect: () => merge(v), disabled: v === 0 },
@@ -572,6 +777,159 @@ export function ViewportDock({
     setPaneDrag(undefined)
     if (to !== undefined) change(() => to)
   }
+  // RL7: a tab dragged with the pointer (docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side)
+  const latest = useRef({ layout, widthRem, specs })
+  useLayoutEffect(() => {
+    latest.current = { layout, widthRem, specs }
+  })
+  const [tabDrag, setTabDrag] = useState<TabDrag | undefined>(undefined)
+  const ghostRef = useRef<HTMLDivElement>(null)
+  const ghostAt = useRef({ x: 0, y: 0 })
+  const placeGhost = (x: number, y: number): void => {
+    ghostAt.current = { x, y }
+    const g = ghostRef.current
+    if (g !== null) g.style.transform = `translate(${x}px, ${y}px)`
+  }
+  // the ghost is placed by the pointer, not by React (a re-render keeps where it is)
+  const dragging = tabDrag !== undefined
+  useLayoutEffect(() => {
+    if (dragging) placeGhost(ghostAt.current.x, ghostAt.current.y)
+  }, [dragging])
+  /** What a drag `d` would do with the pointer at (`x`, `y`): its target, refusal and zone. */
+  const aim = (d: TabDrag, x: number, y: number): TabDrag => {
+    const root = rootRef.current
+    const none = { ...d, target: undefined, refusal: undefined, zone: undefined }
+    if (root === null) return none
+    const { layout: l, widthRem: w, specs: s } = latest.current
+    const boxes = paneBoxes(root)
+    const t = dropAt(boxes, d.source, x, y, remPx())
+    if (t === undefined) return none
+    const refused = dropRefusal(l, d.tab, t.drop, s, w)
+    // a drop that changes nothing is no target
+    if (refused === undefined && dropTab(l, d.tab, t.drop, s) === l) return none
+    const zone = zoneOf(boxes[t.pane]!, t.drop, root.getBoundingClientRect())
+    return { ...d, target: t, refusal: refused, zone }
+  }
+  /** A drop: the layout changed as the drag showed, the tab gliding from where it was let go. */
+  const dropDragged = (
+    tab: string,
+    drop: DockDrop,
+    from: DOMRect | undefined,
+    showing: string | undefined,
+  ): void => {
+    const { widthRem: w, specs: s } = latest.current
+    if (from !== undefined) flipFrom.current = new Map([[tab, from]])
+    if (drop.kind === 'edge') enterTab.current = tab
+    setFront(tab)
+    // the pane it left shows again what it showed before the press selected it
+    const next = changeRef.current((l) => {
+      const n = dropTab(l, tab, drop, s, w)
+      return showing === undefined || showing === tab || n === l ? n : selectTab(n, showing)
+    })
+    // a new pane is beside the pane it was dropped at (named by the tab showing there)
+    const at = paneOf(next, tab) + (drop.kind === 'edge' && drop.side === 'left' ? 1 : -1)
+    const beside = next.panes[at]?.selected ?? drop.at
+    setSaid(
+      drop.kind === 'edge'
+        ? m.beside(labelOf(tab), labelOf(beside))
+        : m.joined(labelOf(tab), labelOf(drop.at)),
+    )
+  }
+  /** A drag released without a drop: the ghost glides back to its tab, then goes. */
+  const springBack = (d: TabDrag, source: HTMLElement): void => {
+    const g = ghostRef.current
+    const ms = duration(g, '--motion-base')
+    const end = (): void => {
+      delete source.dataset['dragSource']
+      setTabDrag((now) => (now?.tab === d.tab && now.back === true ? undefined : now))
+    }
+    setTabDrag({ ...d, target: undefined, refusal: undefined, zone: undefined, back: true })
+    if (g === null || ms === 0) return end()
+    const a = g.animate(
+      [
+        { transform: g.style.transform },
+        { transform: `translate(${d.origin.x}px, ${d.origin.y}px)` },
+      ],
+      { duration: ms, easing: easing('--ease-emphasized'), fill: 'forwards' },
+    )
+    a.onfinish = end
+    a.oncancel = end
+  }
+  const onTabPointerDown = (e: React.PointerEvent<HTMLElement>): void => {
+    if (e.button !== 0 || tabDrag !== undefined) return
+    const root = rootRef.current
+    const tabEl = (e.target as Element).closest<HTMLElement>(
+      '[data-tab-strip] [role="tab"][data-value]',
+    )
+    const paneEl = tabEl?.closest<HTMLElement>('[data-dock-pane]')
+    if (root === null || tabEl == null || paneEl == null || !root.contains(paneEl)) return
+    // a tab list inside a tab's content is not the pane's strip
+    if (tabEl.closest('[role="tabpanel"]') !== null) return
+    const tab = tabEl.dataset['value']!
+    const source = Number(paneEl.dataset['dockPane'])
+    // the press selects the tab (Radix, on mouse down, after this): what its pane showed before
+    const showing = panes[source]?.selected
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let grab = { x: 0, y: 0 }
+    let now: TabDrag | undefined
+    const move = (ev: PointerEvent): void => {
+      if (now === undefined) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < TAB_DRAG_PX) return
+        const r = tabEl.getBoundingClientRect()
+        grab = { x: x0 - r.left, y: y0 - r.top }
+        now = {
+          tab,
+          label: labelOf(tab),
+          source,
+          showing,
+          origin: { x: r.left, y: r.top, w: r.width, h: r.height },
+        }
+        tabEl.dataset['dragSource'] = ''
+        placeGhost(ev.clientX - grab.x, ev.clientY - grab.y)
+        setTabDrag(now)
+      }
+      placeGhost(ev.clientX - grab.x, ev.clientY - grab.y)
+      const next = aim(now, ev.clientX, ev.clientY)
+      if (!sameZone(now, next)) setTabDrag(next)
+      now = next
+    }
+    const stop = (commit: boolean): void => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', key)
+      const d = now
+      if (d === undefined) return
+      // the click that ends a drag is not a tab's click (a collapsed dock would expand)
+      const swallow = (ev: MouseEvent): void => {
+        ev.stopPropagation()
+        ev.preventDefault()
+      }
+      window.addEventListener('click', swallow, { capture: true, once: true })
+      window.setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+      if (commit && d.target !== undefined && d.refusal === undefined) {
+        const from = ghostRef.current?.getBoundingClientRect()
+        delete tabEl.dataset['dragSource']
+        setTabDrag(undefined)
+        dropDragged(d.tab, d.target.drop, from, d.showing)
+        return
+      }
+      if (commit && d.refusal !== undefined) setSaid(m.announceNotMoved(refusalText(d.refusal)))
+      springBack(d, tabEl)
+    }
+    const up = (): void => stop(true)
+    const cancel = (): void => stop(false)
+    // Escape cancels the drag and still reaches the app (feed hold while a job streams)
+    const key = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape') stop(false)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', key)
+  }
+
   /** The splitter between panes `v` and `v + 1` (WAI-ARIA window splitter, vertical). */
   const paneSplitterAt = (v: number): React.JSX.Element => {
     const left = panes[v]!.tabs[0]!
@@ -677,8 +1035,11 @@ export function ViewportDock({
       aria-label={m.region}
       className={styles['dock']}
       data-state={visual}
+      data-tab-dragging={tabDrag !== undefined && tabDrag.back !== true ? '' : undefined}
+      data-drop-refused={tabDrag?.refusal !== undefined ? '' : undefined}
       {...{ [REGION_ATTR]: '' }}
       tabIndex={-1}
+      onPointerDown={onTabPointerDown}
       style={{
         right: insetRight,
         ...(visual === 'maximised'
@@ -793,6 +1154,39 @@ export function ViewportDock({
               </div>
             </Fragment>
           ))}
+        </div>
+      )}
+      {tabDrag?.zone === undefined ? null : (
+        <div
+          className={styles['dropZone']}
+          data-drop-kind={tabDrag.zone.kind}
+          data-side={tabDrag.zone.side}
+          data-refused={tabDrag.refusal !== undefined ? '' : undefined}
+          aria-hidden="true"
+          style={{
+            left: tabDrag.zone.left,
+            top: tabDrag.zone.top,
+            width: tabDrag.zone.width,
+            height: tabDrag.zone.height,
+          }}
+        >
+          {tabDrag.refusal === undefined ? null : (
+            <span className={styles['dropLabel']}>
+              {tabDrag.refusal === 'maxPanes' ? m.maxPanes : m.noRoomShort}
+            </span>
+          )}
+        </div>
+      )}
+      {tabDrag === undefined ? null : (
+        <div
+          ref={ghostRef}
+          className={styles['ghost']}
+          data-back={tabDrag.back === true ? '' : undefined}
+          data-refused={tabDrag.refusal !== undefined ? '' : undefined}
+          aria-hidden="true"
+          style={{ width: tabDrag.origin.w, height: tabDrag.origin.h }}
+        >
+          {tabDrag.label}
         </div>
       )}
       <span role="status" className={styles['srOnly']}>

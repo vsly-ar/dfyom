@@ -5,7 +5,11 @@
 // split refused without room, the reflow of a wide pane (Probing's groups side by side), the probe
 // cycle view fitting the dock, and the active (i) beside "Homed". Windows stay hidden (fixture).
 // With DFYOM_SHOTS=<dir> each state is captured in light and dark as <dir>/rl6-<state>-<theme>.png.
-// Doc: docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side, #implementation-rl6
+// RL7: tabs dragged with the mouse: into another pane's strip, to a pane's edge making a pane, and
+// a drop refused without room (the zone hatched with its label, the tab springing back), captured
+// mid-drag as <dir>/rl7-<state>-<theme>.png.
+// Doc: docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side, #implementation-rl6,
+// #implementation-rl7
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,8 +29,8 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-/** Captures the window, or the `clip` region alone. */
-async function capture(page: Page, state: string, clip?: Locator): Promise<void> {
+/** Captures the window, or the `clip` region alone (`<slice>-<state>-<theme>.png`). */
+async function capture(page: Page, state: string, clip?: Locator, slice = 'rl6'): Promise<void> {
   if (SHOTS === undefined) return
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => {
@@ -40,7 +44,7 @@ async function capture(page: Page, state: string, clip?: Locator): Promise<void>
     await page.waitForTimeout(600)
     const box = clip === undefined ? null : await clip.boundingBox()
     await page.screenshot({
-      path: `${SHOTS}/rl6-${state}-${theme}.png`,
+      path: `${SHOTS}/${slice}-${state}-${theme}.png`,
       ...(box === null ? {} : { clip: box }),
     })
   }
@@ -304,6 +308,180 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
     expect(view.y).toBeGreaterThanOrEqual(scroller.y - 1)
     expect(view.y + view.height).toBeLessThanOrEqual(scroller.y + scroller.height + 1)
     await capture(page, 'probe-cycle')
+
+    expect(rendererErrors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+/** The middle of `l`'s box. */
+async function middle(l: Locator): Promise<{ x: number; y: number }> {
+  const b = (await l.boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+}
+
+/** Waits for the dock's motion to end (tabs travelling, a pane sliding in): boxes are final. */
+async function settled(dock: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      dock.evaluate(
+        (el) =>
+          (el as unknown as { getAnimations(o: object): unknown[] }).getAnimations({
+            subtree: true,
+          }).length,
+      ),
+    )
+    .toBe(0)
+}
+
+/** Presses `tab` and moves the mouse to (`x`, `y`) in steps (the button stays down). */
+async function dragTo(page: Page, tab: Locator, x: number, y: number): Promise<void> {
+  const from = await middle(tab)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 8, from.y + 4, { steps: 2 })
+  await page.mouse.move(x, y, { steps: 12 })
+}
+
+/** Each pane's tabs (by name), left to right. */
+async function paneTabs(dock: Locator): Promise<string[][]> {
+  return dock
+    .locator('[data-dock-pane]')
+    .evaluateAll((panes) =>
+      panes.map((p) =>
+        [...p.querySelectorAll('[data-tab-strip] [role="tab"]')].map(
+          (t) => t.getAttribute('data-value') ?? '',
+        ),
+      ),
+    )
+}
+
+test('run: drag tabs between panes and to an edge; a refused drop springs back (DF228 RL7)', async () => {
+  test.setTimeout(240_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  const { app, rendererErrors } = await launchApp(dataDir)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.keyboard.press('ControlOrMeta+3')
+    await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+    const inspector = page.getByRole('complementary', { name: 'Inspector' })
+    if (!(await inspector.isVisible()))
+      await page.getByRole('button', { name: 'Inspector' }).click()
+    const dock = page.getByRole('region', { name: 'Dock' })
+    const zone = dock.locator('[data-drop-kind]')
+    const panes = dock.locator('[data-dock-pane]')
+    // 1920 (extra wide): [Probing, Calibration] · [Spindle] · [Quick cuts, gCode]
+    await expect(dock.getByRole('tablist')).toHaveCount(3)
+    expect(await paneTabs(dock)).toEqual([
+      ['probing', 'calibration'],
+      ['spindle'],
+      ['quickCuts', 'gcode'],
+    ])
+
+    // Spindle onto the first pane's strip, after Calibration: the insertion line, then two panes
+    const spindle = dock.getByRole('tab', { name: 'Spindle' })
+    await settled(dock)
+    const cal = (await dock.getByRole('tab', { name: 'Calibration' }).boundingBox())!
+    await dragTo(page, spindle, cal.x + cal.width - 4, cal.y + cal.height / 2)
+    await expect(zone).toHaveAttribute('data-drop-kind', 'strip')
+    await expect(zone).not.toHaveAttribute('data-refused')
+    await expect(dock).toHaveAttribute('data-tab-dragging')
+    await capture(page, 'strip-1920', undefined, 'rl7')
+    await page.mouse.up()
+    await expect(zone).toHaveCount(0)
+    await expect(dock.getByRole('tablist')).toHaveCount(2)
+    expect(await paneTabs(dock)).toEqual([
+      ['probing', 'calibration', 'spindle'],
+      ['quickCuts', 'gcode'],
+    ])
+    await expect(spindle).toHaveAttribute('aria-selected', 'true')
+    await expect(
+      dock.getByRole('status').filter({ hasText: 'Spindle with Calibration' }),
+    ).toHaveCount(1)
+
+    // Calibration to the first pane's right edge: a new pane between the two
+    await settled(dock)
+    const first = (await panes.first().boundingBox())!
+    const edge = { x: first.x + first.width - 12, y: first.y + first.height * 0.6 }
+    await dragTo(page, dock.getByRole('tab', { name: 'Calibration' }), edge.x, edge.y)
+    await expect(zone).toHaveAttribute('data-drop-kind', 'edge')
+    await expect(zone).toHaveAttribute('data-side', 'right')
+    await expect(zone).not.toHaveAttribute('data-refused')
+    await capture(page, 'edge-1920', undefined, 'rl7')
+    await page.mouse.up()
+    await expect(dock.getByRole('tablist')).toHaveCount(3)
+    expect(await paneTabs(dock)).toEqual([
+      ['probing', 'spindle'],
+      ['calibration'],
+      ['quickCuts', 'gcode'],
+    ])
+    await expect(
+      dock.getByRole('status').filter({ hasText: 'Calibration beside Spindle' }),
+    ).toHaveCount(1)
+
+    // gCode to the first pane's left edge: a fourth pane (28 + 18 + 16 + 24 rem fit at 1920)
+    await settled(dock)
+    const left = (await panes.first().boundingBox())!
+    await dragTo(
+      page,
+      dock.getByRole('tab', { name: 'gCode' }),
+      left.x + 12,
+      left.y + left.height * 0.6,
+    )
+    await expect(zone).toHaveAttribute('data-drop-kind', 'edge')
+    await expect(zone).toHaveAttribute('data-side', 'left')
+    await expect(zone).not.toHaveAttribute('data-refused')
+    await page.mouse.up()
+    await expect(dock.getByRole('tablist')).toHaveCount(4)
+    expect(await paneTabs(dock)).toEqual([
+      ['gcode'],
+      ['probing', 'spindle'],
+      ['calibration'],
+      ['quickCuts'],
+    ])
+
+    // Spindle to its own pane's right edge would make a fifth pane: the zone is hatched with its
+    // label, the drop springs back and says why
+    await settled(dock)
+    const second = (await panes.nth(1).boundingBox())!
+    await dragTo(page, spindle, second.x + second.width - 12, second.y + second.height * 0.6)
+    await expect(zone).toHaveAttribute('data-drop-kind', 'edge')
+    await expect(zone).toHaveAttribute('data-refused')
+    await expect(zone).toHaveText('At most 4 panes')
+    await expect(dock).toHaveAttribute('data-drop-refused')
+    await capture(page, 'refused-1920', undefined, 'rl7')
+    await page.mouse.up()
+    await expect(zone).toHaveCount(0)
+    await expect(dock.locator('[data-back]')).toHaveCount(0)
+    await expect(dock.getByRole('tablist')).toHaveCount(4)
+    await expect(
+      dock.getByRole('status').filter({ hasText: 'Not moved: At most 4 panes' }),
+    ).toHaveCount(1)
+
+    // 1280 (the wide class's own two panes): gCode to the first pane's left edge needs 28 + 24 +
+    // 18 rem, more than the dock has (the panes fold at this width, RL6): refused, no room
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(dock.getByRole('tablist')).toHaveCount(2)
+    expect((await dock.boundingBox())!.width / 16).toBeLessThan(28 + 24 + 18 + 0.2)
+    await settled(dock)
+    const narrow = (await panes.first().boundingBox())!
+    await dragTo(
+      page,
+      dock.getByRole('tab', { name: 'gCode' }),
+      narrow.x + 12,
+      narrow.y + narrow.height * 0.6,
+    )
+    await expect(zone).toHaveAttribute('data-refused')
+    await expect(zone).toHaveText('No room')
+    await capture(page, 'refused-1280', undefined, 'rl7')
+    await page.mouse.up()
+    await expect(zone).toHaveCount(0)
+    await expect(dock.getByRole('tablist')).toHaveCount(2)
+    await expect(dock.getByRole('status').filter({ hasText: 'Not moved: No room' })).toHaveCount(1)
 
     expect(rendererErrors).toEqual([])
   } finally {
