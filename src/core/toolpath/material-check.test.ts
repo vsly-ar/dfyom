@@ -1,0 +1,144 @@
+// The material check by move role (hardening DF225 T1): TV-1 over every rapid and every fed
+// non-cutting move, TV-2 for fed links, leads and approaches.
+// Doc: docs/modes/safe-links.md#material-check-df224
+import { describe, expect, it } from 'vitest'
+import {
+  APPROACH_MARGIN,
+  ENGAGEMENT_VOLUME,
+  materialCheck,
+  materialField,
+  TRAVEL_MARGIN,
+  travelMove,
+  type MaterialOperation,
+} from './material-check'
+import type { FeedRole, Move, Toolpath, Vec3 } from './model'
+import { endMill } from './testing/fixtures'
+
+const D6 = endMill(6)
+const rapid = (to: Vec3, role: 'approach' | 'retract' | 'traverse' = 'traverse'): Move => ({
+  kind: 'rapid',
+  to,
+  role,
+})
+const line = (to: Vec3, role: FeedRole = 'cut'): Move => ({ kind: 'line', to, feed: 1000, role })
+
+function toolpath(moves: Move[]): Toolpath {
+  return {
+    planOperationId: 'op',
+    tool: D6.id,
+    spindleSpeed: 18000,
+    passes: [{ kind: 'rough', moves }],
+    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+  }
+}
+
+/** A 100 × 60 stock, its top at Z0, one operation of `moves` with a 6 mm end mill. */
+function check(moves: Move[]) {
+  const tp = toolpath(moves)
+  const field = materialField([100, 60], [0, 0], [tp], 3)
+  const ops: MaterialOperation[] = [{ tool: D6, toolpath: tp }]
+  return materialCheck(field, ops)
+}
+
+/** From the clearance height straight down to `z` over (x, y), then the rest. */
+const from = (x: number, y: number, z: number, rest: Move[] = []): Move[] => [
+  rapid([x, y, 10]),
+  rapid([x, y, z], 'approach'),
+  ...rest,
+]
+
+describe('material check by role (DF225 T1)', () => {
+  it('the margins are the shared constants', () => {
+    expect(TRAVEL_MARGIN).toBe(1)
+    expect(APPROACH_MARGIN).toBe(0.5)
+    expect(ENGAGEMENT_VOLUME).toBe(0.5)
+  })
+
+  it('every rapid is travel whatever its role, and fed moves of class nonCutting', () => {
+    expect(travelMove(rapid([0, 0, 0], 'approach'))).toBe(true)
+    expect(travelMove({ kind: 'rapid', to: [0, 0, 0], role: 'drill' })).toBe(true)
+    expect(travelMove(line([0, 0, 0], 'approach'))).toBe(true)
+    expect(travelMove(line([0, 0, 0], 'retract'))).toBe(true)
+    expect(travelMove(line([0, 0, 0], 'link'))).toBe(false)
+    expect(travelMove(line([0, 0, 0], 'cut'))).toBe(false)
+  })
+
+  it('a traverse less than 1 mm over the stock is a travel hit (TV-1)', () => {
+    const hits = check(from(20, 30, 0.8, [rapid([60, 30, 0.8])])).hits
+    expect(hits.map((h) => [h.kind, h.role, h.rapid])).toEqual([['travel', 'traverse', true]])
+    expect(hits[0]!.limit).toBeCloseTo(0.8 - TRAVEL_MARGIN, 9)
+    expect(check(from(20, 30, 1.2, [rapid([60, 30, 1.2])])).hits).toEqual([])
+  })
+
+  it('a G0 with a wrong role is still travel: an "approach" sideways', () => {
+    const hits = check(from(20, 30, 2, [rapid([60, 30, 0.5], 'approach')])).hits
+    expect(hits.map((h) => [h.kind, h.role])).toEqual([['travel', 'approach']])
+  })
+
+  it('a rapid approach straight down may end 0.5 mm over the material (MQ3)', () => {
+    expect(check(from(20, 30, 0.6, [line([20, 30, -1], 'plunge')])).hits).toEqual([])
+    const hits = check(from(20, 30, 0.3, [line([20, 30, -1], 'plunge')])).hits
+    expect(hits.map((h) => [h.kind, h.role])).toEqual([['travel', 'approach']])
+    expect(hits[0]!.limit).toBeCloseTo(0.3 - APPROACH_MARGIN, 9)
+  })
+
+  it('a fed approach straight down onto the material is not a travel hit', () => {
+    const moves = from(20, 30, 2, [line([20, 30, 0], 'approach'), line([20, 30, -1], 'plunge')])
+    expect(check(moves).hits).toEqual([])
+  })
+
+  it('a fed non-cutting move sideways through the material is a travel hit', () => {
+    const hits = check(from(20, 30, 2, [line([60, 30, 0.2], 'approach')])).hits
+    expect(hits.map((h) => [h.kind, h.role, h.rapid])).toEqual([['travel', 'approach', false]])
+  })
+
+  it('a move straight up out of the cut is not checked', () => {
+    const moves = from(20, 30, 0.6, [line([20, 30, -3], 'plunge'), rapid([20, 30, 10], 'retract')])
+    expect(check(moves).hits).toEqual([])
+  })
+
+  it('a fed link through material its operation never cuts is an engagement (TV-2)', () => {
+    // two slots at Y 10 and Y 50, linked at depth straight across the uncut middle
+    const moves = from(10, 10, 0.6, [
+      line([10, 10, -2], 'plunge'),
+      line([90, 10, -2]),
+      line([90, 50, -2], 'link'),
+      line([10, 50, -2]),
+      rapid([10, 50, 10], 'retract'),
+    ])
+    const r = check(moves)
+    expect(r.hits).toEqual([])
+    expect(r.engagements).toHaveLength(1)
+    const e = r.engagements[0]!
+    expect([e.index, e.role, e.moves]).toEqual([0, 'link', 1])
+    expect(e.at).toEqual([90, 50, -2])
+    // ≈ 34 mm of a 6 mm wide groove, 2 mm deep, outside the slots (the field is conservative)
+    expect(e.volume).toBeGreaterThan(200)
+    expect(e.volume).toBeLessThan(40 * 6 * 2)
+  })
+
+  it('a link between rings the operation cuts anyway is no engagement', () => {
+    // a ring of slots 4 mm apart, linked across: the next ring cuts what the link cuts
+    const moves = from(30, 20, 0.6, [
+      line([30, 20, -2], 'plunge'),
+      line([70, 20, -2]),
+      line([70, 24, -2], 'link'),
+      line([30, 24, -2]),
+      line([30, 28, -2], 'link'),
+      line([70, 28, -2]),
+      rapid([70, 28, 10], 'retract'),
+    ])
+    expect(check(moves)).toEqual({ hits: [], engagements: [] })
+  })
+
+  it('a lead-in from cleared material removes nothing present', () => {
+    // a slot, then a lead back along it at its depth onto its end
+    const moves = from(20, 30, 0.6, [
+      line([20, 30, -2], 'plunge'),
+      line([60, 30, -2]),
+      line([40, 30, -2], 'leadIn'),
+      rapid([40, 30, 10], 'retract'),
+    ])
+    expect(check(moves).engagements).toEqual([])
+  })
+})

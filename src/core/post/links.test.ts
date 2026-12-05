@@ -11,7 +11,13 @@ import { drillingInput, facingInput, pocketInput } from '../toolpath/testing/fix
 import { testPartToolpaths } from '../toolpath/testing/test-part'
 import { TEST_STOCK } from '../geometry/testing/test-part'
 import { workholdingObstacles } from '../plan/workholding/obstacles'
-import { checkCase, loweredReplay, TOOLS, type SetupCase } from './links.fixture'
+import {
+  checkCase,
+  loweredFedApproach,
+  loweredReplay,
+  TOOLS,
+  type SetupCase,
+} from './links.fixture'
 
 describe('safe links on the virtual machine', () => {
   it(
@@ -32,6 +38,11 @@ describe('safe links on the virtual machine', () => {
       }
       const r = await checkCase(c)
       expect(r.links.summary.low).toBeGreaterThan(0)
+      // DF225 T1: fed approaches are replayed as travel; one lowered 1.5 mm into the material
+      // the level before cut fails the replay
+      expect(r.min.fedTravel.some((m) => m.role === 'approach')).toBe(true)
+      const bad = await loweredFedApproach(c, r, 1.5)
+      expect(bad?.some((f) => f.startsWith('fed approach'))).toBe(true)
     },
   )
 

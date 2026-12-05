@@ -252,6 +252,13 @@ export const ERROR_CODES = {
       'A link between operations would pass too close to the material. This is a bug: export with full retraction and report it.',
     retryable: false,
   },
+  // Material-aware travel (hardening DF225 T1): docs/modes/safe-links.md#material-check-df224
+  'plan.travel.collision': {
+    severity: 'error',
+    userMessage:
+      'A move between cuts would pass through or too close to material that is still there. Regenerate, or check the setups before this one.',
+    retryable: false,
+  },
   // Post-processor (task 2.11): docs/architecture/grbl.md#export-checks
   'post.noMachine': {
     severity: 'warn',

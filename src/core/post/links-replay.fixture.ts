@@ -1,5 +1,6 @@
-// Test-only: replays an exported program on the virtual machine and checks every executed rapid
-// against an independent stock simulation (hardening DF64). Not app code.
+// Test-only: replays an exported program on the virtual machine and checks every executed rapid,
+// and every line the line map calls non-cutting (DF225 T1), against an independent stock
+// simulation (hardening DF64). Not app code.
 // Doc: docs/modes/safe-links.md#verification-on-the-virtual-machine (2)
 import { expect } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
@@ -9,9 +10,10 @@ import { initialParserState, parseBlock, type Move as GMove } from '../run/grbl/
 import { machineSettings } from '../run/grbl/emulator/settings'
 import { connected, drive, HOUR, until } from '../run/grbl/sender.fixture'
 import { LINK_RADIAL_MARGIN } from '../toolpath/links'
-import type { ToolpathTool, Vec3 } from '../toolpath/model'
+import { ROLE_CLASS, type MoveRole, type ToolpathTool, type Vec3 } from '../toolpath/model'
 import { Heightmap, toolSurface } from '../toolpath/testing/oracles'
 import { toolChangePauses, type ProgramExport } from './export'
+import { roleOfCode } from './program'
 
 /** The oracle's cell (mm): finer than the field's 0.5 mm. */
 const CELL = 0.1
@@ -61,6 +63,8 @@ export interface HolderReplay {
 
 export interface ReplayMove {
   readonly rapid: boolean
+  /** The line's role from the export's line map (DF225 R2); undefined for a line without one. */
+  readonly role?: MoveRole
   readonly from: Vec3
   readonly to: Vec3
   /** Tool number. */
@@ -76,6 +80,8 @@ export interface Replay {
   readonly moves: readonly ReplayMove[]
   /** Links found (rapids not in `fullRapids`, below the clearance height). */
   readonly links: readonly ReplayMove[]
+  /** Fed lines of a `nonCutting` role, checked like rapids for collisions (DF225 T1). */
+  readonly fedTravel: readonly ReplayMove[]
   /** The oracle stock after the program. */
   readonly heightmap: Heightmap
   /** Every failed check, one line each (empty = clean). */
@@ -161,6 +167,18 @@ export async function replayRapids(
     return best
   }
   const moves: ReplayMove[] = []
+  // DF225 T1: each streamed program line's role from the line map, matched in order (the
+  // sender's own commands at the tool changes are not program lines, and match none)
+  const normal = (text: string) =>
+    text
+      .replace(/\([^)]*\)/g, '')
+      .replace(/;.*$/, '')
+      .replace(/\s/g, '')
+      .toUpperCase()
+  const sent = e.lines.flatMap((l, k) =>
+    l.startsWith('G53 ') || normal(l) === '' ? [] : [{ code: normal(l), k }],
+  )
+  let sentAt = 0
   let state = initialParserState([0, 0, 0], [0, 0, 0])
   let tool = 0
   let next = 0
@@ -172,6 +190,15 @@ export async function replayRapids(
       .replace(/\s/g, '')
       .toUpperCase()
     if (code === '' || code.startsWith('$') || code.startsWith('?')) continue
+    let role: MoveRole | undefined
+    // the sender holds a tool change's M0 itself: a program line may be skipped, never more
+    // than a few
+    for (let ahead = sentAt; ahead < Math.min(sent.length, sentAt + 4); ahead++)
+      if (sent[ahead]!.code === code) {
+        role = roleOfCode(e.lineRoles[sent[ahead]!.k]!)
+        sentAt = ahead + 1
+        break
+      }
     const parsed = parseBlock(code, state, { arcTolerance: 0.002 })
     if (parsed.isErr()) {
       failures.push(`parse error in "${t.text}"`)
@@ -184,7 +211,14 @@ export async function replayRapids(
     if (gm.length === 0 || t.endedAt === undefined) continue
     let from = start
     for (const m of gm) {
-      moves.push({ rapid: m.rapid, from, to: m.target, tool, line: t.text })
+      moves.push({
+        rapid: m.rapid,
+        ...(role === undefined ? {} : { role }),
+        from,
+        to: m.target,
+        tool,
+        line: t.text,
+      })
       from = m.target
     }
     // the trace's end of the line is where the parser says it ends
@@ -206,9 +240,24 @@ export async function replayRapids(
         for (const p of along(m.from, m.to))
           if (p[2] <= 1e-9) foot.mark(toolOf(m.tool).diameter / 2 + STEP / 2, p)
   const links: ReplayMove[] = []
+  const fedTravel: ReplayMove[] = []
   for (const m of moves) {
     const t = toolOf(m.tool)
     if (!m.rapid) {
+      // DF225 T1: a fed approach or retract never enters material (strict collision), checked
+      // before it cuts; the other fed lines cut
+      if (m.role !== undefined && ROLE_CLASS[m.role] === 'nonCutting') {
+        fedTravel.push(m)
+        for (const p of along(m.from, m.to)) {
+          const hit = collision(hm, t, p, -TOL, [])
+          if (hit !== undefined) {
+            failures.push(
+              `fed ${m.role} "${m.line}" at ${p.map(r3).join(',')}: ${hit.toFixed(3)} mm into material`,
+            )
+            break
+          }
+        }
+      }
       for (const p of along(m.from, m.to)) hm.stamp(t, p)
       continue
     }
@@ -262,7 +311,7 @@ export async function replayRapids(
       }
     }
   }
-  return { seconds, moves, links, heightmap: hm, failures }
+  return { seconds, moves, links, fedTravel, heightmap: hm, failures }
 }
 
 /** The first point of a->b where a cylinder of `envelope` passes too low over a box, or undefined. */

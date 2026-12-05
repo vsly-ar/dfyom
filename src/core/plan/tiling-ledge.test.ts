@@ -18,6 +18,8 @@ import { generateRequest } from '../toolpath/request'
 import { clipRange } from '../toolpath/tile-clip'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
+import { currentSetupMaterial, materialFindings } from './material-check'
+import { loadPlan } from './plan'
 import { userTools } from './line-through.fixture'
 import { planSetup } from './plan.fixture'
 import { addMachine, addVBit, region2d, setCutting } from './tiling-oracle.testing'
@@ -114,6 +116,17 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
       ['info', setups[1]!.id],
     ])
     expect(deferred[0]!.message).toMatch(/stops .*at its boundary \(X [\d.]+ mm\)/)
+    // DF225 T1: Plan runs the export's material check per setup once its toolpaths are current
+    const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
+    const every = expectOk(planOperationInputs(s.d.doc, planId, undefined, region2d))
+    for (const setup of plan.setups)
+      expect(currentSetupMaterial(plan, every, svc.toolpaths, setup, undefined)).toEqual({
+        hits: [],
+        engagements: [],
+      })
+    expect(
+      warnings.filter((w) => w.code.startsWith('plan.travel') || w.rule === 'cutIntoMaterial'),
+    ).toEqual([])
   })
 
   it('the old clip (the lead past the boundary) is caught by the material check', async () => {
@@ -143,6 +156,12 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
     const hits = materialHits(field, ops)
     expect(hits.map((h) => [h.index, h.kind])).toEqual([[2, 'cut']])
     expect(hits[0]!.material).toBeCloseTo(0, 6)
+    // the V-bit's bevel under the ledge, as Plan's finding (DF225 T1)
+    const findings = materialFindings(setup.id, old, { hits, engagements: [] })
+    expect(findings.map((f) => [f.code, f.severity, f.rule, f.planOperationId])).toEqual([
+      ['plan.check', 'error', 'cutIntoMaterial', old[2]!.planOperationId],
+    ])
+    expect(findings[0]!.params).toMatchObject({ setupId: setup.id, role: 'cut', material: 0 })
     // with DF224's clip the same field finds nothing
     const now = inputs.map((i) =>
       expectOk(

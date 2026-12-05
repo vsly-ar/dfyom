@@ -54,8 +54,12 @@ import type { HolderSizes } from '../plan/workholding/envelope'
 import { deviceLabel } from '../plan/workholding/devices'
 import { itemSummary, lengthText } from '../plan/workholding/items'
 import { setupWorkholding } from '../plan/workholding/setup'
-import { setupMaterialHits } from '../plan/material-check'
-import { TRAVEL_MARGIN, type MaterialHit } from '../toolpath/material-check'
+import {
+  engagementFinding,
+  materialMessage,
+  materialParams,
+  setupMaterialCheck,
+} from '../plan/material-check'
 
 /** The generator string of exported programs' header, without the app version. */
 export const PROGRAM_GENERATOR = 'DFYOM'
@@ -317,9 +321,10 @@ export async function exportPlan(
     })
   const linkedPath = (i: number) =>
     (i < from ? undefined : links?.toolpaths[i - from]) ?? generated[i]!.toolpath
-  // DF224: no cutting or travel move into material still there (other tiles, earlier setups)
+  // DF224, DF225 T1: no cutting or travel move into material still there (other tiles, earlier
+  // setups); travel by role (TV-1), unplanned cuts of leads and links a warning (TV-2)
   const inProgramSet = new Set(program.filter((i) => i >= from))
-  const material = await setupMaterialHits(
+  const material = await setupMaterialCheck(
     doc,
     plan,
     all,
@@ -330,23 +335,28 @@ export async function exportPlan(
     services.region2d,
   )
   if (material.isErr()) return Err(material.unwrapErr().withContext(where, { planId }))
-  const blocked = material.unwrap()
-  if (blocked.length > 0)
-    return fail('plan.check', materialMessage(blocked[0]!, generated[blocked[0]!.index]!.label), {
-      where,
-      data: { planId, setupId: setup.id },
-      issues: blocked.map((h) => ({
-        path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
-        rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
-        message: materialMessage(h, generated[h.index]!.label),
-        params: {
-          x: round(h.at[0]),
-          y: round(h.at[1]),
-          z: round(h.at[2]),
-          material: round(h.material),
-        },
-      })),
-    })
+  const blocked = material.unwrap().hits
+  // a travel hit first: the code says what kind of move (plan.travel.collision, else plan.check)
+  const firstMaterial =
+    blocked.find((h) => h.kind === 'travel') ?? (blocked.length > 0 ? blocked[0] : undefined)
+  if (firstMaterial !== undefined)
+    return fail(
+      firstMaterial.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
+      `${generated[firstMaterial.index]!.label}: ${materialMessage(firstMaterial)}`,
+      {
+        where,
+        data: { planId, setupId: setup.id },
+        issues: blocked.map((h) => ({
+          path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
+          rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
+          message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
+          params: materialParams(h),
+        })),
+      },
+    )
+  const engagements = material
+    .unwrap()
+    .engagements.map((g) => engagementFinding(setup.id, all[g.index]!.planOperationId, g))
   // from here on the exported operations only (DF135: cut ones left out)
   const inProgram = program.map((i) => all[i]!)
   const finalPath = (k: number) => linkedPath(program[k]!)
@@ -545,6 +555,8 @@ export async function exportPlan(
   return exported
     .map((e) => ({
       ...e,
+      // TV-2's warnings (DF225 T1) after the machine checks; they never block
+      warnings: [...e.warnings, ...engagements],
       setupId: setup.id,
       regenerated,
       softLimitChecked: opts.workZero !== undefined,
@@ -755,7 +767,7 @@ export const planExport = defineCommand({
     stats: ProgramStatsSchema,
     warnings: z
       .array(PlanWarningSchema)
-      .describe('plan.machine findings; they never block the export'),
+      .describe('plan.machine and plan.travel.engagement findings; they never block the export'),
     softLimitChecked: z
       .boolean()
       .describe('Whether the soft-limit check ran (needs the work zero of a connected machine)'),
@@ -820,16 +832,3 @@ export const planExport = defineCommand({
     })
   },
 })
-
-const round = (v: number) => Math.round(v * 1000) / 1000
-
-/**
- * DF224's export message (docs/modes/safe-links.md#material-check-df224): "Outer bevel: the tool
- * cuts at X 244.4 Y 145 Z −12 under material up to Z 0 (above its cutting height): …".
- */
-function materialMessage(h: MaterialHit, label: string): string {
-  const at = `X ${round(h.at[0])} Y ${round(h.at[1])} Z ${round(h.at[2])}`
-  return h.kind === 'travel'
-    ? `${label}: a rapid at ${at} passes material up to Z ${round(h.material)}; travel stays ${TRAVEL_MARGIN} mm above the material: regenerate, or check the setups before it`
-    : `${label}: the tool cuts at ${at} under material up to Z ${round(h.material)}, above its cutting height: the material there is not cut yet (another tile or a later operation cuts it)`
-}

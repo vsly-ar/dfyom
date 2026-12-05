@@ -27,6 +27,7 @@ import {
 } from '../toolpath/testing/fixtures'
 import { random } from '../toolpath/testing/region-fixtures'
 import { exportProgram, type ProgramExport } from './export'
+import { roleOfCode } from './program'
 import { moveKey, replayRapids, type HolderReplay, type Replay } from './links-replay.fixture'
 import { exportInput, operation, OPTS, testMachine } from './post.fixture'
 
@@ -113,6 +114,11 @@ export async function checkCase(c: SetupCase): Promise<Checked> {
   if (min.failures.length > 0 && process.env['LINK_DEBUG'] !== undefined)
     console.log(JSON.stringify(c.settings), JSON.stringify(links.links), min.failures)
   expect(min.failures, what).toEqual([])
+  // DF225 T1: the replay reads every executed line's role from the line map
+  expect(
+    min.moves.filter((m) => m.role === undefined).map((m) => m.line),
+    what,
+  ).toEqual([])
   // 1. levels within [entry Z, clearance]; every rapid vertical or horizontal
   for (const l of links.links) {
     expect(l.level, what).toBeGreaterThanOrEqual(l.entry[2] - 1e-9)
@@ -291,6 +297,28 @@ export function randomSetup(seed: number): SetupCase {
     },
     what: `seed ${seed}`,
   }
+}
+
+/**
+ * DF225 T1's mutation test: `r`'s minimum program with its first fed approach that ends below the
+ * stock top lowered by `by` (that line only), replayed; the replay's failures, or undefined
+ * without such a line.
+ */
+export async function loweredFedApproach(
+  c: SetupCase,
+  r: Checked,
+  by: number,
+): Promise<readonly string[] | undefined> {
+  const e = r.eMin
+  const k = e.lines.findIndex((l, i) => {
+    const z = /^G1 .*Z(-[\d.]+)/.exec(l)
+    return roleOfCode(e.lineRoles[i]!) === 'approach' && z !== null && Number(z[1]) < -1e-9
+  })
+  if (k < 0) return undefined
+  const lines = e.lines.map((l, i) =>
+    i === k ? l.replace(/Z(-[\d.]+)/, (_, z: string) => `Z${(Number(z) - by).toFixed(3)}`) : l,
+  )
+  return (await replay(c, { ...e, lines, text: `${lines.join('\n')}\n` })).failures
 }
 
 /**
