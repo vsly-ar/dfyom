@@ -9,6 +9,8 @@
 // #310-motion
 // RL6: panes side by side (split menu, context-menu moves, Close pane, the pane splitter, fold and
 // unfold with hysteresis, a refused split's reason). Doc: #35-panes-two-or-more-tabs-side-by-side
+// RL7: tabs dragged (into a strip, to an edge, refused, cancelled), the keyboard path, the motion
+// (FLIP, a pane sliding in) and reduced motion. Doc: #implementation-rl7
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -550,5 +552,229 @@ describe('ViewportDock panes (DF228 RL6)', () => {
     expect(screen.getByRole('tab', { name: 'gCode' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: 'Spindle', selected: true })).toBeNull()
+  })
+
+  describe('drag (RL7)', () => {
+    const TWO: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      dockLayouts: {
+        'run.narrow': {
+          arranged: true,
+          state: 'expanded',
+          height: 15,
+          panes: [
+            { tabs: ['probing', 'quickCuts', 'gcode'], selected: 'probing', fraction: 0.5 },
+            { tabs: ['spindle'], selected: 'spindle', fraction: 0.5 },
+          ],
+        },
+      },
+    }
+    const STRIP = 32
+    const BOTTOM = 240
+    const TAB = 100
+    /**
+     * A dock `px` wide with a box for every part the drag measures (jsdom has no layout): the panes
+     * share the width, each strip 32 px tall, each tab 100 px wide from its strip's start.
+     */
+    function renderDrag(px: number, initial: AppSettings = TWO) {
+      const box = (left: number, top: number, width: number, height: number) =>
+        ({
+          x: left,
+          y: top,
+          left,
+          top,
+          width,
+          height,
+          right: left + width,
+          bottom: top + height,
+        }) as DOMRect
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const panes = [...document.querySelectorAll<HTMLElement>('[data-dock-pane]')]
+        const pane = this.closest<HTMLElement>('[data-dock-pane]')
+        if (pane === null || this.closest('[role="tabpanel"]') !== null)
+          return box(0, 0, px, BOTTOM)
+        const w = (px - (panes.length - 1)) / panes.length
+        const left = panes.indexOf(pane) * (w + 1)
+        if (this === pane) return box(left, 0, w, BOTTOM)
+        if (this.hasAttribute('data-tab-strip')) return box(left, 0, w, STRIP)
+        if (this.getAttribute('role') === 'tab') {
+          const tabs = [...pane.querySelectorAll('[data-tab-strip] [role="tab"]')]
+          return box(left + tabs.indexOf(this) * TAB, 0, TAB, STRIP)
+        }
+        return box(left, 0, w, BOTTOM)
+      })
+      const bridge = createFakeBridge(initial)
+      const shell = createShell(bridge)
+      const r = renderUi(
+        <ShellProvider shell={shell}>
+          <main aria-label="Viewport">
+            <ViewportDock mode="run" tabs={LIST} />
+          </main>
+        </ShellProvider>,
+      )
+      const layout = () =>
+        (bridge.settingsPatches.at(-1) as Pick<AppSettings, 'dockLayouts'> | undefined)
+          ?.dockLayouts['run.narrow']
+      const zone = () => document.querySelector<HTMLElement>('[data-drop-kind]')
+      /** Presses `name`'s tab and moves the pointer to (`x`, `y`) past the threshold. */
+      const drag = (name: string, x: number, y: number) => {
+        const tab = screen.getByRole('tab', { name })
+        fireEvent.pointerDown(tab, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+        fireEvent.pointerMove(window, { pointerId: 1, clientX: 20, clientY: 12 })
+        fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y })
+        return tab
+      }
+      const release = (x: number, y: number) => {
+        fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y })
+      }
+      return { ...r, layout, zone, drag, release }
+    }
+
+    it("moves a tab into another pane's strip: the insertion line, the drop announced", async () => {
+      // 80 rem: panes 0–639 and 641–1280
+      const t = renderDrag(1281)
+      // over Spindle's left half: before it
+      const tab = t.drag('Probing', 660, 10)
+      expect(t.zone()).toHaveAttribute('data-drop-kind', 'strip')
+      expect(t.zone()).not.toHaveAttribute('data-refused')
+      expect(t.zone()?.style.left).toBe('640px')
+      expect(tab).toHaveAttribute('data-drag-source')
+      expect(screen.getByRole('region', { name: 'Dock' })).toHaveAttribute('data-tab-dragging')
+      // a drag in progress stays accessible (the ghost and the zone are decorative)
+      await expectNoAxeViolations()
+      t.release(660, 10)
+      expect(t.layout()?.panes.map((p) => p.tabs)).toEqual([
+        ['quickCuts', 'gcode'],
+        ['probing', 'spindle'],
+      ])
+      expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('status')).toHaveTextContent('Probing with Spindle')
+      expect(t.zone()).toBeNull()
+      expect(screen.getByRole('region', { name: 'Dock' })).not.toHaveAttribute('data-tab-dragging')
+    })
+
+    it("makes a pane at an edge; its own pane's strip is no target; a short press is a click", () => {
+      const t = renderDrag(1281)
+      // its own strip: nothing shows
+      t.drag('Quick cuts', 300, 10)
+      expect(t.zone()).toBeNull()
+      // the right edge zone of the second pane (the outer quarter): the half a new pane takes
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 1270, clientY: 120 })
+      expect(t.zone()).toHaveAttribute('data-drop-kind', 'edge')
+      expect(t.zone()).toHaveAttribute('data-side', 'right')
+      expect(t.zone()?.style.left).toBe('961px')
+      t.release(1270, 120)
+      expect(t.layout()?.panes.map((p) => p.tabs)).toEqual([
+        ['probing', 'gcode'],
+        ['spindle'],
+        ['quickCuts'],
+      ])
+      expect(screen.getByRole('status')).toHaveTextContent('Quick cuts beside Spindle')
+      // a press without travel selects the tab, no drag
+      const before = t.layout()
+      const code = screen.getByRole('tab', { name: 'gCode' })
+      fireEvent.pointerDown(code, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 11, clientY: 11 })
+      expect(t.zone()).toBeNull()
+      t.release(11, 11)
+      expect(t.layout()?.panes.map((p) => p.tabs)).toEqual(before?.panes.map((p) => p.tabs))
+    })
+
+    it('shows a refused zone hatched with a short label; the drop springs back, announced', async () => {
+      // 60 rem: a third pane (28 + 18 + 24) does not fit
+      const t = renderDrag(960)
+      t.drag('Quick cuts', 950, 120)
+      expect(t.zone()).toHaveAttribute('data-drop-kind', 'edge')
+      expect(t.zone()).toHaveAttribute('data-refused')
+      expect(t.zone()).toHaveTextContent('No room')
+      expect(screen.getByRole('region', { name: 'Dock' })).toHaveAttribute('data-drop-refused')
+      await expectNoAxeViolations()
+      const before = t.layout()
+      t.release(950, 120)
+      expect(t.layout()).toBe(before)
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Not moved: No room: widen the window or narrow the side panels',
+      )
+      // jsdom cannot animate: the ghost is gone at once
+      expect(document.querySelector('[data-back]')).toBeNull()
+      expect(screen.getByRole('tab', { name: 'Quick cuts' })).not.toHaveAttribute(
+        'data-drag-source',
+      )
+    })
+
+    it('cancels with Escape, which still reaches the app (feed hold); a pointer cancel likewise', () => {
+      const t = renderDrag(1281)
+      t.drag('Probing', 660, 10)
+      expect(t.zone()).not.toBeNull()
+      // fireEvent returns false when a listener prevented the default
+      expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+      expect(t.zone()).toBeNull()
+      t.release(660, 10)
+      expect(t.layout()).toBeUndefined()
+      t.drag('Probing', 660, 10)
+      fireEvent.pointerCancel(window, { pointerId: 1 })
+      expect(t.zone()).toBeNull()
+      expect(t.layout()).toBeUndefined()
+    })
+
+    it('offers the keyboard path: a new pane on the left, announced', async () => {
+      const t = renderDrag(1281)
+      const quick = screen.getByRole('tab', { name: 'Quick cuts' })
+      quick.focus()
+      await t.user.keyboard('{Shift>}{F10}{/Shift}')
+      await t.user.click(screen.getByRole('menuitem', { name: 'Move to new pane on the left' }))
+      expect(t.layout()?.panes.map((p) => p.tabs)).toEqual([
+        ['quickCuts'],
+        ['probing', 'gcode'],
+        ['spindle'],
+      ])
+      expect(screen.getByRole('status')).toHaveTextContent('Quick cuts beside Probing')
+    })
+
+    it('animates: tabs travel (FLIP), a new pane slides in; reduced motion: instant, the zone still shows', async () => {
+      document.documentElement.style.setProperty('--motion-base', '180ms')
+      const runs: { el: Element; keyframes: Keyframe[] }[] = []
+      Object.defineProperty(HTMLElement.prototype, 'animate', {
+        configurable: true,
+        value(this: HTMLElement, keyframes: Keyframe[]) {
+          runs.push({ el: this, keyframes })
+          return { onfinish: null, oncancel: null, cancel: () => {} }
+        },
+      })
+      try {
+        const t = renderDrag(1281)
+        const quick = screen.getByRole('tab', { name: 'Quick cuts' })
+        fireEvent.contextMenu(quick)
+        await t.user.click(screen.getByRole('menuitem', { name: 'Move to new pane on the right' }))
+        expect(t.layout()?.panes.map((p) => p.tabs)).toEqual([
+          ['probing', 'gcode'],
+          ['quickCuts'],
+          ['spindle'],
+        ])
+        // the new pane grows from nothing
+        const slide = runs.find((r) => r.el.getAttribute('data-dock-pane') === '1')
+        expect(slide?.keyframes[0]).toMatchObject({ flexGrow: 0, opacity: 0 })
+        // gCode moved one tab to the left in its strip: it travels from its old place
+        const code = runs.find((r) => r.el.getAttribute('data-value') === 'gcode')
+        expect(code?.keyframes[0]?.['transform']).toBe('translate(100px, 0px)')
+        // Spindle's pane moved right by a third of the dock: its tab travels too
+        expect(runs.some((r) => r.el.getAttribute('data-value') === 'spindle')).toBe(true)
+        // reduced motion (the tokens zeroed): nothing animates; a drag still shows its zone
+        document.documentElement.style.setProperty('--motion-base', '0ms')
+        const before = runs.length
+        fireEvent.contextMenu(screen.getByRole('tab', { name: 'Quick cuts' }))
+        await t.user.click(screen.getByRole('menuitem', { name: 'Merge pane into the left one' }))
+        expect(t.layout()?.panes).toHaveLength(2)
+        expect(runs).toHaveLength(before)
+        t.drag('Probing', 1270, 10)
+        expect(t.zone()).toHaveAttribute('data-drop-kind', 'strip')
+        t.release(1270, 10)
+        expect(runs).toHaveLength(before)
+      } finally {
+        delete (HTMLElement.prototype as { animate?: unknown }).animate
+      }
+    })
   })
 })

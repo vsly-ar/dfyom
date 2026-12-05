@@ -3,7 +3,9 @@
 // reveal) and its settings field; RL2: tabs added in the registry's order, RL1's gCode-only pane
 // gaining the default, the seed, and a tab shown only at times; RL6: the size classes' default
 // arrangements, a layout from before panes, show beside, move, merge, the pane widths, fold and
-// unfold with the hysteresis. Doc: docs/modes/run-layout.md#33-states, #36-persistence
+// unfold with the hysteresis; RL7: drops into a strip, a pane and an edge, their refusals, the edge
+// zones and the drop under the pointer. Doc: docs/modes/run-layout.md#33-states, #36-persistence,
+// #implementation-rl7
 import { describe, expect, it } from 'vitest'
 import { AppSettingsSchema, DEFAULT_SETTINGS, mergeSettings } from '../../../shared/settings'
 import {
@@ -29,6 +31,10 @@ import {
   dockInsetRem,
   dockKey,
   dockMaxRem,
+  dropAt,
+  dropRefusal,
+  dropTab,
+  edgeAt,
   isTabVisible,
   layoutSetting,
   normalizeLayout,
@@ -39,6 +45,7 @@ import {
   toggleCollapsed,
   toggleMaximised,
   type DockLayout,
+  type DockPaneBox,
   type DockTabSpec,
 } from './dock-layout'
 
@@ -400,5 +407,186 @@ describe('dock panes (DF228 RL6)', () => {
     expect(both.layout.panes[0]!.selected).toBe('probing')
     // the layout itself is untouched
     expect(xwide.panes).toHaveLength(3)
+  })
+})
+
+describe('dock drag (DF228 RL7)', () => {
+  const PROBE: DockTabSpec = { id: 'probing', minWidthRem: 18 }
+  const CAL: DockTabSpec = { id: 'calibration', minWidthRem: 16 }
+  const SPIN: DockTabSpec = { id: 'spindle', minWidthRem: 18, defaultPane: { wide: 1, xwide: 1 } }
+  const QUICK: DockTabSpec = { id: 'quickCuts', minWidthRem: 24, defaultPane: { xwide: 2 } }
+  const CODE: DockTabSpec = {
+    id: 'gcode',
+    minWidthRem: 28,
+    notDefault: true,
+    defaultPane: { wide: 1, xwide: 2 },
+  }
+  const RUN = [PROBE, CAL, SPIN, QUICK, CODE]
+  const tabsOf = (l: DockLayout) => l.panes.map((p) => [...p.tabs])
+  const selOf = (l: DockLayout) => l.panes.map((p) => p.selected)
+  // wide: [probing, calibration, quickCuts] · [spindle, gcode]
+  const wide = defaultLayout(RUN, 'wide')
+
+  it('drops a tab into another strip before or after a tab, selected there', () => {
+    const before = dropTab(wide, 'calibration', { kind: 'strip', at: 'gcode', after: false }, RUN)
+    expect(tabsOf(before)).toEqual([
+      ['probing', 'quickCuts'],
+      ['spindle', 'calibration', 'gcode'],
+    ])
+    expect(selOf(before)).toEqual(['probing', 'calibration'])
+    const after = dropTab(wide, 'probing', { kind: 'strip', at: 'gcode', after: true }, RUN)
+    expect(tabsOf(after)[1]).toEqual(['spindle', 'gcode', 'probing'])
+    // the source pane's selection moved out: its default
+    expect(selOf(after)[0]).toBe('calibration')
+    // a reorder within a pane; onto itself or its own place: unchanged
+    expect(
+      tabsOf(dropTab(wide, 'quickCuts', { kind: 'strip', at: 'probing', after: false }, RUN))[0],
+    ).toEqual(['quickCuts', 'probing', 'calibration'])
+    expect(dropTab(wide, 'probing', { kind: 'strip', at: 'probing', after: true }, RUN)).toBe(wide)
+    expect(dropTab(wide, 'probing', { kind: 'strip', at: 'calibration', after: false }, RUN)).toBe(
+      wide,
+    )
+  })
+
+  it("drops a tab on a pane's body at its end; the last tab out removes its pane", () => {
+    const one = dropTab(wide, 'probing', { kind: 'pane', at: 'gcode' }, RUN)
+    expect(tabsOf(one)[1]).toEqual(['spindle', 'gcode', 'probing'])
+    const solo = showBeside(wide, 'gcode', 'spindle', RUN)
+    expect(tabsOf(solo)).toHaveLength(3)
+    const back = dropTab(solo, 'gcode', { kind: 'pane', at: 'probing' }, RUN)
+    expect(tabsOf(back)).toEqual([['probing', 'calibration', 'quickCuts', 'gcode'], ['spindle']])
+    expect(back.panes.reduce((a, p) => a + p.fraction, 0)).toBeCloseTo(1)
+    expect(dropTab(wide, 'probing', { kind: 'pane', at: 'quickCuts' }, RUN)).toBe(wide)
+  })
+
+  it('drops a tab on an edge: a new pane on that side, half the pane; a lone tab where it is: unchanged', () => {
+    const left = dropTab(wide, 'gcode', { kind: 'edge', at: 'probing', side: 'left' }, RUN)
+    expect(tabsOf(left)).toEqual([['gcode'], ['probing', 'calibration', 'quickCuts'], ['spindle']])
+    expect(left.panes[0]!.fraction).toBeCloseTo(wide.panes[0]!.fraction / 2)
+    const right = dropTab(wide, 'calibration', { kind: 'edge', at: 'probing', side: 'right' }, RUN)
+    expect(tabsOf(right)).toEqual([['probing', 'quickCuts'], ['calibration'], ['spindle', 'gcode']])
+    // out of its own pane to its own edge
+    expect(
+      tabsOf(dropTab(wide, 'gcode', { kind: 'edge', at: 'spindle', side: 'right' }, RUN)),
+    ).toEqual([['probing', 'calibration', 'quickCuts'], ['spindle'], ['gcode']])
+    // a lone tab beside itself or next to where it is: unchanged, and not refused
+    const solo = showBeside(wide, 'gcode', 'spindle', RUN)
+    for (const drop of [
+      { kind: 'edge', at: 'gcode', side: 'left' },
+      { kind: 'edge', at: 'spindle', side: 'right' },
+    ] as const) {
+      expect(dropTab(solo, 'gcode', drop, RUN)).toBe(solo)
+      expect(dropRefusal(solo, 'gcode', drop, RUN, 200)).toBeUndefined()
+    }
+    // a lone tab moves to another edge, keeping the count
+    expect(
+      tabsOf(dropTab(solo, 'gcode', { kind: 'edge', at: 'probing', side: 'left' }, RUN)),
+    ).toEqual([['gcode'], ['probing', 'calibration', 'quickCuts'], ['spindle']])
+  })
+
+  it('refuses a fifth pane and a drop that needs more width than the dock has', () => {
+    let four = showBeside(wide, 'gcode', 'spindle', RUN)
+    four = showBeside(four, 'quickCuts', 'probing', RUN)
+    expect(four.panes).toHaveLength(DOCK_MAX_PANES)
+    const edge = { kind: 'edge', at: 'probing', side: 'left' } as const
+    expect(dropTab(four, 'calibration', edge, RUN)).toBe(four)
+    expect(dropRefusal(four, 'calibration', edge, RUN, 0)).toBe('maxPanes')
+    // a lone tab keeps the count: allowed
+    expect(dropRefusal(four, 'gcode', edge, RUN, 0)).toBeUndefined()
+    expect(tabsOf(dropTab(four, 'gcode', edge, RUN))[0]).toEqual(['gcode'])
+    // 24 + 28 + gap = 52.1 rem; a third pane of 16 needs 68.2
+    const split = { kind: 'edge', at: 'probing', side: 'right' } as const
+    expect(dropRefusal(wide, 'calibration', split, RUN, 60)).toBe('noRoom')
+    expect(dropRefusal(wide, 'calibration', split, RUN, 70)).toBeUndefined()
+    expect(dropRefusal(wide, 'calibration', split, RUN, 0)).toBeUndefined()
+    // a move that raises a pane's minimum beyond the width: refused; one that needs no more: not
+    const into = { kind: 'strip', at: 'probing', after: true } as const
+    expect(layoutNeedRem(dropTab(wide, 'gcode', into, RUN).panes, RUN)).toBeCloseTo(28 + 18 + 0.1)
+    expect(dropRefusal(wide, 'gcode', into, RUN, 50)).toBeUndefined()
+    const spin = { kind: 'pane', at: 'probing' } as const
+    const narrowed = dropTab(wide, 'spindle', spin, RUN)
+    expect(tabsOf(narrowed)).toEqual([
+      ['probing', 'calibration', 'quickCuts', 'spindle'],
+      ['gcode'],
+    ])
+    const crowded = showBeside(defaultLayout(RUN, 'narrow'), 'calibration', 'probing', RUN)
+    // [probing, spindle, quickCuts, gcode] · [calibration]: 28 + 16; Spindle into the 16 pane
+    // makes it 28 + 18 (fits 50 rem), Quick cuts 28 + 24 (does not)
+    expect(
+      dropRefusal(crowded, 'spindle', { kind: 'pane', at: 'calibration' }, RUN, 50),
+    ).toBeUndefined()
+    expect(dropRefusal(crowded, 'quickCuts', { kind: 'pane', at: 'calibration' }, RUN, 50)).toBe(
+      'noRoom',
+    )
+    // a dock already too narrow (40 rem < 44.1): a drop that needs no more is allowed
+    expect(
+      dropRefusal(crowded, 'calibration', { kind: 'edge', at: 'probing', side: 'left' }, RUN, 40),
+    ).toBeUndefined()
+    expect(dropRefusal(crowded, 'spindle', { kind: 'pane', at: 'calibration' }, RUN, 40)).toBe(
+      'noRoom',
+    )
+  })
+
+  it('finds edge zones: the outer quarter, at least 4 rem, at most half', () => {
+    expect([0, 9.9, 10, 30, 30.1, 39.9].map((x) => edgeAt(x, 40))).toEqual([
+      'left',
+      'left',
+      undefined,
+      'right',
+      'right',
+      'right',
+    ])
+    // a narrow pane: 4 rem zones
+    expect([3.9, 4, 7.9, 8].map((x) => edgeAt(x, 12))).toEqual([
+      'left',
+      undefined,
+      undefined,
+      'right',
+    ])
+    // a pane narrower than 8 rem: two halves
+    expect([2.9, 3].map((x) => edgeAt(x, 6))).toEqual(['left', 'right'])
+    expect(edgeAt(1, 0)).toBeUndefined()
+  })
+
+  it('finds the drop under the pointer: strip insertion, edges, the body; the own pane only by its edges', () => {
+    // two panes of 640 px (40 rem at 16 px), the strip 32 px tall
+    const boxes: DockPaneBox[] = [
+      {
+        left: 0,
+        right: 640,
+        top: 0,
+        stripBottom: 32,
+        bottom: 240,
+        tabs: [
+          { id: 'probing', left: 0, right: 80 },
+          { id: 'calibration', left: 80, right: 180 },
+        ],
+      },
+      {
+        left: 641,
+        right: 1281,
+        top: 0,
+        stripBottom: 32,
+        bottom: 240,
+        tabs: [
+          { id: 'spindle', left: 641, right: 721 },
+          { id: 'gcode', left: 721, right: 801 },
+        ],
+      },
+    ]
+    const at = (x: number, y: number) => dropAt(boxes, 0, x, y, 16)?.drop
+    expect(at(700, 10)).toEqual({ kind: 'strip', at: 'gcode', after: false })
+    expect(at(650, 10)).toEqual({ kind: 'strip', at: 'spindle', after: false })
+    expect(at(1000, 10)).toEqual({ kind: 'strip', at: 'gcode', after: true })
+    expect(at(660, 100)).toEqual({ kind: 'edge', at: 'spindle', side: 'left' })
+    expect(at(1270, 100)).toEqual({ kind: 'edge', at: 'gcode', side: 'right' })
+    expect(at(960, 100)).toEqual({ kind: 'pane', at: 'spindle' })
+    expect(dropAt(boxes, 0, 960, 100, 16)?.pane).toBe(1)
+    // the source pane: its edges only
+    expect(at(50, 10)).toBeUndefined()
+    expect(at(320, 100)).toBeUndefined()
+    expect(at(600, 100)).toEqual({ kind: 'edge', at: 'calibration', side: 'right' })
+    // outside every pane
+    expect(at(320, 300)).toBeUndefined()
   })
 })

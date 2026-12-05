@@ -14,6 +14,7 @@
 // too (a collapsed dock expands on it). RL6 (panes side by side): `tabMenu` gives each tab a
 // context menu (right-click, Shift+F10, the Menu key: the keyboard path of a pane move),
 // `stripMenu` the strip's own, and a tab may be marked `folded` (its pane folded into this one).
+// RL7: each tab carries its value (`data-value`), so the dock can drag it between panes.
 // Docs: docs/modes/run-layout.md#39-accessibility, docs/conventions/ui.md#inventory-v01, docs/conventions/inspector-layout.md#tabs
 import { Tabs as RadixTabs } from 'radix-ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -233,6 +234,7 @@ export function Tabs<V extends string>({
                   disabled={(i.disabled ?? false) || overflow.includes(i.value)}
                   data-overflow={overflow.includes(i.value) || undefined}
                   data-folded={i.folded === true || undefined}
+                  data-value={i.value}
                   className={styles['tab']}
                   {...(onTabClick === undefined ? {} : { onClick: () => onTabClick(i.value) })}
                   {...(tabMenu === undefined
