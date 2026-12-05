@@ -105,6 +105,8 @@ export const runMessages = {
     machine: 'Machine',
     machinePlaceholder: 'Choose a library machine',
     noMachines: 'No machine in the library yet. Add one in the Library window.',
+    /** Hardening DF228 RL3: the label in the Operations section; `noMachines` in its (i). */
+    noMachinesShort: 'No machines',
     /** Without a project (DF80): the machine profile gives travel, limits and the probe plate. */
     machineHint: 'The machine profile sets the travel, the soft limits and the probe plate.',
     status: 'Status',
@@ -121,6 +123,11 @@ export const runMessages = {
     workZeroAtHome:
       'The work zero is at machine 0, the home corner: jog to the stock’s zero corner and set it.',
     setup: 'Setup',
+    /**
+     * Hardening DF228 RL3: the navigator's first section (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator):
+     * the plan and setup selects and the operations; `setupHint` is its (i).
+     */
+    operations: 'Operations',
     setupHint: 'One program per setup, run in this order.',
     connection: 'Connection',
     timeScale: 'Time scale',
@@ -1788,10 +1795,16 @@ export const runMessages = {
     /** RO3: the stop line under the row's label (narrow: the status column says stopped). */
     stopLineShort: (line: number) => `Line ${line.toLocaleString('en-GB')}`,
     toolShort: (n: number) => `T${n}`,
-    doneCollapsed: (n: number) => `${n} done`,
-    doneHide: 'Hide done',
+    /**
+     * Hardening DF228 RL3: the list is a viewport of up to five rows; "Show all" lets it grow to
+     * every row (docs/modes/run-layout.md#stable-height-df34).
+     */
+    showAll: (n: number) => `Show all ${n}`,
+    showFewer: 'Show fewer',
     rowHint: 'Shows its lines in the gCode panel and its toolpath alone in the 3D view.',
     rowHintFile: 'Shows its lines in the gCode panel.',
+    /** Hardening DF228 RL3: a plan's row before a run (no program yet: the 3D view only). */
+    rowHintPreview: 'Shows its toolpath alone in the 3D view.',
     /** Announced politely once per operation. */
     started: (label: string) => `${label} started`,
     /**
@@ -1817,6 +1830,16 @@ export const runMessages = {
     between: 'No operation is cutting yet: use Stop.',
     last: 'This is the last operation: use Stop.',
     unknown: "The next operation can't start from here: use Stop.",
+    /**
+     * Hardening DF228 RL3: the visible reason (labels, not sentences); the sentence above is the
+     * button's description and the reason's (i) (docs/modes/run-layout.md#43-blocking-reasons-and-errors).
+     */
+    short: {
+      waiting: 'Waiting',
+      between: 'Between operations',
+      last: 'Last operation',
+      unknown: 'Not from here',
+    },
     title: (current: string, next: string) => `Stop ${current} and start ${next}?`,
     description: 'What happens, in order:',
     /** Step 1 by the 90 % rule; the stop line when known. */

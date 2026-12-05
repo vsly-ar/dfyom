@@ -166,6 +166,8 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   const clearance = inspector.locator('[data-clearance]')
   await expect(clearance).toHaveText(/^Clear: 22(\.0)? mm to Toe clamp 1 \(tool\)$/)
   const xPlus = navigator.getByRole('button', { name: 'Jog X+' })
+  // DF228 RL3: the operations above may push the jog pad below the fold
+  await xPlus.scrollIntoViewIfNeeded()
   const box = (await xPlus.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()

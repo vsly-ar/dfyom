@@ -110,7 +110,7 @@ Each stopped or completed (stopped) row in the list has **"Resume from where it 
 
 ## UI sketch
 
-Proposed to move to the top of the navigator: [run-layout.md § 1](run-layout.md#1-operations-at-the-top-of-the-navigator) (DF228, draft, the user's request; supersedes OQ6 once accepted).
+Moved to the top of the navigator in DF228 RL3 ([run-layout.md § 1](run-layout.md#1-operations-at-the-top-of-the-navigator), [§ Implementation (RL3)](run-layout.md#implementation-rl3); supersedes OQ6): the card above the list keeps its box after the run, the list scrolls in a viewport of five rows instead of the "4 done" collapse, and before a run it lists the setup's operations from the plan. The sketch below is the RO2 placement.
 
 Where: the **Run inspector's Run group**, under the progress bar it already has ([ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)), so the run's state, Stop and the operations sit together ([OQ6](#questions-for-the-user) has the alternatives).
 

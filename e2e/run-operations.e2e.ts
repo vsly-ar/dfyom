@@ -1,6 +1,6 @@
 // Hardening DF226 RO2 in the built app (the e2e's watch part): a plan with two tools (a pocket
-// and its chamfer) runs on the virtual machine; the Run inspector's Run group shows the
-// operations under the progress bar: the current-operation card (count, label, tool in bold,
+// and its chamfer) runs on the virtual machine; the Run navigator's Operations section shows the
+// operations (DF228 RL3; the Run group before): the current-operation card (count, label, tool in bold,
 // progress, time left) in machining order with the list's rows, the first one done once the run
 // is in the second; a row's click opens the gCode panel at the operation's first line; after the
 // run every row is done. With DFYOM_RENDERS=1 light and dark renders go to
@@ -15,9 +15,13 @@
 // line's resume point; "Then: Stop after" runs the pocket to its end and the lead-out; the pocket
 // is done, the chamfer skipped; with DFYOM_SHOTS=<dir> to
 // <dir>/ro5-{row,resume-from,stop-after}-{light,dark}.png.
+// DF228 RL3: the card and the list sit at the top of the navigator (the Operations section); the
+// card keeps its box after the run (where it ended); the section keeps its height while the run
+// streams from one operation into the next; before connecting the list is the plan's. With
+// DFYOM_SHOTS=<dir> to <dir>/rl3-{disconnected,running,stopped}-{1280,1920}-{light,dark}.png.
 // Selectors are roles and accessible names.
 // Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro4,
-// #implementation-ro5
+// #implementation-ro5, docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -62,6 +66,37 @@ async function capture(page: Page, shot = 'ro2-run-operations', render = true): 
       }
     ).document.documentElement.removeAttribute('data-theme'),
   )
+}
+
+/** DF228 RL3: light and dark at 1280 × 800 and 1920 × 1080, back to 1280 × 800 after. */
+async function captureSizes(page: Page, state: string): Promise<void> {
+  if (SHOTS === undefined) return
+  for (const [w, h] of [
+    [1280, 800],
+    [1920, 1080],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h })
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        const doc = (
+          globalThis as unknown as {
+            document: { documentElement: { setAttribute(n: string, v: string): void } }
+          }
+        ).document
+        doc.documentElement.setAttribute('data-theme', t)
+      }, theme)
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${SHOTS}/rl3-${state}-${w}-${theme}.png` })
+    }
+  }
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as {
+        document: { documentElement: { removeAttribute(n: string): void } }
+      }
+    ).document.documentElement.removeAttribute('data-theme'),
+  )
+  await page.setViewportSize({ width: 1280, height: 800 })
 }
 
 const ALU = {
@@ -133,8 +168,14 @@ async function twoToolPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-/** Run mode, the virtual machine at 10×, homed and zeroed, the plan's run started. */
-async function startRun(page: Page) {
+/**
+ * Run mode, the virtual machine at 10×, homed and zeroed, the plan's run started. `disconnected`
+ * runs in Run mode before connecting (RL3: the plan's operations).
+ */
+async function startRun(
+  page: Page,
+  disconnected?: (navigator: ReturnType<Page['getByRole']>) => Promise<void>,
+) {
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
   await twoToolPlan(page)
@@ -144,6 +185,7 @@ async function startRun(page: Page) {
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
+  if (disconnected !== undefined) await disconnected(navigator)
 
   await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
@@ -172,7 +214,7 @@ async function startRun(page: Page) {
   return { navigator, inspector, machine }
 }
 
-test('run: the Run group shows the operations, the current one as a card (DF226 RO2)', async ({
+test('run: the navigator shows the operations, the current one as a card (DF226 RO2, DF228 RL3)', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -186,8 +228,9 @@ test('run: the Run group shows the operations, the current one as a card (DF226 
     await waits().getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
-  const list = inspector.getByRole('list', { name: 'Operations' })
-  const card = list.getByRole('region', { name: 'Current operation' })
+  // DF228 RL3: at the top of the navigator, the card above the list
+  const list = navigator.getByRole('list', { name: 'Operations' })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
 
   // past the start's waits: the first operation cuts, the card in its place, the next pending
   await expect
@@ -200,6 +243,11 @@ test('run: the Run group shows the operations, the current one as a card (DF226 
     )
     .toBe(true)
   await expect(card).toContainText('Operation 1 of 2')
+  // RL3: the Operations section's height while the run streams and after it (DF34: what is under
+  // it, the jog pad, keeps its place; the sections between change with the run's state)
+  const section = navigator.getByRole('region', { name: 'Operations' })
+  const opsHeight = async () => (await section.boundingBox())?.height
+  const opsAt = await opsHeight()
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Flat 6/)
   await expect(card.getByRole('progressbar', { name: 'Operation progress' })).toBeVisible()
   await expect(card).toContainText(/(About \d+ min|Under a minute) left/)
@@ -255,6 +303,7 @@ test('run: the Run group shows the operations, the current one as a card (DF226 
     .toContain('Operation 2 of 2')
   await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(1)
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
+  expect(await opsHeight()).toBe(opsAt)
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {
@@ -262,9 +311,11 @@ test('run: the Run group shows the operations, the current one as a card (DF226 
     if (await complete.isVisible()) break
     await continueWait()
   }
-  // after the run: every operation done, no card
+  // after the run: every operation done; RL3: the card keeps its box, on the last one, done
   await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(2)
-  await expect(card).toHaveCount(0)
+  await expect(card).toHaveAttribute('data-phase', 'rest')
+  await expect(card).toContainText('Done')
+  expect(await opsHeight()).toBe(opsAt)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })
@@ -274,10 +325,19 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
 }) => {
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
-  const { navigator, inspector, machine } = await startRun(page)
+  const { navigator, machine } = await startRun(page, async (nav) => {
+    // DF228 RL3: before connecting, the plan's operations, all pending, no card
+    const section = nav.getByRole('region', { name: 'Operations' })
+    await expect(section.getByRole('combobox', { name: 'Plan' })).toBeVisible()
+    await expect(section.getByRole('button', { name: /, Pending/ })).toHaveCount(2)
+    await expect(section.getByRole('region', { name: 'Current operation' })).toHaveCount(0)
+    await page.mouse.move(0, 0)
+    await captureSizes(page, 'disconnected')
+  })
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  const list = inspector.getByRole('list', { name: 'Operations' })
-  const card = list.getByRole('region', { name: 'Current operation' })
+  // DF228 RL3: at the top of the navigator, the card above the list
+  const list = navigator.getByRole('list', { name: 'Operations' })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
   // past the start's waits, the first operation cuts past a few percent
   await expect
     .poll(
@@ -296,6 +356,8 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
       { timeout: 120_000 },
     )
     .toBeGreaterThan(5)
+  await page.mouse.move(0, 0)
+  await captureSizes(page, 'running')
   // Stop: hold, standstill, reset; the record says where it stopped
   await machine.getByRole('button', { name: 'Stop' }).click()
   const stopped = list.getByRole('button', { name: /^Pocket \d+, (Stopped|Completed \(stopped\))/ })
@@ -304,8 +366,12 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   await expect(stopped).toContainText(/Line [\d,]+/)
   await expect(stopped).toHaveAttribute('aria-label', /Stopped at line [\d,]+/)
   await expect(list.getByRole('button', { name: /, Pending, / })).toHaveCount(1)
-  await expect(card).toHaveCount(0)
+  // RL3: the card keeps its box, on where it stopped, with its line
+  await expect(card).toHaveAttribute('data-phase', 'rest')
+  await expect(card).toContainText(/Stopped|Completed \(stopped\)/)
+  await expect(card).toContainText(/Line [\d,]+/)
   await page.mouse.move(0, 0)
+  await captureSizes(page, 'stopped')
   await list.evaluate((e) =>
     (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
   )
@@ -319,10 +385,11 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
 }) => {
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
-  const { navigator, inspector } = await startRun(page)
+  const { navigator } = await startRun(page)
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  const list = inspector.getByRole('list', { name: 'Operations' })
-  const card = list.getByRole('region', { name: 'Current operation' })
+  // DF228 RL3: at the top of the navigator, the card above the list
+  const list = navigator.getByRole('list', { name: 'Operations' })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
   await expect
     .poll(
       async () => {
@@ -377,15 +444,18 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
   await expect(stopped).toBeVisible()
   await expect(stopped).toHaveAttribute('aria-label', /Stopped at line [\d,]+/)
   // the last operation: the button is disabled with its reason
-  await expect(card.getByRole('button', { name: 'Stop and start next' })).toBeDisabled()
-  await expect(card).toContainText('This is the last operation: use Stop.')
+  const last = card.getByRole('button', { name: 'Stop and start next' })
+  await expect(last).toBeDisabled()
+  // RL3: a short reason; the sentence is the button's description (and the reason's (i))
+  await expect(card).toContainText('Last operation')
+  await expect(last).toHaveAccessibleDescription('This is the last operation: use Stop.')
   await page.mouse.move(0, 0)
   await list.evaluate((e) =>
     (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
   )
   await capture(page, 'ro4-list-after-skip', false)
   await page.getByRole('group', { name: 'Machine' }).getByRole('button', { name: 'Stop' }).click()
-  await expect(card).toHaveCount(0, { timeout: 30_000 })
+  await expect(card).toHaveAttribute('data-phase', 'rest', { timeout: 30_000 })
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })
@@ -395,10 +465,11 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
 }) => {
   test.setTimeout(420_000)
   const page = await dfyom.app.firstWindow()
-  const { navigator, inspector, machine } = await startRun(page)
+  const { navigator, machine } = await startRun(page)
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  const list = inspector.getByRole('list', { name: 'Operations' })
-  const card = list.getByRole('region', { name: 'Current operation' })
+  // DF228 RL3: at the top of the navigator, the card above the list
+  const list = navigator.getByRole('list', { name: 'Operations' })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
   await expect
     .poll(
       async () => {

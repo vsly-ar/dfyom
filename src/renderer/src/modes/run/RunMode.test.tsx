@@ -16,6 +16,7 @@ import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { runStoreOf } from './run-store'
+import { resumePoints as planResumePoints } from './plan-info'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { Library } from '../../../../core/library/library'
 import { createMemoryLibraryStorage } from '../../../../core/library/memory-storage'
@@ -309,7 +310,8 @@ const selectTab = (tab: HTMLElement) => fireEvent.mouseDown(tab, { button: 0 })
 
 /** Presses Tab until `target` has the focus (the dialog traps it, so Tab wraps); fails if never. */
 async function tabTo(t: Awaited<ReturnType<typeof renderRun>>, target: HTMLElement) {
-  for (let i = 0; i < 60 && document.activeElement !== target; i++) await t.user.tab()
+  // DF228 RL3: the navigator now starts with the plan's operations (more Tab stops before the dialog)
+  for (let i = 0; i < 90 && document.activeElement !== target; i++) await t.user.tab()
   expect(target).toHaveFocus()
 }
 
@@ -3817,5 +3819,93 @@ describe('tool setter (DF172 TS2)', () => {
         { step: 'clear', planId: t.plan().id },
       ]),
     )
+  })
+})
+
+// Hardening DF228 RL3: the Operations section first in the navigator (the plan and setup selects,
+// the setup's operations from the plan before a run, the card and list of a run), nothing of it in
+// the inspector's Run group (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator)
+describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
+  it('opens with Operations: the plan select, the setup’s operations from the plan, no card', async () => {
+    const t = await renderRun()
+    const nav = within(t.nav())
+    expect(nav.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Operations')
+    const section = nav.getByRole('region', { name: 'Operations' })
+    // the setup hint behind the section's (i), the section's description
+    expect(section).toHaveAccessibleDescription('One program per setup, run in this order.')
+    expect(within(section).getByTestId('section-info')).toBeInTheDocument()
+    expect(within(section).getByRole('combobox', { name: 'Plan' })).toBeInTheDocument()
+    // before a run: the plan's operations in machining order, all pending, no card
+    const list = within(section).getByRole('list', { name: 'Operations' })
+    const expected = planResumePoints(t.plan(), undefined)
+    const rows = within(list).getAllByRole('button')
+    expect(rows).toHaveLength(expected.length)
+    expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(expected.map(() => 'pending'))
+    expect(rows[0]).toHaveAccessibleName(
+      `${expected[0]!.label}, Pending, Tool ${expected[0]!.tool}: ${expected[0]!.toolName}`,
+    )
+    expect(screen.queryByRole('region', { name: 'Current operation' })).toBeNull()
+    // more than five: a viewport with Show all
+    expect(list).toHaveAttribute('data-viewport')
+    expect(
+      within(section).getByRole('button', { name: `Show all ${expected.length}` }),
+    ).toBeVisible()
+    // a row shows its toolpath alone in the 3D view (no job yet); again: back to all
+    await t.user.click(rows[1]!)
+    expect(rows[1]).toHaveAttribute('aria-pressed', 'true')
+    expect(runStoreOf(t.bridge).getState().focusedOperation).toEqual({
+      jobId: '',
+      index: -1,
+      id: expected[1]!.planOperationId,
+    })
+    await t.user.click(rows[1]!)
+    expect(runStoreOf(t.bridge).getState().focusedOperation).toBeUndefined()
+    // the Run group in the inspector keeps Start run, not the operations
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    expect(within(inspector).queryByRole('list', { name: 'Operations' })).toBeNull()
+    expect(within(inspector).getByRole('button', { name: 'Start run' })).toBeInTheDocument()
+    await expectNoAxeViolations(t.nav())
+  })
+
+  it('the setup select joins the plan select; no plan: the machine select and no list', async () => {
+    const t = await renderRun({ bottom: true })
+    const section = within(t.nav()).getByRole('region', { name: 'Operations' })
+    expect(within(section).getByRole('combobox', { name: 'Setup' })).toHaveTextContent('1. Bottom')
+    within(section).getByRole('combobox', { name: 'Plan' }).focus()
+    await t.user.keyboard('{Enter}')
+    await screen.findByRole('option', { name: 'No plan (manual control)' })
+    await t.user.keyboard('{ArrowUp}{Enter}')
+    expect(await within(section).findByRole('combobox', { name: 'Machine' })).toBeInTheDocument()
+    expect(within(section).queryByRole('list', { name: 'Operations' })).toBeNull()
+    expect(within(section).queryByRole('combobox', { name: 'Setup' })).toBeNull()
+  })
+
+  it('a run keeps the card’s box from its start; the list stays the plan’s until main times it', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    t.machine.push({
+      state: 'Run',
+      ...t.machine.job('streaming', {
+        plan: {
+          planId: plan.id,
+          planName: plan.name,
+          setupId: setup.id,
+          setupName: setup.name,
+          setup: 1,
+          setups: 1,
+        },
+      }),
+    })
+    const section = within(t.nav()).getByRole('region', { name: 'Operations' })
+    const card = await within(section).findByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Up next')
+    expect(card).toHaveTextContent(planResumePoints(plan, undefined)[0]!.label)
+    // "Stop and start next" keeps its place, hidden, until the program is timed
+    expect(within(card).queryByRole('button', { name: 'Stop and start next' })).toBeNull()
+    expect(card.querySelector('[data-reserved]')).not.toBeNull()
+    expect(within(section).getAllByRole('button', { name: /, Pending/ }).length).toBeGreaterThan(1)
   })
 })

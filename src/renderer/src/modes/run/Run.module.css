@@ -2670,8 +2670,8 @@
   flex: 1 1 auto;
 }
 
-/* Hardening DF226 RO2: the run's operations under the progress bar
-   (docs/modes/run-operations.md#ui-sketch) */
+/* Hardening DF226 RO2: the run's operations; DF228 RL3: at the top of the navigator, the card
+   above the list (docs/modes/run-operations.md#ui-sketch, docs/modes/run-layout.md#stable-height-df34) */
 .operations {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2679,12 +2679,45 @@
 }
 
 .opList {
+  --op-row: 1.75rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* RL3: more than five rows: a viewport of five that scrolls inside itself (the jog pad below never
+   moves while a run streams, DF34); "Show all" lifts it */
+.opList[data-viewport] {
+  height: calc(5 * var(--op-row) + 4px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  position: relative;
+  scrollbar-gutter: stable;
+}
+
+.opShowAll {
+  justify-self: start;
+}
+
+/* DF228 RL3: a section title's (i) (the group tip until RL4's plain (i)) */
+.sectionInfo {
+  display: inline-flex;
+  margin-right: auto;
+  padding-left: var(--space-2);
+}
+
+/* DF228 RL3: a short label with its sentence behind an (i) */
+.labelInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 .opRow,
@@ -2796,6 +2829,16 @@
   padding-block: var(--space-1);
 }
 
+/* DF228 RL3: in the 16 rem navigator a stopped row's status takes two lines ("62 % ·" over
+   "stopped"), as its label does with the stop line, so the label keeps its width */
+.opRow[data-status='stopped'] .opStatus,
+.opRow[data-status='completedStopped'] .opStatus {
+  width: 4.5rem;
+  min-width: 0;
+  line-height: 1.25;
+  white-space: normal;
+}
+
 .opRow[data-status='skipped'] {
   color: var(--text-muted);
 }
@@ -2813,7 +2856,7 @@
 /* the current operation: a quiet card, the accent only on its left edge while it cuts */
 .opCard {
   position: relative;
-  margin: var(--space-1) 0;
+  margin: 0;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -2901,11 +2944,20 @@
 }
 
 .opSkipReason {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-height: var(--lh-sm);
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: var(--lh-sm);
+}
+
+/* RL3: no button to offer (not timed yet, after the run): its place kept, so the card never
+   changes height */
+.opSkip[data-reserved] {
+  visibility: hidden;
 }
 
 .skipSteps {
@@ -2928,9 +2980,24 @@
 }
 
 .opCardTool {
+  /* RL3: reserved for an operation without a tool */
+  min-height: var(--lh-sm);
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+/* RL3: the phase and time left keep one line, also when both are empty (DF34) */
+.opCard .progressLine {
+  flex-wrap: nowrap;
+  min-height: var(--lh-sm);
+  line-height: var(--lh-sm);
+}
+
+.opCard .progressLine > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .opCardTool strong {

@@ -124,11 +124,27 @@ function useDisclosure(
   return { open, anim, set }
 }
 
-function InfoTip({ id, children }: { id: string; children: ReactNode }): React.JSX.Element {
+/**
+ * A group's static (i) (inspector-layout.md#info-tips-df105, rule 7): the icon shows `children` on
+ * hover; the text is also a hidden element under `id`, for the `aria-describedby` of the group or
+ * of a control it explains. Not a Tab stop. Also used by Run's navigator sections and reason lines
+ * (hardening DF228 RL3) until the plain (i) of docs/conventions/info-tips.md replaces it (RL4).
+ */
+export function InfoTip({
+  id,
+  children,
+  align = 'end',
+  testId = 'group-info',
+}: {
+  id: string
+  children: ReactNode
+  align?: 'start' | 'center' | 'end'
+  testId?: string
+}): React.JSX.Element {
   return (
     <>
-      <Tooltip content={<span className={styles['tip']}>{children}</span>} side="top" align="end">
-        <span className={styles['info']} aria-hidden="true" data-testid="group-info">
+      <Tooltip content={<span className={styles['tip']}>{children}</span>} side="top" align={align}>
+        <span className={styles['info']} aria-hidden="true" data-testid={testId}>
           <Icon name="info" />
         </span>
       </Tooltip>
