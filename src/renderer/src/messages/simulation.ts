@@ -22,6 +22,13 @@ export const simulationMessages = {
   noTool: 'None',
   reset: 'Reset stock',
   resetHint: 'Raw stock again, findings cleared. The machine, homing and work zero stay.',
+  /** SM4b: G54 X, Y and Z on the simulated stock, where the setup's work zero lies. */
+  zeroAtCorner: 'Zero at stock corner',
+  zeroAtCornerHint:
+    'Sets the work zero (X, Y and Z) where the setup puts it on the simulated stock, as jogging and zeroing on the real stock would.',
+  /** The pre-flight's refusal in a simulation (a dialog: sentences). */
+  zeroAtCornerPreflight:
+    'The work zero is not on the simulated stock. Zero at the stock corner, or jog and zero yourself.',
   quality: 'Quality',
   qualityInfo:
     'The grid the stock is cut on. Finer shows V-bit lines and small slots better and needs more memory. Changing it lays the stock raw again.',

@@ -39,7 +39,11 @@ function simulating(simulation: SimulationSummary | undefined = SUMMARY): RunSta
   } as RunStatus
 }
 
-function tiles(id = 1, preset: SimTilesHeader['preset'] = 'balanced') {
+function tiles(
+  id = 1,
+  preset: SimTilesHeader['preset'] = 'balanced',
+  workZero?: [number, number, number],
+) {
   const map = new ColumnMap(STOCK, 0.25)
   const header: SimTilesHeader = {
     id,
@@ -50,6 +54,7 @@ function tiles(id = 1, preset: SimTilesHeader['preset'] = 'balanced') {
     stock: STOCK,
     pose: [1, 0, 0, -300, 0, 1, 0, -200, 0, 0, 1, -52],
     fromBelow: false,
+    ...(workZero === undefined ? {} : { workZero }),
   }
   return takeTiles(map, header, true, 1e9)!
 }
@@ -134,6 +139,46 @@ describe('Run: the Simulation tab (DF227 SM4)', () => {
       }),
     )
     await waitFor(() => expect(stockCalls(t.bridge).at(-1)).toEqual({ preset: 'fast' }))
+    // SM4b: each change is remembered for the next simulation (app setting simQuality)
+    await waitFor(() =>
+      expect(t.bridge.settingsPatches).toEqual([{ simQuality: 'fine' }, { simQuality: 'fast' }]),
+    )
+  })
+
+  it('SM4b: Zero at stock corner sets G54 X, Y and Z on the laid stock through run.workZero.set', async () => {
+    const t = renderPanel()
+    t.bridge.handle('run.workZero.set', () => ({
+      ok: true,
+      value: { workZero: [-280, -190, -40] },
+      revision: 0,
+    }))
+    t.emit({ ...simulating(), mpos: [-100, -50, -10], workZero: [0, 0, 0] } as RunStatus)
+    // no work zero known for the laid stock: not offered
+    act(() => t.bridge.emitSimTiles(tiles()))
+    await screen.findByRole('button', { name: 'Reset stock' })
+    expect(screen.queryByRole('button', { name: 'Zero at stock corner' })).toBeNull()
+    act(() => t.bridge.emitSimTiles(tiles(2, 'balanced', [-280, -190, -40])))
+    const zero = await screen.findByRole('button', { name: 'Zero at stock corner' })
+    expect(zero).toHaveAccessibleDescription(/where the setup puts it/)
+    fireEvent.click(zero)
+    await waitFor(() =>
+      expect(
+        t.bridge.calls.filter((c) => c.name === 'run.workZero.set').map((c) => c.args),
+      ).toEqual([{ axes: ['x', 'y', 'z'], values: [180, 140, 30] }]),
+    )
+    // not while the machine moves (the work-zero gate), with the reason as its description
+    t.emit({ ...simulating(), state: 'Jog', mpos: [-100, -50, -10] } as RunStatus)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Zero at stock corner' })).toBeDisabled(),
+    )
+    // a real machine never offers it
+    t.emit({
+      ...simulating(),
+      connection: { state: 'open', target: 'serial', timeScale: 1 },
+    } as RunStatus)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Zero at stock corner' })).toBeNull(),
+    )
   })
 
   it('a finding row chooses its marker and reveals its line', async () => {

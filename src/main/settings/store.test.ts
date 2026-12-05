@@ -53,6 +53,7 @@ describe('settings store', () => {
       inspectorGroups: {},
       inspectorTabs: {},
       dockLayouts: {},
+      simQuality: 'balanced',
       homingRepeatability: {},
       calibration: {},
       surfaceMaps: {},
@@ -92,6 +93,18 @@ describe('settings store', () => {
     const next = expectOk(store.update({ defaultAnchor: { u: 'min', v: 'max' } }))
     expect(next.defaultAnchor).toEqual({ u: 'min', v: 'max' })
     await store.flush()
+  })
+
+  it('DF227 SM4b: remembers the simulation quality; a bad one reads as Balanced', async () => {
+    const log = createTestLogger()
+    const store = createSettingsStore({ appData: tmp.dir, initial: DEFAULT_SETTINGS, log })
+    expect(store.get().simQuality).toBe('balanced')
+    expectErrCode(store.update({ simQuality: 'ultra' }), 'input.malformed')
+    expectOk(store.update({ simQuality: 'fine' }))
+    await store.flush()
+    expect((await loadSettings(tmp.dir, log)).simQuality).toBe('fine')
+    await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ simQuality: 'ultra' }))
+    expect((await loadSettings(tmp.dir, log)).simQuality).toBe('balanced')
   })
 
   it('falls back to the defaults for an invalid file, with a warning', async () => {

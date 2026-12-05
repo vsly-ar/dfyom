@@ -12,6 +12,7 @@ import { UnitSystemSchema } from '../core/project/document'
 import { APP_MODES } from '../core/modes'
 import { BACK_OFF_DEFAULT_MM, BACK_OFF_MAX_MM, BACK_OFF_MIN_MM } from '../core/run/back-off'
 import { BED_MAP_AGE } from '../core/run/bed-map'
+import { SIM_PRESETS, type SimPreset } from '../core/run/sim/column-map'
 
 export const THEMES = ['system', 'light', 'dark'] as const
 export type ThemeSetting = (typeof THEMES)[number]
@@ -323,6 +324,12 @@ const fields = {
    * A null entry (or one that does not parse) is that class's default.
    */
   dockLayouts: z.record(z.string().min(1).max(100), DockLayoutSchema.nullable().catch(null)),
+  /**
+   * Hardening DF227 SM4b: the simulated stock's quality preset (Fast / Balanced / Fine), written
+   * by the Simulation tab and laid by every new simulation (Simulate, Restart simulation; UI
+   * state; docs/modes/run-simulation.md#implementation-sm4b). Not in the dialog.
+   */
+  simQuality: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]),
 }
 
 /** The settings file; a missing field takes its default (new settings need no migration). */
@@ -356,6 +363,7 @@ export const AppSettingsSchema = z.object({
   bedMapMaxAge: fields.bedMapMaxAge.default(BED_MAP_AGE.default),
   quickSlots: fields.quickSlots.default({}),
   dockLayouts: fields.dockLayouts.default({}),
+  simQuality: fields.simQuality.catch('balanced').default('balanced'),
 })
 
 export type AppSettings = Readonly<z.output<typeof AppSettingsSchema>>
@@ -417,5 +425,6 @@ export function mergeSettings(
     bedMapMaxAge: patch.bedMapMaxAge ?? current.bedMapMaxAge,
     quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
     dockLayouts: { ...current.dockLayouts, ...(patch.dockLayouts ?? {}) },
+    simQuality: patch.simQuality ?? current.simQuality,
   }
 }

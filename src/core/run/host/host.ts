@@ -500,6 +500,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       stock: { ...sim.setup.stock },
       pose: sim.pose(),
       fromBelow: sim.fromBelow,
+      ...(sim.setup.workZero === undefined
+        ? {}
+        : { workZero: [sim.setup.workZero[0], sim.setup.workZero[1], sim.setup.workZero[2]] }),
     }
     const full = tiles.full
     tiles.full = false

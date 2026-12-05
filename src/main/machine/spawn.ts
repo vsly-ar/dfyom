@@ -1,6 +1,7 @@
 // Spawning the machine host as a `worker_threads` worker (headless/CLI) and creating the
 // `MachineClient` with log forwarding. The Electron utility process is in electron.ts.
 // Doc: docs/modes/run-v0.1.md#processes, #logging
+import type { SimPreset } from '../../core/run/sim/column-map'
 import { Worker } from 'node:worker_threads'
 import { MachineClient, type MachineHostFactory } from '../../core/run/host/client'
 import type { LogLevel, Logger } from '../../shared/logging'
@@ -40,6 +41,8 @@ export interface MachineClientSetup {
   readonly autoReconnect?: () => boolean
   /** DF221: the pending `$20`/`$21` restore of Work area calibration (docs/modes/run.md#work-area-calibration-df221). */
   readonly settingsRestore?: SettingsRestorePort
+  /** DF227 SM4b: the setting `simQuality`, the preset a new simulation lays (docs/modes/run-simulation.md#implementation-sm4b). */
+  readonly simPreset?: () => SimPreset
 }
 
 /** The app instance's one machine connection (`services.machine`). */
@@ -52,6 +55,7 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     ...(o.keepAwake === undefined ? {} : { keepAwake: o.keepAwake }),
     ...(o.settingsRestore === undefined ? {} : { settingsRestore: o.settingsRestore }),
     ...(o.autoReconnect === undefined ? {} : { reconnect: { enabled: o.autoReconnect } }),
+    ...(o.simPreset === undefined ? {} : { simPreset: o.simPreset }),
     // DF135 C2 test seam: e2e tests mark already cut from a virtual machine's run
     ...(process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] === '1' ? { virtualCutMarks: true } : {}),
     // v0.5 RV8 test seam: e2e tests give the virtual machine's homing a scatter (mm)

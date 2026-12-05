@@ -139,7 +139,10 @@ export function Scene(props: SceneProps): React.JSX.Element {
           {mesh && triangleCount(mesh) > 0 && props.run?.simStock === undefined ? (
             <PartMesh {...props} mesh={mesh} />
           ) : null}
-          {stock ? <StockOutline box={stock} colour={palette.stock} /> : null}
+          {/* DF227 SM4b: not over the simulated stock (its dashed edges read as seams there) */}
+          {stock && props.run?.simStock === undefined ? (
+            <StockOutline box={stock} colour={palette.stock} />
+          ) : null}
         </>
       )}
       {props.ghosts?.map((g) => (

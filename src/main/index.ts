@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { RENDERER_LOG_LEVEL_ARG, type Logger, type LogLevel } from '../shared/logging'
 import { IPC, SETTINGS_ARG, WINDOW_KIND_ARG, type WindowKind } from '../shared/preload-api'
 import type { AppSettings } from '../shared/settings'
+import type { SimPreset } from '../core/run/sim/column-map'
 import { createAppHost } from './host/app-host'
 import { registerProjectIpc, type WindowFactory, type WindowSessions } from './ipc'
 import { startLogging } from './logging/electron'
@@ -307,6 +308,8 @@ void app.whenReady().then(async () => {
     )
   // DF129 RC4: the setting, once the settings store exists (below)
   let autoReconnect = (): boolean => true
+  // DF227 SM4b: the remembered simulation quality, once the settings store exists (below)
+  let simPreset = (): SimPreset => 'balanced'
   const machine = createMachineClient({
     factory: utilityHostFactory(MACHINE_UTILITY_ENTRY_PATH),
     log,
@@ -321,6 +324,7 @@ void app.whenReady().then(async () => {
     }),
     keepAwake: keepAwake(),
     autoReconnect: () => autoReconnect(),
+    simPreset: () => simPreset(),
   })
   machine.onStatus(pushRunStatus)
   // DF227 SM4: the simulated stock's tiles (docs/modes/run-simulation.md#implementation-sm4)
@@ -361,6 +365,7 @@ void app.whenReady().then(async () => {
     log: log.child({ scope: 'settings' }),
   })
   autoReconnect = () => settings.get().autoReconnect
+  simPreset = () => settings.get().simQuality
   // Remembered window bounds and dialog folders (docs/conventions/ui.md#remembered-window-state-and-dialog-folders).
   const appState = createAppStateStore({
     appData,

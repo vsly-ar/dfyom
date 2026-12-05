@@ -1,6 +1,8 @@
 // Run commands with an in-process machine host (real timers, time scale max).
 // Spec: docs/modes/run-v0.1.md#commands-and-queries, #run-job, #testing (Commands)
 import { afterEach, describe, expect, it } from 'vitest'
+import type { SimPreset } from './sim/column-map'
+import type { SimTilesHeader } from './sim/tiles'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import type { ErrorCode } from '../../shared/errors/codes'
@@ -77,6 +79,8 @@ async function setup(
     virtualBuild?: { letters: string; blocks: number; rx: number }
     /** DF226 RO4: the machine's acceleration, mm/s² on every axis (before the plan copies it). */
     acceleration?: string
+    /** DF227 SM4b: the app's remembered simulation quality. */
+    simPreset?: SimPreset
   } = {},
 ) {
   const s: PlanSetup = await planSetup()
@@ -116,6 +120,7 @@ async function setup(
     logLevel: 'warn',
     ...(opts.virtualCutMarks === true ? { virtualCutMarks: true } : {}),
     ...(opts.virtualBuild === undefined ? {} : { virtualBuild: opts.virtualBuild }),
+    ...(opts.simPreset === undefined ? {} : { simPreset: () => opts.simPreset! }),
   })
   clients.push(client)
   const d = createDispatcher({
@@ -261,6 +266,37 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(handle.progress).toMatchObject({ done: summary.lines, total: summary.lines })
     expectOk(await t.run('run.connection.close', {}))
     expect(t.status().connection.state).toBe('closed')
+  })
+
+  it("DF227 SM4b: the laid stock knows its work zero; Zero at stock corner gives prepare's G54", async () => {
+    // prepare's G54: the agent's way onto the laid stock
+    const a = await setup()
+    expectOk(await a.open({ prepare: true }))
+    const prepared = a.status().workZero
+    expectOk(await a.run('run.connection.close', {}))
+
+    // the user's way: Simulate (no prepare), Home, then "Zero at stock corner" (UI-only: the
+    // tile header's workZero through run.workZero.set, as sim-zero.ts does)
+    const t = await setup({ simPreset: 'fast' })
+    const headers: SimTilesHeader[] = []
+    t.client.onSimTiles((m) => headers.push(m.header))
+    expectOk(await t.open({ homing: true }))
+    expectOk(await (await t.job('run.machine.home', {})).result)
+    await waitFor(() => headers.length > 0 && t.status().state === 'Idle')
+    const header = headers.at(-1)!
+    // the remembered preset was laid from the start (no re-grid after connecting)
+    expect(header.preset).toBe('fast')
+    expect(t.status().simulation?.cell).toBe(header.cell)
+    expect(header.workZero).toBeDefined()
+    for (let i = 0; i < 3; i++) expect(header.workZero![i]).toBeCloseTo(prepared[i]!, 6)
+    const mpos = t.status().mpos
+    const values = [0, 1, 2].map((i) => mpos[i]! - header.workZero![i]!)
+    const set = expectOk(
+      await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values }, ui),
+    ) as {
+      workZero: number[]
+    }
+    for (let i = 0; i < 3; i++) expect(set.workZero[i]).toBeCloseTo(prepared[i]!, 3)
   })
 
   it("gives a setup's stockCorner once X/Y zero is set: G54 − zero − travelMin (DF198 SP4)", async () => {

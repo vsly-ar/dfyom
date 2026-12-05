@@ -37,6 +37,26 @@ export const PALETTE_TOKENS = {
   leadLink: '--vp-lead-link',
   /** Alignment aids and pickable alignment sources (DF78); falls back to `--vp-tool`. */
   aid: '--aid',
+  // DF227 SM4b: the simulated stock's Material colours, raw and machined (`sim-looks.ts`);
+  // each falls back to `--vp-stock`
+  matSoftwood: '--vp-mat-softwood',
+  matSoftwoodCut: '--vp-mat-softwood-cut',
+  matHardwood: '--vp-mat-hardwood',
+  matHardwoodCut: '--vp-mat-hardwood-cut',
+  matPlywood: '--vp-mat-plywood',
+  matPlywoodCut: '--vp-mat-plywood-cut',
+  matMdf: '--vp-mat-mdf',
+  matMdfCut: '--vp-mat-mdf-cut',
+  matPlastic: '--vp-mat-plastic',
+  matPlasticCut: '--vp-mat-plastic-cut',
+  matAcrylic: '--vp-mat-acrylic',
+  matAcrylicCut: '--vp-mat-acrylic-cut',
+  matAluminium: '--vp-mat-aluminium',
+  matAluminiumCut: '--vp-mat-aluminium-cut',
+  matBrass: '--vp-mat-brass',
+  matBrassCut: '--vp-mat-brass-cut',
+  matSteel: '--vp-mat-steel',
+  matSteelCut: '--vp-mat-steel-cut',
 } as const
 
 /** Tokens that may be missing: they take another palette entry instead of `FALLBACK`. */
@@ -44,6 +64,24 @@ const OPTIONAL: Partial<Record<keyof typeof PALETTE_TOKENS, keyof typeof PALETTE
   plunge: 'feed',
   leadLink: 'feed',
   aid: 'tool',
+  matSoftwood: 'stock',
+  matSoftwoodCut: 'stock',
+  matHardwood: 'stock',
+  matHardwoodCut: 'stock',
+  matPlywood: 'stock',
+  matPlywoodCut: 'stock',
+  matMdf: 'stock',
+  matMdfCut: 'stock',
+  matPlastic: 'stock',
+  matPlasticCut: 'stock',
+  matAcrylic: 'stock',
+  matAcrylicCut: 'stock',
+  matAluminium: 'stock',
+  matAluminiumCut: 'stock',
+  matBrass: 'stock',
+  matBrassCut: 'stock',
+  matSteel: 'stock',
+  matSteelCut: 'stock',
 }
 
 export type PaletteKey = keyof typeof PALETTE_TOKENS

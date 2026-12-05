@@ -420,21 +420,25 @@ export function Viewport({
   const runLines = run?.lines ?? null
   const runFrame = run?.frame
   const runEnvelope = run?.envelope
+  const simBox = run?.simBox
   const bounds = useMemo(
     () =>
-      (ghosts ?? []).reduce<Box | undefined>(
-        (b, g) => unionBox(b, g.box),
-        unionBox(
-          unionBox(mesh ? meshBounds(mesh) : undefined, stock ?? undefined),
-          unionBox(
-            runLines ? placeBox(linesBounds(runLines), runFrame) : undefined,
-            runEnvelope
-              ? placeBox({ min: [...runEnvelope.min], max: [...runEnvelope.max] }, runFrame)
-              : undefined,
+      // DF227 SM4b: a simulated stock is what is looked at: framed alone, not the travel
+      simBox !== undefined
+        ? placeBox(simBox, runFrame)
+        : (ghosts ?? []).reduce<Box | undefined>(
+            (b, g) => unionBox(b, g.box),
+            unionBox(
+              unionBox(mesh ? meshBounds(mesh) : undefined, stock ?? undefined),
+              unionBox(
+                runLines ? placeBox(linesBounds(runLines), runFrame) : undefined,
+                runEnvelope
+                  ? placeBox({ min: [...runEnvelope.min], max: [...runEnvelope.max] }, runFrame)
+                  : undefined,
+              ),
+            ),
           ),
-        ),
-      ),
-    [mesh, stock, runLines, runFrame, runEnvelope, ghosts],
+    [mesh, stock, runLines, runFrame, runEnvelope, ghosts, simBox],
   )
 
   // pick mode: a normal glyph on every eligible face (ui.md#design-and-plan-controls-v02)
@@ -504,6 +508,21 @@ export function Viewport({
     const tgt = c.getTarget(new Vector3(), true)
     lookFrom(normalize([pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z]))
   }, [lookFrom])
+  // DF227 SM4b: the simulated stock framed when it is laid (from Iso) and when the work zero
+  // moves onto its corner or off it (the stock moves in the work frame; from the current view)
+  const simFrame = run?.simFrame
+  const simFramed = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (simFrame === undefined) {
+      simFramed.current = undefined
+      return
+    }
+    if (simFramed.current === simFrame || bounds === undefined || !controls.current) return
+    const first = simFramed.current === undefined
+    simFramed.current = simFrame
+    if (first) preset('iso')
+    else fit()
+  }, [simFrame, bounds, preset, fit])
   // a requested box (a compare region, DF60 P5; a deviation region, U4): fitted from the current
   // view direction, once per request (a mode switch back hands the same request in again)
   const framed = useRef(new WeakSet<object>())

@@ -1,13 +1,12 @@
 // The simulated stock's surface data (hardening DF227 SM4): the host's tile messages applied to
 // the window's copy of the column map (top and −bottom interleaved per cell, as the height
 // texture holds them, plus the last tool), the tiles still owed to the GPU, the patch and wall
-// geometry the vertex shader displaces, and the Material colours from `--vp-stock`. Pure: no
-// three.js, no DOM. Ideas from the user's cnc-code Render view (raw vs machined, the machined
+// geometry the vertex shader displaces, and the stock's box for framing (SM4b; the Material
+// looks are `sim-looks.ts`). Pure: no three.js, no DOM. Ideas from the user's cnc-code Render view (raw vs machined, the machined
 // share widened to the rim, normals by central differences; docs/render-preview.md there),
 // written anew for a height texture. Doc: docs/modes/run-simulation.md#implementation-sm4
 import { SIM_TILE } from '../../../core/run/sim/column-map'
 import { tileRange, type SimTiles, type SimTilesHeader } from '../../../core/run/sim/tiles'
-import { mix, toLinear, type Rgb } from './colours'
 
 /** The window's copy of the simulated stock's column map. */
 export interface SimSurfaceData {
@@ -193,31 +192,6 @@ export function wallGeometry(header: Pick<SimTilesHeader, 'nu' | 'nv'>): {
   }
 }
 
-/** The Material colours (linear, for the shader), from `--vp-stock` (light and dark themes). */
-export interface SimColours {
-  /** The raw stock top. */
-  readonly raw: Rgb
-  /** Machined surfaces: a lighter, less saturated mix of the stock colour. */
-  readonly machined: Rgb
-  /** The raw sides and bottom: the stock colour darker. */
-  readonly side: Rgb
-}
-
-/** How far machined surfaces go towards a light grey, and the sides towards black. */
-export const SIM_MACHINED_MIX = 0.45
-export const SIM_SIDE_MIX = 0.3
-
-export function simColours(stock: Rgb): SimColours {
-  const grey = 0.2126 * stock[0] + 0.7152 * stock[1] + 0.0722 * stock[2]
-  // less saturated (towards its own grey), then lighter
-  const flat = mix(stock, [grey, grey, grey], 0.5)
-  return {
-    raw: toLinear(stock),
-    machined: toLinear(mix(flat, [1, 1, 1], SIM_MACHINED_MIX)),
-    side: toLinear(mix(stock, [0, 0, 0], SIM_SIDE_MIX)),
-  }
-}
-
 /**
  * The pose (stock → MPos, 3 × 4 row by row) moved into the run scene's work coordinates (`−wco`
  * and the zero level added back, as the tool marker), as a column-major 4 × 4 (three.js).
@@ -245,4 +219,28 @@ export function simStockMatrix(
     r(2, 3) + offset[2],
     1,
   ]
+}
+
+/**
+ * DF227 SM4b: the simulated stock's box in the run scene's work coordinates (the pose's eight
+ * corners plus `offset`, as `simStockMatrix` places it): what Fit and the first view frame while
+ * a simulated stock exists, instead of the whole travel.
+ */
+export function simStockBox(
+  header: Pick<SimTilesHeader, 'pose' | 'stock'>,
+  offset: readonly [number, number, number],
+): { min: [number, number, number]; max: [number, number, number] } {
+  const p = (i: number, j: number): number => header.pose[4 * i + j] ?? 0
+  const { length, width, thickness } = header.stock
+  const min: [number, number, number] = [Infinity, Infinity, Infinity]
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+  for (const x of [0, length])
+    for (const y of [0, width])
+      for (const z of [0, thickness])
+        for (let i = 0; i < 3; i++) {
+          const v = p(i, 0) * x + p(i, 1) * y + p(i, 2) * z + p(i, 3) + offset[i]!
+          min[i] = Math.min(min[i]!, v)
+          max[i] = Math.max(max[i]!, v)
+        }
+  return { min, max }
 }

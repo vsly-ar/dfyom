@@ -21,6 +21,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, Matrix4, SRGBColorSpace, type Group } from 'three'
 import type { Placement } from '../../../core/geometry/model'
 import { MIX, mix, toLinear, type Palette, type Rgb } from './colours'
+import type { Box } from './mesh'
 import {
   nearestSegment,
   ROLE_GROUPS,
@@ -163,6 +164,16 @@ export interface RunScene {
   readonly simStock?: SimStockView | undefined
   /** DF227 SM4: the simulation's findings as markers, in work coordinates; absent: none. */
   readonly simFindings?: SimFindingsView | undefined
+  /**
+   * DF227 SM4b: the simulated stock's box (work coordinates): Fit frames it instead of the travel
+   * (docs/modes/run-simulation.md#implementation-sm4b); absent: no simulated stock.
+   */
+  readonly simBox?: Box | undefined
+  /**
+   * DF227 SM4b: the view frames `simBox` once each time this changes (a simulation laid, the work
+   * zero set on the stock corner or moved off it); absent: no simulated stock.
+   */
+  readonly simFrame?: string | undefined
 }
 
 /** The travel box and home position in work coordinates (mm). */
