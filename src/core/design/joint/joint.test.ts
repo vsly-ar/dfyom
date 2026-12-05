@@ -131,6 +131,13 @@ describe('layer joint (DF185)', () => {
       'joint1_innerBevel',
     ])
     expect(r.height).toBe(2)
+    // B27: the operation names read the role as words, the ids keep the key
+    expect(r.operationIds.map((id) => s.op(id).name)).toEqual([
+      'Layer joint 1 · outer step',
+      'Layer joint 1 · inner step',
+      'Layer joint 1 · outer bevel',
+      'Layer joint 1 · inner bevel',
+    ])
     const outer = s.op('joint1_outerStep') as { on: string; depth: unknown; shape: object }
     // the outline's face, the cut-out profile by default
     expect(outer.on).toBe('facing1.floor')
