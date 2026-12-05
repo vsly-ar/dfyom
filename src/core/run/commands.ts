@@ -256,7 +256,7 @@ export const runConnectionOpen = defineCommand({
   kind: 'effect',
   name: 'run.connection.open',
   summary:
-    "Connect to the virtual machine, emulating the plan's machine copy (planId) or a library machine (machineId, no plan needed); prepare: true (plans only) homes it at once and centres the stock on the table. target 'serial' (a real GRBL controller on path) is for the user in the app only.",
+    "Connect to the virtual machine, emulating the plan's machine copy (planId) or a library machine (machineId, no plan needed). target 'serial' (a real GRBL controller on path) is for the user in the app only.",
   title: (a) =>
     (a as { target?: string }).target === 'serial'
       ? 'Connect to the machine'
@@ -293,7 +293,9 @@ export const runConnectionOpen = defineCommand({
     prepare: z
       .boolean()
       .default(false)
-      .describe('Home at once and set the work zero so the stock sits centred on the table'),
+      .describe(
+        'Plans only: home at once and set the work zero so the stock sits centred on the table',
+      ),
   }),
   result: ControllerInfoSchema.extend({
     settingsCheck: SettingsCheckSchema.optional().describe(
@@ -408,7 +410,7 @@ export const runMachineHome = defineCommand({
       .boolean()
       .default(false)
       .describe(
-        'Home although a limit switch is pressed whose end is not known to be the homing end (the UI offers it to advanced users)',
+        'Home although a limit switch is pressed whose end is not known to be the homing end (advanced)',
       ),
     axis: z
       .enum(['X', 'Y', 'Z'])
@@ -787,7 +789,7 @@ export const runPortsScan = defineCommand({
 export const runStatusGet = defineQuery({
   name: 'run.status.get',
   summary:
-    "Machine status: connection, state, homed, positions, work zero, spindle, job; a setup's stockCorner once X/Y zero is set.",
+    "Get the machine status: connection, state, homed, positions, work zero, feed, spindle and the running job; a setup's stockCorner once X/Y zero is set.",
   args: z.object({ planId: PlanIdSchema.optional(), setupId: z.string().optional() }),
   result: RunStatusSchema.extend({
     stockCorner: z.object({ x: z.number(), y: z.number() }).exactOptional(),
@@ -886,7 +888,7 @@ export const runMachineProbeZ = defineCommand({
   kind: 'job',
   name: 'run.machine.probeZ',
   summary:
-    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so the plate top is Z = plateThickness, retract. Works from any height: homed, the seek may go down to the bottom of the Z travel (or 1 mm above the bed when known). Idle or at a tool change. A miss is ALARM:5.',
+    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so the plate top is Z = plateThickness, retract. Works from any height: homed, the seek may reach the Z travel bottom (or 1 mm above a known bed). Idle or at a tool change. A miss is ALARM:5.',
   title: () => 'Probe Z',
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)

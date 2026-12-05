@@ -86,9 +86,9 @@ const clear = <S extends z.ZodType>(s: S) => s.nullable().optional()
 /** `strategy` arg of `plan.operation.update`: values as entered; `null` clears (default). */
 export const StrategyArgSchema = z
   .object({
-    direction: clear(z.enum(DIRECTIONS)).describe('climb (default) or conventional'),
-    pattern: clear(z.enum(FACING_PATTERNS)).describe('Facing: zigzag (default) or oneWay'),
-    axis: clear(z.enum(FACING_AXES)).describe('Facing: x (default, along length) or y'),
+    direction: clear(z.enum(DIRECTIONS)).describe('Default climb'),
+    pattern: clear(z.enum(FACING_PATTERNS)).describe('Facing; default zigzag'),
+    axis: clear(z.enum(FACING_AXES)).describe('Facing; default x (along length)'),
     overshoot: clear(Src).describe('Facing: tool edge past the stock edge; default 1 mm / 0.04"'),
     entry: clear(z.enum(ENTRIES)).describe(
       'Pocket: helix (default), ramp or plunge; profile/line: ramp (default) or plunge; chamfer: plunge or contour (default plunge if DC ≥ the chamfer Ø)',
@@ -103,7 +103,7 @@ export const StrategyArgSchema = z
     ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     cycle: clear(z.enum(DRILL_CYCLES)).describe(
-      'Drilling: simple, peck or chipBreak (drill), helix (end mill)',
+      'Drilling; helix with an end mill, the rest a drill',
     ),
     peckDepth: clear(Src).describe('Drilling: default DC'),
     chipBreakBack: clear(Src).describe('Drilling: default 0.5 mm / 0.02"'),

@@ -417,8 +417,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
     kind: 'document',
     name: `design.${spec.kind}.add`,
     summary:
-      spec.addSummary ??
-      `Add ${an(lower)} feature at the end of the part; it creates its operations.`,
+      spec.addSummary ?? `Add ${an(lower)} feature and its operations at the end of the part.`,
     title: () => `Add ${lower}`,
     machine: false,
     args: z.object({
@@ -466,7 +465,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
   const update = defineCommand({
     kind: 'document',
     name: `design.${spec.kind}.update`,
-    summary: `Change parameters of ${an(lower)} feature; its operations are regenerated.`,
+    summary: `Change ${an(lower)} feature; its operations are regenerated.`,
     title: () => `Update ${lower}`,
     machine: false,
     args: z.object({

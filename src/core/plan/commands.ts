@@ -1027,7 +1027,7 @@ const operationUpdate = defineCommand({
       )
       .optional()
       .describe(
-        'Auto mode only. true locks a field (the other recommendations follow it; pins the shown value when none is entered); false unlocks it and keeps the value',
+        'Auto mode only. true locks a field (others are recommended around it; pins the shown value if none is entered); false unlocks, keeping the value',
       ),
     strategy: StrategyArgSchema.optional(),
     zRef: z
