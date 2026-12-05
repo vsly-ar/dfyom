@@ -17,12 +17,18 @@ import {
 import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../commands/define'
 import type { JobContext, JobDirectory, Services } from '../commands/context'
 import { loadPlan, snapshotById } from '../plan/plan'
-import { PlanIdSchema } from '../plan/plan.dto'
+import { PlanIdSchema, PlanRecordIdSchema } from '../plan/plan.dto'
 import { setupZero } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
-import { simulatedStockCorner, simulationSetupOf, STOCK_TOP_MARGIN } from './sim/plan-setup'
+import {
+  simulatedStockCorner,
+  simulationLayoutOf,
+  simulationSetupOf,
+  STOCK_TOP_MARGIN,
+} from './sim/plan-setup'
 import { SIM_PRESET_NAMES } from './sim/tiles'
 import type { SimPreset } from './sim/column-map'
+import { SIM_TURNS, type SimulationLayout } from './sim/stock-simulation'
 import type { ProjectDoc } from '../project/document'
 import type { Vec3 } from '../toolpath/model'
 import { machineSettings } from './grbl/emulator/settings'
@@ -370,16 +376,11 @@ export const runConnectionOpen = defineCommand({
     const t = machine.travel
     // DF227 SM3: a plan's stock is laid on the virtual bed and cut (docs/modes/run-simulation.md)
     const plan = args.planId === undefined ? undefined : loadPlan(doc, args.planId, where)
-    const laid = plan?.isOk() === true ? simulationSetupOf(plan.unwrap(), machine) : undefined
-    // DF227 SM4b: where the setup's work zero lies on the laid stock ("Zero at stock corner")
-    const zero =
-      laid === undefined || args.planId === undefined
-        ? undefined
-        : prepareWorkZero(doc, args.planId, where, ctx.services.region2d)
+    // DF227 SM4b: with where the setup's work zero lies on the laid stock ("Zero at stock corner")
     const simulation =
-      laid === undefined || zero === undefined || zero.isErr()
-        ? laid
-        : { ...laid, workZero: zero.unwrap() }
+      plan?.isOk() === true
+        ? simulationSetupOf(plan.unwrap(), machine, ctx.services.region2d)
+        : undefined
     // powers up at the centre of its travel, above a laid stock's top (no tool inside the stock)
     const position: Vec3 = [
       -t.x.canonical / 2,
@@ -1357,30 +1358,65 @@ export const runVirtualStock = defineCommand({
 /**
  * Hardening DF227 SM4: the Simulation tab's Reset stock (`reset`: the simulated stock raw again,
  * findings cleared; the machine, homing and G54 kept) and quality preset (`preset`: a new grid,
- * raw). A simulation with a stock only. Not an agent tool: agents restart the simulation
- * (docs/modes/run-simulation.md#agent-api, #implementation-sm4).
+ * raw). SM6: the setup-change dialog lays the stock for its setup (`lay`: turned, placed or pushed
+ * as the plan says; a setup laid already: nothing) or turns it over as the user says (`turn`, a
+ * side setup). A simulation with a stock only. Not an agent tool: agents restart the simulation,
+ * and `run.job.start` lays each setup itself (docs/modes/run-simulation.md#agent-api,
+ * #implementation-sm4, #implementation-sm6).
  */
 export const runSimulationStock = defineCommand({
   kind: 'effect',
   name: 'run.simulation.stock',
-  summary: 'Simulation only: reset the simulated stock or change its quality preset.',
-  title: (a) => (a.preset !== undefined ? 'Simulation quality' : 'Reset simulated stock'),
+  summary: 'Simulation only: reset, lay, turn over or re-grid the simulated stock.',
+  title: (a) =>
+    a.turn !== undefined || a.lay !== undefined
+      ? 'Turn the simulated stock'
+      : a.preset !== undefined
+        ? 'Simulation quality'
+        : 'Reset simulated stock',
   machine: false,
   agentTool: false,
   args: z.object({
     reset: z.literal(true).optional(),
     preset: z.enum(SIM_PRESET_NAMES as [SimPreset, ...SimPreset[]]).optional(),
+    // DF227 SM6: the setup change's stock, as the plan says or as the user turned it
+    lay: z.object({ planId: PlanIdSchema, setupId: PlanRecordIdSchema }).optional(),
+    turn: z.enum(SIM_TURNS).optional(),
   }),
   result: Done,
-  async run(_doc, args, ctx) {
+  async run(doc, args, ctx) {
+    const where = 'run.simulation.stock'
+    let lay: SimulationLayout | undefined
+    if (args.lay !== undefined) {
+      const loaded = loadPlan(doc, args.lay.planId, where)
+      if (loaded.isErr()) return loaded
+      const plan = loaded.unwrap()
+      const setup = plan.setups.find((s) => s.id === args.lay!.setupId)
+      if (setup === undefined || plan.machine.isNone())
+        return fail('input.malformed', 'no such setup with a machine', {
+          where,
+          issues: [
+            { path: ['lay', 'setupId'], rule: 'unknown', message: 'not a setup of the plan' },
+          ],
+        })
+      lay = simulationLayoutOf(plan, plan.machine.unwrap(), setup, ctx.services.region2d)
+      // a side setup: no pose the column map can cut (SMQ2); the dialog asks how it was turned
+      if (lay === undefined)
+        return fail('input.malformed', 'a side setup is not laid in a simulation', {
+          where,
+          issues: [{ path: ['lay', 'setupId'], rule: 'sideSetup', message: 'turn it by hand' }],
+        })
+    }
     const r = await act(
       ctx.services,
       {
         kind: 'simStock',
         ...(args.reset === undefined ? {} : { reset: args.reset }),
         ...(args.preset === undefined ? {} : { preset: args.preset }),
+        ...(lay === undefined ? {} : { lay }),
+        ...(args.turn === undefined ? {} : { turn: args.turn }),
       },
-      'run.simulation.stock',
+      where,
     )
     return r.map(() => ({}))
   },

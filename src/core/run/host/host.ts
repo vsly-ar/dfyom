@@ -1196,6 +1196,19 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             where: 'machineHost.machine',
             data: { state },
           })
+        if (action.lay !== undefined || action.turn !== undefined) {
+          // DF227 SM6: the virtual operator turns the stock between setups, never mid-run
+          if (c.job !== undefined) return stateError('cannot turn the stock during a run', state)
+          const moved =
+            action.lay === undefined ? (sim.turnOver(action.turn!), true) : sim.lay(action.lay)
+          // a new pose: the windows get it whole, under a new id (fit and Zero at stock corner)
+          if (moved) {
+            c.simTiles = { id: ++simStocks, full: true }
+            simTilesPush.soon()
+          }
+          status.now()
+          return Ok(undefined)
+        }
         if (action.preset !== undefined && action.preset !== sim.preset) {
           sim.setPreset(action.preset)
           c.simTiles = { id: ++simStocks, full: true }

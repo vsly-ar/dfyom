@@ -14,8 +14,11 @@
 // offers "Zero at stock corner", which fixes it; the run cuts the stock; the quality preset is
 // remembered across Restart simulation (and in the settings file); Fit frames the stock. With
 // DFYOM_SHOTS=<dir>: sm4b-{plywood,aluminium}-{mid,done}-{top,iso}-{w}x{h}-{light,dark}.png.
+// SM6: a pocket from each face (setups Bottom, Top): Bottom, the setup change turns the stock (its
+// note and Zero at stock corner in the dialog), Top finishes the pocket through; with
+// DFYOM_SHOTS=<dir>: sm6-setup-change-{light,dark}.png, sm6-done-{top,iso}-{w}x{h}-{light,dark}.png.
 // Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4, #implementation-sm4b,
-// #implementation-sm5
+// #implementation-sm5, #implementation-sm6
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -63,6 +66,8 @@ type StockMaterialArg = { name: string; class: 'softwood' | 'sheetGood' | 'alumi
 async function pocketPlan(
   page: Page,
   material: StockMaterialArg = { name: 'Birch plywood', class: 'softwood' },
+  /** SM6: the part's operations instead of the pocket. */
+  design?: (call: <T>(name: string, args?: object) => Promise<T>, partId: string) => Promise<void>,
 ): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
@@ -131,17 +136,19 @@ async function pocketPlan(
     name: 'Tray',
     stockLibraryItemId: stock.id,
   })
-  await call('design.pocket.add', {
-    partId,
-    shape: {
-      kind: 'rectangle',
-      center: ['50', '30'],
-      length: '50',
-      width: '30',
-      cornerRadius: '4',
-    },
-    depth: '6',
-  })
+  if (design !== undefined) await design(call, partId)
+  else
+    await call('design.pocket.add', {
+      partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '30'],
+        length: '50',
+        width: '30',
+        cornerRadius: '4',
+      },
+      depth: '6',
+    })
   await call('project.apply', {})
   const { planId } = await call<{ planId: string }>('plan.create', {
     partId,
@@ -527,3 +534,103 @@ for (const look of [
       .toBe('fast')
   })
 }
+
+/** SM6: a 30 × 16 mm pocket 11 mm deep from each face of the 20 mm block: setups Bottom, Top. */
+function throughPlan(page: Page): Promise<string> {
+  const pocket = { kind: 'rectangle', center: ['50', '30'], length: '30', width: '16' }
+  return pocketPlan(page, undefined, async (call, partId) => {
+    await call('design.pocket.add', { partId, shape: pocket, depth: '11' })
+    await call('design.pocket.add', { partId, on: 'stock.bottom', shape: pocket, depth: '11' })
+  })
+}
+
+test('run: the setup change turns the simulated stock; setup 2 finishes the pocket through (DF227 SM6)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(480_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await throughPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+
+  // Simulate at 100×, Home
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '100×' }).click()
+  await navigator.getByRole('button', { name: 'Simulate' }).click()
+  await expect(machine.getByText('Simulation · 100×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const runToEnd = async (): Promise<void> => {
+    await expect
+      .poll(
+        async () => {
+          if (await waits().isVisible())
+            await waits().getByRole('button', { name: 'Continue' }).click()
+          const s = await status()
+          return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+        },
+        { timeout: 300_000 },
+      )
+      .toBe('Idle')
+  }
+
+  // setup 1, the bottom: zero at the stock corner from the pre-flight's refusal, run it
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
+  await expect(offer).toBeVisible({ timeout: 30_000 })
+  await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  await expect(start).toBeEnabled({ timeout: 30_000 })
+  await start.click()
+  await runToEnd()
+  const bottom = (await status()).simulation!
+  // the bottom pocket alone: 30 × 16 × 11 mm, less its corners
+  expect(bottom.removedVolume).toBeGreaterThan(30 * 16 * 11 * 0.9)
+  expect(bottom.removedVolume).toBeLessThan(30 * 16 * 11 * 1.05)
+
+  // the setup change: the operator turned the stock top up; zero on it in the dialog
+  const change = page.getByRole('dialog', { name: 'Setup change: setup 2, Top' })
+  await expect(change).toBeVisible({ timeout: 30_000 })
+  const note = change.getByRole('region', { name: 'Simulation' })
+  await expect(note).toContainText('turned and laid as this setup says')
+  // turned in place, unrotated: the top's front-left corner lies where the bottom's did, on the
+  // same Z, so the bottom's G54 is already on it
+  const zeroed = note.getByText('The work zero is on the stock corner.')
+  await expect(zeroed).toBeVisible()
+  const g54 = (await status()).workZero
+  // a zero set elsewhere: Zero at stock corner in the dialog puts it back
+  await bridgeCall(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })
+  await expect(zeroed).toHaveCount(0)
+  await note.getByRole('button', { name: 'Zero at stock corner' }).click()
+  await expect(zeroed).toBeVisible()
+  const back = (await status()).workZero
+  for (let i = 0; i < 3; i++) expect(back[i]).toBeCloseTo(g54[i]!, 3)
+  if (SHOTS !== undefined)
+    for (const theme of ['light', 'dark'] as const) {
+      await setTheme(page, theme)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${SHOTS}/sm6-setup-change-${theme}.png` })
+    }
+  await setTheme(page, 'light')
+  await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
+  await expect(change).toBeHidden()
+  await runToEnd()
+
+  // the top pocket met the bottom one: through, 30 × 16 × 20 mm in all, and no finding
+  const done = (await status()).simulation!
+  expect(done.removedVolume - bottom.removedVolume).toBeGreaterThan(30 * 16 * 9 * 0.9)
+  expect(done.removedVolume).toBeLessThan(30 * 16 * 20 * 1.05)
+  expect(done.findings).toEqual([])
+  await captureStock(page, 'sm6', 'done')
+})

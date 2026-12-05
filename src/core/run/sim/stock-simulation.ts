@@ -3,6 +3,8 @@
  * by the virtual machine's executed motion (the SM2 motion tap) through the tool in the virtual
  * spindle, with the findings a real cut would have shown. Lives in the machine host beside the
  * emulator. Doc: docs/modes/run-simulation.md#model, #findings, #implementation-sm3
+ * SM6: a setup change lays the same cut stock for the next setup (`lay`, `turnOver`),
+ * docs/modes/run-simulation.md#implementation-sm6
  *
  * Pure and headless: the host hands it segments and the executing line; it never stops the run.
  */
@@ -15,7 +17,7 @@ import {
   toolProfile,
   type ToolProfile,
 } from '../../toolpath/simulate'
-import type { Vec3 } from '../../toolpath/model'
+import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { setupFrame } from '../../toolpath/wcs'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
 import type { ProbeSurface } from '../grbl/emulator/probe-scene'
@@ -52,44 +54,68 @@ const Pos = z.number().positive().max(10_000)
 const Vec3Schema = z.tuple([Num, Num, Num]).readonly()
 
 /**
- * What the host needs to simulate the stock (main builds it from the plan,
- * `simulationSetupOf`): the stock, how the virtual operator laid it, the cell, and the program's
- * tools by `T` number with the one in the spindle at the start.
+ * DF227 SM6: how the virtual operator lays the stock for one setup (main builds it from the plan,
+ * `simulationLayoutOf`): its orientation, where, the setup's tools and its work zero. The first
+ * setup's is part of `SimulationSetup`; a setup change lays the next one (`StockSimulation.lay`)
+ * on the same cut stock (docs/modes/run-simulation.md#setup-changes-carry-the-stock).
  */
-export const SimulationSetupSchema = z
-  .object({
-    stock: z.object({ length: Pos, width: Pos, thickness: Pos }),
-    /** The setup laid: top (`+z`) or bottom (`-z`) up; side setups wait for tri-dexel (SMQ2). */
-    direction: z.enum(['+z', '-z']),
-    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-    /**
-     * The pose: where the setup frame's origin (the up face's front-left corner, as `setupFrame`
-     * turns it, on the up face) lies in the physical machine frame (MPos, mm).
-     */
-    corner: Vec3Schema,
-    /** mm (`simulationCell`). */
-    cell: z.number().min(SIMULATE_CELL_MIN).max(100),
-    /** The program's tools by `T` number (a plan setup numbers them 1, 2, … in order of use). */
-    tools: z
-      .array(z.object({ n: z.number().int().min(1).max(255), tool: ToolpathToolSchema }))
-      .max(255),
-    /** The `T` in the spindle at the start (the setup's first tool); absent: none known. */
-    spindle: z.number().int().min(1).max(255).exactOptional(),
-    /**
-     * DF227 SM4b: the quality preset `cell` came from (the app's remembered one, laid by the
-     * client); absent: Balanced.
-     */
-    preset: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]).exactOptional(),
-    /**
-     * DF227 SM4b: the setup's work zero on the laid stock (MPos, mm): `corner` plus the setup's
-     * zero, as `prepareWorkZero` gives it; "Zero at stock corner" sets G54 there. Absent: unknown.
-     */
-    workZero: Vec3Schema.exactOptional(),
-  })
-  .refine((s) => {
-    const [nu, nv] = cutGridSize(s.stock.length, s.stock.width, s.cell)
-    return nu * nv <= SIMULATE_CELLS_MAX
-  }, `at most ${SIMULATE_CELLS_MAX} cells`)
+export const SimulationLayoutSchema = z.object({
+  /** The plan setup laid; a setup laid already is not laid again. */
+  setupId: z.string().max(200).exactOptional(),
+  /** The setup laid: top (`+z`) or bottom (`-z`) up; side setups wait for tri-dexel (SMQ2). */
+  direction: z.enum(['+z', '-z']),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+  /**
+   * The pose: where the setup frame's origin (the up face's front-left corner, as `setupFrame`
+   * turns it, on the up face) lies in the physical machine frame (MPos, mm). At a setup change
+   * its X/Y count only when `placed` (else the stock turns in place or is pushed); its Z always.
+   */
+  corner: Vec3Schema,
+  /** DF227 SM6: X/Y come from the setup's stock placement (DF198). */
+  placed: z.literal(true).exactOptional(),
+  /**
+   * DF227 SM6: a tile setup (DF184): the next tile of the same `group` (an unplaced one) is the
+   * stock pushed by `step` per tile towards −`axis`, not turned.
+   */
+  tile: z
+    .object({
+      group: z.string().max(400),
+      index: z.number().int().min(0).max(1000),
+      axis: z.enum(['x', 'y']),
+      step: Pos,
+    })
+    .exactOptional(),
+  /** The program's tools by `T` number (a plan setup numbers them 1, 2, … in order of use). */
+  tools: z
+    .array(z.object({ n: z.number().int().min(1).max(255), tool: ToolpathToolSchema }))
+    .max(255),
+  /** The `T` in the spindle at the start (the setup's first tool); absent: none known. */
+  spindle: z.number().int().min(1).max(255).exactOptional(),
+  /**
+   * DF227 SM4b: the setup's work zero on the laid stock (MPos, mm): `corner` plus the setup's
+   * zero, as `prepareWorkZero` gives it; "Zero at stock corner" sets G54 there. Absent: unknown.
+   */
+  workZero: Vec3Schema.exactOptional(),
+})
+export type SimulationLayout = z.output<typeof SimulationLayoutSchema>
+
+/**
+ * What the host needs to simulate the stock (main builds it from the plan,
+ * `simulationSetupOf`): the stock, the first setup's layout, the cell and its preset.
+ */
+export const SimulationSetupSchema = SimulationLayoutSchema.extend({
+  stock: z.object({ length: Pos, width: Pos, thickness: Pos }),
+  /** mm (`simulationCell`). */
+  cell: z.number().min(SIMULATE_CELL_MIN).max(100),
+  /**
+   * DF227 SM4b: the quality preset `cell` came from (the app's remembered one, laid by the
+   * client); absent: Balanced.
+   */
+  preset: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]).exactOptional(),
+}).refine((s) => {
+  const [nu, nv] = cutGridSize(s.stock.length, s.stock.width, s.cell)
+  return nu * nv <= SIMULATE_CELLS_MAX
+}, `at most ${SIMULATE_CELLS_MAX} cells`)
 export type SimulationSetup = z.output<typeof SimulationSetupSchema>
 
 export const SimulationFindingSchema = z.object({
@@ -135,17 +161,35 @@ interface OpenFinding {
   readonly entry: number | undefined
 }
 
+/** DF227 SM6: the operator's turn when the plan can't say (a side setup): about which machine axis. */
+export const SIM_TURNS = ['leftRight', 'frontBack'] as const
+export type SimTurn = (typeof SIM_TURNS)[number]
+
+/** The tool in the virtual spindle: its `T` in the laid setup's table (absent: not in it). */
+interface Installed {
+  readonly n: number | undefined
+  readonly key: string
+  readonly profile: ToolProfile
+  /** The plan-wide index the column map's `tool` byte records (1, 2, … by first use). */
+  readonly mark: number
+}
+
+const toolKey = (tool: ToolpathTool): string => tool.id
+
 export class StockSimulation implements ProbeSurface {
   private grid: ColumnMap
   /** The quality preset the cell came from (SM4: the Simulation tab's select; the setup's is Balanced). */
   private quality: SimPreset = 'balanced'
-  /** The tool sweeps from below in the stock frame (a bottom setup). */
-  readonly fromBelow: boolean
-  private readonly profiles = new Map<number, ToolProfile>()
-  private installed: number | undefined
+  /** The laid setup (SM6: the next one after a setup change); `stock`, `cell`, `preset` stay. */
+  private laid: SimulationSetup
+  /** The laid setup's tools by `T` number. */
+  private table = new Map<number, { readonly key: string; readonly profile: ToolProfile }>()
+  /** DF227 SM6: the tools' plan-wide indexes for the map's `tool` byte, so setups don't mix them. */
+  private readonly marks = new Map<string, number>()
+  private installed: Installed | undefined
   /** Physical machine frame → stock frame: `stock[i] = o[i] + Σ m[i][j]·(p[j] − corner[j])`. */
-  private readonly o: Vec3
-  private readonly m: readonly Vec3[]
+  private o: Vec3 = [0, 0, 0]
+  private m: readonly Vec3[] = []
   private readonly listed: SimulationFinding[] = []
   private total = 0
   /** The findings the previous segment made, by kind: the next one's of the same run merge in. */
@@ -156,17 +200,46 @@ export class StockSimulation implements ProbeSurface {
    */
   private dent: { readonly contact: Vec3; end: Vec3 } | undefined
 
-  constructor(readonly setup: SimulationSetup) {
+  constructor(setup: SimulationSetup) {
+    this.laid = setup
     this.quality = setup.preset ?? 'balanced'
     this.grid = new ColumnMap(setup.stock, setup.cell)
-    const f = setupFrame(setup.direction, setup.rotation, setup.stock)
-    this.fromBelow = f.n[2] < 0
+    this.orient(setup.direction, setup.rotation)
+    this.useTools(setup.tools)
+    this.installed = setup.spindle === undefined ? undefined : this.fromTable(setup.spindle)
+  }
+
+  /** The setup laid now (SM6: a setup change lays the next one). */
+  get setup(): SimulationSetup {
+    return this.laid
+  }
+
+  /** The tool sweeps from below in the stock frame (the bottom up: physical +Z is stock −Z). */
+  get fromBelow(): boolean {
+    return this.m[2]![2]! < 0
+  }
+
+  /** The pose's rotation from a setup's orientation (`setupFrame`); the corner is the laid one's. */
+  private orient(direction: SimulationLayout['direction'], rotation: SimulationLayout['rotation']) {
+    const stock = this.laid.stock
+    const f = setupFrame(direction, rotation, stock)
     // the part frame's stock spans z [−T, 0]; the stock frame's [0, T]
-    this.o = [f.origin[0], f.origin[1], f.origin[2] + setup.stock.thickness]
+    this.o = [f.origin[0], f.origin[1], f.origin[2] + stock.thickness]
     this.m = [0, 1, 2].map((i): Vec3 => [f.u[i]!, f.v[i]!, f.n[i]!])
-    for (const { n, tool } of setup.tools) this.profiles.set(n, toolProfile(tool))
-    this.installed =
-      setup.spindle !== undefined && this.profiles.has(setup.spindle) ? setup.spindle : undefined
+  }
+
+  private useTools(tools: SimulationLayout['tools']): void {
+    this.table = new Map()
+    for (const { n, tool } of tools) {
+      const key = toolKey(tool)
+      this.table.set(n, { key, profile: toolProfile(tool) })
+      if (!this.marks.has(key)) this.marks.set(key, Math.min(255, this.marks.size + 1))
+    }
+  }
+
+  private fromTable(n: number): Installed | undefined {
+    const t = this.table.get(n)
+    return t === undefined ? undefined : { n, ...t, mark: this.marks.get(t.key)! }
   }
 
   /** The column map (a new one after `setPreset`). */
@@ -197,6 +270,93 @@ export class StockSimulation implements ProbeSurface {
   }
 
   /**
+   * DF227 SM6: the virtual operator takes the stock off and lays it for another setup
+   * (docs/modes/run-simulation.md#setup-changes-carry-the-stock): turned to its orientation; at
+   * its placement when `placed`, pushed by the tile steps from the previous tile of its group,
+   * else turned in place (the footprint's centre kept); Z from its corner. The cut stays, and so
+   * do the findings and the physical tool in the spindle (its `T` from the new table, when it has
+   * it). False when `layout.setupId` is laid already (nothing changes).
+   */
+  lay(layout: SimulationLayout): boolean {
+    const prev = this.laid
+    if (layout.setupId !== undefined && layout.setupId === prev.setupId) return false
+    const before = this.box()
+    const pushed =
+      layout.placed !== true &&
+      layout.tile !== undefined &&
+      prev.tile?.group === layout.tile.group &&
+      prev.direction === layout.direction &&
+      prev.rotation === layout.rotation
+    this.laid = {
+      stock: prev.stock,
+      cell: prev.cell,
+      ...(prev.preset === undefined ? {} : { preset: prev.preset }),
+      ...layout,
+    }
+    this.orient(layout.direction, layout.rotation)
+    let dx = 0
+    let dy = 0
+    if (pushed) {
+      // the push moves the stock back by a step per tile (tiling.md#run-t5)
+      const along = -(layout.tile!.index - prev.tile!.index) * layout.tile!.step
+      const i = layout.tile!.axis === 'x' ? 0 : 1
+      const target = prev.corner[i]! + along
+      if (i === 0) dx = target - layout.corner[0]
+      else dy = target - layout.corner[1]
+      const other = 1 - i
+      if (other === 0) dx = prev.corner[0] - layout.corner[0]
+      else dy = prev.corner[1] - layout.corner[1]
+    } else if (layout.placed !== true) {
+      // turned in place: the footprint's centre where it was
+      const after = this.box()
+      dx = (before.min[0] + before.max[0] - after.min[0] - after.max[0]) / 2
+      dy = (before.min[1] + before.max[1] - after.min[1] - after.max[1]) / 2
+    }
+    const shift = (p: Vec3): Vec3 => [p[0] + dx, p[1] + dy, p[2]]
+    this.laid = {
+      ...this.laid,
+      corner: shift(layout.corner),
+      ...(layout.workZero === undefined ? {} : { workZero: shift(layout.workZero) }),
+    }
+    this.useTools(layout.tools)
+    // the physical tool stays in the spindle; with none, the setup's first goes in
+    const kept = this.installed
+    if (kept === undefined)
+      this.installed = layout.spindle === undefined ? undefined : this.fromTable(layout.spindle)
+    else {
+      const n = [...this.table].find(([, t]) => t.key === kept.key)?.[0]
+      this.installed = { ...kept, n }
+    }
+    this.open.clear()
+    this.dent = undefined
+    this.grid.revision++
+    return true
+  }
+
+  /**
+   * DF227 SM6: the operator turned the stock over by hand (the plan can't say: a side setup): 180°
+   * about the machine's Y axis (`leftRight`) or X axis (`frontBack`) through the stock's centre,
+   * so it lies on the bed as before. The work zero on it is unknown then, and the next setup's lay
+   * applies whatever setup was laid.
+   */
+  turnOver(turn: SimTurn): void {
+    const r: Vec3 = turn === 'leftRight' ? [-1, 1, -1] : [1, -1, -1]
+    const b = this.box()
+    const centre: Vec3 = [0, 1, 2].map((i) => (b.min[i]! + b.max[i]!) / 2) as unknown as Vec3
+    // M' = M·R, c' = C + R(c − C): the same stock point lies at C + R(p − C)
+    this.m = this.m.map((row): Vec3 => [row[0]! * r[0], row[1]! * r[1], row[2]! * r[2]])
+    const c = this.laid.corner
+    const corner: Vec3 = [0, 1, 2].map(
+      (i) => centre[i]! + r[i]! * (c[i]! - centre[i]!) || 0,
+    ) as unknown as Vec3
+    const { setupId: _id, workZero: _zero, ...rest } = this.laid
+    this.laid = { ...rest, corner }
+    this.open.clear()
+    this.dent = undefined
+    this.grid.revision++
+  }
+
+  /**
    * DF227 SM4: the pose as a 3 × 4 matrix row by row, stock frame → physical machine frame
    * (`p = R · s + t`; the inverse of `toStock`), for the view.
    */
@@ -213,9 +373,12 @@ export class StockSimulation implements ProbeSurface {
     return out
   }
 
-  /** The tool in the virtual spindle (`T` number); undefined: none known, nothing cuts. */
+  /**
+   * The tool in the virtual spindle (`T` number of the laid setup); undefined: none known (nothing
+   * cuts), or after a setup change a tool the new setup doesn't list (it still cuts).
+   */
   get spindleTool(): number | undefined {
-    return this.installed
+    return this.installed?.n
   }
 
   /**
@@ -223,8 +386,9 @@ export class StockSimulation implements ProbeSurface {
    * tools have it; otherwise the spindle keeps its tool (which tool went in is asked in the UI).
    */
   install(n: number): boolean {
-    if (!this.profiles.has(n)) return false
-    this.installed = n
+    const t = this.fromTable(n)
+    if (t === undefined) return false
+    this.installed = t
     this.open.clear()
     this.dent = undefined
     return true
@@ -251,7 +415,7 @@ export class StockSimulation implements ProbeSurface {
 
   /** DF227 SM5: the shape of the tool in the virtual spindle; undefined: none known. */
   get spindleProfile(): ToolProfile | undefined {
-    return this.installed === undefined ? undefined : this.profiles.get(this.installed)
+    return this.installed?.profile
   }
 
   /**
@@ -316,8 +480,10 @@ export class StockSimulation implements ProbeSurface {
    * a finding of a program's motion).
    */
   segment(seg: MotionSegment, wco: Vec3, lineOf?: () => number | undefined): void {
-    const n = this.installed
-    const profile = n === undefined ? undefined : this.profiles.get(n)
+    const tool = this.installed
+    // findings name the laid setup's T (0: a tool it does not list, kept from the setup before)
+    const n = tool === undefined ? undefined : (tool.n ?? 0)
+    const profile = tool?.profile
     // DF227 SM5: a probe's overtravel past its contact is absorbed, not cut (else the slow
     // re-probe would read the seek's dent), and so is the way back out along it
     if (seg.overtravel === true) {
@@ -325,14 +491,14 @@ export class StockSimulation implements ProbeSurface {
       return
     }
     const from = this.outOfDent(seg)
-    if (n === undefined || profile === undefined || from === undefined) return
+    if (tool === undefined || n === undefined || profile === undefined || from === undefined) return
     const off = seg.tipOffset
     const a = this.toStock([from[0] + off[0], from[1] + off[1], from[2] + off[2]])
     const b = this.toStock([seg.to[0] + off[0], seg.to[1] + off[1], seg.to[2] + off[2]])
     // a probe touches by design: no spindle-off finding for its overtravel
     const spindleOff = !seg.spindleOn && seg.kind !== 'probe'
     const mark = (seg.rapid ? MARK_RAPID : 0) | (spindleOff ? MARK_SPINDLE_OFF : 0)
-    const r = this.map.sweep(a, b, this.fromBelow, profile, n, mark)
+    const r = this.map.sweep(a, b, this.fromBelow, profile, tool.mark, mark)
     // [kind, depth, the material level entered (removal findings)]
     const found: [FindingKind, number, number | undefined][] = []
     if (r.depth >= FINDING_DEPTH) {
@@ -427,7 +593,7 @@ export class StockSimulation implements ProbeSurface {
     return {
       cell: this.grid.cell,
       removedVolume: r3(this.map.removedVolume),
-      ...(this.installed === undefined ? {} : { tool: this.installed }),
+      ...(this.installed?.n === undefined ? {} : { tool: this.installed.n }),
       findings: this.listed.map((f) => ({ ...f, at: [f.at[0], f.at[1], f.at[2]] })),
       ...(more > 0 ? { more } : {}),
       revision: this.map.revision,

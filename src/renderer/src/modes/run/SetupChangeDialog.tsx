@@ -13,7 +13,8 @@
 // Doc: docs/modes/plan-v0.2.md#setup-change-in-run, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run.md#tool-and-setup-change-dialogs-df206,
 // docs/modes/run-machine.md#run-status-and-the-zero-to-set-m7,
-// docs/modes/run-workholding.md#implementation-rw6 (the guard's line until the new zero is set)
+// docs/modes/run-workholding.md#implementation-rw6 (the guard's line until the new zero is set),
+// docs/modes/run-simulation.md#implementation-sm6 (in a simulation: the stock turned, its zero)
 import { useId } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -32,6 +33,7 @@ import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { useRunWorkholding } from './useRunWorkholding'
+import { SimSetupNote } from './SimSetupNote'
 import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
@@ -156,6 +158,13 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 onProbe={(t) => void a.probeZ(t)}
               />
             </div>
+            {/* DF227 SM6: in a simulation, the stock turned for this setup and its zero */}
+            <SimSetupNote
+              open={open}
+              planId={plan.id}
+              setupId={info.setup.id}
+              direction={info.setup.direction}
+            />
             <dl className={styles['facts']}>
               <dt>{m.workZero}</dt>
               <dd className={styles['mono']}>

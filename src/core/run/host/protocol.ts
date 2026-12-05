@@ -10,7 +10,12 @@ import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
 import { SETTER_STALE_REASONS } from '../tool-setter'
-import { SimulationSetupSchema, SimulationSummarySchema } from '../sim/stock-simulation'
+import {
+  SIM_TURNS,
+  SimulationLayoutSchema,
+  SimulationSetupSchema,
+  SimulationSummarySchema,
+} from '../sim/stock-simulation'
 import { SIM_PRESET_NAMES, SimTilesSchema } from '../sim/tiles'
 import type { SimPreset } from '../sim/column-map'
 
@@ -621,6 +626,13 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     reset: z.literal(true).exactOptional(),
     preset: z.enum(SIM_PRESET_NAMES as [SimPreset, ...SimPreset[]]).exactOptional(),
     snapshot: z.literal(true).exactOptional(),
+    /**
+     * DF227 SM6: a setup change lays the stock for `lay`'s setup (turned, placed or pushed; a
+     * setup laid already: nothing), or the operator turned it over by hand (`turn`, a side setup);
+     * refused during a run (docs/modes/run-simulation.md#implementation-sm6).
+     */
+    lay: SimulationLayoutSchema.exactOptional(),
+    turn: z.enum(SIM_TURNS).exactOptional(),
   }),
   /**
    * RV1: the spindle from Run (docs/modes/run-machine.md#spindle-while-jogging-rv1): on at `rpm`
