@@ -344,86 +344,6 @@
   display: contents;
 }
 
-@container (min-width: 36rem) {
-  /* Probing: the work zero (Probe Z, the plate, the tool setter), the X/Y routines and the probe
-     input as columns, the reason chip across them */
-  /* at most three columns of at least 16 rem (a track's definite maximum would count the columns
-     by it, so the cap is in the minimum) */
-  .dockTab[data-run-tab='probing'] {
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(max(16rem, calc((100% - 2 * var(--space-4)) / 3)), 1fr)
-    );
-    column-gap: var(--space-4);
-  }
-
-  .dockTab[data-run-tab='probing'] > [data-run-reason] {
-    grid-column: 1 / -1;
-  }
-
-  .probeGroup {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: var(--space-2);
-  }
-
-  .probeRoutines {
-    align-content: start;
-    align-self: start;
-  }
-
-  /* Spindle: the readout, the tool and the presets left; the slider, Start/Stop and the reason
-     line right */
-  .dockTab[data-run-tab='spindle'] {
-    grid-template-columns: minmax(0, 56rem);
-  }
-
-  .spindle {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-flow: row dense;
-    column-gap: var(--space-4);
-    align-items: center;
-  }
-
-  .spindle > * {
-    grid-column: 2;
-  }
-
-  .spindle > .spindleReadout,
-  .spindle > .spindleTool,
-  .spindle > .spindlePresets,
-  .spindle > .why {
-    grid-column: 1;
-  }
-}
-
-@container (min-width: 46rem) {
-  /* Quick cuts: the form left, its start, summary and progress right (staying in view while the
-     form scrolls) */
-  .dockTab[data-run-tab='quickCuts'] {
-    grid-template-columns: minmax(0, 62rem);
-  }
-
-  .quickCuts {
-    grid-template-columns: minmax(22rem, 34rem) minmax(16rem, 1fr);
-    column-gap: var(--space-4);
-    align-items: start;
-  }
-
-  .quickCutsForm,
-  .quickCutsSide {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-
-  .quickCutsSide {
-    position: sticky;
-    top: 0;
-  }
-}
-
 /* DF215: the Spindle tab's panel (under the tab strip, no rule of its own) */
 .spindle {
   display: grid;
@@ -2720,9 +2640,17 @@ p.endNote {
   gap: var(--space-3);
 }
 
-.quickCutsForm > .hint {
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
+/* DF228 RL6: the cut and the (i) with what it does */
+.quickCutsKind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.quickCutsKind > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 /* a point: X and Y side by side, "Here" at the end */
@@ -2731,6 +2659,13 @@ p.endNote {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: end;
   gap: var(--space-2);
+}
+
+/* DF228 RL6: a number field's own container (QuickCutsPanel `NumberField`): below 20 rem its label
+   goes above the input (Field.module.css), so no width of the pane squashes the input */
+.quickCutsCell {
+  min-width: 0;
+  container-type: inline-size;
 }
 
 .quickCutsGrid {
@@ -3291,4 +3226,85 @@ p.endNote {
   width: var(--control-md);
   padding-inline: 0;
   justify-content: center;
+}
+
+/* DF228 RL6: the dock pane reflow, after the base rules it overrides */
+@container (min-width: 36rem) {
+  /* Probing: the work zero (Probe Z, the plate, the tool setter), the X/Y routines and the probe
+     input as columns, the reason chip across them */
+  /* at most three columns of at least 16 rem (a track's definite maximum would count the columns
+     by it, so the cap is in the minimum) */
+  .dockTab[data-run-tab='probing'] {
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(max(16rem, calc((100% - 2 * var(--space-4)) / 3)), 1fr)
+    );
+    column-gap: var(--space-4);
+  }
+
+  .dockTab[data-run-tab='probing'] > [data-run-reason] {
+    grid-column: 1 / -1;
+  }
+
+  .probeGroup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--space-2);
+  }
+
+  .probeRoutines {
+    align-content: start;
+    align-self: start;
+  }
+
+  /* Spindle: the readout, the tool and the presets left; the slider, Start/Stop and the reason
+     line right */
+  .dockTab[data-run-tab='spindle'] {
+    grid-template-columns: minmax(0, 56rem);
+  }
+
+  .spindle {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    column-gap: var(--space-4);
+    align-items: center;
+  }
+
+  .spindle > * {
+    grid-column: 2;
+  }
+
+  .spindle > .spindleReadout,
+  .spindle > .spindleTool,
+  .spindle > .spindlePresets,
+  .spindle > .why {
+    grid-column: 1;
+  }
+}
+
+@container (min-width: 46rem) {
+  /* Quick cuts: the form left, its start, summary and progress right (staying in view while the
+     form scrolls) */
+  .dockTab[data-run-tab='quickCuts'] {
+    grid-template-columns: minmax(0, 62rem);
+  }
+
+  .quickCuts {
+    grid-template-columns: minmax(22rem, 34rem) minmax(16rem, 1fr);
+    column-gap: var(--space-4);
+    align-items: start;
+  }
+
+  .quickCutsForm,
+  .quickCutsSide {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .quickCutsSide {
+    position: sticky;
+    top: 0;
+  }
 }

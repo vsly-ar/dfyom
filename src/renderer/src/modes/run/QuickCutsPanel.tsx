@@ -34,6 +34,7 @@ import {
   Field,
   FieldInput,
   Icon,
+  Info,
   Progress,
   SegmentedControl,
   Select,
@@ -655,15 +656,19 @@ export function QuickCutsPanel(): React.JSX.Element {
       {/* DF228 RL6: the form, and beside it in a wide dock pane the start, the summary and the
           progress (Run.module.css, the dock pane's container query); one column otherwise */}
       <div className={styles['quickCutsForm']}>
-        <p className={styles['hint']}>{m.description}</p>
-        <SegmentedControl
-          label={m.cut}
-          options={QUICK_CUT_KINDS.map((k) => ({ value: k, label: m.cuts[k] }))}
-          value={draft.kind}
-          disabled={busy}
-          onValueChange={(kind) => setDraft({ kind })}
-        />
-        <p className={styles['hint']}>{m.hints[draft.kind]}</p>
+        {/* DF228 RL6: what Quick cuts and the chosen cut do, behind the (i) beside the cut */}
+        <div className={styles['quickCutsKind']}>
+          <SegmentedControl
+            label={m.cut}
+            options={QUICK_CUT_KINDS.map((k) => ({ value: k, label: m.cuts[k] }))}
+            value={draft.kind}
+            disabled={busy}
+            onValueChange={(kind) => setDraft({ kind })}
+          />
+          <Info label={runMessages.about(m.title)} align="start" testId="quick-cuts-info">
+            {`${m.info} ${m.kindInfo[draft.kind]}`}
+          </Info>
+        </div>
 
         {draft.kind === 'surface' ? (
           <>
@@ -944,18 +949,22 @@ function NumberField({
   placeholder?: string
 }): React.JSX.Element {
   const ok = value.trim() === '' || Number.isFinite(Number(value))
+  // DF228 RL6: its own container, so a field half a pane wide puts its label above the input
+  // (Field's narrow-container rule) instead of squashing the input beside the label
   return (
-    <Field
-      label={label}
-      messages={ok ? [] : [{ id: 'invalid', severity: 'error', text: m.invalid }]}
-    >
-      <FieldInput
-        inputMode="decimal"
-        value={value}
-        disabled={disabled}
-        {...(placeholder === undefined || placeholder === '' ? {} : { placeholder })}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </Field>
+    <div className={styles['quickCutsCell']}>
+      <Field
+        label={label}
+        messages={ok ? [] : [{ id: 'invalid', severity: 'error', text: m.invalid }]}
+      >
+        <FieldInput
+          inputMode="decimal"
+          value={value}
+          disabled={disabled}
+          {...(placeholder === undefined || placeholder === '' ? {} : { placeholder })}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </Field>
+    </div>
   )
 }

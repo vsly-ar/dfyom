@@ -46,6 +46,54 @@ async function capture(page: Page, state: string, clip?: Locator): Promise<void>
   }
 }
 
+/**
+ * Quick cuts in its pane, maximised for the capture: every field keeps a usable width and the cut
+ * leads the form (the RL6 fix: the form's fields had fallen into the wide pane's two columns).
+ */
+async function quickCutsAt(
+  page: Page,
+  dock: Locator,
+  width: number,
+  height: number,
+): Promise<void> {
+  await page.setViewportSize({ width, height })
+  await dock.getByRole('tab', { name: 'Quick cuts' }).click()
+  const panel = dock.getByRole('tabpanel', { name: 'Quick cuts' })
+  const form = panel.locator('[data-quick-cuts]')
+  await expect(form).toBeVisible()
+  await page.waitForTimeout(300)
+  const formBox = (await form.boundingBox())!
+  const cut = (await form.getByRole('radiogroup', { name: 'Cut' }).boundingBox())!
+  expect(Math.abs(cut.x - formBox.x)).toBeLessThan(2)
+  const inputs = form.locator('input:visible')
+  const n = await inputs.count()
+  expect(n).toBeGreaterThan(3)
+  for (let i = 0; i < n; i++) {
+    const box = (await inputs.nth(i).boundingBox())!
+    if ((await inputs.nth(i).getAttribute('type')) === 'checkbox') continue
+    expect(box.width, `input ${i} at ${width}`).toBeGreaterThan(56)
+  }
+  // the field labels side by side do not run into each other
+  const labels = form.locator('label:visible')
+  const boxes = []
+  for (let i = 0; i < (await labels.count()); i++) boxes.push((await labels.nth(i).boundingBox())!)
+  for (const a of boxes)
+    for (const b of boxes) {
+      if (a === b) continue
+      const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+      const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+      expect(overlapX > 1 && overlapY > 1, `labels overlap at ${width}`).toBe(false)
+    }
+  const pane = dock
+    .locator('[data-dock-pane]')
+    .filter({ has: page.getByRole('tabpanel', { name: 'Quick cuts' }) })
+  await page.keyboard.press('ControlOrMeta+Shift+J')
+  await expect(dock).toHaveAttribute('data-state', 'maximised')
+  await capture(page, `quick-cuts-${width}`, pane)
+  await page.keyboard.press('ControlOrMeta+Shift+J')
+  await expect(dock).toHaveAttribute('data-state', 'expanded')
+}
+
 async function plan(page: Page): Promise<void> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
@@ -161,6 +209,14 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
       )
     await expect(dock.getByRole('tab', { name: 'gCode' })).toHaveAttribute('aria-selected', 'false')
     await capture(page, 'panes-1920')
+
+    // Quick cuts reflows without squashing a field: its own pane at 1920, a wider one at 2560, in
+    // the first of two panes at 1280 (the wide class's default)
+    await quickCutsAt(page, dock, 1920, 1080)
+    await quickCutsAt(page, dock, 2560, 1440)
+    await quickCutsAt(page, dock, 1280, 800)
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await expect(dock.getByRole('tablist')).toHaveCount(3)
 
     // the active (i) beside "Homed": outlined, its accent only a small mark (not a "!")
     const homing = navigator.getByRole('region', { name: 'Homing' })
