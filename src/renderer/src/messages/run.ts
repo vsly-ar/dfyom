@@ -1260,7 +1260,39 @@ export const runMessages = {
           ? `Down to Z ${z} ${unit}.`
           : `Plunges to Z ${z} ${unit} at ${feed} ${unit}/min.`,
       program: (line: number) => `Runs the program from line ${line.toLocaleString('en-GB')}.`,
+      /** DF226 RO5 "Stop after": the program up to the operation's end, then the lead-out. */
+      programUntil: (line: number, label: string) =>
+        `Runs the program from line ${line.toLocaleString('en-GB')} to the end of ${label}.`,
+      leadOut:
+        'Then straight up to the tool-change height, spindle and coolant off, and the program ends.',
     },
+    /** DF226 RO5: what runs after the operation the start is in (OQ9). */
+    then: 'Then',
+    thisOperation: 'this operation',
+    thenStopAfter: (label: string) => `Stop after ${label}`,
+    thenContinue: 'Continue with the program',
+    thenStopHint: (label: string) =>
+      `The run ends at the end of ${label}: the tool rises to the tool-change height and the spindle stops. Later operations do not run.`,
+    thenContinueHint: 'The rest of the program runs after it.',
+    /**
+     * DF226 RO5: "Resume from where it stopped…": the start chosen for the stop line (a pass start at
+     * or before it, or the operation's start when it stopped on the way to its first pass).
+     */
+    stopSnapped: (label: string, pass: number, at: number, stop: number) =>
+      (pass <= 1
+        ? `From the start of ${label} (line ${at.toLocaleString('en-GB')})`
+        : `From the start of pass ${pass} of ${label} (line ${at.toLocaleString('en-GB')})`) +
+      (at === stop
+        ? ', where it stopped.'
+        : at < stop
+          ? `, ${(stop - at).toLocaleString('en-GB')} ${stop - at === 1 ? 'line' : 'lines'} before where it stopped (line ${stop.toLocaleString('en-GB')}).`
+          : `: it stopped on the way to it (line ${stop.toLocaleString('en-GB')}).`),
+    stopLineAnyway: (n: number) => `Start at line ${n.toLocaleString('en-GB')} where it stopped`,
+    /** The program changed since the stop: the stop line means another line now. */
+    stopChanged: (label: string) =>
+      `The plan changed since the stop: resume ${label} from its start instead.`,
+    stopChangedFile: 'The file changed since the stop: its stop line may point elsewhere now.',
+    stopChangedAction: (label: string) => `Resume ${label} from its start…`,
     findings: {
       inMaterial: (z: string, unit: string) =>
         `The line starts in the material at Z ${z} ${unit}: the bit plunges straight into the cut. Fine for an end mill that cuts at its centre; a V-bit or a drill-style plunge may not be.`,
@@ -1762,6 +1794,16 @@ export const runMessages = {
     rowHintFile: 'Shows its lines in the gCode panel.',
     /** Announced politely once per operation. */
     started: (label: string) => `${label} started`,
+    /**
+     * RO5: a stopped row's entry (button and menu): from its stop line, or (no stop line known: a
+     * re-entry before any full run) from the operation's start (M5).
+     */
+    resumeStopped: 'Resume from where it stopped…',
+    resumeStoppedTip: (label: string) => `Resume ${label} from where it stopped…`,
+    resumeStart: 'Resume from its start…',
+    resumeStartTip: (label: string) =>
+      `Resume ${label} from its start… (where it stopped is not known)`,
+    menu: (label: string) => `${label} actions`,
   },
 
   /**

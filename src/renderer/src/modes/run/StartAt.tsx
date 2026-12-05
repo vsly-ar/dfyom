@@ -5,12 +5,17 @@
 // or helix with "Start at its first line", G91), and the lead-in's steps with its gCode behind a
 // disclosure. `usePreflightStart` runs the check for both pre-flights (plan and file);
 // `useStartPreview` gives the gCode panel and the 3D view the program and its start line.
-// Doc: docs/modes/run-recovery.md#implementation-rc3, docs/conventions/ui.md#run-mode-safety-ui
+// DF226 RO5: opened by a stopped row's "Resume from where it stopped…" the start is placed at the
+// resume point at or before the stop line (said in a note, with the stop line itself a click away;
+// a changed program offers the operation's start instead), and a start line has "Then: Stop after
+// <operation> · Continue with the program" (`untilOperationEnd`, its lead-out among the steps).
+// Doc: docs/modes/run-recovery.md#implementation-rc3, docs/conventions/ui.md#run-mode-safety-ui,
+// docs/modes/run-operations.md#resume-a-stopped-operation
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import { resumePoints, scanProgram, type ResumePoint } from '../../../../core/run/recovery'
 import { runMessages } from '../../messages/run'
-import { Button, ErrorMessage, FieldInput, Icon, Select } from '../../ui'
+import { Button, ErrorMessage, FieldInput, Icon, SegmentedControl, Select } from '../../ui'
 import { formatLength } from './machine-state'
 import {
   startLineOf,
@@ -64,7 +69,13 @@ export function usePreflightStart(
   readonly line: number | undefined
   readonly preview: ResumePreviewView | undefined
   readonly at:
-    { readonly fromLine: number; readonly programHash: string; readonly leadIn: number } | undefined
+    | {
+        readonly fromLine: number
+        readonly programHash: string
+        readonly leadIn: number
+        readonly untilOperationEnd?: boolean
+      }
+    | undefined
   readonly ready: boolean
   /** DF129 RC5: the preview is of another program than the interrupted run's (`startHash`). */
   readonly changed: boolean
@@ -73,6 +84,8 @@ export function usePreflightStart(
   const check = useRun((s) => s.preflightCheck)
   const startAt = useRun((s) => s.startAt)
   const expected = useRun((s) => s.startHash)
+  const stopAfter = useRun((s) => s.stopAfter)
+  const points = useStartProgram()?.points
   const line = startLineOf(startAt)
   const key = `${baseKey}|${line ?? ''}`
   useEffect(() => {
@@ -92,6 +105,10 @@ export function usePreflightStart(
           fromLine: preview.fromLine,
           programHash: preview.programHash,
           leadIn: preview.leadIn.length,
+          // DF226 RO5: "Stop after" (only where a later operation follows)
+          ...(stopAfter && thenOf(points, preview.fromLine) !== undefined
+            ? { untilOperationEnd: true }
+            : {}),
         }
       : undefined
   const ready = startAt.kind === 'beginning' || at !== undefined
@@ -109,8 +126,15 @@ export function StartAtSection({
   const store = useRunStore()
   const startAt = useRun((s) => s.startAt)
   const expected = useRun((s) => s.startHash)
+  const stopResume = useRun((s) => s.stopResume)
+  const stopAfter = useRun((s) => s.stopAfter)
   const file = useRun((s) => (s.file?.state === 'ready' ? s.file : undefined))
   const program = useStartProgram()
+  // DF226 RO5: the stop line's resume point, once the program's points are known
+  useEffect(() => {
+    if (program !== undefined && stopResume?.placed === false)
+      store.getState().placeStopResume(program.points)
+  }, [program, stopResume, store])
   const selectId = useId()
   const lineId = useId()
   const hintId = useId()
@@ -120,6 +144,12 @@ export function StartAtSection({
   if (program === undefined)
     return current?.state === 'checking' ? <p className={styles['hint']}>{m.loading}</p> : null
   const total = program.lines.length
+  // DF226 RO5: the operation "Then" is about (from the checked start once in)
+  const asked = startLineOf(startAt)
+  const from =
+    current?.state === 'done' && current.resume !== undefined ? current.resume.fromLine : asked
+  const then = from === undefined ? undefined : thenOf(points, from)
+  const thenLabel = then === undefined ? undefined : (stopResume?.label ?? then.label)
   // a point the program does not list (the recovery panel's start of a run that itself started
   // at a line, DF129 RC5) shows as a chosen line
   const asLine =
@@ -159,7 +189,15 @@ export function StartAtSection({
       {points.length === 0 && startAt.kind === 'beginning' ? (
         <p className={styles['hint']}>{m.noPoints}</p>
       ) : null}
-      {startAt.kind === 'point' && startAt.snappedFrom !== undefined ? (
+      {stopResume !== undefined && asked !== undefined && stopResume.placed ? (
+        <StopNote
+          points={points}
+          label={stopResume.label}
+          stop={stopResume.stopLine}
+          at={asked}
+          onStop={() => a.setStartAt({ kind: 'line', line: stopResume.stopLine })}
+        />
+      ) : startAt.kind === 'point' && startAt.snappedFrom !== undefined ? (
         <div className={styles['notice']} role="note">
           <Icon name="info" />
           <div>
@@ -185,22 +223,125 @@ export function StartAtSection({
           <Icon name="warning" />
           <div>
             <p className={styles['why']}>
-              {file === undefined
-                ? runMessages.recovery.choose.changed
-                : runMessages.recovery.choose.fileChanged}
+              {stopResume !== undefined
+                ? file === undefined
+                  ? m.stopChanged(stopResume.label)
+                  : m.stopChangedFile
+                : file === undefined
+                  ? runMessages.recovery.choose.changed
+                  : runMessages.recovery.choose.fileChanged}
             </p>
+            {stopResume?.id !== undefined && file === undefined ? (
+              <div className={styles['buttons']}>
+                <Button size="sm" onClick={() => a.openResume(stopResume.id)}>
+                  {m.stopChangedAction(stopResume.label)}
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
+      {thenLabel === undefined ? null : (
+        <ThenChoice label={thenLabel} stopAfter={stopAfter} onChange={(v) => a.setStopAfter(v)} />
+      )}
       {startLineOf(startAt) === undefined ? null : (
         <StartPreview
           current={current}
           units={units}
           asked={startAt.kind === 'line' ? startAt.line : undefined}
           onLine={goTo}
+          until={stopAfter ? thenLabel : undefined}
         />
       )}
     </section>
+  )
+}
+
+/**
+ * DF226 RO5: the operation a start at `line` runs in, when a later operation follows it (else
+ * "Stop after" changes nothing): its label from the program's operation starts (the tool part of a
+ * section label dropped).
+ */
+export function thenOf(
+  points: readonly ResumePoint[] | undefined,
+  line: number,
+): { readonly label: string } | undefined {
+  const starts = (points ?? []).filter((p) => p.kind === 'operation')
+  if (!starts.some((p) => p.line > line)) return undefined
+  const holding = starts.filter((p) => p.line <= line).at(-1) ?? starts[0]
+  const raw = holding?.label ?? ''
+  const label = raw.replace(/(^| · )tool \d+: .*$/i, '').trim()
+  return { label: label !== '' ? label : raw !== '' ? raw : m.thisOperation }
+}
+
+/** DF226 RO5: "Then: Stop after <operation> · Continue with the program" (OQ9). */
+function ThenChoice({
+  label,
+  stopAfter,
+  onChange,
+}: {
+  label: string
+  stopAfter: boolean
+  onChange(stopAfter: boolean): void
+}): React.JSX.Element {
+  const hintId = useId()
+  return (
+    <div className={styles['startAtThen']} data-then="">
+      <span className={styles['rowLabel']}>{m.then}</span>
+      <SegmentedControl
+        label={m.then}
+        size="sm"
+        options={[
+          { value: 'stop', label: m.thenStopAfter(label) },
+          { value: 'continue', label: m.thenContinue },
+        ]}
+        value={stopAfter ? 'stop' : 'continue'}
+        onValueChange={(v) => onChange(v === 'stop')}
+        aria-describedby={hintId}
+        className={styles['startAtThenChoice']}
+      />
+      <p id={hintId} className={`${styles['hint']} ${styles['startAtHint']}`}>
+        {stopAfter ? m.thenStopHint(label) : m.thenContinueHint}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * DF226 RO5: where "Resume from where it stopped…" starts: the pass (or operation) start chosen
+ * for the stop line, and the stop line itself a click away (with the lead-in's findings there).
+ */
+function StopNote({
+  points,
+  label,
+  stop,
+  at,
+  onStop,
+}: {
+  points: readonly ResumePoint[] | undefined
+  label: string
+  stop: number
+  at: number
+  onStop(): void
+}): React.JSX.Element {
+  // the pass number as "Start at" counts them: the operation start is pass 1
+  const list = points ?? []
+  const opStart = list.filter((p) => p.kind === 'operation' && p.line <= at).at(-1)?.line ?? 0
+  const pass = list.filter((p) => p.kind === 'pass' && p.line > opStart && p.line <= at).length + 1
+  return (
+    <div className={styles['notice']} role="note" data-stop-note="">
+      <Icon name="info" />
+      <div>
+        <p className={styles['why']}>{m.stopSnapped(label, pass, at, stop)}</p>
+        {at === stop ? null : (
+          <div className={styles['buttons']}>
+            <Button size="sm" onClick={onStop}>
+              {m.stopLineAnyway(stop)}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -258,12 +399,15 @@ function StartPreview({
   units,
   asked,
   onLine,
+  until,
 }: {
   current: Exclude<PreflightCheck, { state: 'idle' }> | undefined
   units: UnitSystem
   /** The line typed behind "Choose a line…" (its resume-point hint). */
   asked: number | undefined
   onLine(n: number): void
+  /** DF226 RO5: "Stop after" this operation: the program ends at its end with the lead-out. */
+  until?: string | undefined
 }): React.JSX.Element {
   if (current === undefined || current.state === 'checking')
     return (
@@ -361,7 +505,12 @@ function StartPreview({
               {stepText(s, unit)}
             </li>
           ))}
-          <li data-kind="program">{m.steps.program(preview.fromLine)}</li>
+          <li data-kind="program">
+            {until === undefined
+              ? m.steps.program(preview.fromLine)
+              : m.steps.programUntil(preview.fromLine, until)}
+          </li>
+          {until === undefined ? null : <li data-kind="leadOut">{m.steps.leadOut}</li>}
         </ol>
         <details className={styles['leadInCode']}>
           <summary>{m.leadInCode}</summary>

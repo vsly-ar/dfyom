@@ -17,6 +17,8 @@ import { goToMoves, goToSafeZ, machineTopZ } from './goto'
 import { outlineTraceMoves, traceZ } from './outline-trace'
 import { machineKeyOf } from './machine-key'
 import { prepareGcodeFile } from './gcode-file'
+import { resumePoints, scanProgram, stopResumePoint, type ResumePoint } from './recovery'
+import type { RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
 import { runCutMarks } from './cut-marks'
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
@@ -791,6 +793,238 @@ describe('run commands', { timeout: 60_000 }, () => {
       const after = t.status().operationRecord!
       expect(after.operations.find((x) => x.index === entry!.index)).toEqual(entry)
       expect(after.operations.at(-1)!.status).toBe('done')
+    })
+  })
+
+  describe('resume a stopped operation (DF226 RO5)', () => {
+    type T = Awaited<ReturnType<typeof setup>>
+    type Job = NonNullable<RunStatus['job']>
+    /** Continues every wait until the job ends, or Stops it (`job.abort`) once `stopWhen` holds. */
+    const drive = async (
+      t: T,
+      jobId: string,
+      result: Promise<unknown>,
+      stopWhen?: (j: Job) => boolean,
+      waits?: Job[],
+    ): Promise<'done' | 'stopped'> => {
+      let finished = false
+      void result.then(() => (finished = true))
+      for (;;) {
+        const hit = await waitFor(() => {
+          const j = t.status().job
+          return (
+            finished ||
+            j?.phase === 'toolChange' ||
+            j?.phase === 'programPause' ||
+            (j !== undefined && stopWhen?.(j) === true)
+          )
+        })
+        expect(hit).toBe(true)
+        if (finished) return 'done'
+        const j = t.status().job!
+        if (stopWhen?.(j) === true) {
+          expectOk(await t.run('job.abort', { jobId }))
+          await result
+          expect(await waitFor(() => t.status().job === undefined)).toBe(true)
+          expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+          expect(t.status().homed).toBe(true)
+          return 'stopped'
+        }
+        waits?.push(j)
+        expectOk(await t.run('run.job.continue', {}))
+        await waitFor(() => finished || t.status().job?.phase === 'streaming')
+      }
+    }
+    const inOp = (lo: number, hi: number) => (j: Job) =>
+      j.phase === 'streaming' &&
+      j.operation?.phase === 'running' &&
+      j.operation.progress > lo &&
+      j.operation.progress < hi
+    const scale = async (t: T, v: number | 'max') =>
+      expectOk(await t.run('run.timeScale.set', { scale: v }))
+    const setupOf = (t: T) => t.s.plan(t.planId).setups.at(-1)!.id
+    const stoppedEntry = (t: T) =>
+      t
+        .status()
+        .operationRecord!.operations.find(
+          (e) => e.status === 'stopped' || e.status === 'completedStopped',
+        )
+    /** Run's snap (`stopResumePoint`): the point at or before the stop line inside the operation. */
+    const snap = (points: readonly ResumePoint[], entry: RecordEntry) => {
+      const point = stopResumePoint(points, entry)
+      expect(point).toBeDefined()
+      expect(point!.line).toBeGreaterThanOrEqual(entry.first!)
+      return point!
+    }
+    /** "Resume from where it stopped…": the resume point at or before the stop line, checked. */
+    const resumeAt = async (t: T, setupId: string, entry: RecordEntry) => {
+      const read = expectOk(
+        await t.run('run.job.check', { planId: t.planId, setupId, program: true }, ui),
+      ) as { program: { points: ResumePoint[] } }
+      const point = snap(read.program.points, entry)
+      const check = expectOk(
+        await t.run('run.job.check', { planId: t.planId, setupId, fromLine: point.line }, ui),
+      ) as { findings: unknown[]; resume: { fromLine: number; programHash: string } }
+      expect(check.findings).toEqual([])
+      return check.resume
+    }
+    /** The lead-out: Z up to the top (machine), then spindle and coolant off, then the end. */
+    const endsWithLeadOut = (lines: readonly string[]) => {
+      const k = lines.findIndex((l) => /^\(Stop after line \d+: lead-out\)$/.test(l))
+      expect(k).toBeGreaterThan(0)
+      const tail = lines.slice(k + 1)
+      expect(tail[0]).toMatch(/^G53 G0 Z-?[\d.]+$/)
+      expect(tail.slice(1, 3)).toEqual(['M5', 'M9'])
+      expect(tail.at(-1)).toBe('M30')
+      return Number(/Z(-?[\d.]+)/.exec(tail[0]!)![1])
+    }
+
+    it('resumes from the stop line with the lead-in; "Stop after" ends at the operation, Z up, spindle off', async () => {
+      const t = await setup()
+      const setupId = setupOf(t)
+      expectOk(await t.open({ prepare: true }))
+      await scale(t, 20)
+      const first = await t.job('run.job.start', { planId: t.planId })
+      expect(await drive(t, first.jobId, first.result, inOp(0.1, 0.8))).toBe('stopped')
+      await scale(t, 'max')
+      const entry = stoppedEntry(t)!
+      expect(entry.stopLine).toBeDefined()
+      const record = t.status().operationRecord!
+      const later = record.operations.filter((e) => e.index > entry.index)
+      expect(later.length).toBeGreaterThan(0)
+      // the snap: the pass start at or before the stop line, in the same operation
+      const resume = await resumeAt(t, setupId, entry)
+      expect(resume.fromLine).toBeGreaterThanOrEqual(entry.first!)
+      // the record knows the program its stop lines number: the same as the check's
+      expect(record.programHash).toBe(resume.programHash)
+      // untilOperationEnd goes with fromLine only
+      const bad = await t.job('run.job.start', {
+        planId: t.planId,
+        setupId,
+        untilOperationEnd: true,
+      })
+      const e = expectErrCode(await bad.result, 'input.malformed')
+      expect(e.issues.map((i) => i.rule)).toContain('fromLineOnly')
+      // Stop after: the lead-in (tool wait), the rest of the operation, the lead-out, the end
+      const second = await t.job('run.job.start', {
+        planId: t.planId,
+        setupId,
+        fromLine: resume.fromLine,
+        programHash: resume.programHash,
+        untilOperationEnd: true,
+      })
+      const waits: Job[] = []
+      expect(await drive(t, second.jobId, second.result, undefined, waits)).toBe('done')
+      expect(waits[0]?.phase).toBe('toolChange')
+      // one tool wait only (the lead-in's): no later operation's tool change was streamed
+      expect(waits.filter((w) => w.phase === 'toolChange')).toHaveLength(1)
+      const lines = t.client.program(second.jobId)!.lines
+      const topZ = endsWithLeadOut(lines)
+      expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+      expect(t.status().mpos[2]).toBeCloseTo(topZ, 2)
+      expect(t.status().spindleDirection).toBeUndefined()
+      const after = t.status().operationRecord!
+      expect(after.operations.find((x) => x.index === entry.index)).toMatchObject({
+        status: 'done',
+        jobId: second.jobId,
+      })
+      // the later operations kept out: left as they were (pending ones skipped), never done
+      for (const l of later)
+        expect(after.operations.find((x) => x.index === l.index)?.status).toBe(
+          l.status === 'pending' ? 'skipped' : l.status,
+        )
+      // the record keeps the program's hash across the jobs
+      expect(after.programHash).toBe(resume.programHash)
+    })
+
+    it('resumes a completed (stopped) operation and continues with the program', async () => {
+      const t = await setup()
+      const setupId = setupOf(t)
+      expectOk(await t.open({ prepare: true }))
+      await scale(t, 20)
+      const first = await t.job('run.job.start', { planId: t.planId })
+      expect(await drive(t, first.jobId, first.result, inOp(0.905, 1))).toBe('stopped')
+      await scale(t, 'max')
+      const entry = stoppedEntry(t)!
+      expect(entry.status).toBe('completedStopped')
+      const resume = await resumeAt(t, setupId, entry)
+      // Continue: the rest of the program after the operation, every later operation done
+      const second = await t.job('run.job.start', {
+        planId: t.planId,
+        setupId,
+        fromLine: resume.fromLine,
+        programHash: resume.programHash,
+      })
+      expect(await drive(t, second.jobId, second.result)).toBe('done')
+      const lines = t.client.program(second.jobId)!.lines
+      expect(lines.at(-1)).toBe('M30')
+      expect(lines.some((l) => l.includes('lead-out'))).toBe(false)
+      const ops = t.status().operationRecord!.operations
+      expect(ops.filter((x) => x.index >= entry.index).every((x) => x.status === 'done')).toBe(true)
+    })
+
+    it('a re-entry before any full run has no stop line: the operation start is the way back', async () => {
+      const t = await setup()
+      const setupId = setupOf(t)
+      expectOk(await t.open({ prepare: true }))
+      const target = t.s.plan(t.planId).setups.at(-1)!.operations.at(-1)!.id
+      await scale(t, 20)
+      const first = await t.job('run.job.start', { planId: t.planId, setupId, from: target })
+      expect(await drive(t, first.jobId, first.result, inOp(0.1, 0.8))).toBe('stopped')
+      await scale(t, 'max')
+      const entry = stoppedEntry(t)!
+      expect(entry.id).toBe(target)
+      // M5's gap (RO3): the re-entry's lines do not map to the full program yet
+      expect(entry.stopLine).toBeUndefined()
+      expect(t.status().operationRecord!.programHash).toBeUndefined()
+      // the way back is M5's operation start (Run offers it for this row)
+      const second = await t.job('run.job.start', { planId: t.planId, setupId, from: entry.id })
+      expect(await drive(t, second.jobId, second.result)).toBe('done')
+      expect(
+        t.status().operationRecord!.operations.find((x) => x.index === entry.index)?.status,
+      ).toBe('done')
+    })
+
+    it('a file: resumes from the stop line and stops after its operation', async () => {
+      const file = '/files/fusion-grbl.nc'
+      const text = fs.readFileSync(
+        new URL('./__fixtures__/fusion-grbl.nc', import.meta.url),
+        'utf8',
+      )
+      const t = await setup({ files: new Map([[file, text]]) })
+      expectOk(await t.open({ prepare: true }))
+      await scale(t, 20)
+      const first = await t.job('run.job.start', { file })
+      expect(await drive(t, first.jobId, first.result, inOp(0.05, 0.8))).toBe('stopped')
+      await scale(t, 'max')
+      const entry = stoppedEntry(t)!
+      expect(entry.stopLine).toBeDefined()
+      const record = t.status().operationRecord!
+      expect(record.operations.at(-1)!.index).toBeGreaterThan(entry.index)
+      const prepared = prepareGcodeFile(text)
+      const points = resumePoints(scanProgram(prepared.lines))
+      const point = snap(points, entry)
+      const check = expectOk(await t.run('run.job.check', { file, fromLine: point.line }, ui)) as {
+        resume: { fromLine: number; programHash: string }
+      }
+      expect(record.programHash).toBe(check.resume.programHash)
+      const second = await t.job('run.job.start', {
+        file,
+        fromLine: check.resume.fromLine,
+        programHash: check.resume.programHash,
+        untilOperationEnd: true,
+      })
+      expect(await drive(t, second.jobId, second.result)).toBe('done')
+      const lines = t.client.program(second.jobId)!.lines
+      const topZ = endsWithLeadOut(lines)
+      expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+      expect(t.status().mpos[2]).toBeCloseTo(topZ, 2)
+      const after = t.status().operationRecord!
+      expect(after.operations.find((x) => x.index === entry.index)?.status).toBe('done')
+      // the operations after it were not run (the lead-out's lines map to the operation's end)
+      expect(
+        after.operations.filter((x) => x.index > entry.index).some((x) => x.status === 'done'),
+      ).toBe(false)
     })
   })
 

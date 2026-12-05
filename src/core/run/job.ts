@@ -39,6 +39,7 @@ import { machineTopZ } from './goto'
 import {
   FILE_SPIN_UP_SECONDS,
   programHash,
+  resumeLineOf,
   resumePoints,
   resumeProgram,
   scanProgram,
@@ -47,6 +48,7 @@ import {
 import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
+import { operationEndAt } from './operations'
 import type { RunOrigin } from './interruption'
 import type {
   JobAbout,
@@ -147,6 +149,11 @@ interface StartAt {
    * tool change does not pause; refused (`toolDiffers`) unless the record says so.
    */
   readonly keepTool?: boolean | undefined
+  /**
+   * DF226 RO5 ("Stop after"): with `fromLine`, the program ends at the end of the operation the
+   * line is in, with a generated lead-out (docs/modes/run-operations.md#resume-a-stopped-operation).
+   */
+  readonly untilOperationEnd?: boolean | undefined
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -256,6 +263,16 @@ async function resumeAt(
     })
   }
   const scan = scanProgram(program.lines, program)
+  // DF226 RO5: "Stop after" ends at the end of the operation the start is in (a plan's by its
+  // line map, a file's by its tool changes and comments)
+  const until =
+    at.untilOperationEnd === true
+      ? operationEndAt(
+          program.lines,
+          o.kind === 'plan' ? program : null,
+          resumeLineOf(scan, at.fromLine),
+        )
+      : undefined
   const resumed = resumeProgram(
     program,
     at.fromLine,
@@ -265,6 +282,7 @@ async function resumeAt(
       toolChangeXY: o.toolChange?.xy,
       spinUpSeconds: o.kind === 'plan' ? DEFAULT_SPIN_UP_SECONDS : FILE_SPIN_UP_SECONDS,
       spindleControl: o.spindleControl,
+      until,
     },
     scan,
   )
@@ -328,7 +346,8 @@ function planSpindleControl(plan: PlanDTO): 'gcode' | 'manual' {
 
 /**
  * Refuses `from` (an operation) together with `fromLine` (one of the two, docs/modes/run-recovery.md),
- * and DF226 RO4's `keepTool` without `from` or with `toolChangeFirst`.
+ * DF226 RO4's `keepTool` without `from` or with `toolChangeFirst`, and RO5's `untilOperationEnd`
+ * without `fromLine`.
  */
 function oneStart(
   args: {
@@ -336,9 +355,17 @@ function oneStart(
     fromLine?: number | undefined
     keepTool?: boolean | undefined
     toolChangeFirst?: boolean | undefined
+    untilOperationEnd?: boolean | undefined
   },
   where: string,
 ): AppResult<void> {
+  if (args.untilOperationEnd === true && args.fromLine === undefined) {
+    const message = 'untilOperationEnd goes with fromLine'
+    return fail('input.malformed', message, {
+      where,
+      issues: [{ path: ['untilOperationEnd'], rule: 'fromLineOnly', message }],
+    })
+  }
   if (args.keepTool === true && (args.from === undefined || args.toolChangeFirst === true)) {
     const message = 'keepTool goes with from (an operation of a plan), not with toolChangeFirst'
     return fail('input.malformed', message, {
@@ -959,6 +986,7 @@ async function checkAndStart(
       resumed: {
         fromLine: resumed.fromLine,
         leadIn: resumed.leadIn.length,
+        ...(resumed.until === undefined ? {} : { until: resumed.until }),
         lines: e.lines,
         operationStarts: e.operationLines.map((o) => o.fromLine),
         lineRoles: e.lineRoles,
@@ -1027,7 +1055,10 @@ function projectOf(ctx: JobContext): Pick<JobAbout, 'project'> {
   return { project: { id: p.projectId, ...(p.filePath === null ? {} : { path: p.filePath }) } }
 }
 
-/** The operations' first lines in a resumed program: the one holding the line starts after the lead-in. */
+/**
+ * The operations' first lines in a resumed program: the one holding the line starts after the
+ * lead-in; DF226 RO5: none after the last line kept (`until`, "Stop after").
+ */
 function shiftOperations(
   ops: readonly { readonly planOperationId: string; readonly fromLine: number }[],
   r: ResumedProgram,
@@ -1038,7 +1069,7 @@ function shiftOperations(
       ? []
       : [{ planOperationId: holding.planOperationId, fromLine: r.leadIn.length + 1 }]),
     ...ops
-      .filter((o) => o.fromLine > r.fromLine)
+      .filter((o) => o.fromLine > r.fromLine && o.fromLine <= (r.until ?? Infinity))
       .map((o) => ({ planOperationId: o.planOperationId, fromLine: o.fromLine + r.offset })),
   ]
 }
@@ -1072,6 +1103,9 @@ export const runJobStart = defineCommand({
     // (refused, rule toolDiffers, when the record says otherwise). Undescribed (tools/list budget):
     // docs/modes/run-operations.md#agent-api
     keepTool: z.boolean().optional(),
+    // DF226 RO5 "Stop after": with fromLine, end at that operation's end with a lead-out.
+    // Undescribed (tools/list budget): docs/modes/run-operations.md#agent-api
+    untilOperationEnd: z.boolean().optional(),
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -1085,6 +1119,7 @@ export const runJobStart = defineCommand({
       surfaceMap: args.surfaceMap,
       toolChangeFirst: args.toolChangeFirst,
       keepTool: args.keepTool,
+      untilOperationEnd: args.untilOperationEnd,
     }
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
@@ -1457,6 +1492,7 @@ async function runFileSteps(
           resumed: {
             fromLine: resume.resumed.fromLine,
             leadIn: resume.resumed.leadIn.length,
+            ...(resume.resumed.until === undefined ? {} : { until: resume.resumed.until }),
             lines: file.lines,
           },
         }),
