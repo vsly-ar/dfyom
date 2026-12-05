@@ -6,7 +6,7 @@ import { useEffect, useId, useRef } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { FileIssue, PreparedGcodeFile } from '../../../../core/run/gcode-file'
 import { runMessages } from '../../messages/run'
-import { Button, Dialog, DialogClose, ErrorMessage, Icon } from '../../ui'
+import { Button, Dialog, DialogClose, ErrorMessage, Icon, Info, LabelInfo } from '../../ui'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitResult } from './RunDialogs'
@@ -33,10 +33,15 @@ export function RunFileSection({ idle }: { idle: boolean }): React.JSX.Element {
       {file === undefined ? null : <FileCard file={file} idle={idle} />}
       {file === undefined && idle ? (
         <>
-          <Button icon={<Icon name="open" />} onClick={() => void a.openFile()}>
-            {m.open}
-          </Button>
-          <p className={styles['hint']}>{m.openHint}</p>
+          {/* DF228: what it opens is behind the (i) */}
+          <div className={styles['buttons']}>
+            <Button icon={<Icon name="open" />} onClick={() => void a.openFile()}>
+              {m.open}
+            </Button>
+            <Info label={runMessages.about(m.facts)} align="start" testId="run-file-info">
+              {m.openHint}
+            </Info>
+          </div>
           {recent.length === 0 ? null : (
             <nav aria-label={m.recent}>
               <h4 className={styles['sectionTitle']}>{m.recent}</h4>
@@ -144,9 +149,14 @@ export function FileFacts({
         <div className={styles['notice']} data-tone="danger" role="alert">
           <Icon name="warning" />
           <div>
-            <p className={styles['why']}>{m.refusals(prepared.refusalCount)}</p>
+            <LabelInfo
+              label={runMessages.about(m.refusals(prepared.refusalCount))}
+              info={m.refusalsFixHint}
+              className={styles['why']}
+            >
+              {m.refusals(prepared.refusalCount)}
+            </LabelInfo>
             <IssueList issues={prepared.refusals} total={prepared.refusalCount} />
-            <p className={styles['why']}>{m.refusalsFix}</p>
           </div>
         </div>
       ) : null}

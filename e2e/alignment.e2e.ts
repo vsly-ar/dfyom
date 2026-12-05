@@ -189,8 +189,12 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const aids = await openInspectorGroup(inspector, 'Alignment aids')
-  await expect(aids.getByText(/so Bottom can line up on them/)).toBeVisible()
-  await expect(aids.getByText(/go on the flip axis to Bottom/)).toBeVisible()
+  await expect(aids.getByText('For Bottom', { exact: true })).toBeVisible()
+  await expect(aids.getByRole('button', { name: 'About Alignment aids' })).toHaveAttribute(
+    'aria-describedby',
+    /.+/,
+  )
+  await expect(aids.getByText(/go on the flip axis to Bottom/)).toBeAttached()
   await aids.getByRole('button', { name: 'Add registration holes' }).click()
   const topOps = navigator.getByRole('list', { name: 'Plan operations of Top in machining order' })
   await expect(topOps.getByText('Registration hole 2')).toBeVisible()
@@ -395,7 +399,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await panel.getByRole('button', { name: 'Next', exact: true }).click()
   await cycle()
   await panel.getByRole('button', { name: 'Confirm alignment' }).click()
-  await expect(panel.getByText('Alignment confirmed.')).toBeVisible()
+  await expect(panel.getByText('Alignment confirmed', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
   await expect(change.getByText('Alignment confirmed in the Alignment panel.')).toBeVisible()
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()

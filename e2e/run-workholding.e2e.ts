@@ -173,7 +173,7 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()
   const notice = navigator.locator('[data-guard-notice] [role="status"]')
-  await expect(notice).toHaveText(/^Stopped 2(\.0)? mm from Toe clamp 1 \(tool\)\.$/)
+  await expect(notice).toHaveText(/^Stopped 2(\.0)? mm from Toe clamp 1 \(tool\)$/)
   await page.mouse.up()
   await expect(machineGroup.getByText('Idle')).toBeVisible()
   const x = await at('Work position X')
@@ -186,11 +186,11 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   await render(page, 'df133-run-workholding')
   // further in: not moved
   await xPlus.click()
-  await expect(notice).toHaveText(/^Not moved: the tool would come within the margin/)
+  await expect(notice).toHaveText(/^Not moved: tool within the margin/)
   expect(await at('Work position X')).toBe(x)
   // Jog past once: armed, then used by the next step (1 mm, today's command)
   await navigator.getByRole('button', { name: 'Jog past once' }).click()
-  await expect(notice).toHaveText('Next jog unguarded.')
+  await expect(notice).toHaveText('Next jog unguarded')
   await navigator.getByRole('radio', { name: '1 mm', exact: true }).click()
   await xPlus.click()
   await expect.poll(() => at('Work position X')).toBeCloseTo(x + 1, 3)
@@ -238,7 +238,7 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   // the Jog menu's switch: off, the status line warns
   await navigator.getByRole('button', { name: 'Jog options' }).click()
   await page.getByRole('menuitemradio', { name: /Workholding guard/ }).click()
-  await expect(line).toContainText('Workholding guard off.')
+  await expect(line).toContainText('Workholding guard off')
   await expect(line).toHaveAttribute('data-tone', 'warning')
   await render(page, 'df133-rw6-guard-off')
 

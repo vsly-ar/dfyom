@@ -62,7 +62,7 @@ export function currentValue(status: RunStatus, kind: QuickSlotKind): Vec3 {
 /** Why nothing may be stored (or a work zero slot used) now: connected and homed (decided). */
 export function storeGate(status: RunStatus): string | null {
   if (!isConnected(status)) return runMessages.why.notConnected
-  return status.homed ? null : runMessages.quickSlots.notHomed
+  return status.homed ? null : runMessages.quickSlots.notHomedHint
 }
 
 const minus = (s: string) => s.replace(/^-/, '−')

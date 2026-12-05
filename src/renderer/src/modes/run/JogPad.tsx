@@ -70,7 +70,7 @@ export interface JogControls {
   /**
    * DF133 RW3: the workholding guard while it is on (the notice line is reserved then): its
    * notice and "Jog past once" (offered after a stop). DF213: "Turn the guard off" beside it, and
-   * while the user has it off, "Workholding guard off." with "Turn it back on". Absent: no guard,
+   * while the user has it off, "Workholding guard off" with "Turn it back on". Absent: no guard,
    * no line.
    */
   guard?: {
@@ -408,9 +408,9 @@ export function dropPointerFocus(e: React.MouseEvent): void {
 
 /**
  * DF133 RW3: the guard's notice line under the pad (reserved height while the guard is on, DF34:
- * nothing moves): "Stopped 2 mm from Toe clamp 2 (collet nut)." and "Jog past once" (Q186: a
+ * nothing moves): "Stopped 2 mm from Toe clamp 2 (collet nut)" and "Jog past once" (Q186: a
  * deliberate click, no hotkey). DF213: "Turn the guard off" beside it (the Jog menu's switch);
- * with the guard off by the user, "Workholding guard off." and "Turn it back on".
+ * with the guard off by the user, "Workholding guard off" and "Turn it back on".
  */
 export function GuardNoticeLine({
   notice,

@@ -3,6 +3,7 @@ import { act, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { UiProvider } from '../../ui'
 import { spindleRange, SpindleControl } from './SpindleControl'
 
 const ROUTER = { spindleControl: 'gcode', minSpindle: 6200, maxSpindle: 24000 } as const
@@ -60,16 +61,18 @@ describe('SpindleControl (v0.5 RV1)', () => {
     expect(screen.getByRole('button', { name: 'Stop spindle' })).toBeEnabled()
     await expectNoAxeViolations()
     rerender(
-      <SpindleControl
-        status={statusWith({
-          state: 'Jog',
-          spindle: 12000,
-          spindleDirection: 'cw',
-          manualSpindle: { rpm: 12000 },
-        })}
-        machine={ROUTER}
-        onSpindle={onSpindle}
-      />,
+      <UiProvider>
+        <SpindleControl
+          status={statusWith({
+            state: 'Jog',
+            spindle: 12000,
+            spindleDirection: 'cw',
+            manualSpindle: { rpm: 12000 },
+          })}
+          machine={ROUTER}
+          onSpindle={onSpindle}
+        />
+      </UiProvider>,
     )
     const state = screen.getByRole('status', { name: 'Spindle: 12000 rpm · CW' })
     expect(state).toHaveAttribute('data-on')
@@ -98,22 +101,26 @@ describe('SpindleControl (v0.5 RV1)', () => {
       'The run controls the spindle: Stop stops the run and the spindle.',
     )
     rerender(
-      <SpindleControl
-        status={statusWith()}
-        machine={{ spindleControl: 'manual', maxSpindle: 30000 }}
-        onSpindle={() => {}}
-      />,
+      <UiProvider>
+        <SpindleControl
+          status={statusWith()}
+          machine={{ spindleControl: 'manual', maxSpindle: 30000 }}
+          onSpindle={() => {}}
+        />
+      </UiProvider>,
     )
-    expect(screen.getByText(/set by hand/)).toBeInTheDocument()
+    expect(screen.getByText('Speed set by hand')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start spindle' })).toBeNull()
     rerender(
-      <SpindleControl
-        status={statusWith({ laserMode: true })}
-        machine={ROUTER}
-        onSpindle={() => {}}
-      />,
+      <UiProvider>
+        <SpindleControl
+          status={statusWith({ laserMode: true })}
+          machine={ROUTER}
+          onSpindle={() => {}}
+        />
+      </UiProvider>,
     )
-    expect(screen.getByText(/laser mode/)).toBeInTheDocument()
+    expect(screen.getByText('Laser mode ($32=1)')).toBeInTheDocument()
     await expectNoAxeViolations()
   })
 

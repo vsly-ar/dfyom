@@ -1541,6 +1541,8 @@ Status: accepted by delegation (D101, 2026-12-05; the user may veto; user TG #67
 - **Blocking reasons and errors stay visible, short:** a reason chip ("Not connected") or an error title, with the full sentence in its (i) and in the disabled control's `aria-describedby`.
 - **Safety exception:** lost connection, alarms, an open door and an unverified position keep a visible headline and, where an action is urgent, a short imperative ("Use the emergency stop"). Assertive live regions announce the full sentence ([accessibility](#accessibility)).
 - **Checked:** explanation strings live under `info` keys of the `messages/` catalogues; `messages/copy.test.ts` refuses a full stop at the end of other panel strings, with a reviewed allow-list ([run-layout.md § 4.4](../modes/run-layout.md#44-copy-catalogue)).
+- **The panel/dialog split in the check:** every message group is a panel group unless the test lists it as a dialog group (named with its dialog); a panel key that renders only in a dialog or as hidden text is listed with where it renders, read off the component. Hidden-text keys are named `info`, `hint`, `…Hint`, `…Tip`, `…Description`, `…Region` or `announce…`. Checked so far: all of `runMessages`, and `planMessages.setup`; the rest of the app follows with RL10.
+- **Patterns:** a value with its sentence behind an (i) (`label: value (i)`); a status chip from `shortReason` with the full reason in an (i) and `aria-describedby`; a field's note as the field's `info`; an alert keeps its `role` and full sentence as visually hidden text beside a short title.
 
 ## Internationalization
 

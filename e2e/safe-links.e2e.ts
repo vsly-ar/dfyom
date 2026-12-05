@@ -120,7 +120,7 @@ test('setup inspector: link time, clamp height and full retraction (DF64)', asyn
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
 
   // the facing ends past the stock edge: only the pocket-to-pocket link runs low without clamps
-  await expect(inspector.getByText(/^1 of 2 links low, .* saved\.$/)).toBeVisible()
+  await expect(inspector.getByText(/^1 of 2 links low, .* saved$/)).toBeVisible()
   const checks = inspector.getByRole('region', { name: 'Setup checks' })
   await expect(checks.getByText(/Enter the clamp height to lower 1 link/)).toBeVisible()
 
@@ -129,7 +129,7 @@ test('setup inspector: link time, clamp height and full retraction (DF64)', asyn
   const clamp = inspector.getByLabel('Clamp height', { exact: true })
   await clamp.fill('0')
   await clamp.press('Enter')
-  await expect(inspector.getByText(/^2 of 2 links low, .* saved\.$/)).toBeVisible()
+  await expect(inspector.getByText(/^2 of 2 links low, .* saved$/)).toBeVisible()
   await expect(inspector.getByText(/Enter the clamp height/)).toHaveCount(0)
   await render(page, 'df64-setup-links')
 
@@ -137,7 +137,8 @@ test('setup inspector: link time, clamp height and full retraction (DF64)', asyn
     .getByRole('radiogroup', { name: 'Links' })
     .getByRole('radio', { name: 'Full' })
     .click()
+  await expect(inspector.getByText('All at clearance', { exact: true })).toBeVisible()
   await expect(
     inspector.getByText('Every link at the clearance height (full retraction).'),
-  ).toBeVisible()
+  ).toBeAttached()
 })

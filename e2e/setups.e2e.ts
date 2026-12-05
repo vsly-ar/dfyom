@@ -169,7 +169,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   await pick(/^1\. Bottom/)
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await expect(inspector.getByText('Bottom face up to the spindle')).toBeVisible()
+  await expect(inspector.getByText('Bottom', { exact: true })).toBeVisible()
   await openInspectorGroup(inspector, 'Links and heights')
   await inspector.getByRole('radio', { name: '90°' }).click()
   await expect(setupRow(/^1\. Bottom/)).toContainText('· 90°')

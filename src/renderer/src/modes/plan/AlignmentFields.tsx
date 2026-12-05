@@ -23,6 +23,7 @@ import {
   FieldIcon,
   Icon,
   IconButton,
+  Info,
   InspectorGroup,
   Menu,
   QuantityInput,
@@ -219,6 +220,7 @@ export function AlignmentFields({
                   ]
                 : []),
             ]}
+            {...(k === 1 && onPoint !== undefined ? { info: m.zeroOnPointHint } : {})}
             onCommit={(q, gesture) => commitAxis(k, q.source, gesture)}
             onCancelGesture={cancelGesture}
           />
@@ -244,7 +246,14 @@ export function AlignmentFields({
         summary={planMessages.setup.pointsSummary(points.length)}
         severity={errors.some((i) => i.path[0] === 'alignment') ? 'error' : undefined}
       >
-        {points.length === 0 ? <p className={styles['muted']}>{m.pointsEmpty}</p> : null}
+        {points.length === 0 ? (
+          <p className={styles['factInfo']}>
+            <span className={styles['muted']}>{m.pointsEmpty}</span>
+            <Info label={planMessages.about(m.pointsTitle)} align="start">
+              {m.pointsEmptyHint}
+            </Info>
+          </p>
+        ) : null}
         {points.length > 0 ? (
           <ol className={styles['alignList']} aria-label={m.pointsList}>
             {points.map((p, i) => {
@@ -385,10 +394,19 @@ export function AlignmentFields({
           rememberKey="setup.alignmentAids"
           summary={planMessages.setup.aidsSummary}
         >
-          <p className={styles['muted']}>
-            {next === undefined ? m.aidsNone : m.aidsHint(next.name)}
+          {/* DF228: a label, its sentences behind the (i) */}
+          <p className={styles['factInfo']}>
+            <span className={styles['muted']}>
+              {next === undefined ? m.aidsNone : m.aidsFor(next.name)}
+            </span>
+            <Info label={planMessages.about(m.aidsTitle)} align="start">
+              {next === undefined
+                ? m.aidsNoneHint
+                : flipNext
+                  ? `${m.aidsHint(next.name)} ${m.aidsFlipHint(next.name)}`
+                  : m.aidsHint(next.name)}
+            </Info>
           </p>
-          {flipNext ? <p className={styles['muted']}>{m.aidsFlipHint(next.name)}</p> : null}
           {next === undefined ? null : (
             <div className={styles['aidChoices']}>
               <span className={styles['aidChoiceLabel']}>{m.aidEdges}</span>

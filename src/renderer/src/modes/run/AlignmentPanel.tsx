@@ -12,9 +12,9 @@ import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { formatHeight } from '../../messages/plan'
 import { runMessages } from '../../messages/run'
-import { Button, Icon } from '../../ui'
+import { Button, Icon, Info, StatusChip } from '../../ui'
 import { AlignmentStep, pointerAt, stepOf } from './AlignmentStep'
-import { activeJob, runGates } from './machine-state'
+import { activeJob, runGates, shortReason } from './machine-state'
 import { firstRunSetup, planRunInfo, setupPlacement } from './plan-info'
 import { useRun, useRunStore } from './run-store'
 import { SetupPicture } from './SetupChangeDialog'
@@ -108,8 +108,12 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
         zeroPoint={placed?.zeroPoint}
       />
       {gate === null ? null : (
-        <p id={reasonId} className={styles['why']}>
-          {gate}
+        // DF228: a reason chip, the sentence behind its (i) and in the buttons' description
+        <p className={styles['labelInfo']}>
+          <StatusChip tone={shortReason(gate).tone}>{shortReason(gate).label}</StatusChip>
+          <Info id={reasonId} label={runMessages.about(m.align.title)} align="start">
+            {gate}
+          </Info>
         </p>
       )}
       {setupChange === setup.id && step?.confirmed === true ? (

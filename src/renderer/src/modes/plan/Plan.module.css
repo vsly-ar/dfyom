@@ -732,6 +732,14 @@
   color: var(--text);
 }
 
+/* DF228: an Overview value with its sentence behind an (i) */
+.factInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 /* DF146 G2: a group row's chevron in its start padding (as the design list's feature rows) and
    its instances, read-only, sliding open below it one indent step in */
 .planRow {

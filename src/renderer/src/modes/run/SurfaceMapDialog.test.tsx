@@ -271,9 +271,13 @@ describe('Map bed (v0.5 RV11)', () => {
     expect(summary()).toMatch(/5 × 4, range/)
     // another pull-off: the homing changed, the map is stale and not offered
     t.push({ envelope: { ...envelope, pullOff: 2 } })
-    expect(await inspector.findByText(/^Stale: the homing changed/)).toBeVisible()
+    // DF228: a chip, the sentence behind its (i)
+    expect(await inspector.findByText('Stale')).toBeVisible()
+    expect(
+      within(document.querySelector<HTMLElement>('[data-bed-map-note]')!).getByTestId('info'),
+    ).toHaveAccessibleDescription(/^Stale: the homing changed/)
     t.push({ envelope })
-    await waitFor(() => expect(inspector.queryByText(/^Stale/)).toBeNull())
+    await waitFor(() => expect(inspector.queryByText('Stale')).toBeNull())
     // Clear
     await t.user.click(inspector.getByRole('button', { name: 'Clear' }))
     expect(t.bridge.settingsPatches.at(-1)).toEqual({ bedMaps: { [t.machineId]: null } })

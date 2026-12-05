@@ -492,6 +492,9 @@ export const runMessages = {
           : ''
       }`,
     homingOff: 'Homing is off on the controller ($22=0): DFYOM runs only on a homed machine.',
+    /** DF228: the warning's titles on screen; `mismatch` and `homingOff` are their (i). */
+    mismatchShort: 'Settings differ',
+    homingOffShort: 'Homing off ($22=0)',
     review: 'Review',
   },
 
@@ -833,6 +836,13 @@ export const runMessages = {
       } as Record<string, string>,
       old: (days: number) =>
         `The bed map is ${days} days old: spoilboards move; map the bed again if it was surfaced.`,
+      /** DF228: the Machine settings summary's chips; `unusable` and `old` are their (i). */
+      unusableShort: {
+        notHomed: 'Not homed',
+        incomplete: 'Incomplete',
+      } as Readonly<Record<string, string>>,
+      staleShort: 'Stale',
+      oldShort: (days: number) => `${days} days old`,
       confirm: {
         title: 'Map bed',
         description: (n: number) =>
@@ -898,7 +908,7 @@ export const runMessages = {
     driftOk: (threshold: string, unit: string) => `No lost steps (under ${threshold} ${unit}).`,
     driftBad: 'Steps were lost: the position is off by the drift. Home before the next job.',
     summary: 'Homing repeatability',
-    summaryNone: 'Not tested.',
+    summaryNone: 'Not tested',
     summaryPass: (worst: string, unit: string, date: string) => `Pass, ${worst} ${unit} (${date})`,
     summaryFail: (worst: string, unit: string, date: string) => `Over, ${worst} ${unit} (${date})`,
     open: 'Test…',
@@ -1243,6 +1253,17 @@ export const runMessages = {
     fallback: 'Or touch off on the surface',
     /** The 3D disc's label. */
     disc: 'Tool setter',
+    /** DF228: the Probing tab's chips; the sentences above are their (i). */
+    short: {
+      busy: 'Busy',
+      moving: 'Moving',
+      stopped: 'Stopped',
+      measured: 'Measured',
+      checked: 'Checked',
+      drift: 'Plate moved?',
+      rezeroed: 'Z set',
+      missed: 'No contact',
+    },
   },
 
   /**
@@ -1255,7 +1276,8 @@ export const runMessages = {
     /** DF228 RL1: the dock strip's place of the hidden tab (a status; its button shows the tab). */
     summary: 'gCode place',
     summaryHint: 'Show the gCode tab',
-    legend:
+    /** The list's description (visually hidden, DF228). */
+    legendDescription:
       'Muted lines have run. The highlighted line is the one the machine executes (estimated). A filled mark: acknowledged by the controller, waiting in its planner; a hollow mark: sent, not yet acknowledged.',
     follow: 'Follow',
     followHint: 'Keep the executing line in view. Scrolling the list turns it off.',
@@ -1267,13 +1289,13 @@ export const runMessages = {
       `Line ${n.toLocaleString('en-GB')} / ${total.toLocaleString('en-GB')}`,
     lines: (total: number) => `${total.toLocaleString('en-GB')} lines`,
     /** DF129 RC3: the pre-flight's start line, the skipped lines and the lead-in. */
-    startLegend:
+    startLegendDescription:
       'Muted lines are skipped. The highlighted line is where the run starts, after its lead-in.',
     startLine: (n: number) => `Starts at line ${n.toLocaleString('en-GB')}`,
     startFromHere: 'Start from here…',
     rowMenu: (n: number) => `Line ${n.toLocaleString('en-GB')}`,
     /** DF129 RC6: an interrupted run's range of lines. */
-    interruptedLegend:
+    interruptedLegendDescription:
       'Muted lines had run. The highlighted lines are where the run was interrupted; a hollow mark: sent, the controller may have run it too.',
     interruptedAt: (from: number, to: number) =>
       from === to
@@ -1283,7 +1305,7 @@ export const runMessages = {
      * Hardening DF225 U1 (docs/modes/run.md#gcode-panel-df84): each moving line's role, after the
      * line number, and the executing line's in the header ("Ramping into pocket1").
      */
-    roleLegend:
+    roleLegendDescription:
       'The word after a line number is what the move is for: cut, plunge, ramp, lead-in, lead-out, link, approach, retract, traverse or drill.',
     role: {
       cut: 'cut',
@@ -1465,6 +1487,9 @@ export const runMessages = {
     runOwns: 'The run controls the spindle: Stop stops the run and the spindle.',
     manual: 'The spindle speed is set by hand: switch the router on and off at the router.',
     laser: 'The controller is in laser mode ($32=1): no spindle control.',
+    /** DF228: the Spindle tab's labels; `manual` and `laser` are their (i). */
+    manualShort: 'Speed set by hand',
+    laserShort: 'Laser mode ($32=1)',
     confirm: {
       title: 'Start the spindle?',
       description: (rpm: string) =>
@@ -1488,15 +1513,17 @@ export const runMessages = {
   /** v0.5 RV2: the Run inspector's "Machine settings" (docs/conventions/ui.md#run-settings-v05-rv2). */
   machineSettings: {
     title: 'Machine settings',
+    /** DF228: the labels on screen; `noMachine`, `ofHint` and `planCopy` are their (i). */
+    noMachineShort: 'No machine',
+    libraryMachine: 'Library machine',
     noMachine: 'Choose a machine to see its settings.',
-    of: (name: string) =>
-      `Library machine “${name}”. Saved values apply to manual control, the settings check and new plans.`,
+    ofHint: 'Saved values apply to manual control, the settings check and new plans.',
     planCopy:
       "The plan uses its own copy of the machine; update the plan's machine to use these values.",
     unsaved: 'Unsaved',
     save: 'Save',
     revert: 'Revert',
-    conflict: 'The machine changed elsewhere.',
+    conflict: 'Changed elsewhere',
     reload: 'Reload',
     controller: 'Controller settings',
     controllerHint:
@@ -1504,8 +1531,8 @@ export const runMessages = {
     columns: { setting: 'Setting', controller: 'Controller', machine: 'Machine' },
     differs: 'Differs from the machine',
     copy: (line: string) => `Copy ${line}`,
-    copied: (line: string) => `${line} copied to the clipboard.`,
-    copyFailed: 'Could not copy to the clipboard.',
+    copied: (line: string) => `${line} copied`,
+    copyFailed: 'Copy failed',
     /** Hardening DF174: the controller's `$I` (docs/architecture/grbl.md#build-options-df174). */
     info: {
       title: 'Controller',
@@ -1520,7 +1547,8 @@ export const runMessages = {
         ]
           .filter((x) => x !== undefined)
           .join(' · '),
-      forcedOrigin:
+      /** DF228: the Controller title's (i). */
+      forcedOriginHint:
         'Machine 0 is the homed position (built with homing force origin): an axis that homes towards − spans 0 … +travel.',
       /** grbl's doc/csv/build_option_codes_en_US.csv (letters that report a disabled option say so). */
       letters: {
@@ -1550,7 +1578,9 @@ export const runMessages = {
     },
     /** v0.5 RV7: the work area's summary (docs/modes/run.md#work-area-rv7). */
     workArea: 'Work area',
-    workAreaNone: 'Not marked: moves are bounded by the travel.',
+    /** DF228: the summary's label; `workAreaNoneHint` is its (i). */
+    workAreaNoneShort: 'Not marked',
+    workAreaNoneHint: 'Moves are bounded by the travel.',
     workAreaAxis: (axis: string, min: string, max: string, unit: string) =>
       `${axis} ${min} … ${max} ${unit}`,
     workAreaMargin: (margin: string, unit: string) => `margin ${margin} ${unit}`,
@@ -1619,7 +1649,7 @@ export const runMessages = {
       coords === undefined
         ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty; store the current ${kind === 'zero' ? 'work zero' : 'position'}`
         : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} machine; ${kind === 'zero' ? 'set the work zero' : 'go there'}`,
-    tip: (kind: 'zero' | 'position', n: number, coords: string | undefined, unit: string) =>
+    slotTip: (kind: 'zero' | 'position', n: number, coords: string | undefined, unit: string) =>
       coords === undefined
         ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty. Click: store the current ${kind === 'zero' ? 'work zero (G54)' : 'machine position'}. Right-click: Set, Clear.`
         : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} ${unit} (machine). Click: ${kind === 'zero' ? 'set the work zero (G54) to it, after a confirmation' : 'go there'}. Right-click: Set, Clear.`,
@@ -1627,9 +1657,9 @@ export const runMessages = {
     setHint: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Store the current work zero (G54)' : 'Store the current machine position',
     clear: 'Clear',
-    clearEmpty: 'The slot is empty.',
+    clearEmptyHint: 'The slot is empty.',
     /** Storing or using a slot before homing (decided: refused). */
-    notHomed: 'Home the machine first: machine coordinates count from power-up.',
+    notHomedHint: 'Home the machine first: machine coordinates count from power-up.',
     confirmTitle: (n: number) => `Set the work zero from slot ${n}?`,
     confirmDescription: (from: string, to: string, unit: string) =>
       `G54 ${from} → ${to} ${unit} (machine). Nothing moves; the toolpaths move with the work zero.`,
@@ -1700,19 +1730,18 @@ export const runMessages = {
       'Clamps drawn as placed in Plan, at the work zero. Jogs are not checked against them.',
     /** Q190: after a tool-change wait, until Probe Z or Set Z zero. */
     zUnset: 'Z not set for this tool yet: heights may be off by the difference in tool length.',
-    off: 'Workholding guard off.',
-    /** The jog notice (Q185). */
-    stopped: (gap: string, item: string, part: string) => `Stopped ${gap} from ${item} (${part}).`,
-    blocked: (item: string, part: string) =>
-      `Not moved: the ${part} would come within the margin of ${item}.`,
-    moving: 'Not moved: wait for the machine to stop, the guard needs its position.',
+    off: 'Workholding guard off',
+    /** The jog notice (Q185); DF228: status words, the pad's hints say the rest. */
+    stopped: (gap: string, item: string, part: string) => `Stopped ${gap} from ${item} (${part})`,
+    blocked: (item: string, part: string) => `Not moved: ${part} within the margin of ${item}`,
+    moving: 'Not moved: machine still moving',
     part: { tool: 'tool', nut: 'collet nut', body: 'spindle body' },
     stockTop: 'the stock top',
     anItem: 'an item',
     /** Q186: the notice's button; one deliberate click, no hotkey. */
     pastOnce: 'Jog past once',
     pastOnceHint: 'The next jog or Go to within 30 s is not checked against the workholding.',
-    pastOnceArmed: 'Next jog unguarded.',
+    pastOnceArmed: 'Next jog unguarded',
     /**
      * DF213: beside the amber/red clearance chip and "Jog past once": the Jog menu's switch as a
      * button (a deliberate click, no hotkey); the warning line and the jog pads' notice offer it back.
@@ -2015,13 +2044,17 @@ export const runMessages = {
   /** DF135 C2: already-cut marks from Run (docs/modes/cut-state.md#marking). */
   cutMarks: {
     region: 'Already cut',
-    marked: (n: number) =>
+    /** DF228: the notice's labels; the `…Hint` sentences are their (i). */
+    marked: (n: number) => (n === 1 ? 'Marked: 1 operation' : `Marked: ${n} operations`),
+    markedHint: (n: number) =>
       n === 1
         ? 'Marked 1 operation as already cut in Design.'
         : `Marked ${n} operations as already cut in Design.`,
-    undone: 'The already-cut marks were taken back.',
+    undone: 'Marks taken back',
+    undoneHint: 'The already-cut marks were taken back.',
     undo: 'Undo',
-    offer: (n: number) =>
+    offer: (n: number) => (n === 1 ? 'Finished: 1 operation' : `Finished: ${n} operations`),
+    offerQuestionHint: (n: number) =>
       n === 1
         ? 'Mark the finished operation as already cut?'
         : `Mark the ${n} finished operations as already cut?`,
@@ -2029,7 +2062,8 @@ export const runMessages = {
       'Only operations the machine finished. The one in progress stays not cut: resume it or run it again.',
     mark: 'Mark as already cut',
     notNow: 'Not now',
-    changed:
+    changed: 'Nothing marked: plan changed',
+    changedHint:
       'The plan changed since this program was exported, so nothing was marked. Mark operations by hand in Design.',
   },
 
@@ -2041,7 +2075,7 @@ export const runMessages = {
     recent: 'Recent files',
     close: 'Close file',
     loading: (name: string) => `Reading ${name}…`,
-    failed: (name: string) => `${name} cannot be read.`,
+    failed: (name: string) => `Cannot read ${name}`,
     facts: 'File',
     lines: 'Lines',
     units: 'Units',
@@ -2054,7 +2088,8 @@ export const runMessages = {
       `${axis} ${min} to ${max} ${unit}`,
     warnings: 'Warnings',
     refusals: (n: number) => (n === 1 ? '1 line cannot run' : `${n} lines cannot run`),
-    refusalsFix: 'Change these lines in the CAM post, then open the file again.',
+    /** DF228: the refusals' (i). */
+    refusalsFixHint: 'Change these lines in the CAM post, then open the file again.',
     issue: (line: number, message: string) => `Line ${line}: ${message}`,
     more: (n: number) => `and ${n} more`,
     runOf: (name: string) => `File ${name}`,
@@ -2337,7 +2372,8 @@ export const runMessages = {
     align: {
       title: 'Alignment',
       /** DF207: the work zero is set first, on the mark when the setup puts it on one. */
-      intro: (n: number, zeroPoint?: string) =>
+      /** DF228: the title's (i). */
+      introHint: (n: number, zeroPoint?: string) =>
         `${zeroPoint === undefined ? 'Set the work zero first.' : `Set the work zero on ${zeroPoint} first (X and Y on the mark, Z on the top).`} Then the spindle points at the zero and ${n === 1 ? 'the alignment point' : `the ${n} alignment points`} in turn. Turn or slide the stock until each lines up, check it, then confirm.`,
       start: 'Start alignment',
       confirmTitle: 'Move the spindle over the alignment points?',
@@ -2356,7 +2392,7 @@ export const runMessages = {
         `Move the pointer to ${name} (X ${x} · Y ${y})`,
       confirm: 'Confirm alignment',
       confirmed: (skipped: number) =>
-        skipped === 0 ? 'Alignment confirmed.' : `Alignment confirmed, ${skipped} not checked.`,
+        skipped === 0 ? 'Alignment confirmed' : `Alignment confirmed · ${skipped} not checked`,
       skipTitle: (unticked: number, all: number) =>
         `${unticked} of ${all} points not checked. Continue anyway?`,
       skipDescription: 'The setup starts without them being lined up.',

@@ -407,8 +407,15 @@ describe('Setup panel', () => {
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Setup' })
     expect(within(insp).getByText('1 of 2')).toBeInTheDocument()
-    expect(within(insp).getByText('Bottom face up to the spindle')).toBeInTheDocument()
-    expect(within(insp).getByText(/G54 at the back left corner of the bottom/)).toBeInTheDocument()
+    // DF228: label: value rows, the sentences behind their (i)
+    expect(within(insp).getByText('Bottom', { selector: 'dd span' })).toBeVisible()
+    expect(within(insp).getByRole('button', { name: 'About Up face' })).toHaveAccessibleDescription(
+      'The bottom face points up to the spindle.',
+    )
+    expect(within(insp).getByText('G54 back left', { selector: 'dd span' })).toBeVisible()
+    expect(
+      within(insp).getAllByRole('button', { name: 'About Work zero' })[0],
+    ).toHaveAccessibleDescription(/^G54 at the back left corner of the bottom/)
     // S5: rotation, retract height and links are in the closed "Links and heights" accordion
     await openInspectorGroup(t.user, insp, 'Links and heights')
     // DF45: a labelled field, its hint in the support area describes the choice
@@ -452,8 +459,11 @@ describe('Setup panel', () => {
     // toolpaths without a reach (outdated or none): not known yet
     expect(within(insp).getByText('Past the stock')).toBeInTheDocument()
     expect(
-      within(insp).getByText('Generate toolpaths to see where the tool leaves the stock.'),
-    ).toBeInTheDocument()
+      within(insp).getByRole('button', { name: 'About Past the stock' }),
+    ).toHaveAccessibleDescription('Generate toolpaths to see where the tool leaves the stock.')
+    expect(
+      within(insp).getAllByText('Not generated', { selector: 'dd span' }).length,
+    ).toBeGreaterThan(0)
     // the clamp note on the clearance field (no workholding items); DF64's on the clamp height
     expect(
       within(insp).getByLabelText('Clearance height', { selector: 'input' }),
@@ -476,8 +486,8 @@ describe('Setup panel', () => {
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Setup' })
     expect(
-      within(insp).getByText('Generate toolpaths to see the links between operations.'),
-    ).toBeInTheDocument()
+      within(insp).getByRole('button', { name: 'About Link time' }),
+    ).toHaveAccessibleDescription('Generate toolpaths to see the links between operations.')
     await openInspectorGroup(t.user, insp, 'Links and heights')
     const links = within(insp).getByRole('radiogroup', { name: 'Links' })
     expect(within(links).getByRole('radio', { name: 'Minimum' })).toBeChecked()
@@ -539,7 +549,7 @@ describe('Setup panel', () => {
     await t.user.clear(name)
     await t.user.type(name, 'Datum{Enter}')
     expect(within(insp).getByText('Link time')).toBeInTheDocument()
-    expect(await within(insp).findByText(/^2 of 3 links low, .* saved\.$/)).toBeInTheDocument()
+    expect(await within(insp).findByText(/^2 of 3 links low, .* saved$/)).toBeVisible()
   })
 
   // DF68: docs/architecture/grbl.md#z-headroom-hardening-df68
@@ -552,11 +562,12 @@ describe('Setup panel', () => {
       return insp
     }
     const plain = await headroom(await renderSetups())
+    expect(within(plain).getByText('Not checked', { selector: 'dd span' })).toBeVisible()
     expect(
-      within(plain).getByText(
-        'Not checked: enter the spindle nose to table distance and the spoilboard thickness (0 if none) in the machine.',
-      ),
-    ).toBeInTheDocument()
+      within(plain).getByRole('button', { name: 'About Z headroom' }),
+    ).toHaveAccessibleDescription(
+      'Not checked: enter the spindle nose to table distance and the spoilboard thickness (0 if none) in the machine.',
+    )
     await expectNoAxeViolations()
   })
 
@@ -564,9 +575,7 @@ describe('Setup panel', () => {
     const t = await renderSetups(undefined, { noseToTable: '40', spoilboardThickness: '5' })
     await t.user.click(t.setupRows()[0]!)
     const insp = t.inspector()
-    expect(
-      await within(insp).findByText('Too little for a tool: see the setup checks.'),
-    ).toBeInTheDocument()
+    expect(await within(insp).findByText('Too little', { selector: 'dd span' })).toBeVisible()
     const checks = within(insp).getByRole('region', { name: 'Setup checks' })
     expect(
       within(checks).getAllByText(/would hit the Z\+ limit: lower the clearance height/).length,
@@ -578,9 +587,7 @@ describe('Setup panel', () => {
     const t = await renderSetups(undefined, { noseToTable: '120', spoilboardThickness: '5' })
     await t.user.click(t.setupRows()[0]!)
     const insp = t.inspector()
-    expect(
-      await within(insp).findByText('Enough above the clearance height for every tool.'),
-    ).toBeInTheDocument()
+    expect(await within(insp).findByText('Enough', { selector: 'dd span' })).toBeVisible()
   })
 
   it('names the sides the tool reaches past, rounded up, once every toolpath is current', async () => {
@@ -598,17 +605,13 @@ describe('Setup panel', () => {
     const name = await within(insp).findByLabelText('Setup name', { selector: 'input' })
     await t.user.clear(name)
     await t.user.type(name, 'Datum{Enter}')
-    expect(
-      await within(insp).findByText('Left 4.3 mm, right 4.3 mm; keep clamps clear of these sides.'),
-    ).toBeInTheDocument()
+    expect(await within(insp).findByText('Left 4.3 mm, right 4.3 mm')).toBeVisible()
     t.bridge.handle('plan.toolpath.get', () =>
       ok({ toolpath, stale: false, overreach: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 } }),
     )
     await t.user.clear(name)
     await t.user.type(name, 'Bottom{Enter}')
-    expect(
-      await within(insp).findByText('The tool stays within the stock outline.'),
-    ).toBeInTheDocument()
+    expect(await within(insp).findByText('None', { selector: 'dd span' })).toBeVisible()
   })
 
   // DF64 L3: docs/modes/safe-links.md#where-it-runs
@@ -724,7 +727,9 @@ describe('Setup work zero and alignment points', () => {
       within(insp).getByLabelText('Work zero Y', { selector: 'input' }),
     ).not.toHaveAccessibleDescription(/front-left corner/)
     expect(within(insp).getByRole('button', { name: 'Reset to corner' })).toBeDisabled()
-    expect(within(insp).getByText(/^None\. After zeroing/)).toBeInTheDocument()
+    expect(
+      within(insp).getByRole('button', { name: 'About Alignment points' }),
+    ).toHaveAccessibleDescription(/^After zeroing/)
 
     // X −20: the zero lies left of the stock
     const x = within(insp).getByLabelText('Work zero X', { selector: 'input' })
@@ -737,9 +742,7 @@ describe('Setup work zero and alignment points', () => {
       zero: { at: ['-20', '0 mm'] },
     })
     await waitFor(() => expect(t.setupRows()[1]).toHaveTextContent('G54 X -20 mm Y 0 mm'))
-    expect(
-      within(insp).getByText(/G54 at X -20 mm, Y 0 mm from the front left corner of the top/),
-    ).toBeInTheDocument()
+    expect(within(insp).getByText('G54 X -20 mm Y 0 mm', { selector: 'dd span' })).toBeVisible()
     // the preview's frame has its origin at the zero
     await waitFor(() => expect(probe.scene?.frame).toEqual(setupFrame('+z', 0, stock, [-20, 0])))
 
@@ -773,7 +776,9 @@ describe('Setup work zero and alignment points', () => {
       expect(t.plan().setups[1]!.zero).toEqual({ point: t.plan().setups[1]!.alignment![0]!.id }),
     )
     await waitFor(() =>
-      expect(within(insp).getByText('G54 on Top front-left corner.')).toBeInTheDocument(),
+      expect(
+        within(insp).getByText('G54 on Top front-left corner', { selector: 'dd span' }),
+      ).toBeVisible(),
     )
     await expectNoAxeViolations()
 
@@ -792,7 +797,7 @@ describe('Alignment aids and picking points', () => {
     const insp = t.inspector()
     await within(insp).findByRole('region', { name: 'Alignment aids' })
     await openInspectorGroup(t.user, insp, 'Alignment aids')
-    expect(within(insp).getByText(new RegExp(`so ${second!.name} can line up`))).toBeInTheDocument()
+    expect(within(insp).getByText(`For ${second!.name}`)).toBeVisible()
     await t.user.click(within(insp).getByRole('button', { name: 'Add witness marks' }))
     await waitFor(() =>
       expect(t.callsOf('plan.aid.set')).toContainEqual({

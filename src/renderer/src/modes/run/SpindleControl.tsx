@@ -9,7 +9,7 @@
 import { useId, useState } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Button, ConfirmDialog, Slider } from '../../ui'
+import { Button, ConfirmDialog, LabelInfo, Slider } from '../../ui'
 import { spindleStartGate, spindleStopGate } from './machine-state'
 import type { MachineOverrideLimits } from './plan-info'
 import styles from './Run.module.css'
@@ -136,7 +136,15 @@ export function SpindleControl({
         </div>
       )}
       {unavailable !== undefined ? (
-        <p className={styles['why']}>{unavailable}</p>
+        // DF228: a label, the sentence behind its (i)
+        <LabelInfo
+          label={runMessages.about(m.title)}
+          info={unavailable}
+          className={styles['why']}
+          testId="spindle-unavailable-info"
+        >
+          {unavailable === m.manual ? m.manualShort : m.laserShort}
+        </LabelInfo>
       ) : (
         <>
           <div className={styles['spindlePresets']} role="group" aria-label={m.presets}>

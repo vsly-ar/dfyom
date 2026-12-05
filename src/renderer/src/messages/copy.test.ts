@@ -36,27 +36,163 @@ function literals(file: string): string[] {
   return out
 }
 
-// Hardening DF228 RL4: labels, not sentences (docs/conventions/ui.md#labels-not-sentences-df228-draft,
+// Hardening DF228 RL4: labels, not sentences (docs/conventions/ui.md#labels-not-sentences-df228,
 // docs/modes/run-layout.md#44-copy-catalogue). Outside dialogs a panel shows labels, values and
 // short status words; explanations live under `info` keys or in hidden text (`…Hint`, `…Tip`,
-// descriptions, announcements), which may be sentences. Scoped to Run's panel catalogues for now
-// (RL10 extends it to every catalogue).
-const RUN_PANEL_GROUPS = [
-  'navigator',
-  'progress',
-  'dro',
-  'stockCorner',
-  'overrides',
-  'completed',
-  'quickCuts',
-]
+// descriptions, announcements), which may be sentences. Dialogs keep sentences.
+//
+// The split (DF228 copy sweep): every group of `runMessages` is a panel group and is checked,
+// except the dialog groups below; within a panel group, the keys of `RUN_EXEMPT` render only in a
+// dialog or only as hidden text, and say where. Each entry was read off the components, not the
+// names: a new group or key is checked until it is listed here with a reason.
+/** Groups whose strings render only in modal dialogs (sentences allowed), with the dialog. */
+const RUN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
+  homeConfirm: 'the Home confirmation',
+  xyZero: 'the Set X/Y zero dialog (its gates also feed the Probing tab’s reason chip)',
+  calibration: 'the Calibration cuts dialog',
+  surface: 'the Map surface and Map bed dialogs (the heat map is in them only)',
+  repeat: 'the Homing repeatability dialog',
+  workArea: 'the Work area dialog and its calibration',
+  outlineTrace: 'the Trace outline dialog',
+  checkAlign: 'the Check alignment dialog',
+  touchOff: 'the touch-off confirmation',
+  goTo: 'the Go to dialog (its gates feed reason chips and descriptions)',
+  startAt: 'the pre-flight’s Start at section',
+  preflight: 'the pre-flight dialogs (plan and file) and the all-cut offer in them',
+  toolChange: 'the tool-change dialog',
+  pause: 'the program pause dialog',
+  failure: 'the run failure dialog',
+  skip: 'the Skip dialog; its reasons are the Skip button’s (i) and description',
+}
+/**
+ * Keys of panel groups (path prefixes) that render only in a dialog or only as hidden text: an
+ * (i), a tooltip, a description, an announcement, a reason chip's (i). `pending:` marks panel text
+ * not converted yet (what the DF228 copy sweep left).
+ */
+const RUN_EXEMPT: Readonly<Record<string, string>> = {
+  why: 'gate sentences: the reason chip’s (i) and the disabled controls’ descriptions (shortReason)',
+  'alarm.codes': 'the alarm panel’s (i) and the assertive announcement',
+  'alarm.afterReset.choice': 'the alarm panel’s (i)',
+  'alarm.afterReset.limitPressed': 'the alarm panel’s (i); also a gate sentence',
+  'alarm.afterReset.homeEndPressed': 'the alarm panel’s (i)',
+  'alarm.backOff.what': 'Unlock and back off’s (i) and description',
+  'alarm.backOff.unknown': 'the “Way off unknown” label’s (i); also a gate sentence',
+  'alarm.backOff.zHome': 'the “Z home may be off” chip’s (i)',
+  'alarm.backOff.after': 'Unlock and back off’s (i); the recovery panel',
+  'alarm.door.openWhat': 'the door panel’s (i)',
+  'alarm.door.openNext': 'the door panel’s (i)',
+  'alarm.door.closedWhat': 'the door panel’s (i)',
+  'alarm.door.closedNext': 'the door panel’s (i)',
+  'serial.noPorts': 'the port row’s (i) beside “No serial ports”',
+  'serial.homingOff': 'the settings warning’s (i) and alert text',
+  'probe.input': 'the Set X/Y zero dialog',
+  'probe.check': 'the probe input’s (i), its description and the dialogs’ probe group',
+  'probe.fresh': 'the Probe Z confirmation and the run dialogs’ touch group',
+  'probe.retract': 'the Probe Z confirmation and the run dialogs’ touch group',
+  'toolSetter.stale': 'the “Measure again” chip’s (i)',
+  'toolSetter.kept': 'the “Kept” chip’s (i)',
+  'toolSetter.measureNote': 'the Measure confirmation and the tool-change dialog’s setter block',
+  'toolSetter.checkNote': 'the tool-change dialog’s setter block',
+  'toolSetter.plate': 'the tool-change dialog’s setter block',
+  'toolSetter.bound': 'the Measure confirmation and the tool-change dialog’s setter block',
+  'toolSetter.boundFirst': 'the Measure confirmation and the tool-change dialog’s setter block',
+  'toolSetter.calibrateZ': 'the Measure confirmation and the tool-change dialog’s setter block',
+  'toolSetter.notHomed': 'a gate: the Probing tab chip’s (i); a Machine settings tooltip',
+  'toolSetter.notIdle': 'a gate: a Machine settings tooltip',
+  'toolSetter.spindleOn': 'a gate: the Probing tab chip’s (i)',
+  'toolSetter.busy': 'a gate: the Probing tab chip’s (i)',
+  'toolSetter.noReference': 'the tool-change dialog’s setter block',
+  'toolSetter.onStock': 'the Measure confirmation and the tool-change dialog’s setter block',
+  'toolSetter.stopped': 'the Probing tab chip’s (i); the tool-change dialog’s setter block',
+  'toolSetter.measured': 'the Probing tab chip’s (i); the tool-change dialog’s setter block',
+  'toolSetter.checked': 'the Probing tab chip’s (i); the tool-change dialog’s setter block',
+  'toolSetter.drift': 'the Probing tab chip’s (i); the tool-change dialog’s setter block',
+  'toolSetter.rezeroed': 'the Probing tab chip’s (i); the tool-change dialog’s setter block',
+  'toolSetter.missed': 'the Probing tab chip’s (i) and alert; the tool-change dialog’s block',
+  'spindle.notIdle': 'a gate: the Spindle tab chip’s (i)',
+  'spindle.runOwns': 'a gate: the Spindle tab chip’s (i)',
+  'spindle.manual': 'the “Speed set by hand” label’s (i)',
+  'spindle.laser': 'the “Laser mode” label’s (i)',
+  'spindle.refused':
+    'pending: the navigator’s refusal banner (ErrorMessage text; RL10 gives ErrorMessage a title and an (i) app-wide)',
+  'machineSettings.noMachine': 'the “No machine” label’s (i)',
+  'machineSettings.planCopy': 'the “Library machine” label’s (i)',
+  'quickSlots.slotTip': 'the slot’s tooltip',
+  'guard.noItems': 'the workholding label’s (i)',
+  'guard.notHomed': 'the workholding label’s (i)',
+  'guard.zeroUnset': 'the workholding label’s (i)',
+  'guard.zeroStale': 'the workholding label’s (i)',
+  'guard.setupChange': 'the setup-change dialog; the workholding label’s (i)',
+  'guard.trusted': 'the workholding label’s (i)',
+  'guard.unchecked': 'the workholding label’s (i)',
+  'guard.zUnset': 'the workholding label’s (i); the tool-change dialog',
+  'guard.moveHit': 'a Go to’s or touch-off’s finding, in their dialogs',
+  'guard.moveDeeper': 'a Go to’s or touch-off’s finding, in their dialogs',
+  'guard.anywayPastOnce': 'a Go to’s or touch-off’s finding, in their dialogs',
+  'guard.clearanceSays': 'the clearance chip’s polite announcement',
+  'guard.toolChangeChecks': 'the tool-change dialog',
+  'setupChange.picture': 'the setup-change dialog',
+  'setupChange.zeroText': 'the setup-change dialog',
+  'setupChange.zeroCorner': 'the setup-change dialog',
+  'setupChange.offsetCorner': 'the setup-change dialog',
+  'setupChange.push': 'the setup-change dialog',
+  'setupChange.align.pending': 'a gate: the reason chips’ (i) and descriptions',
+  'setupChange.align.handover': 'the setup-change dialog',
+  'setupChange.align.handoverDone': 'the setup-change dialog',
+  recovery:
+    'pending: the inspector’s recovery panel (a guided checklist after an interruption) still explains in sentences; its sub-dialogs keep them',
+}
+/**
+ * DF228: the `planMessages` groups checked like Run's panel groups (the rest of Plan is RL10's
+ * app-wide sweep), and their keys that render only in a dialog or are pending, with where.
+ */
+const PLAN_PANEL_GROUPS: readonly string[] = ['setup']
+const PLAN_EXEMPT: Readonly<Record<string, string>> = {}
+
+function planExempt(path: string): string | undefined {
+  const hit = Object.keys(PLAN_EXEMPT).find((k) => path === k || path.startsWith(`${k}.`))
+  return hit === undefined ? undefined : PLAN_EXEMPT[hit]
+}
+
 /** Keys whose strings are hidden text (an (i), a tooltip, a description, an announcement). */
 const HIDDEN_KEY = /^(info|hint)$|Hint|Tip$|[dD]escription$|Region$|^announce/
-/** Reviewed exceptions: a sentence-final full stop on screen, on purpose (none yet). */
-const ALLOWED: readonly string[] = []
 
-/** `group.key.key` paths of the panel strings of `runMessages` in `text` that end in a full stop. */
-function sentencesOnScreen(text: string, groups: readonly string[]): string[] {
+/** The `RUN_EXEMPT` entry covering a key path, if any. */
+function exempt(path: string): string | undefined {
+  const hit = Object.keys(RUN_EXEMPT).find((k) => path === k || path.startsWith(`${k}.`))
+  return hit === undefined ? undefined : RUN_EXEMPT[hit]
+}
+
+/** The top-level group names of the messages object `variable` (`runMessages`) in `text`. */
+function runGroups(text: string, variable = 'runMessages'): string[] {
+  const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
+  let out: string[] = []
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === variable &&
+      node.initializer !== undefined &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      out = node.initializer.properties
+        .filter((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p))
+        .filter((p) => ts.isObjectLiteralExpression(p.initializer))
+        .map((p) => (ts.isIdentifier(p.name) ? p.name.text : '?'))
+      return
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return out
+}
+
+/** `group.key.key` paths of the panel strings of `variable` (`runMessages`) in `text` that end in a full stop. */
+function sentencesOnScreen(
+  text: string,
+  groups: readonly string[],
+  variable = 'runMessages',
+): string[] {
   const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
   const out: string[] = []
   const name = (p: ts.PropertyName): string =>
@@ -86,7 +222,7 @@ function sentencesOnScreen(text: string, groups: readonly string[]): string[] {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === 'runMessages' &&
+      node.name.text === variable &&
       node.initializer !== undefined &&
       ts.isObjectLiteralExpression(node.initializer)
     ) {
@@ -106,12 +242,28 @@ function sentencesOnScreen(text: string, groups: readonly string[]): string[] {
 }
 
 describe('labels, not sentences (DF228 RL4)', () => {
+  const runText = readFileSync(join(MESSAGES, 'run.ts'), 'utf8')
+  const groups = runGroups(runText)
+
   it('Run panel strings outside info, hint and description keys end without a full stop', () => {
-    const found = sentencesOnScreen(
-      readFileSync(join(MESSAGES, 'run.ts'), 'utf8'),
-      RUN_PANEL_GROUPS,
-    )
-    expect(found.filter((k) => !ALLOWED.includes(k))).toEqual([])
+    const panel = groups.filter((g) => RUN_DIALOG_GROUPS[g] === undefined)
+    const found = sentencesOnScreen(runText, panel)
+    expect(found.filter((k) => exempt(k) === undefined)).toEqual([])
+  })
+
+  it('every dialog group and exemption names a group of runMessages', () => {
+    for (const g of Object.keys(RUN_DIALOG_GROUPS)) expect(groups).toContain(g)
+    for (const k of Object.keys(RUN_EXEMPT)) expect(groups).toContain(k.split('.')[0])
+  })
+
+  // DF228: Plan's setup inspector (its Overview, links and alignment groups) is checked too
+  it('Plan setup inspector strings outside hidden keys end without a full stop', () => {
+    const planText = readFileSync(join(MESSAGES, 'plan.ts'), 'utf8')
+    const groups = runGroups(planText, 'planMessages')
+    for (const g of PLAN_PANEL_GROUPS) expect(groups).toContain(g)
+    for (const k of Object.keys(PLAN_EXEMPT)) expect(PLAN_PANEL_GROUPS).toContain(k.split('.')[0])
+    const found = sentencesOnScreen(planText, PLAN_PANEL_GROUPS, 'planMessages')
+    expect(found.filter((k) => planExempt(k) === undefined)).toEqual([])
   })
 
   it('finds a sentence on screen, and lets hidden text and other groups be', () => {
