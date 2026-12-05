@@ -153,6 +153,11 @@ export type Interruption = z.output<typeof InterruptionSchema>
 export interface ResumedOrigin {
   readonly fromLine: number
   readonly leadIn: number
+  /**
+   * DF226 RO5 ("Stop after"): the last original line the run streamed before its lead-out; the
+   * lead-out's lines map to it (absent: the program ran to its end).
+   */
+  readonly until?: number | undefined
   readonly lines: readonly string[]
   /** A plan's operation lines in the original program (`resumePoints`' operation starts). */
   readonly operationStarts?: readonly number[] | undefined
@@ -168,12 +173,18 @@ export interface RunOrigin {
 
 /**
  * Line `line` (1-based) of the streamed program as a line of the original program: a lead-in line
- * is the resume line itself (nothing of the program ran yet), a later one shifted back; 0 stays 0.
+ * is the resume line itself (nothing of the program ran yet), a later one shifted back, a lead-out
+ * line (DF226 RO5) the last line before it; 0 stays 0.
  */
-export function originalLine(line: number, resumed: ResumedOrigin | undefined): number {
+export function originalLine(
+  line: number,
+  resumed:
+    | (Pick<ResumedOrigin, 'fromLine' | 'leadIn' | 'until'> & Partial<Pick<ResumedOrigin, 'lines'>>)
+    | undefined,
+): number {
   if (resumed === undefined || line <= 0) return line
   if (line <= resumed.leadIn) return resumed.fromLine
-  return line - resumed.leadIn + resumed.fromLine - 1
+  return Math.min(line - resumed.leadIn + resumed.fromLine - 1, resumed.until ?? Infinity)
 }
 
 const pointOf = (p: ResumePoint): z.output<typeof PointSchema> => ({

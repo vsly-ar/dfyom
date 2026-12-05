@@ -11,15 +11,26 @@
 // the rows are the record's: every operation of the setup program or file across its jobs, with
 // stopped (the stop line under the label), completed (stopped) and skipped rows; the operations
 // a job does not stream (earlier ones) have no lines to show. RO4: the card carries "Stop and start
-// next" (RunSkip.tsx).
-// Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3, #implementation-ro4
+// next" (RunSkip.tsx). RO5: once no job runs, a stopped or completed (stopped) row has "Resume from
+// where it stopped…" (a button beside it and the row's context menu): the pre-flight at its stop
+// line's resume point; without a stop line (an M5 re-entry before any full run) "Resume from its
+// start…" (M5's operation resume).
+// Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3,
+// #implementation-ro4, #implementation-ro5
 import { useId, useState } from 'react'
 import { roleOfCode } from '../../../../core/post/program'
 import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
-import type { OperationRecord } from '../../../../core/run/operation-record'
+import type { OperationRecord, RecordEntry } from '../../../../core/run/operation-record'
 import { runMessages } from '../../messages/run'
-import { Icon, Progress } from '../../ui'
+import {
+  ContextMenu,
+  Icon,
+  IconButton,
+  isContextMenuKey,
+  openContextMenu,
+  Progress,
+} from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
 import { useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
@@ -41,6 +52,8 @@ interface Row {
   readonly status: RowStatus
   readonly progress: number
   readonly stopLine?: number | undefined
+  /** RO5: the record's entry (the resume entry of a stopped row). */
+  readonly entry?: RecordEntry
 }
 
 /** Done rows shown before they collapse into "n done" (docs/modes/run-operations.md#ui-sketch). */
@@ -109,6 +122,7 @@ function rowsOf(
         status: e.status === 'running' && job === undefined ? 'unfinished' : e.status,
         progress: running ? now.progress : e.progress,
         stopLine: e.stopLine,
+        entry: e,
       }
     })
   return operationStatuses(ops, executing, finished).map((s, i) => {
@@ -135,6 +149,13 @@ export function RunOperationsView({
 }: RunOperationsViewProps): React.JSX.Element {
   const store = useRunStore()
   const focus = useRun((s) => s.focusedOperation)
+  const filePath = useRun((s) => (s.file?.state === 'ready' ? s.file.path : undefined))
+  // RO5: a stopped row resumes once no job runs: a plan's record, or the file shown's
+  const resumable =
+    job === undefined &&
+    record !== undefined &&
+    (record.key.startsWith('plan:') ||
+      (filePath !== undefined && record.key.startsWith(`file:${filePath}:`)))
   const listId = useId()
   const hintId = useId()
   const executing = job?.executing ?? (job === undefined ? lastLine : undefined)
@@ -199,49 +220,77 @@ export function RunOperationsView({
               ? m.stopLine(row.stopLine)
               : undefined
           const tool = row.tool
-          return (
-            <li key={row.key}>
-              <button
-                type="button"
-                className={styles['opRow']}
-                data-status={status}
-                data-op-index={o?.index}
-                aria-pressed={o !== undefined && focusedIndex === o.index}
-                aria-current={status === 'running' ? 'step' : undefined}
-                aria-label={[
-                  row.label,
-                  m.statusLabel[status],
-                  ...(status === 'pending' || status === 'running' ? [text] : []),
-                  ...(stop === undefined ? [] : [stop]),
-                  ...(tool === undefined ? [] : [m.tool(tool.n, tool.name)]),
-                ].join(', ')}
-                aria-describedby={o === undefined ? undefined : hintId}
-                // an operation this program does not stream has no lines to show
-                aria-disabled={o === undefined ? true : undefined}
-                onClick={() => (o === undefined ? undefined : choose(o))}
-              >
-                <StatusIcon status={status} />
-                <span className={styles['opLabel']}>
-                  {row.label}
-                  {stop === undefined ? null : (
-                    <span
-                      className={styles['opStopLine']}
-                      data-stop-line={row.stopLine}
-                      title={stop}
-                    >
-                      {m.stopLineShort(row.stopLine!)}
-                    </span>
-                  )}
-                </span>
-                {tool === undefined ? (
-                  <span />
-                ) : (
-                  <span className={styles['opTool']} title={m.tool(tool.n, tool.name)}>
-                    {m.toolShort(tool.n)}
+          const entry =
+            resumable &&
+            row.entry !== undefined &&
+            (status === 'stopped' || status === 'completedStopped') &&
+            (row.entry.stopLine !== undefined || plan)
+              ? row.entry
+              : undefined
+          const button = (
+            <button
+              type="button"
+              className={styles['opRow']}
+              data-status={status}
+              data-op-index={o?.index}
+              aria-pressed={o !== undefined && focusedIndex === o.index}
+              aria-current={status === 'running' ? 'step' : undefined}
+              aria-label={[
+                row.label,
+                m.statusLabel[status],
+                ...(status === 'pending' || status === 'running' ? [text] : []),
+                ...(stop === undefined ? [] : [stop]),
+                ...(tool === undefined ? [] : [m.tool(tool.n, tool.name)]),
+              ].join(', ')}
+              aria-describedby={o === undefined ? undefined : hintId}
+              // an operation this program does not stream has no lines to show
+              aria-disabled={o === undefined ? true : undefined}
+              onClick={() => (o === undefined ? undefined : choose(o))}
+            >
+              <StatusIcon status={status} />
+              <span className={styles['opLabel']}>
+                {row.label}
+                {stop === undefined ? null : (
+                  <span className={styles['opStopLine']} data-stop-line={row.stopLine} title={stop}>
+                    {m.stopLineShort(row.stopLine!)}
                   </span>
                 )}
-                <span className={styles['opStatus']}>{text}</span>
-              </button>
+              </span>
+              {tool === undefined ? (
+                <span />
+              ) : (
+                <span className={styles['opTool']} title={m.tool(tool.n, tool.name)}>
+                  {m.toolShort(tool.n)}
+                </span>
+              )}
+              <span className={styles['opStatus']}>{text}</span>
+            </button>
+          )
+          if (entry === undefined) return <li key={row.key}>{button}</li>
+          const fromStop = entry.stopLine !== undefined
+          const resume = () => store.getState().openStopResume(entry)
+          const name = fromStop ? m.resumeStopped : m.resumeStart
+          return (
+            <li key={row.key} className={styles['opRowWith']} data-row-menu="">
+              <ContextMenu label={m.menu(row.label)} items={[{ label: name, onSelect: resume }]}>
+                {/* Shift+F10 / the Menu key: the row's menu, at the row */}
+                <div
+                  onKeyDown={(e) => {
+                    if (!isContextMenuKey(e)) return
+                    e.preventDefault()
+                    openContextMenu(e.currentTarget)
+                  }}
+                >
+                  {button}
+                </div>
+              </ContextMenu>
+              <IconButton
+                label={fromStop ? m.resumeStoppedTip(row.label) : m.resumeStartTip(row.label)}
+                icon={<Icon name="run" />}
+                data-resume-stopped={fromStop ? '' : undefined}
+                data-resume-start={fromStop ? undefined : ''}
+                onClick={resume}
+              />
             </li>
           )
         })}

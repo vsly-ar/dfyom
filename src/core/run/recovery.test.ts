@@ -21,6 +21,8 @@ import { GrblEmulator } from './grbl/emulator/emulator'
 import { machineSettings } from './grbl/emulator/settings'
 import { connected, drive, HOUR, start, until } from './grbl/sender.fixture'
 import type { SenderProgram } from './grbl/sender'
+import { originalLine } from './interruption'
+import { operationEndAt } from './operations'
 import {
   FILE_SPIN_UP_SECONDS,
   initialModal,
@@ -30,6 +32,7 @@ import {
   resumeProgram,
   scanProgram,
   stepModal,
+  stopResumePoint,
   suggestResume,
   type LeadInOptions,
   type ResumePoint,
@@ -437,6 +440,78 @@ describe('the lead-in', () => {
     ).toBe('noStartPoint')
   })
 
+  it('"Stop after" (DF226 RO5): the operation\'s lines, then the lead-out; the line map cut there', () => {
+    const points = resumePoints(scanProgram(testPart.lines, testPart))
+    const starts = points.filter((p) => p.kind === 'operation')
+    expect(starts.length).toBeGreaterThan(1)
+    const at = starts[0]!.line
+    const until = operationEndAt(testPart.lines, testPart, at)!
+    expect(until).toBeLessThan(starts[1]!.line)
+    const r = expectOk(resumeProgram(testPart, at, { ...OPTS_FILE, until }))
+    const p = r.program
+    expect(r.until).toBe(until)
+    // lead-in, the lines up to the operation's last, the lead-out: Z up first, then spindle off
+    const top = `G53 G0 Z${machineTopZ(envelope)}`
+    expect(r.leadOut).toEqual([`(Stop after line ${until}: lead-out)`, top, 'M5', 'M9', 'M30'])
+    expect(p.lines).toEqual([...r.leadIn, ...p.lines.slice(r.leadIn.length, -5), ...r.leadOut])
+    expect(p.lines.length).toBe(r.leadIn.length + (until - r.fromLine + 1) + r.leadOut.length)
+    expect(p.lines[r.leadIn.length + until - r.fromLine]).toBe(testPart.lines[until - 1])
+    // the map: the lead-out has no roles and no operation; no later tool change
+    expect(p.lineOps).toHaveLength(p.lines.length)
+    expect(p.lineRoles).toHaveLength(p.lines.length)
+    expect([...p.lineOps!.subarray(-5)].every((o) => o === -1)).toBe(true)
+    expect(new Set([...p.lineOps!].filter((o) => o >= 0)).size).toBe(1)
+    expect(p.toolChanges!.every((c) => c.line <= r.leadIn.length)).toBe(true)
+    expect(p.sections.at(-1)).toEqual({ fromLine: p.lines.length - 4, label: 'Lead-out' })
+    // a hand-switched spindle: a pause to switch it off; inch programs in inches
+    const manual = expectOk(
+      resumeProgram(testPart, at, { ...OPTS_FILE, until, spindleControl: 'manual' }),
+    )
+    expect(manual.leadOut.slice(2)).toEqual([
+      'M5',
+      'M9',
+      '(Stop the spindle)',
+      'M0 ;Stop the spindle',
+      'M30',
+    ])
+    const inch = fileProgram(GOLDEN.inch)
+    const inchAt = resumePoints(scanProgram(inch.lines)).find((x) => x.kind === 'pass')!.line
+    const inchEnd = operationEndAt(inch.lines, null, inchAt)!
+    const inched = expectOk(resumeProgram(inch, inchAt, { ...OPTS_FILE, until: inchEnd }))
+    expect(inched.leadOut[1]).toBe(
+      `G53 G0 Z${(machineTopZ(envelope) / 25.4).toFixed(4).replace(/\.?0+$/, '')}`,
+    )
+    // the lead-out's lines map back to the operation's last line
+    const back = { fromLine: r.fromLine, leadIn: r.leadIn.length, until }
+    expect(originalLine(p.lines.length, back)).toBe(until)
+    expect(originalLine(p.lines.length - 5, back)).toBe(until)
+    // a last line before the start runs the start line alone; not a line: refused
+    expect(expectOk(resumeProgram(testPart, at, { ...OPTS_FILE, until: 1 })).until).toBe(r.fromLine)
+    expect(
+      expectErrCode(resumeProgram(testPart, at, { ...OPTS_FILE, until: 2.5 }), 'input.malformed')
+        .issues[0]?.rule,
+    ).toBe('range')
+    // after the last operation there is no operation end
+    expect(operationEndAt(testPart.lines, testPart, testPart.lines.length)).toBeUndefined()
+  })
+
+  it('a stopped operation resumes at the point at or before its stop line, inside it (DF226 RO5)', () => {
+    const points: ResumePoint[] = [
+      { line: 10, kind: 'operation' },
+      { line: 20, kind: 'pass' },
+      { line: 40, kind: 'operation' },
+      { line: 50, kind: 'pass' },
+    ]
+    expect(stopResumePoint(points, { stopLine: 25, first: 9, last: 39 })?.line).toBe(20)
+    expect(stopResumePoint(points, { stopLine: 20, first: 9, last: 39 })?.line).toBe(20)
+    // stopped on the way to its first pass: the operation's start, not the one before
+    expect(stopResumePoint(points, { stopLine: 38, first: 38, last: 60 })?.line).toBe(40)
+    // without its lines: any point at or before
+    expect(stopResumePoint(points, { stopLine: 45 })?.line).toBe(40)
+    expect(stopResumePoint(points, {})).toBeUndefined()
+    expect(stopResumePoint(points, { stopLine: 5, first: 1, last: 8 })).toBeUndefined()
+  })
+
   it('hashes the program as main does (SHA-256 of the lines joined with LF)', async () => {
     expect(await programHash(['G0 X1', 'M30'])).toBe(
       '0bf27cdc50945d54a6d4b389ba7a9b9455017ec98257d6e36f77f8ea06760a09',
@@ -569,6 +644,35 @@ describe('resumed on the virtual machine', () => {
       const points = resumePoints(scanProgram(testPart.lines, testPart)).map((p) => p.line)
       expect(points.length).toBeGreaterThan(3)
       await equivalence(testPart, points, 'test part by role')
+    },
+  )
+
+  it(
+    '"Stop after" moves as the full program up to the operation\'s end, then rises to the top (DF226 RO5)',
+    { timeout: 120_000 },
+    async () => {
+      const full = await streamEnds(testPart.lines)
+      const points = resumePoints(scanProgram(testPart.lines, testPart))
+      for (const p of points.slice(0, 4)) {
+        const until = operationEndAt(testPart.lines, testPart, p.line)!
+        const r = expectOk(resumeProgram(testPart, p.line, { ...OPTS_FILE, until }))
+        const got = await streamEnds(r.program.lines)
+        const want = [...full].filter(([l]) => l >= r.fromLine && l <= until)
+        const kept = [...got].filter(
+          ([l]) => l > r.leadIn.length && l <= r.program.lines.length - r.leadOut.length,
+        )
+        expect(kept.map(([l]) => l - r.offset)).toEqual(want.map(([l]) => l))
+        kept.forEach(([, a], i) => {
+          const b = want[i]![1]
+          expect(near(a[0], b[0]) && near(a[1], b[1]) && near(a[2], b[2])).toBe(true)
+        })
+        // the lead-out's rise is the last move: straight up at the operation's last X Y
+        const last = [...got].at(-1)!
+        expect(last[0]).toBe(r.program.lines.length - 3)
+        expect(near(last[1][2], machineTopZ(envelope) - WORK_ZERO[2])).toBe(true)
+        const end = want.at(-1)![1]
+        expect(near(last[1][0], end[0]) && near(last[1][1], end[1])).toBe(true)
+      }
     },
   )
 

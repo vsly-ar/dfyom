@@ -2,12 +2,14 @@
 // operations from `run.program` (fetched again once the status is timed), the current-operation
 // card (count, label, the tool in bold, progress, time left, phase), the list's statuses and the
 // collapse of done rows, a row's click (the gCode panel's line, the 3D focus), axe. RO3: the rows
-// from the run's operation record (stopped with its line, completed (stopped), skipped).
-// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3
-import { act, screen, waitFor, within } from '@testing-library/react'
+// from the run's operation record (stopped with its line, completed (stopped), skipped). RO5: a
+// stopped row's "Resume from where it stopped…" (button and menu), from its start without a line.
+// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro5
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RunOperation } from '../../../../core/run/operations'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
+import type { RecordEntry } from '../../../../core/run/operation-record'
 import { duration } from '../../messages/run'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
@@ -350,6 +352,147 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     const earlier = await screen.findByRole('button', { name: /^Pocket 1, Stopped/ })
     expect(earlier).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getAllByRole('listitem')).toHaveLength(6)
+  })
+
+  it('RO5: stopped rows resume from where they stopped once no job runs; no stop line: from the start', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    const entry = (i: number, over: object) => ({
+      index: i,
+      id: OPS[i]!.id!,
+      label: OPS[i]!.label,
+      tool: OPS[i]!.tool!,
+      status: 'done' as const,
+      progress: 1,
+      jobId: 'run-1',
+      ...over,
+    })
+    const stopped = entry(2, {
+      status: 'stopped',
+      progress: 0.62,
+      stopLine: 26,
+      first: 21,
+      last: 30,
+    })
+    const operationRecord = {
+      key: 'plan:p:s:h',
+      jobId: 'run-1',
+      programHash: 'hash-1',
+      operations: [
+        entry(0, {}),
+        entry(1, { status: 'completedStopped', progress: 0.94, stopLine: 19, first: 11, last: 20 }),
+        stopped,
+        entry(3, {}),
+        entry(4, {}),
+        entry(5, {}),
+      ],
+    }
+    // while the run streams: no resume entry
+    t.emit({ ...job({ executing: 25, secondsLeft: 600 }), operationRecord } as RunStatus)
+    await screen.findByRole('list', { name: 'Operations' })
+    expect(screen.queryByRole('button', { name: /from where it stopped/ })).toBeNull()
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord,
+    } as RunStatus)
+    const resume = await screen.findByRole('button', {
+      name: 'Resume Pocket 2 from where it stopped…',
+    })
+    expect(
+      screen.getByRole('button', { name: 'Resume Pocket 1 from where it stopped…' }),
+    ).toBeVisible()
+    // done rows have none
+    expect(screen.getAllByRole('button', { name: /^Resume / })).toHaveLength(2)
+    await expectNoAxeViolations(t.container)
+    await act(async () => resume.click())
+    // the pre-flight with the stop line to place, the record's program to compare; every later
+    // operation is done: Stop after by default
+    expect(t.store.getState()).toMatchObject({
+      preflightOpen: true,
+      planId: 'p',
+      setupId: 's',
+      startHash: 'hash-1',
+      stopAfter: true,
+      stopResume: { index: 2, label: 'Pocket 2', stopLine: 26, first: 21, last: 30, placed: false },
+    })
+    // the store places it at the point at or before the stop line inside the operation
+    act(() =>
+      t.store.getState().placeStopResume([
+        { line: 11, kind: 'operation' },
+        { line: 21, kind: 'operation' },
+        { line: 24, kind: 'pass' },
+        { line: 28, kind: 'pass' },
+      ]),
+    )
+    expect(t.store.getState().startAt).toEqual({ kind: 'point', line: 24, snappedFrom: 26 })
+    act(() => t.store.getState().setPreflightOpen(false))
+    expect(t.store.getState().stopResume).toBeUndefined()
+    // the row's context menu has the same entry
+    const row = screen.getByRole('button', { name: /^Pocket 2, Stopped/ })
+    fireEvent.contextMenu(row)
+    await t.user.click(
+      await screen.findByRole('menuitem', { name: 'Resume from where it stopped…' }),
+    )
+    expect(t.store.getState().stopResume?.index).toBe(2)
+    act(() => t.store.getState().setPreflightOpen(false))
+    // M5's gap: no stop line (a re-entry before any full run): from the operation's start
+    const { stopLine: _s, ...noLine } = stopped as RecordEntry
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord: {
+        ...operationRecord,
+        operations: operationRecord.operations.map((e) => (e.index === 2 ? noLine : e)),
+      },
+    } as RunStatus)
+    const fromStart = await screen.findByRole('button', {
+      name: 'Resume Pocket 2 from its start… (where it stopped is not known)',
+    })
+    await act(async () => fromStart.click())
+    expect(t.store.getState()).toMatchObject({
+      preflightOpen: true,
+      resumeFrom: 'p2',
+      stopResume: undefined,
+    })
+  })
+
+  it('RO5: a file’s stopped row resumes only while that file is shown', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram({ ...program(true), runOperations: OPS.map(({ id: _i, ...o }) => o) })
+    const operationRecord = {
+      key: 'file:/cam/a.nc:abc',
+      jobId: 'run-1',
+      operations: OPS.map((o, i) => ({
+        index: i,
+        label: o.label,
+        status: i === 2 ? ('stopped' as const) : ('pending' as const),
+        progress: i === 2 ? 0.5 : 0,
+        ...(i === 2 ? { stopLine: 25, first: 21, last: 30, stoppedBy: 'user' as const } : {}),
+      })),
+    }
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord,
+    } as RunStatus)
+    await screen.findByRole('button', { name: /^Pocket 2, Stopped/ })
+    expect(screen.queryByRole('button', { name: /from where it stopped/ })).toBeNull()
+    act(() =>
+      t.store.setState({
+        file: {
+          state: 'ready',
+          path: '/cam/a.nc',
+          name: 'a.nc',
+          prepared: { lines: [], sections: [], refusalCount: 0, refusals: [], warnings: [] },
+        } as never,
+      }),
+    )
+    expect(
+      await screen.findByRole('button', { name: 'Resume Pocket 2 from where it stopped…' }),
+    ).toBeVisible()
   })
 
   it('a program of one operation shows neither card nor list', async () => {

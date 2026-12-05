@@ -346,6 +346,22 @@ export function fileOperations(lines: readonly string[], timeline: Float64Array)
   })
 }
 
+/**
+ * Hardening DF226 RO5 ("Stop after", `untilOperationEnd`): the last line of the operation a start
+ * at `line` runs in — the operation holding the line, else the next one (a start in the header or
+ * between operations); undefined after the last operation. From the line map when the program has
+ * one, else from the text, as `programOperations` reads them
+ * (docs/modes/run-operations.md#resume-a-stopped-operation).
+ */
+export function operationEndAt(
+  lines: readonly string[],
+  map: OperationMap | null,
+  line: number,
+): number | undefined {
+  const ops = programOperations(lines, map, new Float64Array(lines.length))
+  return ops.find((o) => o.last >= line)?.last
+}
+
 // ── Where the run is ──────────────────────────────────────────────────────────────────────
 
 /** Estimated seconds a job must have done before its pace is used (s). */

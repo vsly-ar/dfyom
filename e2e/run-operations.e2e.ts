@@ -11,8 +11,13 @@
 // RO4: "Stop and start next" in the first operation: the confirmation, the stop, the second
 // operation's start waiting at its tool; the list says the first one stopped with its line; with
 // DFYOM_SHOTS=<dir> to <dir>/ro4-{button,confirm,list-after-skip}-{light,dark}.png.
+// RO5: after a Stop the row's "Resume … from where it stopped…" opens the pre-flight at the stop
+// line's resume point; "Then: Stop after" runs the pocket to its end and the lead-out; the pocket
+// is done, the chamfer skipped; with DFYOM_SHOTS=<dir> to
+// <dir>/ro5-{row,resume-from,stop-after}-{light,dark}.png.
 // Selectors are roles and accessible names.
-// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro4
+// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro4,
+// #implementation-ro5
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -381,6 +386,74 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
   await capture(page, 'ro4-list-after-skip', false)
   await page.getByRole('group', { name: 'Machine' }).getByRole('button', { name: 'Stop' }).click()
   await expect(card).toHaveCount(0, { timeout: 30_000 })
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: a stopped operation resumes from where it stopped and stops after it (DF226 RO5)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(420_000)
+  const page = await dfyom.app.firstWindow()
+  const { navigator, inspector, machine } = await startRun(page)
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const list = inspector.getByRole('list', { name: 'Operations' })
+  const card = list.getByRole('region', { name: 'Current operation' })
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
+          return 0
+        const text =
+          (await card
+            .getByText(/^\d+ %$/)
+            .first()
+            .textContent()) ?? '0'
+        return Number(text.split(' ')[0])
+      },
+      { timeout: 120_000 },
+    )
+    .toBeGreaterThan(20)
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  // the stopped row's entry, once no job runs
+  const resume = list.getByRole('button', { name: /^Resume Pocket \d+ from where it stopped…$/ })
+  await expect(resume).toBeVisible({ timeout: 30_000 })
+  await page.mouse.move(0, 0)
+  await list.evaluate((e) =>
+    (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
+  )
+  await capture(page, 'ro5-row', false)
+  await resume.click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  await expect(preflight.locator('[data-stop-note]')).toContainText(
+    /where it stopped \(line [\d,]+\)/,
+  )
+  const start = preflight.getByRole('button', { name: /^Start at line [\d,]+$/ })
+  await expect(start).toBeEnabled({ timeout: 60_000 })
+  await capture(page, 'ro5-resume-from', false)
+  // the chamfer is still pending: Continue by default; Stop after the pocket
+  const then = preflight.getByRole('radiogroup', { name: 'Then' })
+  await expect(then.getByRole('radio', { name: 'Continue with the program' })).toBeChecked()
+  await then.getByRole('radio', { name: /^Stop after Pocket \d+$/ }).click()
+  const leadIn = preflight.getByRole('region', { name: 'Lead-in' })
+  await expect(leadIn).toContainText(/to the end of Pocket \d+\./)
+  await expect(leadIn).toContainText('the program ends.')
+  await expect(start).toBeEnabled({ timeout: 60_000 })
+  await capture(page, 'ro5-stop-after', false)
+  await start.click()
+  // the lead-in waits at the pocket's tool; the pocket runs to its end, then the lead-out
+  const complete = page.getByText(/^Run complete: \d+ lines in/)
+  for (;;) {
+    await expect(waits().or(complete)).toBeVisible({ timeout: 180_000 })
+    if (await complete.isVisible()) break
+    await waits().getByRole('button', { name: 'Continue' }).click()
+  }
+  // ended with the spindle off, the pocket done, the chamfer left out (skipped)
+  await expect(list.getByRole('button', { name: /^Pocket \d+, Done/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Chamfer \d+, Skipped/ })).toBeVisible()
+  await expect(machine.getByText('Idle')).toBeVisible()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

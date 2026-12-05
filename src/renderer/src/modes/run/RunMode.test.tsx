@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import type { RecordEntry } from '../../../../core/run/operation-record'
 import { runPlanHash } from '../../../../core/run/plan-hash'
 import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
 import { prepareGcodeFile } from '../../../../core/run/gcode-file'
@@ -14,6 +15,7 @@ import type { CallReply } from '../../../../shared/preload-api'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { runStoreOf } from './run-store'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { Library } from '../../../../core/library/library'
 import { createMemoryLibraryStorage } from '../../../../core/library/memory-storage'
@@ -873,6 +875,187 @@ describe('Run mode', () => {
     expect(t.callsOf('run.job.start')).toEqual([
       { planId: t.plan().id, setupId: expect.any(String), fromLine: 15, programHash: 'hash-1' },
     ])
+  })
+
+  describe('resume a stopped operation (DF226 RO5)', () => {
+    /** Two operations: Pocket 1 (two passes, the second on a ramp), then Pocket 2 with tool 2. */
+    const TWO_OPS = [
+      ...TWO_PASSES,
+      '(Pocket 2)',
+      '(DFYOM TOOL CHANGE 2: Flat 3)',
+      'M0',
+      'M3 S18000',
+      'G0 Z5',
+      'G0 X30 Y30',
+      'G1 Z-1 F150',
+      'G1 X40 F600',
+      'G0 Z5',
+      'M5',
+    ]
+    /** `run.job.check` on TWO_OPS, the program hash `hash-1` as the scripted machine's. */
+    const checkTwoOps = (t: Awaited<ReturnType<typeof renderRun>>) =>
+      t.bridge.handle('run.job.check', (a) => {
+        const { fromLine, program } = a as { fromLine?: number; program?: boolean }
+        const points = resumePoints(scanProgram(TWO_OPS))
+        const r =
+          fromLine === undefined
+            ? undefined
+            : resumeProgram({ lines: TWO_OPS, sections: [] }, fromLine, {
+                topZ: -1,
+                spinUpSeconds: 3,
+                spindleControl: 'gcode',
+              }).unwrap()
+        return ok({
+          setupId: 's',
+          findings: [],
+          ...(program === true ? { program: { lines: TWO_OPS, sections: [], points } } : {}),
+          ...(r === undefined
+            ? {}
+            : {
+                resume: {
+                  fromLine: r.fromLine,
+                  programHash: 'hash-1',
+                  leadIn: r.leadIn,
+                  findings: r.findings,
+                  before: points.filter((p) => p.line <= r.fromLine).at(-1)?.line,
+                  after: points.find((p) => p.line > r.fromLine)?.line,
+                },
+              }),
+        })
+      })
+    const record = (
+      t: Awaited<ReturnType<typeof renderRun>>,
+      over: { programHash?: string; stopLine?: number; later?: 'done' | 'pending' } = {},
+    ) => {
+      const plan = t.plan()
+      const setupId = plan.setups.at(-1)!.id
+      return {
+        key: `plan:${plan.id}:${setupId}:h`,
+        jobId: 'run-1',
+        ...(over.programHash === undefined
+          ? { programHash: 'hash-1' }
+          : { programHash: over.programHash }),
+        operations: [
+          {
+            index: 0,
+            id: 'op-pocket-1',
+            label: 'Pocket 1',
+            tool: { n: 1, name: 'Flat 6' },
+            status: 'stopped' as const,
+            progress: 0.62,
+            first: 1,
+            last: 20,
+            ...(over.stopLine === undefined ? { stopLine: 17 } : { stopLine: over.stopLine }),
+            stoppedBy: 'user' as const,
+            jobId: 'run-1',
+          },
+          {
+            index: 1,
+            id: 'op-pocket-2',
+            label: 'Pocket 2',
+            tool: { n: 2, name: 'Flat 3' },
+            status: over.later ?? ('done' as const),
+            progress: over.later === 'pending' ? 0 : 1,
+            jobId: 'run-1',
+          },
+        ],
+      }
+    }
+
+    it('opens the pre-flight at the pass start before the stop line; Stop after starts with untilOperationEnd', async () => {
+      const t = await renderRun()
+      checkTwoOps(t)
+      await connectAndHome(t)
+      const operationRecord = record(t)
+      t.machine.push({ operationRecord })
+      act(() => runStoreOf(t.bridge).getState().openStopResume(operationRecord.operations[0]!))
+      const preflight = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+      // placed once the program's points are in: pass 2 (line 15), 2 lines before line 17
+      expect(
+        await preflight.findByText(
+          'From the start of pass 2 of Pocket 1 (line 15), 2 lines before where it stopped (line 17).',
+        ),
+      ).toBeVisible()
+      expect(t.callsOf('run.job.check')[0]).toMatchObject({ program: true })
+      expect(t.callsOf('run.job.check')[0]).not.toHaveProperty('fromLine')
+      await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 15 }))
+      // every later operation is done: Stop after by default (OQ9)
+      const then = preflight.getByRole('radiogroup', { name: 'Then' })
+      expect(within(then).getByRole('radio', { name: 'Stop after Pocket 1' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      const leadIn = within(await preflight.findByRole('region', { name: 'Lead-in' }))
+      const steps = leadIn.getAllByRole('listitem').map((li) => li.textContent)
+      expect(steps.slice(-2)).toEqual([
+        'Runs the program from line 15 to the end of Pocket 1.',
+        'Then straight up to the tool-change height, spindle and coolant off, and the program ends.',
+      ])
+      await expectNoAxeViolations()
+      const start = preflight.getByRole('button', { name: 'Start at line 15' })
+      await waitFor(() => expect(start).toBeEnabled())
+      await t.user.click(start)
+      expect(t.callsOf('run.job.start')).toEqual([
+        {
+          planId: t.plan().id,
+          setupId: expect.any(String),
+          fromLine: 15,
+          programHash: 'hash-1',
+          untilOperationEnd: true,
+        },
+      ])
+    })
+
+    it('Continue by default before pending operations; the stop line itself a click away', async () => {
+      const t = await renderRun()
+      checkTwoOps(t)
+      await connectAndHome(t)
+      const operationRecord = record(t, { later: 'pending' })
+      t.machine.push({ operationRecord })
+      act(() => runStoreOf(t.bridge).getState().openStopResume(operationRecord.operations[0]!))
+      const preflight = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+      const then = await preflight.findByRole('radiogroup', { name: 'Then' })
+      expect(
+        within(then).getByRole('radio', { name: 'Continue with the program' }),
+      ).toHaveAttribute('aria-checked', 'true')
+      await t.user.click(
+        preflight.getByRole('button', { name: 'Start at line 17 where it stopped' }),
+      )
+      await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 17 }))
+      const start = preflight.getByRole('button', { name: 'Start at line 17' })
+      await waitFor(() => expect(start).toBeEnabled())
+      await t.user.click(start)
+      expect(t.callsOf('run.job.start').at(-1)).not.toHaveProperty('untilOperationEnd')
+    })
+
+    it('a changed program offers the operation start (M5); no stop line goes there at once', async () => {
+      const t = await renderRun()
+      checkTwoOps(t)
+      await connectAndHome(t)
+      const changed = record(t, { programHash: 'hash-old' })
+      t.machine.push({ operationRecord: changed })
+      const store = runStoreOf(t.bridge)
+      act(() => store.getState().openStopResume(changed.operations[0]!))
+      const preflight = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+      expect(
+        await preflight.findByText(
+          'The plan changed since the stop: resume Pocket 1 from its start instead.',
+        ),
+      ).toBeVisible()
+      // the preview is of another program than the record's: nothing starts from the stop line
+      expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
+      await t.user.click(preflight.getByRole('button', { name: 'Resume Pocket 1 from its start…' }))
+      expect(store.getState()).toMatchObject({ resumeFrom: 'op-pocket-1', stopResume: undefined })
+      act(() => store.getState().setPreflightOpen(false))
+      // M5's gap: a re-entry before any full run keeps no stop line: the operation resume at once
+      const { stopLine: _s, ...noLine } = changed.operations[0] as RecordEntry
+      act(() => store.getState().openStopResume(noLine))
+      expect(store.getState()).toMatchObject({
+        preflightOpen: true,
+        resumeFrom: 'op-pocket-1',
+        stopResume: undefined,
+      })
+    })
   })
 
   it('pre-flight: a program outside the travel keeps Start run disabled and says why (DF46)', async () => {

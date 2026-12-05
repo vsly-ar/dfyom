@@ -11,7 +11,12 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { TimeScale } from '../../../../core/run/clock'
 import { matchPort } from '../../../../core/run/host/reconnect'
 import type { LaunchInfo } from '../../../../core/run/interruption'
-import type { ResumeFinding, ResumePoint } from '../../../../core/run/recovery'
+import {
+  stopResumePoint,
+  type ResumeFinding,
+  type ResumePoint,
+} from '../../../../core/run/recovery'
+import type { RecordEntry } from '../../../../core/run/operation-record'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
 import { DEFAULT_BAUD, type SerialPortInfo } from '../../../../core/run/serial'
 import type { SettingsCheck } from '../../../../core/run/settings-check'
@@ -298,6 +303,21 @@ export type StartAt =
   | { readonly kind: 'point'; readonly line: number; readonly snappedFrom?: number | undefined }
   | { readonly kind: 'line'; readonly line: number | undefined }
 
+/**
+ * DF226 RO5: the stopped operation "Resume from where it stopped…" opened the pre-flight for: its
+ * record entry's stop line and origin lines; `placed` once the start line was set from the
+ * program's resume points (`stopResumePoint`), which a plan's pre-flight reads with its first check.
+ */
+export interface StopResume {
+  readonly index: number
+  readonly id?: string | undefined
+  readonly label: string
+  readonly stopLine: number
+  readonly first?: number | undefined
+  readonly last?: number | undefined
+  readonly placed: boolean
+}
+
 /** The line a `StartAt` asks for; undefined = the beginning (or no line typed yet). */
 export function startLineOf(at: StartAt): number | undefined {
   return at.kind === 'beginning' ? undefined : at.line
@@ -443,6 +463,16 @@ export interface RunState {
    * from…" preselects the operation (not the one the last run stopped in).
    */
   readonly skipStart: { readonly jobId: string; readonly from: string } | undefined
+  /**
+   * DF226 RO5: the pre-flight opened by a stopped row's "Resume from where it stopped…", while open
+   * (docs/modes/run-operations.md#resume-a-stopped-operation).
+   */
+  readonly stopResume: StopResume | undefined
+  /**
+   * DF226 RO5: the pre-flight's "Then": stop after the operation the start line is in
+   * (`untilOperationEnd`) instead of continuing with the program; with a start line only.
+   */
+  readonly stopAfter: boolean
   /**
    * The pre-flight is in resume mode (M5) at this plan operation while defined ('' = the first);
    * docs/modes/run-machine.md#section-resume-m5.
@@ -632,6 +662,17 @@ export interface RunState {
    */
   confirmSkip(): Promise<void>
   setResumeFrom(planOperationId: string): void
+  /**
+   * DF226 RO5: "Resume from where it stopped…" of a stopped or completed (stopped) row of the run's
+   * operation record: the pre-flight at the resume point at or before its stop line (placed once the
+   * program's points are known), the record's program hash to compare, "Then" preset (Stop after
+   * when every later operation is done). Without a stop line (an M5 re-entry before any full run)
+   * the plan's operation resume (M5) on it instead.
+   */
+  openStopResume(entry: RecordEntry): void
+  /** DF226 RO5: sets the stop resume's start line from the program's resume points (once). */
+  placeStopResume(points: readonly ResumePoint[]): void
+  setStopAfter(stopAfter: boolean): void
   /** DF129 RC3: the pre-flight's start line. */
   setStartAt(at: StartAt): void
   /**
@@ -789,7 +830,13 @@ export interface RunState {
   startRun(
     setupId?: string,
     from?: string,
-    at?: { readonly fromLine: number; readonly programHash: string; readonly leadIn: number },
+    at?: {
+      readonly fromLine: number
+      readonly programHash: string
+      readonly leadIn: number
+      /** DF226 RO5 "Stop after": end at the end of the line's operation (lead-out). */
+      readonly untilOperationEnd?: boolean
+    },
     /**
      * DF208: another tool is in the spindle: the run waits at its first tool's change.
      * DF226 RO4 `keepTool`: with `from`, the stopped operation's tool is still in the spindle.
@@ -1112,6 +1159,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       preflightOpen: false,
       skip: undefined,
       skipStart: undefined,
+      stopResume: undefined,
+      stopAfter: false,
       resumeFrom: undefined,
       startedHere: undefined,
       startedLeadIn: undefined,
@@ -1301,6 +1350,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
                 startAt: { kind: 'beginning' },
                 startHash: undefined,
                 followSurface: undefined,
+                stopResume: undefined,
+                stopAfter: false,
               }
             : {
                 preflightOpen,
@@ -1309,6 +1360,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
                 startAt: { kind: 'beginning' },
                 startHash: undefined,
                 startProgram: undefined,
+                stopResume: undefined,
+                stopAfter: false,
               },
         ),
       // the gCode panel opens on the start line (behind the dialog, as a loaded file's does)
@@ -1339,9 +1392,67 @@ export function createRunStore(bridge: PreloadApi): RunStore {
         set({
           preflightOpen: true,
           startAt: { kind: 'beginning' },
+          startHash: undefined,
+          stopResume: undefined,
+          stopAfter: false,
           resumeFrom: from ?? (skipped ? hint.from : (get().status.lastRun?.planOperationId ?? '')),
         })
       },
+      openStopResume(entry) {
+        const record = get().status.operationRecord
+        if (record === undefined) return
+        const plan = /^plan:([^:]+):([^:]+):/.exec(record.key)
+        // M5's gap (RO3): a re-entry before any full run keeps no stop line: the operation's start
+        if (entry.stopLine === undefined) {
+          if (plan !== null && entry.id !== undefined) {
+            set({ planId: plan[1]!, setupId: plan[2]! })
+            get().openResume(entry.id)
+          }
+          return
+        }
+        // OQ9: Stop after by default when every later operation is done (not to cut them again)
+        const later = record.operations.filter((e) => e.index > entry.index)
+        set((s) => ({
+          ...(plan === null ? {} : { planId: plan[1]!, setupId: plan[2]! }),
+          preflightOpen: true,
+          resumeFrom: undefined,
+          setupChange: undefined,
+          followSurface: undefined,
+          // a fresh check that reads the program (the last pre-flight's may still be kept)
+          preflightCheck: { state: 'idle' },
+          startProgram: undefined,
+          // placed at the stop line's resume point once the program's points are in (a plan's
+          // first check reads them; a line the program cannot start at would fail that check)
+          startAt: { kind: 'beginning' },
+          startHash: record.programHash,
+          stopResume: {
+            index: entry.index,
+            ...(entry.id === undefined ? {} : { id: entry.id }),
+            label: entry.label,
+            stopLine: entry.stopLine!,
+            ...(entry.first === undefined ? {} : { first: entry.first }),
+            ...(entry.last === undefined ? {} : { last: entry.last }),
+            placed: false,
+          },
+          stopAfter: later.length > 0 && later.every((e) => e.status === 'done'),
+          gcode: { ...s.gcode, open: true },
+        }))
+      },
+      placeStopResume(points) {
+        const r = get().stopResume
+        if (r === undefined || r.placed) return
+        const point = stopResumePoint(points, r)
+        set({
+          stopResume: { ...r, placed: true },
+          startAt:
+            point === undefined
+              ? { kind: 'line', line: r.stopLine }
+              : point.line === r.stopLine
+                ? { kind: 'point', line: point.line }
+                : { kind: 'point', line: point.line, snappedFrom: r.stopLine },
+        })
+      },
+      setStopAfter: (stopAfter) => set({ stopAfter }),
       async openSkip(target) {
         if (get().skip !== undefined && get().skip?.phase !== 'confirm') return
         set({ skip: { target, phase: 'confirm', waitTool: false, check: { state: 'checking' } } })
@@ -1764,7 +1875,13 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       async startRun(chosen, from, at, opts) {
         const file = get().file
         const startAt =
-          at === undefined ? {} : { fromLine: at.fromLine, programHash: at.programHash }
+          at === undefined
+            ? {}
+            : {
+                fromLine: at.fromLine,
+                programHash: at.programHash,
+                ...(at.untilOperationEnd === true ? { untilOperationEnd: true } : {}),
+              }
         const closed = {
           preflightOpen: false,
           setupChangeOpen: false,
@@ -1772,6 +1889,10 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           startAt: { kind: 'beginning' } as const,
           startHash: undefined,
           startProgram: undefined,
+          // the next pre-flight checks (and reads the program for "Start at") again
+          preflightCheck: { state: 'idle' } as const,
+          stopResume: undefined,
+          stopAfter: false,
         }
         if (file?.state === 'ready') {
           set(closed)

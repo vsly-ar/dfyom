@@ -264,7 +264,12 @@ export const PLANNER_LINES = 16
 function frameOf(about: JobAbout | FileJobAbout | undefined): RecordFrame {
   const resumed = about?.origin?.resumed
   if (resumed !== undefined)
-    return { kind: 'lines', fromLine: resumed.fromLine, leadIn: resumed.leadIn }
+    return {
+      kind: 'lines',
+      fromLine: resumed.fromLine,
+      leadIn: resumed.leadIn,
+      ...(resumed.until === undefined ? {} : { until: resumed.until }),
+    }
   return about !== undefined && 'reentry' in about && about.reentry === true
     ? { kind: 'reentry' }
     : { kind: 'full' }
@@ -832,7 +837,14 @@ export class MachineClient implements MachineService {
     if (this.lastProgram?.jobId === job.jobId)
       this.lastProgram = { ...this.lastProgram, runOperations: job.ops }
     if (job.recordKey === undefined) return
-    job.record = startRecord(this.opRecord, job.recordKey, job.jobId, job.ops, job.frame)
+    job.record = startRecord(
+      this.opRecord,
+      job.recordKey,
+      job.jobId,
+      job.ops,
+      job.frame,
+      job.about?.origin?.programHash,
+    )
     this.updateRecord(job)
   }
 

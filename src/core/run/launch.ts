@@ -85,6 +85,7 @@ function interruptedLaunch(
       : {
           fromLine: r.fromLine,
           leadIn: r.leadIn,
+          ...(r.until === undefined ? {} : { until: r.until }),
           lines: lines ?? [],
           ...(r.operationStarts === undefined ? {} : { operationStarts: r.operationStarts }),
         }

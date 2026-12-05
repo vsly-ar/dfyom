@@ -180,6 +180,42 @@ describe('across jobs', () => {
     expect(statuses(r)).toEqual(['done', 'done', 'stopped'])
   })
 
+  it('"Stop after" (DF226 RO5): the operation done, the lead-out mapped to its end, later ones left out', () => {
+    // 4 lead-in lines, the origin's 15–22 (the rest of operation 1), then a 5-line lead-out
+    const frame: RecordFrame = { kind: 'lines', fromLine: 15, leadIn: 4, until: 22 }
+    const shifted: RunOperation[] = [op(1, 5, 12)]
+    const second = startRecord(first, KEY, 'j2', shifted, frame, 'hash')
+    expect(second.programHash).toBe('hash')
+    expect(second.operations[1]).toMatchObject({ status: 'pending', first: 13, last: 22 })
+    // a stop in the lead-out: the operation is done (its last line passed), operation 2 untouched
+    const inLeadOut = stopped(second, job('j2', shifted, frame), 15)
+    expect(statuses(inLeadOut)).toEqual(['done', 'done', 'skipped'])
+    // a stop inside it maps through the lead-in as any start at a line
+    expect(stopped(second, job('j2', shifted, frame), 8).operations[1]).toMatchObject({
+      status: 'stopped',
+      stopLine: 18,
+    })
+    const done = endRecord(second, job('j2', shifted, frame), {
+      outcome: 'done',
+      by: 'user',
+      executing: 17,
+      acknowledged: 17,
+      atToolChange: false,
+    })
+    expect(statuses(done)).toEqual(['done', 'done', 'skipped'])
+  })
+
+  it('keeps the program hash across a re-entry, takes a new one from a full or line start', () => {
+    const a = startRecord(undefined, KEY, 'j1', OPS, FULL, 'h1')
+    expect(a.programHash).toBe('h1')
+    const re = startRecord(a, KEY, 'j2', [op(2, 4, 13)], { kind: 'reentry' }, 'other')
+    expect(re.programHash).toBe('h1')
+    expect(
+      startRecord(undefined, KEY, 'j', [op(2, 4, 13)], { kind: 'reentry' }, 'x'),
+    ).not.toHaveProperty('programHash')
+    expect(startRecord(re, KEY, 'j3', OPS, FULL, 'h2').programHash).toBe('h2')
+  })
+
   it('a start from an operation leaves the ones before it skipped, unless done or stopped', () => {
     const fresh = startRecord(undefined, KEY, 'j1', OPS, FULL)
     const later = startRecord(fresh, KEY, 'j2', [op(2, 4, 13)], { kind: 'reentry' })

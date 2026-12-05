@@ -80,6 +80,8 @@ export const RunJournalSchema = z.object({
         programHash: z.string().max(100).exactOptional(),
         fromLine: Line,
         leadIn: Line,
+        /** DF226 RO5: "Stop after"'s last original line before the lead-out. */
+        until: Line.exactOptional(),
         /** DF129 RC6: a plan's operation lines in the original program (the launch's suggestion). */
         operationStarts: z.array(Line).readonly().exactOptional(),
       })
@@ -416,6 +418,9 @@ export class RunRecorder {
                   : { programHash: start.origin.programHash }),
                 fromLine: start.origin.resumed.fromLine,
                 leadIn: start.origin.resumed.leadIn,
+                ...(start.origin.resumed.until === undefined
+                  ? {}
+                  : { until: start.origin.resumed.until }),
                 ...(start.origin.resumed.operationStarts === undefined
                   ? {}
                   : { operationStarts: [...start.origin.resumed.operationStarts] }),

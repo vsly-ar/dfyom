@@ -1833,6 +1833,19 @@
   margin-top: calc(-1 * var(--space-1));
 }
 
+/* DF226 RO5: "Then: Stop after … · Continue with the program", aligned with "Start at" */
+.startAtThen {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.startAtThenChoice {
+  justify-self: start;
+  max-width: 100%;
+}
+
 /* DF129 RC5: the recovery panel (docs/modes/run-recovery.md#the-recovery-panel): a neutral
    surface, an info icon, one open step at a time; the accent only on the current step's marker
    and the recommended option */
@@ -2701,6 +2714,14 @@
 .opDoneToggle {
   grid-template-columns: var(--icon-sm) minmax(0, 1fr);
   color: var(--text-muted);
+}
+
+/* DF226 RO5: a stopped row with "Resume from where it stopped…" beside it */
+.opRowWith {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .opRow:hover,

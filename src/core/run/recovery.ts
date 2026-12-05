@@ -511,6 +511,28 @@ export function suggestResume(
   return { suggestion, safest }
 }
 
+/**
+ * Hardening DF226 RO5: where "Resume from where it stopped…" starts a stopped operation: the
+ * latest resume point at or before its stop line inside the operation (`first`–`last`, the
+ * record's origin lines), else the operation's first resume point (a stop before its first pass,
+ * e.g. on the way to it). Undefined without a stop line or a point in the operation
+ * (docs/modes/run-operations.md#resume-a-stopped-operation).
+ */
+export function stopResumePoint(
+  points: readonly ResumePoint[],
+  at: {
+    readonly stopLine?: number | undefined
+    readonly first?: number | undefined
+    readonly last?: number | undefined
+  },
+): ResumePoint | undefined {
+  if (at.stopLine === undefined) return undefined
+  const lo = at.first ?? 1
+  const hi = at.last ?? Infinity
+  const inside = points.filter((p) => p.line >= lo && p.line <= hi)
+  return inside.filter((p) => p.line <= (at.stopLine ?? 0)).at(-1) ?? inside[0]
+}
+
 /** What the lead-in needs besides the program. */
 export interface LeadInOptions {
   /**
@@ -524,6 +546,12 @@ export interface LeadInOptions {
   readonly spinUpSeconds: number
   /** `manual`: a hand-switched spindle, a program pause asks to start it. */
   readonly spindleControl: 'gcode' | 'manual'
+  /**
+   * Hardening DF226 RO5 ("Stop after", `untilOperationEnd`): the program's last line to run (≥ the
+   * resume line); the generated lead-out follows it instead of the rest of the program
+   * (docs/modes/run-operations.md#resume-a-stopped-operation).
+   */
+  readonly until?: number | undefined
 }
 
 /** A program resumed at a line: the lead-in, then the program's lines from the line on. */
@@ -531,8 +559,12 @@ export interface ResumedProgram {
   /** The line the program resumes at (after `resumeLineOf`). */
   readonly fromLine: number
   readonly leadIn: readonly string[]
+  /** DF226 RO5: the last original line run before the lead-out (`LeadInOptions.until`). */
+  readonly until?: number | undefined
+  /** DF226 RO5: the lead-out after `until` (Z to the top, spindle and coolant off, end); else empty. */
+  readonly leadOut: readonly string[]
   /**
-   * Lead-in + remainder; sections shifted, a `Lead-in` section first. A DFYOM program's line map
+   * Lead-in + remainder (+ lead-out); sections shifted, a `Lead-in` section first. A DFYOM program's line map
    * is shifted with it (DF225 U3, `shiftLineMap`).
    */
   readonly program: SenderProgram
@@ -570,20 +602,33 @@ export function resumeProgram(
       'noStartPoint',
       `the program has not set where line ${from} starts (before its first absolute X, Y and Z, or after a G53 move)`,
     )
+  if (opts.until !== undefined && !Number.isInteger(opts.until))
+    return bad('range', `the last line ${opts.until} is not a line`)
+  const until = opts.until === undefined ? undefined : Math.min(n, Math.max(from, opts.until))
   const leadIn = leadInLines(at, opts)
-  const rest = program.lines.slice(from - 1)
+  const end = until ?? n
+  const leadOut = until === undefined ? [] : leadOutLines(scan, until, opts)
+  const rest = program.lines.slice(from - 1, end)
   const first = restateMotion(scan, program.lines, from)
-  if (first !== undefined) rest[first.index] = first.text
+  if (first !== undefined && first.index < rest.length) rest[first.index] = first.text
   const offset = leadIn.length - (from - 1)
   const sections: { fromLine: number; label: string }[] = [{ fromLine: 1, label: 'Lead-in' }]
   const current = program.sections.filter((s) => s.fromLine <= from).at(-1)
   if (current !== undefined) sections.push({ fromLine: leadIn.length + 1, label: current.label })
   for (const s of program.sections)
-    if (s.fromLine > from) sections.push({ fromLine: s.fromLine + offset, label: s.label })
+    if (s.fromLine > from && s.fromLine <= end)
+      sections.push({ fromLine: s.fromLine + offset, label: s.label })
+  if (leadOut.length > 0) sections.push({ fromLine: end + offset + 1, label: 'Lead-out' })
   return Ok({
     fromLine: from,
     leadIn,
-    program: { lines: [...leadIn, ...rest], sections, ...shiftLineMap(program, leadIn, from) },
+    ...(until === undefined ? {} : { until }),
+    leadOut,
+    program: {
+      lines: [...leadIn, ...rest, ...leadOut],
+      sections,
+      ...shiftLineMap(program, leadIn, from, end, leadOut.length),
+    },
     offset,
     findings: resumeFindings(scan, from),
   })
@@ -599,19 +644,23 @@ function shiftLineMap(
   program: SenderProgram,
   leadIn: readonly string[],
   from: number,
+  /** DF226 RO5: the last original line kept, and the lead-out's length after it. */
+  end = program.lines.length,
+  leadOut = 0,
 ): Pick<SenderProgram, 'lineRoles' | 'lineOps' | 'toolChanges'> {
   const n = leadIn.length
   const offset = n - (from - 1)
+  const total = n + end - (from - 1) + leadOut
   const out: { lineRoles?: Uint8Array; lineOps?: Int32Array; toolChanges?: ProgramToolChange[] } =
     {}
   if (program.lineRoles !== undefined) {
-    const roles = new Uint8Array(n + program.lines.length - (from - 1)).fill(NO_ROLE)
-    roles.set(program.lineRoles.subarray(from - 1), n)
+    const roles = new Uint8Array(total).fill(NO_ROLE)
+    roles.set(program.lineRoles.subarray(from - 1, end), n)
     out.lineRoles = roles
   }
   if (program.lineOps !== undefined) {
-    const ops = new Int32Array(n + program.lines.length - (from - 1)).fill(-1)
-    ops.set(program.lineOps.subarray(from - 1), n)
+    const ops = new Int32Array(total).fill(-1)
+    ops.set(program.lineOps.subarray(from - 1, end), n)
     out.lineOps = ops
   }
   if (program.toolChanges !== undefined) {
@@ -623,7 +672,7 @@ function shiftLineMap(
     out.toolChanges = [
       ...wait,
       ...program.toolChanges
-        .filter((c) => c.line >= from)
+        .filter((c) => c.line >= from && c.line <= end)
         .map((c) => ({ ...c, line: c.line + offset })),
     ]
   }
@@ -705,6 +754,28 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions): string[] {
   if (s.feed > 0) tail.push(`F${feed(s.feed)}`)
   if (tail.length > 0) out.push(tail.join(' '))
   return out
+}
+
+/**
+ * DF226 RO5: the lead-out after line `until` ("Stop after"): Z straight up to the tool-change
+ * height (the lead-in's top, machine Z) while the spindle still turns, as the post's footer rises
+ * before `M5`; then spindle and coolant off (a hand-switched spindle: a pause to switch it off) and
+ * the program end. In the program's units after the line.
+ */
+function leadOutLines(scan: readonly ScannedLine[], until: number, opts: LeadInOptions): string[] {
+  const s = (scan[until] ?? scan[until - 1])?.before.parser
+  const inch = s !== undefined && !s.metric
+  const z = formatNumber(opts.topZ * (inch ? 1 / MM_PER_INCH : 1), inch ? 4 : 3)
+  return [
+    commentLine(`Stop after line ${until}: lead-out`),
+    `G53 G0 Z${z}`,
+    'M5',
+    'M9',
+    ...(opts.spindleControl === 'manual'
+      ? [commentLine('Stop the spindle'), pauseLine('Stop the spindle')]
+      : []),
+    'M30',
+  ]
 }
 
 function spindleLines(dir: SpindleDir, rpm: number, opts: LeadInOptions): string[] {

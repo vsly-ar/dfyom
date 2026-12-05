@@ -72,6 +72,11 @@ export const OperationRecordSchema = z.object({
   key: z.string().max(5000),
   /** The job that last updated it. */
   jobId: z.string().max(200),
+  /**
+   * DF226 RO5: SHA-256 of the origin program the stop lines number (`programHash`), when a job of
+   * the record ran it in full or from a line; a resume at a stop line needs the same program.
+   */
+  programHash: z.string().max(100).exactOptional(),
   operations: z.array(RecordEntrySchema).readonly(),
 })
 export type OperationRecord = z.output<typeof OperationRecordSchema>
@@ -105,7 +110,13 @@ export function recordKey(
  */
 export type RecordFrame =
   | { readonly kind: 'full' }
-  | { readonly kind: 'lines'; readonly fromLine: number; readonly leadIn: number }
+  | {
+      readonly kind: 'lines'
+      readonly fromLine: number
+      readonly leadIn: number
+      /** DF226 RO5: the last origin line before a lead-out ("Stop after"). */
+      readonly until?: number | undefined
+    }
   | { readonly kind: 'reentry' }
 
 /**
@@ -154,7 +165,7 @@ function place(
     if (frame.kind === 'full') out.push({ op, index, first: op.first, last: op.last })
     else if (frame.kind === 'lines') {
       if (op.last <= frame.leadIn) continue
-      const resumed = { fromLine: frame.fromLine, leadIn: frame.leadIn, lines: [] }
+      const resumed = frame
       out.push({
         op,
         index,
@@ -175,8 +186,7 @@ function place(
 function toOrigin(line: number, frame: RecordFrame, p: Placed): number | undefined {
   if (line <= 0) return undefined
   if (frame.kind === 'full') return line
-  if (frame.kind === 'lines')
-    return originalLine(line, { fromLine: frame.fromLine, leadIn: frame.leadIn, lines: [] })
+  if (frame.kind === 'lines') return originalLine(line, frame)
   if (p.first === undefined || p.last === undefined) return undefined
   return Math.max(p.first, p.last - (p.op.last - Math.min(line, p.op.last)))
 }
@@ -212,8 +222,13 @@ export function startRecord(
   jobId: string,
   ops: readonly RunOperation[],
   frame: RecordFrame,
+  /** DF226 RO5: the origin program's hash as the job knows it (`RunOrigin.programHash`). */
+  programHash?: string,
 ): OperationRecord {
   const carried = before?.key === key ? before.operations : []
+  // a re-entry streams the post's own program, not the origin: the hash before it stays
+  const hash =
+    frame.kind === 'reentry' ? (before?.key === key ? before.programHash : undefined) : programHash
   const base = new Map(carried.map((e) => [e.index, e]))
   const placed = place(ops, frame, base)
   const streamed = new Set(placed.map((p) => p.index))
@@ -225,7 +240,12 @@ export function startRecord(
         : e,
     )
   for (const p of placed) operations.push(entryOf(p, jobId))
-  return { key, jobId, operations: operations.sort(byIndex) }
+  return {
+    key,
+    jobId,
+    ...(hash === undefined ? {} : { programHash: hash }),
+    operations: operations.sort(byIndex),
+  }
 }
 
 /** The job's side of an update: its operations, how they map, its timeline. */
