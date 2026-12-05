@@ -209,6 +209,20 @@ export class ColumnMap {
     return out
   }
 
+  /** Some tile changed since the last `takeDirtyTiles`. */
+  hasDirtyTiles(): boolean {
+    return this.dirtyList.length > 0
+  }
+
+  /** Marks tiles (row-major indices) changed again: the view still owes them (DF227 SM4). */
+  markDirty(tiles: readonly number[]): void {
+    for (const t of tiles)
+      if (t >= 0 && t < this.dirty.length && this.dirty[t] === 0) {
+        this.dirty[t] = 1
+        this.dirtyList.push(t)
+      }
+  }
+
   private markTiles(i0: number, i1: number, j0: number, j1: number): void {
     const u0 = Math.floor(i0 / SIM_TILE)
     const u1 = Math.floor(i1 / SIM_TILE)

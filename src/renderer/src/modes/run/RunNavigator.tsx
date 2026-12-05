@@ -73,6 +73,8 @@ import { useMachineOverrideLimits } from './OverridesSection'
 import { QuickCutsPanel } from './QuickCutsPanel'
 import { RunOperations } from './RunOperations'
 import { isSimulating } from './Simulation'
+import { SimulationPanel } from './SimulationPanel'
+import { simulationMessages } from '../../messages/simulation'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
@@ -921,12 +923,26 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         className={styles['toolTabs']}
         label={m.toolTabs}
         rememberKey={RUN_TOOLS_KEY}
-        items={RUN_TOOL_TABS.map((t) => ({
-          value: t,
-          label: tabLabel[t],
-          content: tabContent[t](),
-          ...(t === 'spindle' && status.spindle > 0 ? { active: m.spindleOn } : {}),
-        }))}
+        items={[
+          // DF227 SM4: the Simulation tab first while a simulation with a stock runs (the strip
+          // overflows into "More tabs" in a narrow navigator); a self-contained panel the Run dock
+          // takes over in DF228
+          ...(simulating && status.simulation !== undefined
+            ? [
+                {
+                  value: 'simulation' as RunToolTab | 'simulation',
+                  label: simulationMessages.tab,
+                  content: <SimulationPanel />,
+                },
+              ]
+            : []),
+          ...RUN_TOOL_TABS.map((t) => ({
+            value: t as RunToolTab | 'simulation',
+            label: tabLabel[t],
+            content: tabContent[t](),
+            ...(t === 'spindle' && status.spindle > 0 ? { active: m.spindleOn } : {}),
+          })),
+        ]}
       />
 
       {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}

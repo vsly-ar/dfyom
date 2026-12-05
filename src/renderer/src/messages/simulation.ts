@@ -1,0 +1,58 @@
+// User-facing strings of the Simulation tab (hardening DF227 SM4): the simulated stock's
+// read-outs, Reset stock, the quality presets and the findings. Labels and values only on screen;
+// the explanations sit behind the (i) (ui.md § Labels, not sentences). Terms from
+// docs/glossary.md. Doc: docs/modes/run-simulation.md#implementation-sm4,
+// docs/conventions/ui.md#internationalization
+import type { MotionKind } from '../../../core/run/grbl/emulator/motion-tap'
+import type { SimPreset } from '../../../core/run/sim/column-map'
+import type { FindingKind } from '../../../core/run/sim/stock-simulation'
+
+export const simulationMessages = {
+  /** The navigator tab and the panel's name. */
+  tab: 'Simulation',
+  stock: 'Stock',
+  /** The (i) after the Stock title: what the simulated stock is and what it does not simulate. */
+  stockInfoLabel: 'About the simulated stock',
+  stockInfo:
+    'The simulated machine cuts a simulated stock with the tool in its spindle, along every move it makes: program lines, jogs, probes and Go to. Not simulated: cutting forces, deflection, chatter, workholding strength, the holder and shank, chips and the spindle’s real speed. A clean simulation does not prove a real cut.',
+  removed: 'Removed',
+  cell: 'Cell',
+  tool: 'Tool',
+  toolNumber: (n: number) => `T${n}`,
+  noTool: 'None',
+  reset: 'Reset stock',
+  resetHint: 'Raw stock again, findings cleared. The machine, homing and work zero stay.',
+  quality: 'Quality',
+  qualityInfo:
+    'The grid the stock is cut on. Finer shows V-bit lines and small slots better and needs more memory. Changing it lays the stock raw again.',
+  presets: { fast: 'Fast', balanced: 'Balanced', fine: 'Fine' } satisfies Record<SimPreset, string>,
+  /** "0.25 mm · 19 MB": the cell and the memory a preset needs for this stock. */
+  presetDetail: (cell: string, mb: string) => `${cell} · ${mb} MB`,
+  qualityTitle: 'Change the simulation quality?',
+  qualityDescription:
+    'The simulated stock is laid raw again on the new grid; findings are cleared.',
+  qualityConfirm: 'Change quality',
+  findings: 'Findings',
+  findingsInfo:
+    'What a real cut would have shown: a rapid or a spindle that was off in material, a feed beside the stock (usually a wrong X/Y zero), the tool through the stock’s bottom. The run is not stopped. Choose one to see where it is and its line.',
+  noFindings: 'None',
+  more: (n: number) => `+${n} more`,
+  kind: {
+    rapidInMaterial: 'Rapid in material',
+    spindleOff: 'Spindle off in material',
+    outsideStock: 'Outside the stock',
+    throughBottom: 'Through the bottom',
+  } satisfies Record<FindingKind, string>,
+  motion: {
+    feed: 'Feed',
+    rapid: 'Rapid',
+    jog: 'Jog',
+    probe: 'Probe',
+    homing: 'Homing',
+  } satisfies Record<MotionKind, string>,
+  line: (n: number) => `Line ${n}`,
+  /** A finding row's accessible name. */
+  findingName: (kind: string, where: string, depth: string) => `${kind}, ${where}, ${depth}`,
+  /** Announced politely (at most once a second) when findings are added. */
+  announce: (n: number) => (n === 1 ? '1 simulation finding' : `${n} simulation findings`),
+} as const

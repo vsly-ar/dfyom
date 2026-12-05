@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { flagValue, isLogLevel, LOG_IPC_CHANNEL, RENDERER_LOG_LEVEL_ARG } from '../shared/logging'
 import {
   IPC,
+  RUN_SIM_TILES_IPC_CHANNEL,
   RUN_STATUS_IPC_CHANNEL,
   SETTINGS_ARG,
   type AgentSessionInfo,
@@ -30,6 +31,7 @@ import type { LibraryChange } from '../core/library/library'
 import type { AppSettings } from '../shared/settings'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
+import type { SimTiles } from '../core/run/sim/tiles'
 import type { AppErrorData } from '../shared/errors/app-error'
 import type { ActionEvent } from '../core/commands/action-log'
 
@@ -115,6 +117,8 @@ const api: PreloadApi = {
       ipcRenderer.invoke(IPC.runRecovery, action) as Promise<AppErrorData | null>,
     simulateInput: (input, pressed) =>
       ipcRenderer.invoke(IPC.runSimulateInput, input, pressed) as Promise<AppErrorData | null>,
+    onSimTiles: (listener) => on<SimTiles>(RUN_SIM_TILES_IPC_CHANNEL, listener),
+    simSnapshot: () => ipcRenderer.invoke(IPC.runSimSnapshot) as Promise<void>,
     onShowRecovery(listener) {
       showRecovery.listener = listener
       if (showRecovery.queued) {

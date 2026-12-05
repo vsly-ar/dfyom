@@ -14,6 +14,7 @@ import { MACHINE_UTILITY_ENTRY_PATH } from './machine/bundled'
 import {
   keepAwake,
   pushRunStatus,
+  pushSimTiles,
   registerRunProgramIpc,
   registerRunRecoveryIpc,
   utilityHostFactory,
@@ -322,6 +323,8 @@ void app.whenReady().then(async () => {
     autoReconnect: () => autoReconnect(),
   })
   machine.onStatus(pushRunStatus)
+  // DF227 SM4: the simulated stock's tiles (docs/modes/run-simulation.md#implementation-sm4)
+  machine.onSimTiles(pushSimTiles)
   // DF129 RC6: the interrupted run found at launch (docs/modes/run-recovery.md#implementation-rc6)
   if (launchRun !== undefined) machine.restoreLaunch(launchRun)
   const gcodeFiles = createGcodeFiles()

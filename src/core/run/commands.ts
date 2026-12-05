@@ -21,6 +21,8 @@ import { PlanIdSchema } from '../plan/plan.dto'
 import { setupZero } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import { simulatedStockCorner, simulationSetupOf, STOCK_TOP_MARGIN } from './sim/plan-setup'
+import { SIM_PRESET_NAMES } from './sim/tiles'
+import type { SimPreset } from './sim/column-map'
 import type { ProjectDoc } from '../project/document'
 import type { Vec3 } from '../toolpath/model'
 import { machineSettings } from './grbl/emulator/settings'
@@ -1343,6 +1345,38 @@ export const runVirtualStock = defineCommand({
   },
 })
 
+/**
+ * Hardening DF227 SM4: the Simulation tab's Reset stock (`reset`: the simulated stock raw again,
+ * findings cleared; the machine, homing and G54 kept) and quality preset (`preset`: a new grid,
+ * raw). A simulation with a stock only. Not an agent tool: agents restart the simulation
+ * (docs/modes/run-simulation.md#agent-api, #implementation-sm4).
+ */
+export const runSimulationStock = defineCommand({
+  kind: 'effect',
+  name: 'run.simulation.stock',
+  summary: 'Simulation only: reset the simulated stock or change its quality preset.',
+  title: (a) => (a.preset !== undefined ? 'Simulation quality' : 'Reset simulated stock'),
+  machine: false,
+  agentTool: false,
+  args: z.object({
+    reset: z.literal(true).optional(),
+    preset: z.enum(SIM_PRESET_NAMES as [SimPreset, ...SimPreset[]]).optional(),
+  }),
+  result: Done,
+  async run(_doc, args, ctx) {
+    const r = await act(
+      ctx.services,
+      {
+        kind: 'simStock',
+        ...(args.reset === undefined ? {} : { reset: args.reset }),
+        ...(args.preset === undefined ? {} : { preset: args.preset }),
+      },
+      'run.simulation.stock',
+    )
+    return r.map(() => ({}))
+  },
+})
+
 /** A length quantity of `mm`, 3 decimals (a marked machine position or the margin). */
 function mmQuantity(mm: number): AppResult<Quantity> {
   return Quantity.parse(mm.toFixed(3), { kind: 'length', defaultUnit: 'mm' })
@@ -1615,6 +1649,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineSurfacePoint,
   runMachineFloor,
   runVirtualStock,
+  runSimulationStock,
   runWorkAreaSet,
   runWorkAreaCalibrate,
   runWorkAreaCalibrateStop,
@@ -1660,6 +1695,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineSurfacePoint,
   runMachineFloor,
   runVirtualStock,
+  runSimulationStock,
   runWorkAreaSet,
   runWorkAreaCalibrate,
   runWorkAreaCalibrateStop,

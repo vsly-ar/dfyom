@@ -6,9 +6,14 @@
 // light and dark renders go to design/features/renders/df227-run-{disconnected,simulation}-*.png;
 // with DFYOM_SHOTS=<dir> to <dir>/sm1-run-{disconnected,simulation}-{light,dark}.png. Windows stay
 // hidden (fixture). Selectors are roles and accessible names.
-// Doc: docs/modes/run-simulation.md#implementation-sm1 (the later slices extend this spec)
+// SM4: the run part: the plan runs at 10× and cuts the simulated stock (the column map's revision
+// and removed volume grow), the Simulation tab shows it; captures mid-run and after the run with
+// DFYOM_SHOTS=<dir> (sm4-{mid,done}-{top,iso}-{w}x{h}-{light,dark}.png) and the frame time
+// during the run (DFYOM_SIM_FRAMES=1 logs it).
+// Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
+import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
@@ -46,7 +51,7 @@ async function capture(page: Page, what: 'disconnected' | 'simulation'): Promise
 }
 
 /** A pocket in a block, one flat end mill, a library machine, and the plan. */
-async function pocketPlan(page: Page): Promise<void> {
+async function pocketPlan(page: Page): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -108,7 +113,11 @@ async function pocketPlan(page: Page): Promise<void> {
     depth: '6',
   })
   await call('project.apply', {})
-  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  return planId
 }
 
 test('run: Simulate, the banner and frame, Restart and Stop simulation (DF227 SM1)', async ({
@@ -176,4 +185,190 @@ test('run: Simulate, the banner and frame, Restart and Stop simulation (DF227 SM
   await expect(banner).toHaveCount(0)
   await expect(frame).toHaveCount(0)
   await expect(simulate).toBeEnabled()
+})
+
+async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+  await page.evaluate((t) => {
+    const doc = (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(n: string, v: string): void } }
+      }
+    ).document
+    doc.documentElement.setAttribute('data-theme', t)
+  }, theme)
+}
+
+/** SM4 captures: top and iso views, both themes, at 1280×800 and 1920×1080. */
+async function captureStock(page: Page, when: 'mid' | 'done'): Promise<void> {
+  if (SHOTS === undefined) return
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(size)
+    for (const view of ['top', 'iso'] as const) {
+      await viewport.focus()
+      await page.keyboard.press(view === 'top' ? '1' : '4')
+      await page.waitForTimeout(700)
+      await page.keyboard.press('f')
+      await page.waitForTimeout(700)
+      // the fit frames the travel; the stock is small in it
+      // (each step dollies by a fifth of the distance, animated: one at a time)
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press('+')
+        await page.waitForTimeout(350)
+      }
+      for (const theme of ['light', 'dark'] as const) {
+        await setTheme(page, theme)
+        await page.waitForTimeout(400)
+        await page.screenshot({
+          path: `${SHOTS}/sm4-${when}-${view}-${size.width}x${size.height}-${theme}.png`,
+        })
+      }
+    }
+  }
+  await setTheme(page, 'light')
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+/** Frame intervals in the window for `ms` (rAF; the viewport renders on demand, every tile push). */
+async function frameTimes(page: Page, ms: number) {
+  return page.evaluate(async (dur) => {
+    const g = globalThis as unknown as {
+      requestAnimationFrame(cb: (t: number) => void): number
+      performance: { now(): number }
+      PerformanceObserver: new (cb: (l: { getEntries(): { duration: number }[] }) => void) => {
+        observe(o: object): void
+        disconnect(): void
+      }
+    }
+    const gaps: number[] = []
+    let longTasks = 0
+    let longMs = 0
+    const obs = new g.PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        longTasks += 1
+        longMs += e.duration
+      }
+    })
+    obs.observe({ entryTypes: ['longtask'] })
+    await new Promise<void>((done) => {
+      const t0 = g.performance.now()
+      let last = t0
+      const step = (t: number) => {
+        gaps.push(t - last)
+        last = t
+        if (t - t0 < dur) g.requestAnimationFrame(step)
+        else done()
+      }
+      g.requestAnimationFrame(step)
+    })
+    obs.disconnect()
+    gaps.shift()
+    gaps.sort((a, b) => a - b)
+    const q = (p: number) => gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))] ?? 0
+    return {
+      frames: gaps.length,
+      p50: q(0.5),
+      p95: q(0.95),
+      p99: q(0.99),
+      max: gaps.at(-1) ?? 0,
+      longTasks,
+      longMs,
+    }
+  }, ms)
+}
+
+test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async ({ dfyom }) => {
+  test.setTimeout(420_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await pocketPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+
+  // the simulation as Simulate opens it, with G54 on the laid stock's corner (`prepare`, as an
+  // operator who zeroed exactly; the zeroing UI is SM1/SM2's and run-probing's)
+  await bridgeCall(page, 'run.connection.open', {
+    target: 'virtual',
+    planId,
+    timeScale: 10,
+    prepare: true,
+  })
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  const raw = (await status()).simulation!
+  expect(raw.removedVolume).toBe(0)
+
+  // the Simulation tab: raw stock, Balanced
+  const tab = navigator.getByRole('tab', { name: 'Simulation' })
+  await tab.click()
+  const stock = navigator.getByRole('region', { name: 'Stock' })
+  await expect(stock.locator('[data-sim-removed]')).toHaveText('0.0 cm³')
+  await expect(navigator.getByRole('combobox', { name: 'Quality' })).toHaveText(/Balanced/)
+
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await page
+    .getByRole('dialog', { name: 'Start run?' })
+    .getByRole('button', { name: 'Start simulation' })
+    .click()
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const continueWait = async (): Promise<void> => {
+    if (!(await waits().isVisible())) return
+    await waits().getByRole('button', { name: 'Continue' }).click()
+  }
+  // cutting: the stock loses material
+  await expect
+    .poll(
+      async () => {
+        await continueWait()
+        return (await status()).simulation?.removedVolume ?? 0
+      },
+      { timeout: 120_000 },
+    )
+    .toBeGreaterThan(500)
+  const mid = (await status()).simulation!
+  expect(mid.revision).toBeGreaterThan(raw.revision)
+  const frames = await frameTimes(page, 3000)
+  if (process.env['DFYOM_SIM_FRAMES'] === '1') console.log('SM4 frames (10×, 1280×800):', frames)
+  // held while the mid-run captures are taken (the run would end during them)
+  if (SHOTS !== undefined) {
+    await page.getByRole('button', { name: 'Feed hold', exact: true }).click()
+    await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
+    await captureStock(page, 'mid')
+    await machine.getByRole('button', { name: 'Resume', exact: true }).click()
+  }
+
+  // the run ends: the pocket is cut (50 × 30 × 6 mm less its corners)
+  await expect
+    .poll(
+      async () => {
+        await continueWait()
+        const s = await status()
+        return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+      },
+      { timeout: 300_000 },
+    )
+    .toBe('Idle')
+  const done = (await status()).simulation!
+  expect(done.revision).toBeGreaterThan(mid.revision)
+  expect(done.removedVolume).toBeGreaterThan(50 * 30 * 6 * 0.9)
+  expect(done.removedVolume).toBeLessThan(50 * 30 * 6 * 1.1)
+  await expect(stock.locator('[data-sim-removed]')).toHaveText(/^[89]\.\d cm³$/)
+  await captureStock(page, 'done')
+
+  // Reset stock: raw again
+  await stock.getByRole('button', { name: 'Reset stock' }).click()
+  await expect.poll(async () => (await status()).simulation?.removedVolume).toBe(0)
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  await expect(tab).toHaveCount(0)
 })

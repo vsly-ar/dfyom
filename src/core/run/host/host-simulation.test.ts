@@ -100,7 +100,9 @@ function harness() {
   }
   const jobEnds = () => out.filter((x) => x.type === 'jobEnd').length
   const simulation = () => status()?.simulation
-  return { host, out, pump, request, connect, status, jogTo, jobEnds, simulation }
+  /** DF227 SM4: the tile messages so far. */
+  const tiles = () => out.flatMap((x) => (x.type === 'simTiles' ? [x.tiles] : []))
+  return { host, out, pump, request, connect, status, jogTo, jobEnds, simulation, tiles }
 }
 
 /** A setup's job: a slot with tool 1, a rapid into the stock (line 8), a tool change, a slot with tool 2. */
@@ -191,5 +193,74 @@ describe('machine host: the simulated stock (hardening DF227 SM3)', () => {
     await h.connect({ kind: 'virtual' }, false)
     await h.jogTo([20, 20, -5])
     expect(h.simulation()).toBeUndefined()
+  })
+
+  it('DF227 SM4: tile messages: the laid stock in full, then the changed tiles; reset, preset, snapshot', async () => {
+    const h = harness()
+    await h.connect()
+    await h.pump(() => h.tiles().length > 0)
+    const laid = h.tiles()[0]!
+    // 100 × 60 mm at 0.5 mm: 200 × 120 cells, 4 × 2 tiles, all raw
+    expect(laid.full).toBe(true)
+    expect(laid.header).toMatchObject({
+      nu: 200,
+      nv: 120,
+      cell: 0.5,
+      preset: 'balanced',
+      fromBelow: false,
+    })
+    expect(laid.header.stock).toEqual(SIMULATION.stock)
+    // the pose: a top setup unturned, the stock frame's top at the corner's Z
+    expect(laid.header.pose).toEqual([1, 0, 0, -300, 0, 1, 0, -200, 0, 0, 1, -52])
+    expect(laid.tiles).toHaveLength(8)
+    expect(laid.tiles.every((t) => t.top.every((v) => v === 12))).toBe(true)
+    const n = h.tiles().length
+    await h.jogTo([20, 20, 5])
+    await h.jogTo([20, 20, -1.5])
+    // the last message brings the window to the stock's revision
+    await h.pump(
+      () => h.tiles().at(-1)?.revision === h.simulation()!.revision && h.tiles().length > n,
+    )
+    const cut = h.tiles().slice(n)
+    expect(cut.every((m) => !m.full && m.header.id === laid.header.id)).toBe(true)
+    // the plunge at (20, 20) mm is in tile 0 only (cells 34–46)
+    expect([...new Set(cut.flatMap((m) => m.tiles.map((t) => t.index)))]).toEqual([0])
+    const t0 = cut.at(-1)!.tiles[0]!
+    expect(t0.top[40 * 64 + 40]).toBeCloseTo(12 - 1.5, 3)
+    expect(t0.tool[40 * 64 + 40]).toBe(1)
+
+    // Reset stock: raw again, in full, same stock
+    const r = h.tiles().length
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simStock', reset: true } }))
+    await h.pump(() => h.tiles().length > r)
+    const reset = h.tiles().at(-1)!
+    expect(reset).toMatchObject({ full: true, header: { id: laid.header.id } })
+    expect(reset.tiles[0]!.top.every((v) => v === 12)).toBe(true)
+    expect(h.simulation()).toMatchObject({ removedVolume: 0, findings: [] })
+
+    // another preset: a new grid with a new id
+    const p = h.tiles().length
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simStock', preset: 'fast' } }))
+    await h.pump(() => h.tiles().length > p)
+    const fast = h.tiles().at(-1)!
+    expect(fast.full).toBe(true)
+    expect(fast.header.id).not.toBe(laid.header.id)
+    expect(fast.header.preset).toBe('fast')
+    expect(h.simulation()!.cell).toBe(fast.header.cell)
+
+    // a window's snapshot: every tile again
+    const q = h.tiles().length
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simStock', snapshot: true } }))
+    await h.pump(() => h.tiles().length > q)
+    expect(h.tiles().at(-1)).toMatchObject({ full: true, header: { id: fast.header.id } })
+  })
+
+  it('DF227 SM4: without a stock there are no tiles and simStock is refused', async () => {
+    const h = harness()
+    await h.connect({ kind: 'virtual' }, false)
+    await h.jogTo([20, 20, -5])
+    expect(h.tiles()).toHaveLength(0)
+    const r = await h.request({ type: 'machine', action: { kind: 'simStock', reset: true } })
+    expect(r.isErr() && r.unwrapErr().code).toBe('run.state')
   })
 })

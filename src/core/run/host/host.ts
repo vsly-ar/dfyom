@@ -89,6 +89,7 @@ import type { MotionSegment, MotionTap } from '../grbl/emulator/motion-tap'
 import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
 import { DEFAULT_ARC_TOLERANCE, estimateExecuting, ProgramTracer } from '../executing'
 import { StockSimulation } from '../sim/stock-simulation'
+import { SIM_TILE_BYTES_PER_S, takeTiles, type SimTilesHeader } from '../sim/tiles'
 import { VirtualGrblTransport } from '../grbl/virtual-transport'
 import { sortPorts, type SerialPorts } from '../serial'
 import type { ControllerTransport } from '../transport'
@@ -269,6 +270,11 @@ interface Connection {
    */
   readonly sim?: StockSimulation | undefined
   /**
+   * DF227 SM4: the laid stock's id in the tile messages (a new one per connection and preset),
+   * and whether the next tile message is a full snapshot.
+   */
+  simTiles?: { id: number; full: boolean } | undefined
+  /**
    * DF227 SM3: the run job's program traced as far as it was sent, and the last executing block,
    * for the line a finding names (the executing-line estimate, `estimateExecuting`); simulation only.
    */
@@ -339,6 +345,7 @@ const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
   'workAreaCalibrateStop',
   'workArea',
   'floor',
+  'simStock',
   'simulateInput',
   'simulateLostConnection',
 ])
@@ -370,7 +377,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const emu = c.emulator
     if (emu === undefined) return
     const wco = emu.workCoordinateOffset
+    const before = sim.map.revision
     sim.segment(segment, wco, () => executingLine(c, emu, segment, wco))
+    // DF227 SM4: the changed tiles go to the windows, throttled (wall time)
+    if (sim.map.revision !== before) simTilesPush.soon()
   }
   /**
    * DF227 SM3: the run's line `segment` belongs to, by the executing-line estimate (DF84) on the
@@ -469,6 +479,42 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   const progress = throttled(() => {
     if (lastProgress !== undefined) post({ type: 'progress', ...lastProgress })
   })
+  /** DF227 SM4: the laid stocks so far (each gets an id for the tile messages). */
+  let simStocks = 0
+  /**
+   * DF227 SM4: the simulated stock's changed tiles, at most every `throttleMs` (10 Hz) and within
+   * the byte budget per message (`SIM_TILE_BYTES_PER_S`); a snapshot sends every tile. Tiles left
+   * over go in the next message (docs/modes/run-simulation.md#implementation-sm4).
+   */
+  const simTilesPush = throttled(() => {
+    const c = conn
+    const sim = c?.sim
+    const tiles = c?.simTiles
+    if (sim === undefined || tiles === undefined) return
+    const header: SimTilesHeader = {
+      id: tiles.id,
+      nu: sim.map.nu,
+      nv: sim.map.nv,
+      cell: sim.cell,
+      preset: sim.preset,
+      stock: { ...sim.setup.stock },
+      pose: sim.pose(),
+      fromBelow: sim.fromBelow,
+    }
+    const full = tiles.full
+    tiles.full = false
+    const m = takeTiles(sim.map, header, full, (SIM_TILE_BYTES_PER_S * throttleMs) / 1000)
+    if (m === undefined) return
+    post({ type: 'simTiles', tiles: m })
+    // tiles still owed: another message after the interval
+    if (sim.map.hasDirtyTiles()) simTilesPush.soon()
+  })
+  /** DF227 SM4: the next tile message is a full snapshot (laid, reset, re-gridded, asked for). */
+  function simSnapshot(c: Connection): void {
+    if (c.sim === undefined) return
+    c.simTiles = { id: c.simTiles?.id ?? ++simStocks, full: true }
+    simTilesPush.soon()
+  }
 
   function hostStatus(): HostStatus | undefined {
     if (conn === undefined) return undefined
@@ -697,6 +743,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     conn = c
     lastPosted = undefined
     syncMotionTap()
+    // DF227 SM4: the laid stock goes to the windows at once, raw
+    if (c.sim !== undefined) {
+      c.simTiles = { id: ++simStocks, full: true }
+      simTilesPush.soon()
+    }
     sender.onStatus((s) => {
       // DF227 SM2: the running part of a long block, so the simulated stock follows it live
       if (tapping(c)) c.emulator?.flushMotion()
@@ -1134,6 +1185,23 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return targetProbe(c, action)
       case 'surfacePoint':
         return surfacePoint(c, action)
+      case 'simStock': {
+        // DF227 SM4: Reset stock, the quality preset, a window's snapshot
+        const sim = c.sim
+        if (sim === undefined)
+          return fail('run.state', 'no simulated stock: only a simulation with a stock has one', {
+            where: 'machineHost.machine',
+            data: { state },
+          })
+        if (action.preset !== undefined && action.preset !== sim.preset) {
+          sim.setPreset(action.preset)
+          c.simTiles = { id: ++simStocks, full: true }
+        } else if (action.reset === true) sim.reset()
+        if (action.preset !== undefined || action.reset === true || action.snapshot === true)
+          simSnapshot(c)
+        status.now()
+        return Ok(undefined)
+      }
       case 'virtualStock': {
         if (c.emulator === undefined)
           return fail('run.state', 'only the virtual machine has a simulated stock', {
