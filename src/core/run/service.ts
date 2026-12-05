@@ -30,6 +30,7 @@ import { InterruptionSchema, type RunOrigin } from './interruption'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import type { WorkAreaSetting } from './work-area'
 import type { RunOperation } from './operations'
+import { OperationRecordSchema } from './operation-record'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
 
@@ -190,6 +191,14 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
     .exactOptional(),
   /** The run that ended last; kept until the next run starts, across connections (M5). */
   lastRun: LastRunSchema.exactOptional(),
+  /**
+   * Hardening DF226 RO3: the operation record of the current or last run: each operation's status
+   * (pending, running, done, stopped, completedStopped, skipped) and a stopped one's stop line in
+   * the origin program, carried across the jobs of one setup program or file until a run of
+   * another starts (docs/modes/run-operations.md#the-run-record-across-jobs). Not `lastRun`'s
+   * `operations` (DF85's order), and it lives during a run too.
+   */
+  operationRecord: OperationRecordSchema.exactOptional(),
   /** DF78: the alignment step of the open connection (docs/modes/alignment.md#state). */
   alignment: AlignmentStepSchema.exactOptional(),
 })
@@ -255,6 +264,11 @@ export interface JobAbout {
   readonly order?: readonly string[]
   /** DF129 RC5: what the run's lines refer to (the original program of a start at a line). */
   readonly origin?: RunOrigin
+  /**
+   * Hardening DF226 RO3: the program is an operation re-entry (`from`, M5): its operations' lines
+   * map to the full program's from their ends (docs/modes/run-operations.md#stop-line).
+   */
+  readonly reentry?: true
   /**
    * DF129 RC6: the project the plan is in (its id, and its file once saved), so the recovery panel
    * after a crash can offer "Open project" (docs/modes/run-recovery.md#implementation-rc6).

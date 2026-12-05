@@ -65,6 +65,7 @@ So "where it stopped" is a **range**: from the executing line at the last report
 
 - **Writes:** at the start, at every section start, tool change, pause, the end, and at most once a second in between (throttled from the 5 Hz status), each as write-to-temp, `fsync`, rename, so a crash leaves the previous complete journal. Main writes it (`src/main/persistence/run-journal.ts`); the host is not involved. Cost: a few hundred bytes per second.
 - **Lifetime:** kept after the run ends; replaced by the next run's start; removed by "Dismiss" in the panel. A `done` journal is never offered for recovery; since [DF209](#the-run-reopens-where-it-was-saved-hardening-df209) a plan run's `done` journal reopens as the completed run (and the next setup's change).
+- **Operations** (hardening DF226 RO3): the journal also keeps the run's operation record (each operation's status, a stopped one's stop line), written at once when a status changes; see [run-operations.md § Implementation (RO3)](run-operations.md#implementation-ro3).
 - **The virtual machine** keeps the in-memory record (for practising, [§ Testing](#testing)) but writes no journal: no hardware to recover.
 - **Unreadable journal** (truncated, from another version): discarded and logged at warn; pre-alpha, no migration ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
 

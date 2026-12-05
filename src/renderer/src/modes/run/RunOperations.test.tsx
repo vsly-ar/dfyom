@@ -1,8 +1,9 @@
 // Hardening DF226 RO2: the operations in the Run group against the fake bridge: the program's
 // operations from `run.program` (fetched again once the status is timed), the current-operation
 // card (count, label, the tool in bold, progress, time left, phase), the list's statuses and the
-// collapse of done rows, a row's click (the gCode panel's line, the 3D focus), axe.
-// Doc: docs/modes/run-operations.md#implementation-ro2
+// collapse of done rows, a row's click (the gCode panel's line, the 3D focus), axe. RO3: the rows
+// from the run's operation record (stopped with its line, completed (stopped), skipped).
+// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RunOperation } from '../../../../core/run/operations'
@@ -270,6 +271,85 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     })
     expect(await screen.findByRole('button', { name: '6 done' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Pending|Not finished/ })).toBeNull()
+  })
+
+  it('RO3: after a stop the record says stopped (with its line), completed (stopped), skipped', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    t.emit(job({ executing: 25, secondsLeft: 600 }))
+    await screen.findByRole('list', { name: 'Operations' })
+    const entry = (i: number, over: object) => ({
+      index: i,
+      id: OPS[i]!.id!,
+      label: OPS[i]!.label,
+      tool: OPS[i]!.tool!,
+      status: 'pending' as const,
+      progress: 0,
+      jobId: 'run-1',
+      ...over,
+    })
+    const operationRecord = {
+      key: 'plan:p:s:h',
+      jobId: 'run-1',
+      operations: [
+        entry(0, { status: 'done', progress: 1 }),
+        entry(1, { status: 'completedStopped', progress: 0.94, stopLine: 19, stoppedBy: 'user' }),
+        entry(2, { status: 'stopped', progress: 0.62, stopLine: 4705, stoppedBy: 'user' }),
+        entry(3, { status: 'skipped' }),
+        entry(4, {}),
+        entry(5, {}),
+      ],
+    }
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord,
+    } as RunStatus)
+    const stopped = await screen.findByRole('button', { name: /^Pocket 2, Stopped/ })
+    expect(stopped).toHaveAttribute('data-status', 'stopped')
+    expect(stopped).toHaveTextContent('62 % · stopped')
+    expect(stopped).toHaveTextContent('Line 4,705')
+    expect(stopped).toHaveAccessibleName(/Stopped at line 4,705/)
+    const completed = screen.getByRole('button', { name: /^Pocket 1, Completed \(stopped\)/ })
+    expect(completed).toHaveTextContent('Line 19')
+    expect(screen.getByRole('button', { name: /^Drill 1, Skipped/ })).toHaveAttribute(
+      'data-status',
+      'skipped',
+    )
+    expect(screen.getByRole('button', { name: /^Drill 2, Pending/ })).toHaveTextContent(
+      duration(30),
+    )
+    await expectNoAxeViolations(t.container)
+    // the record of another job (a new run starting) is not this program's: back to the lines
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord: { ...operationRecord, jobId: 'run-2' },
+    } as RunStatus)
+    expect(await screen.findByRole('button', { name: /^Pocket 2, Not finished/ })).toBeVisible()
+  })
+
+  it('RO3: a re-entry lists the record’s earlier operations, without lines to show', async () => {
+    const t = await renderOps()
+    // the program streams Pocket 2 on; Facing 1 and Pocket 1 come from the record
+    t.bridge.setRunProgram({ ...program(true), runOperations: OPS.slice(2) })
+    const operationRecord = {
+      key: 'plan:p:s:h',
+      jobId: 'run-1',
+      operations: OPS.map((o, i) => ({
+        index: i,
+        id: o.id!,
+        label: o.label,
+        status: i === 0 ? ('done' as const) : i === 1 ? ('stopped' as const) : ('pending' as const),
+        progress: i === 0 ? 1 : i === 1 ? 0.5 : 0,
+        ...(i === 1 ? { stopLine: 15, stoppedBy: 'skip' as const } : {}),
+      })),
+    }
+    t.emit({ ...job({ executing: 22, secondsLeft: 600 }), operationRecord } as RunStatus)
+    const earlier = await screen.findByRole('button', { name: /^Pocket 1, Stopped/ })
+    expect(earlier).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getAllByRole('listitem')).toHaveLength(6)
   })
 
   it('a program of one operation shows neither card nor list', async () => {

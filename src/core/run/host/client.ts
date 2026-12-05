@@ -63,6 +63,16 @@ import {
   wholeProgram,
   type RunOperation,
 } from '../operations'
+import {
+  endRecord,
+  inOriginFile,
+  liveRecord,
+  recordKey,
+  startRecord,
+  type OperationRecord,
+  type RecordFrame,
+  type StoppedBy,
+} from '../operation-record'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import {
   ControllerInfoSchema,
@@ -219,6 +229,18 @@ interface Job {
   streamingSeconds: number
   /** DF226 RO1: the last host status's `phase` and `elapsedSeconds` of this job. */
   clock?: { readonly phase: string; readonly elapsed: number }
+  /**
+   * Hardening DF226 RO3: the operation record's key (none: a job without a plan or a file), how
+   * the program maps to the origin program, and the record this job started from once its
+   * operations are made (docs/modes/run-operations.md#the-run-record-across-jobs).
+   */
+  readonly recordKey: string | undefined
+  readonly frame: RecordFrame
+  record?: OperationRecord
+  /** DF226 RO3: the timeline `ops` were made with (zeros when made at the end without rates). */
+  timeline?: Float64Array
+  /** The program's line count. */
+  readonly lineCount: number
 }
 
 /** Lines traced per slice (DF84): ~25 ms of main's time each. */
@@ -232,6 +254,19 @@ const WAIT_OR_STREAM: readonly string[] = ['streaming', 'held', 'programPause', 
  * (docs/modes/run.md#6-lost-connection-disconnect-and-reconnect); one more for margin.
  */
 export const PLANNER_LINES = 16
+
+/**
+ * Hardening DF226 RO3: how a job's program maps to its origin program: a start at a line, an
+ * operation re-entry (M5) or the program itself.
+ */
+function frameOf(about: JobAbout | FileJobAbout | undefined): RecordFrame {
+  const resumed = about?.origin?.resumed
+  if (resumed !== undefined)
+    return { kind: 'lines', fromLine: resumed.fromLine, leadIn: resumed.leadIn }
+  return about !== undefined && 'reentry' in about && about.reentry === true
+    ? { kind: 'reentry' }
+    : { kind: 'full' }
+}
 
 /** The plan operation holding 1-based `line`; the first one for a line before it. */
 export function operationAt(about: JobAbout, line: number): string | undefined {
@@ -336,6 +371,11 @@ export class MachineClient implements MachineService {
   private lastAbout: JobAbout | FileJobAbout | undefined
   /** DF84: the last run's program, kept until the next run starts (renderer only). */
   private lastProgram: RunProgram | undefined
+  /**
+   * Hardening DF226 RO3: the operation record of the current or last run, until a run of another
+   * setup program or file starts (docs/modes/run-operations.md#the-run-record-across-jobs).
+   */
+  private opRecord: OperationRecord | undefined
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
   private plannerCapacity: number = PLANNER_BLOCKS
   /** DF78: the alignment step (docs/modes/alignment.md#state); dropped with the connection. */
@@ -385,7 +425,10 @@ export class MachineClient implements MachineService {
   status(): RunStatus {
     const conn = this.conn
     const h = this.hostStatus
-    const last = this.lastRun === undefined ? {} : { lastRun: { ...this.lastRun } }
+    const last = {
+      ...(this.lastRun === undefined ? {} : { lastRun: { ...this.lastRun } }),
+      ...(this.opRecord === undefined ? {} : { operationRecord: this.opRecord }),
+    }
     const reconnect = this.reconnectStatus()
     if (conn === undefined || h === undefined) {
       const s: RunStatus = { ...closedStatus(this.timeScale), ...last }
@@ -696,6 +739,8 @@ export class MachineClient implements MachineService {
     if (this.job !== undefined || this.lastRun !== undefined || this.record !== undefined) return
     this.lastRun = record.lastRun
     if (record.program !== undefined) this.lastProgram = record.program
+    // DF226 RO3: the record's statuses and stop lines (the operation it ran: interrupted)
+    if (record.operations !== undefined) this.opRecord = record.operations
     this.notify()
   }
 
@@ -769,13 +814,68 @@ export class MachineClient implements MachineService {
     const traced = job.tracer.step(TRACE_SLICE)
     const timed = job.timer === undefined || job.timer.step(TRACE_SLICE)
     if (timed && job.ops === undefined && job.timer?.timeline !== undefined) {
-      job.ops = job.makeOps(job.timer.timeline)
-      // RO2: the renderers' list comes with the program (`window.dfyom.run.program`)
-      if (this.lastProgram?.jobId === job.jobId)
-        this.lastProgram = { ...this.lastProgram, runOperations: job.ops }
+      this.makeOps(job, job.timer.timeline)
     }
     if (traced && timed) return
     setTimeout(() => this.traceSlices(job), 0)
+  }
+
+  /**
+   * DF226 RO1: the job's operations from its timeline, for the renderers' list too (RO2, with the
+   * program); RO3: the operation record the job starts from them.
+   */
+  private makeOps(job: Job, timeline: Float64Array): void {
+    job.ops = job.makeOps(timeline)
+    job.timeline = timeline
+    if (this.lastProgram?.jobId === job.jobId)
+      this.lastProgram = { ...this.lastProgram, runOperations: job.ops }
+    if (job.recordKey === undefined) return
+    job.record = startRecord(this.opRecord, job.recordKey, job.jobId, job.ops, job.frame)
+    this.updateRecord(job)
+  }
+
+  /** DF226 RO3: the record from the job's executing line; a status change is journaled at once. */
+  private updateRecord(job: Job): void {
+    const timeline = job.timeline
+    if (job.record === undefined || job.ops === undefined || timeline === undefined) return
+    const record = liveRecord(job.record, this.recordJob(job, timeline), job.executing?.line)
+    this.opRecord = record
+    this.journal(this.recorder(job.jobId)?.setOperationRecord(record) === true)
+  }
+
+  private recordJob(job: Job, timeline: Float64Array) {
+    return { jobId: job.jobId, ops: job.ops ?? [], frame: job.frame, timeline }
+  }
+
+  /**
+   * DF226 RO3: the record when job `job` ends: done, or the operation it was in stopped (or
+   * completed (stopped), or skipped) with its stop line, by whom; written to the journal. A job
+   * whose operations were not made yet (a stop in its first moments) makes them now.
+   */
+  private endOperations(job: Job, r: AppResult<RunSummary>): void {
+    if (job.recordKey === undefined) return
+    if (job.ops === undefined) {
+      const timer = job.timer
+      if (timer !== undefined) timer.step(Number.MAX_SAFE_INTEGER)
+      this.makeOps(job, timer?.timeline ?? new Float64Array(job.lineCount))
+    }
+    const timeline = job.timeline
+    if (job.record === undefined || job.ops === undefined || timeline === undefined) return
+    const rec = this.recorder(job.jobId)
+    const interrupted = rec?.state === 'interrupted'
+    const code = r.isOk() ? undefined : r.unwrapErr().code
+    const outcome = r.isOk() ? 'done' : code === 'op.aborted' ? 'stopped' : 'failed'
+    const by: StoppedBy = interrupted ? 'interruption' : outcome === 'stopped' ? 'user' : 'failure'
+    const record = endRecord(job.record, this.recordJob(job, timeline), {
+      outcome,
+      by,
+      executing: job.executing?.line,
+      acknowledged: Math.max(job.done, rec?.snapshot().progress.acknowledged ?? 0),
+      atToolChange: job.atToolChange,
+    })
+    this.opRecord = record
+    if (rec?.setOperationRecord(record) === true && this.record?.journaled === true)
+      this.opts.journal?.save(rec.snapshot())
   }
 
   /**
@@ -794,21 +894,24 @@ export class MachineClient implements MachineService {
       timer:
         timing === undefined ? undefined : new ProgramTimer(program.lines, { ...timing, ...frame }),
       streamingSeconds: 0,
-      makeOps: (timeline) =>
-        about === undefined
-          ? wholeProgram(program.lines, timeline)
-          : programOperations(
-              program.lines,
-              'file' in about
-                ? null
-                : {
-                    lineOps: program.lineOps,
-                    toolChanges: program.toolChanges,
-                    sections: program.sections,
-                    operations: about.operations,
-                  },
-              timeline,
-            ),
+      makeOps: (timeline) => {
+        if (about === undefined) return wholeProgram(program.lines, timeline)
+        if (!('file' in about))
+          return programOperations(
+            program.lines,
+            {
+              lineOps: program.lineOps,
+              toolChanges: program.toolChanges,
+              sections: program.sections,
+              operations: about.operations,
+            },
+            timeline,
+          )
+        const ops = programOperations(program.lines, null, timeline)
+        // DF226 RO3: a file started at a line: its operations as the whole file's (the record's)
+        const resumed = about.origin?.resumed
+        return resumed === undefined ? ops : inOriginFile(ops, resumed)
+      },
     }
   }
 
@@ -1158,6 +1261,8 @@ export class MachineClient implements MachineService {
       end: (r) => {
         // the record's final state first: an interrupted run's lastRun carries it (RC5)
         this.recordEnd(jobId, r)
+        // DF226 RO3: the operation it was in stops with its line (after the end: interrupted?)
+        this.endOperations(job, r)
         this.ended(job, r)
         resolveEnd(r)
       },
@@ -1183,8 +1288,14 @@ export class MachineClient implements MachineService {
             )
           : [],
       ...this.jobOperations(program, about),
+      recordKey: recordKey(about),
+      frame: frameOf(about),
+      lineCount: program.lines.length,
     }
     this.job = job
+    // DF226 RO3: a run of another setup program or file starts a new record (back if refused)
+    const beforeRecord = this.opRecord
+    if (job.recordKey !== this.opRecord?.key) this.opRecord = undefined
     // a new run: "Reconnected" has done its job (DF129 RC4)
     if (this.reconnecting?.r.active === false) this.reconnecting = undefined
     // a new run replaces the record of the last one (back if the host refuses the start)
@@ -1242,6 +1353,7 @@ export class MachineClient implements MachineService {
       // a refused start ran nothing: the last run's record stays
       if (this.record?.jobId === jobId) {
         this.record = previous
+        this.opRecord = beforeRecord
         this.lastRun = before.lastRun
         this.lastAbout = before.lastAbout
       }
@@ -1377,6 +1489,7 @@ export class MachineClient implements MachineService {
           const rec = this.recorder(this.job.jobId)
           if (rec !== undefined && m.status.job?.jobId === this.job.jobId)
             this.journal(rec.status(m.status, this.job.executing?.line, this.now()))
+          this.updateRecord(this.job)
         }
         this.step = reconcileStep(this.step, this.status())
         this.notify()

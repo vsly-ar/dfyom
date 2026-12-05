@@ -1,0 +1,361 @@
+/**
+ * The operation record of a run (hardening DF226, slice RO3): each operation of a setup program
+ * (or a file) with its status across the jobs of one run — pending, running, done, stopped,
+ * completed (stopped) above 90 %, skipped — and, for a stopped one, its **stop line** in the
+ * origin program's numbering (the setup's full program, or the file as prepared), so "line 4,705"
+ * means the same line in every job. Pure and headless: `MachineClient` starts a record per job
+ * (carrying the one before it when the key matches), updates it from the executing line and ends
+ * it with the job's outcome; the run journal keeps it (a real connection).
+ * Doc: docs/modes/run-operations.md#the-run-record-across-jobs, #operation-status, #stop-line
+ */
+import { z } from 'zod'
+import { originalLine, type ResumedOrigin } from './interruption'
+import {
+  fileOperations,
+  operationProgress,
+  operationStatuses,
+  type RunOperation,
+} from './operations'
+
+/** Statuses of the record (docs/modes/run-operations.md#operation-status). */
+export const RECORD_STATUSES = [
+  'pending',
+  'running',
+  'done',
+  'stopped',
+  'completedStopped',
+  'skipped',
+] as const
+export type RecordStatus = (typeof RECORD_STATUSES)[number]
+
+/** Why a running operation stopped. */
+export const STOPPED_BY = ['user', 'skip', 'failure', 'interruption'] as const
+export type StoppedBy = (typeof STOPPED_BY)[number]
+
+/**
+ * A stopped operation is completed (stopped) above this share of its estimated time (strictly:
+ * 90.0 % is stopped; OQ5).
+ */
+export const COMPLETED_ABOVE = 0.9
+
+const Line = z.number().int().min(0)
+
+export const RecordEntrySchema = z.object({
+  /** The origin program's operation index (a plan's export index; a file's place). */
+  index: z.number().int(),
+  /** The plan operation; absent for files. */
+  id: z.string().max(200).exactOptional(),
+  label: z.string().max(500),
+  tool: z.object({ n: z.number().int(), name: z.string().max(500) }).exactOptional(),
+  status: z.enum(RECORD_STATUSES),
+  /** Share of its estimated time done (0–1, 3 decimals); 1 when done. */
+  progress: z.number(),
+  /** Its first and last line in the origin program, when known. */
+  first: Line.exactOptional(),
+  last: Line.exactOptional(),
+  /**
+   * Stopped, completed (stopped): the executing line where it stopped, in the origin program's
+   * numbering; while running, the line it is at (so an interrupted run keeps it). Absent when the
+   * job's lines cannot be mapped to the origin program (a re-entry before any full run of it).
+   */
+  stopLine: Line.exactOptional(),
+  /** The last line the controller had acknowledged then (the upper bound), same numbering. */
+  stopAcknowledged: Line.exactOptional(),
+  stoppedBy: z.enum(STOPPED_BY).exactOptional(),
+  /** The job that last ran it. */
+  jobId: z.string().max(200).exactOptional(),
+})
+export type RecordEntry = z.output<typeof RecordEntrySchema>
+
+export const OperationRecordSchema = z.object({
+  /** What jobs carry it: the plan, setup and `planHash`, or the file and its SHA-256. */
+  key: z.string().max(5000),
+  /** The job that last updated it. */
+  jobId: z.string().max(200),
+  operations: z.array(RecordEntrySchema).readonly(),
+})
+export type OperationRecord = z.output<typeof OperationRecordSchema>
+
+/**
+ * The record's key of a run (docs/modes/run-operations.md#the-run-record-across-jobs): plan, setup
+ * and `planHash`, or the file's path and the origin program's hash; none for a job without a plan
+ * or a file (quick and calibration cuts keep no record).
+ */
+export function recordKey(
+  about:
+    | {
+        readonly plan?: { readonly planId: string; readonly setupId: string }
+        readonly planHash?: string | undefined
+        readonly file?: { readonly path: string }
+        readonly origin?: { readonly programHash?: string | undefined } | undefined
+      }
+    | undefined,
+): string | undefined {
+  if (about?.plan !== undefined)
+    return `plan:${about.plan.planId}:${about.plan.setupId}:${about.planHash ?? ''}`
+  if (about?.file !== undefined) return `file:${about.file.path}:${about.origin?.programHash ?? ''}`
+  return undefined
+}
+
+/**
+ * How a job's program relates to the origin program: the program itself (`full`), a start at a
+ * line (`lines`: the lead-in, then the origin from `fromLine` on, DF129 RC2) or an operation
+ * re-entry (`reentry`, M5: the post's own program from an operation on; its operations keep their
+ * export index, and their lines after the re-entry's own are the origin's).
+ */
+export type RecordFrame =
+  | { readonly kind: 'full' }
+  | { readonly kind: 'lines'; readonly fromLine: number; readonly leadIn: number }
+  | { readonly kind: 'reentry' }
+
+/**
+ * A file's operations when the job started it at a line (DF129 RC2): each takes the index, label
+ * and tool of the whole file's operation holding its last line (`fileOperations` of the prepared
+ * file), so the record matches across jobs; operations of the lead-in alone keep their own (the
+ * record leaves them out).
+ */
+export function inOriginFile(ops: readonly RunOperation[], resumed: ResumedOrigin): RunOperation[] {
+  const origin = fileOperations(resumed.lines, new Float64Array(resumed.lines.length))
+  return ops.map((op) => {
+    if (op.last <= resumed.leadIn) return op
+    const line = originalLine(op.last, resumed)
+    const o = origin.find((x) => x.first <= line && line <= x.last)
+    if (o === undefined) return op
+    const { tool: _t, ...rest } = op
+    return {
+      ...rest,
+      originIndex: o.index,
+      label: o.label,
+      ...(o.tool === undefined ? {} : { tool: { ...o.tool } }),
+    }
+  })
+}
+
+/** A job's operation in the record's terms: its origin index and lines, when known. */
+interface Placed {
+  readonly op: RunOperation
+  readonly index: number
+  readonly first?: number | undefined
+  readonly last?: number | undefined
+}
+
+const keyOf = (op: RunOperation): number => op.originIndex ?? op.index
+
+/** The job's operations placed in the origin program (a lead-in-only operation has no place). */
+function place(
+  ops: readonly RunOperation[],
+  frame: RecordFrame,
+  base: ReadonlyMap<number, RecordEntry>,
+): Placed[] {
+  const out: Placed[] = []
+  for (const op of ops) {
+    const index = keyOf(op)
+    const known = base.get(index)
+    if (frame.kind === 'full') out.push({ op, index, first: op.first, last: op.last })
+    else if (frame.kind === 'lines') {
+      if (op.last <= frame.leadIn) continue
+      const resumed = { fromLine: frame.fromLine, leadIn: frame.leadIn, lines: [] }
+      out.push({
+        op,
+        index,
+        // the operation holding the resume line starts after the lead-in: its first is earlier
+        first: op.first <= frame.leadIn + 1 ? known?.first : originalLine(op.first, resumed),
+        last: originalLine(op.last, resumed),
+      })
+    } else out.push({ op, index, first: known?.first, last: known?.last })
+  }
+  return out
+}
+
+/**
+ * Line `line` (1-based) of the job's program, inside `p`'s operation, in the origin program's
+ * numbering; undefined when unknown. A re-entry's operation matches the origin's from its end
+ * (only its start differs: the re-entry's lift, tool change and approach).
+ */
+function toOrigin(line: number, frame: RecordFrame, p: Placed): number | undefined {
+  if (line <= 0) return undefined
+  if (frame.kind === 'full') return line
+  if (frame.kind === 'lines')
+    return originalLine(line, { fromLine: frame.fromLine, leadIn: frame.leadIn, lines: [] })
+  if (p.first === undefined || p.last === undefined) return undefined
+  return Math.max(p.first, p.last - (p.op.last - Math.min(line, p.op.last)))
+}
+
+const round3 = (x: number): number => Math.round(x * 1000) / 1000
+
+function entryOf(p: Placed, jobId: string): RecordEntry {
+  const { op } = p
+  return {
+    index: p.index,
+    ...(op.id === undefined ? {} : { id: op.id }),
+    label: op.label,
+    ...(op.tool === undefined ? {} : { tool: { ...op.tool } }),
+    status: 'pending',
+    progress: 0,
+    ...(p.first === undefined ? {} : { first: p.first }),
+    ...(p.last === undefined ? {} : { last: p.last }),
+    jobId,
+  }
+}
+
+const byIndex = (a: RecordEntry, b: RecordEntry): number => a.index - b.index
+
+/**
+ * The record a job starts (docs/modes/run-operations.md#the-run-record-across-jobs): the record
+ * before it when the key matches (else a new one), with every operation the job streams pending
+ * again and the ones it leaves out as they were — pending ones become skipped (left out by the
+ * start point). `ops`: the job's operations (`programOperations`).
+ */
+export function startRecord(
+  before: OperationRecord | undefined,
+  key: string,
+  jobId: string,
+  ops: readonly RunOperation[],
+  frame: RecordFrame,
+): OperationRecord {
+  const carried = before?.key === key ? before.operations : []
+  const base = new Map(carried.map((e) => [e.index, e]))
+  const placed = place(ops, frame, base)
+  const streamed = new Set(placed.map((p) => p.index))
+  const operations: RecordEntry[] = carried
+    .filter((e) => !streamed.has(e.index))
+    .map((e) =>
+      e.status === 'pending' || e.status === 'running'
+        ? { ...e, status: 'skipped' as const, progress: 0 }
+        : e,
+    )
+  for (const p of placed) operations.push(entryOf(p, jobId))
+  return { key, jobId, operations: operations.sort(byIndex) }
+}
+
+/** The job's side of an update: its operations, how they map, its timeline. */
+export interface RecordJob {
+  readonly jobId: string
+  readonly ops: readonly RunOperation[]
+  readonly frame: RecordFrame
+  readonly timeline: Float64Array
+}
+
+/**
+ * The record while the job streams: its operations pending, running (with progress and the line it
+ * is at) or done by the executing line (`operationStatuses`: done only once the line passed it).
+ */
+export function liveRecord(
+  record: OperationRecord,
+  job: RecordJob,
+  executing: number | undefined,
+): OperationRecord {
+  const base = new Map(record.operations.map((e) => [e.index, e]))
+  const placed = place(job.ops, job.frame, base)
+  const statuses = operationStatuses(
+    placed.map((p) => p.op),
+    executing,
+  )
+  const next = new Map(base)
+  placed.forEach((p, i) => {
+    const e = base.get(p.index)
+    if (e === undefined) return
+    const s = statuses[i]!
+    const progress =
+      s === 'done' ? 1 : s === 'running' ? operationProgress(p.op, job.timeline, executing!) : 0
+    const line = s === 'running' ? toOrigin(executing!, job.frame, p) : undefined
+    const { stopLine: _l, stopAcknowledged: _a, stoppedBy: _b, ...rest } = e
+    next.set(p.index, {
+      ...rest,
+      status: s,
+      progress: round3(progress),
+      ...(line === undefined ? {} : { stopLine: line }),
+    })
+  })
+  return { ...record, jobId: job.jobId, operations: [...next.values()].sort(byIndex) }
+}
+
+/** How a job ended, for its record. */
+export interface RecordEnd {
+  readonly outcome: 'done' | 'stopped' | 'failed'
+  /** Who stopped it (not `done`). */
+  readonly by: StoppedBy
+  /** The executing line at the end (1-based; undefined: never estimated). */
+  readonly executing: number | undefined
+  /** The lines the controller had acknowledged. */
+  readonly acknowledged: number
+  /** It ended while waiting at a tool change (nothing of the operation waited for was cut). */
+  readonly atToolChange: boolean
+}
+
+/**
+ * The record when the job ends (docs/modes/run-operations.md#operation-status): `done` → every
+ * operation streamed is done; otherwise those the executing line passed are done, the one it is in
+ * is stopped, or completed (stopped) above `COMPLETED_ABOVE`, or skipped when nothing of it was cut
+ * (progress 0, or the run waited at its tool change), with its stop line and who stopped it; later
+ * ones stay pending.
+ */
+export function endRecord(
+  record: OperationRecord,
+  job: RecordJob,
+  end: RecordEnd,
+): OperationRecord {
+  const live = liveRecord(record, job, end.outcome === 'done' ? undefined : end.executing)
+  const base = new Map(live.operations.map((e) => [e.index, e]))
+  const placed = place(job.ops, job.frame, base)
+  for (const p of placed) {
+    const e = base.get(p.index)
+    if (e === undefined) continue
+    if (end.outcome === 'done') {
+      base.set(p.index, { ...e, status: 'done', progress: 1 })
+      continue
+    }
+    if (e.status !== 'running') continue
+    const line = end.executing ?? 0
+    const stopLine = toOrigin(line, job.frame, p)
+    const acked = toOrigin(Math.max(line, end.acknowledged), job.frame, p)
+    const status: RecordStatus =
+      end.atToolChange || e.progress <= 0
+        ? 'skipped'
+        : e.progress > COMPLETED_ABOVE
+          ? 'completedStopped'
+          : 'stopped'
+    const { stopLine: _l, ...rest } = e
+    base.set(p.index, {
+      ...rest,
+      status,
+      ...(status === 'skipped' ? { progress: 0 } : {}),
+      ...(status === 'skipped' || stopLine === undefined ? {} : { stopLine }),
+      ...(status === 'skipped' || acked === undefined ? {} : { stopAcknowledged: acked }),
+      ...(status === 'skipped' ? {} : { stoppedBy: end.by }),
+    })
+  }
+  return { ...live, operations: [...base.values()].sort(byIndex) }
+}
+
+/**
+ * A record read from the run journal of a run that did not end (a crash, a lost machine): the
+ * operation it was running is stopped or completed (stopped) at its last journaled progress and
+ * line, by `interruption` (docs/modes/run-operations.md#operation-status).
+ */
+export function interruptedRecord(record: OperationRecord): OperationRecord {
+  return {
+    ...record,
+    operations: record.operations.map((e) =>
+      e.status !== 'running'
+        ? e
+        : e.progress <= 0
+          ? (({ stopLine: _l, ...rest }) => ({ ...rest, status: 'skipped' as const }))(e)
+          : {
+              ...e,
+              status: e.progress > COMPLETED_ABOVE ? 'completedStopped' : 'stopped',
+              stoppedBy: 'interruption',
+            },
+    ),
+  }
+}
+
+/** Whether two records say the same statuses (a journal write is due when they do not). */
+export function sameStatuses(a: OperationRecord | undefined, b: OperationRecord): boolean {
+  if (a === undefined || a.key !== b.key || a.operations.length !== b.operations.length)
+    return false
+  return a.operations.every((e, i) => {
+    const o = b.operations[i]!
+    return e.index === o.index && e.status === o.status
+  })
+}

@@ -5,8 +5,11 @@
 // is in the second; a row's click opens the gCode panel at the operation's first line; after the
 // run every row is done. With DFYOM_RENDERS=1 light and dark renders go to
 // design/features/renders/df226-run-operations-*.png; with DFYOM_SHOTS=<dir> to
-// <dir>/ro2-run-operations-{light,dark}.png. Windows stay hidden (fixture). Selectors are roles
-// and accessible names. Doc: docs/modes/run-operations.md#implementation-ro2
+// <dir>/ro2-run-operations-{light,dark}.png. RO3 (the record's part): Stop mid-operation, the
+// list says the operation stopped with its percentage and the line it stopped at; with
+// DFYOM_SHOTS=<dir> to <dir>/ro3-list-after-stop-{light,dark}.png. Windows stay hidden (fixture).
+// Selectors are roles and accessible names.
+// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -26,8 +29,8 @@ const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const SHOTS = process.env['DFYOM_SHOTS']
 const rendersDir = resolve(__dirname, '../design/features/renders')
 
-async function capture(page: Page): Promise<void> {
-  if (!RENDERS && SHOTS === undefined) return
+async function capture(page: Page, shot = 'ro2-run-operations', render = true): Promise<void> {
+  if ((!RENDERS || !render) && SHOTS === undefined) return
   for (const theme of ['light', 'dark'] as const) {
     // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
     await page.evaluate((t) => {
@@ -39,10 +42,18 @@ async function capture(page: Page): Promise<void> {
       doc.documentElement.setAttribute('data-theme', t)
     }, theme)
     await page.waitForTimeout(300)
-    if (RENDERS) await page.screenshot({ path: `${rendersDir}/df226-run-operations-${theme}.png` })
-    if (SHOTS !== undefined)
-      await page.screenshot({ path: `${SHOTS}/ro2-run-operations-${theme}.png` })
+    if (RENDERS && render)
+      await page.screenshot({ path: `${rendersDir}/df226-run-operations-${theme}.png` })
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${shot}-${theme}.png` })
   }
+  // back to the app's theme
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as {
+        document: { documentElement: { removeAttribute(n: string): void } }
+      }
+    ).document.documentElement.removeAttribute('data-theme'),
+  )
 }
 
 const ALU = {
@@ -114,11 +125,8 @@ async function twoToolPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: the Run group shows the operations, the current one as a card (DF226 RO2)', async ({
-  dfyom,
-}) => {
-  test.setTimeout(300_000)
-  const page = await dfyom.app.firstWindow()
+/** Run mode, the virtual machine at 10×, homed and zeroed, the plan's run started. */
+async function startRun(page: Page) {
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
   await twoToolPlan(page)
@@ -153,6 +161,15 @@ test('run: the Run group shows the operations, the current one as a card (DF226 
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start run' })
     .click()
+  return { navigator, inspector, machine }
+}
+
+test('run: the Run group shows the operations, the current one as a card (DF226 RO2)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  const { navigator, inspector } = await startRun(page)
 
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const continueWait = async (): Promise<void> => {
@@ -240,6 +257,51 @@ test('run: the Run group shows the operations, the current one as a card (DF226 
   // after the run: every operation done, no card
   await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(2)
   await expect(card).toHaveCount(0)
+  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: a stopped operation keeps its percentage and stop line in the list (DF226 RO3)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  const { navigator, inspector, machine } = await startRun(page)
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const list = inspector.getByRole('list', { name: 'Operations' })
+  const card = list.getByRole('region', { name: 'Current operation' })
+  // past the start's waits, the first operation cuts past a few percent
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
+          return 0
+        const text =
+          (await card
+            .getByText(/^\d+ %$/)
+            .first()
+            .textContent()) ?? '0'
+        return Number(text.split(' ')[0])
+      },
+      { timeout: 120_000 },
+    )
+    .toBeGreaterThan(5)
+  // Stop: hold, standstill, reset; the record says where it stopped
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  const stopped = list.getByRole('button', { name: /^Pocket \d+, (Stopped|Completed \(stopped\))/ })
+  await expect(stopped).toBeVisible({ timeout: 30_000 })
+  await expect(stopped).toContainText(/\d+ % · stopped|Completed \(stopped\)/)
+  await expect(stopped).toContainText(/Line [\d,]+/)
+  await expect(stopped).toHaveAttribute('aria-label', /Stopped at line [\d,]+/)
+  await expect(list.getByRole('button', { name: /, Pending, / })).toHaveCount(1)
+  await expect(card).toHaveCount(0)
+  await page.mouse.move(0, 0)
+  await list.evaluate((e) =>
+    (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
+  )
+  await capture(page, 'ro3-list-after-stop', false)
   await navigator.getByRole('button', { name: 'Disconnect' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

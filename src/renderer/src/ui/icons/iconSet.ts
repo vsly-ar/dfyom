@@ -1108,6 +1108,19 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ rect: [3, 7, 10, 7.5, 1.5] }, { d: 'M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2M8 10v1.5' }],
   },
+  // hardening DF226 RO3: an operation stopped part-way, and one left out (docs/modes/run-operations.md)
+  stopped: {
+    label: 'Stopped',
+    group: 'status',
+    src: 'redraw',
+    parts: [{ circle: [8, 8, 6.5] }, { rect: [5.6, 5.6, 4.8, 4.8, 0.6] }],
+  },
+  skipped: {
+    label: 'Skipped',
+    group: 'status',
+    src: 'redraw',
+    parts: [{ d: 'M3.5 4.5L8 8l-4.5 3.5zM8 4.5l4.5 3.5L8 11.5zM12.5 4.5v7' }],
+  },
 } as const satisfies Record<string, IconDef>
 
 export type IconName = keyof typeof ICON_SET

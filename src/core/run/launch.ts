@@ -17,6 +17,7 @@ import {
   type ResumedOrigin,
 } from './interruption'
 import type { LastRun, RunProgram } from './service'
+import { interruptedRecord, type OperationRecord } from './operation-record'
 
 export interface LaunchInput {
   /** The journal as read (`loadRunJournal`: a `running` one already reads as `appCrashed`). */
@@ -34,6 +35,11 @@ export interface LaunchRecord {
   readonly lastRun: LastRun
   /** The original program for the gCode panel (the kept copy); absent without it. */
   readonly program?: RunProgram | undefined
+  /**
+   * Hardening DF226 RO3: the journal's operation record; an interrupted run's running operation
+   * stopped (or completed (stopped)) at its last journaled line (docs/modes/run-operations.md#operation-status).
+   */
+  readonly operations?: OperationRecord | undefined
 }
 
 /**
@@ -52,8 +58,22 @@ export function originalProgramHash(j: RunJournal): string | undefined {
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
   const j = input.journal
-  if (j.state === 'done') return completedRecord(j)
+  if (j.state === 'done') return withOperations(completedRecord(j), j)
   if (j.state !== 'interrupted' || j.reason === undefined) return undefined
+  return withOperations(interruptedLaunch(input, j.reason), j)
+}
+
+/** DF226 RO3: the record with the journal's operations (a running one: interrupted). */
+function withOperations(r: LaunchRecord | undefined, j: RunJournal): LaunchRecord | undefined {
+  if (r === undefined || j.operations === undefined) return r
+  return { ...r, operations: interruptedRecord(j.operations) }
+}
+
+function interruptedLaunch(
+  input: LaunchInput,
+  reason: NonNullable<RunJournal['reason']>,
+): LaunchRecord {
+  const j = input.journal
   const lines = input.program
   const r = j.job.resumed
   const plan = j.job.plan
@@ -68,7 +88,7 @@ export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
           lines: lines ?? [],
           ...(r.operationStarts === undefined ? {} : { operationStarts: r.operationStarts }),
         }
-  const base = interruptionOf(j, j.reason, {
+  const base = interruptionOf(j, reason, {
     program: lines ?? [],
     operationStarts: plan?.operations.map((o) => o.fromLine),
     origin: {

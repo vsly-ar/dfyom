@@ -197,6 +197,12 @@ export interface RunOperation {
   readonly last: number
   /** Estimated seconds of its lines. */
   readonly seconds: number
+  /**
+   * Hardening DF226 RO3: the same operation's index in the origin program's record (the setup's
+   * full program, or the file as prepared) when it differs from `index` (a file resumed at a
+   * line); the run's operation record is keyed by it (docs/modes/run-operations.md#the-run-record-across-jobs).
+   */
+  readonly originIndex?: number
 }
 
 /** A DFYOM program's line map and plan operations, as `SenderProgram` and `JobAbout` carry them. */
@@ -357,6 +363,19 @@ export function runPace(streamingSeconds: number, estimatedDone: number): number
   return Math.min(PACE_RANGE[1], Math.max(PACE_RANGE[0], streamingSeconds / estimatedDone))
 }
 
+/**
+ * An operation's progress (0–1) with the executing line at `line` (1-based) inside it: the share
+ * of its estimated time done, by lines when it has no time (docs/modes/run-operations.md#progress-and-time-left).
+ */
+export function operationProgress(op: RunOperation, timeline: Float64Array, line: number): number {
+  if (line < op.first) return 0
+  const p =
+    op.seconds > 0
+      ? secondsOf(timeline, op.first, Math.min(line, op.last)) / op.seconds
+      : (Math.min(line, op.last) - op.first + 1) / (op.last - op.first + 1)
+  return Math.min(1, Math.max(0, p))
+}
+
 /** The current or next operation of a run (`run.status.get` → `job.operation`). */
 export interface OperationNow {
   readonly index: number
@@ -390,13 +409,7 @@ export function currentOperation(
   const op = ops.find((o) => o.last >= line)
   if (op === undefined) return { secondsLeft }
   const running = line >= op.first
-  let progress = 0
-  if (running)
-    progress =
-      op.seconds > 0
-        ? secondsOf(timeline, op.first, line) / op.seconds
-        : (line - op.first + 1) / (op.last - op.first + 1)
-  progress = Math.min(1, Math.max(0, progress))
+  const progress = running ? operationProgress(op, timeline, line) : 0
   const left = running ? secondsOf(timeline, line + 1, op.last) : op.seconds
   return {
     secondsLeft,
