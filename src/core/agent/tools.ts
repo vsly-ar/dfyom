@@ -103,8 +103,8 @@ export function fromMcpName(mcpName: string): string {
 
 const KIND_LINES = {
   document: 'Undoable.',
-  effect: 'Not undoable; writes app data.',
-  job: 'Starts a job; returns { jobId }, wait with job_wait.',
+  effect: 'Not undoable (app data).',
+  job: 'Starts a job; wait with job_wait.',
 } as const
 
 function describe(def: AnyCommand | AnyQueryDef, kind: AgentTool['kind']): string {
@@ -196,6 +196,13 @@ export function describedOn(
       sources: DESIGN_OPERATION_ADDS.filter((n) => names.has(n)).map((tool) => ({ tool })),
       argsAs: 'design.<kind>.add',
     }
+  if (name === 'library.machine.settings.import' && names.has('library.machine.settings.preview'))
+    return {
+      sources: [{ tool: 'library.machine.settings.preview' }],
+      argsAs: 'library.machine.settings.preview',
+    }
+  if (name === 'design.reference.update' && names.has('design.reference.import'))
+    return { sources: [{ tool: 'design.reference.import' }], argsAs: 'design.reference.import' }
   if (name === 'design.shape.item.update' && names.has('design.shape.add'))
     return {
       sources: [{ tool: 'design.shape.add', arg: 'items' }],
@@ -437,14 +444,19 @@ const LISTED_MAX_LENGTH_BELOW = 120
 /**
  * Drops keywords that only guard the server, never guide a call (the command validates anyway
  * and names the field, docs/architecture/llm-api.md#implementation-task-310): record-id
- * patterns, `minLength: 1` and `maxLength` from 120 up (names, quantity strings, notes, pasted
- * text). Enums, consts, required keys, item counts and short length limits stay.
+ * patterns, `minLength: 1`, `maxLength` from 120 up (names, quantity strings, notes, pasted
+ * text) and `additionalProperties: false` beside listed properties (strict objects: the listed
+ * keys are the ones to send). Enums, consts, required keys, item counts and short length limits
+ * stay.
  */
 export function withoutValidationOnlyKeywords(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(withoutValidationOnlyKeywords)
   if (!isObject(node)) return node
   const out: JsonObject = {}
+  const props = node['properties']
+  const listsProps = isObject(props) && Object.keys(props).length > 0
   for (const [k, v] of Object.entries(node)) {
+    if (k === 'additionalProperties' && v === false && listsProps) continue
     if (k === 'pattern' && typeof v === 'string' && RECORD_ID_PATTERNS.has(v)) continue
     if (k === 'minLength' && v === 1) continue
     if (k === 'maxLength' && typeof v === 'number' && v >= LISTED_MAX_LENGTH_BELOW) continue

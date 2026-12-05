@@ -130,14 +130,14 @@ describe('agent tools', () => {
     expect(tool(tools, 'library.tool.remove').annotations).toEqual({ destructiveHint: true })
     expect(tool(tools, 'library.tool.add')).toMatchObject({
       annotations: { destructiveHint: false },
-      description: expect.stringMatching(/Not undoable; writes app data\.$/),
+      description: expect.stringMatching(/Not undoable \(app data\)\.$/),
     })
     expect(tool(tools, 'project.recovery.list')).toMatchObject({
       annotations: { readOnlyHint: true, idempotentHint: true },
       description: expect.stringMatching(/Read-only\.$/),
     })
     expect(tool(tools, 'plan.toolpath.generate').description).toMatch(
-      /Starts a job; returns \{ jobId \}, wait with job_wait\.$/,
+      /Starts a job; wait with job_wait\.$/,
     )
     // machine commands: destructive, open world
     expect(tool(tools, 'run.machine.home').annotations).toMatchObject({
@@ -467,6 +467,7 @@ describe('agent tools', () => {
       'design.line.update',
       'design.part.add',
       'design.part.update',
+      'design.pattern.add',
       'design.pattern.update',
       'design.pocket.add',
       'design.pocket.update',

@@ -411,8 +411,7 @@ const ITEM_UPDATE_ARGS = (() => {
 const itemUpdate = defineCommand({
   kind: 'document',
   name: 'design.shape.item.update',
-  summary:
-    "Change fields of one item of a shape (the Shape Editor's commits); fields of another item kind are refused.",
+  summary: 'Change fields of one item of a shape; fields of another item kind are refused.',
   title: () => 'Edit shape item',
   machine: false,
   args: z.object({
@@ -577,7 +576,7 @@ const shapeConvert = defineCommand({
   kind: 'document',
   name: 'design.shape.convert',
   summary:
-    "Move a pocket's, profile's or facing region's inline rectangle or circle, or a Line's segment or arc, into a new named shape the operation then places (one undo step).",
+    "Move a pocket's, profile's or facing region's inline rectangle or circle, or a Line's segment or arc, into a new named shape the operation then places.",
   title: () => 'Convert to shape',
   machine: false,
   args: z.object({ ...PartArg, operationId: OperationIdSchema }),

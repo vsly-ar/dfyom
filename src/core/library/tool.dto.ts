@@ -48,7 +48,7 @@ export const COATING_MAX = 60
 
 export const CuttingPresetDtoSchema = z.object({
   name: z.string().min(1).max(PRESET_NAME_MAX).describe('Unique per tool'),
-  materialClass: MaterialClassSchema.optional().describe('Material class; none = any material'),
+  materialClass: MaterialClassSchema.optional().describe('None = any material'),
   spindleSpeed: quantityDto('spindleSpeed'),
   feedRate: quantityDto('feedRate'),
   plungeRate: quantityDto('feedRate'),
@@ -58,7 +58,7 @@ export const CuttingPresetDtoSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Follows the calculator: speed, feed, plunge and stepdown take its recommendation on every save (needs materialClass; false: enter your own); a plan adapts them down to its machine',
+      'Speed, feed, plunge and stepdown follow the calculator on every save (needs materialClass; false: your own); plans adapt them to their machine',
     ),
 })
 export type CuttingPresetDTO = z.output<typeof CuttingPresetDtoSchema>

@@ -1056,7 +1056,7 @@ const referenceUpdate = defineCommand({
   kind: 'document',
   name: 'design.reference.update',
   summary:
-    'Change a reference (rotation: deg, x then y then z; position: min corner), then turn it by 90° steps, then fit it onto the stock (u = X, v = Y; default centre + top).',
+    'Change a reference (rotation: deg, x then y then z; position: min corner), then turn it by 90° steps, then fit it onto the stock (u = X, v = Y).',
   title: (a) =>
     a.fit !== undefined
       ? 'Fit reference to stock'
@@ -1567,7 +1567,7 @@ const referenceFind = defineAsyncQuery({
   name: 'design.reference.find',
   async: true,
   summary:
-    'Read the reference from a stock face (face frame, mm): levels = flat floors seen from the face and its opposite; section = loops at a depth, fitted, with inside corner radii (shapes: design.shape.import from); holes = grouped, with hole/drilling (+ clones) args to send; operations = all of them as suggested operations and what is not 2.5D.',
+    'Read the reference from a stock face (face frame, mm): levels (flat floors, both sides), section (fitted loops at a depth, corner radii), holes (grouped, args to send) or operations (suggested; what is not 2.5D).',
   args: z.object({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
@@ -1816,7 +1816,7 @@ const referenceCompare = defineCommand({
   kind: 'job',
   name: 'design.reference.compare',
   summary:
-    "Compare the evaluated part with its reference (part frame, mm): missing (cut away) and extra (left) material as regions over threshold, with the surfaces and operations they touch. source plan: the plan's simulated cut instead, |dev| statistics and regions with causes.",
+    'Compare the evaluated part (source plan: its simulated cut, |dev| statistics, causes) with its reference (part frame, mm): missing and extra regions over threshold, with the surfaces and operations they touch.',
   title: () => 'Compare with reference',
   machine: false,
   args: z.object({

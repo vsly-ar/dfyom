@@ -126,7 +126,7 @@ export const RecoverArgsSchema = z.object({
     .string()
     .regex(PROJECT_KEY, 'not a project folder key')
     .describe('Project folder key from project.recovery.list'),
-  action: z.enum(['restore', 'discard']).describe('Restore the unsaved changes or discard them'),
+  action: z.enum(['restore', 'discard']),
   confirm: z
     .boolean()
     .default(false)

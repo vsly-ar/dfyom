@@ -117,7 +117,7 @@ const AidArgSchema = z
     spoilboardDepth: Src.optional().describe('Below the stock; default 10 mm, max 15'),
   })
   .strict()
-  .describe('X, Y in the setup frame (from the front-left corner of the up face)')
+  .describe('X, Y in the setup frame')
 type AidArg = z.output<typeof AidArgSchema>
 
 type IssueList = { path: (string | number)[]; rule: string; message: string }[]
@@ -295,7 +295,7 @@ export const planAidSet = defineCommand({
   kind: 'document',
   name: 'plan.aid.set',
   summary:
-    'Add, update or remove an alignment aid (witness mark: V-bit spot or line across an edge; registration hole through into the spoilboard), or place two in the waste. With forSetupId each new aid becomes an alignment point of that later setup.',
+    'Add, update or remove an alignment aid (witness mark: V-bit spot or line across an edge; registration hole into the spoilboard), or place two in the waste; with forSetupId new aids are alignment points of that later setup.',
   title: () => 'Set alignment aid',
   machine: false,
   args: z.object({

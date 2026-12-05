@@ -114,31 +114,29 @@ export const MachineValuesDtoSchema = z.object({
     minSpeed: quantityDto('spindleSpeed').optional().describe('$31; below maxSpeed'),
     controllerMaxSpeed: quantityDto('spindleSpeed')
       .optional()
-      .describe('$30 when it differs from maxSpeed (PWM range); settings check only'),
+      .describe('$30 if not maxSpeed (PWM range); settings check only'),
     controllerMinSpeed: quantityDto('spindleSpeed')
       .optional()
-      .describe('$31 when it differs from minSpeed (PWM range); settings check only'),
+      .describe('$31 if not minSpeed (PWM range); settings check only'),
     power: quantityDto('power')
       .optional()
-      .describe('Rated output power, for the feeds-and-speeds power check'),
+      .describe('Rated output, for the feeds-and-speeds power check'),
   }),
-  rigidity: RigiditySchema.optional().describe(
-    'Frame rigidity preset for feeds and speeds; unset = extrusion (lowest)',
-  ),
+  rigidity: RigiditySchema.optional().describe('For feeds and speeds; unset = extrusion (lowest)'),
   homingCorner: HomingCornerSchema.optional().describe(
-    'XY corner the machine homes to ($23; Z homes up); unset = backRight (GRBL $23=0)',
+    'XY homing corner ($23; Z homes up); unset = backRight ($23=0)',
   ),
   pullOff: quantityDto('length').optional().describe('$27 homing pull-off; unset = 1 mm'),
   softLimits: z.boolean().optional().describe('$20 soft limits; unset = on'),
   noseToTable: quantityDto('length')
     .optional()
-    .describe('Spindle nose to table top with Z homed; for the Z headroom check'),
+    .describe('Spindle nose to table top, Z homed (Z headroom check)'),
   spoilboardThickness: quantityDto('length')
     .optional()
-    .describe('Spoilboard on the table, 0 = none; for the Z headroom check'),
+    .describe('Spoilboard on the table, 0 = none (Z headroom check)'),
   probePlateSize: quantityDto('length')
     .optional()
-    .describe('Largest extent of the Z touch plate; the touch-off spot leaves room for it'),
+    .describe('Largest Z touch plate extent; the touch-off spot leaves room'),
   // Z touch plate (docs/modes/run-machine.md#probing-and-re-zero-m4)
   probePlateThickness: quantityDto('length')
     .optional()
@@ -150,7 +148,7 @@ export const MachineValuesDtoSchema = z.object({
   workAreaMargin: quantityDto('length').optional().describe('Kept inside them; unset = 2 mm'),
   // DF169: the tool-change position (docs/architecture/grbl.md#tool-change-position-hardening-df166)
   toolChange: ToolChangeDtoSchema.optional().describe(
-    'Tool-change position, machine coordinates (G53); unset = top of the Z travel over the touch-off spot',
+    'Machine coordinates (G53); unset = top of the Z travel over the touch-off spot',
   ),
   // DF172 R2: the tool setter (docs/modes/run-tool-setter-outline.md#model)
   toolSetter: ToolSetterDtoSchema.optional().describe('Tool setter spot, machine X/Y'),

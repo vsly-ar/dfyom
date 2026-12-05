@@ -279,8 +279,7 @@ const Vec3Out = z.tuple([z.number(), z.number(), z.number()])
 
 export const designMeasure = defineQuery({
   name: 'design.measure',
-  summary:
-    'Snap and measure in the part frame (mm), as the viewport: targets near a point, or the distance or angle between points.',
+  summary: 'Snap (near) and measure (points) in the part frame (mm), as the viewport.',
   args: z.object({
     partId: PartIdSchema,
     near: Vec3Arg.optional().describe('Snap: list targets near [x, y, z]'),

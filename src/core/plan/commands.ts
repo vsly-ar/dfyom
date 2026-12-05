@@ -451,8 +451,7 @@ const planRemove = defineCommand({
 const planStatusSet = defineCommand({
   kind: 'document',
   name: 'plan.status.set',
-  summary:
-    'Change the status of a plan (draft, settledDesign, finalized, inUse, archived); without status, un-archive.',
+  summary: 'Change the status of a plan; without status, un-archive.',
   title: (a) => (a.status === undefined ? 'Un-archive plan' : `Set plan status to ${a.status}`),
   machine: false,
   // apply first into draft, and before un-archiving (which may restore draft):
@@ -604,13 +603,14 @@ const designOperationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.design.operation.update',
   summary:
-    "Edit an operation of the plan's design snapshot for this plan only (settledDesign); same parameters as design.<kind>.update.",
+    "Edit an operation of the plan's design snapshot for this plan only (settledDesign), as design.<kind>.update.",
   title: () => 'Edit operation in plan',
   machine: false,
   args: z.object({ ...PlanArg, operationId: OperationIdSchema, ...OPERATION_UPDATE_ARGS }),
   // the same shape as on the pocket and profile add tools (llm-api.md#schemas, listed sketches)
   listedArgs: {
     shape: listedAs('object', 'design.pocket.add shape'),
+    anchor: listedAs('object', 'design.pocket.add anchor'),
     region: listedAs('object', 'design.facing.add region'),
   },
   result: Empty,
@@ -990,7 +990,7 @@ const operationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.operation.update',
   summary:
-    'Change preset or auto mode, stickout, entered feeds-and-speeds values, their locks, strategy parameters, or the Z reference of the tool run a plan operation starts.',
+    "Change a plan operation's preset or auto mode, stickout, feeds-and-speeds values and locks, strategy, or its tool run's Z reference.",
   title: () => 'Update plan operation',
   machine: false,
   args: z.object({
@@ -1044,7 +1044,7 @@ const operationUpdate = defineCommand({
       .nullable()
       .optional()
       .describe(
-        "Z reference of the tool run it starts (plan_get toolRuns[].zRef); surface absent = the default surface's spot moved; null = the default",
+        "Its tool run's Z reference (plan_get toolRuns[].zRef); surface absent = the default surface's spot moved; null = the default",
       ),
   }),
   result: Empty,
@@ -1318,7 +1318,7 @@ const operationMove = defineCommand({
   kind: 'document',
   name: 'plan.operation.move',
   summary:
-    'Move a plan operation (or, with count, a block such as a tool run) in the machining order, also into another setup of the same direction; it must stay after the operations whose surfaces it starts from.',
+    'Move a plan operation (or a block: count) in the machining order, also into another setup of the same direction; it stays after the operations whose surfaces it starts from.',
   title: () => 'Move plan operation',
   machine: false,
   args: z.object({
@@ -1372,7 +1372,7 @@ const toolAssign = defineCommand({
   kind: 'document',
   name: 'plan.tool.assign',
   summary:
-    "Assign a library tool to a plan operation (the plan takes or reuses a copy); resets the preset to the default. Marks it toolSource 'plan': rebuilds keep it.",
+    "Assign a library tool to a plan operation (the plan takes or reuses a copy) and reset its preset; toolSource 'plan': rebuilds keep it.",
   title: () => 'Assign tool',
   machine: false,
   args: z.object({ ...PlanOpArg, toolLibraryItemId: ItemIdSchema }),

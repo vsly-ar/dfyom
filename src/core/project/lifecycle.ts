@@ -89,7 +89,7 @@ export const projectCreate = defineCommand({
   title: () => 'New project',
   machine: false,
   args: z.object({
-    name: z.string().trim().min(1).max(200).describe('Project name'),
+    name: z.string().trim().min(1).max(200),
     unitSystem: UnitSystemSchema,
   }),
   result: OpenedSchema,
@@ -132,7 +132,8 @@ export const projectClose = defineCommand({
   title: () => 'Close project',
   machine: false,
   args: z.object({
-    key: KeySchema.optional().describe('Project key; default: the bound project'),
+    // no description: the primer says a close without key closes the bound project
+    key: KeySchema.optional(),
     confirm: z
       .boolean()
       .default(false)

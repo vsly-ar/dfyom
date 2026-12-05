@@ -73,7 +73,7 @@ const sourceList = defineAsyncQuery({
   name: 'design.source.list',
   async: true,
   summary:
-    'Files the imported shapes and references link to, with their state (changed: design.shape.import or design.reference.import with update).',
+    'Files the imported shapes and references link to, with their state (changed: re-import with update).',
   args: z.object({ partId: PartIdSchema.optional().describe('Default: all parts') }),
   result: z.object({ sources: z.array(SourceRowSchema) }),
   async run(doc, args, ctx) {

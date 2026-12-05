@@ -133,8 +133,10 @@ function libraryOf(services: Services, where: string): AppResult<Library> {
 
 function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: QueryDef[] } {
   const label = LABEL[kind]
-  const valuesArg: z.ZodType<object> = valuesInputSchema(VALUES[kind]).describe(
-    kind === 'workholding' ? WORKHOLDING_VALUES_HELP : `The ${label} values; quantities as strings`,
+  // quantities as strings: the primer says so once (tools/list budget)
+  const values = valuesInputSchema(VALUES[kind])
+  const valuesArg: z.ZodType<object> = (
+    kind === 'workholding' ? values.describe(WORKHOLDING_VALUES_HELP) : values
   ) as z.ZodType<object>
   /**
    * Parsed quantities, `kind`, recommended presets following the calculator (tools,
@@ -165,7 +167,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       .string()
       .min(1)
       .optional()
-      .describe('Instead of values: copy this snapshotId of the open project'),
+      .describe('Instead of values: copy this open-project snapshotId'),
     units: UNITS_ARG,
     parentId: ItemIdSchema.optional().describe('Add as a variant of this root stock'),
   })
@@ -217,7 +219,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
   const update = defineCommand({
     kind: 'effect',
     name: `library.${kind}.update`,
-    summary: `Replace the values of a library ${label}; pass the revision you read.`,
+    summary: `Replace the values of a library ${label}.`,
     title: () => `Update library ${label}`,
     machine: false,
     args: z.object({
@@ -248,7 +250,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
   const remove = defineCommand({
     kind: 'effect',
     name: `library.${kind}.remove`,
-    summary: `Delete a ${label} from the library (confirm: true). Projects keep their snapshots.`,
+    summary: `Delete a ${label} from the library; projects keep their snapshots.`,
     title: () => `Remove ${label} from library`,
     machine: false,
     args: z.object({
@@ -489,7 +491,7 @@ const settingsImport = defineCommand({
   kind: 'effect',
   name: 'library.machine.settings.import',
   summary:
-    'Apply the accepted changes of pasted GRBL $$ output to a library machine (see library.machine.settings.preview; never writes to GRBL).',
+    'Apply accepted changes of pasted GRBL $$ output to a library machine; never writes to GRBL.',
   title: () => 'Import GRBL settings into library machine',
   machine: false,
   args: z.object({
