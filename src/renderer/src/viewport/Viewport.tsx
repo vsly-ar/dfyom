@@ -237,6 +237,11 @@ export interface ViewportProps {
   /** Accessible text summary; defaults to the operation count and status. */
   summary?: string
   className?: string | undefined
+  /**
+   * Hardening DF228 RL1: the view is covered (Run's maximised dock): no frames are drawn; the
+   * camera is kept and a frame is drawn again once uncovered.
+   */
+  paused?: boolean
 }
 
 const TOKEN_NAMES = [
@@ -343,6 +348,7 @@ export function Viewport({
   insetRight = 0,
   summary,
   className,
+  paused = false,
 }: ViewportProps): React.JSX.Element {
   const regionRef = useRef<HTMLDivElement>(null)
   const controls = useRef<CameraControlsImpl>(null)
@@ -848,7 +854,7 @@ export function Viewport({
       <Canvas
         className={styles['canvas']}
         data-testid="viewport-canvas"
-        frameloop="demand"
+        frameloop={paused ? 'never' : 'demand'}
         flat
         dpr={[1, 2]}
         camera={{ fov: FOV_DEG, near: 0.5, far: 50000, up: [0, 0, 1], position: [200, -200, 200] }}
@@ -858,6 +864,7 @@ export function Viewport({
         }}
       >
         <Scene
+          paused={paused}
           mesh={mesh}
           stock={stock}
           bounds={bounds}

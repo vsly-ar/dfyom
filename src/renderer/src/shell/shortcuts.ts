@@ -48,7 +48,8 @@ export function cycleRegion(root: ParentNode, backwards: boolean): void {
   )
   if (regions.length === 0) return
   const active = document.activeElement
-  const at = regions.findIndex((r) => active !== null && r.contains(active))
+  // the innermost region holding the focus (the dock is a region inside the viewport's, DF228)
+  const at = regions.findLastIndex((r) => active !== null && r.contains(active))
   const step = backwards ? -1 : 1
   const next = regions[(at + step + regions.length) % regions.length] ?? regions[0]
   if (next === undefined) return

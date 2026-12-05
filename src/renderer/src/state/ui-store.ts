@@ -96,6 +96,16 @@ export interface UiState {
   /** The keyboard shortcut list (`?`, Help menu). */
   readonly shortcutsOpen: boolean
   setShortcutsOpen(open: boolean): void
+  /**
+   * Hardening DF228 RL1: View › Dock (`Ctrl/Cmd+J`, collapsed ↔ expanded) and View › Maximise
+   * dock (`Ctrl/Cmd+Shift+J`) for the shown mode's dock; `seq` makes each a new request
+   * (docs/modes/run-layout.md#34-splitter-keys-double-click).
+   */
+  readonly dockRequest: { readonly action: 'toggle' | 'maximise'; readonly seq: number } | null
+  requestDock(action: 'toggle' | 'maximise'): void
+  /** DF228 RL1: a maximised dock covers the 3D view, whose frame loop then pauses. */
+  readonly viewCovered: boolean
+  setViewCovered(covered: boolean): void
   /** Help → Connect an agent… (ui.md#connect-an-agent-hardening-a4). */
   readonly connectAgentOpen: boolean
   setConnectAgentOpen(open: boolean): void
@@ -350,6 +360,11 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
     shortcutsOpen: false,
     setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+    dockRequest: null,
+    requestDock: (action) =>
+      set((s) => ({ dockRequest: { action, seq: (s.dockRequest?.seq ?? 0) + 1 } })),
+    viewCovered: false,
+    setViewCovered: (viewCovered) => set({ viewCovered }),
     connectAgentOpen: false,
     setConnectAgentOpen: (connectAgentOpen) => set({ connectAgentOpen }),
     designDialog: null,

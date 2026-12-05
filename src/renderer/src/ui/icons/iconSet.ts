@@ -849,6 +849,19 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ rect: [1.5, 2.5, 13, 11, 1.5] }, { d: 'M10.5 2.5v11' }],
   },
+  // DF228 RL1: the dock's maximise and restore (docs/modes/run-layout.md#33-states)
+  maximise: {
+    label: 'Maximise',
+    group: 'view',
+    src: 'redraw',
+    parts: [{ d: 'M9.5 2.5h4v4M13.5 2.5l-4 4M6.5 13.5h-4v-4M2.5 13.5l4-4' }],
+  },
+  restore: {
+    label: 'Restore',
+    group: 'view',
+    src: 'redraw',
+    parts: [{ d: 'M13.5 2.5l-4 4M9.5 3.5v3h3M2.5 13.5l4-4M3.5 9.5h3v3' }],
+  },
   // ── generic actions (no accent part: whole icon amber in a primary button) ─────────────────
   add: { label: 'Add', group: 'action', src: 'redraw', parts: [{ d: 'M8 3v10M3 8h10' }] },
   delete: {

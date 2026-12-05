@@ -38,6 +38,9 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     group: 'modes',
     items: [
       [`${shortcutLabel('1')} ${shortcutLabel('2')} ${shortcutLabel('3')}`, m.what.modes],
+      // DF228 RL1 (docs/modes/run-layout.md#34-splitter-keys-double-click)
+      [shortcutLabel('J'), m.what.dock],
+      [shortcutLabel('J', { shift: true }), m.what.dockMaximise],
       ['F6', m.what.regions],
       ['?', m.what.list],
     ],

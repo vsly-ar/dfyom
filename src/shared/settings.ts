@@ -30,6 +30,35 @@ export const NO_MACHINE_KEY = '*'
 export const PanelLayoutSchema = z.record(z.string(), z.number().min(0).max(100))
 export type PanelLayout = z.output<typeof PanelLayoutSchema>
 
+/**
+ * Hardening DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#36-persistence):
+ * collapsed to its tab strip, expanded at `height` (rem) or maximised over the viewport region.
+ */
+export const DOCK_STATES = ['collapsed', 'expanded', 'maximised'] as const
+export type DockState = (typeof DOCK_STATES)[number]
+
+/**
+ * One dock layout per mode and window size class (`run.wide`): its state, its expanded height
+ * (rem) and its panes (tab ids, the selected one, the share of the dock's width). RL1 keeps one
+ * pane; RL6 adds the side-by-side panes. An entry that does not parse reads as null: that class
+ * starts from its default (pre-alpha, no migration).
+ */
+export const DockLayoutSchema = z.object({
+  state: z.enum(DOCK_STATES),
+  height: z.number().finite().min(2).max(500),
+  panes: z
+    .array(
+      z.object({
+        tabs: z.array(z.string().min(1).max(50)).min(1).max(50),
+        selected: z.string().min(1).max(50),
+        fraction: z.number().min(0).max(1),
+      }),
+    )
+    .min(1)
+    .max(4),
+})
+export type DockLayoutSetting = z.output<typeof DockLayoutSchema>
+
 const AxisResultSchema = z.object({
   spread: z.number().finite(),
   stdDev: z.number().finite(),
@@ -288,6 +317,12 @@ const fields = {
    * state, not in the project; docs/modes/run-goto.md#quick-slots-df217).
    */
   quickSlots: z.record(z.string().min(1).max(200), QuickSlotsRecordSchema),
+  /**
+   * Hardening DF228 RL1: the dock's layout per mode and window size class (`run.narrow`,
+   * `run.wide`, `run.xwide`; UI state, not in the project; docs/modes/run-layout.md#36-persistence).
+   * A null entry (or one that does not parse) is that class's default.
+   */
+  dockLayouts: z.record(z.string().min(1).max(100), DockLayoutSchema.nullable().catch(null)),
 }
 
 /** The settings file; a missing field takes its default (new settings need no migration). */
@@ -320,6 +355,7 @@ export const AppSettingsSchema = z.object({
   bedMaps: fields.bedMaps.default({}),
   bedMapMaxAge: fields.bedMapMaxAge.default(BED_MAP_AGE.default),
   quickSlots: fields.quickSlots.default({}),
+  dockLayouts: fields.dockLayouts.default({}),
 })
 
 export type AppSettings = Readonly<z.output<typeof AppSettingsSchema>>
@@ -334,7 +370,7 @@ export const DEFAULT_SETTINGS: AppSettings = AppSettingsSchema.parse({})
  * Applies a validated patch: plain fields replace, `layouts`, `sidePanels`, `jogFeed`,
  * `cuttingJogFeed`, `jogStep`,
  * `inspectorGroups`, `inspectorTabs`, `homingRepeatability`, `calibration`, `surfaceMaps`,
- * `bedMaps` and `quickSlots` merge by key (a null `surfaceMaps` or `bedMaps` entry removes that map).
+ * `bedMaps`, `quickSlots` and `dockLayouts` merge by key (a null `surfaceMaps` or `bedMaps` entry removes that map).
  */
 export function mergeSettings(
   current: AppSettings,
@@ -380,5 +416,6 @@ export function mergeSettings(
     ),
     bedMapMaxAge: patch.bedMapMaxAge ?? current.bedMapMaxAge,
     quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
+    dockLayouts: { ...current.dockLayouts, ...(patch.dockLayouts ?? {}) },
   }
 }

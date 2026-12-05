@@ -58,8 +58,8 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
   await expect(inspector.getByText('1: D=6 CR=0 - ZMIN=-3 - flat end mill')).toBeVisible()
   await expect(inspector.getByText('2: D=3.175 CR=0 - ZMIN=-2 - flat end mill')).toBeVisible()
   await expect(page.getByRole('region', { name: '3D viewport' })).toBeVisible()
-  // the gCode panel opens with the prepared lines: M6 became DFYOM's tool-change marker
-  const panel = page.getByRole('region', { name: 'gCode' })
+  // the dock's gCode tab shows the prepared lines: M6 became DFYOM's tool-change marker
+  const panel = page.getByRole('tabpanel', { name: 'gCode' })
   const list = panel.getByRole('list', { name: 'Program lines' })
   await expect(list).toBeVisible()
   await expect(

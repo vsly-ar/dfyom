@@ -208,6 +208,11 @@ export interface GoToPreview {
 /** What "Connect" opens: the GRBL emulator or a real controller (docs/modes/run-machine.md#ui). */
 export type ConnectTo = 'virtual' | 'serial'
 
+/** DF228 RL1: the next request to show the gCode tab. */
+function nextReveal(last: DockReveal | undefined): DockReveal {
+  return { tab: 'gcode', seq: (last?.seq ?? 0) + 1 }
+}
+
 /** What a connection emulates or is checked against: the chosen plan, else the library machine. */
 function connectWhat(
   planId: string | undefined,
@@ -346,11 +351,18 @@ export interface RecoveryUi {
   readonly open?: string | undefined
 }
 
-/** The gCode panel's window state (DF84): open, height (rem) and whether it follows the run. */
+/**
+ * The gCode tab's window state (DF84): whether it follows the run. Since hardening DF228 RL1 the
+ * tab lives in the dock, which keeps its own state and height (`dockLayouts`).
+ */
 export interface GcodePanelState {
-  readonly open: boolean
-  readonly height: number
   readonly follow: boolean
+}
+
+/** DF228 RL1: a user-initiated request to show a dock tab; `seq` makes each one new. */
+export interface DockReveal {
+  readonly tab: 'gcode'
+  readonly seq: number
 }
 
 /**
@@ -377,7 +389,6 @@ export interface FocusedOperation {
 }
 
 /** Open height of the gCode panel in a new window (rem). */
-export const GCODE_HEIGHT_REM = 12
 
 /**
  * DF93: the external gCode file this window shows in Run mode
@@ -504,8 +515,14 @@ export interface RunState {
    * is held (DF82, docs/modes/run.md#1-emergency-stop-stop-and-reset).
    */
   readonly probeJobId: string | undefined
-  /** DF84: the gCode panel under the 3D view, per window (docs/modes/run.md#gcode-panel-df84). */
+  /** DF84: the gCode tab of the dock, per window (docs/modes/run.md#gcode-panel-df84). */
   readonly gcode: GcodePanelState
+  /**
+   * DF228 RL1: the dock shows the gCode tab (selects it, expands a collapsed dock) on a user's
+   * action only: an operation row's click, Start at, a loaded file, a stop's resume, the recovery
+   * start (docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour).
+   */
+  readonly dockReveal: DockReveal | undefined
   /**
    * DF84: the current or last run job's program (`useRunProgram`); one fetch shared by the gCode
    * panel and the operations list (hardening DF226 RO2).
@@ -1203,7 +1220,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       startProgram: undefined,
       pending: [],
       probeJobId: undefined,
-      gcode: { open: false, height: GCODE_HEIGHT_REM, follow: true },
+      gcode: { follow: true },
+      dockReveal: undefined,
       program: undefined,
       gcodeReveal: undefined,
       focusedOperation: undefined,
@@ -1227,8 +1245,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           file: r.ok
             ? { state: 'ready', path, name, prepared: prepareGcodeFile(r.text) }
             : { state: 'failed', path, name, error: r.error },
-          // the panel shows the file's lines before a run (DF84)
-          ...(r.ok ? { gcode: { ...get().gcode, open: true } } : {}),
+          // the gCode tab shows the file's lines before a run (DF84)
+          ...(r.ok ? { dockReveal: nextReveal(get().dockReveal) } : {}),
         })
         void get().refreshRecentFiles()
       },
@@ -1271,7 +1289,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
       revealLine: (line) =>
         set((s) => ({
-          gcode: { ...s.gcode, open: true, follow: false },
+          gcode: { ...s.gcode, follow: false },
+          dockReveal: nextReveal(s.dockReveal),
           gcodeReveal: { line, seq: (s.gcodeReveal?.seq ?? 0) + 1 },
         })),
       focusOperation: (focusedOperation) => set({ focusedOperation }),
@@ -1371,12 +1390,12 @@ export function createRunStore(bridge: PreloadApi): RunStore {
                 stopAfter: false,
               },
         ),
-      // the gCode panel opens on the start line (behind the dialog, as a loaded file's does)
+      // the gCode tab shows the start line (behind the dialog, as a loaded file's does)
       setStartAt: (startAt) =>
         set((s) =>
           startLineOf(startAt) === undefined
             ? { startAt }
-            : { startAt, gcode: { ...s.gcode, open: true } },
+            : { startAt, dockReveal: nextReveal(s.dockReveal) },
         ),
       startFromHere(line, points) {
         const point = points.filter((p) => p.line <= line).at(-1)
@@ -1442,7 +1461,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
             placed: false,
           },
           stopAfter: later.length > 0 && later.every((e) => e.status === 'done'),
-          gcode: { ...s.gcode, open: true },
+          dockReveal: nextReveal(s.dockReveal),
         }))
       },
       placeStopResume(points) {
@@ -1634,7 +1653,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           setupChange: undefined,
           startAt: at,
           startHash: programHash,
-          ...(startLineOf(at) === undefined ? {} : { gcode: { ...s.gcode, open: true } }),
+          ...(startLineOf(at) === undefined ? {} : { dockReveal: nextReveal(s.dockReveal) }),
         }))
       },
       home: (opts = {}) =>

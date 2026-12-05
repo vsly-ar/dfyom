@@ -18,10 +18,12 @@
   position: static;
 }
 
-/* DF45: in the shell's 3D view, bottom-centre; never over the navigator or the inspector */
+/* DF45: in the shell's 3D view, bottom-centre; never over the navigator or the inspector; above
+   Run's dock (DF228 RL1, which sets the inset on the viewport) */
 .anchor {
   position: absolute;
   inset: 0;
+  bottom: var(--viewport-inset-bottom, 0px);
   z-index: var(--z-toast);
   pointer-events: none;
 }

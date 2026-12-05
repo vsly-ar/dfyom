@@ -129,6 +129,9 @@ export const projectMessages = {
       escape: 'Clear the selection, cancel pick mode',
       modes: 'Design, Plan, Run',
       regions: 'Next region (Shift+F6: previous)',
+      /** DF228 RL1: the dock under the 3D view (Run). */
+      dock: 'Collapse or expand the dock (Run)',
+      dockMaximise: 'Maximise the dock or restore it (Run)',
       list: 'This list',
       views: 'Top, Front, Right, Isometric view',
       oppositeViews: 'Bottom, Back, Left view',

@@ -1,7 +1,8 @@
 // The window's app commands from the native menu and the keyboard (task 3.6): New / Open / Save /
 // Save as (Ctrl/Cmd+N, O, S, Shift+S), File › Import… (Ctrl/Cmd+I, v0.6 IM9), undo/redo, modes, panel toggles, the shortcut list (`?`)
 // Apply (Ctrl/Cmd+Enter, task P3), Settings (Ctrl/Cmd+,), Help → Connect an agent… (A4), Window →
-// Shape Editor (DF94: the project's Shape Editor window on the shown part) and files
+// Shape Editor (DF94: the project's Shape Editor window on the shown part), View › Dock and
+// Maximise dock (Ctrl/Cmd+J, Ctrl/Cmd+Shift+J; DF228 RL1, docs/modes/run-layout.md) and files
 // handed over by main to open (U5). Menu items and keys run the same handlers as the buttons. A key the window handled is not
 // run again when the menu's accelerator reports it too (platforms differ in who sees it first).
 // Doc: docs/conventions/ui.md#app-shell, #keyboard-shortcuts
@@ -66,6 +67,11 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
           return h.onToggleNavigator()
         case 'view.inspector':
           return h.onToggleInspector()
+        // DF228 RL1: the shown mode's dock acts on it (only Run has one); not behind a dialog
+        case 'view.dock':
+        case 'view.dockMaximise':
+          if (modalDialogOpen()) return
+          return ui.getState().requestDock(action === 'view.dock' ? 'toggle' : 'maximise')
         case 'help.shortcuts':
           return ui.getState().setShortcutsOpen(true)
         case 'help.connectAgent':
@@ -140,7 +146,11 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
                     : 'project.save'
                   : key === ',' && !e.shiftKey
                     ? 'app.settings'
-                    : undefined
+                    : key === 'j'
+                      ? e.shiftKey
+                        ? 'view.dockMaximise'
+                        : 'view.dock'
+                      : undefined
         if (action === undefined) return
         e.preventDefault()
         noteKeyAction(action)

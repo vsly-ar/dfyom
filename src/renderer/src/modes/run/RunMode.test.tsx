@@ -840,7 +840,7 @@ describe('Run mode', () => {
     ])
     // the gCode panel behind the dialog (inert while it is open): lines before the start
     // skipped, the start line marked
-    const list = document.querySelector('[aria-label="gCode"] [role="list"]')!
+    const list = document.querySelector('[data-gcode-panel] [role="list"]')!
     expect(list.querySelector('[aria-current="location"]')).toHaveAttribute('data-line', '15')
     expect(list.querySelector('[data-line="14"]')).toHaveAttribute('data-state', 'skipped')
     const start = preflight.getByRole('button', { name: 'Start at line 15' })
@@ -2367,6 +2367,41 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     )
   })
 
+  it("the dock (DF228 RL1): Ctrl+J and Ctrl+Shift+J, F6, the bottom inset beside the banner's top", async () => {
+    const t = await renderRun()
+    const nav = within(t.nav())
+    const viewport = screen.getByRole('main', { name: 'Viewport' })
+    const dock = within(viewport).getByRole('region', { name: 'Dock' })
+    expect(within(dock).getByRole('tab', { name: 'gCode' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(viewport.style.getPropertyValue('--viewport-inset-bottom')).toBe('15rem')
+    // View › Dock by key: collapsed to its strip, then expanded with the focus on its tab
+    await t.user.keyboard('{Control>}j{/Control}')
+    expect(within(dock).getByRole('button', { name: 'Dock' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(viewport.style.getPropertyValue('--viewport-inset-bottom')).toBe('2rem')
+    await t.user.keyboard('{Control>}j{/Control}')
+    expect(within(dock).getByRole('tab', { name: 'gCode' })).toHaveFocus()
+    // View › Maximise dock: the 3D view hides under it
+    await t.user.keyboard('{Control>}{Shift>}j{/Shift}{/Control}')
+    expect(viewport).toHaveAttribute('data-dock', 'maximised')
+    await t.user.keyboard('{Control>}{Shift>}J{/Shift}{/Control}')
+    expect(viewport).not.toHaveAttribute('data-dock')
+    // F6 from the dock goes on to the inspector or the toolbar, not back into the dock
+    await t.user.keyboard('{F6}')
+    expect(dock).not.toContainElement(document.activeElement as HTMLElement)
+    // the simulation banner's top inset and the dock's bottom inset together
+    await t.user.click(nav.getByRole('button', { name: 'Simulate' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    expect(viewport.style.getPropertyValue('--viewport-inset-top')).toBe('2rem')
+    expect(viewport.style.getPropertyValue('--viewport-inset-bottom')).toBe('15rem')
+    await expectNoAxeViolations(t.container)
+  })
+
   it('the banner, the frame, Restart and Stop simulation, and the "Simulated" tag', async () => {
     const t = await renderRun()
     const nav = within(t.nav())
@@ -2950,8 +2985,8 @@ describe('an external gCode file without a project (DF93)', () => {
     expect(inspector.getByText('2: D=3 CR=0 - flat end mill')).toBeInTheDocument()
     expect(inspector.getByText('X 5.000 to 40.000 mm')).toBeInTheDocument()
     expect(inspector.queryByRole('heading', { name: 'Open a project to run a plan' })).toBeNull()
-    // the gCode panel shows the prepared program before the run: M6 became the marker and M0
-    const panel = within(screen.getByRole('region', { name: 'gCode' }))
+    // the dock's gCode tab shows the prepared program before the run: M6 became the marker and M0
+    const panel = within(screen.getByRole('tabpanel', { name: 'gCode' }))
     expect(
       await panel.findByText('(DFYOM TOOL CHANGE 1: D=6 CR=0 - flat end mill)'),
     ).toBeInTheDocument()
@@ -3020,7 +3055,7 @@ describe('an external gCode file without a project (DF93)', () => {
     const point = resumePoints(scanProgram(lines))
       .filter((p) => p.line < asked)
       .at(-1)!.line
-    const panel = screen.getByRole('region', { name: 'gCode' })
+    const panel = screen.getByRole('tabpanel', { name: 'gCode' })
     const row = await waitFor(() => panel.querySelector(`[data-line="${asked}"]`)!)
     fireEvent.contextMenu(row)
     await t.user.click(await screen.findByRole('menuitem', { name: 'Start from here…' }))

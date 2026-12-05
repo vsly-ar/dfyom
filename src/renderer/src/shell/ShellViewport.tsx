@@ -2,13 +2,14 @@
 // WebGL context churn); the mode decides the scene (`useModeScene`). Replaces the 3.3b
 // placeholder `ViewportSlot`. Shapes are edited in their own window (DF94), so the canvas keeps the
 // 3D view while they change; in plan mode without a plan, the "Plan the part" card (DF29); in run
-// mode the gCode panel at the bottom, the canvas shortened above it (DF84), and while simulating
+// mode the dock at the bottom (DF228 RL1, docs/modes/run-layout.md#3-the-dock-under-the-3d-view),
+// the canvas shortened above it and paused while the dock is maximised, and while simulating
 // the simulation banner at the top with a frame around the viewport (DF227 SM1). Toasts
 // show here, bottom-centre over the view, never over the side panels (DF45). Doc: docs/conventions/ui.md#app-shell, #viewport-task-35, #shape-editor-window-df94
 import type { AppMode } from '../../../core/modes'
 import { CompareLegend } from '../modes/design/ReferenceCompare'
 import { PlanStartOverlay } from '../modes/plan'
-import { GcodePanel } from '../modes/run/GcodePanel'
+import { RunDock } from '../modes/run/RunDock'
 import { SimulationBanner } from '../modes/run/Simulation'
 import { useModeScene } from '../modes/ModePanels'
 import { ToastAnchor } from '../ui'
@@ -30,6 +31,8 @@ export function ShellViewport({
   // the main toolbar's Measure (DF19) and the viewport share the tool's on state
   const measuring = useUi((s) => s.measuring)
   const setMeasuring = useUi((s) => s.setMeasuring)
+  // a maximised dock covers the 3D view: its frame loop pauses (the camera is kept)
+  const covered = useUi((s) => s.viewCovered)
   return (
     <>
       <Viewport
@@ -37,13 +40,14 @@ export function ShellViewport({
         measuring={measuring && mode !== 'run'}
         onMeasuringChange={setMeasuring}
         insetRight={insetRight}
+        paused={covered}
         className={styles['viewportCanvas']}
       />
       {mode === 'design' ? <CompareLegend /> : null}
       {mode === 'plan' && doc !== undefined ? (
         <PlanStartOverlay doc={doc} insetRight={insetRight} />
       ) : null}
-      {mode === 'run' ? <GcodePanel insetRight={insetRight} /> : null}
+      {mode === 'run' ? <RunDock insetRight={insetRight} /> : null}
       {/* DF227 SM1: the simulation banner above the 3D view and the frame around it */}
       {mode === 'run' ? <SimulationBanner insetRight={insetRight} /> : null}
       <ToastAnchor insetRight={insetRight} />

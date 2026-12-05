@@ -275,11 +275,18 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   )
   await capture(page)
 
-  // a row's click opens the gCode panel at the operation's first line
+  // a row's click shows the dock's gCode tab at the operation's first line (DF228 RL1: it expands
+  // a collapsed dock)
+  const dock = page.getByRole('region', { name: 'Dock' })
+  await page.keyboard.press('ControlOrMeta+j')
+  await expect(dock.getByRole('button', { name: 'Dock', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
   await next.click()
   await expect(next).toHaveAttribute('aria-pressed', 'true')
-  const panel = page.getByRole('region', { name: 'gCode' })
-  await expect(panel.getByRole('button', { name: 'gCode' })).toHaveAttribute(
+  const panel = dock.getByRole('tabpanel', { name: 'gCode' })
+  await expect(dock.getByRole('button', { name: 'Dock', exact: true })).toHaveAttribute(
     'aria-expanded',
     'true',
   )

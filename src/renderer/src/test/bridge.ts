@@ -425,6 +425,7 @@ export function createFakeBridge(
           jogFeed: { ...current.jogFeed, ...(patch.jogFeed ?? {}) },
           jogStep: { ...current.jogStep, ...(patch.jogStep ?? {}) },
           quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
+          dockLayouts: { ...current.dockLayouts, ...(patch.dockLayouts ?? {}) },
           surfaceMaps: Object.fromEntries(
             Object.entries({ ...current.surfaceMaps, ...(patch.surfaceMaps ?? {}) }).filter(
               ([, v]) => v !== null,

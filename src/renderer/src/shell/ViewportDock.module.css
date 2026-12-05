@@ -1,0 +1,83 @@
+/* The dock under the 3D view (hardening DF228 RL1, docs/modes/run-layout.md#33-states): neutral
+   chrome, the accent only on the selected tab's underline and the splitter's hover and drag line */
+.dock {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  outline: none;
+}
+
+/* maximised: the whole viewport region below the simulation banner */
+.dock[data-state='maximised'] {
+  top: var(--viewport-inset-top, 0px);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* the top edge: a 6 px hit zone, a 2 px accent line on hover, focus and drag */
+.splitter {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 2;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.splitter::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+  background: transparent;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.splitter:hover::after,
+.splitter[data-dragging]::after {
+  background: var(--accent);
+}
+
+.splitter:focus-visible {
+  outline: none;
+}
+
+.splitter:focus-visible::after {
+  background: var(--focus);
+}
+
+.dock[data-state='collapsed'] .splitter {
+  cursor: default;
+}
+
+/* a hidden tab's summary at the strip's end (gCode's place in the run): gives way to the tabs */
+.summary {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.chevron {
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.dock[data-state='collapsed'] .chevron {
+  transform: rotate(180deg);
+}
