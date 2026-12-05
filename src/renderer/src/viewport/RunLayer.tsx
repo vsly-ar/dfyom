@@ -60,6 +60,11 @@ export interface RunScene {
    * the background (plan scene, task P3; apply.md#stale-derived-results). Absent: none.
    */
   readonly outdated?: readonly boolean[] | undefined
+  /**
+   * Hardening DF226 RO2: the toolpath (index as `lines.starts`) of the operation chosen in the Run
+   * inspector's list; every other toolpath is drawn faded (`FOCUS_DIM`). Absent: none.
+   */
+  readonly focused?: number | undefined
   /** Tool tip in work coordinates (mm), `null` without a connection. */
   readonly tool: readonly [number, number, number] | null
   /**
@@ -203,6 +208,8 @@ export function frameMatrix(frame: Placement): Matrix4 {
 export const DONE_DIM = 0.7
 /** How far outdated toolpaths fade towards the background (`MIX.outdated`). */
 export const OUTDATED_DIM = MIX.outdated
+/** DF226 RO2: how far the toolpaths besides the focused one fade towards the background. */
+export const FOCUS_DIM = 0.85
 
 const noRaycast = (): void => {}
 
@@ -230,7 +237,8 @@ export interface ToolpathView {
 
 /**
  * Linear vertex colours of the segments (2 vertices each) by role group (`ROLE_GROUPS` order:
- * cut, entry, lead and link, non-cutting), done and outdated ones dimmed. Pure.
+ * cut, entry, lead and link, non-cutting), done and outdated ones dimmed; with `focused` (a
+ * toolpath index) every other toolpath faded further (DF226 RO2). Pure.
  */
 export function segmentColours(
   lines: ToolpathLines,
@@ -239,11 +247,13 @@ export function segmentColours(
   out: Float32Array = new Float32Array(lines.segments * 6),
   outdated?: readonly boolean[],
   groups: Uint8Array = segmentGroups(lines),
+  focused?: number,
 ): Float32Array {
   const base = [palette.feed, palette.plunge, palette.leadLink, palette.rapid] as const
   const live = base.map(toLinear)
   const dim = base.map((c) => toLinear(mix(c, palette.background, DONE_DIM)))
   const old = base.map((c) => toLinear(mix(c, palette.background, OUTDATED_DIM)))
+  const away = base.map((c) => toLinear(mix(c, palette.background, FOCUS_DIM)))
   let path = -1
   let next = 0
   for (let i = 0; i < lines.segments; i++) {
@@ -252,7 +262,14 @@ export function segmentColours(
       next++
     }
     const k = groups[i] ?? 0
-    const set = i < done ? dim : outdated?.[path] === true ? old : live
+    const set =
+      focused !== undefined && path !== focused
+        ? away
+        : i < done
+          ? dim
+          : outdated?.[path] === true
+            ? old
+            : live
     const v = set[k] ?? live[0]!
     out.set(v, 6 * i)
     out.set(v, 6 * i + 3)
@@ -300,7 +317,7 @@ export function RunLayer({
   view?: ToolpathView | undefined
 }): React.JSX.Element {
   const invalidate = useThree((s) => s.invalidate)
-  const { lines, done, tool, frame, outdated, envelope } = run
+  const { lines, done, tool, frame, outdated, envelope, focused } = run
   const matrix = useMemo(() => (frame === undefined ? undefined : frameMatrix(frame)), [frame])
   const hidden = view?.hidden
   // the arrays the solid and the dashed geometry share: colours, distances along each move (each
@@ -338,11 +355,11 @@ export function RunLayer({
   )
   useLayoutEffect(() => {
     if (attrs === null || lines === null) return
-    segmentColours(lines, done, palette, attrs.colours, outdated, attrs.groups)
+    segmentColours(lines, done, palette, attrs.colours, outdated, attrs.groups, focused)
     for (const g of [geometries?.solid, geometries?.dashed])
       if (g) (g.getAttribute('color') as BufferAttribute).needsUpdate = true
     invalidate()
-  }, [attrs, geometries, lines, done, outdated, palette, invalidate])
+  }, [attrs, geometries, lines, done, outdated, focused, palette, invalidate])
   const groupRef = useRef<Group>(null)
   useEffect(() => invalidate(), [tool, run.ghost, run.ghostColliding, invalidate])
   const travel = useMemo(() => {

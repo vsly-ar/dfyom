@@ -13,6 +13,7 @@ import { prepareGcodeFile } from './gcode-file'
 import type { Vec3 } from './grbl/emulator/planner'
 import {
   currentOperation,
+  operationStatuses,
   PACE_AFTER_SECONDS,
   programOperations,
   programTimeline,
@@ -316,6 +317,26 @@ describe('currentOperation', () => {
     const r = at(e.lines.length)
     expect(r.operation).toBeUndefined()
     expect(r.secondsLeft).toBe(0)
+  })
+})
+
+describe('operationStatuses (DF226 RO2)', () => {
+  const ops = [
+    { index: 0, label: 'A', first: 2, last: 10, seconds: 5 },
+    { index: 1, label: 'B', first: 12, last: 20, seconds: 5 },
+    { index: 2, label: 'C', first: 21, last: 30, seconds: 5 },
+  ]
+  it('pending before, running inside (the lines between count to none), done only past the last line', () => {
+    expect(operationStatuses(ops, undefined)).toEqual(['pending', 'pending', 'pending'])
+    expect(operationStatuses(ops, 1)).toEqual(['pending', 'pending', 'pending'])
+    expect(operationStatuses(ops, 2)).toEqual(['running', 'pending', 'pending'])
+    expect(operationStatuses(ops, 10)).toEqual(['running', 'pending', 'pending'])
+    expect(operationStatuses(ops, 11)).toEqual(['done', 'pending', 'pending'])
+    expect(operationStatuses(ops, 21)).toEqual(['done', 'done', 'running'])
+    expect(operationStatuses(ops, 31)).toEqual(['done', 'done', 'done'])
+  })
+  it('a job that ended done: every operation done', () => {
+    expect(operationStatuses(ops, 15, true)).toEqual(['done', 'done', 'done'])
   })
 })
 

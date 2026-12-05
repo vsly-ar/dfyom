@@ -29,6 +29,7 @@ import { RECONNECT_PHASES } from './host/reconnect'
 import { InterruptionSchema, type RunOrigin } from './interruption'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import type { WorkAreaSetting } from './work-area'
+import type { RunOperation } from './operations'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
 
@@ -235,6 +236,13 @@ export interface RunProgram {
    * program's is shifted, its lead-in without roles, DF225 U3).
    */
   readonly lineRoles?: Uint8Array
+  /**
+   * Hardening DF226 RO2: the program's operations in machining order (`programOperations`), once
+   * main has timed the program (a refetch after `job.secondsLeft` appears gets them); absent
+   * before, for journaled programs and without the controller's rates. Not `operations`, which
+   * are the plan operations' first lines (docs/modes/run-operations.md#implementation-ro2).
+   */
+  readonly runOperations?: readonly RunOperation[]
 }
 
 /** What `run.job.start` tells the machine port about a plan run (M5, M7). */

@@ -6,18 +6,19 @@
 // pocket1"; hardening DF225 U1, from the export's line map), each phrase held for at least
 // `PHRASE_DWELL_MS` so short moves do not make it flicker. "Follow" keeps the executing
 // line in view; the user's own scroll turns it off. The program comes once per job from main
-// (`window.dfyom.run.program`, renderer only, no agent tool). DF129 RC6: after an interrupted
+// (`window.dfyom.run.program`, renderer only, no agent tool; shared with the operations list,
+// `useRunProgram`). Hardening DF226 RO2: an operation row's click scrolls the panel to its line
+// once (`gcodeReveal`) and marks that line (docs/modes/run-operations.md#implementation-ro2). DF129 RC6: after an interrupted
 // run, the lines where it stopped are marked (from the executing estimate to the acknowledged
 // line, then the lines sent that may have run too) and scrolled into view.
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run-recovery.md#implementation-rc6, docs/plans/proposal-toolpath-ir.md#uses-of-roles
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { roleOfCode } from '../../../../core/post/program'
 import { streamedLine } from '../../../../core/run/interruption'
 import { resumePoints, scanProgram } from '../../../../core/run/recovery'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { useShell } from '../../shell/ShellContext'
 import { ContextMenu, Icon, isContextMenuKey, openContextMenu } from '../../ui'
 import {
   lineState,
@@ -28,7 +29,14 @@ import {
   visibleRows,
   type RunIndices,
 } from './gcode-rows'
-import { GCODE_HEIGHT_REM, useRun, useRunStore, type GcodePanelState } from './run-store'
+import {
+  GCODE_HEIGHT_REM,
+  useRun,
+  useRunProgram,
+  useRunStore,
+  type GcodePanelState,
+  type ProgramLoad,
+} from './run-store'
 import { useStartPreview } from './StartAt'
 import { segmentGroupOfRole } from '../../viewport'
 import styles from './Run.module.css'
@@ -130,12 +138,11 @@ export function interruptedRange(
 
 /** The connected panel: run store state, the program fetched from main once per job. */
 export function GcodePanel({ insetRight = 0 }: { insetRight?: number }): React.JSX.Element {
-  const { bridge } = useShell()
   const status = useRun((s) => s.status)
   const gcode = useRun((s) => s.gcode)
   const setGcode = useRun((s) => s.setGcode)
-  const jobId = status.job?.jobId ?? status.lastRun?.jobId
-  const program = useProgram(bridge.run.program, jobId)
+  const reveal = useRun((s) => s.gcodeReveal)
+  const program = useRunProgram()
   // DF93: a loaded gCode file shows its prepared lines while no run streams
   const file = useRun((s) => s.file)
   const filePrepared = file?.state === 'ready' ? file.prepared : undefined
@@ -198,44 +205,10 @@ export function GcodePanel({ insetRight = 0 }: { insetRight?: number }): React.J
       insetRight={insetRight}
       {...(start === undefined ? {} : { start: start.start })}
       {...(startFromHere === undefined ? {} : { onStartFromHere: startFromHere })}
+      // DF226 RO2: an operation row's line, until Follow is on again
+      {...(reveal === undefined || shown !== program || gcode.follow ? {} : { reveal })}
     />
   )
-}
-
-type ProgramLoad =
-  | { readonly state: 'none' | 'loading' | 'gone'; readonly value?: undefined }
-  | { readonly state: 'ready'; readonly value: RunProgram }
-
-/** Fetches job `jobId`'s program once; main keeps it from the start, so a miss is retried. */
-function useProgram(
-  fetch: (jobId: string) => Promise<RunProgram | null>,
-  jobId: string | undefined,
-): ProgramLoad {
-  const [load, setLoad] = useState<{ jobId: string; load: ProgramLoad } | undefined>(undefined)
-  useEffect(() => {
-    if (jobId === undefined) return
-    let live = true
-    let tries = 0
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const attempt = (): void => {
-      void fetch(jobId).then(
-        (p) => {
-          if (!live) return
-          if (p !== null) setLoad({ jobId, load: { state: 'ready', value: p } })
-          else if (++tries < 5) timer = setTimeout(attempt, 400)
-          else setLoad({ jobId, load: { state: 'gone' } })
-        },
-        () => live && setLoad({ jobId, load: { state: 'gone' } }),
-      )
-    }
-    attempt()
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [fetch, jobId])
-  if (jobId === undefined) return { state: 'none' }
-  return load?.jobId === jobId ? load.load : { state: 'loading' }
 }
 
 export interface GcodePanelViewProps {
@@ -250,6 +223,8 @@ export interface GcodePanelViewProps {
   onStartFromHere?: (line: number) => void
   /** DF129 RC6: an interrupted run's lines (no run streams). */
   interrupted?: InterruptedRange
+  /** DF226 RO2: a line to scroll to once per `seq` and mark (an operation row's click). */
+  reveal?: { readonly line: number; readonly seq: number }
 }
 
 export function GcodePanelView({
@@ -261,6 +236,7 @@ export function GcodePanelView({
   start,
   onStartFromHere,
   interrupted,
+  reveal,
 }: GcodePanelViewProps): React.JSX.Element {
   const bodyId = useId()
   const legendId = useId()
@@ -400,6 +376,7 @@ export function GcodePanelView({
                 legendId={legendId}
                 onUserScroll={() => state.follow && onChange({ follow: false })}
                 onStartFromHere={onStartFromHere}
+                reveal={reveal}
               />
             </>
           ) : (
@@ -481,6 +458,7 @@ function ProgramList({
   legendId,
   onUserScroll,
   onStartFromHere,
+  reveal,
 }: {
   program: RunProgram
   rows: ProgramRows
@@ -491,6 +469,7 @@ function ProgramList({
   legendId: string
   onUserScroll(): void
   onStartFromHere: ((line: number) => void) | undefined
+  reveal: { readonly line: number; readonly seq: number } | undefined
 }): React.JSX.Element {
   // the row a context menu was opened on (DF129 RC3)
   const [menuLine, setMenuLine] = useState<number | undefined>(undefined)
@@ -543,6 +522,12 @@ function ProgramList({
   useLayoutEffect(() => {
     if (follow) scrollTo(target)
   }, [follow, target, scrollTo])
+  // DF226 RO2: an operation row's line, once per request (follow is off by then)
+  const revealSeq = reveal?.seq
+  const revealLine = reveal?.line
+  useLayoutEffect(() => {
+    if (revealLine !== undefined && revealLine <= program.lines.length) scrollTo(revealLine)
+  }, [revealSeq, revealLine, program, scrollTo])
   const gutter = `${String(program.lines.length).length + 1}ch`
   const roles = program.lineRoles
   const items: React.JSX.Element[] = []
@@ -596,6 +581,7 @@ function ProgramList({
         data-state={state}
         data-line={row.line}
         data-lead-in={row.line < leadInEnd ? '' : undefined}
+        data-revealed={row.line === revealLine ? '' : undefined}
         className={styles['gcodeRow']}
         style={{ top }}
       >

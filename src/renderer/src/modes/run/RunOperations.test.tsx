@@ -1,0 +1,282 @@
+// Hardening DF226 RO2: the operations in the Run group against the fake bridge: the program's
+// operations from `run.program` (fetched again once the status is timed), the current-operation
+// card (count, label, the tool in bold, progress, time left, phase), the list's statuses and the
+// collapse of done rows, a row's click (the gCode panel's line, the 3D focus), axe.
+// Doc: docs/modes/run-operations.md#implementation-ro2
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import type { RunOperation } from '../../../../core/run/operations'
+import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
+import { duration } from '../../messages/run'
+import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { createFakeBridge } from '../../test/bridge'
+import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { runStoreOf } from './run-store'
+import { RunOperations } from './RunOperations'
+
+const OPS: RunOperation[] = [
+  {
+    index: 0,
+    id: 'face',
+    label: 'Facing 1',
+    tool: { n: 1, name: 'Flat 6' },
+    first: 2,
+    last: 10,
+    seconds: 60,
+  },
+  {
+    index: 1,
+    id: 'p1',
+    label: 'Pocket 1',
+    tool: { n: 1, name: 'Flat 6' },
+    first: 11,
+    last: 20,
+    seconds: 120,
+  },
+  {
+    index: 2,
+    id: 'p2',
+    label: 'Pocket 2',
+    tool: { n: 2, name: 'Flat 3' },
+    first: 21,
+    last: 30,
+    seconds: 300,
+  },
+  {
+    index: 3,
+    id: 'd1',
+    label: 'Drill 1',
+    tool: { n: 3, name: 'Drill 3' },
+    first: 31,
+    last: 40,
+    seconds: 20,
+  },
+  {
+    index: 4,
+    id: 'd2',
+    label: 'Drill 2',
+    tool: { n: 3, name: 'Drill 3' },
+    first: 41,
+    last: 50,
+    seconds: 30,
+  },
+  {
+    index: 5,
+    id: 'pr',
+    label: 'Profile 1',
+    tool: { n: 2, name: 'Flat 3' },
+    first: 51,
+    last: 60,
+    seconds: 200,
+  },
+]
+
+const program = (withOps: boolean): RunProgram => ({
+  jobId: 'run-1',
+  lines: Array.from({ length: 61 }, (_, i) => `G1 X${i}`),
+  sections: [],
+  operations: [],
+  ...(withOps ? { runOperations: OPS } : {}),
+})
+
+function job(over: Partial<NonNullable<RunStatus['job']>> = {}): RunStatus {
+  return {
+    ...closedStatus(),
+    connection: { state: 'open', target: 'virtual', timeScale: 1 },
+    state: 'Run',
+    homed: true,
+    job: {
+      jobId: 'run-1',
+      phase: 'streaming',
+      line: 26,
+      startedAt: '2026-12-05T10:00:00Z',
+      elapsedSeconds: 200,
+      ...over,
+    },
+  } as RunStatus
+}
+
+async function renderOps() {
+  const bridge = createFakeBridge()
+  const shell = createShell(bridge)
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <RunOperations />
+    </ShellProvider>,
+  )
+  const emit = (s: RunStatus) => act(() => bridge.emitRunStatus(s))
+  return { ...r, bridge, emit, store: runStoreOf(bridge) }
+}
+
+describe('Run: operations in the Run group (DF226 RO2)', () => {
+  it('fetches the operations once the status is timed and shows the card and the list', async () => {
+    const t = await renderOps()
+    // main has not timed the program yet: no operations
+    t.bridge.setRunProgram(program(false))
+    t.emit(job({ executing: 25 }))
+    await waitFor(() => expect(t.store.getState().program?.load.state).toBe('ready'))
+    expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull()
+    // timed: fetched again, now with the operations
+    t.bridge.setRunProgram(program(true))
+    const operation = {
+      index: 2,
+      id: 'p2',
+      label: 'Pocket 2',
+      tool: { n: 2, name: 'Flat 3' },
+      phase: 'running' as const,
+      progress: 0.623,
+      secondsLeft: 185,
+    }
+    t.emit(job({ executing: 25, operation, secondsLeft: 600 }))
+    const list = await screen.findByRole('list', { name: 'Operations' })
+    const card = within(list).getByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Operation 3 of 6')
+    expect(card).toHaveTextContent('62 %')
+    expect(card).toHaveTextContent('Tool 2: Flat 3')
+    expect(within(card).getByText('Flat 3').tagName).toBe('STRONG')
+    expect(card).toHaveTextContent('About 3 min left')
+    expect(within(card).getByRole('progressbar', { name: 'Operation progress' })).toHaveAttribute(
+      'aria-valuetext',
+      '62 %',
+    )
+    expect(card).toHaveAttribute('data-cutting')
+    // done above the card, pending below with their estimated times
+    const rows = within(list).getAllByRole('button', { name: /^[^,]+, (Done|Pending)/ })
+    expect(rows.map((b) => b.getAttribute('data-status'))).toEqual([
+      'done',
+      'done',
+      'pending',
+      'pending',
+      'pending',
+    ])
+    expect(rows[0]).toHaveTextContent('Done')
+    expect(rows[2]).toHaveTextContent('Drill 1T3< 1 min')
+    expect(rows[2]).toHaveAccessibleName('Drill 1, Pending, < 1 min, Tool 3: Drill 3')
+    expect(rows[4]).toHaveTextContent(`Profile 1T2${duration(200)}`)
+    // announced once per operation
+    expect(within(card).getByRole('status')).toHaveTextContent('Pocket 2 started')
+    await expectNoAxeViolations(list)
+  })
+
+  it('between operations the card shows the next one; a tool-change wait names its phase', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    t.emit(
+      job({
+        phase: 'toolChange',
+        executing: 20,
+        toolChange: { n: 2, name: 'Flat 3' },
+        operation: {
+          index: 1,
+          id: 'p1',
+          label: 'Pocket 1',
+          tool: { n: 1, name: 'Flat 6' },
+          phase: 'running',
+          progress: 1,
+          secondsLeft: 0,
+        },
+        secondsLeft: 500,
+      }),
+    )
+    const card = await screen.findByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Changing tool')
+    expect(card).not.toHaveAttribute('data-cutting')
+    t.emit(
+      job({
+        executing: 20,
+        operation: {
+          index: 2,
+          id: 'p2',
+          label: 'Pocket 2',
+          tool: { n: 2, name: 'Flat 3' },
+          phase: 'next',
+          progress: 0,
+          secondsLeft: 300,
+        },
+        secondsLeft: 500,
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Current operation' })).toHaveTextContent(
+        'Up next',
+      ),
+    )
+    const now = screen.getByRole('region', { name: 'Current operation' })
+    expect(now).toHaveTextContent('Pocket 2')
+    expect(now).toHaveTextContent('Moving to it')
+    expect(now).not.toHaveTextContent('Operation 3 of 6')
+  })
+
+  it('collapses more than three done rows into "n done"; expands and hides again', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    t.emit(
+      job({
+        executing: 52,
+        operation: {
+          index: 5,
+          id: 'pr',
+          label: 'Profile 1',
+          tool: { n: 2, name: 'Flat 3' },
+          phase: 'running',
+          progress: 0.1,
+          secondsLeft: 180,
+        },
+        secondsLeft: 180,
+      }),
+    )
+    const list = await screen.findByRole('list', { name: 'Operations' })
+    const more = within(list).getByRole('button', { name: '5 done' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(within(list).queryByRole('button', { name: /Facing 1/ })).toBeNull()
+    await t.user.click(more)
+    expect(within(list).getByRole('button', { name: /Facing 1, Done/ })).toBeInTheDocument()
+    await t.user.click(within(list).getByRole('button', { name: 'Hide done' }))
+    expect(within(list).getByRole('button', { name: '5 done' })).toBeInTheDocument()
+  })
+
+  it("a row's click reveals its first line in the gCode panel and focuses its toolpath; again: back", async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    t.emit(job({ executing: 5, secondsLeft: 700 }))
+    const row = await screen.findByRole('button', { name: /Pocket 2, Pending/ })
+    await t.user.click(row)
+    const s = t.store.getState()
+    expect(s.focusedOperation).toEqual({ jobId: 'run-1', index: 2, id: 'p2' })
+    expect(s.gcodeReveal?.line).toBe(21)
+    expect(s.gcode).toMatchObject({ open: true, follow: false })
+    expect(row).toHaveAttribute('aria-pressed', 'true')
+    await t.user.click(row)
+    expect(t.store.getState().focusedOperation).toBeUndefined()
+    expect(row).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('after the run: all done when it finished; the one it ended in is not finished after a stop', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    t.emit(job({ executing: 25, secondsLeft: 600 }))
+    await screen.findByRole('list', { name: 'Operations' })
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({ ...closedStatus(), lastRun: { jobId: 'run-1', outcome: 'stopped' } } as RunStatus)
+    const row = await screen.findByRole('button', { name: /Pocket 2, Not finished/ })
+    expect(row).toHaveAttribute('data-status', 'unfinished')
+    expect(screen.queryByRole('region', { name: 'Current operation' })).toBeNull()
+    t.store.setState({
+      ended: {
+        jobId: 'run-1',
+        kind: 'done',
+        summary: { lines: 61, elapsedSeconds: 900 },
+      } as never,
+    })
+    expect(await screen.findByRole('button', { name: '6 done' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Pending|Not finished/ })).toBeNull()
+  })
+
+  it('a program of one operation shows neither card nor list', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram({ ...program(true), runOperations: [OPS[0]!] })
+    t.emit(job({ executing: 5, secondsLeft: 60 }))
+    await waitFor(() => expect(t.store.getState().program?.load.state).toBe('ready'))
+    expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull()
+  })
+})

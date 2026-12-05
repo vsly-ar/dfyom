@@ -5,8 +5,9 @@
  * machining order (from the export's line map, DF225 R2; files from their tool changes and
  * operation comments), `currentOperation` the operation at the executing line (DF84) with its
  * progress by time and the time left at the run's pace. Pure and headless; `MachineClient`
- * computes them per job and puts the current operation in `run.status.get`.
- * Doc: docs/modes/run-operations.md#model
+ * computes them per job and puts the current operation in `run.status.get`. RO2:
+ * `operationStatuses`, each operation's pending/running/done for the Run inspector's list.
+ * Doc: docs/modes/run-operations.md#model, #implementation-ro2
  */
 import type { ProgramToolChange } from '../post/export'
 import type { PlannerSettings } from '../toolpath/motion-time'
@@ -409,4 +410,28 @@ export function currentOperation(
       secondsLeft: Math.max(0, left) * pace,
     },
   }
+}
+
+/**
+ * Hardening DF226 RO2: an operation's status while a run streams or after it, as the list shows
+ * it; RO3 adds stopped, completed (stopped) and skipped from the run's record
+ * (docs/modes/run-operations.md#operation-status).
+ */
+export type OperationStatus = 'pending' | 'running' | 'done'
+
+/**
+ * Each operation's status at `executing` (1-based, undefined before the first estimate): done
+ * once the executing line passed its last line (never guessed early), running while the line is
+ * in it (a tool-change wait or a pause inside it too), else pending. `finished`: the job ended
+ * `done`, so every operation streamed is done.
+ */
+export function operationStatuses(
+  ops: readonly RunOperation[],
+  executing: number | undefined,
+  finished = false,
+): OperationStatus[] {
+  const line = executing ?? 0
+  return ops.map((o) =>
+    finished || line > o.last ? 'done' : line >= o.first ? 'running' : 'pending',
+  )
 }

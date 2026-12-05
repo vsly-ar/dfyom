@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Toolpath } from '../../../core/toolpath/model'
 import { mix, toLinear, type Rgb } from './colours'
 import { setupFrame } from '../../../core/toolpath/wcs'
-import { DONE_DIM, frameMatrix, segmentColours } from './RunLayer'
+import { DONE_DIM, FOCUS_DIM, frameMatrix, segmentColours } from './RunLayer'
 import {
   advancePlayback,
   linesBounds,
@@ -143,6 +143,26 @@ describe('segmentColours', () => {
     close(at(0), toLinear(palette.plunge))
     close(at(1), toLinear(palette.leadLink))
     close(at(2), toLinear(palette.leadLink))
+  })
+
+  it('DF226 RO2: a focused toolpath keeps its colours, the others fade', () => {
+    const l = toolpathLines([
+      tp([
+        { kind: 'rapid', to: [0, 0, 0], role: 'approach' },
+        { kind: 'line', to: [1, 0, 0], feed: 100, role: 'cut' },
+      ]),
+      tp([
+        { kind: 'rapid', to: [1, 0, 0], role: 'approach' },
+        { kind: 'line', to: [2, 0, 0], feed: 100, role: 'cut' },
+      ]),
+    ])
+    const c = segmentColours(l, 0, palette, undefined, undefined, undefined, 1)
+    const at = (i: number) => Array.from(c.subarray(6 * i, 6 * i + 3))
+    const close = (a: number[], b: readonly number[]) =>
+      a.forEach((v, k) => expect(v).toBeCloseTo(b[k]!, 5))
+    const first = l.starts[1]!
+    close(at(first - 1), toLinear(mix(palette.feed, palette.background, FOCUS_DIM)))
+    close(at(l.segments - 1), toLinear(palette.feed))
   })
 })
 
