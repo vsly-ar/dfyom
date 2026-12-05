@@ -10,6 +10,8 @@ Re-zeroing Z at a tool change on a touch plate used as a tool setter, and tracin
 
 The setup program's operations during a run (the current one with its tool, progress and time left, done and next ones), a button to stop the current operation and start the next, and the line each stopped operation is remembered at (hardening DF226, draft): [run-operations.md](run-operations.md).
 
+Simulation mode (hardening DF227, draft): one click to practise on the virtual machine with a simulated stock that the executed motion cuts, drawn live in the 3D view, carried through setup changes and coloured against the design; never a serial port: [run-simulation.md](run-simulation.md).
+
 ## Devices
 
 - **Sensors:** cameras, vibration, temperature, weight/pressure, distance, power consumption, flow meters, encoders, external RPM monitor (when the spindle doesn't report RPM).
