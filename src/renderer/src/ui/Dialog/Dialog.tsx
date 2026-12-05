@@ -5,7 +5,14 @@
 // dialog) puts it at the bottom of the window's end edge with a clear scrim, so the 3D view stays
 // visible while focus is still held in it. Doc: docs/conventions/ui.md#radix-wrapping-pattern, #elevation
 import { Dialog as RadixDialog, VisuallyHidden } from 'radix-ui'
-import { useRef, useState, type ReactElement, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import { ApplyScope, MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
@@ -23,6 +30,35 @@ export function useOpenState(
     onOpenChange?.(o)
   }
   return [open ?? inner, change]
+}
+
+/**
+ * A tag shown beside the title of every `Dialog` and `ConfirmDialog` below the provider (DF227
+ * SM1: "Simulated" on run dialogs while simulating, docs/modes/run-simulation.md#ui-sketch). It is
+ * not part of the title, so the dialog's accessible name stays the same.
+ */
+const DialogTagContext = createContext<ReactNode>(undefined)
+
+export function DialogTagProvider({
+  tag,
+  children,
+}: {
+  tag: ReactNode
+  children?: ReactNode
+}): React.JSX.Element {
+  return <DialogTagContext.Provider value={tag}>{children}</DialogTagContext.Provider>
+}
+
+/** The title row: the title alone, or the title with the provider's tag beside it. */
+export function DialogHead({ title }: { title: ReactElement }): React.JSX.Element {
+  const tag = useContext(DialogTagContext)
+  if (tag === undefined || tag === null || tag === false) return title
+  return (
+    <div className={styles['head']}>
+      {title}
+      {tag}
+    </div>
+  )
 }
 
 export interface DialogProps {
@@ -95,7 +131,9 @@ export function Dialog({
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
         >
-          <RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>
+          <DialogHead
+            title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
+          />
           {description !== undefined ? (
             hideDescription ? (
               <VisuallyHidden.Root asChild>

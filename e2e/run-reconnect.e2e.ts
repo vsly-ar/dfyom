@@ -54,11 +54,11 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
   const machine = page.getByRole('group', { name: 'Machine' })
 
   // connect, home and zero quickly, then run at real time so the run lasts
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   expect((await call(page, 'run.machine.jog', { by: [-400, -300, -60], feed: 5000 })).ok).toBe(true)
@@ -72,7 +72,7 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const toolChange = page.getByRole('dialog', { name: 'Tool change 1' })
   await expect(toolChange).toBeVisible({ timeout: 30_000 })
   await toolChange.getByRole('button', { name: 'Continue' }).click()

@@ -81,7 +81,7 @@ async function renderRun() {
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   await within(nav()).findByRole('button', { name: 'Connect' })
-  await r.user.click(within(nav()).getByRole('radio', { name: 'Virtual machine' }))
+  await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
   await screen.findByRole('group', { name: 'Machine' })
   const setCheck = (c: object) => {

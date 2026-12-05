@@ -376,11 +376,11 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await navigator.getByRole('combobox', { name: 'Setup' }).click()
   await page.getByRole('option', { name: '2. Top' }).click()
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   // the middle of the table, 50 mm down: the work zero
@@ -404,7 +404,7 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
-    .getByRole('button', { name: 'Start run' })
+    .getByRole('button', { name: 'Start simulation' })
     .click()
   // through the facing's waits (manual spindle) to the Flat 3 tool change
   const change = page.getByRole('dialog', { name: 'Tool change 2' })
@@ -459,6 +459,6 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     await waits().getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

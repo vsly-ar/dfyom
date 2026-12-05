@@ -17,7 +17,7 @@ export { ApplyScope, MODAL_ATTR, modalDialogOpen, useApplyOnEnter } from './Appl
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button/Button'
 export { Checkbox, type CheckboxProps, type CheckedState } from './Checkbox/Checkbox'
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog/ConfirmDialog'
-export { Dialog, DialogClose, type DialogProps } from './Dialog/Dialog'
+export { Dialog, DialogClose, DialogTagProvider, type DialogProps } from './Dialog/Dialog'
 export { EmptyState, type EmptyStateProps } from './EmptyState/EmptyState'
 export { ErrorMessage, errorDetails, type ErrorMessageProps } from './ErrorMessage/ErrorMessage'
 export {

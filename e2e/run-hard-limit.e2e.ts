@@ -63,11 +63,11 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   const machine = page.getByRole('group', { name: 'Machine' })
 
   // connect, home, place the work zero and run the file to the end
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   expect((await call(page, 'run.machine.jog', { by: [-400, -300, -60], feed: 5000 })).ok).toBe(true)
@@ -83,7 +83,7 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   const workZero = (await zeroOf()).workZero
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {

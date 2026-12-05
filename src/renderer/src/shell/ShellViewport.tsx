@@ -2,12 +2,14 @@
 // WebGL context churn); the mode decides the scene (`useModeScene`). Replaces the 3.3b
 // placeholder `ViewportSlot`. Shapes are edited in their own window (DF94), so the canvas keeps the
 // 3D view while they change; in plan mode without a plan, the "Plan the part" card (DF29); in run
-// mode the gCode panel at the bottom, the canvas shortened above it (DF84). Toasts
+// mode the gCode panel at the bottom, the canvas shortened above it (DF84), and while simulating
+// the simulation banner at the top with a frame around the viewport (DF227 SM1). Toasts
 // show here, bottom-centre over the view, never over the side panels (DF45). Doc: docs/conventions/ui.md#app-shell, #viewport-task-35, #shape-editor-window-df94
 import type { AppMode } from '../../../core/modes'
 import { CompareLegend } from '../modes/design/ReferenceCompare'
 import { PlanStartOverlay } from '../modes/plan'
 import { GcodePanel } from '../modes/run/GcodePanel'
+import { SimulationBanner } from '../modes/run/Simulation'
 import { useModeScene } from '../modes/ModePanels'
 import { ToastAnchor } from '../ui'
 import { Viewport } from '../viewport'
@@ -42,6 +44,8 @@ export function ShellViewport({
         <PlanStartOverlay doc={doc} insetRight={insetRight} />
       ) : null}
       {mode === 'run' ? <GcodePanel insetRight={insetRight} /> : null}
+      {/* DF227 SM1: the simulation banner above the 3D view and the frame around it */}
+      {mode === 'run' ? <SimulationBanner insetRight={insetRight} /> : null}
       <ToastAnchor insetRight={insetRight} />
     </>
   )

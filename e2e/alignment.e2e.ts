@@ -302,11 +302,11 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const machine = page.getByRole('group', { name: 'Machine' })
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await navigator.getByRole('radio', { name: '100 mm' }).click()
@@ -324,7 +324,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Top (1 of 2)')).toBeVisible()
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const waitsUntil = async (end: ReturnType<Page['getByRole']>) => {
     for (;;) {
       const wait = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
@@ -402,6 +402,6 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: \d+ lines in/))
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

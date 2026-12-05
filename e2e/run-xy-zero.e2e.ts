@@ -104,7 +104,7 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
 
   await page.getByRole('radio', { name: 'Run' }).click()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()

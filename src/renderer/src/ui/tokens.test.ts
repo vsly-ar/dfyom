@@ -70,6 +70,10 @@ const SEMANTIC = [
   '--safety-moving-edge',
   '--safety-idle',
   '--safety-offline',
+  // simulation (DF227 SM1, docs/modes/run-simulation.md#ui-sketch): banner, viewport frame, chip
+  '--sim',
+  '--sim-subtle',
+  '--sim-text',
   ...['grid', 'grid-major', 'stock', 'part', 'edge', 'removal', 'selected', 'selected-halo'].map(
     (s) => `--vp-${s}`,
   ),
@@ -194,6 +198,13 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--danger', '--bg-chrome', 'icon', 'error icon in the status bar'],
   ['--danger', '--danger-subtle', 'icon', 'error banner and error-tier list icon'],
   ['--info', '--info-subtle', 'label', 'agent tag (10 px / 500)'],
+  // DF227 SM1: the simulation banner, its tag in run dialogs and the toolbar chip
+  ['--sim-text', '--sim-subtle', 'label', 'simulation banner title, "Simulated" tag'],
+  ['--text', '--sim-subtle', 'read', 'simulation banner text'],
+  ['--sim-text', '--bg-chrome', 'label', 'simulation chip in the toolbar, navigator state'],
+  ['--sim-text', '--bg-app', 'label', 'simulation state line in the navigator'],
+  ['--sim', '--sim-subtle', 'icon', 'simulation banner icon'],
+  ['--sim', '--bg-chrome', 'mark', 'simulation chip outline'],
   // viewport lines (1–2 px) on what they are drawn over; grid and surface tints are area fills
   // kept deliberately quiet, with no target (ui.md#colour)
   ['--vp-edge', '--vp-part', 'mark', 'feature edges on the part'],
@@ -216,6 +227,7 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--vp-axis-y', '--bg-viewport', 'mark', 'Y axis'],
   ['--vp-axis-z', '--bg-viewport', 'mark', 'Z axis'],
   ['--danger', '--bg-viewport', 'mark', 'error marker in the viewport'],
+  ['--sim', '--bg-viewport', 'mark', 'simulation frame around the viewport (DF227 SM1)'],
   // the compare map's ends against the neutral part (DF60 P5, ui.md § Reference tools)
   ['--danger', '--vp-part', 'mark', 'compare map: missing material at full colour'],
   ['--info', '--vp-part', 'mark', 'compare map: extra material at full colour'],
@@ -303,6 +315,21 @@ describe('tokens.css', () => {
       // apart from the other hues drawn with toolpaths: entries, alignment aids, the axes
       for (const other of ['--vp-plunge', '--aid', '--vp-axis-y', '--vp-axis-z'])
         expect(hueDistance(lead.h, hsl(v(other)).h), other).toBeGreaterThanOrEqual(12)
+    },
+  )
+
+  // DF227 SM1: the simulation colour can never read as a machine state or a feedback colour
+  it.each(['light', 'dark'] as const)(
+    '%s: the simulation violet is a hue apart from every safety and feedback colour',
+    (t) => {
+      const v = (name: string): string => themes[t].get(name) ?? ''
+      const sim = hsl(v('--sim'))
+      expect(sim.s).toBeGreaterThanOrEqual(0.5)
+      const others = ['stop', 'alarm', 'hold', 'moving', 'action']
+        .map((s) => `--safety-${s}`)
+        .concat(['--info', '--success', '--warning', '--danger', '--accent'])
+      for (const other of others)
+        expect(hueDistance(sim.h, hsl(v(other)).h), other).toBeGreaterThanOrEqual(45)
     },
   )
 

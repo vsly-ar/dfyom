@@ -72,9 +72,9 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
     inspector.getByRole('table', { name: 'Position' }).getByRole('cell', { name })
   const machineX = async () => parseFloat((await cell('Machine position X').textContent()) ?? '')
 
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText(/^Virtual machine/)).toBeVisible()
+  await expect(machine.getByText(/^Simulation/)).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 

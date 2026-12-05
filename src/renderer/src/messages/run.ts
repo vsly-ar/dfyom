@@ -78,7 +78,8 @@ export const runMessages = {
   },
   /** Badge region (polite live region; alarms are announced assertively by the dialog). */
   machineRegion: 'Machine',
-  virtualChip: (scale: string) => `Virtual machine · ${scale}`,
+  /** DF227 SM1: the toolbar chip of a simulation (the virtual machine), in every mode. */
+  virtualChip: (scale: string) => `Simulation · ${scale}`,
   serialChip: (path: string) => `Serial · ${path}`,
   timeScale: (scale: number | 'max') => (scale === 'max' ? 'Max' : `${scale}×`),
 
@@ -125,13 +126,36 @@ export const runMessages = {
     timeScale: 'Time scale',
     /** One label for both targets: the "Connect to" select above names the target. */
     connect: 'Connect',
-    connectHint:
-      'To a virtual machine that simulates the plan’s machine (GRBL 1.1). No hardware moves.',
+    connectHint: 'To a simulation of the plan’s machine (GRBL 1.1). Nothing is sent to a machine.',
     connectHintSerial:
       'To a real GRBL controller on this port. The machine moves only when you start it here.',
     connectHintNoPlan:
-      'To a virtual machine that simulates the chosen library machine (GRBL 1.1). No hardware moves.',
+      'To a simulation of the chosen library machine (GRBL 1.1). Nothing is sent to a machine.',
     disconnect: 'Disconnect',
+    /**
+     * DF227 SM1: simulation mode's entry and controls (docs/modes/run-simulation.md#ui-sketch);
+     * the simulation is the virtual machine, under the virtual machine's rules.
+     */
+    sim: {
+      simulate: 'Simulate',
+      hint: 'Practise on a simulated machine. Nothing is sent to a machine; no machine needs to be connected.',
+      realOpen: 'Disconnect from the machine to simulate.',
+      state: 'Simulation',
+      stateHint: 'Nothing is sent to a machine.',
+      restart: 'Restart simulation',
+      restartHint: 'Starts the simulated machine again: not homed, as after switching it on.',
+      stop: 'Stop simulation',
+      planTitle: (plan: string) => `Restart the simulation with ${plan}?`,
+      planDescription:
+        'The simulated machine emulates one plan’s machine, so it starts again with this plan’s: not homed.',
+      planConfirm: 'Restart simulation',
+      /** The banner over the Run viewport. */
+      banner: 'Simulation',
+      bannerText: 'nothing is sent to a machine',
+      bannerRegion: 'Simulation: nothing is sent to a machine',
+      /** The tag beside the title of every run dialog and confirmation while simulating. */
+      tag: 'Simulated',
+    },
     homing: 'Homing',
     home: 'Home',
     unlock: 'Unlock',
@@ -186,7 +210,7 @@ export const runMessages = {
       gaveUpHint: 'Check the cable and the controller’s power, then connect again.',
       stop: 'Stop trying',
       simulate: 'Simulate a lost connection',
-      simulateHint: 'Practise: pull the virtual machine’s cable mid-run and see it reconnect.',
+      simulateHint: 'Practise: pull the simulated machine’s cable mid-run and see it reconnect.',
     },
     /** DF88: only Probe Z is left of the former "Work zero" section. */
     probing: 'Probing',
@@ -369,7 +393,7 @@ export const runMessages = {
   /** Connect to a real controller (docs/modes/run-machine.md#ports-and-the-port-picker). */
   serial: {
     connectTo: 'Connect to',
-    virtual: 'Virtual machine',
+    virtual: 'Simulation',
     serialPort: 'Serial port',
     port: 'Serial port',
     portPlaceholder: 'Choose a port',
@@ -441,7 +465,7 @@ export const runMessages = {
       ok: 'Probe tested: probing is enabled.',
       waits: 'Touching: probing waits until it reads open.',
       touch: 'Touch probe',
-      touchHint: 'The virtual machine: closes the probe input for a moment.',
+      touchHint: 'The simulation: closes the probe input for a moment.',
     },
     /**
      * DF168: the touch each Probe Z waits for in its confirmation
@@ -1786,7 +1810,7 @@ export const runMessages = {
     setupOf: (name: string, n: number, total: number) => `${name} (${n} of ${total})`,
     machine: 'Machine',
     target: 'Target',
-    virtualTarget: (scale: string) => `Virtual machine at ${scale}`,
+    virtualTarget: (scale: string) => `Simulation at ${scale}`,
     serialTarget: (path: string, baud: number) => `Serial port ${path} at ${baud} baud`,
     workZero: 'Work zero (G54, machine coordinates)',
     tools: 'Tools in order',
@@ -1836,6 +1860,8 @@ export const runMessages = {
     start: 'Start run',
     /** Real connection (docs/modes/run-machine.md#pre-flight-on-a-real-machine). */
     startMachine: 'Start on the machine',
+    /** DF227 SM1: the simulation's primary (docs/modes/run-simulation.md#ui-sketch). */
+    startSimulation: 'Start simulation',
     planStatus: 'Plan status',
     airCut:
       'First run of this program? Run it in the air: spindle off, Z zero raised above the stock, or trace the outline first.',
@@ -2164,7 +2190,7 @@ export const runMessages = {
     waiting: (at: string, line: number) =>
       `It was waiting ${at}. Nothing was cutting: the lines before it (up to ${line}) were done.`,
     nextTool: (n: number, name: string, done: number) => `Tool ${n}: ${name} (tool ${done} done)`,
-    practice: 'A practice run on the virtual machine.',
+    practice: 'A practice run in the simulation.',
     factsLabel: 'Where the job was',
     operation: 'Operation',
     operationOf: (label: string, n: number, of: number) => `${label} (operation ${n} of ${of})`,
@@ -2343,12 +2369,12 @@ export const runMessages = {
       moving:
         'The machine ran out the lines it had and stopped, but the spindle may still be on. If it is, switch it off or press the emergency stop. Connecting restarts the controller, which switches the spindle output off.',
       connect: (port: string) => `Connect to ${port}`,
-      connectVirtual: 'Connect to the virtual machine',
+      connectVirtual: 'Start the simulation',
       connectHint:
         'DFYOM does not connect by itself after a restart: the machine may have been moved, or nobody is near it.',
       portMissing: (port: string) => `${port} is not listed: plug the machine in, then connect.`,
       virtualNote:
-        'The virtual machine does not keep its work zero across a restart of DFYOM: restore the run’s work zero after homing.',
+        'The simulation does not keep its work zero across a restart of DFYOM: restore the run’s work zero after homing.',
     },
   },
 

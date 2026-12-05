@@ -63,6 +63,10 @@
   --safety-action-fg: #ffffff;
   --safety-idle: #5b6462;
   --safety-offline: #868f8d;
+  /* simulation (DF227 SM1): a violet apart from every safety and feedback hue; banner, frame, chip */
+  --sim: #a333c8;
+  --sim-subtle: #f6eafb;
+  --sim-text: #7a1a9e;
   /* viewport */
   --vp-grid: #d7dde9;
   --vp-grid-major: #c5ccdb;
@@ -140,6 +144,9 @@
     --safety-action-fg: #1c2121;
     --safety-idle: #a2acaa;
     --safety-offline: #939e9c;
+    --sim: #d98aff;
+    --sim-subtle: #36283f;
+    --sim-text: #efd0ff;
     --vp-grid: #283030;
     --vp-grid-major: #323b3b;
     --vp-stock: #7a8482;
@@ -214,6 +221,9 @@
   --safety-action-fg: #1c2121;
   --safety-idle: #a2acaa;
   --safety-offline: #939e9c;
+  --sim: #d98aff;
+  --sim-subtle: #36283f;
+  --sim-text: #efd0ff;
   --vp-grid: #283030;
   --vp-grid-major: #323b3b;
   --vp-stock: #7a8482;

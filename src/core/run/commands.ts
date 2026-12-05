@@ -271,7 +271,7 @@ export const runConnectionOpen = defineCommand({
   title: (a) =>
     (a as { target?: string }).target === 'serial'
       ? 'Connect to the machine'
-      : 'Connect to the virtual machine',
+      : 'Start the simulation',
   machine: true,
   args: z.object({
     target: z

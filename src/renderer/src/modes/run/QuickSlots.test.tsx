@@ -62,7 +62,7 @@ async function renderRun() {
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   await within(nav()).findByRole('button', { name: 'Connect' })
-  await r.user.click(within(nav()).getByRole('radio', { name: 'Virtual machine' }))
+  await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
   const slots = () => screen.getByRole('group', { name: 'Quick slots' })

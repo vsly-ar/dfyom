@@ -98,7 +98,7 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   await navigator.getByRole('combobox', { name: 'Machine' }).click()
   await page.getByRole('option', { name: 'Top right' }).click()
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   // DF46: one line (44 px); the toolbar keeps its height when the machine group appears
@@ -108,7 +108,7 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   const toolbarHeight = (await banner.boundingBox())?.height
   await render(page, 'df46-run-disconnected')
   await connect.click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   expect((await banner.boundingBox())?.height).toBe(toolbarHeight)
   // DF46: GRBL's start-up lock reads "Needs homing"; DF173 G3: the numbers count from power-up
   await expect(machine.getByText('Needs homing')).toBeVisible()
@@ -167,7 +167,7 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   expect(await idleActivity(page)).toEqual({ frames: 0, statusPushes: 0 })
 
   // a front-left machine homes to the other corner: X and Y at −travel + pull-off
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
   await navigator.getByRole('combobox', { name: 'Machine' }).click()
   await page.getByRole('option', { name: 'Front left' }).click()

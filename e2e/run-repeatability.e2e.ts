@@ -86,7 +86,7 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
     const machine = page.getByRole('group', { name: 'Machine', includeHidden: true })
     await navigator.getByRole('button', { name: 'Go to Run' }).click()
     await expect(navigator.getByRole('combobox', { name: 'Machine' })).toHaveText('Router')
-    await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: 'Max' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()

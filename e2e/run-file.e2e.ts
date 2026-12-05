@@ -69,11 +69,11 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
   // connect, home, put the work zero where the file fits the travel
   const machine = page.getByRole('group', { name: 'Machine' })
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   const jog = await call(page, 'run.machine.jog', { by: [-400, -300, -60], feed: 5000 })
@@ -88,7 +88,7 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible()
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   const seen: string[] = []
@@ -101,7 +101,7 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   expect(seen).toEqual(['Tool change 1', 'Tool change 2'])
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   // still no project
   expect(await call(page, 'project.list')).toMatchObject({ ok: true, value: { projects: [] } })
   expect(dfyom.rendererErrors).toEqual([])

@@ -10,12 +10,14 @@ import { heightAt } from '../grbl/emulator/probe-scene'
 import { virtualBed } from '../bed-map'
 import { seekErrorFlags } from '../work-area-seek'
 import { runMachineHost } from './host'
+import { fail } from '../../../shared/result'
+import type { SerialPorts } from '../serial'
 import { HostMessage, MainMessage, PROTOCOL_VERSION, type ConnectedInfo } from './protocol'
 
 const KEY = 'machine-key-1'
 const SETTINGS = Object.fromEntries(Object.entries(FAST).map(([k, v]) => [k, v]))
 
-function harness(throttleMs = 100) {
+function harness(throttleMs = 100, serial?: SerialPorts) {
   const w = new FakeTimers()
   const out: HostMessage[] = []
   let toHost: (m: unknown) => void = () => {}
@@ -25,7 +27,13 @@ function harness(throttleMs = 100) {
       post: (m) => out.push(expectOk(parseWith(HostMessage, structuredClone(m), 'test'))),
       onMessage: (l) => (toHost = l),
     },
-    { timers: w, proc: 'worker', throttleMs, onDisconnected: () => disconnected++ },
+    {
+      timers: w,
+      proc: 'worker',
+      throttleMs,
+      onDisconnected: () => disconnected++,
+      ...(serial === undefined ? {} : { serial }),
+    },
   )
   let seq = 0
   const send = (m: Record<string, unknown>) => toHost(structuredClone(m))
@@ -810,6 +818,85 @@ describe('machine host', () => {
     const h = harness()
     const info = (await connectedHost(h)) as ConnectedInfo & { target?: string }
     expect(info.target).toBe('virtual')
+  })
+})
+
+// DF227 SM1: docs/modes/run-simulation.md#safety (never a serial port)
+describe('simulation: the never-serial invariant (hardening DF227 SM1)', () => {
+  /** The serial port factory and lister, recording every call (none may come while simulating). */
+  function serialSpy() {
+    const calls = { list: 0, open: 0 }
+    const ports: SerialPorts = {
+      list: async () => {
+        calls.list++
+        return fail('machine.connection', 'spy: no ports', { where: 'spy' })
+      },
+      open: async () => {
+        calls.open++
+        return fail('machine.connection', 'spy: no port', { where: 'spy' })
+      },
+    }
+    return { calls, ports }
+  }
+
+  it('a whole simulated plan run (tool change, the next setup) never lists or opens a port', async () => {
+    const spy = serialSpy()
+    const h = harness(100, spy.ports)
+    await connectedHost(h, { prepare: { workZero: [-500, -500, -50] } })
+    // setup 1: a tool change waits, then continues
+    const top = ['G21 G90 G54', 'G0 Z5', 'G1 X20 F3000', 'G0 Z10']
+    top.push('(DFYOM TOOL CHANGE 2: 3 mm flat)', 'M0', 'G90 G94 G17 G21', 'G0 X0 Y0', 'M30')
+    expectOk(
+      await h.request({ type: 'jobStart', jobId: 's1', program: { lines: top, sections: [] } }),
+    )
+    expect(await h.pump(() => lastStatus(h)?.job?.phase === 'toolChange')).toBe(true)
+    expectOk(
+      await h.request({
+        type: 'jobControl',
+        jobId: 's1',
+        action: 'continue',
+        expect: { toolChange: 2 },
+      }),
+    )
+    expect(await h.pump(() => h.of('jobEnd').length === 1)).toBe(true)
+    // the setup change is the gap between two run jobs: jog and zero, then setup 2
+    expectOk(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [5, 0, 0], feed: 600 } }),
+    )
+    await h.pump(() => lastStatus(h)?.state === 'Idle')
+    expectOk(await h.request({ type: 'machine', action: { kind: 'setWorkZero', axes: ['x'] } }))
+    const bottom = ['G21 G90 G54', 'G0 Z5', 'G1 Y20 F3000', 'G0 Z10', 'M30']
+    expectOk(
+      await h.request({ type: 'jobStart', jobId: 's2', program: { lines: bottom, sections: [] } }),
+    )
+    expect(await h.pump(() => h.of('jobEnd').length === 2)).toBe(true)
+    // a port listing asked for while simulating is refused before the factory
+    expectErrCode(await h.request({ type: 'listPorts' }), 'internal.unexpected')
+    expect(spy.calls).toEqual({ list: 0, open: 0 })
+    // once the simulation is closed the ports are the user's again
+    expectOk(await h.request({ type: 'disconnect' }))
+    await h.request({ type: 'listPorts' })
+    expect(spy.calls).toEqual({ list: 1, open: 0 })
+  })
+
+  it('a refused virtual connect leaves no simulation behind, and opens no port either', async () => {
+    const spy = serialSpy()
+    const h = harness(100, spy.ports)
+    h.send({ type: 'init', protocol: PROTOCOL_VERSION, logLevel: 'info' })
+    const r = await h.request({
+      type: 'connect',
+      target: {
+        kind: 'virtual',
+        settings: { 110: -1 },
+        homing: true,
+        timeScale: 'max',
+        machineKey: KEY,
+      },
+    })
+    expect(r.isErr()).toBe(true)
+    expect(spy.calls).toEqual({ list: 0, open: 0 })
+    await h.request({ type: 'listPorts' })
+    expect(spy.calls.list).toBe(1)
   })
 })
 

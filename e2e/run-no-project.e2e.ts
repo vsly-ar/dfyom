@@ -78,13 +78,13 @@ test('Run without a project: start panel → Run → connect the emulator → ho
     inspector.getByRole('heading', { name: 'Open a project to run a plan' }),
   ).toBeVisible()
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await render(page, 'df80-run-no-project')
 
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await expect(machine.getByText('Needs homing')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
@@ -109,7 +109,7 @@ test('Run without a project: start panel → Run → connect the emulator → ho
   // only a plan run needs a project
   const run = await call(page, 'run.job.start', { planId: 'plan1' })
   expect(run.ok).toBe(false)
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
   await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
   // still no project

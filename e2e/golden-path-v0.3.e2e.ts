@@ -703,11 +703,11 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const machine = page.getByRole('group', { name: 'Machine' })
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   // jog to the middle of the table and 50 mm down, then set the work zero there
@@ -730,7 +730,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Bottom (1 of 2)')).toBeVisible()
   await expect(preflight.getByText('Router')).toBeVisible()
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   // M7: the inspector names the running plan and setup; on screen even when the run's first
   // wait (at Max, often before this check) already hides the inspector from the a11y tree
   // behind its modal (P9)
@@ -790,7 +790,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   }
   await expect(page.getByRole('dialog', { name: /^Setup change/ })).toHaveCount(0)
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
 
   // ── Save as, close the app, relaunch, open ───────────────────────────────────────────────

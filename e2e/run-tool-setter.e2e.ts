@@ -132,11 +132,11 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
       await page.getByRole('button', { name: 'Inspector' }).click()
     const machine = page.getByRole('group', { name: 'Machine' })
 
-    await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machine.getByText('Virtual machine · 10×')).toBeVisible()
+    await expect(machine.getByText('Simulation · 10×')).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machine.getByText('Idle')).toBeVisible()
 
@@ -188,7 +188,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     await inspector.getByRole('button', { name: 'Start run' }).click()
     await page
       .getByRole('dialog', { name: 'Start run?' })
-      .getByRole('button', { name: 'Start run' })
+      .getByRole('button', { name: 'Start simulation' })
       .click()
 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
@@ -214,7 +214,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     expect(rezeroed.mpos[2]).toBeCloseTo(-5, 3)
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
-    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    await navigator.getByRole('button', { name: 'Stop simulation' }).click()
     expect(rendererErrors).toEqual([])
   } finally {
     await app.close()
