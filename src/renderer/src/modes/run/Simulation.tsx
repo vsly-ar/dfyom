@@ -2,11 +2,12 @@
 // banner over the Run viewport with its 2 px `--sim` frame, and the "Simulated" tag every run
 // dialog and confirmation carries while simulating. A simulation is the virtual machine
 // (connection target 'virtual'), so nobody mistakes it for the real machine or the other way round.
+// DF228 RL4: the banner reads "Simulation · 10×" with an (i) (docs/modes/run-layout.md#42-run-inventory).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui
 import { useLayoutEffect, useRef } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { DialogTagProvider, Icon } from '../../ui'
+import { DialogTagProvider, Icon, Info } from '../../ui'
 import { useRun } from './run-store'
 import styles from './Run.module.css'
 
@@ -63,13 +64,20 @@ export function SimulationBanner({ insetRight = 0 }: { insetRight?: number }): R
         <>
           <div className={styles['simBanner']} style={{ right: insetRight }} data-sim-banner="">
             <Icon name="simulate" />
-            <span className={styles['simBannerTitle']}>{m.banner}</span>
-            <span aria-hidden="true">·</span>
-            <span>{m.bannerText}</span>
+            <span aria-hidden="true" className={styles['simBannerTitle']}>
+              {m.banner}
+            </span>
+            {/* announced on entering a simulation: the safety sentence, not only the word */}
+            <span className={styles['srOnly']}>{m.bannerRegion}</span>
             <span aria-hidden="true">·</span>
             <span aria-hidden="true" className={styles['simBannerScale']}>
               {runMessages.timeScale(scale)}
             </span>
+            {/* DF228 RL4: "Simulation · 10×" with the sentence behind the (i); the region's name
+                keeps "nothing is sent to a machine" (safety) */}
+            <Info label={runMessages.about(m.banner)} side="bottom" testId="sim-banner-info">
+              {m.bannerHint}
+            </Info>
           </div>
           <div className={styles['simFrame']} aria-hidden="true" data-sim-frame="" />
         </>

@@ -9,7 +9,9 @@
 // switch shows before it alarms; the wiring checks without a wizard). DF173 G3: connected and not
 // homed, the numbers show muted with "Not homed: positions count from power-up.", and only the
 // work column opens Go to (no machine-frame targets before homing). DF218: hovering or focusing a
-// "→0" previews its target in the 3D view (`goZero.onHover`).
+// "→0" previews its target in the 3D view (`goZero.onHover`). DF228 RL4: no sentences under the
+// table (docs/modes/run-layout.md#42-run-inventory): the state is the Position header's chip and
+// its (i), "Zero at home corner" a chip with its (i).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui (DRO), #jog-position-and-probing-df88,
 // docs/modes/run-goto.md#what-the-user-does, #go-to-work-zero-per-axis-df140;
 // look: ui-design-system.html (.dro)
@@ -17,7 +19,7 @@ import { useId } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Tooltip } from '../../ui'
+import { Info, StatusChip, Tooltip } from '../../ui'
 import { formatFeed, formatLength, isConnected, positionKnown } from './machine-state'
 import type { Axis, GoToRequest } from './run-store'
 import styles from './Run.module.css'
@@ -163,10 +165,13 @@ export function Dro({
           ))}
         </tbody>
       </table>
-      {/* always there, so homing never moves the controls below the DRO (Reset, Start run) */}
-      <p id={hintId} className={styles['droUnknown']} aria-hidden={known ? true : undefined}>
-        {known ? null : connected ? m.unhomedHint : m.unknownHint}
-      </p>
+      {/* DF228 RL4: no visible line (the em dashes and the Position header's "Not homed" chip say
+          it, its (i) explains); the sentence stays the coordinates' description */}
+      {known ? null : (
+        <span id={hintId} hidden>
+          {connected ? m.unhomedHint : m.unknownHint}
+        </span>
+      )}
       {zeroDisabled ? (
         <span id={whyId} className={styles['srOnly']}>
           {zero.gate}
@@ -224,10 +229,26 @@ export function Dro({
                 {status.workZero.map((v) => formatLength(v, units)).join(' · ')}
               </span>{' '}
               {unit}
-              {atHome ? ` · ${runMessages.navigator.workZeroAtHome}` : null}
+              {atHome ? (
+                // DF228 RL4: a warning chip, the sentence behind its (i)
+                <span className={styles['droAtHome']}>
+                  <StatusChip tone="warning">{runMessages.navigator.zeroAtHome}</StatusChip>
+                  <Info
+                    label={runMessages.about(runMessages.navigator.zeroAtHome)}
+                    align="start"
+                    testId="zero-at-home-info"
+                  >
+                    {runMessages.navigator.info.zeroAtHome}
+                  </Info>
+                </span>
+              ) : null}
             </>
           ) : (
-            m.workZeroHint
+            // DF228 RL4: before connecting the G54 line is a label; "Set the work zero (G54) per
+            // axis …" is the Position header's (i)
+            <>
+              G54 <span className={styles['mono']}>{m.unknown}</span>
+            </>
           )}
         </p>
       )}

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { AlarmPanel } from './AlarmPanel'
+import { UiProvider } from '../../ui/UiProvider/UiProvider'
 import { runGates } from './machine-state'
 import {
   NO_PROBE_CHECK,
@@ -91,7 +92,8 @@ describe('Unlock and back off (DF143)', () => {
   })
 
   it('is not offered without the offer, outside a jog, or in a run', () => {
-    const { rerender } = renderUi(<AlarmPanel status={limit()} />)
+    const { rerender: plain } = renderUi(<AlarmPanel status={limit()} />)
+    const rerender = (ui: React.JSX.Element) => plain(<UiProvider>{ui}</UiProvider>)
     expect(screen.queryByRole('button', { name: 'Unlock and back off' })).toBeNull()
     rerender(
       <AlarmPanel status={limit({ alarm: { code: 1, text: 'Hard limit' } })} backOff={backOff()} />,
@@ -138,7 +140,8 @@ describe('a homed lift into the Z switch (DF214)', () => {
         pins: 'Z',
         ...over,
       })
-    const { rerender } = renderUi(<AlarmPanel status={z()} />)
+    const { rerender: plain } = renderUi(<AlarmPanel status={z()} />)
+    const rerender = (ui: React.JSX.Element) => plain(<UiProvider>{ui}</UiProvider>)
     expect(screen.getByText(/the Z home may be off\. Home again/)).toBeInTheDocument()
     rerender(<AlarmPanel status={z({ alarm: { code: 1, text: '', jog: [1, 0, 0] } })} />)
     expect(screen.queryByText(/the Z home may be off/)).toBeNull()
@@ -162,7 +165,7 @@ describe('pressed home switch (DF173 G4)', () => {
       />,
     )
     expect(
-      screen.getByText(/^The X limit switch is pressed at the homing end: Home works from there/),
+      screen.getByText(/The X limit switch is pressed at the homing end: Home works from there/),
     ).toBeInTheDocument()
     await expectNoAxeViolations()
   })

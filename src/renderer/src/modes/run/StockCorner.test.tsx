@@ -41,10 +41,8 @@ describe('StockCornerView', () => {
       />,
     )
     const region = screen.getByRole('region', { name: 'Stock on the machine' })
-    expect(region.textContent).toContain(
-      "Stock corner at X 22.800 Y 41.000 mm from the travel's left/front ends",
-    )
-    expect(region.textContent).toContain('Planned: X 22.800 mm · Y anywhere')
+    expect(region.textContent).toContain('Stock corner X 22.800 Y 41.000 mm')
+    expect(region.textContent).toContain('Planned X 22.800 mm · Y anywhere')
     // within 0.5 mm: no notice
     expect(screen.queryByRole('status')).toBeNull()
     await user.click(screen.getByRole('button', { name: "Save as the setup's placement" }))
@@ -74,8 +72,15 @@ describe('StockCornerView', () => {
         onSave={vi.fn(async () => undefined)}
       />,
     )
-    expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.getByText('The plan is not editable: the comparison only.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: "Save as the setup's placement" })).toBeNull()
+    expect(screen.getByText('Comparison only')).toBeVisible()
+    // DF228 RL4: the sentence is the (i)'s
+    expect(
+      screen.getByRole('button', {
+        name: /^About /,
+        description: 'The plan is not editable: the comparison only.',
+      }),
+    ).toBeTruthy()
     unmount()
     renderUi(
       <StockCornerView
@@ -84,7 +89,7 @@ describe('StockCornerView', () => {
         onSave={vi.fn(async () => undefined)}
       />,
     )
-    expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.getByText('The setup’s placement matches.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: "Save as the setup's placement" })).toBeNull()
+    expect(screen.getByText('Placement matches')).toBeTruthy()
   })
 })

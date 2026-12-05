@@ -102,7 +102,7 @@ test('Run without a project: start panel → Run → connect the emulator → ho
     .getByRole('group', { name: 'Probe input' })
     .getByRole('button', { name: 'Touch probe' })
     .click()
-  await expect(navigator.getByText('Probe tested: probing is enabled.')).toBeVisible()
+  await expect(navigator.getByText('Probe tested', { exact: true })).toBeVisible()
   await expect(navigator.getByRole('button', { name: 'Probe Z' })).toBeEnabled()
   await render(page, 'df80-run-no-project-connected')
 

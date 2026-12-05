@@ -82,6 +82,20 @@ export const runMessages = {
   virtualChip: (scale: string) => `Simulation · ${scale}`,
   serialChip: (path: string) => `Serial · ${path}`,
   timeScale: (scale: number | 'max') => (scale === 'max' ? 'Max' : `${scale}×`),
+  /** Hardening DF228 RL4: a plain (i)'s accessible name (docs/conventions/info-tips.md#plain-i). */
+  about: (what: string) => `About ${what}`,
+  /**
+   * RL4: the names of an (i) beside a button: never containing the button's name, so a query by
+   * that name finds the button alone.
+   */
+  aboutButton: {
+    checkAlign: 'About the alignment check',
+    outlineTrace: 'About the outline trace',
+    backOff: 'About backing off',
+    simulateLost: 'About the practice disconnect',
+    skip: 'About skipping an operation',
+    probeZ: 'About the touch plate',
+  },
 
   controls: {
     /** DF210: the badge of a waiting tool or setup change opens its dialog again. */
@@ -104,24 +118,61 @@ export const runMessages = {
     noPlan: 'No plan (manual control)',
     machine: 'Machine',
     machinePlaceholder: 'Choose a library machine',
-    noMachines: 'No machine in the library yet. Add one in the Library window.',
     /** Hardening DF228 RL3: the label in the Operations section; `noMachines` in its (i). */
     noMachinesShort: 'No machines',
     /** Without a project (DF80): the machine profile gives travel, limits and the probe plate. */
     machineHint: 'The machine profile sets the travel, the soft limits and the probe plate.',
     status: 'Status',
-    ready: 'Ready to jog.',
-    readyNoPlan: 'Ready to jog (manual control).',
-    /** DF167: the controller's G54 before homing (docs/modes/run.md#work-zero-across-sessions-df167). */
-    storedWorkZero: (x: string, y: string, z: string, unit: string) =>
-      `Work zero from the controller: X ${x} Y ${y} Z ${z} ${unit} — valid after homing. Homing keeps it.`,
-    unhomedWorkZero:
-      'Not homed: positions count from where the controller was switched on. A work zero set now is lost when you home, and runs need homing.',
+    /**
+     * Hardening DF228 RL4: the reason chip in place of the notice (docs/modes/run-layout.md#43-blocking-reasons-and-errors):
+     * one short reason; the full sentences are its (i) and each disabled control's description.
+     */
+    reason: {
+      notConnected: 'Not connected',
+      alarm: 'Alarm',
+      running: 'Run in progress',
+      moving: 'Moving',
+      notHomed: 'Not homed',
+      door: 'Door open',
+      limit: 'Limit switch',
+      spindle: 'Spindle on',
+      unverified: 'Unverified',
+      noPlan: 'No plan',
+      blocked: 'Blocked',
+      ready: 'Ready',
+    },
+    /** Hardening DF228 RL4: explanations behind the navigator's (i) (labels, not sentences). */
+    info: {
+      homing:
+        'Home moves each axis to its limit switch to find the machine’s zero corner; runs need it. Unlock clears the alarm lock without homing, to jog an axis off a switch. Go to work zero rises to the safe height, then moves over the work zero.',
+      homingAxes: 'This controller homes one axis at a time too ($HX, $HY, $HZ).',
+      storedZero: (x: string, y: string, z: string, unit: string) =>
+        `The controller kept a work zero: X ${x} Y ${y} Z ${z} ${unit}. It becomes valid after homing; homing keeps it.`,
+      unhomedZero:
+        'Not homed: positions count from where the controller was switched on. A work zero set now is lost when you home, and runs need homing.',
+      unverified:
+        'The machine backed off a limit switch without homing, so steps may be lost: re-home before cutting.',
+      zeroAtHome:
+        'The work zero is at machine 0, the home corner: jog to the stock’s zero corner and set it.',
+      noMachines: 'No machine in the library yet. Add one in the Library window.',
+      ready: 'Ready to jog.',
+      readyNoPlan: 'Ready to jog (manual control).',
+      lost: 'Connection to the machine lost. It may still be moving and the spindle may still be on: use the emergency stop.',
+      noPlate: 'Set the machine’s touch plate thickness in the Library to probe Z.',
+    },
+    /** DF167, RL4: the stored work zero's label row before homing. */
+    storedZero: 'Stored zero',
+    storedZeroValue: (x: string, y: string, z: string, unit: string) =>
+      `X ${x} Y ${y} Z ${z} ${unit}`,
+    afterHoming: 'After homing',
+    lostOnHoming: 'Lost on homing',
+    zeroAtHome: 'Zero at home corner',
     goToWorkZero: 'Go to work zero',
+    /** RL4: Go to work zero's tooltip while no work zero is stored. */
+    goToWorkZeroHintBare:
+      'Rises to the safe height, then moves over the work zero once one is set.',
     goToWorkZeroHint: (x: string, y: string, unit: string) =>
       `Rises to the safe height, then moves over the work zero (machine X ${x} Y ${y} ${unit}).`,
-    workZeroAtHome:
-      'The work zero is at machine 0, the home corner: jog to the stock’s zero corner and set it.',
     setup: 'Setup',
     /**
      * Hardening DF228 RL3: the navigator's first section (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator):
@@ -146,9 +197,9 @@ export const runMessages = {
     sim: {
       simulate: 'Simulate',
       hint: 'Practise on a simulated machine. Nothing is sent to a machine; no machine needs to be connected.',
-      realOpen: 'Disconnect from the machine to simulate.',
+      /** RL4: the disabled Simulate's tooltip and description (no visible line). */
+      realOpenHint: 'Disconnect from the machine to simulate.',
       state: 'Simulation',
-      stateHint: 'Nothing is sent to a machine.',
       restart: 'Restart simulation',
       restartHint: 'Starts the simulated machine again: not homed, as after switching it on.',
       stop: 'Stop simulation',
@@ -158,7 +209,8 @@ export const runMessages = {
       planConfirm: 'Restart simulation',
       /** The banner over the Run viewport. */
       banner: 'Simulation',
-      bannerText: 'nothing is sent to a machine',
+      /** RL4: the banner's (i); the region's name keeps "nothing is sent to a machine" (safety). */
+      bannerHint: 'Nothing is sent to a machine; no machine needs to be connected.',
       bannerRegion: 'Simulation: nothing is sent to a machine',
       /** The tag beside the title of every run dialog and confirmation while simulating. */
       tag: 'Simulated',
@@ -182,7 +234,7 @@ export const runMessages = {
     homed: 'Homed',
     notHomed: 'Not homed',
     /** DF143: backed off a limit switch without homing (docs/modes/run-machine.md#unlock-and-back-off-df143). */
-    unverified: 'Position unverified — re-home before cutting',
+    unverified: 'Unverified',
     jog: 'Jog',
     step: 'Jog step',
     jogButton: (axis: string, dir: '+' | '−') => `Jog ${axis}${dir}`,
@@ -200,24 +252,27 @@ export const runMessages = {
     /** How the pad works, the pad's description. */
     jogHint: 'Click to jog one step; hold to jog until released.',
     /** After a real connection was lost without a reset (run-machine.md#lost-connection-m2). */
-    lost: 'Connection to the machine lost. It may still be moving and the spindle may still be on: use the emergency stop.',
+    /** RL4: the safety headline and its short imperative; `info.lost` is announced and in the (i). */
+    lostTitle: 'Connection lost',
+    lostAction: 'Use the emergency stop',
     /**
      * DF129 RC4: auto-reconnect after a connection lost during a run, calm and polite
      * (docs/modes/run-recovery.md#implementation-rc4).
      */
     reconnect: {
       region: 'Reconnecting',
-      trying: (attempt: number) => `Reconnecting… attempt ${attempt}`,
+      trying: (attempt: number) => `Reconnecting · attempt ${attempt}`,
       tryingHint:
         'DFYOM connects again by itself. Reconnecting restarts the controller, which stops it; nothing moves until you say so.',
-      reconnected: 'Reconnected — machine needs homing',
+      reconnected: 'Reconnected · needs homing',
       reconnectedHint:
         'The controller restarted, so it no longer knows where the spindle is. Home it before you continue.',
-      gaveUp: 'Gave up after 2 min — reconnect manually',
+      gaveUp: 'Gave up after 2 min',
       gaveUpHint: 'Check the cable and the controller’s power, then connect again.',
       stop: 'Stop trying',
       simulate: 'Simulate a lost connection',
       simulateHint: 'Practise: pull the simulated machine’s cable mid-run and see it reconnect.',
+      simulateIdleHint: 'Only while a run streams.',
     },
     /** DF88: only Probe Z is left of the former "Work zero" section. */
     probing: 'Probing',
@@ -229,7 +284,8 @@ export const runMessages = {
     quickCutsTab: 'Quick cuts',
     /** The Spindle tab's live state while it turns (after its dot, for screen readers). */
     spindleOn: 'on',
-    noPlate: 'Set the machine’s touch plate thickness in the Library to probe Z.',
+    /** RL4: the chip in place of `info.noPlate` (in its (i)). */
+    noPlateShort: 'No plate',
     zeroAxis: (axis: string) => `Zero ${axis}`,
   },
 
@@ -362,6 +418,9 @@ export const runMessages = {
       what: (move: string, unit: string) =>
         `Resets the controller if needed, unlocks it and jogs ${move} ${unit} off the switch, slowly. Jogging waits meanwhile.`,
       unknown: 'The way off the switch is not known: home, or unlock and jog off it by hand.',
+      /** RL4: the label in place of `unknown` (its (i)). */
+      unknownShort: 'Way off unknown',
+      zHomeShort: 'Z home may be off',
       /** DF214: a homed lift ran into the Z switch below the top the homing gave. */
       zHome:
         'The Z limit switch closed on the way up while homed: Z is higher than the homing says, so the Z home may be off. Home again (Home does Z first) before the next Go to.',
@@ -391,6 +450,9 @@ export const runMessages = {
       open: 'Safety door open',
       openWhat: 'The safety door (or the input wired to it) is open: the controller holds.',
       openNext: 'Close it.',
+      /** RL4 (safety): the short imperatives on screen. */
+      openAction: 'Close the door',
+      closedAction: 'Reset (immediate) to continue',
       closed: 'Safety door closed',
       closedWhat: 'The controller waits for a cycle start before it takes commands again.',
       closedNext: 'Reset (immediate) to continue; the position and the work zero are kept.',
@@ -451,7 +513,9 @@ export const runMessages = {
   /** Z touch plate (docs/modes/run-machine.md#probing-and-re-zero-m4). */
   probe: {
     button: 'Probe Z',
-    hint: (thickness: string) => `Touch plate ${thickness}: Z0 on the stock top.`,
+    /** DF228 RL4: the label under Probe Z; `plateHint` is its (i). */
+    plate: (thickness: string) => `Touch plate ${thickness}`,
+    plateHint: 'Probe Z sets Z0 on the stock top, where the plate lies.',
     confirmTitle: 'Probe Z?',
     confirmDescription: (thickness: string, surface?: string) =>
       `Put the touch plate on ${surface ?? 'the stock'} under the bit and the clip on the bit. The spindle must be off. The bit moves down from where it is until it touches the plate (homed: at most to the bottom of the Z travel), backs off and touches it again slowly. Plate thickness: ${thickness}.`,
@@ -471,6 +535,13 @@ export const runMessages = {
       release: 'Touching: now let go.',
       ok: 'Probe tested: probing is enabled.',
       waits: 'Touching: probing waits until it reads open.',
+      /** DF228 RL4: the navigator's labels; the sentences above are their (i) and descriptions. */
+      short: {
+        prompt: 'Touch plate to bit',
+        release: 'Let go',
+        ok: 'Probe tested',
+        waits: 'Waiting for open',
+      },
       touch: 'Touch probe',
       touchHint: 'The simulation: closes the probe input for a moment.',
     },
@@ -1096,7 +1167,9 @@ export const runMessages = {
       `Setter: ${below} ${unit} below the stock top${setup === undefined ? '' : ` · ${setup}`} · ${time}`,
     referenceAbove: (above: string, unit: string, setup: string | undefined, time: string) =>
       `Setter: ${above} ${unit} above the stock top${setup === undefined ? '' : ` · ${setup}`} · ${time}`,
-    none: 'No setter reference yet.',
+    none: 'No setter reference',
+    /** DF228 RL4: a stale reference's chip; `stale` is its (i). */
+    staleShort: 'Measure again',
     stale: {
       zeroChanged:
         'Z zero changed after the setter reference was measured: measure the reference again.',
@@ -1329,7 +1402,11 @@ export const runMessages = {
     resetLabel: (what: string) => `Reset ${what.toLowerCase()} override to 100 %`,
     percent: (v: number) => `${Math.round(v)} %`,
     unknown: '–',
-    hint: 'Overrides apply until reset or the program ends.',
+    infoHint: 'Overrides apply until reset or the program ends.',
+    /** DF228 RL4: the cap and floor as labels; the sentences below are their (i). */
+    maxShort: (max: number) => `Max ${max} %`,
+    minShort: (min: number) => `Min ${min} %`,
+    noOverride: 'No override',
     /** DF85: the slider per row. */
     sliderLabel: (what: string) => `${what} override`,
     /** The effective value next to the percent while a run streams. */
@@ -1338,15 +1415,15 @@ export const runMessages = {
     spindleOff: 'Spindle off',
     valueText: (pct: number, effective: string | undefined) =>
       effective === undefined ? `${pct} %` : `${pct} %, ${effective}`,
-    capFeed: (max: number, value: string, units: string) =>
+    capFeedHint: (max: number, value: string, units: string) =>
       `Up to ${max} %: the machine's max feed is ${value} ${units}.`,
-    capSpindle: (max: number, rpm: number) =>
+    capSpindleHint: (max: number, rpm: number) =>
       `Up to ${max} %: the machine's max spindle speed is ${rpm.toFixed(0)} rpm.`,
     /** DF86 follow-up: the floor at the spindle's usable minimum speed. */
-    floorSpindle: (min: number, rpm: number) =>
+    floorSpindleHint: (min: number, rpm: number) =>
       `From ${min} %: lower is below the spindle's minimum speed (${rpm.toFixed(0)} rpm).`,
-    noSpindleManual: 'The spindle speed is set by hand on this machine: no spindle override.',
-    noSpindleLaser: 'Laser mode is on ($32=1): no spindle override.',
+    noSpindleManualHint: 'The spindle speed is set by hand on this machine: no spindle override.',
+    noSpindleLaserHint: 'Laser mode is on ($32=1): no spindle override.',
   },
 
   /** v0.5 RV1: the spindle under the jog pad (docs/modes/run-machine.md#spindle-while-jogging-rv1). */
@@ -1546,20 +1623,30 @@ export const runMessages = {
    */
   stockCorner: {
     group: 'Stock on the machine',
-    at: (x: string, y: string, unit: string) =>
-      `Stock corner at X ${x} Y ${y} ${unit} from the travel's left/front ends`,
+    /** DF228 RL4: label rows; what they mean is the (i) (`info`). */
+    at: (x: string, y: string, unit: string) => `Stock corner X ${x} Y ${y} ${unit}`,
     planned: (x: string | undefined, y: string | undefined, unit: string) =>
-      `Planned: X ${x === undefined ? 'anywhere' : `${x} ${unit}`} · Y ${y === undefined ? 'anywhere' : `${y} ${unit}`}`,
+      x === undefined && y === undefined
+        ? 'Planned anywhere'
+        : `Planned X ${x === undefined ? 'anywhere' : `${x} ${unit}`} · Y ${y === undefined ? 'anywhere' : `${y} ${unit}`}`,
+    /** DF228 RL4: a placed axis off by more than 0.5 mm, as a chip; `drift` is its (i). */
+    driftShort: (axis: 'x' | 'y', by: string, unit: string) =>
+      `${axis.toUpperCase()} off by ${by} ${unit}`,
     /** A placed axis off by more than 0.5 mm: what it may mean (the pre-flight still decides). */
-    drift: (axis: 'x' | 'y', more: boolean, by: string, unit: string, tiled: boolean) =>
+    driftHint: (axis: 'x' | 'y', more: boolean, by: string, unit: string, tiled: boolean) =>
       `The stock sits ${by} ${unit} further ${axis === 'x' ? (more ? 'right' : 'left') : more ? 'back' : 'to the front'} than planned: ${tiled ? 'tile marks' : 'cuts'} near the ${axis.toUpperCase()} reach may be out of reach.`,
     save: "Save as the setup's placement",
     saveHint:
       "Stores this corner as the setup's placement in the plan: Plan checks the cut, the zero and the marks against what the machine reaches there.",
-    saved: 'The setup’s placement matches.',
-    /** SQ5: a finalized plan (or a tile copy) shows the comparison only. */
-    notEditable: 'The plan is not editable: the comparison only.',
-    tileCopy: "A tile copy follows tile 1's placement: save it on tile 1.",
+    saved: 'Placement matches',
+    /** SQ5: a finalized plan (or a tile copy) shows the comparison only (labels; `info`). */
+    notEditableShort: 'Comparison only',
+    tileCopyShort: 'Tile copy',
+    info: {
+      at: "The stock's zero corner on the machine, measured from the travel's left and front ends, against the setup's planned placement.",
+      notEditable: 'The plan is not editable: the comparison only.',
+      tileCopy: "A tile copy follows tile 1's placement: save it on tile 1.",
+    },
   },
 
   /**
@@ -1568,6 +1655,18 @@ export const runMessages = {
    * the Jog menu's switch (#jogs, RW3).
    */
   guard: {
+    /**
+     * DF228 RL4: the Position panel's workholding label per state; the sentences below are its
+     * (i) (docs/modes/run-layout.md#42-run-inventory).
+     */
+    short: {
+      label: 'Workholding',
+      noItems: 'Workholding: none',
+      notChecked: 'Workholding: not checked',
+      checked: 'Workholding: checked',
+      zUnset: 'Z not set for this tool',
+      off: 'Workholding guard off',
+    },
     noItems: 'No workholding in this setup.',
     notHomed: 'Home the machine to check jogs against the workholding.',
     zeroUnset: 'Set the work zero to check jogs against the workholding.',
@@ -1678,6 +1777,8 @@ export const runMessages = {
     open: 'Go to…',
     openHint: 'Type coordinates to move to, in work or machine coordinates',
     already: 'Already there.',
+    /** RL4: Go to work zero with no work zero stored (its description). */
+    noZero: 'No work zero is set yet.',
     travel: (axis: string, target: string, min: string, max: string, unit: string) =>
       `${axis} would leave the travel: the target is at machine ${target}, the travel is ${min} to ${max} ${unit}.`,
     /** DF214: a step ending above the machine top (−pull-off while homed). */
@@ -1721,7 +1822,17 @@ export const runMessages = {
       return h > 0 ? `${h}:${pad(mm)}:${pad(s % 60)}` : `${pad(mm)}:${pad(s % 60)}`
     },
     elapsedLabel: 'Elapsed',
-    idle: 'No run yet. Connect, home, set the work zero, then start the run.',
+    /** Start run's description before a run (DF228 RL4: the readiness chips show it). */
+    idleHint: 'No run yet. Connect, home, set the work zero, then start the run.',
+    /** DF228 RL4: the readiness chips before a run, each ticked when done. */
+    ready: {
+      label: 'Ready to run',
+      connected: 'Connected',
+      homed: 'Homed',
+      workZero: 'Work zero',
+      done: 'done',
+      todo: 'to do',
+    },
     /** Without a project (DF80): machine control works; only a plan run needs a project. */
     noProject: {
       title: 'Open a project to run a plan',
@@ -1729,22 +1840,25 @@ export const runMessages = {
       action: 'Open project',
     },
     startRun: 'Start run',
-    done: (lines: number, time: string) => `Run complete: ${lines} lines in ${time}.`,
-    stopped: 'Run stopped. The machine kept its position.',
-    failed: 'Run failed.',
+    done: (lines: number, time: string) => `Run complete: ${lines} lines in ${time}`,
+    stopped: 'Run stopped',
+    failed: 'Run failed',
+    /** DF228 RL4: the end notes' (i). */
+    stoppedHint: 'The machine kept its position: resume from where it stopped, or start again.',
     waitingToolChange: (n: number, name: string) => `Waiting for tool change ${n}: ${name}`,
     /** DF216: the tool expected in the spindle (the guard's, Q189), its name in bold. */
     expectedTool: (name: string, n: number) => `Expected tool ${name} (T${n})`,
     waitingPause: (message: string) => `Paused: ${message}`,
     openWait: 'Show instructions',
-    waitingSetupChange: (n: number, name: string) =>
-      `Next: setup ${n}, ${name}. Turn the stock and set the work zero.`,
+    waitingSetupChange: (n: number, name: string) => `Next: setup ${n}, ${name}`,
+    waitingSetupChangeHint: 'Turn the stock and set the work zero, then start the run.',
     /** Section resume (M5, docs/modes/run-machine.md#section-resume-m5). */
     resumeFrom: 'Resume from…',
     /** Whose run (M7): plan and setup of the running job. */
     runOf: (plan: string, setup: number, setups: number, setupName: string) =>
       setups > 1 ? `${plan} · setup ${setup} of ${setups}: ${setupName}` : plan,
-    startedElsewhere: 'Started in another window or by an agent.',
+    startedElsewhereShort: 'Started elsewhere',
+    startedElsewhereHint: 'Started in another window or by an agent.',
   },
 
   /**
@@ -2514,14 +2628,16 @@ export const runMessages = {
 
   /** DF209: the run the last session finished, read at launch. */
   completed: {
+    /** DF228 RL4: labels; what the note means is its (i) (`noteHint`). */
     note: (time: string, plan: string, setup: number, setups: number, setupName: string) =>
       setups > 1
-        ? `The last run finished at ${time}: ${plan}, setup ${setup} of ${setups} (${setupName}).`
-        : `The last run finished at ${time}: ${plan} (${setupName}).`,
-    allDone: 'Every setup is done.',
-    next: (setup: number, name: string) => `Next: setup ${setup} (${name}).`,
+        ? `Finished ${time} · ${plan}, setup ${setup} of ${setups} (${setupName})`
+        : `Finished ${time} · ${plan} (${setupName})`,
+    noteHint: 'The last run of this plan finished in an earlier session of DFYOM.',
+    allDone: 'All setups done',
+    next: (setup: number, name: string) => `Next: setup ${setup} (${name})`,
     continue: (setup: number) => `Continue with setup ${setup}`,
-    connectFirst: 'Connect the machine to continue.',
+    connectFirstHint: 'Connect the machine to continue.',
   },
 
   /** Hardening DF219: Quick cuts (docs/modes/run-quick-cuts.md). */

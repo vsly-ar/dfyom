@@ -203,6 +203,34 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
   }
 }
 
+/** Hardening DF228 RL4: the reason chip's tone (StatusChip). */
+export type ReasonTone = 'neutral' | 'success' | 'busy' | 'warning' | 'danger'
+
+/**
+ * Hardening DF228 RL4: a gate's sentence as the reason chip's short words and tone
+ * (docs/modes/run-layout.md#43-blocking-reasons-and-errors); null: nothing blocks ("Ready").
+ */
+export function shortReason(text: string | null): { label: string; tone: ReasonTone } {
+  const r = m.navigator.reason
+  if (text === null) return { label: r.ready, tone: 'success' }
+  const known: ReadonlyArray<readonly [string, string, ReasonTone]> = [
+    [m.why.notConnected, r.notConnected, 'neutral'],
+    [m.why.criticalAlarm, r.alarm, 'danger'],
+    [m.why.running, r.running, 'busy'],
+    [m.why.busy, r.moving, 'busy'],
+    [m.why.homeFirst, r.notHomed, 'warning'],
+    [m.why.doorOpen, r.door, 'warning'],
+    [m.why.unverified, r.unverified, 'warning'],
+    [m.why.noPlan, r.noPlan, 'neutral'],
+    [m.goTo.spindleOn, r.spindle, 'warning'],
+  ]
+  const hit = known.find(([sentence]) => sentence === text)
+  if (hit !== undefined) return { label: hit[1], tone: hit[2] }
+  // DF134/DF173 G4: "Release the X limit switch first.", "… pressed at the far end …"
+  if (text.includes('limit switch')) return { label: r.limit, tone: 'warning' }
+  return { label: r.blocked, tone: 'warning' }
+}
+
 /**
  * DF128: whether a DRO value may open the Go to dialog (docs/modes/run-goto.md#checks): the
  * position known, no run job (a tool-change or pause wait has its own jog pad).

@@ -33,8 +33,10 @@ import {
   Checkbox,
   ConfirmDialog,
   ErrorMessage,
-  InfoTip,
+  Info,
+  LabelInfo,
   Menu,
+  Tooltip,
   Select,
   StatusChip,
   Tabs,
@@ -56,6 +58,7 @@ import {
   isResetAlarm,
   needsHoming,
   runGates,
+  shortReason,
   unhomedGoTo,
   type GoToOptions,
 } from './machine-state'
@@ -90,9 +93,15 @@ const TIME_SCALES: readonly TimeScale[] = [1, 10, 100, 'max']
 const scaleValue = (s: TimeScale) => String(s)
 const parseScale = (v: string): TimeScale => (v === 'max' ? 'max' : Number(v))
 
-function Section({
+/**
+ * A navigator section. DF228 RL4: every Run section header has one anatomy (docs/modes/run-layout.md#2-homing-in-two-rows):
+ * the title, then at its end an optional state chip, the section's plain (i) (a Tab stop, its text
+ * also the section's description) and an optional menu.
+ */
+export function Section({
   title,
   menu,
+  chip,
   info,
   children,
   ...rest
@@ -100,13 +109,12 @@ function Section({
   title: string
   /** A menu button at the title's end (DF128 GT2: the jog section's "Go to…"). */
   menu?: React.ReactNode
-  /**
-   * DF228 RL3: the section's explanation behind an (i) after its title (and the section's
-   * description); the existing group tip until RL4's plain (i) (docs/conventions/info-tips.md).
-   */
-  info?: string
+  /** DF228 RL4: a state chip in the header ("Homed"). */
+  chip?: React.ReactNode
+  /** DF228 RL3/RL4: the section's explanation behind its plain (i). */
+  info?: React.ReactNode
   children: React.ReactNode
-} & { readonly [data: `data-${string}`]: string | undefined }) {
+} & { readonly [data: `data-${string}`]: string | undefined }): React.JSX.Element {
   const id = useId()
   const infoId = useId()
   const heading = (
@@ -121,19 +129,20 @@ function Section({
       aria-labelledby={id}
       aria-describedby={info === undefined ? undefined : infoId}
     >
-      {menu === undefined && info === undefined ? (
+      {menu === undefined && info === undefined && chip === undefined ? (
         heading
       ) : (
         <div className={styles['sectionHead']}>
           {heading}
-          {info === undefined ? null : (
-            <span className={styles['sectionInfo']}>
-              <InfoTip id={infoId} align="start" testId="section-info">
+          <span className={styles['sectionEnd']}>
+            {chip}
+            {info === undefined ? null : (
+              <Info id={infoId} label={runMessages.about(title)} align="end" testId="section-info">
                 {info}
-              </InfoTip>
-            </span>
-          )}
-          {menu}
+              </Info>
+            )}
+            {menu}
+          </span>
         </div>
       )}
       {children}
@@ -212,31 +221,33 @@ function Why({ id, reason }: { id: string; reason: string | null }) {
 }
 
 /**
- * The distinct reasons the navigator's controls are disabled, each shown once (UX audit: the same
- * "Connect … first" under every section read as noise); a control's `aria-describedby` is its line.
- * Always rendered at a reserved height (DF34): with nothing disabled it says the next step.
+ * DF228 RL4: the reason chip in place of the notice (docs/modes/run-layout.md#43-blocking-reasons-and-errors):
+ * one short reason ("Not connected", "Run in progress", … or "Ready") on one reserved line (DF34);
+ * its (i) holds the full sentences (or the next step), and each distinct sentence is a hidden
+ * element a disabled control names in its `aria-describedby` ("Home, dimmed, Connect to a machine
+ * first.").
  */
-function WhyNotice({
+function ReasonChip({
   reasons,
   next,
 }: {
   reasons: readonly { id: string; text: string }[]
   next: string
 }) {
+  const short = shortReason(reasons[0]?.text ?? null)
   return (
-    <div className={styles['notice']} role="status" aria-label={m.status}>
-      <Icon name="info" />
-      <div>
-        {reasons.length === 0 ? (
-          <p className={styles['why']}>{next}</p>
-        ) : (
-          reasons.map((r) => (
-            <p key={r.id} id={r.id} className={styles['why']}>
-              {r.text}
-            </p>
-          ))
-        )}
-      </div>
+    <div className={styles['reasonRow']} data-run-reason="">
+      <span role="status" aria-label={m.status} className={styles['reasonStatus']}>
+        <StatusChip tone={short.tone}>{short.label}</StatusChip>
+      </span>
+      <Info label={runMessages.about(m.status)} align="start" testId="reason-info">
+        {reasons.length === 0 ? next : reasons.map((r) => r.text).join(' ')}
+      </Info>
+      {reasons.map((r) => (
+        <span key={r.id} id={r.id} hidden>
+          {r.text}
+        </span>
+      ))}
     </div>
   )
 }
@@ -356,7 +367,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     text,
   }))
   const reasonId = (r: string | null) => reasons.find((x) => x.text === r)?.id ?? ''
-  const next = manual ? m.readyNoPlan : m.ready
+  const next = manual ? m.info.readyNoPlan : m.info.ready
   const refused = actionError === undefined ? undefined : actionText(actionError, units)
   const ids = {
     home: reasonId(gates.home),
@@ -367,6 +378,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     trace: `${whyBase}-trace`,
     probe: `${whyBase}-probe`,
     simulate: `${whyBase}-simulate`,
+    connectHint: `${whyBase}-connect-hint`,
+    simulateLost: `${whyBase}-simulate-lost`,
   }
   // DF172 OT2: "Trace outline…" beside Check alignment (RQ9); a reason the notice already says is
   // not repeated under the buttons
@@ -399,7 +412,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           busy={busy('run.machine.probeZ')}
           onProbe={(t) => void a.probeZ(t)}
         />
-        {plate === undefined ? <p className={styles['hint']}>{m.noPlate}</p> : null}
+        {plate === undefined ? (
+          // DF228 RL4: a chip, the sentence behind its (i)
+          <p className={styles['labelInfo']}>
+            <StatusChip tone="warning">{m.noPlateShort}</StatusChip>
+            <Info label={runMessages.about(m.noPlateShort)} align="start" testId="no-plate-info">
+              {m.info.noPlate}
+            </Info>
+          </p>
+        ) : null}
         {/* DF172 TS2: the tool setter's reference, Measure and Clear (run-tool-setter-outline.md) */}
         <ToolSetterRow doc={doc} gate={gates.workZero} reasonId={ids.zero} />
         {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
@@ -421,6 +442,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           >
             {runMessages.checkAlign.button}
           </Button>
+          {/* DF228 RL4: why it waits, behind an (i) beside it (also its description) */}
+          {checkShown ? (
+            <Info id={ids.check} label={runMessages.aboutButton.checkAlign} align="start">
+              {checkGate}
+            </Info>
+          ) : null}
           {/* DF172 OT2: Trace outline (run-tool-setter-outline.md#ui-sketch-1) */}
           <Button
             disabled={trace.disabled}
@@ -429,6 +456,11 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           >
             {runMessages.outlineTrace.button}
           </Button>
+          {trace.why !== null && !traceShared ? (
+            <Info id={ids.trace} label={runMessages.aboutButton.outlineTrace} align="start">
+              {trace.why}
+            </Info>
+          ) : null}
           {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
           {!manual ? (
             <Button disabled={xyZeroGate !== null} onClick={() => a.setSurfaceMapOpen(true)}>
@@ -451,18 +483,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </Button>
           )}
         </div>
-        {checkShown ? (
-          <p id={ids.check} className={styles['hint']}>
-            {checkGate}
-          </p>
-        ) : null}
-        {trace.why !== null && !traceShared ? (
-          <p id={ids.trace} className={styles['hint']} role="status">
-            {trace.why}
-          </p>
-        ) : null}
+
         {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
-        <ProbeInput doc={doc} id={ids.probe} />
+        <ProbeInput doc={doc} id={ids.probe} compact />
       </div>
     ),
     // DF215: the machine's measurements, moved from the Homing section (enabled while connected,
@@ -528,7 +551,10 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     <div className={styles['panel']}>
       {doc === undefined ? (
         // no project (DF80): nothing to run, only the machine to control
-        <Section title={m.machine}>
+        <Section
+          title={m.machine}
+          info={machines !== undefined && machines.length === 0 ? m.info.noMachines : m.machineHint}
+        >
           <Select
             aria-label={m.machine}
             placeholder={m.machinePlaceholder}
@@ -537,9 +563,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {...(machineChosen === undefined ? {} : { value: machineChosen })}
             onValueChange={(v) => a.setMachine(v)}
           />
-          <p className={styles['hint']}>
-            {machines !== undefined && machines.length === 0 ? m.noMachines : m.machineHint}
-          </p>
+          {machines !== undefined && machines.length === 0 ? (
+            <p className={styles['labelInfo']}>{m.noMachinesShort}</p>
+          ) : null}
         </Section>
       ) : (
         // DF228 RL3: the first section is the plan's operations, with the plan and setup selects
@@ -615,19 +641,36 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {manual && machines !== undefined && machines.length === 0 ? (
             // DF228 RL3: a label, the sentence behind its (i)
-            <p className={styles['labelInfo']}>
-              <span>{m.noMachinesShort}</span>
-              <InfoTip id={noMachinesId} align="start" testId="no-machines-info">
-                {m.noMachines}
-              </InfoTip>
-            </p>
+            <LabelInfo
+              id={noMachinesId}
+              label={runMessages.about(m.noMachinesShort)}
+              testId="no-machines-info"
+              className={styles['labelInfo']}
+              info={m.info.noMachines}
+            >
+              {m.noMachinesShort}
+            </LabelInfo>
           ) : null}
           {/* DF226 RO2–RO5, DF228 RL3: the card and the list (before a run: the plan's) */}
           <RunOperations doc={doc} planId={manual ? undefined : chosen} setupId={setupChosen} />
         </Section>
       )}
 
-      <Section title={m.connection}>
+      {/* DF228 RL4: the connection's explanation is the section's (i); Connect and Simulate keep
+          theirs as descriptions (safety: the machine moves only from here; nothing is sent) */}
+      <Section
+        title={m.connection}
+        info={
+          simulating
+            ? s.hint
+            : serial
+              ? `${m.connectHintSerial} ${s.hint}`
+              : manual
+                ? m.connectHintNoPlan
+                : m.connectHint
+        }
+        data-run-connection=""
+      >
         {connected ? null : (
           <SerialPicker
             connectTo={connectTo}
@@ -643,13 +686,10 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           />
         )}
         {simulating ? (
-          <>
-            <p className={styles['simState']}>
-              <Icon name="simulate" />
-              <span>{s.state}</span>
-            </p>
-            <p className={styles['hint']}>{s.stateHint}</p>
-          </>
+          <p className={styles['simState']}>
+            <Icon name="simulate" />
+            <span>{s.state}</span>
+          </p>
         ) : null}
         {serial ? null : (
           <div className={styles['row']}>
@@ -671,19 +711,20 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           // DF227 SM1: "Simulation" and its time scale above, then Restart and Stop simulation
           <>
             <div className={styles['buttons']}>
-              <Button
-                icon={<Icon name="refresh" />}
-                title={s.restartHint}
-                disabled={
-                  gates.disconnect !== null ||
-                  busy('run.connection.close') ||
-                  busy('run.connection.open')
-                }
-                {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
-                onClick={() => void a.restartSimulation()}
-              >
-                {s.restart}
-              </Button>
+              <Tooltip content={s.restartHint} side="top">
+                <Button
+                  icon={<Icon name="refresh" />}
+                  disabled={
+                    gates.disconnect !== null ||
+                    busy('run.connection.close') ||
+                    busy('run.connection.open')
+                  }
+                  {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
+                  onClick={() => void a.restartSimulation()}
+                >
+                  {s.restart}
+                </Button>
+              </Tooltip>
               <Button
                 icon={<Icon name="disconnect" />}
                 disabled={gates.disconnect !== null || busy('run.connection.close')}
@@ -693,13 +734,31 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 {s.stop}
               </Button>
             </div>
-            {/* DF129, Q173: practise a lost connection on the simulated machine, mid-run */}
-            {status.job !== undefined ? (
-              <>
-                <Button onClick={() => void a.reconnect('simulate')}>{m.reconnect.simulate}</Button>
-                <p className={styles['hint']}>{m.reconnect.simulateHint}</p>
-              </>
-            ) : null}
+            {/* DF129, Q173: practise a lost connection on the simulated machine, mid-run; DF228
+                RL4: its practise text behind the (i) beside it */}
+            {/* RL4: always in a simulation (disabled outside a run, saying so), so the
+                navigator keeps its height when a run starts and ends */}
+            {
+              <div className={styles['buttons']}>
+                <Button
+                  disabled={status.job === undefined}
+                  aria-describedby={status.job === undefined ? ids.simulateLost : undefined}
+                  onClick={() => void a.reconnect('simulate')}
+                >
+                  {m.reconnect.simulate}
+                </Button>
+                <span id={ids.simulateLost} hidden>
+                  {m.reconnect.simulateIdleHint}
+                </span>
+                <Info
+                  label={runMessages.aboutButton.simulateLost}
+                  align="start"
+                  testId="simulate-lost-info"
+                >
+                  {m.reconnect.simulateHint}
+                </Info>
+              </div>
+            }
           </>
         ) : connected ? (
           <>
@@ -715,13 +774,14 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {serial && settingsCheck !== undefined ? (
               <SettingsWarning check={settingsCheck} machineId={manual ? machineId : undefined} />
             ) : null}
-            {/* DF227 SM1: one connection per app instance; a simulation never follows a real one */}
+            {/* DF227 SM1: one connection per app instance; a simulation never follows a real one.
+                DF228 RL4: why in its description, no visible line */}
             <Button icon={<Icon name="simulate" />} disabled aria-describedby={ids.simulate}>
               {s.simulate}
             </Button>
-            <p id={ids.simulate} className={styles['hint']}>
-              {s.realOpen}
-            </p>
+            <span id={ids.simulate} hidden>
+              {s.realOpenHint}
+            </span>
           </>
         ) : (
           <>
@@ -732,6 +792,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 className={styles['wrapButton']}
                 icon={<Icon name="connect" />}
                 disabled={!canOpen || (serial && portPath === undefined)}
+                aria-describedby={ids.connectHint}
                 onClick={() => void a.connect()}
               >
                 {m.connect}
@@ -749,28 +810,46 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 {s.simulate}
               </Button>
             </div>
-            <p className={styles['hint']}>
+            <span id={ids.connectHint} hidden>
               {serial ? m.connectHintSerial : manual ? m.connectHintNoPlan : m.connectHint}
-            </p>
-            {serial ? (
-              <p id={ids.simulate} className={styles['hint']}>
-                {s.hint}
-              </p>
-            ) : (
-              <span id={ids.simulate} hidden>
-                {s.hint}
-              </span>
-            )}
+            </span>
+            <span id={ids.simulate} hidden>
+              {s.hint}
+            </span>
           </>
         )}
       </Section>
 
-      <WhyNotice reasons={reasons} next={next} />
+      <ReasonChip reasons={reasons} next={next} />
 
-      <Section title={m.homing}>
+      {/* DF228 RL4: compact homing (docs/modes/run-layout.md#2-homing-in-two-rows): the homed state
+          as the header's chip, one row of 28 px buttons, every explanation behind the (i) */}
+      <Section
+        title={m.homing}
+        chip={
+          connected ? (
+            <StatusChip
+              tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
+            >
+              {!status.homed
+                ? m.notHomed
+                : status.positionUnverified === true
+                  ? m.unverified
+                  : m.homed}
+            </StatusChip>
+          ) : undefined
+        }
+        info={
+          connected && status.positionUnverified === true
+            ? `${m.info.unverified} ${m.info.homing}`
+            : connected && status.singleAxisHoming === true
+              ? `${m.info.homing} ${m.info.homingAxes}`
+              : m.info.homing
+        }
+        data-run-homing=""
+      >
         <div className={styles['buttons']}>
           <Button
-            size="lg"
             // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
             // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
             {...(needsHoming(status) || isResetAlarm(status)
@@ -789,49 +868,46 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {advanced &&
           homeBlockedBySwitch(status) &&
           runGates({ ...status, pins: '' }, { planChosen: false }).home === null ? (
-            <Button
-              variant="ghost"
-              title={m.homeAnywayHint}
-              disabled={busy('run.machine.home')}
-              onClick={() => void a.home({ force: true })}
-            >
-              {m.homeAnyway}
-            </Button>
+            <Tooltip content={m.homeAnywayHint} side="top">
+              <Button
+                variant="ghost"
+                disabled={busy('run.machine.home')}
+                onClick={() => void a.home({ force: true })}
+              >
+                {m.homeAnyway}
+              </Button>
+            </Tooltip>
           ) : null}
           {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
           {isCriticalAlarm(status) ? (
-            <Button
-              size="lg"
-              title={m.resetUnlockHint}
-              disabled={
-                activeJob(status) !== undefined ||
-                doorPinOpen(status) ||
-                busy('run.machine.resetUnlock')
-              }
-              onClick={() => void a.resetUnlock()}
-            >
-              {m.resetUnlock}
-            </Button>
+            <Tooltip content={m.resetUnlockHint} side="top">
+              <Button
+                disabled={
+                  activeJob(status) !== undefined ||
+                  doorPinOpen(status) ||
+                  busy('run.machine.resetUnlock')
+                }
+                onClick={() => void a.resetUnlock()}
+              >
+                {m.resetUnlock}
+              </Button>
+            </Tooltip>
           ) : (
             <Button
-              size="lg"
               disabled={gates.unlock !== null || !status.state.startsWith('Alarm')}
               onClick={() => void a.unlock()}
             >
               {m.unlock}
             </Button>
           )}
-          {connected ? (
-            <StatusChip
-              tone={status.homed && status.positionUnverified !== true ? 'success' : 'warning'}
-            >
-              {!status.homed
-                ? m.notHomed
-                : status.positionUnverified === true
-                  ? m.unverified
-                  : m.homed}
-            </StatusChip>
-          ) : null}
+          {/* DF167: the way back to the stored work zero; always in the row, so it never moves
+              what lies below (DF34) */}
+          <GoToWorkZero
+            status={status}
+            units={units}
+            options={goToOptions}
+            onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
+          />
         </div>
         {/* DF173 G6: one axis at a time on a controller built with `H` ($HX, $HY, $HZ) */}
         {connected && status.singleAxisHoming === true ? (
@@ -839,18 +915,18 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {(['X', 'Y', 'Z'] as const).map((axis) => {
               const done = status.homedAxes?.includes(axis) === true
               return (
-                <Button
-                  key={axis}
-                  size="sm"
-                  icon={<Icon name="home" />}
-                  title={m.homeAxisHint(axis)}
-                  disabled={gates.home !== null || busy('run.machine.home')}
-                  {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
-                  data-homed={done ? '' : undefined}
-                  onClick={() => askHome(axis)}
-                >
-                  {m.homeAxis(axis)}
-                </Button>
+                <Tooltip key={axis} content={m.homeAxisHint(axis)} side="top">
+                  <Button
+                    size="sm"
+                    icon={<Icon name="home" />}
+                    disabled={gates.home !== null || busy('run.machine.home')}
+                    {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
+                    data-homed={done ? '' : undefined}
+                    onClick={() => askHome(axis)}
+                  >
+                    {m.homeAxis(axis)}
+                  </Button>
+                </Tooltip>
               )
             })}
             {status.homedAxes === undefined ? null : (
@@ -858,15 +934,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             )}
           </div>
         ) : null}
-        {/* DF167: the controller's stored work zero, and the way back to it after homing */}
-        {connected ? (
-          <StoredWorkZero
-            status={status}
-            units={units}
-            options={goToOptions}
-            onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
-          />
-        ) : null}
+        {/* DF167: the controller's stored work zero before homing, as a label row */}
+        {connected && !status.homed ? <StoredWorkZero status={status} units={units} /> : null}
         <ConfirmDialog
           open={homeOpen}
           onOpenChange={setHomeOpen}
@@ -902,6 +971,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
 
       <Section
         title={m.jog}
+        info={m.jogHint}
         menu={
           <JogMenu
             gate={goToOpenGate(status, goToOptions)}
@@ -912,7 +982,13 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           />
         }
       >
-        <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} reasonShown={false} />
+        <JogPad
+          controls={jog}
+          disabledReason={gates.jog}
+          reasonId={ids.jog}
+          reasonShown={false}
+          hintShown={false}
+        />
       </Section>
 
       {/* DF215: the tool panels in tabs under the always-visible jog section; the selected tab is
@@ -956,11 +1032,53 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
 
 /**
  * Hardening DF167: the work zero GRBL keeps in its EEPROM (G54, read on connect; DFYOM never writes
- * it on connect or homing). Before homing: its value, "valid after homing", and once unlocked a
- * warning that a work zero set now does not survive homing; after homing: "Go to work zero" (X Y
- * through the Go to dialog, the safe height first). Doc: docs/modes/run.md#work-zero-across-sessions-df167
+ * it on connect or homing), before homing. DF228 RL4: a label row "Stored zero X … Y … Z …" with
+ * the chip "After homing", and once unlocked the warning chip "Lost on homing" (a work zero set now
+ * does not survive homing), each sentence behind its (i).
+ * Doc: docs/modes/run.md#work-zero-across-sessions-df167, docs/modes/run-layout.md#42-run-inventory
  */
 function StoredWorkZero({
+  status,
+  units,
+}: {
+  status: RunStatus
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const set = status.workZero.some((v) => v !== 0)
+  const unit = runMessages.dro.units[units]
+  const [x, y, z] = status.workZero.map((v) => formatLength(v, units))
+  const unlocked = !status.state.startsWith('Alarm')
+  if (!set && !unlocked) return null
+  return (
+    <div className={styles['storedZero']}>
+      {set ? (
+        <p className={styles['labelInfo']} data-stored-work-zero="">
+          <span>{m.storedZero}</span>
+          <span className={styles['mono']}>{m.storedZeroValue(x!, y!, z!, unit)}</span>
+          <StatusChip>{m.afterHoming}</StatusChip>
+          <Info label={runMessages.about(m.storedZero)} align="start" testId="stored-zero-info">
+            {m.info.storedZero(x!, y!, z!, unit)}
+          </Info>
+        </p>
+      ) : null}
+      {unlocked ? (
+        <p className={styles['labelInfo']} data-tone="warning" data-unhomed-zero="">
+          <StatusChip tone="warning">{m.lostOnHoming}</StatusChip>
+          <Info label={runMessages.about(m.lostOnHoming)} align="start" testId="unhomed-zero-info">
+            {m.info.unhomedZero}
+          </Info>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * DF167: "Go to work zero" (X Y through the Go to dialog, the safe height first). DF228 RL4: in
+ * the homing row at the default size, always shown; its hint is the tooltip, and why it cannot go
+ * is its description (the reason chip says the short word), no reserved line under it.
+ */
+function GoToWorkZero({
   status,
   units,
   options,
@@ -971,78 +1089,49 @@ function StoredWorkZero({
   /** DF173 G3/DF177: Go to before homing. */
   options: GoToOptions
   onGoTo: () => void
-}): React.JSX.Element | null {
-  const set = status.workZero.some((v) => v !== 0)
-  const unit = runMessages.dro.units[units]
-  const [x, y, z] = status.workZero.map((v) => formatLength(v, units))
-  if (!status.homed) {
-    const unlocked = !status.state.startsWith('Alarm')
-    return (
-      <>
-        {set ? (
-          <p className={styles['hint']} data-stored-work-zero="">
-            {m.storedWorkZero(x!, y!, z!, unit)}
-          </p>
-        ) : null}
-        {unlocked ? (
-          <p className={styles['hint']} data-tone="warning">
-            {m.unhomedWorkZero}
-          </p>
-        ) : null}
-        {/* DF173 G3/DF177: Go to work zero before homing, in the work frame */}
-        {set && unhomedGoTo(status, options) ? (
-          <GoToWorkZero
-            status={status}
-            options={options}
-            hint={status.workZeroSet === true ? null : runMessages.goTo.unhomedStored}
-            onGoTo={onGoTo}
-          />
-        ) : null}
-      </>
-    )
-  }
-  if (!set) return null
-  return (
-    <GoToWorkZero
-      status={status}
-      options={options}
-      hint={m.goToWorkZeroHint(x!, y!, unit)}
-      onGoTo={onGoTo}
-    />
-  )
-}
-
-/** DF167: "Go to work zero" with its line and, when it cannot go, why. */
-function GoToWorkZero({
-  status,
-  options,
-  hint,
-  onGoTo,
-}: {
-  status: RunStatus
-  options: GoToOptions
-  hint: string | null
-  onGoTo: () => void
 }): React.JSX.Element {
   const whyId = useId()
-  const gate = goToGate(status, options)
+  const set = status.workZero.some((v) => v !== 0)
+  const unit = runMessages.dro.units[units]
+  const [x, y] = status.workZero.map((v) => formatLength(v, units))
+  const gate = !isConnected(status)
+    ? runMessages.why.notConnected
+    : !set
+      ? runMessages.goTo.noZero
+      : !status.homed && !unhomedGoTo(status, options)
+        ? runMessages.goTo.unknown
+        : goToGate(status, options)
+  const hint =
+    set && !status.homed && status.workZeroSet !== true
+      ? runMessages.goTo.unhomedStored
+      : set
+        ? m.goToWorkZeroHint(x!, y!, unit)
+        : m.goToWorkZeroHintBare
   return (
     <>
-      <div className={styles['buttons']}>
+      {/* RL4: icon only, so Home, Unlock and it fit one row of the 16 rem navigator; the name is
+          the tooltip's first line */}
+      <Tooltip
+        content={
+          <>
+            <strong>{m.goToWorkZero}</strong> · {hint}
+          </>
+        }
+        side="top"
+      >
         <Button
           icon={<Icon name="work-zero" />}
+          className={styles['iconOnly']}
+          aria-label={m.goToWorkZero}
           disabled={gate !== null}
-          {...(gate === null ? {} : { 'aria-describedby': whyId })}
+          aria-describedby={whyId}
+          data-go-zero=""
           onClick={onGoTo}
-        >
-          {m.goToWorkZero}
-        </Button>
-      </div>
-      {hint === null ? null : <p className={styles['hint']}>{hint}</p>}
-      {/* DF211: a reserved line, so "The machine is still jogging." never moves the jog pad */}
-      <p id={whyId} className={`${styles['why']} ${styles['whySlot']}`} data-go-zero-why="">
-        {gate ?? ''}
-      </p>
+        />
+      </Tooltip>
+      <span id={whyId} hidden data-go-zero-why="">
+        {gate ?? hint}
+      </span>
     </>
   )
 }

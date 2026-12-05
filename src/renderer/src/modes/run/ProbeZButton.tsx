@@ -13,7 +13,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, ConfirmDialog, Icon, StatusChip } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Icon, Info, StatusChip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { formatLength } from './machine-state'
 import { plateThickness } from './plan-info'
@@ -104,7 +104,14 @@ export function ProbeZButton({
           {m.button}
         </Button>
       </div>
-      {hint ? <p className={styles['hint']}>{m.hint(plate)}</p> : null}
+      {hint ? (
+        <p className={styles['labelInfo']}>
+          <span>{m.plate(plate)}</span>
+          <Info label={runMessages.aboutButton.probeZ} align="start" testId="probe-z-info">
+            {m.plateHint}
+          </Info>
+        </p>
+      ) : null}
       {input === undefined ? <ProbeInput doc={doc} id={inputId} /> : null}
       {open ? (
         <ProbeZConfirm

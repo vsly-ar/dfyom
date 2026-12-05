@@ -29,7 +29,7 @@ import type { LastRun, RunStatus } from '../../../../core/run/service'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Checkbox, ConfirmDialog, Dialog, DialogClose, Icon } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Dialog, DialogClose, Icon, Info } from '../../ui'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { useJogControls, useMachineJog } from './JogPad'
 import { formatFeed, formatLength, goToOpenGate, isConnected, runGates } from './machine-state'
@@ -267,10 +267,15 @@ export function RecoveryPanel({ doc }: { doc: ProjectDoc | undefined }): React.J
       <header className={styles['recoveryHead']}>
         <Icon name="info" />
         <div>
-          <h3 id={titleId} className={styles['recoveryTitle']}>
-            {m.title}
-          </h3>
-          <p className={styles['hint']}>{m.subtitle}</p>
+          {/* DF228 RL4: the subtitle is the title's (i) (labels, not sentences) */}
+          <div className={styles['alarmHead']}>
+            <h3 id={titleId} className={styles['recoveryTitle']}>
+              {m.title}
+            </h3>
+            <Info label={runMessages.about(m.title)} align="end" testId="recovery-info">
+              {m.subtitle}
+            </Info>
+          </div>
         </div>
       </header>
       <p className={styles['why']}>

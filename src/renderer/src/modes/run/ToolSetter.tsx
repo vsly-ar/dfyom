@@ -16,7 +16,7 @@ import { SETTER_SEEK_BELOW_MM } from '../../../../core/run/tool-setter'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, ConfirmDialog, Icon } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Icon, Info, StatusChip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { follow } from './CheckAlignmentDialog'
 import { JOG_FEED } from './JogPad'
@@ -91,9 +91,14 @@ function ReferenceLine({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
       <p className={styles['hint']} data-setter-reference={stale ?? 'valid'}>
         {line}
       </p>
+      {/* DF228 RL4: a chip, the sentence behind its (i) */}
       {stale === undefined ? null : (
-        <p className={styles['hint']} data-tone="warning" data-setter-stale={stale}>
-          {m.stale[stale]}
+        <p className={styles['labelInfo']} data-tone="warning" data-setter-stale={stale}>
+          <StatusChip tone="warning">{m.staleShort}</StatusChip>
+          <span className={styles['srOnly']}>{m.stale[stale]}</span>
+          <Info label={runMessages.about(m.title)} align="start">
+            {m.stale[stale]}
+          </Info>
         </p>
       )}
     </>

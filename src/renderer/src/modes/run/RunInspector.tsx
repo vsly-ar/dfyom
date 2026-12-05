@@ -29,10 +29,13 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
+  Info,
   InspectorGroup,
   Menu,
   PanelHeader,
   Progress,
+  StatusChip,
+  Tooltip,
 } from '../../ui'
 import { useShell } from '../../shell/ShellContext'
 import { AlignmentPanel } from './AlignmentPanel'
@@ -47,7 +50,15 @@ import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
 import { RunFileSection } from './RunFile'
 import { StockCornerLine } from './StockCorner'
-import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './machine-state'
+import {
+  activeJob,
+  goToGate,
+  goToOpenGate,
+  isConnected,
+  positionKnown,
+  runGates,
+  shortReason,
+} from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useGoToOptions } from './useJogHotkeys'
@@ -116,6 +127,69 @@ function PositionMenu({
   )
 }
 
+/**
+ * Q171 after a Stop or a failure: the machine's power may have gone unseen. DF228 RL4: a quiet
+ * "The machine lost power…" option with the same confirmation as the Position menu's, its
+ * explanation in the tooltip and description, never a help block under the end note (after a plain
+ * Stop the visible "The machine lost power" with its paragraph read as if the power had gone).
+ */
+function PowerLostOption({ onPowerLost }: { onPowerLost: () => void }): React.JSX.Element {
+  const r = runMessages.recovery
+  const why = useId()
+  const [ask, setAsk] = useState(false)
+  return (
+    <div className={styles['powerLost']}>
+      <Tooltip content={r.powerLostHint} side="top">
+        <Button size="sm" variant="ghost" aria-describedby={why} onClick={() => setAsk(true)}>
+          {r.powerLostItem}
+        </Button>
+      </Tooltip>
+      <span id={why} hidden>
+        {r.powerLostHint}
+      </span>
+      <ConfirmDialog
+        open={ask}
+        onOpenChange={setAsk}
+        destructive={false}
+        title={r.powerLostTitle}
+        description={r.powerLostDescription}
+        confirmLabel={r.powerLostConfirm}
+        onConfirm={onPowerLost}
+      />
+    </div>
+  )
+}
+
+/**
+ * DF228 RL4: before a run, "Connected · Homed · Work zero" as chips, each ticked when done, in
+ * place of "No run yet. Connect, home, set the work zero, then start the run." (Start run's
+ * description now) (docs/modes/run-layout.md#42-run-inventory).
+ */
+function Readiness({
+  connected,
+  homed,
+  workZero,
+}: {
+  connected: boolean
+  homed: boolean
+  workZero: boolean
+}): React.JSX.Element {
+  const r = m.ready
+  const chip = (done: boolean, label: string) => (
+    <StatusChip tone={done ? 'success' : 'neutral'}>
+      {label}
+      <span className={styles['srOnly']}>{done ? `: ${r.done}` : `: ${r.todo}`}</span>
+    </StatusChip>
+  )
+  return (
+    <ul className={styles['readiness']} aria-label={r.label} data-readiness="">
+      <li data-done={connected || undefined}>{chip(connected, r.connected)}</li>
+      <li data-done={homed || undefined}>{chip(homed, r.homed)}</li>
+      <li data-done={workZero || undefined}>{chip(workZero, r.workZero)}</li>
+    </ul>
+  )
+}
+
 /** `doc` undefined: no project (DF80). */
 export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const { files } = useShell()
@@ -160,7 +234,6 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
     job === undefined &&
     (ended?.kind === 'stopped' || ended?.kind === 'failed') &&
     isConnected(status)
-  const powerWhy = useId()
   const workholding = useRunWorkholding()
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
@@ -170,14 +243,31 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
       <PanelHeader
         title={runMessages.dro.title}
         actions={
-          <PositionMenu
-            gate={
-              isConnected(status) && status.homed && job === undefined && status.state === 'Idle'
-                ? null
-                : runMessages.recovery.powerLostNotNow
-            }
-            onPowerLost={() => void a.recovery('powerLost')}
-          />
+          <>
+            {/* DF228 RL4: the homed state as the header's chip, the sentences behind its (i) */}
+            {isConnected(status) && !positionKnown(status) ? (
+              <StatusChip tone="warning">{runMessages.navigator.notHomed}</StatusChip>
+            ) : null}
+            <Info
+              label={runMessages.about(runMessages.dro.title)}
+              align="end"
+              testId="position-info"
+            >
+              {isConnected(status) && !positionKnown(status)
+                ? `${runMessages.dro.unhomedHint} ${runMessages.dro.workZeroHint}`
+                : !isConnected(status)
+                  ? `${runMessages.dro.unknownHint} ${runMessages.dro.workZeroHint}`
+                  : runMessages.dro.workZeroHint}
+            </Info>
+            <PositionMenu
+              gate={
+                isConnected(status) && status.homed && job === undefined && status.state === 'Idle'
+                  ? null
+                  : runMessages.recovery.powerLostNotNow
+              }
+              onPowerLost={() => void a.recovery('powerLost')}
+            />
+          </>
         }
       />
       <div className={styles['panel']}>
@@ -193,23 +283,34 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           }}
         />
         <QuickSlots doc={doc} />
+        {/* DF228 RL4: the workholding state as a label, its sentence behind the (i) */}
         {workholding?.line === undefined ? null : workholding.warn === true ? (
           // DF213: the guard switched off by the user: the warning line offers it back
           <div className={styles['guardRow']}>
             <p
-              className={styles['hint']}
+              className={styles['labelInfo']}
               data-workholding-trust={workholding.trust}
               data-tone="warning"
             >
-              {workholding.line}
+              <StatusChip tone="warning">{workholding.short ?? workholding.line}</StatusChip>
+              <Info label={runMessages.about(runMessages.guard.short.label)} align="start">
+                {workholding.line}
+              </Info>
             </p>
             <Button size="sm" onClick={() => a.setGuardOff(false)}>
               {runMessages.guard.turnOn}
             </Button>
           </div>
         ) : (
-          <p className={styles['hint']} data-workholding-trust={workholding.trust}>
-            {workholding.line}
+          <p className={styles['labelInfo']} data-workholding-trust={workholding.trust}>
+            <span>{workholding.short ?? workholding.line}</span>
+            <Info
+              label={runMessages.about(runMessages.guard.short.label)}
+              align="start"
+              testId="workholding-info"
+            >
+              {workholding.line}
+            </Info>
           </p>
         )}
         <ClearanceChip units={units} />
@@ -223,7 +324,12 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             <p className={styles['runOf']}>
               {m.runOf(job.plan.planName, job.plan.setup, job.plan.setups, job.plan.setupName)}
               {startedHere === job.jobId ? null : (
-                <span className={styles['hint']}> {m.startedElsewhere}</span>
+                <>
+                  <span className={styles['hint']}> · {m.startedElsewhereShort} </span>
+                  <Info label={runMessages.about(m.startedElsewhereShort)} align="start">
+                    {m.startedElsewhereHint}
+                  </Info>
+                </>
               )}
             </p>
           ) : null}
@@ -232,7 +338,12 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             <p className={styles['runOf']} title={job.file.path}>
               {runMessages.file.runOf(job.file.name)}
               {startedHere === job.jobId ? null : (
-                <span className={styles['hint']}> {m.startedElsewhere}</span>
+                <>
+                  <span className={styles['hint']}> · {m.startedElsewhereShort} </span>
+                  <Info label={runMessages.about(m.startedElsewhereShort)} align="start">
+                    {m.startedElsewhereHint}
+                  </Info>
+                </>
               )}
             </p>
           ) : null}
@@ -268,19 +379,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {recovering ? <RecoveryPanel doc={doc} /> : null}
           {/* Q171: after a Stop or a failure, the machine's power may have gone unseen */}
           {powerLostOffered ? (
-            <div className={styles['powerLost']}>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-describedby={powerWhy}
-                onClick={() => void a.recovery('powerLost')}
-              >
-                {runMessages.recovery.powerLost}
-              </Button>
-              <p id={powerWhy} className={styles['hint']}>
-                {runMessages.recovery.powerLostHint}
-              </p>
-            </div>
+            <PowerLostOption onPowerLost={() => void a.recovery('powerLost')} />
           ) : null}
           {job === undefined && doc === undefined && file === undefined ? (
             <EmptyState
@@ -302,9 +401,16 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           !recovering &&
           status.lastRun?.completed === undefined &&
           (doc !== undefined || fileReady) ? (
-            <p id={idleId} className={styles['hint']}>
-              {m.idle}
-            </p>
+            <>
+              <Readiness
+                connected={isConnected(status)}
+                homed={isConnected(status) && status.homed}
+                workZero={isConnected(status) && status.workZero.some((v) => v !== 0)}
+              />
+              <span id={idleId} hidden>
+                {m.idleHint}
+              </span>
+            </>
           ) : null}
 
           {wait !== undefined && job ? (
@@ -363,11 +469,17 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                   {m.resumeFrom}
                 </Button>
               ) : null}
-              {/* "Connect … first" shows once, in the navigator; "No run yet. Connect, …" says it
-                  here (DF46) */}
+              {/* "Connect … first" shows once, in the navigator; the readiness chips say it here
+                  (DF46). DF228 RL4: any other reason as a short chip, the sentence as the
+                  buttons' description */}
               {gates.start === null || (repeatsConnect && !ended) ? null : (
-                <p id={startWhy} className={styles['why']}>
-                  {gates.start}
+                <p className={styles['labelInfo']} data-start-why="">
+                  <StatusChip tone={shortReason(gates.start).tone}>
+                    {shortReason(gates.start).label}
+                  </StatusChip>
+                  <span id={startWhy} hidden>
+                    {gates.start}
+                  </span>
                 </p>
               )}
             </>
@@ -389,18 +501,21 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         {isConnected(status) ? (
           // no title: the button names it; the rule of a following group (DF110)
           <section className={styles['resetSection']} aria-label={runMessages.controls.reset}>
-            <Button
-              size="lg"
-              variant="danger"
-              icon={<Icon name="rotate-ccw" />}
-              aria-describedby={resetWhy}
-              onClick={() => void a.reset()}
-            >
-              {runMessages.controls.reset}
-            </Button>
-            <p id={resetWhy} className={styles['hint']}>
+            {/* DF228 RL4: what Reset does is its tooltip and description, no line under it */}
+            <Tooltip content={runMessages.controls.resetHint} side="top">
+              <Button
+                size="lg"
+                variant="danger"
+                icon={<Icon name="rotate-ccw" />}
+                aria-describedby={resetWhy}
+                onClick={() => void a.reset()}
+              >
+                {runMessages.controls.reset}
+              </Button>
+            </Tooltip>
+            <span id={resetWhy} hidden>
               {runMessages.controls.resetHint}
-            </p>
+            </span>
           </section>
         ) : null}
       </div>
@@ -464,7 +579,12 @@ function SetupChangeNote({
   const n = info.setups.findIndex((x) => x.id === info.setup.id) + 1
   return (
     <div className={styles['wait']} data-kind="setupChange">
-      <span>{m.waitingSetupChange(n, info.setup.name)}</span>
+      <span className={styles['labelInfo']}>
+        <span>{m.waitingSetupChange(n, info.setup.name)}</span>
+        <Info label={runMessages.about(m.waitingSetupChange(n, info.setup.name))} align="start">
+          {m.waitingSetupChangeHint}
+        </Info>
+      </span>
       <Button size="sm" onClick={() => store.getState().setSetupChangeOpen(true)}>
         {m.openWait}
       </Button>
@@ -493,9 +613,19 @@ function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   const connected = isConnected(status)
   return (
     <div className={styles['endNote']} data-kind="done" role="status">
-      <p>
-        {c.note(clockTime(done.at), p.planName, p.setup, p.setups, p.setupName)}{' '}
-        {p.setup >= p.setups ? c.allDone : next === undefined ? null : c.next(at + 2, next.name)}
+      {/* DF228 RL4: labels, what the note is behind its (i) */}
+      <p className={styles['labelInfo']}>
+        <span>
+          {c.note(clockTime(done.at), p.planName, p.setup, p.setups, p.setupName)}
+          {p.setup >= p.setups
+            ? ` · ${c.allDone}`
+            : next === undefined
+              ? null
+              : ` · ${c.next(at + 2, next.name)}`}
+        </span>
+        <Info label={runMessages.about(m.title)} align="end">
+          {c.noteHint}
+        </Info>
       </p>
       {next === undefined || plan === undefined || setupChange !== undefined ? null : (
         <>
@@ -509,9 +639,9 @@ function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             {c.continue(at + 2)}
           </Button>
           {connected ? null : (
-            <p id={why} className={styles['hint']}>
-              {c.connectFirst}
-            </p>
+            <span id={why} hidden>
+              {c.connectFirstHint}
+            </span>
           )}
         </>
       )}
@@ -526,9 +656,15 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
       : ended.kind === 'stopped'
         ? m.stopped
         : m.failed
+  // DF228 RL4: a status phrase; after a Stop, what it means behind the (i)
   return (
     <p className={styles['endNote']} data-kind={ended.kind} role="status">
-      {text}
+      <span>{text}</span>
+      {ended.kind === 'stopped' ? (
+        <Info label={runMessages.about(text)} align="end" testId="end-info">
+          {m.stoppedHint}
+        </Info>
+      ) : null}
     </p>
   )
 }

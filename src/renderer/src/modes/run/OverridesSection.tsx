@@ -16,7 +16,7 @@ import {
 } from '../../../../core/run/override'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Button, InspectorGroup, SegmentedControl, Slider } from '../../ui'
+import { Button, Info, InspectorGroup, SegmentedControl, Slider } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { formatFeed } from './machine-state'
 import { machineOverrideLimits, type MachineOverrideLimits } from './plan-info'
@@ -57,17 +57,17 @@ export function OverridesSection({
   // a critical alarm waits for a reset: GRBL takes no override then
   const disabled =
     status.alarm !== undefined && (status.alarm.code === 1 || status.alarm.code === 2)
-  const changed = ov !== undefined && (ov.feed !== 100 || ov.spindle !== 100 || ov.rapid !== 100)
   const programmed = status.job?.programmed
   const noSpindle =
     machine.spindleControl === 'manual'
-      ? m.noSpindleManual
+      ? m.noSpindleManualHint
       : status.laserMode === true
-        ? m.noSpindleLaser
+        ? m.noSpindleLaserHint
         : undefined
   const rapid = String(ov?.rapid ?? 100) as Rapid
   return (
-    <InspectorGroup title={m.title}>
+    // DF228 RL4: "Overrides apply until reset …" is the section's (i), not a line that appears
+    <InspectorGroup title={m.title} info={m.infoHint} infoLabel={runMessages.about(m.title)}>
       <OverrideRow
         which="feed"
         label={m.feed}
@@ -106,7 +106,6 @@ export function OverridesSection({
           onValueChange={(v) => void onChange({ rapid: Number(v) as 100 | 50 | 25 })}
         />
       </div>
-      {changed ? <p className={styles['overrideHint']}>{m.hint}</p> : null}
     </InspectorGroup>
   )
 }
@@ -201,15 +200,24 @@ function OverrideRow({
   const capReason =
     cap.by === 'machine' && machineMax !== undefined
       ? which === 'feed'
-        ? m.capFeed(cap.max, formatFeed(machineMax, units), runMessages.dro.feedUnits[units])
-        : m.capSpindle(cap.max, machineMax)
+        ? m.capFeedHint(cap.max, formatFeed(machineMax, units), runMessages.dro.feedUnits[units])
+        : m.capSpindleHint(cap.max, machineMax)
       : undefined
   const floorReason =
     cap.floorBy === 'machine' && machineMin !== undefined
-      ? m.floorSpindle(cap.min, machineMin)
+      ? m.floorSpindleHint(cap.min, machineMin)
       : undefined
   const reasons = [floorReason, capReason].filter((x) => x !== undefined)
   const reason = unavailable ?? (reasons.length === 0 ? undefined : reasons.join(' '))
+  const reasonShort =
+    unavailable !== undefined
+      ? m.noOverride
+      : [
+          floorReason === undefined ? undefined : m.minShort(cap.min),
+          capReason === undefined ? undefined : m.maxShort(cap.max),
+        ]
+          .filter((x) => x !== undefined)
+          .join(' · ')
   // ±10 %: GRBL's own coarse step unless the machine cap or floor ends the range first (a value
   // below the floor, e.g. set before the run, goes up to the floor at once)
   const step = (dir: 1 | -1) => {
@@ -287,9 +295,14 @@ function OverrideRow({
           {m.plus}
         </Button>
       </div>
+      {/* DF228 RL4: "Max 133 %" as a label, the sentence behind its (i) and the slider's
+          description */}
       {reason === undefined ? null : (
-        <p id={reasonId} className={styles['overrideReason']}>
-          {reason}
+        <p className={styles['overrideReason']}>
+          <span>{reasonShort}</span>
+          <Info id={reasonId} label={runMessages.about(reasonShort ?? label)} align="start">
+            {reason}
+          </Info>
         </p>
       )}
     </div>

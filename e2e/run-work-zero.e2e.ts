@@ -83,12 +83,12 @@ test('the work zero survives a reconnect, shows before homing, and Go to work ze
 
   // next session: the controller still has it; DFYOM shows it before homing and never writes it
   await connect()
-  await expect(navigator.getByText('Not homed', { exact: true })).toBeVisible()
-  await expect(
-    navigator.getByText(
-      'Work zero from the controller: X -121.000 Y -81.000 Z -41.000 mm — valid after homing. Homing keeps it.',
-    ),
-  ).toBeVisible()
+  // DF228 RL4: the homing header's chip (the reason chip says it too) and the stored zero's row
+  await expect(navigator.getByText('Not homed', { exact: true }).first()).toBeVisible()
+  const stored = navigator.locator('[data-stored-work-zero]')
+  await expect(stored).toContainText('Stored zero')
+  await expect(stored).toContainText('X -121.000 Y -81.000 Z -41.000 mm')
+  await expect(stored).toContainText('After homing')
   await home()
   expect((await status(page)).workZero).toEqual([-121, -81, -41])
   // Go to work zero: up to the safe height, then over X 0 Y 0; never down to the zero

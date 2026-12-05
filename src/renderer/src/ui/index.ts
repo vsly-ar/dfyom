@@ -30,6 +30,18 @@ export {
 } from './Field/Field'
 export { FieldInput, type FieldInputProps } from './Field/FieldInput'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
+export { Info, LabelInfo, type InfoProps } from './info/Info'
+export {
+  chooseView,
+  InfoChoicesProvider,
+  InfoSlot,
+  resolveView,
+  useInfoChoice,
+  useInfoSlot,
+  useInfoSlotHost,
+  viewKey,
+  type InfoChoices,
+} from './info/infoSlot'
 export { FIELD_ICON_NAMES, FieldIcon, type FieldIconName } from './icons/field/FieldIcon'
 export {
   INDICATOR_DELAY_MS,
