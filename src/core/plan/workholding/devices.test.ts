@@ -91,9 +91,9 @@ describe('placing a library device (plan.workholding.set libraryItemId)', () => 
         top: '30',
       })),
     })
-    const stock = expectOk(loadPlanDTO(s.plan(planId), 'mm', 'test')).stock
+    const loaded = expectOk(loadPlanDTO(s.plan(planId), 'mm', 'test'))
     const prisms = (p: PlanSetup, id: string) =>
-      setupWorkholding(p.plan(id).setups[0]!, stock).prisms
+      setupWorkholding(p.plan(id).setups[0]!, loaded).prisms
     expect(prisms(s, planId)).toEqual(prisms(own.s, own.planId))
   })
 

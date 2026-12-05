@@ -63,7 +63,6 @@ import {
   allows,
   directionOfSetup,
   loadedPlanOf,
-  planPart,
   planStockSize,
   setupOverreach,
   setupZeroWords,
@@ -125,8 +124,8 @@ export function SetupInspector({
     (s) => s.data?.alignmentSources.find((a) => a.setupId === setup.id)?.sources,
   )
   // workholding.md#links-and-safe-heights: the clearance follows the items unless the user set it
-  const planStock = planPart(doc, plan).loaded?.stock
-  const holding = planStock === undefined ? undefined : setupWorkholding(setup, planStock)
+  const planLoaded = loadedPlanOf(doc, plan)
+  const holding = planLoaded === undefined ? undefined : setupWorkholding(setup, planLoaded)
   const from = holding?.items.find((i) => i.id === holding.clearanceFrom)
   const clearance =
     holding !== undefined && from !== undefined

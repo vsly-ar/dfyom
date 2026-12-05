@@ -272,7 +272,7 @@ export function setupStock(placed: SetupPlacement | undefined): PlanStock | unde
 export function setupClearance(plan: PlanDTO, setupId: string | undefined): number | undefined {
   const setup = runSetup(plan, setupId)
   const loaded = loadPlanDTO(plan, 'mm', 'run UI')
-  if (loaded.isOk()) return setupWorkholding(setup, loaded.unwrap().stock).clearance
+  if (loaded.isOk()) return setupWorkholding(setup, loaded.unwrap()).clearance
   const q = Quantity.fromDTO(setup.clearanceHeight)
   return q.isOk() && q.unwrap().kind === 'length' ? q.unwrap().canonical : undefined
 }

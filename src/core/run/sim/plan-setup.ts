@@ -36,7 +36,7 @@ export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: 
     const placed = setup.placement?.[axis]
     return placed === undefined ? -travel / 2 - size[axis][1] / 2 : -travel + placed
   }
-  return [at('x'), at('y'), -STOCK_TOP_MARGIN - setupWorkholding(setup, plan.stock).clearance]
+  return [at('x'), at('y'), -STOCK_TOP_MARGIN - setupWorkholding(setup, plan).clearance]
 }
 
 /** A setup's tools by the `T` numbers its program gives them: 1, 2, … in order of first use. */

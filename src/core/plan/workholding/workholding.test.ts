@@ -443,7 +443,7 @@ describe('plan.workholding.set', () => {
       ['wh2', 'Screw 1'],
       ['wh3', 'Vise'],
     ])
-    expect(after[0]!.kind === 'screw' && after[0]!.center[0].source).toBe('90')
+    expect(after[0]!.kind === 'screw' && after[0]!.center?.[0].source).toBe('90')
     // a clamp moved to another edge without a position goes to that edge's middle
     await s.run('plan.workholding.set', { planId, setupId, items: [clamp] })
     const moved = (await s.run('plan.workholding.set', {

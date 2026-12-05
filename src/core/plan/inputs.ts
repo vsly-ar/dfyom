@@ -227,7 +227,7 @@ export function planOperationInputs(
     const zero = setupZero(plan, own, port)
     const moved = zero[0] !== 0 || zero[1] !== 0
     // the clearance height follows the workholding unless the user set it (WH-C)
-    const holding = setupWorkholding(own, plan.stock)
+    const holding = setupWorkholding(own, plan)
     const setup = {
       id: own.id,
       direction: setupDirection(own),

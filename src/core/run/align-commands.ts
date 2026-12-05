@@ -54,7 +54,7 @@ function stepFor(
       issues: [{ path: ['setupId'], rule: 'noAlignment', message: 'the setup has no points' }],
     })
   // the clearance the program uses: it follows the workholding (workholding.md#links-and-safe-heights)
-  const clearance = setupWorkholding(setup, plan.stock).clearance
+  const clearance = setupWorkholding(setup, plan).clearance
   const kept = m.alignmentStep()
   if (kept !== undefined && kept.planId === planId && kept.setupId === setupId)
     return Ok({ step: kept, clearance })

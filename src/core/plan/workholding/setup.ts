@@ -3,12 +3,14 @@
  * the prisms, the margin and the clearance height the program uses (WH-A–C).
  * Doc: docs/modes/workholding.md#model, docs/modes/workholding.md#links-and-safe-heights
  */
+import type { Machine } from '../../library/machine'
 import type { Stock } from '../../library/stock'
+import type { Option } from '../../../shared/result'
 import { Quantity } from '../../quantity/quantity'
 import { setupOrientation } from '../../toolpath/wcs'
 import type { SetupDTO } from '../plan.dto'
 import { setupDirection, setupRotation } from '../setups'
-import { resolveItem, type ResolvedItem, type SetupStock } from './items'
+import { resolveItem, type BedContext, type ResolvedItem, type SetupStock } from './items'
 import {
   effectiveClearance,
   obstacles,
@@ -51,19 +53,71 @@ export function setupStock(
   return { length: size[0], width: size[1], thickness: size[2] }
 }
 
-const memo = new WeakMap<SetupDTO, WeakMap<object, SetupWorkholding>>()
+/**
+ * What a setup's workholding resolves against: the plan's stock copy and its machine copy (the
+ * bed's holes and bolt for bed bolts, BH4). A `LoadedPlan` is one.
+ */
+export interface WorkholdingPlan {
+  readonly stock: Pick<Stock, 'length' | 'width' | 'thickness'>
+  readonly machine: Option<Machine>
+}
 
-/** The workholding of `setup` on the plan's stock copy (memoised per immutable record). */
-export function setupWorkholding(
-  setup: SetupDTO,
-  stock: Pick<Stock, 'length' | 'width' | 'thickness'>,
-): SetupWorkholding {
+const NO_MACHINE = {}
+const memo = new WeakMap<SetupDTO, WeakMap<object, WeakMap<object, SetupWorkholding>>>()
+const holesMemo = new WeakMap<Machine, BedHoles>()
+
+type BedHoles = Pick<BedContext, 'holes' | 'bolt'>
+
+/** The machine's holes by label and its bolt in mm (memoised per immutable machine). */
+function machineBed(machine: Machine): BedHoles {
+  const hit = holesMemo.get(machine)
+  if (hit !== undefined) return hit
+  const out: BedHoles = {
+    holes: new Map(machine.bedHoles().map((h) => [h.label, { x: h.x, y: h.y }])),
+    ...machine.bed.mapOr<Partial<BedHoles>>({}, (b) => ({
+      bolt: {
+        headDiameter: b.bolt.headDiameter.canonical,
+        headHeight: b.bolt.headHeight.canonical,
+      },
+    })),
+  }
+  holesMemo.set(machine, out)
+  return out
+}
+
+/**
+ * The bed context of a setup's bed bolts (bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole), or
+ * undefined without a machine copy.
+ */
+export function setupBedContext(
+  setup: Pick<SetupDTO, 'placement'>,
+  machine: Option<Machine>,
+  stock: SetupStock,
+): BedContext | undefined {
+  if (machine.isNone()) return undefined
+  return {
+    ...machineBed(machine.unwrap()),
+    placement: { x: setup.placement?.x, y: setup.placement?.y },
+    stock,
+  }
+}
+
+/**
+ * The workholding of `setup` on the plan's stock and machine copies (memoised per immutable
+ * record).
+ */
+export function setupWorkholding(setup: SetupDTO, plan: WorkholdingPlan): SetupWorkholding {
+  const { stock } = plan
+  const machineKey = plan.machine.isSome() ? plan.machine.unwrap() : NO_MACHINE
   let byStock = memo.get(setup)
   if (byStock === undefined) memo.set(setup, (byStock = new WeakMap()))
-  const hit = byStock.get(stock)
+  let byMachine = byStock.get(stock)
+  if (byMachine === undefined) byStock.set(stock, (byMachine = new WeakMap()))
+  const hit = byMachine.get(machineKey)
   if (hit !== undefined) return hit
-  const items = (setup.workholding ?? []).map(resolveItem)
   const size = setupStock(stock, setup)
+  const bed = setupBedContext(setup, plan.machine, size)
+  const items = (setup.workholding ?? []).map((i) => resolveItem(i, bed))
   const prisms = obstacles(items, size)
   const margin = length(setup.workholdingMargin, DEFAULT_MARGIN)
   const stored = length(setup.clearanceHeight, 0)
@@ -80,6 +134,6 @@ export function setupWorkholding(
     clearanceSet: set,
     obstacles: workholdingObstacles(prisms, margin),
   }
-  byStock.set(stock, out)
+  byMachine.set(machineKey, out)
   return out
 }

@@ -11,21 +11,28 @@
 // item renamed in place in its row (R12), a kind mark per base and surface type (R2), a text-only
 // "Arrange automatically" (R4) and its result line under the buttons (R13). DF125: an open toe
 // clamp, screw or block reads its X/Y from the stock corner or the work zero and its heights from
-// the stock top or bottom (`workholding-from.ts`; stored values unchanged).
+// the stock top or bottom (`workholding-from.ts`; stored values unchanged). Hardening DF198 BH4:
+// with a bed hole pattern on the plan's machine copy, Add › Bolt in a bed hole (a screw with
+// `hole`, the free hole nearest the stock's front-left corner) and a bed bolt's Hole (a select by
+// label and a pick in the view, `bedHolePick`) with its position on the bed and the stock instead
+// of Centre X / Y, its head Ø and top derived from the bed's bolt until typed.
 // Doc: docs/conventions/ui.md#workholding, docs/modes/workholding-library.md#implementation-wl4,
-// docs/modes/workholding.md#measured-from-df125
+// docs/modes/workholding.md#measured-from-df125, docs/modes/bed-hole-pattern.md#ui-sketch
 import { useEffect, useRef, useState } from 'react'
 import {
   builtinWorkholding,
   isBuiltinWorkholding,
 } from '../../../../core/library/workholding-builtins'
 import type { WorkholdingValuesDTO } from '../../../../core/library/workholding.dto'
+import type { BedHole } from '../../../../core/library/bed'
+import { freeBedHole } from '../../../../core/plan/workholding/bed-bolts'
 import { deviceLabel } from '../../../../core/plan/workholding/devices'
 import {
   defaultMargin,
   EDGES,
   itemSummary,
   nextItemId,
+  type ResolvedBedBolt,
   type ResolvedItem,
   type WorkholdingItemDTO,
 } from '../../../../core/plan/workholding/items'
@@ -37,6 +44,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import type { LibraryTarget } from '../../../../shared/preload-api'
 import { LibraryLink } from '../../library/LibraryLink'
+import { lengthSource } from '../../messages/dfm'
 import { planMessages, sentence } from '../../messages/plan'
 import { useCancelGesture } from '../../shell/hooks'
 import { useLibraryVersion, useShell } from '../../shell/ShellContext'
@@ -46,6 +54,7 @@ import {
   Field,
   FieldIcon,
   Icon,
+  IconButton,
   Menu,
   QuantityInput,
   SegmentedControl,
@@ -60,7 +69,7 @@ import {
   useApplyOnEnter,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
-import { allows, planPart, setupZeroOf, snapshotName, type PlanStale } from './model'
+import { allows, loadedPlanOf, setupZeroOf, snapshotName, type PlanStale } from './model'
 import { SketchView } from '../../viewport/SketchView'
 import { clampSection, type ClampSectionPart } from './clamp-section'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
@@ -78,6 +87,7 @@ import {
 } from './workholding-from'
 
 const m = planMessages.workholding
+const mb = planMessages.bedBolt
 
 type AddKind = keyof typeof m.kinds
 type Item = WorkholdingItemDTO
@@ -231,9 +241,25 @@ export function Workholding({
   const units = doc.unitSystem
   const readOnly = !allows(plan, 'plan.workholding.set')
   const items = setup.workholding ?? []
-  const stock = planPart(doc, plan).loaded?.stock
-  const holding = stock === undefined ? undefined : setupWorkholding(setup, stock)
+  const loaded = loadedPlanOf(doc, plan)
+  const holding = loaded === undefined ? undefined : setupWorkholding(setup, loaded)
   const summaryUnits = units === 'inch' ? 'in' : 'mm'
+  // DF198 BH4: the bed's holes of the plan's machine copy (none without a pattern)
+  const holes = loaded?.machine.mapOr<BedHole[]>([], (x) => x.bedHoles()) ?? []
+  const placement = setup.placement
+  const placedAt =
+    placement?.x === undefined || placement.y === undefined
+      ? undefined
+      : ([placement.x, placement.y] as const)
+  const freeHole =
+    placedAt === undefined || holding === undefined
+      ? undefined
+      : freeBedHole(
+          holes,
+          new Set(items.flatMap((i) => (i.kind === 'screw' && i.hole ? [i.hole] : []))),
+          placedAt,
+          holding.stock,
+        )
   // DF125: where the fields and summaries measure from (the viewer's choice)
   const alignment = usePlanState((s) => s.data?.alignment.find((a) => a.setupId === setup.id))
   const zero = setupZeroOf(setup, alignment)
@@ -294,6 +320,18 @@ export function Workholding({
     }
     const ok = await set({
       items: [...items.map((i) => ({ id: i.id, kind: i.kind })), placed],
+    })
+    if (ok) store.getState().selectWorkholding({ setupId: setup.id, itemId: id })
+  }
+  /** BH4: a screw in the free bed hole nearest the stock's front-left corner. */
+  const addBolt = async () => {
+    if (freeHole === undefined) return
+    const id = nextItemId(plan.setups.flatMap((s) => (s.workholding ?? []).map((i) => i.id)))
+    const ok = await set({
+      items: [
+        ...items.map((i) => ({ id: i.id, kind: i.kind })),
+        { kind: 'screw', hole: freeHole.label },
+      ],
     })
     if (ok) store.getState().selectWorkholding({ setupId: setup.id, itemId: id })
   }
@@ -385,6 +423,19 @@ export function Workholding({
     ]
     return { label: m.kinds[kind], icon, sub }
   })
+  // BH4: with a hole pattern, Bolt in a bed hole after Screw (it needs both placement axes)
+  if (holes.length > 0)
+    addItems.splice(Object.keys(m.kinds).indexOf('screw') + 1, 0, {
+      label: mb.add,
+      description: mb.addDescription,
+      icon: <Icon name="screw" />,
+      onSelect: () => void addBolt(),
+      ...(placedAt === undefined
+        ? { disabled: true, disabledReason: mb.needsPlacement }
+        : freeHole === undefined
+          ? { disabled: true, disabledReason: mb.noFreeHole }
+          : {}),
+    })
   /** An item's findings under its fields: W5 `inPart` under its centre, WL2's range ones. */
   const findingsAt = (item: Item, param: string): FieldMessage[] =>
     warnings
@@ -506,6 +557,8 @@ export function Workholding({
                       }
                     />
                     <ItemFields
+                      setupId={setup.id}
+                      holes={holes}
                       item={item}
                       resolved={holding?.items[n]}
                       stockThickness={holding?.stock.thickness}
@@ -627,6 +680,8 @@ const SIZE_ICON: Partial<Record<string, FieldIconName>> = {
 
 /** The open item's own fields by kind. */
 function ItemFields({
+  setupId,
+  holes,
   item,
   resolved,
   stockThickness,
@@ -640,6 +695,9 @@ function ItemFields({
   onCommit,
   onCancelGesture,
 }: {
+  setupId: string
+  /** BH4: the bed's holes of the plan's machine copy (a bed bolt's Hole choices). */
+  holes: readonly BedHole[]
   item: Item
   /** The item in mm (the toe clamp's front view), undefined while the stock does not load. */
   resolved: ResolvedItem | undefined
@@ -678,13 +736,15 @@ function ItemFields({
   const length = (
     param: string,
     label: string,
-    dto: Parameters<typeof quantityOf>[0],
+    dto: Parameters<typeof quantityOf>[0] | undefined,
     axis?: MeasuredAxis,
     resolvedMm?: number,
+    /** BH4: a derived value's (i) instead of the reference's, and its chip. */
+    derived?: { info: string; chip?: string },
   ) => {
     const icon = SIZE_ICON[param]
     const offset = offsetOf(axis)
-    const info = fromInfo(axis)
+    const info = derived?.info ?? fromInfo(axis)
     return (
       <div key={param} className={styles['size']} {...track(param)}>
         <QuantityInput
@@ -701,6 +761,11 @@ function ItemFields({
           onCommit={(q, gesture) => onCommit({ [param]: storedSource(q, offset, units) }, gesture)}
           onCancelGesture={onCancelGesture}
         />
+        {derived?.chip === undefined ? null : (
+          <span className={styles['chip']} data-derived={param}>
+            {derived.chip}
+          </span>
+        )}
       </div>
     )
   }
@@ -861,10 +926,44 @@ function ItemFields({
       )
     case 'screw': {
       const screw = resolved?.kind === 'screw' ? resolved : undefined
+      if (item.hole !== undefined)
+        return (
+          <>
+            {measuredFrom}
+            <BedBoltHole
+              setupId={setupId}
+              hole={item.hole}
+              holes={holes}
+              bed={screw?.bed}
+              center={screw?.center}
+              units={units}
+              readOnly={readOnly}
+              messages={messages('hole')}
+              onCommit={(hole) => onCommit({ hole })}
+            />
+            {length(
+              'headDiameter',
+              m.headDiameter,
+              item.headDiameter,
+              undefined,
+              screw?.headDiameter,
+              {
+                info: mb.info.headDiameter,
+                ...(item.headDiameter === undefined ? { chip: mb.chip } : {}),
+              },
+            )}
+            {length('top', m.top, item.top, 'z', screw?.top, {
+              info: mb.info.top,
+              ...(item.top === undefined && screw?.bed?.onStock !== undefined
+                ? { chip: mb.standsOn[screw.bed.onStock ? 'stock' : 'spoilboard'] }
+                : {}),
+            })}
+          </>
+        )
       return (
         <>
           {measuredFrom}
-          {centre(item.center, screw?.center)}
+          {item.center === undefined ? null : centre(item.center, screw?.center)}
           {length('headDiameter', m.headDiameter, item.headDiameter)}
           {length('top', m.top, item.top, 'z', screw?.top)}
         </>
@@ -1040,5 +1139,113 @@ function RowName({
         }
       }}
     />
+  )
+}
+
+/**
+ * Hardening DF198 BH4: a bed bolt's Hole (bed-hole-pattern.md § UI sketch): a select by label
+ * with the hole's bed position, and [⌖] to pick it in the view (`bedHolePick`; Escape, a second
+ * click or leaving the item ends it); then where it is on the bed and on the stock, or why it has
+ * no position (the warning's state as a value).
+ */
+function BedBoltHole({
+  setupId,
+  hole,
+  holes,
+  bed,
+  center,
+  units,
+  readOnly,
+  messages,
+  onCommit,
+}: {
+  setupId: string
+  hole: string
+  holes: readonly BedHole[]
+  bed: ResolvedBedBolt | undefined
+  center: readonly [number, number] | undefined
+  units: UnitSystem
+  readOnly: boolean
+  messages: FieldMessage[]
+  onCommit: (hole: string) => void
+}): React.JSX.Element {
+  const store = usePlanStore()
+  const picking = usePlanState((s) => s.bedHolePick?.setupId === setupId)
+  // the pick calls the latest commit (the list may change while picking)
+  const commit = useRef(onCommit)
+  useEffect(() => {
+    commit.current = onCommit
+  })
+  useEffect(() => {
+    if (!picking) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') store.getState().pickBedHole(undefined)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      // leaving the item (or the inspector) ends the pick
+      store.getState().pickBedHole(undefined)
+    }
+  }, [picking, store])
+  const L = (mm: number) => lengthSource(mm, units)
+  const options = holes.map((h) => ({
+    value: h.label,
+    label: mb.holeOption(h.label, L(h.x), L(h.y)),
+  }))
+  // a label the bed does not have stays selectable, so the select shows what is stored
+  if (!holes.some((h) => h.label === hole)) options.unshift({ value: hole, label: hole })
+  const stockValue =
+    bed === undefined
+      ? undefined
+      : bed.state === 'noHole'
+        ? mb.noHole
+        : bed.state === 'unplaced' || center === undefined
+          ? mb.unplaced(bed.unplacedAxes.map((a) => a.toUpperCase()).join(' · '))
+          : mb.at(L(center[0]), L(center[1]))
+  return (
+    <>
+      <div className={styles['holeRow']}>
+        <Field label={mb.hole} info={mb.info.hole} readOnly={readOnly} messages={messages}>
+          <Select
+            options={options}
+            value={hole}
+            disabled={readOnly}
+            onValueChange={(next) => {
+              if (next !== hole) onCommit(next)
+            }}
+          />
+        </Field>
+        {readOnly ? null : (
+          <IconButton
+            label={picking ? mb.picking : mb.pick}
+            icon={<Icon name="pick" />}
+            pressed={picking}
+            data-bed-hole-pick=""
+            onClick={() =>
+              store
+                .getState()
+                .pickBedHole(
+                  picking
+                    ? undefined
+                    : { setupId, current: hole, onPick: (label) => commit.current(label) },
+                )
+            }
+          />
+        )}
+      </div>
+      {bed?.at === undefined ? null : (
+        <p className={styles['readout']} data-bed-bolt-at="bed">
+          <span>{mb.onBed}</span>
+          <span>{mb.at(L(bed.at[0]), L(bed.at[1]))}</span>
+        </p>
+      )}
+      {stockValue === undefined ? null : (
+        <p className={styles['readout']} data-bed-bolt-at="stock" data-state={bed?.state}>
+          <span>{mb.onStock}</span>
+          <span>{stockValue}</span>
+        </p>
+      )}
+    </>
   )
 }

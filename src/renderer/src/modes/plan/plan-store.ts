@@ -320,6 +320,12 @@ export interface PlanState {
    */
   readonly bedPicks: Readonly<Record<string, BedPickMemory>>
   /**
+   * DF198 BH4: a bed hole being picked in the viewport for a field of `setupId` (a bolt's Hole):
+   * the Plan view shows the bed's holes as targets, a click calls `onPick` with the hole's label
+   * and ends the pick; undefined: not picking. Reusable by any field that names a bed hole.
+   */
+  readonly bedHolePick: BedHolePick | undefined
+  /**
    * The workholding item open in the setup inspector (workholding.md#ui-summary): the viewport
    * shows its keep-out zone.
    */
@@ -359,6 +365,8 @@ export interface PlanState {
   previewPlacement(preview: PlanState['placementPreview']): void
   /** DF198 BH3: remembers the last applied pick of a setup (`bedPicks`). */
   rememberBedPick(setupId: string, pick: BedPickMemory): void
+  /** DF198 BH4: starts (a pick) or ends (undefined) picking a bed hole in the viewport. */
+  pickBedHole(pick: BedHolePick | undefined): void
   /** Opens a workholding item in the setup inspector; undefined closes it. */
   selectWorkholding(item: { readonly setupId: string; readonly itemId: string } | undefined): void
   /** Loads the plan queries for `tag` (key, plan, revision, generation) once. */
@@ -391,6 +399,14 @@ export interface PlanState {
 }
 
 export type PlanStore = StoreApi<PlanState>
+
+/** DF198 BH4: a bed hole picked in the viewport (`bedHolePick`). */
+export interface BedHolePick {
+  readonly setupId: string
+  /** The field's label now (its target drawn filled). */
+  readonly current?: string | undefined
+  readonly onPick: (label: string) => void
+}
 
 /** DF198 BH3: what a bed-hole pick used (mm): the stock point and the stand-off. */
 export interface BedPickMemory {
@@ -451,6 +467,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     pickingAlignment: undefined,
     placementPreview: undefined,
     bedPicks: {},
+    bedHolePick: undefined,
     workholdingItem: undefined,
     exported: undefined,
     deviation: undefined,
@@ -463,6 +480,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         pickingAlignment: undefined,
         placementPreview: undefined,
         bedPicks: {},
+        bedHolePick: undefined,
       }),
     remember: (lastSelection) => set({ lastSelection }),
     revealFindings: (findingsRequest) => set({ findingsRequest }),
@@ -492,6 +510,9 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         was?.pick?.standOff !== placementPreview?.pick?.standOff
       )
         set({ placementPreview })
+    },
+    pickBedHole: (bedHolePick) => {
+      if (get().bedHolePick !== bedHolePick) set({ bedHolePick })
     },
     rememberBedPick: (setupId, pick) => set({ bedPicks: { ...get().bedPicks, [setupId]: pick } }),
     previewZRef: (zRefPreview) => {

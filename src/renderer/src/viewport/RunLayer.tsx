@@ -45,6 +45,7 @@ import { ToolSetterDisc, type ToolSetterOverlay } from './ToolSetterDisc'
 import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
 import { ReachLayer, type ReachOverlay } from './ReachLayer'
+import { PickTargetsLayer, type PickTargets } from './PickTargets'
 import { BedLayer, type BedOverlay } from './BedLayer'
 import { GoToPath, type GoToOverlay } from './GoToPath'
 import { InfoHighlight, type InfoHighlightOverlay } from './InfoHighlight'
@@ -112,6 +113,11 @@ export interface RunScene {
    * (docs/modes/bed-hole-pattern.md#2-see-the-bed).
    */
   readonly bed?: BedOverlay | undefined
+  /**
+   * Hardening DF198 BH4: points to pick one of (plan scene: the bed's holes while a bolt's Hole is
+   * picked), WCS; absent: not picking (PickTargets.tsx).
+   */
+  readonly pickTargets?: PickTargets | undefined
   /** The setup's alignment aids as drag handles (plan scene, DF83), in work coordinates. */
   readonly aids?: AidOverlay | undefined
   /**
@@ -528,6 +534,9 @@ export function RunLayer({
             palette={palette}
             reducedMotion={reducedMotion}
           />
+        ) : null}
+        {run.pickTargets && run.pickTargets.targets.length > 0 ? (
+          <PickTargetsLayer pick={run.pickTargets} />
         ) : null}
         {run.alignmentTargets && run.alignmentTargets.length > 0 ? (
           <AlignmentTargets targets={run.alignmentTargets} palette={palette} />

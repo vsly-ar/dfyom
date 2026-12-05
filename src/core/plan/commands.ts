@@ -97,6 +97,7 @@ import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
 import { workholdingSet } from './workholding/commands'
 import { reresolveCopy } from './workholding/devices'
+import { followBedHoles } from './workholding/bed-bolts'
 import {
   dropShadowedShortStickout,
   planHasHolder,
@@ -579,7 +580,12 @@ function refreshCopy(
   )
   if (refreshed.isErr()) return Err(refreshed.unwrapErr().withContext(where))
   if (deepEqual(refreshed.unwrap().values.toDTO(), dto.values)) return Ok(false)
+  const before = Snapshot.fromDTO(dto).mapOr(undefined, (x) => x.values)
+  const now = refreshed.unwrap().values
   plan.snapshots[index] = refreshed.unwrap().toDTO()
+  // BH4: bed bolts follow their hole by position when the new pattern renames holes
+  if (before?.kind === 'machine' && now.kind === 'machine')
+    followBedHoles(plan, before.bedHoles(), now.bedHoles())
   if (dto.kind === 'stock') {
     // the plan's part must stay valid with the new stock
     const loaded = loadPlanDTO(plan, units, where)
@@ -1593,9 +1599,8 @@ function setupBedMatch(loaded: LoadedPlan, setup: SetupDTO, port?: Region2dPort)
 function effectiveClearances(plan: PlanDTO, units: UnitSystem) {
   const loaded = loadPlanDTO(plan, units, 'plan.get')
   if (loaded.isErr()) return []
-  const stock = loaded.unwrap().stock
   return plan.setups.map((setup) => {
-    const h = setupWorkholding(setup, stock)
+    const h = setupWorkholding(setup, loaded.unwrap())
     const from = h.items.find((i) => i.id === h.clearanceFrom)
     return {
       setupId: setup.id,
@@ -2306,7 +2311,7 @@ const warningList = defineQuery({
             >(undefined, (v) => v)
       const timed = plan.machine.isSome()
       for (const s of plan.setups) {
-        findings.push(...clampFindings(s, plan.stock))
+        findings.push(...clampFindings(s, plan))
         const own =
           inputs === undefined || cache === undefined
             ? undefined

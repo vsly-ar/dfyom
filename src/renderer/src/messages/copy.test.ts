@@ -50,8 +50,9 @@ const RUN_PANEL_GROUPS = [
   'completed',
   'quickCuts',
 ]
-// Hardening DF198 BH3: the Plan setup inspector's bed-hole pick, labels from the start.
-const PLAN_PANEL_GROUPS = ['bedPick']
+// Hardening DF198 BH3: the Plan setup inspector's bed-hole pick, labels from the start; BH4: its
+// bed bolts.
+const PLAN_PANEL_GROUPS = ['bedPick', 'bedBolt']
 /** Keys whose strings are hidden text (an (i), a tooltip, a description, an announcement). */
 const HIDDEN_KEY = /^(info|hint)$|Hint|Tip$|[dD]escription$|Region$|^announce/
 /** Reviewed exceptions: a sentence-final full stop on screen, on purpose (none yet). */
@@ -120,7 +121,7 @@ describe('labels, not sentences (DF228 RL4)', () => {
     expect(found.filter((k) => !ALLOWED.includes(k))).toEqual([])
   })
 
-  it('Plan panel strings (DF198 BH3 bedPick) outside info and hint keys end without a full stop', () => {
+  it('Plan panel strings (DF198 BH3 bedPick, BH4 bedBolt) outside info and hint keys end without a full stop', () => {
     const found = sentencesOnScreen(
       readFileSync(join(MESSAGES, 'plan.ts'), 'utf8'),
       PLAN_PANEL_GROUPS,
