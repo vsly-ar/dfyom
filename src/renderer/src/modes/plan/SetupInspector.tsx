@@ -3,7 +3,8 @@
 // reaches past the stock (DF59), the rotation about the spindle axis (0/90/180/270°), the safe
 // heights (clearance with the clamp note, or the item it follows since workholding.md; retract;
 // moved here from the navigator), the links between operations and, without workholding items,
-// the clamp height (DF64), the Z headroom estimate (DF68), the tool changes (DF66, `ToolChanges`:
+// the clamp height (DF64), the Z headroom estimate (DF68), the setup's time with its time and
+// length by move class (DF225 U2, `ClassBreakdown`), the tool changes (DF66, `ToolChanges`:
 // the tool runs, reorderable), the workholding (`Workholding`, workholding.md) and the machine
 // checks of this setup. Each change is one `plan.setup.update`. DF78: the work zero and the
 // alignment points (`AlignmentFields`). DF198 SP4: On the machine (`Placement`) below the work zero,
@@ -72,7 +73,8 @@ import { usePlanCommand, usePlanState } from './plan-store'
 import styles from './Plan.module.css'
 import { NameField, planWarningLabels, planWarningView } from './PlanInspector'
 import { Tiling } from './Tiling'
-import { ToolChanges } from './ToolChanges'
+import { ClassBreakdown } from './ClassBreakdown'
+import { setupTotals, ToolChanges } from './ToolChanges'
 import { usePlanSelection } from './usePlan'
 import { Workholding } from './Workholding'
 
@@ -174,6 +176,8 @@ export function SetupInspector({
       ? ranRun.corner
       : undefined
   const tileCopy = (setup.tile?.index ?? 0) > 0
+  // DF225 U2: the setup's time and its classes, the sum of its tool runs' (plan_get's setup time)
+  const totals = setupTotals(plan, setup, toolpaths, links)
   const linksText =
     links === undefined || links === null
       ? m.linksUnknown
@@ -243,6 +247,17 @@ export function SetupInspector({
                   <dd>{headroom}</dd>
                 </>
               ) : null}
+              <dt>{m.time}</dt>
+              <dd>
+                {totals === undefined ? (
+                  m.timeUnknown
+                ) : (
+                  <>
+                    {m.timeValue(formatDuration(totals.seconds))}
+                    <ClassBreakdown classes={totals.classes} units={units} layout="grid" />
+                  </>
+                )}
+              </dd>
             </dl>
           </div>
           <QuantityInput

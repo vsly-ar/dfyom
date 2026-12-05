@@ -1,6 +1,7 @@
 // "Tool changes" of the setup inspector (hardening DF66): the setup's tool runs in machining order
 // (tool with Ø and type, its plan operations, the estimated time less its lowered links' savings,
-// DF64 L3) and the count of tool changes,
+// DF64 L3, plus its raised runs, and its time and length by move class, DF225 U2) and the count
+// of tool changes,
 // the one at the setup start included unless the tool stays in the spindle from the setup before
 // (DF65). In editable plans a run reorders as a block like the plan lists (`ui/Reorder`: grip
 // drag, Alt+↑/↓ on the focused row, ↑/↓ between rows), one `plan.operation.move { count }` each;
@@ -19,13 +20,17 @@ import type { ToolType } from '../../../../core/library/tool.dto'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import {
   carriedTool,
+  runClassStats,
   runLinkSavings,
+  runRaisedSeconds,
   runStickoutNeeded,
   setupToolChanges,
   shownStickout,
   toolRuns,
 } from '../../../../core/plan/tool-runs'
 import { cutTest } from '../../../../core/plan/cut'
+import type { ClassStats } from '../../../../core/toolpath/model'
+import { addClassStats, NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { TOOL_TYPE_ICON } from '../../library/toolTypeIcon'
@@ -50,9 +55,12 @@ import {
   usePlanState,
   usePlanStore,
   type LoweredLinkView,
+  type RaisedRunView,
+  type SetupLinksView,
   type ZRefCandidateView,
   type ZRefRunView,
 } from './plan-store'
+import { ClassBreakdown } from './ClassBreakdown'
 import styles from './ToolChanges.module.css'
 
 const m = planMessages.toolChanges
@@ -82,25 +90,68 @@ function toolFacts(plan: PlanDTO, snapshotId: string | undefined, units: UnitSys
   }
 }
 
+/** A tool run's estimated time (s) and its time and length per move class (DF225 U2). */
+export interface RunTotals {
+  readonly seconds: number
+  readonly classes: ClassStats
+}
+
 /**
- * The run's estimated seconds, or undefined while a toolpath is missing or outdated: its
- * toolpaths' estimates less what its lowered links save (DF64 L3, as `plan_get`'s tool runs).
+ * The run's totals, or undefined while a toolpath is missing or outdated: its toolpaths'
+ * estimates less what its lowered links save (DF64 L3) plus what the travel pass's raised runs
+ * add (DF225 U2), per class with `runClassStats`, as `plan_get`'s tool runs.
  */
-function runSeconds(
+export function runTotals(
   ops: readonly PlanOperationDTO[],
   setup: SetupDTO,
   toolpaths: Readonly<Record<string, ToolpathEntry>>,
-  lowered: readonly LoweredLinkView[],
-): number | undefined {
+  links: SetupLinksView['links'] | undefined,
+): RunTotals | undefined {
   let sum = 0
+  const stats: ClassStats[] = []
   for (const op of ops) {
     const e = toolpaths[op.id]
     if (e === undefined || e.toolpath === null || toolpathState(e, undefined) !== 'ready')
       return undefined
     sum += e.toolpath.stats.estimatedSeconds
+    stats.push(e.toolpath.stats.byClass)
   }
   const indices = ops.map((o) => setup.operations.findIndex((x) => x.id === o.id))
-  return Math.max(0, sum - runLinkSavings(lowered, indices))
+  const lowered = links?.lowered ?? NO_LINKS
+  const raised = links?.raisedRuns ?? NO_RAISED
+  const rows =
+    links === undefined || links === null
+      ? undefined
+      : {
+          lowered: lowered.map((l) => ({ ...l, savedLength: l.savedLength ?? 0 })),
+          raisedRuns: raised,
+        }
+  return {
+    seconds:
+      Math.max(0, sum - runLinkSavings(lowered, indices)) + runRaisedSeconds(raised, indices),
+    classes: runClassStats(stats, rows, indices),
+  }
+}
+
+/**
+ * The setup's totals (DF225 U2): the sum of its tool runs' (links never cross a tool change), or
+ * undefined while one is unknown.
+ */
+export function setupTotals(
+  plan: PlanDTO,
+  setup: SetupDTO,
+  toolpaths: Readonly<Record<string, ToolpathEntry>>,
+  links: SetupLinksView['links'] | undefined,
+): RunTotals | undefined {
+  let seconds = 0
+  let classes = NO_CLASS_STATS
+  for (const r of toolRuns(setup.operations, cutTest(plan.design.part))) {
+    const t = runTotals(r.operations, setup, toolpaths, links)
+    if (t === undefined) return undefined
+    seconds += t.seconds
+    classes = addClassStats(classes, t.classes)
+  }
+  return { seconds, classes }
 }
 
 /** "Facing 1 floor · −0.5 mm" (a typographic minus, as the plan lists write levels). */
@@ -108,6 +159,7 @@ const zValue = (c: ZRefCandidateView, units: UnitSystem): string =>
   m.zValue(c.label, lengthSource(c.level, units).replace(/^-/, '−'))
 
 const NO_LINKS: readonly LoweredLinkView[] = []
+const NO_RAISED: readonly RaisedRunView[] = []
 
 /** "25.5 mm" or '1.01"' as `lengthSource` writes lengths (already rounded up, DF130). */
 const stickoutText = (v: number, inch: boolean): string => (inch ? `${v}"` : `${v} mm`)
@@ -264,9 +316,7 @@ export function ToolChanges({
   const zRefs = usePlanState((s) => s.data?.zRefs)
   const warnings = usePlanState((s) => s.data?.warnings)
   const opRows = usePlanState((s) => s.data?.operations)
-  const lowered = usePlanState(
-    (s) => s.data?.links.find((l) => l.setupId === setup.id)?.links?.lowered,
-  )
+  const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
   const canZ = allows(plan, 'plan.operation.update')
 
   /** Run `from` to run position `to` (after the move): one block move; false: refused. */
@@ -330,7 +380,8 @@ export function ToolChanges({
       >
         {runs.map((run, i) => {
           const tool = toolFacts(plan, run.tool, units)
-          const seconds = runSeconds(run.operations, setup, toolpaths, lowered ?? NO_LINKS)
+          const totals = runTotals(run.operations, setup, toolpaths, links)
+          const seconds = totals?.seconds
           const names = run.operations.map((o) => planOperationName(plan, o))
           const isCarried = i === 0 && carried !== undefined && before !== undefined
           // DF130: the run's minimum stickout, rounded up as the program writes it
@@ -420,6 +471,9 @@ export function ToolChanges({
                 {isCarried ? (
                   <span className={styles['carried']}>{m.carried(before.name)}</span>
                 ) : null}
+                {totals === undefined ? null : (
+                  <ClassBreakdown classes={totals.classes} units={units} layout="inline" />
+                )}
               </span>
               <span
                 className={styles['time']}

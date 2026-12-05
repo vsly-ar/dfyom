@@ -1,5 +1,6 @@
 // Safe links (hardening DF64, L1): the in-process stock height field and `planLinks`.
 // Doc: docs/modes/safe-links.md
+import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { generateDrilling } from './drilling'
 import { generateFacing } from './facing'
@@ -133,7 +134,7 @@ describe('StockHeights', () => {
       tool: 't',
       spindleSpeed: 1000,
       passes: [{ kind: 'rough', moves }],
-      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
     }
     const chamfer: ToolpathTool = { ...endMill(6), type: 'chamferMill', angle: 90, tipDiameter: 1 }
     for (const tool of [D6, bullNose(6, 3), bullNose(8, 1), drill(5), chamfer]) {
@@ -196,6 +197,10 @@ describe('planLinks', () => {
     expect(fromFacing!.withClampSeconds).toBeLessThan(fromFacing!.fullSeconds)
     expect(r.summary).toMatchObject({ count: 2, low: 1, atClearance: 1 })
     expect(r.summary.savedSeconds).toBeGreaterThan(0)
+    // DF225 U2: the lowered link is shorter by twice the drop from the clearance height
+    expect(between!.fullLength - between!.length).toBeCloseTo(2 * (10 - 2), 9)
+    expect(r.summary.savedLength).toBeCloseTo(between!.fullLength - between!.length, 9)
+    expect(fromFacing!.length).toBe(fromFacing!.fullLength)
     // the cut moves stay, only the links change
     const cuts = (list: readonly Toolpath[]) =>
       list.flatMap((t) => allMoves(t).filter((m) => m.kind !== 'rapid'))

@@ -1,6 +1,7 @@
 // The travel pass (hardening DF225 T2): `planLinks` raises every run of rapids that breaks TV-1
 // over the in-process stock, seeded by the earlier setups of the face; what it cannot raise is a
 // collision. Doc: docs/modes/safe-links.md#travel-pass-df225-t2
+import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { planLinks, type LinkOperation, type LinkSettings } from './links'
 import { materialCheck, materialField, type MaterialOperation } from './material-check'
@@ -21,7 +22,7 @@ function toolpath(moves: Move[], id = 'op'): Toolpath {
     tool: D6.id,
     spindleSpeed: 18000,
     passes: [{ kind: 'rough', moves }],
-    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
   }
 }
 
@@ -80,6 +81,9 @@ describe('travel pass (DF225 T2)', () => {
     expect(out.raised[0]!.seconds).toBeGreaterThan(0)
     expect(out.summary.raised).toBe(1)
     expect(out.summary.raisedSeconds).toBeCloseTo(out.raised[0]!.seconds, 9)
+    // DF225 U2: the length it adds: up 0.5 at the start, down 0.5 at the end
+    expect(out.raised[0]!.length).toBeCloseTo(1, 9)
+    expect(out.summary.raisedLength).toBeCloseTo(1, 9)
     const moves = out.toolpaths[0]!.passes[0]!.moves
     expect(moves.slice(4, 7)).toEqual([
       { kind: 'rapid', to: [30, 30, 1], role: 'retract' },

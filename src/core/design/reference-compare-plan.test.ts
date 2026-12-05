@@ -1,6 +1,7 @@
 // The simulated cut against the reference (V3): statistics, the edge band, region causes, the
 // size cap, and X0's numbers on the black-box test's programs against its STL.
 // Spec: docs/modes/deviation.md#result, #implementation-v3
+import { NO_CLASS_STATS } from '../toolpath/stats'
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { len, libraryInput, machineValues } from '../library/library.fixture'
@@ -306,7 +307,7 @@ describe('comparePlanMaps', () => {
       tool: 't',
       spindleSpeed: 0,
       passes: [{ kind: 'rough' as const, moves: moves as never }],
-      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
     })
     const holes = cutHoles({
       stock: STOCK,

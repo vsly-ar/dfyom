@@ -71,8 +71,13 @@ export interface SetupLinksView {
     /** Null without a machine (no rates). */
     readonly seconds: number | null
     readonly savedSeconds: number | null
+    /** DF225 T2: runs of rapids the travel pass raised and the time they add (null untimed). */
+    readonly raised?: number
+    readonly raisedSeconds?: number | null
     /** DF64 L3: the lowered links as moves (`linkedToolpaths`) and what each saves (s). */
     readonly lowered?: readonly LoweredLinkView[]
+    /** DF225 U2: the raised runs per operation (core `RaisedRunDTO`), for the class totals. */
+    readonly raisedRuns?: readonly RaisedRunView[]
   } | null
 }
 
@@ -80,6 +85,15 @@ export interface SetupLinksView {
 export interface LoweredLinkView extends LinkEdit {
   readonly index: number
   readonly savedSeconds: number
+  /** DF225 U2: the rapid length it saves (mm). */
+  readonly savedLength?: number
+}
+
+/** A raised run of `plan.warning.list` (core `RaisedRunDTO`, DF225 U2). */
+export interface RaisedRunView {
+  readonly index: number
+  readonly seconds: number
+  readonly length: number
 }
 
 /** DF78: a setup's work zero and alignment points (`plan.warning.list` `alignment`). */

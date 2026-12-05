@@ -1,4 +1,5 @@
 // Spec: docs/modes/plan-v0.2.md (Toolpaths per setup; Implementation (task C3)).
+import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
@@ -180,7 +181,7 @@ describe('setup WCS', () => {
           ],
         },
       ],
-      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
     }
     const rates: Vec3 = [6000, 3000, 1000]
     const turned = turnToolpath(tp, { rotation: 90, size: [100, 60] }, rates)

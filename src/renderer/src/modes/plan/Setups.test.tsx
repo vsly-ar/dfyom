@@ -4,6 +4,7 @@
 // merge (same direction only), moving an operation across setups, the setup inspector (name,
 // rotation, heights), the per-setup export and the per-setup preview placed by the setup's WCS.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.2.md#merge-split-reorder
+import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -64,7 +65,7 @@ const toolpath = {
       ],
     },
   ],
-  stats: { cutLength: 1, rapidLength: 0, estimatedSeconds: 1 },
+  stats: { cutLength: 1, rapidLength: 0, estimatedSeconds: 1, byClass: NO_CLASS_STATS },
 }
 
 async function renderSetups(

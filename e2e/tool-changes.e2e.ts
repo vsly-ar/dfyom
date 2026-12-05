@@ -13,6 +13,8 @@
 // DF170: that Probe Z starts at the tool-change height (machine Z −1), far above the plate, and
 // seeks down to it; the run then continues to the end.
 // DF130: each run shows its minimum stickout ("Needs ≥ 6 mm stickout"; renders df130-stickout-*.png).
+// DF225 U2: each run's time and length by move class and the setup's Time in the Overview
+// (render df225-u2-setup-time-*.png).
 // DF132 H3: with an ER11 holder and a toe clamp, the run names the clamp under the holder once the
 // toolpaths are current ("(clamps not yet checked)" before). DF132 H5: the selected pocket's holder
 // ghost and its chip, red at a holder collision (renders df132-holder-ghost{,-collision}-*.png).
@@ -174,6 +176,14 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   await list.scrollIntoViewIfNeeded()
   await render(page, 'df66-tool-changes')
   await render(page, 'df130-stickout')
+  // DF225 U2: each run's time and length by move class, and the setup's in the Overview
+  await expect(runs.nth(0)).toContainText(/Cutting.*Entry.*Non-cutting/)
+  const overview = inspector.getByRole('region', { name: 'Overview' })
+  await expect(overview).toContainText(/About \d+ (min|s).* without tool changes/)
+  await expect(overview).toContainText(/Cutting.*Entry.*Non-cutting/)
+  await overview.scrollIntoViewIfNeeded()
+  await render(page, 'df225-u2-setup-time')
+  await list.scrollIntoViewIfNeeded()
 
   // Alt+↓: the Flat 6 run after Flat 3; now both tools are changes
   await runs.nth(0).focus()

@@ -1,6 +1,7 @@
 // The material check by move role (hardening DF225 T1): TV-1 over every rapid and every fed
 // non-cutting move, TV-2 for fed links, leads and approaches.
 // Doc: docs/modes/safe-links.md#material-check-df224
+import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import {
   APPROACH_MARGIN,
@@ -28,7 +29,7 @@ function toolpath(moves: Move[]): Toolpath {
     tool: D6.id,
     spindleSpeed: 18000,
     passes: [{ kind: 'rough', moves }],
-    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
   }
 }
 

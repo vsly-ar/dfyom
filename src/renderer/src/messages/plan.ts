@@ -327,6 +327,10 @@ export const planMessages = {
         : `${low} of ${plural(count, 'link', 'links')} low${saved === undefined ? '' : `, ${saved} saved`}.`,
     linksFull: 'Every link at the clearance height (full retraction).',
     linksUnknown: 'Generate toolpaths to see the links between operations.',
+    /** DF225 U2: the setup's estimated time, by move class below it. */
+    time: 'Time',
+    timeValue: (duration: string) => `About ${duration} without tool changes`,
+    timeUnknown: 'Generate toolpaths to see the time.',
     /** DF59: how far the tool reaches past the stock sides on the machine. */
     reach: 'Past the stock',
     reachValue: (sides: readonly string[]) =>
@@ -478,6 +482,16 @@ export const planMessages = {
     updateFromLibrary: 'Update from library',
     clearanceAuto: 'Follow the workholding',
     clearanceAutoHint: 'Use the highest item + the margin, at least the default.',
+  },
+
+  // time and length by move class (hardening DF225 U2): docs/modes/plan-v0.1.md#time-and-length-by-class
+  moveClasses: {
+    name: { cutting: 'Cutting', entry: 'Entry', nonCutting: 'Non-cutting' },
+    hint: {
+      cutting: 'Cuts and drill cycles',
+      entry: 'Plunges, ramps, leads and links between cuts',
+      nonCutting: 'Approaches, retracts and traverses above the material',
+    },
   },
 
   // the setup's tool runs (hardening DF66): docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
@@ -1173,6 +1187,19 @@ export function formatReach(mm: number, units: UnitSystem): string {
 /** A height in the document's units without trailing zeros: "10 mm", "0.394 in". */
 export function formatHeight(mm: number, units: UnitSystem): string {
   return units === 'inch' ? `${+(mm / 25.4).toFixed(3)} in` : `${+mm.toFixed(2)} mm`
+}
+
+/**
+ * A path length (DF225 U2): "850 mm" or "12.4 m"; '9.5 in' or '10.3 ft' in inch documents
+ * (whole millimetres or tenths of an inch below a metre or ten feet).
+ */
+export function formatPathLength(mm: number, units: UnitSystem): string {
+  const v = Math.max(0, mm)
+  if (units === 'inch') {
+    const inch = v / 25.4
+    return inch < 120 ? `${+inch.toFixed(1)} in` : `${+(inch / 12).toFixed(1)} ft`
+  }
+  return v < 1000 ? `${Math.round(v)} mm` : `${+(v / 1000).toFixed(1)} m`
 }
 
 export function formatDuration(seconds: number): string {

@@ -1,0 +1,63 @@
+/* Time and length by move class (hardening DF225 U2, plan-v0.1.md#time-and-length-by-class):
+   quiet secondary text, tabular numbers, no colour of its own. */
+
+.grid,
+.inline {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: max-content max-content max-content;
+  gap: 2px var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.grid .item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.grid dd {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
+  color: var(--text);
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+/* a class wraps as a whole, never inside its time or length */
+.inline .item {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.inline dd {
+  display: flex;
+  gap: var(--space-1);
+}
+
+dt,
+dd {
+  margin: 0;
+}
+
+.length {
+  color: var(--text-muted);
+}
+
+.inline .length::before {
+  content: '· ';
+}

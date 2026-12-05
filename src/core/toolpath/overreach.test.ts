@@ -1,5 +1,6 @@
 // Tool reach past the stock (hardening DF59, interim).
 // Spec: docs/modes/plan-v0.2.md#tool-reach-past-the-stock-and-clamps-hardening-df59-interim
+import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { facingRowInset, generateFacing, rowPositions } from './facing'
 import type { Move, Toolpath } from './model'
@@ -11,7 +12,7 @@ const path = (...moves: Move[]): Toolpath => ({
   tool: 't',
   spindleSpeed: 10000,
   passes: [{ kind: 'rough', moves }],
-  stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+  stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
 })
 const rapid = (x: number, y: number, z: number): Move => ({
   kind: 'rapid',

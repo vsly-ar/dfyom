@@ -47,6 +47,8 @@ export interface RaisedTravel {
   readonly level: number
   /** Rapid time it adds (s, no acceleration; 0 untimed). */
   readonly seconds: number
+  /** Rapid length it adds (mm; DF225 U2, the non-cutting length). */
+  readonly length: number
 }
 
 /** A move that breaks TV-1 and that raising cannot fix (a bug, or a generator to fix). */
@@ -76,6 +78,17 @@ export interface TravelPass {
   readonly raised: readonly RaisedTravel[]
   /** At most one per operation: its first. */
   readonly blocked: readonly TravelBlocked[]
+}
+
+/** Length of a polyline (mm). */
+export function polylineLength(points: readonly Vec3[]): number {
+  let l = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    l += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+  }
+  return l
 }
 
 /** Rapid time of a polyline at the axes' max rates, no acceleration (as the export stats). */
@@ -190,6 +203,7 @@ function raiseOperation(
       to: p,
       level: up.level,
       seconds: rapidSeconds(ends(up.moves), o.rates) - rapidSeconds(ends(moves), o.rates),
+      length: polylineLength(ends(up.moves)) - polylineLength(ends(moves)),
     })
   }
   passes.forEach((pass, pi) => {

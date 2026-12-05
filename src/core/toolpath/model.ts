@@ -144,7 +144,21 @@ export interface ToolpathStats {
   readonly rapidLength: number
   /** Feed time plus rapid time at the machine's max feed rates; no acceleration (s). */
   readonly estimatedSeconds: number
+  /**
+   * Length and time per role class (DF225 U2, `ROLE_CLASS`): the lengths add up to
+   * `cutLength + rapidLength`, the times to `estimatedSeconds`.
+   */
+  readonly byClass: ClassStats
 }
+
+/** Length (mm) and time (s) of the moves of one role class. */
+export interface ClassAmount {
+  readonly length: number
+  readonly seconds: number
+}
+
+/** Length and time per role class (DF225 U2): docs/modes/plan-v0.1.md#time-and-length-by-class. */
+export type ClassStats = Readonly<Record<MoveRoleClass, ClassAmount>>
 
 /**
  * The toolpath of one plan operation. The tool is at clearance height before the first move

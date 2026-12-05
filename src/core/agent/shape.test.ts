@@ -1,6 +1,7 @@
 // Result shaping at the agent boundary: compact quantities and numbers, DFM warnings as changes,
 // the plan.get and plan.toolpath.get summaries and move ranges, the reserved detail args.
 // Spec: docs/architecture/llm-api.md#result-size
+import { NO_CLASS_STATS } from '../toolpath/stats'
 import { z } from 'zod'
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
@@ -251,7 +252,12 @@ const toolpath = {
   planOperationId: 'op1',
   tool: 'snap-1',
   spindleSpeed: 18000,
-  stats: { cutLength: 100.123456789012, rapidLength: 20, estimatedSeconds: 60 },
+  stats: {
+    cutLength: 100.123456789012,
+    rapidLength: 20,
+    estimatedSeconds: 60,
+    byClass: NO_CLASS_STATS,
+  },
   passes: [
     {
       kind: 'rough',
@@ -283,7 +289,12 @@ describe('plan.toolpath.get', () => {
         planOperationId: 'op1',
         tool: 'snap-1',
         spindleSpeed: 18000,
-        stats: { cutLength: 100.1234568, rapidLength: 20, estimatedSeconds: 60 },
+        stats: {
+          cutLength: 100.1234568,
+          rapidLength: 20,
+          estimatedSeconds: 60,
+          byClass: NO_CLASS_STATS,
+        },
         moves: 4,
         passes: [
           { kind: 'rough', moves: 3 },
@@ -450,12 +461,25 @@ describe('plan.get', () => {
               },
             ],
             seconds: null,
+            byClass: null,
             // DF66: an operation without a tool is a run of its own
             toolChanges: 2,
             toolRuns: [
               // DF130: rounded up to 0.1 mm
-              { tool: '6 mm end mill', operations: ['op1'], seconds: 30, stickoutNeeded: 12.4 },
-              { tool: null, operations: ['op2'], seconds: null, stickoutNeeded: null },
+              {
+                tool: '6 mm end mill',
+                operations: ['op1'],
+                seconds: 30,
+                byClass: null,
+                stickoutNeeded: 12.4,
+              },
+              {
+                tool: null,
+                operations: ['op2'],
+                seconds: null,
+                byClass: null,
+                stickoutNeeded: null,
+              },
             ],
           },
         ],
@@ -499,6 +523,7 @@ describe('plan.get', () => {
       tool: '6 mm end mill',
       operations: ['op1'],
       seconds: 30,
+      byClass: null,
       stickoutNeeded: 36,
       stickoutReason: {
         kind: 'workholding',
@@ -596,8 +621,30 @@ describe('plan.get', () => {
     const r = shaper.shape(call('plan.get', { plan: two }), { planId: 'plan-1' }, SUMMARY)
     const setups = (valueOf(r) as { plan: { setups: Record<string, unknown>[] } }).plan.setups
     expect(setups.map((x) => [x['toolChanges'], x['toolRuns']])).toEqual([
-      [1, [{ tool: '6 mm end mill', operations: ['op1'], seconds: 30, stickoutNeeded: 12.4 }]],
-      [0, [{ tool: '6 mm end mill', operations: ['op2'], seconds: null, stickoutNeeded: null }]],
+      [
+        1,
+        [
+          {
+            tool: '6 mm end mill',
+            operations: ['op1'],
+            seconds: 30,
+            byClass: null,
+            stickoutNeeded: 12.4,
+          },
+        ],
+      ],
+      [
+        0,
+        [
+          {
+            tool: '6 mm end mill',
+            operations: ['op2'],
+            seconds: null,
+            byClass: null,
+            stickoutNeeded: null,
+          },
+        ],
+      ],
     ])
   })
 
@@ -704,7 +751,7 @@ describe('plan.get', () => {
     expect(run('mm')).not.toHaveProperty('tile.group')
   })
 
-  // DF64 L3: docs/modes/safe-links.md#where-it-runs
+  // DF64 L3: docs/modes/safe-links.md#where-it-runs; DF225 U2: plan-v0.1.md#time-and-length-by-class
   it('times setups and tool runs with the links and keeps the lowered moves out', () => {
     const tool = (id: string, d: string) => ({
       id,
@@ -717,14 +764,38 @@ describe('plan.get', () => {
       ...plan,
       setups: [{ ...plan.setups[0]!, operations: [tool('op1', 'pocket1'), tool('op2', 'drill1')] }],
     }
-    const lowered = [{ index: 1, trim: 2, tail: [[0, 0, 2]], head: [[5, 5, 0]], savedSeconds: 4 }]
-    const links = { count: 1, low: 1, atClearance: 0, seconds: 1, savedSeconds: 4, lowered }
+    const lowered = [
+      { index: 1, trim: 2, tail: [[0, 0, 2]], head: [[5, 5, 0]], savedSeconds: 4, savedLength: 16 },
+    ]
+    // DF225 U2: a raised run in op1 adds 2 s and 6 mm of non-cutting travel
+    const raisedRuns = [{ index: 0, seconds: 2, length: 6 }]
+    const links = {
+      count: 1,
+      low: 1,
+      atClearance: 0,
+      seconds: 1,
+      savedSeconds: 4,
+      raised: 1,
+      raisedSeconds: 2,
+      lowered,
+      raisedRuns,
+    }
+    const classes = (cut: number, entry: number, travel: number) => ({
+      cutting: { seconds: cut, length: cut * 10 },
+      entry: { seconds: entry, length: entry * 10 },
+      nonCutting: { seconds: travel, length: travel * 10 },
+    })
     const key = 'plan.warning.list {"planId":"plan-1"}'
     const withLinks = {
       ...peeks,
       [key]: { ...peeks[key], links: [{ setupId: 's1', links }] },
+      'plan.toolpath.get {"planId":"plan-1","planOperationId":"op1"}': {
+        toolpath: { stats: { estimatedSeconds: 30, byClass: classes(20, 4, 6) } },
+        stale: false,
+        overreach: null,
+      },
       'plan.toolpath.get {"planId":"plan-1","planOperationId":"op2"}': {
-        toolpath: { stats: { estimatedSeconds: 10 } },
+        toolpath: { stats: { estimatedSeconds: 10, byClass: classes(5, 0, 5) } },
         stale: false,
         overreach: null,
       },
@@ -732,11 +803,24 @@ describe('plan.get', () => {
     const shaper = new ResultShaper(fakeSession(withLinks))
     const r = shaper.shape(call('plan.get', { plan: one }), { planId: 'plan-1' }, SUMMARY)
     const setup = (valueOf(r) as { plan: { setups: Record<string, unknown>[] } }).plan.setups[0]!
-    const { lowered: _l, ...summary } = links
+    const { lowered: _l, raisedRuns: _r, ...summary } = links
     expect(setup['links']).toEqual(summary)
-    expect(setup['seconds']).toBe(36)
+    // 30 + 10 − 4 saved + 2 raised; the classes add up to it, the links on the non-cutting class
+    expect(setup['seconds']).toBe(38)
+    const byClass = {
+      cutting: { seconds: 25, length: 250 },
+      entry: { seconds: 4, length: 40 },
+      nonCutting: { seconds: 9, length: 100 },
+    }
+    expect(setup['byClass']).toEqual(byClass)
     expect(setup['toolRuns']).toEqual([
-      { tool: '6 mm end mill', operations: ['op1', 'op2'], seconds: 36, stickoutNeeded: 12.4 },
+      {
+        tool: '6 mm end mill',
+        operations: ['op1', 'op2'],
+        seconds: 38,
+        byClass,
+        stickoutNeeded: 12.4,
+      },
     ])
     const full = shaper.shape(
       call('plan.warning.list', { warnings: [], links: [{ setupId: 's1', links }] }),
@@ -745,6 +829,7 @@ describe('plan.get', () => {
     )
     expect(valueOf(full)).toMatchObject({ links: [{ setupId: 's1', links: summary }] })
     expect(JSON.stringify(valueOf(full))).not.toContain('lowered')
+    expect(JSON.stringify(valueOf(full))).not.toContain('raisedRuns')
   })
 
   it('plan.warning.list detail "full" leaves the viewport outline out of the Z references', () => {

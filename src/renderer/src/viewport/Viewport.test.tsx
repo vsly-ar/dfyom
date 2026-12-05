@@ -1,6 +1,7 @@
 // WebGL does not run in jsdom: the canvas and the scene are stubbed; the DOM around them
 // (region, toolbar, pick banner, keys) is tested here, the scene's logic in the pure modules.
 // Doc: docs/conventions/ui.md#testing
+import { NO_CLASS_STATS } from '../../../core/toolpath/stats'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import { Vector3 } from 'three'
@@ -403,7 +404,7 @@ describe('Viewport', () => {
             ],
           },
         ],
-        stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+        stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
       },
     ])
     const { user } = renderUi(<Viewport mesh={mesh} run={{ lines, done: 0, tool: null }} />)

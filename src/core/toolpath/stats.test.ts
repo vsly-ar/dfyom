@@ -63,6 +63,18 @@ describe('toolpathStats', () => {
     // 3 mm at 60 + 31.4 mm at 600 + 19 mm of Z rapids at 600 mm/min
     expect(s.estimatedSeconds).toBeCloseTo(3 + Math.PI + 1.9, 9)
     expect(toolpathStats(passes).estimatedSeconds).toBeCloseTo(3 + Math.PI, 9)
+    // DF225 U2: per role class, adding up to the totals
+    expect(s.byClass.cutting.length).toBeCloseTo(10 * Math.PI, 9)
+    expect(s.byClass.cutting.seconds).toBeCloseTo(Math.PI, 9)
+    expect(s.byClass.entry).toEqual({ length: 3, seconds: 3 })
+    expect(s.byClass.nonCutting.length).toBeCloseTo(19, 9)
+    expect(s.byClass.nonCutting.seconds).toBeCloseTo(1.9, 9)
+    const sum = (k: 'length' | 'seconds') =>
+      s.byClass.cutting[k] + s.byClass.entry[k] + s.byClass.nonCutting[k]
+    expect(sum('length')).toBeCloseTo(s.cutLength + s.rapidLength, 9)
+    expect(sum('seconds')).toBeCloseTo(s.estimatedSeconds, 9)
+    // without rates the rapids are untimed, in their class too
+    expect(toolpathStats(passes).byClass.nonCutting.seconds).toBe(0)
   })
 
   it('counts a helix by its 3D length and a drill cycle as expanded', () => {
@@ -78,5 +90,8 @@ describe('toolpathStats', () => {
       },
     ])
     expect(s.cutLength).toBeCloseTo(Math.hypot(5 * Math.PI, 2) + 12, 9)
+    // DF225 U2: a drill cycle's rapids are `drill`, so cutting (ROLE_CLASS)
+    expect(s.byClass.cutting.length).toBeCloseTo(Math.hypot(5 * Math.PI, 2) + 12 + 12, 9)
+    expect(s.byClass.nonCutting.length).toBeCloseTo(Math.hypot(10, 5, 4), 9)
   })
 })

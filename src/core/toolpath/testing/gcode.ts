@@ -5,6 +5,7 @@
  * of DFYOM's own GRBL output: G0–G3 with X Y Z I J F, the tool list in the header and the tool
  * change comments. Node is reached through `process.getBuiltinModule` (src/core stays headless).
  */
+import { NO_CLASS_STATS } from '../stats'
 import type { Move, Toolpath, ToolpathTool, Vec3 } from '../model'
 import { drill, endMill } from './fixtures'
 
@@ -95,7 +96,7 @@ export function parseGcode(text: string): ProgramToolpath[] {
       tool: tool.id,
       spindleSpeed: 0,
       passes: [{ kind: 'rough', moves }],
-      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
     },
   }))
 }

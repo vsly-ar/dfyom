@@ -3,6 +3,7 @@
  * arcs split into helical sub-arcs with the error oracle against chords (DF220 A4), rapids above the clearance untouched, dz = 0 at the touch-off spot), the
  * refusals, and a golden of a followed engraving. Doc: docs/modes/run-surface.md
  */
+import { NO_CLASS_STATS } from '../toolpath/stats'
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { arcSweep } from '../toolpath/stats'
@@ -456,7 +457,7 @@ describe('export with a surface map', () => {
       tool: tool.id,
       spindleSpeed: 18000,
       passes: [{ kind: 'finish', moves }],
-      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+      stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
     }
     return { ...operation(tp, tool, 'Engraving 1'), zRef: SPOT }
   }
