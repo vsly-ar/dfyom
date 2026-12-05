@@ -1156,19 +1156,24 @@ export const runMessages = {
     disc: 'Tool setter',
   },
 
-  /** The gCode panel under the 3D view (DF84, docs/modes/run.md#gcode-panel-df84). */
+  /**
+   * The gCode panel (DF84, docs/modes/run.md#gcode-panel-df84), the dock's gCode tab since
+   * hardening DF228 RL1 (docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour).
+   */
   gcode: {
     title: 'gCode',
-    region: 'gCode',
     list: 'Program lines',
+    /** DF228 RL1: the dock strip's place of the hidden tab (a status; its button shows the tab). */
+    summary: 'gCode place',
+    summaryHint: 'Show the gCode tab',
     legend:
       'Muted lines have run. The highlighted line is the one the machine executes (estimated). A filled mark: acknowledged by the controller, waiting in its planner; a hollow mark: sent, not yet acknowledged.',
     follow: 'Follow',
     followHint: 'Keep the executing line in view. Scrolling the list turns it off.',
-    resize: 'Resize the gCode panel',
-    empty: 'The program shows here once a run starts.',
+    // DF228: labels, not sentences (docs/conventions/ui.md#labels-not-sentences-df228)
+    empty: 'No program',
     loading: 'Loading the program…',
-    gone: 'This run’s program is no longer kept.',
+    gone: 'Program no longer kept',
     line: (n: number, total: number) =>
       `Line ${n.toLocaleString('en-GB')} / ${total.toLocaleString('en-GB')}`,
     lines: (total: number) => `${total.toLocaleString('en-GB')} lines`,

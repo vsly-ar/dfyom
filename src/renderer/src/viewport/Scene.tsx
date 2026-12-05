@@ -48,6 +48,8 @@ import { SplitLayer, type SplitOverlay } from './SplitLayer'
 import { ConstructionLayer, type ConstructionOverlay } from './ConstructionLayer'
 
 export interface SceneProps {
+  /** DF228 RL1: the frame loop is paused (Run's maximised dock covers the view). */
+  paused?: boolean
   mesh: ViewportMesh | null
   stock: Box | null
   bounds: Box | undefined
@@ -114,6 +116,7 @@ export function Scene(props: SceneProps): React.JSX.Element {
   const span = bounds ? Math.max(...bounds.max.map((m, i) => m - bounds.min[i]!)) : 50
   return (
     <>
+      <Unpause paused={props.paused === true} />
       <CameraControls
         ref={controlsRef}
         makeDefault
@@ -621,3 +624,15 @@ function Axes({
 }
 
 export { CameraControlsImpl }
+
+/**
+ * Draws a frame when the view is no longer paused (hardening DF228 RL1: the `Canvas` frame loop is
+ * `never` while Run's maximised dock covers the view, back to `demand` after).
+ */
+function Unpause({ paused }: { paused: boolean }): null {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    if (!paused) invalidate()
+  }, [paused, invalidate])
+  return null
+}

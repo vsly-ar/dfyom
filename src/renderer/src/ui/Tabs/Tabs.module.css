@@ -147,3 +147,47 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#33-states): the strip is the
+   dock's 2 rem title row, the selected panel fills the rest */
+.root[data-variant='dock'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.root[data-variant='dock'] > .strip {
+  flex: none;
+  align-items: stretch;
+  height: 2rem;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  gap: var(--space-2);
+}
+
+.root[data-variant='dock'] > .strip > .list {
+  flex: 0 1 auto;
+  align-items: flex-end;
+}
+
+.root[data-variant='dock'] .tab {
+  height: calc(2rem - 1px);
+}
+
+.root[data-variant='dock'] > .panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* the strip's end (`stripEnd`): after the tabs, up to the end edge */
+.end {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}

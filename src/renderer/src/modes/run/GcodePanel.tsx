@@ -1,5 +1,5 @@
-// Run mode's gCode panel under the 3D view (DF84): the program the run job streams, as a
-// collapsible, resizable, virtualized list with a header row at each section start; the executing
+// Run mode's gCode panel (DF84): the program the run job streams, as a virtualized list with a
+// header row at each section start; the executing
 // line (estimated in main from `Bf`, the acknowledged lines' planner blocks and the position)
 // highlighted, the lines in the planner and the lines sent marked. A DFYOM program's lines carry
 // their move role ("link", "ramp") and the header names the executing line's ("Ramping into
@@ -10,8 +10,10 @@
 // `useRunProgram`). Hardening DF226 RO2: an operation row's click scrolls the panel to its line
 // once (`gcodeReveal`) and marks that line (docs/modes/run-operations.md#implementation-ro2). DF129 RC6: after an interrupted
 // run, the lines where it stopped are marked (from the executing estimate to the acknowledged
-// line, then the lines sent that may have run too) and scrolled into view.
-// Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui,
+// line, then the lines sent that may have run too) and scrolled into view. Hardening DF228 RL1:
+// the panel is the dock's gCode tab (`RunDock`); the dock owns the collapse, the height and the
+// inset, and its strip shows `GcodeSummary` (the count and the phrase) while the tab is hidden.
+// Doc: docs/modes/run.md#gcode-panel-df84, docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run-recovery.md#implementation-rc6, docs/plans/proposal-toolpath-ir.md#uses-of-roles
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { roleOfCode } from '../../../../core/post/program'
@@ -19,7 +21,7 @@ import { streamedLine } from '../../../../core/run/interruption'
 import { resumePoints, scanProgram } from '../../../../core/run/recovery'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { ContextMenu, Icon, isContextMenuKey, openContextMenu } from '../../ui'
+import { ContextMenu, isContextMenuKey, openContextMenu } from '../../ui'
 import {
   lineState,
   ProgramRows,
@@ -30,7 +32,6 @@ import {
   type RunIndices,
 } from './gcode-rows'
 import {
-  GCODE_HEIGHT_REM,
   useRun,
   useRunProgram,
   useRunStore,
@@ -47,12 +48,6 @@ const m = runMessages.gcode
 export const GCODE_ROW_PX = 20
 /** Rows rendered beyond the visible ones on each side. */
 export const GCODE_OVERSCAN = 20
-/** The header row (rem); the collapsed panel is this tall. */
-export const GCODE_HEADER_REM = 2
-export const GCODE_MIN_REM = 6
-/** The open panel's largest share of the viewport. */
-export const GCODE_MAX_SHARE = 0.6
-
 /**
  * The least time (ms) a streaming run's header phrase stays before it changes (DF225 U1
  * follow-up): the executing estimate can pass several short moves a second.
@@ -90,11 +85,6 @@ export function useDwell<T>(value: T, ms: number, hold: boolean): T {
 
 /** Keys that scroll a focused list: pressing one ends Follow. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
-
-/** The panel's height (rem) as the 3D view must leave it. */
-export function gcodePanelRem(state: GcodePanelState): number {
-  return state.open ? Math.max(GCODE_MIN_REM, state.height) : GCODE_HEADER_REM
-}
 
 /** Where the job is, from the status (undefined without a job of this program). */
 export function runIndices(status: RunStatus, jobId: string | undefined): RunIndices | undefined {
@@ -136,8 +126,11 @@ export function interruptedRange(
   return { from: Math.min(from, n), to: Math.min(to, n), sent: Math.min(sent, n) }
 }
 
-/** The connected panel: run store state, the program fetched from main once per job. */
-export function GcodePanel({ insetRight = 0 }: { insetRight?: number }): React.JSX.Element {
+/**
+ * What the gCode panel shows, from the run store: the program (a start line's, a loaded file's
+ * or the run's, fetched from main once per job), where the run is, Follow and the reveal.
+ */
+function useGcodeView(): GcodePanelViewProps {
   const status = useRun((s) => s.status)
   const gcode = useRun((s) => s.gcode)
   const setGcode = useRun((s) => s.setGcode)
@@ -195,52 +188,63 @@ export function GcodePanel({ insetRight = 0 }: { insetRight?: number }): React.J
         : shown === fileProgram && lastFile !== undefined && file?.path === lastFile.path
           ? interruptedRange(status, fileProgram.value)
           : undefined
+  return {
+    program: shown,
+    ...(interrupted === undefined ? {} : { interrupted }),
+    run: startProgram === undefined ? runIndices(status, program.value?.jobId) : undefined,
+    state: gcode,
+    onChange: setGcode,
+    ...(start === undefined ? {} : { start: start.start }),
+    ...(startFromHere === undefined ? {} : { onStartFromHere: startFromHere }),
+    // DF226 RO2: an operation row's line, until Follow is on again
+    ...(reveal === undefined || shown !== program || gcode.follow ? {} : { reveal }),
+  }
+}
+
+/** The connected panel: the dock's gCode tab (DF228 RL1). */
+export function GcodePanel(): React.JSX.Element {
+  return <GcodePanelView {...useGcodeView()} />
+}
+
+/**
+ * DF228 RL1: the gCode tab's place at the dock strip's end while the tab is hidden: the count
+ * and the executing line's phrase ("Line 27 / 537 · Cutting pocket1"), held as the header's; a
+ * click shows the tab. Nothing without a program.
+ */
+export function GcodeSummary({ onReveal }: { onReveal(): void }): React.JSX.Element | null {
+  const heading = useGcodeHeading(useGcodeView())
+  const text = [heading.count, heading.heading].filter((x) => x !== undefined).join(' · ')
   return (
-    <GcodePanelView
-      program={shown}
-      {...(interrupted === undefined ? {} : { interrupted })}
-      run={startProgram === undefined ? runIndices(status, program.value?.jobId) : undefined}
-      state={gcode}
-      onChange={setGcode}
-      insetRight={insetRight}
-      {...(start === undefined ? {} : { start: start.start })}
-      {...(startFromHere === undefined ? {} : { onStartFromHere: startFromHere })}
-      // DF226 RO2: an operation row's line, until Follow is on again
-      {...(reveal === undefined || shown !== program || gcode.follow ? {} : { reveal })}
-    />
+    <span
+      role="status"
+      aria-label={m.summary}
+      className={styles['gcodeSummary']}
+      data-strip-fill=""
+    >
+      {text === '' ? null : (
+        <button
+          type="button"
+          className={styles['gcodeSummaryButton']}
+          data-role={heading.headingRole}
+          title={m.summaryHint}
+          onClick={onReveal}
+        >
+          {text}
+        </button>
+      )}
+    </span>
   )
 }
 
-export interface GcodePanelViewProps {
-  program: ProgramLoad
-  run: RunIndices | undefined
-  state: GcodePanelState
-  onChange(patch: Partial<GcodePanelState>): void
-  insetRight?: number
-  /** DF129 RC3: the line a run starts at (before it): earlier lines skipped, this one marked. */
-  start?: number
-  /** DF129 RC3: "Start from here…" in a row's context menu; absent = not offered. */
-  onStartFromHere?: (line: number) => void
-  /** DF129 RC6: an interrupted run's lines (no run streams). */
-  interrupted?: InterruptedRange
-  /** DF226 RO2: a line to scroll to once per `seq` and mark (an operation row's click). */
-  reveal?: { readonly line: number; readonly seq: number }
-}
-
-export function GcodePanelView({
-  program,
-  run,
-  state,
-  onChange,
-  insetRight = 0,
-  start,
-  onStartFromHere,
-  interrupted,
-  reveal,
-}: GcodePanelViewProps): React.JSX.Element {
-  const bodyId = useId()
-  const legendId = useId()
-  const rootRef = useRef<HTMLElement>(null)
+/** The header's facts: the current line, the stop range, the held phrase and the count text. */
+function useGcodeHeading({ program, run, start, interrupted }: GcodePanelViewProps): {
+  readonly rows: ProgramRows | undefined
+  readonly current: number | undefined
+  readonly stopped: InterruptedRange | undefined
+  readonly heading: string | undefined
+  readonly headingRole: string | undefined
+  readonly count: string | undefined
+} {
   const p = program.value
   const rows = useMemo(
     () => (p === undefined ? undefined : new ProgramRows(p.lines.length, p.sections)),
@@ -278,173 +282,94 @@ export function GcodePanelView({
   const streaming = run !== undefined && run.finished !== true && start === undefined
   const shownPhrase = useDwell(`${role ?? ''}\n${phrase ?? ''}`, PHRASE_DWELL_MS, streaming)
   const split = shownPhrase.indexOf('\n')
-  const headingRole = shownPhrase.slice(0, split) || undefined
-  const heading = shownPhrase.slice(split + 1) || undefined
-  const heightRem = gcodePanelRem(state)
-  // the 3D view ends above the panel (AppShell's `.viewportCanvas` reads the inset)
-  useLayoutEffect(() => {
-    const parent = rootRef.current?.parentElement
-    if (parent === null || parent === undefined) return
-    parent.style.setProperty('--viewport-inset-bottom', `${heightRem}rem`)
-    return () => {
-      parent.style.removeProperty('--viewport-inset-bottom')
-    }
-  }, [heightRem])
-  // the viewport's height bounds the open panel's (60 %)
-  const [parentPx, setParentPx] = useState(0)
-  useLayoutEffect(() => {
-    const parent = rootRef.current?.parentElement
-    if (parent === null || parent === undefined) return
-    const read = (): void => setParentPx(parent.clientHeight)
-    read()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(read)
-    ro.observe(parent)
-    return () => ro.disconnect()
-  }, [])
+  const count =
+    p === undefined
+      ? undefined
+      : start !== undefined
+        ? m.startLine(start)
+        : stopped !== undefined
+          ? m.interruptedAt(stopped.from, stopped.to)
+          : current !== undefined && run !== undefined && run.finished !== true
+            ? m.line(current, total)
+            : m.lines(total)
+  return {
+    rows,
+    current,
+    stopped,
+    headingRole: shownPhrase.slice(0, split) || undefined,
+    heading: shownPhrase.slice(split + 1) || undefined,
+    count,
+  }
+}
+
+export interface GcodePanelViewProps {
+  program: ProgramLoad
+  run: RunIndices | undefined
+  state: GcodePanelState
+  onChange(patch: Partial<GcodePanelState>): void
+  /** DF129 RC3: the line a run starts at (before it): earlier lines skipped, this one marked. */
+  start?: number
+  /** DF129 RC3: "Start from here…" in a row's context menu; absent = not offered. */
+  onStartFromHere?: (line: number) => void
+  /** DF129 RC6: an interrupted run's lines (no run streams). */
+  interrupted?: InterruptedRange
+  /** DF226 RO2: a line to scroll to once per `seq` and mark (an operation row's click). */
+  reveal?: { readonly line: number; readonly seq: number }
+}
+
+export function GcodePanelView(props: GcodePanelViewProps): React.JSX.Element {
+  const { program, run, state, onChange, start, onStartFromHere, reveal } = props
+  const legendId = useId()
+  const p = program.value
+  const { rows, stopped, heading, headingRole, count } = useGcodeHeading(props)
   return (
-    <section
-      ref={rootRef}
-      className={styles['gcodePanel']}
-      aria-label={m.region}
-      data-open={state.open ? '' : undefined}
-      style={{ height: `${heightRem}rem`, right: insetRight }}
-    >
-      {state.open ? (
-        <ResizeHandle
-          height={state.height}
-          parentPx={parentPx}
-          onHeight={(height) => onChange({ height })}
-        />
-      ) : null}
+    <div className={styles['gcodePanel']} data-gcode-panel="">
       <div className={styles['gcodeHeader']}>
-        <button
-          type="button"
-          className={styles['gcodeDisclosure']}
-          aria-expanded={state.open}
-          aria-controls={state.open ? bodyId : undefined}
-          onClick={() => onChange({ open: !state.open })}
-        >
-          <Icon name="chevron-down" className={styles['gcodeChevron']} />
-          {m.title}
-        </button>
         <span className={styles['gcodeSection']} data-role={headingRole}>
           {heading ?? ''}
         </span>
-        {p !== undefined ? (
-          <span className={styles['gcodeCount']}>
-            {start !== undefined
-              ? m.startLine(start)
-              : stopped !== undefined
-                ? m.interruptedAt(stopped.from, stopped.to)
-                : current !== undefined && run !== undefined && run.finished !== true
-                  ? m.line(current, total)
-                  : m.lines(total)}
-          </span>
-        ) : null}
-        {state.open ? (
-          <button
-            type="button"
-            className={styles['gcodeFollow']}
-            aria-pressed={state.follow}
-            title={m.followHint}
-            onClick={() => onChange({ follow: !state.follow })}
-          >
-            {m.follow}
-          </button>
-        ) : null}
+        {count !== undefined ? <span className={styles['gcodeCount']}>{count}</span> : null}
+        <button
+          type="button"
+          className={styles['gcodeFollow']}
+          aria-pressed={state.follow}
+          title={m.followHint}
+          onClick={() => onChange({ follow: !state.follow })}
+        >
+          {m.follow}
+        </button>
       </div>
-      {state.open ? (
-        <div id={bodyId} className={styles['gcodeBody']}>
-          {p !== undefined && rows !== undefined ? (
-            <>
-              <p id={legendId} className={styles['gcodeLegend']}>
-                {start !== undefined
-                  ? m.startLegend
-                  : stopped !== undefined
-                    ? m.interruptedLegend
-                    : m.legend}
-                {p.lineRoles !== undefined ? ` ${m.roleLegend}` : ''}
-              </p>
-              <ProgramList
-                program={p}
-                rows={rows}
-                run={run}
-                start={start}
-                interrupted={stopped}
-                follow={state.follow}
-                legendId={legendId}
-                onUserScroll={() => state.follow && onChange({ follow: false })}
-                onStartFromHere={onStartFromHere}
-                reveal={reveal}
-              />
-            </>
-          ) : (
-            <p className={styles['gcodeEmpty']}>
-              {program.state === 'loading'
-                ? m.loading
-                : program.state === 'gone'
-                  ? m.gone
-                  : m.empty}
+      <div className={styles['gcodeBody']}>
+        {p !== undefined && rows !== undefined ? (
+          <>
+            <p id={legendId} className={styles['gcodeLegend']}>
+              {start !== undefined
+                ? m.startLegend
+                : stopped !== undefined
+                  ? m.interruptedLegend
+                  : m.legend}
+              {p.lineRoles !== undefined ? ` ${m.roleLegend}` : ''}
             </p>
-          )}
-        </div>
-      ) : null}
-    </section>
-  )
-}
-
-/** The panel's top edge: drag or arrow keys to resize (rem, 6 to 60 % of the viewport). */
-function ResizeHandle({
-  height,
-  parentPx,
-  onHeight,
-}: {
-  height: number
-  parentPx: number
-  onHeight(height: number): void
-}): React.JSX.Element {
-  const remPx = (): number => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-  const maxRem = parentPx > 0 ? Math.max(GCODE_MIN_REM, (parentPx * GCODE_MAX_SHARE) / remPx()) : 40
-  const clamp = (h: number): number => Math.min(maxRem, Math.max(GCODE_MIN_REM, h))
-  const drag = useRef<{ y: number; h: number } | undefined>(undefined)
-  return (
-    <div
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label={m.resize}
-      aria-valuenow={Math.round(height)}
-      aria-valuemin={GCODE_MIN_REM}
-      aria-valuemax={Math.round(maxRem)}
-      tabIndex={0}
-      className={styles['gcodeResize']}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture?.(e.pointerId)
-        drag.current = { y: e.clientY, h: height }
-      }}
-      onPointerMove={(e) => {
-        const d = drag.current
-        if (d !== undefined) onHeight(clamp(d.h + (d.y - e.clientY) / remPx()))
-      }}
-      onPointerUp={() => (drag.current = undefined)}
-      onPointerCancel={() => (drag.current = undefined)}
-      onKeyDown={(e) => {
-        const to =
-          e.key === 'ArrowUp'
-            ? height + 1
-            : e.key === 'ArrowDown'
-              ? height - 1
-              : e.key === 'Home'
-                ? GCODE_MIN_REM
-                : e.key === 'End'
-                  ? maxRem
-                  : undefined
-        if (to === undefined) return
-        e.preventDefault()
-        onHeight(clamp(to))
-      }}
-      onDoubleClick={() => onHeight(clamp(GCODE_HEIGHT_REM))}
-    />
+            <ProgramList
+              program={p}
+              rows={rows}
+              run={run}
+              start={start}
+              interrupted={stopped}
+              follow={state.follow}
+              legendId={legendId}
+              onUserScroll={() => state.follow && onChange({ follow: false })}
+              onStartFromHere={onStartFromHere}
+              reveal={reveal}
+            />
+          </>
+        ) : (
+          <p className={styles['gcodeEmpty']}>
+            {program.state === 'loading' ? m.loading : program.state === 'gone' ? m.gone : m.empty}
+          </p>
+        )}
+      </div>
+    </div>
   )
 }
 

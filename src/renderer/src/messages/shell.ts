@@ -16,6 +16,17 @@ export const shellMessages = {
     inspector: 'Inspector',
     statusBar: 'Status bar',
   },
+  /**
+   * Hardening DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#39-accessibility).
+   */
+  dock: {
+    region: 'Dock',
+    tabs: 'Dock tabs',
+    resize: 'Resize the dock',
+    /** The collapse/expand button (`aria-expanded`). */
+    toggle: 'Dock',
+    maximise: 'Maximise dock',
+  },
   resize: {
     navigator: 'Resize navigator',
     inspector: 'Resize inspector',

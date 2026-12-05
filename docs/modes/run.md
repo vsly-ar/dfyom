@@ -10,7 +10,7 @@ Re-zeroing Z at a tool change on a touch plate used as a tool setter, and tracin
 
 The setup program's operations during a run (the current one with its tool, progress and time left, done and next ones), a button to stop the current operation and start the next, and the line each stopped operation is remembered at (hardening DF226, draft): [run-operations.md](run-operations.md).
 
-The Run layout (hardening DF228, draft): the operations at the top of the navigator, homing in two rows, the tool tabs and gCode in a dock under the 3D view with side-by-side panes, and labels instead of sentences with explanations behind (i): [run-layout.md](run-layout.md).
+The Run layout (hardening DF228, accepted by delegation D101; RL1 done): the operations at the top of the navigator, homing in two rows, the tool tabs and gCode in a dock under the 3D view with side-by-side panes, and labels instead of sentences with explanations behind (i): [run-layout.md](run-layout.md).
 
 Simulation mode (hardening DF227, draft): one click to practise on the virtual machine with a simulated stock that the executed motion cuts, drawn live in the 3D view, carried through setup changes and coloured against the design; never a serial port: [run-simulation.md](run-simulation.md).
 
@@ -144,7 +144,7 @@ The tool-change dialog and the setup-change prompt share one layout (`ChangeLayo
 
 ### Tool panels in tabs (DF215)
 
-Proposed to move into the dock under the 3D view: [run-layout.md § 3](run-layout.md#3-the-dock-under-the-3d-view) (DF228, draft).
+To move into the dock under the 3D view: [run-layout.md § 3](run-layout.md#3-the-dock-under-the-3d-view) (DF228 RL2).
 
 Status: implemented (hardening DF215, user 2026-12-02) · UI rules: [ui.md](../conventions/ui.md#app-shell), [inspector-layout.md § Tabs](../conventions/inspector-layout.md#tabs) · Probing: [run-probing.md](run-probing.md) · Spindle: [run-machine.md](run-machine.md#spindle-while-jogging-rv1)
 
@@ -177,7 +177,7 @@ The tool that should be in the spindle is easy to miss in running text. Wherever
 
 ### gCode panel (DF84)
 
-Proposed to become a tab of the dock (not the default one): [run-layout.md § 3](run-layout.md#3-the-dock-under-the-3d-view) (DF228, draft).
+Since DF228 RL1 the panel is the gCode tab of the dock under the 3D view (not the default tab once others exist); the dock's frame, states, splitter, keys and reveal rules are in [run-layout.md § 3](run-layout.md#3-the-dock-under-the-3d-view) and [§ Implementation (RL1)](run-layout.md#implementation-rl1). Where this section says "collapsible panel" or "opens the panel", read "the dock's gCode tab" and "shows the tab".
 
 Status: implemented (hardening DF84, user TG #286) · UI rules: [ui.md](../conventions/ui.md#run-mode-safety-ui) · Status: [run-v0.1.md](run-v0.1.md#status) · Sender: [run-v0.1.md](run-v0.1.md#sender)
 

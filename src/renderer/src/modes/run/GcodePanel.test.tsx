@@ -1,5 +1,6 @@
 // The gCode panel (DF84): rows and section headers, the executing line, the marks, Follow and its
-// end on the user's scroll, collapse, resize; the row arithmetic of a 100k-line program; the
+// end on the user's scroll (the collapse, the height and the inset are the dock's since DF228 RL1:
+// shell/ViewportDock.test.tsx); the row arithmetic of a 100k-line program; the
 // role marks and the executing line's role in the header (hardening DF225 U1).
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui
 import { act, fireEvent, screen, within } from '@testing-library/react'
@@ -37,6 +38,9 @@ function program(lines: number, lineRoles?: Uint8Array): RunProgram {
   }
 }
 
+/** The panel's root (the dock's gCode tab panel names it, DF228 RL1). */
+const gcodeRoot = (): HTMLElement => document.querySelector<HTMLElement>('[data-gcode-panel]')!
+
 function Panel({
   initial,
   run,
@@ -49,8 +53,6 @@ function Panel({
   lineRoles?: Uint8Array
 }): React.JSX.Element {
   const [state, setState] = useState<GcodePanelState>({
-    open: true,
-    height: 12,
     follow: true,
     ...initial,
   })
@@ -138,7 +140,7 @@ describe('role marks (DF225 U1)', () => {
         lineRoles={roles(200)}
       />,
     )
-    const region = screen.getByRole('region', { name: 'gCode' })
+    const region = gcodeRoot()
     expect(
       within(region).getByText('Linking in pocket1 · tool 1: Flat 6', { selector: 'span' }),
     ).toBeInTheDocument()
@@ -162,10 +164,7 @@ describe('role marks (DF225 U1)', () => {
       />,
     )
     expect(
-      within(screen.getByRole('region', { name: 'gCode' })).getByText(
-        'Ramping into facing1 · tool 1: Flat 6',
-        { selector: 'span' },
-      ),
+      within(gcodeRoot()).getByText('Ramping into facing1 · tool 1: Flat 6', { selector: 'span' }),
     ).toBeInTheDocument()
     unmount()
     renderUi(
@@ -176,7 +175,7 @@ describe('role marks (DF225 U1)', () => {
       />,
     )
     expect(
-      within(screen.getByRole('region', { name: 'gCode' })).getByText('Start', {
+      within(gcodeRoot()).getByText('Start', {
         selector: 'span',
       }),
     ).toBeInTheDocument()
@@ -188,8 +187,7 @@ describe('role marks (DF225 U1)', () => {
       const at = (executing: number) => ({ executing, acknowledged: executing + 3, sent: 60 })
       const view = (run: RunIndices) => <Panel initial={{}} run={run} lineRoles={roles(200)} />
       const { rerender } = renderUi(view(at(44)))
-      const header = () =>
-        screen.getByRole('region', { name: 'gCode' }).querySelector('[data-role]')?.textContent
+      const header = () => gcodeRoot().querySelector('[data-role]')?.textContent
       expect(header()).toBe('Cutting pocket1 · tool 1: Flat 6')
       act(() => {
         vi.advanceTimersByTime(PHRASE_DWELL_MS)
@@ -218,12 +216,9 @@ describe('role marks (DF225 U1)', () => {
       rerender(view({ ...at(45), finished: true }))
       expect(header()).toBeUndefined()
       expect(
-        within(screen.getByRole('region', { name: 'gCode' })).getByText(
-          'pocket1 · tool 1: Flat 6',
-          {
-            selector: 'span',
-          },
-        ),
+        within(gcodeRoot()).getByText('pocket1 · tool 1: Flat 6', {
+          selector: 'span',
+        }),
       ).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
@@ -232,7 +227,7 @@ describe('role marks (DF225 U1)', () => {
 
   it('a program without roles (a file, a resumed run) has no marks', () => {
     renderUi(<Panel initial={{}} run={{ executing: 45, acknowledged: 50, sent: 53 }} />)
-    const region = screen.getByRole('region', { name: 'gCode' })
+    const region = gcodeRoot()
     expect(
       within(region).getByText('pocket1 · tool 1: Flat 6', { selector: 'span' }),
     ).toBeInTheDocument()
@@ -245,11 +240,7 @@ describe('role marks (DF225 U1)', () => {
 describe('GcodePanelView', () => {
   it('shows the program with the executing line, the marks and headers, and is accessible', async () => {
     renderUi(<Panel initial={{}} run={{ executing: 42, acknowledged: 50, sent: 53 }} />)
-    const region = screen.getByRole('region', { name: 'gCode' })
-    expect(within(region).getByRole('button', { name: 'gCode' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
+    const region = gcodeRoot()
     expect(within(region).getByText('Line 42 / 200')).toBeInTheDocument()
     expect(
       within(region).getByText('pocket1 · tool 1: Flat 6', { selector: 'span' }),
@@ -324,39 +315,24 @@ describe('GcodePanelView', () => {
     expect(follow).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('collapses to its header and resizes from its top edge', async () => {
-    const { user } = renderUi(<Panel initial={{}} run={undefined} />)
-    const region = screen.getByRole('region', { name: 'gCode' })
-    expect(within(region).getByText('200 lines')).toBeInTheDocument()
-    const handle = screen.getByRole('separator', { name: 'Resize the gCode panel' })
-    expect(handle).toHaveAttribute('aria-valuenow', '12')
-    handle.focus()
-    await user.keyboard('{ArrowUp}{ArrowUp}')
-    expect(handle).toHaveAttribute('aria-valuenow', '14')
-    await user.keyboard('{Home}')
-    expect(handle).toHaveAttribute('aria-valuenow', '6')
-    expect(region.style.height).toBe('6rem')
-    await user.click(within(region).getByRole('button', { name: 'gCode' }))
-    expect(within(region).getByRole('button', { name: 'gCode' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
-    expect(within(region).queryByRole('list')).toBeNull()
-    expect(within(region).queryByRole('button', { name: 'Follow' })).toBeNull()
-    expect(region.style.height).toBe('2rem')
+  it('shows the line count before a run, and Follow', async () => {
+    renderUi(<Panel initial={{}} run={undefined} />)
+    expect(within(gcodeRoot()).getByText('200 lines')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeInTheDocument()
+    expect(screen.queryByRole('separator')).toBeNull()
     await expectNoAxeViolations()
   })
 
-  it('says where the program will show before a run', async () => {
+  it('a label, not a sentence, before a run (DF228)', async () => {
     renderUi(
       <GcodePanelView
         program={{ state: 'none' }}
         run={undefined}
-        state={{ open: true, height: 12, follow: true }}
+        state={{ follow: true }}
         onChange={() => {}}
       />,
     )
-    expect(screen.getByText('The program shows here once a run starts.')).toBeInTheDocument()
+    expect(screen.getByText('No program')).toBeInTheDocument()
     await expectNoAxeViolations()
   })
 
@@ -367,12 +343,12 @@ describe('GcodePanelView', () => {
         program={{ state: 'ready', value: program(60) }}
         run={undefined}
         start={45}
-        state={{ open: true, height: 12, follow: true }}
+        state={{ follow: true }}
         onChange={() => {}}
         onStartFromHere={(line) => asked.push(line)}
       />,
     )
-    const region = screen.getByRole('region', { name: 'gCode' })
+    const region = gcodeRoot()
     expect(within(region).getByText('Starts at line 45')).toBeInTheDocument()
     const list = within(region).getByRole('list', { name: 'Program lines' })
     expect(list).toHaveAccessibleDescription(/Muted lines are skipped/)
@@ -402,7 +378,7 @@ describe('GcodePanelView', () => {
           },
         }}
         run={{ acknowledged: 0, sent: 0 }}
-        state={{ open: true, height: 12, follow: true }}
+        state={{ follow: true }}
         onChange={() => {}}
       />,
     )
@@ -418,11 +394,11 @@ describe('GcodePanelView', () => {
         program={{ state: 'ready', value: program(60) }}
         run={undefined}
         interrupted={{ from: 45, to: 47, sent: 50 }}
-        state={{ open: true, height: 12, follow: true }}
+        state={{ follow: true }}
         onChange={() => {}}
       />,
     )
-    const region = screen.getByRole('region', { name: 'gCode' })
+    const region = gcodeRoot()
     expect(within(region).getByText('Interrupted at lines 45–47')).toBeInTheDocument()
     const list = within(region).getByRole('list', { name: 'Program lines' })
     expect(list).toHaveAccessibleDescription(/where the run was interrupted/)

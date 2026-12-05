@@ -1,13 +1,18 @@
 // Run mode's gCode panel in the real app (hardening DF84): a one-tool pocket planned through the
-// bridge runs on the virtual machine; the panel under the 3D view opens, shows the streamed
-// program, highlights the executing line as it advances and scrolls to follow it; the user's
-// wheel turns Follow off, the Follow button brings it back; the panel collapses again.
+// bridge runs on the virtual machine; the panel shows the streamed program, highlights the
+// executing line as it advances and scrolls to follow it; the user's wheel turns Follow off, the
+// Follow button brings it back. Hardening DF228 RL1: the panel is the gCode tab of the dock under
+// the 3D view, expanded in a new window; Ctrl/Cmd+J collapses it to its strip, whose summary
+// follows the run while the tab is hidden, and expands it again; Ctrl/Cmd+Shift+J maximises it;
+// the 3D view ends above it. With DFYOM_SHOTS the RL1 captures (1280 × 800 and 1920 × 1080, light
+// and dark, collapsed, expanded and maximised during the run) go to <dir>/rl1-*.png.
 // Hardening DF225 U1: Plan draws the toolpath in four role groups with a legend that hides one;
 // the panel marks each line's role and its header names the executing line's.
 // With DFYOM_RENDERS=1 light and dark renders go to design/features/renders/df84-gcode-panel-*.png;
 // with DFYOM_SHOTS=<dir> the U1 captures go to <dir>/u1-plan-legend.png and u1-gcode-panel.png.
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
-// Docs: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui,
+// Docs: docs/modes/run.md#gcode-panel-df84, docs/modes/run-layout.md#3-the-dock-under-the-3d-view,
+// docs/conventions/ui.md#run-mode-safety-ui,
 // docs/conventions/ui.md#toolpath-roles-df225-u1
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -111,6 +116,54 @@ async function pocketPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
+/** The theme on the document root (runs in the renderer; no DOM lib here, hence `globalThis`). */
+async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  await page.evaluate((t) => {
+    const doc = (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(n: string, v: string): void } }
+      }
+    ).document
+    doc.documentElement.setAttribute('data-theme', t)
+  }, theme)
+}
+
+/**
+ * DF228 RL1 captures while the run streams: each size, theme and dock state; the dock ends
+ * expanded and the window at 1280 × 800 again.
+ */
+async function dockShots(page: Page, dock: Locator, dir: string): Promise<void> {
+  const toggle = dock.getByRole('button', { name: 'Dock', exact: true })
+  const maximise = dock.getByRole('button', { name: 'Maximise dock' })
+  for (const [width, height] of [
+    [1280, 800],
+    [1920, 1080],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    for (const theme of ['light', 'dark'] as const) {
+      await setTheme(page, theme)
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${dir}/rl1-${width}-${theme}-expanded.png` })
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${dir}/rl1-${width}-${theme}-collapsed.png` })
+      await toggle.click()
+      await maximise.click()
+      await expect(maximise).toHaveAttribute('aria-pressed', 'true')
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${dir}/rl1-${width}-${theme}-maximised.png` })
+      await maximise.click()
+      await expect(maximise).toHaveAttribute('aria-pressed', 'false')
+    }
+  }
+  await setTheme(page, 'light')
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
 /** The line number of the list's executing row. */
 async function executingLine(list: Locator): Promise<number> {
   const row = list.locator('[aria-current="step"]')
@@ -162,17 +215,29 @@ test('run: the gCode panel follows the executing line and stops following on a s
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
 
-  // closed in a new window; open before a run, it says where the program will show
-  const panel = page.getByRole('region', { name: 'gCode' })
-  const disclosure = panel.getByRole('button', { name: 'gCode' })
-  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-  await disclosure.click()
+  // DF228 RL1: the dock under the 3D view, expanded in a new window on its gCode tab, which says
+  // there is no program yet
+  const dock = page.getByRole('region', { name: 'Dock' })
+  const panel = dock.getByRole('tabpanel', { name: 'gCode' })
+  const disclosure = dock.getByRole('button', { name: 'Dock', exact: true })
   await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
-  await expect(panel.getByText('The program shows here once a run starts.')).toBeVisible()
-  // the 3D view ends above the panel
+  await expect(dock.getByRole('tab', { name: 'gCode' })).toHaveAttribute('aria-selected', 'true')
+  await expect(panel.getByText('No program')).toBeVisible()
+  // the 3D view ends above the dock
   const view = await page.getByRole('region', { name: '3D viewport' }).boundingBox()
-  const box = await panel.boundingBox()
+  const box = await dock.boundingBox()
   expect(view!.y + view!.height).toBeLessThanOrEqual(box!.y + 1)
+  // collapsed by key to its strip: the 3D view grows down to it; expanded again
+  await page.keyboard.press('ControlOrMeta+j')
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel).toBeHidden()
+  await expect
+    .poll(
+      async () => (await page.getByRole('region', { name: '3D viewport' }).boundingBox())!.height,
+    )
+    .toBeGreaterThan(view!.height + 100)
+  await page.keyboard.press('ControlOrMeta+j')
+  await expect(panel).toBeVisible()
 
   // a serial port is the default connection (DF101): choose the virtual machine
   await navigator.getByRole('radio', { name: 'Simulation' }).click()
@@ -242,6 +307,38 @@ test('run: the gCode panel follows the executing line and stops following on a s
   if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/u1-gcode-panel.png` })
   await render(page, 'df84-gcode-panel')
 
+  // DF228 RL1: the tab hidden (the dock collapsed), the strip's summary follows the run and the
+  // run never expands the dock by itself; its click shows the tab again
+  await page.keyboard.press('ControlOrMeta+j')
+  const summary = dock.getByRole('status', { name: 'gCode place' }).getByRole('button')
+  const summaryLine = async (): Promise<number> =>
+    Number(/^Line ([\d,]+) /.exec((await summary.textContent()) ?? '')?.[1]?.replace(/,/g, '') ?? 0)
+  await expect(summary).toHaveText(/^Line [\d,]+ \/ [\d,]+ · /)
+  const hiddenAt = await summaryLine()
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        return summaryLine()
+      },
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(hiddenAt + 2)
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  await summary.click()
+  await expect(panel).toBeVisible()
+  // maximised: the 3D view hides under the dock; restored
+  await page.keyboard.press('ControlOrMeta+Shift+j')
+  await expect(dock.getByRole('button', { name: 'Maximise dock' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByRole('region', { name: '3D viewport' })).toBeHidden()
+  await page.keyboard.press('ControlOrMeta+Shift+j')
+  await expect(page.getByRole('region', { name: '3D viewport' })).toBeVisible()
+  if (SHOTS !== undefined) await dockShots(page, dock, SHOTS)
+
   // the user's wheel turns Follow off: the list no longer moves with the run. The wheel's scroll
   // can land a frame after its event turned Follow off (`mouse.wheel` doesn't wait for it, P8):
   // wait until the list moved up (Follow only moves it down), then for the run to go on (by the
@@ -280,7 +377,8 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await expect(panel.getByText(/^[\d,]+ lines$/)).toBeVisible()
   await expect(list.locator('[aria-current="step"]')).toHaveCount(0)
   await disclosure.click()
-  await expect(list).toHaveCount(0)
+  await expect(list).toBeHidden()
+  await expect(dock.getByRole('status', { name: 'gCode place' })).toHaveText(/^[\d,]+ lines$/)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

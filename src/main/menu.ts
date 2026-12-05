@@ -160,6 +160,9 @@ export function menuTemplate(
         { type: 'separator' },
         item('Navigator', 'view.navigator'),
         item('Inspector', 'view.inspector'),
+        // DF228 RL1: the dock under the 3D view (docs/modes/run-layout.md#34-splitter-keys-double-click)
+        item('Dock', 'view.dock', 'CmdOrCtrl+J'),
+        item('Maximise dock', 'view.dockMaximise', 'CmdOrCtrl+Shift+J'),
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

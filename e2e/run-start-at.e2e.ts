@@ -196,7 +196,7 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
     `Runs the program from line ${fromLine.toLocaleString('en-GB')}.`,
   )
   // behind the modal dialog (aria-hidden while it is open): found by its label
-  const panel = page.locator('section[aria-label="gCode"]')
+  const panel = page.locator('[data-gcode-panel]')
   await expect(panel.getByText(`Starts at line ${fromLine.toLocaleString('en-GB')}`)).toBeVisible()
   await expect(panel.locator('[aria-current="location"]')).toHaveAttribute(
     'data-line',

@@ -52,6 +52,7 @@ describe('settings store', () => {
       jogStep: {},
       inspectorGroups: {},
       inspectorTabs: {},
+      dockLayouts: {},
       homingRepeatability: {},
       calibration: {},
       surfaceMaps: {},

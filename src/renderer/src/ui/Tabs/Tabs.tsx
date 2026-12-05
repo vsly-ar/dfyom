@@ -8,7 +8,11 @@
 // Hardening DF172 (Run navigator overflow): tabs that do not fit the strip's width move into a
 // "More tabs" menu (…) at its end, the selected tab always stays in the strip; the strip never
 // scrolls or clips a label.
-// Docs: docs/conventions/ui.md#inventory-v01, docs/conventions/inspector-layout.md#tabs
+// Hardening DF228 RL1 (the dock under the 3D view): `variant="dock"` fills its box (the strip
+// 2 rem, the panel below), `stripEnd` puts the dock's own controls at the strip's end, `collapsed`
+// hides every panel (still mounted) and `onTabClick` reports a click on any tab, the selected one
+// too (a collapsed dock expands on it).
+// Docs: docs/modes/run-layout.md#39-accessibility, docs/conventions/ui.md#inventory-v01, docs/conventions/inspector-layout.md#tabs
 import { Tabs as RadixTabs } from 'radix-ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
@@ -51,6 +55,14 @@ export interface TabsProps<V extends string> {
   sticky?: boolean
   /** Layout only; appended to the wrapper's class. */
   className?: string | undefined
+  /** DF228 RL1: `dock` fills its box: a 2 rem strip and the panel below it. */
+  variant?: 'default' | 'dock'
+  /** DF228 RL1: controls at the strip's end, after the tabs (the dock's summary and buttons). */
+  stripEnd?: ReactNode
+  /** DF228 RL1: every panel hidden (they stay mounted); the tabs stay. */
+  collapsed?: boolean
+  /** DF228 RL1: a click (or Enter, Space) on a tab, the selected one included. */
+  onTabClick?: (value: V) => void
 }
 
 /** The "More tabs" button's width (rem: `--control-md`, IconButton's size). */
@@ -87,6 +99,10 @@ export function Tabs<V extends string>({
   rememberKey,
   sticky = false,
   className,
+  variant = 'default',
+  stripEnd,
+  collapsed = false,
+  onTabClick,
 }: TabsProps<V>): React.JSX.Element {
   const memory = useInspectorMemory()
   const remembered = useRememberedTab(rememberKey)
@@ -94,6 +110,7 @@ export function Tabs<V extends string>({
   const rememberedItem = items.find((i) => i.value === remembered && i.disabled !== true)?.value
   const current = value ?? (rememberKey !== undefined ? (rememberedItem ?? inner) : inner)
   const list = useRef<HTMLDivElement>(null)
+  const end = useRef<HTMLDivElement>(null)
   // the tabs that do not fit (their values), measured from every trigger's natural width (an
   // overflowed trigger stays rendered, out of flow and invisible, so it can be measured)
   const [overflow, setOverflow] = useState<readonly string[]>([])
@@ -112,9 +129,20 @@ export function Tabs<V extends string>({
       )
       const gap = parseFloat(getComputedStyle(el).columnGap) || 0
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      // the strip's end keeps its controls; a part marked `data-strip-fill` gives way to the tabs
+      const endEl = end.current
+      const endPx =
+        endEl === null
+          ? 0
+          : endEl.offsetWidth -
+            [...endEl.querySelectorAll<HTMLElement>('[data-strip-fill]')].reduce(
+              (a, f) => a + f.offsetWidth,
+              0,
+            ) +
+            gap
       const out = overflowTabs(
         widths.map((w) => w + gap),
-        strip.clientWidth + gap,
+        strip.clientWidth - endPx + gap,
         sel,
         MORE_REM * rem,
       ).map((i) => items[i]?.value ?? '')
@@ -162,8 +190,9 @@ export function Tabs<V extends string>({
       {...(current !== undefined ? { value: current } : {})}
       onValueChange={select}
       className={[styles['root'], className].filter(Boolean).join(' ')}
+      data-variant={variant === 'default' ? undefined : variant}
     >
-      <div className={styles['strip']} data-sticky={sticky || undefined}>
+      <div className={styles['strip']} data-sticky={sticky || undefined} data-tab-strip="">
         <RadixTabs.List ref={list} aria-label={label} className={styles['list']}>
           {items.map((i) => (
             <RadixTabs.Trigger
@@ -173,6 +202,7 @@ export function Tabs<V extends string>({
               disabled={(i.disabled ?? false) || overflow.includes(i.value)}
               data-overflow={overflow.includes(i.value) || undefined}
               className={styles['tab']}
+              {...(onTabClick === undefined ? {} : { onClick: () => onTabClick(i.value) })}
             >
               {i.label}
               {i.severity !== undefined ? (
@@ -227,13 +257,18 @@ export function Tabs<V extends string>({
             />
           </Menu>
         )}
+        {stripEnd === undefined ? null : (
+          <div ref={end} className={styles['end']}>
+            {stripEnd}
+          </div>
+        )}
       </div>
       {items.map((i) => (
         <RadixTabs.Content
           key={i.value}
           value={i.value}
           forceMount
-          hidden={i.value !== current}
+          hidden={collapsed || i.value !== current}
           data-value={i.value}
           className={styles['panel']}
         >

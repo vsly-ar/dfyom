@@ -369,6 +369,8 @@ export const MENU_ACTIONS = [
   'mode.run',
   'view.navigator',
   'view.inspector',
+  'view.dock',
+  'view.dockMaximise',
   'help.shortcuts',
   'help.connectAgent',
   'app.settings',

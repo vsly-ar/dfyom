@@ -160,10 +160,20 @@
 .viewportCanvas {
   position: absolute;
   inset: 0;
-  /* run mode's gCode panel (DF84) sets the inset on the viewport while it shows; the simulation
-     banner (DF227 SM1) the top one */
+  /* run mode's dock (DF228 RL1) sets the bottom inset on the viewport while it shows; the
+     simulation banner (DF227 SM1) the top one */
   top: var(--viewport-inset-top, 0px);
   bottom: var(--viewport-inset-bottom, 0px);
+}
+
+/* DF228 RL1: a maximised dock covers the viewport region; the 3D view fades out under it and
+   leaves the accessibility tree (docs/modes/run-layout.md#33-states) */
+.viewport[data-dock='maximised'] > .viewportCanvas {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-slow) var(--ease-standard),
+    visibility 0s linear var(--motion-slow);
 }
 
 /* over the Viewport's own `height: 100%`, so `bottom` decides */
