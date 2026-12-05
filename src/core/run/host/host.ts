@@ -85,7 +85,10 @@ import { runTargetProbe } from '../homing-repeatability'
 import { probeSurfacePoint, VIRTUAL_TILT } from '../surface-probe'
 import { floorFunction, virtualBed, type FloorSetting } from '../bed-map'
 import type { ProbeTarget } from '../grbl/emulator/probe-scene'
-import type { MotionTap } from '../grbl/emulator/motion-tap'
+import type { MotionSegment, MotionTap } from '../grbl/emulator/motion-tap'
+import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
+import { DEFAULT_ARC_TOLERANCE, estimateExecuting, ProgramTracer } from '../executing'
+import { StockSimulation } from '../sim/stock-simulation'
 import { VirtualGrblTransport } from '../grbl/virtual-transport'
 import { sortPorts, type SerialPorts } from '../serial'
 import type { ControllerTransport } from '../transport'
@@ -260,6 +263,16 @@ interface Connection {
   setterLowest?: number | undefined
   /** DF172 R2: the virtual setter plate (laid once per connection at its first probe), MPos. */
   virtualSetter?: { readonly spot: readonly [number, number]; readonly top: number } | undefined
+  /**
+   * Hardening DF227 SM3: the simulated stock the motion cuts (a virtual connection with a stock);
+   * a new connection (Restart simulation, another plan) starts a new one, raw.
+   */
+  readonly sim?: StockSimulation | undefined
+  /**
+   * DF227 SM3: the run job's program traced as far as it was sent, and the last executing block,
+   * for the line a finding names (the executing-line estimate, `estimateExecuting`); simulation only.
+   */
+  simLines?: { readonly jobId: string; readonly tracer: ProgramTracer; floor: number } | undefined
 }
 
 type VirtualStock = NonNullable<Extract<MachineAction, { kind: 'virtualStock' }>['stock']>
@@ -341,11 +354,55 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   /** DF227 SM2: the motion tap's listeners; the emulator taps only while there is one. */
   const motionListeners = new Set<MotionTap>()
   const dispatchMotion: MotionTap = (segment) => {
+    const c = conn
+    if (c?.sim !== undefined) simulate(c, c.sim, segment)
     for (const l of [...motionListeners]) l(segment)
   }
-  /** Attaches the tap to the virtual machine's emulator while anyone listens, else detaches it. */
+  /** The tap runs while anyone listens or a simulated stock is cut (DF227 SM3). */
+  const tapping = (c: Connection | undefined): boolean =>
+    motionListeners.size > 0 || c?.sim !== undefined
+  /** Attaches the tap to the virtual machine's emulator while it is needed, else detaches it. */
   function syncMotionTap(): void {
-    conn?.emulator?.setMotionTap(motionListeners.size > 0 ? dispatchMotion : undefined)
+    conn?.emulator?.setMotionTap(tapping(conn) ? dispatchMotion : undefined)
+  }
+  /** DF227 SM3: one executed segment cuts the simulated stock; findings name the executing line. */
+  function simulate(c: Connection, sim: StockSimulation, segment: MotionSegment): void {
+    const emu = c.emulator
+    if (emu === undefined) return
+    const wco = emu.workCoordinateOffset
+    sim.segment(segment, wco, () => executingLine(c, emu, segment, wco))
+  }
+  /**
+   * DF227 SM3: the run's line `segment` belongs to, by the executing-line estimate (DF84) on the
+   * sender's counts and the emulator's planner at the segment's end; undefined outside a run.
+   */
+  function executingLine(
+    c: Connection,
+    emu: GrblEmulator,
+    segment: MotionSegment,
+    wco: Vec3,
+  ): number | undefined {
+    const lines = c.simLines
+    const sent = c.sender.sent
+    const acknowledged = c.sender.acknowledged
+    if (lines === undefined || c.job?.jobId !== lines.jobId) return undefined
+    if (sent === undefined || acknowledged === undefined) return undefined
+    const { tracer } = lines
+    const traced = tracer.trace.traced
+    if (traced < sent) tracer.step(sent - traced)
+    const w = (p: Vec3): Vec3 => [p[0] - wco[0], p[1] - wco[1], p[2] - wco[2]]
+    const e = estimateExecuting(tracer.trace, {
+      acknowledged,
+      sent,
+      blocksFree: emu.status().plannerFree,
+      capacity: PLANNER_BLOCKS,
+      position: w(segment.to),
+      previous: w(segment.from),
+      floor: lines.floor,
+    })
+    if (e === undefined) return undefined
+    lines.floor = Math.max(lines.floor, e.block)
+    return e.line
   }
   /** DF227 SM1: a virtual connection (a simulation) is being made. */
   let connectingVirtual = false
@@ -469,6 +526,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         : { settingsRestored: [...conn.settingsRestored] }),
       ...(conn.zeroLevel === 0 ? {} : { zeroLevel: conn.zeroLevel }),
       ...(conn.setter === undefined ? {} : { toolSetter: setterStatus(conn, conn.setter) }),
+      ...(conn.sim === undefined ? {} : { simulation: conn.sim.summary() }),
       ...(job === undefined
         ? {}
         : {
@@ -632,13 +690,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       inches: info.unwrap().settings['13'] === 1,
       unplug,
       controllerSide,
+      ...(target.kind === 'virtual' && target.simulation !== undefined
+        ? { sim: new StockSimulation(target.simulation) }
+        : {}),
     }
     conn = c
     lastPosted = undefined
     syncMotionTap()
     sender.onStatus((s) => {
       // DF227 SM2: the running part of a long block, so the simulated stock follows it live
-      if (motionListeners.size > 0) c.emulator?.flushMotion()
+      if (tapping(c)) c.emulator?.flushMotion()
       // DF84: the report's `Bf` and position belong to the lines acknowledged so far
       c.ackedAtReport = sender.acknowledged
       noteSwitchEnds(c, s)
@@ -2359,6 +2420,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.job !== job || conn !== c)
       return refuse(fail('run.busy', 'the start was overtaken', { where }))
     if (job.stopRequested) return refuse(fail('op.aborted', 'stopped while starting', { where }))
+    // DF227 SM3: the program's blocks, traced as they are sent, for the line of a finding
+    c.simLines =
+      c.sim === undefined
+        ? undefined
+        : {
+            jobId,
+            tracer: new ProgramTracer(program.lines, {
+              arcTolerance: c.settings['12'] ?? DEFAULT_ARC_TOLERANCE,
+              start: fresh.wpos,
+            }),
+            floor: -1,
+          }
     job.streaming = true
     log.info({ jobId, lines: program.lines.length }, 'job started')
     void c.sender
@@ -2391,6 +2464,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         progress.cancel()
         lastProgress = undefined
         c.job = undefined
+        if (c.simLines?.jobId === jobId) c.simLines = undefined
         log.info(
           {
             jobId,
@@ -2462,6 +2536,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           )
         // decide on a report taken now: a jog or G10 just acknowledged may still be moving
         await c.sender.freshStatus()
+        // DF227 SM3: the virtual operator put the asked tool in (docs/modes/run-simulation.md#tool-changes)
+        if (wait !== undefined && 'toolChange' in wait) c.sim?.install(wait.toolChange)
         return c.sender.continueProgram()
       }
       case 'stop':

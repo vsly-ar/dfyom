@@ -9,7 +9,8 @@
 import type { Vec3 } from './planner'
 
 /** What moved the machine: a program's `G0` (`rapid`) or `G1`–`G3` (`feed`), `$J=`, `G38.x`, `$H`. */
-export type MotionKind = 'feed' | 'rapid' | 'jog' | 'probe' | 'homing'
+export const MOTION_KINDS = ['feed', 'rapid', 'jog', 'probe', 'homing'] as const
+export type MotionKind = (typeof MOTION_KINDS)[number]
 
 export interface MotionSegment {
   /** Reported MPos, mm (the machine frame of the status reports). */
