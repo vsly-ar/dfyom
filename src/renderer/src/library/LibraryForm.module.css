@@ -67,6 +67,21 @@
   line-height: var(--lh-sm);
 }
 
+/* DF172 TS2: a group's note (the tool setter's hint) and its warning */
+.groupNote,
+.groupWarning {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+}
+
+.groupWarning {
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--warning);
+  color: var(--text);
+}
+
 .body {
   /* fields stack their label above the input when the dialog is narrow (Field) */
   container-type: inline-size;

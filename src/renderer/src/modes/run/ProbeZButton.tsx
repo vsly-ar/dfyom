@@ -33,7 +33,13 @@ export function ProbeZButton({
   surface,
   input,
   inline = false,
+  touch,
 }: {
+  /**
+   * DF172 TS2: the touch group is shown by the dialog above (shared with the tool setter's
+   * buttons): this inline Probe Z reads it and shows only its plate line.
+   */
+  touch?: ProbeTouch
   /**
    * DF204: inside a run dialog: the touch and the plate text inline, no confirmation on top;
    * Probe Z enables after a touch since the dialog opened (or since the last probe).
@@ -74,6 +80,7 @@ export function ProbeZButton({
         checked={checked}
         busy={busy}
         onProbe={onProbe}
+        {...(touch === undefined ? {} : { shared: touch })}
       />
     )
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
@@ -107,7 +114,31 @@ export function ProbeZButton({
 }
 
 /** The touch since the dialog opened: none, touching, then open (Probe enabled). */
-type Fresh = 'none' | 'touching' | 'seen'
+export type Fresh = 'none' | 'touching' | 'seen'
+
+/** DF168 inline: the touch since mount or the last probe, and whether it allows a probe now. */
+export interface ProbeTouch {
+  readonly fresh: Fresh
+  readonly touching: boolean
+  /** A touch since mount or the last probe, and the input open again. */
+  readonly ready: boolean
+  readonly reset: () => void
+}
+
+/**
+ * DF168 / DF204 inline: the touch since mount, reset when a probe job (Probe Z, the tool setter)
+ * ends, so the next probe waits for a new touch (the probe touches the plate itself).
+ */
+export function useProbeTouch(): ProbeTouch {
+  const { fresh, touching, reset } = useFreshTouch()
+  const probing = useRun((s) => s.probeJobId !== undefined)
+  const was = useRef(probing)
+  useEffect(() => {
+    if (was.current && !probing) reset()
+    was.current = probing
+  })
+  return { fresh, touching, ready: fresh === 'seen' && !touching, reset }
+}
 
 /**
  * DF168: "Probe Z?" with the probe input live; Probe stays disabled until the input read touching,
@@ -161,7 +192,7 @@ function useFreshTouch(): { fresh: Fresh; touching: boolean; reset: () => void }
 }
 
 /** The "Probe touch" group: the live input, the touch line, "Touch probe" on the virtual machine. */
-function FreshTouch({
+export function FreshTouch({
   fresh,
   touching,
   id,
@@ -229,6 +260,7 @@ function InlineProbeZ({
   checked,
   busy,
   onProbe,
+  shared,
 }: {
   thickness: number
   units: UnitSystem
@@ -238,28 +270,31 @@ function InlineProbeZ({
   checked: boolean
   busy: boolean
   onProbe: (thickness: number) => void
+  /** DF172 TS2: the touch group shown above (shared); absent: its own. */
+  shared?: ProbeTouch
 }): React.JSX.Element {
-  const { fresh, touching, reset } = useFreshTouch()
+  const own = useProbeTouch()
+  const touch = shared ?? own
   const lineId = useId()
-  // the probe touches the plate itself: the next Probe Z waits for a new touch after it ends
   const probing = useRun((s) => s.probeJobId !== undefined)
-  const was = useRef(probing)
-  useEffect(() => {
-    if (was.current && !probing) reset()
-    was.current = probing
-  })
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
-  const ready = fresh === 'seen' && !touching && checked
+  const ready = touch.ready && checked
   const disabled = gate !== null || !ready || busy || probing
   const why = gate !== null ? reasonId : !ready ? lineId : undefined
   return (
     <>
-      <FreshTouch
-        fresh={fresh}
-        touching={touching}
-        id={lineId}
-        plate={m.confirmDescription(plate, surface)}
-      />
+      {shared === undefined ? (
+        <FreshTouch
+          fresh={touch.fresh}
+          touching={touch.touching}
+          id={lineId}
+          plate={m.confirmDescription(plate, surface)}
+        />
+      ) : (
+        <p id={lineId} className={styles['hint']}>
+          {m.confirmDescription(plate, surface)}
+        </p>
+      )}
       <div className={styles['buttons']}>
         <Button
           size="lg"
@@ -267,7 +302,7 @@ function InlineProbeZ({
           disabled={disabled}
           {...(why === undefined ? {} : { 'aria-describedby': why })}
           onClick={() => {
-            reset()
+            touch.reset()
             onProbe(thickness)
           }}
         >

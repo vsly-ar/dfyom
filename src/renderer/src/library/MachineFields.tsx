@@ -26,7 +26,9 @@ import {
   type FieldMessage,
   type StepKind,
 } from '../ui'
-import { AXES, type Axis, type MachineDraft, type QDto } from './form'
+import { lengthSource } from '../messages/dfm'
+import { Button } from '../ui'
+import { AXES, qdto, type Axis, type MachineDraft, type QDto } from './form'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 import { HolderGroup } from './HolderGroup'
 import styles from './LibraryForm.module.css'
@@ -63,7 +65,7 @@ export const MACHINE_FIELDS: readonly string[] = [
   'toolChange.z',
   'toolChange.x',
   'toolChange.y',
-  // DF172 R2: no field yet (TS2); listed so a refused spot maps to the form
+  // DF172 R2: the tool setter spot (TS2)
   'toolSetter',
   'toolSetter.x',
   'toolSetter.y',
@@ -130,13 +132,25 @@ function Choice({ caption, children }: { caption: string; children: React.ReactN
   )
 }
 
+/**
+ * DF172 TS2: "Use current position" for the tool setter spot (Run only): the live machine X/Y
+ * while homed and Idle, else why not.
+ */
+export interface CurrentPosition {
+  readonly xy?: readonly [number, number] | undefined
+  readonly reason?: string | undefined
+}
+
 export function MachineFields({
   values,
   onChange,
   units,
   messages,
   variant,
-}: FormProps<MachineDraft>): React.JSX.Element {
+  currentPosition,
+}: FormProps<MachineDraft> & {
+  readonly currentPosition?: CurrentPosition | undefined
+}): React.JSX.Element {
   const full = variant === 'full'
   // v0.5 RV2: inside Run's "Machine settings" group, the groups are its subgroups
   const sub = variant === 'run' ? { level: 4 as const } : {}
@@ -526,6 +540,94 @@ export function MachineFields({
     </InspectorGroup>
   )
 
+  // DF172 TS2: the tool setter spot, machine X/Y (both or none); "Use current position" in Run
+  const setterXY = (patch: { x?: QDto<'length'> | undefined; y?: QDto<'length'> | undefined }) => {
+    const next = { ...values.toolSetter, ...patch }
+    set({
+      toolSetter:
+        next.x === undefined && next.y === undefined
+          ? undefined
+          : (next as NonNullable<MachineDraft['toolSetter']>),
+    })
+  }
+  // the number alone, in the library unit (as typed): "-512.5", not "-512.5 mm"
+  const lengthDto = (mm: number) =>
+    qdto('length', lengthSource(mm, units).replace(/ mm$|"$/, ''), units)
+  const useXY = currentPosition?.xy
+  const setterSet = values.toolSetter?.x !== undefined && values.toolSetter?.y !== undefined
+  const zMarked =
+    (values as { workArea?: { z?: { min?: unknown } } }).workArea?.z?.min !== undefined
+  const toolChangeXYUnset = values.toolChange?.x === undefined && values.toolChange?.y === undefined
+  const toolSetterGroup = (
+    <InspectorGroup title={m.toolSetter} {...sub}>
+      <p className={styles['groupNote']}>{m.toolSetterHint}</p>
+      {q(
+        'toolSetter.x',
+        'xy',
+        m.toolSetterX,
+        'length',
+        values.toolSetter?.x,
+        'positionX',
+        (x) => setterXY({ x }),
+        { optional: true },
+      )}
+      {q(
+        'toolSetter.y',
+        'xy',
+        m.toolSetterY,
+        'length',
+        values.toolSetter?.y,
+        'positionY',
+        (y) => setterXY({ y }),
+        { optional: true },
+      )}
+      {messages('toolSetter').map((e) => (
+        <p key={e.id} role="alert" className={styles['groupError']}>
+          {e.text}
+        </p>
+      ))}
+      <div className={styles['actions']}>
+        {currentPosition === undefined ? null : (
+          <Button
+            size="sm"
+            disabled={useXY === undefined}
+            title={currentPosition.reason ?? m.toolSetterUseHint}
+            onClick={() =>
+              useXY === undefined
+                ? undefined
+                : set({ toolSetter: { x: lengthDto(useXY[0]), y: lengthDto(useXY[1]) } })
+            }
+          >
+            {m.toolSetterUse}
+          </Button>
+        )}
+        {values.toolSetter === undefined ? null : (
+          <Button size="sm" variant="ghost" onClick={() => set({ toolSetter: undefined })}>
+            {m.toolSetterClear}
+          </Button>
+        )}
+        {setterSet && toolChangeXYUnset ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            title={m.toolSetterWaitHereHint}
+            onClick={() => toolChange({ x: values.toolSetter!.x, y: values.toolSetter!.y })}
+          >
+            {m.toolSetterWaitHere}
+          </Button>
+        ) : null}
+      </div>
+      {currentPosition?.reason === undefined || useXY !== undefined ? null : (
+        <p className={styles['groupNote']}>{currentPosition.reason}</p>
+      )}
+      {setterSet && !zMarked ? (
+        <p className={styles['groupWarning']} data-setter-calibrate="">
+          {m.toolSetterCalibrateZ}
+        </p>
+      ) : null}
+    </InspectorGroup>
+  )
+
   // v0.5 RV2: the Run inspector's "Machine settings": what Run uses, no name, no tabs
   // (docs/conventions/ui.md#run-settings-v05-rv2)
   if (variant === 'run')
@@ -557,6 +659,7 @@ export function MachineFields({
         {travel}
         {homing}
         {toolChangeGroup}
+        {toolSetterGroup}
         {maxFeed}
         {spindleGroup}
       </>
@@ -586,6 +689,7 @@ export function MachineFields({
       <InspectorGroup title={m.probe}>{probeSettings}</InspectorGroup>
       {homing}
       {toolChangeGroup}
+      {toolSetterGroup}
       <InspectorGroup title={g.controller}>
         <FixedField label={m.controller} value={m.controllerValue} />
         <FixedField label={m.toolChanger} value={m.toolChangerValue} />

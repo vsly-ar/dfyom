@@ -91,7 +91,7 @@ export function stopName(stop: CheckStop): string {
  * Follows a sent jog sequence until the machine is Idle at `end` (true) or stops short of it: Idle
  * elsewhere after jogging, or any other state (false). `abort` ends the wait (false).
  */
-function follow(store: RunStore, end: Vec3, abort: { current: boolean }): Promise<boolean> {
+export function follow(store: RunStore, end: Vec3, abort: { current: boolean }): Promise<boolean> {
   return new Promise((resolve) => {
     let sawJog = false
     const check = (s: RunStatus): boolean | undefined => {
@@ -100,6 +100,15 @@ function follow(store: RunStore, end: Vec3, abort: { current: boolean }): Promis
       if (s.state.startsWith('Jog')) sawJog = true
       else if (s.state !== 'Idle' || sawJog) return false
       return undefined
+    }
+    // already there (the report came before this wait began): done
+    if (
+      !abort.current &&
+      store.getState().status.state === 'Idle' &&
+      near(store.getState().status.mpos, end)
+    ) {
+      resolve(true)
+      return
     }
     const unsub = store.subscribe((st, prev) => {
       if (st.status === prev.status && !abort.current) return

@@ -6,7 +6,7 @@ Status: draft · Terms: [glossary.md](../glossary.md)
 
 The v0.1 subset (streaming to the virtual machine, utility process, run commands, progress) is specified in [run-v0.1.md](run-v0.1.md); the real machine over a serial port in [run-machine.md](run-machine.md), under the [safety rules](#safety).
 
-Re-zeroing Z at a tool change on a touch plate used as a tool setter, and tracing the program's outline before a run (hardening DF172 R2/R3, draft): [run-tool-setter-outline.md](run-tool-setter-outline.md).
+Re-zeroing Z at a tool change on a touch plate used as a tool setter, and tracing the program's outline before a run (hardening DF172 R2/R3, accepted; TS1 and TS2 done: Machine settings › Tool setter, the tool-change dialog's setter block, the Probing row): [run-tool-setter-outline.md](run-tool-setter-outline.md).
 
 ## Devices
 

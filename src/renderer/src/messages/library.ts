@@ -446,6 +446,20 @@ export const libraryMessages = {
     toolChangeXNote:
       'Optional, with Y: machine X and Y (G53) to move to after rising, e.g. the front of the table. Unset = the spindle stays over the touch-off spot.',
     toolChangeY: 'Tool-change Y (machine)',
+    /** Hardening DF172 TS2: the tool setter spot (docs/modes/run-tool-setter-outline.md#ui-sketch). */
+    toolSetter: 'Tool setter',
+    toolSetterX: 'Setter X (machine)',
+    toolSetterY: 'Setter Y (machine)',
+    toolSetterHint:
+      'Where the touch plate lies as a tool setter, off the stock. Tool changes can then re-zero Z on it without touching the stock. Fix the plate there (a shallow pocket, tape): it must not move during a setup.',
+    toolSetterUse: 'Use current position',
+    toolSetterUseHint: 'Takes the machine X and Y of the spindle now (homed, Idle).',
+    toolSetterClear: 'Clear',
+    toolSetterWaitHere: 'Wait for tool changes here too',
+    toolSetterWaitHereHint:
+      'Sets the tool-change X and Y to the setter spot: the wait then sits right above the setter.',
+    toolSetterCalibrateZ:
+      'Calibrate the Z work area first: a missed probe would otherwise run into the Z bottom switch.',
     softLimits: 'Soft limits ($20)',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */

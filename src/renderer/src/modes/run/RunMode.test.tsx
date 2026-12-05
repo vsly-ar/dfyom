@@ -221,6 +221,8 @@ async function renderRun(
     /** DF208: the bottom setup cut with Flat 4 (the top starts with Flat 6). */
     bottomTool?: boolean
     plate?: string
+    /** DF172 TS2: a tool setter spot (machine X/Y) on the library machine, with the plate. */
+    toolSetter?: { readonly x: string; readonly y: string }
     points?: boolean
     /** DF135 Q199: every top-level operation marked already cut; the plan in this status. */
     allCut?: 'draft' | 'settledDesign'
@@ -234,7 +236,13 @@ async function renderRun(
     await s.run('library.machine.update', {
       id: s.machineId,
       revision: 1,
-      values: { ...libraryInput(machineValues()), probePlateThickness: opts.plate },
+      values: {
+        ...libraryInput(machineValues()),
+        probePlateThickness: opts.plate,
+        ...(opts.toolSetter === undefined
+          ? {}
+          : { toolSetter: opts.toolSetter, probePlateSize: '30' }),
+      },
     })
   // a bottom facing too: setups Bottom, Top (task E2)
   if (opts.bottom === true)
@@ -3177,5 +3185,238 @@ describe('Saved at a change, reopened at launch (DF203, DF209)', () => {
         'DFYOM saved the run here. If the app closes, it reopens at this change.',
       ),
     ).toBeVisible()
+  })
+})
+
+// docs/modes/run-tool-setter-outline.md#ui-sketch (DF172 TS2)
+describe('tool setter (DF172 TS2)', () => {
+  const SPOT = { x: '-700', y: '-20' }
+  /** The scripted machine moves where it is jogged and answers the setter probe. */
+  function scriptSetter(
+    t: Awaited<ReturnType<typeof renderRun>>,
+    outcome: (step: string) => { ok: true; value: unknown } | { ok: false; error: AppErrorData },
+  ) {
+    t.bridge.handle('run.machine.jog', (a) => {
+      const { to } = a as { to: [number, number, number] }
+      setTimeout(() => t.machine.push({ state: 'Idle', mpos: to, wpos: to }), 0)
+      return ok({})
+    })
+    let step = ''
+    t.bridge.handle('run.machine.probeSetter', (a) => {
+      step = (a as { step: string }).step
+      return ok({ jobId: `setter-${step}` })
+    })
+    t.bridge.handle('job.wait', (a) => {
+      const { jobId } = a as { jobId: string }
+      if (!jobId.startsWith('setter-'))
+        return ok({ state: 'finished', outcome: { ok: true, value: {} } })
+      return ok({ state: 'finished', outcome: outcome(step) })
+    })
+  }
+
+  it('Machine settings › Tool setter: Use current position, Wait here too, the Z work-area warning', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    t.machine.push({ mpos: [-512.5, -18.25, -1] })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    expect(inspector.getByText(/Where the touch plate lies as a tool setter/)).toBeInTheDocument()
+    const x = inspector.getByRole('combobox', { name: 'Setter X (machine)' })
+    expect(x).toHaveValue('')
+    const use = inspector.getByRole('button', { name: 'Use current position' })
+    await t.user.click(use)
+    await waitFor(() => expect(x).toHaveValue('-512.5'))
+    expect(inspector.getByRole('combobox', { name: 'Setter Y (machine)' })).toHaveValue('-18.25')
+    // no Z far side marked: a missed probe could reach the Z bottom switch
+    expect(inspector.getByText(/Calibrate the Z work area first/)).toBeInTheDocument()
+    // the wait right above the setter (the tool-change X/Y unset)
+    await t.user.click(inspector.getByRole('button', { name: 'Wait for tool changes here too' }))
+    expect(inspector.getByRole('combobox', { name: 'Tool-change X (machine)' })).toHaveValue(
+      '-512.5',
+    )
+    await t.user.click(inspector.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(t.callsOf('library.machine.update')).toHaveLength(1))
+    const update = t.callsOf('library.machine.update')[0] as {
+      values: { toolSetter?: object; toolChange?: object }
+    }
+    expect(update.values.toolSetter).toEqual({ x: '-512.5', y: '-18.25' })
+    expect(update.values.toolChange).toEqual({ x: '-512.5', y: '-18.25' })
+    await expectNoAxeViolations()
+  })
+
+  it('Use current position is refused before homing', async () => {
+    const t = await renderRun({ plate: '10' })
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    expect(inspector.getByRole('button', { name: 'Use current position' })).toBeDisabled()
+    expect(
+      inspector.getByText('Home the machine first: the tool setter is a machine position.'),
+    ).toBeInTheDocument()
+  })
+
+  it('tool change without a reference: Measure first, its steps, the DF168 touch, then back', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT })
+    await connectAndHome(t)
+    scriptSetter(t, () => ({ ok: true, value: { contact: -58, height: -8 } }))
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-100, -100, -1],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const cards = within(
+      within(dialog).getAllByRole('list', { name: 'Steps' }).at(-1)!,
+    ).getAllByRole('listitem')
+    expect(cards[0]).toHaveTextContent(
+      'Measure the tool in the spindle on the tool setter before you take it out',
+    )
+    const block = within(dialog).getByRole('region', { name: 'Tool setter' })
+    expect(within(block).getByText('No setter reference yet.')).toBeInTheDocument()
+    // the setter block leads; today's surface touch-off stays below it
+    const probeZ = within(dialog).getByRole('button', { name: 'Probe Z' })
+    expect(block.compareDocumentPosition(probeZ) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(dialog).getByText('Or touch off on the surface')).toBeInTheDocument()
+    // the steps before the press (machine coordinates, the setter at the tool-change height)
+    const steps = within(block).getByRole('list', { name: 'Steps' })
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      '1 · To the setter X -700.000 Y -20.000',
+      '2 · Probe down, at most to the bottom of the Z travel',
+      '3 · Back to where the move started',
+    ])
+    const measure = within(block).getByRole('button', { name: 'Measure on the setter' })
+    expect(measure).toBeDisabled()
+    // no Re-zero or Check without a reference
+    expect(within(block).queryByRole('button', { name: 'Re-zero on the setter' })).toBeNull()
+    await expectNoAxeViolations()
+    // DF143 + DF168: a touch of the plate to the bit since the dialog opened
+    touchProbe(t)
+    await waitFor(() => expect(measure).toBeEnabled())
+    await t.user.click(measure)
+    await waitFor(() =>
+      expect(within(block).getByText(/Setter reference measured: 8.000 mm below/)).toBeVisible(),
+    )
+    expect(t.callsOf('run.machine.probeSetter')).toEqual([{ step: 'measure', planId: t.plan().id }])
+    // to the setter at the height it was at, then back to where the move started (RQ6)
+    expect(t.callsOf('run.machine.jog')).toEqual([
+      { to: [-700, -20, -1], feed: 2000 },
+      { to: [-100, -100, -1], feed: 2000 },
+    ])
+  })
+
+  it('tool change with a reference: Check and Re-zero, the bound, the card; stale says why', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT })
+    await connectAndHome(t)
+    scriptSetter(t, () => ({
+      ok: true,
+      value: { contact: -61, height: -8, workZero: [-400, -300, -53] },
+    }))
+    const measuredAt = new Date(2026, 11, 5, 14, 2).getTime()
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-700, -20, -1],
+      envelope: { travel: [800, 800, 100], homingMask: 0, pullOff: 1, softLimits: true },
+      toolSetter: { height: -8, measuredAt, lowestContact: -58 },
+      ...t.machine.job('toolChange', {
+        toolChange: { n: 2, name: 'Drill 6', surface: 'Facing 1 floor, 0.50 below the stock top' },
+      }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    expect(within(dialog).getAllByRole('list', { name: 'Steps' }).at(-1)).toHaveTextContent(
+      'Re-zero the new tool on the tool setter: DFYOM moves to it, probes and sets Z for Facing 1 floor, 0.50 below the stock top. The plate must not have moved since 14:02.',
+    )
+    const block = within(dialog).getByRole('region', { name: 'Tool setter' })
+    expect(within(block).getByText('Setter: 8.000 mm below the stock top · 14:02')).toBeVisible()
+    expect(within(block).getByRole('button', { name: 'Check on the setter' })).toBeInTheDocument()
+    const rezero = within(block).getByRole('button', { name: 'Re-zero on the setter' })
+    // at the spot already: the probe only, 30 mm below the lowest contact
+    expect(within(block).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+      '2 · Probe down at most to Z -88.000',
+    )
+    expect(
+      within(block).getByText(
+        'The bit moves down at most to machine Z -88.000, 30.000 mm below the lowest contact on the setter.',
+      ),
+    ).toBeVisible()
+    touchProbe(t)
+    await waitFor(() => expect(rezero).toBeEnabled())
+    await expectNoAxeViolations()
+    await t.user.click(rezero)
+    await waitFor(() =>
+      expect(within(block).getByText('Z set on the setter for Facing 1 floor.')).toBeVisible(),
+    )
+    expect(t.callsOf('run.machine.probeSetter')).toEqual([{ step: 'rezero', planId: t.plan().id }])
+    // stale: G54 Z written otherwise; Measure again with the reason
+    t.machine.push({ toolSetter: { height: -8, measuredAt, stale: 'zeroChanged' } })
+    await waitFor(() =>
+      expect(
+        within(block).getByText(
+          'Z zero changed after the setter reference was measured: measure the reference again.',
+        ),
+      ).toBeVisible(),
+    )
+    expect(within(block).queryByRole('button', { name: 'Re-zero on the setter' })).toBeNull()
+    expect(within(block).getByRole('button', { name: 'Measure on the setter' })).toBeInTheDocument()
+  })
+
+  it('a missed probe says where the plate should be; nothing more moves', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT })
+    await connectAndHome(t)
+    scriptSetter(t, () => {
+      t.machine.push({ state: 'Alarm', alarm: { code: 5, text: 'Probe fail.' } })
+      const error: AppErrorData = { code: 'run.state', message: 'ALARM:5', issues: [], frames: [] }
+      return { ok: false, error }
+    })
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-700, -20, -1],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const block = within(dialog).getByRole('region', { name: 'Tool setter' })
+    touchProbe(t)
+    const measure = within(block).getByRole('button', { name: 'Measure on the setter' })
+    await waitFor(() => expect(measure).toBeEnabled())
+    await t.user.click(measure)
+    expect(
+      await within(block).findByText(
+        'No contact on the tool setter (Alarm 5): is the plate at machine X -700.000 Y -20.000 and the clip on the bit? Unlock, then try again.',
+      ),
+    ).toBeVisible()
+    expect(t.callsOf('run.machine.jog')).toEqual([])
+  })
+
+  it('the Probing tab: reference line, Measure with its confirmation, Clear', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT })
+    await connectAndHome(t)
+    scriptSetter(t, () => ({ ok: true, value: {} }))
+    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    expect(probing.getByText('No setter reference yet.')).toBeInTheDocument()
+    touchProbe(t)
+    const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })
+    await waitFor(() => expect(measure).toBeEnabled())
+    await t.user.click(measure)
+    const confirm = await screen.findByRole('alertdialog', { name: 'Measure on the tool setter?' })
+    expect(within(confirm).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+      'To the setter X -700.000 Y -20.000',
+    )
+    // DF168: Measure waits for a touch since the confirmation opened
+    expect(within(confirm).getByRole('button', { name: 'Measure on the setter' })).toBeDisabled()
+    await expectNoAxeViolations()
+    await t.user.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+    t.machine.push({ toolSetter: { height: -8, measuredAt: Date.now() } })
+    await t.user.click(await probing.findByRole('button', { name: 'Clear' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.machine.probeSetter')).toEqual([
+        { step: 'clear', planId: t.plan().id },
+      ]),
+    )
   })
 })

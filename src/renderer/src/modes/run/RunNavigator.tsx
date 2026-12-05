@@ -58,6 +58,7 @@ import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
+import { ToolSetterRow } from './ToolSetter'
 import { ProbeInput } from './ProbeInput'
 import { SpindleControl } from './SpindleControl'
 import { useRunWorkholding } from './useRunWorkholding'
@@ -343,6 +344,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           onProbe={(t) => void a.probeZ(t)}
         />
         {plate === undefined ? <p className={styles['hint']}>{m.noPlate}</p> : null}
+        {/* DF172 TS2: the tool setter's reference, Measure and Clear (run-tool-setter-outline.md) */}
+        <ToolSetterRow doc={doc} gate={gates.workZero} reasonId={ids.zero} />
         {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
         <div className={styles['buttons']}>
           <Button
