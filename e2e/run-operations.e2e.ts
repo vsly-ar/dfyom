@@ -623,7 +623,10 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
     async () => {
       // the first simulation with a stock showed its tab (selected once, first in the strip)
       await expect(dock.getByRole('tab').first()).toHaveText('Simulation')
+      await expect(selected).toHaveText('Simulation')
       await captureDock(page, 'simulating', /^Probing/)
+      // captureDock picks Probing only when DFYOM_SHOTS is set
+      await dock.getByRole('tab', { name: /^Probing/ }).click()
       await expect(selected).toHaveText('Probing')
       await expect(
         dock.getByRole('tabpanel', { name: 'Probing' }).getByText('Ready', { exact: true }),
