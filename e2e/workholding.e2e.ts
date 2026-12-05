@@ -2,7 +2,7 @@
 // hardwood stock with a top facing, planned through the bridge; then through plan mode's UI: the
 // setup inspector's "Workholding" adds a toe clamp from its Add menu, edits it to the left edge
 // (28 wide, grip 10, reach 18, top 12), a second clamp on the right comes from the agent API; the
-// clearance height follows them ("From Toe clamp 1 + 2 mm."), the facing clears around them and
+// clearance height follows them ("From Toe clamp 1 + 2 mm." in its (i)), the facing clears around them and
 // the setup checks report the uncut area. With DFYOM_RENDERS=1 light and dark review renders go to
 // design/features/renders/workholding-*.png.
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
@@ -160,7 +160,8 @@ test('setup inspector: toe clamps added and edited, the facing clears around the
 
   const clearance = inspector.getByLabel('Clearance height', { exact: true })
   await expect(clearance).toHaveValue('14 mm')
-  await expect(inspector.getByText('From Toe clamp 1 + 2 mm.')).toBeVisible()
+  // the note is the field's (i) since the DF228 copy sweep: present, not on screen
+  await expect(inspector.getByText('From Toe clamp 1 + 2 mm.')).toBeAttached()
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
