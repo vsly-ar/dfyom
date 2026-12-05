@@ -1,0 +1,67 @@
+toolpath op-pocket tool em6 S18000
+stats cut 406.4445 rapid 31.4301 s 34.3667
+pass rough
+  rapid 35 8.2 10
+  rapid 35 8.2 2
+  line 35 8.2 0 F300
+  arc 35 9.8 -0.125 c 35 9 ccw F300
+  arc 35 8.2 -0.25 c 35 9 ccw F300
+  arc 35 9.8 -0.375 c 35 9 ccw F300
+  arc 35 8.2 -0.5 c 35 9 ccw F300
+  arc 35 9.8 -0.625 c 35 9 ccw F300
+  arc 35 8.2 -0.75 c 35 9 ccw F300
+  arc 35 9.8 -0.875 c 35 9 ccw F300
+  arc 35 8.2 -1 c 35 9 ccw F300
+  arc 35 9.8 -1.125 c 35 9 ccw F300
+  arc 35 8.2 -1.25 c 35 9 ccw F300
+  arc 35 9.8 -1.375 c 35 9 ccw F300
+  arc 35 8.2 -1.5 c 35 9 ccw F300
+  arc 35 9.8 -1.5 c 35 9 ccw F300
+  arc 35 8.2 -1.5 c 35 9 ccw F300
+  line 61.3172 8.2 -1.5 F1200
+  arc 61.8 8.6828 -1.5 c 61.3172 8.6828 ccw F300
+  line 61.8 9.3172 -1.5 F1200
+  arc 61.3172 9.8 -1.5 c 61.3172 9.3172 ccw F300
+  line 8.6828 9.8 -1.5 F1200
+  arc 8.2 9.3172 -1.5 c 8.6828 9.3172 ccw F300
+  line 8.2 8.6828 -1.5 F1200
+  arc 8.6828 8.2 -1.5 c 8.6828 8.6828 ccw F300
+  line 35 8.2 -1.5 F1200
+pass rough
+  arc 35 9.8 -1.625 c 35 9 ccw F300
+  arc 35 8.2 -1.75 c 35 9 ccw F300
+  arc 35 9.8 -1.875 c 35 9 ccw F300
+  arc 35 8.2 -2 c 35 9 ccw F300
+  arc 35 9.8 -2.125 c 35 9 ccw F300
+  arc 35 8.2 -2.25 c 35 9 ccw F300
+  arc 35 9.8 -2.375 c 35 9 ccw F300
+  arc 35 8.2 -2.5 c 35 9 ccw F300
+  arc 35 9.8 -2.625 c 35 9 ccw F300
+  arc 35 8.2 -2.75 c 35 9 ccw F300
+  arc 35 9.8 -2.875 c 35 9 ccw F300
+  arc 35 8.2 -3 c 35 9 ccw F300
+  arc 35 9.8 -3 c 35 9 ccw F300
+  arc 35 8.2 -3 c 35 9 ccw F300
+  line 61.3172 8.2 -3 F1200
+  arc 61.8 8.6828 -3 c 61.3172 8.6828 ccw F300
+  line 61.8 9.3172 -3 F1200
+  arc 61.3172 9.8 -3 c 61.3172 9.3172 ccw F300
+  line 8.6828 9.8 -3 F1200
+  arc 8.2 9.3172 -3 c 8.6828 9.3172 ccw F300
+  line 8.2 8.6828 -3 F1200
+  arc 8.6828 8.2 -3 c 8.6828 8.6828 ccw F300
+  line 35 8.2 -3 F1200
+pass finish
+  rapid 35 8.2 2
+  rapid 34.25 8.75 2
+  rapid 34.25 8.75 -2.5
+  line 34.25 8.75 -3 F300
+  arc 35 8 -3 c 35 8.75 ccw F300
+  line 62 8 -3 F1200
+  line 62 10 -3 F1200
+  line 8 10 -3 F1200
+  line 8 8 -3 F1200
+  line 35 8 -3 F1200
+  arc 35.75 8.75 -3 c 35 8.75 ccw F300
+  rapid 35.75 8.75 2
+  rapid 35.75 8.75 10

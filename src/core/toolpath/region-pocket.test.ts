@@ -14,6 +14,7 @@ import { circle, dumbbell, hole, rect, star } from '../geometry/2d/testing/fixtu
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { maxOffsetError } from '../geometry/2d/testing/oracles'
 import { aborted } from '../workers/steps'
+import { insideArcFeed } from '../feeds-speeds/formulas'
 import type { PocketStrategy, Toolpath, ToolpathTool } from './model'
 import { segLength, segPoint, type Seg } from './path'
 import { clipRing, restArea } from './region-rest'
@@ -348,15 +349,17 @@ describe('generateRegionPocket', () => {
     }
   })
 
-  it('enters leaves by helix where it fits in the root, else ramps along the ring (8 mm slot)', () => {
+  it('enters leaves by helix where it fits in the root, else ramps along the ring (7 mm slot)', () => {
     const helixArcs = (tp: Toolpath) =>
       walk(tp).filter((s) => s.move.kind === 'arc' && s.move.to[2] < s.from[2] - 1e-9).length
     const star3 = generateRegionPocket(input(norm(star(200)), { depth: 2 }), port).unwrap()
     expect(helixArcs(star3)).toBeGreaterThan(0)
-    const slot = input(norm([rect(0, 0, 60, 8, 1)]), { depth: 2 })
+    // DF220 A5: tool-centre width 7 − 6 − 2·0.2 = 0.6, room 0.3 < 0.1·D: no helix
+    const slot = input(norm([rect(0, 0, 60, 7, 1)]), { depth: 2 })
     const tp = generateRegionPocket(slot, port).unwrap()
     expect(checkRules(slot, tp)).toEqual([])
-    // no helix: descending moves follow the ring at the ramp angle
+    expect(helixArcs(tp)).toBe(0)
+    // descending moves follow the ring at the ramp angle
     const descents = walk(tp).filter(
       (s) => s.move.kind !== 'rapid' && s.move.to[2] < s.from[2] - 1e-9,
     )
@@ -364,7 +367,69 @@ describe('generateRegionPocket', () => {
       (s) => Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1]) > 1e-6,
     )
     expect(ramped.length).toBeGreaterThan(0)
-    expect(descents.every((s) => s.move.kind !== 'arc' || s.from[1] > 0)).toBe(true)
+    expect(ramped.every((s) => s.move.role === 'ramp')).toBe(true)
+  })
+
+  it('helixes a leaf too small for helixDiameter at the radius its room allows (DF220 A5)', () => {
+    // 8 mm slot: tool-centre width 8 − 6 − 2·0.2 = 1.6, so a helix of r 0.8 (≥ 0.1·D = 0.6)
+    const slot = input(norm([rect(0, 0, 60, 8, 1)]), { depth: 2 })
+    const tp = generateRegionPocket(slot, port).unwrap()
+    expect(checkRules(slot, tp)).toEqual([])
+    const helix = walk(tp).filter((s) => s.move.kind === 'arc' && s.move.role === 'ramp')
+    expect(helix.length).toBeGreaterThan(0)
+    for (const s of helix) {
+      const m = s.move as Extract<typeof s.move, { kind: 'arc' }>
+      expect(Math.hypot(s.from[0] - m.center[0], s.from[1] - m.center[1])).toBeCloseTo(0.8, 3)
+      expect(m.to[2]).toBeLessThan(s.from[2])
+      // DF166: the inside-arc feed of a 2·0.8 + 6 bore, floored at the plunge rate
+      expect(m.feed).toBe(insideArcFeed(1200, 300, 7.6, 6))
+    }
+    // no ramp along the ring
+    expect(walk(tp).filter((s) => s.move.kind === 'line' && s.move.role === 'ramp')).toEqual([])
+  })
+
+  it('ramps a leaf too small for any helix along its ring rounded (DF220 A5)', () => {
+    // a sharp 20 × 6.8 slot roughed (its ring keeps its corners, A1): tool-centre width
+    // 6.8 − 6 − 2·0.2 = 0.4, room 0.2 < 0.1·D, so no helix
+    const base = input(norm([rect(0, 0, 20, 6.8, 0)]), { depth: 2 })
+    const inp: RegionPocketInput = { ...base, operation: { ...base.operation, roughing: true } }
+    const tp = generateRegionPocket(inp, port).unwrap()
+    expect(checkRules(inp, tp)).toEqual([])
+    const s = walk(tp)
+    const ramp = s.filter((x) => x.move.role === 'ramp')
+    expect(ramp.length).toBeGreaterThan(0)
+    expect(ramp.every((x) => x.move.kind !== 'arc' || x.move.to[2] < x.from[2])).toBe(true)
+    // the ramp turns at the slot's ends on tangent arcs (radius 0.9 · 0.2), never on a corner
+    expect(ramp.some((x) => x.move.kind === 'arc')).toBe(true)
+    const dir = (x: (typeof s)[number], end: boolean): Vec2 => {
+      const m = x.move
+      const p = end ? m.to : x.from
+      if (m.kind !== 'arc') {
+        const l = Math.hypot(m.to[0] - x.from[0], m.to[1] - x.from[1])
+        return [(m.to[0] - x.from[0]) / l, (m.to[1] - x.from[1]) / l]
+      }
+      const rx = p[0] - m.center[0]
+      const ry = p[1] - m.center[1]
+      const l = Math.hypot(rx, ry)
+      return m.cw ? [ry / l, -rx / l] : [-ry / l, rx / l]
+    }
+    for (let i = 0; i + 1 < s.length; i++) {
+      if (s[i]!.move.role !== 'ramp' || s[i + 1]!.move.role !== 'ramp') continue
+      const [a0, a1] = dir(s[i]!, true)
+      const [b0, b1] = dir(s[i + 1]!, false)
+      expect(a0 * b0 + a1 * b1).toBeGreaterThan(1 - 1e-6)
+    }
+    // the flat lap at the level is the sharp ring itself: it reaches the ring's corners
+    const corner = (x: number, y: number) =>
+      s.some(
+        (m) =>
+          m.move.role === 'cut' &&
+          Math.hypot(m.move.to[0] - x, m.move.to[1] - y) < 1e-6 &&
+          Math.abs(m.move.to[2] + 2) < 1e-9,
+      )
+    expect(corner(3.2, 3.2) && corner(16.8, 3.2) && corner(16.8, 3.6) && corner(3.2, 3.6)).toBe(
+      true,
+    )
   })
 
   it('plunges when asked to', () => {

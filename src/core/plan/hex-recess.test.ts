@@ -166,8 +166,8 @@ describe('hex recess DF180 exit', () => {
     expect(cov.belowFloor).toBe(0)
     expect(cov.leftover).toBeLessThan(0.05)
     await expect(r.lines.join('\n') + '\n').toMatchFileSnapshot('__golden__/hex-recess-m5.nc')
-    // measured (hex-recess.md#implementation): the 1/4" 117 mm in 3 s; the 1/16" 254 mm in 15 s
-    // (11 levels × 22 mm); the 1/16" alone (hexRoughing false) 905 mm in 43 s
+    // measured (hex-recess.md#implementation, DF220 A5): the 1/4" 140 mm in 8 s (a smaller helix
+    // entry); the 1/16" 254 mm in 15 s (11 levels × 22 mm); the 1/16" alone 900 mm in 47 s
   }, 90_000) // plans and simulates two plans; slow under the check-under-load criterion
 
   it('four holes: the drills, every main-tool roughing, then one change to the corner tool', async () => {

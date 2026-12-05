@@ -34,7 +34,7 @@ export const twoIslands = (): Loop[] => [
   hole(rect(70, 25, 30, 30, 4)),
 ]
 
-/** S4's 8 × 60 slot (corner radius 1): the Ø 4.8 helix does not fit, the entry ramps. */
+/** S4's 8 × 60 slot (corner radius 1): the Ø 4.8 helix does not fit; a Ø 1.6 one does (DF220 A5). */
 export const slot = (): Loop[] => [rect(0, 0, 60, 8, 1)]
 
 /**
