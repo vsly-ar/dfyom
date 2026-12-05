@@ -35,6 +35,11 @@ export interface MenuItem {
    * a check mark at the end while true.
    */
   checked?: boolean | undefined
+  /**
+   * With `checked`: an on/off item (`menuitemcheckbox`, a view toggle such as the bed holes,
+   * DF198 BH2) instead of one of a choice.
+   */
+  toggle?: boolean | undefined
   /** React key when labels may repeat (two parts of the same name); default the label. */
   id?: string | undefined
   /** One level in under the item before it (a split's pieces under their source, split parts 4a). */
@@ -264,7 +269,7 @@ function Item({ p, item }: { p: Parts; item: MenuItem }): React.JSX.Element {
       data-reason={reason !== undefined || undefined}
       disabled={item.disabled ?? false}
       {...(item.checked !== undefined
-        ? { role: 'menuitemradio', 'aria-checked': item.checked }
+        ? { role: item.toggle ? 'menuitemcheckbox' : 'menuitemradio', 'aria-checked': item.checked }
         : {})}
       {...(description !== undefined && reason === undefined
         ? { 'aria-describedby': descriptionId }

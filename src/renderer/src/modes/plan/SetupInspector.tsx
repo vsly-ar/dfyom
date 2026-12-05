@@ -8,17 +8,20 @@
 // the tool runs, reorderable), the workholding (`Workholding`, workholding.md) and the machine
 // checks of this setup. Each change is one `plan.setup.update`. DF78: the work zero and the
 // alignment points (`AlignmentFields`). DF198 SP4: On the machine (`Placement`) below the work zero,
-// and a placement finding's `fixAt` as "Move the stock to X …" in Findings.
+// and a placement finding's `fixAt` as "Move the stock to X …" in Findings. DF198 BH3: with a bed
+// hole pattern, Placement's steppers, match readout and pick panel, and a whole-pitch fix
+// ("Move the stock one hole left: X 2.8 mm") next to the exact one.
 // Read-only (with the plan's reason in the navigator) outside draft and settled design.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.2.md#setups-from-face-directions,
 // docs/modes/safe-links.md#agent-api-and-settings, docs/modes/alignment.md#plan-ui,
 // docs/modes/stock-placement.md#ui-sketch
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { fieldContext } from '../../../../core/design/operation'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import {
   SETUP_ROTATIONS,
+  type PlacementDTO,
   type PlanDTO,
   type SetupDTO,
   type SetupRotation,
@@ -70,7 +73,8 @@ import {
 import { AlignmentFields } from './AlignmentFields'
 import { useStockCorner } from '../run/useStockCorner'
 import { Placement } from './Placement'
-import { usePlanCommand, usePlanState } from './plan-store'
+import { placementBed } from './bed-pick'
+import { usePlanCommand, usePlanState, usePlanStore, type BedPickMemory } from './plan-store'
 import styles from './Plan.module.css'
 import { NameField, planWarningLabels, planWarningView } from './PlanInspector'
 import { Tiling } from './Tiling'
@@ -161,6 +165,28 @@ export function SetupInspector({
       ? ranRun.corner
       : undefined
   const tileCopy = (setup.tile?.index ?? 0) > 0
+  // DF198 BH3: the bed hole pattern for the pick (the stock's holes: an earlier setup's)
+  const bed = useMemo(
+    () =>
+      placementBed(
+        machine,
+        (sources ?? NO_SOURCES)
+          .filter((src) => src.kind === 'hole')
+          .map((src) => ({ name: src.name, at: src.at })),
+      ),
+    [machine, sources],
+  )
+  const bedMemory = usePlanState((s) => s.bedPicks[setup.id])
+  const planStore = usePlanStore()
+  const previewPlacement = useCallback(
+    (placement: PlacementDTO | undefined, pick?: BedPickMemory) =>
+      planStore
+        .getState()
+        .previewPlacement(
+          placement === undefined ? undefined : { setupId: setup.id, placement, pick },
+        ),
+    [planStore, setup.id],
+  )
   // DF225 U2: the setup's time and its classes, the sum of its tool runs' (plan_get's setup time)
   const totals = setupTotals(plan, setup, toolpaths, links)
   const linksText: Fact =
@@ -293,6 +319,10 @@ export function SetupInspector({
                 stock={stock === undefined ? undefined : setupXY(setup, stock)}
                 run={runCorner}
                 messages={{ x: messages('placement', 'x'), y: messages('placement', 'y') }}
+                bed={bed}
+                memory={bedMemory}
+                onPreview={previewPlacement}
+                onRemember={(pick) => planStore.getState().rememberBedPick(setup.id, pick)}
                 onUpdate={(args) => void update(args)}
               />
               <InspectorGroup
@@ -406,6 +436,9 @@ export function SetupInspector({
                 // DF198 SP4: a placement finding's fixAt moves the stock (sets the field)
                 const fixAt = w.params['fixAt']
                 const axis = w.params['axis']
+                // BH3: the nearest whole-pitch placement, next to the exact one
+                const pitchAt = w.params['fixPitchAt']
+                const holes = w.params['fixHoles']
                 if (
                   w.code === 'plan.machine' &&
                   w.field?.startsWith('placement.') === true &&
@@ -423,6 +456,23 @@ export function SetupInspector({
                       ),
                       onApply: () => void update({ placement: { [axis]: `${fixAt} mm` } }),
                     },
+                    ...(typeof pitchAt === 'number' &&
+                    typeof holes === 'number' &&
+                    Math.abs(pitchAt - fixAt) > 0.005
+                      ? {
+                          moreFixes: [
+                            {
+                              label: planMessages.bedPick.pitchFix(
+                                holes,
+                                axis,
+                                formatHeight(pitchAt, units),
+                              ),
+                              onApply: () =>
+                                void update({ placement: { [axis]: `${pitchAt} mm` } }),
+                            },
+                          ],
+                        }
+                      : {}),
                   }
                 // DF78 markLast: "Move to end" moves the setup's last witness mark to the end
                 const mark = w.params['planOperationId']

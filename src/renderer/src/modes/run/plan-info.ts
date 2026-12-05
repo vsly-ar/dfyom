@@ -16,6 +16,9 @@ import {
   type ProbeKind,
 } from '../../../../core/library/machine.dto'
 import { homingMaskOf } from '../../../../core/run/grbl/envelope'
+import { bedFromDTO, bedHoles, type BedHole } from '../../../../core/library/bed'
+import { BedDtoSchema } from '../../../../core/library/bed.dto'
+import { Some } from '../../../../shared/result'
 import { QuantityDtoSchema } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
@@ -402,6 +405,33 @@ export function machineBed(
     ...(nose === undefined ? {} : { noseToTable: nose }),
     ...(board === undefined ? {} : { spoilboard: board }),
   }
+}
+
+/** Hardening DF198 BH2: a machine's bed holes as the run scene draws them (mm, placement frame). */
+export interface MachineBedHoles {
+  readonly holes: readonly BedHole[]
+  readonly diameter: number
+}
+
+/**
+ * Hardening DF198 BH2: the bed's holes (docs/modes/bed-hole-pattern.md#2-see-the-bed), the library
+ * machine's when known (the shop's pattern), else the plan's copy (as `machineBed`); undefined
+ * without a pattern or one that does not read.
+ */
+export function machineBedHoles(
+  plan: PlanDTO | undefined,
+  machines: readonly { readonly id: string; readonly [field: string]: unknown }[] | undefined,
+  machineId: string | undefined,
+): MachineBedHoles | undefined {
+  const copy = plan?.snapshots.find((x) => x.id === plan.machine)
+  const lib = machines?.find((x) => x.id === (plan === undefined ? machineId : copy?.libraryItemId))
+  const values = (lib ?? copy?.values) as { bed?: unknown } | undefined
+  const dto = BedDtoSchema.safeParse(values?.bed)
+  if (!dto.success) return undefined
+  const bed = bedFromDTO(dto.data)
+  if (bed.isErr()) return undefined
+  const holes = bedHoles(Some(bed.unwrap()))
+  return holes.length === 0 ? undefined : { holes, diameter: bed.unwrap().holeDiameter.canonical }
 }
 
 /** What the machine profile puts on the overrides (DF85, docs/modes/run-machine.md#overrides-m6). */

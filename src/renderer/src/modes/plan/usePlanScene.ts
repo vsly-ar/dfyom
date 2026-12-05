@@ -27,7 +27,8 @@
 // in-process stock while "Show in-process stock" is on (`RunScene.inProcessStock`,
 // useInProcessStock.ts; docs/modes/cut-state.md#in-process-stock-display-c5). DF198 SP4: a placed
 // setup's travel and reach and the stock past it (`RunScene.reach`, reach-outline.ts;
-// docs/modes/stock-placement.md#ui-sketch).
+// docs/modes/stock-placement.md#ui-sketch). DF198 BH2: its bed holes (`RunScene.bed`,
+// bed-overlay.ts; docs/modes/bed-hole-pattern.md#2-see-the-bed).
 import { useEffect, useMemo, useState } from 'react'
 import type { EvaluationStatus } from '../../../../core/design/evaluation'
 import type { AppMode } from '../../../../core/modes'
@@ -58,7 +59,8 @@ import {
   type ViewportMesh,
   type ZRefOverlay,
 } from '../../viewport'
-import { DIRECTION_LABEL, stockFaceDirection } from '../../../../core/geometry/face'
+import { DIRECTION_LABEL, localStock, stockFaceDirection } from '../../../../core/geometry/face'
+import { setupDirection } from '../../../../core/plan/setups'
 import { deviationMessages } from '../../messages/deviation'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
@@ -101,6 +103,8 @@ import { usePlanSelection } from './usePlan'
 import { useInProcessStock } from './useInProcessStock'
 import { tileWindowOverlay } from './tile-window'
 import { reachOutline } from './reach-outline'
+import { bedOverlay } from './bed-overlay'
+import { bedMarks, placementBed } from './bed-pick'
 import { setupXY } from '../../../../core/plan/aids'
 
 type P = readonly [number, number]
@@ -146,6 +150,9 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const preview = usePlanState((s) => s.zRefPreview)
   const focusedPoint = usePlanState((s) => s.alignmentPoint)
   const picking = usePlanState((s) => s.pickingAlignment)
+  // DF198 BH3: the bed-hole pick panel's placement, drawn instead of the stored one while open
+  const placementPreview = usePlanState((s) => s.placementPreview)
+  const bedPicks = usePlanState((s) => s.bedPicks)
   const openItem = usePlanState((s) => s.workholdingItem)
   const showCut = usePlanState((s) => s.showCutToolpaths)
   const showStock = usePlanState((s) => s.showInProcessStock)
@@ -466,15 +473,45 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const tileWindow =
       stock === undefined ? undefined : tileWindowOverlay(setup, stock, setupZeroOf(setup, info))
     // DF198 SP4: a placed setup's travel and reach, the stock past the reach tinted
-    const reachLoaded = setup.placement === undefined ? undefined : loadedPlanOf(doc, plan)
+    const placed =
+      placementPreview?.setupId === setup.id ? placementPreview.placement : setup.placement
+    const reachLoaded = placed === undefined ? undefined : loadedPlanOf(doc, plan)
     const reach =
       stock === undefined || reachLoaded === undefined
         ? undefined
-        : reachOutline(
-            setup.placement,
+        : reachOutline(placed, reachLoaded.machine, setupXY(setup, stock), setupZeroOf(setup, info))
+    // DF198 BH2: the bed's holes through the placement (columns or rows with one placed axis);
+    // BH3: the holes it matches marked (the pick in progress while previewing, else the last one)
+    const pickBed =
+      stock === undefined || reachLoaded === undefined
+        ? undefined
+        : placementBed(
+            reachLoaded.machine,
+            (data.alignmentSources.find((a) => a.setupId === setup.id)?.sources ?? [])
+              .filter((src) => src.kind === 'hole')
+              .map((src) => ({ name: src.name, at: src.at })),
+          )
+    const marked =
+      pickBed === undefined || stock === undefined
+        ? []
+        : bedMarks(
+            pickBed,
+            placed,
+            setupXY(setup, stock),
+            placementPreview?.setupId === setup.id
+              ? { ...bedPicks[setup.id], ...placementPreview.pick }
+              : bedPicks[setup.id],
+          )
+    const bed =
+      stock === undefined || reachLoaded === undefined
+        ? undefined
+        : bedOverlay(
+            placed,
             reachLoaded.machine,
             setupXY(setup, stock),
+            localStock(setupDirection(setup), stock).thickness,
             setupZeroOf(setup, info),
+            marked,
           )
     // workholding.md#ui-summary: the setup's items, the open item's keep-out, collision hits;
     // a dragged clamp drawn where it is held (X2-6)
@@ -548,6 +585,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(flipAxes.length === 0 ? {} : { flipAxes }),
       ...(tileWindow === undefined ? {} : { tileWindow }),
       ...(reach === undefined ? {} : { reach }),
+      ...(bed === undefined ? {} : { bed }),
       ...(aids === undefined ? {} : { aids }),
       ...(workholding === undefined ? {} : { workholding }),
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
@@ -556,6 +594,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     }
   }, [
     inProcessStock,
+    placementPreview,
+    bedPicks,
     preview,
     units,
     data,

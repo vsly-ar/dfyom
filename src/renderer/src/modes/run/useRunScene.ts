@@ -22,7 +22,8 @@
 // DF226 RO2: the operation chosen in the Run inspector's list drawn alone, the others faded
 // (docs/modes/run-operations.md#implementation-ro2). DF227 SM4b: the simulated stock's box and
 // when to frame it (docs/modes/run-simulation.md#implementation-sm4b). SM7: its colour mode and,
-// for Deviation, the simulated plan's part on its grid (#implementation-sm7).
+// for Deviation, the simulated plan's part on its grid (#implementation-sm7). Hardening DF198
+// BH2: the bed's holes in the machine frame (run-bed.ts, docs/modes/bed-hole-pattern.md#2-see-the-bed).
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -55,7 +56,9 @@ import {
 import type { LoweredLinkView, SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
-import { planRunInfo, setupClearance, setupPlacement } from './plan-info'
+import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
+import { runBedOverlay } from './run-bed'
+import { useLibraryItems } from '../plan/usePlan'
 import { PREVIEW_JOB, useRun, useRunStore } from './run-store'
 import { workZeroPath } from './work-zero-path'
 import { explainMessages } from '../../messages/explain'
@@ -394,6 +397,14 @@ export function useRunScene(mode: AppMode): RunScene | null {
     setterZ,
     ref !== undefined,
   ])
+  // DF198 BH2: the bed's holes in the machine frame, on the spoilboard top (the stock's bottom;
+  // without a plan the travel's bottom), shown with the travel box
+  const machines = useLibraryItems('machine')
+  const machineId = useRun((s) => s.machineId)
+  const bedHoles = useMemo(
+    () => machineBedHoles(plan, machines, machineId),
+    [plan, machines, machineId],
+  )
   // DF228 RL5: the Homing and Tool setter (i)'s `show` highlights
   const highlight = useMemo((): InfoHighlightOverlay | undefined => {
     if (infoShow === 'homing' && envelope !== undefined)
@@ -482,6 +493,30 @@ export function useRunScene(mode: AppMode): RunScene | null {
     // the header by value (`simPlaced`)
     [simStock, simPlaced],
   )
+  // DF198 BH2: the bed's Z: under a simulated stock its laid bottom (the virtual bed, whatever
+  // G54 Z is); else the stock's bottom with Z zero on its top; without a plan the travel's bottom.
+  // A simulated stock is drawn: no pass through it (rings on its top would read as drilled holes)
+  const bedZ =
+    simBox !== undefined ? simBox.min[2] : thickness === undefined ? envelope?.min[2] : -thickness
+  const bedThrough = status.simulation === undefined
+  const bed = useMemo(
+    () =>
+      env === undefined || bedZ === undefined
+        ? undefined
+        : runBedOverlay(bedHoles, env, wz, bedZ, bedThrough),
+    // the work zero by value (a new status each report)
+    [
+      bedHoles,
+      env?.travel[0],
+      env?.travel[1],
+      env?.homingMask,
+      env?.forcedOrigin,
+      wz[0],
+      wz[1],
+      bedZ,
+      bedThrough,
+    ],
+  )
   const simTarget = simHeader?.workZero
   const simFrame =
     simBox === undefined
@@ -516,6 +551,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(goTo === undefined ? {} : { goTo }),
             ...(hoverTarget === undefined ? {} : { hoverTarget }),
             ...(toolSetter === undefined ? {} : { toolSetter }),
+            ...(bed === undefined ? {} : { bed }),
             ...(highlight === undefined ? {} : { highlight }),
             ...(outline === undefined ? {} : { outline }),
             ...(ghost === undefined ? {} : { ghost }),
@@ -539,6 +575,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       goTo,
       hoverTarget,
       toolSetter,
+      bed,
       highlight,
       outline,
       ghost,

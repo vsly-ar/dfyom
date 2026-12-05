@@ -30,6 +30,8 @@ export const viewportMessages = {
   /** The Views menu (the view cube's keyboard and screen-reader equivalent, ui-view-cube.md). */
   views: 'Views',
   setupView: 'Setup view',
+  /** DF198 BH2: the Views menu's toggle of the bed's bolt holes (Plan and Run, with a pattern). */
+  bedHoles: 'Bed holes',
   /** A view cube region: "Top", "Top front edge", "Top front right corner". */
   cubeRegion: (kind: RegionKind, words: readonly RegionWord[]): string =>
     capital(kind === 'face' ? WORDS[words[0]!] : `${words.map((w) => WORDS[w]).join(' ')} ${kind}`),

@@ -26,6 +26,11 @@ export interface WarningView {
   /** One-click fix, dispatched by the caller as one command (one undo step). */
   fix?: { label: string; onApply: () => void }
   /**
+   * Further one-click fixes after `fix` (DF198 BH3: the whole-pitch placement next to the exact
+   * one), each one command.
+   */
+  moreFixes?: readonly { label: string; onApply: () => void }[]
+  /**
    * Apply may change it (a check against an unlocked tool with pending changes): clock icon and
    * this note; the caller gives it the soft tier (apply.md#stale-derived-results).
    */
@@ -189,6 +194,11 @@ export function WarningItem({
             {item.fix.label}
           </Button>
         ) : null}
+        {item.moreFixes?.map((f) => (
+          <Button key={f.label} size="sm" className={styles['fix']} onClick={f.onApply}>
+            {f.label}
+          </Button>
+        ))}
       </div>
       {onDismiss ? (
         <IconButton

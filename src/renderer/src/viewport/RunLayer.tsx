@@ -12,7 +12,7 @@
 // "→0"'s target (DF218, HoverTarget.tsx); an active (i)'s `show` highlight (DF228 RL5,
 // InfoHighlight.tsx); the program's outline at the trace height and its
 // projection on the stock top while the pre-flight or the trace dialog is open (DF172 OT2,
-// OutlinePath.tsx); an interrupted
+// OutlinePath.tsx); the bed's bolt holes (DF198 BH2, BedLayer.tsx); an interrupted
 // run's last seen tool position as a translucent ghost tool (DF129 RC6; `--danger` when it was
 // inside an item, DF133 RW5). Props only.
 // Doc: docs/conventions/ui.md#viewport-task-35 (run scene), #run-mode-safety-ui
@@ -45,6 +45,7 @@ import { ToolSetterDisc, type ToolSetterOverlay } from './ToolSetterDisc'
 import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
 import { ReachLayer, type ReachOverlay } from './ReachLayer'
+import { BedLayer, type BedOverlay } from './BedLayer'
 import { GoToPath, type GoToOverlay } from './GoToPath'
 import { InfoHighlight, type InfoHighlightOverlay } from './InfoHighlight'
 import { OutlinePath, type OutlineOverlay } from './OutlinePath'
@@ -104,6 +105,13 @@ export interface RunScene {
    * hardening DF198 SP4), WCS; absent: not placed (docs/modes/stock-placement.md#ui-sketch).
    */
   readonly reach?: ReachOverlay | undefined
+  /**
+   * Hardening DF198 BH2: the bed's bolt holes on the spoilboard top, WCS: in the run scene from the
+   * machine frame (travel's ends + hole), in the plan scene through the setup's placement (columns
+   * or rows with one placed axis); absent: no pattern, unknown, or hidden
+   * (docs/modes/bed-hole-pattern.md#2-see-the-bed).
+   */
+  readonly bed?: BedOverlay | undefined
   /** The setup's alignment aids as drag handles (plan scene, DF83), in work coordinates. */
   readonly aids?: AidOverlay | undefined
   /**
@@ -488,6 +496,7 @@ export function RunLayer({
         ) : null}
         {run.tileWindow ? <TileLayer tile={run.tileWindow} palette={palette} /> : null}
         {run.reach ? <ReachLayer reach={run.reach} palette={palette} /> : null}
+        {run.bed ? <BedLayer bed={run.bed} palette={palette} /> : null}
         {run.flipAxes && run.flipAxes.length > 0 ? (
           <FlipAxes axes={run.flipAxes} palette={palette} reducedMotion={reducedMotion} />
         ) : null}

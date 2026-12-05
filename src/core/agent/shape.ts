@@ -431,6 +431,8 @@ export class ResultShaper {
       return {
         placement: axes(p, (v) => length(v as number)),
         ...(r === undefined ? {} : { reach: axes(r, pair) }),
+        // BH3: the bed holes the placement matches (bed-hole-pattern.md#agent-api)
+        ...(typeof r?.['bedMatch'] === 'string' ? { bedMatch: r['bedMatch'] } : {}),
       }
     }
     const setups = ((plan['setups'] as Obj[]) ?? []).map((s, si) => {

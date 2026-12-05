@@ -25,6 +25,7 @@ export type { InfoHighlightOverlay } from './InfoHighlight'
 export type { OutlineOverlay } from './OutlinePath'
 export type { HoverTargetOverlay } from './HoverTarget'
 export type { ToolSetterOverlay } from './ToolSetterDisc'
+export type { BedOverlay } from './BedLayer'
 export { RunLayer, boxEdges, segmentColours, type RunEnvelope, type RunScene } from './RunLayer'
 export {
   advancePlayback,

@@ -143,10 +143,12 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
     'pending: the inspector’s recovery panel (a guided checklist after an interruption) still explains in sentences; its sub-dialogs keep them',
 }
 /**
- * DF228: the `planMessages` groups checked like Run's panel groups (the rest of Plan is RL10's
- * app-wide sweep), and their keys that render only in a dialog or are pending, with where.
+ * The `planMessages` groups checked like Run's panel groups (the rest of Plan is RL10's app-wide
+ * sweep), and their keys that render only in a dialog or are pending, with where. DF228: the setup
+ * inspector (Overview, links, alignment); hardening DF198 BH3: its bed-hole pick, labels from the
+ * start.
  */
-const PLAN_PANEL_GROUPS: readonly string[] = ['setup']
+const PLAN_PANEL_GROUPS: readonly string[] = ['setup', 'bedPick']
 const PLAN_EXEMPT: Readonly<Record<string, string>> = {}
 
 function planExempt(path: string): string | undefined {
@@ -163,15 +165,15 @@ function exempt(path: string): string | undefined {
   return hit === undefined ? undefined : RUN_EXEMPT[hit]
 }
 
-/** The top-level group names of the messages object `variable` (`runMessages`) in `text`. */
-function runGroups(text: string, variable = 'runMessages'): string[] {
+/** The top-level group names of the messages object `root` (`runMessages`) in `text`. */
+function runGroups(text: string, root = 'runMessages'): string[] {
   const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
   let out: string[] = []
   const visit = (node: ts.Node) => {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === variable &&
+      node.name.text === root &&
       node.initializer !== undefined &&
       ts.isObjectLiteralExpression(node.initializer)
     ) {
@@ -187,11 +189,11 @@ function runGroups(text: string, variable = 'runMessages'): string[] {
   return out
 }
 
-/** `group.key.key` paths of the panel strings of `variable` (`runMessages`) in `text` that end in a full stop. */
+/** `group.key.key` paths of the panel strings of `root` (`runMessages`) in `text` that end in a full stop. */
 function sentencesOnScreen(
   text: string,
   groups: readonly string[],
-  variable = 'runMessages',
+  root = 'runMessages',
 ): string[] {
   const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
   const out: string[] = []
@@ -222,7 +224,7 @@ function sentencesOnScreen(
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === variable &&
+      node.name.text === root &&
       node.initializer !== undefined &&
       ts.isObjectLiteralExpression(node.initializer)
     ) {
@@ -256,7 +258,7 @@ describe('labels, not sentences (DF228 RL4)', () => {
     for (const k of Object.keys(RUN_EXEMPT)) expect(groups).toContain(k.split('.')[0])
   })
 
-  // DF228: Plan's setup inspector (its Overview, links and alignment groups) is checked too
+  // DF228 and DF198 BH3: Plan's setup inspector (Overview, links, alignment, bed pick)
   it('Plan setup inspector strings outside hidden keys end without a full stop', () => {
     const planText = readFileSync(join(MESSAGES, 'plan.ts'), 'utf8')
     const groups = runGroups(planText, 'planMessages')

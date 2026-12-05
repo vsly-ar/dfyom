@@ -22,6 +22,8 @@ import type { LoadedPlan } from './plan'
 import { PLACEMENT_LIMIT_MM, type PlacementDTO, type SetupDTO } from './plan.dto'
 import { setupStockSize } from './setups'
 import { cutExtent, tileWindow } from './tiling'
+import { bedPatternMm, bedPitch } from '../library/bed'
+import { wholePitchPlacement } from './placement-pick'
 
 export const PLACEMENT_AXES = ['x', 'y'] as const
 export type PlacementAxis = (typeof PLACEMENT_AXES)[number]
@@ -72,6 +74,11 @@ export interface AxisPlacement {
   readonly cut: readonly [number, number]
   /** The work zero along the axis (setup frame). */
   readonly zero: number
+  /**
+   * BH3: the bed hole pattern's pitch along the axis (`bedPitch`), when the machine has one: a
+   * `fixAt` then also offers the nearest whole-pitch placement (`fixPitchAt`, `fixHoles`).
+   */
+  readonly pitch?: number | undefined
 }
 
 const SIDES: Record<PlacementAxis, readonly [string, string]> = {
@@ -92,6 +99,29 @@ function nearestInside(p: number, a: number, b: number): number | undefined {
   if (p < a) return Math.min(Math.ceil(a * 100 - 1e-6) / 100, b) || 0
   if (p > b) return Math.max(Math.floor(b * 100 + 1e-6) / 100, a) || 0
   return p
+}
+
+/**
+ * BH3 (docs/modes/bed-hole-pattern.md#3-pick-the-placement-from-the-holes): with a pattern, the
+ * nearest whole-pitch placement inside `[a, b]` next to the exact `fixAt` (params `fixPitchAt`, the
+ * placement, and `fixHoles`, the signed number of pitches); none without a pitch or such a place.
+ */
+function pitchFix(
+  p: number,
+  a: number,
+  b: number,
+  pitch: number | undefined,
+): Record<string, number> {
+  if (pitch === undefined) return {}
+  const w = wholePitchPlacement(p, a, b, pitch)
+  return w === undefined ? {} : { fixPitchAt: w.at, fixHoles: w.holes }
+}
+
+/** The pattern's pitch along `axis` on `machine` (BH3), undefined without a pattern. */
+export function machinePitch(machine: Machine, axis: PlacementAxis): number | undefined {
+  return machine.bed.isNone()
+    ? undefined
+    : bedPitch(bedPatternMm(machine.bed.unwrap()), axis === 'x' ? 0 : 1)
 }
 
 const finding = (
@@ -136,7 +166,8 @@ export function axisPlacementFindings(c: AxisPlacement): PlanWarning[] {
   const pastLo = c.cut[0] < lo - EPS
   const pastHi = c.cut[1] > hi + EPS
   if (pastLo || pastHi) {
-    const fix = nearestInside(p, c.range[0] - c.cut[0], c.range[1] - c.cut[1])
+    const fits = [c.range[0] - c.cut[0], c.range[1] - c.cut[1]] as const
+    const fix = nearestInside(p, ...fits)
     const what = pastHi
       ? `${c.setupName} cuts to ${A} ${fmt(c.cut[1])} mm; ${at} the machine reaches ${A} ${fmt(hi)}`
       : `${c.setupName} cuts from ${A} ${fmt(c.cut[0])} mm; ${at} the machine reaches from ${A} ${fmt(lo)}`
@@ -148,7 +179,7 @@ export function axisPlacementFindings(c: AxisPlacement): PlanWarning[] {
       finding('outsideReach', 'warning', `${what}: ${remedy}`, c, reach, {
         cutMin: r3(c.cut[0]),
         cutMax: r3(c.cut[1]),
-        ...(fix === undefined ? {} : { fixAt: fix }),
+        ...(fix === undefined ? {} : { fixAt: fix, ...pitchFix(p, ...fits, c.pitch) }),
       }),
     )
   }
@@ -164,7 +195,8 @@ export function axisPlacementFindings(c: AxisPlacement): PlanWarning[] {
   if (!pastLo && lo > EPS) out.push(past(sideLo, Math.min(lo, c.stock)))
   if (!pastHi && hi < c.stock - EPS) out.push(past(sideHi, Math.min(c.stock - hi, c.stock)))
   if (c.zero < lo - EPS || c.zero > hi + EPS) {
-    const fix = nearestInside(p, c.range[0] - c.zero, c.range[1] - c.zero)
+    const fits = [c.range[0] - c.zero, c.range[1] - c.zero] as const
+    const fix = nearestInside(p, ...fits)
     out.push(
       finding(
         'zeroOutsideReach',
@@ -172,7 +204,10 @@ export function axisPlacementFindings(c: AxisPlacement): PlanWarning[] {
         `the work zero of ${c.setupName} (${A} ${fmt(c.zero)}) lies outside the ${A} reach (${A} ${fmt(lo)}–${fmt(hi)} mm, ${at}): it cannot be touched off; ${fix === undefined ? 'move the zero into the reach' : `move the stock to ${A} ${fmt(fix)}, or the zero into the reach`}`,
         c,
         reach,
-        { zero: r3(c.zero), ...(fix === undefined ? {} : { fixAt: fix }) },
+        {
+          zero: r3(c.zero),
+          ...(fix === undefined ? {} : { fixAt: fix, ...pitchFix(p, ...fits, c.pitch) }),
+        },
       ),
     )
   }
@@ -229,6 +264,7 @@ export function placementFindings(
         stock: size[axis][1],
         cut,
         zero: zero[i]!,
+        pitch: machinePitch(m, axis),
       })
       const keep = (f: PlanWarning) =>
         moved !== undefined && f.rule === 'outsideReach'
@@ -341,7 +377,8 @@ export function toolpathReachFindings(
       const A = axis.toUpperCase()
       const [moveUp, moveDown] = MOVES[axis]
       // one fix for the setup: the placement that holds all its toolpaths and spots
-      const fix = nearestInside(p, range[0] - union[0], range[1] - union[1])
+      const fits = [range[0] - union[0], range[1] - union[1]] as const
+      const fix = nearestInside(p, ...fits)
       const at = `placed at ${A} ${fmt(p)}`
       const edge = pastHi ? max : min
       // the spot is what leaves the reach when it lies past the toolpath on that side
@@ -371,7 +408,9 @@ export function toolpathReachFindings(
             min: r3(min),
             max: r3(max),
             ...(bySpot ? { touchOff: r3(edge) } : {}),
-            ...(fix === undefined ? {} : { fixAt: fix }),
+            ...(fix === undefined
+              ? {}
+              : { fixAt: fix, ...pitchFix(p, ...fits, machinePitch(machine, axis)) }),
           },
         ),
         planOperationId: op.planOperationId,
