@@ -1,20 +1,24 @@
 /**
  * Surface maps (v0.5 RV10): interpolation, filling, the compensation's properties (segment length,
- * arcs linearised, rapids above the clearance untouched, dz = 0 at the touch-off spot), the
+ * arcs split into helical sub-arcs with the error oracle against chords (DF220 A4), rapids above the clearance untouched, dz = 0 at the touch-off spot), the
  * refusals, and a golden of a followed engraving. Doc: docs/modes/run-surface.md
  */
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { arcSweep } from '../toolpath/stats'
 import { endMill } from '../toolpath/testing/fixtures'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
 import { exportProgram } from './export'
 import {
   applyHeightMap,
+  arcPieces,
   filledHeights,
+  HEIGHT_MAP_DEFAULTS,
   mapHeight,
   mapProgress,
   mapRange,
   maxSegmentOf,
+  maxSlope,
   type HeightMap,
 } from './height-map'
 import { exportInput, operation, OPTS } from './post.fixture'
@@ -153,16 +157,28 @@ describe('following the map', () => {
   const h = mapHeight(map, heights)
   const anchor = h(SPOT.at[0], SPOT.at[1])!
 
-  it('splits every move below the clearance, linearises arcs, keeps rapids above it', () => {
+  it('splits every move below the clearance, arcs into helical sub-arcs, keeps rapids above it', () => {
     const p = program()
     const r = expectOk(applyHeightMap(p, map))
     const seg = maxSegmentOf(map)
     const ms = motions(r.program.blocks)
+    let arcs = 0
     for (const { from, b } of ms) {
-      if (b.kind === 'arc') expect.fail('an arc below the clearance was kept')
-      if (from !== undefined && (from[2] < 10 || b.to[2] < 10))
+      if (from === undefined || (from[2] >= 10 && b.to[2] >= 10)) continue
+      if (b.kind === 'arc') {
+        arcs++
+        // on the original circle (centre 60 20, r 10), ≤ seg along it, a quarter turn at most
+        expect(from[0] + b.i).toBeCloseTo(60, 9)
+        expect(from[1] + b.j).toBeCloseTo(20, 9)
+        expect(Math.hypot(b.to[0] - 60, b.to[1] - 20)).toBeCloseTo(10, 9)
+        const s = Math.abs(arcSweep(from, { to: b.to, center: [60, 20], cw: b.cw }))
+        expect(s * 10).toBeLessThanOrEqual(seg + 1e-9)
+        expect(s).toBeLessThanOrEqual(Math.PI / 2 + 1e-12)
+      } else
         expect(Math.hypot(b.to[0] - from[0], b.to[1] - from[1])).toBeLessThanOrEqual(seg + 1e-9)
     }
+    // the half circle (≈ 31.4 mm) in 2 mm pieces: 16 sub-arcs, not ≈ 80 chords
+    expect(arcs).toBe(16)
     // the rapids at the clearance are the same blocks, untouched
     const above = (bs: readonly Block[]) =>
       bs.filter((b) => b.kind === 'rapid' && b.to[2] >= 10).map((b) => JSON.stringify(b))
@@ -242,6 +258,148 @@ describe('following the map', () => {
   })
 })
 
+describe('arcs on the map (DF220 A4)', () => {
+  /** A steep twisted map: tilt 0.02 / −0.015 plus a twist of 0.0004 per mm². */
+  const steep = (x: number, y: number) => 0.02 * x - 0.015 * y + 0.0004 * (x - 30) * (y - 20)
+  const map = gridMap(4, 3, [20, 20], steep)
+  const heights = expectOk(filledHeights(map))
+  const h = mapHeight(map, heights)
+  const anchor = h(SPOT.at[0], SPOT.at[1])!
+
+  /**
+   * The oracle: the largest distance in Z from the bilinear surface along the cutting moves of
+   * `blocks` (arcs sampled along their sweep with Z linear, lines along their length). Each piece's
+   * nominal Z is linear between its ends (its ends minus their offset), as the program's own
+   * moves and helices are, so the error is how far `z − (h − h(spot))` strays from that line.
+   */
+  function maxError(blocks: readonly Block[]): number {
+    const dz = (p: Vec3) => h(p[0], p[1])! - anchor
+    let worst = 0
+    for (const { from, b } of motions(blocks)) {
+      if (from === undefined || from[2] >= 10 || b.to[2] >= 10) continue
+      const at = (t: number): Vec3 => {
+        if (b.kind !== 'arc')
+          return [
+            from[0] + (b.to[0] - from[0]) * t,
+            from[1] + (b.to[1] - from[1]) * t,
+            from[2] + (b.to[2] - from[2]) * t,
+          ]
+        const c: [number, number] = [from[0] + b.i, from[1] + b.j]
+        const s = arcSweep(from, { to: b.to, center: c, cw: b.cw })
+        const a = Math.atan2(from[1] - c[1], from[0] - c[0]) + s * t
+        const r = Math.hypot(b.i, b.j)
+        return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a), from[2] + (b.to[2] - from[2]) * t]
+      }
+      const w0 = from[2] - dz(from)
+      const w1 = b.to[2] - dz(b.to)
+      for (let k = 0; k <= 64; k++) {
+        const t = k / 64
+        const p = at(t)
+        worst = Math.max(worst, Math.abs(p[2] - dz(p) - (w0 + (w1 - w0) * t)))
+      }
+    }
+    return worst
+  }
+
+  /** Today's reference before A4: arcs as chords of ≤ 0.002 mm sagitta, then lines split. */
+  function chorded(blocks: readonly Block[]): Block[] {
+    const out: Block[] = []
+    let pos: Vec3 | undefined
+    for (const b of blocks) {
+      if (b.kind === 'arc' && pos !== undefined) {
+        const c: [number, number] = [pos[0] + b.i, pos[1] + b.j]
+        const r = Math.hypot(b.i, b.j)
+        const total = arcSweep(pos, { to: b.to, center: c, cw: b.cw })
+        const per = Math.min(2 * Math.acos(1 - 0.002 / r), Math.PI / 4)
+        const n = Math.max(1, Math.ceil(Math.abs(total) / per - 1e-9))
+        const a0 = Math.atan2(pos[1] - c[1], pos[0] - c[0])
+        for (let k = 1; k <= n; k++) {
+          const a = a0 + (total * k) / n
+          const to: Vec3 =
+            k === n
+              ? b.to
+              : [
+                  c[0] + r * Math.cos(a),
+                  c[1] + r * Math.sin(a),
+                  pos[2] + ((b.to[2] - pos[2]) * k) / n,
+                ]
+          out.push({ kind: 'feed', to, feed: b.feed, role: b.role, op: b.op })
+        }
+      } else out.push(b)
+      if ('to' in b) pos = b.to
+      if (b.kind === 'toolChange') pos = undefined
+    }
+    return out
+  }
+
+  /** Circles and helices of radius 0.4–25 mm over the map, CW and CCW, level and descending. */
+  function circles(): Block[] {
+    const blocks: Block[] = [
+      { kind: 'toolChange', number: 1, tool: TOOL, zRef: SPOT },
+      { kind: 'spindle', rpm: 18000 },
+    ]
+    for (const [cx, cy, r, cw, dz] of [
+      [30, 20, 25, false, 0],
+      [30, 20, 12, true, -1],
+      [10, 30, 3, false, -0.5],
+      [50, 10, 1, true, 0],
+      [45, 35, 0.4, false, -0.2],
+    ] as const) {
+      blocks.push(
+        { kind: 'rapid', to: [cx + r, cy, 10], role: 'traverse', op: 0 },
+        { kind: 'feed', to: [cx + r, cy, -0.3], feed: 300, role: 'plunge', op: 0 },
+        // a full turn, then a half turn
+        {
+          kind: 'arc',
+          to: [cx + r, cy, -0.3 + dz],
+          i: -r,
+          j: 0,
+          cw,
+          feed: 900,
+          role: 'cut',
+          op: 0,
+        },
+        {
+          kind: 'arc',
+          to: [cx - r, cy, -0.3 + 2 * dz],
+          i: -r,
+          j: 0,
+          cw,
+          feed: 900,
+          role: 'cut',
+          op: 0,
+        },
+        { kind: 'rapid', to: [cx - r, cy, 10], role: 'traverse', op: 0 },
+      )
+    }
+    return blocks
+  }
+
+  it('keeps the error from the bilinear surface within 0.002 mm of chords', () => {
+    const blocks = circles()
+    const chords = expectOk(applyHeightMap(program(chorded(blocks)), map, { maxRange: 3 }))
+    const arcs = expectOk(applyHeightMap(program(blocks), map, { maxRange: 3 }))
+    expect(arcs.program.blocks.some((b) => b.kind === 'arc')).toBe(true)
+    const eArcs = maxError(arcs.program.blocks)
+    const eChords = maxError(chords.program.blocks)
+    expect(eArcs).toBeLessThanOrEqual(eChords + HEIGHT_MAP_DEFAULTS.arcTolerance)
+    // and fewer lines: helical sub-arcs instead of chords
+    expect(arcs.program.blocks.length * 3).toBeLessThan(chords.program.blocks.length)
+  })
+
+  it('caps each piece’s sagitta by the steepest slope', () => {
+    expect(maxSlope(map, heights)).toBeGreaterThan(0.02)
+    const flat = gridMap(4, 3, [20, 20], () => 0.1)
+    expect(maxSlope(flat, expectOk(filledHeights(flat)))).toBe(0)
+    // a gentle map: only the length and the quarter turn decide
+    expect(arcPieces(Math.PI, 10, 2, 0.005)).toBe(Math.ceil((Math.PI * 10) / 2))
+    expect(arcPieces(2 * Math.PI, 0.3, 2, 0.005)).toBe(4)
+    // a slope of 1: sagitta ≤ 0.002 mm, as chords
+    const n = arcPieces(Math.PI, 25, 2, 1)
+    expect(25 * (1 - Math.cos(Math.PI / n / 2))).toBeLessThanOrEqual(0.002 + 1e-12)
+  })
+})
+
 describe('refusals', () => {
   const rule = (r: ReturnType<typeof applyHeightMap>) =>
     expectErrCode(r, 'run.surfaceMap').issues[0]?.rule
@@ -310,7 +468,8 @@ describe('export with a surface map', () => {
     expect(plain.surface).toBeUndefined()
     expect(e.surface?.maxDz).toBeGreaterThan(0.1)
     expect(e.lines.length).toBeGreaterThan(plain.lines.length + 40)
-    expect(e.lines.some((l) => /^G[23]\b/.test(l))).toBe(false)
+    // the half circle as helical sub-arcs (DF220 A4)
+    expect(e.lines.filter((l) => / I-?[\d.]+ J/.test(l))).toHaveLength(16)
     await expect(e.text).toMatchFileSnapshot('__golden__/height-map-engraving.nc')
   })
 

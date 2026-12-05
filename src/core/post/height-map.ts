@@ -1,7 +1,7 @@
 /**
  * Surface maps (v0.5 RV10, Q227): a probed grid of stock-top heights and the Z compensation the
- * export applies with it. Moves below the clearance height are split into short segments (arcs
- * linearised) and offset by the bilinear map relative to their tool run's touch-off spot, so the
+ * export applies with it. Moves below the clearance height are split into short segments (arcs into
+ * helical sub-arcs, hardening DF220 A4) and offset by the bilinear map relative to their tool run's touch-off spot, so the
  * Z0 set there stays exact; moves at or above the clearance are untouched. Pure and headless.
  * Doc: docs/modes/run-surface.md
  */
@@ -33,8 +33,13 @@ export const HEIGHT_MAP_DEFAULTS = {
   maxRange: 1,
   /** Max segment length in X/Y (mm), and at most half the smaller spacing (Q227). */
   maxSegment: 2,
-  /** Max sagitta of an arc's chords (mm). */
+  /**
+   * The Z error a helical sub-arc may add over a chord (mm): its sagitta times the map's steepest
+   * slope stays within it (DF220 A4).
+   */
   arcTolerance: 0.002,
+  /** Max sweep of one helical sub-arc (rad): a quarter turn. */
+  maxArcSweep: Math.PI / 2,
   /** Grid size limits. */
   minPoints: 2,
   maxPoints: 30,
@@ -46,7 +51,7 @@ export interface SurfaceSummary {
   readonly maxDz: number
   /** The map's range: max − min over its heights (mm). */
   readonly range: number
-  /** Moves split or linearised. */
+  /** Moves written as more than one piece (lines into segments, arcs into helical sub-arcs). */
   readonly split: number
 }
 
@@ -211,9 +216,40 @@ export function mapHeight(
 const fmt1 = (v: number) => (Math.round(v * 10) / 10).toFixed(1)
 
 /**
+ * The bilinear surface's steepest slope (mm/mm): the largest height step between neighbouring
+ * points on X over the X spacing and on Y over the Y spacing, combined. Every gradient of the
+ * surface, extrapolation included, is within it.
+ */
+export function maxSlope(map: HeightMap, heights: readonly number[]): number {
+  const { cols, rows } = map
+  const h = (c: number, r: number) => heights[r * cols + c]!
+  let sx = 0
+  let sy = 0
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      if (c + 1 < cols) sx = Math.max(sx, Math.abs(h(c + 1, r) - h(c, r)))
+      if (r + 1 < rows) sy = Math.max(sy, Math.abs(h(c, r + 1) - h(c, r)))
+    }
+  return Math.hypot(sx / map.spacing[0], sy / map.spacing[1])
+}
+
+/**
+ * How many equal helical sub-arcs an arc of `sweep` (rad) and radius `r` becomes (DF220 A4): each
+ * at most `seg` long along the arc and a quarter turn, its sagitta at most `arcTolerance / slope`
+ * (the Z error a piece adds over its chord on the map, docs/modes/run-surface.md#following-the-map).
+ */
+export function arcPieces(sweep: number, r: number, seg: number, slope: number): number {
+  const s = Math.abs(sweep)
+  let step = Math.min(HEIGHT_MAP_DEFAULTS.maxArcSweep, seg / r)
+  const sag = slope > 0 ? HEIGHT_MAP_DEFAULTS.arcTolerance / slope : Infinity
+  if (sag < r) step = Math.min(step, 2 * Math.acos(1 - sag / r))
+  return Math.max(1, Math.ceil(s / step - 1e-9))
+}
+
+/**
  * The program with its Z following the map (docs/modes/run-surface.md#following-the-map): every
  * move with an end below the clearance height split into segments of at most `maxSegment` in X/Y
- * (arcs linearised first), each end below the clearance offset by `h(x, y) − h(spot)` of its tool
+ * (arcs into helical sub-arcs, DF220 A4), each end below the clearance offset by `h(x, y) − h(spot)` of its tool
  * run's touch-off spot (X0 Y0 without one); drill cycles are expanded first (`drillBlocks`). Refused (`run.surfaceMap`) for an incomplete map, a range over the limit,
  * a move or a touch-off spot more than one cell outside the grid, or a dz reaching the clearance.
  */
@@ -236,6 +272,7 @@ export function applyHeightMap(
   const h = mapHeight(map, heights)
   const top = Math.max(...heights)
   const seg = opts.maxSegment ?? maxSegmentOf(map)
+  const slope = maxSlope(map, heights)
   const clearance = program.clearanceZ
   const below = (z: number) => z < clearance - EPS
 
@@ -337,28 +374,26 @@ export function applyHeightMap(
     }
     if (b.kind === 'arc') {
       if (pos === undefined) return refused('arc', 'An arc starts from an unknown position.')
+      // helical sub-arcs about the same centre, Z linear along the sweep; every piece keeps the
+      // arc's role and operation (DF225 R2)
       const from = pos
-      const center: Vec3 = [from[0] + b.i, from[1] + b.j, 0]
+      const cx = from[0] + b.i
+      const cy = from[1] + b.j
       const r = Math.hypot(b.i, b.j)
-      const total = arcSweep(from, { to: b.to, center: [center[0], center[1]], cw: b.cw })
-      const tol = HEIGHT_MAP_DEFAULTS.arcTolerance
-      const perChord = r > tol ? 2 * Math.acos(1 - tol / r) : Math.PI / 2
-      const n = Math.max(1, Math.ceil(Math.abs(total) / Math.min(perChord, Math.PI / 4) - 1e-9))
-      const a0 = Math.atan2(from[1] - center[1], from[0] - center[0])
-      split++
+      const total = arcSweep(from, { to: b.to, center: [cx, cy], cw: b.cw })
+      const n = arcPieces(total, r, seg, slope)
+      const a0 = Math.atan2(from[1] - cy, from[0] - cx)
+      if (n > 1) split++
       let prev = from
       for (let k = 1; k <= n; k++) {
         const a = a0 + (total * k) / n
         const p: Vec3 =
           k === n
             ? b.to
-            : [
-                center[0] + r * Math.cos(a),
-                center[1] + r * Math.sin(a),
-                from[2] + ((b.to[2] - from[2]) * k) / n,
-              ]
-        const done = line({ kind: 'feed', to: p, feed: b.feed, role: b.role, op: b.op }, prev)
-        if (done.isErr()) return done
+            : [cx + r * Math.cos(a), cy + r * Math.sin(a), from[2] + ((b.to[2] - from[2]) * k) / n]
+        const c = comp(p)
+        if (c.isErr()) return c
+        out.push({ ...b, to: c.unwrap(), i: cx - prev[0], j: cy - prev[1] })
         prev = p
       }
       pos = b.to
