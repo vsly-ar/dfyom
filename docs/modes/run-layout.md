@@ -308,6 +308,8 @@ Reasons and errors stay visible, in their shortest form:
 
 The rule needs to be checkable. In `messages/run.ts`, explanation sentences move under `info` keys (`navigator.info.connection`, …) and dialog text under the existing dialog groups. `messages/copy.test.ts` gains a check that strings in panel catalogues outside `info`, dialog and description keys do not end in a full stop. The check has an allow-list of reviewed exceptions (safety headlines).
 
+DF228 copy sweep (implemented): the check covers **every** group of `runMessages` except `RUN_DIALOG_GROUPS` (groups that render only in modal dialogs, each named with its dialog). Within a panel group, `RUN_EXEMPT` lists keys read off the components that render only in a dialog, an (i), a tooltip or an announcement, each with where; a new group or key is checked until it is listed. Keys named `info`, `hint`, `…Hint`, `…Tip`, `…Description`, `…Region` or `announce…` are hidden text. `planMessages.setup` and `planMessages.bedPick` (Plan's setup inspector: Overview, links, alignment and the bed-hole pick) are checked the same way (`PLAN_PANEL_GROUPS`, `PLAN_EXEMPT`). Two entries are marked _pending_: the inspector's recovery panel (`recovery`) and the spindle refusal banner (`spindle.refused`, an `ErrorMessage`, with RL10's app-wide sweep).
+
 ## 5. Agent API
 
 None. The layout, the dock and the (i) texts are UI only and renderer state. `tools/list` is unchanged, and so are `run.status.get`, the commands and the agent's view of Run. The dock's state lives in app settings like the panel layouts, never in the project. Agents never move the user's dock (as they never switch the mode, [ui.md § Mode switching](../conventions/ui.md#mode-switching)).

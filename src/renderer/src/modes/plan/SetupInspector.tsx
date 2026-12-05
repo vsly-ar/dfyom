@@ -50,6 +50,7 @@ import {
   ErrorMessage,
   Field,
   FieldIcon,
+  Info,
   PanelHeader,
   QuantityInput,
   SegmentedControl,
@@ -132,44 +133,28 @@ export function SetupInspector({
     holding !== undefined && from !== undefined
       ? lengthQuantity(holding.clearance, units)
       : quantityOf(setup.clearanceHeight)
-  const clampNote: FieldMessage[] =
+  // DF228: the clearance's note is its field's (i), not a box under it
+  const clampNote: string | undefined =
     clearance === undefined
-      ? []
+      ? undefined
       : from !== undefined
-        ? [
-            {
-              id: 'clampNote',
-              severity: 'note',
-              text: wm.clearanceFrom(from.name, formatHeight(holding!.margin, units)),
-            },
-          ]
+        ? wm.clearanceFrom(from.name, formatHeight(holding!.margin, units))
         : (holding?.items.length ?? 0) > 0
-          ? []
-          : [
-              {
-                id: 'clampNote',
-                severity: 'note',
-                text: m.clampNote(formatHeight(clearance.canonical, units)),
-              },
-            ]
+          ? undefined
+          : m.clampNoteHint(formatHeight(clearance.canonical, units))
   // a clearance the user set while items exist can go back to following them
   const canFollow =
     !readOnly && holding !== undefined && holding.clearanceSet && holding.items.length > 0
   const clampHeight = setup.clampHeight === undefined ? undefined : quantityOf(setup.clampHeight)
   const retraction: Retraction = setup.retraction ?? 'minimum'
-  const clampHeightNote: FieldMessage[] = [
-    {
-      id: 'clampHeightNote',
-      severity: 'note',
-      // DF90: items supersede the clamp height (workholding.md#links-and-safe-heights)
-      text:
-        (holding?.items.length ?? 0) > 0
-          ? m.clampHeightNoteItems
-          : clampHeight === undefined
-            ? m.clampHeightNoteUnknown
-            : m.clampHeightNote,
-    },
-  ]
+  // DF90: items supersede the clamp height (workholding.md#links-and-safe-heights); DF228: the
+  // field's (i)
+  const clampHeightNote =
+    (holding?.items.length ?? 0) > 0
+      ? m.clampHeightNoteItemsHint
+      : clampHeight === undefined
+        ? m.clampHeightNoteUnknownHint
+        : m.clampHeightNoteHint
   const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
   // DF198 SP4: the stock on the machine (docs/modes/stock-placement.md#ui-sketch)
   const machine: Option<Machine> = loadedPlanOf(doc, plan)?.machine ?? None
@@ -204,18 +189,21 @@ export function SetupInspector({
   )
   // DF225 U2: the setup's time and its classes, the sum of its tool runs' (plan_get's setup time)
   const totals = setupTotals(plan, setup, toolpaths, links)
-  const linksText =
+  const linksText: Fact =
     links === undefined || links === null
-      ? m.linksUnknown
+      ? { value: m.notGenerated, hint: m.linksUnknownHint }
       : retraction === 'full'
-        ? m.linksFull
-        : m.linksValue(
-            links.low,
-            links.count,
-            links.savedSeconds === null || links.savedSeconds <= 0
-              ? undefined
-              : formatDuration(links.savedSeconds),
-          )
+        ? { value: m.linksFull, hint: m.linksFullHint }
+        : {
+            value: m.linksValue(
+              links.low,
+              links.count,
+              links.savedSeconds === null || links.savedSeconds <= 0
+                ? undefined
+                : formatDuration(links.savedSeconds),
+            ),
+            hint: links.count === 0 ? m.linksNoneHint : m.retractionHint.minimum,
+          }
 
   const update = async (args: object, gesture?: string) => {
     const r = await call(
@@ -250,33 +238,33 @@ export function SetupInspector({
           <div className={styles['setupFacts']}>
             <DirectionIcon direction={direction} className={styles['dirIconLg']} />
             <dl className={styles['facts']}>
-              <dt>{m.direction}</dt>
-              <dd>{m.directionValue(face)}</dd>
+              {/* DF228: label: value rows, the sentences behind their (i) */}
+              <FactRow
+                label={m.direction}
+                fact={{ value: m.directionValue(face), hint: m.directionHint(face) }}
+              />
               {stock !== undefined ? (
-                <>
-                  <dt>{m.workOffset}</dt>
-                  <dd>
-                    {m.workOffsetValue(
-                      setupZeroWords(setup, stock, info, (mm) => formatHeight(mm, units)),
-                      face,
-                    )}
-                  </dd>
-                </>
+                <FactRow
+                  label={m.workOffset}
+                  fact={(() => {
+                    const zero = setupZeroWords(setup, stock, info, (mm) => formatHeight(mm, units))
+                    return {
+                      value: m.workOffsetValue(m.rowZero(zero)),
+                      hint: m.workOffsetHint(zero, face),
+                    }
+                  })()}
+                />
               ) : null}
-              <dt>{m.reach}</dt>
-              <dd>{reach}</dd>
-              <dt>{m.links}</dt>
-              <dd>{linksText}</dd>
-              {headroom !== undefined ? (
-                <>
-                  <dt>{m.zHeadroom}</dt>
-                  <dd>{headroom}</dd>
-                </>
-              ) : null}
+              <FactRow label={m.reach} fact={reach} />
+              <FactRow label={m.links} fact={linksText} />
+              {headroom !== undefined ? <FactRow label={m.zHeadroom} fact={headroom} /> : null}
               <dt>{m.time}</dt>
               <dd>
                 {totals === undefined ? (
-                  m.timeUnknown
+                  <FactValue
+                    fact={{ value: m.notGenerated, hint: m.timeUnknownHint }}
+                    label={m.time}
+                  />
                 ) : (
                   <>
                     {m.timeValue(formatDuration(totals.seconds))}
@@ -295,7 +283,8 @@ export function SetupInspector({
             value={clearance}
             illustration={<FieldIcon name="clearance" />}
             readOnly={readOnly}
-            messages={[...messages('clearanceHeight'), ...clampNote]}
+            messages={messages('clearanceHeight')}
+            {...(clampNote === undefined ? {} : { info: clampNote })}
             onCommit={(q, gesture) => void update({ clearanceHeight: q.source }, gesture)}
             onCancelGesture={cancelGesture}
           />
@@ -399,7 +388,8 @@ export function SetupInspector({
                     value={clampHeight}
                     illustration={<FieldIcon name="clearance" />}
                     readOnly={readOnly}
-                    messages={[...messages('clampHeight'), ...clampHeightNote]}
+                    messages={messages('clampHeight')}
+                    info={clampHeightNote}
                     onCommit={(q, gesture) =>
                       void update({ clampHeight: q?.source ?? null }, gesture)
                     }
@@ -510,25 +500,58 @@ export function SetupInspector({
   )
 }
 
+/** DF228: an Overview value (a label) and the sentence behind its (i). */
+interface Fact {
+  readonly value: string
+  readonly hint: string
+}
+
+function FactValue({ fact, label }: { fact: Fact; label: string }): React.JSX.Element {
+  return (
+    <span className={styles['factInfo']}>
+      <span>{fact.value}</span>
+      <Info label={planMessages.about(label)} align="start">
+        {fact.hint}
+      </Info>
+    </span>
+  )
+}
+
+function FactRow({ label, fact }: { label: string; fact: Fact }): React.JSX.Element {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>
+        <FactValue fact={fact} label={label} />
+      </dd>
+    </>
+  )
+}
+
 /**
- * DF68: the setup's Z headroom as a sentence from its findings and the plan's `zHeadroomUnknown`
- * note; undefined without a machine copy (nothing is estimated).
+ * DF68: the setup's Z headroom from its findings and the plan's `zHeadroomUnknown` note;
+ * undefined without a machine copy (nothing is estimated).
  */
 function zHeadroomText(
   plan: PlanDTO,
   mine: readonly PlanWarning[],
   all: readonly PlanWarning[],
-): string | undefined {
+): Fact | undefined {
   if (plan.machine === undefined) return undefined
   const short = mine.some((w) => w.rule === 'zHeadroom')
   const note = zHeadroomNote(all)
-  if (note === undefined) return short ? m.zHeadroomShort : m.zHeadroomOk
-  return note.partly ? m.zHeadroomPartly(note.missing, short) : m.zHeadroomUnknown(note.missing)
+  if (note === undefined)
+    return short
+      ? { value: m.zHeadroomShort, hint: m.zHeadroomShortHint }
+      : { value: m.zHeadroomOk, hint: m.zHeadroomOkHint }
+  return note.partly
+    ? { value: m.zHeadroomPartly(short), hint: m.zHeadroomPartlyHint(note.missing, short) }
+    : { value: m.zHeadroomUnknown, hint: m.zHeadroomUnknownHint(note.missing) }
 }
 
-/** The setup's reach past the stock as a sentence (DF59), or why it is not known yet. */
-function reachText(reach: Overreach | undefined, units: UnitSystem): string {
-  if (reach === undefined) return m.reachUnknown
+/** The setup's reach past the stock (DF59), or why it is not known yet. */
+function reachText(reach: Overreach | undefined, units: UnitSystem): Fact {
+  if (reach === undefined) return { value: m.notGenerated, hint: m.reachUnknownHint }
   const sides = (
     [
       ['left', reach.xMin],
@@ -539,5 +562,7 @@ function reachText(reach: Overreach | undefined, units: UnitSystem): string {
   )
     .filter(([, v]) => v > 0)
     .map(([side, v]) => m.reachSide(side, formatReach(v, units)))
-  return sides.length === 0 ? m.reachNone : m.reachValue(sides)
+  return sides.length === 0
+    ? { value: m.reachNone, hint: m.reachNoneHint }
+    : { value: m.reachValue(sides), hint: m.reachValueHint }
 }

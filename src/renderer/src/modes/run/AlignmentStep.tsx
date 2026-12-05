@@ -12,7 +12,7 @@ import { useId, useState } from 'react'
 import type { AlignmentStep as Step } from '../../../../core/run/alignment'
 import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, ConfirmDialog, Icon } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Icon, Info } from '../../ui'
 import { formatLength } from './machine-state'
 import { useRun, useRunStore } from './run-store'
 import styles from './Run.module.css'
@@ -79,12 +79,17 @@ export function AlignmentStep({
   const name = (id: string, n: string) => (id === 'zero' ? m.zeroName : n)
   return (
     <section className={styles['alignStep']} aria-labelledby={ids.title}>
-      <h3 id={ids.title} className={styles['alignTitle']}>
-        <Icon name="pick" /> {m.title}
-      </h3>
+      {/* DF228: the steps behind the title's (i) */}
+      <div className={styles['labelInfo']}>
+        <h3 id={ids.title} className={styles['alignTitle']}>
+          <Icon name="pick" /> {m.title}
+        </h3>
+        <Info label={runMessages.about(m.title)} align="start" testId="align-info">
+          {m.introHint(points, zeroPoint)}
+        </Info>
+      </div>
       {step === undefined ? (
         <>
-          <p className={styles['hint']}>{m.intro(points, zeroPoint)}</p>
           <div className={styles['buttons']}>
             <Button
               icon={<Icon name="jog" />}
@@ -181,9 +186,9 @@ export function AlignmentStep({
             ) : null}
           </div>
           {current?.id === 'zero' ? (
-            <p id={ids.hint} className={styles['hint']}>
+            <span id={ids.hint} hidden>
               {m.setZeroHereHint}
-            </p>
+            </span>
           ) : null}
           <div className={styles['buttons']}>
             {step.confirmed ? (

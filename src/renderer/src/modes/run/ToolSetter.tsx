@@ -186,7 +186,12 @@ function planError(e: AppErrorData, units: UnitSystem): string {
 type Phase =
   | { readonly kind: 'idle' }
   | { readonly kind: 'moving' | 'probing' | 'returning' }
-  | { readonly kind: 'done'; readonly text: string; readonly tone?: 'warning' }
+  | {
+      readonly kind: 'done'
+      readonly text: string
+      readonly short: string
+      readonly tone?: 'warning'
+    }
   | { readonly kind: 'stopped' }
   | { readonly kind: 'missed' }
 
@@ -317,15 +322,25 @@ function outcomeText(
   r: SetterResult,
   units: UnitSystem,
   surface: string | undefined,
-): { text: string; tone?: 'warning' } {
+): { text: string; short: string; tone?: 'warning' } {
   const unit = runMessages.dro.units[units]
   const f = (mm: number) => formatLength(mm, units)
-  if (step === 'measure') return { text: m.measured(f(Math.abs(r.height ?? 0)), unit) }
+  if (step === 'measure')
+    return { text: m.measured(f(Math.abs(r.height ?? 0)), unit), short: m.short.measured }
   if (step === 'check')
     return r.stale === 'drift'
-      ? { text: m.drift(f(r.drift ?? 0), unit), tone: 'warning' }
-      : { text: m.checked(f(r.drift ?? 0), unit) }
-  return { text: m.rezeroed(surface ?? m.stockTop) }
+      ? { text: m.drift(f(r.drift ?? 0), unit), short: m.short.drift, tone: 'warning' }
+      : { text: m.checked(f(r.drift ?? 0), unit), short: m.short.checked }
+  return { text: m.rezeroed(surface ?? m.stockTop), short: m.short.rezeroed }
+}
+
+/** DF228: a setter gate's sentence as the row's short words (the sentence is its (i)). */
+function setterShort(why: string): string {
+  if (why === m.notHomed) return runMessages.navigator.reason.notHomed
+  if (why === m.spindleOn) return runMessages.navigator.reason.spindle
+  if (why === m.busy) return m.short.busy
+  if (why === runMessages.probe.check.prompt) return runMessages.probe.check.short.prompt
+  return runMessages.navigator.reason.blocked
 }
 
 /** The steps under the buttons, machine coordinates (the press is the confirmation, rule 3). */
@@ -440,17 +455,24 @@ function SetterFindings({
   )
 }
 
-/** What a phase says under the buttons (role="status"); a miss says it as an alert. */
+/**
+ * What a phase says under the buttons (role="status"); a miss says it as an alert. `compact` (the
+ * Probing tab, DF228): a chip, the sentence behind its (i) and still announced.
+ */
 function PhaseLine({
   phase,
   setter,
   units,
+  compact = false,
 }: {
   phase: Phase
   setter: MachineToolSetter
   units: UnitSystem
+  compact?: boolean
 }): React.JSX.Element {
   const f = (mm: number) => formatLength(mm, units)
+  if (compact)
+    return <CompactPhase phase={phase} missed={m.missed(f(setter.spot[0]), f(setter.spot[1]))} />
   const text =
     phase.kind === 'moving'
       ? m.moving
@@ -477,6 +499,46 @@ function PhaseLine({
         <p className={styles['why']} role="alert" data-setter-missed="">
           {m.missed(f(setter.spot[0]), f(setter.spot[1]))}
         </p>
+      ) : null}
+    </>
+  )
+}
+
+/** DF228: the Probing tab's phase: a status chip, the sentence behind its (i) and announced. */
+function CompactPhase({ phase, missed }: { phase: Phase; missed: string }): React.JSX.Element {
+  const shown =
+    phase.kind === 'moving' || phase.kind === 'probing' || phase.kind === 'returning'
+      ? { short: m.short.moving, text: undefined, tone: 'busy' as const }
+      : phase.kind === 'stopped'
+        ? { short: m.short.stopped, text: m.stopped, tone: 'neutral' as const }
+        : phase.kind === 'done'
+          ? {
+              short: phase.short,
+              text: phase.text,
+              tone: phase.tone === 'warning' ? ('warning' as const) : ('success' as const),
+            }
+          : phase.kind === 'missed'
+            ? { short: m.short.missed, text: missed, tone: 'danger' as const }
+            : undefined
+  return (
+    <>
+      <span role="status" className={styles['srOnly']} data-setter-phase={phase.kind}>
+        {phase.kind === 'missed' ? '' : (shown?.text ?? shown?.short ?? '')}
+      </span>
+      {shown === undefined ? null : (
+        <p className={styles['labelInfo']} data-setter-outcome={phase.kind}>
+          <StatusChip tone={shown.tone}>{shown.short}</StatusChip>
+          {shown.text === undefined ? null : (
+            <Info label={runMessages.about(m.title)} align="start" testId="setter-outcome-info">
+              {shown.text}
+            </Info>
+          )}
+        </p>
+      )}
+      {phase.kind === 'missed' ? (
+        <span role="alert" className={styles['srOnly']} data-setter-missed="">
+          {missed}
+        </span>
       ) : null}
     </>
   )
@@ -751,12 +813,16 @@ function SetterRowBody({
           <Button onClick={seq.stop}>{g.stop}</Button>
         ) : null}
       </div>
+      {/* DF228: a chip, the sentence behind its (i) and in Measure's description */}
       {why !== null && why !== gate ? (
-        <p id={whyId} className={styles['hint']}>
-          {why}
+        <p className={styles['labelInfo']} data-setter-why="">
+          <StatusChip tone="warning">{setterShort(why)}</StatusChip>
+          <Info id={whyId} label={runMessages.about(m.measureLong)} align="start">
+            {why}
+          </Info>
         </p>
       ) : null}
-      <PhaseLine phase={seq.phase} setter={setter} units={seq.units} />
+      <PhaseLine phase={seq.phase} setter={setter} units={seq.units} compact />
       {open ? (
         <MeasureConfirm
           retractAsk={retractAsk}

@@ -276,14 +276,14 @@ describe('JogPad: the workholding guard’s notice (DF133 RW3)', () => {
     r.unmount()
     const s = controls({
       guard: {
-        notice: 'Stopped 2 mm from Toe clamp 2 (collet nut).',
+        notice: 'Stopped 2 mm from Toe clamp 2 (collet nut)',
         pastOnce: () => s.log.push('past once'),
       },
     })
     const p = renderUi(<JogPad controls={s} disabledReason={null} reasonId="why" />)
     expect(
       within(document.querySelector('[data-guard-notice]') as HTMLElement).getByRole('status'),
-    ).toHaveTextContent('Stopped 2 mm from Toe clamp 2 (collet nut).')
+    ).toHaveTextContent('Stopped 2 mm from Toe clamp 2 (collet nut)')
     await p.user.click(screen.getByRole('button', { name: 'Jog past once' }))
     expect(s.log).toEqual(['past once'])
     await expectNoAxeViolations()
@@ -294,7 +294,7 @@ describe('JogPad: turning the guard off from the notice (DF213)', () => {
   it('after a refusal: Jog past once and Turn the guard off; off: Turn it back on; axe', async () => {
     const s = controls({
       guard: {
-        notice: 'Not moved: the tool would come within the margin of Screw 1.',
+        notice: 'Not moved: tool within the margin of Screw 1',
         pastOnce: () => s.log.push('past once'),
         turnOff: () => s.log.push('off'),
       },
@@ -311,7 +311,7 @@ describe('JogPad: turning the guard off from the notice (DF213)', () => {
     r.unmount()
     const o = controls({
       guard: {
-        notice: 'Workholding guard off.',
+        notice: 'Workholding guard off',
         pastOnce: undefined,
         turnOn: () => o.log.push('on'),
       },

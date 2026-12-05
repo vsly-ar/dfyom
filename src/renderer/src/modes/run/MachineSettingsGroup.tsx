@@ -23,7 +23,7 @@ import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import { libraryMessages } from '../../messages/library'
 import { runMessages } from '../../messages/run'
 import { useSettings, useShell } from '../../shell/ShellContext'
-import { Button, ErrorMessage, Icon, InspectorGroup, StatusChip } from '../../ui'
+import { Button, ErrorMessage, Icon, Info, InspectorGroup, LabelInfo, StatusChip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
 import { formatLength, isConnected } from './machine-state'
@@ -105,13 +105,20 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
       meta={dirty ? <StatusChip tone="warning">{m.unsaved}</StatusChip> : undefined}
     >
       {item === undefined || values === undefined ? (
-        <p className={styles['hint']}>{m.noMachine}</p>
+        // DF228: labels on screen, the sentences behind the (i)
+        <LabelInfo label={runMessages.about(m.noMachineShort)} info={m.noMachine}>
+          {m.noMachineShort}
+        </LabelInfo>
       ) : (
         <>
-          <p className={styles['hint']}>{m.of(item.name)}</p>
-          {planId !== undefined && planId !== NO_PLAN ? (
-            <p className={styles['hint']}>{m.planCopy}</p>
-          ) : null}
+          <LabelInfo
+            label={runMessages.about(m.libraryMachine)}
+            info={
+              planId !== undefined && planId !== NO_PLAN ? `${m.ofHint} ${m.planCopy}` : m.ofHint
+            }
+          >
+            <span className={styles['settingName']}>{m.libraryMachine}</span> {item.name}
+          </LabelInfo>
           <MachineFields
             variant="run"
             currentPosition={currentPosition(status)}
@@ -213,7 +220,16 @@ export function ControllerInfo({ build }: { build: BuildInfo }): React.JSX.Eleme
   const buffers = o === undefined ? '' : t.buffers(o.blocks, o.rx)
   return (
     <section className={styles['controllerSettings']} aria-label={t.title} data-controller-info="">
-      <h4 className={styles['controllerTitle']}>{t.title}</h4>
+      <p className={styles['labelInfo']}>
+        <span className={styles['controllerTitle']} role="heading" aria-level={4}>
+          {t.title}
+        </span>
+        {hasBuildOption(o, 'Z') ? (
+          <Info label={runMessages.about(t.title)} align="start" testId="forced-origin-info">
+            {t.forcedOriginHint}
+          </Info>
+        ) : null}
+      </p>
       <p className={styles['hint']} data-firmware="">
         {t.firmware(build.version, build.label)}
       </p>
@@ -226,11 +242,6 @@ export function ControllerInfo({ build }: { build: BuildInfo }): React.JSX.Eleme
             : letters.map((c) => `${c} ${t.letters[c] ?? '?'}`).join(' · ')}
         {buffers === '' ? null : <span className={styles['settingName']}>{buffers}</span>}
       </p>
-      {hasBuildOption(o, 'Z') ? (
-        <p className={styles['hint']} data-forced-origin="">
-          {t.forcedOrigin}
-        </p>
-      ) : null}
     </section>
   )
 }
@@ -243,8 +254,14 @@ function ControllerSettings({ rows }: { rows: readonly ControllerSettingRow[] })
       .catch(() => setAnnounce(m.copyFailed))
   return (
     <section className={styles['controllerSettings']} aria-label={m.controller}>
-      <h4 className={styles['controllerTitle']}>{m.controller}</h4>
-      <p className={styles['hint']}>{m.controllerHint}</p>
+      <p className={styles['labelInfo']}>
+        <span className={styles['controllerTitle']} role="heading" aria-level={4}>
+          {m.controller}
+        </span>
+        <Info label={runMessages.about(m.controller)} align="start">
+          {m.controllerHint}
+        </Info>
+      </p>
       <table className={styles['settingsTable']} aria-label={m.controller}>
         <thead>
           <tr>
@@ -374,7 +391,19 @@ function BedMapSummary({
               new Date(r.date).toLocaleDateString(),
             ) + (assumed === undefined ? '' : t.floorStickout(formatLength(assumed, units), unit))}
       </p>
-      {note === undefined ? null : <p className={styles['why']}>{note}</p>}
+      {/* DF228: a chip, the sentence behind its (i) */}
+      {note === undefined || bed.state === undefined ? null : (
+        <p className={styles['labelInfo']} data-bed-map-note="">
+          <StatusChip tone="warning">
+            {bed.state.unusable !== undefined
+              ? (t.unusableShort[bed.state.unusable] ?? t.staleShort)
+              : t.oldShort(bed.state.ageDays)}
+          </StatusChip>
+          <Info label={runMessages.about(t.summary)} align="start">
+            {note}
+          </Info>
+        </p>
+      )}
       <Button size="sm" onClick={() => store.getState().setBedMapOpen(true)}>
         {t.open}
       </Button>
@@ -413,10 +442,15 @@ function WorkAreaSummary({
       <p className={styles['hint']}>
         <span className={styles['settingName']}>{m.workArea}</span>
         {axes.length === 0
-          ? m.workAreaNone
+          ? m.workAreaNoneShort
           : `${axes
               .map((a) => m.workAreaAxis(a.toUpperCase(), f(marks[a]?.min), f(marks[a]?.max), unit))
               .join(' · ')}; ${m.workAreaMargin(f(margin), unit)}`}
+        {axes.length === 0 ? (
+          <Info label={runMessages.about(m.workArea)} align="start">
+            {m.workAreaNoneHint}
+          </Info>
+        ) : null}
       </p>
       <Button size="sm" onClick={() => store.getState().setWorkAreaOpen(true)}>
         {m.workAreaEdit}

@@ -267,7 +267,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
     await expect(box).toBeChecked()
   }
   await panel.getByRole('button', { name: 'Confirm alignment' }).click()
-  await expect(panel.getByText('Alignment confirmed.')).toBeVisible()
+  await expect(panel.getByText('Alignment confirmed', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()

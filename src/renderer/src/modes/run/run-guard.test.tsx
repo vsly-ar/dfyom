@@ -154,7 +154,7 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     expect(notice(t)).toHaveTextContent(/^$/)
     t.at([sent.to[0] - G54[0], sent.to[1] - G54[1], sent.to[2] - G54[2]])
     await waitFor(() =>
-      expect(notice(t)).toHaveTextContent(/^Stopped 2 mm from Toe clamp 1 \(tool\)\.$/),
+      expect(notice(t)).toHaveTextContent(/^Stopped 2 mm from Toe clamp 1 \(tool\)$/),
     )
     const past = jogButton(t, 'Jog past once')
     expect(past).toHaveAccessibleDescription(
@@ -166,15 +166,13 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     act(() => t.run().getState().setJogStep(1))
     await t.user.click(jogButton(t, 'Jog X+'))
     await waitFor(() =>
-      expect(notice(t)).toHaveTextContent(
-        'Not moved: the tool would come within the margin of Toe clamp 1.',
-      ),
+      expect(notice(t)).toHaveTextContent('Not moved: tool within the margin of Toe clamp 1'),
     )
     expect(t.jogs()).toHaveLength(1)
 
     // Jog past once: the next jog is today's command, then the guard is back
     await t.user.click(jogButton(t, 'Jog past once'))
-    expect(notice(t)).toHaveTextContent('Next jog unguarded.')
+    expect(notice(t)).toHaveTextContent('Next jog unguarded')
     expect(within(t.nav()).queryByRole('button', { name: 'Jog past once' })).toBeNull()
     await t.user.click(jogButton(t, 'Jog X+'))
     await waitFor(() => expect(t.jogs()).toHaveLength(2))
@@ -205,7 +203,7 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     await waitFor(() => expect(screen.queryAllByText(/Stopped/)).toHaveLength(0))
     // still decelerating (Jog), no queued end: a guarded step is not sent
     await t.user.click(jogButton(t, 'Jog X+'))
-    await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: wait for the machine/))
+    await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: machine still moving/))
     expect(t.jogs()).toHaveLength(1)
   })
 
@@ -223,7 +221,7 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const line = await waitFor(() => {
       const l = document.querySelector('[data-workholding-trust]')
-      expect(l).toHaveTextContent('Workholding guard off.')
+      expect(l).toHaveTextContent('Workholding guard off')
       return l!
     })
     expect(line).toHaveAttribute('data-tone', 'warning')
@@ -302,13 +300,13 @@ describe('turning the guard off from the chip and the notice (DF213)', () => {
     // the chip stays (information), its button goes; the warning line offers it back
     await waitFor(() =>
       expect(document.querySelector('[data-workholding-trust]')).toHaveTextContent(
-        'Workholding guard off.',
+        'Workholding guard off',
       ),
     )
     expect(screen.queryByRole('button', { name: 'Turn the guard off' })).toBeNull()
     expect(document.querySelector('[data-clearance]')).toHaveTextContent(/^Within the margin/)
     // the navigator's pad says so too, with the same way back
-    expect(notice(t)).toHaveTextContent('Workholding guard off.')
+    expect(notice(t)).toHaveTextContent('Workholding guard off')
     expect(within(t.nav()).getByRole('button', { name: 'Turn it back on' })).toBeInTheDocument()
     // off: today's step, even toward the clamp
     await t.user.click(jogButton(t, 'Jog X+'))
@@ -344,7 +342,7 @@ describe('turning the guard off from the chip and the notice (DF213)', () => {
     expect(within(line).getByRole('button', { name: 'Jog past once' })).toBeInTheDocument()
     await t.user.click(within(line).getByRole('button', { name: 'Turn the guard off' }))
     expect(t.run().getState().guardOff).toBe(true)
-    expect(notice(t)).toHaveTextContent('Workholding guard off.')
+    expect(notice(t)).toHaveTextContent('Workholding guard off')
     // until turned on again: every jog is today's command
     await t.user.click(jogButton(t, 'Jog X+'))
     await t.user.click(jogButton(t, 'Jog X+'))
@@ -375,7 +373,7 @@ describe('turning the guard off from the chip and the notice (DF213)', () => {
     await waitFor(() => expect(within(line()).getByRole('status')).toHaveTextContent(/^Not moved/))
     expect(within(line()).getByRole('button', { name: 'Jog past once' })).toBeInTheDocument()
     await t.user.click(within(line()).getByRole('button', { name: 'Turn the guard off' }))
-    expect(within(line()).getByRole('status')).toHaveTextContent('Workholding guard off.')
+    expect(within(line()).getByRole('status')).toHaveTextContent('Workholding guard off')
     await expectNoAxeViolations()
     await t.user.click(within(line()).getByRole('button', { name: 'Turn it back on' }))
     expect(t.run().getState().guardOff).toBe(false)
@@ -506,9 +504,7 @@ describe('Go to and the dialogs’ moves through the workholding guard (DF133 RW
     expect(sent).toBe(false)
     expect(t.jogs()).toHaveLength(0)
     await waitFor(() =>
-      expect(notice(t)).toHaveTextContent(
-        'Not moved: the tool would come within the margin of Toe clamp 1.',
-      ),
+      expect(notice(t)).toHaveTextContent('Not moved: tool within the margin of Toe clamp 1'),
     )
     await act(async () => {
       sent = await t.run().getState().moveTo(down, { anyway: true })
@@ -615,7 +611,7 @@ describe('setup change and alignment pointer moves (DF133 RW6)', () => {
     tip([G54[0], G54[1], -10], w)
     await act(() => t.run().getState().alignGoto(setupId, 'zero'))
     await waitFor(() =>
-      expect(notice(t)).toHaveTextContent(/^Not moved: the .* within the margin of Toe clamp 1\.$/),
+      expect(notice(t)).toHaveTextContent(/^Not moved: .* within the margin of Toe clamp 1$/),
     )
     expect(t.aligns()).toHaveLength(0)
     // Jog past once covers it, and is used up

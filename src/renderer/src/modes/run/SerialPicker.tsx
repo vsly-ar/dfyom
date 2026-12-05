@@ -6,7 +6,7 @@ import type { SettingsCheck } from '../../../../core/run/settings-check'
 import { BAUD_RATES, type SerialPortInfo } from '../../../../core/run/serial'
 import { LibraryLink } from '../../library/LibraryLink'
 import { runMessages } from '../../messages/run'
-import { Icon, IconButton, SegmentedControl, Select } from '../../ui'
+import { Icon, IconButton, Info, SegmentedControl, Select } from '../../ui'
 import type { ConnectTo } from './run-store'
 import styles from './Run.module.css'
 
@@ -70,6 +70,12 @@ export function SerialPicker({
               disabled={disabled || scanning}
               onClick={onScan}
             />
+            {/* DF228: the select says "No serial ports"; what to do is behind the (i) */}
+            {none ? (
+              <Info label={runMessages.about(m.noPortsShort)} align="end" testId="no-ports-info">
+                {m.noPorts}
+              </Info>
+            ) : null}
           </div>
           <div className={styles['row']}>
             <span className={styles['rowLabel']} aria-hidden="true">
@@ -83,7 +89,6 @@ export function SerialPicker({
               onValueChange={(v) => onBaud(Number(v))}
             />
           </div>
-          {none ? <p className={styles['hint']}>{m.noPorts}</p> : null}
         </>
       ) : null}
     </>
@@ -100,13 +105,22 @@ export function SettingsWarning({
   machineId: string | undefined
 }): React.JSX.Element | null {
   if (check.matches) return null
+  // DF228: an error title on screen; the sentence is its (i) and the alert's announcement
+  const title = check.homingEnabled ? m.mismatchShort : m.homingOffShort
+  const text = check.homingEnabled ? m.mismatch(check.against, check.differences) : m.homingOff
   return (
     <div className={styles['settingsWarning']} role="alert">
       <Icon name="warning" />
       <div>
-        <p className={styles['why']}>
-          {check.homingEnabled ? m.mismatch(check.against, check.differences) : m.homingOff}
+        <p className={styles['labelInfo']}>
+          <span className={styles['why']} aria-hidden="true">
+            {title}
+          </span>
+          <Info label={runMessages.about(title)} align="start" testId="settings-warning-info">
+            {text}
+          </Info>
         </p>
+        <span className={styles['srOnly']}>{text}</span>
         <LibraryLink
           target={{ kind: 'machine', ...(machineId === undefined ? {} : { itemId: machineId }) }}
           label={m.review}

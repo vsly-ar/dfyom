@@ -669,7 +669,10 @@ describe('Run mode', () => {
     await t.user.click(toggle)
     const plate = inspector.getByRole('combobox', { name: 'Touch plate thickness' })
     expect(plate).toHaveValue('10')
-    expect(inspector.getByText(/plan uses its own copy/)).toBeInTheDocument()
+    // DF228: the label on screen, the plan-copy sentence behind its (i)
+    expect(
+      inspector.getByRole('button', { name: 'About Library machine' }),
+    ).toHaveAccessibleDescription(/plan uses its own copy/)
     // a draft: Unsaved, Revert drops it
     await t.user.clear(plate)
     await t.user.type(plate, '12{Enter}')
@@ -1714,7 +1717,7 @@ describe('Run mode', () => {
     })
     await t.user.click(within(skip).getByRole('button', { name: 'Continue' }))
     expect(t.callsOf('run.align.tick').at(-1)).toEqual({ confirm: true, skipUnticked: true })
-    await within(step).findByText('Alignment confirmed, 2 not checked.')
+    await within(step).findByText('Alignment confirmed · 2 not checked')
     await t.user.click(
       within(panel).getByRole('button', { name: 'Back to the setup change (start setup 2)' }),
     )
@@ -2430,7 +2433,10 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     t.bridge.handle('run.ports.scan', () => ok({ ports: [] }))
     const nav = within(t.nav())
     await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
-    await nav.findByText('No serial ports found. Connect the controller by USB and refresh.')
+    await nav.findByRole('combobox', { name: 'Serial port' })
+    expect(nav.getByTestId('no-ports-info')).toHaveAccessibleDescription(
+      'No serial ports found. Connect the controller by USB and refresh.',
+    )
     const simulate = nav.getByRole('button', { name: 'Simulate' })
     expect(simulate).toHaveAttribute('data-variant', 'primary')
     expect(nav.getByRole('button', { name: 'Connect' })).not.toHaveAttribute(
@@ -2918,9 +2924,11 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     t.bridge.handle('run.ports.scan', () => ok({ ports: [] }))
     const nav = within(t.nav())
     await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
-    expect(
-      await nav.findByText('No serial ports found. Connect the controller by USB and refresh.'),
-    ).toBeInTheDocument()
+    // DF228: the select says it; what to do is behind the (i)
+    expect(await nav.findByTestId('no-ports-info')).toHaveAccessibleDescription(
+      'No serial ports found. Connect the controller by USB and refresh.',
+    )
+    expect(nav.getByRole('combobox', { name: 'Serial port' })).toHaveTextContent('No serial ports')
     expect(nav.getByRole('button', { name: 'Connect' })).toBeDisabled()
     await expectNoAxeViolations(t.container)
   })
@@ -3193,7 +3201,7 @@ describe('an external gCode file without a project (DF93)', () => {
     act(() => t.bridge.emitShowRunFile('/cam/gone.nc'))
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    expect(await inspector.findByText('gone.nc cannot be read.')).toBeInTheDocument()
+    expect(await inspector.findByText('Cannot read gone.nc')).toBeInTheDocument()
     expect(inspector.getByRole('button', { name: 'Close file' })).toBeEnabled()
   })
 })

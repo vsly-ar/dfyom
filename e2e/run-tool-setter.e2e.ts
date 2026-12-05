@@ -176,7 +176,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     await expect(probing.getByText('No setter reference')).toBeVisible()
     await probing.getByRole('button', { name: 'Touch probe' }).first().click()
-    const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })
+    const measure = probing.getByRole('button', { name: 'Measure on the tool setter', exact: true })
     await expect(measure).toBeEnabled()
     await measure.click()
     const confirm = page.getByRole('alertdialog', { name: 'Measure on the tool setter?' })
@@ -185,7 +185,8 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     )
     await confirm.getByRole('button', { name: 'Touch probe' }).click()
     await confirm.getByRole('button', { name: 'Measure on the setter' }).click()
-    await expect(probing.getByText(/^Setter reference measured: 8\.000 mm below/)).toBeVisible({
+    // DF228: the Probing tab says it with a chip; the sentence is its (i)
+    await expect(probing.locator('[data-setter-outcome="done"]')).toHaveText(/^Measured/, {
       timeout: 60_000,
     })
     await expect(probing.getByText(/^Setter: 8\.000 mm below the stock top/)).toBeVisible()

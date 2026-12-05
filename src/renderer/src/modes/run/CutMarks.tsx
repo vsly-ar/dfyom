@@ -13,7 +13,7 @@ import { runCutMarks, runMarkUpdate } from '../../../../core/run/cut-marks'
 import { planMessages } from '../../messages/plan'
 import { runMessages } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
-import { Button, Icon } from '../../ui'
+import { Button, Icon, LabelInfo } from '../../ui'
 import { itemName } from '../design/model'
 import { useRun, useRunStore, type CutMarksState } from './run-store'
 import styles from './Run.module.css'
@@ -123,7 +123,13 @@ export function CutMarksView({
       <div className={styles['notice']} role="status" aria-label={m.region}>
         <Icon name="info" />
         <div>
-          <p className={styles['why']}>{m.changed}</p>
+          <LabelInfo
+            label={runMessages.about(m.region)}
+            info={m.changedHint}
+            className={styles['why']}
+          >
+            {m.changed}
+          </LabelInfo>
         </div>
       </div>
     )
@@ -140,9 +146,14 @@ export function CutMarksView({
       <div className={styles['notice']} role="status" aria-label={m.region}>
         <Icon name={state.undone === true ? 'info' : 'success'} />
         <div>
-          <p className={styles['why']}>
+          {/* DF228: a label, the sentence behind its (i) */}
+          <LabelInfo
+            label={runMessages.about(m.region)}
+            info={state.undone === true ? m.undoneHint : m.markedHint(state.units.length)}
+            className={styles['why']}
+          >
             {state.undone === true ? m.undone : m.marked(state.units.length)}
-          </p>
+          </LabelInfo>
           {state.undone === true ? null : (
             <>
               <p className={styles['hint']}>{list.join(', ')}</p>
@@ -169,13 +180,18 @@ export function CutMarksView({
     <div className={styles['notice']} role="group" aria-label={m.region}>
       <Icon name="info" />
       <div>
-        <p className={styles['why']}>{m.offer(state.units.length)}</p>
+        <LabelInfo
+          label={runMessages.about(m.region)}
+          info={`${m.offerQuestionHint(state.units.length)} ${m.offerHint}`}
+          className={styles['why']}
+        >
+          {m.offer(state.units.length)}
+        </LabelInfo>
         <ul className={styles['cutList']}>
           {list.map((name, i) => (
             <li key={state.units[i]}>{name}</li>
           ))}
         </ul>
-        <p className={styles['hint']}>{m.offerHint}</p>
         <div className={styles['cutActions']}>
           <Button
             size="sm"

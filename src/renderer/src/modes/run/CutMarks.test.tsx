@@ -59,7 +59,9 @@ describe('Run: already-cut marks (DF135 C2)', () => {
     runStoreOf(t.bridge).setState({ startedHere: 'job-1' })
     t.ended({})
     const notice = await screen.findByRole('status', { name: 'Already cut' })
-    expect(notice).toHaveTextContent(/^Marked \d+ operations as already cut in Design\./)
+    expect(notice).toHaveTextContent(
+      /^Marked: \d+ operations.*Marked \d+ operations as already cut in Design\./,
+    )
     await waitFor(() => expect(t.part().alreadyCut?.length).toBeGreaterThan(0))
     expect(t.updates()).toHaveLength(1)
     expect(t.updates()[0]!.args).toMatchObject({ cutByRun: t.planId })

@@ -344,11 +344,11 @@ export function GcodePanelView(props: GcodePanelViewProps): React.JSX.Element {
           <>
             <p id={legendId} className={styles['gcodeLegend']}>
               {start !== undefined
-                ? m.startLegend
+                ? m.startLegendDescription
                 : stopped !== undefined
-                  ? m.interruptedLegend
-                  : m.legend}
-              {p.lineRoles !== undefined ? ` ${m.roleLegend}` : ''}
+                  ? m.interruptedLegendDescription
+                  : m.legendDescription}
+              {p.lineRoles !== undefined ? ` ${m.roleLegendDescription}` : ''}
             </p>
             <ProgramList
               program={p}

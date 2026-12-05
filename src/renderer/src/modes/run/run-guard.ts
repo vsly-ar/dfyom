@@ -145,7 +145,7 @@ export function contactItem(setup: JogGuardSetup, contact: JogContact): string {
   return setup.names[contact.itemId] ?? runMessages.guard.anItem
 }
 
-/** The notice's text: "Stopped 2 mm from Toe clamp 2 (collet nut)." */
+/** The notice's text: "Stopped 2 mm from Toe clamp 2 (collet nut)" */
 export function guardNoticeText(n: GuardNotice, units: UnitSystem): string {
   const g = runMessages.guard
   switch (n.kind) {

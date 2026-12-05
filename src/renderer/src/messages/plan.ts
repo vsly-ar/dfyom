@@ -21,6 +21,8 @@ export const planMessages = {
   /** An id a finding names that the plan no longer has (DF43: never shown as the id). */
   unknownOperation: 'Unknown operation',
   unknownSetup: 'Unknown',
+  /** DF228: a plain (i)'s accessible name (docs/conventions/info-tips.md#plain-i). */
+  about: (what: string) => `About ${what}`,
   /** The description of a setup panel row with a row menu (DF70, as the design list's). */
   rowMenuHint: 'Right-click or Shift+F10 for actions.',
   statuses: {
@@ -261,11 +263,14 @@ export const planMessages = {
     name: 'Setup name',
     position: (i: number, n: number) => `${i} of ${n}`,
     direction: 'Up face',
-    directionValue: (face: string) => `${capital(face)} face up to the spindle`,
+    /** DF228: the Overview's values are labels; the `…Hint` sentences are their (i). */
+    directionValue: (face: string) => capital(face),
+    directionHint: (face: string) => `The ${face} face points up to the spindle.`,
     faceName: (face: string) => capital(face),
     workOffset: 'Work zero',
+    workOffsetValue: (zero: string) => `G54 ${zero}`,
     /** N6 (DF78): the corner only when the zero is one, else the offset from it or the point. */
-    workOffsetValue: (
+    workOffsetHint: (
       zero: {
         readonly corner: string
         readonly offset?: readonly [string, string]
@@ -321,12 +326,14 @@ export const planMessages = {
     zeroY: 'Work zero Y',
     zeroHint:
       'From the front-left corner of the up face on the machine; negative or past the stock is fine.',
-    zeroOnPoint: (name: string) => `On ${name}; a new X or Y takes it off the point.`,
+    zeroOnPoint: (name: string) => `On ${name}`,
+    zeroOnPointHint: 'A new X or Y takes the work zero off the point.',
     zeroReset: 'Reset to corner',
     zeroResetDone: 'The work zero is at the corner',
     pointsTitle: 'Alignment points',
-    pointsEmpty:
-      'None. After zeroing, the spindle points at each one in turn so you can line up the stock.',
+    pointsEmpty: 'None',
+    pointsEmptyHint:
+      'After zeroing, the spindle points at each one in turn so you can line up the stock.',
     pointsList: 'Alignment points in the order the spindle visits them',
     pointAdd: 'Add point',
     pointAddLabel: 'Add an alignment point',
@@ -355,7 +362,10 @@ export const planMessages = {
     markLastFix: 'Move to end',
     aidsHint: (next: string) =>
       `Cut in this setup so ${next} can line up on them; each also becomes one of its points.`,
-    aidsNone: 'This is the last setup: aids are cut for a later one.',
+    aidsNone: 'Last setup',
+    aidsNoneHint: 'This is the last setup: aids are cut for a later one.',
+    /** DF228: the aids' explanation is an (i) by the group's choices. */
+    aidsFor: (next: string) => `For ${next}`,
     /** Q106 (assumed): holes for a flip go on its axis, drawn dashed in the viewport. */
     /** The flip axis' label in the viewport (Q106). */
     flipAxis: (other: string) => `Flip axis with ${other}`,
@@ -378,7 +388,7 @@ export const planMessages = {
       'Marks: how far each line runs inside the edge (4 mm). Holes: the wall to the stock edge (3 mm). Empty: the default.',
     clearanceHeight: 'Clearance height',
     /** DF59: the note on the clearance field while the setup has no workholding, with its value. */
-    clampNote: (height: string) =>
+    clampNoteHint: (height: string) =>
       `Keep clamps lower than ${height} above the stock top, or add them under Workholding.`,
     /** DF64 (safe-links.md): how the links between operations of one tool run. */
     retraction: 'Links',
@@ -392,31 +402,37 @@ export const planMessages = {
     /** DF64: the clamp height field (setups without workholding items), its placeholder and note. */
     clampHeight: 'Clamp height',
     clampHeightPlaceholder: 'Unknown',
-    clampHeightNote:
+    clampHeightNoteHint:
       'How far clamps rise above the stock top: links between operations pass over them by the retract height.',
-    clampHeightNoteUnknown: 'Unknown: links stay inside the cut area or at the clearance height.',
-    clampHeightNoteItems: 'Not used: links keep clear of the workholding items instead.',
+    clampHeightNoteUnknownHint:
+      'Unknown: links stay inside the cut area or at the clearance height.',
+    clampHeightNoteItemsHint: 'Not used: links keep clear of the workholding items instead.',
     /** DF64: the setup's links as a fact. */
     links: 'Link time',
     linksValue: (low: number, count: number, saved: string | undefined) =>
       low === 0
         ? count === 0
-          ? 'No links: every operation follows a tool change.'
-          : `All ${plural(count, 'link', 'links')} at the clearance height.`
-        : `${low} of ${plural(count, 'link', 'links')} low${saved === undefined ? '' : `, ${saved} saved`}.`,
-    linksFull: 'Every link at the clearance height (full retraction).',
-    linksUnknown: 'Generate toolpaths to see the links between operations.',
+          ? 'No links'
+          : `All ${plural(count, 'link', 'links')} at clearance`
+        : `${low} of ${plural(count, 'link', 'links')} low${saved === undefined ? '' : `, ${saved} saved`}`,
+    linksNoneHint: 'No links: every operation follows a tool change.',
+    linksFull: 'All at clearance',
+    linksFullHint: 'Every link at the clearance height (full retraction).',
+    /** DF228: a value not known before the toolpaths exist (Past the stock, Link time, Time). */
+    notGenerated: 'Not generated',
+    linksUnknownHint: 'Generate toolpaths to see the links between operations.',
     /** DF225 U2: the setup's estimated time, by move class below it. */
     time: 'Time',
     timeValue: (duration: string) => `About ${duration} without tool changes`,
-    timeUnknown: 'Generate toolpaths to see the time.',
+    timeUnknownHint: 'Generate toolpaths to see the time.',
     /** DF59: how far the tool reaches past the stock sides on the machine. */
     reach: 'Past the stock',
-    reachValue: (sides: readonly string[]) =>
-      `${capital(sides.join(', '))}; keep clamps clear of these sides.`,
+    reachValue: (sides: readonly string[]) => capital(sides.join(', ')),
+    reachValueHint: 'How far the tool reaches past these stock sides: keep clamps clear of them.',
     reachSide: (side: 'left' | 'right' | 'front' | 'back', length: string) => `${side} ${length}`,
-    reachNone: 'The tool stays within the stock outline.',
-    reachUnknown: 'Generate toolpaths to see where the tool leaves the stock.',
+    reachNone: 'None',
+    reachNoneHint: 'The tool stays within the stock outline.',
+    reachUnknownHint: 'Generate toolpaths to see where the tool leaves the stock.',
     retractHeight: 'Retract height',
     shown: 'Shown in the viewport and exported',
     moveUpItem: 'Move up',
@@ -427,11 +443,15 @@ export const planMessages = {
     findings: 'Setup checks',
     /** DF68: the Z headroom estimate of this setup (the warnings are in the setup checks). */
     zHeadroom: 'Z headroom',
-    zHeadroomOk: 'Enough above the clearance height for every tool.',
-    zHeadroomShort: 'Too little for a tool: see the setup checks.',
-    zHeadroomUnknown: (missing: readonly string[]) =>
+    zHeadroomOk: 'Enough',
+    zHeadroomOkHint: 'Enough above the clearance height for every tool.',
+    zHeadroomShort: 'Too little',
+    zHeadroomShortHint: 'Too little for a tool: see the setup checks.',
+    zHeadroomUnknown: 'Not checked',
+    zHeadroomUnknownHint: (missing: readonly string[]) =>
       `Not checked: enter ${missing.join(' and ')} in the machine.`,
-    zHeadroomPartly: (missing: readonly string[], short: boolean) =>
+    zHeadroomPartly: (short: boolean) => (short ? 'Too little' : 'Enough without spoilboard'),
+    zHeadroomPartlyHint: (missing: readonly string[], short: boolean) =>
       `${short ? 'Too little for a tool: see the setup checks' : 'Enough if there is no spoilboard'}; enter ${missing.join(' and ')} in the machine.`,
   },
 

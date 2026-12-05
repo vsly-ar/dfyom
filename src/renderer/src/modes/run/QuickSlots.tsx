@@ -105,7 +105,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
       },
       {
         label: m.clear,
-        disabledReason: slot === null ? m.clearEmpty : undefined,
+        disabledReason: slot === null ? m.clearEmptyHint : undefined,
         onSelect: () => save(kind, i, null),
       },
     ]
@@ -116,8 +116,8 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
             <Tooltip
               content={
                 reason === null
-                  ? m.tip(kind, n, coords, unit)
-                  : `${m.tip(kind, n, coords, unit)} ${reason}`
+                  ? m.slotTip(kind, n, coords, unit)
+                  : `${m.slotTip(kind, n, coords, unit)} ${reason}`
               }
             >
               <button
