@@ -144,7 +144,7 @@ The tool-change dialog and the setup-change prompt share one layout (`ChangeLayo
 
 ### Tool panels in tabs (DF215)
 
-To move into the dock under the 3D view: [run-layout.md § 3](run-layout.md#3-the-dock-under-the-3d-view) (DF228 RL2).
+**Moved into the dock under the 3D view (DF228 RL2, [run-layout.md § Implementation (RL2)](run-layout.md#implementation-rl2)):** the tabs below are now tabs of the dock (`RUN_DOCK_TABS` in `RunDock.tsx`, the panels in `RunToolPanels.tsx`), Probing the default; the navigator keeps no tab strip and no "More tabs"; each tab with gated controls shows its own reason chip at its top; the selected tab is the dock's layout (`dockLayouts`), and `run.tools` only seeds a first layout. What follows is DF215 as built; where it says "navigator", "notice" or `run.tools`, RL2 supersedes it.
 
 Status: implemented (hardening DF215, user 2026-12-02) · UI rules: [ui.md](../conventions/ui.md#app-shell), [inspector-layout.md § Tabs](../conventions/inspector-layout.md#tabs) · Probing: [run-probing.md](run-probing.md) · Spindle: [run-machine.md](run-machine.md#spindle-while-jogging-rv1)
 

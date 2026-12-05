@@ -56,14 +56,16 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   expect(added.ok, JSON.stringify(added)).toBe(true)
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const machine = page.getByRole('group', { name: 'Machine' })
-  const state = navigator.getByRole('status', { name: /^Spindle: / })
-  const start = navigator.getByRole('button', { name: 'Start spindle' })
-  const stop = navigator.getByRole('button', { name: 'Stop spindle' })
+  const state = dock.getByRole('status', { name: /^Spindle: / })
+  const start = dock.getByRole('button', { name: 'Start spindle' })
+  const stop = dock.getByRole('button', { name: 'Stop spindle' })
 
   await navigator.getByRole('button', { name: 'Go to Run' }).click()
-  // DF215: the spindle panel is the navigator's Spindle tab
-  await navigator.getByRole('tab', { name: /^Spindle/ }).click()
+  // DF215: the spindle panel is the Spindle tab (DF228 RL2: of the dock)
+  await dock.getByRole('tab', { name: /^Spindle/ }).click()
   await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
@@ -75,7 +77,7 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   await expect(state).toHaveAccessibleName('Spindle: Off')
 
   // on in Idle, after the confirmation, at the slider's speed (the middle: 15000 rpm)
-  await expect(navigator.getByRole('slider', { name: 'Spindle speed' })).toHaveAttribute(
+  await expect(dock.getByRole('slider', { name: 'Spindle speed' })).toHaveAttribute(
     'aria-valuetext',
     '15000 rpm',
   )
@@ -98,13 +100,16 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   expect((await call(page, 'run.machine.jog', { by: [-300, 0, 0], feed: 400 })).ok).toBe(true)
   await expect(machine.getByText('Jogging')).toBeVisible()
   await expect(start).toBeDisabled()
-  await expect(
-    navigator.getByText('Stop the jog first: the spindle turns on only while the machine is idle.'),
-  ).toBeVisible()
-  // the host refuses it too, with the same words in the banner
+  // DF228 RL2: the Spindle tab's reason chip says it short; the sentence is Start's description
+  await expect(dock.getByRole('tabpanel').getByText('Moving', { exact: true })).toBeVisible()
+  await expect(start).toHaveAccessibleDescription(
+    'Stop the jog first: the spindle turns on only while the machine is idle.',
+  )
+  // the host refuses it too, in its words (a direct call shows no banner; RL2: the panel
+  // no longer spells the sentence, so the reply carries it)
   const refused = await call(page, 'run.machine.spindle', { on: true, rpm: 12000 })
   expect(refused.ok).toBe(false)
-  await expect(page.getByText(/Stop the jog first/).first()).toBeVisible()
+  expect(JSON.stringify(refused)).toContain('stop the jog first')
   expect((await call(page, 'run.machine.jogCancel')).ok).toBe(true)
   await expect(machine.getByText('Idle')).toBeVisible()
 

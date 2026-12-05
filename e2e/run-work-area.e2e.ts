@@ -55,6 +55,8 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   expect(added.ok, JSON.stringify(added)).toBe(true)
 
   const navigator = page.getByRole('navigation', { name: 'Navigator', includeHidden: true })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector', includeHidden: true })
   const machine = page.getByRole('group', { name: 'Machine', includeHidden: true })
   const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
@@ -72,8 +74,8 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   await expect(cell('Machine position X')).toHaveText('-1.000')
 
   // DF215: in the navigator's Calibration tab
-  await navigator.getByRole('tab', { name: 'Calibration' }).click()
-  await navigator.getByRole('button', { name: 'Work area…' }).click()
+  await dock.getByRole('tab', { name: 'Calibration' }).click()
+  await dock.getByRole('button', { name: 'Work area…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Work area' })
   await expect(dialog).toBeVisible()
   // the homed corner's ends are the switches' (DF171): bounded by the travel, nothing to mark

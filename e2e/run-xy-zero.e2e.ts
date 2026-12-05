@@ -88,6 +88,8 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
   await call(page, 'plan.create', { partId, machineLibraryItemId: machine.id })
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector', includeHidden: true })
   const machineGroup = page.getByRole('group', { name: 'Machine', includeHidden: true })
   const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
@@ -108,6 +110,12 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
+  await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await dock.getByRole('tab', { name: 'Probing' }).click()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await idle()
 
@@ -123,7 +131,7 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
   await jog([corner[0] + 5, corner[1] + 5, -50])
 
   const dialog = page.getByRole('dialog', { name: 'Set X/Y zero' })
-  await navigator.getByRole('button', { name: 'Set X/Y zero…' }).click()
+  await dock.getByRole('button', { name: 'Set X/Y zero…' }).click()
   await expect(dialog.getByRole('radio', { name: 'Front left corner (X− Y−)' })).toBeChecked()
   await expect(dialog.getByText(/Plan zero: this corner/)).toBeVisible()
   await expect(dialog.getByRole('radio', { name: 'Probe' })).toBeChecked()
@@ -156,16 +164,16 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
   await shot(page, 'rv5-3-at-corner')
 
   // Undo: G54 X/Y back to where they were
-  await navigator.getByRole('button', { name: 'Undo zero change' }).click()
+  await dock.getByRole('button', { name: 'Undo zero change' }).click()
   await expect.poll(() => at('Work position X')).toBeCloseTo(3.2, 3)
   await expect.poll(() => at('Work position Y')).toBeCloseTo(-1.7, 3)
-  await expect(navigator.getByRole('button', { name: 'Undo zero change' })).toHaveCount(0)
+  await expect(dock.getByRole('button', { name: 'Undo zero change' })).toHaveCount(0)
 
   // touch-off on the X+ edge (X −146.8): beside it, below the top, a 0.1 mm feeler between
   const edge = corner[0] + 250
   await jog([edge + 10, -260, -50])
   await jog([edge + 10, -260, -63])
-  await navigator.getByRole('button', { name: 'Set X/Y zero…' }).click()
+  await dock.getByRole('button', { name: 'Set X/Y zero…' }).click()
   await dialog.getByRole('radio', { name: 'Right edge (X+)' }).click()
   await dialog.getByRole('radio', { name: 'Touch' }).click()
   const feeler = dialog.getByRole('textbox', { name: 'Feeler' })

@@ -13,8 +13,14 @@
 // shown and is written to the app settings per mode and window size class (`dockLayouts`,
 // `dock-layout.ts`), where new windows start from it; another window's change never moves this
 // window's dock (a dock that changes by itself during a run would break DF34).
+// RL2: each tab's content renders once, through a portal, into a host element of its own that the
+// dock places in the panel showing the tab (a pane move, RL6's fold or a tab shown again moves the
+// DOM node, not the React tree, so a confirmation, a form or a scroll keep their state); a tab may
+// be `hidden` for a while (Simulation outside a simulation) and its pane then shows its default
+// tab, keeping the remembered selection; `seed` picks a first layout's tab (DF215's `run.tools`).
 // Doc: docs/modes/run-layout.md#3-the-dock-under-the-3d-view, docs/conventions/ui.md#app-shell
 import {
+  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -24,6 +30,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { shellMessages } from '../messages/shell'
 import { Icon, IconButton, motionMs, Tabs } from '../ui'
 import {
@@ -40,6 +47,7 @@ import {
   normalizeLayout,
   revealTab,
   selectTab,
+  shownLayout,
   sizeClassOf,
   toggleCollapsed,
   toggleMaximised,
@@ -68,6 +76,11 @@ export interface DockTab extends DockTabSpec {
    * pocket1"); `onReveal` shows the tab.
    */
   readonly summary?: ComponentType<{ onReveal(): void }>
+  /**
+   * RL2: not shown for now (Simulation outside a simulation): left out of the strip, its content
+   * not rendered; its place and a remembered selection are kept for when it shows again.
+   */
+  readonly hidden?: boolean | undefined
 }
 
 export interface ViewportDockProps {
@@ -78,6 +91,26 @@ export interface ViewportDockProps {
   readonly reveal?: { readonly tab: string; readonly seq: number } | undefined
   /** Px covered by the narrow-window inspector overlay: the dock ends beside it. */
   readonly insetRight?: number
+  /** RL2: a first layout's selected tab when it may be a default (DF215's remembered tab). */
+  readonly seed?: string | undefined
+}
+
+/**
+ * RL2: where a tab's content shows. Its host element (made once per tab by the dock) is moved
+ * into this slot while the slot is mounted; the content's React tree stays where the dock
+ * renders its portal.
+ */
+function TabSlot({ host }: { host: HTMLElement }): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el === null) return
+    el.appendChild(host)
+    return () => {
+      if (host.parentNode === el) el.removeChild(host)
+    }
+  }, [host])
+  return <div ref={ref} className={styles['slot']} />
 }
 
 /** The window's size class (`dock-layout.ts`), from its width. */
@@ -116,6 +149,7 @@ export function ViewportDock({
   tabs,
   reveal,
   insetRight = 0,
+  seed,
 }: ViewportDockProps): React.JSX.Element {
   const { settings, ui } = useShell()
   const cls = useDockSizeClass()
@@ -135,10 +169,34 @@ export function ViewportDock({
   // the window's own layouts by key: each read once from the app settings, then kept here
   const [own, setOwn] = useState<Readonly<Record<string, DockLayout>>>({})
   const remembered = (): DockLayout =>
-    normalizeLayout(settings.getState().settings.dockLayouts[key], specs, cls)
+    normalizeLayout(settings.getState().settings.dockLayouts[key], specs, cls, seed)
   const kept = own[key]
   if (kept === undefined) setOwn((o) => ({ ...o, [key]: remembered() }))
   const layout = kept ?? remembered()
+  // what shows: the layout without the hidden tabs (their selection kept for later)
+  const shownKey = tabs
+    .filter((t) => t.hidden !== true)
+    .map((t) => t.id)
+    .join('|')
+  const shown = useMemo(() => new Set(shownKey.split('|')), [shownKey])
+  const view = shownLayout(layout, specs, shown)
+
+  // RL2: one host element per tab, kept while the dock is mounted (portal mounting); the registry's
+  // ids do not change while it is
+  const idsKey = tabs.map((t) => t.id).join('|')
+  const hosts = useMemo(
+    () =>
+      new Map(
+        idsKey.split('|').map((id) => {
+          const el = document.createElement('div')
+          el.className = styles['host'] ?? ''
+          el.dataset['dockTab'] = id
+          return [id, el] as const
+        }),
+      ),
+    [idsKey],
+  )
+  const hostOf = (id: string): HTMLElement => hosts.get(id)!
 
   const rootRef = useRef<HTMLElement>(null)
   const dockId = useId()
@@ -267,7 +325,7 @@ export function ViewportDock({
     }
   }, [visual, ui])
 
-  const pane = layout.panes[0]
+  const pane = view.panes[0]
   const selectedTab = (): HTMLElement | null =>
     rootRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? null
 
@@ -327,7 +385,9 @@ export function ViewportDock({
 
   const collapsed = layout.state === 'collapsed'
   const maximised = layout.state === 'maximised'
-  const hidden = tabs.filter((t) => t.summary !== undefined && !isTabVisible(layout, t.id))
+  const hidden = tabs.filter(
+    (t) => t.hidden !== true && t.summary !== undefined && !isTabVisible(view, t.id),
+  )
   const strip = (
     <>
       {hidden.map((t) => {
@@ -445,11 +505,22 @@ export function ViewportDock({
             stripEnd={strip}
             items={pane.tabs.map((id) => {
               const t = tabs.find((x) => x.id === id)!
-              return { value: id, label: t.label, active: t.active, content: t.content }
+              return {
+                value: id,
+                label: t.label,
+                active: t.active,
+                content: <TabSlot host={hostOf(id)} />,
+              }
             })}
           />
         </div>
       )}
+      {/* RL2: every shown tab's content, once, into its host wherever the host is placed */}
+      {tabs
+        .filter((t) => t.hidden !== true)
+        .map((t) => (
+          <Fragment key={t.id}>{createPortal(t.content, hostOf(t.id))}</Fragment>
+        ))}
     </section>
   )
 }

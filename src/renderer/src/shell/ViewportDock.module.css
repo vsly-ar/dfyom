@@ -81,3 +81,17 @@
 .dock[data-state='collapsed'] .chevron {
   transform: rotate(180deg);
 }
+
+/* RL2: a panel's slot fills it; the tab's host element (moved in by the dock, portal mounting)
+   adds no box of its own, so the tab's content is the slot's flex child */
+.slot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.host {
+  display: contents;
+}

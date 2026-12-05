@@ -3,6 +3,8 @@
 // and Maximise dock (the ui store's requests), Escape left alone, the inset on the viewport, the
 // layout remembered in the app settings, a hidden tab's summary, a user-initiated reveal, a tab's
 // click on a collapsed dock, and the motion order (inset after sliding up, before sliding down).
+// RL2: portal mounting (a tab's content keeps its DOM node and state across collapse, maximise
+// and another tab appearing before it) and a tab shown only at times.
 // Doc: docs/modes/run-layout.md#33-states, #34-splitter-keys-double-click, #39-accessibility,
 // #310-motion
 import { act, fireEvent, screen, within } from '@testing-library/react'
@@ -280,5 +282,80 @@ describe('ViewportDock (DF228 RL1)', () => {
       delete (HTMLElement.prototype as { animate?: unknown }).animate
       if (offset !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offset)
     }
+  })
+
+  it('RL2: mounts each tab once (portal): its node and state survive collapse, maximise and a tab shown before it', async () => {
+    function Counter(): React.JSX.Element {
+      const [n, setN] = useState(0)
+      return (
+        <button type="button" onClick={() => setN((x) => x + 1)}>
+          {`Count ${n}`}
+        </button>
+      )
+    }
+    const bridge = createFakeBridge()
+    const shell = createShell(bridge)
+    let setSim: ((on: boolean) => void) | undefined
+    function Host(): React.JSX.Element {
+      const [sim, set] = useState(false)
+      setSim = set
+      const list: DockTab[] = [
+        {
+          id: 'simulation',
+          minWidthRem: 18,
+          notDefault: true,
+          label: 'Simulation',
+          content: <p>Stock read-outs</p>,
+          hidden: !sim,
+        },
+        { id: 'probing', minWidthRem: 18, label: 'Probing', content: <Counter /> },
+        ...tabs(false),
+      ]
+      return (
+        <main aria-label="Viewport">
+          <ViewportDock
+            mode="run"
+            tabs={list}
+            {...(sim ? { reveal: { tab: 'simulation', seq: 1 } } : {})}
+          />
+        </main>
+      )
+    }
+    const r = renderUi(
+      <ShellProvider shell={shell}>
+        <Host />
+      </ShellProvider>,
+    )
+    // the hidden tab is not in the strip and its content is not rendered; Probing is the default
+    expect(screen.queryByRole('tab', { name: 'Simulation' })).toBeNull()
+    expect(screen.queryByText('Stock read-outs')).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    await r.user.click(screen.getByRole('button', { name: 'Count 0' }))
+    await r.user.click(screen.getByRole('button', { name: 'Count 1' }))
+    const node = screen.getByRole('button', { name: 'Count 2' })
+    const host = node.closest('[data-dock-tab]')
+    expect(host).toHaveAttribute('data-dock-tab', 'probing')
+    expect(host?.parentElement?.closest('[role="tabpanel"]')).toHaveAccessibleName('Probing')
+    // collapse and expand, maximise and restore: the same node, the same count
+    fireEvent.click(screen.getByRole('button', { name: 'Dock' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dock' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Maximise dock' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Maximise dock' }))
+    expect(screen.getByRole('button', { name: 'Count 2' })).toBe(node)
+    // the hidden tab shows (first in the strip) and is revealed; Probing keeps its node and state
+    act(() => setSim?.(true))
+    expect(screen.getByRole('tab', { name: 'Simulation' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Stock read-outs')).toBeVisible()
+    await r.user.click(screen.getByRole('tab', { name: 'Probing' }))
+    expect(screen.getByRole('button', { name: 'Count 2' })).toBe(node)
+    await expectNoAxeViolations()
+    // it hides again: its pane shows the default; the remembered selection is the user's
+    await r.user.click(screen.getByRole('tab', { name: 'Simulation' }))
+    act(() => setSim?.(false))
+    expect(screen.queryByRole('tab', { name: 'Simulation' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    const last = bridge.settingsPatches.at(-1) as Pick<AppSettings, 'dockLayouts'>
+    expect(last.dockLayouts['run.narrow']?.panes[0]?.selected).toBe('simulation')
+    expect(screen.getByRole('button', { name: 'Count 2' })).toBe(node)
   })
 })

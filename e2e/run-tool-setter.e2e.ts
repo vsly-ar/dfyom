@@ -125,6 +125,8 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     await page.waitForLoadState('domcontentloaded')
     await twoToolPlan(page)
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+    const dock = page.getByRole('region', { name: 'Dock' })
     await page.keyboard.press('ControlOrMeta+3')
     await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
     const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -136,6 +138,12 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+    // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
+    await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await dock.getByRole('tab', { name: 'Probing' }).click()
     await expect(machine.getByText('Simulation · 10×')).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machine.getByText('Idle')).toBeVisible()
@@ -165,7 +173,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     const zeroed = await bridgeCall<{ workZero: number[] }>(page, 'run.status.get')
 
     // the reference: Probing › Measure on the tool setter (DF143 check, DF168 touch)
-    const probing = navigator.getByRole('tabpanel', { name: 'Probing' })
+    const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     await expect(probing.getByText('No setter reference')).toBeVisible()
     await probing.getByRole('button', { name: 'Touch probe' }).first().click()
     const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })

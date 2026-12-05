@@ -323,12 +323,18 @@
 /* v0.5 RV1: the spindle under the pad (docs/modes/run-machine.md#spindle-while-jogging-rv1) */
 /* DF215: the tool panels' tabs in the 16 rem navigator: the column never widens the panel (DF103);
    tighter tabs so three fit at the minimum width (12 rem) */
-.toolTabs {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.toolTabs [role='tab'] {
-  padding: 0 var(--space-2);
+/* DF228 RL2: a dock tab's body (Probing, Calibration, Spindle, Quick cuts, Simulation): scrolls
+   inside the dock, padded as the side panels; its controls keep a side panel's width so a wide
+   dock does not stretch a slider or a form across the screen (RL6 flows them into columns) */
+.dockTab {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  display: grid;
+  grid-template-columns: minmax(0, 36rem);
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
 /* DF215: the Spindle tab's panel (under the tab strip, no rule of its own) */

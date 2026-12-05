@@ -96,6 +96,8 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
   await page.waitForLoadState('domcontentloaded')
   const planId = await blockPlan(page)
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -105,6 +107,12 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
+  await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await dock.getByRole('tab', { name: 'Probing' }).click()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await bridgeCall(page, 'run.machine.jog', { to: [-500, -400, -60], feed: 5000 })
@@ -118,7 +126,7 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
     program: true,
   })
 
-  await navigator.getByRole('button', { name: 'Map stock surface…' }).click()
+  await dock.getByRole('button', { name: 'Map stock surface…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Map stock surface' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText(/^5 × 4 points/)).toBeVisible()

@@ -71,6 +71,7 @@ async function renderRun() {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
@@ -80,7 +81,7 @@ async function renderRun() {
     const v = found.state === 'found' ? found.item.values : undefined
     return v instanceof Machine ? machineWorkArea(v) : undefined
   }
-  return { ...r, nav, push, library }
+  return { ...r, nav, dock, push, library }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Work area' })
@@ -90,8 +91,8 @@ describe('Work area (v0.5 RV7)', () => {
     const t = await renderRun()
     // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
     // group prevents the pointerdown, so no user-event click)
-    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Work area…' }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
     // not homed yet: Mark waits, with the reason
     const markXmin = () => within(dialog()).getByRole('button', { name: 'Mark X min' })
     expect(markXmin()).toBeDisabled()

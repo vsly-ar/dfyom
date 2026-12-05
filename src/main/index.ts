@@ -72,6 +72,8 @@ import { createNodeWorkerPool } from './workers/node'
 // for the packaged smoke test (docs/conventions/packaging.md#smoke-test).
 const hideWindows = process.env['DFYOM_HIDE_WINDOWS'] === '1'
 if (hideWindows && process.platform === 'darwin') app.setActivationPolicy('accessory')
+// Hidden test runs are silent too: no probe beeps (probe-beep.ts) or other page audio from the app under test.
+if (hideWindows) app.commandLine.appendSwitch('mute-audio')
 
 /** Windows that fired `ready-to-show` (true) or not yet (false). */
 const ready = new WeakMap<BrowserWindow, boolean>()

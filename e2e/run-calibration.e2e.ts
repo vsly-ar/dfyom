@@ -96,6 +96,8 @@ test('run: a calibration cut on a free spot, run to its end, readings give sugge
   await page.waitForLoadState('domcontentloaded')
   await blockPlan(page)
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const view = page.getByRole('region', { name: '3D viewport' })
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
@@ -106,6 +108,11 @@ test('run: a calibration cut on a free spot, run to its end, readings give sugge
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
+  await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   // the stock's front-left top corner, well inside the travel
@@ -114,8 +121,8 @@ test('run: a calibration cut on a free spot, run to its end, readings give sugge
   await zeroXyz(page)
 
   // DF215: in the navigator's Calibration tab
-  await navigator.getByRole('tab', { name: 'Calibration' }).click()
-  await navigator.getByRole('button', { name: 'Calibration cut…' }).click()
+  await dock.getByRole('tab', { name: 'Calibration' }).click()
+  await dock.getByRole('button', { name: 'Calibration cut…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Calibration cut' })
   await expect(dialog).toBeVisible()
   // a spot clear of the pocket (it reaches x ≈ 63) and 2 mm inside the stock

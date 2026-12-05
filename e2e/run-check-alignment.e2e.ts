@@ -91,6 +91,8 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
   })
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector', includeHidden: true })
   const machineGroup = page.getByRole('group', { name: 'Machine', includeHidden: true })
   const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
@@ -116,10 +118,16 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
+  await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await dock.getByRole('tab', { name: 'Probing' }).click()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await idle()
   // before the X/Y zero the check waits for it
-  await expect(navigator.getByRole('button', { name: 'Check alignment…' })).toBeDisabled()
+  await expect(dock.getByRole('button', { name: 'Check alignment…' })).toBeDisabled()
 
   // the work zero by eye at machine (−400, −300, −60); Set X/Y zero's virtual operator lays the
   // stock (3.2, −1.7) mm off; here it lies turned 0.5° about that front-left corner instead
@@ -128,7 +136,7 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
     await dro.getByRole('button', { name: `Set ${axis} zero` }).click()
   await expect(cell('Work position X')).toHaveText(/^-?0\.000/)
   const xyDialog = page.getByRole('dialog', { name: 'Set X/Y zero' })
-  await navigator.getByRole('button', { name: 'Set X/Y zero…' }).click()
+  await dock.getByRole('button', { name: 'Set X/Y zero…' }).click()
   await xyDialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(xyDialog).toHaveCount(0)
   const corner = [-400 + 3.2, -300 - 1.7] as const
@@ -151,7 +159,7 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
   // the perimeter trace: the four corners of the outline 2 mm outside, 2 mm above the top
   const dialog = page.getByRole('dialog', { name: 'Check alignment' })
   const statusLine = dialog.locator('[data-check-status]')
-  await navigator.getByRole('button', { name: 'Check alignment…' }).click()
+  await dock.getByRole('button', { name: 'Check alignment…' }).click()
   await expect(dialog.getByText(/^Stock 250\.000 × 100\.000 mm, from /)).toBeVisible()
   await dialog.getByRole('radio', { name: 'Perimeter' }).click()
   await dialog.getByRole('button', { name: 'Start the trace' }).click()

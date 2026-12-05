@@ -2,11 +2,16 @@
 // while a run streams, the strip's summary while the tab is hidden (the count and the executing
 // line's phrase, a polite status), the run never expanding the dock by itself, and the reveal
 // paths (an operation row's line, a loaded file) expanding a collapsed dock. axe in each state.
-// Doc: docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour
+// RL2: the tool tabs (Probing the default, gCode never), each tab's reason chip with its controls'
+// descriptions, the spindle's dot on the collapsed strip, the Simulation tab shown only while
+// simulating and selected the first time, the selected tab remembered, DF215's tab as the seed.
+// Doc: docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour, #implementation-rl2
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { roleCode } from '../../../../core/post/program'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
+import type { SimulationSummary } from '../../../../core/run/sim/stock-simulation'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
@@ -44,8 +49,26 @@ function streaming(executing: number): RunStatus {
   } as RunStatus
 }
 
-function renderRunDock() {
-  const bridge = createFakeBridge()
+function idle(over: Partial<RunStatus> = {}): RunStatus {
+  return {
+    ...closedStatus(),
+    connection: { state: 'open', target: 'virtual', timeScale: 1 },
+    state: 'Idle',
+    homed: true,
+    ...over,
+  } as RunStatus
+}
+
+const SUMMARY: SimulationSummary = {
+  cell: 0.25,
+  removedVolume: 0,
+  tool: 1,
+  findings: [],
+  revision: 1,
+}
+
+function renderRunDock(initial: AppSettings = DEFAULT_SETTINGS) {
+  const bridge = createFakeBridge(initial)
   const shell = createShell(bridge)
   const r = renderUi(
     <ShellProvider shell={shell}>
@@ -55,18 +78,113 @@ function renderRunDock() {
     </ShellProvider>,
   )
   const emit = (s: RunStatus) => act(() => bridge.emitRunStatus(s))
-  return { ...r, bridge, emit, store: runStoreOf(bridge) }
+  const selected = () => screen.getByRole('tab', { selected: true })
+  const lastLayout = () =>
+    (bridge.settingsPatches.at(-1) as Pick<AppSettings, 'dockLayouts'> | undefined)?.dockLayouts[
+      'run.narrow'
+    ]
+  return { ...r, bridge, emit, selected, lastLayout, store: runStoreOf(bridge) }
 }
 
 describe("Run's dock (DF228 RL1)", () => {
-  it('registers gCode, never a default tab once others join', () => {
-    expect(RUN_DOCK_TABS.map((t) => [t.id, t.notDefault])).toEqual([['gcode', true]])
+  it('registers the tool tabs, Simulation and gCode; neither of the last two is a default', () => {
+    expect(RUN_DOCK_TABS.map((t) => [t.id, 'notDefault' in t ? t.notDefault : false])).toEqual([
+      ['simulation', true],
+      ['probing', false],
+      ['calibration', false],
+      ['spindle', false],
+      ['quickCuts', false],
+      ['gcode', true],
+    ])
+  })
+
+  it('RL2: opens on Probing; each tab says why its controls wait (a chip, its (i), the descriptions)', async () => {
+    const t = renderRunDock()
+    const list = screen.getByRole('tablist', { name: 'Dock tabs' })
+    expect(
+      within(list)
+        .getAllByRole('tab')
+        .map((x) => x.textContent),
+    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode'])
+    expect(t.selected()).toHaveTextContent('Probing')
+    const probing = screen.getByRole('tabpanel', { name: 'Probing' })
+    expect(within(probing).getByText('Not connected')).toBeVisible()
+    expect(
+      within(probing).getByRole('button', { name: 'About Status' }),
+    ).toHaveAccessibleDescription('Connect to a machine first.')
+    const setXy = within(probing).getByRole('button', { name: 'Set X/Y zero…' })
+    expect(setXy).toBeDisabled()
+    expect(setXy).toHaveAccessibleDescription('Connect to a machine first.')
+    await expectNoAxeViolations()
+    await t.user.click(screen.getByRole('tab', { name: 'Calibration' }))
+    const cal = screen.getByRole('tabpanel', { name: 'Calibration' })
+    expect(within(cal).getByRole('button', { name: 'Work area…' })).toHaveAccessibleDescription(
+      'Connect to a machine first.',
+    )
+    // connected and idle: Ready, nothing to explain
+    t.emit(idle())
+    expect(within(cal).getByText('Ready')).toBeVisible()
+    expect(within(cal).queryByRole('button', { name: 'About Status' })).toBeNull()
+    expect(within(cal).getByRole('button', { name: 'Work area…' })).toBeEnabled()
+    // the chosen tab is remembered for the mode and size class
+    expect(t.lastLayout()?.panes[0]?.selected).toBe('calibration')
+    await expectNoAxeViolations()
+  })
+
+  it("RL2: the Spindle tab's dot shows on the collapsed strip; a run's reason in its chip", async () => {
+    const t = renderRunDock()
+    t.emit(idle({ spindle: 12000 } as Partial<RunStatus>))
+    await t.user.click(screen.getByRole('button', { name: 'Dock' }))
+    expect(screen.getByRole('tab', { name: 'Spindle, on' })).toBeVisible()
+    await t.user.click(screen.getByRole('tab', { name: 'Spindle, on' }))
+    const panel = screen.getByRole('tabpanel', { name: 'Spindle, on' })
+    expect(within(panel).getByText('Ready')).toBeVisible()
+    t.emit({ ...streaming(27), spindle: 12000 } as RunStatus)
+    expect(within(panel).getByText('Run in progress')).toBeVisible()
+    expect(within(panel).getByRole('button', { name: 'Stop spindle' })).toHaveAccessibleDescription(
+      /The run controls the spindle/,
+    )
+    await expectNoAxeViolations()
+  })
+
+  it("RL2: DF215's remembered tab seeds the first layout", () => {
+    const t = renderRunDock({ ...DEFAULT_SETTINGS, inspectorTabs: { 'run.tools': 'spindle' } })
+    expect(t.selected()).toHaveTextContent('Spindle')
+  })
+
+  it('RL2: Simulation shows only while simulating with a stock, selected the first time only', async () => {
+    const t = renderRunDock()
+    t.emit(idle())
+    expect(screen.queryByRole('tab', { name: 'Simulation' })).toBeNull()
+    await t.user.click(screen.getByRole('button', { name: 'Dock' }))
+    // the first simulation with a stock: its tab leads the strip, selected, the dock expanded
+    t.emit(idle({ simulation: SUMMARY } as Partial<RunStatus>))
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('Simulation')
+    expect(t.selected()).toHaveTextContent('Simulation')
+    expect(screen.getByRole('tabpanel', { name: 'Simulation' })).toBeVisible()
+    await expectNoAxeViolations()
+    // the user picks another tab; the simulation ends and starts again: the tab stays the user's
+    await t.user.click(screen.getByRole('tab', { name: 'Spindle' }))
+    t.emit(closedStatus())
+    expect(screen.queryByRole('tab', { name: 'Simulation' })).toBeNull()
+    t.emit(idle({ simulation: SUMMARY } as Partial<RunStatus>))
+    expect(screen.getByRole('tab', { name: 'Simulation' })).toBeVisible()
+    expect(t.selected()).toHaveTextContent('Spindle')
+    // left on Simulation, its pane shows Probing without it and Simulation again with it
+    await t.user.click(screen.getByRole('tab', { name: 'Simulation' }))
+    t.emit(closedStatus())
+    expect(t.selected()).toHaveTextContent('Probing')
+    t.emit(idle({ simulation: SUMMARY } as Partial<RunStatus>))
+    expect(t.selected()).toHaveTextContent('Simulation')
   })
 
   it('shows the run in the gCode tab; collapsed, the strip carries its place and the run never expands it', async () => {
     const t = renderRunDock()
     t.bridge.setRunProgram(program())
     t.emit(streaming(27))
+    // RL2: gCode is never the default tab; the run does not select it either
+    expect(screen.getByRole('tabpanel', { name: 'Probing' })).toBeVisible()
+    await t.user.click(screen.getByRole('tab', { name: 'gCode' }))
     const panel = screen.getByRole('tabpanel', { name: 'gCode' })
     expect(await within(panel).findByText('Line 27 / 537')).toBeInTheDocument()
     await t.user.click(screen.getByRole('button', { name: 'Dock' }))

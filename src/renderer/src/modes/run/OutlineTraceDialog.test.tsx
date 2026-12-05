@@ -72,6 +72,7 @@ async function renderRun(opts: { outline?: typeof outline } = {}) {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
@@ -89,6 +90,7 @@ async function renderRun(opts: { outline?: typeof outline } = {}) {
   return {
     ...r,
     nav,
+    dock,
     push,
     callsOf,
     run: () => runStoreOf(bridge),
@@ -246,7 +248,7 @@ describe('Trace outline polish (DF172 OT2)', () => {
 
   it('Probing › Trace outline… checks the program and opens the dialog without "Back to Start run?"', async () => {
     const t = await renderRun()
-    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
     const button = probing.getByRole('button', { name: 'Trace outline…' })
     await waitFor(() => expect(button).toBeEnabled())
     await t.user.click(button)
@@ -263,7 +265,7 @@ describe('Trace outline polish (DF172 OT2)', () => {
 
   it('Probing › Trace outline…: a program without cuts or a failed check says why under the buttons', async () => {
     const t = await renderRun({ outline: { hull: [], rect: [] } })
-    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
     const button = probing.getByRole('button', { name: 'Trace outline…' })
     await waitFor(() => expect(button).toBeEnabled())
     await t.user.click(button)
@@ -282,7 +284,7 @@ describe('Trace outline polish (DF172 OT2)', () => {
   it('Probing › Trace outline… waits for the work zero', async () => {
     const t = await renderRun()
     t.push({ workZero: [0, 0, 0] })
-    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
     const button = probing.getByRole('button', { name: 'Trace outline…' })
     await waitFor(() => expect(button).toBeDisabled())
     expect(button).toHaveAccessibleDescription(/Set the work zero first/)

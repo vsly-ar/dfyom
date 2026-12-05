@@ -19,6 +19,10 @@
 // card keeps its box after the run (where it ended); the section keeps its height while the run
 // streams from one operation into the next; before connecting the list is the plan's. With
 // DFYOM_SHOTS=<dir> to <dir>/rl3-{disconnected,running,stopped}-{1280,1920}-{light,dark}.png.
+// DF228 RL2: the tool panels are dock tabs (Probing first, gCode never the default, Simulation
+// selected at the first simulation), each with its reason chip, and the jog pad keeps its place
+// while the dock's tab changes; with DFYOM_SHOTS=<dir> to
+// <dir>/rl2-{disconnected,simulating,running,simulation}-{1280,1920}-{light,dark}.png.
 // Selectors are roles and accessible names.
 // Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro4,
 // #implementation-ro5, docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
@@ -175,6 +179,7 @@ async function twoToolPlan(page: Page): Promise<void> {
 async function startRun(
   page: Page,
   disconnected?: (navigator: ReturnType<Page['getByRole']>) => Promise<void>,
+  beforeStart?: () => Promise<void>,
 ) {
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -206,12 +211,50 @@ async function startRun(
     await expect(machine.getByText('Idle')).toBeVisible()
   }
   await zeroXyz(page)
+  if (beforeStart !== undefined) await beforeStart()
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })
     .click()
   return { navigator, inspector, machine }
+}
+
+/**
+ * DF228 RL2: light and dark at 1280 × 800 and 1920 × 1080 with the dock's `tab` selected (each
+ * window size class keeps its own layout, so the tab is chosen at each size), back to 1280 × 800.
+ */
+async function captureDock(page: Page, state: string, tab: RegExp): Promise<void> {
+  if (SHOTS === undefined) return
+  const dock = page.getByRole('region', { name: 'Dock' })
+  for (const [w, h] of [
+    [1280, 800],
+    [1920, 1080],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h })
+    await dock.getByRole('tab', { name: tab }).click()
+    await page.mouse.move(0, 0)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        const doc = (
+          globalThis as unknown as {
+            document: { documentElement: { setAttribute(n: string, v: string): void } }
+          }
+        ).document
+        doc.documentElement.setAttribute('data-theme', t)
+      }, theme)
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${SHOTS}/rl2-${state}-${w}-${theme}.png` })
+    }
+  }
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as {
+        document: { documentElement: { removeAttribute(n: string): void } }
+      }
+    ).document.documentElement.removeAttribute('data-theme'),
+  )
+  await page.setViewportSize({ width: 1280, height: 800 })
 }
 
 test('run: the navigator shows the operations, the current one as a card (DF226 RO2, DF228 RL3)', async ({
@@ -532,6 +575,97 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   await expect(list.getByRole('button', { name: /^Pocket \d+, Done/ })).toBeVisible()
   await expect(list.getByRole('button', { name: /^Chamfer \d+, Skipped/ })).toBeVisible()
   await expect(machine.getByText('Idle')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 RL2)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  const dock = page.getByRole('region', { name: 'Dock' })
+  const selected = dock.getByRole('tab', { selected: true })
+  const { navigator } = await startRun(
+    page,
+    async (nav) => {
+      // the navigator keeps no tab strip; the dock opens on Probing, never on gCode
+      await expect(nav.getByRole('tablist')).toHaveCount(0)
+      await expect(dock.getByRole('tablist', { name: 'Dock tabs' }).getByRole('tab')).toHaveText([
+        'Probing',
+        'Calibration',
+        'Spindle',
+        'Quick cuts',
+        'gCode',
+      ])
+      await expect(selected).toHaveText('Probing')
+      const probing = dock.getByRole('tabpanel', { name: 'Probing' })
+      await expect(probing.getByText('Not connected', { exact: true })).toBeVisible()
+      await expect(probing.getByRole('button', { name: 'Set X/Y zero…' })).toBeDisabled()
+      // the jog pad keeps its place whatever the dock shows
+      const jog = nav.getByRole('button', { name: 'Jog X+' })
+      // its settled box (the window's first layout may still be moving in)
+      let at = await jog.boundingBox()
+      await expect
+        .poll(async () => {
+          const was = at
+          at = await jog.boundingBox()
+          return JSON.stringify(at) === JSON.stringify(was)
+        })
+        .toBe(true)
+      for (const name of ['Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Probing']) {
+        await dock.getByRole('tab', { name }).click()
+        await expect(selected).toHaveText(name)
+        expect(await jog.boundingBox()).toEqual(at)
+      }
+      await captureDock(page, 'disconnected', /^Probing/)
+    },
+    async () => {
+      // the first simulation with a stock showed its tab (selected once, first in the strip)
+      await expect(dock.getByRole('tab').first()).toHaveText('Simulation')
+      await captureDock(page, 'simulating', /^Probing/)
+      await expect(selected).toHaveText('Probing')
+      await expect(
+        dock.getByRole('tabpanel', { name: 'Probing' }).getByText('Ready', { exact: true }),
+      ).toBeVisible()
+    },
+  )
+  // while the run streams (past the start's waits): the Spindle tab with its dot
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible()) {
+          const title = (await waits().getByRole('heading').first().textContent()) ?? ''
+          await waits().getByRole('button', { name: 'Continue' }).click()
+          await expect(page.getByRole('dialog', { name: title })).toBeHidden()
+        }
+        return (await card.isVisible()) && (await card.getAttribute('data-cutting')) !== null
+      },
+      { timeout: 120_000 },
+    )
+    .toBe(true)
+  const spindle = dock.getByRole('tab', { name: /^Spindle\s*, on$/ })
+  await expect(spindle).toBeVisible()
+  await spindle.click()
+  await expect(
+    dock.getByRole('tabpanel', { name: /^Spindle\s*, on$/ }).getByText('Run in progress'),
+  ).toBeVisible()
+  await captureDock(page, 'running', /^Spindle/)
+  // the Simulation tab with the stock being cut
+  await expect
+    .poll(
+      async () =>
+        Number.parseFloat((await dock.locator('[data-sim-removed]').first().textContent()) ?? '0'),
+      { timeout: 120_000 },
+    )
+    .toBeGreaterThan(0)
+  await captureDock(page, 'simulation', /^Simulation/)
+  await page.getByRole('group', { name: 'Machine' }).getByRole('button', { name: 'Stop' }).click()
+  await expect(navigator.getByRole('button', { name: 'Stop simulation' })).toBeEnabled({
+    timeout: 30_000,
+  })
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })
