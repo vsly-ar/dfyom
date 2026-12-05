@@ -47,6 +47,9 @@ export const PLAN_WARNING_CODES = [
   'plan.cutChanged',
   'plan.links.clampHeightUnknown',
   'plan.links.collision',
+  // DF225 T1: docs/modes/safe-links.md#material-check-df224
+  'plan.travel',
+  'plan.travel.engagement',
   'plan.alignment',
   'plan.aid',
   // tiling (DF184): docs/modes/tiling.md#findings

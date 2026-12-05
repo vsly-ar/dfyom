@@ -88,6 +88,7 @@ import {
   linksSummaryDTO,
   setupRetraction,
 } from './setup-links'
+import { currentSetupMaterial, materialFindings } from './material-check'
 import { RETRACTIONS } from '../toolpath/links'
 import { designChanged, hasPlanEdits, planStale } from './snapshot'
 import { shapeFindings } from './shape-findings'
@@ -2277,6 +2278,25 @@ const warningList = defineQuery({
             : currentSetupLinks(inputs, cache, s, plan.stock, plan.machine)
         if (own !== undefined && setupRetraction(s) === 'minimum')
           findings.push(...linksFindings(s.id, own, timed))
+        // DF225 T1: the export's material check, once the toolpaths it needs are current
+        const material =
+          inputs === undefined || cache === undefined
+            ? undefined
+            : currentSetupMaterial(
+                plan,
+                inputs,
+                cache,
+                s,
+                setupRetraction(s) === 'minimum' ? own : undefined,
+              )
+        if (material !== undefined)
+          findings.push(
+            ...materialFindings(
+              s.id,
+              inputs!.filter((i) => i.setup.id === s.id),
+              material,
+            ),
+          )
         links.push({ setupId: s.id, links: own === undefined ? null : linksSummaryDTO(own, timed) })
       }
     }

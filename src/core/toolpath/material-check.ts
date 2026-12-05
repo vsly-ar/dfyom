@@ -1,18 +1,35 @@
 /**
- * The material check (hardening DF224): a setup's program, move by move in machining order, over
- * its in-process stock (the setup's own cuts so far, earlier setups of the same face, other tiles
- * included). A **travel** move (a rapid) must stay `TRAVEL_MARGIN` above the material under the
- * tool; the rapid that ends a descent onto the cut that follows it (the approach) only above it. A
- * **cutting** move (feed, ramp, plunge, drill cycle) must not meet material above the tool's
- * cutting height (a V-bit's cone, an end mill's flutes): there the shank or the holder would hit
- * it, as a V-bit did that re-entered a chamfer under the next tile's uncut ledge (TG #614).
+ * The material check (hardening DF224, by move role since DF225 T1): a setup's program, move by
+ * move in machining order, over its in-process stock (the setup's own cuts so far, earlier setups
+ * of the same face, other tiles included).
+ * - **Travel** (TV-1): every rapid, whatever its role, and every fed move of class `nonCutting`
+ *   with XY motion keep the tool `TRAVEL_MARGIN` above the material under it; a rapid `approach`
+ *   straight down may end `APPROACH_MARGIN` above it (MQ3); a move straight up is not checked (it
+ *   leaves the material), nor a fed approach straight down (it ends where its entry starts, on
+ *   the material: TV-2 measures what it removes).
+ * - **Cutting height**: no fed move (cut, entry, fed approach or retract) meets material above
+ *   the tool's cutting height (a V-bit's cone, an end mill's flutes): there the shank or the
+ *   holder would hit it, as a V-bit did that re-entered a chamfer under the next tile's uncut
+ *   ledge (TG #614).
+ * - **Engagement** (TV-2, a warning): a fed `link`, `leadIn`, `leadOut` or `approach` removes at
+ *   most `ENGAGEMENT_VOLUME` of present material outside its operation's removal region (what its
+ *   `cut`, `plunge`, `ramp` and `drill` moves remove).
  * Pure, headless, float64. Doc: docs/modes/safe-links.md#material-check-df224
  *
  * The field is `StockHeights`: an upper bound of the material's top per 0.5 mm cell. The check
  * reads it `FOOTPRINT_INSET` inside the tool's radius, so a wall the tool passes at its radius
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
-import type { Move, Toolpath, ToolpathTool, Vec3 } from './model'
+import { LINK_RADIAL_MARGIN } from './links'
+import {
+  ROLE_CLASS,
+  type Move,
+  type MoveRole,
+  type Toolpath,
+  type ToolpathTool,
+  type Vec3,
+} from './model'
+import { moveEnd } from './stats'
 import {
   feedPieces,
   STOCK_CELL,
@@ -21,8 +38,15 @@ import {
   type FieldExtent,
 } from './stock-heights'
 
-/** Travel (rapids) stays this far above the material under the tool (mm; TG #616). */
-export const TRAVEL_MARGIN = 1
+/**
+ * Travel stays this far above the material under the tool (mm; TG #616, TV-1): one constant with
+ * the links' radial margin.
+ */
+export const TRAVEL_MARGIN = LINK_RADIAL_MARGIN
+/** A rapid approach straight down may end this far above the material (mm; TV-1, MQ3). */
+export const APPROACH_MARGIN = 0.5
+/** A link, lead or fed approach may remove this much material outside its region (mm³; MQ6). */
+export const ENGAGEMENT_VOLUME = 0.5
 /** The check reads the field this far inside the tool's radius (mm; two field cells). */
 export const FOOTPRINT_INSET = 2 * STOCK_CELL
 /** Float and field slack (mm). */
@@ -40,6 +64,10 @@ export interface MaterialHit {
   /** Index into the checked operations. */
   readonly index: number
   readonly kind: 'travel' | 'cut'
+  /** The move's role (a rapid is travel whatever its role). */
+  readonly role: MoveRole
+  /** Whether the move is a rapid (G0). */
+  readonly rapid: boolean
   /** Where the tool tip is (WCS, mm). */
   readonly at: Vec3
   /** The material's top there (mm). */
@@ -47,6 +75,38 @@ export interface MaterialHit {
   /** The lowest the material may be: the tip + the margin (travel) or + the cutting height. */
   readonly limit: number
 }
+
+/** TV-2: the first fed link, lead or approach of an operation that cuts outside its region. */
+export interface MaterialEngagement {
+  /** Index into the checked operations. */
+  readonly index: number
+  readonly role: MoveRole
+  /** Where the move ends (WCS, mm). */
+  readonly at: Vec3
+  /** The present material it removes outside the operation's removal region (mm³). */
+  readonly volume: number
+  /** How many moves of the operation do so. */
+  readonly moves: number
+}
+
+export interface MaterialCheck {
+  /** TV-1 and cutting-height hits: one travel and one cutting hit per operation at most. */
+  readonly hits: readonly MaterialHit[]
+  /** TV-2: one per operation at most. */
+  readonly engagements: readonly MaterialEngagement[]
+}
+
+/** TV-1's class: every rapid (G0) whatever its role, and every move whose role is `nonCutting`. */
+export function travelMove(m: Move): boolean {
+  return m.kind === 'rapid' || (m.kind !== 'drill' && ROLE_CLASS[m.role] === 'nonCutting')
+}
+
+/** The roles TV-2 measures (MQ6): fed moves that pass cleared material by design. */
+const ENGAGING: ReadonlySet<MoveRole> = new Set(['link', 'leadIn', 'leadOut', 'approach'])
+/** The roles that make an operation's removal region. */
+const PLANNED: ReadonlySet<MoveRole> = new Set(['cut', 'drill', 'plunge', 'ramp'])
+
+const roleOf = (m: Move): MoveRole => (m.kind === 'drill' ? 'drill' : m.role)
 
 /**
  * How high above its tip a tool cuts (mm): a chamfer mill's cone, else its flutes (unknown or 0:
@@ -138,12 +198,18 @@ export function cutField(f: StockHeights, tool: ToolpathTool, tp: Toolpath): voi
   f.cut(tool, undefined, flat(tp), -Infinity)
 }
 
-/**
- * The first travel hit and the first cutting hit of each checked operation, cutting the field as
- * the program goes.
- */
+/** The hits of each checked operation (`materialCheck` without the engagements). */
 export function materialHits(f: StockHeights, ops: readonly MaterialOperation[]): MaterialHit[] {
+  return [...materialCheck(f, ops).hits]
+}
+
+/**
+ * The first travel hit, the first cutting hit and the first engagement of each checked operation,
+ * cutting the field as the program goes.
+ */
+export function materialCheck(f: StockHeights, ops: readonly MaterialOperation[]): MaterialCheck {
   const hits: MaterialHit[] = []
+  const engagements: MaterialEngagement[] = []
   ops.forEach((op, index) => {
     const moves = flat(op.toolpath)
     if (op.skip === true) {
@@ -153,26 +219,38 @@ export function materialHits(f: StockHeights, ops: readonly MaterialOperation[])
     const R = op.tool.diameter / 2 - FOOTPRINT_INSET
     const height = cuttingHeight(op.tool)
     const under = (rho: number) => toolSurface(op.tool, rho)
+    const region = moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))
+      ? removalRegion(f, op.tool, moves)
+      : undefined
     let travel: MaterialHit | undefined
     let cutting: MaterialHit | undefined
+    let engaged: MaterialEngagement | undefined
     let at: Vec3 | undefined
-    for (let n = 0; n < moves.length; n++) {
-      const m = moves[n]!
-      if (m.kind === 'rapid') {
-        const vertical =
-          at !== undefined && Math.abs(m.to[0] - at[0]) < 1e-9 && Math.abs(m.to[1] - at[1]) < 1e-9
-        // a retract straight up leaves the material: nothing to check
-        if (at !== undefined && travel === undefined && !(vertical && m.to[2] >= at[2])) {
-          // the approach: a descent onto the cut that follows may end just above the material
-          const next = moves[n + 1]
-          const approach = vertical && next !== undefined && next.kind !== 'rapid'
-          const margin = approach ? 0 : TRAVEL_MARGIN
+    for (const m of moves) {
+      const role = roleOf(m)
+      const rapid = m.kind === 'rapid'
+      if (at !== undefined && travel === undefined && m.kind !== 'drill' && travelMove(m)) {
+        const vertical = Math.abs(m.to[0] - at[0]) < 1e-9 && Math.abs(m.to[1] - at[1]) < 1e-9
+        // a move straight up leaves the material; a fed one straight down ends where its entry
+        // starts, on the material (TV-2 measures what it removes)
+        if (!(vertical && (m.to[2] >= at[2] || !rapid))) {
+          const margin = vertical && role === 'approach' ? APPROACH_MARGIN : TRAVEL_MARGIN
           const low: Vec3 = m.to[2] <= at[2] ? m.to : at
           // a horizontal move from a cut's end: its start is where the tool already is
           const top = vertical ? highest(f, m.to, m.to, R, under) : highest(f, at, m.to, R, under)
           if (top > low[2] - margin + SLACK)
-            travel = { index, kind: 'travel', at: low, material: top, limit: low[2] - margin }
+            travel = {
+              index,
+              kind: 'travel',
+              role,
+              rapid,
+              at: low,
+              material: top,
+              limit: low[2] - margin,
+            }
         }
+      }
+      if (rapid) {
         at = m.to
         continue
       }
@@ -185,6 +263,8 @@ export function materialHits(f: StockHeights, ops: readonly MaterialOperation[])
             cutting = {
               index,
               kind: 'cut',
+              role,
+              rapid,
               at: [p.ax, p.ay, p.zMin],
               material: top,
               limit: p.zMin + height,
@@ -193,10 +273,119 @@ export function materialHits(f: StockHeights, ops: readonly MaterialOperation[])
           }
         }
       }
+      if (region !== undefined && at !== undefined && ENGAGING.has(role)) {
+        const volume = outsideVolume(f, region, op.tool, at, m)
+        if (volume > ENGAGEMENT_VOLUME)
+          engaged =
+            engaged === undefined
+              ? { index, role, at: moveEnd(m), volume, moves: 1 }
+              : { ...engaged, moves: engaged.moves + 1 }
+        at = moveEnd(m)
+        continue
+      }
       at = f.cut(op.tool, at, [m], -Infinity) ?? at
     }
     if (travel !== undefined) hits.push(travel)
     if (cutting !== undefined) hits.push(cutting)
+    if (engaged !== undefined) engagements.push(engaged)
   })
-  return hits
+  return { hits, engagements }
+}
+
+/**
+ * An operation's removal region (TV-2) on the grid of `f`: per cell the lowest its `cut`,
+ * `plunge`, `ramp` and `drill` moves take the material, +∞ where they never reach.
+ */
+function removalRegion(f: StockHeights, tool: ToolpathTool, moves: readonly Move[]): StockHeights {
+  const c = f.cell
+  // liberal where the field is conservative: a cell the tool touches at all counts (the tool
+  // grown by a cell's diagonal), so the cells a pass grazes at its radius (a facing row's end at
+  // the stock corner) are in its region, and a warning means material well outside it
+  const grown: ToolpathTool = { ...tool, diameter: tool.diameter + 2 * Math.SQRT2 * c }
+  // over the operation's moves only (an arc reaches its centre ± its radius), on f's grid (both
+  // anchored at the WCS origin)
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const grow = (x: number, y: number, r = 0) => {
+    minX = Math.min(minX, x - r)
+    minY = Math.min(minY, y - r)
+    maxX = Math.max(maxX, x + r)
+    maxY = Math.max(maxY, y + r)
+  }
+  for (const m of moves) {
+    const p = moveEnd(m)
+    grow(p[0], p[1])
+    if (m.kind === 'arc')
+      grow(m.center[0], m.center[1], Math.hypot(p[0] - m.center[0], p[1] - m.center[1]))
+  }
+  const R = grown.diameter / 2 + 2 * c
+  const extent: FieldExtent = { minX: minX - R, minY: minY - R, maxX: maxX + R, maxY: maxY + R }
+  const region = new StockHeights([0, 0], extent, c, [extent.minX, extent.minY])
+  region.top.fill(Infinity)
+  let at: Vec3 | undefined
+  for (const m of moves) {
+    if (m.kind !== 'rapid' && PLANNED.has(roleOf(m))) region.cut(grown, at, [m], -Infinity)
+    at = moveEnd(m)
+  }
+  return region
+}
+
+/** The removal region's floor at f's cell (i, j); +∞ outside it. */
+function floorAt(f: StockHeights, region: StockHeights, i: number, j: number): number {
+  const ri = f.i0 + i - region.i0
+  const rj = f.j0 + j - region.j0
+  if (ri < 0 || rj < 0 || ri >= region.nx || rj >= region.ny) return Infinity
+  return region.top[rj * region.nx + ri]!
+}
+
+/**
+ * Cuts the field by one fed move from `at` and returns the present material it removed below the
+ * operation's removal region (mm³).
+ */
+function outsideVolume(
+  f: StockHeights,
+  region: StockHeights,
+  tool: ToolpathTool,
+  at: Vec3,
+  m: Move,
+): number {
+  const pieces: Parameters<typeof feedPieces>[2] = []
+  feedPieces(at, m, pieces)
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const p of pieces) {
+    minX = Math.min(minX, p.ax, p.bx)
+    minY = Math.min(minY, p.ay, p.by)
+    maxX = Math.max(maxX, p.ax, p.bx)
+    maxY = Math.max(maxY, p.ay, p.by)
+  }
+  if (!(minX <= maxX)) {
+    f.cut(tool, at, [m], -Infinity)
+    return 0
+  }
+  const c = f.cell
+  const R = tool.diameter / 2 + c
+  const i0 = Math.max(0, Math.floor((minX - R) / c) - f.i0)
+  const i1 = Math.min(f.nx - 1, Math.floor((maxX + R) / c) - f.i0)
+  const j0 = Math.max(0, Math.floor((minY - R) / c) - f.j0)
+  const j1 = Math.min(f.ny - 1, Math.floor((maxY + R) / c) - f.j0)
+  const w = i1 - i0 + 1
+  const before = new Float64Array(Math.max(0, w * (j1 - j0 + 1)))
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) before[(j - j0) * w + i - i0] = f.top[j * f.nx + i]!
+  f.cut(tool, at, [m], -Infinity)
+  let volume = 0
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const k = j * f.nx + i
+      const was = before[(j - j0) * w + i - i0]!
+      const now = f.top[k]!
+      if (was === -Infinity || !(now < was)) continue
+      volume += Math.max(0, Math.min(was, floorAt(f, region, i, j)) - now)
+    }
+  return volume * c * c
 }
