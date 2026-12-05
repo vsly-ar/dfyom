@@ -118,6 +118,24 @@ interface PlannedJog {
   readonly notice?: GuardNotice
 }
 
+/** DF172 OT1: `run.job.check`'s `outline` (work coordinates, mm, counter-clockwise). */
+export interface OutlineView {
+  readonly hull: readonly (readonly [number, number])[]
+  readonly rect: readonly (readonly [number, number])[]
+}
+
+/**
+ * DF172 OT1: what the trace dialog opens on (docs/modes/run-tool-setter-outline.md#ui-sketch): the
+ * outline, the setup's clearance (the default height), the largest tool's diameter (named in the
+ * dialog) and whether it came from the pre-flight ("Back to Start run?").
+ */
+export interface OutlineTraceRequest {
+  readonly outline: OutlineView
+  readonly clearance?: number | undefined
+  readonly toolDiameter?: number | undefined
+  readonly fromPreflight: boolean
+}
+
 /** DF128: what the Go to dialog opens on (docs/modes/run-goto.md#what-the-user-does). */
 export interface GoToRequest {
   readonly frame: 'work' | 'machine'
@@ -190,6 +208,8 @@ export type PreflightCheck =
       readonly surface?: SurfaceView | undefined
       /** DF178: serial, the plan's machine copy differs from the connected one in these fields. */
       readonly machineDiffers?: readonly string[] | undefined
+      /** DF172 OT1: the checked program's XY outline (work mm); empty: no cutting moves. */
+      readonly outline?: OutlineView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
 
@@ -414,6 +434,8 @@ export interface RunState {
   readonly xyZeroOpen: boolean
   /** v0.5 RV6: the Check alignment dialog is open (docs/modes/alignment.md#check-alignment-rv6). */
   readonly checkAlignOpen: boolean
+  /** DF172 OT1: the trace dialog, while open (docs/modes/run-tool-setter-outline.md#ui-sketch). */
+  readonly outlineTrace: OutlineTraceRequest | undefined
   /** v0.5 RV7: the Work area dialog is open (docs/modes/run.md#work-area-rv7). */
   readonly workAreaOpen: boolean
   /** v0.5 RV8: the homing repeatability dialog is open (run-machine.md#homing-repeatability-rv8). */
@@ -574,6 +596,14 @@ export interface RunState {
   setWorkZeroAt(x: number, y: number): Promise<void>
   setXyZeroOpen(open: boolean): void
   setCheckAlignOpen(open: boolean): void
+  /**
+   * DF172 OT1: opens the trace dialog; from the pre-flight it closes the pre-flight but keeps its
+   * choices (start line, surface map, resume point) for "Back to Start run?".
+   */
+  openOutlineTrace(request: OutlineTraceRequest): void
+  closeOutlineTrace(): void
+  /** DF172 OT1: closes the trace dialog and reopens the pre-flight, whose checks run again. */
+  backToPreflight(): void
   setWorkAreaOpen(open: boolean): void
   setRepeatOpen(open: boolean): void
   setCalibrationOpen(open: boolean): void
@@ -949,6 +979,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       zUnset: false,
       xyZeroOpen: false,
       checkAlignOpen: false,
+      outlineTrace: undefined,
       workAreaOpen: false,
       repeatOpen: false,
       calibrationOpen: false,
@@ -1331,6 +1362,21 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
       setXyZeroOpen: (xyZeroOpen) => set({ xyZeroOpen }),
       setCheckAlignOpen: (checkAlignOpen) => set({ checkAlignOpen }),
+      openOutlineTrace: (outlineTrace) =>
+        set(
+          outlineTrace.fromPreflight
+            ? { outlineTrace, preflightOpen: false, preflightCheck: { state: 'idle' } }
+            : { outlineTrace },
+        ),
+      closeOutlineTrace: () => set({ outlineTrace: undefined, goToPreview: undefined }),
+      // the check runs again on open (the work zero may have changed meanwhile)
+      backToPreflight: () =>
+        set({
+          outlineTrace: undefined,
+          goToPreview: undefined,
+          preflightOpen: true,
+          preflightCheck: { state: 'idle' },
+        }),
       setWorkAreaOpen: (workAreaOpen) => set({ workAreaOpen }),
       setRepeatOpen: (repeatOpen) => set({ repeatOpen }),
       setSurfaceMapOpen: (surfaceMapOpen) => set({ surfaceMapOpen }),
@@ -1502,6 +1548,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           program?: Omit<CheckedProgramView, 'key'>
           surface?: SurfaceView
           machineDiffers?: string[]
+          outline?: OutlineView
         }
         set({
           preflightCheck: {
@@ -1511,6 +1558,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
             resume: value.resume,
             surface: value.surface,
             machineDiffers: value.machineDiffers,
+            outline: value.outline,
           },
           ...(value.program === undefined
             ? {}

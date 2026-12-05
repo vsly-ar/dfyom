@@ -26,6 +26,7 @@ import { checkAllowed, statusError } from '../plan/status'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { Machine, type ToolChangeAt } from '../library/machine'
 import { settingsCheck } from './settings-check'
+import { programOutline } from './outline-trace'
 import type { ProjectDoc } from '../project/document'
 import { programToolChanges, type ProgramExport } from '../post/export'
 import { connectedTravelBox, exportPlan, type PlanExportOptions } from '../post/plan-export'
@@ -177,6 +178,12 @@ const CheckedProgramSchema = z.object({
   ),
 })
 type CheckedProgram = z.output<typeof CheckedProgramSchema>
+
+/** DF172 OT1: `run.job.check`'s `outline` (output only; not in tools/list). */
+const OutlineSchema = z.object({
+  hull: z.array(z.tuple([z.number(), z.number()])),
+  rect: z.array(z.tuple([z.number(), z.number()])),
+})
 
 /** The checked program with its resume points (`operationStarts`: a plan's operation lines). */
 function checkedProgram(
@@ -1040,6 +1047,11 @@ export const runJobCheck = defineCommand({
       .describe(
         "Serial: the plan's machine copy differs from the one connected with in these fields; the plan's copy is used",
       ),
+    // DF172 OT1, output only: the program's XY outline for "Trace outline…"
+    // (docs/modes/run-tool-setter-outline.md#agent-api)
+    outline: OutlineSchema.optional().describe(
+      "The checked program's feed moves: convex hull and bounding rectangle, work XY mm, counter-clockwise; empty = no cutting moves",
+    ),
   }),
   async run(doc, args, ctx) {
     const where = 'run.job.check'
@@ -1051,6 +1063,7 @@ export const runJobCheck = defineCommand({
       const file = await fileChecks(args.file, ctx.services, where, { fromLine: args.fromLine })
       return file.map((f) => ({
         findings: f.findings,
+        outline: outlineOf(f.resume?.resumed.program.lines ?? f.file.lines, f.m, f.workZero),
         ...(f.resume === undefined ? {} : { resume: f.resume.preview }),
         ...(args.program === true
           ? { program: checkedProgram({ lines: f.file.lines, sections: f.file.sections }) }
@@ -1084,6 +1097,7 @@ export const runJobCheck = defineCommand({
       return Ok({
         setupId: setup.id,
         findings: [...findings, ...areaFindings(m, e.lines, workZero)],
+        outline: outlineOf(e.lines, m, workZero),
         ...program,
         ...surface,
         ...adopted,
@@ -1113,6 +1127,7 @@ export const runJobCheck = defineCommand({
     return Ok({
       setupId: setup.id,
       findings,
+      outline: outlineOf(r.unwrap().resumed.program.lines, m, workZero),
       resume: r.unwrap().preview,
       ...program,
       ...surface,
@@ -1120,6 +1135,19 @@ export const runJobCheck = defineCommand({
     })
   },
 })
+
+/**
+ * DF172 OT1: the outline of the program the check read (docs/modes/run-tool-setter-outline.md#model),
+ * parsed from the machine position at the live work zero.
+ */
+function outlineOf(
+  lines: readonly string[],
+  m: MachineService,
+  workZero: readonly [number, number, number],
+): z.output<typeof OutlineSchema> {
+  const o = programOutline(lines, { mpos: m.status().mpos, workZero })
+  return { hull: o.hull.map(([x, y]) => [x, y]), rect: o.rect.map(([x, y]) => [x, y]) }
+}
 
 // --- DF93: an external gCode file ---------------------------------------------------------
 

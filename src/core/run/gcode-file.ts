@@ -423,7 +423,7 @@ export function prepareGcodeFile(text: string): PreparedGcodeFile {
 }
 
 /** A gCode line as GRBL reads it: no comments, spaces, `/` or lower case. */
-function normalize(raw: string): string {
+export function normalize(raw: string): string {
   return splitLine(raw).code
 }
 
