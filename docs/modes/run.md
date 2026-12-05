@@ -8,6 +8,8 @@ The v0.1 subset (streaming to the virtual machine, utility process, run commands
 
 Re-zeroing Z at a tool change on a touch plate used as a tool setter, and tracing the program's outline before a run (hardening DF172 R2/R3, accepted; TS1 and TS2 done: Machine settings › Tool setter, the tool-change dialog's setter block, the Probing row): [run-tool-setter-outline.md](run-tool-setter-outline.md).
 
+The setup program's operations during a run (the current one with its tool, progress and time left, done and next ones), a button to stop the current operation and start the next, and the line each stopped operation is remembered at (hardening DF226, draft): [run-operations.md](run-operations.md).
+
 ## Devices
 
 - **Sensors:** cameras, vibration, temperature, weight/pressure, distance, power consumption, flow meters, encoders, external RPM monitor (when the spindle doesn't report RPM).
