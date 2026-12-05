@@ -184,7 +184,7 @@ function checkedProgram(
   operationStarts?: readonly number[],
 ): CheckedProgram {
   const points = resumePoints(
-    scanProgram(program.lines, program.toolChanges),
+    scanProgram(program.lines, program),
     operationStarts === undefined ? {} : { operationStarts },
   )
   return {
@@ -242,7 +242,7 @@ async function resumeAt(
       issues: [{ path: ['programHash'], rule: 'programChanged', message }],
     })
   }
-  const scan = scanProgram(program.lines, program.toolChanges)
+  const scan = scanProgram(program.lines, program)
   const resumed = resumeProgram(
     program,
     at.fromLine,
@@ -873,6 +873,7 @@ async function checkAndStart(
         leadIn: resumed.leadIn.length,
         lines: e.lines,
         operationStarts: e.operationLines.map((o) => o.fromLine),
+        lineRoles: e.lineRoles,
       },
     }
     soft = fileSoftLimits(program.lines, {

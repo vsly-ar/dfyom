@@ -613,6 +613,8 @@ export class MachineClient implements MachineService {
     const about = this.lastAbout
     return interruptionOf(rec, reason, {
       program: this.lastProgram?.lines ?? [],
+      // DF225 U3: resume points by role (a resumed run's come from its origin's roles)
+      lineRoles: this.lastProgram?.lineRoles,
       operationStarts:
         about !== undefined && 'operations' in about
           ? about.operations.map((o) => o.fromLine)
