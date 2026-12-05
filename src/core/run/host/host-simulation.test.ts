@@ -315,12 +315,25 @@ describe('machine host: probing the simulated stock as cut (hardening DF227 SM5)
     expect(top.workZero[2]).toBeCloseTo(CORNER[2], 2)
   })
 
-  it('Probe Z beside the stock or over the through hole: no plate to lie on, the seek misses', async () => {
+  it('SM5b: Probe Z over the through hole or beside the stock: the plate lies on the bed', async () => {
     const h = await cut()
-    const hole = await probeZAt(h, [85, 30, 10])
-    expect(hole.isErr()).toBe(true)
-    expect(h.status()?.state).toMatch(/^Alarm/)
-    expect(h.status()?.workZero).toEqual(CORNER)
+    // the bed is the laid stock's bottom: Z zero on the spoilboard, as for a through cut
+    const bed = CORNER[2] - SIMULATION.stock.thickness
+    const hole = expectOk(await probeZAt(h, [85, 30, 10])) as { workZero: Vec3; contact: Vec3 }
+    expect(hole.workZero[2]).toBeCloseTo(bed, 2)
+    expect(hole.contact[2]).toBeCloseTo(bed + 5, 2)
+    expect(h.status()?.state).toBe('Idle')
+    // Z 0 is now the bed, the stock's top 12 mm above it: up before moving across
+    await h.jogTo([85, 30, 20])
+    // beside the stock (left of it, wholly off its edge): the bed too
+    const beside = expectOk(await probeZAt(h, [-20, 30, 20])) as { workZero: Vec3 }
+    expect(beside.workZero[2]).toBeCloseTo(bed, 2)
+    // half over the edge: the plate lies on the stock (the highest material under the tool)
+    await h.jogTo([-20, 30, 20])
+    const edge = expectOk(await probeZAt(h, [-1, 30, 20])) as { workZero: Vec3 }
+    expect(edge.workZero[2]).toBeCloseTo(CORNER[2], 2)
+    // probing touched nothing: no cut, no finding
+    expect(h.simulation()!.findings).toEqual([])
   })
 
   it('a hole centre routine with the bit finds the pocket walls (within a cell)', async () => {
@@ -396,6 +409,30 @@ describe('machine host: probing the simulated stock as cut (hardening DF227 SM5)
     expectOk(await h.request({ type: 'machine', action: { kind: 'virtualStock', touch: false } }))
     await h.pump(() => h.status()?.pins?.includes('P') !== true)
     expect(h.status()?.pins ?? '').not.toContain('P')
+  })
+
+  it('SM5b: the touch readout feels the bed through the through hole and beside the stock', async () => {
+    const h = await cut()
+    expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'virtualStock', touch: true, toolDiameter: 6 },
+      }),
+    )
+    // the bed: 12 mm (the stock's thickness) below the up face's Z 0
+    for (const [x, y] of [
+      [85, 30],
+      [-20, 30],
+    ] as const) {
+      await h.jogTo([x, y, 2])
+      await h.jogTo([x, y, -11.9])
+      expect(h.status()?.pins ?? '').not.toContain('P')
+      await h.jogTo([x, y, -12])
+      await h.pump(() => h.status()?.pins?.includes('P') === true)
+      expect(h.status()?.pins).toContain('P')
+      await h.jogTo([x, y, 2])
+      await h.pump(() => h.status()?.pins?.includes('P') !== true)
+    }
   })
 
   it('the tool setter is unaffected: its plate on the spoilboard, not the stock', async () => {
