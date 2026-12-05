@@ -1368,13 +1368,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (s === undefined) return stateError('no status report yet', state)
     if (c.emulator !== undefined && c.sim !== undefined) {
       // DF227 SM5: the plate lies on the simulated stock as cut, on the highest material under
-      // the tool (a pocket floor reads the floor); nothing under it (beside the stock, over a
-      // through hole): no plate, the seek misses (ALARM:5); the tool below the plate's top: the
-      // plate touches at once (ALARM:4), as GRBL would
+      // the tool (a pocket floor reads the floor); SM5b: nothing under it (beside the stock, over
+      // a through hole): on the bed the stock lies on (Z zero on the spoilboard); the tool below
+      // the plate's top: the plate touches at once (ALARM:4), as GRBL would
       const off = c.emulator.physicalTipOffset
       const tip: Vec3 = [s.mpos[0] + off[0], s.mpos[1] + off[1], s.mpos[2] + off[2]]
-      const under = c.sim.surfaceUnder(tip, c.sim.spindleProfile?.radius ?? 0)
-      c.emulator.setProbePlate(under === undefined ? undefined : under + a.plateThickness)
+      const rest = c.sim.restUnder(tip, c.sim.spindleProfile?.radius ?? 0)
+      c.emulator.setProbePlate(rest + a.plateThickness)
     } else if (c.emulator !== undefined) {
       // the virtual plate lies on the surface to zero on (the run's Z reference, DF69; else the
       // stock top) below the work zero's stock top, else just below the tool
@@ -1588,12 +1588,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   /**
    * v0.5 RV5: the virtual scene outside a cycle: the stock while the touch-off is open (DF227
-   * SM5: the simulated stock as cut, replacing `run.virtual.stock`'s box).
+   * SM5: the simulated stock as cut, replacing `run.virtual.stock`'s box; SM5b: and the bed).
    */
   function touchScene(c: Connection): { targets: ProbeTarget[] } {
     const v = c.virtualStock
     if (v?.touch !== true) return { targets: [] }
-    if (c.sim !== undefined) return { targets: [stockTarget(c.sim, true)] }
+    // SM5b: the bit lowered beside the stock or through a through hole touches the bed
+    if (c.sim !== undefined)
+      return { targets: [stockTarget(c.sim, true), { kind: 'plane', z: c.sim.bed }] }
     return v.stock !== undefined ? { targets: [{ kind: 'box', ...v.stock }] } : { targets: [] }
   }
 

@@ -274,12 +274,19 @@ describe('StockSimulation: probing the cut stock (DF227 SM5, run-simulation.md#i
     expect(s.surfaceUnder(P(50, 30, 5), 3)).toBe(-30)
     expect(s.surfaceUnder(P(-1, 30, 5), 3)).toBe(-30)
     expect(s.surfaceUnder(P(-10, 30, 5), 3)).toBeUndefined()
+    // SM5b: a plate laid there rests on the bed, the stock's bottom; on the stock unchanged
+    expect(s.bed).toBe(-42)
+    expect(s.restUnder(P(-10, 30, 5), 3)).toBe(-42)
+    expect(s.restUnder(P(50, 30, 5), 3)).toBe(-30)
+    expect(s.restUnder(P(-1, 30, 5), 3)).toBe(-30)
   })
 
   it('a pocket: the floor reads the floor, the wall within a cell, nothing cut away touches', () => {
     const s = new StockSimulation(setup())
     pocket(s)
     expect(s.surfaceUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
+    // SM5b: the plate on the floor, not the bed
+    expect(s.restUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
     expect(s.touches(flat6, P(40, 30, -3.99))).toBe(false)
     expect(s.touches(flat6, P(40, 30, -4))).toBe(true)
     // where the tool cut it does not touch the walls it left (the sweep's own reach)
@@ -303,6 +310,8 @@ describe('StockSimulation: probing the cut stock (DF227 SM5, run-simulation.md#i
       [50, 30, -13],
     ])
     expect(s.surfaceUnder(P(50, 30, 5), 2)).toBeUndefined()
+    // SM5b: a plate laid over it rests on the bed under the stock
+    expect(s.restUnder(P(50, 30, 5), 2)).toBe(-42)
     expect(s.touches(toolProfile(endMill(4)), P(50, 30, -20))).toBe(false)
     expect(s.touches(flat6, P(50, 30, -20))).toBe(false)
     expect(s.touches(flat6, P(50, 30.5, -6))).toBe(true)
@@ -361,5 +370,9 @@ describe('StockSimulation: probing the cut stock (DF227 SM5, run-simulation.md#i
     expect(s.surfaceUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
     expect(s.touches(flat6, P(40, 30, -3.99))).toBe(false)
     expect(s.touches(flat6, P(40, 30, -4))).toBe(true)
+    // SM5b: the bed under the turned stock is still its physical bottom
+    expect(s.bed).toBe(-42)
+    expect(s.restUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
+    expect(s.restUnder(P(-10, 30, 5), 3)).toBe(-42)
   })
 })

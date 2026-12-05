@@ -274,6 +274,24 @@ export class StockSimulation implements ProbeSurface {
     return this.fromStock([s[0], s[1], this.fromBelow ? -h : h])[2]
   }
 
+  /**
+   * DF227 SM5b: the bed's (spoilboard's) top, physical Z: the virtual operator laid the stock on
+   * it, so it is the stock's bottom (`box().min[2]`); a flat plane over the whole travel, its holes
+   * ignored (docs/modes/run-simulation.md#implementation-sm5b).
+   */
+  get bed(): number {
+    return this.box().min[2]
+  }
+
+  /**
+   * DF227 SM5b: where a touch plate laid under the tool at the physical point `p` rests: on the
+   * highest material under a disc of radius `r` (`surfaceUnder`), else on the bed (beside the
+   * stock, over a through hole). Physical Z.
+   */
+  restUnder(p: Vec3, r: number): number {
+    return this.surfaceUnder(p, r) ?? this.bed
+  }
+
   /** DF227 SM5: the raw stock's box in the physical machine frame (quarter turns: exact), MPos. */
   box(): { readonly min: Vec3; readonly max: Vec3 } {
     const { length: L, width: W, thickness: T } = this.setup.stock
