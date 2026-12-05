@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest'
+import type { Vec3 } from '../../toolpath/model'
+import { drill, endMill } from '../../toolpath/testing/fixtures'
+import type { MotionKind, MotionSegment } from '../grbl/emulator/motion-tap'
+import { MARK_RAPID, MARK_SPINDLE_OFF } from './column-map'
+import {
+  FINDINGS_LISTED,
+  SimulationSetupSchema,
+  StockSimulation,
+  type SimulationSetup,
+} from './stock-simulation'
+
+const STOCK = { length: 100, width: 60, thickness: 12 }
+/** The up face's front-left corner in MPos. */
+const CORNER: Vec3 = [-250, -200, -30]
+
+const setup = (over: Partial<SimulationSetup> = {}): SimulationSetup => ({
+  stock: STOCK,
+  direction: '+z',
+  rotation: 0,
+  corner: CORNER,
+  cell: 0.5,
+  tools: [
+    { n: 1, tool: endMill(6) },
+    { n: 2, tool: endMill(2) },
+  ],
+  spindle: 1,
+  ...over,
+})
+
+/** A segment in setup coordinates (relative to the corner, Z 0 on the up face). */
+function seg(
+  from: Vec3,
+  to: Vec3,
+  over: Partial<MotionSegment> & { kind?: MotionKind } = {},
+): MotionSegment {
+  const m = (p: Vec3): Vec3 => [p[0] + CORNER[0], p[1] + CORNER[1], p[2] + CORNER[2]]
+  const kind = over.kind ?? 'feed'
+  return {
+    from: m(from),
+    to: m(to),
+    t0: 0,
+    t1: 1,
+    kind,
+    rapid: kind === 'rapid',
+    spindleOn: true,
+    spindleRpm: 18000,
+    tool: 1,
+    tipOffset: [0, 0, 0],
+    partial: false,
+    ...over,
+  }
+}
+
+const WCO: Vec3 = [CORNER[0], CORNER[1], CORNER[2]]
+const cellAt = (s: StockSimulation, x: number, y: number) =>
+  Math.floor(y / s.setup.cell) * s.map.nu + Math.floor(x / s.setup.cell)
+
+describe('StockSimulation (DF227 SM3, run-simulation.md#model)', () => {
+  it('validates its setup (the cell budget)', () => {
+    expect(SimulationSetupSchema.safeParse(setup()).success).toBe(true)
+    const huge = setup({ stock: { length: 5000, width: 5000, thickness: 10 }, cell: 0.1 })
+    expect(SimulationSetupSchema.safeParse(huge).success).toBe(false)
+  })
+
+  it('lays a top setup: the corner on the up face, Z down into the stock', () => {
+    const s = new StockSimulation(setup())
+    expect(s.fromBelow).toBe(false)
+    expect(s.toStock(CORNER)).toEqual([0, 0, 12])
+    expect(s.toStock([CORNER[0] + 10, CORNER[1] + 5, CORNER[2] - 2])).toEqual([10, 5, 10])
+  })
+
+  it('lays a bottom setup turned over: the tool comes from below in the stock frame', () => {
+    const s = new StockSimulation(setup({ direction: '-z' }))
+    expect(s.fromBelow).toBe(true)
+    // the bottom up: its front-left corner is the stock's back-left-bottom corner
+    const p = s.toStock([CORNER[0] + 10, CORNER[1] + 5, CORNER[2] - 2])
+    expect(p[0]).toBeCloseTo(10, 9)
+    expect(p[1]).toBeCloseTo(55, 9)
+    expect(p[2]).toBeCloseTo(2, 9)
+    s.segment(seg([10, 5, 5], [30, 5, -2]), WCO)
+    const k = cellAt(s, 30, 55)
+    expect(s.map.bot(k)).toBeCloseTo(2, 4)
+    expect(s.map.top[k]).toBe(12)
+  })
+
+  it('lays a quarter-turned setup with its X along the stock width', () => {
+    const s = new StockSimulation(setup({ rotation: 90 }))
+    // the turned up face is 60 (X) × 100 (Y): its corners are the stock footprint's
+    const a = s.toStock(CORNER)
+    const b = s.toStock([CORNER[0] + 60, CORNER[1] + 100, CORNER[2]])
+    const corners = [
+      [0, 0],
+      [100, 0],
+      [0, 60],
+      [100, 60],
+    ].map((c) => c.join(','))
+    expect(corners).toContain(`${a[0]},${a[1]}`)
+    expect(corners).toContain(`${b[0]},${b[1]}`)
+    expect(Math.abs(a[0] - b[0])).toBe(100)
+  })
+
+  it('cuts at the physical tip: the tip offset (slip, tool length) moves the cut', () => {
+    const s = new StockSimulation(setup())
+    s.segment(seg([10, 10, -1], [40, 10, -1], { tipOffset: [0, 0, -1.5] }), WCO)
+    expect(s.map.top[cellAt(s, 25, 10)]).toBeCloseTo(12 - 2.5, 5)
+  })
+
+  it('cuts with the tool in the spindle; a tool change installs the asked tool', () => {
+    const s = new StockSimulation(setup())
+    expect(s.spindleTool).toBe(1)
+    s.segment(seg([10, 30, -1], [40, 30, -1]), WCO)
+    // Ø6: 2.5 mm off the line is cut
+    expect(s.map.top[cellAt(s, 25, 32.6)]).toBeLessThan(12)
+    expect(s.install(2)).toBe(true)
+    expect(s.spindleTool).toBe(2)
+    s.segment(seg([10, 50, -1], [40, 50, -1]), WCO)
+    // Ø2: 2.5 mm off the line stays
+    expect(s.map.top[cellAt(s, 25, 52.6)]).toBe(12)
+    expect(s.map.tool[cellAt(s, 25, 50)]).toBe(2)
+    // an unknown tool leaves the spindle as it was
+    expect(s.install(7)).toBe(false)
+    expect(s.summary().tool).toBe(2)
+  })
+
+  it('cuts nothing without a known tool in the spindle', () => {
+    const { spindle, ...none } = setup()
+    expect(spindle).toBe(1)
+    const s = new StockSimulation(none)
+    s.segment(seg([10, 10, 5], [40, 10, -3]), WCO)
+    expect(s.summary().removedVolume).toBe(0)
+    expect(s.summary().tool).toBeUndefined()
+  })
+
+  it('a rapid into material is rapidInMaterial, with its line and position', () => {
+    const s = new StockSimulation(setup())
+    s.segment(seg([10, 10, 5], [10, 10, -2], { kind: 'rapid' }), WCO, () => 42)
+    const f = s.summary().findings
+    expect(f).toEqual([
+      { kind: 'rapidInMaterial', motion: 'rapid', line: 42, at: [10, 10, -2], tool: 1, depth: 2 },
+    ])
+    expect(s.map.flags[cellAt(s, 10, 10)]).toBe(MARK_RAPID)
+  })
+
+  it('a feed in material is no finding; neither is a rapid above the stock', () => {
+    const s = new StockSimulation(setup())
+    s.segment(seg([10, 10, 5], [50, 10, 5], { kind: 'rapid' }), WCO, () => 1)
+    s.segment(seg([50, 10, 5], [50, 10, -2]), WCO, () => 2)
+    s.segment(seg([50, 10, -2], [80, 40, -2]), WCO, () => 3)
+    expect(s.summary().findings).toEqual([])
+    expect(s.summary().removedVolume).toBeGreaterThan(0)
+  })
+
+  it('a jog into the stock with the spindle off is one spindleOff finding, without a line', () => {
+    const s = new StockSimulation(setup())
+    const lineOf = () => 99
+    s.segment(seg([10, 20, 2], [10, 20, -1], { kind: 'jog', spindleOn: false }), WCO, lineOf)
+    s.segment(seg([10, 20, -1], [20, 20, -1.5], { kind: 'jog', spindleOn: false }), WCO, lineOf)
+    const f = s.summary().findings
+    expect(f).toHaveLength(1)
+    expect(f[0]).toMatchObject({ kind: 'spindleOff', motion: 'jog', at: [20, 20, -1.5] })
+    expect(f[0]!.line).toBeUndefined()
+    expect(f[0]!.depth).toBeCloseTo(1.5, 5)
+    expect(s.map.flags[cellAt(s, 15, 20)]).toBe(MARK_SPINDLE_OFF)
+    // a later jog into the stock is a finding of its own
+    s.segment(seg([20, 20, -1.5], [20, 20, 3], { kind: 'jog', spindleOn: false }), WCO)
+    s.segment(seg([60, 20, 3], [60, 20, -1], { kind: 'jog', spindleOn: false }), WCO)
+    expect(s.summary().findings).toHaveLength(2)
+  })
+
+  it("a probe's overtravel is no finding (it touches by design)", () => {
+    const s = new StockSimulation(setup())
+    s.segment(seg([10, 10, 5], [10, 10, -0.005], { kind: 'probe', spindleOn: false }), WCO)
+    s.segment(seg([20, 10, 5], [20, 10, -0.5], { kind: 'probe', spindleOn: false }), WCO)
+    expect(s.summary().findings).toEqual([])
+  })
+
+  it('a feed below the top beside the stock is outsideStock (a wrong X/Y zero)', () => {
+    const s = new StockSimulation(setup())
+    s.segment(seg([-20, 10, -3], [-20, 50, -3]), WCO, () => 7)
+    expect(s.summary().findings).toEqual([
+      { kind: 'outsideStock', motion: 'feed', line: 7, at: [-20, 50, -3], tool: 1, depth: 3 },
+    ])
+    // above the top beside the stock: no finding
+    const t = new StockSimulation(setup())
+    t.segment(seg([-20, 10, 2], [-20, 50, 2]), WCO, () => 7)
+    expect(t.summary().findings).toEqual([])
+  })
+
+  it('past the bottom by more than a breakthrough is throughBottom', () => {
+    const s = new StockSimulation(setup())
+    // a through profile's 0.5 mm breakthrough: fine
+    s.segment(seg([10, 10, 2], [10, 10, -12.5]), WCO, () => 3)
+    expect(s.summary().findings).toEqual([])
+    s.segment(seg([30, 10, 2], [30, 10, -14]), WCO, () => 4)
+    expect(s.summary().findings).toEqual([
+      { kind: 'throughBottom', motion: 'feed', line: 4, at: [30, 10, -14], tool: 1, depth: 2 },
+    ])
+  })
+
+  it("a drill's point may go deeper; a retract from a deep point is no finding", () => {
+    const s = new StockSimulation(setup({ tools: [{ n: 1, tool: drill(6, 118) }] }))
+    // the point is 3 / tan 59° ≈ 1.8 mm long: 0.5 mm breakthrough + the point
+    s.segment(seg([10, 10, 2], [10, 10, -14.3]), WCO, () => 3)
+    s.segment(seg([10, 10, -14.3], [10, 10, 5], { kind: 'rapid' }), WCO, () => 4)
+    expect(s.summary().findings).toEqual([])
+    s.segment(seg([30, 10, 2], [30, 10, -16]), WCO, () => 5)
+    expect(s.summary().findings).toMatchObject([{ kind: 'throughBottom', line: 5, depth: 4 }])
+  })
+
+  it('a rapid plunge flushed in pieces counts its whole depth into material', () => {
+    const s = new StockSimulation(setup())
+    const rapid = { kind: 'rapid' as const, partial: true }
+    s.segment(seg([10, 10, 5], [10, 10, -0.4], rapid), WCO, () => 8)
+    s.segment(seg([10, 10, -0.4], [10, 10, -1], { ...rapid, partial: false }), WCO, () => 8)
+    expect(s.summary().findings).toMatchObject([{ kind: 'rapidInMaterial', line: 8, depth: 1 }])
+  })
+
+  it(`lists the first ${FINDINGS_LISTED} findings and counts the rest; a reset clears them`, () => {
+    const s = new StockSimulation(setup())
+    for (let i = 0; i < 25; i++) {
+      const x = 3 + i * 3.8
+      s.segment(seg([x, 30, 3], [x, 30, -1], { kind: 'rapid' }), WCO, () => i + 1)
+    }
+    const sum = s.summary()
+    expect(sum.findings).toHaveLength(FINDINGS_LISTED)
+    expect(sum.findings[0]!.line).toBe(1)
+    expect(sum.more).toBe(5)
+    const rev = sum.revision
+    s.reset()
+    expect(s.summary()).toMatchObject({ findings: [], removedVolume: 0 })
+    expect(s.summary().more).toBeUndefined()
+    expect(s.summary().revision).toBeGreaterThan(rev)
+    expect(s.map.top.every((t) => t === 12)).toBe(true)
+  })
+})

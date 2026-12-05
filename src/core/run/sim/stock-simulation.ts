@@ -1,0 +1,256 @@
+/**
+ * The simulated stock (hardening DF227 SM3): the column map laid on the virtual bed at a pose, cut
+ * by the virtual machine's executed motion (the SM2 motion tap) through the tool in the virtual
+ * spindle, with the findings a real cut would have shown. Lives in the machine host beside the
+ * emulator. Doc: docs/modes/run-simulation.md#model, #findings, #implementation-sm3
+ *
+ * Pure and headless: the host hands it segments and the executing line; it never stops the run.
+ */
+import { z } from 'zod'
+import { ToolpathToolSchema } from '../../toolpath/schemas'
+import {
+  cutGridSize,
+  SIMULATE_CELL_MIN,
+  SIMULATE_CELLS_MAX,
+  toolProfile,
+  type ToolProfile,
+} from '../../toolpath/simulate'
+import type { Vec3 } from '../../toolpath/model'
+import { setupFrame } from '../../toolpath/wcs'
+import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
+import { ColumnMap, MARK_RAPID, MARK_SPINDLE_OFF } from './column-map'
+
+/** A removal shallower than this (mm) is no finding: a probe's overtravel, float noise at a face. */
+export const FINDING_DEPTH = 0.02
+/**
+ * How far past the stock's far face a tool's full diameter may go without a `throughBottom`
+ * finding (mm): a through cut's breakthrough (0.5 mm by default, `DEFAULT_BREAKTHROUGH`) with room
+ * to spare. A pointed tool's point (a drill's, a V-bit's, a ball's) goes deeper by its length.
+ */
+export const THROUGH_ALLOWANCE = 1
+/** Findings listed in the summary; the rest are counted in `more`. */
+export const FINDINGS_LISTED = 20
+
+export const FINDING_KINDS = [
+  'rapidInMaterial',
+  'spindleOff',
+  'outsideStock',
+  'throughBottom',
+] as const
+export type FindingKind = (typeof FINDING_KINDS)[number]
+
+const Num = z.number().refine(Number.isFinite, 'must be finite')
+const Pos = z.number().positive().max(10_000)
+const Vec3Schema = z.tuple([Num, Num, Num]).readonly()
+
+/**
+ * What the host needs to simulate the stock (main builds it from the plan,
+ * `simulationSetupOf`): the stock, how the virtual operator laid it, the cell, and the program's
+ * tools by `T` number with the one in the spindle at the start.
+ */
+export const SimulationSetupSchema = z
+  .object({
+    stock: z.object({ length: Pos, width: Pos, thickness: Pos }),
+    /** The setup laid: top (`+z`) or bottom (`-z`) up; side setups wait for tri-dexel (SMQ2). */
+    direction: z.enum(['+z', '-z']),
+    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+    /**
+     * The pose: where the setup frame's origin (the up face's front-left corner, as `setupFrame`
+     * turns it, on the up face) lies in the physical machine frame (MPos, mm).
+     */
+    corner: Vec3Schema,
+    /** mm (`simulationCell`). */
+    cell: z.number().min(SIMULATE_CELL_MIN).max(100),
+    /** The program's tools by `T` number (a plan setup numbers them 1, 2, … in order of use). */
+    tools: z
+      .array(z.object({ n: z.number().int().min(1).max(255), tool: ToolpathToolSchema }))
+      .max(255),
+    /** The `T` in the spindle at the start (the setup's first tool); absent: none known. */
+    spindle: z.number().int().min(1).max(255).exactOptional(),
+  })
+  .refine((s) => {
+    const [nu, nv] = cutGridSize(s.stock.length, s.stock.width, s.cell)
+    return nu * nv <= SIMULATE_CELLS_MAX
+  }, `at most ${SIMULATE_CELLS_MAX} cells`)
+export type SimulationSetup = z.output<typeof SimulationSetupSchema>
+
+export const SimulationFindingSchema = z.object({
+  kind: z.enum(FINDING_KINDS),
+  /** What moved: a program line (`feed`, `rapid`), a jog, a probe, homing. */
+  motion: z.enum(MOTION_KINDS),
+  /** The program line (1-based, the host's executing-line estimate) of a run's motion. */
+  line: z.number().int().exactOptional(),
+  /** Where the segment ended, in work coordinates (mm). */
+  at: Vec3Schema,
+  /** The tool in the spindle (`T` number). */
+  tool: z.number().int(),
+  /** mm: into material, below the up face (`outsideStock`) or past the far face (`throughBottom`). */
+  depth: Num,
+})
+export type SimulationFinding = z.output<typeof SimulationFindingSchema>
+
+/** `run.status.get`'s `simulation` (docs/modes/run-simulation.md#agent-api); never the map. */
+export const SimulationSummarySchema = z.object({
+  cell: Num,
+  /** mm³ removed so far. */
+  removedVolume: Num,
+  /** The tool in the spindle (`T` number); absent: none known. */
+  tool: z.number().int().exactOptional(),
+  findings: z.array(SimulationFindingSchema).max(FINDINGS_LISTED),
+  /** Findings past the listed ones. */
+  more: z.number().int().exactOptional(),
+  /** Counts the stock's changes. */
+  revision: z.number().int(),
+})
+export type SimulationSummary = z.output<typeof SimulationSummarySchema>
+
+const r3 = (v: number): number => Math.round(v * 1000) / 1000 || 0
+
+interface OpenFinding {
+  readonly finding: { -readonly [K in keyof SimulationFinding]: SimulationFinding[K] }
+  readonly motion: MotionKind
+  readonly line: number | undefined
+  /**
+   * Into material: the material level the run of segments entered at (the sweep's own frame,
+   * its first removal's depth above its tip), so a plunge flushed in pieces counts whole.
+   */
+  readonly entry: number | undefined
+}
+
+export class StockSimulation {
+  readonly map: ColumnMap
+  /** The tool sweeps from below in the stock frame (a bottom setup). */
+  readonly fromBelow: boolean
+  private readonly profiles = new Map<number, ToolProfile>()
+  private installed: number | undefined
+  /** Physical machine frame → stock frame: `stock[i] = o[i] + Σ m[i][j]·(p[j] − corner[j])`. */
+  private readonly o: Vec3
+  private readonly m: readonly Vec3[]
+  private readonly listed: SimulationFinding[] = []
+  private total = 0
+  /** The findings the previous segment made, by kind: the next one's of the same run merge in. */
+  private open = new Map<FindingKind, OpenFinding>()
+
+  constructor(readonly setup: SimulationSetup) {
+    this.map = new ColumnMap(setup.stock, setup.cell)
+    const f = setupFrame(setup.direction, setup.rotation, setup.stock)
+    this.fromBelow = f.n[2] < 0
+    // the part frame's stock spans z [−T, 0]; the stock frame's [0, T]
+    this.o = [f.origin[0], f.origin[1], f.origin[2] + setup.stock.thickness]
+    this.m = [0, 1, 2].map((i): Vec3 => [f.u[i]!, f.v[i]!, f.n[i]!])
+    for (const { n, tool } of setup.tools) this.profiles.set(n, toolProfile(tool))
+    this.installed =
+      setup.spindle !== undefined && this.profiles.has(setup.spindle) ? setup.spindle : undefined
+  }
+
+  /** The tool in the virtual spindle (`T` number); undefined: none known, nothing cuts. */
+  get spindleTool(): number | undefined {
+    return this.installed
+  }
+
+  /**
+   * The virtual operator installs tool `n` (a tool change's Continue): true when the program's
+   * tools have it; otherwise the spindle keeps its tool (which tool went in is asked in the UI).
+   */
+  install(n: number): boolean {
+    if (!this.profiles.has(n)) return false
+    this.installed = n
+    this.open.clear()
+    return true
+  }
+
+  /** A physical machine position (MPos + tip offset) in the stock frame. */
+  toStock(p: Vec3): Vec3 {
+    const { o, m } = this
+    const c = this.setup.corner
+    const x = p[0] - c[0]
+    const y = p[1] - c[1]
+    const z = p[2] - c[2]
+    const at = (i: number) => o[i]! + m[i]![0] * x + m[i]![1] * y + m[i]![2] * z
+    return [at(0), at(1), at(2)]
+  }
+
+  /**
+   * Sweeps one executed segment and records its findings. `wco` turns its end into work
+   * coordinates; `lineOf` estimates the program line a run's segment belongs to (called only for
+   * a finding of a program's motion).
+   */
+  segment(seg: MotionSegment, wco: Vec3, lineOf?: () => number | undefined): void {
+    const n = this.installed
+    const profile = n === undefined ? undefined : this.profiles.get(n)
+    if (n === undefined || profile === undefined) return
+    const off = seg.tipOffset
+    const a = this.toStock([seg.from[0] + off[0], seg.from[1] + off[1], seg.from[2] + off[2]])
+    const b = this.toStock([seg.to[0] + off[0], seg.to[1] + off[1], seg.to[2] + off[2]])
+    // a probe touches by design: no spindle-off finding for its overtravel
+    const spindleOff = !seg.spindleOn && seg.kind !== 'probe'
+    const mark = (seg.rapid ? MARK_RAPID : 0) | (spindleOff ? MARK_SPINDLE_OFF : 0)
+    const r = this.map.sweep(a, b, this.fromBelow, profile, n, mark)
+    // [kind, depth, the material level entered (removal findings)]
+    const found: [FindingKind, number, number | undefined][] = []
+    if (r.depth >= FINDING_DEPTH) {
+      const entry = r.tipLow + r.depth
+      if (seg.rapid) found.push(['rapidInMaterial', r.depth, entry])
+      if (spindleOff) found.push(['spindleOff', r.depth, entry])
+    }
+    // the point's length: the surface's height at the full radius
+    if (r.pastFar > THROUGH_ALLOWANCE + profile.surface(profile.radius))
+      found.push(['throughBottom', r.pastFar, undefined])
+    if (seg.kind === 'feed' && !r.overlap) {
+      // below the up face (from below: above the bottom face, z > 0) beside the stock
+      const below = this.fromBelow
+        ? Math.max(a[2], b[2])
+        : this.setup.stock.thickness - Math.min(a[2], b[2])
+      if (below > FINDING_DEPTH) found.push(['outsideStock', below, undefined])
+    }
+    const before = this.open
+    this.open = new Map()
+    if (found.length === 0) return
+    const program = seg.kind === 'feed' || seg.kind === 'rapid'
+    const line = program ? lineOf?.() : undefined
+    const at: Vec3 = [r3(seg.to[0] - wco[0]), r3(seg.to[1] - wco[1]), r3(seg.to[2] - wco[2])]
+    for (const [kind, own, entry] of found) {
+      const prev = before.get(kind)
+      if (prev !== undefined && prev.motion === seg.kind && prev.line === line) {
+        const depth = Math.max(own, prev.entry === undefined ? 0 : prev.entry - r.tipLow)
+        if (depth > prev.finding.depth) {
+          prev.finding.depth = r3(depth)
+          prev.finding.at = at
+        }
+        this.open.set(kind, prev)
+        continue
+      }
+      const finding = {
+        kind,
+        motion: seg.kind,
+        ...(line === undefined ? {} : { line }),
+        at,
+        tool: n,
+        depth: r3(own),
+      }
+      this.total++
+      if (this.listed.length < FINDINGS_LISTED) this.listed.push(finding)
+      this.open.set(kind, { finding, motion: seg.kind, line, entry })
+    }
+  }
+
+  /** Raw stock again, findings cleared; the pose and the tool in the spindle stay. */
+  reset(): void {
+    this.map.reset()
+    this.listed.length = 0
+    this.total = 0
+    this.open.clear()
+  }
+
+  summary(): SimulationSummary {
+    const more = this.total - this.listed.length
+    return {
+      cell: this.setup.cell,
+      removedVolume: r3(this.map.removedVolume),
+      ...(this.installed === undefined ? {} : { tool: this.installed }),
+      findings: this.listed.map((f) => ({ ...f, at: [f.at[0], f.at[1], f.at[2]] })),
+      ...(more > 0 ? { more } : {}),
+      revision: this.map.revision,
+    }
+  }
+}

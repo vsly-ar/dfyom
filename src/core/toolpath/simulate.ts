@@ -106,24 +106,106 @@ export function toolProfile(tool: ToolpathTool): ToolProfile {
   }
 }
 
-/** A height map being cut: float64, starting at the stock face (0). */
+/** The cells along u and v of a map of `length` × `width` at `cell` (as `CutGrid` lays them). */
+export function cutGridSize(length: number, width: number, cell: number): [number, number] {
+  return [Math.max(1, Math.ceil(length / cell - EPS)), Math.max(1, Math.ceil(width / cell - EPS))]
+}
+
+/**
+ * Storage and options of a `CutGrid` other than the offline map's (hardening DF227 SM3, the
+ * simulated stock's column map, docs/modes/run-simulation.md#the-sweep): its own arrays, and the
+ * opposite surface that bounds the material from the other side.
+ */
+export interface CutGridStorage {
+  /** The heights (default: a float64 map at 0, the stock face). */
+  readonly h?: Float64Array | Float32Array
+  /** The last owner per cell (default: a `Uint16Array`). */
+  readonly by?: Uint16Array | Uint8Array
+  /**
+   * The opposite surface, mirrored (−its height in this grid's frame): the material of a cell
+   * spans `[−opposite[k], h[k]]`, so a cut removes only what lies above `−opposite[k]` (a column
+   * map's top against its bottom). Absent: no bound (the offline map).
+   */
+  readonly opposite?: Float32Array
+  /** Bits per cell, OR-ed with `mark` wherever a cut removes material. */
+  readonly marks?: Uint8Array
+}
+
+/**
+ * A height map being cut: float64, starting at the stock face (0). A sweep lowers `h` under the
+ * tool; `stats` says what the last calls removed since `resetStats` (SM3's incremental entry).
+ */
 export class CutGrid {
   readonly nu: number
   readonly nv: number
-  readonly h: Float64Array
-  /** The `by` of `CutMap`; `owner` is written into every cell a move lowers. */
-  readonly by: Uint16Array
+  readonly h: Float64Array | Float32Array
+  /** The `by` of `CutMap`; `owner` is written into every cell a move cuts material from. */
+  readonly by: Uint16Array | Uint8Array
   owner = 0
+  /** OR-ed into `marks` wherever material is removed. */
+  mark = 0
+  readonly opposite: Float32Array | undefined
+  readonly marks: Uint8Array | undefined
+  /**
+   * Since `resetStats`: cells material was removed from, the deepest removal (mm), the removed
+   * height summed over cells (mm; × cell² = volume) and the cell rectangle removed from
+   * (`i0 > i1`: none).
+   */
+  readonly stats = {
+    removed: 0,
+    depth: 0,
+    height: 0,
+    i0: 0,
+    i1: -1,
+    j0: 0,
+    j1: -1,
+  }
 
   constructor(
     readonly length: number,
     readonly width: number,
     readonly cell: number,
+    storage: CutGridStorage = {},
   ) {
-    this.nu = Math.max(1, Math.ceil(length / cell - EPS))
-    this.nv = Math.max(1, Math.ceil(width / cell - EPS))
-    this.h = new Float64Array(this.nu * this.nv)
-    this.by = new Uint16Array(this.nu * this.nv)
+    ;[this.nu, this.nv] = cutGridSize(length, width, cell)
+    const n = this.nu * this.nv
+    this.h = storage.h ?? new Float64Array(n)
+    this.by = storage.by ?? new Uint16Array(n)
+    this.opposite = storage.opposite
+    this.marks = storage.marks
+    this.resetStats()
+  }
+
+  resetStats(): void {
+    const s = this.stats
+    s.removed = 0
+    s.depth = 0
+    s.height = 0
+    s.i0 = this.nu
+    s.i1 = -1
+    s.j0 = this.nv
+    s.j1 = -1
+  }
+
+  /** Books one piece's removals into `stats`. */
+  private book(
+    removed: number,
+    depth: number,
+    height: number,
+    i0: number,
+    i1: number,
+    j0: number,
+    j1: number,
+  ): void {
+    const s = this.stats
+    if (removed === 0) return
+    s.removed += removed
+    s.height += height
+    if (depth > s.depth) s.depth = depth
+    if (i0 < s.i0) s.i0 = i0
+    if (i1 > s.i1) s.i1 = i1
+    if (j0 < s.j0) s.j0 = j0
+    if (j1 > s.j1) s.j1 = j1
   }
 
   /** Lowers the map under every feed move of `moves` from `from`; returns the end position. */
@@ -206,7 +288,8 @@ export class CutGrid {
     const R = p.radius
     const reach2 = (R + EPS) * (R + EPS)
     const c = this.cell
-    const { nu, h, by, owner } = this
+    const { nu, h, by, owner, mark, marks } = this
+    const opp = this.opposite
     const [i0, i1] = this.range(Math.min(a[0], b[0]) - R, Math.max(a[0], b[0]) + R, nu)
     const [j0, j1] = this.range(Math.min(a[1], b[1]) - R, Math.max(a[1], b[1]) + R, this.nv)
     if (i1 < i0 || j1 < j0) return
@@ -219,10 +302,18 @@ export class CutGrid {
     const level = Math.abs(dz) < EPS
     const zLow = Math.min(a[2], b[2])
     const surface = p.surface
+    let removed = 0
+    let depth = 0
+    let height = 0
     for (let j = j0; j <= j1; j++) {
       const py = (j + 0.5) * c - a[1]
       const row = j * nu
       for (let i = i0; i <= i1; i++) {
+        const k = row + i
+        // no tool surface lies below the piece's lowest tip: a cell already there stays (the
+        // overlapping chords of an arc, a pocket's next pass)
+        const hk = h[k]!
+        if (hk <= zLow) continue
         const px = (i + 0.5) * c - a[0]
         let v: number
         if (vertical) {
@@ -247,13 +338,22 @@ export class CutGrid {
             v = za + dz * (dz > 0 ? t1 : t2)
           }
         }
-        const k = row + i
-        if (v < h[k]!) {
+        // the cell's material is [−opposite, h]: lower h, book what lay above the opposite
+        if (v < hk) {
           h[k] = v
-          by[k] = owner
+          const floor = opp === undefined ? Number.NEGATIVE_INFINITY : -opp[k]!
+          if (hk > floor) {
+            by[k] = owner
+            if (marks !== undefined) marks[k] = marks[k]! | mark
+            const d = hk - (v > floor ? v : floor)
+            removed++
+            height += d
+            if (d > depth) depth = d
+          }
         }
       }
     }
+    this.book(removed, depth, height, i0, i1, j0, j1)
   }
 
   /** A level arc of at most a half turn about (cx, cy) from angle `s` to `e` at Z `z`. */
@@ -261,8 +361,9 @@ export class CutGrid {
     const R = p.radius
     const reach2 = (R + EPS) * (R + EPS)
     const c = this.cell
-    const { nu, h, owner } = this
+    const { nu, h, owner, mark, marks } = this
     const cutBy = this.by
+    const opp = this.opposite
     // start and end directions; ccw from `lo` to `hi`
     const [lo, hi] = e >= s ? [s, e] : [e, s]
     const lx = Math.cos(lo)
@@ -289,11 +390,17 @@ export class CutGrid {
     const bx = cx + r * hx
     const by = cy + r * hy
     const surface = p.surface
+    let removed = 0
+    let depth = 0
+    let height = 0
     for (let j = j0; j <= j1; j++) {
       const y = (j + 0.5) * c
       const vy = y - cy
       const row = j * nu
       for (let i = i0; i <= i1; i++) {
+        const k = row + i
+        const hk = h[k]!
+        if (hk <= z) continue
         const x = (i + 0.5) * c
         const vx = x - cx
         let d2: number
@@ -308,13 +415,22 @@ export class CutGrid {
         }
         if (d2 > reach2) continue
         const v = p.flat ? z : z + surface(Math.sqrt(d2))
-        const k = row + i
-        if (v < h[k]!) {
+        // the cell's material is [−opposite, h]: lower h, book what lay above the opposite
+        if (v < hk) {
           h[k] = v
-          cutBy[k] = owner
+          const floor = opp === undefined ? Number.NEGATIVE_INFINITY : -opp[k]!
+          if (hk > floor) {
+            cutBy[k] = owner
+            if (marks !== undefined) marks[k] = marks[k]! | mark
+            const d = hk - (v > floor ? v : floor)
+            removed++
+            height += d
+            if (d > depth) depth = d
+          }
         }
       }
     }
+    this.book(removed, depth, height, i0, i1, j0, j1)
   }
 }
 
@@ -407,7 +523,8 @@ export function simulateHeightmap(
       const floor = -localStock(direction, input.stock).thickness
       const h = new Float32Array(g.h.length)
       for (let k = 0; k < h.length; k++) h[k] = Math.max(floor, g.h[k]!)
-      return { direction, cell, nu: g.nu, nv: g.nv, h, by: g.by }
+      // the offline grid keeps its default `Uint16Array` owners
+      return { direction, cell, nu: g.nu, nv: g.nv, h, by: g.by as Uint16Array }
     }),
   )
 }
