@@ -81,10 +81,12 @@ A slot of the tool's width from **A** to **B** ("Here" fills either), **Depth** 
 
 - **Cut:** segmented control Surface / Drill / Line; what Quick cuts and the chosen cut do is behind the (i) at its end (DF228 RL6: labels, not sentences).
 - The cut's fields (above), the tool and feeds group, **Safe Z**.
-- **Preview** (secondary), the summary (`role="status"`), the warnings and problems, **Start** (primary, `aria-describedby` its reason when disabled) and Stop while running.
+- **Pattern**, **Direction** and **Method**: segmented controls with visible labels (a `Field` toggle row).
+- **Preview** (secondary), the summary, **Start** (primary, `aria-describedby` its reason when disabled) and Stop while running.
 - Quantity fields in the Run unit; "Here" buttons are disabled until connected (they read the live work position).
 - Nothing in the panel is remembered across windows; the fields keep their values while the window lives (per unit system, in the panel's module), so switching tabs does not lose them.
-- Below the summary, the travel line and the workholding guard's line (clear, the contact, off, or not checked); the last line is the status (`role="status"`): why Start is disabled, or Done / Stopped.
+- A run's start and its end drop every check still on its way (a run epoch), so a reply landing after the run's end cannot bring the cleared preview back (DF219 follow-up: this race was the panel test's flake under load).
+- **Copy: labels, not sentences** ([ui.md](../conventions/ui.md#labels-not-sentences-df228), DF219 follow-up): the summary is label: value rows (Cut, Program, Reach, Bottom, Stock, Safe Z, a Warning row per warning with a short label by its rule, Travel, Workholding); a row whose value needs explaining (stock unknown, travel not checked or outside, the workholding contact, guard off, a warning's message) shows a chip and the sentence behind its (i). The status is a reason chip (`ReasonChip`, `shortReason`: Check fields, Not previewed, No work zero, Check failed, Run in progress, or a machine reason; Done / Stopped after a run), the full sentence in its (i) and in Start's description; a program pause shows a Paused chip, its instruction behind an (i), and Continue. A non-number field says "Not a number". The sentences live under `runMessages.quickCuts.info`; `messages/copy.test.ts` checks the group.
 
 ## Run.md § 7
 

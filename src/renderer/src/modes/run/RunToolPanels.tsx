@@ -262,7 +262,7 @@ export function SpindlePanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   )
 }
 
-/** Quick cuts (DF219): its own reason line covers the machine and the form, so no chip. */
+/** Quick cuts (DF219): its own reason chip covers the machine and the form, so no tab chip. */
 export function QuickCutsTab(): React.JSX.Element {
   return (
     <TabBody tab="quickCuts">

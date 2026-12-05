@@ -2691,6 +2691,15 @@ p.endNote {
   list-style: none;
 }
 
+/* DF219: a summary row's value, its chip and its (i) on one line (labels, not sentences) */
+.quickCutsFact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 /* DF198 SP4: the stock corner on the machine and the planned placement under the Position table
    (docs/modes/stock-placement.md#ui-sketch) */
 .stockCorner {

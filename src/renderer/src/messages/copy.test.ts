@@ -41,7 +41,15 @@ function literals(file: string): string[] {
 // short status words; explanations live under `info` keys or in hidden text (`…Hint`, `…Tip`,
 // descriptions, announcements), which may be sentences. Scoped to Run's panel catalogues for now
 // (RL10 extends it to every catalogue).
-const RUN_PANEL_GROUPS = ['navigator', 'progress', 'dro', 'stockCorner', 'overrides', 'completed']
+const RUN_PANEL_GROUPS = [
+  'navigator',
+  'progress',
+  'dro',
+  'stockCorner',
+  'overrides',
+  'completed',
+  'quickCuts',
+]
 /** Keys whose strings are hidden text (an (i), a tooltip, a description, an announcement). */
 const HIDDEN_KEY = /^(info|hint)$|Hint|Tip$|[dD]escription$|Region$|^announce/
 /** Reviewed exceptions: a sentence-final full stop on screen, on purpose (none yet). */

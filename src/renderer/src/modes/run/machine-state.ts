@@ -227,6 +227,12 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.spindle.runOwns, r.running, 'busy'],
     [m.spindle.notIdle, r.moving, 'busy'],
     [m.xyZero.gate.running, r.running, 'busy'],
+    // DF219: Quick cuts' own gates (its status chip)
+    [m.quickCuts.info.why.running, r.running, 'busy'],
+    [m.quickCuts.info.why.invalid, m.quickCuts.reason.invalid, 'warning'],
+    [m.quickCuts.info.why.preview, m.quickCuts.reason.preview, 'neutral'],
+    [m.quickCuts.info.why.zeroUnset, m.quickCuts.reason.zeroUnset, 'warning'],
+    [m.quickCuts.info.why.fixFirst, m.quickCuts.reason.fixFirst, 'danger'],
   ]
   const hit = known.find(([sentence]) => sentence === text)
   if (hit !== undefined) return { label: hit[1], tone: hit[2] }

@@ -8,7 +8,7 @@
 import { useId } from 'react'
 import { runMessages } from '../../messages/run'
 import { Info, StatusChip } from '../../ui'
-import { shortReason } from './machine-state'
+import { shortReason, type ReasonTone } from './machine-state'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
@@ -39,14 +39,17 @@ export function ReasonChip({
   reasons,
   next,
   live = true,
+  status,
 }: {
   reasons: readonly Reason[]
   /** The (i)'s text when nothing blocks (the next step); none: no (i) then. */
   next?: string | undefined
   /** A polite status (the navigator's); a dock tab's chip is not live (RL2). */
   live?: boolean
+  /** Shown in place of the short reason: an action's end ("Done", "Stopped"; Quick cuts, DF219). */
+  status?: { readonly label: string; readonly tone: ReasonTone } | undefined
 }): React.JSX.Element {
-  const short = shortReason(reasons[0]?.text ?? null)
+  const short = status ?? shortReason(reasons[0]?.text ?? null)
   const info = reasons.length === 0 ? next : reasons.map((r) => r.text).join(' ')
   return (
     <div className={styles['reasonRow']} data-run-reason="">
