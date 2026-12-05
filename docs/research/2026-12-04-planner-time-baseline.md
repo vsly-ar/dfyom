@@ -98,3 +98,26 @@ Seconds on the reference machine. Estimate: the export's `estimatedSeconds`. Ski
 | `quick-cut-surface`                             | run       |       33.6 |       0.7 |      38.1 |  13.5 |    11.0 |          0 |
 | `setup-bottom`                                  | toolpath  |      186.7 |       1.8 |     192.0 |   2.9 |     1.9 |         84 |
 | `setup-right-rot90`                             | toolpath  |       72.5 |       1.0 |      74.0 |   2.1 |     0.8 |          1 |
+
+## After A7
+
+Slice A7 (2026-12-05, [plan-v0.1.md § Time estimate](../modes/plan-v0.1.md#time-estimate)) makes the export's estimate run the same planner model (`PlannerTimer`) when the machine copy has acceleration, and times the rapids from the program start and after each tool change from where the operator zeroed. The snapshot gains two columns: **A7 s** (that estimate replayed on the text: every move but the `G53` retracts) and **A7 gap %** (planner / A7 − 1); its first column is now headed "flat s" (the formula without acceleration, the export's estimate before A7). Numbers as of main 431794c0 plus A7, same reference machine:
+
+- **All 70 programs:** the virtual machine is 0.0–5.7 % over the estimate (median 0.3 %, 56 within 1 %, 64 within 3 %), against 0.8–64 % (median 15 %) without acceleration. In total 21 754 s against 21 798 s on the virtual machine (−0.2 %; 20 446 s without acceleration, −6.2 %).
+- **Exit-criteria programs (F14):** 0.0–4.2 %, ≤ 1 % on 9 of 12. Over 3 %: `exit-criteria-recessed-countersink-m5` 4.2 % and `exit-criteria-shapes-1-bottom` 3.8 %, 26–27 s programs where about 1 s is the `G53` retracts to the machine top (11 mm here, since the harness's work zero is machine zero; on a real machine their length depends on the work offset, which the export does not know). Timing those too, the same model is within 1.5 % of the virtual machine on every golden; part of what remains on short programs is the harness's resolution (`RunSummary.seconds` ends at the 5 Hz status poll that sees the run end, 0.2 s steps).
+- **Over 4 %, all short and with tool changes:** `chamfer` 5.7 % (17 s), `cut-enlarged-chamfer` 5.6 % (4.8 s), `hex-recess-m5` 5.0 % (45 s), `chamfer-inch` 4.6 %.
+
+| Golden                                          | Flat s | Planner s | Gap % before |   A7 s | Gap % after |
+| ----------------------------------------------- | -----: | --------: | -----------: | -----: | ----------: |
+| `exit-criteria-bracket`                         | 1312.1 |    1338.4 |          2.0 | 1334.5 |         0.3 |
+| `exit-criteria-clones-mirror-handles`           |   27.9 |      34.2 |         22.8 |   34.0 |         0.6 |
+| `exit-criteria-enclosure-1-bottom`              |   28.7 |      33.8 |         17.9 |   33.6 |         0.7 |
+| `exit-criteria-enclosure-2-right`               |   19.3 |      22.6 |         17.2 |   22.5 |         0.6 |
+| `exit-criteria-enclosure-3-top`                 | 1011.0 |    1047.2 |          3.6 | 1047.0 |         0.0 |
+| `exit-criteria-lid`                             |  297.0 |     345.8 |         16.4 |  343.3 |         0.7 |
+| `exit-criteria-llm-first-1-bottom`              |  400.9 |     447.8 |         11.7 |  443.5 |         1.0 |
+| `exit-criteria-llm-first-2-top`                 | 2058.4 |    2183.0 |          6.1 | 2182.9 |         0.0 |
+| `exit-criteria-recessed-countersink-m5`         |   21.4 |      27.2 |         27.3 |   26.1 |         4.2 |
+| `exit-criteria-shapes-1-bottom`                 |   20.9 |      26.4 |         26.6 |   25.4 |         3.8 |
+| `exit-criteria-shapes-2-top`                    |  892.3 |     946.2 |          6.0 |  943.9 |         0.2 |
+| `exit-criteria-slotted-recessed-countersink-m5` |   39.0 |      47.2 |         20.9 |   46.0 |         2.5 |

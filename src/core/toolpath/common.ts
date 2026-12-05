@@ -153,6 +153,6 @@ export function toolpath(
     tool: input.tool.id,
     spindleSpeed: input.cutting.spindleSpeed,
     passes,
-    stats: toolpathStats(passes, input.maxFeedRate),
+    stats: toolpathStats(passes, input.maxFeedRate, input.planner),
   }
 }

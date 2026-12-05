@@ -186,14 +186,23 @@ export function generateRequest(
     const mode = clipModeOf(first?.kind ?? 'profile')
     const input = first?.inputs[0]
     return whole.map((t) =>
-      clipToolpath(t, tile, mode, input?.maxFeedRate, (input?.tool.diameter ?? 0) / 2),
+      clipToolpath(
+        t,
+        tile,
+        mode,
+        input?.maxFeedRate,
+        (input?.tool.diameter ?? 0) / 2,
+        input?.planner,
+      ),
     )
   }
   if (request.kind === 'group') return generateGroup(request, steps, region2d)
   const tp = generateLocal(request, steps, region2d)
   const turn = request.wcs
   if (turn === undefined) return tp
-  return tp.map((t) => turnToolpath(t, turn, request.inputs[0]?.maxFeedRate))
+  return tp.map((t) =>
+    turnToolpath(t, turn, request.inputs[0]?.maxFeedRate, request.inputs[0]?.planner),
+  )
 }
 
 /**
@@ -224,7 +233,11 @@ function generateGroup(
   return Ok({
     ...first,
     passes,
-    stats: toolpathStats(passes, request.parts[0]?.inputs[0]?.maxFeedRate),
+    stats: toolpathStats(
+      passes,
+      request.parts[0]?.inputs[0]?.maxFeedRate,
+      request.parts[0]?.inputs[0]?.planner,
+    ),
   })
 }
 
@@ -276,7 +289,7 @@ function generateLocal(
         return Ok({
           ...first,
           passes,
-          stats: toolpathStats(passes, request.inputs[0]!.maxFeedRate),
+          stats: toolpathStats(passes, request.inputs[0]!.maxFeedRate, request.inputs[0]!.planner),
         })
       })
     case 'regionProfile': {
@@ -319,6 +332,6 @@ function joined<
     tool: first.tool.id,
     spindleSpeed: first.cutting.spindleSpeed,
     passes,
-    stats: toolpathStats(passes, first.maxFeedRate),
+    stats: toolpathStats(passes, first.maxFeedRate, first.planner),
   })
 }

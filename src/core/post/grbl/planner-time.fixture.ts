@@ -5,6 +5,8 @@
 import { initialParserState, parseBlock, type Move } from '../../run/grbl/emulator/gcode'
 import { streamProgram } from '../../run/grbl/sender.fixture'
 import type { Machine } from '../../library/machine'
+import type { Vec3 } from '../../toolpath/model'
+import { machinePlanner, PlannerTimer } from '../../toolpath/motion-time'
 
 /** Turns at least this sharp between two in-plane feed blocks count as XY corners (degrees). */
 export const CORNER_DEGREES = 30
@@ -30,6 +32,13 @@ export interface FlatTime {
    * Arcs enter and leave along their first and last `$12` chord.
    */
   readonly xyCorners: number
+  /**
+   * DF220 A7: the export's planner-based estimate (`PlannerTimer`, from the machine's settings)
+   * replayed over the same text: every move but `G53` retracts, timed from where the virtual
+   * machine is (it starts at the work zero as the estimate assumes), the planner emptied at each
+   * `G53`, dwell, spindle change and pause; plus dwells. Undefined without acceleration.
+   */
+  readonly modelSeconds?: number
 }
 
 export interface PlannerTime extends FlatTime {
@@ -57,6 +66,9 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
   )
   const arcTolerance = machine.arcTolerance.mapOr(0.002, (q) => q.canonical)
   let state = initialParserState([0, 0, 0], [0, 0, 0])
+  const planner = machinePlanner(machine)
+  const model =
+    planner === undefined ? undefined : new PlannerTimer(rate as unknown as Vec3, planner)
   let seconds = 0
   let skippedSeconds = 0
   let dwellSeconds = 0
@@ -76,6 +88,7 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
     let pos = state.position
     let first = true
     for (const a of p.actions) {
+      if (a.kind !== 'move') model?.stop()
       if (a.kind === 'dwell') {
         seconds += a.seconds
         dwellSeconds += a.seconds
@@ -90,10 +103,13 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
         const t = Math.max(...d.map((v, k) => Math.abs(v) / rate[k]!)) * 60
         if (unknown || c.includes('G53')) skippedSeconds += t
         else seconds += t
+        if (c.includes('G53')) model?.stop()
+        else model?.line(pos, m.target, undefined)
         if (/[XY]/.test(c) && !c.includes('G53')) unknown = false
         lastDir = undefined
       } else {
         seconds += (len / m.feed) * 60
+        model?.line(pos, m.target, m.feed)
         const flat = Math.abs(d[2]!) < 1e-9
         const xy = sub(m.target, pos)
         const n = Math.hypot(xy[0]!, xy[1]!)
@@ -109,7 +125,14 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
     }
     state = p.state
   }
-  return { seconds, skippedSeconds, dwellSeconds, xyCorners }
+  model?.stop()
+  return {
+    seconds,
+    skippedSeconds,
+    dwellSeconds,
+    xyCorners,
+    ...(model === undefined ? {} : { modelSeconds: model.total + dwellSeconds }),
+  }
 }
 
 /**

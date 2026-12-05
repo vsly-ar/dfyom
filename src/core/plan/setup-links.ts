@@ -22,6 +22,7 @@ import {
   type SetupLinks,
 } from '../toolpath/links'
 import type { Toolpath, Vec3 } from '../toolpath/model'
+import { machinePlanner, type PlannerSettings } from '../toolpath/motion-time'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
 import type { SetupTravel } from './material-check'
@@ -66,13 +67,17 @@ export function linkSettings(
     ...(items ? { obstacles: holding.obstacles } : {}),
     ...(items ? linkHolder(machine, holding.obstacles.margin) : {}),
     stock: [size.x[1], size.y[1], size.z[1]],
-    ...machine.mapOr<{ rates?: Vec3 }>({}, (m) => ({
-      rates: [
-        m.maxFeedRate.x.canonical,
-        m.maxFeedRate.y.canonical,
-        m.maxFeedRate.z.canonical,
-      ] as Vec3,
-    })),
+    ...machine.mapOr<{ rates?: Vec3; planner?: PlannerSettings }>({}, (m) => {
+      const planner = machinePlanner(m)
+      return {
+        rates: [
+          m.maxFeedRate.x.canonical,
+          m.maxFeedRate.y.canonical,
+          m.maxFeedRate.z.canonical,
+        ] as Vec3,
+        ...(planner === undefined ? {} : { planner }),
+      }
+    }),
   }
 }
 

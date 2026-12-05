@@ -17,6 +17,7 @@ import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
 import type { Move, Toolpath, Vec3 } from '../toolpath/model'
+import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
@@ -109,7 +110,7 @@ export interface ProgramStats {
   readonly cutLength: number
   /** Length of all rapid moves (mm). */
   readonly rapidLength: number
-  /** Motion at the programmed feeds and the max rates (no acceleration) plus dwells (s). */
+  /** Motion time (the toolpath stats' model, DF220 A7: planner-based with acceleration) plus dwells (s). */
   readonly estimatedSeconds: number
   /** Spindle spin-up dwells, included in `estimatedSeconds` (s). */
   readonly dwellSeconds: number
@@ -405,14 +406,28 @@ type Pos = [number | undefined, number | undefined, number | undefined]
  * Calls `visit` for every motion block with the position before it, as the post writes the
  * program: Z at clearance after the header and after a tool-change pause, X and Y unknown; a
  * `drill` block as the blocks of its expansion (`drillBlocks`, DF225 P1).
+ *
+ * `assumed` (the planner-based estimate, DF220 A7, plan-v0.1.md#time-estimate): where the
+ * operator left the tool in place of unknown: the program starts at the work zero (Z0, X0 Y0)
+ * and rises to the clearance height; after a tool-change pause the tool is at Z0 of its Z
+ * reference (`zRef.level`, else 0) where the program left it (the touch-off spot after DF69's
+ * rapid) and rises to the clearance height.
  */
 function walk(
   p: MachiningProgram,
   firstToolLoaded: boolean,
   visit: (from: Pos, b: Motion | { kind: 'clearance'; to: Vec3 }) => void,
   onBlock?: (b: Block) => void,
+  assumed = false,
 ): void {
   let pos: Pos = [undefined, undefined, p.clearanceZ]
+  /** From where the operator zeroed Z (`assumed`): up to the clearance height. */
+  const rise = (x: number, y: number, z: number) => {
+    pos = [x, y, z]
+    visit(pos, { kind: 'clearance', to: [x, y, p.clearanceZ] })
+    pos = [x, y, p.clearanceZ]
+  }
+  if (assumed) rise(0, 0, 0)
   let loaded = false
   const go = (b: Motion) => {
     visit(pos, b)
@@ -440,7 +455,9 @@ function walk(
             role: 'traverse',
             op: b.op ?? -1,
           })
-        pos = [undefined, undefined, p.clearanceZ]
+        if (assumed && pos[0] !== undefined && pos[1] !== undefined)
+          rise(pos[0], pos[1], b.zRef?.level ?? 0)
+        else pos = [undefined, undefined, p.clearanceZ]
       }
     }
   }
@@ -458,8 +475,9 @@ function arcLength(from: Vec3, b: ArcGeometry): number {
 }
 
 /**
- * Lengths and time like the toolpath stats (no acceleration; rapids at the slowest axis' max
- * rate), plus the spin-up dwells. Moves from an unknown position are not counted.
+ * Lengths and time like the toolpath stats, plus the spin-up dwells. Lengths and the time without
+ * acceleration (rapids at the slowest axis' max rate) leave out moves from an unknown position;
+ * with the machine's acceleration the time is `plannerSeconds` (DF220 A7).
  */
 export function programStats(
   p: MachiningProgram,
@@ -512,6 +530,8 @@ export function programStats(
       }
     },
   )
+  const planner = machinePlanner(machine)
+  if (planner !== undefined) seconds = plannerSeconds(p, firstToolLoaded, rate, planner)
   return {
     cutLength: cut,
     rapidLength: rapid,
@@ -519,6 +539,36 @@ export function programStats(
     dwellSeconds: dwell,
     toolChanges,
   }
+}
+
+/**
+ * The program's motion time with GRBL's planner (DF220 A7, plan-v0.1.md#time-estimate): every
+ * move from where the operator left the tool (`walk`'s `assumed`); the planner empties at each
+ * spindle block (`M3`/`M5` and the spin-up dwell wait for it) and tool change. The `G53` retract
+ * to the machine top is not timed: its length depends on the work offset.
+ */
+function plannerSeconds(
+  p: MachiningProgram,
+  firstToolLoaded: boolean,
+  rate: Vec3,
+  planner: PlannerSettings,
+): number {
+  const timer = new PlannerTimer(rate, planner)
+  walk(
+    p,
+    firstToolLoaded,
+    (from, b) => {
+      if (!known(from)) return timer.stop()
+      if (b.kind === 'arc') timer.arc(from, b.to, [from[0] + b.i, from[1] + b.j], b.cw, b.feed)
+      else timer.line(from, b.to, b.kind === 'feed' ? b.feed : undefined)
+    },
+    (b) => {
+      if (b.kind === 'spindle' || b.kind === 'toolChange') timer.stop()
+    },
+    true,
+  )
+  timer.stop()
+  return timer.total
 }
 
 // ── Machine checks ────────────────────────────────────────────────────────────────────────
