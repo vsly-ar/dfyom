@@ -4,9 +4,10 @@
 // draws it in the Run viewport; the workholding guard checks its path here, where the setup's
 // items are (`quickCutGuard`, as the jog guard). Start (`run.quickCut.start`) makes the run checks
 // again and cuts at once; a real machine's start is confirmed. A standalone section for the Run
-// inspector's Quick cuts tab.
+// inspector's Quick cuts tab. Labels, not sentences (DF228 RL4): the summary is label: value rows
+// and the status a reason chip; the sentences are behind (i)s and in Start's description.
 // Doc: docs/modes/run-quick-cuts.md
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
@@ -38,8 +39,10 @@ import {
   Progress,
   SegmentedControl,
   Select,
+  StatusChip,
 } from '../../ui'
-import { formatLength, isConnected, runGates } from './machine-state'
+import { formatLength, isConnected, runGates, type ReasonTone } from './machine-state'
+import { ReasonChip, useReasons } from './ReasonChip'
 import { contactItem, guardActive } from './run-guard'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { useRunWorkholding } from './useRunWorkholding'
@@ -371,7 +374,6 @@ export function QuickCutsPanel(): React.JSX.Element {
   const guardOff = useRun((s) => s.guardOff)
   const wh = useRunWorkholding()
   const tools = useLibraryTools()
-  const ids = { why: useId(), summary: useId() }
 
   const [draft, setDraftState] = useState<Draft>(() =>
     kept !== undefined && kept.units === units ? kept.draft : defaults(units),
@@ -392,6 +394,10 @@ export function QuickCutsPanel(): React.JSX.Element {
   const [confirm, setConfirm] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const busy = jobId !== undefined
+  // A run's start and end make every check still on its way stale at once: the effect's `live`
+  // flag only drops when React applies the run's state, and a reply landing before that set the
+  // preview again after the run's end had cleared it (DF219 follow-up, run-quick-cuts.md#ui)
+  const runEpoch = useRef(0)
 
   const toUnit = (mm: number) => (units === 'inch' ? mm / MM_PER_INCH : mm)
   const short = (mm: number) => String(Number(toUnit(mm).toFixed(units === 'inch' ? 4 : 3)))
@@ -417,9 +423,10 @@ export function QuickCutsPanel(): React.JSX.Element {
   useEffect(() => {
     if (!previewed || args === undefined || busy) return
     let live = true
+    const epoch = runEpoch.current
     const timer = setTimeout(() => {
       void bridge.call('run.quickCut.check', args).then((r) => {
-        if (!live) return
+        if (!live || epoch !== runEpoch.current) return
         if (!r.ok) {
           setCheckError(r.error)
           setChecked(undefined)
@@ -487,20 +494,21 @@ export function QuickCutsPanel(): React.JSX.Element {
   const gates = runGates(status, { planChosen: true })
   const current = checked?.key === key ? checked.value : undefined
   const why = busy
-    ? m.why.running
+    ? m.info.why.running
     : bad || spec === undefined
-      ? m.why.invalid
+      ? m.info.why.invalid
       : !connected
         ? runMessages.why.notConnected
         : (gates.start ??
           (status.workZero.every((v) => v === 0)
-            ? m.why.zeroUnset
+            ? m.info.why.zeroUnset
             : current === undefined
-              ? m.why.preview
+              ? m.info.why.preview
               : current.findings.length > 0 || !current.travelChecked || guard.kind === 'hit'
-                ? m.why.fixFirst
+                ? m.info.why.fixFirst
                 : null))
   const canStart = why === null && current !== undefined && args !== undefined
+  const { reasons, reasonId } = useReasons([why])
 
   const here = (field: 'c1' | 'c2' | 'at' | 'a' | 'b') =>
     setDraft({ [field]: { x: short(status.wpos[0]), y: short(status.wpos[1]) } })
@@ -562,6 +570,7 @@ export function QuickCutsPanel(): React.JSX.Element {
 
   const start = async () => {
     if (!canStart || args === undefined || current === undefined) return
+    runEpoch.current++
     setError(undefined)
     setEnded(undefined)
     const r = await bridge.call('run.quickCut.start', args)
@@ -586,6 +595,7 @@ export function QuickCutsPanel(): React.JSX.Element {
         else setError(outcome.error)
       }
     } finally {
+      runEpoch.current++
       setJobId(undefined)
       setProgress(undefined)
       // the run's end clears the preview: the next Preview checks again (run-quick-cuts.md)
@@ -666,7 +676,7 @@ export function QuickCutsPanel(): React.JSX.Element {
             onValueChange={(kind) => setDraft({ kind })}
           />
           <Info label={runMessages.about(m.title)} align="start" testId="quick-cuts-info">
-            {`${m.info} ${m.kindInfo[draft.kind]}`}
+            {`${m.info.about} ${m.info.kind[draft.kind]}`}
           </Info>
         </div>
 
@@ -713,38 +723,45 @@ export function QuickCutsPanel(): React.JSX.Element {
           ) : null}
         </div>
 
+        {/* the choices with visible labels (Field's toggle row), as in the design inspectors */}
         {draft.kind === 'surface' ? (
-          <SegmentedControl
-            label={m.pattern}
-            size="sm"
-            options={(['x', 'y', 'spiral'] as const).map((v) => ({
-              value: v,
-              label: m.patterns[v],
-            }))}
-            value={draft.pattern}
-            disabled={busy}
-            onValueChange={(pattern) => setDraft({ pattern })}
-          />
+          <Field label={m.pattern} kind="toggle">
+            <SegmentedControl
+              label={m.pattern}
+              size="sm"
+              options={(['x', 'y', 'spiral'] as const).map((v) => ({
+                value: v,
+                label: m.patterns[v],
+              }))}
+              value={draft.pattern}
+              disabled={busy}
+              onValueChange={(pattern) => setDraft({ pattern })}
+            />
+          </Field>
         ) : null}
         {draft.kind === 'drill' ? (
-          <SegmentedControl
-            label={m.method}
-            size="sm"
-            options={(['peck', 'helix'] as const).map((v) => ({ value: v, label: m.methods[v] }))}
-            value={draft.method}
-            disabled={busy}
-            onValueChange={(method) => setDraft({ method })}
-          />
+          <Field label={m.method} kind="toggle">
+            <SegmentedControl
+              label={m.method}
+              size="sm"
+              options={(['peck', 'helix'] as const).map((v) => ({ value: v, label: m.methods[v] }))}
+              value={draft.method}
+              disabled={busy}
+              onValueChange={(method) => setDraft({ method })}
+            />
+          </Field>
         ) : null}
         {draft.kind === 'surface' || (draft.kind === 'drill' && draft.method === 'helix') ? (
-          <SegmentedControl
-            label={m.direction}
-            size="sm"
-            options={directions.map((v) => ({ value: v, label: m.directions[v] }))}
-            value={direction}
-            disabled={busy}
-            onValueChange={(d) => setDraft({ direction: d })}
-          />
+          <Field label={m.direction} kind="toggle">
+            <SegmentedControl
+              label={m.direction}
+              size="sm"
+              options={directions.map((v) => ({ value: v, label: m.directions[v] }))}
+              value={direction}
+              disabled={busy}
+              onValueChange={(d) => setDraft({ direction: d })}
+            />
+          </Field>
         ) : null}
         {draft.kind === 'line' ? (
           <Checkbox
@@ -835,7 +852,7 @@ export function QuickCutsPanel(): React.JSX.Element {
               variant="primary"
               icon={<Icon name="play" />}
               disabled={!canStart}
-              aria-describedby={ids.why}
+              {...(why === null ? {} : { 'aria-describedby': reasonId(why) })}
               onClick={() => (serial ? setConfirm(true) : void start())}
             >
               {serial ? m.startReal : m.start}
@@ -843,59 +860,88 @@ export function QuickCutsPanel(): React.JSX.Element {
           )}
         </div>
 
-        {s === undefined ? null : (
-          <ul className={styles['quickCutsSummary']} id={ids.summary} data-summary="">
-            <li>{m.summary.title(s.title)}</li>
-            <li className={styles['hint']}>{m.summary.time(s.lines, formatDuration(s.seconds))}</li>
-            <li className={styles['hint']}>
-              {m.summary.extent(
+        {s === undefined || current === undefined ? null : (
+          <dl className={`${styles['facts']} ${styles['quickCutsSummary']}`} data-summary="">
+            <Fact label={m.summary.cut}>{s.title}</Fact>
+            <Fact label={m.summary.program}>
+              {m.summary.programValue(s.lines, formatDuration(s.seconds))}
+            </Fact>
+            <Fact label={m.summary.reach}>
+              {m.summary.reachValue(
                 fmt(s.extent.x[0]),
                 fmt(s.extent.x[1]),
                 fmt(s.extent.y[0]),
                 fmt(s.extent.y[1]),
                 unit,
               )}
-            </li>
-            <li className={styles['hint']}>
-              {m.summary.bottom(fmt(-s.bottom), unit)}{' '}
-              {stockThickness === undefined
-                ? m.summary.noStock
-                : m.summary.stock(fmt(stockThickness), unit)}
-            </li>
-            <li className={styles['hint']}>{m.summary.safeZ(fmt(s.safeZ), unit)}</li>
-            {current!.warnings.map((w) => (
-              <li key={w.rule} className={styles['hint']} data-tone="warning" data-warning={w.rule}>
-                {w.message}.
-              </li>
-            ))}
-            <li
-              className={current!.findings.length > 0 ? styles['why'] : styles['hint']}
-              data-travel={current!.findings.length > 0 ? 'finding' : current!.travelChecked}
+            </Fact>
+            <Fact label={m.summary.bottom}>{m.summary.bottomValue(fmt(-s.bottom), unit)}</Fact>
+            <Fact
+              label={m.summary.stock}
+              {...(stockThickness === undefined ? { info: m.info.noStock, tone: 'warning' } : {})}
             >
-              {current!.findings.length > 0
-                ? m.summary.finding
-                : current!.travelChecked
-                  ? m.summary.travelOk
-                  : m.summary.travelNotChecked}
-            </li>
-            <li
-              className={guard.kind === 'hit' ? styles['why'] : styles['hint']}
-              data-guard={guard.kind}
+              {stockThickness === undefined
+                ? m.summary.unknown
+                : m.summary.length(fmt(stockThickness), unit)}
+            </Fact>
+            <Fact label={m.safeZ}>{m.summary.length(fmt(s.safeZ), unit)}</Fact>
+            {current.warnings.map((w) => (
+              <Fact
+                key={w.rule}
+                label={m.summary.warning}
+                tone="warning"
+                info={w.message}
+                data={{ 'data-warning': w.rule }}
+              >
+                {m.summary.warnings[w.rule] ?? w.rule}
+              </Fact>
+            ))}
+            <Fact
+              label={m.summary.travel}
+              data={{
+                'data-travel':
+                  current.findings.length > 0 ? 'finding' : String(current.travelChecked),
+              }}
+              {...(current.findings.length > 0
+                ? { tone: 'danger', info: m.info.finding }
+                : current.travelChecked
+                  ? { tone: 'success', info: m.info.travelOk }
+                  : { tone: 'neutral', info: m.info.travelNotChecked })}
+            >
+              {current.findings.length > 0
+                ? m.summary.outside
+                : current.travelChecked
+                  ? m.summary.inside
+                  : m.summary.notChecked}
+            </Fact>
+            <Fact
+              label={m.summary.workholding}
+              data={{ 'data-guard': guard.kind }}
+              {...(guard.kind === 'hit' && guardSetup !== undefined
+                ? {
+                    tone: 'danger',
+                    info: m.info.guardHit(
+                      contactItem(guardSetup, guard.contact),
+                      runMessages.guard.part[guard.contact.part],
+                      fmt(guard.contact.work[0]),
+                      fmt(guard.contact.work[1]),
+                    ),
+                  }
+                : guard.kind === 'ok'
+                  ? { tone: 'success', info: m.info.guardOk }
+                  : guard.kind === 'off'
+                    ? { tone: 'warning', info: m.info.guardOff }
+                    : { tone: 'neutral', info: m.info.guardNone })}
             >
               {guard.kind === 'hit' && guardSetup !== undefined
-                ? m.summary.guardHit(
-                    contactItem(guardSetup, guard.contact),
-                    runMessages.guard.part[guard.contact.part],
-                    fmt(guard.contact.work[0]),
-                    fmt(guard.contact.work[1]),
-                  )
+                ? m.summary.near(contactItem(guardSetup, guard.contact))
                 : guard.kind === 'ok'
-                  ? m.summary.guardOk
+                  ? m.summary.clear
                   : guard.kind === 'off'
                     ? m.summary.guardOff
-                    : m.summary.guardNone}
-            </li>
-          </ul>
+                    : m.summary.notChecked}
+            </Fact>
+          </dl>
         )}
         {checkError === undefined ? null : <ErrorMessage error={checkError} />}
         {busy && progress !== undefined ? (
@@ -907,10 +953,13 @@ export function QuickCutsPanel(): React.JSX.Element {
               valueText={m.running(progress.done, progress.total ?? 0)}
             />
             {waiting ? (
-              <div className={styles['buttons']}>
-                <p className={styles['hint']} role="status">
-                  {m.waitPause}
-                </p>
+              <div className={styles['buttons']} data-quick-cut-pause="">
+                <span role="status" aria-label={m.paused}>
+                  <StatusChip tone="warning">{m.paused}</StatusChip>
+                </span>
+                <Info label={runMessages.about(m.paused)} align="start">
+                  {m.info.waitPause}
+                </Info>
                 <Button size="sm" onClick={continueJob}>
                   {m.continue}
                 </Button>
@@ -918,9 +967,18 @@ export function QuickCutsPanel(): React.JSX.Element {
             ) : null}
           </>
         ) : null}
-        <p id={ids.why} className={styles['why']} role="status">
-          {ended === 'stopped' ? m.stopped : ended === 'done' ? m.done : (why ?? '')}
-        </p>
+        {/* the status: why Start is disabled (its sentence in the (i) and Start's description),
+            or Done / Stopped after a run */}
+        <ReasonChip
+          reasons={reasons}
+          status={
+            ended === 'done'
+              ? { label: m.done, tone: 'success' }
+              : ended === 'stopped'
+                ? { label: m.stopped, tone: 'warning' }
+                : undefined
+          }
+        />
         {error === undefined ? null : <ErrorMessage error={error} />}
       </div>
       <ConfirmDialog
@@ -966,5 +1024,37 @@ function NumberField({
         />
       </Field>
     </div>
+  )
+}
+
+/**
+ * A summary row: its label, a short value (a chip when it has a tone) and the explanation behind
+ * an (i) (labels, not sentences, DF228 RL4).
+ */
+function Fact({
+  label,
+  children,
+  tone,
+  info,
+  data,
+}: {
+  label: string
+  children: ReactNode
+  tone?: ReasonTone
+  info?: string
+  data?: Readonly<Record<`data-${string}`, string>>
+}): React.JSX.Element {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd className={styles['quickCutsFact']} {...data}>
+        {tone === undefined ? children : <StatusChip tone={tone}>{children}</StatusChip>}
+        {info === undefined ? null : (
+          <Info label={runMessages.about(label)} align="start">
+            {info}
+          </Info>
+        )}
+      </dd>
+    </>
   )
 }

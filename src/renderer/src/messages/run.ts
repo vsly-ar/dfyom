@@ -2662,15 +2662,38 @@ export const runMessages = {
   /** Hardening DF219: Quick cuts (docs/modes/run-quick-cuts.md). */
   quickCuts: {
     title: 'Quick cuts',
-    // DF228 RL6: behind the Cut row's (i), not on screen (labels, not sentences)
-    info: 'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
+    /**
+     * Hidden text (labels, not sentences, DF228 RL4): the Cut row's (i), the reasons behind the
+     * status chip and Start's description, the summary rows' (i)s.
+     */
+    info: {
+      about:
+        'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
+      kind: {
+        surface: 'Faces a rectangle flat: the tool’s edge reaches its sides.',
+        drill: 'One hole at a point: peck drilling, or a helix for a hole wider than the tool.',
+        line: 'A slot the tool’s width from A to B.',
+      },
+      why: {
+        invalid: 'Fix the fields first.',
+        preview: 'Preview the cut first.',
+        zeroUnset: 'Set the work zero first: a quick cut runs at G54.',
+        fixFirst: 'Fix what the summary says first.',
+        running: 'A quick cut is running.',
+      },
+      waitPause: 'Paused: do what the message says, then Continue.',
+      noStock: 'No stock known: check what lies under the cut (the spoilboard).',
+      travelOk: 'Inside the travel and the work area.',
+      travelNotChecked: 'Connect and home to check the travel.',
+      finding: 'Leaves the travel or the work area at this work zero: move the cut.',
+      guardOk: 'Clear of the workholding as placed in Plan.',
+      guardHit: (item: string, part: string, x: string, y: string) =>
+        `The ${part} comes within the margin of ${item} at X ${x} Y ${y}.`,
+      guardNone: 'Not checked against workholding (no plan’s setup with items shown).',
+      guardOff: 'Workholding guard off: not checked.',
+    },
     cut: 'Cut',
     cuts: { surface: 'Surface', drill: 'Drill', line: 'Line' },
-    kindInfo: {
-      surface: 'Faces a rectangle flat: the tool’s edge reaches its sides.',
-      drill: 'One hole at a point: peck drilling, or a helix for a hole wider than the tool.',
-      line: 'A slot the tool’s width from A to B.',
-    },
     corner1: 'Corner 1',
     corner2: 'Corner 2',
     pointA: 'A',
@@ -2709,38 +2732,48 @@ export const runMessages = {
     startReal: 'Start on the machine',
     stop: 'Stop',
     continue: 'Continue',
-    waitPause: 'Paused: do what the message says, then Continue.',
-    invalid: 'Enter a number.',
-    summary: {
-      title: (t: string) => `Cuts ${t}.`,
-      time: (lines: number, time: string) =>
-        `${lines} lines, about ${time}. Shown in the viewport.`,
-      extent: (x0: string, x1: string, y0: string, y1: string, unit: string) =>
-        `Tool reaches X ${x0} to ${x1}, Y ${y0} to ${y1} ${unit}.`,
-      bottom: (z: string, unit: string) => `Bottom Z −${z} ${unit}.`,
-      stock: (t: string, unit: string) => `Stock ${t} ${unit} thick.`,
-      noStock: 'No stock known: check what lies under the cut (the spoilboard).',
-      safeZ: (z: string, unit: string) => `Safe Z ${z} ${unit}.`,
-      travelOk: 'Inside the travel and the work area.',
-      travelNotChecked: 'Connect and home to check the travel.',
-      finding: 'Leaves the travel or the work area at this work zero: move the cut.',
-      guardOk: 'Clear of the workholding as placed in Plan.',
-      guardHit: (item: string, part: string, x: string, y: string) =>
-        `The ${part} comes within the margin of ${item} at X ${x} Y ${y}.`,
-      guardNone: 'Not checked against workholding (no plan’s setup with items shown).',
-      guardOff: 'Workholding guard off: not checked.',
+    paused: 'Paused',
+    invalid: 'Not a number',
+    /** The status chip's short reasons (`shortReason`); the sentences are `info.why`. */
+    reason: {
+      invalid: 'Check fields',
+      preview: 'Not previewed',
+      zeroUnset: 'No work zero',
+      fixFirst: 'Check failed',
     },
-    why: {
-      invalid: 'Fix the fields first.',
-      preview: 'Preview the cut first.',
-      zeroUnset: 'Set the work zero first: a quick cut runs at G54.',
-      fixFirst: 'Fix what the summary says first.',
-      running: 'A quick cut is running.',
+    /** The summary's label: value rows; their explanations are under `info`. */
+    summary: {
+      cut: 'Cut',
+      program: 'Program',
+      programValue: (lines: number, time: string) => `${lines} lines · ≈ ${time}`,
+      reach: 'Reach',
+      reachValue: (x0: string, x1: string, y0: string, y1: string, unit: string) =>
+        `X ${x0} to ${x1} · Y ${y0} to ${y1} ${unit}`,
+      bottom: 'Bottom',
+      bottomValue: (z: string, unit: string) => `Z −${z} ${unit}`,
+      stock: 'Stock',
+      unknown: 'Unknown',
+      length: (v: string, unit: string) => `${v} ${unit}`,
+      warning: 'Warning',
+      /** A warning's short label by its rule (`QuickCutWarning.rule`); its message is the (i). */
+      warnings: {
+        safeZClamped: 'Safe Z lowered',
+        core: 'Core left',
+        throughStock: 'Into spoilboard',
+      } as Readonly<Record<string, string>>,
+      travel: 'Travel',
+      inside: 'Inside',
+      outside: 'Outside',
+      notChecked: 'Not checked',
+      workholding: 'Workholding',
+      clear: 'Clear',
+      near: (item: string) => `Near ${item}`,
+      guardOff: 'Guard off',
     },
     progress: 'Quick cut',
     running: (done: number, total: number) => `${done} of ${total} lines`,
-    stopped: 'Stopped.',
-    done: 'Done.',
+    stopped: 'Stopped',
+    done: 'Done',
     confirm: {
       title: 'Start the quick cut?',
       description: (rpm: string) =>

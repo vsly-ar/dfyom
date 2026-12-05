@@ -1,7 +1,8 @@
 // Quick cuts (hardening DF219) against the fake bridge: the fields make the spec, Preview checks
 // it and the viewport previews the checked program, Start waits for a connected, homed machine
 // with a work zero and a travel check, then runs the cut to its end; a library tool fills Ø and
-// its preset, the drill's helix fields, a typed non-number refused at the field; axe.
+// its preset, the drill's helix fields, a typed non-number refused at the field; axe. A check still
+// on its way when Start is pressed no longer brings the preview back after the run (the old flake).
 // Spec: docs/modes/run-quick-cuts.md#ui
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -65,10 +66,13 @@ async function renderPanel() {
   const setCheck = (c: object) => {
     check = c
   }
-  return { ...r, push, callsOf, panel, field, setCheck, store: () => runStoreOf(bridge) }
+  return { ...r, bridge, push, callsOf, panel, field, setCheck, store: () => runStoreOf(bridge) }
 }
 
 type T = Awaited<ReturnType<typeof renderPanel>>
+
+/** The summary's travel value. */
+const travel = (t: T) => t.panel().querySelector('[data-summary] [data-travel]')
 
 async function type(t: T, name: string, text: string) {
   const f = t.field(name)
@@ -90,8 +94,8 @@ describe('Quick cuts panel (DF219)', () => {
     await type(t, 'Corner 2 Y (mm)', '20')
     await t.user.click(preview())
     // the check with the spec in mm; the viewport previews the checked program
-    await waitFor(() => expect(t.callsOf('run.quickCut.check')).toHaveLength(1))
-    expect(t.callsOf('run.quickCut.check')[0]).toMatchObject({
+    await waitFor(() => expect(t.callsOf('run.quickCut.check').length).toBeGreaterThan(0))
+    expect(t.callsOf('run.quickCut.check').at(-1)).toMatchObject({
       cut: {
         kind: 'surface',
         corners: [
@@ -110,9 +114,10 @@ describe('Quick cuts panel (DF219)', () => {
         safeZ: 5,
       },
     })
-    expect(await within(t.panel()).findByText('Cuts a 30 × 20 mm area 0.5 mm deep.')).toBeVisible()
-    expect(within(t.panel()).getByText(/6 lines, about/)).toBeVisible()
-    expect(within(t.panel()).getByText('Connect and home to check the travel.')).toBeVisible()
+    expect(await within(t.panel()).findByText('a 30 × 20 mm area 0.5 mm deep')).toBeVisible()
+    expect(within(t.panel()).getByText(/^6 lines · ≈/)).toBeVisible()
+    // the summary's rows are labels and values; the travel's sentence is behind its (i)
+    expect(travel(t)).toHaveTextContent('Not checked')
     expect(t.store().getState().quickCutPreview).toHaveLength(6)
     expect(start()).toHaveAccessibleDescription('Connect to a machine first.')
     // connected and homed without a work zero: refused before the check matters
@@ -133,23 +138,83 @@ describe('Quick cuts panel (DF219)', () => {
     t.setCheck(checked({ travelChecked: true }))
     t.push({ workZero: [-410, -310, -50], wpos: [10, 10, 49] })
     await waitFor(() => expect(start()).toBeEnabled())
-    expect(within(t.panel()).getByText('Inside the travel and the work area.')).toBeVisible()
+    expect(travel(t)).toHaveTextContent('Inside')
     // "Here" fills a corner with the work X and Y
     await t.user.click(within(t.panel()).getByRole('button', { name: 'Corner 2: Here' }))
     expect(t.field('Corner 2 X (mm)')).toHaveValue('10')
+    const before = t.callsOf('run.quickCut.check').length
     await type(t, 'Corner 2 X (mm)', '30')
     await type(t, 'Corner 2 Y (mm)', '20')
-    await waitFor(() => expect(start()).toBeEnabled())
+    // the check of the corners as typed (0.2 s after the last key), not just Start enabled: the
+    // check from before "Here" (the same spec) may still enable it
+    await waitFor(() => {
+      const after = t.callsOf('run.quickCut.check').slice(before)
+      expect(after.at(-1)).toMatchObject({
+        cut: {
+          corners: [
+            [0, 0],
+            [30, 20],
+          ],
+        },
+      })
+      expect(start()).toBeEnabled()
+    })
     await expectNoAxeViolations()
 
     await t.user.click(start())
     await waitFor(() => expect(t.callsOf('run.quickCut.start')).toHaveLength(1))
     expect(t.callsOf('run.quickCut.start')[0]).toMatchObject({ cut: { kind: 'surface' } })
-    expect(await within(t.panel()).findByText('Done.')).toBeVisible()
-    // the run's end clears the preview (may land a tick after 'Done.' renders)
-    await waitFor(() => expect(t.store().getState().quickCutPreview).toBeUndefined(), {
-      timeout: 5000,
+    expect(await within(t.panel()).findByText('Done')).toBeVisible()
+    // the run's end has cleared the preview, and no check still on its way brings it back (the
+    // next test makes that race happen every time)
+    expect(t.store().getState().quickCutPreview).toBeUndefined()
+  })
+
+  it('a check still on its way when Start is pressed does not bring the preview back', async () => {
+    // The flake of the test above under load (DF219 follow-up): a re-check fired just before Start
+    // whose reply landed after the run's end had cleared the preview, but before React applied
+    // that end, set the preview again for good. Here the slow side is slow on purpose: the reply
+    // is held until the run's end clears the preview, then lands at once.
+    const t = await renderPanel()
+    const start = () => within(t.panel()).getByRole('button', { name: 'Start' })
+    await type(t, 'Corner 1 X (mm)', '0')
+    await type(t, 'Corner 1 Y (mm)', '0')
+    await type(t, 'Corner 2 X (mm)', '30')
+    await type(t, 'Corner 2 Y (mm)', '20')
+    t.setCheck(checked({ travelChecked: true }))
+    t.push({
+      connection: { state: 'open', target: 'virtual', timeScale: 1 },
+      state: 'Idle',
+      homed: true,
+      envelope: { ...envelope, travel: [...envelope.travel] },
+      workZero: [-410, -310, -50],
+      mpos: [-400, -300, -1],
+      wpos: [10, 10, 49],
     })
+    await t.user.click(within(t.panel()).getByRole('button', { name: 'Preview' }))
+    await waitFor(() => expect(start()).toBeEnabled())
+    // the next check's reply waits for the run's end to clear the preview
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    t.bridge.handle('run.quickCut.check', async () => {
+      await held
+      return ok(checked({ travelChecked: true }))
+    })
+    const off = t.store().subscribe((s) => {
+      if (s.quickCutPreview === undefined) release()
+    })
+    // a new work zero: the same cut checked again, Start stays enabled meanwhile
+    const before = t.callsOf('run.quickCut.check').length
+    t.push({ workZero: [-410, -310, -49] })
+    await waitFor(() => expect(t.callsOf('run.quickCut.check').length).toBeGreaterThan(before))
+    expect(start()).toBeEnabled()
+    await t.user.click(start())
+    expect(await within(t.panel()).findByText('Done')).toBeVisible()
+    await act(async () => {
+      await held
+    })
+    off()
+    expect(t.store().getState().quickCutPreview).toBeUndefined()
   })
 
   it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {
@@ -182,7 +247,7 @@ describe('Quick cuts panel (DF219)', () => {
     })
     // a non-number: the field says so and nothing is checked
     await type(t, 'Pitch per turn (mm)', 'abc')
-    expect(within(t.panel()).getByText('Enter a number.')).toBeVisible()
+    expect(within(t.panel()).getByText('Not a number')).toBeVisible()
     expect(within(t.panel()).getByRole('button', { name: 'Start' })).toHaveAccessibleDescription(
       'Fix the fields first.',
     )
