@@ -50,13 +50,19 @@ const RUN_PANEL_GROUPS = [
   'completed',
   'quickCuts',
 ]
+// Hardening DF198 BH3: the Plan setup inspector's bed-hole pick, labels from the start.
+const PLAN_PANEL_GROUPS = ['bedPick']
 /** Keys whose strings are hidden text (an (i), a tooltip, a description, an announcement). */
 const HIDDEN_KEY = /^(info|hint)$|Hint|Tip$|[dD]escription$|Region$|^announce/
 /** Reviewed exceptions: a sentence-final full stop on screen, on purpose (none yet). */
 const ALLOWED: readonly string[] = []
 
-/** `group.key.key` paths of the panel strings of `runMessages` in `text` that end in a full stop. */
-function sentencesOnScreen(text: string, groups: readonly string[]): string[] {
+/** `group.key.key` paths of the panel strings of `root` in `text` that end in a full stop. */
+function sentencesOnScreen(
+  text: string,
+  groups: readonly string[],
+  root: string = 'runMessages',
+): string[] {
   const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
   const out: string[] = []
   const name = (p: ts.PropertyName): string =>
@@ -86,7 +92,7 @@ function sentencesOnScreen(text: string, groups: readonly string[]): string[] {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === 'runMessages' &&
+      node.name.text === root &&
       node.initializer !== undefined &&
       ts.isObjectLiteralExpression(node.initializer)
     ) {
@@ -112,6 +118,15 @@ describe('labels, not sentences (DF228 RL4)', () => {
       RUN_PANEL_GROUPS,
     )
     expect(found.filter((k) => !ALLOWED.includes(k))).toEqual([])
+  })
+
+  it('Plan panel strings (DF198 BH3 bedPick) outside info and hint keys end without a full stop', () => {
+    const found = sentencesOnScreen(
+      readFileSync(join(MESSAGES, 'plan.ts'), 'utf8'),
+      PLAN_PANEL_GROUPS,
+      'planMessages',
+    )
+    expect(found).toEqual([])
   })
 
   it('finds a sentence on screen, and lets hidden text and other groups be', () => {

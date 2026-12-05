@@ -45,6 +45,30 @@ describe('WarningList', () => {
     await expectNoAxeViolations()
   })
 
+  it('offers further fixes after the first, each its own command (DF198 BH3)', async () => {
+    const exact = vi.fn()
+    const pitch = vi.fn()
+    const { user } = renderUi(
+      <WarningList
+        labels={labels}
+        items={[
+          {
+            id: 'a',
+            tier: 'hard',
+            text: 'Out of reach.',
+            fix: { label: 'Move the stock to X 12 mm', onApply: exact },
+            moreFixes: [{ label: 'Move the stock one hole left: X 2.8 mm', onApply: pitch }],
+          },
+        ]}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Move the stock one hole left: X 2.8 mm' }))
+    expect([exact.mock.calls.length, pitch.mock.calls.length]).toEqual([0, 1])
+    await user.click(screen.getByRole('button', { name: 'Move the stock to X 12 mm' }))
+    expect(exact).toHaveBeenCalledOnce()
+    await expectNoAxeViolations()
+  })
+
   it('collapses dismissed soft warnings to "n dismissed · Show"', async () => {
     const { user } = renderUi(
       <WarningList

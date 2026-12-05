@@ -2,7 +2,8 @@
 // less the work zero) on the spoilboard top (the stock's bottom, Z −thickness): placed on both
 // axes, every hole of the plan's machine copy inside the travel at `hole − placement`; placed on
 // one axis, the hole columns (X) or rows (Y) as lines across the stock and a little beyond (the
-// other coordinate is not known); unplaced, nothing. Pure.
+// other coordinate is not known); unplaced, nothing. DF198 BH3: with both axes placed, the holes
+// the placement matches (`marked`, placement frame) marked. Pure.
 // Doc: docs/modes/bed-hole-pattern.md#2-see-the-bed
 import { bedLines } from '../../../../core/library/bed'
 import type { Machine } from '../../../../core/library/machine'
@@ -28,6 +29,7 @@ export function bedOverlay(
   stock: readonly [number, number],
   thickness: number,
   zero: readonly [number, number],
+  marked: readonly { readonly x: number; readonly y: number }[] = [],
 ): BedOverlay | undefined {
   if (placement === undefined || machine.isNone()) return undefined
   const m = machine.unwrap()
@@ -48,6 +50,9 @@ export function bedOverlay(
       radius,
       z,
       lines: [],
+      ...(marked.length === 0
+        ? {}
+        : { marked: marked.map((h) => [u(h.x - px), v(h.y - py)] as const) }),
     }
   const { columns, rows } = bedLines(holes)
   const [L, W] = stock

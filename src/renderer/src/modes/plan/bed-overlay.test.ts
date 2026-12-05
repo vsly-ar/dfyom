@@ -32,6 +32,12 @@ describe('bedOverlay', () => {
     expect(o.lines).toEqual([])
   })
 
+  it('BH3: the matched holes marked through the placement and the zero', () => {
+    const o = bedOverlay({ x: 22.8, y: 17 }, machine, board, 12, [0, 10], [{ x: 36.8, y: 30 }])!
+    expect(o.marked!.map(r3)).toEqual([[14, 3]])
+    expect(bedOverlay({ x: 22.8, y: 17 }, machine, board, 12, [0, 0])!.marked).toBeUndefined()
+  })
+
   it('the work zero shifts the holes into the WCS', () => {
     const o = bedOverlay({ x: 22.8, y: 17 }, machine, board, 12, [144, 100])!
     expect(r3(o.holes[16]!)).toEqual([-130, -87])
