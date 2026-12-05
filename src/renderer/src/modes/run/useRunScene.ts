@@ -52,7 +52,7 @@ import type { LoweredLinkView, SetupLinksView, ZRefRunView } from '../plan/plan-
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
 import { planRunInfo, setupPlacement } from './plan-info'
-import { useRun } from './run-store'
+import { PREVIEW_JOB, useRun } from './run-store'
 import { skippedSegments } from './start-at'
 import { useStartPreview } from './StartAt'
 import {
@@ -192,7 +192,10 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const planLines =
     quickCut === undefined && fileLines === undefined && calibration === undefined && read !== null
   const focused =
-    planLines && focus?.id !== undefined && focus.jobId === shownJob
+    planLines &&
+    focus?.id !== undefined &&
+    // DF228 RL3: a row of the plan's list before a run names no job
+    (focus.jobId === shownJob || focus.jobId === PREVIEW_JOB)
       ? read.ids.filter((id) => cut?.has(id) !== true).indexOf(focus.id)
       : -1
 

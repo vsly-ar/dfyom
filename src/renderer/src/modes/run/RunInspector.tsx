@@ -13,9 +13,10 @@
 // RW5: under it the live clearance chip (#live-clearance). DF198 SP4: then the stock corner on the
 // machine against the setup's placement (docs/modes/stock-placement.md#ui-sketch).
 // DF216: the expected tool's line in the Run group and the tool names in bold.
-// Hardening DF226 RO2: the program's time left beside the elapsed time, and under the progress
-// bar the run's operations (`RunOperations`: the current-operation card and the list).
-// Doc: docs/modes/run-operations.md#ui-sketch
+// Hardening DF226 RO2: the program's time left beside the elapsed time. DF228 RL3: the run's
+// operations (the current-operation card and the list) moved to the top of the navigator; Start
+// run, the progress, Resume from…, the wait line and the recovery stay here.
+// Doc: docs/modes/run-operations.md#ui-sketch, docs/modes/run-layout.md#what-moves-what-stays
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-expected-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
@@ -45,7 +46,6 @@ import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
 import { RunFileSection } from './RunFile'
-import { RunOperations } from './RunOperations'
 import { StockCornerLine } from './StockCorner'
 import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
@@ -257,8 +257,6 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               left={job?.secondsLeft}
             />
           ) : null}
-          {/* DF226 RO2: the operations, the current one as a card */}
-          <RunOperations />
           {job === undefined && ended && !recovering ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (

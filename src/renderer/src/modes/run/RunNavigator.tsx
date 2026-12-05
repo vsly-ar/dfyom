@@ -1,5 +1,8 @@
-// Run mode navigator (ui.md#app-shell: "Run: connection, homing, jog, probing"): the plan to run
-// and, when it has several, the setup (one program per setup, task E2), the virtual machine connection and its time scale, homing and unlock (unconfirmed
+// Run mode navigator (ui.md#app-shell: "Run: connection, homing, jog, probing"): first the
+// Operations section (hardening DF228 RL3, docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator):
+// the plan to run and, when it has several, the setup (one program per setup, task E2, in the
+// section's (i)), then the run's operations (`RunOperations`, the current-operation card and the
+// list, DF226; before a run the plan's); then the virtual machine connection and its time scale, homing and unlock (unconfirmed
 // since DF173 G9; "Reset and unlock" while a limit alarm waits for its reset, G2; the real-machine
 // Home confirmation can be skipped per machine, DF88), the jog pad and probing
 // (the per-axis zero buttons are in the inspector's Position table since DF88); since DF215 the
@@ -30,6 +33,7 @@ import {
   Checkbox,
   ConfirmDialog,
   ErrorMessage,
+  InfoTip,
   Menu,
   Select,
   StatusChip,
@@ -67,6 +71,7 @@ import { SpindleControl } from './SpindleControl'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useMachineOverrideLimits } from './OverridesSection'
 import { QuickCutsPanel } from './QuickCutsPanel'
+import { RunOperations } from './RunOperations'
 import { isSimulating } from './Simulation'
 import styles from './Run.module.css'
 
@@ -88,26 +93,46 @@ const parseScale = (v: string): TimeScale => (v === 'max' ? 'max' : Number(v))
 function Section({
   title,
   menu,
+  info,
   children,
+  ...rest
 }: {
   title: string
   /** A menu button at the title's end (DF128 GT2: the jog section's "Go to…"). */
   menu?: React.ReactNode
+  /**
+   * DF228 RL3: the section's explanation behind an (i) after its title (and the section's
+   * description); the existing group tip until RL4's plain (i) (docs/conventions/info-tips.md).
+   */
+  info?: string
   children: React.ReactNode
-}) {
+} & { readonly [data: `data-${string}`]: string | undefined }) {
   const id = useId()
+  const infoId = useId()
   const heading = (
     <h3 id={id} className={styles['sectionTitle']}>
       {title}
     </h3>
   )
   return (
-    <section className={styles['section']} aria-labelledby={id}>
-      {menu === undefined ? (
+    <section
+      {...rest}
+      className={styles['section']}
+      aria-labelledby={id}
+      aria-describedby={info === undefined ? undefined : infoId}
+    >
+      {menu === undefined && info === undefined ? (
         heading
       ) : (
         <div className={styles['sectionHead']}>
           {heading}
+          {info === undefined ? null : (
+            <span className={styles['sectionInfo']}>
+              <InfoTip id={infoId} align="start" testId="section-info">
+                {info}
+              </InfoTip>
+            </span>
+          )}
           {menu}
         </div>
       )}
@@ -260,6 +285,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const baud = useRun((s) => s.baud)
   const settingsCheck = useRun((s) => s.settingsCheck)
   const whyBase = useId()
+  const noMachinesId = useId()
   const a = store.getState()
 
   const machineId = useRun((s) => s.machineId)
@@ -516,27 +542,34 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           </p>
         </Section>
       ) : (
-        <Section title={m.plan}>
-          <Select
-            aria-label={m.plan}
-            placeholder={m.planPlaceholder}
-            // DF178: on a real connection another plan may be chosen (its copy is checked against
-            // the controller); DF227 SM1: while simulating it restarts the simulation with the
-            // plan's copy (after a confirmation); never during a run
-            disabled={connected && activeJob(status) !== undefined}
-            options={[
-              { value: NO_PLAN, label: m.noPlan },
-              ...plans.map((p) => ({
-                value: p.id,
-                label: doc === undefined ? p.name : planLabel(doc, p),
-              })),
-            ]}
-            {...(chosen === undefined ? {} : { value: chosen })}
-            onValueChange={(v) => {
-              if (simulating && v !== chosen) setSimPlan(v)
-              else a.setPlan(v)
-            }}
-          />
+        // DF228 RL3: the first section is the plan's operations, with the plan and setup selects
+        // (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator)
+        <Section title={m.operations} info={m.setupHint} data-run-operations="">
+          <div className={styles['row']}>
+            <span className={styles['rowLabel']} aria-hidden="true">
+              {m.plan}
+            </span>
+            <Select
+              aria-label={m.plan}
+              placeholder={m.planPlaceholder}
+              // DF178: on a real connection another plan may be chosen (its copy is checked against
+              // the controller); DF227 SM1: while simulating it restarts the simulation with the
+              // plan's copy (after a confirmation); never during a run
+              disabled={connected && activeJob(status) !== undefined}
+              options={[
+                { value: NO_PLAN, label: m.noPlan },
+                ...plans.map((p) => ({
+                  value: p.id,
+                  label: doc === undefined ? p.name : planLabel(doc, p),
+                })),
+              ]}
+              {...(chosen === undefined ? {} : { value: chosen })}
+              onValueChange={(v) => {
+                if (simulating && v !== chosen) setSimPlan(v)
+                else a.setPlan(v)
+              }}
+            />
+          </div>
           <ConfirmDialog
             open={simPlan !== undefined}
             onOpenChange={(o) => {
@@ -552,6 +585,19 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               void a.restartSimulation()
             }}
           />
+          {setups.length > 1 ? (
+            <div className={styles['row']}>
+              <span className={styles['rowLabel']} aria-hidden="true">
+                {m.setup}
+              </span>
+              <Select
+                aria-label={m.setup}
+                options={setups.map((x, i) => ({ value: x.id, label: `${i + 1}. ${x.name}` }))}
+                {...(setupChosen === undefined ? {} : { value: setupChosen })}
+                onValueChange={(v) => a.setSetup(v)}
+              />
+            </div>
+          ) : null}
           {manual ? (
             <div className={styles['row']}>
               <span className={styles['rowLabel']} aria-hidden="true">
@@ -568,22 +614,18 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </div>
           ) : null}
           {manual && machines !== undefined && machines.length === 0 ? (
-            <p className={styles['hint']}>{m.noMachines}</p>
+            // DF228 RL3: a label, the sentence behind its (i)
+            <p className={styles['labelInfo']}>
+              <span>{m.noMachinesShort}</span>
+              <InfoTip id={noMachinesId} align="start" testId="no-machines-info">
+                {m.noMachines}
+              </InfoTip>
+            </p>
           ) : null}
+          {/* DF226 RO2–RO5, DF228 RL3: the card and the list (before a run: the plan's) */}
+          <RunOperations doc={doc} planId={manual ? undefined : chosen} setupId={setupChosen} />
         </Section>
       )}
-
-      {setups.length > 1 ? (
-        <Section title={m.setup}>
-          <Select
-            aria-label={m.setup}
-            options={setups.map((x, i) => ({ value: x.id, label: `${i + 1}. ${x.name}` }))}
-            {...(setupChosen === undefined ? {} : { value: setupChosen })}
-            onValueChange={(v) => a.setSetup(v)}
-          />
-          <p className={styles['hint']}>{m.setupHint}</p>
-        </Section>
-      ) : null}
 
       <Section title={m.connection}>
         {connected ? null : (

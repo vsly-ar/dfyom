@@ -119,6 +119,7 @@ export { StopControl, type StopControlProps } from './StopControl/StopControl'
 export { Switch, type SwitchProps } from './Switch/Switch'
 export { Tabs, type TabItem, type TabsProps } from './Tabs/Tabs'
 export {
+  InfoTip,
   InspectorGroup,
   type GroupSeverity,
   type InspectorGroupProps,

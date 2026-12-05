@@ -5,11 +5,14 @@
 // cut, the tool change or, with the same tool, "Wait at the tool first" (OQ2), the start), the
 // next operation's `run.job.check` (a finding or a failed check disables the primary), and the
 // sequence's progress and failure. Stop stays in the footer and cancels the sequence.
+// Hardening DF228 RL3: the reason line shows a short reason ("Last operation") with the sentence in
+// its (i) and in the button's description; without a button its place stays reserved, so the
+// card keeps its height (docs/modes/run-layout.md#stable-height-df34).
 // Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next, #safety
 import { useEffect, useId } from 'react'
 import type { RunProgram } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, Dialog, ErrorMessage, Icon, Tooltip } from '../../ui'
+import { Button, Checkbox, Dialog, ErrorMessage, Icon, InfoTip, Tooltip } from '../../ui'
 import { activeJob } from './machine-state'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { useReplica } from '../../shell/ShellContext'
@@ -21,8 +24,19 @@ import styles from './Run.module.css'
 
 const m = runMessages.skip
 
-/** The button under the current-operation card, with its reserved reason line. */
-export function SkipButton({ program }: { program: RunProgram }): React.JSX.Element | null {
+/** RL3: the visible short reason of each disabled reason (labels, not sentences). */
+const SHORT: ReadonlyMap<string, string> = new Map([
+  [m.waiting, m.short.waiting],
+  [m.between, m.short.between],
+  [m.last, m.short.last],
+  [m.unknown, m.short.unknown],
+])
+
+/**
+ * The button under the current-operation card, with its reserved reason line. `program`
+ * undefined (not timed yet) or no offer: the same box, invisible, so the card never changes height.
+ */
+export function SkipButton({ program }: { program: RunProgram | undefined }): React.JSX.Element {
   const store = useRunStore()
   const job = useRun((s) => s.status.job)
   const record = useRun((s) => s.status.operationRecord)
@@ -30,7 +44,15 @@ export function SkipButton({ program }: { program: RunProgram }): React.JSX.Elem
   const busy = useRun((s) => s.skip !== undefined && s.skip.phase !== 'confirm')
   const reasonId = useId()
   const offer = skipOffer({ program, job, record, file })
-  if (offer.kind === 'none') return null
+  if (offer.kind === 'none')
+    return (
+      <div className={styles['opSkip']} data-reserved="" aria-hidden="true">
+        <Button size="sm" icon={<Icon name="skip-forward" />} disabled tabIndex={-1}>
+          {m.button}
+        </Button>
+        <p className={styles['opSkipReason']} />
+      </div>
+    )
   const target = offer.kind === 'ready' ? offer.target : undefined
   const reason = offer.kind === 'disabled' ? offer.reason : undefined
   const button = (
@@ -52,9 +74,16 @@ export function SkipButton({ program }: { program: RunProgram }): React.JSX.Elem
       ) : (
         <Tooltip content={m.tooltip(target.current.label, target.next.label)}>{button}</Tooltip>
       )}
-      {/* reserved: a reason never moves the controls (DF34) */}
-      <p id={reasonId} className={styles['opSkipReason']}>
-        {reason ?? ''}
+      {/* reserved: a reason never moves the controls (DF34); RL3: short, the sentence in its (i) */}
+      <p className={styles['opSkipReason']} data-skip-reason="">
+        {reason === undefined ? null : (
+          <>
+            <span>{SHORT.get(reason) ?? reason}</span>
+            <InfoTip id={reasonId} align="start" testId="skip-reason-info">
+              {reason}
+            </InfoTip>
+          </>
+        )}
       </p>
     </div>
   )
