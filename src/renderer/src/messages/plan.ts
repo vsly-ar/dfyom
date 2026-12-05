@@ -175,6 +175,85 @@ export const planMessages = {
     tileCopy: "A tile copy follows tile 1's placement (along the push, tile 1's less the push).",
     fix: (axis: string, at: string) => `Move the stock to ${axis} ${at}`,
   },
+  /**
+   * Hardening DF198 BH3: picking the placement from the bed's holes, the steppers and the match
+   * readout in On the machine (docs/modes/bed-hole-pattern.md#3-pick-the-placement-from-the-holes).
+   * Labels, not sentences (ui.md#labels-not-sentences-df228): explanations under `info`/`…Hint`.
+   */
+  bedPick: {
+    open: 'Pick from bed holes…',
+    openHint: "Pick the stock's placement from the bed's bolt holes",
+    title: 'Pick from bed holes',
+    about: 'About picking from bed holes',
+    /** The (i) texts: sentences live here (ui.md#labels-not-sentences-df228). */
+    info: {
+      panel:
+        "Sets the placement from the bed's bolt holes: a stock hole over a bed hole, a stock edge against a column or row of bolts, or a corner into two bolts. Only the placement numbers are stored; the Plan view shows the holes and the reach at the picked placement until you apply or cancel.",
+      point:
+        "From the stock's front-left corner (the up face's) to the centre of the stock's bolt hole.",
+      pointFrom:
+        'A hole cut by an earlier setup fills the stock hole fields with its centre; Typed keeps the values entered.',
+      standOff:
+        "From the bolt's centre to the stock edge. The default is the bolt head's radius (washer included): the washer touches the edge. Enter the shank's radius when the edge sits against the bolt's shank.",
+    },
+    mode: 'Pick',
+    modes: { hole: 'Stock hole', edge: 'Edge', corner: 'Corner' },
+    modesFull: {
+      hole: 'Stock hole over a bed hole',
+      edge: 'Edge against a bolt line',
+      corner: 'Corner into two bolts',
+    },
+    pointX: 'Stock hole X',
+    pointY: 'Stock hole Y',
+    pointFrom: 'Hole of the stock',
+    pointTyped: 'Typed',
+    bedHole: 'Bed hole',
+    hole: (label: string, x: string, y: string) => `${label} · X ${x} · Y ${y}`,
+    edge: 'Edge',
+    edges: { left: 'Left', right: 'Right', front: 'Front', back: 'Back' },
+    corner: 'Corner',
+    corners: {
+      frontLeft: 'Front left',
+      frontRight: 'Front right',
+      backLeft: 'Back left',
+      backRight: 'Back right',
+    },
+    column: 'Column',
+    row: 'Row',
+    line: (label: string, axis: string, at: string) => `${label} · ${axis} ${at}`,
+    standOff: 'Stand-off',
+    bedHoleSize: 'Bed hole',
+    bedHoleValue: (diameter: string, thread: string | undefined) =>
+      thread === undefined ? `Ø ${diameter}` : `Ø ${diameter} · ${thread}`,
+    placement: 'Placement',
+    placementValue: (x: string | undefined, y: string | undefined) =>
+      [x === undefined ? undefined : `X ${x}`, y === undefined ? undefined : `Y ${y}`]
+        .filter((p) => p !== undefined)
+        .join(' · '),
+    incomplete: 'Incomplete',
+    reach: 'Reach',
+    apply: 'Apply',
+    cancel: 'Cancel',
+    match: 'On the bed',
+    matchHole: (u: string, v: string, label: string) => `stock hole (${u}, ${v}) over ${label}`,
+    matchEdge: (edge: string, kind: 'column' | 'row', label: string, standOff?: string) =>
+      standOff === undefined
+        ? `${edge} edge against ${kind} ${label}`
+        : `${edge} edge ${standOff} from ${kind} ${label}`,
+    noMatch: 'Off the holes',
+    step: {
+      x: { down: 'One hole left', up: 'One hole right' },
+      y: { down: 'One hole to the front', up: 'One hole to the back' },
+    },
+    /** A whole-pitch fix next to the exact one ("Move the stock one hole left: X 2.8 mm"). */
+    pitchFix: (holes: number, axis: 'x' | 'y', at: string) => {
+      const n = Math.abs(holes)
+      const count = n === 1 ? 'one hole' : `${n} holes`
+      const way =
+        axis === 'x' ? (holes < 0 ? 'left' : 'right') : holes < 0 ? 'to the front' : 'to the back'
+      return `Move the stock ${count} ${way}: ${axis.toUpperCase()} ${at}`
+    },
+  },
   setup: {
     title: 'Setups',
     listLabel: 'Setups in machining order',

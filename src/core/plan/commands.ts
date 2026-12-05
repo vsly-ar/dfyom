@@ -62,6 +62,7 @@ import {
   directionMismatch,
   mergeSetups,
   setupDirection,
+  setupStockSize,
   splitSetup,
   unknownSetup,
 } from './setups'
@@ -115,6 +116,8 @@ import {
   type ToolpathExtent,
 } from './placement'
 import { toolpathSpan } from '../toolpath/span'
+import { bedMatch, bedMatchText, defaultStandOff } from './placement-pick'
+import type { Region2dPort } from '../geometry/2d/port'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
@@ -1514,17 +1517,18 @@ const planGet = defineQuery({
           setupId: z.string(),
           x: z.tuple([z.number(), z.number()]).optional(),
           y: z.tuple([z.number(), z.number()]).optional(),
+          bedMatch: z.string().optional(),
         }),
       )
       .optional()
       .describe(
-        'DF198: per placed setup on the plan machine, what the machine reaches on the stock (setup frame, mm); absent = none placed',
+        'DF198: per placed setup on the plan machine, what the machine reaches on the stock (setup frame, mm) and the bed holes the placement matches; absent = none placed',
       ),
   }),
-  run(doc, args) {
+  run(doc, args, ctx) {
     const where = 'plan.get'
     return findPlanDTO(doc, args.planId, where).map((plan) => {
-      const reach = placedReach(plan, doc.unitSystem)
+      const reach = placedReach(plan, doc.unitSystem, ctx.services.region2d)
       return {
         plan,
         effectiveClearance: effectiveClearances(plan, doc.unitSystem),
@@ -1536,9 +1540,11 @@ const planGet = defineQuery({
 
 /**
  * The reach of each placed setup (DF198, docs/modes/stock-placement.md#agent-api): none without
- * a machine, for an unplaced setup or a plan that does not load.
+ * a machine, for an unplaced setup or a plan that does not load. With a bed hole pattern, the
+ * pick the placement matches (BH3 `bedMatch`, docs/modes/bed-hole-pattern.md#agent-api): a hole
+ * of an earlier setup over a bed hole, else an edge against a bolt line at the bolt's radius.
  */
-function placedReach(plan: PlanDTO, units: UnitSystem) {
+function placedReach(plan: PlanDTO, units: UnitSystem, port?: Region2dPort) {
   if (!plan.setups.some((s) => s.placement !== undefined)) return []
   const loaded = loadPlanDTO(plan, units, 'plan.get')
   if (loaded.isErr()) return []
@@ -1547,14 +1553,37 @@ function placedReach(plan: PlanDTO, units: UnitSystem) {
     const reach = setupReach(loaded.unwrap().machine, setup)
     if (reach.x === undefined && reach.y === undefined) return []
     const pair = (r: [number, number]): [number, number] => [r3(r[0]), r3(r[1])]
+    const match = setupBedMatch(loaded.unwrap(), setup, port)
     return [
       {
         setupId: setup.id,
         ...(reach.x === undefined ? {} : { x: pair(reach.x) }),
         ...(reach.y === undefined ? {} : { y: pair(reach.y) }),
+        ...(match === undefined ? {} : { bedMatch: match }),
       },
     ]
   })
+}
+
+/** BH3: the bed holes a placed setup's placement matches, in words (mm); none without a pattern. */
+function setupBedMatch(loaded: LoadedPlan, setup: SetupDTO, port?: Region2dPort) {
+  const machine = loaded.machine
+  if (machine.isNone() || machine.unwrap().bed.isNone() || setup.placement === undefined) return
+  const m = machine.unwrap()
+  const size = setupStockSize(loaded.stock, setup)
+  const both = setup.placement.x !== undefined && setup.placement.y !== undefined
+  const match = bedMatch({
+    holes: m.bedHoles(),
+    placement: setup.placement,
+    stock: [size.x[1], size.y[1]],
+    standOffs: [defaultStandOff({ headDiameter: m.bed.unwrap().bolt.headDiameter.canonical })],
+    points: both
+      ? alignmentSources(loaded, setup, port)
+          .filter((o) => o.kind === 'hole')
+          .map((o) => o.frame)
+      : [],
+  })
+  return match === undefined ? undefined : bedMatchText(match)
 }
 
 /**

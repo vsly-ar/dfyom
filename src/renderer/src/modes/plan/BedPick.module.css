@@ -1,0 +1,125 @@
+/* Hardening DF198 BH3: the On the machine group's bed-hole pick panel and the placement fields'
+   one-hole steppers. Neutral chrome: a bordered block like the library's grid blocks, the accent
+   only on the primary Apply. Doc: docs/modes/bed-hole-pattern.md#ui-sketch */
+
+.panel {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  transform-origin: top center;
+  animation: unfold var(--motion-base) var(--ease-emphasized);
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scaleY(0.98);
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.title {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+
+/* field pairs side by side when there is room */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@container (max-width: 22rem) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.readout {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.key {
+  color: var(--text-muted);
+}
+
+/* the picked placement and its reach: label over value, tabular numbers */
+.result {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.result dt {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+}
+
+.result dd {
+  margin: 0;
+  color: var(--text);
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* a placement field with its one-hole steppers: ◀ [field] ▶ on the input's row */
+.stepField {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1);
+}
+
+/* the match readout: "On the bed  stock hole (14, 13) over B2" */
+.match {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.match > :first-child {
+  color: var(--text-muted);
+}
+
+.match[data-matched='false'] {
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}

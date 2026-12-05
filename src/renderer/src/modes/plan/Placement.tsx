@@ -3,21 +3,62 @@
 // reach on the stock it gives ("X −22.8 – 277.2 mm (right 10.8 mm out) · Y anywhere"), Clear and
 // "Take from Run" (enabled while Run, connected and homed with this plan and setup, has X/Y zero
 // set). Each change is one `plan.setup.update { placement }`. A tile copy shows its values
-// read-only (they follow tile 1).
-// Doc: docs/modes/stock-placement.md#ui-sketch, docs/conventions/inspector-layout.md#per-inspector-target-layout
-import { useId } from 'react'
+// read-only (they follow tile 1). DF198 BH3, with a bed hole pattern on the plan's machine: the
+// fields' one-hole steppers (◀ ▶), the match readout ("On the bed: stock hole (14, 13) over B2")
+// and "Pick from bed holes…" (`BedPick`).
+// Doc: docs/modes/stock-placement.md#ui-sketch, docs/conventions/inspector-layout.md#per-inspector-target-layout,
+// docs/modes/bed-hole-pattern.md#3-pick-the-placement-from-the-holes
+import { useId, useState } from 'react'
+import type { BedMatch } from '../../../../core/plan/placement-pick'
 import { fieldContext } from '../../../../core/design/operation'
 import type { PlacementAxis, SetupReach } from '../../../../core/plan/placement'
-import type { SetupDTO } from '../../../../core/plan/plan.dto'
+import type { PlacementDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { StockCorner } from '../../../../core/run/stock-corner'
 import { formatHeight, planMessages } from '../../messages/plan'
-import { Button, InspectorGroup, QuantityInput, type FieldMessage } from '../../ui'
+import {
+  Button,
+  Icon,
+  IconButton,
+  InspectorGroup,
+  QuantityInput,
+  type FieldMessage,
+} from '../../ui'
 import { defaultUnit } from '../design/model'
+import { placementMatch, type PlacementBed } from './bed-pick'
+import { BedPick } from './BedPick'
+import pick from './BedPick.module.css'
+import type { BedPickMemory } from './plan-store'
 import styles from './Plan.module.css'
 
 const m = planMessages.placement
+const bm = planMessages.bedPick
+const r3 = (v: number) => Math.round(v * 1000) / 1000 || 0
+
+/** The match readout's value (bed-hole-pattern.md § 3), in the document's units. */
+export function matchText(
+  match: BedMatch | undefined,
+  standOff: number,
+  units: UnitSystem,
+): string {
+  if (match === undefined) return bm.noMatch
+  const L = (mm: number) => formatHeight(mm, units)
+  const bare = (mm: number) => L(mm).replace(/ (mm|in)$/, '')
+  if (match.hole !== undefined)
+    return bm.matchHole(bare(match.hole.u), bare(match.hole.v), match.hole.label)
+  const edge = (e: NonNullable<BedMatch['x']>, kind: 'column' | 'row') =>
+    bm.matchEdge(
+      e.edge,
+      kind,
+      e.line,
+      Math.abs(e.standOff - standOff) < 1e-6 ? undefined : L(e.standOff),
+    )
+  return [
+    ...(match.x === undefined ? [] : [edge(match.x, 'column')]),
+    ...(match.y === undefined ? [] : [edge(match.y, 'row')]),
+  ].join(' · ')
+}
 
 const EPS = 1e-6
 
@@ -60,6 +101,8 @@ export function reachLine(
   return parts.join(' · ').replace(/-/g, '−')
 }
 
+const noPreview = (): void => undefined
+
 export function Placement({
   setup,
   units,
@@ -69,6 +112,10 @@ export function Placement({
   stock,
   run,
   messages = {},
+  bed,
+  memory,
+  onPreview,
+  onRemember,
   onUpdate,
 }: {
   setup: SetupDTO
@@ -84,9 +131,18 @@ export function Placement({
   run: StockCorner | undefined
   /** Errors of the last update per axis (`placement.x`, `placement.y`). */
   messages?: Partial<Record<PlacementAxis, readonly FieldMessage[]>>
+  /** BH3: the plan machine's bed hole pattern (`placementBed`); undefined: none, nothing shown. */
+  bed?: PlacementBed | undefined
+  /** BH3: the last applied pick of this setup (the readout names it while it matches). */
+  memory?: BedPickMemory | undefined
+  /** BH3: the pick panel's placement to draw in the Plan view; undefined ends the preview. */
+  onPreview?: (placement: PlacementDTO | undefined, pick?: BedPickMemory) => void
+  /** BH3: an applied pick (not stored in the plan). */
+  onRemember?: (memory: BedPickMemory) => void
   onUpdate: (args: object) => void
 }): React.JSX.Element {
   const runWhy = useId()
+  const [picking, setPicking] = useState(false)
   const copy = (setup.tile?.index ?? 0) > 0
   const locked = readOnly || copy
   const placement = setup.placement
@@ -107,16 +163,80 @@ export function Placement({
       onCommit={(q) => onUpdate({ placement: { [axis]: q?.source ?? null } })}
     />
   )
+  const pitch = (axis: PlacementAxis) =>
+    locked || placement?.[axis] === undefined ? undefined : bed?.pitch[axis]
+  const stepper = (axis: PlacementAxis, dir: -1 | 1) => {
+    const step = pitch(axis)
+    if (step === undefined) return null
+    return (
+      <IconButton
+        label={bm.step[axis][dir < 0 ? 'down' : 'up']}
+        icon={<Icon name="chevron-down" rotate={dir < 0 ? 90 : 270} />}
+        onClick={() =>
+          onUpdate({ placement: { [axis]: `${r3(placement![axis]! + dir * step)} mm` } })
+        }
+      />
+    )
+  }
+  const stepped = (axis: PlacementAxis) =>
+    pitch(axis) === undefined ? (
+      field(axis)
+    ) : (
+      <div className={pick['stepField']} data-placement-steppers={axis}>
+        {stepper(axis, -1)}
+        {field(axis)}
+        {stepper(axis, 1)}
+      </div>
+    )
+  const match =
+    bed === undefined || stock === undefined || !placed
+      ? undefined
+      : placementMatch(bed, placement, stock, memory)
   return (
     <InspectorGroup title={m.group} info={m.info}>
-      {field('x')}
-      {field('y')}
+      {stepped('x')}
+      {stepped('y')}
       <p className={styles['muted']} data-placement-reach="">
         {hasMachine ? `${m.reachLabel}: ${reachLine(reach, stock, units)}` : m.noMachine}
       </p>
+      {bed !== undefined && placed ? (
+        <p
+          className={pick['match']}
+          data-matched={match === undefined ? 'false' : 'true'}
+          data-placement-match=""
+        >
+          <span>{bm.match}</span>
+          <span>{matchText(match, bed.standOff, units)}</span>
+        </p>
+      ) : null}
       {copy ? <p className={styles['muted']}>{m.tileCopy}</p> : null}
+      {picking && bed !== undefined && stock !== undefined && !locked ? (
+        <BedPick
+          bed={bed}
+          placement={placement}
+          stock={stock}
+          units={units}
+          memory={memory}
+          onPreview={onPreview ?? noPreview}
+          onApply={(p, used) => {
+            onUpdate({
+              placement: Object.fromEntries(
+                Object.entries(p).map(([axis, mm]) => [axis, `${mm} mm`]),
+              ),
+            })
+            onRemember?.({ ...memory, ...used })
+            setPicking(false)
+          }}
+          onCancel={() => setPicking(false)}
+        />
+      ) : null}
       {locked ? null : (
         <div className={styles['placementActions']}>
+          {bed !== undefined && stock !== undefined && !picking ? (
+            <Button size="sm" title={bm.openHint} onClick={() => setPicking(true)}>
+              {bm.open}
+            </Button>
+          ) : null}
           <Button
             size="sm"
             disabled={run === undefined}

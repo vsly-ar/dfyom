@@ -44,7 +44,7 @@ Non-goals:
 
 1. **Typed** in the setup inspector (X, Y, each blank = anywhere).
 2. **From Run's work zero.** In Run the placement is already known: G54 is the machine position of the setup's work zero, so the stock corner sits at `G54 − zero` and `placement = G54 − zero − travelMin` (with the zero on the corner, the default, simply `G54 − travelMin`). After the user sets X/Y zero, Run shows it and offers to store it ([UI](#ui-sketch)). Nothing new is needed for Run's own checks: G54 = the stock corner already _is_ the placement there.
-3. **Picked from the bed's bolt holes** (later, [SQ4](#open-questions); design: [bed-hole-pattern.md](bed-hole-pattern.md)): with a bed hole pattern on the library machine (e.g. a 3020-class bed's T-nut holes: a 260 mm span, 40/20 mm pitch), the user picks the hole or bolt line the stock is set against, and the placement is that hole's position plus the stand-off.
+3. **Picked from the bed's bolt holes** ([SQ4](#open-questions); design: [bed-hole-pattern.md](bed-hole-pattern.md), built in [BH3](bed-hole-pattern.md#implementation-notes-bh3)): with a bed hole pattern on the library machine (e.g. a 3020-class bed's T-nut holes: a 260 mm span, 40/20 mm pitch), the user picks the hole or bolt line the stock is set against, and the placement is that hole's position plus the stand-off.
 
 ## Checks that use it
 

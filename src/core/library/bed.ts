@@ -157,11 +157,21 @@ export function bedHolesMm(p: BedPatternMm): BedHole[] {
     .map(({ label, x, y }) => ({ label, x, y }))
 }
 
+/** A column (letter, first hole's X) or a row (number, first hole's Y) of the holes (mm). */
+export interface BedLine {
+  readonly label: string
+  readonly at: number
+}
+
 /**
- * The holes' columns and rows (BH2: the lines drawn with one placed axis): per column letter its
- * first hole's X, per row number its first hole's Y (mm), ascending; holes as `bedHolesMm` gives.
+ * The holes' columns and rows with their labels (BH3: the pick panel's bolt lines): per column
+ * letter its first hole's X, per row number its first hole's Y (mm), ascending; holes as
+ * `bedHolesMm` gives.
  */
-export function bedLines(holes: readonly BedHole[]): { columns: number[]; rows: number[] } {
+export function bedLineLabels(holes: readonly BedHole[]): {
+  columns: BedLine[]
+  rows: BedLine[]
+} {
   const columns = new Map<string, number>()
   const rows = new Map<string, number>()
   for (const h of holes) {
@@ -170,8 +180,28 @@ export function bedLines(holes: readonly BedHole[]): { columns: number[]; rows: 
     if (!columns.has(m[1]!)) columns.set(m[1]!, h.x)
     if (!rows.has(m[2]!)) rows.set(m[2]!, h.y)
   }
-  const up = (a: number, b: number) => a - b
-  return { columns: [...columns.values()].sort(up), rows: [...rows.values()].sort(up) }
+  const sorted = (lines: Map<string, number>) =>
+    [...lines].map(([label, at]) => ({ label, at })).sort((a, b) => a.at - b.at)
+  return { columns: sorted(columns), rows: sorted(rows) }
+}
+
+/**
+ * The holes' columns and rows (BH2: the lines drawn with one placed axis): per column letter its
+ * first hole's X, per row number its first hole's Y (mm), ascending; holes as `bedHolesMm` gives.
+ */
+export function bedLines(holes: readonly BedHole[]): { columns: number[]; rows: number[] } {
+  const { columns, rows } = bedLineLabels(holes)
+  return { columns: columns.map((l) => l.at), rows: rows.map((l) => l.at) }
+}
+
+/**
+ * The pattern's pitch along an axis (0 = X, 1 = Y; mm): the smallest pitch of the grids with more
+ * than one hole along it (extra holes do not count); undefined when no grid repeats along it
+ * (bed-hole-pattern.md § 3 One hole over, § 5 Step).
+ */
+export function bedPitch(p: BedPatternMm, axis: 0 | 1): number | undefined {
+  const pitches = p.grids.filter((g) => g.count[axis] > 1).map((g) => g.pitch[axis])
+  return pitches.length === 0 ? undefined : Math.min(...pitches)
 }
 
 /** The pattern of a model bed in mm. */

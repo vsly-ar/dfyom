@@ -10,6 +10,7 @@ import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { AlignmentSourceDTO } from '../../../../core/plan/alignment.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
+import type { PlacementDTO } from '../../../../core/plan/plan.dto'
 import type { LinkEdit } from '../../../../core/toolpath/links'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply, PreloadApi } from '../../../../shared/preload-api'
@@ -302,6 +303,23 @@ export interface PlanState {
    */
   readonly pickingAlignment: string | undefined
   /**
+   * DF198 BH3: the placement the bed-hole pick panel previews for its setup (the Plan view draws
+   * the holes and the reach at it); undefined: none (the stored placement is drawn).
+   */
+  readonly placementPreview:
+    | {
+        readonly setupId: string
+        readonly placement: PlacementDTO
+        /** The pick in progress (its stock point or stand-off), for the marked holes. */
+        readonly pick?: BedPickMemory | undefined
+      }
+    | undefined
+  /**
+   * DF198 BH3: per setup, the stock point and stand-off of the last applied pick (not stored in
+   * the plan, BQ7 (a)): the match readout names them while they reproduce the placement.
+   */
+  readonly bedPicks: Readonly<Record<string, BedPickMemory>>
+  /**
    * The workholding item open in the setup inspector (workholding.md#ui-summary): the viewport
    * shows its keep-out zone.
    */
@@ -337,6 +355,10 @@ export interface PlanState {
   setShowInProcessStock(show: boolean): void
   /** Starts (a setup id) or ends (undefined) picking alignment points in the viewport. */
   pickAlignment(setupId: string | undefined): void
+  /** DF198 BH3: previews a picked placement in the Plan view; undefined ends the preview. */
+  previewPlacement(preview: PlanState['placementPreview']): void
+  /** DF198 BH3: remembers the last applied pick of a setup (`bedPicks`). */
+  rememberBedPick(setupId: string, pick: BedPickMemory): void
   /** Opens a workholding item in the setup inspector; undefined closes it. */
   selectWorkholding(item: { readonly setupId: string; readonly itemId: string } | undefined): void
   /** Loads the plan queries for `tag` (key, plan, revision, generation) once. */
@@ -369,6 +391,12 @@ export interface PlanState {
 }
 
 export type PlanStore = StoreApi<PlanState>
+
+/** DF198 BH3: what a bed-hole pick used (mm): the stock point and the stand-off. */
+export interface BedPickMemory {
+  readonly point?: readonly [number, number]
+  readonly standOff?: number
+}
 
 /** DF146: an instance row of a group: its plan operation (the group) and design operation. */
 export interface InstanceChoice {
@@ -421,6 +449,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     showCutToolpaths: false,
     showInProcessStock: true,
     pickingAlignment: undefined,
+    placementPreview: undefined,
+    bedPicks: {},
     workholdingItem: undefined,
     exported: undefined,
     deviation: undefined,
@@ -431,6 +461,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         generateError: undefined,
         failures: {},
         pickingAlignment: undefined,
+        placementPreview: undefined,
+        bedPicks: {},
       }),
     remember: (lastSelection) => set({ lastSelection }),
     revealFindings: (findingsRequest) => set({ findingsRequest }),
@@ -449,6 +481,19 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     pickAlignment: (pickingAlignment) => {
       if (get().pickingAlignment !== pickingAlignment) set({ pickingAlignment })
     },
+    previewPlacement: (placementPreview) => {
+      const was = get().placementPreview
+      if (
+        was?.setupId !== placementPreview?.setupId ||
+        was?.placement.x !== placementPreview?.placement.x ||
+        was?.placement.y !== placementPreview?.placement.y ||
+        was?.pick?.point?.[0] !== placementPreview?.pick?.point?.[0] ||
+        was?.pick?.point?.[1] !== placementPreview?.pick?.point?.[1] ||
+        was?.pick?.standOff !== placementPreview?.pick?.standOff
+      )
+        set({ placementPreview })
+    },
+    rememberBedPick: (setupId, pick) => set({ bedPicks: { ...get().bedPicks, [setupId]: pick } }),
     previewZRef: (zRefPreview) => {
       if (get().zRefPreview !== zRefPreview) set({ zRefPreview })
     },
