@@ -37,6 +37,7 @@ import {
 import { AidHandles, type AidOverlay } from './AidHandles'
 import { WorkholdingLayer, type WorkholdingOverlay } from './WorkholdingLayer'
 import { ZRefLayer, type ZRefOverlay } from './ZRefLayer'
+import { ToolSetterDisc, type ToolSetterOverlay } from './ToolSetterDisc'
 import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
 import { ReachLayer, type ReachOverlay } from './ReachLayer'
@@ -116,6 +117,11 @@ export interface RunScene {
    * and an arrow from the tool; absent: none (docs/modes/run-goto.md#hover-preview-df218).
    */
   readonly hoverTarget?: HoverTargetOverlay | undefined
+  /**
+   * DF172 TS2: the tool setter on the bed (run scene, homed with a setter spot), in work
+   * coordinates; absent: none (docs/modes/run-tool-setter-outline.md#ui-sketch).
+   */
+  readonly toolSetter?: ToolSetterOverlay | undefined
   /**
    * DF129 RC6: an interrupted run's last seen tool tip, in work coordinates: a translucent ghost
    * tool (docs/modes/run-recovery.md#implementation-rc6); absent: none.
@@ -428,6 +434,7 @@ export function RunLayer({
         {run.alignment && run.alignment.length > 0 ? (
           <AlignmentLayer points={run.alignment} palette={palette} reducedMotion={reducedMotion} />
         ) : null}
+        {run.toolSetter ? <ToolSetterDisc setter={run.toolSetter} palette={palette} /> : null}
         {run.goTo ? (
           <GoToPath goTo={run.goTo} palette={palette} reducedMotion={reducedMotion} />
         ) : null}

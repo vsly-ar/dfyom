@@ -41,6 +41,7 @@ import {
   type HoverTargetOverlay,
   type RunScene,
   type ToolpathLines,
+  type ToolSetterOverlay,
   type ZRefOverlay,
 } from '../../viewport'
 import type { LoweredLinkView, SetupLinksView, ZRefRunView } from '../plan/plan-store'
@@ -57,6 +58,7 @@ import {
   runWorkholdingOverlay,
 } from './run-workholding'
 import { useLiveClearance } from './useLiveClearance'
+import { useToolSetter } from './ToolSetter'
 import { useRunWorkholding } from './useRunWorkholding'
 import { itemClearances } from '../../../../core/run/jog-guard'
 import { GAP_TOLERANCE } from '../../../../core/plan/workholding/check'
@@ -301,6 +303,34 @@ export function useRunScene(mode: AppMode): RunScene | null {
     }
   }, [hovered, wco?.[0], wco?.[1], wco?.[2], level])
   const workholding = useSceneWorkholding(tool, units, ghost)
+  // DF172 TS2: the tool setter on the bed (at the setter height with a reference)
+  const setter = useToolSetter(replica.status === 'open' ? replica.doc : undefined)?.setter
+  const ref = status.toolSetter
+  const thickness = useMemo(
+    () => (plan ? setupPlacement(plan, setupId, units)?.orientation.size[2] : undefined),
+    [plan, setupId, units],
+  )
+  const setterZ = ref !== undefined ? ref.height : thickness === undefined ? undefined : -thickness
+  const toolSetter = useMemo((): ToolSetterOverlay | undefined => {
+    if (setter === undefined || wco === undefined || !status.homed || setterZ === undefined)
+      return undefined
+    return {
+      at: [setter.spot[0] - wco[0]!, setter.spot[1] - wco[1]!, setterZ],
+      radius: (setter.plateSize ?? 30) / 2,
+      reference: ref !== undefined,
+      label: runMessages.toolSetter.disc,
+    }
+    // the offset by value (a new status each report)
+  }, [
+    setter?.spot[0],
+    setter?.spot[1],
+    setter?.plateSize,
+    wco?.[0],
+    wco?.[1],
+    status.homed,
+    setterZ,
+    ref !== undefined,
+  ])
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
   const inProcessStock = useInProcessStock(plan, units, active)
   return useMemo(
@@ -317,6 +347,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(zRef === undefined ? {} : { zRef }),
             ...(goTo === undefined ? {} : { goTo }),
             ...(hoverTarget === undefined ? {} : { hoverTarget }),
+            ...(toolSetter === undefined ? {} : { toolSetter }),
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
@@ -332,6 +363,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       zRef,
       goTo,
       hoverTarget,
+      toolSetter,
       ghost,
       workholding,
       inProcessStock,

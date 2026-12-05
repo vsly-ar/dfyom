@@ -2604,3 +2604,26 @@
   justify-self: stretch;
   min-height: 0;
 }
+
+/* DF172 TS2: the tool setter block in the tool-change dialog and its Probing row
+   (docs/modes/run-tool-setter-outline.md#ui-sketch) */
+.setterBlock,
+.setterRow {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.changeZero > .setterBlock {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.setterRow {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.setterBlock .buttons > button {
+  flex: 1 1 auto;
+}

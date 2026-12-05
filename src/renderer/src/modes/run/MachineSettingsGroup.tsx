@@ -15,7 +15,8 @@ import {
 } from '../../../../core/run/grbl/settings-catalog'
 import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
-import { MachineFields } from '../../library/MachineFields'
+import { MachineFields, type CurrentPosition } from '../../library/MachineFields'
+import type { RunStatus } from '../../../../core/run/service'
 import { issueMessages } from '../../library/LibraryForm'
 import { commandInput, draftIssues, itemValues, type MachineDraft } from '../../library/form'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
@@ -113,6 +114,7 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
           ) : null}
           <MachineFields
             variant="run"
+            currentPosition={currentPosition(status)}
             values={values}
             units={units}
             messages={(field) => issueMessages(issues, field)}
@@ -155,6 +157,18 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
       {isConnected(status) && rows !== undefined ? <ControllerSettings rows={rows} /> : null}
     </InspectorGroup>
   )
+}
+
+/**
+ * DF172 TS2: "Use current position" for the tool setter spot: the live machine X/Y while homed
+ * and Idle (machine positions before homing count from power-up), else why not.
+ */
+function currentPosition(status: RunStatus): CurrentPosition {
+  const t = runMessages.toolSetter
+  if (!isConnected(status)) return { reason: runMessages.why.notConnected }
+  if (!status.homed || status.positionUnverified === true) return { reason: t.notHomed }
+  if (status.state !== 'Idle') return { reason: t.notIdle }
+  return { xy: [status.mpos[0], status.mpos[1]] }
 }
 
 /** What `run.settings.check {}` answers about the open connection. */

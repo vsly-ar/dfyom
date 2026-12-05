@@ -146,6 +146,15 @@ export interface GoToRequest {
  * DF128 GT2: the move the open Go to dialog shows, for the run scene's dashed path (machine
  * coordinates, mm): the start and each step's end, the last one the target.
  */
+/** Hardening DF172 TS2: what `run.machine.probeSetter` answers (mm, MPos). */
+export interface SetterResult {
+  readonly contact?: number
+  readonly height?: number
+  readonly drift?: number
+  readonly stale?: 'drift'
+  readonly workZero?: readonly [number, number, number]
+}
+
 export interface GoToPreview {
   readonly from: readonly [number, number, number]
   readonly points: readonly (readonly [number, number, number])[]
@@ -579,6 +588,15 @@ export interface RunState {
    * failed or was stopped (the banner or the alarm panel says why).
    */
   probeRoutine(args: object): Promise<ProbeRoutineResult | undefined>
+  /**
+   * Hardening DF172 TS2: a probe on the tool setter here (`run.machine.probeSetter`, a job; `clear`
+   * forgets the reference): its result, or undefined when it was refused, failed or was stopped
+   * (the banner or the alarm panel says why). The moves to and from the setter are `moveTo`'s.
+   */
+  probeSetter(
+    step: 'measure' | 'check' | 'rezero' | 'clear',
+    machine: { readonly planId: string } | { readonly machineId: string },
+  ): Promise<SetterResult | undefined>
   /**
    * v0.5 RV5: G54 X and/or Y to these machine positions (`G10 L20` through `run.workZero.set`);
    * true once set, remembered for `undoXyZero`.
@@ -1336,6 +1354,20 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           return info?.outcome?.ok === true ? (info.outcome.value as ProbeRoutineResult) : undefined
         } finally {
           set({ probeJobId: undefined })
+        }
+      },
+      async probeSetter(step, machine) {
+        const r = await call('run.machine.probeSetter', { step, ...machine })
+        if (!r.ok) return undefined
+        const { jobId } = r.value as { jobId: string }
+        // `clear` does not move: no probe job for the toolbar's Resume or the touch reset
+        const probing = step !== 'clear'
+        if (probing) set({ probeJobId: jobId })
+        try {
+          const info = await waitJob(jobId)
+          return info?.outcome?.ok === true ? (info.outcome.value as SetterResult) : undefined
+        } finally {
+          if (probing) set({ probeJobId: undefined })
         }
       },
       async setXyZero(g54) {

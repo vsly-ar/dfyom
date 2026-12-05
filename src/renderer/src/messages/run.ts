@@ -995,6 +995,85 @@ export const runMessages = {
     confirm: 'Move',
   },
 
+  /**
+   * Hardening DF172 TS2: the tool setter in the tool-change dialog and the navigator's Probing tab
+   * (docs/modes/run-tool-setter-outline.md#ui-sketch).
+   */
+  toolSetter: {
+    title: 'Tool setter',
+    region: 'Tool setter',
+    /** The reference line. */
+    reference: (below: string, unit: string, setup: string | undefined, time: string) =>
+      `Setter: ${below} ${unit} below the stock top${setup === undefined ? '' : ` · ${setup}`} · ${time}`,
+    referenceAbove: (above: string, unit: string, setup: string | undefined, time: string) =>
+      `Setter: ${above} ${unit} above the stock top${setup === undefined ? '' : ` · ${setup}`} · ${time}`,
+    none: 'No setter reference yet.',
+    stale: {
+      zeroChanged:
+        'Z zero changed after the setter reference was measured: measure the reference again.',
+      setupChanged: 'The setter reference belongs to another setup: measure it again.',
+      drift:
+        'The setter read off the reference (has the plate moved?): measure the reference again with Z zeroed on the stock.',
+    },
+    measure: 'Measure on the setter',
+    check: 'Check on the setter',
+    rezero: 'Re-zero on the setter',
+    clear: 'Clear',
+    /** The Probing row's button (outside the tool-change dialog). */
+    measureLong: 'Measure on the tool setter',
+    /** What Measure needs: the zero belongs to the tool in the spindle. */
+    measureNote:
+      'Measures the tool in the spindle with the current Z zero: before you take it out, or right after Probe Z or Set Z zero on the stock.',
+    checkNote: 'Probes the tool in the spindle again: a moved plate shows before the change.',
+    /** The steps under a button (the press is the confirmation). */
+    steps: 'Steps',
+    stepUp: (z: string) => `Up to machine Z ${z}`,
+    stepTo: (x: string, y: string) => `To the setter X ${x} Y ${y}`,
+    stepProbe: (z: string) => `Probe down at most to Z ${z}`,
+    stepProbeTravel: 'Probe down, at most to the bottom of the Z travel',
+    stepBack: 'Back to where the move started',
+    stepsLabel: (n: number, text: string) => `${n} · ${text}`,
+    plate: 'The plate must lie at the setter, the clip on the bit, the spindle off.',
+    /** The seek bound, stated before the press (RQ4). */
+    bound: (z: string, below: string, unit: string) =>
+      `The bit moves down at most to machine Z ${z}, ${below} ${unit} below the lowest contact on the setter.`,
+    boundFirst: (z: string, unit: string) =>
+      `First contact on the setter in this connection: the bit moves down at most to machine Z ${z} ${unit} (the Z travel and work area; the host also stops 1 mm above a mapped bed).`,
+    /** DF221: until Z's far side is marked (RQ4 (a)). */
+    calibrateZ:
+      'Calibrate the Z work area first: a missed probe would otherwise run into the Z bottom switch.',
+    notHomed: 'Home the machine first: the tool setter is a machine position.',
+    notIdle: 'The machine must be Idle to take its position.',
+    spindleOn: 'Stop the spindle first.',
+    busy: 'The tool setter is busy.',
+    noReference: 'No setter reference: measure one with Z zeroed on the stock.',
+    /** `setterOnStock`: the plate around the spot overlaps the stock at the live zero. */
+    onStock:
+      'The setter spot lies on the stock at the current work zero: the plate on the stock is not a setter. Move it off the stock and set the spot again.',
+    onStockAnyway: 'Go anyway (the stock is not where the plan says)',
+    /** While the button's sequence runs. */
+    moving: 'Moving to the tool setter…',
+    probing: 'Probing on the tool setter…',
+    returning: 'Back to where the move started…',
+    stopped: 'Stopped before the setter: nothing was probed.',
+    /** Outcomes (role="status"). */
+    measured: (below: string, unit: string) =>
+      `Setter reference measured: ${below} ${unit} below the stock top.`,
+    checked: (off: string, unit: string) =>
+      `Setter reference checked: ${off} ${unit} off, updated.`,
+    drift: (off: string, unit: string) =>
+      `The setter reads ${off} ${unit} off the reference: has the plate moved? Measure the reference again with Z zeroed on the stock.`,
+    rezeroed: (surface: string) => `Z set on the setter for ${surface}.`,
+    stockTop: 'the stock top',
+    /** The missed-probe line (as M4). */
+    missed: (x: string, y: string) =>
+      `No contact on the tool setter (Alarm 5): is the plate at machine X ${x} Y ${y} and the clip on the bit? Unlock, then try again.`,
+    /** Below the setter block: today's touch-off on the surface. */
+    fallback: 'Or touch off on the surface',
+    /** The 3D disc's label. */
+    disc: 'Tool setter',
+  },
+
   /** The gCode panel under the 3D view (DF84, docs/modes/run.md#gcode-panel-df84). */
   gcode: {
     title: 'gCode',
@@ -1706,7 +1785,26 @@ export const runMessages = {
      * DF206: the steps as cards, the important part bold; raising and continuing share the last
      * card when the program raised the spindle (DF169: Machine settings › Tool change sets where).
      */
-    cards: (name: string, surface?: string, spot?: string, raisedTo?: string): StepCard[] => [
+    cards: (
+      name: string,
+      surface?: string,
+      spot?: string,
+      raisedTo?: string,
+      /**
+       * DF172 TS2: the tool setter: `rezero` with a valid reference (measured at `since`), the
+       * touch-off card then re-zeroes on it; `measure` without one, a first card to measure the
+       * tool still in the spindle; absent: no setter spot.
+       */
+      setter?: { readonly mode: 'rezero'; readonly since: string } | { readonly mode: 'measure' },
+    ): StepCard[] => [
+      ...(setter?.mode === 'measure'
+        ? [
+            {
+              bold: 'Measure the tool in the spindle on the tool setter',
+              rest: ' before you take it out: DFYOM keeps where the setter lies.',
+            },
+          ]
+        : []),
       ...(raisedTo === undefined
         ? [
             {
@@ -1716,15 +1814,20 @@ export const runMessages = {
           ]
         : []),
       { bold: `Change to ${name}`, rest: '.' },
-      surface === undefined
+      setter?.mode === 'rezero'
         ? {
-            bold: 'Touch off the new tool',
-            rest: `${spot === undefined ? '' : ` on the stock top at ${spot}`} and set Z zero.`,
+            bold: 'Re-zero the new tool on the tool setter',
+            rest: `: DFYOM moves to it, probes and sets Z for ${surface ?? 'the stock top'}. The plate must not have moved since ${setter.since}.${spot === undefined ? '' : ` Or touch off on ${surface ?? 'the stock top'} at ${spot}.`}`,
           }
-        : {
-            bold: 'Touch off the new tool',
-            rest: ` on ${surface}${spot === undefined ? '' : ` at ${spot}`} and set Z zero there.`,
-          },
+        : surface === undefined
+          ? {
+              bold: 'Touch off the new tool',
+              rest: `${spot === undefined ? '' : ` on the stock top at ${spot}`} and set Z zero.`,
+            }
+          : {
+              bold: 'Touch off the new tool',
+              rest: ` on ${surface}${spot === undefined ? '' : ` at ${spot}`} and set Z zero there.`,
+            },
       {
         bold: 'Continue',
         rest:

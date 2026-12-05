@@ -23,7 +23,10 @@ import { canResume, planRunInfo, resumeChanges, resumePoints } from './plan-info
 import { useRun, useRunStore, waitKey, type PreflightCheck } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
-import { ProbeZButton, usePlateThickness } from './ProbeZButton'
+import { ProbeZButton, usePlateThickness, useProbeTouch } from './ProbeZButton'
+import { ToolSetterBlock, useToolSetter } from './ToolSetter'
+import { referenceStale } from './tool-setter-ui'
+import type { ToolChangeInfo } from '../../../../core/run/grbl/sender'
 import { TouchOffButton } from './TouchOffButton'
 import { guardActive } from './run-guard'
 import { guardToolLabel } from './run-workholding'
@@ -512,6 +515,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   // DF129 RC3: this window's run started at a line: its lead-in's tool wait
   const leadIn = useRun((s) => s.startedLeadIn)
   const ids = { jog: useId(), zero: useId() }
+  const setter = useToolSetter(doc)
   const key = waitKey(status)
   const job = activeJob(status)
   const a = store.getState()
@@ -522,6 +526,16 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const gates = runGates(status, { planChosen: true })
 
   if (job.phase === 'toolChange' && job.toolChange) {
+    // DF172 TS2: the cards follow the setter: re-zero on it with a valid reference, else measure
+    const ref = status.toolSetter
+    const setterCard =
+      setter === undefined
+        ? undefined
+        : ref !== undefined && referenceStale(status) === undefined
+          ? { mode: 'rezero' as const, since: hhmmOf(ref.measuredAt) }
+          : ref === undefined
+            ? { mode: 'measure' as const }
+            : undefined
     const tc = job.toolChange
     const m = runMessages.toolChange
     const raisedTo =
@@ -556,29 +570,17 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             <>
               <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
               <ToolChangeGuardLine units={units} />
-              <div className={styles['changeZero']}>
-                {/* DF69: back over the surface's touch-off spot after jogging away */}
-                <TouchOffButton doc={doc} toolChange={tc} gate={gates.jog} reasonId={ids.jog} />
-                <WorkZeroButtons
-                  only="z"
-                  gate={gates.workZero}
-                  reasonId={ids.zero}
-                  onZero={(axes) => void a.setWorkZero(axes)}
-                />
-                {/* DF204: the touch inline, no "Probe Z?" on top of this dialog */}
-                <ProbeZButton
-                  doc={doc}
-                  thickness={plate}
-                  gate={gates.workZero}
-                  reasonId={ids.zero}
-                  units={units}
-                  busy={pending.includes('run.machine.probeZ')}
-                  hint={false}
-                  inline
-                  {...(tc.surface === undefined ? {} : { surface: surfaceName(tc.surface) })}
-                  onProbe={(t) => void a.probeZ(t)}
-                />
-              </div>
+              <ChangeZero
+                doc={doc}
+                tc={tc}
+                plate={plate}
+                gates={gates}
+                ids={ids}
+                units={units}
+                probing={pending.includes('run.machine.probeZ')}
+                onZero={(axes) => void a.setWorkZero(axes)}
+                onProbe={(t) => void a.probeZ(t)}
+              />
               {/* a probe that missed: the alarm and its unlock right here (the navigator is behind) */}
               {inAlarm(status) ? (
                 <>
@@ -615,7 +617,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           )}
           <StepCards
             label={m.steps}
-            cards={m.cards(tc.name, tc.surface, tc.spot, raisedTo)}
+            cards={m.cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard)}
             last={<ZUnsetLine />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           />
@@ -653,6 +655,76 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       <p className={styles['hint']}>{m.details}</p>
     </Dialog>
   )
+}
+
+/**
+ * The tool-change dialog's Z zero controls: with a tool setter spot its block leads (DF172 TS2,
+ * RQ3 (a)) and shares the DF168 touch with Probe Z; today's surface touch-off stays below it as
+ * the fallback ("Move to touch-off spot", Set Z zero, Probe Z). Mounted with the dialog's content,
+ * so the touch counts from the dialog's opening.
+ */
+function ChangeZero({
+  doc,
+  tc,
+  plate,
+  gates,
+  ids,
+  units,
+  probing,
+  onZero,
+  onProbe,
+}: {
+  doc: ProjectDoc | undefined
+  tc: ToolChangeInfo
+  plate: number | undefined
+  gates: ReturnType<typeof runGates>
+  ids: { readonly jog: string; readonly zero: string }
+  units: UnitSystem
+  probing: boolean
+  onZero: (axes: readonly ('x' | 'y' | 'z')[]) => void
+  onProbe: (thickness: number) => void
+}): React.JSX.Element {
+  const setter = useToolSetter(doc)
+  const touch = useProbeTouch()
+  const surface = tc.surface === undefined ? undefined : surfaceName(tc.surface)
+  return (
+    <div className={styles['changeZero']}>
+      {setter === undefined ? null : (
+        <>
+          <ToolSetterBlock
+            doc={doc}
+            gate={gates.jog}
+            reasonId={ids.jog}
+            touch={touch}
+            {...(surface === undefined ? {} : { surface })}
+          />
+          <p className={styles['sectionLabel']}>{runMessages.toolSetter.fallback}</p>
+        </>
+      )}
+      {/* DF69: back over the surface's touch-off spot after jogging away */}
+      <TouchOffButton doc={doc} toolChange={tc} gate={gates.jog} reasonId={ids.jog} />
+      <WorkZeroButtons only="z" gate={gates.workZero} reasonId={ids.zero} onZero={onZero} />
+      {/* DF204: the touch inline, no "Probe Z?" on top of this dialog */}
+      <ProbeZButton
+        doc={doc}
+        thickness={plate}
+        gate={gates.workZero}
+        reasonId={ids.zero}
+        units={units}
+        busy={probing}
+        hint={false}
+        inline
+        {...(surface === undefined ? {} : { surface })}
+        {...(setter === undefined ? {} : { touch })}
+        onProbe={onProbe}
+      />
+    </div>
+  )
+}
+
+const hhmmOf = (ms: number) => {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 /** The M0 message: the progress label while the run waits (docs/modes/run-v0.1.md#progress). */
