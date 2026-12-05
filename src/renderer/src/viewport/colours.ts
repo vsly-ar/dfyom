@@ -57,6 +57,17 @@ export const PALETTE_TOKENS = {
   matBrassCut: '--vp-mat-brass-cut',
   matSteel: '--vp-mat-steel',
   matSteelCut: '--vp-mat-steel-cut',
+  // DF227 SM7: the simulated stock's Deviation colours (on size; over-cut is `danger`, material
+  // left `info`) and its Tool colours in turn (`sim-colours.ts`); each falls back to `--vp-stock`
+  devNeutral: '--vp-dev-neutral',
+  cutTool1: '--vp-cut-tool-1',
+  cutTool2: '--vp-cut-tool-2',
+  cutTool3: '--vp-cut-tool-3',
+  cutTool4: '--vp-cut-tool-4',
+  cutTool5: '--vp-cut-tool-5',
+  cutTool6: '--vp-cut-tool-6',
+  cutTool7: '--vp-cut-tool-7',
+  cutTool8: '--vp-cut-tool-8',
 } as const
 
 /** Tokens that may be missing: they take another palette entry instead of `FALLBACK`. */
@@ -82,6 +93,15 @@ const OPTIONAL: Partial<Record<keyof typeof PALETTE_TOKENS, keyof typeof PALETTE
   matBrassCut: 'stock',
   matSteel: 'stock',
   matSteelCut: 'stock',
+  devNeutral: 'stock',
+  cutTool1: 'stock',
+  cutTool2: 'stock',
+  cutTool3: 'stock',
+  cutTool4: 'stock',
+  cutTool5: 'stock',
+  cutTool6: 'stock',
+  cutTool7: 'stock',
+  cutTool8: 'stock',
 }
 
 export type PaletteKey = keyof typeof PALETTE_TOKENS

@@ -633,6 +633,11 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
      */
     lay: SimulationLayoutSchema.exactOptional(),
     turn: z.enum(SIM_TURNS).exactOptional(),
+    /**
+     * DF227 SM7: answers a copy of the whole column map (`SimStockMap`) for the compare with the
+     * design; moves and changes nothing (docs/modes/run-simulation.md#implementation-sm7).
+     */
+    map: z.literal(true).exactOptional(),
   }),
   /**
    * RV1: the spindle from Run (docs/modes/run-machine.md#spindle-while-jogging-rv1): on at `rpm`

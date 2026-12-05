@@ -21,7 +21,8 @@
 // interrupted run's ghost tool red when it was inside an item (#implementation-rw5). Hardening
 // DF226 RO2: the operation chosen in the Run inspector's list drawn alone, the others faded
 // (docs/modes/run-operations.md#implementation-ro2). DF227 SM4b: the simulated stock's box and
-// when to frame it (docs/modes/run-simulation.md#implementation-sm4b).
+// when to frame it (docs/modes/run-simulation.md#implementation-sm4b). SM7: its colour mode and,
+// for Deviation, the simulated plan's part on its grid (#implementation-sm7).
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -29,7 +30,7 @@ import type { AppMode } from '../../../../core/modes'
 import type { UnitSystem } from '../../../../core/project/document'
 import { linkedToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
-import { useReplica, useShell } from '../../shell/ShellContext'
+import { usePlanEvaluation, useReplica, useShell } from '../../shell/ShellContext'
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
 import { fileMoves } from '../../../../core/run/gcode-file'
 import { goToLimits, machineTopZ } from '../../../../core/run/goto'
@@ -74,6 +75,7 @@ import { GAP_TOLERANCE } from '../../../../core/plan/workholding/check'
 import { useSimStock, useSimStockStore } from './sim-stock-store'
 import { atCorner } from './sim-zero'
 import { simStockBox } from '../../viewport/sim-surface'
+import { simDesignTexture } from '../../viewport/sim-colours'
 
 export function useRunScene(mode: AppMode): RunScene | null {
   const { bridge, replica: events } = useShell()
@@ -425,6 +427,25 @@ export function useRunScene(mode: AppMode): RunScene | null {
     () => (plan ? setupPlacement(plan, setupId, units)?.material : undefined),
     [plan, setupId, units],
   )
+  // DF227 SM4b: the laid stock's box frames the view (Fit, the first view, after zeroing on it)
+  const simId = useSimStock((s) => s.id)
+  const simHeader = simId === undefined ? undefined : simStore.source.get()?.header
+  // DF227 SM7: the colour mode; Deviation maps the simulated plan's part on the stock's grid
+  const colourMode = useSimStock((s) => s.colours)
+  const simPlanId = simHeader?.planId
+  const planPart = usePlanEvaluation(simPlanId)?.mesh
+  const simGrid =
+    simHeader === undefined
+      ? undefined
+      : `${simHeader.nu},${simHeader.nv},${simHeader.cell},${simHeader.stock.length},${simHeader.stock.width},${simHeader.stock.thickness}`
+  const design = useMemo(
+    () =>
+      colourMode !== 'deviation' || planPart == null || simHeader === undefined
+        ? undefined
+        : simDesignTexture(planPart, simHeader),
+    // the header by value (`simGrid`): a new object with every tile message
+    [colourMode, planPart, simGrid],
+  )
   const simStock = useMemo(
     () =>
       simulated === undefined || wco === undefined
@@ -433,13 +454,21 @@ export function useRunScene(mode: AppMode): RunScene | null {
             source: simStore.source,
             offset: [-wco[0]!, -wco[1]!, -wco[2]! + level] as const,
             ...(material === undefined ? {} : { material }),
+            colours: { mode: colourMode, ...(design === undefined ? {} : { design }) },
           },
     // the offset by value (a new status each report)
-    [simulated === undefined, simStore, wco?.[0], wco?.[1], wco?.[2], level, material],
+    [
+      simulated === undefined,
+      simStore,
+      wco?.[0],
+      wco?.[1],
+      wco?.[2],
+      level,
+      material,
+      colourMode,
+      design,
+    ],
   )
-  // DF227 SM4b: the laid stock's box frames the view (Fit, the first view, after zeroing on it)
-  const simId = useSimStock((s) => s.id)
-  const simHeader = simId === undefined ? undefined : simStore.source.get()?.header
   // by value: the header is a new object with every tile message
   const simPlaced =
     simHeader === undefined

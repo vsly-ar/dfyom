@@ -31,6 +31,10 @@ import { loopbackSerialPorts, type LoopbackOptions } from './grbl/loopback.fixtu
 import { machineSettings } from './grbl/emulator/settings'
 import { Machine } from '../library/machine'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { evaluatePart } from '../geometry/evaluate'
+import { testKernel } from '../design/reference-compare.testing'
+import type { EvaluationService } from '../design/evaluation'
+import { planGeometryInput } from '../plan/plan'
 
 // core stays environment-neutral (no node: imports, eslint): the built-in fs as gcode-file.test.ts
 const fs = (
@@ -83,6 +87,8 @@ async function setup(
     simPreset?: SimPreset
     /** DF227 SM6: builds the part instead of the test part (on a plan setup without one). */
     part?: (s: PlanSetup) => Promise<void>
+    /** DF227 SM7: plans' parts evaluated in-process (the compare with the simulated stock). */
+    evaluations?: boolean
   } = {},
 ) {
   const s: PlanSetup = await planSetup(opts.part === undefined ? {} : { part: false })
@@ -129,6 +135,21 @@ async function setup(
     ...(opts.simPreset === undefined ? {} : { simPreset: () => opts.simPreset! }),
   })
   clients.push(client)
+  const kernel = opts.evaluations === true ? await testKernel() : undefined
+  const evaluations: EvaluationService | undefined =
+    kernel === undefined
+      ? undefined
+      : {
+          state: () => ({ status: 'pending' }),
+          evaluate: async () => fail('internal.unexpected', 'parts are not evaluated here'),
+          evaluatePlan: async (planId) => {
+            const input = expectOk(planGeometryInput(d.doc, planId, region2d))
+            const ev = kernel.withSolids((solids) =>
+              evaluatePart(input, solids, undefined, region2d),
+            )
+            return Ok({ status: 'done', inputHash: 'test', evaluation: expectOk(ev) })
+          },
+        }
   const d = createDispatcher({
     registry: expectOk(createAppRegistry()),
     doc: s.d.doc,
@@ -156,6 +177,7 @@ async function setup(
         },
       },
       ...(opts.machine === false ? {} : { machine: opts.wrap?.(client) ?? client }),
+      ...(evaluations === undefined ? {} : { evaluations }),
     },
   })
   const run = async (name: string, args: object, source = agent): Promise<AppResult<unknown>> =>
@@ -169,6 +191,18 @@ async function setup(
   const open = (over: object = {}) =>
     run('run.connection.open', { target: 'virtual', planId, timeScale: 'max', ...over })
   return { s, planId, d, client, run, status, job, open, serial, written }
+}
+
+/** The fields of a `design.reference.compare` plan or simulation result the tests read. */
+interface PlanCompareView {
+  source: string
+  planId: string
+  method: string
+  cell: number
+  faces: { face: string }[]
+  stats: { max: number; overcutMax: number; undercutMax: number }
+  regions: { sign: string; maxDev: number; cause?: string; operationId?: string }[]
+  unexplained: number
 }
 
 describe('run commands', { timeout: 60_000 }, () => {
@@ -1310,6 +1344,73 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(emptyAt(50, 30)).toBe(true)
     expect(emptyAt(10, 10)).toBe(false)
     expect(t.status().simulation?.findings).toEqual([])
+  })
+
+  it("DF227 SM7: design.reference.compare with source simulation: the live stock against the plan's part", async () => {
+    // a 30 × 16 mm pocket 5 mm deep in the top of the 20 mm block
+    const t = await setup({
+      evaluations: true,
+      part: async (s) => {
+        const pocket = { kind: 'rectangle', center: ['50', '30'], length: '30', width: '16' }
+        await s.run('design.pocket.add', { partId: s.partId, shape: pocket, depth: '5' })
+      },
+    })
+    const partId = t.s.partId
+    const compare = async (args: object = {}) => {
+      const started = await t.run('design.reference.compare', {
+        partId,
+        source: { kind: 'simulation' },
+        ...args,
+      })
+      if (started.isErr()) return started
+      const { jobId } = started.unwrap() as { jobId: string }
+      return t.d.job(jobId).unwrap().result
+    }
+    // no simulation: refused, by name
+    expectErrCode(await compare(), 'run.notSimulating')
+    const headers: SimTilesHeader[] = []
+    t.client.onSimTiles((m) => headers.push(m.header))
+    expectOk(await t.open({ prepare: true }))
+    const sim = t.status().simulation!
+    // the raw stock: the pocket is material left, 5 mm, on the top face only
+    const raw = expectOk(await compare()) as PlanCompareView
+    expect(raw).toMatchObject({ source: 'simulation', planId: t.planId, method: 'heightmap' })
+    expect(raw.cell).toBe(sim.cell)
+    expect(raw.faces.map((f) => f.face)).toEqual(['stock.top'])
+    expect(raw.stats.undercutMax).toBeCloseTo(5, 2)
+    expect(raw.stats.overcutMax).toBeLessThan(0.1)
+    expect(raw.regions[0]).toMatchObject({ sign: 'undercut', maxDev: 5 })
+    expect(raw.regions[0]!.operationId).toBeUndefined()
+    // the agent's schemas: the source's kind and the result as the plan's
+    const def = expectOk(createAppRegistry()).command('design.reference.compare').unwrap()
+    expect(def.args.safeParse({ partId, source: { kind: 'simulation' } }).success).toBe(true)
+    expect(def.result.safeParse(raw).success).toBe(true)
+    // another part's id: refused
+    expectErrCode(await compare({ partId: 'part-x' }), 'input.malformed')
+    // the run cuts it: on size everywhere off the edge band (the pocket's corners have the tool's radius)
+    const { result } = await t.job('run.job.start', { planId: t.planId })
+    let finished = false
+    void result.then(() => (finished = true))
+    for (;;) {
+      await waitFor(() => {
+        const p = t.status().job?.phase
+        return finished || p === 'toolChange' || p === 'programPause'
+      })
+      if (finished) break
+      expectOk(await t.run('run.job.continue', {}))
+      await waitFor(() => finished || t.status().job?.phase === 'streaming')
+    }
+    expectOk(await result)
+    await waitFor(() => t.status().state === 'Idle')
+    // the tile header names the plan and each tool byte's tool (the Tool colours' legend)
+    await waitFor(() => (headers.at(-1)?.tools?.length ?? 0) > 0)
+    const plan = t.s.plan(t.planId)
+    expect(headers.at(-1)).toMatchObject({ planId: t.planId })
+    expect(headers.at(-1)!.tools![0]).toBe(plan.setups[0]!.operations[0]!.tool)
+    const cut = expectOk(await compare()) as PlanCompareView
+    expect(cut.stats.max).toBeLessThan(0.01)
+    expect(cut.regions).toEqual([])
+    expect(cut.unexplained).toBe(0)
   })
 
   it('connects without a plan (library machine): home, jog, travel refusal in words, zero (DF31, DF33)', async () => {

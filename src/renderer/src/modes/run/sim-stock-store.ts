@@ -2,8 +2,10 @@
 // (`window.dfyom.run.onSimTiles`) applied to a column map copy, a full snapshot asked for when a
 // simulation with a stock is seen without one, dropped when the simulation ends; the Simulation
 // tab's chosen finding. The 3D layer subscribes without re-rendering React (`source`): the map
-// changes in place and the layer uploads the owed tiles once per frame.
-// Doc: docs/modes/run-simulation.md#implementation-sm4
+// changes in place and the layer uploads the owed tiles once per frame. DF227 SM7: the colour
+// mode (Material / Deviation / Tool) and the last "Compare now" (`design.reference.compare` with
+// `source: simulation`, followed with `job.get`), cleared with the simulation.
+// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm7
 import { useEffect } from 'react'
 import { createStore, useStore, type StoreApi } from 'zustand'
 import type { PreloadApi } from '../../../../shared/preload-api'
@@ -11,7 +13,37 @@ import { useShell } from '../../shell/ShellContext'
 import { applySimTiles, type SimSurfaceData } from '../../viewport/sim-surface'
 import type { SimPreset } from '../../../../core/run/sim/column-map'
 import type { SimTilesHeader } from '../../../../core/run/sim/tiles'
+import type { JobProgress } from '../plan/plan-store'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
+import type { SimColourMode } from '../../viewport/sim-colours'
 import { runStoreOf } from './run-store'
+
+/** How often a running compare is asked about (ms). */
+export const SIM_COMPARE_POLL_MS = 150
+
+/** What the Simulation tab shows of a `design.reference.compare { source: simulation }` result. */
+export interface SimCompareView {
+  readonly threshold: number
+  readonly stats: {
+    readonly p95: number
+    readonly max: number
+    readonly overcutMax: number
+    readonly undercutMax: number
+    readonly areaOver: number
+  }
+  readonly regions: readonly unknown[]
+  readonly more?: number
+  readonly unexplained: number
+}
+
+/** The last "Compare now": running, its result and the map revision it saw, or its error. */
+export interface SimCompareState {
+  readonly running?: { readonly jobId?: string; readonly progress?: JobProgress }
+  readonly result?: SimCompareView
+  /** The simulation's revision when the compare started (an older one: outdated). */
+  readonly revision?: number
+  readonly error?: AppErrorData
+}
 
 /** What the 3D layer reads: the map copy and a subscription to its changes. */
 export interface SimStockSource {
@@ -30,6 +62,13 @@ export interface SimStockState {
   /** The finding chosen in the Simulation tab (index into `status.simulation.findings`) and a sequence to frame it again. */
   readonly chosen: { readonly index: number; readonly seq: number } | undefined
   choose(index: number | undefined): void
+  /** DF227 SM7: how the stock is coloured (per window; Material by default). */
+  readonly colours: SimColourMode
+  setColours(mode: SimColourMode): void
+  /** DF227 SM7: the last "Compare now" of this simulation. */
+  readonly compare: SimCompareState | undefined
+  /** Compares the live stock with `partId` (the simulated plan's part) at `revision`. */
+  runCompare(partId: string, revision: number): Promise<void>
 }
 
 type Store = StoreApi<SimStockState> & { readonly source: SimStockSource; start(): () => void }
@@ -38,13 +77,60 @@ function createSimStockStore(bridge: PreloadApi): Store {
   let data: SimSurfaceData | undefined
   const listeners = new Set<() => void>()
   let seq = 0
-  const store = createStore<SimStockState>()((set) => ({
+  const store = createStore<SimStockState>()((set, get) => ({
     id: undefined,
     revision: 0,
     preset: undefined,
     stock: undefined,
     chosen: undefined,
     choose: (index) => set({ chosen: index === undefined ? undefined : { index, seq: ++seq } }),
+    colours: 'material',
+    setColours: (colours) => set({ colours }),
+    compare: undefined,
+    async runCompare(partId, revision) {
+      if (get().compare?.running !== undefined) return
+      const kept = get().compare?.result
+      const settled = (over: Partial<SimCompareState>): SimCompareState => ({
+        ...(kept === undefined ? {} : { result: kept, revision: get().compare?.revision ?? 0 }),
+        ...over,
+      })
+      set({ compare: settled({ running: {} }) })
+      const r = await bridge.call('design.reference.compare', {
+        partId,
+        source: { kind: 'simulation' },
+      })
+      if (!r.ok) {
+        set({ compare: settled({ error: r.error }) })
+        return
+      }
+      const { jobId } = r.value as { jobId: string }
+      for (;;) {
+        // the simulation ended meanwhile: nothing to show
+        if (get().compare === undefined) return
+        const info = await bridge.call('job.get', { jobId })
+        if (!info.ok) {
+          set({ compare: settled({ error: info.error }) })
+          return
+        }
+        const job = info.value as {
+          state: string
+          progress?: JobProgress
+          outcome?: { ok: true; value: unknown } | { ok: false; error: AppErrorData }
+        }
+        if (job.state === 'finished' && job.outcome !== undefined) {
+          const o = job.outcome
+          set({
+            compare: o.ok
+              ? { result: o.value as SimCompareView, revision }
+              : settled({ error: o.error }),
+          })
+          return
+        }
+        if (job.progress !== undefined)
+          set({ compare: settled({ running: { jobId, progress: job.progress } }) })
+        await new Promise((resolve) => setTimeout(resolve, SIM_COMPARE_POLL_MS))
+      }
+    },
   }))
   const source: SimStockSource = {
     get: () => data,
@@ -86,7 +172,7 @@ function createSimStockStore(bridge: PreloadApi): Store {
           asked = false
           if (data !== undefined) {
             data = undefined
-            store.setState({ chosen: undefined })
+            store.setState({ chosen: undefined, compare: undefined })
             changed()
           }
           return

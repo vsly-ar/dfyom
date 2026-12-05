@@ -89,7 +89,7 @@ import type { MotionSegment, MotionTap } from '../grbl/emulator/motion-tap'
 import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
 import { DEFAULT_ARC_TOLERANCE, estimateExecuting, ProgramTracer } from '../executing'
 import { StockSimulation } from '../sim/stock-simulation'
-import { SIM_TILE_BYTES_PER_S, takeTiles, type SimTilesHeader } from '../sim/tiles'
+import { SIM_TILE_BYTES_PER_S, simStockMapOf, takeTiles, type SimTilesHeader } from '../sim/tiles'
 import { VirtualGrblTransport } from '../grbl/virtual-transport'
 import { sortPorts, type SerialPorts } from '../serial'
 import type { ControllerTransport } from '../transport'
@@ -491,6 +491,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const sim = c?.sim
     const tiles = c?.simTiles
     if (sim === undefined || tiles === undefined) return
+    const marks = sim.toolMarks()
     const header: SimTilesHeader = {
       id: tiles.id,
       nu: sim.map.nu,
@@ -503,6 +504,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(sim.setup.workZero === undefined
         ? {}
         : { workZero: [sim.setup.workZero[0], sim.setup.workZero[1], sim.setup.workZero[2]] }),
+      // DF227 SM7: the Tool colours' legend and the Deviation colours' design
+      ...(marks.length === 0 ? {} : { tools: marks }),
+      ...(sim.planId === undefined ? {} : { planId: sim.planId }),
     }
     const full = tiles.full
     tiles.full = false
@@ -1196,6 +1200,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             where: 'machineHost.machine',
             data: { state },
           })
+        // DF227 SM7: the map for the compare with the design (any time, also mid-run)
+        if (action.map === true)
+          return Ok(simStockMapOf(sim.map, sim.setup.stock, sim.toolMarks(), sim.planId))
         if (action.lay !== undefined || action.turn !== undefined) {
           // DF227 SM6: the virtual operator turns the stock between setups, never mid-run
           if (c.job !== undefined) return stateError('cannot turn the stock during a run', state)

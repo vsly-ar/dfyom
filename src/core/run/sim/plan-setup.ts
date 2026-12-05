@@ -119,6 +119,7 @@ export function simulationSetupOf(
     width: plan.stock.width.canonical,
     thickness: plan.stock.thickness.canonical,
   }
-  return { ...layout, stock, cell: simulationCell(stock) }
+  // SM7: the plan, so the compare finds the design the stock is cut to
+  return { ...layout, stock, cell: simulationCell(stock), planId: plan.dto.id }
 }
 //SM6END

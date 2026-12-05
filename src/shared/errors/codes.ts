@@ -173,6 +173,12 @@ export const ERROR_CODES = {
     userMessage: "This is not possible in the machine's current state.",
     retryable: true,
   },
+  // Hardening DF227 SM7: docs/modes/run-simulation.md#agent-api
+  'run.notSimulating': {
+    severity: 'info',
+    userMessage: 'Start a simulation with a plan first.',
+    retryable: false,
+  },
   'run.program': {
     severity: 'error',
     userMessage: 'The program contains lines the machine cannot receive.',

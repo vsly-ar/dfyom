@@ -1006,7 +1006,7 @@ export function compareBoolean(
 // ── height maps ───────────────────────────────────────────────────────────────────────────
 
 /** Highest surface per cell seen from the face (w, face frame: 0 = the face, negative inside). */
-interface HeightMap {
+export interface HeightMap {
   readonly nu: number
   readonly nv: number
   readonly h: Float64Array
@@ -1014,7 +1014,12 @@ interface HeightMap {
   readonly tri: Int32Array
 }
 
-function heightMap(
+/**
+ * The highest of `count` triangles per cell centre ((i + ½)·cell, (j + ½)·cell) after `toFace`
+ * (u, v, w); `empty` where none covers the centre. Also the simulated stock's design columns
+ * (DF227 SM7, `reference-compare-sim.ts`).
+ */
+export function heightMap(
   count: number,
   corner: (t: number, k: number, out: number[]) => void,
   toFace: (p: Vec3) => Vec3,

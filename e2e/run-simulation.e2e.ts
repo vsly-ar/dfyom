@@ -17,8 +17,11 @@
 // SM6: a pocket from each face (setups Bottom, Top): Bottom, the setup change turns the stock (its
 // note and Zero at stock corner in the dialog), Top finishes the pocket through; with
 // DFYOM_SHOTS=<dir>: sm6-setup-change-{light,dark}.png, sm6-done-{top,iso}-{w}x{h}-{light,dark}.png.
+// SM7: after the plywood run, the Simulation tab's Colours: Deviation (Compare now: the stats, no
+// over-cut), Tool (the legend names the plan's tool), back to Material; with DFYOM_SHOTS=<dir>:
+// sm7-{deviation,tool}-{light,dark}.png (1280 × 800, iso).
 // Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4, #implementation-sm4b,
-// #implementation-sm5, #implementation-sm6
+// #implementation-sm5, #implementation-sm6, #implementation-sm7
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -265,6 +268,24 @@ async function captureStock(page: Page, name: string, when: 'mid' | 'done'): Pro
   }
   await setTheme(page, 'light')
   await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+/** SM7: the colour mode's capture, iso and fitted, at 1280 × 800, both themes. */
+async function captureColours(page: Page, mode: 'deviation' | 'tool'): Promise<void> {
+  if (SHOTS === undefined) return
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await viewport.focus()
+  await page.keyboard.press('4')
+  await page.waitForTimeout(700)
+  await page.keyboard.press('f')
+  await page.waitForTimeout(700)
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${SHOTS}/sm7-${mode}-${theme}.png` })
+  }
+  await setTheme(page, 'light')
 }
 
 /** Frame intervals in the window for `ms` (rAF; the viewport renders on demand, every tile push). */
@@ -517,8 +538,28 @@ for (const look of [
     await captureStock(page, `sm4b-${look.name}`, 'done')
 
     if (look.name !== 'plywood') return
-    // the quality is remembered: Fast survives Restart simulation and is in the settings file
     await dock.getByRole('tab', { name: 'Simulation' }).click()
+    // SM7: Deviation colours and the stats on demand; Tool colours with the plan's tool; Material
+    const colours = dock.getByRole('region', { name: 'Colours' })
+    await colours.getByRole('radio', { name: 'Deviation' }).click()
+    await expect(colours).toHaveAttribute('data-sim-colours', 'deviation')
+    await expect(colours.getByRole('list', { name: 'Legend' })).toContainText('Over-cut')
+    await colours.getByRole('button', { name: 'Compare now' }).click()
+    const stats = colours.locator('dl[aria-label="Deviation"]')
+    await expect(stats).toContainText('Worst over-cut', { timeout: 60_000 })
+    await expect(colours.getByText('Outdated')).toHaveCount(0)
+    const statText = (await stats.textContent()) ?? ''
+    const overcut = Number(/Worst over-cut([\d.]+) mm/.exec(statText)?.[1] ?? NaN)
+    // the simulated pocket is the designed one: no over-cut beyond a cell's rounding
+    expect(overcut).toBeLessThan(0.3)
+    await captureColours(page, 'deviation')
+    await colours.getByRole('radio', { name: 'Tool' }).click()
+    await expect(colours).toHaveAttribute('data-sim-colours', 'tool')
+    await expect(colours.getByRole('list', { name: 'Legend' }).getByRole('listitem')).toHaveCount(1)
+    await captureColours(page, 'tool')
+    await colours.getByRole('radio', { name: 'Material' }).click()
+    await expect(colours).toHaveAttribute('data-sim-colours', 'material')
+    // the quality is remembered: Fast survives Restart simulation and is in the settings file
     const quality = dock.getByRole('combobox', { name: 'Quality' })
     await quality.click()
     await page.getByRole('option', { name: /Fast/ }).click()

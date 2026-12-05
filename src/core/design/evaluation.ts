@@ -51,6 +51,11 @@ export interface EvaluationService {
    * resolve when it is done or failed; a newer revision of the part (or `signal`) → `op.aborted`.
    */
   evaluate(partId: string, signal: AbortSignal): AsyncAppResult<PartEvaluationState>
+  /**
+   * As `evaluate`, for a plan's part (the scheduler's; DF227 SM7's compare with the simulated
+   * stock); absent: the compare evaluates the design part instead.
+   */
+  evaluatePlan?(planId: string, signal: AbortSignal): AsyncAppResult<PartEvaluationState>
 }
 
 /** The dispatcher, as the scheduler sees it. */

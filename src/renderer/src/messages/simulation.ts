@@ -6,6 +6,8 @@
 import type { MotionKind } from '../../../core/run/grbl/emulator/motion-tap'
 import type { SimPreset } from '../../../core/run/sim/column-map'
 import type { FindingKind, SimTurn } from '../../../core/run/sim/stock-simulation'
+import type { SimColourMode } from '../viewport/sim-colours'
+import { deviationMessages } from './deviation'
 
 export const simulationMessages = {
   /** The navigator tab and the panel's name. */
@@ -86,4 +88,37 @@ export const simulationMessages = {
   },
   /** Announced politely (at most once a second) when findings are added. */
   announce: (n: number) => (n === 1 ? '1 simulation finding' : `${n} simulation findings`),
+  /**
+   * SM7: the colour select, its legends and the deviation's statistics on demand (labels; the
+   * explanation behind the (i)).
+   */
+  colours: {
+    title: 'Colours',
+    info: 'Material: raw and machined surfaces. Deviation: the simulated stock against the plan’s part, column by column from the top and the bottom: over-cut red, under-cut (material left) blue, grey within 0.1 mm and along walls; outside the part the material shows. Tool: the tool that last cut each spot. The colours follow every cut; Compare now measures the deviation once.',
+    modes: { material: 'Material', deviation: 'Deviation', tool: 'Tool' } satisfies Record<
+      SimColourMode,
+      string
+    >,
+    legend: 'Legend',
+    overcut: 'Over-cut',
+    onSize: 'On size',
+    undercut: 'Under-cut',
+    /** "± 0.1 mm": the on-size band. */
+    within: (threshold: string) => `± ${threshold}`,
+    noTools: 'Nothing cut yet',
+    /** A tool the plan no longer lists. */
+    unknownTool: (n: number) => `Tool ${n}`,
+    compare: 'Compare now',
+    comparing: 'Comparing…',
+    outdated: 'Outdated',
+    statistics: 'Deviation',
+    /** As the Plan's Deviation panel (messages/deviation.ts). */
+    stat: {
+      p95: deviationMessages.stat.p95,
+      overcut: deviationMessages.stat.overcutMax,
+      undercut: deviationMessages.stat.undercutMax,
+      areaOver: deviationMessages.stat.areaOver,
+      regions: 'Regions',
+    },
+  },
 } as const
