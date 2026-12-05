@@ -421,6 +421,7 @@ For the homing repeatability test ([run-machine.md § Homing repeatability](../m
 - **`homingScatter: { x?, y?, z? }`** (mm, the full width per axis) and **`homingSeed`**: each completed `$H` draws a new slip uniform in ±width/2 per axis from a seeded generator (mulberry32: the same seed, the same draws). Without it homing is exact (slip 0).
 - **`loseSteps(axis, mm)`** adds to the slip (a motor that skipped): the next probe without homing finds the target off by it; the next `$H` replaces it.
 - **`physicalOffset`** reads the slip (tests).
+- **`setToolLength(mm)`** (hardening DF172): the operator put in a bit whose tip reaches `mm` further down than the first one (negative: shorter); the probe sees the tip that much lower (with the slip), homing keeps it, nothing else does. The tool setter's tests swap tools with it ([run-tool-setter-outline.md § Implementation notes (TS1)](../modes/run-tool-setter-outline.md#implementation-notes-ts1)).
 - The app's virtual machine takes the scatter from the connect target (`homingScatter`, with `seed`); only the e2e seam `DFYOM_TEST_HOMING_SCATTER=<mm>` sets it (`spawn.ts`, the client option `virtualHomingScatter`).
 
 ### Fault injection

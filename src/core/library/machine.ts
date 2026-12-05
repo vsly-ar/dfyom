@@ -28,6 +28,7 @@ import type {
   ProbeKind,
   Rigidity,
   ToolChangeDTO,
+  ToolSetterDTO,
   WorkAreaDTO,
 } from './machine.dto'
 import type { QuantityDTO } from '../quantity/quantity.dto'
@@ -232,6 +233,38 @@ function toolChangeToDTO(t: ToolChangePosition): ToolChangeDTO {
   } as ToolChangeDTO
 }
 
+/**
+ * Hardening DF172 R2: the tool setter spot, machine coordinates (lengths in `[−travel, 0]`)
+ * (docs/modes/run-tool-setter-outline.md#model).
+ */
+export interface ToolSetterSpot {
+  readonly x: Quantity
+  readonly y: Quantity
+}
+
+function checkToolSetter(c: InvariantChecker, t: ToolSetterSpot, travel: Axes<Quantity>) {
+  for (const axis of ['x', 'y'] as const) {
+    const path = ['toolSetter', axis]
+    if (!checkKind(c, path, t[axis], 'length')) continue
+    const v = t[axis].canonical
+    const min = -travel[axis].canonical
+    c.check(
+      v <= 1e-9 && v >= min - 1e-9,
+      path,
+      'machineCoordinate',
+      `must be a machine coordinate within the ${axis.toUpperCase()} travel, from ${min} to 0 mm`,
+      { min, max: 0, actual: v },
+    )
+  }
+}
+
+function toolSetterFromDTO(dto: ToolSetterDTO): AppResult<ToolSetterSpot> {
+  return collectFields({
+    x: quantityFromDTO(dto.x, 'toolSetter', 'x'),
+    y: quantityFromDTO(dto.y, 'toolSetter', 'y'),
+  })
+}
+
 export interface MachineProps {
   readonly name: string
   readonly notes: Option<string>
@@ -287,6 +320,8 @@ export interface MachineProps {
   readonly workAreaMargin: Option<Quantity>
   /** Hardening DF169: where tool changes wait (G53); None = the top of the Z travel. */
   readonly toolChange: Option<ToolChangePosition>
+  /** Hardening DF172 R2: the tool setter spot (machine X/Y); None = no setter, no setter flows. */
+  readonly toolSetter: Option<ToolSetterSpot>
 }
 
 function checkAxes(c: InvariantChecker, field: string, a: Axes<Quantity>, kind: QuantityKind) {
@@ -344,6 +379,7 @@ export class Machine implements MachineProps {
     readonly workArea: Option<WorkArea>,
     readonly workAreaMargin: Option<Quantity>,
     readonly toolChange: Option<ToolChangePosition>,
+    readonly toolSetter: Option<ToolSetterSpot>,
   ) {
     invariants('Machine', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -384,6 +420,7 @@ export class Machine implements MachineProps {
       if (holder.isSome()) checkHolder(c, ['holder'], holder.unwrap())
       if (workArea.isSome()) checkWorkArea(c, workArea.unwrap())
       if (toolChange.isSome()) checkToolChange(c, toolChange.unwrap(), travel)
+      if (toolSetter.isSome()) checkToolSetter(c, toolSetter.unwrap(), travel)
       if (workAreaMargin.isSome()) {
         const margin = workAreaMargin.unwrap()
         if (checkKind(c, ['workAreaMargin'], margin, 'length'))
@@ -423,6 +460,7 @@ export class Machine implements MachineProps {
     if (probe.isSome()) Object.freeze(probe.unwrap())
     if (workArea.isSome()) Object.freeze(workArea.unwrap())
     if (toolChange.isSome()) Object.freeze(toolChange.unwrap())
+    if (toolSetter.isSome()) Object.freeze(toolSetter.unwrap())
     Object.freeze(spindle)
     Object.freeze(this)
   }
@@ -458,6 +496,7 @@ export class Machine implements MachineProps {
           p.workArea.map((a) => ({ ...a })),
           p.workAreaMargin,
           p.toolChange.map((t) => ({ ...t })),
+          p.toolSetter.map((t) => ({ ...t })),
         ),
     )
   }
@@ -507,6 +546,10 @@ export class Machine implements MachineProps {
         dto.toolChange === undefined
           ? Ok(None)
           : toolChangeFromDTO(dto.toolChange).map((t) => Some(t)),
+      toolSetter:
+        dto.toolSetter === undefined
+          ? Ok(None)
+          : toolSetterFromDTO(dto.toolSetter).map((t) => Some(t)),
     }).andThen((q) =>
       Machine.create({
         name: dto.name,
@@ -541,6 +584,7 @@ export class Machine implements MachineProps {
         workArea: q.workArea,
         workAreaMargin: q.workAreaMargin,
         toolChange: q.toolChange,
+        toolSetter: q.toolSetter,
       }),
     )
   }
@@ -585,6 +629,10 @@ export class Machine implements MachineProps {
       ...optionalField('workArea', this.workArea.map(workAreaToDTO)),
       ...optionalQuantityDTO('workAreaMargin', this.workAreaMargin),
       ...optionalField('toolChange', this.toolChange.map(toolChangeToDTO)),
+      ...optionalField(
+        'toolSetter',
+        this.toolSetter.map((t) => ({ x: t.x.toDTO(), y: t.y.toDTO() })),
+      ),
     } as MachineValuesDTO
   }
 
@@ -640,6 +688,13 @@ export class Machine implements MachineProps {
     const z = set ?? Math.max(-this.travel.z.canonical, top)
     if (t === undefined || t.x.isNone() || t.y.isNone()) return { z }
     return { z, xy: [t.x.unwrap().canonical, t.y.unwrap().canonical] }
+  }
+
+  /** Hardening DF172 R2: the tool setter spot (machine X/Y, mm), undefined when unset. */
+  toolSetterAt(): readonly [number, number] | undefined {
+    if (this.toolSetter.isNone()) return undefined
+    const t = this.toolSetter.unwrap()
+    return [t.x.canonical, t.y.canonical]
   }
 
   private props(): MachineProps {

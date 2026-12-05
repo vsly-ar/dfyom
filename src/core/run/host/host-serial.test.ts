@@ -421,3 +421,210 @@ describe('machine host: probing and overrides (M4, M6)', { timeout: 30_000 }, ()
     })
   })
 })
+
+// Hardening DF172 R2: docs/modes/run-tool-setter-outline.md#tests-plan (Host, emulator)
+describe('machine host: the tool setter (DF172 R2)', { timeout: 30_000 }, () => {
+  const spot = [-280, -20] as const
+  // an 18 mm stock with its top at machine Z −50 (tool 1), a 10 mm plate on the spoilboard at the
+  // setter spot: its top 8 mm below the stock top
+  const plate = (top: number) => ({
+    kind: 'box' as const,
+    min: [spot[0] - 15, spot[1] - 15, top - 10] as const,
+    max: [spot[0] + 15, spot[1] + 15, top] as const,
+  })
+  const settings = { ...FAST, 130: 300, 131: 200, 132: 100 }
+  const setter = (step: string) => ({
+    type: 'machine',
+    action: { kind: 'probeSetter', step, spot, feed: 300, slowFeed: 50, retract: 2 },
+  })
+  const sentText = (h: ReturnType<typeof harness>, from = 0) =>
+    String.fromCharCode(...h.ports.opened[0]!.written.slice(from))
+
+  async function ready() {
+    const h = harness({ emulator: { settings, probeScene: { targets: [plate(-58)] } } })
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    // Z zeroed on the stock top with tool 1: from MPos Z −1, WPos Z 49 → G54 Z −50
+    expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'setWorkZero', axes: ['z'], values: [0, 0, 49] },
+      }),
+    )
+    const jogTo = async (to: readonly [number, number, number]) => {
+      // a probe's retract may still be moving when its reply comes
+      await h.pump(() => h.of('status').at(-1)?.status.state === 'Idle')
+      expectOk(await h.request({ type: 'machine', action: { kind: 'jog', to, feed: 6000 } }))
+      expect(
+        await h.pump(() => {
+          const s = h.of('status').at(-1)?.status
+          return (
+            s?.state === 'Idle' &&
+            Math.hypot(s.mpos[0] - to[0], s.mpos[1] - to[1], s.mpos[2] - to[2]) < 1e-3
+          )
+        }),
+      ).toBe(true)
+    }
+    await jogTo([spot[0], spot[1], -1])
+    return { h, jogTo }
+  }
+
+  it('measure, tool swap, re-zero: the new tool’s Z 0 lands on the stock top', async () => {
+    const { h, jogTo } = await ready()
+    const m = expectOk(await h.request(setter('measure'))) as { contact: number; height: number }
+    expect(m.contact).toBeCloseTo(-58, 3)
+    expect(m.height).toBeCloseTo(-8, 3)
+    // nothing written by the measure
+    expect(h.of('status').at(-1)!.status.workZero[2]).toBeCloseTo(-50, 3)
+    expect(h.of('status').at(-1)!.status.toolSetter).toMatchObject({
+      height: expect.closeTo(-8, 3),
+      lowestContact: expect.closeTo(-58, 3),
+    })
+    // the operator changes to a bit reaching 3 mm further down, back at the top
+    await jogTo([spot[0], spot[1], -1])
+    h.ports.opened[0]!.emulator.setToolLength(3)
+    const before = h.ports.opened[0]!.written.length
+    const r = expectOk(await h.request(setter('rezero'))) as {
+      contact: number
+      workZero: number[]
+    }
+    expect(r.contact).toBeCloseTo(-55, 3)
+    // the seek is bounded 30 mm below the lowest contact (−58): down to machine Z −88, not the
+    // travel; G38.2 targets work coordinates (G54 Z −50): Z −38
+    expect(sentText(h, before)).toMatch(/G21 G90 G38\.2 Z-38 F300\n/)
+    expect(sentText(h, before)).toContain('G21 G10 L2 P1 Z-47\n')
+    // the new tool's tip, physically 3 mm below the reported Z, is at the stock top (−50) at Z 0
+    expect(r.workZero[2]! - 3).toBeCloseTo(-50, 3)
+    const s = h.of('status').at(-1)!.status
+    expect(s.toolSetter?.stale).toBeUndefined()
+    expect(s).toMatchObject({ state: 'Idle', homed: true })
+    // a Check with the same tool reads the same height: refreshed
+    await jogTo([spot[0], spot[1], -1])
+    const c = expectOk(await h.request(setter('check'))) as { drift: number; stale?: string }
+    expect(c.drift).toBeLessThan(0.002)
+    expect(c.stale).toBeUndefined()
+  })
+
+  it('refuses off the spot, unhomed and without a valid reference', async () => {
+    const { h, jogTo } = await ready()
+    const none = expectErrCode(await h.request(setter('rezero')), 'run.state')
+    expect(none.issues[0]?.rule).toBe('noSetterReference')
+    expectOk(await h.request(setter('measure')))
+    await jogTo([spot[0] + 1, spot[1], -1])
+    const off = expectErrCode(await h.request(setter('rezero')), 'run.state')
+    expect(off.issues[0]?.rule).toBe('notAtSetter')
+    // Set Z zero after the measure: the reference is stale, the re-zero refused
+    await jogTo([spot[0], spot[1], -1])
+    expectOk(await h.request({ type: 'machine', action: { kind: 'setWorkZero', axes: ['z'] } }))
+    expect(
+      await h.pump(() => h.of('status').at(-1)?.status.toolSetter?.stale === 'zeroChanged'),
+    ).toBe(true)
+    const stale = expectErrCode(await h.request(setter('rezero')), 'run.state')
+    expect(stale.issues[0]).toMatchObject({ rule: 'staleSetterReference', message: 'zeroChanged' })
+    expect(stale.message).toContain('Z zero changed after the setter reference was measured')
+    // clear forgets it
+    expectOk(await h.request(setter('clear')))
+    expect(await h.pump(() => h.of('status').at(-1)?.status.toolSetter === undefined)).toBe(true)
+    // not homed: refused before anything moves
+    expectOk(await h.request({ type: 'machine', action: { kind: 'forgetHoming' } }))
+    const unhomed = expectErrCode(await h.request(setter('measure')), 'run.state')
+    expect(unhomed.issues[0]?.rule).toBe('notHomed')
+  })
+
+  it('a check that reads the setter 0.43 mm off marks the reference stale (the plate moved)', async () => {
+    const { h, jogTo } = await ready()
+    expectOk(await h.request(setter('measure')))
+    h.ports.opened[0]!.emulator.setProbeScene({ targets: [plate(-57.57)] })
+    await jogTo([spot[0], spot[1], -1])
+    const c = expectOk(await h.request(setter('check'))) as { drift: number; stale?: string }
+    expect(c.drift).toBeCloseTo(0.43, 3)
+    expect(c.stale).toBe('drift')
+    expect(h.of('status').at(-1)!.status.toolSetter?.stale).toBe('drift')
+    expectErrCode(await h.request(setter('rezero')), 'run.state')
+  })
+
+  it('at a run’s tool change onto a faced floor: a miss keeps the run waiting; the re-zero sets Z on the floor', async () => {
+    const { h, jogTo } = await ready()
+    expectOk(await h.request(setter('measure')))
+    const lines = [
+      'G21 G90 G54',
+      'G0 Z5',
+      'G0 X-150 Y-100',
+      'G1 Z-1 F300',
+      'G0 Z10',
+      '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
+      '(DFYOM TOOL CHANGE 2: 3 mm flat)',
+      'M0 ;Install T2 3 mm flat, then zero Z on Facing 1 floor',
+      'G90 G94 G17 G21',
+      'G0 Z5',
+      'M30',
+    ]
+    const workZero = h.of('status').at(-1)!.status.workZero
+    expectOk(
+      await h.request({
+        type: 'jobStart',
+        jobId: 'j1',
+        program: { lines, sections: [] },
+        expect: { workZero, machineKey: 'k', target: 'serial' },
+      }),
+    )
+    expect(await h.pump(() => h.of('status').at(-1)?.status.job?.phase === 'toolChange')).toBe(true)
+    // the plate knocked off the setter: the probe misses, the run keeps waiting, nothing written
+    const emu = h.ports.opened[0]!.emulator
+    emu.setProbeScene({ targets: [] })
+    emu.setToolLength(3)
+    await jogTo([spot[0], spot[1], -1])
+    expectErrCode(await h.request(setter('rezero')), 'machine.alarm')
+    let s = h.of('status').at(-1)!.status
+    expect(s.job?.phase).toBe('toolChange')
+    expect(s.workZero[2]).toBeCloseTo(-50, 3)
+    // unlock, the plate back, the re-zero: Z 0 on the faced floor (level −0.5) for tool 2
+    expectOk(await h.request({ type: 'machine', action: { kind: 'unlock' } }))
+    emu.setProbeScene({ targets: [plate(-58)] })
+    await jogTo([spot[0], spot[1], -1])
+    const r = expectOk(await h.request(setter('rezero'))) as { workZero: number[] }
+    expect(r.workZero[2]! - 3).toBeCloseTo(-50.5, 3)
+    expect(await h.pump(() => h.of('status').at(-1)?.status.zeroLevel === -0.5)).toBe(true)
+    s = h.of('status').at(-1)!.status
+    expect(s.job?.phase).toBe('toolChange')
+    expect(s.toolSetter?.stale).toBeUndefined()
+    await jogTo([spot[0], spot[1], -1])
+    expectOk(
+      await h.request({
+        type: 'jobControl',
+        jobId: 'j1',
+        action: 'continue',
+        expect: { toolChange: 2 },
+      }),
+    )
+    expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
+    expectOk(fromWire(h.of('jobEnd')[0]!.result))
+  })
+
+  it('a miss is ALARM:5 at the bound: nothing written, homed kept; an implausible contact is refused', async () => {
+    const { h, jogTo } = await ready()
+    expectOk(await h.request(setter('measure')))
+    // the plate taken away: the seek stops 30 mm below the lowest contact
+    h.ports.opened[0]!.emulator.setProbeScene({ targets: [] })
+    await jogTo([spot[0], spot[1], -1])
+    const before = h.ports.opened[0]!.written.length
+    const r = await h.request(setter('rezero'))
+    expectErrCode(r, 'machine.alarm')
+    expect(r.unwrapErr().frames[0]?.data).toMatchObject({ code: 5 })
+    expect(sentText(h, before)).not.toContain('G10')
+    expect(await h.pump(() => (h.of('status').at(-1)?.status.mpos[2] ?? 0) < -87.99, 5_000)).toBe(
+      true,
+    )
+    const s = h.of('status').at(-1)!.status
+    expect(s).toMatchObject({ homed: true, alarm: { code: 5 } })
+    expect(s.mpos[2]).toBeGreaterThanOrEqual(-88 - 1e-6)
+    expect(s.workZero[2]).toBeCloseTo(-50, 3)
+    // unlock; something 40 mm above the lowest contact (an offset probe hanging below the bit)
+    expectOk(await h.request({ type: 'machine', action: { kind: 'unlock' } }))
+    h.ports.opened[0]!.emulator.setProbeScene({ targets: [plate(-18)] })
+    await jogTo([spot[0], spot[1], -1])
+    const high = expectErrCode(await h.request(setter('rezero')), 'run.state')
+    expect(high.issues[0]?.rule).toBe('implausibleContact')
+    expect(h.of('status').at(-1)!.status.workZero[2]).toBeCloseTo(-50, 3)
+  })
+})

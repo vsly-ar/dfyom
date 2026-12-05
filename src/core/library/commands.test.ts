@@ -232,6 +232,28 @@ describe('library commands', () => {
     )
   })
 
+  it('a machine tool setter spot: machine X/Y within the travel (DF172 R2)', async () => {
+    const { d } = await setup()
+    const { id } = await add(d, 'machine', {
+      ...libraryInput(machineValues()),
+      toolSetter: { x: '-780', y: '-20' },
+    })
+    const got = expectOk(d.query('library.machine.get', { id }, agent)).value as {
+      toolSetter: { x: { source: string }; y: { source: string } }
+    }
+    expect(got.toolSetter).toMatchObject({ x: { source: '-780' }, y: { source: '-20' } })
+    const e = expectErrCode(
+      await d.dispatch(
+        'library.machine.add',
+        { values: { ...libraryInput(machineValues()), toolSetter: { x: '5', y: '-20' } } },
+        agent,
+      ),
+      'model.invariant',
+    )
+    expect(e.issues[0]).toMatchObject({ rule: 'machineCoordinate' })
+    expect(e.issues[0]?.path.join('.')).toContain('toolSetter.x')
+  })
+
   it('a machine holder from a preset id alone; edited sizes; issues below values (DF132 H1)', async () => {
     const { d } = await setup()
     const { id } = await add(d, 'machine', {

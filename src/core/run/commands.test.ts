@@ -525,6 +525,49 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(t.status()).toMatchObject({ homed: true, workZero: [-50, -21, -11] })
   })
 
+  // docs/modes/run-tool-setter-outline.md#tests-plan (Commands)
+  it('DF172 R2: the tool setter on the virtual machine: measure, re-zero, status; no agent tool', async () => {
+    const t = await setup()
+    const { kind: _, ...m } = machineValues()
+    const spot = [-700, -50] as const
+    const { id } = (await t.s.run('library.machine.add', {
+      values: libraryInput({ ...m, name: 'Setter', toolSetter: { x: len('-700'), y: len('-50') } }),
+    })) as { id: string }
+    expectOk(
+      await t.run('run.connection.open', { target: 'virtual', machineId: id, timeScale: 'max' }),
+    )
+    expectOk(await (await t.job('run.machine.home', {})).result)
+    // the stock top 40 mm below the top: G54 Z −41
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, 40] }))
+    expectOk(await t.run('run.machine.jog', { to: [spot[0], spot[1], -1], feed: 5000 }))
+    expect(await waitFor(() => t.status().state === 'Idle' && t.status().mpos[0] === spot[0])).toBe(
+      true,
+    )
+    // a library machine without a spot: refused before anything moves
+    const without = expectOk(
+      await t.run('run.machine.probeSetter', { step: 'measure', machineId: t.s.machineId }, ui),
+    ) as { jobId: string }
+    const noSpot = expectErrCode(await t.d.job(without.jobId).unwrap().result, 'input.malformed')
+    expect(noSpot.issues[0]?.rule).toBe('noToolSetter')
+    const measure = expectOk(
+      await t.run('run.machine.probeSetter', { step: 'measure', machineId: id }, ui),
+    ) as { jobId: string }
+    // the virtual operator laid the plate 8 mm below the stock top
+    const r = expectOk(await t.d.job(measure.jobId).unwrap().result) as { height: number }
+    expect(r.height).toBeCloseTo(-8, 3)
+    expect(t.status().toolSetter).toMatchObject({ height: expect.closeTo(-8, 3) })
+    expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+    expectOk(await t.run('run.machine.jog', { to: [spot[0], spot[1], -1], feed: 5000 }))
+    expect(await waitFor(() => t.status().state === 'Idle' && t.status().mpos[2] === -1)).toBe(true)
+    const rezero = expectOk(
+      await t.run('run.machine.probeSetter', { step: 'rezero', machineId: id }, ui),
+    ) as { jobId: string }
+    const z = expectOk(await t.d.job(rezero.jobId).unwrap().result) as { workZero: number[] }
+    // the same tool: the work zero comes back where it was
+    expect(z.workZero[2]).toBeCloseTo(-41, 3)
+    expect(t.status().toolSetter?.stale).toBeUndefined()
+  })
+
   it('an agent probes Z on the virtual machine and sets overrides (M4, M6)', async () => {
     const t = await setup()
     expectOk(await t.open({ prepare: true }))
@@ -1671,6 +1714,11 @@ describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () =
     expectOk(await t.run('run.machine.jogCancel', {}))
     // probing and overrides move or speed up a real machine: the UI only (M4, M6)
     expectErrCode(await t.run('run.machine.probeZ', { plateThickness: 5 }), 'permission.denied')
+    // DF172 R2: the tool setter probe is UI-only, refused for agents on a real machine
+    expectErrCode(
+      await t.run('run.machine.probeSetter', { step: 'measure', planId: t.planId }),
+      'permission.denied',
+    )
     expectErrCode(await t.run('run.override.set', { feed: 'reset' }), 'permission.denied')
     expectErrCode(await t.run('run.override.set', { rapid: 100 }), 'permission.denied')
     // the alignment step's moves and ticks are the operator's on a real machine (Q64)
