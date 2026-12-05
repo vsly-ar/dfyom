@@ -1,6 +1,7 @@
 // Hardening DF228 RL1: the dock's pure layout model (states, the default tab rule, the defaults
 // per size class, the settings parse and reset, missing tabs appended, the height bounds, the
-// reveal) and its settings field. Doc: docs/modes/run-layout.md#33-states, #36-persistence
+// reveal) and its settings field; RL2: tabs added in the registry's order, RL1's gCode-only pane
+// gaining the default, the seed, and a tab shown only at times. Doc: docs/modes/run-layout.md#33-states, #36-persistence
 import { describe, expect, it } from 'vitest'
 import { AppSettingsSchema, DEFAULT_SETTINGS, mergeSettings } from '../../../shared/settings'
 import {
@@ -15,6 +16,7 @@ import {
   normalizeLayout,
   revealTab,
   selectTab,
+  shownLayout,
   sizeClassOf,
   toggleCollapsed,
   toggleMaximised,
@@ -120,5 +122,62 @@ describe('dock layout (DF228 RL1)', () => {
     expect(parsed.dockLayouts).toEqual({ 'run.wide': valid, 'run.narrow': null })
     const merged = mergeSettings(parsed, { dockLayouts: { 'run.xwide': valid } })
     expect(Object.keys(merged.dockLayouts).sort()).toEqual(['run.narrow', 'run.wide', 'run.xwide'])
+  })
+
+  it('RL2: adds new tabs at their registry place; a pane of gCode alone gains the default or the seed', () => {
+    const SIM: DockTabSpec = { id: 'simulation', minWidthRem: 18, notDefault: true }
+    const CAL: DockTabSpec = { id: 'calibration', minWidthRem: 16 }
+    const registry = [SIM, PROBING, CAL, SPINDLE, GCODE]
+    // RL1's remembered layout: gCode alone, selected because nothing else existed
+    const rl1 = {
+      state: 'collapsed' as const,
+      height: 20,
+      panes: [{ tabs: ['gcode'], selected: 'gcode', fraction: 1 }],
+    }
+    expect(normalizeLayout(rl1, registry, 'narrow')).toEqual({
+      state: 'collapsed',
+      height: 20,
+      panes: [
+        {
+          tabs: ['simulation', 'probing', 'calibration', 'spindle', 'gcode'],
+          selected: 'probing',
+          fraction: 1,
+        },
+      ],
+    })
+    // DF215's remembered tab seeds it, unless it may not be a default
+    expect(normalizeLayout(rl1, registry, 'narrow', 'spindle').panes[0]?.selected).toBe('spindle')
+    expect(normalizeLayout(rl1, registry, 'narrow', 'simulation').panes[0]?.selected).toBe(
+      'probing',
+    )
+    expect(normalizeLayout(undefined, registry, 'wide', 'calibration').panes[0]?.selected).toBe(
+      'calibration',
+    )
+    expect(defaultLayout(registry, 'wide', 'nope').panes[0]?.selected).toBe('probing')
+    // a user's choice among the tool tabs stays, gCode included
+    const chosen = {
+      ...rl1,
+      panes: [{ tabs: ['probing', 'gcode'], selected: 'gcode', fraction: 1 }],
+    }
+    expect(normalizeLayout(chosen, registry, 'narrow', 'spindle').panes[0]).toEqual({
+      tabs: ['simulation', 'probing', 'calibration', 'spindle', 'gcode'],
+      selected: 'gcode',
+      fraction: 1,
+    })
+  })
+
+  it('RL2: shows a layout without the hidden tabs, keeping their selection for later', () => {
+    const SIM: DockTabSpec = { id: 'simulation', minWidthRem: 18, notDefault: true }
+    const registry = [SIM, PROBING, GCODE]
+    const l = selectTab(defaultLayout(registry, 'narrow'), 'simulation')
+    const all = new Set(['simulation', 'probing', 'gcode'])
+    expect(shownLayout(l, registry, all)).toBe(l)
+    const without = shownLayout(l, registry, new Set(['probing', 'gcode']))
+    expect(without.panes).toEqual([
+      { tabs: ['probing', 'gcode'], selected: 'probing', fraction: 1 },
+    ])
+    expect(l.panes[0]?.selected).toBe('simulation')
+    expect(isTabVisible(without, 'probing')).toBe(true)
+    expect(shownLayout(l, registry, new Set()).panes).toEqual([])
   })
 })

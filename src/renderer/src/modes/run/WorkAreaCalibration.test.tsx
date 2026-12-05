@@ -72,6 +72,7 @@ async function renderRun(outcome: () => unknown) {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
@@ -81,7 +82,7 @@ async function renderRun(outcome: () => unknown) {
     const v = found.state === 'found' ? found.item.values : undefined
     return v instanceof Machine ? machineWorkArea(v) : undefined
   }
-  return { ...r, nav, push, library, calls, finish: () => finish?.() }
+  return { ...r, nav, dock, push, library, calls, finish: () => finish?.() }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Work area' })
@@ -96,8 +97,8 @@ describe('Work area calibration (DF221)', () => {
       },
     }))
     // DF215: the button is in the Calibration tab (Radix tabs select on mouse down)
-    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Work area…' }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
     const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
     // not homed: waits
     expect(start()).toBeDisabled()
@@ -146,8 +147,8 @@ describe('Work area calibration (DF221)', () => {
       },
     }))
     // DF215: the button is in the Calibration tab (Radix tabs select on mouse down)
-    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Work area…' }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
     t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
     const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
     await waitFor(() => expect(start()).toBeEnabled())

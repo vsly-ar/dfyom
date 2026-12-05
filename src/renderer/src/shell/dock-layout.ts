@@ -1,7 +1,8 @@
 // The dock under the 3D view, as a pure model (hardening DF228 RL1): its state (collapsed to the
 // tab strip, expanded at a height, maximised), its panes of tabs, the default per window size
 // class, the default tab rule (gCode is never a default), the height bounds and the reveal of a
-// tab. No DOM: `ViewportDock` renders it; the app settings keep it per mode and size class
+// tab; RL2: tabs shown only at times (Simulation while simulating) and the seed of a first layout.
+// No DOM: `ViewportDock` renders it; the app settings keep it per mode and size class
 // (`dockLayouts`). RL1 keeps one pane; RL6 adds the split, move, merge and fold operations here.
 // Doc: docs/modes/run-layout.md#33-states, #36-persistence, #311-implementation-notes
 import type { DockLayoutSetting, DockState } from '../../../shared/settings'
@@ -61,7 +62,10 @@ export interface DockTabSpec {
   readonly id: string
   /** The least width (rem) of a pane showing it (RL6 folds panes below their minimums). */
   readonly minWidthRem: number
-  /** Never a default pane's selected tab (gCode, the user's request: "not default"). */
+  /**
+   * Never a default pane's selected tab (gCode, the user's request: "not default"; RL2: the
+   * Simulation tab, which shows only while simulating).
+   */
   readonly notDefault?: boolean
 }
 
@@ -73,13 +77,24 @@ export function defaultTab(tabs: readonly DockTabSpec[]): string | undefined {
   return (tabs.find((t) => t.notDefault !== true) ?? tabs[0])?.id
 }
 
+/** `seed` when it names one of `tabs` that may be a default, else the default tab. */
+function seeded(tabs: readonly DockTabSpec[], seed: string | undefined): string | undefined {
+  const s = tabs.find((t) => t.id === seed && t.notDefault !== true)
+  return s?.id ?? defaultTab(tabs)
+}
+
 /**
  * A size class's default layout: expanded at the default height, one pane of every tab with the
- * default tab selected. RL6 gives `wide` and `xwide` their two and three panes (OQ2).
+ * default tab selected (RL2: or `seed`, the tab DF215's navigator strip remembered, `run.tools`,
+ * when it may be a default). RL6 gives `wide` and `xwide` their two and three panes (OQ2).
  */
-export function defaultLayout(tabs: readonly DockTabSpec[], cls: DockSizeClass): DockLayout {
+export function defaultLayout(
+  tabs: readonly DockTabSpec[],
+  cls: DockSizeClass,
+  seed?: string,
+): DockLayout {
   void cls // RL6: two panes in `wide`, three in `xwide` (docs/modes/run-layout.md#36-persistence)
-  const selected = defaultTab(tabs)
+  const selected = seeded(tabs, seed)
   return {
     state: 'expanded',
     height: DOCK_DEFAULT_REM,
@@ -88,16 +103,20 @@ export function defaultLayout(tabs: readonly DockTabSpec[], cls: DockSizeClass):
 }
 
 /**
- * A remembered layout made to fit today's tabs: unknown tabs dropped, missing ones appended to the
- * first pane, empty panes removed, each pane's selection one of its tabs (else its default), the
- * fractions summing to 1. Undefined (none or unreadable) gives the class default.
+ * A remembered layout made to fit today's tabs: unknown tabs dropped, missing ones added to the
+ * first pane at their place in the registry's order (RL2: the tool tabs join RL1's gCode before
+ * it), empty panes removed, each pane's selection one of its tabs (else its default), the
+ * fractions summing to 1. A pane that held only `notDefault` tabs (RL1's gCode alone) and gains
+ * others selects the default (or `seed`): gCode is never the selection of a default pane.
+ * Undefined (none or unreadable) gives the class default.
  */
 export function normalizeLayout(
   stored: DockLayoutSetting | null | undefined,
   tabs: readonly DockTabSpec[],
   cls: DockSizeClass,
+  seed?: string,
 ): DockLayout {
-  if (stored === null || stored === undefined) return defaultLayout(tabs, cls)
+  if (stored === null || stored === undefined) return defaultLayout(tabs, cls, seed)
   const known = new Set(tabs.map((t) => t.id))
   const seen = new Set<string>()
   const panes: { tabs: string[]; selected: string; fraction: number }[] = []
@@ -108,8 +127,22 @@ export function normalizeLayout(
   }
   const missing = tabs.filter((t) => !seen.has(t.id)).map((t) => t.id)
   if (missing.length > 0) {
-    if (panes[0] === undefined) return { ...defaultLayout(tabs, cls), ...pick(stored) }
-    panes[0].tabs.push(...missing)
+    const first = panes[0]
+    if (first === undefined) return { ...defaultLayout(tabs, cls, seed), ...pick(stored) }
+    const order = (id: string): number => tabs.findIndex((t) => t.id === id)
+    const onlyNotDefault = first.tabs.every((id) => tabs[order(id)]?.notDefault === true)
+    for (const id of missing) {
+      const at = first.tabs.findIndex((x) => order(x) > order(id))
+      if (at < 0) first.tabs.push(id)
+      else first.tabs.splice(at, 0, id)
+    }
+    if (onlyNotDefault) {
+      const sel = seeded(
+        tabs.filter((t) => first.tabs.includes(t.id)),
+        seed,
+      )
+      if (sel !== undefined) first.selected = sel
+    }
   }
   const total = panes.reduce((a, p) => a + p.fraction, 0)
   return {
@@ -158,6 +191,30 @@ export function clampHeight(height: number, maxRem: number): number {
 /** How much of the viewport's bottom the dock covers (rem): the strip, else its height. */
 export function dockInsetRem(layout: DockLayout, maxRem: number): number {
   return layout.state === 'collapsed' ? DOCK_STRIP_REM : clampHeight(layout.height, maxRem)
+}
+
+/**
+ * The layout as shown while only `shown` tabs exist (RL2: Simulation only while simulating): the
+ * other tabs left out of each pane, a pane whose selected tab is left out showing its default
+ * among the rest (the remembered selection is kept: it shows again with its tab), panes left
+ * empty dropped.
+ */
+export function shownLayout(
+  layout: DockLayout,
+  tabs: readonly DockTabSpec[],
+  shown: ReadonlySet<string>,
+): DockLayout {
+  if (layout.panes.every((p) => p.tabs.every((id) => shown.has(id)))) return layout
+  const panes: DockPane[] = []
+  for (const p of layout.panes) {
+    const ids = p.tabs.filter((id) => shown.has(id))
+    if (ids.length === 0) continue
+    const selected = ids.includes(p.selected)
+      ? p.selected
+      : (defaultTab(tabs.filter((t) => ids.includes(t.id))) ?? ids[0]!)
+    panes.push({ tabs: ids, selected, fraction: p.fraction })
+  }
+  return { ...layout, panes }
 }
 
 /** Whether `tab` shows: selected in a pane of a dock that is not collapsed. */

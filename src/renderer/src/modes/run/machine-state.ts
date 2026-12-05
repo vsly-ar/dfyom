@@ -223,6 +223,10 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.unverified, r.unverified, 'warning'],
     [m.why.noPlan, r.noPlan, 'neutral'],
     [m.goTo.spindleOn, r.spindle, 'warning'],
+    // RL2: the dock tabs' own gates (Spindle, Probing)
+    [m.spindle.runOwns, r.running, 'busy'],
+    [m.spindle.notIdle, r.moving, 'busy'],
+    [m.xyZero.gate.running, r.running, 'busy'],
   ]
   const hit = known.find(([sentence]) => sentence === text)
   if (hit !== undefined) return { label: hit[1], tone: hit[2] }

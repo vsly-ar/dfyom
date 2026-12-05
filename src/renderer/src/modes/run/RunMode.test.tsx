@@ -293,11 +293,12 @@ async function renderRun(
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   // a serial port is the default (DF101); these tests run the virtual machine unless they choose
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
-  return { ...r, bridge, shell, machine, nav, callsOf, plan: () => s.plan(planId), s }
+  return { ...r, bridge, shell, machine, nav, dock, callsOf, plan: () => s.plan(planId), s }
 }
 
 const machineGroup = () => screen.queryByRole('group', { name: 'Machine' })
@@ -355,7 +356,7 @@ describe('Run mode', () => {
     // DF88: no "Zero X Y Z"; the per-axis zero buttons are in the Position table
     expect(within(t.nav()).queryByRole('button', { name: /^Zero / })).toBeNull()
     // DF215: Probing is the tool panels' first tab
-    expect(within(t.nav()).getByRole('tab', { name: 'Probing' })).toHaveAttribute(
+    expect(within(t.dock()).getByRole('tab', { name: 'Probing' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -396,56 +397,68 @@ describe('Run mode', () => {
     await expectNoAxeViolations(t.container)
   })
 
-  it('DF215: the tool panels are tabs (Probing, Spindle) under the jog pad; arrow keys, remembered', async () => {
+  it('DF228 RL2: the tool panels are dock tabs (Probing first); the navigator keeps no tab strip; arrow keys, remembered', async () => {
     const t = await renderRun()
     const nav = within(t.nav())
-    const list = nav.getByRole('tablist', { name: 'Tool panels' })
+    const dock = within(t.dock())
+    // the navigator: no tab strip, no "More tabs"; the jog pad its last control
+    expect(nav.queryByRole('tablist')).toBeNull()
+    expect(nav.queryByRole('button', { name: 'More tabs' })).toBeNull()
+    const jog = nav.getByRole('button', { name: 'Jog X+' })
+    const navHtml = t.nav().innerHTML
+    const list = dock.getByRole('tablist', { name: 'Dock tabs' })
     expect(
       within(list)
         .getAllByRole('tab')
         .map((x) => x.textContent),
-    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts'])
-    // the jog pad stays above the strip, always visible
-    const jog = nav.getByRole('button', { name: 'Jog X+' })
-    expect(jog.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode'])
     // Probing: everything probing; the spindle hidden
-    const probing = nav.getByRole('tabpanel', { name: 'Probing' })
+    const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     expect(within(probing).getByRole('button', { name: 'Set X/Y zero…' })).toBeInTheDocument()
     expect(within(probing).getByRole('button', { name: 'Map stock surface…' })).toBeInTheDocument()
-    expect(nav.queryByRole('button', { name: 'Start spindle' })).toBeNull()
+    expect(dock.queryByRole('button', { name: 'Start spindle' })).toBeNull()
     // arrow keys move between the tabs (a proper tablist)
-    nav.getByRole('tab', { name: 'Probing' }).focus()
+    dock.getByRole('tab', { name: 'Probing' }).focus()
     await t.user.keyboard('{ArrowRight}')
-    // Calibration: the work area, homing repeatability and the calibration cut (from Homing),
-    // disabled until connected, described by the notice's "Connect to a machine first."
-    expect(nav.getByRole('tab', { name: 'Calibration' })).toHaveAttribute('aria-selected', 'true')
-    const calibration = within(nav.getByRole('tabpanel', { name: 'Calibration' }))
+    // Calibration: the work area, homing repeatability and the calibration cut, disabled until
+    // connected, described by the tab's own reason chip ("Connect to a machine first.")
+    expect(dock.getByRole('tab', { name: 'Calibration' })).toHaveAttribute('aria-selected', 'true')
+    const calibration = within(dock.getByRole('tabpanel', { name: 'Calibration' }))
     for (const name of ['Work area…', 'Test homing repeatability…', 'Calibration cut…']) {
       const button = calibration.getByRole('button', { name })
       expect(button).toBeDisabled()
       expect(button).toHaveAccessibleDescription('Connect to a machine first.')
+      const ids = button.getAttribute('aria-describedby')!.split(' ')
+      expect(ids.some((id) => t.dock().querySelector(`[data-run-reason] > [id="${id}"]`))).toBe(
+        true,
+      )
     }
+    expect(calibration.getByText('Not connected')).toBeVisible()
     await t.user.keyboard('{ArrowRight}')
-    const spindleTab = nav.getByRole('tab', { name: 'Spindle' })
+    const spindleTab = dock.getByRole('tab', { name: 'Spindle' })
     expect(spindleTab).toHaveFocus()
     expect(spindleTab).toHaveAttribute('aria-selected', 'true')
-    const spindle = nav.getByRole('tabpanel', { name: 'Spindle' })
+    const spindle = dock.getByRole('tabpanel', { name: 'Spindle' })
     expect(within(spindle).getByRole('button', { name: 'Start spindle' })).toBeInTheDocument()
-    expect(nav.queryByRole('button', { name: 'Set X/Y zero…' })).toBeNull()
-    // remembered as UI state in the app settings, not in the project
-    expect(t.bridge.settingsPatches.at(-1)).toEqual({ inspectorTabs: { 'run.tools': 'spindle' } })
+    expect(dock.queryByRole('button', { name: 'Set X/Y zero…' })).toBeNull()
+    // remembered as UI state in the app settings (the dock's layout), not in the project
+    const last = t.bridge.settingsPatches.at(-1) as Pick<AppSettings, 'dockLayouts'>
+    expect(last.dockLayouts['run.narrow']?.panes[0]?.selected).toBe('spindle')
+    // the jog pad never moves: the navigator is the same while the dock's tab changes
+    expect(nav.getByRole('button', { name: 'Jog X+' })).toBe(jog)
+    expect(t.nav().innerHTML).toBe(navHtml)
     await t.user.keyboard('{Home}')
-    expect(nav.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    expect(dock.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
     await expectNoAxeViolations()
   })
 
   it('DF215/DF216: the Spindle tab: the expected tool in bold with its planned speed, presets, the dot while it turns', async () => {
     const t = await renderRun()
-    const nav = within(t.nav())
-    selectTab(nav.getByRole('tab', { name: 'Spindle' }))
-    const panel = within(nav.getByRole('tabpanel', { name: 'Spindle' }))
+    const dock = within(t.dock())
+    selectTab(dock.getByRole('tab', { name: 'Spindle' }))
+    const panel = within(dock.getByRole('tabpanel', { name: 'Spindle' }))
     // the setup's first tool and its preset's speed (Flat 6, Alu finish 18000 rpm)
-    const tool = t.nav().querySelector('[data-planned-tool]')!
+    const tool = t.dock().querySelector('[data-planned-tool]')!
     expect(tool).toHaveTextContent('Tool Flat 6 · planned 18000 rpm')
     expect(tool.querySelector('strong')).toHaveTextContent('Flat 6')
     const slider = panel.getByRole('slider', { name: 'Spindle speed' })
@@ -472,11 +485,11 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.spindle')).toEqual([])
     // the Probing tab shows the spindle turning behind it
     await connectAndHome(t)
-    selectTab(nav.getByRole('tab', { name: 'Probing' }))
+    selectTab(dock.getByRole('tab', { name: 'Probing' }))
     t.machine.push({ spindle: 18000, spindleDirection: 'cw' })
-    expect(await nav.findByRole('tab', { name: 'Spindle, on' })).toBeInTheDocument()
+    expect(await dock.findByRole('tab', { name: 'Spindle, on' })).toBeInTheDocument()
     t.machine.push({ spindle: 0 })
-    expect(await nav.findByRole('tab', { name: 'Spindle' })).toBeInTheDocument()
+    expect(await dock.findByRole('tab', { name: 'Spindle' })).toBeInTheDocument()
     // DF216: the Run group names the expected tool in bold
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
@@ -509,7 +522,7 @@ describe('Run mode', () => {
     expect(within(t.nav()).getByRole('button', { name: 'Jog X+' })).toBeDisabled()
     expect(within(t.nav()).getAllByText('Home the machine first.').length).toBeGreaterThan(0)
     // v0.5 RV3, DF143: the probe input live, and the probe check's prompt
-    const probe = within(t.nav()).getByRole('group', { name: 'Probe input' })
+    const probe = within(t.dock()).getByRole('group', { name: 'Probe input' })
     expect(within(probe).getByText('Open')).toBeInTheDocument()
     // DF228 RL4: a short label; the sentence is the (i)'s and the announced status
     expect(within(probe).getByText('Touch plate to bit')).toBeVisible()
@@ -530,8 +543,13 @@ describe('Run mode', () => {
     expect(cell('Machine position X')).toHaveTextContent('—')
     expect(dro).toHaveAccessibleDescription('Position unknown until homed.')
     // "Connect … first" is never a visible sentence (DF228 RL4): the navigator's chip says "Not
-    // connected" once; the readiness chips say what a run needs; the idle hint describes Start run
-    expect(screen.getAllByText('Not connected')).toHaveLength(1)
+    // connected" once (and RL2: the dock's tab its own chip); the readiness chips say what a run
+    // needs; the idle hint describes Start run
+    expect(within(t.nav()).getAllByText('Not connected')).toHaveLength(1)
+    const shownChips = within(t.dock())
+      .getAllByText('Not connected')
+      .filter((e) => e.closest('[role="tabpanel"]')?.hasAttribute('hidden') === false)
+    expect(shownChips).toHaveLength(1)
     expect(within(inspector).getByRole('list', { name: 'Ready to run' })).toHaveTextContent(
       /Connected.*to do.*Homed.*to do.*Work zero.*to do/,
     )
@@ -680,7 +698,7 @@ describe('Run mode', () => {
         revision: 3,
       }),
     )
-    expect(await within(t.nav()).findByText(/Touch plate 12\.000 mm/)).toBeInTheDocument()
+    expect(await within(t.dock()).findByText(/Touch plate 12\.000 mm/)).toBeInTheDocument()
     await expectNoAxeViolations()
 
     // connected: the controller's $$ read-only, a difference with its line to copy
@@ -2105,32 +2123,31 @@ describe('Run mode', () => {
     const none = await renderRun()
     await connectAndHome(none)
     // no plate thickness on the machine: no probe control
-    expect(within(none.nav()).queryByRole('button', { name: 'Probe Z' })).toBeNull()
+    expect(within(none.dock()).queryByRole('button', { name: 'Probe Z' })).toBeNull()
     none.unmount()
 
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
-    const nav = within(t.nav())
-    expect(nav.getByText(/Touch plate 10(\.0+)? mm/)).toBeInTheDocument()
+    expect(within(t.dock()).getByText(/Touch plate 10(\.0+)? mm/)).toBeInTheDocument()
     // DF143: probing waits for the probe check (touching, then open), said by the prompt
-    const button = nav.getByRole('button', { name: 'Probe Z' })
+    const button = within(t.dock()).getByRole('button', { name: 'Probe Z' })
     expect(button).toBeDisabled()
     expect(button).toHaveAccessibleDescription('Touch the plate to the bit to test the probe.')
-    expect(nav.getByText('Touch plate to bit')).toBeVisible()
+    expect(within(t.dock()).getByText('Touch plate to bit')).toBeVisible()
     t.machine.push({ pins: 'P' })
-    expect(nav.getByText('Let go')).toBeVisible()
+    expect(within(t.dock()).getByText('Let go')).toBeVisible()
     expect(
-      within(nav.getByRole('group', { name: 'Probe input' })).getByText('Touching'),
+      within(within(t.dock()).getByRole('group', { name: 'Probe input' })).getByText('Touching'),
     ).toBeVisible()
     expect(button).toBeDisabled()
     t.machine.push({ pins: '' })
-    expect(nav.getByText('Probe tested')).toBeVisible()
-    expect(nav.getByTestId('probe-input-info')).toHaveAccessibleDescription(
+    expect(within(t.dock()).getByText('Probe tested')).toBeVisible()
+    expect(within(t.dock()).getByTestId('probe-input-info')).toHaveAccessibleDescription(
       'Probe tested: probing is enabled.',
     )
     // the virtual machine offers to touch its probe
-    expect(nav.getByRole('button', { name: 'Touch probe' })).toBeInTheDocument()
-    await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    expect(within(t.dock()).getByRole('button', { name: 'Touch probe' })).toBeInTheDocument()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(confirm).getByText(/clip on the bit/)).toBeInTheDocument()
     expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
@@ -2154,7 +2171,7 @@ describe('Run mode', () => {
     await t.user.click(probe)
     expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
     // the next Probe Z asks for a new touch
-    await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const again = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(again).getByRole('button', { name: 'Probe' })).toBeDisabled()
   })
@@ -2164,7 +2181,7 @@ describe('Run mode', () => {
     const t = await renderRun({ plate: '10', settings: () => ({ advancedUser: true }) })
     await connectAndHome(t)
     touchProbe(t)
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(t.callsOf('run.machine.probeZ')).toEqual([])
     expect(within(confirm).getByRole('button', { name: 'Probe' })).toBeDisabled()
@@ -2186,7 +2203,7 @@ describe('Run mode', () => {
           finish = () => resolve(ok({ state: 'finished', outcome: { ok: true, value: {} } }))
         }),
     )
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     touchProbe(t) // DF168: a touch in every Probe Z dialog
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
@@ -2250,7 +2267,7 @@ describe('Run mode', () => {
     await connectAndHome(t)
     touchProbe(t)
     t.bridge.handle('job.wait', () => new Promise(() => {}))
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     touchProbe(t) // DF168: a touch in every Probe Z dialog
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
@@ -2436,7 +2453,8 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     const nav = within(t.nav())
     const viewport = screen.getByRole('main', { name: 'Viewport' })
     const dock = within(viewport).getByRole('region', { name: 'Dock' })
-    expect(within(dock).getByRole('tab', { name: 'gCode' })).toHaveAttribute(
+    // RL2: Probing is the default tab, never gCode
+    expect(within(dock).getByRole('tab', { name: 'Probing' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -2449,7 +2467,7 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     )
     expect(viewport.style.getPropertyValue('--viewport-inset-bottom')).toBe('2rem')
     await t.user.keyboard('{Control>}j{/Control}')
-    expect(within(dock).getByRole('tab', { name: 'gCode' })).toHaveFocus()
+    expect(within(dock).getByRole('tab', { name: 'Probing' })).toHaveFocus()
     // View › Maximise dock: the 3D view hides under it
     await t.user.keyboard('{Control>}{Shift>}j{/Shift}{/Control}')
     expect(viewport).toHaveAttribute('data-dock', 'maximised')
@@ -2917,7 +2935,8 @@ async function renderNoProject(mode: 'run' | 'design' = 'run') {
   if (mode === 'run')
     await r.user.click(await within(nav()).findByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
-  return { ...r, bridge, machine, nav, callsOf, machineId, shell }
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
+  return { ...r, bridge, machine, nav, dock, callsOf, machineId, shell }
 }
 
 describe('Run mode without a project (DF80)', () => {
@@ -2958,9 +2977,9 @@ describe('Run mode without a project (DF80)', () => {
     await t.user.click(inspector.getByRole('button', { name: 'Set Z zero' }))
     expect(t.callsOf('run.workZero.set')).toEqual([{ axes: ['z'] }])
     // the plate thickness comes from the machine profile
-    expect(nav.getByText(/Touch plate 10(\.0+)? mm/)).toBeInTheDocument()
+    expect(within(t.dock()).getByText(/Touch plate 10(\.0+)? mm/)).toBeInTheDocument()
     touchProbe(t)
-    await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     touchProbe(t)
     await t.user.click(
       within(screen.getByRole('alertdialog', { name: 'Probe Z?' })).getByRole('button', {
@@ -3766,8 +3785,7 @@ describe('tool setter (DF172 TS2)', () => {
     scriptSetter(t, () => ({ ok: true, value: { contact: -58, height: -8 } }))
     touchProbe(t)
     // the navigator's Probe Z: the confirmation asks after the touch
-    const nav = within(t.nav())
-    await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     const probe = within(confirm).getByRole('button', { name: 'Probe' })
     const retract = within(confirm).getByRole('checkbox', { name: '3D probe retracted or removed' })
@@ -3812,7 +3830,7 @@ describe('tool setter (DF172 TS2)', () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
     touchProbe(t)
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(confirm).queryByRole('checkbox')).toBeNull()
   })
@@ -3900,7 +3918,7 @@ describe('tool setter (DF172 TS2)', () => {
     const t = await renderRun({ plate: '10', toolSetter: SPOT })
     await connectAndHome(t)
     scriptSetter(t, () => ({ ok: true, value: {} }))
-    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
     expect(probing.getByText('No setter reference')).toBeInTheDocument()
     touchProbe(t)
     const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })

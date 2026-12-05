@@ -2,8 +2,8 @@
 // the stock; the pre-flight's "Trace outline…" opens the trace dialog (the outline drawn in the 3D
 // view at the trace height and on the stock top, the start corner marked "Trace start"); Go walks
 // the hull at the trace height and ends back at its start corner; "Back to Start run?" reopens the
-// pre-flight and the run finishes. The navigator's Probing tab offers "Trace outline…" too, and the
-// navigator never scrolls sideways: its tab strip moves what does not fit into "More tabs".
+// pre-flight and the run finishes. The dock's Probing tab offers "Trace outline…" too (DF228 RL2),
+// and the navigator never scrolls sideways (it keeps no tab strip since RL2).
 // Windows stay hidden (fixture). With DFYOM_RENDERS=1 light and dark renders of the trace dialog
 // over the 3D view and of the navigator go to design/features/renders/df172-{outline,nav-tabs}-*.png.
 // Doc: docs/modes/run-tool-setter-outline.md#implementation-notes-ot2
@@ -157,6 +157,8 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async (
     })
 
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+    const dock = page.getByRole('region', { name: 'Dock' })
     await page.keyboard.press('ControlOrMeta+3')
     await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
     const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -164,22 +166,24 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async (
       await page.getByRole('button', { name: 'Inspector' }).click()
     const machineGroup = page.getByRole('group', { name: 'Machine' })
 
-    // the navigator: four tool tabs, no sideways scroll; what does not fit is under "More tabs"
-    const tools = navigator.getByRole('tablist', { name: 'Tool panels' })
-    await expect(tools.getByRole('tab', { name: 'Probing' })).toBeVisible()
+    // the navigator never scrolls sideways; DF228 RL2: it keeps no tab strip (nor "More tabs"),
+    // the tool tabs are the dock's
+    await expect(navigator.getByRole('tablist')).toHaveCount(0)
+    await expect(navigator.getByRole('button', { name: 'More tabs' })).toHaveCount(0)
+    await expect(dock.getByRole('tab', { name: 'Probing' })).toBeVisible()
     await noSidewaysScroll(page)
     await render(page, 'df172-nav-tabs', navigator)
-    const more = navigator.getByRole('button', { name: 'More tabs' })
-    if (await more.isVisible()) {
-      await more.click()
-      await expect(page.getByRole('menuitem', { name: 'Quick cuts' })).toBeVisible()
-      await page.keyboard.press('Escape')
-    }
 
     await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+    // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
+    await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await dock.getByRole('tab', { name: 'Probing' }).click()
     await expect(machineGroup.getByText('Simulation · 10×')).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machineGroup.getByText('Idle')).toBeVisible()
@@ -199,7 +203,7 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async (
     await zeroXyz(page)
 
     // the Probing tab's entry is enabled now (a plan setup, a work zero)
-    const probing = navigator.getByRole('tabpanel', { name: 'Probing' })
+    const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     await expect(probing.getByRole('button', { name: 'Trace outline…' })).toBeEnabled()
     await noSidewaysScroll(page)
 

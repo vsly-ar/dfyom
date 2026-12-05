@@ -62,6 +62,8 @@ test('Run without a project: start panel → Run → connect the emulator → ho
   expect(added.ok, JSON.stringify(added)).toBe(true)
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   const machine = page.getByRole('group', { name: 'Machine' })
   const cell = (name: string) =>
@@ -96,14 +98,14 @@ test('Run without a project: start panel → Run → connect the emulator → ho
   await expect(cell('Machine position X')).toHaveText('-11.000')
   await expect(machine.getByText('Idle')).toBeVisible()
   // the touch plate from the machine profile
-  await expect(navigator.getByRole('button', { name: 'Probe Z' })).toBeDisabled()
+  await expect(dock.getByRole('button', { name: 'Probe Z' })).toBeDisabled()
   // DF143: the probe check: "Touch probe" closes the virtual probe input for a moment
-  await navigator
+  await dock
     .getByRole('group', { name: 'Probe input' })
     .getByRole('button', { name: 'Touch probe' })
     .click()
-  await expect(navigator.getByText('Probe tested', { exact: true })).toBeVisible()
-  await expect(navigator.getByRole('button', { name: 'Probe Z' })).toBeEnabled()
+  await expect(dock.getByText('Probe tested', { exact: true })).toBeVisible()
+  await expect(dock.getByRole('button', { name: 'Probe Z' })).toBeEnabled()
   await render(page, 'df80-run-no-project-connected')
 
   // only a plan run needs a project

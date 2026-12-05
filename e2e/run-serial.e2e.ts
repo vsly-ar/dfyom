@@ -283,6 +283,8 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     await bridgeCall(page, 'plan.create', { partId, machineLibraryItemId: machineItem.id })
     await page.getByRole('radio', { name: 'Run' }).click()
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+    const dock = page.getByRole('region', { name: 'Dock' })
     const inspector = page.getByRole('complementary', { name: 'Inspector' })
     const machine = page.getByRole('group', { name: 'Machine' })
     const cell = (name: string) =>
@@ -321,9 +323,9 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     await expect(feed.getByText('100 %', { exact: true }).first()).toBeVisible()
 
     // DF143: the probe check first: jog the tool onto the plate (its top at MPos Z −60) and back
-    const probeZ = navigator.getByRole('button', { name: 'Probe Z' })
+    const probeZ = dock.getByRole('button', { name: 'Probe Z' })
     await expect(probeZ).toBeDisabled()
-    const probeInput = navigator.getByRole('group', { name: 'Probe input' })
+    const probeInput = dock.getByRole('group', { name: 'Probe input' })
     await expect(probeInput.getByText('Touch plate to bit')).toBeVisible()
     await navigator.getByRole('radio', { name: '10 mm' }).click()
     for (let z = -11; z >= -61; z -= 10) {
@@ -339,7 +341,7 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
 
     // M4 with DF170: the plate is 59 mm below the tool (the top of Z, where a tool change waits):
     // the seek goes down to it, backs off and probes again slowly
-    await expect(navigator.getByText(/Touch plate 10\.000 mm/)).toBeVisible()
+    await expect(dock.getByText(/Touch plate 10\.000 mm/)).toBeVisible()
     await probeZ.click()
     const confirm = page.getByRole('alertdialog', { name: 'Probe Z?' })
     await expect(confirm.getByText(/Plate thickness: 10\.000 mm/)).toBeVisible()
@@ -377,7 +379,7 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
       await navigator.getByRole('button', { name: 'Jog Z+' }).click()
       await expect(cell('Machine position Z')).toHaveText(`${z}.000`)
     }
-    await navigator.getByRole('button', { name: 'Probe Z' }).click()
+    await dock.getByRole('button', { name: 'Probe Z' }).click()
     await touchInDialog(-28)
     await confirm.getByRole('button', { name: 'Probe', exact: true }).click()
     const alarm = navigator.getByRole('region', { name: 'Alarm' })

@@ -215,13 +215,16 @@ test('run: the gCode panel follows the executing line and stops following on a s
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
 
-  // DF228 RL1: the dock under the 3D view, expanded in a new window on its gCode tab, which says
-  // there is no program yet
+  // DF228 RL1: the dock under the 3D view, expanded in a new window; RL2: on Probing, never on
+  // gCode, whose tab says there is no program yet
   const dock = page.getByRole('region', { name: 'Dock' })
   const panel = dock.getByRole('tabpanel', { name: 'gCode' })
+  const gcodeTab = dock.getByRole('tab', { name: 'gCode' })
   const disclosure = dock.getByRole('button', { name: 'Dock', exact: true })
   await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
-  await expect(dock.getByRole('tab', { name: 'gCode' })).toHaveAttribute('aria-selected', 'true')
+  await expect(dock.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+  await gcodeTab.click()
+  await expect(gcodeTab).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByText('No program')).toBeVisible()
   // the 3D view ends above the dock
   const view = await page.getByRole('region', { name: '3D viewport' }).boundingBox()
@@ -245,6 +248,12 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+  // RL2: the first simulation with a stock shows its tab; back to gCode
+  await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await gcodeTab.click()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await navigator.getByRole('radio', { name: '100 mm' }).click()

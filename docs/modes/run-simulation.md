@@ -175,7 +175,7 @@ The tool-change dialog is the real one. "Change to _tool_" happens when the user
   - the run dialogs' titles get a "Simulated" tag;
   - the confirmations that guard real motion stay (they are practice too) and carry the same "Simulated" tag as the run dialogs; their primary keeps its label, so a confirmed action has one name in both (SM1 decision, instead of "(simulated)" in the primary);
   - the hint under Simulate: "Practise on a simulated machine and stock. Nothing is sent to a machine; no machine needs to be connected." (SM1 said "a simulated machine" until the stock existed; SM4 says "machine and stock").
-- **Simulation panel:** a tool tab, **Simulation**, in the navigator's tab strip (DF215), first while simulating (SM4: the strip overflows into the More menu in a narrow navigator, and this is the tab a simulation is about). It shows only while simulating. It is a self-contained panel (`SimulationPanel`), so the Run dock ([run-layout.md](run-layout.md), DF228 RL2) can take it over without changes. It contains:
+- **Simulation panel:** a tool tab, **Simulation**, first while simulating. SM4 put it in the navigator's tab strip (DF215); since DF228 RL2 it is the dock's first tab, shown only while a simulation with a stock runs and selected the first time it shows in a window ([run-layout.md § Implementation (RL2)](run-layout.md#implementation-rl2)). It is a self-contained panel (`SimulationPanel`), taken over by the dock without changes. It contains:
   - the start state (Raw / As cut so far);
   - **Reset stock**;
   - colour select (Material / Deviation / Tool) with its legend;

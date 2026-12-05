@@ -77,6 +77,8 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   expect(added.ok, JSON.stringify(added)).toBe(true)
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   const machine = page.getByRole('group', { name: 'Machine' })
   const dro = inspector.getByRole('table', { name: 'Position' })
@@ -98,7 +100,7 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   // no jog mode: the step picker, the feed slider and the pad; no "Zero X Y Z"
   await expect(navigator.getByRole('radio', { name: 'Continuous' })).toHaveCount(0)
   await expect(navigator.getByRole('button', { name: 'Zero X Y Z' })).toHaveCount(0)
-  await expect(navigator.getByRole('tab', { name: 'Probing' })).toBeVisible()
+  await expect(dock.getByRole('tab', { name: 'Probing' })).toBeVisible()
   const feed = navigator.getByRole('slider', { name: 'Jog feed' })
   await expect(feed).toHaveAttribute('aria-valuetext', '2000 mm/min')
   await expect(feed).toHaveAttribute('aria-valuemax', '5000')

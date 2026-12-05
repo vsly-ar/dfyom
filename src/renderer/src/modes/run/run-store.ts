@@ -361,7 +361,8 @@ export interface GcodePanelState {
 
 /** DF228 RL1: a user-initiated request to show a dock tab; `seq` makes each one new. */
 export interface DockReveal {
-  readonly tab: 'gcode'
+  /** RL2: also the Simulation tab, the first time a simulation shows in a window. */
+  readonly tab: 'gcode' | 'simulation'
   readonly seq: number
 }
 
@@ -523,6 +524,8 @@ export interface RunState {
    * start (docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour).
    */
   readonly dockReveal: DockReveal | undefined
+  /** DF228 RL2: whether this window's dock showed the Simulation tab once (`revealSimulationTab`). */
+  readonly simulationTabShown: boolean
   /**
    * DF84: the current or last run job's program (`useRunProgram`); one fetch shared by the gCode
    * panel and the operations list (hardening DF226 RO2).
@@ -791,6 +794,11 @@ export interface RunState {
   /** "Zero on this point": G54 X/Y so the current position gets these work coordinates. */
   setWorkZeroAt(x: number, y: number): Promise<void>
   setXyZeroOpen(open: boolean): void
+  /**
+   * DF228 RL2: the first simulation with a stock in this window shows the dock's Simulation tab
+   * (selects it, expands a collapsed dock); later ones leave the user's tab as it is.
+   */
+  revealSimulationTab(): void
   setCheckAlignOpen(open: boolean): void
   /**
    * DF172 OT1: opens the trace dialog; from the pre-flight it closes the pre-flight but keeps its
@@ -1222,6 +1230,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       probeJobId: undefined,
       gcode: { follow: true },
       dockReveal: undefined,
+      simulationTabShown: false,
       program: undefined,
       gcodeReveal: undefined,
       focusedOperation: undefined,
@@ -1789,6 +1798,15 @@ export function createRunStore(bridge: PreloadApi): RunStore {
         await call('run.workZero.set', { axes: ['x', 'y', 'z'], values })
       },
       setXyZeroOpen: (xyZeroOpen) => set({ xyZeroOpen }),
+      revealSimulationTab: () =>
+        set((s) =>
+          s.simulationTabShown
+            ? s
+            : {
+                simulationTabShown: true,
+                dockReveal: { tab: 'simulation', seq: (s.dockReveal?.seq ?? 0) + 1 },
+              },
+        ),
       setCheckAlignOpen: (checkAlignOpen) => set({ checkAlignOpen }),
       openOutlineTrace: (outlineTrace) =>
         set(

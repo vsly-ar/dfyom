@@ -1,31 +1,89 @@
-// Run mode's dock under the 3D view (hardening DF228 RL1): the tab registry the shell's
-// `ViewportDock` shows. RL1 registers gCode alone (marked not to be a default tab: the user asked
-// for gCode "not default", so once RL2 adds Probing, Calibration, Spindle and Quick cuts, a new
-// layout opens on Probing); its strip summary is the run's place while the tab is hidden, and the
-// run store's `dockReveal` shows it on a user's action only (an operation row's click, Start at,
-// a loaded file, a stop's resume, the recovery start).
-// Doc: docs/modes/run-layout.md#32-what-goes-into-the-dock, #38-auto-reveal-and-run-time-behaviour
+// Run mode's dock under the 3D view (hardening DF228 RL1, RL2): the tab registry the shell's
+// `ViewportDock` shows. RL2 moves DF215's tool panels here from the navigator's tab strip (Probing,
+// the default, Calibration, Spindle with its "on" dot, Quick cuts) and DF227 SM4's Simulation tab,
+// which shows only while a simulation with a stock runs and is selected the first time it shows in
+// a window; gCode is never a default tab (the user's "not default"); its strip summary is the run's
+// place while the tab is hidden. The run store's `dockReveal` shows a tab on a user's action only
+// (an operation row's click, Start at, a loaded file, a stop's resume, the recovery start, the
+// first Simulate). DF215's remembered tab (`run.tools`) seeds a first layout's selection.
+// Doc: docs/modes/run-layout.md#32-what-goes-into-the-dock, #38-auto-reveal-and-run-time-behaviour,
+// docs/modes/run-layout.md#implementation-rl2
+import { useEffect } from 'react'
 import { runMessages } from '../../messages/run'
+import { simulationMessages } from '../../messages/simulation'
 import type { DockTabSpec } from '../../shell/dock-layout'
+import { useReplica, useSettings } from '../../shell/ShellContext'
 import { ViewportDock, type DockTab } from '../../shell/ViewportDock'
 import { GcodePanel, GcodeSummary } from './GcodePanel'
-import { useRun } from './run-store'
+import { useRun, useRunStore } from './run-store'
+import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
+import { isSimulating, SimDialogTag } from './Simulation'
+import { SimulationPanel } from './SimulationPanel'
+import styles from './Run.module.css'
+
+const m = runMessages.navigator
 
 /**
- * The dock's tabs in their default order (`RUN_TOOL_TABS` of the navigator joins it in RL2,
- * Machine settings in RL8); each with its least pane width (rem, RL6 folds panes below it).
+ * The dock's tabs in their default order (Machine settings joins in RL8), each with its least pane
+ * width (rem, RL6 folds panes below it). Simulation leads while it shows; it and gCode are never a
+ * default pane's selection.
  */
 export const RUN_DOCK_TABS = [
+  { id: 'simulation', minWidthRem: 18, notDefault: true },
+  { id: 'probing', minWidthRem: 18 },
+  { id: 'calibration', minWidthRem: 16 },
+  { id: 'spindle', minWidthRem: 18 },
+  { id: 'quickCuts', minWidthRem: 24 },
   { id: 'gcode', minWidthRem: 28, notDefault: true },
 ] as const satisfies readonly DockTabSpec[]
 
+export type RunDockTab = (typeof RUN_DOCK_TABS)[number]['id']
+
+/** DF215's remembered tool tab (app settings, `inspectorTabs`): seeds a first dock layout once. */
+export const RUN_TOOLS_KEY = 'run.tools'
+
 export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.Element {
+  const store = useRunStore()
   const reveal = useRun((s) => s.dockReveal)
+  const replica = useReplica()
+  const doc = replica.status === 'open' ? replica.doc : undefined
+  const spindleOn = useRun((s) => s.status.spindle > 0)
+  const simShown = useRun((s) => isSimulating(s.status) && s.status.simulation !== undefined)
+  const seed = useSettings((s) => s.settings.inspectorTabs[RUN_TOOLS_KEY])
+  // the first simulation with a stock in this window shows its tab (Simulate is the user's action)
+  useEffect(() => {
+    if (simShown) store.getState().revealSimulationTab()
+  }, [simShown, store])
+
+  const content: Record<RunDockTab, React.ReactNode> = {
+    simulation: (
+      <div className={styles['dockTab']}>
+        <SimulationPanel />
+      </div>
+    ),
+    probing: <ProbingPanel doc={doc} />,
+    calibration: <CalibrationPanel doc={doc} />,
+    spindle: <SpindlePanel doc={doc} />,
+    quickCuts: <QuickCutsTab />,
+    gcode: <GcodePanel />,
+  }
+  const label: Record<RunDockTab, string> = {
+    simulation: simulationMessages.tab,
+    probing: m.probing,
+    calibration: m.calibrationTab,
+    spindle: m.spindleTab,
+    quickCuts: m.quickCutsTab,
+    gcode: runMessages.gcode.title,
+  }
   const tabs: DockTab[] = RUN_DOCK_TABS.map((spec) => ({
     ...spec,
-    label: runMessages.gcode.title,
-    content: <GcodePanel />,
-    summary: GcodeSummary,
+    label: label[spec.id],
+    // DF227 SM1: the panels' confirmations carry "Simulated" while simulating
+    content: <SimDialogTag>{content[spec.id]}</SimDialogTag>,
+    ...(spec.id === 'gcode' ? { summary: GcodeSummary } : {}),
+    // DF215: the spindle's "on" dot, on the tab in every dock state
+    ...(spec.id === 'spindle' && spindleOn ? { active: m.spindleOn } : {}),
+    ...(spec.id === 'simulation' && !simShown ? { hidden: true } : {}),
   }))
-  return <ViewportDock mode="run" tabs={tabs} reveal={reveal} insetRight={insetRight} />
+  return <ViewportDock mode="run" tabs={tabs} reveal={reveal} insetRight={insetRight} seed={seed} />
 }

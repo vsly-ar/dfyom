@@ -80,6 +80,7 @@ async function renderRun(opts: { probe?: 'tool'; zero?: boolean } = {}) {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
@@ -87,7 +88,7 @@ async function renderRun(opts: { probe?: 'tool'; zero?: boolean } = {}) {
   await screen.findByRole('group', { name: 'Machine' })
   await r.user.click(within(nav()).getByRole('button', { name: 'Home' }))
   await within(screen.getByRole('group', { name: 'Machine' })).findByText('Idle')
-  return { ...r, nav, at, callsOf, probeResults, push }
+  return { ...r, nav, dock, at, callsOf, probeResults, push }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Check alignment' })
@@ -97,14 +98,14 @@ const jogs = (t: { callsOf: (n: string) => unknown[] }) =>
 describe('Check alignment (v0.5 RV6)', () => {
   it('waits for the X/Y zero', async () => {
     const t = await renderRun({ zero: false })
-    const button = within(t.nav()).getByRole('button', { name: 'Check alignment…' })
+    const button = within(t.dock()).getByRole('button', { name: 'Check alignment…' })
     expect(button).toBeDisabled()
     expect(button).toHaveAccessibleDescription(/Set the X\/Y zero first/)
   })
 
   it('pointer: corners at the gap, the safe first move, Next along the outline at 500 mm/min', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Check alignment…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Check alignment…' }))
     expect(within(dialog()).getByText(/^Stock 100\.000 × 60\.000 mm, from /)).toBeInTheDocument()
     const stops = within(dialog()).getByRole('list', { name: 'Stops' })
     expect(
@@ -146,7 +147,7 @@ describe('Check alignment (v0.5 RV6)', () => {
 
   it('perimeter: Start the trace, Continue corner to corner, back at the start', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Check alignment…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Check alignment…' }))
     await t.user.click(within(dialog()).getByRole('radio', { name: 'Perimeter' }))
     await t.user.click(within(dialog()).getByRole('button', { name: 'Start the trace' }))
     const corners: V3[] = [
@@ -173,7 +174,7 @@ describe('Check alignment (v0.5 RV6)', () => {
 
   it('a height below the top needs the bit’s side clear of the edge', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Check alignment…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Check alignment…' }))
     const bit = within(dialog()).getByRole('textbox', { name: 'Bit Ø' })
     await t.user.clear(bit)
     await t.user.type(bit, '6')
@@ -190,7 +191,7 @@ describe('Check alignment (v0.5 RV6)', () => {
 
   it('Measure: refused for a Z plate with why', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Check alignment…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Check alignment…' }))
     await t.user.click(within(dialog()).getByRole('radio', { name: 'Measure' }))
     expect(
       within(dialog()).getAllByText(/Measure touches the edge at two points/).length,
@@ -200,7 +201,7 @@ describe('Check alignment (v0.5 RV6)', () => {
 
   it('Measure with the bit: two front-edge probes, the angle and the nudge', async () => {
     const t = await renderRun({ probe: 'tool' })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Check alignment…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Check alignment…' }))
     await t.user.click(within(dialog()).getByRole('radio', { name: 'Measure' }))
     const bit = within(dialog()).getByRole('textbox', { name: 'Bit Ø' })
     await t.user.clear(bit)

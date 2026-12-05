@@ -80,6 +80,7 @@ async function renderRun() {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
@@ -87,7 +88,7 @@ async function renderRun() {
   const setCheck = (c: object) => {
     check = c
   }
-  return { ...r, nav, push, bridge, calls, setCheck, shell, machineId: s.machineId }
+  return { ...r, nav, dock, push, bridge, calls, setCheck, shell, machineId: s.machineId }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Calibration cut' })
@@ -98,8 +99,8 @@ describe('Calibration cut (v0.5 RV9)', () => {
     const t = await renderRun()
     // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
     // group prevents the pointerdown, so no user-event click)
-    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Calibration cut…' }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Calibration cut…' }))
     // the check without a spot: the suggested one fills the fields
     await waitFor(() =>
       expect(within(dialog()).getByRole('textbox', { name: 'Centre X (mm)' })).toHaveValue('130'),
@@ -190,8 +191,8 @@ describe('Calibration cut (v0.5 RV9)', () => {
     t.push({ state: 'Idle', homed: true, envelope })
     // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
     // group prevents the pointerdown, so no user-event click)
-    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Calibration cut…' }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Calibration cut…' }))
     t.setCheck(
       checked({
         travelChecked: true,

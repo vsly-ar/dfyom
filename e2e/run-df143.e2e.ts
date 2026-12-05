@@ -65,6 +65,8 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   expect(opened).toMatchObject({ window: 'this' })
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
@@ -79,9 +81,11 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 
   // the probe check: Probe Z waits, the probe input live beside it; "Touch probe" passes it
-  const probeZ = navigator.getByRole('button', { name: 'Probe Z' })
+  // (the opened file revealed the gCode tab, RL1)
+  await dock.getByRole('tab', { name: 'Probing' }).click()
+  const probeZ = dock.getByRole('button', { name: 'Probe Z' })
   await expect(probeZ).toBeDisabled()
-  const input = navigator.getByRole('group', { name: 'Probe input' })
+  const input = dock.getByRole('group', { name: 'Probe input' })
   // DF228 RL4: a short label, the sentence behind its (i)
   await expect(input.getByText('Touch plate to bit')).toBeVisible()
   await expect(input.getByText('Open', { exact: true })).toBeVisible()

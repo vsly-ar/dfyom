@@ -76,6 +76,7 @@ async function renderRun(opts: { probe?: 'tool' } = {}) {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
@@ -86,6 +87,7 @@ async function renderRun(opts: { probe?: 'tool' } = {}) {
   return {
     ...r,
     nav,
+    dock,
     push,
     callsOf,
     setProbeResult: (v: unknown) => {
@@ -100,7 +102,7 @@ const pick = (name: string) => within(dialog()).getByRole('radio', { name })
 describe('Set X/Y zero (v0.5 RV5)', () => {
   it('opens from Probing: the plan zero corner picked, Probe disabled for a Z plate', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Set X/Y zero…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Set X/Y zero…' }))
     expect(pick('Front left corner (X− Y−)')).toBeChecked()
     expect(within(dialog()).getByText(/Plan zero: this corner/)).toBeInTheDocument()
     // the virtual operator lays the plan's stock, off by (3.2, −1.7) mm from where G54 says
@@ -127,7 +129,7 @@ describe('Set X/Y zero (v0.5 RV5)', () => {
 
   it('touch: Touching per edge with the feeler and the radius, the new zero, G10 L20, Undo', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Set X/Y zero…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Set X/Y zero…' }))
     const bit = within(dialog()).getByRole('textbox', { name: 'Bit Ø' })
     await t.user.clear(bit)
     await t.user.type(bit, '6')
@@ -158,18 +160,18 @@ describe('Set X/Y zero (v0.5 RV5)', () => {
     expect(set[0]!.values[0]).toBeCloseTo(-290 + 296.9, 9)
     expect(set[0]!.values[1]).toBeCloseTo(-203.1 + 200, 9)
     // Undo puts the old G54 X/Y back
-    await t.user.click(await within(t.nav()).findByRole('button', { name: 'Undo zero change' }))
+    await t.user.click(await within(t.dock()).findByRole('button', { name: 'Undo zero change' }))
     const undo = (t.callsOf('run.workZero.set') as { values: number[] }[])[1]!
     expect(undo.values[0]).toBeCloseTo(-290 + 250, 9)
     expect(undo.values[1]).toBeCloseTo(-203.1 + 150, 9)
     await waitFor(() =>
-      expect(within(t.nav()).queryByRole('button', { name: 'Undo zero change' })).toBeNull(),
+      expect(within(t.dock()).queryByRole('button', { name: 'Undo zero change' })).toBeNull(),
     )
   })
 
   it('probe with the bit: the corner routine, its result with ± to the new zero', async () => {
     const t = await renderRun({ probe: 'tool' })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Set X/Y zero…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Set X/Y zero…' }))
     expect(within(dialog()).getByRole('radio', { name: 'Probe' })).toBeChecked()
     const bit = within(dialog()).getByRole('textbox', { name: 'Bit Ø' })
     await t.user.clear(bit)

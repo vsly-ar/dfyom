@@ -90,6 +90,7 @@ async function renderRun() {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
@@ -105,6 +106,7 @@ async function renderRun() {
   return {
     ...r,
     nav,
+    dock,
     push,
     bridge,
     points,
@@ -124,7 +126,7 @@ type Saved = { surfaceMaps: Record<string, { z: (number | null)[]; cols: number;
 describe('Map stock surface (v0.5 RV10)', () => {
   it('lays out the grid, probes it in serpentine order and keeps the map per setup', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Map stock surface…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Map stock surface…' }))
     const map = () => within(dialog()).getByRole('button', { name: 'Map surface' })
     expect(within(dialog()).getByText(/^5 × 4 points/)).toBeVisible()
     // the spacing alternative: the counts follow
@@ -169,7 +171,7 @@ describe('Map stock surface (v0.5 RV10)', () => {
 
   it('a failed point keeps the measured ones; Retry from here probes the rest', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Map stock surface…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Map stock surface…' }))
     t.push({ pins: 'P' })
     t.push({ pins: '' })
     t.setFailAt(3)
@@ -191,7 +193,7 @@ describe('Map stock surface (v0.5 RV10)', () => {
 
   it('the pre-flight offers Follow the surface map, off by default; ticked it goes to check and start', async () => {
     const t = await renderRun()
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Map stock surface…' }))
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Map stock surface…' }))
     t.push({ pins: 'P' })
     t.push({ pins: '' })
     await t.user.click(within(dialog()).getByRole('button', { name: 'Map surface' }))

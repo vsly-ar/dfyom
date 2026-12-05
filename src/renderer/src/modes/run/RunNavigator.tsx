@@ -4,12 +4,12 @@
 // section's (i)), then the run's operations (`RunOperations`, the current-operation card and the
 // list, DF226; before a run the plan's); then the virtual machine connection and its time scale, homing and unlock (unconfirmed
 // since DF173 G9; "Reset and unlock" while a limit alarm waits for its reset, G2; the real-machine
-// Home confirmation can be skipped per machine, DF88), the jog pad and probing
-// (the per-axis zero buttons are in the inspector's Position table since DF88); since DF215 the
-// probing and the spindle are tabs under the jog section (docs/modes/run.md#tool-panels-in-tabs-df215).
-// Disabled controls
-// say why: once, in one notice above the homing, jog and probing sections (one reason usually
-// disables them all), each control described by its line.
+// Home confirmation can be skipped per machine, DF88) and the jog pad (the per-axis zero buttons
+// are in the inspector's Position table since DF88). DF215's tool tabs (Probing, Calibration,
+// Spindle, Quick cuts) and SM4's Simulation tab moved to the dock under the 3D view in DF228 RL2
+// (`RunDock`, docs/modes/run-layout.md#implementation-rl2). Disabled controls say why: once, in
+// the reason chip above the homing and jog sections (one reason usually disables them all), each
+// control described by its sentence.
 // Without a plan ("No plan (manual control)") it connects with a library machine (DF31). Without a
 // project (DF80) only the machine select shows: manual control. The
 // notice keeps a reserved height and a refused action shows at the end of the panel, so messages
@@ -39,7 +39,6 @@ import {
   Tooltip,
   Select,
   StatusChip,
-  Tabs,
 } from '../../ui'
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
@@ -58,7 +57,6 @@ import {
   isResetAlarm,
   needsHoming,
   runGates,
-  shortReason,
   unhomedGoTo,
   type GoToOptions,
 } from './machine-state'
@@ -66,30 +64,12 @@ import { useGoToOptions } from './useJogHotkeys'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
-import { ProbeZButton, usePlateThickness } from './ProbeZButton'
-import { ToolSetterRow } from './ToolSetter'
-import { useTraceOutline } from './OutlineTraceDialog'
-import { ProbeInput } from './ProbeInput'
-import { SpindleControl } from './SpindleControl'
-import { useRunWorkholding } from './useRunWorkholding'
-import { useMachineOverrideLimits } from './OverridesSection'
-import { QuickCutsPanel } from './QuickCutsPanel'
 import { RunOperations } from './RunOperations'
+import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
-import { SimulationPanel } from './SimulationPanel'
-import { simulationMessages } from '../../messages/simulation'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
-
-/**
- * DF215: the tool panels' tabs under the jog section, in order; a new panel (the planned "Quick
- * cuts", `QuickCutsPanel`) is one more entry here, with its label and content in `RunNavigator`.
- */
-export const RUN_TOOL_TABS = ['probing', 'calibration', 'spindle', 'quickCuts'] as const
-export type RunToolTab = (typeof RUN_TOOL_TABS)[number]
-/** DF215: the remembered tab's key (app settings, `inspectorTabs`). */
-export const RUN_TOOLS_KEY = 'run.tools'
 
 const TIME_SCALES: readonly TimeScale[] = [1, 10, 100, 'max']
 const scaleValue = (s: TimeScale) => String(s)
@@ -222,38 +202,6 @@ function Why({ id, reason }: { id: string; reason: string | null }) {
   )
 }
 
-/**
- * DF228 RL4: the reason chip in place of the notice (docs/modes/run-layout.md#43-blocking-reasons-and-errors):
- * one short reason ("Not connected", "Run in progress", … or "Ready") on one reserved line (DF34);
- * its (i) holds the full sentences (or the next step), and each distinct sentence is a hidden
- * element a disabled control names in its `aria-describedby` ("Home, dimmed, Connect to a machine
- * first.").
- */
-function ReasonChip({
-  reasons,
-  next,
-}: {
-  reasons: readonly { id: string; text: string }[]
-  next: string
-}) {
-  const short = shortReason(reasons[0]?.text ?? null)
-  return (
-    <div className={styles['reasonRow']} data-run-reason="">
-      <span role="status" aria-label={m.status} className={styles['reasonStatus']}>
-        <StatusChip tone={short.tone}>{short.label}</StatusChip>
-      </span>
-      <Info label={runMessages.about(m.status)} align="start" testId="reason-info">
-        {reasons.length === 0 ? next : reasons.map((r) => r.text).join(' ')}
-      </Info>
-      {reasons.map((r) => (
-        <span key={r.id} id={r.id} hidden>
-          {r.text}
-        </span>
-      ))}
-    </div>
-  )
-}
-
 /** `doc` undefined: no project (DF80), manual control with a library machine only. */
 export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const store = useRunStore()
@@ -262,7 +210,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const setupId = useRun((s) => s.setupId)
   const timeScale = useRun((s) => s.timeScale)
   const jog = useJogControls(doc)
-  const spindleMachine = useMachineOverrideLimits(doc)
   const guardSetup = useRun((s) => s.guardSetup)
   const guardOff = useRun((s) => s.guardOff)
   const machineKey = useMachineJog(doc).key
@@ -274,7 +221,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const updateSettings = useSettings((s) => s.update)
   const pending = useRun((s) => s.pending)
   const actionError = useRun((s) => s.actionError)
-  const zeroUndo = useRun((s) => s.zeroUndo)
   const [homeOpen, setHomeOpen] = useState(false)
   /** DF173 G6: the axis the open Home confirmation is for (undefined: all, `$H`). */
   const [homeAxis, setHomeAxis] = useState<'X' | 'Y' | 'Z' | undefined>(undefined)
@@ -302,7 +248,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const a = store.getState()
 
   const machineId = useRun((s) => s.machineId)
-  const plate = usePlateThickness(doc)
   const plans = doc === undefined ? [] : runnablePlans(doc)
   // the chosen plan (or manual control), else the first runnable one, else manual control (DF31)
   const chosen =
@@ -355,20 +300,13 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     const p = doc?.plans[id]
     return p === undefined || doc === undefined ? id : planLabel(doc, p)
   }
-  // v0.5 RV5: Set X/Y zero needs the work-zero gate and no program (the routine is a job)
-  const xyZeroGate =
-    gates.workZero ?? (activeJob(status) !== undefined ? runMessages.xyZero.gate.running : null)
-  // v0.5 RV6: Check alignment as Set X/Y zero, once G54 X/Y is set (the stops follow it)
-  const checkGate =
-    xyZeroGate ??
-    (status.workZero[0] === 0 && status.workZero[1] === 0 ? runMessages.checkAlign.zeroFirst : null)
   // one line per distinct reason (home, jog, work zero, disconnect), in that order
-  const gated = [gates.home, gates.jog, gates.workZero, connected ? gates.disconnect : null]
-  const reasons = [...new Set(gated.filter((r) => r !== null))].map((text, i) => ({
-    id: `${whyBase}-${i}`,
-    text,
-  }))
-  const reasonId = (r: string | null) => reasons.find((x) => x.text === r)?.id ?? ''
+  const { reasons, reasonId } = useReasons([
+    gates.home,
+    gates.jog,
+    gates.workZero,
+    connected ? gates.disconnect : null,
+  ])
   const next = manual ? m.info.readyNoPlan : m.info.ready
   const refused = actionError === undefined ? undefined : actionText(actionError, units)
   const ids = {
@@ -376,177 +314,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     jog: reasonId(gates.jog),
     zero: reasonId(gates.workZero),
     connect: reasonId(gates.disconnect),
-    check: `${whyBase}-check`,
-    trace: `${whyBase}-trace`,
-    probe: `${whyBase}-probe`,
     simulate: `${whyBase}-simulate`,
     connectHint: `${whyBase}-connect-hint`,
     simulateLost: `${whyBase}-simulate-lost`,
-  }
-  // DF172 OT2: "Trace outline…" beside Check alignment (RQ9); a reason the notice already says is
-  // not repeated under the buttons
-  const trace = useTraceOutline(doc)
-  const traceSaid = trace.why !== null && reasons.some((r) => r.text === trace.why)
-  const checkShown = xyZeroGate === null && checkGate !== null
-  const traceShared = traceSaid || (checkShown && trace.why === checkGate)
-  const traceWhy =
-    trace.why === null ? '' : traceSaid ? reasonId(trace.why) : traceShared ? ids.check : ids.trace
-
-  // DF215: the tool panels' tabs (docs/modes/run.md#tool-panels-in-tabs-df215)
-  const expected = useRunWorkholding()?.tool
-  const tabLabel: Record<RunToolTab, string> = {
-    probing: m.probing,
-    calibration: m.calibrationTab,
-    spindle: m.spindleTab,
-    quickCuts: m.quickCutsTab,
-  }
-  const tabContent: Record<RunToolTab, () => React.ReactNode> = {
-    // DF88: the zero buttons moved to the Position table; Probe Z is what is left
-    probing: () => (
-      <div className={styles['section']} data-run-tab="probing">
-        <ProbeZButton
-          doc={doc}
-          input={ids.probe}
-          thickness={plate}
-          gate={gates.workZero}
-          reasonId={ids.zero}
-          units={units}
-          busy={busy('run.machine.probeZ')}
-          onProbe={(t) => void a.probeZ(t)}
-        />
-        {plate === undefined ? (
-          // DF228 RL4: a chip, the sentence behind its (i)
-          <p className={styles['labelInfo']}>
-            <StatusChip tone="warning">{m.noPlateShort}</StatusChip>
-            <Info label={runMessages.about(m.noPlateShort)} align="start" testId="no-plate-info">
-              {m.info.noPlate}
-            </Info>
-          </p>
-        ) : null}
-        {/* DF172 TS2: the tool setter's reference, Measure and Clear (run-tool-setter-outline.md) */}
-        <ToolSetterRow doc={doc} gate={gates.workZero} reasonId={ids.zero} />
-        {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
-        <div className={styles['buttons']}>
-          <Button
-            disabled={xyZeroGate !== null}
-            {...(gates.workZero === null ? {} : { 'aria-describedby': ids.zero })}
-            onClick={() => a.setXyZeroOpen(true)}
-          >
-            {runMessages.xyZero.button}
-          </Button>
-          {/* v0.5 RV6: Check alignment (alignment.md#check-alignment-rv6), after the X/Y zero */}
-          <Button
-            disabled={checkGate !== null}
-            {...(checkGate === null
-              ? {}
-              : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.zero })}
-            onClick={() => a.setCheckAlignOpen(true)}
-          >
-            {runMessages.checkAlign.button}
-          </Button>
-          {/* DF228 RL4: why it waits, behind an (i) beside it (also its description) */}
-          {checkShown ? (
-            <Info id={ids.check} label={runMessages.aboutButton.checkAlign} align="start">
-              {checkGate}
-            </Info>
-          ) : null}
-          {/* DF172 OT2: Trace outline (run-tool-setter-outline.md#ui-sketch-1) */}
-          <Button
-            disabled={trace.disabled}
-            {...(traceWhy === '' ? {} : { 'aria-describedby': traceWhy })}
-            onClick={trace.press}
-          >
-            {runMessages.outlineTrace.button}
-          </Button>
-          {trace.why !== null && !traceShared ? (
-            <Info id={ids.trace} label={runMessages.aboutButton.outlineTrace} align="start">
-              {trace.why}
-            </Info>
-          ) : null}
-          {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
-          {!manual ? (
-            <Button disabled={xyZeroGate !== null} onClick={() => a.setSurfaceMapOpen(true)}>
-              {runMessages.surface.button}
-            </Button>
-          ) : null}
-          {zeroUndo === undefined ? null : (
-            <Button
-              variant="ghost"
-              icon={<Icon name="undo" />}
-              disabled={gates.workZero !== null}
-              title={runMessages.xyZero.undoHint(
-                formatLength(zeroUndo.before[0], units),
-                formatLength(zeroUndo.before[1], units),
-                runMessages.dro.units[units],
-              )}
-              onClick={() => void a.undoXyZero()}
-            >
-              {runMessages.xyZero.undo}
-            </Button>
-          )}
-        </div>
-
-        {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
-        <ProbeInput doc={doc} id={ids.probe} compact />
-      </div>
-    ),
-    // DF215: the machine's measurements, moved from the Homing section (enabled while connected,
-    // outside a run); before connecting they point at the notice's "Connect … first"
-    calibration: () => (
-      <div className={styles['section']} data-run-tab="calibration">
-        <div className={styles['buttons']}>
-          {/* v0.5 RV7: the work area, marked after homing (run.md#work-area-rv7) */}
-          <Button
-            disabled={!connected || activeJob(status) !== undefined}
-            {...(connected || ids.home === '' ? {} : { 'aria-describedby': ids.home })}
-            onClick={() => a.setWorkAreaOpen(true)}
-          >
-            {runMessages.workArea.button}
-          </Button>
-          {/* v0.5 RV8: homing repeatability (run-machine.md#homing-repeatability-rv8) */}
-          <Button
-            disabled={!connected || activeJob(status) !== undefined}
-            {...(connected || ids.home === '' ? {} : { 'aria-describedby': ids.home })}
-            onClick={() => a.setRepeatOpen(true)}
-          >
-            {runMessages.repeat.button}
-          </Button>
-          {/* v0.5 RV9: calibration cuts on the plan's stock (run-calibration.md) */}
-          {!manual ? (
-            <Button
-              disabled={!connected || activeJob(status) !== undefined}
-              {...(connected || ids.home === '' ? {} : { 'aria-describedby': ids.home })}
-              onClick={() => a.setCalibrationOpen(true)}
-            >
-              {runMessages.calibration.button}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    ),
-    // v0.5 RV1: the spindle panel; DF215/DF216: the expected tool with its planned speed
-    spindle: () => (
-      <div className={styles['section']} data-run-tab="spindle">
-        <SpindleControl
-          status={status}
-          machine={spindleMachine}
-          onSpindle={a.spindle}
-          sharedReason={reasonId}
-          confirmStart={!advanced}
-          tool={
-            expected === undefined
-              ? undefined
-              : { name: expected.tool.name, n: expected.n, rpm: expected.rpm }
-          }
-        />
-      </div>
-    ),
-    // DF219: quick cuts (docs/modes/run-quick-cuts.md)
-    quickCuts: () => (
-      <div className={styles['section']} data-run-tab="quickCuts">
-        <QuickCutsPanel />
-      </div>
-    ),
   }
 
   return (
@@ -992,34 +762,6 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           hintShown={false}
         />
       </Section>
-
-      {/* DF215: the tool panels in tabs under the always-visible jog section; the selected tab is
-          remembered (UI state, `run.tools`); a tab is one entry in RUN_TOOL_TABS */}
-      <Tabs
-        className={styles['toolTabs']}
-        label={m.toolTabs}
-        rememberKey={RUN_TOOLS_KEY}
-        items={[
-          // DF227 SM4: the Simulation tab first while a simulation with a stock runs (the strip
-          // overflows into "More tabs" in a narrow navigator); a self-contained panel the Run dock
-          // takes over in DF228
-          ...(simulating && status.simulation !== undefined
-            ? [
-                {
-                  value: 'simulation' as RunToolTab | 'simulation',
-                  label: simulationMessages.tab,
-                  content: <SimulationPanel />,
-                },
-              ]
-            : []),
-          ...RUN_TOOL_TABS.map((t) => ({
-            value: t as RunToolTab | 'simulation',
-            label: tabLabel[t],
-            content: tabContent[t](),
-            ...(t === 'spindle' && status.spindle > 0 ? { active: m.spindleOn } : {}),
-          })),
-        ]}
-      />
 
       {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
       {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users) */}

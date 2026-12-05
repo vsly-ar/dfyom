@@ -63,11 +63,12 @@ async function renderRun() {
     </ShellProvider>,
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const dock = () => screen.getByRole('region', { name: 'Dock' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
   await screen.findByRole('group', { name: 'Machine' })
-  return { ...r, nav, push, bridge, calls, setOutcome, machineId: s.machineId }
+  return { ...r, nav, dock, push, bridge, calls, setOutcome, machineId: s.machineId }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Homing repeatability' })
@@ -79,8 +80,8 @@ describe('Homing repeatability (v0.5 RV8)', () => {
     const t = await renderRun()
     // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
     // group prevents the pointerdown, so no user-event click)
-    fireEvent.mouseDown(within(t.nav()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
-    await t.user.click(within(t.nav()).getByRole('button', { name: 'Test homing repeatability…' }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Test homing repeatability…' }))
     const start = () => within(dialog()).getByRole('button', { name: 'Start test' })
     expect(start()).toBeDisabled()
     expect(start()).toHaveAccessibleDescription('Home the machine first.')

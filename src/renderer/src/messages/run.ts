@@ -277,7 +277,6 @@ export const runMessages = {
     /** DF88: only Probe Z is left of the former "Work zero" section. */
     probing: 'Probing',
     /** DF215: the tab strip of the tool panels under the Jog section. */
-    toolTabs: 'Tool panels',
     calibrationTab: 'Calibration',
     spindleTab: 'Spindle',
     /** DF219: the Quick cuts tab. */

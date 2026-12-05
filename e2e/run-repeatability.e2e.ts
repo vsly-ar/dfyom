@@ -83,6 +83,8 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
     })
     expect(added.ok, JSON.stringify(added)).toBe(true)
     const navigator = page.getByRole('navigation', { name: 'Navigator', includeHidden: true })
+    // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+    const dock = page.getByRole('region', { name: 'Dock' })
     const machine = page.getByRole('group', { name: 'Machine', includeHidden: true })
     await navigator.getByRole('button', { name: 'Go to Run' }).click()
     await expect(navigator.getByRole('combobox', { name: 'Machine' })).toHaveText('Router')
@@ -99,8 +101,8 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
     await expect(machine.getByText('Idle')).toBeVisible()
 
     // DF215: in the navigator's Calibration tab
-    await navigator.getByRole('tab', { name: 'Calibration' }).click()
-    await navigator.getByRole('button', { name: 'Test homing repeatability…' }).click()
+    await dock.getByRole('tab', { name: 'Calibration' }).click()
+    await dock.getByRole('button', { name: 'Test homing repeatability…' }).click()
     const dialog = page.getByRole('dialog', { name: 'Homing repeatability' })
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('[data-start]')).toHaveText('No start yet.')

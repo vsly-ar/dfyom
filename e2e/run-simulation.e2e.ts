@@ -317,6 +317,8 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async (
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+  const dock = page.getByRole('region', { name: 'Dock' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
@@ -337,11 +339,11 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async (
   expect(raw.removedVolume).toBe(0)
 
   // the Simulation tab: raw stock, Balanced
-  const tab = navigator.getByRole('tab', { name: 'Simulation' })
+  const tab = dock.getByRole('tab', { name: 'Simulation' })
   await tab.click()
-  const stock = navigator.getByRole('region', { name: 'Stock' })
+  const stock = dock.getByRole('region', { name: 'Stock' })
   await expect(stock.locator('[data-sim-removed]')).toHaveText('0.0 cm³')
-  await expect(navigator.getByRole('combobox', { name: 'Quality' })).toHaveText(/Balanced/)
+  await expect(dock.getByRole('combobox', { name: 'Quality' })).toHaveText(/Balanced/)
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
@@ -437,6 +439,8 @@ for (const look of [
     await page.keyboard.press('ControlOrMeta+3')
     await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    // DF228 RL2: the tool panels are tabs of the dock under the 3D view
+    const dock = page.getByRole('region', { name: 'Dock' })
     const inspector = page.getByRole('complementary', { name: 'Inspector' })
     if (!(await inspector.isVisible()))
       await page.getByRole('button', { name: 'Inspector' }).click()
@@ -507,8 +511,8 @@ for (const look of [
 
     if (look.name !== 'plywood') return
     // the quality is remembered: Fast survives Restart simulation and is in the settings file
-    await navigator.getByRole('tab', { name: 'Simulation' }).click()
-    const quality = navigator.getByRole('combobox', { name: 'Quality' })
+    await dock.getByRole('tab', { name: 'Simulation' }).click()
+    const quality = dock.getByRole('combobox', { name: 'Quality' })
     await quality.click()
     await page.getByRole('option', { name: /Fast/ }).click()
     await page
@@ -518,7 +522,7 @@ for (const look of [
     await expect(quality).toHaveText(/Fast/)
     await navigator.getByRole('button', { name: 'Restart simulation' }).click()
     await expect(machine.getByText('Needs homing')).toBeVisible({ timeout: 30_000 })
-    await expect(navigator.getByRole('combobox', { name: 'Quality' })).toHaveText(/Fast/)
+    await expect(dock.getByRole('combobox', { name: 'Quality' })).toHaveText(/Fast/)
     await expect
       .poll(async () => {
         const text = await readFile(join(dfyom.dataDir, 'settings.json'), 'utf8').catch(() => '{}')
