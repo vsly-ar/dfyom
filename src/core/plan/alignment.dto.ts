@@ -66,7 +66,7 @@ export const AlignmentSourceDtoSchema = z.union([
   z
     .object({
       edge: oneOf(STOCK_EDGES, "e.g. 'top front', 'front left'"),
-      t: z.number().min(0).max(1).optional().describe('0..1, default 0.5'),
+      t: z.number().min(0).max(1).optional().describe('Default 0.5'),
     })
     .strict(),
   z

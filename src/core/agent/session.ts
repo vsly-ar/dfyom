@@ -123,7 +123,7 @@ const LogArgs = z.object({
     .array(z.string())
     .optional()
     .describe('Only these command names (history.undo/history.redo for undo/redo)'),
-  limit: z.number().int().min(1).max(1000).default(100).describe('Max events (default 100)'),
+  limit: z.number().int().min(1).max(1000).default(100),
 })
 
 export const MAX_WAIT_SECONDS = 300
@@ -153,7 +153,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'job.wait',
     summary:
-      'Wait until a job finishes, a run waits for the operator (waiting: what, and the next call) or the timeout passes; returns job.get (timedOut: true if still running). Cancelling the wait never stops the job.',
+      'Wait until a job finishes, a run waits for the operator (waiting) or the timeout passes; returns job.get (timedOut: true if still running). Cancelling the wait never stops the job.',
     args: z.object({
       // No description: ids come from results (primer; llm-api.md#schemas).
       jobId: z.string(),
@@ -161,8 +161,8 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
         .number()
         .min(0)
         .max(MAX_WAIT_SECONDS)
-        .default(30)
-        .describe(`Max wait (default 30, max ${MAX_WAIT_SECONDS})`),
+        // no description: the default and the maximum are in the schema
+        .default(30),
     }),
     result: JobInfoSchema.extend({
       timedOut: z.boolean(),

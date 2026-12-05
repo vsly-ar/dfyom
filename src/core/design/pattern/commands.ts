@@ -113,6 +113,10 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
   // the heatsink recipe (pattern-presets.md § Agent API, Q210: no preset argument)
   addSummary:
     'Add a pattern feature and its operations at the end of the part. Heatsink fins: cell rectangle (length = face, width = slot, rotation 90°), square lattice, gap = fin, margin [wall, 0]; pins: cell = pin (square or circle), square or staggered lattice, gap = channel, margin 0, invert; radial fins: slot cell on radial, radius = mid-slot.',
+  // the roughing union is listed on design.pocket.add (tools/list budget)
+  addParams: {
+    roughing: z.unknown().describe('As design.pocket.add roughing: bigger tool clears cells first'),
+  },
   // listed as sketches: the full args are add's (tools/list budget, P2)
   updateParams: {
     cell: listedAs('object', 'design.pattern.add cell'),

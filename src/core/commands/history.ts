@@ -382,9 +382,7 @@ const UndoArgs = z.object({
     .min(1)
     .max(200)
     .optional()
-    .describe(
-      "UI only: cancel this live-edit gesture – undo only the caller's top entry of it and discard it (no redo)",
-    ),
+    .describe('UI only: cancel a live-edit gesture (no redo)'),
 })
 type HistoryStep = BuiltinCommand<typeof NoArgs, z.output<typeof HistoryStepResult>>
 
@@ -436,13 +434,7 @@ export const historyList = defineQuery({
   name: 'history.list',
   summary: 'List the undo and redo stacks, next step first, with who made each step.',
   args: z.object({
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(500)
-      .default(20)
-      .describe('Max entries per stack (default 20)'),
+    limit: z.number().int().min(1).max(500).default(20).describe('Max entries per stack'),
   }),
   result: z.object({
     undo: z.array(HistoryItemSchema).describe('history.undo undoes the first entry'),

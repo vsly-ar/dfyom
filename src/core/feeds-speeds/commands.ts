@@ -26,15 +26,15 @@ export const EngagementSchema = z
     z.object({ kind: z.literal('slot') }),
     z.object({
       kind: z.literal('stepover'),
-      ae: mm().describe('Stepover (radial engagement) in mm'),
+      ae: mm().describe('Radial engagement, mm'),
     }),
     z.object({ kind: z.literal('helix'), ap: mm().describe('Helix pitch in mm') }),
     z.object({ kind: z.literal('drill') }),
-    z.object({ kind: z.literal('chamfer'), depth: mm().describe('Depth below the tip in mm') }),
+    z.object({ kind: z.literal('chamfer'), depth: mm().describe('Below the tip, mm') }),
     z.object({ kind: z.literal('taper'), depth: mm().describe('Line depth in mm') }),
   ])
   .describe(
-    'Tool engagement: slot (pocket, profile), stepover (facing), helix, drill, chamfer, taper (tapered ball)',
+    'slot (pocket, profile), stepover (facing), helix, drill, chamfer, taper (tapered ball)',
   )
 
 export const LockedSchema = z
@@ -44,9 +44,7 @@ export const LockedSchema = z
     stepdown: mm().optional().describe('mm (milling, not helix)'),
     stepover: mm().optional().describe('mm (stepover engagement only)'),
   })
-  .describe(
-    'Locked values: fixed inputs the other fields are recommended around (docs: Locked inputs)',
-  )
+  .describe('Fixed inputs the other fields are recommended around')
 
 /** One derivation step as JSON (also `plan.operation.feeds.get`). */
 export const StepSchema = z.object({
@@ -152,7 +150,7 @@ function lookup<K extends 'tool' | 'machine'>(
 export const feedsSpeedsSuggest = defineQuery({
   name: 'feedsSpeeds.suggest',
   summary:
-    'Suggest spindle speed, feed, plunge rate and stepdown for a library tool in a material class, optionally around locked values, with the derivation of every number and warnings.',
+    "Suggest spindle speed, feed, plunge rate and stepdown for a library tool in a material class, optionally around locked values, with each number's derivation and warnings.",
   readsDocument: false,
   args: z.object({
     toolLibraryItemId: ItemIdSchema,

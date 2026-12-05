@@ -228,7 +228,7 @@ const profileParams = {
   anchor: AnchorArg.optional(),
   side: z.enum(PROFILE_SIDES).optional().describe('Default outside; on: centred on the line'),
   slotWidth: Src.optional().describe(
-    'Default 6 mm / 1/4"; when no library tool fits that, the Ø of the narrowest wider library flat end mill that fits',
+    'Default 6 mm / 1/4", else the narrowest wider library flat end mill that fits',
   ),
   depth: Src.nullable()
     .optional()
@@ -1054,12 +1054,16 @@ function facingRegion(
   return { kind: 'shape', shape: f.placedShape(a.shape, a.anchor, before) }
 }
 
+/** The update tools' `anchor` in tools/list: listed in full on the add tools. */
+const ANCHOR_LISTED = listedAs('object', 'design.pocket.add anchor')
+
 const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pocket' }>> = {
   kind: 'pocket',
   params: pocketParams,
   required: ['shape', 'depth'],
   updateListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
+    anchor: ANCHOR_LISTED,
     roughing: z.unknown().describe('As design.pocket.add roughing'),
   },
   build: (a, prev, { f, id, name, ops }) => {
@@ -1131,8 +1135,14 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
   kind: 'profile',
   params: profileParams,
   required: ['shape'],
+  // the same shape union as the pocket's (≈ 0.8 K of tools/list) and its roughing: sketched
+  addListed: {
+    shape: listedAs('object', 'design.pocket.add shape'),
+    roughing: z.unknown().describe('As design.pocket.add roughing; not side on'),
+  },
   updateListed: {
-    shape: listedAs('object', 'design.profile.add shape'),
+    shape: listedAs('object', 'design.pocket.add shape'),
+    anchor: ANCHOR_LISTED,
     roughing: z.unknown().describe('As design.pocket.add roughing'),
   },
   build: (a, prev, { f, id, name }) => {
@@ -1678,8 +1688,7 @@ const StockPatchArg = (valuesInputSchema(STOCK_VALUES.partial()) as z.ZodObject)
 const partAdd = defineCommand({
   kind: 'document',
   name: 'design.part.add',
-  summary:
-    'Create a part from a library block (stockLibraryItemId) or its own block (stock); a project holds several.',
+  summary: 'Create a part from a library block (stockLibraryItemId) or its own block (stock).',
   title: () => 'Add part',
   machine: false,
   args: z.object({

@@ -459,8 +459,11 @@ export interface ShapeDTO {
   engraving?: EngravingRecord | undefined
 }
 
-/** Quantity as entered, as for operation parameters (commands.ts `Src`). */
-export const ShapeSrcSchema = z.string().min(1).max(256).describe('Formulas over stock faces only')
+/**
+ * Quantity as entered, as for operation parameters (commands.ts `Src`); formulas over stock faces
+ * only (the primer says so once, llm-api.md#schemas).
+ */
+export const ShapeSrcSchema = z.string().min(1).max(256)
 
 /** An item as command args: quantities as entered, defaults may be left out. */
 export const ShapeItemArgSchema = itemSchema(() => ShapeSrcSchema, 'args').describe(

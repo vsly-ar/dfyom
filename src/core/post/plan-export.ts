@@ -778,7 +778,7 @@ export const planExport = defineCommand({
         `must be a ${GCODE_EXTENSIONS.join(', ')} file or a folder ending in /`,
       )
       .describe(
-        'Absolute path of the gCode file to write, or of a folder ending in / to use the short suggested name (project-s1.nc)',
+        'Absolute gCode file path, or a folder ending in / for the suggested name (project-s1.nc)',
       ),
     setupId: PlanRecordIdSchema.optional().describe(
       'Setup to export; required when the plan has several',
