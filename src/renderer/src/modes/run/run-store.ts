@@ -1997,6 +1997,18 @@ export function createRunStore(bridge: PreloadApi): RunStore {
         const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}`
         const readProgram = !ofFile && get().startProgram?.key !== programKey
         const at = fromLine === undefined ? {} : { fromLine }
+        // DF227 SM6: in a simulation the operator lays the stock for this setup before the check,
+        // so its soft-limit check and "Zero at stock corner" see the stock the run will cut, not
+        // the setup laid before (run.job.start would lay it only after the user zeroed). Best
+        // effort: a side setup or a refusal leaves the stock as it lies.
+        const st = get().status
+        if (
+          !ofFile &&
+          setupId !== undefined &&
+          st.connection.target === 'virtual' &&
+          st.simulation !== undefined
+        )
+          await bridge.call('run.simulation.stock', { lay: { planId, setupId } })
         // not through `call`: a failed check shows in the dialog, not in the action banner
         const r = await bridge.call(
           'run.job.check',

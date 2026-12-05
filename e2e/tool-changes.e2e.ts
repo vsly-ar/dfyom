@@ -370,13 +370,13 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   const planId = await twoToolPlan(page, { topFacing: true, plate: '5' })
-  // DF227 SM5: Connect lays the first setup's stock in a simulation and Probe Z lays the plate on
-  // it (or on the bed beside it): a 40 mm clearance height puts its top at Z −45, well below the
-  // tool-change height; the work zero goes on its corner
-  // (docs/modes/run-simulation.md#implementation-sm5)
+  // DF227 SM5/SM6: in a simulation the pre-flight lays the stock for the run's setup (2. Top) and
+  // Probe Z lays the plate on it (or on the bed beside it): that setup's 40 mm clearance height
+  // puts its top at Z −45, well below the tool-change height; the work zero goes on its corner
+  // (docs/modes/run-simulation.md#implementation-sm5, #implementation-sm6)
   const setupId = (
     await bridgeCall<{ plan: { setups: { id: string }[] } }>(page, 'plan.get', { planId })
-  ).plan.setups[0]!.id
+  ).plan.setups[1]!.id
   await bridgeCall(page, 'plan.setup.update', { planId, setupId, clearanceHeight: '40' })
 
   await page.keyboard.press('ControlOrMeta+3')

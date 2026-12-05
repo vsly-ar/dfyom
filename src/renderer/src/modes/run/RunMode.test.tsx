@@ -824,6 +824,27 @@ describe('Run mode', () => {
     expect(t.callsOf('run.machine.resetUnlock')).toHaveLength(1)
   })
 
+  it('DF227 SM6: in a simulation the pre-flight lays the setup before its check', async () => {
+    const t = await renderRun()
+    t.bridge.handle('run.simulation.stock', () => ({ ok: true, value: {}, revision: 0 }))
+    await connectAndHome(t)
+    t.machine.push({ simulation: { cell: 0.5, removedVolume: 0, findings: [], revision: 1 } })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await within(preflight).findByText('Inside the travel at this work zero.')
+    // the stock the run will cut, before the soft-limit check and "Zero at stock corner"
+    const order = t.bridge.calls
+      .map((c) => c.name)
+      .filter((n) => n === 'run.simulation.stock' || n === 'run.job.check')
+    expect(order).toEqual(['run.simulation.stock', 'run.job.check'])
+    const [check] = t.callsOf('run.job.check') as { setupId: string }[]
+    expect(t.callsOf('run.simulation.stock')).toEqual([
+      { lay: { planId: t.plan().id, setupId: check!.setupId } },
+    ])
+  })
+
   it('starts through the pre-flight dialog; progress, Escape = feed hold, resume, stop', async () => {
     const t = await renderRun()
     await connectAndHome(t)
