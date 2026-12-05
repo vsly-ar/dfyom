@@ -2,15 +2,15 @@
 // end on the user's scroll, collapse, resize; the row arithmetic of a 100k-line program; the
 // role marks and the executing line's role in the header (hardening DF225 U1).
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { roleCode } from '../../../../core/post/program'
 import type { RunProgram } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import type { Interruption } from '../../../../core/run/interruption'
 import { closedStatus } from '../../../../core/run/service'
-import { GcodePanelView, GCODE_ROW_PX, interruptedRange } from './GcodePanel'
+import { GcodePanelView, GCODE_ROW_PX, interruptedRange, PHRASE_DWELL_MS } from './GcodePanel'
 import {
   lineState,
   MAX_SCROLL_PX,
@@ -180,6 +180,54 @@ describe('role marks (DF225 U1)', () => {
         selector: 'span',
       }),
     ).toBeInTheDocument()
+  })
+
+  it('holds each header phrase for the dwell while the executing line moves on (DF225 U1 follow-up)', () => {
+    vi.useFakeTimers()
+    try {
+      const at = (executing: number) => ({ executing, acknowledged: executing + 3, sent: 60 })
+      const view = (run: RunIndices) => <Panel initial={{}} run={run} lineRoles={roles(200)} />
+      const { rerender } = renderUi(view(at(44)))
+      const header = () =>
+        screen.getByRole('region', { name: 'gCode' }).querySelector('[data-role]')?.textContent
+      expect(header()).toBe('Cutting pocket1 · tool 1: Flat 6')
+      act(() => {
+        vi.advanceTimersByTime(PHRASE_DWELL_MS)
+      })
+      // up long enough: the link shows at once, the cut after it waits out the link's dwell
+      rerender(view(at(45)))
+      expect(header()).toBe('Linking in pocket1 · tool 1: Flat 6')
+      rerender(view(at(46)))
+      expect(header()).toBe('Linking in pocket1 · tool 1: Flat 6')
+      act(() => {
+        vi.advanceTimersByTime(PHRASE_DWELL_MS - 1)
+      })
+      expect(header()).toBe('Linking in pocket1 · tool 1: Flat 6')
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(header()).toBe('Cutting pocket1 · tool 1: Flat 6')
+      // a short link in between is skipped: the latest phrase shows when the dwell ends
+      rerender(view(at(45)))
+      rerender(view(at(46)))
+      act(() => {
+        vi.advanceTimersByTime(PHRASE_DWELL_MS)
+      })
+      expect(header()).toBe('Cutting pocket1 · tool 1: Flat 6')
+      // the end of the run shows at once
+      rerender(view({ ...at(45), finished: true }))
+      expect(header()).toBeUndefined()
+      expect(
+        within(screen.getByRole('region', { name: 'gCode' })).getByText(
+          'pocket1 · tool 1: Flat 6',
+          {
+            selector: 'span',
+          },
+        ),
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a program without roles (a file, a resumed run) has no marks', () => {

@@ -33,7 +33,7 @@ export const PALETTE_TOKENS = {
   tool: '--vp-tool',
   /** Plunges in the toolpath preview (task 3.7); falls back to `--vp-feed` if the token is missing. */
   plunge: '--vp-plunge',
-  /** Leads and links (hardening DF225 U1, the feed colour muted); falls back to `--vp-feed`. */
+  /** Leads and links (hardening DF225 U1, a calm steel blue-teal); falls back to `--vp-feed`. */
   leadLink: '--vp-lead-link',
   /** Alignment aids and pickable alignment sources (DF78); falls back to `--vp-tool`. */
   aid: '--aid',

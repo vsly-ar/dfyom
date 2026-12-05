@@ -221,6 +221,25 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--info', '--vp-part', 'mark', 'compare map: extra material at full colour'],
 ]
 
+/** HSL hue (degrees) and saturation (0–1) of an opaque `#rrggbb` colour. */
+function hsl(hex: string): { h: number; s: number } {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [
+    number,
+    number,
+    number,
+  ]
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  const l = (max + min) / 2
+  if (d === 0) return { h: 0, s: 0 }
+  const s = d / (1 - Math.abs(2 * l - 1))
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return { h: (h * 60 + 360) % 360, s }
+}
+const hueDistance = (a: number, b: number): number =>
+  Math.min(Math.abs(a - b), 360 - Math.abs(a - b))
+
 const themes = { light, dark }
 const lc = (theme: Theme, fg: string, bg: string): number =>
   apcaLc(themes[theme].get(fg) ?? '', themes[theme].get(bg) ?? '')
@@ -269,10 +288,23 @@ describe('tokens.css', () => {
     const v = (name: string): string | undefined => themes[t].get(name)
     expect(v('--vp-plunge')).not.toBe(v('--vp-feed'))
     expect(v('--vp-plunge')).not.toBe(v('--vp-rapid'))
-    // DF225 U1: leads and links are a fourth group, between feeds and rapids
+    // DF225 U1: leads and links are a fourth group
     for (const other of ['--vp-feed', '--vp-rapid', '--vp-plunge'])
       expect(v('--vp-lead-link')).not.toBe(v(other))
   })
+
+  it.each(['light', 'dark'] as const)(
+    '%s: leads and links are a hue of their own, not a grey like the feed (DF225 U1 follow-up)',
+    (t) => {
+      const v = (name: string): string => themes[t].get(name) ?? ''
+      const lead = hsl(v('--vp-lead-link'))
+      expect(lead.s).toBeGreaterThanOrEqual(0.3)
+      expect(lead.s - hsl(v('--vp-feed')).s).toBeGreaterThanOrEqual(0.25)
+      // apart from the other hues drawn with toolpaths: entries, alignment aids, the axes
+      for (const other of ['--vp-plunge', '--aid', '--vp-axis-y', '--vp-axis-z'])
+        expect(hueDistance(lead.h, hsl(v(other)).h), other).toBeGreaterThanOrEqual(12)
+    },
+  )
 
   describe('APCA contrast (Lc), ui.md#colour', () => {
     it.each(cases)('%s on %s, %s: |Lc| ≥ %s target %s (%s)', (fg, bg, theme, _r, min) => {

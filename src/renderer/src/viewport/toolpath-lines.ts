@@ -29,7 +29,7 @@ export const SEGMENT = { feed: 0, rapid: 1, plunge: 2 } as const
 /**
  * The four colour groups of the toolpath view (hardening DF225 U1, MQ9,
  * docs/plans/proposal-toolpath-ir.md#uses-of-roles): `cut` (`--vp-feed`), `entry` (plunges and
- * ramps, `--vp-plunge`), `leadLink` (leads and links, the feed colour muted) and `nonCutting`
+ * ramps, `--vp-plunge`), `leadLink` (leads and links, `--vp-lead-link`) and `nonCutting`
  * (approach, retract, traverse; `--vp-rapid`, dashed).
  */
 export type RoleGroup = 'cut' | 'entry' | 'leadLink' | 'nonCutting'
