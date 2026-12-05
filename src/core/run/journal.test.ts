@@ -187,6 +187,24 @@ describe('RunRecorder', () => {
     expect(r.setOperationRecord(rec('stopped', 0.3))).toBe(true)
   })
 
+  it('DF172 TS3: keeps the tool setter reference; a change writes at once, also after the end; a bad one does not parse', () => {
+    const r = recorder()
+    const kept = { height: -8, setupId: 's1', measuredAt: 1000, lowestContact: -58, workZeroZ: -10 }
+    expect(r.machineKey).toBe('k')
+    expect(r.setToolSetter(kept)).toBe(true)
+    expect(r.setToolSetter({ ...kept })).toBe(false)
+    expect(r.snapshot().toolSetter).toEqual(kept)
+    expectOk(parseWith(RunJournalSchema, r.snapshot(), 'test'))
+    r.end({ ok: false, code: 'machine.connection' }, 2000)
+    expect(r.state).toBe('interrupted')
+    expect(r.setToolSetter({ ...kept, workZeroZ: -9.5 })).toBe(true)
+    expect(r.setToolSetter(undefined)).toBe(true)
+    expect('toolSetter' in r.snapshot()).toBe(false)
+    // pre-alpha: a journal whose reference does not read is discarded as a whole (no migration)
+    const bad = { ...r.snapshot(), toolSetter: { height: 'x' } }
+    expect(parseWith(RunJournalSchema, bad, 'test').isErr()).toBe(true)
+  })
+
   it('a tool change, a pause or a hold writes at once', () => {
     const r = recorder()
     expect(r.phase('streaming', 10)).toBe(false)

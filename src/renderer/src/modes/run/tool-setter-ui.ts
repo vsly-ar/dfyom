@@ -159,6 +159,18 @@ export function referenceStale(
 }
 
 /**
+ * TS3 (RQ5 (a)): the kept reference on offer: main offers it while the connection has none and
+ * G54 Z is unchanged (`keptToolSetter`); not during a run of another setup (it belongs to its own).
+ */
+export function keptOffer(
+  status: Pick<RunStatus, 'toolSetter' | 'keptToolSetter' | 'job'>,
+): RunStatus['keptToolSetter'] {
+  const k = status.toolSetter === undefined ? status.keptToolSetter : undefined
+  if (k === undefined) return undefined
+  return referenceStale({ ...status, toolSetter: k }) === undefined ? k : undefined
+}
+
+/**
  * `setterOnStock` at the live zero: the setup's stock footprint (work coordinates from its zero,
  * `PlanStock`) moved by G54 X/Y; false when G54 X/Y were never set.
  */

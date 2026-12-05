@@ -1569,6 +1569,29 @@ describe('run commands', { timeout: 60_000 }, () => {
     // the same tool: the work zero comes back where it was
     expect(z.workZero[2]).toBeCloseTo(-41, 3)
     expect(t.status().toolSetter?.stale).toBeUndefined()
+
+    // TS3 (RQ5 (a)): reconnected (the virtual machine keeps its G54, DF167): offered, not used
+    expectOk(await t.run('run.connection.close', {}))
+    expectOk(
+      await t.run('run.connection.open', { target: 'virtual', machineId: id, timeScale: 'max' }),
+    )
+    expect(t.status().toolSetter).toBeUndefined()
+    expect(t.status().keptToolSetter).toMatchObject({ height: expect.closeTo(-8, 3) })
+    const restore = expectOk(
+      await t.run('run.machine.probeSetter', { step: 'restore', machineId: id }, ui),
+    ) as { jobId: string }
+    expect(expectOk(await t.d.job(restore.jobId).unwrap().result)).toMatchObject({
+      height: expect.closeTo(-8, 3),
+    })
+    expect(t.status().toolSetter).toMatchObject({ height: expect.closeTo(-8, 3) })
+    expect(t.status().keptToolSetter).toBeUndefined()
+    // nothing kept to use any more
+    const again = expectOk(
+      await t.run('run.machine.probeSetter', { step: 'restore', machineId: id }, ui),
+    ) as { jobId: string }
+    expect(
+      expectErrCode(await t.d.job(again.jobId).unwrap().result, 'run.state').issues[0]?.rule,
+    ).toBe('noKeptSetter')
   })
 
   it('an agent probes Z on the virtual machine and sets overrides (M4, M6)', async () => {

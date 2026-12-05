@@ -33,7 +33,7 @@ import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { ProbeZButton, usePlateThickness, useProbeTouch } from './ProbeZButton'
 import { useRetractAsk } from './ProbeInput'
 import { ToolSetterBlock, useToolSetter } from './ToolSetter'
-import { referenceStale } from './tool-setter-ui'
+import { keptOffer, referenceStale } from './tool-setter-ui'
 import type { ToolChangeInfo } from '../../../../core/run/grbl/sender'
 import { TouchOffButton } from './TouchOffButton'
 import { guardActive } from './run-guard'
@@ -571,12 +571,13 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const gates = runGates(status, { planChosen: true })
 
   if (job.phase === 'toolChange' && job.toolChange) {
-    // DF172 TS2: the cards follow the setter: re-zero on it with a valid reference, else measure
-    const ref = status.toolSetter
+    // DF172 TS2: the cards follow the setter: re-zero on it with a valid reference, else measure;
+    // TS3: a kept reference on offer (the resume after a broken bit) leads to the re-zero too
+    const ref = status.toolSetter ?? keptOffer(status)
     const setterCard =
       setter === undefined
         ? undefined
-        : ref !== undefined && referenceStale(status) === undefined
+        : ref !== undefined && referenceStale({ ...status, toolSetter: ref }) === undefined
           ? { mode: 'rezero' as const, since: hhmmOf(ref.measuredAt) }
           : ref === undefined
             ? { mode: 'measure' as const }

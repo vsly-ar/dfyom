@@ -1182,6 +1182,14 @@ export const runMessages = {
     check: 'Check on the setter',
     rezero: 'Re-zero on the setter',
     clear: 'Clear',
+    /**
+     * TS3 (RQ5 (a)): a reference kept from an earlier connection or the run journal, offered while
+     * G54 Z is unchanged: the chip, its (i) and the button.
+     */
+    keptShort: 'Kept',
+    kept: (time: string) =>
+      `Use the setter reference from ${time}? The plate must not have moved, and Z zero is unchanged since.`,
+    useKept: 'Use kept reference',
     /** The Probing row's button (outside the tool-change dialog). */
     measureLong: 'Measure on the tool setter',
     /** What Measure needs: the zero belongs to the tool in the spindle. */

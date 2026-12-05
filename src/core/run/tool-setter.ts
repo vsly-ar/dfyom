@@ -8,7 +8,7 @@
  * and from the setter (Go to's safe order in machine coordinates). Pure; the host and the Run
  * dialogs use it. Doc: docs/modes/run-tool-setter-outline.md#r2--re-zero-on-the-tool-setter
  */
-import { fail, type AppResult } from '../../shared/result'
+import { fail, Ok, type AppResult } from '../../shared/result'
 import { goToMoves, machineTopZ, type GoToStep, type MoveLimits, type Vec3 } from './goto'
 
 /** A Check that reads the setter within this (mm) of the kept height refreshes it silently. */
@@ -213,5 +213,89 @@ export function setterUnusable(
   return fail('run.state', message, {
     where,
     issues: [{ path: ['step'], rule: 'staleSetterReference', message: stale }],
+  })
+}
+
+/**
+ * Hardening DF172 TS3 (RQ5 (a)): the setter reference kept beyond its connection, in main's
+ * machine client and the run journal: the host's reference as last seen usable (`height`, setup,
+ * time, the lowest contact the seek bound counts from) and the G54 Z it agreed with (machine mm).
+ * After a reconnect, a re-home or in recovery it is **offered**, never used by itself, while G54 Z
+ * is unchanged; "Use" hands it to the new connection's host (`probeSetter` step `restore`).
+ * Doc: docs/modes/run-tool-setter-outline.md#implementation-notes-ts3
+ */
+export interface KeptSetter {
+  readonly height: number
+  readonly setupId?: string
+  readonly measuredAt: number
+  readonly lowestContact?: number
+  readonly workZeroZ: number
+}
+
+/** The host status fields the kept reference follows. */
+export interface SetterStatusView {
+  readonly toolSetter?:
+    | {
+        readonly height: number
+        readonly setupId?: string | undefined
+        readonly measuredAt: number
+        readonly stale?: SetterStale | undefined
+        readonly lowestContact?: number | undefined
+      }
+    | undefined
+  readonly workZero: readonly [number, number, number]
+}
+
+/**
+ * The kept reference after a host status: the host's usable reference with the G54 Z it agrees
+ * with; nothing once it turned stale; nothing once it went away on a connection that had it
+ * (`seen`: Clear); else the one kept before (a new connection has none until "Use").
+ */
+export function keepSetter(
+  kept: KeptSetter | undefined,
+  status: SetterStatusView,
+  seen: boolean,
+): KeptSetter | undefined {
+  const ref = status.toolSetter
+  if (ref === undefined) return seen ? undefined : kept
+  if (ref.stale !== undefined) return undefined
+  return {
+    height: ref.height,
+    ...(ref.setupId === undefined ? {} : { setupId: ref.setupId }),
+    measuredAt: ref.measuredAt,
+    ...(ref.lowestContact === undefined ? {} : { lowestContact: ref.lowestContact }),
+    workZeroZ: status.workZero[2],
+  }
+}
+
+/** Whether `kept` is offered now: the host has no reference and G54 Z is the one it agreed with. */
+export function keptOffered(kept: KeptSetter | undefined, status: SetterStatusView): boolean {
+  return (
+    kept !== undefined &&
+    status.toolSetter === undefined &&
+    Math.abs(status.workZero[2] - kept.workZeroZ) <= SAME_ZERO_MM
+  )
+}
+
+/**
+ * The host's reference from a kept one on a connection whose G54 Z is `workZeroZ` (and zero level
+ * `zeroLevel`): re-keyed to the zero now, which is the same G54 Z it agreed with. A G54 Z written
+ * since is refused (`zeroChanged`): the stock or the zero may have moved.
+ */
+export function restoredSetter(
+  kept: KeptSetter,
+  now: { readonly workZeroZ: number; readonly zeroLevel: number },
+): AppResult<SetterReference> {
+  if (Math.abs(now.workZeroZ - kept.workZeroZ) > SAME_ZERO_MM)
+    return fail('run.state', 'Z zero changed since the setter reference was kept: measure again', {
+      where: 'toolSetter',
+      data: { workZeroZ: now.workZeroZ, kept: kept.workZeroZ },
+      issues: [{ path: ['kept'], rule: 'zeroChanged', message: 'Z zero changed' }],
+    })
+  return Ok({
+    height: kept.height,
+    zeroKey: zeroKeyOf(now.workZeroZ, now.zeroLevel),
+    ...(kept.setupId === undefined ? {} : { setupId: kept.setupId }),
+    measuredAt: kept.measuredAt,
   })
 }

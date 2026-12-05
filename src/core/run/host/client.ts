@@ -51,6 +51,7 @@ import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
 import type { BuildInfo, BuildOptions } from '../grbl/status'
 import { reconcileStep, type AlignmentStep } from '../alignment'
 import { RunRecorder, type RunJournal, type RunJournalPort, type UsbIdentity } from '../journal'
+import { keepSetter, keptOffered, type KeptSetter } from '../tool-setter'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
@@ -399,6 +400,14 @@ export class MachineClient implements MachineService {
   private plannerCapacity: number = PLANNER_BLOCKS
   /** DF78: the alignment step (docs/modes/alignment.md#state); dropped with the connection. */
   private step: AlignmentStep | undefined
+  /**
+   * Hardening DF172 TS3 (RQ5 (a)): the tool setter reference kept beyond its connection, with the
+   * machine it belongs to; offered while a connection to that machine has none and G54 Z is the
+   * one it agreed with (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
+   */
+  private keptSetter: { kept: KeptSetter; machineKey: string } | undefined
+  /** DF172 TS3: the open connection's host reported a setter reference (gone after it: Clear). */
+  private setterSeen = false
   private timeScale: TimeScale = 1
   private readonly listeners = new Set<(s: RunStatus) => void>()
   /** DF227 SM4: the simulated stock's tile messages' listeners (the windows' push). */
@@ -495,7 +504,38 @@ export class MachineClient implements MachineService {
           }),
       ...last,
       ...(this.step === undefined ? {} : { alignment: structuredClone(this.step) }),
+      ...this.keptOffer(conn.machineKey, h),
     }
+  }
+
+  /** DF172 TS3: the kept setter reference, when offered on this connection (status field). */
+  private keptOffer(machineKey: string, h: HostStatus): { keptToolSetter?: KeptSetter } {
+    const k = this.keptSetter
+    if (k === undefined || k.machineKey !== machineKey || !keptOffered(k.kept, h)) return {}
+    return { keptToolSetter: { ...k.kept } }
+  }
+
+  /**
+   * DF172 TS3: follows the host's setter reference into the kept one (`keepSetter`) and the run
+   * record (journaled at once when it changed).
+   */
+  private followSetter(h: HostStatus): void {
+    const conn = this.conn
+    if (conn === undefined) return
+    if (h.toolSetter !== undefined) this.setterSeen = true
+    const mine = this.keptSetter?.machineKey === conn.machineKey
+    const next = keepSetter(mine ? this.keptSetter?.kept : undefined, h, this.setterSeen)
+    if (next !== undefined) this.keptSetter = { kept: next, machineKey: conn.machineKey }
+    else if (mine) this.keptSetter = undefined
+    this.recordSetter()
+  }
+
+  /** DF172 TS3: the kept setter reference into the run record of the same machine. */
+  private recordSetter(): void {
+    const rec = this.record?.recorder
+    if (rec === undefined) return
+    const k = this.keptSetter
+    this.journal(rec.setToolSetter(k?.machineKey === rec.machineKey ? k.kept : undefined))
   }
 
   /** DF129 RC4: auto-reconnect's state for the status, while trying and after it ended. */
@@ -784,6 +824,9 @@ export class MachineClient implements MachineService {
     if (this.job !== undefined || this.lastRun !== undefined || this.record !== undefined) return
     this.lastRun = record.lastRun
     if (record.program !== undefined) this.lastProgram = record.program
+    // DF172 TS3: the journal's setter reference, offered once connected to its machine
+    if (record.toolSetter !== undefined && this.keptSetter === undefined)
+      this.keptSetter = { kept: record.toolSetter.kept, machineKey: record.toolSetter.machineKey }
     // DF226 RO3: the record's statuses and stop lines (the operation it ran: interrupted)
     if (record.operations !== undefined) this.opRecord = record.operations
     this.notify()
@@ -1069,6 +1112,7 @@ export class MachineClient implements MachineService {
       return fail('run.busy', 'a machine connection is already open', { where: `${WHERE}.connect` })
     // the kind is known from the start, so a connection lost while opening is reported too
     this.conn = { state: 'connecting', machineKey, target: target.kind }
+    this.setterSeen = false
     if (!auto) this.lost = undefined
     this.plannerCapacity = PLANNER_BLOCKS
     // a real controller always runs at 1× (docs/modes/run-machine.md#amendments-to-run-v01md)
@@ -1306,7 +1350,35 @@ export class MachineClient implements MachineService {
         data: { jobId: this.reserved },
       })
     if (action.kind === 'workAreaCalibrate') return this.calibrate(action)
+    if (action.kind === 'probeSetter') return this.probeSetter(action)
     return this.request({ type: 'machine', requestId: '', action })
+  }
+
+  /**
+   * DF172 TS3: `restore` hands the kept setter reference to the host (refused when none is
+   * offered: `noKeptSetter`); `clear` also forgets the kept one.
+   */
+  private async probeSetter(
+    action: Extract<MachineAction, { kind: 'probeSetter' }>,
+  ): AsyncAppResult<unknown> {
+    let sent = action
+    if (action.step === 'restore') {
+      const h = this.hostStatus
+      const offer = h === undefined ? {} : this.keptOffer(this.conn?.machineKey ?? '', h)
+      if (offer.keptToolSetter === undefined)
+        return fail('run.state', 'no kept setter reference to use', {
+          where: `${WHERE}.probeSetter`,
+          issues: [{ path: ['step'], rule: 'noKeptSetter', message: 'nothing kept' }],
+        })
+      sent = { ...action, kept: offer.keptToolSetter }
+    }
+    const r = await this.request({ type: 'machine', requestId: '', action: sent })
+    if (r.isOk() && action.step === 'clear') {
+      this.keptSetter = undefined
+      this.recordSetter()
+      this.notify()
+    }
+    return r
   }
 
   reserve(jobId: string): AppResult<void> {
@@ -1418,6 +1490,10 @@ export class MachineClient implements MachineService {
         now: this.now(),
       }),
     }
+    // DF172 TS3: the kept setter reference goes into the new run's journal from its start
+    this.record.recorder.setToolSetter(
+      this.keptSetter?.machineKey === this.conn.machineKey ? this.keptSetter.kept : undefined,
+    )
     const r = await this.request({
       type: 'jobStart',
       requestId: '',
@@ -1567,6 +1643,7 @@ export class MachineClient implements MachineService {
       }
       case 'status':
         this.hostStatus = m.status
+        this.followSetter(m.status)
         if (m.status.buffer !== undefined)
           this.plannerCapacity = Math.max(this.plannerCapacity, m.status.buffer.blocks)
         if (this.job !== undefined) {

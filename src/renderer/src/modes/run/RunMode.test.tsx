@@ -3961,6 +3961,84 @@ describe('tool setter (DF172 TS2)', () => {
       ]),
     )
   })
+
+  // Hardening DF172 TS3: docs/modes/run-tool-setter-outline.md#implementation-notes-ts3
+  it('TS3: a kept reference is offered after a reconnect and at the resume’s tool wait; Use, then Re-zero', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT })
+    await connectAndHome(t)
+    scriptSetter(t, () => ({ ok: true, value: { height: -8 } }))
+    const measuredAt = new Date(2026, 11, 5, 14, 2).getTime()
+    const kept = { height: -8, measuredAt, lowestContact: -58, workZeroZ: -50 }
+    // reconnected: the host has none, main offers the one it kept
+    t.machine.push({ keptToolSetter: kept })
+    const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
+    expect(
+      await probing.findByText('Setter: 8.000 mm below the stock top · 14:02'),
+    ).toBeInTheDocument()
+    expect(probing.getByText('Kept')).toBeInTheDocument()
+    expect(probing.getByRole('button', { name: 'Use kept reference' })).toBeEnabled()
+    await expectNoAxeViolations()
+
+    // the resume's tool wait: the card leads to the re-zero, the block offers Use (no touch needed)
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-700, -20, -1],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    expect(within(dialog).getAllByRole('list', { name: 'Steps' }).at(-1)).toHaveTextContent(
+      'The plate must not have moved since 14:02.',
+    )
+    const block = within(dialog).getByRole('region', { name: 'Tool setter' })
+    expect(block.querySelector('[data-setter-reference="kept"]')).toHaveTextContent(
+      'Setter: 8.000 mm below the stock top · 14:02',
+    )
+    expect(block.querySelector('[data-setter-kept]')).toHaveTextContent(
+      'Use the setter reference from 14:02? The plate must not have moved, and Z zero is unchanged since.',
+    )
+    // never used by itself: no Re-zero until Use
+    expect(within(block).queryByRole('button', { name: 'Re-zero on the setter' })).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(within(block).getByRole('button', { name: 'Use kept reference' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.machine.probeSetter')).toEqual([
+        { step: 'restore', planId: t.plan().id },
+      ]),
+    )
+    // nothing moved; the host has it now: Check and Re-zero as with any reference
+    expect(t.callsOf('run.machine.jog')).toEqual([])
+    const { keptToolSetter: _used, ...rest } = t.machine.status
+    t.machine.status = rest
+    t.machine.push({ toolSetter: { height: -8, measuredAt, lowestContact: -58 } })
+    await waitFor(() =>
+      expect(within(block).queryByRole('button', { name: 'Use kept reference' })).toBeNull(),
+    )
+    expect(within(block).getByRole('button', { name: 'Re-zero on the setter' })).toBeInTheDocument()
+  })
+
+  it('TS3: a kept reference of another setup is not offered during its run', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT })
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      keptToolSetter: { height: -8, setupId: 'other-setup', measuredAt: 0, workZeroZ: -50 },
+      ...t.machine.job('toolChange', {
+        toolChange: { n: 2, name: 'Drill 6' },
+        plan: {
+          planId: t.plan().id,
+          planName: t.plan().name,
+          setupId: t.plan().setups[0]!.id,
+          setupName: 'Setup 1',
+          setup: 1,
+          setups: t.plan().setups.length,
+        },
+      }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const block = within(dialog).getByRole('region', { name: 'Tool setter' })
+    expect(within(block).getByText('No setter reference')).toBeInTheDocument()
+    expect(within(block).queryByRole('button', { name: 'Use kept reference' })).toBeNull()
+  })
 })
 
 // Hardening DF228 RL3: the Operations section first in the navigator (the plan and setup selects,
