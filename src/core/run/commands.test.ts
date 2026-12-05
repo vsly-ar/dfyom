@@ -14,6 +14,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import { systemTimerHost } from './clock'
 import { checkNoRunJob, prepareWorkZero } from './commands'
 import { goToMoves, goToSafeZ, machineTopZ } from './goto'
+import { outlineTraceMoves, traceZ } from './outline-trace'
 import { machineKeyOf } from './machine-key'
 import { prepareGcodeFile } from './gcode-file'
 import { runPlanHash } from './plan-hash'
@@ -903,6 +904,100 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(r.findings).toEqual([])
     expect(r.setupId).toBe(t.s.plan(t.planId).setups[0]!.id)
     expect(t.status().state).toBe('Idle')
+  })
+
+  // docs/modes/run-tool-setter-outline.md#tests-plan (Commands)
+  it('DF172 OT1: run.job.check returns the outline; the trace visits every vertex at the trace height', async () => {
+    const file = '/files/square.nc'
+    const square = [
+      'G21 G90',
+      'G0 Z5',
+      'G0 X0 Y0',
+      'G1 Z-1 F300',
+      'G1 X30 F600',
+      'G1 Y20',
+      'G1 X0',
+      'G1 Y0',
+      'G0 Z5',
+      'M2',
+    ]
+    const t = await setup({ files: new Map([[file, square.join('\n')]]) })
+    expectOk(await t.open({ prepare: true }))
+    type Outline = { hull: [number, number][]; rect: [number, number][] }
+    const plan = expectOk(await t.run('run.job.check', { planId: t.planId })) as {
+      outline: Outline
+    }
+    expect(plan.outline.hull.length).toBeGreaterThanOrEqual(3)
+    expect(plan.outline.rect).toHaveLength(4)
+    // a resume's outline is that of the program from its start line on (inside the whole one)
+    const full = expectOk(await t.run('run.job.check', { planId: t.planId, program: true })) as {
+      program: { points: { line: number; kind: string }[] }
+    }
+    const pass = full.program.points.filter((p) => p.kind === 'pass').at(-1)!
+    const at = expectOk(
+      await t.run('run.job.check', { planId: t.planId, fromLine: pass.line }),
+    ) as { outline: Outline }
+    const xs = plan.outline.rect.map((p) => p[0])
+    const ys = plan.outline.rect.map((p) => p[1])
+    expect(at.outline.rect.length).toBeGreaterThan(0)
+    expect(
+      at.outline.rect.every(
+        ([x, y]) =>
+          x >= Math.min(...xs) - 1e-6 &&
+          x <= Math.max(...xs) + 1e-6 &&
+          y >= Math.min(...ys) - 1e-6 &&
+          y <= Math.max(...ys) + 1e-6,
+      ),
+    ).toBe(true)
+    // a file's feed moves: the 30 x 20 square, work coordinates
+    const f = expectOk(await t.run('run.job.check', { file })) as { outline: Outline }
+    expect(f.outline.hull).toEqual([
+      [0, 0],
+      [30, 0],
+      [30, 20],
+      [0, 20],
+    ])
+    // the trace's jogs on the virtual machine: every vertex at the trace height, never above the top
+    const s = t.status()
+    const env = s.envelope!
+    const top = machineTopZ(env)
+    const wco = [0, 1, 2].map((k) => s.mpos[k]! - s.wpos[k]!) as [number, number, number]
+    const steps = expectOk(
+      outlineTraceMoves({
+        outline: f.outline.hull,
+        from: s.mpos,
+        wco,
+        zeroLevel: s.zeroLevel,
+        height: 5,
+        top,
+        envelope: env,
+      }),
+    )
+    const z = traceZ({ wcoZ: wco[2], zeroLevel: s.zeroLevel, height: 5, top })
+    let highest = -Infinity
+    const visited: number[][] = []
+    for (const st of steps) {
+      expectOk(await t.run('run.machine.jog', { to: [...st.to], feed: 5000 }))
+      expect(
+        await waitFor(() => {
+          const now = t.status()
+          highest = Math.max(highest, now.mpos[2])
+          return now.state === 'Idle' && now.mpos.every((v, i) => Math.abs(v - st.to[i]!) < 0.01)
+        }),
+      ).toBe(true)
+      visited.push([...t.status().mpos])
+    }
+    expect(highest).toBeLessThanOrEqual(top + 1e-3)
+    for (const [vx, vy] of f.outline.hull)
+      expect(
+        visited.some(
+          ([x, y, mz]) =>
+            Math.abs(x! - wco[0] - vx) < 0.01 &&
+            Math.abs(y! - wco[1] - vy) < 0.01 &&
+            Math.abs(mz! - z) < 0.01,
+        ),
+      ).toBe(true)
+    expect(t.status().alarm).toBeUndefined()
   })
 
   it('v0.5 RV10: run.job.check and run.job.start follow a surface map of this setup and G54', async () => {

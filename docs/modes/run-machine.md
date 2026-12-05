@@ -103,7 +103,7 @@ On a serial connection the pre-flight ([ui.md](../conventions/ui.md#run-mode-saf
 
 - A **Plan status** row ("Finalized" / "In use"); a plan in any other status disables the start with "A real machine runs only finalized plans. Finalize the plan in Plan mode first." **DF143:** a draft or settled plan instead gets **"Finalize and start"** in place of "Start on the machine", described by "A real machine runs only finalized plans. Finalize and start finalizes this plan (it becomes read-only; set it back to Settled design in Plan to edit it), then starts once the checks pass." It sets the status through the plan's own transitions (`plan.status.set`: draft → settledDesign → finalized), waits for the finalized plan in the replica, then continues the pre-flight (settings check, soft limits) and starts once they pass; a refusal (a mismatch, a soft limit, a failed check) leaves the dialog open with its reason, and a failed finalize shows its error inline. Other statuses (archived) keep the refusal. The virtual machine runs drafts, so it never offers it.
 - A settings mismatch disables the start with "The controller's settings differ from the plan's machine (see Connection)."
-- The **air-cut hint** as a note above the facts: "First run of this program? Run it in the air: spindle off, Z zero raised above the stock."
+- The **air-cut hint** as a note above the facts: "First run of this program? Run it in the air: spindle off, Z zero raised above the stock, or trace the outline first." (DF172 OT1, [run-tool-setter-outline.md § R3](run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight))
 - The primary button reads **"Start on the machine"** (virtual: "Start run").
 
 ### Lost connection (M2)

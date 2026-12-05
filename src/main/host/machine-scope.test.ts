@@ -152,7 +152,11 @@ describe('an external gCode file without a project (DF93)', { timeout: 60_000 },
     const { ui, agent, value, status } = t
     await connectHomed(t, [-400, -400, -60])
     const file = fixture('fusion-grbl.nc')
-    expect(await value(ui, 'run.job.check', { file })).toEqual({ findings: [] })
+    expect(await value(ui, 'run.job.check', { file })).toMatchObject({
+      findings: [],
+      // DF172 OT1: the file's outline for Trace outline
+      outline: { hull: expect.any(Array), rect: expect.any(Array) },
+    })
     const { jobId } = (await value(ui, 'run.job.start', { file })) as { jobId: string }
     const tools: number[] = []
     for (;;) {

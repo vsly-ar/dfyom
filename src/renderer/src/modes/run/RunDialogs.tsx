@@ -19,7 +19,14 @@ import type { RunStatus } from '../../../../core/run/service'
 import { reasonText } from './RecoveryPanel'
 import { JogPad, useJogControls } from './JogPad'
 import { activeJob, formatLength, runGates, surfaceName } from './machine-state'
-import { canResume, planRunInfo, resumeChanges, resumePoints } from './plan-info'
+import {
+  canResume,
+  planRunInfo,
+  resumeChanges,
+  resumePoints,
+  setupClearance,
+  setupLargestToolDiameter,
+} from './plan-info'
 import { useRun, useRunStore, waitKey, type PreflightCheck } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
@@ -37,6 +44,7 @@ import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToDialog } from './GoToDialog'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
+import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
 import { WorkAreaDialog } from './WorkAreaDialog'
 import { CalibrationDialog } from './CalibrationDialog'
 import { RepeatabilityDialog } from './RepeatabilityDialog'
@@ -75,6 +83,7 @@ export function RunDialogs(): React.JSX.Element {
       <GoToDialog doc={doc} />
       <SetXyZeroDialog doc={doc} />
       <CheckAlignmentDialog doc={doc} />
+      <OutlineTraceDialog doc={doc} />
       <WorkAreaDialog doc={doc} />
       <RepeatabilityDialog doc={doc} />
       <CalibrationDialog doc={doc} />
@@ -130,6 +139,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     realGate ??
     (allCut ? m.allCutGate(info.setup.name) : null)
   const units = doc.unitSystem
+  // DF172 OT1: the trace's default height and the radius it names
+  const traceSetup = info?.setup.id
+  const clearance = plan === undefined ? undefined : setupClearance(plan, traceSetup)
+  const toolDiameter = plan === undefined ? undefined : setupLargestToolDiameter(plan, traceSetup)
   const a = store.getState()
   // the soft-limit result (DF46): checked on open and again when the work zero changes; with a
   // start line (DF129 RC3) over the lead-in and the rest, with the lead-in's preview
@@ -421,6 +434,15 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         <dd aria-live="polite">
           {allCut ? '–' : <SoftLimitResult check={current} units={units} />}
         </dd>
+        {allCut ? null : (
+          <OutlineRow
+            check={current}
+            gate={machineGate}
+            clearance={clearance}
+            toolDiameter={toolDiameter}
+            units={units}
+          />
+        )}
       </dl>
       {shownGate === null ? null : (
         <p id={whyId} className={styles['why']}>

@@ -265,6 +265,27 @@ export function setupClearance(plan: PlanDTO, setupId: string | undefined): numb
   return q.isOk() && q.unwrap().kind === 'length' ? q.unwrap().canonical : undefined
 }
 
+/**
+ * DF172 OT1: the largest tool diameter (mm) of the setup's program (operations not already cut),
+ * for the trace's "the cut reaches one bit radius further"; undefined when no tool loads.
+ */
+export function setupLargestToolDiameter(
+  plan: PlanDTO,
+  setupId: string | undefined,
+): number | undefined {
+  const setup = runSetup(plan, setupId)
+  const loaded = loadPlanDTO(plan, 'mm', 'run UI')
+  if (loaded.isErr()) return undefined
+  const isCut = cutTest(plan.design.part)
+  let largest: number | undefined
+  for (const op of setup.operations) {
+    if (op.tool === undefined || isCut(op)) continue
+    const d = loaded.unwrap().tools.get(op.tool)?.diameter.canonical
+    if (d !== undefined) largest = Math.max(largest ?? 0, d)
+  }
+  return largest
+}
+
 /** A `probePlateThickness` in mm, if the values carry a valid one. */
 function plateOf(values: unknown): number | undefined {
   const dto = QuantityDtoSchema.safeParse(

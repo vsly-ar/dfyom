@@ -875,6 +875,41 @@ export const runMessages = {
     },
   },
 
+  /** DF172 OT1: Trace outline (docs/modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight). */
+  outlineTrace: {
+    button: 'Trace outline…',
+    title: 'Trace outline',
+    description:
+      'Trace where the job cuts, spindle off, at a height above the stock top, to see where it lands on the stock.',
+    shape: 'Shape',
+    hull: 'Hull',
+    rect: 'Rectangle',
+    height: 'Height above the stock top',
+    heightHint:
+      'The tool tip runs this far above the stock top of the current work zero (at least 2 mm), capped at the machine top.',
+    tooLow: (min: string, unit: string) => `At least ${min} ${unit} above the stock top.`,
+    centre: (radius: string, unit: string) =>
+      `The bit’s centre follows the outermost cut; the cut reaches one bit radius (${radius} ${unit}) further.`,
+    centreNoRadius:
+      'The bit’s centre follows the outermost cut; the cut reaches one bit radius further.',
+    corners: 'Corners',
+    length: 'Length',
+    feed: 'Feed',
+    steps: 'Steps',
+    stepAround: (corners: number, length: string, unit: string) =>
+      `Around the outline, ${corners} corners, ${length} ${unit}`,
+    stepStart: (x: string, y: string) => `To the start corner X ${x} Y ${y}`,
+    go: 'Go',
+    again: 'Trace again',
+    back: 'Back to Start run?',
+    close: 'Close',
+    done: 'Back at the start: the trace is done.',
+    stopped: (x: string, y: string, z: string) =>
+      `Stopped at X ${x} Y ${y} Z ${z} (work). Go starts again from the nearest corner.`,
+    noZero: 'Set the work zero first: the outline is placed from it.',
+    noCuts: 'The program has no cutting moves.',
+  },
+
   checkAlign: {
     button: 'Check alignment…',
     zeroFirst: 'Set the X/Y zero first: the stops are where the plan puts the stock.',
@@ -1735,7 +1770,14 @@ export const runMessages = {
     startMachine: 'Start on the machine',
     planStatus: 'Plan status',
     airCut:
-      'First run of this program? Run it in the air: spindle off, Z zero raised above the stock.',
+      'First run of this program? Run it in the air: spindle off, Z zero raised above the stock, or trace the outline first.',
+    /** DF172 OT1: the pre-flight's outline row (docs/modes/run-tool-setter-outline.md#ui-sketch). */
+    outline: 'Outline',
+    outlineHint: (height: string, unit: string) =>
+      `Trace where the job cuts, spindle off, at Z ${height} ${unit} above the stock top.`,
+    outlineNone: 'The program has no cutting moves.',
+    outlineWait: 'After the soft-limit check.',
+    outlineFailed: 'The check failed, so the outline is unknown.',
     notFinalized: 'A real machine runs only finalized plans. Finalize the plan in Plan mode first.',
     /** DF143: "Finalize and start" (docs/modes/run-machine.md#pre-flight-on-a-real-machine). */
     finalizeOffer:
