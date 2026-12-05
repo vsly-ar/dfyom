@@ -1,9 +1,11 @@
 // The gCode panel (DF84): rows and section headers, the executing line, the marks, Follow and its
-// end on the user's scroll, collapse, resize; the row arithmetic of a 100k-line program.
+// end on the user's scroll, collapse, resize; the row arithmetic of a 100k-line program; the
+// role marks and the executing line's role in the header (hardening DF225 U1).
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui
 import { fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
+import { roleCode } from '../../../../core/post/program'
 import type { RunProgram } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import type { Interruption } from '../../../../core/run/interruption'
@@ -15,13 +17,15 @@ import {
   ProgramRows,
   scrollGeometry,
   scrollTopFor,
+  sectionParts,
   visibleRows,
   type RunIndices,
 } from './gcode-rows'
 import type { GcodePanelState } from './run-store'
 
-function program(lines: number): RunProgram {
+function program(lines: number, lineRoles?: Uint8Array): RunProgram {
   return {
+    ...(lineRoles === undefined ? {} : { lineRoles }),
     jobId: 'run-1',
     lines: Array.from({ length: lines }, (_, i) => `G1 X${i} Y0 F600`),
     sections: [
@@ -37,10 +41,12 @@ function Panel({
   initial,
   run,
   lines = 200,
+  lineRoles,
 }: {
   initial: Partial<GcodePanelState>
   run: RunIndices | undefined
   lines?: number
+  lineRoles?: Uint8Array
 }): React.JSX.Element {
   const [state, setState] = useState<GcodePanelState>({
     open: true,
@@ -50,7 +56,7 @@ function Panel({
   })
   return (
     <GcodePanelView
-      program={{ state: 'ready', value: program(lines) }}
+      program={{ state: 'ready', value: program(lines, lineRoles) }}
       run={run}
       state={state}
       onChange={(p) => setState((s) => ({ ...s, ...p }))}
@@ -99,6 +105,92 @@ describe('gCode rows', () => {
     const at = visibleRows(rows, GCODE_ROW_PX, 300, top, 0)
     expect(at.first).toBeLessThanOrEqual(600_000)
     expect(at.last).toBeGreaterThanOrEqual(600_000)
+  })
+})
+
+describe('role marks (DF225 U1)', () => {
+  // lines 1–3 do not move; then per line: approach, ramp, cut …, link at 45, retract at 60
+  const roles = (n: number): Uint8Array => {
+    const r = new Uint8Array(n)
+    for (let i = 3; i < n; i++) r[i] = roleCode('cut')
+    r[3] = roleCode('approach')
+    r[4] = roleCode('ramp')
+    r[44] = roleCode('link')
+    r[59] = roleCode('retract')
+    return r
+  }
+
+  it('splits a section label into its operation and tool', () => {
+    expect(sectionParts('pocket1 · tool 1: Flat 6')).toEqual({
+      op: 'pocket1',
+      tool: 'tool 1: Flat 6',
+    })
+    expect(sectionParts('tool 2: V-bit')).toEqual({ op: undefined, tool: 'tool 2: V-bit' })
+    expect(sectionParts('Start')).toEqual({ op: 'Start', tool: undefined })
+    expect(sectionParts(undefined)).toEqual({ op: undefined, tool: undefined })
+  })
+
+  it('marks each moving line with its role and names the executing one in the header', async () => {
+    renderUi(
+      <Panel
+        initial={{}}
+        run={{ executing: 45, acknowledged: 50, sent: 53 }}
+        lineRoles={roles(200)}
+      />,
+    )
+    const region = screen.getByRole('region', { name: 'gCode' })
+    expect(
+      within(region).getByText('Linking in pocket1 · tool 1: Flat 6', { selector: 'span' }),
+    ).toBeInTheDocument()
+    const list = within(region).getByRole('list', { name: 'Program lines' })
+    expect(list).toHaveAccessibleDescription(/what the move is for: cut, plunge, ramp/)
+    const row = (line: number) => list.querySelector(`[data-line="${line}"]`)!
+    expect(row(45)).toHaveTextContent(/^45link/)
+    expect(row(45).querySelector('[data-group]')).toHaveAttribute('data-group', 'leadLink')
+    expect(row(46)).toHaveTextContent(/^46cut/)
+    expect(row(60)).toHaveTextContent(/^60retract/)
+    expect(row(60).querySelector('[data-group]')).toHaveAttribute('data-group', 'nonCutting')
+    await expectNoAxeViolations(region)
+  })
+
+  it('the header follows the executing line: a ramp, and a line without a move', () => {
+    const { unmount } = renderUi(
+      <Panel
+        initial={{}}
+        run={{ executing: 5, acknowledged: 8, sent: 9 }}
+        lineRoles={roles(200)}
+      />,
+    )
+    expect(
+      within(screen.getByRole('region', { name: 'gCode' })).getByText(
+        'Ramping into facing1 · tool 1: Flat 6',
+        { selector: 'span' },
+      ),
+    ).toBeInTheDocument()
+    unmount()
+    renderUi(
+      <Panel
+        initial={{}}
+        run={{ executing: 2, acknowledged: 3, sent: 4 }}
+        lineRoles={roles(200)}
+      />,
+    )
+    expect(
+      within(screen.getByRole('region', { name: 'gCode' })).getByText('Start', {
+        selector: 'span',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('a program without roles (a file, a resumed run) has no marks', () => {
+    renderUi(<Panel initial={{}} run={{ executing: 45, acknowledged: 50, sent: 53 }} />)
+    const region = screen.getByRole('region', { name: 'gCode' })
+    expect(
+      within(region).getByText('pocket1 · tool 1: Flat 6', { selector: 'span' }),
+    ).toBeInTheDocument()
+    const list = within(region).getByRole('list', { name: 'Program lines' })
+    expect(list.querySelector('[data-group]')).toBeNull()
+    expect(list).not.toHaveAccessibleDescription(/what the move is for/)
   })
 })
 

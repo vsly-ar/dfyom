@@ -1090,6 +1090,8 @@ export class MachineClient implements MachineService {
       lines: program.lines,
       sections: program.sections,
       operations: about !== undefined && 'operations' in about ? about.operations : [],
+      // DF225 U1: the gCode panel's role marks (renderer only)
+      ...(program.lineRoles === undefined ? {} : { lineRoles: program.lineRoles }),
     }
     this.traceSlices(job)
     const previous = this.record

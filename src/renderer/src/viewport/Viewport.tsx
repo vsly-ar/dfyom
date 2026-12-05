@@ -86,10 +86,18 @@ import type { TabOverlay } from './TabMarkers'
 import type { ClonePathOverlay } from './clone-path'
 import type { ReferenceGhostView } from './ReferenceGhost'
 import type { ReferenceOverlayView } from './ReferenceOverlay'
-import type { RunScene } from './RunLayer'
+import type { RunScene, ToolpathView } from './RunLayer'
 import type { SplitOverlay } from './SplitLayer'
 import { CameraControlsImpl, Scene } from './Scene'
-import { linesBounds, placeBox } from './toolpath-lines'
+import {
+  linesBounds,
+  placeBox,
+  segmentGroup,
+  segmentRole,
+  SEGMENT,
+  type RoleGroup,
+} from './toolpath-lines'
+import { ToolpathLegend } from './ToolpathLegend'
 import { classifyWheel, type WheelHistory } from './wheel'
 import { useTokens } from './useTokens'
 import type { ConstructionOverlay } from './ConstructionLayer'
@@ -362,6 +370,17 @@ export function Viewport({
     [palette],
   )
   const [hovered, setHovered] = useState<SurfaceTarget | undefined>(undefined)
+  // DF225 U1: the toolpath legend's hidden groups (kept across modes: one canvas) and the move
+  // under the pointer
+  const [hiddenGroups, setHiddenGroups] = useState<ReadonlySet<RoleGroup>>(() => new Set())
+  const [moveHover, setMoveHover] = useState<{ segment: number; x: number; y: number } | null>(null)
+  const toggleGroup = useCallback((g: RoleGroup) => {
+    setHiddenGroups((h) => {
+      const next = new Set(h)
+      if (!next.delete(g)) next.add(g)
+      return next
+    })
+  }, [])
 
   const outdated = useDelayed(status === 'pending', DELAY_INDICATOR_MS) || status === 'failed'
   const pulse = usePulse(selectedOperation, reducedMotion)
@@ -577,6 +596,20 @@ export function Viewport({
   }
   // pick mode wins over the measure tool while it runs; run mode has none
   const measureOn = measuring && !pick && !run
+  // DF225 U1: hover a move for its role, except while picking (the legend's toggles always apply)
+  const hoverMoves = run?.lines != null && run.lines.segments > 0 && !pick
+  const toolpathView = useMemo(
+    (): ToolpathView => ({
+      hidden: hiddenGroups,
+      ...(hoverMoves ? { onHover: setMoveHover } : {}),
+    }),
+    [hiddenGroups, hoverMoves],
+  )
+  const hoverLines = hoverMoves ? run.lines : null
+  const shownHover =
+    moveHover !== null && hoverLines !== null && moveHover.segment < hoverLines.segments
+      ? moveHover
+      : null
   const endMeasure = useCallback(() => setMeasuring(false), [setMeasuring])
   const toggleMeasure = useCallback(() => setMeasuring(!measuring), [measuring, setMeasuring])
   // two points set: the next click only clears them (DF21)
@@ -853,6 +886,7 @@ export function Viewport({
           reducedMotion={reducedMotion}
           controlsRef={controls}
           run={run}
+          toolpathView={run?.lines ? toolpathView : undefined}
           onHover={hover}
           onClick={(target, e) => {
             if (measureOn) return
@@ -929,6 +963,18 @@ export function Viewport({
           )}
         </Toolbar>
       </div>
+      {run?.lines && run.lines.segments > 0 ? (
+        <ToolpathLegend hidden={hiddenGroups} onToggle={toggleGroup} />
+      ) : null}
+      {shownHover && hoverLines ? (
+        <div
+          className={styles['toolpathHover']}
+          data-testid="toolpath-hover"
+          style={{ left: shownHover.x + 12, top: shownHover.y + 12 }}
+        >
+          {moveLabel(hoverLines, shownHover.segment)}
+        </div>
+      ) : null}
       {pick ? (
         <div className={styles['banner']} role="status">
           {msg.pickPrompt(pick.field)}
@@ -971,4 +1017,20 @@ export function Viewport({
       </p>
     </div>
   )
+}
+
+/** The hover label of segment `i` (DF225 U1): its role (an external file's move: its kind) and group. */
+function moveLabel(lines: NonNullable<RunScene['lines']>, i: number): string {
+  const t = msg.toolpath
+  const role = segmentRole(lines, i)
+  const kind = lines.kind[i]
+  const name =
+    role !== undefined
+      ? t.role[role]
+      : kind === SEGMENT.rapid
+        ? t.kind.rapid
+        : kind === SEGMENT.plunge
+          ? t.kind.plunge
+          : t.kind.feed
+  return t.hover(name, t.group[segmentGroup(lines, i)])
 }

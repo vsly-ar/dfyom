@@ -305,6 +305,9 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(program.lines).toHaveLength(summary.lines)
     expect(program.sections.length).toBeGreaterThan(0)
     expect(program.operations.length).toBeGreaterThan(0)
+    // DF225 U1: the line map's roles for the gCode panel, one per line, some moving
+    expect(program.lineRoles).toHaveLength(summary.lines)
+    expect(Array.from(program.lineRoles ?? []).some((r) => r > 0)).toBe(true)
     expect(t.client.program('another')).toBeUndefined()
     // sent ≥ acknowledged, the estimate at or before the line being acknowledged, never back
     const estimated = seen.filter((j) => j.executing !== undefined)

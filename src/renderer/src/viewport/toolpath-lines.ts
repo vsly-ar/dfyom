@@ -4,7 +4,8 @@
 // docs/modes/plan-v0.1.md), other setups are placed on the part by the setup's frame (`placeBox`,
 // the run layer's group matrix; task E2). Doc: docs/conventions/ui.md#viewport-task-35 (run scene)
 import { applyPlacement, type Placement } from '../../../core/geometry/model'
-import type { Toolpath, Vec3 } from '../../../core/toolpath/model'
+import { NO_ROLE, roleCode, roleOfCode } from '../../../core/post/program'
+import type { MoveRole, Toolpath, Vec3 } from '../../../core/toolpath/model'
 import type { Box } from './mesh'
 
 export interface ToolpathLines {
@@ -12,13 +13,130 @@ export interface ToolpathLines {
   readonly positions: Float32Array
   /** Per segment: `SEGMENT.feed`, `.rapid` or `.plunge` (a feed straight down, task 3.7). */
   readonly kind: Uint8Array
+  /**
+   * Per segment its move role code (hardening DF225 U1; `roleCode`, the line map's encoding,
+   * `NO_ROLE` when unknown). Absent for an external file's moves: the group follows `kind`.
+   */
+  readonly role?: Uint8Array
   readonly segments: number
   /** The first segment of each toolpath (in the order given); a toolpath ends where the next starts. */
   readonly starts: Uint32Array
 }
 
-/** Segment kinds of `ToolpathLines.kind`: drawn `--vp-feed`, `--vp-rapid`, `--vp-plunge`. */
+/** Segment kinds of `ToolpathLines.kind` (the colour group without a role: `segmentGroup`). */
 export const SEGMENT = { feed: 0, rapid: 1, plunge: 2 } as const
+
+/**
+ * The four colour groups of the toolpath view (hardening DF225 U1, MQ9,
+ * docs/plans/proposal-toolpath-ir.md#uses-of-roles): `cut` (`--vp-feed`), `entry` (plunges and
+ * ramps, `--vp-plunge`), `leadLink` (leads and links, the feed colour muted) and `nonCutting`
+ * (approach, retract, traverse; `--vp-rapid`, dashed).
+ */
+export type RoleGroup = 'cut' | 'entry' | 'leadLink' | 'nonCutting'
+
+export const ROLE_GROUPS: readonly RoleGroup[] = ['cut', 'entry', 'leadLink', 'nonCutting']
+
+const GROUP_OF_ROLE: Readonly<Record<MoveRole, RoleGroup>> = {
+  cut: 'cut',
+  drill: 'cut',
+  plunge: 'entry',
+  ramp: 'entry',
+  leadIn: 'leadLink',
+  leadOut: 'leadLink',
+  link: 'leadLink',
+  approach: 'nonCutting',
+  retract: 'nonCutting',
+  traverse: 'nonCutting',
+}
+
+/**
+ * A role's colour group (a drill cycle is `cut`; its rapids in the view are non-cutting,
+ * `segmentGroup`). The gCode panel's role marks use it too.
+ */
+export function segmentGroupOfRole(role: MoveRole): RoleGroup {
+  return GROUP_OF_ROLE[role]
+}
+
+/** The segment's role (undefined: not known, an external file's move). */
+export function segmentRole(lines: ToolpathLines, i: number): MoveRole | undefined {
+  const code = lines.role?.[i] ?? NO_ROLE
+  return roleOfCode(code)
+}
+
+/**
+ * The segment's colour group: by its role; a drill cycle's rapids (to and from the retract
+ * level) are non-cutting, its feed is cut. Without a role (an external file) by `kind`: a rapid
+ * is non-cutting, a plunge an entry, any other feed a cut.
+ */
+export function segmentGroup(lines: ToolpathLines, i: number): RoleGroup {
+  const kind = lines.kind[i] ?? SEGMENT.feed
+  const role = segmentRole(lines, i)
+  if (role === undefined || (role === 'drill' && kind === SEGMENT.rapid))
+    return kind === SEGMENT.rapid ? 'nonCutting' : kind === SEGMENT.plunge ? 'entry' : 'cut'
+  return GROUP_OF_ROLE[role]
+}
+
+/** Per segment its group's index in `ROLE_GROUPS` (`segmentGroup`). */
+export function segmentGroups(lines: ToolpathLines): Uint8Array {
+  const out = new Uint8Array(lines.segments)
+  for (let i = 0; i < lines.segments; i++) out[i] = ROLE_GROUPS.indexOf(segmentGroup(lines, i))
+  return out
+}
+
+/**
+ * The segment nearest to the screen point (`x`, `y`, CSS px from the canvas' top left) within
+ * `maxPx`, among those `include` accepts (by their `ROLE_GROUPS` index); undefined when none.
+ * `mvp` is the column-major model-view-projection matrix (three's `Matrix4.elements`); a segment
+ * with an end behind the camera is skipped. Pure; O(segments), for a hover.
+ */
+export function nearestSegment(
+  lines: ToolpathLines,
+  groups: Uint8Array,
+  mvp: ArrayLike<number>,
+  size: { readonly width: number; readonly height: number },
+  x: number,
+  y: number,
+  maxPx: number,
+  include: (group: number) => boolean,
+): number | undefined {
+  const m = mvp
+  const p = lines.positions
+  let best: number | undefined
+  let bestD = maxPx * maxPx
+  const sx = [0, 0]
+  const sy = [0, 0]
+  for (let i = 0; i < lines.segments; i++) {
+    if (!include(groups[i]!)) continue
+    let behind = false
+    for (let k = 0; k < 2; k++) {
+      const o = 6 * i + 3 * k
+      const px = p[o]!
+      const py = p[o + 1]!
+      const pz = p[o + 2]!
+      const w = m[3]! * px + m[7]! * py + m[11]! * pz + m[15]!
+      if (w <= 0) {
+        behind = true
+        break
+      }
+      sx[k] = (((m[0]! * px + m[4]! * py + m[8]! * pz + m[12]!) / w + 1) / 2) * size.width
+      sy[k] = ((1 - (m[1]! * px + m[5]! * py + m[9]! * pz + m[13]!) / w) / 2) * size.height
+    }
+    if (behind) continue
+    const dx = sx[1]! - sx[0]!
+    const dy = sy[1]! - sy[0]!
+    const len2 = dx * dx + dy * dy
+    const t =
+      len2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - sx[0]!) * dx + (y - sy[0]!) * dy) / len2))
+    const ex = sx[0]! + t * dx - x
+    const ey = sy[0]! + t * dy - y
+    const d = ex * ex + ey * ey
+    if (d <= bestD) {
+      bestD = d
+      best = i
+    }
+  }
+  return best
+}
 
 /** Arcs are drawn as chords of at most this angle (chord error r·(1 − cos 1.5°) ≈ 0.03 % of r). */
 const ARC_STEP_RAD = (3 * Math.PI) / 180
@@ -30,13 +148,16 @@ const ARC_STEP_RAD = (3 * Math.PI) / 180
 export function toolpathLines(toolpaths: readonly Toolpath[]): ToolpathLines {
   const pos: number[] = []
   const kind: number[] = []
+  const role: number[] = []
   const starts: number[] = []
   let at: Vec3 | undefined
+  let code = NO_ROLE
   const seg = (to: Vec3, isRapid: boolean) => {
     if (at !== undefined) {
       pos.push(at[0], at[1], at[2], to[0], to[1], to[2])
       const down = to[2] < at[2] && to[0] === at[0] && to[1] === at[1]
       kind.push(isRapid ? SEGMENT.rapid : down ? SEGMENT.plunge : SEGMENT.feed)
+      role.push(code)
     }
     at = to
   }
@@ -44,6 +165,7 @@ export function toolpathLines(toolpaths: readonly Toolpath[]): ToolpathLines {
     starts.push(kind.length)
     for (const pass of tp.passes)
       for (const mv of pass.moves) {
+        code = roleCode(mv.kind === 'drill' ? 'drill' : mv.role)
         switch (mv.kind) {
           case 'rapid':
             seg(mv.to, true)
@@ -84,6 +206,7 @@ export function toolpathLines(toolpaths: readonly Toolpath[]): ToolpathLines {
   return {
     positions: new Float32Array(pos),
     kind: Uint8Array.from(kind),
+    role: Uint8Array.from(role),
     segments: kind.length,
     starts: Uint32Array.from(starts),
   }

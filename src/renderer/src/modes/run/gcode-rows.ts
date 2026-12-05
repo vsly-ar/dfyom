@@ -1,6 +1,7 @@
 // The gCode panel's rows (DF84): the program's lines with a header row at each section start,
 // each line's state from the run's indices, and the virtual list's scroll arithmetic (rows only
-// for what is visible; positions scaled past the browser's element height limit). Pure.
+// for what is visible; positions scaled past the browser's element height limit); a section
+// label's operation and tool parts (DF225 U1, the header's role phrase). Pure.
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui
 
 /** A section start (`SenderProgram.sections`). */
@@ -140,4 +141,19 @@ export function scrollTopFor(row: number, rows: number, rowPx: number, viewPx: n
   const { spacer, scale } = scrollGeometry(rows, rowPx, viewPx)
   const content = row * rowPx - viewPx / 3
   return Math.max(0, Math.min(spacer - viewPx, content / scale))
+}
+
+/**
+ * Hardening DF225 U1: a section label (`programSections`: the operation's comment, then
+ * ` · tool n: name` from the last tool change) split into the operation and the tool part.
+ */
+export function sectionParts(label: string | undefined): {
+  readonly op: string | undefined
+  readonly tool: string | undefined
+} {
+  if (label === undefined) return { op: undefined, tool: undefined }
+  const at = label.lastIndexOf(' · ')
+  const last = at < 0 ? label : label.slice(at + 3)
+  if (!last.startsWith('tool ')) return { op: label, tool: undefined }
+  return { op: at < 0 ? undefined : label.slice(0, at), tool: last }
 }

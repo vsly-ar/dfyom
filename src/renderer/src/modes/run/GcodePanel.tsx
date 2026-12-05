@@ -1,14 +1,17 @@
 // Run mode's gCode panel under the 3D view (DF84): the program the run job streams, as a
 // collapsible, resizable, virtualized list with a header row at each section start; the executing
 // line (estimated in main from `Bf`, the acknowledged lines' planner blocks and the position)
-// highlighted, the lines in the planner and the lines sent marked. "Follow" keeps the executing
+// highlighted, the lines in the planner and the lines sent marked. A DFYOM program's lines carry
+// their move role ("link", "ramp") and the header names the executing line's ("Ramping into
+// pocket1"; hardening DF225 U1, from the export's line map). "Follow" keeps the executing
 // line in view; the user's own scroll turns it off. The program comes once per job from main
 // (`window.dfyom.run.program`, renderer only, no agent tool). DF129 RC6: after an interrupted
 // run, the lines where it stopped are marked (from the executing estimate to the acknowledged
 // line, then the lines sent that may have run too) and scrolled into view.
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui,
-// docs/modes/run-recovery.md#implementation-rc6
+// docs/modes/run-recovery.md#implementation-rc6, docs/plans/proposal-toolpath-ir.md#uses-of-roles
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { roleOfCode } from '../../../../core/post/program'
 import { streamedLine } from '../../../../core/run/interruption'
 import { resumePoints, scanProgram } from '../../../../core/run/recovery'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
@@ -20,11 +23,13 @@ import {
   ProgramRows,
   scrollGeometry,
   scrollTopFor,
+  sectionParts,
   visibleRows,
   type RunIndices,
 } from './gcode-rows'
 import { GCODE_HEIGHT_REM, useRun, useRunStore, type GcodePanelState } from './run-store'
 import { useStartPreview } from './StartAt'
+import { segmentGroupOfRole } from '../../viewport'
 import styles from './Run.module.css'
 
 const m = runMessages.gcode
@@ -247,6 +252,16 @@ export function GcodePanelView({
                 ? run.acknowledged
                 : undefined
   const section = rows !== undefined && current !== undefined ? rows.sectionOf(current) : undefined
+  // DF225 U1: while a run streams, the executing line's role names what the machine does
+  const role =
+    run !== undefined && run.finished !== true && current !== undefined && start === undefined
+      ? roleOfCode(p?.lineRoles?.[current - 1] ?? 0)
+      : undefined
+  const parts = sectionParts(section)
+  const heading =
+    role === undefined
+      ? section
+      : [m.doing(role, parts.op), parts.tool].filter((x) => x !== undefined).join(' · ')
   const heightRem = gcodePanelRem(state)
   // the 3D view ends above the panel (AppShell's `.viewportCanvas` reads the inset)
   useLayoutEffect(() => {
@@ -295,7 +310,9 @@ export function GcodePanelView({
           <Icon name="chevron-down" className={styles['gcodeChevron']} />
           {m.title}
         </button>
-        <span className={styles['gcodeSection']}>{section ?? ''}</span>
+        <span className={styles['gcodeSection']} data-role={role}>
+          {heading ?? ''}
+        </span>
         {p !== undefined ? (
           <span className={styles['gcodeCount']}>
             {start !== undefined
@@ -329,6 +346,7 @@ export function GcodePanelView({
                   : stopped !== undefined
                     ? m.interruptedLegend
                     : m.legend}
+                {p.lineRoles !== undefined ? ` ${m.roleLegend}` : ''}
               </p>
               <ProgramList
                 program={p}
@@ -484,6 +502,7 @@ function ProgramList({
     if (follow) scrollTo(target)
   }, [follow, target, scrollTo])
   const gutter = `${String(program.lines.length).length + 1}ch`
+  const roles = program.lineRoles
   const items: React.JSX.Element[] = []
   for (let r = first; r <= last; r++) {
     const row = rows.row(r)
@@ -542,6 +561,7 @@ function ProgramList({
           {row.line}
         </span>
         <span className={styles['gcodeMark']} aria-hidden="true" />
+        {roles !== undefined ? <RoleMark code={roles[row.line - 1] ?? 0} /> : null}
         <span className={styles['gcodeText']}>{program.lines[row.line - 1]}</span>
       </div>,
     )
@@ -602,5 +622,18 @@ function ProgramList({
     >
       {list}
     </ContextMenu>
+  )
+}
+
+/** DF225 U1: a line's move role after its number, with its colour group's line sample. */
+function RoleMark({ code }: { code: number }): React.JSX.Element {
+  const role = roleOfCode(code)
+  return (
+    <span
+      className={styles['gcodeRole']}
+      data-group={role === undefined ? undefined : segmentGroupOfRole(role)}
+    >
+      {role === undefined ? '' : m.role[role]}
+    </span>
   )
 }

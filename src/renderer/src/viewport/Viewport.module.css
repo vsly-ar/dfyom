@@ -419,3 +419,101 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
 .goToChip[data-hit] {
   border-color: var(--danger);
 }
+
+/* toolpath legend (hardening DF225 U1): the four role groups as toggles, bottom left over the
+   view like the design compare legend; a released group's sample and name fade. Line samples
+   use the viewport tokens the lines are drawn in. */
+.toolpathLegend {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  z-index: var(--z-toolbar);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
+  box-shadow: var(--shadow-1);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+.toolpathLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
+}
+
+.toolpathLegendItem:hover {
+  background: var(--bg-hover);
+}
+
+.toolpathLegendItem:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.toolpathLegendItem[aria-pressed='false'] {
+  color: var(--text-muted);
+}
+
+.toolpathLegendItem[aria-pressed='false'] .toolpathSwatch {
+  opacity: 0.25;
+}
+
+.toolpathSwatch {
+  flex: none;
+  width: 20px;
+  height: 4px;
+  overflow: visible;
+  stroke-width: 2;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.toolpathLegendItem[data-group='cut'] .toolpathSwatch {
+  stroke: var(--vp-feed);
+}
+
+.toolpathLegendItem[data-group='entry'] .toolpathSwatch {
+  stroke: var(--vp-plunge);
+}
+
+.toolpathLegendItem[data-group='leadLink'] .toolpathSwatch {
+  stroke: var(--vp-lead-link);
+}
+
+.toolpathLegendItem[data-group='nonCutting'] .toolpathSwatch {
+  stroke: var(--vp-rapid);
+  stroke-dasharray: 4 3;
+}
+
+/* the move under the pointer (DF225 U1): its role, beside the pointer; the pointer passes */
+.toolpathHover {
+  position: absolute;
+  z-index: var(--z-toolbar);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--bg-raised) 92%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}

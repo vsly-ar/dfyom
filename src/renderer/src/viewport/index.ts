@@ -26,8 +26,11 @@ export { RunLayer, boxEdges, segmentColours, type RunEnvelope, type RunScene } f
 export {
   advancePlayback,
   linesBounds,
+  ROLE_GROUPS,
   SEGMENT,
+  segmentGroupOfRole,
   toolpathLines,
+  type RoleGroup,
   type ToolpathLines,
 } from './toolpath-lines'
 export { IN_PROCESS_OPACITY, type InProcessStockView } from './InProcessStockLayer'
