@@ -690,6 +690,13 @@ export function Viewport({
       : shown.kind === 'setup'
         ? msg.setupView
         : null
+  // DF198 BH2: the bed holes' view toggle (kept across modes: one canvas), shown with a pattern
+  const [bedShown, setBedShown] = useState(true)
+  const hasBed = run?.bed !== undefined
+  const shownRun = useMemo(
+    () => (run && run.bed !== undefined && !bedShown ? { ...run, bed: undefined } : run),
+    [run, bedShown],
+  )
   const viewItems = useMemo<MenuEntry[]>(
     () => [
       ...VIEW_PRESETS.map((p) => ({
@@ -700,8 +707,19 @@ export function Viewport({
       ...(setup
         ? (['separator', { label: msg.setupView, onSelect: () => goTo(setup) }] as const)
         : []),
+      ...(hasBed
+        ? ([
+            'separator',
+            {
+              label: msg.bedHoles,
+              checked: bedShown,
+              toggle: true,
+              onSelect: () => setBedShown((v) => !v),
+            },
+          ] as const)
+        : []),
     ],
-    [preset, goTo, setup],
+    [preset, goTo, setup, hasBed, bedShown],
   )
 
   // Mouse preset: applied on every press (the Shift modifier selects the action).
@@ -914,7 +932,7 @@ export function Viewport({
           seeThrough={seeThrough}
           reducedMotion={reducedMotion}
           controlsRef={controls}
-          run={run}
+          run={shownRun}
           toolpathView={run?.lines ? toolpathView : undefined}
           onHover={hover}
           onClick={(target, e) => {

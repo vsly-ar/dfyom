@@ -2,6 +2,7 @@
 import { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import type { QuantityKind, UnitId } from '../quantity/units'
+import type { BedDTO } from './bed.dto'
 
 const DEFAULT_UNIT: Record<QuantityKind, UnitId> = {
   length: 'mm',
@@ -85,6 +86,17 @@ export const machineValues = () => ({
   spindle: { control: 'manual' as const, maxSpeed: rpm('30000') },
   programUnits: 'mm' as const,
   toolChanger: 'none' as const,
+})
+
+/**
+ * The bed-hole-pattern doc's worked example (DF198, BQ1 open: a test fixture, not the user's bed):
+ * a 20 × 20 grid of 15 × 10 M6 holes, the first at X 16.8, Y 10 from the travel's left/front ends.
+ */
+export const exampleBedValues = (): BedDTO => ({
+  grids: [{ at: [len('16.8'), len('10')], pitch: [len('20'), len('20')], count: [15, 10] }],
+  holeDiameter: len('6.5'),
+  thread: 'M6',
+  bolt: { headDiameter: len('10'), headHeight: len('8') },
 })
 
 /** A user toe clamp (workholding-library.md § Item model). */

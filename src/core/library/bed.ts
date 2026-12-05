@@ -157,6 +157,23 @@ export function bedHolesMm(p: BedPatternMm): BedHole[] {
     .map(({ label, x, y }) => ({ label, x, y }))
 }
 
+/**
+ * The holes' columns and rows (BH2: the lines drawn with one placed axis): per column letter its
+ * first hole's X, per row number its first hole's Y (mm), ascending; holes as `bedHolesMm` gives.
+ */
+export function bedLines(holes: readonly BedHole[]): { columns: number[]; rows: number[] } {
+  const columns = new Map<string, number>()
+  const rows = new Map<string, number>()
+  for (const h of holes) {
+    const m = /^([A-Z]+)(\d+)$/.exec(h.label)
+    if (m === null) continue
+    if (!columns.has(m[1]!)) columns.set(m[1]!, h.x)
+    if (!rows.has(m[2]!)) rows.set(m[2]!, h.y)
+  }
+  const up = (a: number, b: number) => a - b
+  return { columns: [...columns.values()].sort(up), rows: [...rows.values()].sort(up) }
+}
+
 /** The pattern of a model bed in mm. */
 export function bedPatternMm(bed: Bed): BedPatternMm {
   const mm = (p: XY<Quantity>): XY<number> => [p[0].canonical, p[1].canonical]

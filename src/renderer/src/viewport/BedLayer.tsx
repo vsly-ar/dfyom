@@ -1,0 +1,112 @@
+// Hardening DF198 BH2: the bed's bolt holes (`RunScene.bed`), drawn by the run layer in the
+// setup's WCS on the spoilboard top: each hole as a thin ring of its Ø in the grid colour (the
+// machine's own lines, as the travel box), and with one placed axis in Plan the hole columns or
+// rows as faint lines. Drawn twice: once depth-tested, once through the stock at a low opacity, so
+// a hole under the stock can be lined up. Never picked, no depth write. Props only.
+// Doc: docs/modes/bed-hole-pattern.md#2-see-the-bed
+import { useEffect, useMemo } from 'react'
+import { BufferAttribute, BufferGeometry, Color, SRGBColorSpace } from 'three'
+import type { Palette } from './colours'
+import type { ReachSegment } from './ReachLayer'
+
+/** The bed's holes in the scene (`RunScene.bed`), WCS mm. */
+export interface BedOverlay {
+  /** Hole centres `[x, y]` on the spoilboard top. */
+  readonly holes: readonly (readonly [number, number])[]
+  /** The holes' radius (mm). */
+  readonly radius: number
+  /** The spoilboard top's Z. */
+  readonly z: number
+  /** Hole columns (X placed) or rows (Y placed) when only one axis is known (Plan); else none. */
+  readonly lines: readonly ReachSegment[]
+}
+
+/** Segments per ring. */
+export const RING_SEGMENTS = 20
+/** Opacity of the pass drawn through the stock (and of the column/row lines). */
+export const BED_THROUGH_OPACITY = 0.3
+/** Lift over the spoilboard top (mm), so the rings do not fight a coplanar face. */
+const LIFT = 0.03
+
+const noRaycast = (): void => {}
+
+/** The rings as line-segment vertices (`RING_SEGMENTS` × 2 × xyz per hole). Pure. */
+export function ringVertices(bed: Pick<BedOverlay, 'holes' | 'radius' | 'z'>): Float32Array {
+  const n = RING_SEGMENTS
+  const out = new Float32Array(bed.holes.length * n * 6)
+  const cos = Array.from({ length: n + 1 }, (_, i) => Math.cos((i / n) * Math.PI * 2) * bed.radius)
+  const sin = Array.from({ length: n + 1 }, (_, i) => Math.sin((i / n) * Math.PI * 2) * bed.radius)
+  const z = bed.z + LIFT
+  let k = 0
+  for (const [x, y] of bed.holes)
+    for (let i = 0; i < n; i++) {
+      out[k++] = x + cos[i]!
+      out[k++] = y + sin[i]!
+      out[k++] = z
+      out[k++] = x + cos[i + 1]!
+      out[k++] = y + sin[i + 1]!
+      out[k++] = z
+    }
+  return out
+}
+
+function lineVertices(bed: BedOverlay): Float32Array {
+  const z = bed.z + LIFT
+  return Float32Array.from(bed.lines.flatMap(([a, b]) => [a[0], a[1], z, b[0], b[1], z]))
+}
+
+function geometryOf(vertices: Float32Array): BufferGeometry | null {
+  if (vertices.length === 0) return null
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(vertices, 3))
+  g.computeBoundingSphere()
+  return g
+}
+
+export function BedLayer({
+  bed,
+  palette,
+}: {
+  bed: BedOverlay
+  palette: Palette
+}): React.JSX.Element {
+  const colour = useMemo(() => {
+    const [r, g, b] = palette.gridMajor
+    return new Color().setRGB(r, g, b, SRGBColorSpace)
+  }, [palette])
+  const rings = useMemo(() => geometryOf(ringVertices(bed)), [bed])
+  const lines = useMemo(() => geometryOf(lineVertices(bed)), [bed])
+  useEffect(() => () => rings?.dispose(), [rings])
+  useEffect(() => () => lines?.dispose(), [lines])
+  return (
+    <group raycast={noRaycast}>
+      {rings ? (
+        <>
+          <lineSegments geometry={rings} raycast={noRaycast} renderOrder={3}>
+            <lineBasicMaterial color={colour} />
+          </lineSegments>
+          <lineSegments geometry={rings} raycast={noRaycast} renderOrder={6}>
+            <lineBasicMaterial
+              color={colour}
+              transparent
+              opacity={BED_THROUGH_OPACITY}
+              depthTest={false}
+              depthWrite={false}
+            />
+          </lineSegments>
+        </>
+      ) : null}
+      {lines ? (
+        <lineSegments geometry={lines} raycast={noRaycast} renderOrder={6}>
+          <lineBasicMaterial
+            color={colour}
+            transparent
+            opacity={BED_THROUGH_OPACITY}
+            depthTest={false}
+            depthWrite={false}
+          />
+        </lineSegments>
+      ) : null}
+    </group>
+  )
+}
