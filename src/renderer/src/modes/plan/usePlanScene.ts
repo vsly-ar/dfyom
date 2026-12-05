@@ -103,7 +103,7 @@ import { usePlanSelection } from './usePlan'
 import { useInProcessStock } from './useInProcessStock'
 import { tileWindowOverlay } from './tile-window'
 import { reachOutline } from './reach-outline'
-import { bedOverlay } from './bed-overlay'
+import { bedHoleTargets, bedOverlay } from './bed-overlay'
 import { bedMarks, placementBed } from './bed-pick'
 import { setupXY } from '../../../../core/plan/aids'
 
@@ -153,6 +153,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   // DF198 BH3: the bed-hole pick panel's placement, drawn instead of the stored one while open
   const placementPreview = usePlanState((s) => s.placementPreview)
   const bedPicks = usePlanState((s) => s.bedPicks)
+  // DF198 BH4: a bed hole picked in the view (a bolt's Hole)
+  const bedHolePick = usePlanState((s) => s.bedHolePick)
   const openItem = usePlanState((s) => s.workholdingItem)
   const showCut = usePlanState((s) => s.showCutToolpaths)
   const showStock = usePlanState((s) => s.showInProcessStock)
@@ -328,10 +330,11 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     }
   }, [plan, setup, aidOps, info, heldAid, selected, units, call, selectPlan])
   // X2-6: the setup's toe clamps drag along their edge (setup frame → WCS: less the zero)
-  const planStock =
-    plan === undefined || doc === undefined ? undefined : planPart(doc, plan).loaded?.stock
+  const planLoaded = plan === undefined || doc === undefined ? undefined : loadedPlanOf(doc, plan)
   const holding =
-    setup === undefined || planStock === undefined ? undefined : setupWorkholding(setup, planStock)
+    setup === undefined || planLoaded === undefined
+      ? undefined
+      : setupWorkholding(setup, planLoaded)
   useEffect(() => {
     if (heldClamp === null || heldClamp.dragging) return
     const item = holding?.items.find((i) => i.id === heldClamp.itemId)
@@ -513,6 +516,19 @@ export function usePlanScene(mode: AppMode): RunScene | null {
             setupZeroOf(setup, info),
             marked,
           )
+    // DF198 BH4: while a field picks a bed hole, every hole in the travel is a target
+    const pickTargets =
+      bedHolePick?.setupId !== setup.id || stock === undefined || reachLoaded === undefined
+        ? undefined
+        : bedHoleTargets(
+            bedHolePick,
+            placed,
+            reachLoaded.machine,
+            localStock(setupDirection(setup), stock).thickness,
+            setupZeroOf(setup, info),
+            units,
+            () => planStore.getState().pickBedHole(undefined),
+          )
     // workholding.md#ui-summary: the setup's items, the open item's keep-out, collision hits;
     // a dragged clamp drawn where it is held (X2-6)
     const overlay =
@@ -586,6 +602,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(tileWindow === undefined ? {} : { tileWindow }),
       ...(reach === undefined ? {} : { reach }),
       ...(bed === undefined ? {} : { bed }),
+      ...(pickTargets === undefined ? {} : { pickTargets }),
       ...(aids === undefined ? {} : { aids }),
       ...(workholding === undefined ? {} : { workholding }),
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
@@ -596,6 +613,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     inProcessStock,
     placementPreview,
     bedPicks,
+    bedHolePick,
+    planStore,
     preview,
     units,
     data,

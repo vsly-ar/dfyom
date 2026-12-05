@@ -256,6 +256,34 @@ export const planMessages = {
       return `Move the stock ${count} ${way}: ${axis.toUpperCase()} ${at}`
     },
   },
+  /**
+   * Hardening DF198 BH4: bed bolts in the setup inspector's Workholding (a screw in a bed hole),
+   * labels from the start (copy.test.ts checks this group); sentences only under `info`, hints and
+   * descriptions. Doc: docs/modes/bed-hole-pattern.md#ui-sketch
+   */
+  bedBolt: {
+    add: 'Bolt in a bed hole',
+    addDescription: "A screw in one of the bed's bolt holes, placed through the stock's placement",
+    needsPlacement: 'Set the placement first',
+    noFreeHole: 'No free bed hole',
+    chip: 'bed bolt',
+    hole: 'Hole',
+    holeOption: (label: string, x: string, y: string) => `${label} · X ${x} · Y ${y}`,
+    pick: 'Pick the hole in the view',
+    picking: 'Click a bed hole',
+    target: (label: string, x: string, y: string) => `${label} · X ${x} · Y ${y}`,
+    onBed: 'On the bed',
+    onStock: 'On the stock',
+    at: (x: string, y: string) => `X ${x} · Y ${y}`,
+    unplaced: (axes: string) => `${axes} not placed`,
+    noHole: 'No such hole',
+    standsOn: { stock: 'on the stock', spoilboard: 'on the spoilboard' },
+    info: {
+      hole: "The bed hole the bolt goes in, by its label (columns A, B, … from the left, rows 1, 2, … from the front). The bolt stays in its hole: its position on the stock follows the setup's placement.",
+      headDiameter: "From the bed's bolt (machine › Bed holes) until you enter another value.",
+      top: "From the bed's bolt until you enter another value: the head height above the stock top when the hole is under the stock, above the spoilboard beside it.",
+    },
+  },
   setup: {
     title: 'Setups',
     listLabel: 'Setups in machining order',

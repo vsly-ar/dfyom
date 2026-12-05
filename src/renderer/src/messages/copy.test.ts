@@ -148,7 +148,7 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
  * inspector (Overview, links, alignment); hardening DF198 BH3: its bed-hole pick, labels from the
  * start.
  */
-const PLAN_PANEL_GROUPS: readonly string[] = ['setup', 'bedPick']
+const PLAN_PANEL_GROUPS: readonly string[] = ['setup', 'bedPick', 'bedBolt']
 const PLAN_EXEMPT: Readonly<Record<string, string>> = {}
 
 function planExempt(path: string): string | undefined {

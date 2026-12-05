@@ -27,7 +27,7 @@ import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
 import type { SetupTravel } from './material-check'
 import type { SetupDTO } from './plan.dto'
-import { setupWorkholding } from './workholding/setup'
+import { setupWorkholding, type WorkholdingPlan } from './workholding/setup'
 import { setupStockSize } from './setups'
 import type { Stock } from '../library/stock'
 
@@ -56,7 +56,7 @@ export function linkSettings(
   const len = (q: SetupDTO['clearanceHeight']) => Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
   // workholding.md#links-and-safe-heights: modelled items are the floor in place of the clamp
   // height, and the clearance the program uses follows them
-  const holding = setupWorkholding(setup, stock)
+  const holding = setupWorkholding(setup, { stock, machine })
   const items = holding.prisms.length > 0
   const clampHeight = items ? undefined : setupClampHeight(setup)
   return {
@@ -306,10 +306,10 @@ export function linksFindings(setupId: string, links: SetupLinks, timed: boolean
  * must clear the clamps by the retract height (tool changes, start and end pass over them). Only
  * for a setup without workholding items.
  */
-export function clampFindings(setup: SetupDTO, stock: Stock): PlanWarning[] {
+export function clampFindings(setup: SetupDTO, plan: WorkholdingPlan): PlanWarning[] {
   const clamp = setupClampHeight(setup)
   // with modelled items, workholding.md's own clearance finding replaces this one
-  if (clamp === undefined || setupWorkholding(setup, stock).prisms.length > 0) return []
+  if (clamp === undefined || setupWorkholding(setup, plan).prisms.length > 0) return []
   const len = (q: SetupDTO['clearanceHeight']) => Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
   const clearance = len(setup.clearanceHeight)
   const margin = len(setup.retractHeight)

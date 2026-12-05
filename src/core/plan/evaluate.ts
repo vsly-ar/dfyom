@@ -542,7 +542,7 @@ export function planFindings(
     const several = plan.setups.length > 1
     for (const s of plan.setups) {
       // the clearance height the program uses: it follows the workholding (WH-C)
-      const clearance = setupWorkholding(s, plan.stock).clearance
+      const clearance = setupWorkholding(s, plan).clearance
       const whole = setupStockSize(plan.stock, s)
       // tiling (DF184): a tile holds only its window and margins under the travel
       const size =

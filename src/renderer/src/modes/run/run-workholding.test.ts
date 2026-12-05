@@ -63,7 +63,7 @@ async function plan(opts: { holder?: object } = {}) {
   const dto = s.plan(planId)
   const loaded = loadPlanDTO(dto, 'mm', 'test').unwrap()
   const setup = loaded.setups[0]!
-  return { s, loaded, setup, holding: setupWorkholding(setup, loaded.stock) }
+  return { s, loaded, setup, holding: setupWorkholding(setup, loaded) }
 }
 
 describe('runWorkholdingOverlay', () => {

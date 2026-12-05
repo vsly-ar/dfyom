@@ -511,7 +511,7 @@ export async function exportPlan(
         params: f.params,
       })),
     })
-  const holding = setupWorkholding(setup, plan.stock)
+  const holding = setupWorkholding(setup, plan)
   const exported = exportProgram(
     {
       name: plan.dto.name,

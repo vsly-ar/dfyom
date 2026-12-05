@@ -76,7 +76,7 @@ export function useRunWorkholding(): RunWorkholding | undefined {
     return {
       plan: loaded,
       setup,
-      holding: setupWorkholding(setup, loaded.stock),
+      holding: setupWorkholding(setup, loaded),
       zero: [zero[0], zero[1]] as const,
     }
   }, [doc, plan, setupId])

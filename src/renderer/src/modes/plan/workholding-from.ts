@@ -59,12 +59,14 @@ export function storeOffset(axis: MeasuredAxis, from: MeasuredFrom, refs: SetupR
  * the resolved value less the offset as a plain length in the project's units.
  */
 export function shownQuantity(
-  dto: QuantityDTO,
+  /** Undefined: a derived value (a bed bolt's size, BH4), shown from `resolvedMm`. */
+  dto: QuantityDTO | undefined,
   resolvedMm: number | undefined,
   offset: number,
   units: UnitSystem,
 ): Quantity | undefined {
-  if (offset === 0 || resolvedMm === undefined) return quantityOf(dto)
+  if (dto !== undefined && (offset === 0 || resolvedMm === undefined)) return quantityOf(dto)
+  if (resolvedMm === undefined) return undefined
   const q = Quantity.parse(lengthSource(resolvedMm - offset, units), fieldContext('length', units))
   return q.isOk() ? q.unwrap() : undefined
 }

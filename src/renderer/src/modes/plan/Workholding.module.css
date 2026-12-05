@@ -248,3 +248,39 @@ div.row > .name {
   line-height: var(--lh-sm);
   color: var(--text-muted);
 }
+
+/* DF198 BH4: a bed bolt's Hole select with its pick button, as the placement's stepper row */
+.holeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1);
+}
+
+/* "On the bed  X 296.8 mm · Y 190 mm": label then value, tabular numbers */
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.readout > :first-child {
+  color: var(--text-muted);
+}
+
+/* a derived value's source under its field ("bed bolt", "on the stock") */
+.chip {
+  justify-self: start;
+  margin-top: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+}

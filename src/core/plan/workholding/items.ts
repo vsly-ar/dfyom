@@ -41,6 +41,9 @@ export const EDGE_WORD: Readonly<Record<Edge, string>> = {
 export const VISE_AXES = ['u', 'v'] as const
 export { BASE_TYPES, SURFACE_TYPES }
 
+/** A bed hole label: column letters and row number ("C3", "AB12"). */
+export const BED_HOLE_LABEL = /^[A-Z]{1,3}[0-9]{1,3}$/
+
 const Len = quantityDto('length')
 const Angle = quantityDto('angle')
 const Common = {
@@ -77,9 +80,18 @@ export const WorkholdingItemDtoSchema = z.discriminatedUnion('kind', [
   z.object({
     ...Common,
     kind: z.literal('screw'),
-    center: z.tuple([Len, Len]),
-    headDiameter: Len,
-    top: Len,
+    /** Its own position (setup frame); a bed bolt has `hole` instead (`screwIssues`). */
+    center: z.tuple([Len, Len]).optional(),
+    /**
+     * Hardening DF198 BH4: a bed bolt, in the bed hole with this label (the plan's machine copy);
+     * positioned through the setup's placement, sizes default from the bed's bolt.
+     * Doc: docs/modes/bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole
+     */
+    hole: z.string().regex(BED_HOLE_LABEL).optional(),
+    /** Required with `center`; a bed bolt without it takes the bed's bolt. */
+    headDiameter: Len.optional(),
+    /** Required with `center`; a bed bolt without it is derived (`bedBoltTop`). */
+    top: Len.optional(),
   }),
   z.object({
     ...Common,
@@ -128,9 +140,12 @@ export type ResolvedItem =
       readonly id: string
       readonly name: string
       readonly kind: 'screw'
-      readonly center: readonly [number, number]
+      /** Setup frame; undefined for a bed bolt without a position (`bed.state`): no obstacle. */
+      readonly center: readonly [number, number] | undefined
       readonly headDiameter: number
       readonly top: number
+      /** A bed bolt (BH4): its hole and how it resolved. */
+      readonly bed?: ResolvedBedBolt
     }
   | {
       readonly id: string
@@ -160,8 +175,57 @@ export type ResolvedItem =
 const mm = (q: LengthDTO | z.output<typeof Angle>): number =>
   Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
 
-/** The numeric form of a stored item (a broken quantity reads as 0, which the invariants catch). */
-export function resolveItem(dto: WorkholdingItemDTO): ResolvedItem {
+/**
+ * How a bed bolt resolved (bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole): `placed` (its hole is
+ * on the machine copy's bed and both placement axes are set), `unplaced` (an axis is not:
+ * `plan.workholding.bedUnplaced`) or `noHole` (the bed has no such hole:
+ * `plan.workholding.noBedHole`).
+ */
+export interface ResolvedBedBolt {
+  readonly hole: string
+  readonly state: 'placed' | 'unplaced' | 'noHole'
+  /** The hole's centre (mm, placement frame), unless `noHole`. */
+  readonly at?: readonly [number, number]
+  /** The placement axes not set (`unplaced`). */
+  readonly unplacedAxes: readonly ('x' | 'y')[]
+  /** Whether the head Ø and the top come from the bed's bolt (no own value stored). */
+  readonly derivedDiameter: boolean
+  readonly derivedTop: boolean
+  /** Placed: the hole lies under the stock (the bolt goes through it), so it stands on the top. */
+  readonly onStock?: boolean
+}
+
+/**
+ * What a bed bolt resolves against: the holes of the plan's machine copy, its bolt (mm), the
+ * setup's placement (mm from the travel's left / front end) and the stock as it sits in the setup.
+ */
+export interface BedContext {
+  readonly holes: ReadonlyMap<string, { readonly x: number; readonly y: number }>
+  readonly bolt?: { readonly headDiameter: number; readonly headHeight: number }
+  readonly placement: { readonly x?: number | undefined; readonly y?: number | undefined }
+  readonly stock: SetupStock
+}
+
+/**
+ * A bed bolt's top when none is stored (BQ11 (a)): the head height above the stock top when the
+ * hole lies under the stock's footprint (`[0, L] × [0, W]`, the bolt goes through a stock hole),
+ * else above the spoilboard (`headHeight − T`).
+ */
+export function bedBoltTop(
+  center: readonly [number, number],
+  headHeight: number,
+  stock: SetupStock,
+): { top: number; onStock: boolean } {
+  const [u, v] = center
+  const onStock = u >= 0 && u <= stock.length && v >= 0 && v <= stock.width
+  return { top: onStock ? headHeight : headHeight - stock.thickness, onStock }
+}
+
+/**
+ * The numeric form of a stored item (a broken quantity reads as 0, which the invariants catch).
+ * A bed bolt (`hole`) resolves against `bed`; without it, it has no hole.
+ */
+export function resolveItem(dto: WorkholdingItemDTO, bed?: BedContext): ResolvedItem {
   const base = { id: dto.id, name: dto.name }
   switch (dto.kind) {
     case 'toeClamp':
@@ -186,12 +250,13 @@ export function resolveItem(dto: WorkholdingItemDTO): ResolvedItem {
         soft: dto.soft,
       }
     case 'screw':
+      if (dto.hole !== undefined) return resolveBedBolt(dto, dto.hole, bed)
       return {
         ...base,
         kind: 'screw',
-        center: [mm(dto.center[0]), mm(dto.center[1])],
-        headDiameter: mm(dto.headDiameter),
-        top: mm(dto.top),
+        center: dto.center === undefined ? undefined : [mm(dto.center[0]), mm(dto.center[1])],
+        headDiameter: dto.headDiameter === undefined ? 0 : mm(dto.headDiameter),
+        top: dto.top === undefined ? 0 : mm(dto.top),
       }
     case 'block':
       return {
@@ -208,6 +273,52 @@ export function resolveItem(dto: WorkholdingItemDTO): ResolvedItem {
       return { ...base, kind: 'base', type: dto.type, sacrificial: dto.sacrificial }
     case 'surface':
       return { ...base, kind: 'surface', type: dto.type }
+  }
+}
+
+/** A bed bolt: the hole less the placement (setup frame), sizes from the bed's bolt (BH4). */
+function resolveBedBolt(
+  dto: Extract<WorkholdingItemDTO, { kind: 'screw' }>,
+  hole: string,
+  bed: BedContext | undefined,
+): ResolvedItem {
+  const at = bed?.holes.get(hole)
+  const unplacedAxes = (['x', 'y'] as const).filter((a) => bed?.placement[a] === undefined)
+  const derivedDiameter = dto.headDiameter === undefined
+  const derivedTop = dto.top === undefined
+  const headDiameter = derivedDiameter
+    ? (bed?.bolt?.headDiameter ?? 0)
+    : mm(dto.headDiameter as LengthDTO)
+  const headHeight = bed?.bolt?.headHeight ?? 0
+  const common = { id: dto.id, name: dto.name, kind: 'screw' as const, headDiameter }
+  const flags = { hole, derivedDiameter, derivedTop }
+  if (at === undefined || bed === undefined)
+    return {
+      ...common,
+      center: undefined,
+      top: derivedTop ? headHeight : mm(dto.top as LengthDTO),
+      bed: { ...flags, state: 'noHole', unplacedAxes: [] },
+    }
+  if (unplacedAxes.length > 0)
+    return {
+      ...common,
+      center: undefined,
+      top: derivedTop ? headHeight : mm(dto.top as LengthDTO),
+      bed: { ...flags, state: 'unplaced', at: [at.x, at.y], unplacedAxes },
+    }
+  const center = [at.x - bed.placement.x!, at.y - bed.placement.y!] as const
+  const derived = bedBoltTop(center, headHeight, bed.stock)
+  return {
+    ...common,
+    center,
+    top: derivedTop ? derived.top : mm(dto.top as LengthDTO),
+    bed: {
+      ...flags,
+      state: 'placed',
+      at: [at.x, at.y],
+      unplacedAxes: [],
+      onStock: derived.onStock,
+    },
   }
 }
 
@@ -354,8 +465,11 @@ export function itemIssues(items: readonly ResolvedItem[], stock: SetupStock): I
           })
         break
       case 'screw':
-        positive(n, 'headDiameter', item.headDiameter)
-        nonNegative(n, 'top', item.top)
+        // a bed bolt's sizes may come from the bed's bolt, and its top may lie below Z0 (a bolt
+        // in the spoilboard beside a thick stock): the bed's invariants and the finding cover it
+        if (item.bed === undefined || !item.bed.derivedDiameter)
+          positive(n, 'headDiameter', item.headDiameter)
+        if (item.bed === undefined) nonNegative(n, 'top', item.top)
         break
       case 'block':
         positive(n, 'length', item.length)
@@ -367,6 +481,28 @@ export function itemIssues(items: readonly ResolvedItem[], stock: SetupStock): I
       case 'surface':
         break
     }
+  })
+  return out
+}
+
+/**
+ * A screw's form (`model.invariant`, paths `workholding.<n>.<param>`): its own `center` or a bed
+ * `hole`, not both (rule `oneOf`) and not neither (`required`); with `center` its head Ø and top
+ * (`required`). Doc: docs/modes/bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole
+ */
+export function screwIssues(items: readonly WorkholdingItemDTO[]): Issue[] {
+  const out: Issue[] = []
+  items.forEach((item, n) => {
+    if (item.kind !== 'screw') return
+    const at = (param: string) => ['workholding', n, param]
+    if (item.center !== undefined && item.hole !== undefined)
+      out.push({ path: at('hole'), rule: 'oneOf', message: 'give center or hole, not both' })
+    else if (item.center === undefined && item.hole === undefined)
+      out.push({ path: at('center'), rule: 'required', message: 'a screw needs center or hole' })
+    else if (item.center !== undefined)
+      for (const param of ['headDiameter', 'top'] as const)
+        if (item[param] === undefined)
+          out.push({ path: at(param), rule: 'required', message: `a screw needs ${param}` })
   })
   return out
 }
@@ -411,8 +547,15 @@ export function itemSummary(
     }
     case 'vise':
       return `${item.soft ? 'soft jaws' : 'jaws'} along ${item.axis === 'u' ? 'X' : 'Y'}, stock ${l(item.protrusion)} above them`
-    case 'screw':
-      return `X${l(item.center[0] - zx)} Y${l(item.center[1] - zy)} head ${l(item.headDiameter)} ${top(item.top)}`
+    case 'screw': {
+      const head = `head ${l(item.headDiameter)}`
+      if (item.center === undefined)
+        return item.bed === undefined
+          ? head
+          : `in ${item.bed.hole} (${item.bed.state === 'noHole' ? 'no such hole' : 'not placed'}) ${head}`
+      const at = `X${l(item.center[0] - zx)} Y${l(item.center[1] - zy)}`
+      return `${item.bed === undefined ? '' : `in ${item.bed.hole} `}${at} ${head} ${top(item.top)}`
+    }
     case 'block':
       return `X${l(item.center[0] - zx)} Y${l(item.center[1] - zy)} ${l(item.length)} x ${l(item.width)} ${top(item.top)}`
     case 'base':

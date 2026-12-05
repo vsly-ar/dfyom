@@ -98,7 +98,9 @@ function holds(
   const { length: L, width: W } = h.stock
   switch (item.kind) {
     case 'screw':
-      return piece.contains(fromWcs([item.center[0], item.center[1]], wcs))
+      return (
+        item.center !== undefined && piece.contains(fromWcs([item.center[0], item.center[1]], wcs))
+      )
     case 'toeClamp': {
       const a = item.at - item.width / 2
       const b = item.at + item.width / 2
@@ -198,7 +200,7 @@ export function cutOffLoose(
   setup: SetupDTO,
   input: PartGeometryInput,
 ): PlanWarning[] {
-  const h = (setup.workholding ?? []).length > 0 ? setupWorkholding(setup, plan.stock) : undefined
+  const h = (setup.workholding ?? []).length > 0 ? setupWorkholding(setup, plan) : undefined
   if (h !== undefined && h.items.some((i) => i.kind === 'surface')) return []
   const out: PlanWarning[] = []
   const byId = new Map(input.operations.map((o) => [o.id, o]))
@@ -266,6 +268,7 @@ function inPart(setup: SetupDTO, h: SetupWorkholding, input: PartGeometryInput):
   const [L, W] = wcs.size
   const out: PlanWarning[] = []
   for (const s of screws) {
+    if (s.center === undefined) continue
     const r = s.headDiameter / 2
     const c: Vec2 = fromWcs([s.center[0], s.center[1]], wcs)
     const offStock = c[0] + r <= 0 || c[1] + r <= 0 || c[0] - r >= L || c[1] - r >= W
@@ -308,7 +311,7 @@ export function heldFindings(
     const own =
       (s.workholding ?? []).length > 0
         ? (() => {
-            const h = setupWorkholding(s, plan.stock)
+            const h = setupWorkholding(s, plan)
             return [...inPart(s, h, input), ...partLoose(plan, s, h, input)]
           })()
         : []

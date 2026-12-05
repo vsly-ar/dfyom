@@ -86,6 +86,8 @@ export function itemPrisms(item: ResolvedItem, stock: SetupStock): Prism[] {
       ]
     }
     case 'screw':
+      // a bed bolt without a position is no obstacle: `bedUnplaced` / `noBedHole` say so (BH4)
+      if (item.center === undefined) return []
       return [
         {
           itemId: id,

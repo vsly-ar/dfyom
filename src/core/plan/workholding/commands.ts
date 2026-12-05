@@ -30,6 +30,7 @@ import { planOpLabel } from '../labels'
 import { checkedWorkholdingFindings, checkOperations } from './findings'
 import {
   BASE_TYPES,
+  BED_HOLE_LABEL,
   defaultItemName,
   EDGE_WORD,
   EDGES,
@@ -40,6 +41,7 @@ import {
   lengthText,
   nextItemId,
   resolveItem,
+  screwIssues,
   SURFACE_TYPES,
   VISE_AXES,
   WORKHOLDING_KINDS,
@@ -91,6 +93,7 @@ export const WorkholdingItemArgSchema = z.object({
   jawThickness: Src.optional(),
   soft: z.boolean().optional(),
   center: z.tuple([Src, Src]).optional(),
+  hole: z.string().min(1).max(8).optional(),
   headDiameter: Src.optional(),
   length: Src.optional(),
   rotation: Src.optional(),
@@ -108,7 +111,7 @@ export type WorkholdingItemArg = z.output<typeof WorkholdingItemArgSchema> & {
 const PARAMS: Readonly<Record<WorkholdingKind, readonly string[]>> = {
   toeClamp: ['edge', 'at', 'width', 'grip', 'reach', 'top'],
   vise: ['axis', 'protrusion', 'jawLength', 'jawThickness', 'soft'],
-  screw: ['center', 'headDiameter', 'top'],
+  screw: ['center', 'hole', 'headDiameter', 'top'],
   block: ['center', 'length', 'width', 'rotation', 'bottom', 'top'],
   base: ['type', 'sacrificial'],
   surface: ['type'],
@@ -116,7 +119,7 @@ const PARAMS: Readonly<Record<WorkholdingKind, readonly string[]>> = {
 const ALL_PARAMS = [...new Set(Object.values(PARAMS).flat())]
 
 const ITEMS_HELP =
-  'The whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along the edge, default middle), width 30, grip 10 (onto the stock), reach 50 (beyond the edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above the jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y], headDiameter 8, top 0. block: center, length, width, rotation 0, bottom (default the table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. An item with id keeps it (kind and omitted parameters stay). libraryItemId: place that library device (its sizes; a differing size detaches).'
+  'The whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along the edge, default middle), width 30, grip 10 (onto the stock), reach 50 (beyond the edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above the jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y] or hole (bed hole label; size from the bed bolt, top derived), headDiameter 8, top 0. block: center, length, width, rotation 0, bottom (default the table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. An item with id keeps it (kind and omitted parameters stay). libraryItemId: place that library device (its sizes; a differing size detaches).'
 
 /** The parsed item, or issues at `items.<n>.<param>`. */
 function parseItem(
@@ -207,6 +210,40 @@ function parseItem(
       break
     }
     case 'screw': {
+      // BH4: a bed bolt (`hole`), unless this edit gives a centre; a centre switches it back
+      const prevHole = prev?.['hole'] as string | undefined
+      if (arg.hole !== undefined || (arg.center === undefined && prevHole !== undefined)) {
+        const hole = (arg.hole ?? prevHole!).toUpperCase()
+        if (!BED_HOLE_LABEL.test(hole)) {
+          issues.push({
+            path: at('hole'),
+            rule: 'label',
+            message: 'a bed hole label: column letters and row number, e.g. C3',
+          })
+          break
+        }
+        // sizes only as given (kept while it stays a bed bolt, or the device's): else the bed's
+        const own = (param: 'headDiameter' | 'top'): L | null | undefined => {
+          if (arg[param] !== undefined) return len(param, undefined) ?? null
+          if (prevHole !== undefined && prev?.[param] !== undefined) return prev[param] as L
+          return device[param]
+        }
+        const headDiameter = own('headDiameter')
+        const top = own('top')
+        if (headDiameter === null || top === null) break
+        const c = arg.center === undefined ? undefined : centre(arg, prev, n, issues, ctxL)
+        item = {
+          ...base,
+          kind: 'screw',
+          // both given: kept for the invariant (`oneOf`) to refuse
+          ...(c === undefined ? {} : { center: c }),
+          hole,
+          ...(headDiameter === undefined ? {} : { headDiameter }),
+          ...(top === undefined ? {} : { top }),
+        }
+        break
+      }
+      // a bed bolt given a centre keeps the sizes it stored, else takes today's defaults
       const c = centre(arg, prev, n, issues, ctxL)
       const v = {
         headDiameter: len('headDiameter', d.headDiameter[units]),
@@ -576,7 +613,13 @@ export const workholdingSet = defineCommand({
       items = auto.unwrap()
     }
     if (items !== undefined) {
-      const invariant = itemIssues(items.map(resolveItem), size).map((i) => ({
+      const invariant = [
+        ...screwIssues(items),
+        ...itemIssues(
+          items.map((i) => resolveItem(i)),
+          size,
+        ),
+      ].map((i) => ({
         ...i,
         path: i.path[0] === 'workholding' ? ['items', ...i.path.slice(1)] : i.path,
       }))
@@ -595,7 +638,7 @@ export const workholdingSet = defineCommand({
     // the result is read from a plain copy (the draft's proxies do not outlive the command)
     const after = plainCopy(target as SetupDTO)
     const plan = loaded.unwrap()
-    const h = setupWorkholding(after, plan.stock)
+    const h = setupWorkholding(after, plan)
     const copies = plainCopy(draft.plans[args.planId]!.snapshots) as PlanDTO['snapshots']
     const updated = {
       ...plan,
@@ -731,7 +774,7 @@ function autoItems(
       `Generate the toolpaths of ${setup.name} first (plan_toolpath_generate): the clamps go where no toolpath passes; not generated: ${missing.join(', ')}`,
       { issues: [{ path: ['auto'], rule: 'noToolpaths', message: missing.join(', ') }], where },
     )
-  const h = setupWorkholding(setup, plan.stock)
+  const h = setupWorkholding(setup, plan)
   const margin = o.margin ?? h.margin
   const ctxL = fieldContext('length', units)
   const parse = (src: string): Length | undefined =>
@@ -770,7 +813,10 @@ function autoItems(
     clearanceZ: h.clearance,
     margin,
     clamp,
-    others: obstacles(kept.map(resolveItem), h.stock),
+    others: obstacles(
+      h.items.filter((i) => i.kind !== 'toeClamp'),
+      h.stock,
+    ),
     ...(waste === undefined ? {} : { inWaste: waste }),
     step: units === 'mm' ? 1 : 25.4 / 16,
   }

@@ -42,7 +42,7 @@ export function staticWorkholdingFindings(plan: LoadedPlan, setupId?: string): P
   const out: PlanWarning[] = []
   for (const setup of plan.setups) {
     if (setupId !== undefined && setup.id !== setupId) continue
-    const h = setupWorkholding(setup, plan.stock)
+    const h = setupWorkholding(setup, plan)
     if (h.items.length === 0) {
       out.push({
         code: 'plan.workholding.none',
@@ -53,6 +53,7 @@ export function staticWorkholdingFindings(plan: LoadedPlan, setupId?: string): P
       })
       continue
     }
+    out.push(...bedBoltFindings(setup, h))
     // WL2: an item placed from a library device outside the device's range (warning)
     out.push(...rangeFindings(plan.dto, setup, h.stock))
     // DF132 Q181: the clamps are checked against the tool only while the machine has no holder;
@@ -86,6 +87,43 @@ export function staticWorkholdingFindings(plan: LoadedPlan, setupId?: string): P
           needed: top.zMax + h.margin,
         },
       })
+  }
+  return out
+}
+
+/**
+ * Hardening DF198 BH4: a bed bolt without a position is no obstacle, and says so (never a silent
+ * "clear"): `plan.workholding.noBedHole` (the machine copy's bed has no such hole) and
+ * `plan.workholding.bedUnplaced` (a placement axis is not set). Warnings: the export guard keeps
+ * errors only, as for `outOfRange`.
+ * Doc: docs/modes/bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole
+ */
+export function bedBoltFindings(setup: SetupDTO, h: SetupWorkholding): PlanWarning[] {
+  const out: PlanWarning[] = []
+  for (const item of h.items) {
+    if (item.kind !== 'screw' || item.bed === undefined || item.bed.state === 'placed') continue
+    const { hole } = item.bed
+    const params = { setupId: setup.id, itemId: item.id, hole }
+    if (item.bed.state === 'noHole') {
+      out.push({
+        code: 'plan.workholding.noBedHole',
+        severity: 'warning',
+        message: `${item.name} names bed hole ${hole}, which the machine's bed does not have: it is not checked; choose another hole (hole) or give it a center`,
+        field: 'hole',
+        rule: 'noBedHole',
+        params,
+      })
+      continue
+    }
+    const axes = item.bed.unplacedAxes.map((a) => a.toUpperCase()).join(' and ')
+    out.push({
+      code: 'plan.workholding.bedUnplaced',
+      severity: 'warning',
+      message: `${item.name} sits in bed hole ${hole}, but the stock's ${axes} placement is not set: it is not checked; set the placement (plan_setup_update placement)`,
+      field: 'setup.placement',
+      rule: 'bedUnplaced',
+      params: { ...params, axes: item.bed.unplacedAxes.join(',') },
+    })
   }
   return out
 }
@@ -168,7 +206,7 @@ export function moveFindings(
   operations: readonly CheckOperation[],
   zero: readonly [number, number] = [0, 0],
 ): PlanWarning[] {
-  const h = setupWorkholding(setup, plan.stock)
+  const h = setupWorkholding(setup, plan)
   const plate = h.items.find((i) => i.kind === 'base' && i.type === 'fixturePlate')
   if (h.prisms.length === 0 && plate === undefined) return []
   const result = checkWorkholding({
@@ -380,7 +418,7 @@ export function setupStickouts(
   operations: readonly CheckOperation[],
   zero: readonly [number, number] = [0, 0],
 ): Map<string, OperationStickout> | undefined {
-  return stickoutsOf(setupWorkholding(setup, plan.stock), operations, zero)
+  return stickoutsOf(setupWorkholding(setup, plan), operations, zero)
 }
 
 /** The read-out's minimum stickout of one plan operation (`planStickouts`). */
@@ -403,7 +441,7 @@ export function planStickouts(
   const out = new Map<string, PlanStickout>()
   if (!planHasHolder(plan)) return out
   for (const setup of plan.setups) {
-    if (setupWorkholding(setup, plan.stock).prisms.length === 0) continue
+    if (setupWorkholding(setup, plan).prisms.length === 0) continue
     const ready = (inputs ?? []).flatMap((input) => {
       const toolpath = input.setup.id === setup.id ? current(input) : undefined
       return toolpath === undefined ? [] : [{ input, toolpath }]
@@ -442,7 +480,7 @@ export function unmachinedFindings(
     if (list === undefined || list.length === 0) continue
     const setup = plan.setups.find((s) => s.id === input.setup.id)
     if (setup === undefined) continue
-    const h = setupWorkholding(setup, plan.stock)
+    const h = setupWorkholding(setup, plan)
     const wcs = setupWcs(
       input.setup.direction,
       input.setup.rotation,

@@ -293,7 +293,10 @@ export function reresolveCopy(
       else items[n] = placed
     })
     issues.push(
-      ...itemIssues(items.map(resolveItem), size).map((i) => ({
+      ...itemIssues(
+        items.map((i) => resolveItem(i)),
+        size,
+      ).map((i) => ({
         ...i,
         message: `${setup.name}: ${i.message}`,
       })),
