@@ -33,6 +33,14 @@ export const SvgImportReportSchema = z.object({
   loopsRepaired: z.number(),
   loopsDropped: z.number(),
   gapsClosed: z.number(),
+  polylines: z
+    .object({
+      runs: z.number(),
+      segmentsIn: z.number(),
+      elementsOut: z.number(),
+      maxDeviation: z.number(),
+    })
+    .optional(),
   loops: z.number(),
   openPaths: z.number(),
   lines: z.number(),
@@ -72,6 +80,7 @@ export interface SvgImportInput {
   readonly path: string
   readonly unit?: 'mm' | 'in' | 'px96' | 'px72' | undefined
   readonly split?: 'file' | 'element' | 'loop' | undefined
+  readonly fitPolylines?: boolean | undefined
 }
 
 export const svgImportTask: WorkerTask<SvgImportInput, SvgImport> = {
@@ -81,10 +90,11 @@ export const svgImportTask: WorkerTask<SvgImportInput, SvgImport> = {
     path: z.string().min(1),
     unit: z.enum(['mm', 'in', 'px96', 'px72']).optional(),
     split: z.enum(['file', 'element', 'loop']).optional(),
+    fitPolylines: z.boolean().optional(),
   }),
   output: SvgImportSchema,
   timeoutMs: 30_000,
-  async run({ path, unit, split }, ctl) {
+  async run({ path, unit, split, fitPolylines }, ctl) {
     const opened = await ctl.files.open(path)
     if (opened.isErr()) return opened
     const { size, chunks } = opened.unwrap()
@@ -116,6 +126,7 @@ export const svgImportTask: WorkerTask<SvgImportInput, SvgImport> = {
     return importSvg(text, {
       ...(unit === undefined ? {} : { unit }),
       ...(split === undefined ? {} : { split }),
+      ...(fitPolylines === undefined ? {} : { fitPolylines }),
     })
   },
 }

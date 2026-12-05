@@ -6,7 +6,8 @@
  *
  * Pipeline: XML tokenizer → element walk (groups, `transform`, styles, basic shapes, path data) →
  * segments in mm (root viewport and transforms applied exactly, before fitting) → per subpath a
- * fitted and cleaned chain → per shape the fill rule classification and repair → shapes, report.
+ * fitted and cleaned chain (a `<polyline>`/`<polygon>`'s faceted runs refitted with arcs, DF220
+ * A6) → per shape the fill rule classification and repair → shapes, report.
  */
 import { Ok, type AppResult } from '../../../shared/result'
 import type { Vec2 } from '../../geometry/model'
@@ -22,6 +23,7 @@ import {
 } from '../../geometry/2d/model'
 import { buildChain, emptyStats, type Chain, type ChainStats } from '../common/chain'
 import { fillLoops, type FillRule, type FillSource } from '../common/fill'
+import { emptyPolylineStats, fitChainPolylines, type PolylineFitStats } from '../common/polylines'
 import { elementPointAt, onLoop, windingNumber } from '../../geometry/2d/measure'
 import { parsePathData, transformSeg, type Seg, type Subpath } from './path-data'
 import { compose, parseTransform, type Affine, type Pt } from './transform'
@@ -57,6 +59,11 @@ export interface SvgImportOptions {
    * Open paths are always shapes of their own (a shape with an open path has one item).
    */
   readonly split?: SvgSplit
+  /**
+   * Refit the faceted runs of `<polyline>` and `<polygon>` with lines and tangent arcs, as the
+   * DXF importer's polyline fit (default on, DF220 A6); path data, rects and lines never.
+   */
+  readonly fitPolylines?: boolean
   /** Lower limits (tests). */
   readonly limits?: Partial<SvgLimits>
 }
@@ -112,7 +119,7 @@ export interface SvgImportReport {
   readonly beziersFitted: number
   /** Elliptical arcs (and non-circular ellipses, rounded-rect corners) fitted with arcs. */
   readonly ellipticalArcsFitted: number
-  /** Largest deviation of a fitted piece by the in-fit estimate (mm, ≤ 0.01). */
+  /** Largest deviation of a fitted piece by the in-fit estimate (mm, ≤ 0.01), polylines' too. */
   readonly maxDeviation: number
   readonly cornersAtCusps: number
   readonly microCornersMerged: number
@@ -124,6 +131,16 @@ export interface SvgImportReport {
   readonly loopsDropped: number
   /** Open subpaths closed because their ends met within 0.01 mm. */
   readonly gapsClosed: number
+  /**
+   * `<polyline>`/`<polygon>` runs refitted (DF220 A6): runs, lines in, elements out, the largest
+   * vertex deviation (mm). Only when a run was refitted.
+   */
+  readonly polylines?: {
+    readonly runs: number
+    readonly segmentsIn: number
+    readonly elementsOut: number
+    readonly maxDeviation: number
+  }
   readonly loops: number
   readonly openPaths: number
   readonly lines: number
@@ -135,6 +152,9 @@ export interface SvgImport {
   readonly shapes: readonly SvgShape[]
   readonly report: SvgImportReport
 }
+
+/** Fit tolerance of the polyline fit (mm): the chord tolerance, as the DXF default. */
+const POLYLINE_FIT_TOLERANCE = 0.01
 
 /** Tags read for geometry. */
 const SHAPE_TAGS = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon'])
@@ -182,6 +202,8 @@ interface Drawn {
   readonly subpaths: readonly Subpath[]
   readonly ref: string
   readonly level: DrawnLevel
+  /** A `<polyline>` or `<polygon>`: its chains get the polyline fit (DF220 A6). */
+  readonly polyline: boolean
 }
 
 interface Group {
@@ -576,7 +598,13 @@ function walk(el: XmlElement, inh: Inherited, w: Walk, out: Drawn[]): void {
     segs: s.segs.map((g) => transformSeg(ctm, g)),
   }))
   for (const s of subpaths) w.segments += s.segs.length
-  out.push({ rule, subpaths, ref, level: levelOf(el, style, paint, w, ref) })
+  out.push({
+    rule,
+    subpaths,
+    ref,
+    level: levelOf(el, style, paint, w, ref),
+    polyline: tag === 'polyline' || tag === 'polygon',
+  })
 }
 
 // ── engraving levels (E2) ───────────────────────────────────────────────────────────────────
@@ -660,6 +688,23 @@ function openItem(elements: readonly Element[], level: DrawnLevel): SvgShapeItem
     levels.push(stopsAt(stops, s / total))
   }
   return { kind: 'path', path: { elements: out }, levels }
+}
+
+/**
+ * A `<polyline>`/`<polygon>` chain with its faceted runs refitted (DF220 A6, the DXF importer's
+ * polyline fit at the chord tolerance); unchanged, vertices and all, when no run was refitted
+ * (the fit's collinear merge alone would drop a drawn vertex, e.g. a level stop's).
+ */
+function fitPolyline(chain: Chain | undefined, stats: PolylineFitStats): Chain | undefined {
+  if (chain === undefined) return undefined
+  const runs = stats.runs
+  const elements = fitChainPolylines(
+    chain.elements,
+    chain.closed,
+    { tolerance: POLYLINE_FIT_TOLERANCE },
+    stats,
+  )
+  return stats.runs === runs ? chain : { closed: chain.closed, elements }
 }
 
 /** UTF-8 byte length (exact only when it might exceed `limit`). */
@@ -769,6 +814,8 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
   if (w.segments > limits.maxElements) return limitError('elements', limits.maxElements, w.segments)
 
   const stats: ChainStats = emptyStats()
+  const fitPolylines = options.fitPolylines ?? true
+  const poly = emptyPolylineStats()
   const shapes: SvgShape[] = []
   let repaired = 0
   let dropped = 0
@@ -780,8 +827,9 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
     for (const d of g.drawn) {
       const loops: Loop[] = []
       for (const s of d.subpaths) {
-        const chain = buildChain(s.segs, s.closed, stats)
+        const built = buildChain(s.segs, s.closed, stats)
         if (stats.elements > limits.maxElements) return limitError('elements', limits.maxElements)
+        const chain = fitPolylines && d.polyline ? fitPolyline(built, poly) : built
         if (chain === undefined) {
           dropped++
           w.warnings.push({
@@ -881,13 +929,16 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
     skipped: w.skipped,
     beziersFitted: stats.beziers,
     ellipticalArcsFitted: stats.ellipses,
-    maxDeviation: stats.maxDeviation,
+    maxDeviation: Math.max(stats.maxDeviation, poly.maxDeviation),
     cornersAtCusps: stats.cusps,
     microCornersMerged: stats.microCorners,
     tinySegmentsMerged: stats.tinySegments,
     loopsRepaired: repaired,
     loopsDropped: dropped,
     gapsClosed: stats.gapsClosed,
+    ...(poly.runs > 0
+      ? { polylines: { ...poly, maxDeviation: Math.round(poly.maxDeviation * 1e6) / 1e6 } }
+      : {}),
     loops,
     openPaths,
     lines,
