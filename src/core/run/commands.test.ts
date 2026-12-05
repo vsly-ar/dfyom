@@ -2,7 +2,7 @@
 // Spec: docs/modes/run-v0.1.md#commands-and-queries, #run-job, #testing (Commands)
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SimPreset } from './sim/column-map'
-import type { SimTilesHeader } from './sim/tiles'
+import { tileRange, type SimTiles, type SimTilesHeader } from './sim/tiles'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import type { ErrorCode } from '../../shared/errors/codes'
@@ -81,9 +81,15 @@ async function setup(
     acceleration?: string
     /** DF227 SM4b: the app's remembered simulation quality. */
     simPreset?: SimPreset
+    /** DF227 SM6: builds the part instead of the test part (on a plan setup without one). */
+    part?: (s: PlanSetup) => Promise<void>
   } = {},
 ) {
-  const s: PlanSetup = await planSetup()
+  const s: PlanSetup = await planSetup(opts.part === undefined ? {} : { part: false })
+  if (opts.part !== undefined) {
+    await opts.part(s)
+    await s.run('project.apply', {})
+  }
   if (opts.acceleration !== undefined) {
     const a = opts.acceleration
     await s.run('library.machine.update', {
@@ -97,7 +103,7 @@ async function setup(
     await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const ops = s.plan(planId).setups.at(-1)!.operations
-  for (const op of ops.filter((o) => o.tool === ops[1]!.tool))
+  for (const op of ops.filter((o) => ops[1] !== undefined && o.tool === ops[1].tool))
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
@@ -1207,6 +1213,103 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(second.setupId).toBe(top!.id)
     expect(second.next).toBeUndefined()
     expect(second.lines).toBeGreaterThan(first.lines)
+  })
+
+  it('DF227 SM6: the setup change turns the cut stock; the bottom pocket meets the top one, through', async () => {
+    // a 30 × 16 mm pocket 11 mm deep from each face of the 20 mm block, about its centre
+    const t = await setup({
+      part: async (s) => {
+        const pocket = { kind: 'rectangle', center: ['50', '30'], length: '30', width: '16' }
+        await s.run('design.pocket.add', { partId: s.partId, shape: pocket, depth: '11' })
+        await s.run('design.pocket.add', {
+          partId: s.partId,
+          on: 'stock.bottom',
+          shape: pocket,
+          depth: '11',
+        })
+      },
+    })
+    const [bottom, top] = t.s.plan(t.planId).setups
+    expect([bottom?.name, top?.name]).toEqual(['Bottom', 'Top'])
+    const messages: SimTiles[] = []
+    t.client.onSimTiles((m) => messages.push(m))
+    expectOk(await t.open({ homing: true }))
+    expectOk(await (await t.job('run.machine.home', {})).result)
+    const settled = () =>
+      waitFor(
+        () =>
+          t.status().state === 'Idle' &&
+          messages.at(-1)?.revision === t.status().simulation?.revision,
+      )
+    await settled()
+    /** "Zero at stock corner" as sim-zero.ts does it: G54 on the laid setup's work zero. */
+    const zeroAtCorner = async () => {
+      const target = messages.at(-1)!.header.workZero!
+      const mpos = t.status().mpos
+      expectOk(
+        await t.run(
+          'run.workZero.set',
+          { axes: ['x', 'y', 'z'], values: [0, 1, 2].map((i) => mpos[i]! - target[i]!) },
+          ui,
+        ),
+      )
+    }
+    /** Runs a setup to its end, continuing every wait. */
+    const runSetup = async (setupId: string) => {
+      const { result } = await t.job('run.job.start', { planId: t.planId, setupId })
+      let finished = false
+      void result.then(() => (finished = true))
+      for (;;) {
+        await waitFor(() => {
+          const p = t.status().job?.phase
+          return finished || p === 'toolChange' || p === 'programPause'
+        })
+        if (finished) break
+        expectOk(await t.run('run.job.continue', {}))
+        await waitFor(() => finished || t.status().job?.phase === 'streaming')
+      }
+      return expectOk(await result) as { next?: { setupId: string } }
+    }
+    /** The column at stock-frame (x, y) mm from the tiles the window got: emptied? */
+    const emptyAt = (x: number, y: number): boolean => {
+      const { id, nu, nv, cell } = messages.at(-1)!.header
+      const i = Math.floor(x / cell)
+      const j = Math.floor(y / cell)
+      let top = NaN
+      let under = 0
+      for (const m of messages.filter((n) => n.header.id === id))
+        for (const tile of m.tiles) {
+          const r = tileRange(nu, nv, tile.index)
+          if (i < r.i0 || i >= r.i1 || j < r.j0 || j >= r.j1) continue
+          const k = (j - r.j0) * (r.i1 - r.i0) + (i - r.i0)
+          top = tile.top[k]!
+          under = tile.under?.[k] ?? 0
+        }
+      return top + under <= 0
+    }
+
+    // setup 1 is the bottom: the operator laid the stock bottom up
+    expect(messages.at(-1)!.header.fromBelow).toBe(true)
+    await zeroAtCorner()
+    const first = await runSetup(bottom!.id)
+    expect(first.next?.setupId).toBe(top!.id)
+    await settled()
+    // the setup change turned it top up, sent whole under a new id, with the top's work zero
+    const turned = messages.at(-1)!
+    const laidId = messages.find((m) => m.header.fromBelow)!.header.id
+    expect(turned.header.fromBelow).toBe(false)
+    expect(turned.header.id).not.toBe(laidId)
+    expect(messages.some((m) => m.full && m.header.id === turned.header.id)).toBe(true)
+    // the bottom pocket alone does not go through
+    expect(emptyAt(50, 30)).toBe(false)
+    await zeroAtCorner()
+    await runSetup(top!.id)
+    await settled()
+    // starting the laid setup did not lay it again
+    expect(messages.at(-1)!.header.id).toBe(turned.header.id)
+    expect(emptyAt(50, 30)).toBe(true)
+    expect(emptyAt(10, 10)).toBe(false)
+    expect(t.status().simulation?.findings).toEqual([])
   })
 
   it('connects without a plan (library machine): home, jog, travel refusal in words, zero (DF31, DF33)', async () => {

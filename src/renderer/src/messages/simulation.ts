@@ -5,7 +5,7 @@
 // docs/conventions/ui.md#internationalization
 import type { MotionKind } from '../../../core/run/grbl/emulator/motion-tap'
 import type { SimPreset } from '../../../core/run/sim/column-map'
-import type { FindingKind } from '../../../core/run/sim/stock-simulation'
+import type { FindingKind, SimTurn } from '../../../core/run/sim/stock-simulation'
 
 export const simulationMessages = {
   /** The navigator tab and the panel's name. */
@@ -60,6 +60,30 @@ export const simulationMessages = {
   line: (n: number) => `Line ${n}`,
   /** A finding row's accessible name. */
   findingName: (kind: string, where: string, depth: string) => `${kind}, ${where}, ${depth}`,
+  /**
+   * SM6: the setup-change dialog's simulation note (a dialog: sentences). The virtual operator
+   * turns the stock as the plan says; a side setup asks how it was turned.
+   */
+  setupChange: {
+    title: 'Simulation',
+    turned:
+      'The simulated stock was turned and laid as this setup says, with the cuts so far. Set the work zero on it, or zero at the stock corner.',
+    zeroed: 'The work zero is on the stock corner.',
+    side: 'Side setups are not simulated yet: the stock stays as it lies and this setup cuts it there.',
+    howTurned: 'How did you turn the stock?',
+    choices: {
+      keep: 'Keep as it is',
+      leftRight: 'Turn over (left–right)',
+      frontBack: 'Turn over (front–back)',
+      raw: 'Reset to raw',
+    } satisfies Record<'keep' | SimTurn | 'raw', string>,
+    done: {
+      keep: 'The stock stays as it lies.',
+      leftRight: 'The stock was turned over left to right.',
+      frontBack: 'The stock was turned over front to back.',
+      raw: 'The stock is raw again.',
+    } satisfies Record<'keep' | SimTurn | 'raw', string>,
+  },
   /** Announced politely (at most once a second) when findings are added. */
   announce: (n: number) => (n === 1 ? '1 simulation finding' : `${n} simulation findings`),
 } as const

@@ -9,6 +9,7 @@ import {
   FINDINGS_LISTED,
   SimulationSetupSchema,
   StockSimulation,
+  type SimulationLayout,
   type SimulationSetup,
 } from './stock-simulation'
 
@@ -374,5 +375,164 @@ describe('StockSimulation: probing the cut stock (DF227 SM5, run-simulation.md#i
     expect(s.bed).toBe(-42)
     expect(s.restUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
     expect(s.restUnder(P(-10, 30, 5), 3)).toBe(-42)
+  })
+})
+
+describe('StockSimulation: setup changes carry the stock (DF227 SM6, run-simulation.md#implementation-sm6)', () => {
+  /** A segment in the setup coordinates of a setup laid at `corner`. */
+  const segAt = (corner: Vec3, from: Vec3, to: Vec3, over: Partial<MotionSegment> = {}) => {
+    const m = (p: Vec3): Vec3 => [p[0] + corner[0], p[1] + corner[1], p[2] + corner[2]]
+    return seg([0, 0, 0], [0, 0, 0], { from: m(from), to: m(to), ...over })
+  }
+  /** A 10 × 6 mm pocket `depth` deep about the stock's centre (50, 30), Ø6 flat. */
+  const pocketAt = (s: StockSimulation, depth: number) => {
+    const c = s.setup.corner
+    s.segment(segAt(c, [50, 30, 5], [50, 30, -depth]), c)
+    s.segment(segAt(c, [50, 30, -depth], [45, 30, -depth]), c)
+    s.segment(segAt(c, [45, 30, -depth], [55, 30, -depth]), c)
+  }
+  const empty = (s: StockSimulation, x: number, y: number) => {
+    const k = cellAt(s, x, y)
+    return s.map.top[k]! <= s.map.bot(k)
+  }
+  const bottom = (over: Partial<SimulationLayout> = {}): SimulationLayout => ({
+    setupId: 'bottom',
+    direction: '-z',
+    rotation: 0,
+    // X/Y deliberately elsewhere: an unplaced setup turns in place
+    corner: [0, 0, -30],
+    tools: [{ n: 1, tool: endMill(6) }],
+    spindle: 1,
+    workZero: [0, 0, -30],
+    ...over,
+  })
+
+  it('a bottom setup turned in place: through where both pockets meet, the footprint kept', () => {
+    const s = new StockSimulation(setup({ setupId: 'top' }))
+    pocketAt(s, 7)
+    expect(empty(s, 50, 30)).toBe(false)
+    const before = s.box()
+    const revision = s.map.revision
+    expect(s.lay(bottom())).toBe(true)
+    expect(s.fromBelow).toBe(true)
+    expect(s.setup.setupId).toBe('bottom')
+    // turned about its centre: the same footprint, on the same bed
+    expect(s.box()).toEqual(before)
+    expect(s.setup.corner).toEqual(CORNER)
+    // the work zero moved with the corner
+    expect(s.setup.workZero).toEqual(CORNER)
+    expect(s.map.revision).toBeGreaterThan(revision)
+    // the cut is kept: setup 1's pocket is seen from the other side
+    expect(s.map.top[cellAt(s, 50, 30)]).toBeCloseTo(5, 4)
+    pocketAt(s, 7)
+    expect(empty(s, 50, 30)).toBe(true)
+    expect(empty(s, 20, 30)).toBe(false)
+    expect(s.map.top[cellAt(s, 20, 30)]).toBe(12)
+    expect(s.map.bot(cellAt(s, 20, 30))).toBe(0)
+    // laying the same setup again changes nothing
+    expect(s.lay(bottom())).toBe(false)
+  })
+
+  it('a placed setup lies at its placement; a quarter turn in place keeps the centre', () => {
+    const s = new StockSimulation(setup({ setupId: 'top' }))
+    expect(s.lay(bottom({ placed: true, corner: [-400, -300, -32] }))).toBe(true)
+    expect(s.setup.corner).toEqual([-400, -300, -32])
+    expect(s.box()).toEqual({ min: [-400, -300, -44], max: [-300, -240, -32] })
+    const t = new StockSimulation(setup({ setupId: 'top' }))
+    const centre = (b: { min: Vec3; max: Vec3 }) => [
+      (b.min[0] + b.max[0]) / 2,
+      (b.min[1] + b.max[1]) / 2,
+    ]
+    const was = centre(t.box())
+    t.lay(bottom({ rotation: 90 }))
+    const b = t.box()
+    expect(centre(b)).toEqual(was)
+    // turned: 60 along X, 100 along Y
+    expect([b.max[0] - b.min[0], b.max[1] - b.min[1]]).toEqual([60, 100])
+  })
+
+  it('the next tile of a group is the stock pushed by its step, not turned', () => {
+    const tile = { group: 'g', axis: 'x' as const, step: 240 }
+    const s = new StockSimulation(setup({ setupId: 't1', tile: { ...tile, index: 0 } }))
+    expect(
+      s.lay({
+        setupId: 't2',
+        direction: '+z',
+        rotation: 0,
+        corner: [0, 0, -30],
+        tile: { ...tile, index: 1 },
+        tools: [{ n: 1, tool: endMill(6) }],
+        workZero: [10, 20, -30],
+      }),
+    ).toBe(true)
+    expect(s.fromBelow).toBe(false)
+    expect(s.setup.corner).toEqual([CORNER[0] - 240, CORNER[1], -30])
+    expect(s.setup.workZero).toEqual([10 + CORNER[0] - 240, 20 + CORNER[1], -30])
+  })
+
+  it("each setup's own tool table: the tool in the spindle stays, under the new setup's T", () => {
+    const s = new StockSimulation(setup({ setupId: 'top' }))
+    s.segment(seg([10, 10, 5], [10, 10, -1]), WCO)
+    expect(s.map.tool[cellAt(s, 10, 10)]).toBe(1)
+    // setup 2 numbers its tools in its own order: the 2 mm first, the 6 mm (in the spindle) second
+    s.lay(
+      bottom({
+        tools: [
+          { n: 1, tool: endMill(2) },
+          { n: 2, tool: endMill(6) },
+        ],
+      }),
+    )
+    expect(s.spindleTool).toBe(2)
+    expect(s.summary().tool).toBe(2)
+    expect(s.install(1)).toBe(true)
+    s.segment(segAt(s.setup.corner, [80, 30, 5], [80, 30, -1]), s.setup.corner)
+    // the map's tool byte is plan-wide: the 6 mm stays 1, the 2 mm (setup 1's T2) is 2
+    expect(s.map.tool[cellAt(s, 80, 30)]).toBe(2)
+    expect(s.map.tool[cellAt(s, 10, 10)]).toBe(1)
+  })
+
+  it('a tool the next setup does not list stays in the spindle and still cuts (T unknown)', () => {
+    const s = new StockSimulation(setup({ setupId: 'top' }))
+    s.lay(bottom({ tools: [{ n: 1, tool: endMill(3) }] }))
+    expect(s.spindleTool).toBeUndefined()
+    expect(s.summary().tool).toBeUndefined()
+    expect(s.spindleProfile?.radius).toBe(3)
+    const c = s.setup.corner
+    s.segment(segAt(c, [30, 30, 5], [30, 30, -1], { rapid: true, kind: 'rapid' }), c)
+    expect(s.summary().removedVolume).toBeGreaterThan(0)
+    expect(s.summary().findings[0]).toMatchObject({ kind: 'rapidInMaterial', tool: 0 })
+    // a new tool gets the next plan-wide index
+    expect(s.install(1)).toBe(true)
+    s.segment(segAt(c, [80, 30, 5], [80, 30, -1]), c)
+    expect(s.map.tool[cellAt(s, 80, 30)]).toBe(3)
+  })
+
+  it('without a tool in the spindle the next setup gets its first one', () => {
+    const { spindle: _, ...none } = setup({ setupId: 'top' })
+    const s = new StockSimulation(none)
+    s.lay(bottom())
+    expect(s.spindleTool).toBe(1)
+  })
+
+  it('turned over by hand (a side setup): left–right or front–back, on the same bed', () => {
+    const s = new StockSimulation(setup({ setupId: 'top', workZero: CORNER }))
+    pocketAt(s, 4)
+    const before = s.box()
+    s.turnOver('leftRight')
+    expect(s.fromBelow).toBe(true)
+    expect(s.box()).toEqual(before)
+    // the stock's left end lies right now: stock x 0 at the box's max X
+    expect(s.fromStock([0, 0, 0])[0]).toBeCloseTo(before.max[0], 9)
+    expect(s.fromStock([0, 0, 0])[1]).toBeCloseTo(before.min[1], 9)
+    // the work zero on it is unknown; any setup lays next
+    expect(s.setup.workZero).toBeUndefined()
+    expect(s.setup.setupId).toBeUndefined()
+    s.turnOver('frontBack')
+    expect(s.fromBelow).toBe(false)
+    expect(s.fromStock([0, 0, 0])[1]).toBeCloseTo(before.max[1], 9)
+    expect(s.box()).toEqual(before)
+    // the pocket kept through both turns
+    expect(s.map.top[cellAt(s, 50, 30)]).toBeCloseTo(8, 4)
   })
 })

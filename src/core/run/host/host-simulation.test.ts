@@ -9,6 +9,7 @@ import { FakeTimers } from '../clock.fixture'
 import { FAST } from '../grbl/emulator.fixture'
 import type { Vec3 } from '../grbl/emulator/planner'
 import type { SimulationSetup } from '../sim/stock-simulation'
+import { tileRange } from '../sim/tiles'
 import { runMachineHost } from './host'
 import { HostMessage, PROTOCOL_VERSION } from './protocol'
 
@@ -448,5 +449,123 @@ describe('machine host: probing the simulated stock as cut (hardening DF227 SM5)
     ) as { contact: number }
     // RV's virtual setter: 8 mm below the work zero's stock top
     expect(r.contact).toBeCloseTo(CORNER[2] - 8, 2)
+  })
+})
+
+/** A 16 × 6 mm pocket 7 mm deep about the stock's centre (X 50 Y 30), tool 1 (Ø6). */
+const CENTRE_POCKET = [
+  'G21 G90 G54',
+  'M3 S800',
+  'G0 X50 Y30 Z5',
+  'G1 Z-7 F600',
+  'G1 X45',
+  'G1 X55',
+  'G0 Z5',
+  'M5',
+  'M30',
+]
+
+describe('machine host: setup changes carry the stock (hardening DF227 SM6)', () => {
+  /** The bottom setup's layout: unplaced, so it is turned in place (its X/Y here don't count). */
+  const BOTTOM = {
+    setupId: 'bottom',
+    direction: '-z',
+    rotation: 0,
+    corner: [0, 0, CORNER[2]],
+    tools: [{ n: 1, tool: endMill(6) }],
+    spindle: 1,
+    workZero: [0, 0, CORNER[2]],
+  }
+  /** The cell (mm, stock frame) of the latest full tiles plus what followed them: empty? */
+  function emptyAt(h: ReturnType<typeof harness>, x: number, y: number): boolean {
+    const all = h.tiles()
+    const id = all.at(-1)!.header.id
+    const { nu, nv, cell } = all.at(-1)!.header
+    const i = Math.floor(x / cell)
+    const j = Math.floor(y / cell)
+    let top = NaN
+    let under = 0
+    for (const m of all.filter((t) => t.header.id === id))
+      for (const t of m.tiles) {
+        const r = tileRange(nu, nv, t.index)
+        if (i < r.i0 || i >= r.i1 || j < r.j0 || j >= r.j1) continue
+        const k = (j - r.j0) * (r.i1 - r.i0) + (i - r.i0)
+        top = t.top[k]!
+        under = t.under?.[k] ?? 0
+      }
+    // under = −bottom: empty when top ≤ bottom
+    return top + under <= 0
+  }
+
+  it('two setups: the bottom setup turned in place finishes the top pocket through', async () => {
+    const h = harness()
+    await h.connect()
+    const run = async (jobId: string) => {
+      const ends = h.jobEnds()
+      expectOk(
+        await h.request({
+          type: 'jobStart',
+          jobId,
+          program: { lines: CENTRE_POCKET, sections: [] },
+        }),
+      )
+      expect(await h.pump(() => h.jobEnds() === ends + 1)).toBe(true)
+      await h.pump(() => h.status()?.state === 'Idle')
+    }
+    await run('top')
+    await h.pump(() => h.tiles().at(-1)?.revision === h.simulation()!.revision)
+    expect(emptyAt(h, 50, 30)).toBe(false)
+    const laid = h.tiles().at(-1)!.header
+    // the setup change: the virtual operator turns the stock over for the bottom setup
+    const n = h.tiles().length
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simStock', lay: BOTTOM } }))
+    await h.pump(() => h.tiles().length > n)
+    const turned = h.tiles().at(-1)!
+    // the whole stock again under a new id, with the turned pose and its work zero
+    expect(turned.full).toBe(true)
+    expect(turned.header.id).not.toBe(laid.id)
+    expect(turned.header.fromBelow).toBe(true)
+    expect(turned.header.pose).not.toEqual(laid.pose)
+    expect(turned.header.workZero).toEqual(CORNER)
+    expect(h.simulation()!.findings).toEqual([])
+    // the same setup again: nothing new
+    const again = h.tiles().length
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simStock', lay: BOTTOM } }))
+    await h.pump(() => false, 300)
+    expect(h.tiles().length).toBe(again)
+    // G54 on the bottom's corner (here the same MPos: turned in place, unrotated)
+    expect(h.status()?.workZero).toEqual(CORNER)
+    await run('bottom')
+    await h.pump(() => h.tiles().at(-1)?.revision === h.simulation()!.revision)
+    expect(emptyAt(h, 50, 30)).toBe(true)
+    expect(emptyAt(h, 20, 30)).toBe(false)
+    expect(h.simulation()!.findings).toEqual([])
+  })
+
+  it('never during a run; a hand turn (a side setup) lays the stock over in full', async () => {
+    const h = harness()
+    await h.connect()
+    expectOk(
+      await h.request({
+        type: 'jobStart',
+        jobId: 'j',
+        program: { lines: [...CENTRE_POCKET.slice(0, -2), 'M0', 'M5', 'M30'], sections: [] },
+      }),
+    )
+    expect(await h.pump(() => h.status()?.job?.phase === 'programPause')).toBe(true)
+    const r = await h.request({ type: 'machine', action: { kind: 'simStock', lay: BOTTOM } })
+    expect(r.isErr() && r.unwrapErr().code).toBe('run.state')
+    const t = await h.request({ type: 'machine', action: { kind: 'simStock', turn: 'leftRight' } })
+    expect(t.isErr() && t.unwrapErr().code).toBe('run.state')
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j', action: 'stop' }))
+    expect(await h.pump(() => h.jobEnds() === 1)).toBe(true)
+    await h.pump(() => h.status()?.state === 'Idle')
+    const n = h.tiles().length
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simStock', turn: 'frontBack' } }))
+    await h.pump(() => h.tiles().length > n)
+    const turned = h.tiles().at(-1)!
+    expect(turned).toMatchObject({ full: true, header: { fromBelow: true } })
+    // the work zero on a hand-turned stock is unknown: no Zero at stock corner
+    expect(turned.header.workZero).toBeUndefined()
   })
 })

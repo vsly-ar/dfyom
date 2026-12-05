@@ -20,6 +20,7 @@ import { setupAlignment } from '../plan/alignment'
 import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
+import { simulationLayoutOf } from './sim/plan-setup'
 import { changedFields } from '../commands/apply'
 import { chooseSetup, setupDirection, setupRotation } from '../plan/setups'
 import { checkAllowed, statusError } from '../plan/status'
@@ -838,6 +839,23 @@ async function runJob(
   }
 }
 
+/**
+ * DF227 SM6: in a simulation the virtual operator lays the stock for `setup` as the plan says
+ * (docs/modes/run-simulation.md#setup-changes-carry-the-stock): the host turns, places or pushes
+ * the cut stock; a setup laid already, a side setup (no column map for it), a simulation without a
+ * stock or a real machine change nothing. Best effort: the run never fails on it.
+ */
+async function layForSetup(
+  m: MachineService,
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  services: Services,
+): Promise<void> {
+  if (m.target !== 'virtual' || plan.machine.isNone()) return
+  const lay = simulationLayoutOf(plan, plan.machine.unwrap(), setup, services.region2d)
+  if (lay !== undefined) await m.machine({ kind: 'simStock', lay })
+}
+
 async function runJobSteps(
   doc: ProjectDoc,
   planId: string,
@@ -856,6 +874,9 @@ async function runJobSteps(
   // (docs/modes/alignment.md#ticks-and-the-confirm-gate); not part of run.job.check
   const aligned = alignmentGate(m.alignmentStep(), planId, setup, m.status(), where)
   if (aligned.isErr()) return aligned
+  // DF227 SM6: a setup started by hand (not after its setup change) is laid first
+  const loaded = loadPlanDTO(p, doc.unitSystem, where)
+  if (loaded.isOk()) await layForSetup(m, loaded.unwrap(), setup, ctx.services)
   // From here to the stream the connection is held for this job: no jog or work-zero change
   // slips in between the soft-limit check and the start (the host re-checks the G54 anyway).
   const reserved = m.reserve(ctx.jobId)
@@ -886,7 +907,8 @@ async function runJobSteps(
   pause.over()
   unbind()
   if (ended.isErr()) return Err(ended.unwrapErr().withContext(where, { planId }))
-  const loaded = loadPlanDTO(p, doc.unitSystem, where)
+  // DF227 SM6: the setup change: the virtual operator lays the cut stock for the next setup
+  if (next !== undefined && loaded.isOk()) await layForSetup(m, loaded.unwrap(), next, ctx.services)
   const stock = loaded.isOk()
     ? {
         length: loaded.unwrap().stock.length.canonical,
