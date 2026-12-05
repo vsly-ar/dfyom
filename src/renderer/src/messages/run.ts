@@ -1182,6 +1182,14 @@ export const runMessages = {
     check: 'Check on the setter',
     rezero: 'Re-zero on the setter',
     clear: 'Clear',
+    /**
+     * TS3 (RQ5 (a)): a reference kept from an earlier connection or the run journal, offered while
+     * G54 Z is unchanged: the chip, its (i) and the button.
+     */
+    keptShort: 'Kept',
+    kept: (time: string) =>
+      `Use the setter reference from ${time}? The plate must not have moved, and Z zero is unchanged since.`,
+    useKept: 'Use kept reference',
     /** The Probing row's button (outside the tool-change dialog). */
     measureLong: 'Measure on the tool setter',
     /** What Measure needs: the zero belongs to the tool in the spindle. */
@@ -2654,11 +2662,11 @@ export const runMessages = {
   /** Hardening DF219: Quick cuts (docs/modes/run-quick-cuts.md). */
   quickCuts: {
     title: 'Quick cuts',
-    description:
-      'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
+    // DF228 RL6: behind the Cut row's (i), not on screen (labels, not sentences)
+    info: 'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
     cut: 'Cut',
     cuts: { surface: 'Surface', drill: 'Drill', line: 'Line' },
-    hints: {
+    kindInfo: {
       surface: 'Faces a rectangle flat: the tool’s edge reaches its sides.',
       drill: 'One hole at a point: peck drilling, or a helix for a hole wider than the tool.',
       line: 'A slot the tool’s width from A to B.',

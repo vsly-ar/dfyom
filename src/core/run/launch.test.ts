@@ -176,6 +176,16 @@ describe('launchRecord (DF129 RC6)', () => {
     expect(launchRecord({ journal: planJournal(), program: original })!.operations).toBeUndefined()
   })
 
+  it('DF172 TS3: the journal’s kept setter reference comes back with its machine', () => {
+    const kept = { height: -8, setupId: 's1', measuredAt: 1000, lowestContact: -58, workZeroZ: -50 }
+    const r = launchRecord({ journal: { ...journal(), toolSetter: kept }, program: original })!
+    expect(r.toolSetter).toEqual({ kept, machineKey: 'k' })
+    expect(
+      launchRecord({ journal: planJournal({ state: 'done', toolSetter: kept }) })!.toolSetter,
+    ).toEqual({ kept, machineKey: 'k' })
+    expect(launchRecord({ journal: journal(), program: original })!.toolSetter).toBeUndefined()
+  })
+
   it('DF209: a plan run that finished is the completed run, its operations finished', () => {
     const r = launchRecord({ journal: planJournal({ state: 'done' }) })!
     expect(r.program).toBeUndefined()

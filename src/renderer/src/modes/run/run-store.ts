@@ -846,11 +846,12 @@ export interface RunState {
   probeRoutine(args: object): Promise<ProbeRoutineResult | undefined>
   /**
    * Hardening DF172 TS2: a probe on the tool setter here (`run.machine.probeSetter`, a job; `clear`
-   * forgets the reference): its result, or undefined when it was refused, failed or was stopped
-   * (the banner or the alarm panel says why). The moves to and from the setter are `moveTo`'s.
+   * forgets the reference; TS3 `restore` uses the kept one): its result, or undefined when it was
+   * refused, failed or was stopped (the banner or the alarm panel says why). The moves to and from
+   * the setter are `moveTo`'s.
    */
   probeSetter(
-    step: 'measure' | 'check' | 'rezero' | 'clear',
+    step: 'measure' | 'check' | 'rezero' | 'clear' | 'restore',
     machine: { readonly planId: string } | { readonly machineId: string },
   ): Promise<SetterResult | undefined>
   /**
@@ -1883,8 +1884,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
         const r = await call('run.machine.probeSetter', { step, ...machine })
         if (!r.ok) return undefined
         const { jobId } = r.value as { jobId: string }
-        // `clear` does not move: no probe job for the toolbar's Resume or the touch reset
-        const probing = step !== 'clear'
+        // `clear` and `restore` do not move: no probe job for the toolbar's Resume or the touch reset
+        const probing = step !== 'clear' && step !== 'restore'
         if (probing) set({ probeJobId: jobId })
         try {
           const info = await waitJob(jobId)

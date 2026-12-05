@@ -14,6 +14,7 @@ import { PLANNER_BLOCKS, type Vec3 } from './grbl/emulator/planner'
 import { DEFAULT_ARC_TOLERANCE } from './executing'
 import { initialModal, stepModal, type ModalState } from './recovery'
 import {
+  KeptSetterSchema,
   PortSchema,
   TARGET_KINDS,
   Vec3Schema,
@@ -29,6 +30,19 @@ import {
   type RunOrigin,
 } from './interruption'
 import { OperationRecordSchema, sameStatuses, type OperationRecord } from './operation-record'
+import type { KeptSetter } from './tool-setter'
+
+/** DF172 TS3: two kept setter references are the same (every field). */
+function sameKept(a: KeptSetter | undefined, b: KeptSetter | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  return (
+    a.height === b.height &&
+    a.setupId === b.setupId &&
+    a.measuredAt === b.measuredAt &&
+    a.lowestContact === b.lowestContact &&
+    a.workZeroZ === b.workZeroZ
+  )
+}
 
 /** The journal's own format; another one at launch is discarded (pre-alpha, no migration). */
 export const JOURNAL_FORMAT = 1
@@ -193,6 +207,13 @@ export const RunJournalSchema = z.object({
    * `format: 1` (docs/modes/run-operations.md#the-run-record-across-jobs).
    */
   operations: OperationRecordSchema.exactOptional(),
+  /**
+   * Hardening DF172 TS3 (RQ5 (a)): the tool setter reference main keeps (from the host's, while
+   * usable; carried over from an earlier connection until replaced or cleared), so recovery after
+   * a crash can offer it (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
+   * Optional in `format: 1`.
+   */
+  toolSetter: KeptSetterSchema.exactOptional(),
 })
 export type RunJournal = z.output<typeof RunJournalSchema>
 /** DF129 RC4: a serial port's USB identity (any of it the OS reported). */
@@ -477,6 +498,18 @@ export class RunRecorder {
     return due
   }
 
+  /**
+   * Hardening DF172 TS3: the tool setter reference main keeps now (undefined: none); answers
+   * whether to write at once (it changed). Also after the end, so a crash later still finds it.
+   */
+  setToolSetter(kept: KeptSetter | undefined): boolean {
+    const was = this.journal.toolSetter
+    if (sameKept(was, kept)) return false
+    const { toolSetter: _old, ...rest } = this.journal
+    this.journal = kept === undefined ? rest : { ...rest, toolSetter: { ...kept } }
+    return true
+  }
+
   /** The record as it is now (a copy). */
   snapshot(): RunJournal {
     return structuredClone(this.journal)
@@ -484,6 +517,11 @@ export class RunRecorder {
 
   get state(): JournalState {
     return this.journal.state
+  }
+
+  /** The machine the run is on (DF172 TS3: the kept setter reference must be of the same). */
+  get machineKey(): string {
+    return this.start.machine.machineKey
   }
 
   /**

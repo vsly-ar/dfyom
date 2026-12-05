@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { qdto } from '../../library/form'
 import {
+  keptOffer,
   machineToolSetter,
   plateOnStock,
   referenceStale,
@@ -106,6 +107,14 @@ describe('referenceStale and plateOnStock', () => {
     const job = { plan: { setupId: 's2' } } as never
     expect(referenceStale({ toolSetter: ref, job })).toBe('setupChanged')
     expect(referenceStale({ toolSetter: { ...ref, stale: 'drift' } })).toBe('drift')
+  })
+  it('TS3: the kept reference is on offer without one on the connection, not in another setup’s run', () => {
+    const kept = { height: -8, measuredAt: 0, setupId: 's1', workZeroZ: -50 }
+    expect(keptOffer({ keptToolSetter: kept })).toEqual(kept)
+    expect(keptOffer({ keptToolSetter: kept, toolSetter: kept })).toBeUndefined()
+    const job = { plan: { setupId: 's2' } } as never
+    expect(keptOffer({ keptToolSetter: kept, job })).toBeUndefined()
+    expect(keptOffer({})).toBeUndefined()
   })
   it('the plate on the stock at the live zero (G54 X/Y set) is a finding', () => {
     const stock = { length: 100, width: 50, thickness: 18, zero: [0, 0] as const }

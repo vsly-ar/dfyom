@@ -4,6 +4,7 @@
 // own units (mm for the CNC ones) inside a `Diagram`, which fits them to the slot. React only.
 // Doc: docs/conventions/info-tips.md#view-kinds
 import { createContext, useContext, type ReactNode } from 'react'
+import { useDrawingFit } from './fit'
 import { spreadLabels } from './scale'
 import { useWidth } from './useWidth'
 import styles from './explain.module.css'
@@ -37,7 +38,7 @@ export const toneClass = (tone: Tone): string => styles[tone] ?? ''
 
 /**
  * An SVG of `box` (SVG coordinates: y down), scaled to fit the slot's width and at most
- * `maxHeight` px tall. `label` is its text alternative: say the numbers it draws.
+ * `maxHeight` px tall (and at most the `DrawingFit` height where its view is shown). `label` is its text alternative: say the numbers it draws.
  */
 export function Diagram(props: {
   box: Box
@@ -47,7 +48,10 @@ export function Diagram(props: {
 }): React.JSX.Element {
   const { box } = props
   const [ref, width] = useWidth<HTMLDivElement>()
-  const s = Math.min(width / box.width, (props.maxHeight ?? MAX_HEIGHT) / box.height)
+  // DF228 RL6: at most as tall as the panel leaves for it (a view in a short dock pane)
+  const fit = useDrawingFit()
+  const maxHeight = Math.min(props.maxHeight ?? MAX_HEIGHT, fit ?? Infinity)
+  const s = Math.min(width / box.width, maxHeight / box.height)
   return (
     <div ref={ref} className={styles['fit']}>
       <svg

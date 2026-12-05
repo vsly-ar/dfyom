@@ -7,6 +7,8 @@
 // and another tab appearing before it) and a tab shown only at times.
 // Doc: docs/modes/run-layout.md#33-states, #34-splitter-keys-double-click, #39-accessibility,
 // #310-motion
+// RL6: panes side by side (split menu, context-menu moves, Close pane, the pane splitter, fold and
+// unfold with hysteresis, a refused split's reason). Doc: #35-panes-two-or-more-tabs-side-by-side
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -130,6 +132,7 @@ describe('ViewportDock (DF228 RL1)', () => {
     expect(t.splitter()).toHaveAttribute('aria-valuenow', '8')
     expect(t.inset()).toBe('8rem')
     expect(t.lastLayout()).toEqual({
+      arranged: true,
       state: 'expanded',
       height: 8,
       panes: [{ tabs: ['gcode'], selected: 'gcode', fraction: 1 }],
@@ -357,5 +360,195 @@ describe('ViewportDock (DF228 RL1)', () => {
     const last = bridge.settingsPatches.at(-1) as Pick<AppSettings, 'dockLayouts'>
     expect(last.dockLayouts['run.narrow']?.panes[0]?.selected).toBe('simulation')
     expect(screen.getByRole('button', { name: 'Count 2' })).toBe(node)
+  })
+})
+
+// RL6: panes side by side. Doc: docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side
+describe('ViewportDock panes (DF228 RL6)', () => {
+  function Counter(): React.JSX.Element {
+    const [n, setN] = useState(0)
+    return (
+      <button type="button" onClick={() => setN((x) => x + 1)}>
+        {`Count ${n}`}
+      </button>
+    )
+  }
+  const LIST: DockTab[] = [
+    { id: 'probing', minWidthRem: 18, label: 'Probing', content: <Counter /> },
+    { id: 'spindle', minWidthRem: 18, label: 'Spindle', content: <p>Spindle speed</p> },
+    { id: 'quickCuts', minWidthRem: 24, label: 'Quick cuts', content: <p>Surface form</p> },
+    ...tabs(false),
+  ]
+  /** The dock measured `px` wide (16 px rem in jsdom); `resize` changes it. */
+  function renderPanes(px = 0, initial: AppSettings = DEFAULT_SETTINGS) {
+    let width = px
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({ width, height: 200, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 200 }) as DOMRect,
+    )
+    const bridge = createFakeBridge(initial)
+    const shell = createShell(bridge)
+    const r = renderUi(
+      <ShellProvider shell={shell}>
+        <main aria-label="Viewport">
+          <ViewportDock mode="run" tabs={LIST} />
+        </main>
+      </ShellProvider>,
+    )
+    const layout = () =>
+      (bridge.settingsPatches.at(-1) as Pick<AppSettings, 'dockLayouts'> | undefined)?.dockLayouts[
+        'run.narrow'
+      ]
+    const resize = (to: number) => {
+      width = to
+      act(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
+    }
+    return { ...r, bridge, layout, resize }
+  }
+  const lists = () => screen.getAllByRole('tablist').map((l) => l.getAttribute('aria-label'))
+
+  it('shows a tab beside the pane from the split menu, announced; its content keeps its node and state', async () => {
+    const t = renderPanes()
+    expect(lists()).toEqual(['Dock tabs'])
+    await t.user.click(screen.getByRole('button', { name: 'Count 0' }))
+    const node = screen.getByRole('button', { name: 'Count 1' })
+    await t.user.click(screen.getByRole('button', { name: 'Show beside' }))
+    const menu = screen.getByRole('menu', { name: 'Show beside' })
+    // the tabs not visible (Probing is)
+    expect(within(menu).queryByRole('menuitem', { name: 'Probing' })).toBeNull()
+    await t.user.click(within(menu).getByRole('menuitem', { name: 'Spindle' }))
+    expect(lists()).toEqual(['Dock tabs, pane 1 of 2', 'Dock tabs, pane 2 of 2'])
+    expect(screen.getByRole('status')).toHaveTextContent('Spindle beside Probing')
+    expect(screen.getByRole('tab', { name: 'Spindle' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    expect(t.layout()?.panes.map((p) => p.tabs)).toEqual([
+      ['probing', 'quickCuts', 'gcode'],
+      ['spindle'],
+    ])
+    expect(t.layout()?.arranged).toBe(true)
+    // Probing moves into the second pane by its context menu (keyboard): the same node and count
+    const probing = screen.getByRole('tab', { name: 'Probing' })
+    probing.focus()
+    await t.user.keyboard('{Shift>}{F10}{/Shift}')
+    await t.user.click(screen.getByRole('menuitem', { name: 'Move to the pane on the right' }))
+    expect(t.layout()?.panes.map((p) => p.tabs)).toEqual([
+      ['quickCuts', 'gcode'],
+      ['spindle', 'probing'],
+    ])
+    expect(screen.getByRole('button', { name: 'Count 1' })).toBe(node)
+    expect(screen.getByRole('status')).toHaveTextContent('Probing with Spindle')
+    await expectNoAxeViolations()
+  })
+
+  it('offers the tab moves in its context menu and closes a pane from its strip menu', async () => {
+    const t = renderPanes()
+    const quick = screen.getByRole('tab', { name: 'Quick cuts' })
+    fireEvent.contextMenu(quick)
+    expect(screen.getByRole('menuitem', { name: 'Move to the pane on the left' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByRole('menuitem', { name: 'Merge pane into the left one' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await t.user.click(screen.getByRole('menuitem', { name: 'Move to new pane on the right' }))
+    expect(lists()).toHaveLength(2)
+    // the second pane's strip menu closes it into the first
+    const second = screen.getAllByRole('tablist')[1]!
+    fireEvent.contextMenu(second.parentElement!)
+    await t.user.click(
+      screen.getByRole('menuitem', { name: 'Close pane (merge into the left one)' }),
+    )
+    expect(lists()).toEqual(['Dock tabs'])
+    expect(screen.getByRole('status')).toHaveTextContent('1 pane')
+    expect(t.layout()?.panes).toEqual([
+      { tabs: ['probing', 'spindle', 'gcode', 'quickCuts'], selected: 'probing', fraction: 1 },
+    ])
+  })
+
+  it('refuses a split without room, its reason as tooltip text and description', async () => {
+    // 40 rem: one pane of 24 (Quick cuts) fits, two do not
+    renderPanes(40 * 16)
+    const split = screen.getByRole('button', { name: 'Show beside' })
+    expect(split).toHaveAttribute('aria-disabled', 'true')
+    expect(split).toHaveAccessibleDescription('No room: widen the window or narrow the side panels')
+    fireEvent.click(split)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('resizes two panes by their splitter (keys, double-click), within the minimums', async () => {
+    // 80 rem; two panes of 0.5 each: Probing 40 | Spindle 40
+    const t = renderPanes(80 * 16, {
+      ...DEFAULT_SETTINGS,
+      dockLayouts: {
+        'run.narrow': {
+          arranged: true,
+          state: 'expanded',
+          height: 15,
+          panes: [
+            { tabs: ['probing', 'quickCuts', 'gcode'], selected: 'probing', fraction: 0.5 },
+            { tabs: ['spindle'], selected: 'spindle', fraction: 0.5 },
+          ],
+        },
+      },
+    })
+    const splitter = screen.getByRole('separator', { name: 'Resize panes' })
+    expect(splitter).toHaveAttribute('aria-orientation', 'vertical')
+    expect(splitter).toHaveAttribute('aria-valuemin', '28')
+    const now = () => Number(splitter.getAttribute('aria-valuenow'))
+    expect(now()).toBe(40)
+    splitter.focus()
+    await t.user.keyboard('{ArrowRight}')
+    expect(now()).toBe(41)
+    await t.user.keyboard('{Shift>}{ArrowLeft}{/Shift}')
+    expect(now()).toBe(37)
+    await t.user.keyboard('{End}')
+    // the right pane keeps its 18
+    expect(now()).toBe(62)
+    await t.user.keyboard('{Home}')
+    expect(now()).toBe(28)
+    fireEvent.doubleClick(splitter)
+    expect(now()).toBe(40)
+    expect(t.layout()?.panes.map((p) => p.fraction)).toEqual([0.5, 0.5])
+    await expectNoAxeViolations()
+  })
+
+  it('folds the rightmost pane when the dock narrows and unfolds it with 2 rem to spare', () => {
+    const t = renderPanes(80 * 16, {
+      ...DEFAULT_SETTINGS,
+      dockLayouts: {
+        'run.narrow': {
+          arranged: true,
+          state: 'expanded',
+          height: 15,
+          panes: [
+            { tabs: ['probing', 'quickCuts'], selected: 'probing', fraction: 0.5 },
+            { tabs: ['spindle', 'gcode'], selected: 'spindle', fraction: 0.5 },
+          ],
+        },
+      },
+    })
+    expect(lists()).toHaveLength(2)
+    // 24 + 28 + the gap: 50 rem folds the second pane into the first, its tabs marked
+    t.resize(50 * 16)
+    expect(lists()).toEqual(['Dock tabs'])
+    expect(screen.getByRole('tab', { name: 'Spindle' })).toHaveAttribute('data-folded')
+    expect(screen.getByRole('tab', { name: 'Probing' })).not.toHaveAttribute('data-folded')
+    expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    // a folded tab selected shows in the merged strip; the layout is unchanged
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'gCode' }), { button: 0 })
+    expect(screen.getByRole('tab', { name: 'gCode' })).toHaveAttribute('aria-selected', 'true')
+    expect(t.layout()?.panes).toHaveLength(2)
+    // back to the width it folded at: still folded; 2 rem more unfolds it as it was
+    t.resize(52.2 * 16)
+    expect(lists()).toEqual(['Dock tabs'])
+    t.resize(54.2 * 16)
+    expect(lists()).toHaveLength(2)
+    expect(screen.getByRole('tab', { name: 'gCode' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Probing' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('tab', { name: 'Spindle', selected: true })).toBeNull()
   })
 })

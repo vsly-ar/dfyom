@@ -11,6 +11,7 @@ import type { BuildInfo } from './grbl/status'
 import type { SerialPortInfo } from './serial'
 import {
   HostStatusSchema,
+  KeptSetterSchema,
   PortSchema,
   TARGET_KINDS,
   RUN_PHASES,
@@ -201,6 +202,13 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
   operationRecord: OperationRecordSchema.exactOptional(),
   /** DF78: the alignment step of the open connection (docs/modes/alignment.md#state). */
   alignment: AlignmentStepSchema.exactOptional(),
+  /**
+   * Hardening DF172 TS3 (RQ5 (a)): the setter reference kept from an earlier connection or the run
+   * journal, offered while the open connection has none and G54 Z is the one it agreed with;
+   * `run.machine.probeSetter { step: 'restore' }` uses it
+   * (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
+   */
+  keptToolSetter: KeptSetterSchema.exactOptional(),
 })
 export type RunStatus = z.output<typeof RunStatusSchema>
 

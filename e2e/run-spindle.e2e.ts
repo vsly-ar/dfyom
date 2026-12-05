@@ -101,7 +101,9 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   await expect(machine.getByText('Jogging')).toBeVisible()
   await expect(start).toBeDisabled()
   // DF228 RL2: the Spindle tab's reason chip says it short; the sentence is Start's description
-  await expect(dock.getByRole('tabpanel').getByText('Moving', { exact: true })).toBeVisible()
+  await expect(
+    dock.getByRole('tabpanel', { name: /^Spindle/ }).getByText('Moving', { exact: true }),
+  ).toBeVisible()
   await expect(start).toHaveAccessibleDescription(
     'Stop the jog first: the spindle turns on only while the machine is idle.',
   )

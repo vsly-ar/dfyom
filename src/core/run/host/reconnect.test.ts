@@ -10,6 +10,7 @@ import { systemTimerHost, type TimerHost } from '../clock'
 import { FAST } from '../grbl/emulator.fixture'
 import { loopbackSerialNumber, loopbackSerialPorts } from '../grbl/loopback.fixture'
 import type { SerialPortInfo } from '../serial'
+import type { RunJournal, RunJournalPort } from '../journal'
 import type { RunStatus } from '../service'
 import type { PendingRestore, SettingsRestorePort } from '../work-area-seek'
 import { MachineClient, SIMULATED_UNPLUG_MS } from './client'
@@ -683,3 +684,199 @@ describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
     expect(m.record()).toBeUndefined()
   })
 })
+
+// Hardening DF172 TS3 (RQ5 (a)): the setter reference kept across a lost connection, re-homing
+// and recovery: offered while G54 Z is unchanged, used only when asked, then a new bit re-zeroes on
+// it at the resume's tool wait. Spec: docs/modes/run-tool-setter-outline.md#implementation-notes-ts3
+describe(
+  'the tool setter reference across reconnect and recovery (DF172 TS3)',
+  { timeout: 60_000 },
+  () => {
+    const PATH = '/dev/cu.usbmodem1101'
+    const spot = [-280, -20] as const
+    // an 18 mm stock with its top at machine Z −50, a 10 mm plate at the setter spot: top at −58
+    const plate = {
+      kind: 'box' as const,
+      min: [spot[0] - 15, spot[1] - 15, -68] as const,
+      max: [spot[0] + 15, spot[1] + 15, -58] as const,
+    }
+    const settings = { ...FAST, 130: 300, 131: 200, 132: 100 }
+    const probe = { spot, feed: 300, slowFeed: 50, retract: 2 }
+
+    function device(journal?: RunJournalPort) {
+      const ports = loopbackSerialPorts(systemTimerHost, {
+        emulator: { settings, probeScene: { targets: [plate] } },
+        timeScale: 'max',
+      })
+      const client = new MachineClient({
+        factory: inProcessHostFactory({ timers: systemTimerHost, serial: ports }),
+        logLevel: 'warn',
+        ...(journal === undefined ? {} : { journal }),
+      })
+      clients.push(client)
+      return { ports, client }
+    }
+
+    async function jogTo(client: MachineClient, to: readonly [number, number, number]) {
+      expect(await waitFor(() => client.status().state === 'Idle')).toBe(true)
+      expectOk(await client.machine({ kind: 'jog', to, feed: 6000 }))
+      expect(
+        await waitFor(() => {
+          const s = client.status()
+          return (
+            s.state === 'Idle' &&
+            Math.hypot(s.mpos[0] - to[0], s.mpos[1] - to[1], s.mpos[2] - to[2]) < 1e-3
+          )
+        }),
+      ).toBe(true)
+    }
+
+    /** Connected, homed, Z zeroed on the stock top (G54 Z −50) and over the setter. */
+    async function zeroed(client: MachineClient) {
+      expectOk(await client.connect({ kind: 'serial', path: PATH, baud: 115_200, machineKey: 'k' }))
+      expectOk(await client.machine({ kind: 'home' }))
+      expectOk(await client.machine({ kind: 'setWorkZero', axes: ['z'], values: [0, 0, 49] }))
+      await jogTo(client, [spot[0], spot[1], -1])
+    }
+
+    it('an interrupted run, reconnect, home, resume at a tool change: a new bit re-zeroed on the kept reference', async () => {
+      const saved: RunJournal[] = []
+      const { ports, client } = device({ save: (j) => saved.push(structuredClone(j)) })
+      await zeroed(client)
+      expectOk(await client.machine({ kind: 'probeSetter', step: 'measure', ...probe }))
+      expect(client.status().toolSetter).toMatchObject({ height: expect.closeTo(-8, 3) })
+      // the connection has it: nothing to offer
+      expect(client.status().keptToolSetter).toBeUndefined()
+
+      // a run, then the cable comes out mid-cut
+      const port = ports.opened[0]!
+      port.setTimeScale(1)
+      const cut = {
+        lines: ['G21 G91', 'M3 S1000', ...Array.from({ length: 200 }, () => 'G1 X1 F600')],
+        sections: [],
+      }
+      const started = expectOk(
+        await client.startJob(
+          'job-1',
+          cut,
+          { progress: () => {}, phase: () => {} },
+          { workZero: client.status().workZero, machineKey: 'k' },
+        ),
+      )
+      expect(await waitFor(() => (client.status().job?.line ?? 0) > 5)).toBe(true)
+      port.unplug()
+      expectErrCode(await started.ended, 'machine.connection')
+      // the journal keeps the reference with the G54 Z it agreed with
+      expect(saved.at(-1)).toMatchObject({
+        state: 'interrupted',
+        toolSetter: {
+          height: expect.closeTo(-8, 3),
+          lowestContact: expect.closeTo(-58, 3),
+          workZeroZ: -50,
+        },
+      })
+
+      // auto-reconnect: a new connection, not homed, no reference on the host, the kept one offered
+      port.replug()
+      expect(
+        await waitFor(() => client.status().connection.reconnect?.phase === 'reconnected'),
+      ).toBe(true)
+      ports.opened[1]!.setTimeScale('max')
+      let s = client.status()
+      expect(s.homed).toBe(false)
+      expect(s.workZero[2]).toBe(-50)
+      expect(s.toolSetter).toBeUndefined()
+      expect(s.keptToolSetter).toMatchObject({ height: expect.closeTo(-8, 3), workZeroZ: -50 })
+      expectOk(await client.machine({ kind: 'home' }))
+      expect(client.status().keptToolSetter).toBeDefined()
+
+      // the resume's lead-in: up, then the tool wait (a broken bit: the new one is 3 mm longer)
+      const resume = {
+        lines: [
+          'G21 G90 G54',
+          'M5',
+          'G53 G0 Z-1',
+          '(DFYOM TOOL CHANGE 2: 3 mm flat)',
+          'M0',
+          'G90 G94 G17 G21',
+          'G53 G0 Z-1',
+          'G0 X-150 Y-100',
+          'G0 Z5',
+          'M30',
+        ],
+        sections: [],
+      }
+      const resumed = expectOk(
+        await client.startJob(
+          'job-2',
+          resume,
+          { progress: () => {}, phase: () => {} },
+          { workZero: client.status().workZero, machineKey: 'k' },
+        ),
+      )
+      expect(await waitFor(() => client.status().job?.phase === 'toolChange')).toBe(true)
+      // still only offered (never used by itself); the resumed run's journal carries it from its start
+      expect(client.status().toolSetter).toBeUndefined()
+      expect(saved.at(-1)).toMatchObject({
+        job: { jobId: 'job-2' },
+        toolSetter: { workZeroZ: -50 },
+      })
+      expectOk(await client.machine({ kind: 'probeSetter', step: 'restore', ...probe }))
+      expect(await waitFor(() => client.status().toolSetter !== undefined)).toBe(true)
+      s = client.status()
+      expect(s.toolSetter).toMatchObject({
+        height: expect.closeTo(-8, 3),
+        lowestContact: expect.closeTo(-58, 3),
+      })
+      expect(s.keptToolSetter).toBeUndefined()
+
+      ports.opened[1]!.emulator.setToolLength(3)
+      await jogTo(client, [spot[0], spot[1], -1])
+      const r = expectOk(
+        await client.machine({ kind: 'probeSetter', step: 'rezero', ...probe }),
+      ) as {
+        workZero: number[]
+      }
+      // the new tip at work Z 0 lies on the stock top
+      expect(r.workZero[2]! - 3).toBeCloseTo(-50, 3)
+      await jogTo(client, [spot[0], spot[1], -1])
+      expectOk(await client.controlJob('job-2', 'continue', { toolChange: 2 }))
+      expectOk(await resumed.ended)
+      // the journal follows the re-zero (G54 Z for the new bit)
+      expect(saved.at(-1)?.toolSetter?.workZeroZ).toBeCloseTo(r.workZero[2]!, 6)
+    })
+
+    it('found in the journal at launch: offered once connected to its machine with the same G54 Z; Clear forgets it', async () => {
+      const kept = { height: -8, measuredAt: 1000, lowestContact: -58, workZeroZ: -50 }
+      const lastRun = {
+        jobId: 'job-l',
+        file: { name: 'a.nc', path: '/a.nc' },
+        outcome: 'failed' as const,
+      }
+      // another machine's reference is not offered here
+      const other = device()
+      other.client.restoreLaunch({ lastRun, toolSetter: { kept, machineKey: 'other' } })
+      await zeroed(other.client)
+      expect(other.client.status().keptToolSetter).toBeUndefined()
+      const none = expectErrCode(
+        await other.client.machine({ kind: 'probeSetter', step: 'restore', ...probe }),
+        'run.state',
+      )
+      expect(none.issues[0]?.rule).toBe('noKeptSetter')
+
+      const { client } = device()
+      client.restoreLaunch({ lastRun, toolSetter: { kept, machineKey: 'k' } })
+      expect(client.status().keptToolSetter).toBeUndefined()
+      await zeroed(client)
+      expect(client.status().keptToolSetter).toEqual(kept)
+      // another Z zero: not offered (the stock or the zero may have moved)
+      expectOk(await client.machine({ kind: 'setWorkZero', axes: ['z'], values: [0, 0, 48] }))
+      expect(await waitFor(() => client.status().keptToolSetter === undefined)).toBe(true)
+      expectOk(await client.machine({ kind: 'setWorkZero', axes: ['z'], values: [0, 0, 49] }))
+      expect(await waitFor(() => client.status().keptToolSetter !== undefined)).toBe(true)
+      // Clear forgets the kept one too
+      expectOk(await client.machine({ kind: 'probeSetter', step: 'clear', ...probe }))
+      expect(client.status().keptToolSetter).toBeUndefined()
+    })
+  },
+)

@@ -28,6 +28,17 @@ export function useInfoSlotHost(): { slot: React.JSX.Element; el: HTMLDivElement
 /** Gives the (i) inside it the slot element its inline views open in. */
 export const InfoSlot = SlotContext.Provider
 
+const ScopeContext = createContext<string>('')
+
+/**
+ * DF228 RL6: what the open views belong to (a mode's selection: Run's plan and setup). When it
+ * changes, every open inline view inside closes (info-tips.md: "they close when the selection or
+ * mode changes"; a mode change unmounts them anyway).
+ */
+export const InfoScope = ScopeContext.Provider
+
+export const useInfoScope = (): string => useContext(ScopeContext)
+
 export interface InfoChoices {
   /** View key by (i) id; an (i) not listed opens its first view. */
   choices: Readonly<Record<string, string>>

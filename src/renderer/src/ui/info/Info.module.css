@@ -63,9 +63,10 @@
   display: none;
 }
 
-/* Hardening DF228 RL5: the active (i) (info-tips.md#active-i): a real button, no box; its "i"
-   (the stem and the dot) in --accent-icon at rest (OQ3 (a)), the whole glyph amber while a view
-   is open or its highlight is on */
+/* Hardening DF228 RL5: the active (i) (info-tips.md#active-i): a real button, no box. RL6: the
+   glyph stays neutral like the plain (i) (an amber "i" beside a chip read as a "!" warning); its one
+   accent is a short underline under the ring, as a link's, widening while a view is open or its
+   highlight is on, on a neutral plate. Never filled amber: warnings are amber. */
 .active {
   position: relative;
   padding: 0;
@@ -75,16 +76,18 @@
   cursor: pointer;
 }
 
-.active svg > :not(:first-child) {
-  stroke: var(--accent-icon);
+.active::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent-icon);
   filter: var(--accent-icon-edge);
-  transition:
-    stroke var(--motion-base),
-    fill var(--motion-base);
-}
-
-.active svg > [data-fill] {
-  fill: var(--accent-icon);
+  transform: translateX(-50%);
+  transition: width var(--motion-base) var(--ease-standard);
 }
 
 .active:hover {
@@ -93,12 +96,12 @@
 }
 
 .active[data-open] {
-  color: var(--accent-icon);
-  background: color-mix(in srgb, var(--accent-icon) 18%, transparent);
+  color: var(--text);
+  background: var(--bg-active);
 }
 
-.active[data-open] svg > :first-child {
-  filter: var(--accent-icon-edge);
+.active[data-open]::before {
+  width: 14px;
 }
 
 .active:focus-visible {
@@ -106,15 +109,15 @@
   outline-offset: -2px;
 }
 
-/* several views: a tiny amber mark in the corner */
+/* several views: a tiny neutral mark in the top right corner */
 .active[data-several]::after {
   content: '';
   position: absolute;
-  right: 3px;
-  bottom: 3px;
+  right: 2px;
+  top: 2px;
   border: 2px solid transparent;
-  border-right-color: var(--accent-icon);
-  border-bottom-color: var(--accent-icon);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
 }
 
 /* the open view: a raised card in the slot, its header the view's label, … and Close */
