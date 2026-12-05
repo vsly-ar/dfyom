@@ -359,6 +359,12 @@ export interface MachineService {
     action: JobControlAction,
     expect?: { readonly toolChange?: number; readonly pause?: number; readonly line?: number },
   ): AsyncAppResult<void>
+  /**
+   * Hardening DF226 RO4: the coming stop of run job `jobId` is "Stop and start next": its operation
+   * record says `stoppedBy: 'skip'` (docs/modes/run-operations.md#stop-this-operation-and-start-the-next).
+   * Marks only; the stop is `job.abort`'s. Optional: test fakes without a record leave it out.
+   */
+  markSkip?(jobId: string): void
   setTimeScale(scale: TimeScale): AsyncAppResult<void>
   /**
    * DF78: the alignment step of the open connection (docs/modes/alignment.md#state). Every status

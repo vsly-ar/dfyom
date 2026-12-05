@@ -759,6 +759,49 @@ export const runJobContinue = defineCommand({
   },
 })
 
+/**
+ * Hardening DF226 RO4: "Stop and start next" marks the run's coming stop as a skip (its operation
+ * record says `stoppedBy: 'skip'`); the stop itself is `job.abort` (hold, standstill, reset), the
+ * next operation `run.job.start { from, keepTool }` with every gate. Refused while the run waits at
+ * a tool change or a program pause: nothing cuts then (Stop and "Resume from…").
+ * Not an agent tool (OQ10: agents compose `job.abort` and `run.job.start`).
+ * Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
+ */
+export const runJobSkip = defineCommand({
+  kind: 'effect',
+  name: 'run.job.skip',
+  summary: "Mark the run's coming stop as Stop and start next (then job.abort).",
+  title: () => 'Stop and start next',
+  machine: true,
+  urgent: true,
+  agentTool: false,
+  args: z.object({ jobId: z.string().min(1) }),
+  result: Done,
+  run(_doc, args, ctx) {
+    const where = 'run.job.skip'
+    const m = machineOf(ctx.services, where)
+    if (m.isErr()) return Promise.resolve(Err(m.unwrapErr()))
+    const job = m.unwrap().status().job
+    if (job?.jobId !== args.jobId)
+      return Promise.resolve(
+        fail('run.state', `job ${args.jobId} is not the running run`, {
+          where,
+          issues: [{ path: ['jobId'], rule: 'notRunning', message: 'not the running run' }],
+        }),
+      )
+    if (job.phase === 'toolChange' || job.phase === 'programPause')
+      return Promise.resolve(
+        fail('run.state', 'the run waits for you: continue or use Stop', {
+          where,
+          data: { phase: job.phase },
+          issues: [{ path: ['jobId'], rule: 'waiting', message: 'continue or use Stop' }],
+        }),
+      )
+    m.unwrap().markSkip?.(args.jobId)
+    return Promise.resolve(Ok({}))
+  },
+})
+
 export const runTimeScaleSet = defineCommand({
   kind: 'effect',
   name: 'run.timeScale.set',
@@ -1580,6 +1623,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runJobStart,
   runJobCheck,
   runJobContinue,
+  runJobSkip,
   runTimeScaleSet,
   runCalibrationCheck,
   runCalibrationStart,
@@ -1620,6 +1664,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runMachineSpindle,
   runOverrideSet,
   runJobContinue,
+  runJobSkip,
   runTimeScaleSet,
   // DF93: with `file` only (`planId` answers noProject before it gets here)
   runJobStart,

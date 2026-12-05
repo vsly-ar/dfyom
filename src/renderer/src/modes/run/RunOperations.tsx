@@ -10,8 +10,9 @@
 // run's progress bar says it all. RO3: with the run's operation record (`status.operationRecord`)
 // the rows are the record's: every operation of the setup program or file across its jobs, with
 // stopped (the stop line under the label), completed (stopped) and skipped rows; the operations
-// a job does not stream (earlier ones) have no lines to show.
-// Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3
+// a job does not stream (earlier ones) have no lines to show. RO4: the card carries "Stop and start
+// next" (RunSkip.tsx).
+// Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3, #implementation-ro4
 import { useId, useState } from 'react'
 import { roleOfCode } from '../../../../core/post/program'
 import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
@@ -22,6 +23,7 @@ import { Icon, Progress } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
 import { useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
+import { SkipButton } from './RunSkip'
 import styles from './Run.module.css'
 
 const m = runMessages.operations
@@ -387,6 +389,8 @@ function OperationCard({
           <span className={styles['mono']}>{m.left(now.secondsLeft)}</span>
         </div>
       </div>
+      {/* RO4: outside the keyed body, so it does not slide with a new operation */}
+      <SkipButton program={program} />
       <p className={styles['srOnly']} role="status" aria-live="polite">
         {announced}
       </p>

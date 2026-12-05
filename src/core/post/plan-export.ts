@@ -136,6 +136,13 @@ export interface PlanExportOptions {
    * tool): its tool change pauses like any other (`PostOptions.firstToolLoaded`). Default true.
    */
   readonly firstToolLoaded?: boolean
+  /**
+   * Hardening DF226 RO4: with `resumeFrom`, the operation's tool is still in the spindle (a "Stop
+   * and start next" to an operation of the same tool, `run.job.start { keepTool }`): its tool
+   * change does not pause (DF69's off-top Z reference still does). The caller checks the tool.
+   * Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
+   */
+  readonly keepTool?: boolean
   /** v0.5 RV10: follow a surface map (`ExportInput.heightMap`, docs/modes/run-surface.md). */
   readonly heightMap?: ExportInput['heightMap']
 }
@@ -570,9 +577,10 @@ export async function exportPlan(
     },
     {
       generator: opts.generator ?? programGenerator(services.appVersion),
-      // a resume always waits at its tool (run-machine.md#section-resume-m5); so does a setup
-      // started with another tool in the spindle (DF208)
-      ...(exportedFrom === undefined && opts.firstToolLoaded !== false
+      // a resume always waits at its tool (run-machine.md#section-resume-m5) unless the tool is
+      // still in the spindle (DF226 RO4 keepTool); so does a setup started with another tool in
+      // the spindle (DF208)
+      ...((exportedFrom === undefined || opts.keepTool === true) && opts.firstToolLoaded !== false
         ? {}
         : { firstToolLoaded: false }),
     },

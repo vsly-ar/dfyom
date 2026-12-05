@@ -241,6 +241,8 @@ interface Job {
   timeline?: Float64Array
   /** The program's line count. */
   readonly lineCount: number
+  /** DF226 RO4: its stop is "Stop and start next" (`markSkip`): the record says `skip`. */
+  skip?: true
 }
 
 /** Lines traced per slice (DF84): ~25 ms of main's time each. */
@@ -865,7 +867,13 @@ export class MachineClient implements MachineService {
     const interrupted = rec?.state === 'interrupted'
     const code = r.isOk() ? undefined : r.unwrapErr().code
     const outcome = r.isOk() ? 'done' : code === 'op.aborted' ? 'stopped' : 'failed'
-    const by: StoppedBy = interrupted ? 'interruption' : outcome === 'stopped' ? 'user' : 'failure'
+    const by: StoppedBy = interrupted
+      ? 'interruption'
+      : outcome === 'stopped'
+        ? job.skip === true
+          ? 'skip'
+          : 'user'
+        : 'failure'
     const record = endRecord(job.record, this.recordJob(job, timeline), {
       outcome,
       by,
@@ -1385,6 +1393,10 @@ export class MachineClient implements MachineService {
       ...(expect === undefined ? {} : { expect: { ...expect } }),
     })
     return r.map(() => undefined)
+  }
+
+  markSkip(jobId: string): void {
+    if (this.job?.jobId === jobId) this.job.skip = true
   }
 
   async setTimeScale(scale: TimeScale): AsyncAppResult<void> {
