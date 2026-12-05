@@ -112,7 +112,7 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
 
   await page.getByRole('radio', { name: 'Run' }).click()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()

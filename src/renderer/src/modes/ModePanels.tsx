@@ -23,7 +23,7 @@ import {
   usePlanPartScene,
   usePlanScene,
 } from './plan'
-import { JogHotkeys, RunInspector, RunNavigator, useRunScene } from './run'
+import { JogHotkeys, RunInspector, RunNavigator, SimDialogTag, useRunScene } from './run'
 
 const m = shellMessages.empty
 
@@ -57,7 +57,10 @@ export function ModeNavigator({ mode, doc, onMode }: ModePanelProps): React.JSX.
     return (
       <>
         <PanelHeader title={title} />
-        <RunNavigator doc={doc} />
+        {/* DF227 SM1: its confirmations carry "Simulated" while simulating */}
+        <SimDialogTag>
+          <RunNavigator doc={doc} />
+        </SimDialogTag>
       </>
     )
   const body = (() => {
@@ -117,7 +120,12 @@ export function ModeInspector({ mode, doc }: Omit<ModePanelProps, 'onMode'>): Re
   if (mode === 'design' && doc !== undefined) return <DesignInspectorOf doc={doc} />
   if (mode === 'plan' && doc !== undefined && Object.keys(doc.parts).length > 0)
     return <PlanInspector doc={doc} />
-  if (mode === 'run') return <RunInspector doc={doc} />
+  if (mode === 'run')
+    return (
+      <SimDialogTag>
+        <RunInspector doc={doc} />
+      </SimDialogTag>
+    )
   return (
     <>
       <PanelHeader title={shellMessages.regions.inspector} />

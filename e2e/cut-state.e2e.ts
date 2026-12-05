@@ -211,11 +211,11 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · 10×')).toBeVisible()
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await inspector.getByRole('button', { name: 'Start run' }).click()
@@ -224,7 +224,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await expect(offer).toContainText('is marked already cut. Cutting a new blank?', {
     timeout: 30_000,
   })
-  await expect(preflight.getByRole('button', { name: 'Start run' })).toBeDisabled()
+  await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
   await offer.getByRole('button', { name: 'Clear marks' }).click()
   // the draft plan follows: a program again, checked against the travel
   await expect(offer).toBeHidden({ timeout: 30_000 })

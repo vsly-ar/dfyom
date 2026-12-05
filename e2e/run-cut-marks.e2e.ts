@@ -119,11 +119,11 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
     if (!(await inspector.isVisible()))
       await page.getByRole('button', { name: 'Inspector' }).click()
     const machine = page.getByRole('group', { name: 'Machine' })
-    await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machine.getByText('Virtual machine · 10×')).toBeVisible()
+    await expect(machine.getByText('Simulation · 10×')).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machine.getByText('Idle')).toBeVisible()
     await navigator.getByRole('radio', { name: '100 mm' }).click()
@@ -142,7 +142,7 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
     await inspector.getByRole('button', { name: 'Start run' }).click()
     await page
       .getByRole('dialog', { name: 'Start run?' })
-      .getByRole('button', { name: 'Start run' })
+      .getByRole('button', { name: 'Start simulation' })
       .click()
     const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
     const complete = page.getByText(/^Run complete: \d+ lines in/)
@@ -163,7 +163,7 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
     const marks = (await part()).alreadyCutMarks!
     expect(marks['pocket1']).toMatchObject({ by: 'run', fingerprint: expect.any(String) })
     expect(marks['chamfer1']).toMatchObject({ by: 'run' })
-    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    await navigator.getByRole('button', { name: 'Stop simulation' }).click()
 
     // ── Design: the rows' Cut markers; editing the run-cut pocket shows Changed ─────────────────
     await page.keyboard.press('ControlOrMeta+1')

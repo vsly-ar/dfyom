@@ -47,7 +47,7 @@ test('RV2: Machine settings saves the library machine and shows the controller $
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   await navigator.getByRole('button', { name: 'Go to Run' }).click()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(page.getByRole('group', { name: 'Machine' })).toBeVisible()
 
@@ -105,6 +105,6 @@ test('RV2: Machine settings saves the library machine and shows the controller $
     await page.screenshot({ path: `${SHOTS}/rv2-settings-fields-light.png` })
   }
 
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

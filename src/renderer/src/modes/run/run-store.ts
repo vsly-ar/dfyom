@@ -200,6 +200,18 @@ export interface GoToPreview {
 
 /** What "Connect" opens: the GRBL emulator or a real controller (docs/modes/run-machine.md#ui). */
 export type ConnectTo = 'virtual' | 'serial'
+
+/** What a connection emulates or is checked against: the chosen plan, else the library machine. */
+function connectWhat(
+  planId: string | undefined,
+  machineId: string | undefined,
+): { planId: string } | { machineId: string } | undefined {
+  return planId !== undefined && planId !== NO_PLAN
+    ? { planId }
+    : machineId !== undefined
+      ? { machineId }
+      : undefined
+}
 /** A `softLimit` finding of `run.job.check` (a plan warning; `params` in mm). */
 export interface SoftLimitFinding {
   readonly rule: string
@@ -584,6 +596,17 @@ export interface RunState {
 
   connect(): Promise<void>
   disconnect(): Promise<void>
+  /**
+   * DF227 SM1: "Simulate" (docs/modes/run-simulation.md#enter-simulation): the virtual machine with
+   * the chosen plan's machine copy (or the library machine) at the last time scale. It never lists
+   * or opens a serial port, whatever "Connect to" says.
+   */
+  simulate(): Promise<void>
+  /**
+   * DF227 SM1: "Restart simulation", and a plan chosen while simulating (after its confirmation):
+   * closes the simulation, then simulates again with the chosen plan. Only while simulating.
+   */
+  restartSimulation(): Promise<void>
   /**
    * DF129 RC4: "Stop trying" (`cancel`) auto-reconnect, or "Simulate a lost connection"
    * (`simulate`, the virtual machine during a run); a refusal shows as the action error.
@@ -1265,18 +1288,10 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       clearActionError: () => set({ actionError: undefined }),
 
       async connect() {
-        const { planId, machineId, timeScale, connectTo, portPath, baud } = get()
-        const what =
-          planId !== undefined && planId !== NO_PLAN
-            ? { planId }
-            : machineId !== undefined
-              ? { machineId }
-              : undefined
+        const { planId, machineId, connectTo, portPath, baud } = get()
+        if (connectTo === 'virtual') return get().simulate()
+        const what = connectWhat(planId, machineId)
         if (what === undefined) return
-        if (connectTo === 'virtual') {
-          await call('run.connection.open', { target: 'virtual', ...what, timeScale })
-          return
-        }
         if (portPath === undefined) return
         set({ settingsCheck: undefined })
         checkedAgainst = what
@@ -1290,6 +1305,18 @@ export function createRunStore(bridge: PreloadApi): RunStore {
           set({ settingsCheck: (r.value as { settingsCheck?: SettingsCheck }).settingsCheck })
       },
       disconnect: async () => void (await call('run.connection.close')),
+      async simulate() {
+        const { planId, machineId, timeScale } = get()
+        const what = connectWhat(planId, machineId)
+        if (what === undefined) return
+        await call('run.connection.open', { target: 'virtual', ...what, timeScale })
+      },
+      async restartSimulation() {
+        if (get().status.connection.target !== 'virtual') return
+        const closed = await call('run.connection.close')
+        if (!closed.ok) return
+        await get().simulate()
+      },
       async reconnect(action) {
         const error = await bridge.run.reconnect(action)
         set({ actionError: error ?? undefined })

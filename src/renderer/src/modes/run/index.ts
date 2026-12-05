@@ -2,6 +2,7 @@
 export { MachineToolbar } from './MachineToolbar'
 export { RunInspector } from './RunInspector'
 export { RunNavigator } from './RunNavigator'
+export { SimDialogTag } from './Simulation'
 export { useRunScene } from './useRunScene'
 export { JogHotkeys } from './useJogHotkeys'
 export { useRun, useRunStore, type RunState } from './run-store'

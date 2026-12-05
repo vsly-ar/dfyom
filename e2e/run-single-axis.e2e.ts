@@ -46,7 +46,7 @@ test('single-axis homing (DF173 G6): Home X, Y, Z one at a time, homed once all 
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
     const machine = page.getByRole('group', { name: 'Machine', includeHidden: true })
     await navigator.getByRole('button', { name: 'Go to Run' }).click()
-    await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: 'Max' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()

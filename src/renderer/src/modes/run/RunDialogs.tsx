@@ -251,7 +251,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                     : runMessages.startAt.startAtLine(start.at.fromLine)
                   : serial
                     ? m.startMachine
-                    : m.start}
+                    : m.startSimulation}
             </Button>
           )}
         </RunDialogFooter>

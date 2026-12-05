@@ -1,5 +1,5 @@
 // The machine group of the main toolbar, in every mode while a connection is open: the machine
-// state badge, the "Virtual machine · 10×" chip, Feed hold while streaming, Resume while held (a run,
+// state badge, the "Simulation · 10×" chip (DF227 SM1, the virtual machine), Feed hold while streaming, Resume while held (a run,
 // or this window's Probe Z, DF82, also when the machine's hold button or safety door held it;
 // disabled while decelerating or while the door is open), and
 // the Stop control (never confirmed, above every overlay). `Escape` holds the feed whenever a job
@@ -16,6 +16,7 @@ import { useShell } from '../../shell/ShellContext'
 import { useProbeBeep } from './probe-beep'
 import { RunDialogs } from './RunDialogs'
 import { RunStop } from './RunStop'
+import { SimDialogTag } from './Simulation'
 import styles from './Run.module.css'
 
 const m = runMessages.controls
@@ -116,7 +117,10 @@ export function MachineToolbar(): React.JSX.Element {
           <RunStop />
         </div>
       ) : null}
-      <RunDialogs />
+      {/* DF227 SM1: the run dialogs carry "Simulated" beside their titles while simulating */}
+      <SimDialogTag>
+        <RunDialogs />
+      </SimDialogTag>
     </>
   )
 }

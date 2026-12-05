@@ -156,11 +156,11 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
     timeout: 30_000,
   })
   expect(planned).toBeLessThan(everything)
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · 10×')).toBeVisible()
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await navigator.getByRole('radio', { name: '100 mm' }).click()
@@ -199,7 +199,7 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
   const line = Number(pass![1]!.replace(/,/g, ''))
   expect(line).toBeLessThanOrEqual(exported.length)
   await page.keyboard.press('Escape')
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   let jobId: string | undefined
   await expect
     .poll(async () => (jobId = (await bridgeCall<RunStatus>(page, 'run.status.get')).job?.jobId), {
@@ -221,6 +221,6 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
     jobId!,
   )
   expect(streamed?.lines).toEqual(exported)
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

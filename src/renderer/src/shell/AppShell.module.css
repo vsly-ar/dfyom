@@ -160,7 +160,9 @@
 .viewportCanvas {
   position: absolute;
   inset: 0;
-  /* run mode's gCode panel (DF84) sets the inset on the viewport while it shows */
+  /* run mode's gCode panel (DF84) sets the inset on the viewport while it shows; the simulation
+     banner (DF227 SM1) the top one */
+  top: var(--viewport-inset-top, 0px);
   bottom: var(--viewport-inset-bottom, 0px);
 }
 

@@ -91,7 +91,7 @@ async function renderRun() {
   )
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   await within(nav()).findByRole('button', { name: 'Connect' })
-  await r.user.click(within(nav()).getByRole('radio', { name: 'Virtual machine' }))
+  await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   await r.user.click(within(nav()).getByRole('button', { name: 'Connect' }))
   await screen.findByRole('group', { name: 'Machine' })
   push({
@@ -212,7 +212,7 @@ describe('Map stock surface (v0.5 RV10)', () => {
       surfaceMap: { setupId: t.setupId, cols: 5, rows: 4, maxRange: 1 },
     })
     await expectNoAxeViolations()
-    const start = within(preflight).getByRole('button', { name: 'Start run' })
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
     await waitFor(() => expect(start).toBeEnabled())
     await t.user.click(start)
     expect(t.starts.at(-1)).toMatchObject({ surfaceMap: { cols: 5, rows: 4 } })
@@ -299,7 +299,7 @@ describe('Map bed (v0.5 RV11)', () => {
       maxRange: 1,
     })
     await expectNoAxeViolations()
-    const start = within(preflight).getByRole('button', { name: 'Start run' })
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
     await waitFor(() => expect(start).toBeEnabled())
     await t.user.click(start)
     expect(t.starts.at(-1)).toMatchObject({ surfaceMap: { cols: 5, workZero: [G54[0], G54[1]] } })

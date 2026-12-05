@@ -87,7 +87,7 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   await expect(navigator.getByRole('combobox', { name: 'Machine' })).toHaveText('Router')
   // 10×: homing is quick, a slow hold still takes a moment
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -168,7 +168,7 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   await expect(cell('Work position Z')).not.toHaveText(/^-?0\.000/)
   await render(page, 'df88-position')
 
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })
@@ -190,7 +190,7 @@ test('DF140: a jog key after a clicked step, →0 to the work zero, jog settings
 
   await navigator.getByRole('button', { name: 'Go to Run' }).click()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -247,7 +247,7 @@ test('DF140: a jog key after a clicked step, →0 to the work zero, jog settings
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   await expect(feed).toHaveAttribute('aria-valuetext', '300 mm/min')
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
   await closeApp(dfyom.app)

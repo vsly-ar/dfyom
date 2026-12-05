@@ -292,7 +292,7 @@ async function renderRun(
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   await within(nav()).findByRole('button', { name: 'Connect' })
   // a serial port is the default (DF101); these tests run the virtual machine unless they choose
-  await r.user.click(within(nav()).getByRole('radio', { name: 'Virtual machine' }))
+  await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   return { ...r, bridge, shell, machine, nav, callsOf, plan: () => s.plan(planId), s }
 }
@@ -447,7 +447,7 @@ describe('Run mode', () => {
       'data-variant',
       'primary',
     )
-    expect(within(group).getByText('Virtual machine · 1×')).toBeInTheDocument()
+    expect(within(group).getByText('Simulation · 1×')).toBeInTheDocument()
     for (const mode of ['Design', 'Plan', 'Run']) {
       await t.user.click(screen.getByRole('radio', { name: mode }))
       expect(within(machineGroup()!).getByRole('button', { name: 'Stop' })).toBeVisible()
@@ -758,8 +758,8 @@ describe('Run mode', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     expect(within(preflight).getAllByRole('listitem').length).toBeGreaterThan(0)
-    expect(within(preflight).getByText('Virtual machine at 1×')).toBeInTheDocument()
-    const start = within(preflight).getByRole('button', { name: 'Start run' })
+    expect(within(preflight).getByText('Simulation at 1×')).toBeInTheDocument()
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
     // DF46: the soft-limit result, then Start run is enabled and focused
     await within(preflight).findByText('Inside the travel at this work zero.')
     await waitFor(() => expect(start).toHaveFocus())
@@ -888,7 +888,7 @@ describe('Run mode', () => {
     await within(preflight).findByText(
       'X leaves the travel: the program spans -812.000 to -12.000 mm, the travel is −800.000 to 0 mm.',
     )
-    const start = within(preflight).getByRole('button', { name: 'Start run' })
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
     expect(start).toBeDisabled()
     expect(start).toHaveAccessibleDescription(/Move the work zero/)
     expect(within(preflight).getByRole('button', { name: 'Cancel' })).toHaveFocus()
@@ -912,7 +912,7 @@ describe('Run mode', () => {
     expect(
       offer.getByText(/^Everything in .* is marked already cut\. Cutting a new blank\?/),
     ).toBeVisible()
-    const start = preflight.getByRole('button', { name: 'Start run' })
+    const start = preflight.getByRole('button', { name: 'Start simulation' })
     expect(start).toBeDisabled()
     expect(start).toHaveAccessibleDescription(/^Nothing to cut in .*: every operation is marked/)
     // no program to check
@@ -940,7 +940,7 @@ describe('Run mode', () => {
     await offer.findByText(/^The marks are cleared in Design\./)
     expect(offer.queryByRole('button', { name: 'Clear marks' })).toBeNull()
     expect(t.callsOf('project.apply')).toEqual([])
-    expect(preflight.getByRole('button', { name: 'Start run' })).toBeDisabled()
+    expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
     await expectNoAxeViolations()
   })
 
@@ -1139,7 +1139,7 @@ describe('Run mode', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     await waitFor(() =>
-      expect(within(preflight).getByRole('button', { name: 'Start run' })).toHaveFocus(),
+      expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toHaveFocus(),
     )
     t.machine.push({ state: 'Jog' })
     await tabTo(t, within(preflight).getByRole('button', { name: 'Stop' }))
@@ -1199,7 +1199,7 @@ describe('Run mode', () => {
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     expect(within(preflight).getByText('Bottom (1 of 2)')).toBeInTheDocument()
     await within(preflight).findByText('Inside the travel at this work zero.')
-    await t.user.click(within(preflight).getByRole('button', { name: 'Start run' }))
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
     expect(t.callsOf('run.job.start')).toEqual([{ planId: t.plan().id, setupId: bottom!.id }])
 
     // the bottom setup's run ends: the prompt for the top setup opens, never continuing by itself
@@ -1345,7 +1345,7 @@ describe('Run mode', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     await within(preflight).findByText('Inside the travel at this work zero.')
-    await t.user.click(within(preflight).getByRole('button', { name: 'Start run' }))
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
     t.machine.outcome = {
       ok: true,
       value: {
@@ -1583,7 +1583,7 @@ describe('Run mode', () => {
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
-    await t.user.click(within(preflight).getByRole('button', { name: 'Start run' }))
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
     await within(machineGroup()!).findByText('Running')
     t.machine.outcome = {
       ok: false,
@@ -1623,7 +1623,8 @@ describe('Run mode', () => {
     expect(t.callsOf('run.connection.open')).toEqual([
       { target: 'virtual', machineId: expect.any(String), timeScale: 1 },
     ])
-    expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toBeDisabled()
+    // DF227 SM1: while simulating another plan restarts the simulation (after a confirmation)
+    expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toBeEnabled()
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Jog X+' }))
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Jog X+' }))
     expect(t.callsOf('run.machine.jog')).toHaveLength(2)
@@ -1972,7 +1973,7 @@ describe('Run mode', () => {
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
-    const start = within(preflight).getByRole('button', { name: 'Start run' })
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
     await waitFor(() => expect(start).not.toBeDisabled())
     await t.user.click(start)
     const group = machineGroup()!
@@ -2132,6 +2133,163 @@ describe('Run mode', () => {
     await within(machineGroup()!).findByText('Jogging')
     await t.user.click(within(machineGroup()!).getByRole('button', { name: 'Stop' }))
     expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
+  })
+})
+
+// DF227 SM1: docs/modes/run-simulation.md#enter-simulation, #ui-sketch, #safety
+describe('Run mode: simulation (hardening DF227 SM1)', () => {
+  it('Simulate beside Connect: the primary without serial ports, one click, no port asked for', async () => {
+    const t = await renderRun()
+    t.bridge.handle('run.ports.scan', () => ok({ ports: [] }))
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await nav.findByText('No serial ports found. Connect the controller by USB and refresh.')
+    const simulate = nav.getByRole('button', { name: 'Simulate' })
+    expect(simulate).toHaveAttribute('data-variant', 'primary')
+    expect(nav.getByRole('button', { name: 'Connect' })).not.toHaveAttribute(
+      'data-variant',
+      'primary',
+    )
+    expect(simulate).toHaveAccessibleDescription(
+      'Practise on a simulated machine. Nothing is sent to a machine; no machine needs to be connected.',
+    )
+    // no banner, no frame, before
+    expect(screen.queryByText('nothing is sent to a machine')).toBeNull()
+    await expectNoAxeViolations(t.container)
+    const scans = t.callsOf('run.ports.scan').length
+    await t.user.click(simulate)
+    // the virtual machine, whatever "Connect to" says; no port listed for it
+    expect(t.callsOf('run.connection.open')).toEqual([
+      { target: 'virtual', planId: expect.any(String), timeScale: 1 },
+    ])
+    expect(t.callsOf('run.ports.scan')).toHaveLength(scans)
+    await screen.findByRole('group', { name: 'Machine' })
+    expect(within(machineGroup()!).getByText('Simulation · 1×')).toBeInTheDocument()
+  })
+
+  it('with a port found Connect stays the primary and Simulate is secondary', async () => {
+    const t = await renderRun()
+    t.bridge.handle('run.ports.scan', () =>
+      ok({ ports: [{ path: '/dev/cu.usbmodem1101', usb: true }] }),
+    )
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    expect(nav.getByRole('button', { name: 'Connect' })).toHaveAttribute('data-variant', 'primary')
+    expect(nav.getByRole('button', { name: 'Simulate' })).not.toHaveAttribute(
+      'data-variant',
+      'primary',
+    )
+  })
+
+  it('the banner, the frame, Restart and Stop simulation, and the "Simulated" tag', async () => {
+    const t = await renderRun()
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('button', { name: 'Simulate' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    // the banner: a labelled status region at the top of the viewport, the 3D view below it
+    const banner = screen.getByRole('status', { name: 'Simulation: nothing is sent to a machine' })
+    expect(within(banner).getByText('nothing is sent to a machine')).toBeInTheDocument()
+    expect(banner.querySelector('[data-sim-frame]')).not.toBeNull()
+    const viewport = screen.getByRole('main', { name: 'Viewport' })
+    expect(viewport.style.getPropertyValue('--viewport-inset-top')).toBe('2rem')
+    // the section reads Simulation; Restart and Stop instead of Disconnect; no Connect
+    expect(nav.getByText('Simulation', { selector: 'span' })).toBeInTheDocument()
+    expect(nav.queryByRole('button', { name: 'Disconnect' })).toBeNull()
+    expect(nav.queryByRole('button', { name: 'Connect' })).toBeNull()
+    expect(nav.getByRole('combobox', { name: 'Time scale' })).toBeInTheDocument()
+    await expectNoAxeViolations(t.container)
+    // the run dialogs carry the tag beside the title; the dialog's name stays the title
+    await t.user.click(nav.getByRole('button', { name: 'Home' }))
+    await within(machineGroup()!).findByText('Idle')
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(within(preflight).getByText('Simulated')).toBeInTheDocument()
+    expect(within(preflight).getByText('Simulation at 1×')).toBeInTheDocument()
+    expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toBeInTheDocument()
+    // the real machine's wording never shows in a simulation
+    expect(within(preflight).queryByText(/on the machine/)).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(within(preflight).getByRole('button', { name: 'Cancel' }))
+    // Restart: close, then the same simulation again
+    await t.user.click(nav.getByRole('button', { name: 'Restart simulation' }))
+    await waitFor(() => expect(t.callsOf('run.connection.open')).toHaveLength(2))
+    expect(t.callsOf('run.connection.close')).toHaveLength(1)
+    expect(t.callsOf('run.connection.open')[1]).toEqual(t.callsOf('run.connection.open')[0])
+    // Stop: the banner, the frame and the tag go
+    await screen.findByRole('group', { name: 'Machine' })
+    await t.user.click(nav.getByRole('button', { name: 'Stop simulation' }))
+    await waitFor(() => expect(screen.queryByText('nothing is sent to a machine')).toBeNull())
+    expect(banner.querySelector('[data-sim-frame]')).toBeNull()
+    expect(viewport.style.getPropertyValue('--viewport-inset-top')).toBe('')
+    expect(await nav.findByRole('button', { name: 'Simulate' })).toBeInTheDocument()
+  })
+
+  it('another plan while simulating asks, then restarts the simulation with it', async () => {
+    const t = await renderRun()
+    const other = await t.s.create({})
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('button', { name: 'Simulate' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    const plan = nav.getByRole('combobox', { name: 'Plan' })
+    expect(plan).toBeEnabled()
+    plan.focus()
+    await t.user.keyboard('{Enter}')
+    fireEvent.keyDown(await screen.findByRole('option', { name: 'Plan 2' }), { key: 'Enter' })
+    const ask = await screen.findByRole('alertdialog', {
+      name: 'Restart the simulation with Plan 2?',
+    })
+    expect(within(ask).getByText('Simulated')).toBeInTheDocument()
+    await expectNoAxeViolations()
+    // Cancel keeps the simulation and the plan
+    await t.user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    expect(t.callsOf('run.connection.close')).toHaveLength(0)
+    expect(t.callsOf('run.connection.open')).toHaveLength(1)
+    plan.focus()
+    await t.user.keyboard('{Enter}')
+    fireEvent.keyDown(await screen.findByRole('option', { name: 'Plan 2' }), { key: 'Enter' })
+    const again = await screen.findByRole('alertdialog', {
+      name: 'Restart the simulation with Plan 2?',
+    })
+    await t.user.click(within(again).getByRole('button', { name: 'Restart simulation' }))
+    await waitFor(() => expect(t.callsOf('run.connection.open')).toHaveLength(2))
+    expect(t.callsOf('run.connection.close')).toHaveLength(1)
+    expect(t.callsOf('run.connection.open')[1]).toEqual({
+      target: 'virtual',
+      planId: other,
+      timeScale: 1,
+    })
+  })
+
+  it('Simulate is disabled while a real connection is open, and says why', async () => {
+    const t = await renderRun()
+    t.bridge.handle('run.ports.scan', () =>
+      ok({ ports: [{ path: '/dev/cu.usbmodem1101', usb: true }] }),
+    )
+    t.bridge.handle('run.connection.open', (args) => {
+      const { path, baud } = args as { path: string; baud: number }
+      queueMicrotask(() =>
+        t.machine.push({
+          connection: { state: 'open', target: 'serial', timeScale: 1, port: { path, baud } },
+          state: 'Alarm',
+        }),
+      )
+      return ok({ settings: {} })
+    })
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    const simulate = nav.getByRole('button', { name: 'Simulate' })
+    expect(simulate).toBeDisabled()
+    expect(simulate).toHaveAccessibleDescription('Disconnect from the machine to simulate.')
+    // nothing of the simulation on a real connection
+    expect(screen.queryByText('nothing is sent to a machine')).toBeNull()
+    expect(screen.queryByText(/^Simulation ·/)).toBeNull()
+    expect(nav.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument()
   })
 })
 
@@ -2304,10 +2462,9 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await expectNoAxeViolations(t.container)
   })
 
-  it('DF178: the virtual machine keeps its plan; the pre-flight names a differing machine copy', async () => {
+  it('DF178: the pre-flight names a differing machine copy (the simulation keeps its plan until restarted)', async () => {
     const t = await renderRun()
     await connectAndHome(t)
-    expect(within(t.nav()).getByRole('combobox', { name: 'Plan' })).toBeDisabled()
     t.bridge.handle('run.job.check', () =>
       ok({ findings: [], machineDiffers: ['name', 'spindle.maxRpm'] }),
     )
@@ -2418,7 +2575,7 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     const nav = within(screen.getByRole('navigation', { name: 'Navigator' }))
     const choice = await nav.findByRole('radiogroup', { name: 'Connect to' })
     const radios = within(choice).getAllByRole('radio')
-    expect(radios.map((r) => r.textContent)).toEqual(['Serial port', 'Virtual machine'])
+    expect(radios.map((r) => r.textContent)).toEqual(['Serial port', 'Simulation'])
     expect(radios[0]).toBeChecked()
     // the ports are listed without choosing Serial port first; the USB one is chosen
     await waitFor(() =>
@@ -2472,7 +2629,7 @@ async function renderNoProject(mode: 'run' | 'design' = 'run') {
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   // the virtual machine, not the default serial port (DF101)
   if (mode === 'run')
-    await r.user.click(await within(nav()).findByRole('radio', { name: 'Virtual machine' }))
+    await r.user.click(await within(nav()).findByRole('radio', { name: 'Simulation' }))
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   return { ...r, bridge, machine, nav, callsOf, machineId, shell }
 }
@@ -2533,7 +2690,7 @@ describe('Run mode without a project (DF80)', () => {
     )
     expect(t.callsOf('run.override.set')).toEqual([{ feed: '+10' }])
     await expectNoAxeViolations(t.container)
-    await t.user.click(nav.getByRole('button', { name: 'Disconnect' }))
+    await t.user.click(nav.getByRole('button', { name: 'Stop simulation' }))
     await waitFor(() => expect(machineGroup()).toBeNull())
     expect(t.callsOf('run.job.start')).toEqual([])
   })
@@ -2618,7 +2775,7 @@ describe('an external gCode file without a project (DF93)', () => {
     // connect (the virtual machine, not the default serial port, DF101), home: Start run opens the
     // file's pre-flight
     const nav = within(t.nav())
-    await t.user.click(await nav.findByRole('radio', { name: 'Virtual machine' }))
+    await t.user.click(await nav.findByRole('radio', { name: 'Simulation' }))
     const connect = await nav.findByRole('button', { name: 'Connect' })
     await waitFor(() => expect(connect).toBeEnabled())
     await t.user.click(connect)
@@ -2631,7 +2788,7 @@ describe('an external gCode file without a project (DF93)', () => {
     expect(await preflight.findByText('Inside the travel at this work zero.')).toBeInTheDocument()
     expect(t.callsOf('run.job.check')).toEqual([{ file: '/cam/fusion.nc' }])
     await expectNoAxeViolations(t.container)
-    await t.user.click(preflight.getByRole('button', { name: 'Start run' }))
+    await t.user.click(preflight.getByRole('button', { name: 'Start simulation' }))
     expect(t.callsOf('run.job.start')).toEqual([{ file: '/cam/fusion.nc' }])
     // the status names the file (M7 for files)
     t.machine.push(
@@ -3020,9 +3177,7 @@ describe('After a crash (DF129 RC6)', () => {
       await within(panel).findByText(/DFYOM does not connect by itself after a restart/),
     ).toBeVisible()
     expect(t.callsOf('run.connection.open')).toHaveLength(0)
-    await t.user.click(
-      within(panel).getByRole('button', { name: 'Connect to the virtual machine' }),
-    )
+    await t.user.click(within(panel).getByRole('button', { name: 'Start the simulation' }))
     await waitFor(() => expect(t.callsOf('run.connection.open')).toHaveLength(1))
     expect(t.callsOf('run.connection.open')[0]).toMatchObject({ target: 'virtual' })
   })
