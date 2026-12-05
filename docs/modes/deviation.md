@@ -63,7 +63,7 @@ Targets on the enclosure (two setups, 250 × 200 mm, 0.5 mm cells: 200 K cells p
 
 ## Display (later)
 
-A diverging colour map on the part in Design and Plan (over-cut and under-cut colours from the [ui.md](../conventions/ui.md) palette, neutral within the threshold), region markers with their cause, and the statistics in a panel. Specified with the UI amendment after the headless command proves out; this milestone ships the command and the numbers (plan task U4: a results panel without the colour map, built: [Implementation (U4)](#implementation-u4)).
+A diverging colour map on the part in Design and Plan (over-cut and under-cut colours from the [ui.md](../conventions/ui.md) palette, neutral within the threshold), region markers with their cause, and the statistics in a panel. Specified with the UI amendment after the headless command proves out; this milestone ships the command and the numbers (plan task U4: a results panel without the colour map, built: [Implementation (U4)](#implementation-u4)). The colour map was built first on Run's simulated stock (DF227 SM7: the same threshold, domain and edge band, live per cell; [run-simulation.md § Implementation (SM7)](run-simulation.md#implementation-sm7)); Design and Plan still lack it.
 
 ## Testing
 
@@ -140,11 +140,11 @@ The two saved programs (`enclosure-{top,bottom}.nc.gz`, setups +z and −z, no t
 
 ## Not yet
 
-| Item                                                  | Where                                                                      |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| Viewport colour map                                   | [Display (later)](#display-later); the panel, marker and framing are built |
-| `setupIds`, `method.sections`, `cell` and `strict`    | [Implementation (V3)](#implementation-v3): fixed 0.5 mm height map         |
-| 3D comparison (walls, undercuts, voxels / tri-dexels) | With simulation ([plan.md § Simulation](plan.md#simulation--prediction))   |
-| In-process stock across setups                        | Roadmap Later list; reuses the cut map                                     |
-| Surface finish, scallop and wall-taper estimates      | With 3D finishing                                                          |
-| Tolerances on the reference (per-face limits)         | When parts carry tolerances on surfaces                                    |
+| Item                                                  | Where                                                                                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Viewport colour map in Design and Plan                | [Display (later)](#display-later); the panel, marker and framing are built; Run's simulated stock has it (SM7) |
+| `setupIds`, `method.sections`, `cell` and `strict`    | [Implementation (V3)](#implementation-v3): fixed 0.5 mm height map                                             |
+| 3D comparison (walls, undercuts, voxels / tri-dexels) | With simulation ([plan.md § Simulation](plan.md#simulation--prediction))                                       |
+| In-process stock across setups                        | Roadmap Later list; reuses the cut map                                                                         |
+| Surface finish, scallop and wall-taper estimates      | With 3D finishing                                                                                              |
+| Tolerances on the reference (per-face limits)         | When parts carry tolerances on surfaces                                                                        |

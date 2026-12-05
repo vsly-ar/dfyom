@@ -55,6 +55,7 @@ describe('settings store', () => {
       infoChoices: {},
       dockLayouts: {},
       simQuality: 'balanced',
+      simPractice: false,
       homingRepeatability: {},
       calibration: {},
       surfaceMaps: {},
@@ -106,6 +107,18 @@ describe('settings store', () => {
     expect((await loadSettings(tmp.dir, log)).simQuality).toBe('fine')
     await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ simQuality: 'ultra' }))
     expect((await loadSettings(tmp.dir, log)).simQuality).toBe('balanced')
+  })
+
+  it('DF227 SM8: remembers practice errors, off by default; a bad value reads as off', async () => {
+    const log = createTestLogger()
+    const store = createSettingsStore({ appData: tmp.dir, initial: DEFAULT_SETTINGS, log })
+    expect(store.get().simPractice).toBe(false)
+    expectErrCode(store.update({ simPractice: 'yes' as never }), 'input.malformed')
+    expectOk(store.update({ simPractice: true }))
+    await store.flush()
+    expect((await loadSettings(tmp.dir, log)).simPractice).toBe(true)
+    await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ simPractice: 3 }))
+    expect((await loadSettings(tmp.dir, log)).simPractice).toBe(false)
   })
 
   it('DF228 RL5: remembers the active (i) picks, replaced whole; a bad record reads as none', async () => {

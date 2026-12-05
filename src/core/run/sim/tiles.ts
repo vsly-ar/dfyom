@@ -53,6 +53,17 @@ export const SimTilesHeaderSchema = z.object({
    * for "Zero at stock corner"; absent: unknown.
    */
   workZero: z.tuple([Num, Num, Num]).exactOptional(),
+  /**
+   * DF227 SM7: the tool ids by the `tool` byte (index 0 is byte 1, plan-wide), for the Tool
+   * colours' legend; absent: none cut yet.
+   */
+  tools: z.array(z.string().max(200)).max(255).exactOptional(),
+  /** DF227 SM7: the plan simulated (its part is the Deviation colours' design). */
+  planId: z.string().max(200).exactOptional(),
+  /** DF227 SM8: practice errors are on (the stock lies misplaced, each tool has a length). */
+  practice: z.literal(true).exactOptional(),
+  /** DF227 SM8: Reset stock lays the stock as cut so far (the start state). */
+  asCut: z.literal(true).exactOptional(),
 })
 export type SimTilesHeader = z.output<typeof SimTilesHeaderSchema>
 
@@ -137,4 +148,44 @@ export function takeTiles(
   // the ones left over stay owed, oldest first
   map.markDirty(dirty.slice(k))
   return { header, revision: map.revision, full: false, tiles }
+}
+
+/**
+ * DF227 SM7: the whole column map for `design.reference.compare { source: simulation }` (the
+ * machine host's `simStock { map }` reply; never in a command result, deviation.md DV-C).
+ */
+export const SimStockMapSchema = z.object({
+  planId: z.string().max(200).exactOptional(),
+  stock: z.object({ length: Num, width: Num, thickness: Num }),
+  cell: Num,
+  nu: z.number().int().positive(),
+  nv: z.number().int().positive(),
+  top: z.instanceof(Float32Array),
+  under: z.instanceof(Float32Array),
+  tool: z.instanceof(Uint8Array),
+  /** The tool ids by the `tool` byte (index 0 is byte 1). */
+  tools: z.array(z.string()),
+  revision: z.number().int(),
+})
+export type SimStockMap = z.output<typeof SimStockMapSchema>
+
+/** A copy of `map` for the compare (its own arrays: the simulation goes on cutting). */
+export function simStockMapOf(
+  map: ColumnMap,
+  stock: SimStockMap['stock'],
+  tools: readonly string[],
+  planId: string | undefined,
+): SimStockMap {
+  return {
+    ...(planId === undefined ? {} : { planId }),
+    stock: { ...stock },
+    cell: map.cell,
+    nu: map.nu,
+    nv: map.nv,
+    top: map.top.slice(),
+    under: map.under.slice(),
+    tool: map.tool.slice(),
+    tools: [...tools],
+    revision: map.revision,
+  }
 }

@@ -13,6 +13,7 @@ import { SETTER_STALE_REASONS } from '../tool-setter'
 import {
   SIM_TURNS,
   SimulationLayoutSchema,
+  SimPracticeSchema,
   SimulationSetupSchema,
   SimulationSummarySchema,
 } from '../sim/stock-simulation'
@@ -633,6 +634,25 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
      */
     lay: SimulationLayoutSchema.exactOptional(),
     turn: z.enum(SIM_TURNS).exactOptional(),
+    /**
+     * DF227 SM7: answers a copy of the whole column map (`SimStockMap`) for the compare with the
+     * design; moves and changes nothing (docs/modes/run-simulation.md#implementation-sm7).
+     */
+    map: z.literal(true).exactOptional(),
+    /**
+     * DF227 SM8: practice errors on (from the seed) or off (`false`): the stock laid again with a
+     * new error or exactly; "Lay stock at work zero" (`layAtZero`); the start state (`start`: the
+     * column heights as cut so far on this grid, or `false`: raw), laid at once. Refused during a
+     * run (docs/modes/run-simulation.md#implementation-sm8).
+     */
+    practice: z.union([SimPracticeSchema, z.literal(false)]).exactOptional(),
+    layAtZero: z.literal(true).exactOptional(),
+    start: z
+      .union([
+        z.object({ top: z.instanceof(Float32Array), under: z.instanceof(Float32Array) }),
+        z.literal(false),
+      ])
+      .exactOptional(),
   }),
   /**
    * RV1: the spindle from Run (docs/modes/run-machine.md#spindle-while-jogging-rv1): on at `rpm`

@@ -108,6 +108,16 @@
   --vp-mat-brass-cut: #e3b65e;
   --vp-mat-steel: #4a5058;
   --vp-mat-steel-cut: #c9cdd1;
+  /* simulated stock (DF227 SM7): Deviation on size (over-cut --danger, material left --info), Tool colours in turn */
+  --vp-dev-neutral: #b4bbb9;
+  --vp-cut-tool-1: #4e79a7;
+  --vp-cut-tool-2: #f28e2b;
+  --vp-cut-tool-3: #59a14f;
+  --vp-cut-tool-4: #b07aa1;
+  --vp-cut-tool-5: #edc948;
+  --vp-cut-tool-6: #76b7b2;
+  --vp-cut-tool-7: #ff9da7;
+  --vp-cut-tool-8: #9c755f;
   /* elevation */
   --shadow-1: 0 1px 2px rgb(20 25 40 / 0.08), 0 2px 8px rgb(20 25 40 / 0.06);
   --shadow-2: 0 2px 6px rgb(20 25 40 / 0.1), 0 8px 24px rgb(20 25 40 / 0.12);
@@ -204,6 +214,15 @@
     --vp-mat-brass-cut: #dca538;
     --vp-mat-steel: #40454c;
     --vp-mat-steel-cut: #aab0b7;
+    --vp-dev-neutral: #8b9492;
+    --vp-cut-tool-1: #6f97c4;
+    --vp-cut-tool-2: #f5a556;
+    --vp-cut-tool-3: #79b86f;
+    --vp-cut-tool-4: #c495b7;
+    --vp-cut-tool-5: #f0d56e;
+    --vp-cut-tool-6: #93c8c3;
+    --vp-cut-tool-7: #ffb5bd;
+    --vp-cut-tool-8: #b5917c;
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-2: 0 4px 16px rgb(0 0 0 / 0.4);
     --shadow-3: 0 16px 48px rgb(0 0 0 / 0.55);
@@ -300,6 +319,15 @@
   --vp-mat-brass-cut: #dca538;
   --vp-mat-steel: #40454c;
   --vp-mat-steel-cut: #aab0b7;
+  --vp-dev-neutral: #8b9492;
+  --vp-cut-tool-1: #6f97c4;
+  --vp-cut-tool-2: #f5a556;
+  --vp-cut-tool-3: #79b86f;
+  --vp-cut-tool-4: #c495b7;
+  --vp-cut-tool-5: #f0d56e;
+  --vp-cut-tool-6: #93c8c3;
+  --vp-cut-tool-7: #ffb5bd;
+  --vp-cut-tool-8: #b5917c;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-2: 0 4px 16px rgb(0 0 0 / 0.4);
   --shadow-3: 0 16px 48px rgb(0 0 0 / 0.55);

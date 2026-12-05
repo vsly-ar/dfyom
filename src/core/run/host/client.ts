@@ -169,6 +169,11 @@ export interface MachineClientOptions {
    * `simQuality`, docs/modes/run-simulation.md#implementation-sm4b); absent: Balanced.
    */
   readonly simPreset?: () => SimPreset
+  /**
+   * DF227 SM8: the setting "Practice errors" (`simPractice`): a new simulation lays its stock
+   * with seeded errors (docs/modes/run-simulation.md#implementation-sm8); absent: off.
+   */
+  readonly simPractice?: () => boolean
 }
 
 type ConnectProfile = {
@@ -1093,14 +1098,25 @@ export class MachineClient implements MachineService {
         : withScatter
     // DF227 SM4b: the remembered quality preset, laid from the start (no re-grid after connect)
     const preset = this.opts.simPreset?.()
+    // DF227 SM8: practice errors from a new seed each simulation
+    const practice =
+      this.opts.simPractice?.() === true
+        ? { seed: Math.floor(Math.random() * 0x100000000) }
+        : undefined
     const laid: ConnectTarget =
-      sent.kind === 'virtual' && sent.simulation !== undefined && preset !== undefined
+      sent.kind === 'virtual' &&
+      sent.simulation !== undefined &&
+      (preset !== undefined || practice !== undefined)
         ? {
             ...sent,
             simulation: {
               ...sent.simulation,
-              preset,
-              cell: simulationCell(sent.simulation.stock, preset),
+              ...(preset === undefined
+                ? {}
+                : { preset, cell: simulationCell(sent.simulation.stock, preset) }),
+              ...(practice === undefined || sent.simulation.practice !== undefined
+                ? {}
+                : { practice }),
             },
           }
         : sent

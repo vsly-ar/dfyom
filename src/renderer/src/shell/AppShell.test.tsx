@@ -267,6 +267,7 @@ describe('AppShell', () => {
         quickSlots: {},
         dockLayouts: {},
         simQuality: 'balanced',
+        simPractice: false,
       }),
     )
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('light'))
