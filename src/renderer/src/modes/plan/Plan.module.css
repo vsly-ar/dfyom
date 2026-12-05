@@ -1148,3 +1148,10 @@ button.deviationRow[aria-pressed='true'] {
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
+
+/* DF198 SP4: On the machine's Take from Run and Clear, side by side */
+.placementActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

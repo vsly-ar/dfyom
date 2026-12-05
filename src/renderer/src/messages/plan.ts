@@ -148,6 +148,33 @@ export const planMessages = {
     update: 'Update tiling',
     remove: 'Remove tiling',
   },
+  /** Hardening DF198 SP4: the setup inspector's On the machine (docs/modes/stock-placement.md#ui-sketch). */
+  placement: {
+    group: 'On the machine',
+    info: 'Where the stock sits on the machine. Leave blank when it can go anywhere. Plan checks marks, the zero and the cut against what the machine reaches there.',
+    x: 'Stock left edge',
+    y: 'Stock front edge',
+    xInfo:
+      "From the X travel's left end to the stock's left edge (the up face's front-left corner). Negative: the stock overhangs the travel.",
+    yInfo:
+      "From the Y travel's front end to the stock's front edge (the up face's front-left corner). Negative: the stock overhangs the travel.",
+    anywhere: 'anywhere',
+    clear: 'Clear',
+    clearHint: 'Clear both: the stock may go anywhere on the travel',
+    reachLabel: 'Reach on the stock',
+    reachAxis: (axis: string, lo: string, hi: string) => `${axis} ${lo} – ${hi}`,
+    reachOut: (sides: readonly string[]) => `(${sides.join(', ')} out)`,
+    reachSide: (side: string, mm: string) => `${side} ${mm}`,
+    reachAnywhere: (axis: string) => `${axis} anywhere`,
+    noMachine: 'The plan has no machine: the reach is not known.',
+    takeFromRun: 'Take from Run',
+    takeFromRunHint: (x: string, y: string) =>
+      `Store the stock corner Run measured: X ${x} · Y ${y} from the travel's left/front ends.`,
+    takeFromRunOff:
+      'Connect in Run with this plan and setup, home and set X/Y zero: Run then knows where the stock sits.',
+    tileCopy: "A tile copy follows tile 1's placement (along the push, tile 1's less the push).",
+    fix: (axis: string, at: string) => `Move the stock to ${axis} ${at}`,
+  },
   setup: {
     title: 'Setups',
     listLabel: 'Setups in machining order',

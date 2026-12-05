@@ -10,7 +10,8 @@
 // DF129 RC6: the Position header's menu, "The machine lost power…" while idle (Q171).
 // DF133 RW1: under the DRO, one line on the setup's workholding in the view (outlined until homed,
 // hidden until the work zero is set; docs/modes/run-workholding.md#trust-what-the-guard-knows);
-// RW5: under it the live clearance chip (#live-clearance).
+// RW5: under it the live clearance chip (#live-clearance). DF198 SP4: then the stock corner on the
+// machine against the setup's placement (docs/modes/stock-placement.md#ui-sketch).
 // DF216: the expected tool's line in the Run group and the tool names in bold.
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-expected-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
@@ -41,6 +42,7 @@ import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
 import { RunFileSection } from './RunFile'
+import { StockCornerLine } from './StockCorner'
 import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
 import { useRunWorkholding } from './useRunWorkholding'
@@ -207,6 +209,8 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           </p>
         )}
         <ClearanceChip units={units} />
+        {/* DF198 SP4: the stock corner on the machine against the setup's placement */}
+        {doc === undefined ? null : <StockCornerLine units={units} />}
         {/* DF78 (Q107): the alignment step docked beside the DRO */}
         {doc === undefined ? null : <AlignmentPanel doc={doc} />}
 

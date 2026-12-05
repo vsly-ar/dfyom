@@ -25,7 +25,9 @@
 // docs/modes/roughing.md#plan-viewport-rest-shading). DF132 H5: the shown operation's holder ghost
 // (`RunScene.holder`, holder-ghost.ts; docs/modes/tool-holder.md#implementation-h5). DF135 C5: the
 // in-process stock while "Show in-process stock" is on (`RunScene.inProcessStock`,
-// useInProcessStock.ts; docs/modes/cut-state.md#in-process-stock-display-c5).
+// useInProcessStock.ts; docs/modes/cut-state.md#in-process-stock-display-c5). DF198 SP4: a placed
+// setup's travel and reach and the stock past it (`RunScene.reach`, reach-outline.ts;
+// docs/modes/stock-placement.md#ui-sketch).
 import { useEffect, useMemo, useState } from 'react'
 import type { EvaluationStatus } from '../../../../core/design/evaluation'
 import type { AppMode } from '../../../../core/modes'
@@ -98,6 +100,8 @@ import { aidAnchor, movedAidArgs, snapAid } from './aid-drag'
 import { usePlanSelection } from './usePlan'
 import { useInProcessStock } from './useInProcessStock'
 import { tileWindowOverlay } from './tile-window'
+import { reachOutline } from './reach-outline'
+import { setupXY } from '../../../../core/plan/aids'
 
 type P = readonly [number, number]
 
@@ -461,6 +465,17 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     // DF184: the shown tile's window band and its group's boundaries
     const tileWindow =
       stock === undefined ? undefined : tileWindowOverlay(setup, stock, setupZeroOf(setup, info))
+    // DF198 SP4: a placed setup's travel and reach, the stock past the reach tinted
+    const reachLoaded = setup.placement === undefined ? undefined : loadedPlanOf(doc, plan)
+    const reach =
+      stock === undefined || reachLoaded === undefined
+        ? undefined
+        : reachOutline(
+            setup.placement,
+            reachLoaded.machine,
+            setupXY(setup, stock),
+            setupZeroOf(setup, info),
+          )
     // workholding.md#ui-summary: the setup's items, the open item's keep-out, collision hits;
     // a dragged clamp drawn where it is held (X2-6)
     const overlay =
@@ -532,6 +547,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(targets.length === 0 ? {} : { alignmentTargets: targets }),
       ...(flipAxes.length === 0 ? {} : { flipAxes }),
       ...(tileWindow === undefined ? {} : { tileWindow }),
+      ...(reach === undefined ? {} : { reach }),
       ...(aids === undefined ? {} : { aids }),
       ...(workholding === undefined ? {} : { workholding }),
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
