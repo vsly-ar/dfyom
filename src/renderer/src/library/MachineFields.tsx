@@ -5,6 +5,7 @@
 // GRBL controller and manual tool change are fixed values (library.md#machine).
 // Docs: docs/conventions/ui-library-window.md#layout, L4;
 // docs/conventions/inspector-layout.md#per-inspector-target-layout
+import { useId } from 'react'
 import {
   HOMING_CORNERS,
   PROBE_KINDS,
@@ -32,6 +33,7 @@ import { AXES, qdto, type Axis, type MachineDraft, type QDto } from './form'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 import { HolderGroup } from './HolderGroup'
 import { BED_FIELDS, BedHolesGroup } from './BedHolesGroup'
+import { PositionGate, type BedPosition, type PositionGateShort } from './PositionGate'
 import { draftWorkArea } from './bed-form'
 import styles from './LibraryForm.module.css'
 
@@ -139,11 +141,15 @@ function Choice({ caption, children }: { caption: string; children: React.ReactN
 
 /**
  * DF172 TS2: "Use current position" for the tool setter spot (Run only): the live machine X/Y
- * while homed and Idle, else why not.
+ * while homed and Idle, else why not (`reason`, a sentence for the chip's (i) and the button's
+ * description; `short`, the chip). DF198 BH7: `bed`, the same for Bed holes › Measure, in the
+ * placement frame (mm from the travel's left/front ends).
  */
 export interface CurrentPosition {
   readonly xy?: readonly [number, number] | undefined
   readonly reason?: string | undefined
+  readonly short?: PositionGateShort | undefined
+  readonly bed?: BedPosition | undefined
 }
 
 export function MachineFields({
@@ -573,9 +579,14 @@ export function MachineFields({
   const zMarked =
     (values as { workArea?: { z?: { min?: unknown } } }).workArea?.z?.min !== undefined
   const toolChangeXYUnset = values.toolChange?.x === undefined && values.toolChange?.y === undefined
+  const setterReasonId = useId()
   const toolSetterGroup = (
-    <InspectorGroup title={m.toolSetter}>
-      <p className={styles['groupNote']}>{m.toolSetterHint}</p>
+    <InspectorGroup
+      title={m.toolSetter}
+      info={m.toolSetterHint}
+      // DF228 copy sweep: the sentence behind the group's (i), a Tab stop in Run
+      {...(variant === 'run' ? { infoLabel: m.about(m.toolSetter) } : {})}
+    >
       {q(
         'toolSetter.x',
         'xy',
@@ -607,6 +618,7 @@ export function MachineFields({
             size="sm"
             disabled={useXY === undefined}
             title={currentPosition.reason ?? m.toolSetterUseHint}
+            aria-describedby={useXY === undefined ? setterReasonId : undefined}
             onClick={() =>
               useXY === undefined
                 ? undefined
@@ -632,13 +644,20 @@ export function MachineFields({
           </Button>
         ) : null}
       </div>
+      {/* DF228 copy sweep: why not, as a chip with the sentence in its (i) */}
       {currentPosition?.reason === undefined || useXY !== undefined ? null : (
-        <p className={styles['groupNote']}>{currentPosition.reason}</p>
+        <PositionGate
+          id={setterReasonId}
+          reason={currentPosition.reason}
+          short={currentPosition.short}
+        />
       )}
       {setterSet && !zMarked ? (
-        <p className={styles['groupWarning']} data-setter-calibrate="">
-          {m.toolSetterCalibrateZ}
-        </p>
+        <PositionGate
+          reason={m.toolSetterCalibrateZHint}
+          short={{ label: m.toolSetterCalibrateZShort, tone: 'warning' }}
+          data-setter-calibrate=""
+        />
       ) : null}
     </InspectorGroup>
   )
@@ -673,6 +692,16 @@ export function MachineFields({
           {probeSettings}
         </InspectorGroup>
         {travel}
+        {/* DF198 BH7: the bed's holes, measured with the spindle (bed-hole-pattern.md § 1) */}
+        <BedHolesGroup
+          value={values.bed}
+          travel={values.travel}
+          workArea={draftWorkArea(values)}
+          units={units}
+          messages={messages}
+          onChange={(bed) => set({ bed })}
+          measure={currentPosition?.bed ?? {}}
+        />
         {homing}
         {toolChangeGroup}
         {toolSetterGroup}

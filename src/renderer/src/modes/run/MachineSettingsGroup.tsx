@@ -19,6 +19,7 @@ import {
   type ControllerSettingRow,
 } from '../../../../core/run/grbl/settings-catalog'
 import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status'
+import { bedSpot } from '../../../../core/run/bed-measure'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { MachineFields, type CurrentPosition } from '../../library/MachineFields'
 import type { RunStatus } from '../../../../core/run/service'
@@ -28,7 +29,7 @@ import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import { libraryMessages } from '../../messages/library'
 import { runMessages } from '../../messages/run'
 import { useSettings, useShell } from '../../shell/ShellContext'
-import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip } from '../../ui'
+import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip, type StatusTone } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
 import { formatLength, isConnected } from './machine-state'
@@ -181,15 +182,33 @@ export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): Re
 
 /**
  * DF172 TS2: "Use current position" for the tool setter spot: the live machine X/Y while homed
- * and Idle (machine positions before homing count from power-up), else why not.
+ * and Idle (machine positions before homing count from power-up), else why not (the sentence for
+ * the chip's (i), DF228; the chip from `navigator.reason`). DF198 BH7: the same for Bed holes ›
+ * Measure, in the placement frame (`bedSpot`: MPos − travelMin).
  */
 function currentPosition(status: RunStatus): CurrentPosition {
   const t = runMessages.toolSetter
-  if (!isConnected(status)) return { reason: runMessages.why.notConnected }
-  if (!status.homed || status.positionUnverified === true) return { reason: t.notHomed }
-  if (status.state !== 'Idle') return { reason: t.notIdle }
-  return { xy: [status.mpos[0], status.mpos[1]] }
+  const r = runMessages.navigator.reason
+  const g = m.bedGate
+  const spot = bedSpot(status)
+  const bed: CurrentPosition['bed'] =
+    spot.at !== undefined
+      ? { at: spot.at }
+      : {
+          notConnected: { reason: runMessages.why.notConnected, short: chip(r.notConnected) },
+          notHomed: { reason: g.notHomed, short: chip(r.notHomed, 'warning') },
+          notIdle: { reason: g.notIdle, short: chip(r.moving, 'busy') },
+          noTravel: { reason: g.noTravel, short: chip(g.noTravelShort) },
+        }[spot.refused]
+  if (!isConnected(status))
+    return { reason: runMessages.why.notConnected, short: chip(r.notConnected), bed }
+  if (!status.homed || status.positionUnverified === true)
+    return { reason: t.notHomed, short: chip(r.notHomed, 'warning'), bed }
+  if (status.state !== 'Idle') return { reason: t.notIdle, short: chip(r.moving, 'busy'), bed }
+  return { xy: [status.mpos[0], status.mpos[1]], bed }
 }
+
+const chip = (label: string, tone: StatusTone = 'neutral') => ({ label, tone })
 
 /** What `run.settings.check {}` answers about the open connection. */
 interface ControllerRead {

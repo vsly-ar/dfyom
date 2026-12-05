@@ -97,8 +97,9 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
   'toolSetter.bound': 'the Measure confirmation and the tool-change dialog’s setter block',
   'toolSetter.boundFirst': 'the Measure confirmation and the tool-change dialog’s setter block',
   'toolSetter.calibrateZ': 'the Measure confirmation and the tool-change dialog’s setter block',
-  'toolSetter.notHomed': 'a gate: the Probing tab chip’s (i); a Machine settings tooltip',
-  'toolSetter.notIdle': 'a gate: a Machine settings tooltip',
+  'toolSetter.notHomed':
+    'a gate: the Probing tab chip’s (i); Machine settings › Tool setter’s chip (i) and tooltip',
+  'toolSetter.notIdle': 'a gate: Machine settings › Tool setter’s chip (i) and tooltip',
   'toolSetter.spindleOn': 'a gate: the Probing tab chip’s (i)',
   'toolSetter.busy': 'a gate: the Probing tab chip’s (i)',
   'toolSetter.noReference': 'the tool-change dialog’s setter block',
@@ -117,6 +118,9 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
     'pending: the navigator’s refusal banner (ErrorMessage text; RL10 gives ErrorMessage a title and an (i) app-wide)',
   'machineSettings.noMachine': 'the “No machine” label’s (i)',
   'machineSettings.planCopy': 'the “Library machine” label’s (i)',
+  'machineSettings.bedGate.notHomed': 'a gate: Bed holes › Measure’s chip (i) and tooltips',
+  'machineSettings.bedGate.notIdle': 'a gate: Bed holes › Measure’s chip (i) and tooltips',
+  'machineSettings.bedGate.noTravel': 'a gate: Bed holes › Measure’s chip (i) and tooltips',
   'quickSlots.slotTip': 'the slot’s tooltip',
   'guard.noItems': 'the workholding label’s (i)',
   'guard.notHomed': 'the workholding label’s (i)',
@@ -150,6 +154,17 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
  */
 const PLAN_PANEL_GROUPS: readonly string[] = ['setup', 'bedPick', 'bedBolt']
 const PLAN_EXEMPT: Readonly<Record<string, string>> = {}
+
+/**
+ * The `libraryMessages` keys Run's Machine settings tab shows (the machine form, variant `run`),
+ * checked like Run's panel groups (the Library window itself is RL10's app-wide sweep). DF228
+ * copy sweep: Tool setter; hardening DF198 BH7: Bed holes' empty state and Measure.
+ */
+const LIBRARY_RUN_PANEL: readonly RegExp[] = [
+  /^machine\.toolSetter/,
+  /^machine\.bed\.noneShort$/,
+  /^machine\.bed\.measure\./,
+]
 
 function planExempt(path: string): string | undefined {
   const hit = Object.keys(PLAN_EXEMPT).find((k) => path === k || path.startsWith(`${k}.`))
@@ -266,6 +281,19 @@ describe('labels, not sentences (DF228 RL4)', () => {
     for (const k of Object.keys(PLAN_EXEMPT)) expect(PLAN_PANEL_GROUPS).toContain(k.split('.')[0])
     const found = sentencesOnScreen(planText, PLAN_PANEL_GROUPS, 'planMessages')
     expect(found.filter((k) => planExempt(k) === undefined)).toEqual([])
+  })
+
+  // DF228 copy sweep and DF198 BH7: the machine form's strings in Run's Machine settings tab
+  it('Machine settings strings from the library catalogue end without a full stop', () => {
+    const libraryText = readFileSync(join(MESSAGES, 'library.ts'), 'utf8')
+    expect(runGroups(libraryText, 'libraryMessages')).toContain('machine')
+    const found = sentencesOnScreen(libraryText, ['machine'], 'libraryMessages')
+    const shown = found.filter((k) => LIBRARY_RUN_PANEL.some((r) => r.test(k)))
+    expect(shown).toEqual([])
+    // the patterns name keys that exist (a rename would empty the check)
+    for (const key of ['toolSetterClear', 'toolSetterCalibrateZShort'])
+      expect(libraryText).toContain(`${key}:`)
+    expect(libraryText).toMatch(/measure: \{/)
   })
 
   it('finds a sentence on screen, and lets hidden text and other groups be', () => {
