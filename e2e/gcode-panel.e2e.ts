@@ -175,11 +175,11 @@ test('run: the gCode panel follows the executing line and stops following on a s
   expect(view!.y + view!.height).toBeLessThanOrEqual(box!.y + 1)
 
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · 10×')).toBeVisible()
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await navigator.getByRole('radio', { name: '100 mm' }).click()
@@ -198,7 +198,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
-    .getByRole('button', { name: 'Start run' })
+    .getByRole('button', { name: 'Start simulation' })
     .click()
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const list = panel.getByRole('list', { name: 'Program lines' })
@@ -281,6 +281,6 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await expect(list.locator('[aria-current="step"]')).toHaveCount(0)
   await disclosure.click()
   await expect(list).toHaveCount(0)
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

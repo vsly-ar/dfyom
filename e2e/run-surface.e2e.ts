@@ -101,7 +101,7 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -148,7 +148,7 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
   await expect(preflight.getByText(/^The program moves by up to [\d.]+ mm\.$/)).toBeVisible({
     timeout: 30_000,
   })
-  const start = preflight.getByRole('button', { name: 'Start run' })
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
   await expect(start).toBeEnabled()
   await start.click()
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
@@ -168,6 +168,6 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
     status.lastRun!.jobId,
   )
   expect(streamed!.lines.length).toBeGreaterThan(plain.program.lines.length)
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

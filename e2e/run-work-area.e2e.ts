@@ -63,7 +63,7 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
 
   await navigator.getByRole('button', { name: 'Go to Run' }).click()
   await expect(navigator.getByRole('combobox', { name: 'Machine' })).toHaveText('Router')
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -126,7 +126,7 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   expect(JSON.stringify(jog)).toContain('work area')
   expect(await at('Machine position X')).toBeCloseTo(-780, 3)
 
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })

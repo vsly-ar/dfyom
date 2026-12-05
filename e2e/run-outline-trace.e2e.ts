@@ -176,11 +176,11 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async (
       await page.keyboard.press('Escape')
     }
 
-    await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()
     await page.getByRole('option', { name: '10×' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machineGroup.getByText('Virtual machine · 10×')).toBeVisible()
+    await expect(machineGroup.getByText('Simulation · 10×')).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machineGroup.getByText('Idle')).toBeVisible()
 
@@ -238,9 +238,9 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async (
 
     await trace.getByRole('button', { name: 'Back to Start run?' }).click()
     await expect(preflight).toBeVisible()
-    await preflight.getByRole('button', { name: 'Start run' }).click()
+    await preflight.getByRole('button', { name: 'Start simulation' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 180_000 })
-    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    await navigator.getByRole('button', { name: 'Stop simulation' }).click()
     expect(rendererErrors).toEqual([])
   } finally {
     await app.close()

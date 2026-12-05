@@ -329,6 +329,25 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   let forwarder: LogForwarder | undefined
   let conn: Connection | undefined
   let connecting = false
+  /** DF227 SM1: a virtual connection (a simulation) is being made. */
+  let connectingVirtual = false
+  /**
+   * DF227 SM1, the never-serial invariant (docs/modes/run-simulation.md#safety): while a simulation
+   * (the virtual machine) is open or being opened, the serial port factory is never reached; a call
+   * would be a bug and is refused. Every serial open and port listing goes through here.
+   */
+  const serial: SerialPorts | undefined = (() => {
+    const ports = opts.serial
+    if (ports === undefined) return undefined
+    const simulating = () => connectingVirtual || conn?.target === 'virtual'
+    const refused = (where: string): AppResult<never> =>
+      fail('internal.unexpected', 'a simulation never opens or lists a serial port', { where })
+    return {
+      list: async () => (simulating() ? refused('machineHost.serial.list') : ports.list()),
+      open: async (path, baud) =>
+        simulating() ? refused('machineHost.serial.open') : ports.open(path, baud),
+    }
+  })()
   /** DF85: override targets run one after another. */
   let overrideChain: Promise<void> = Promise.resolve()
 
@@ -474,10 +493,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   /** A real controller on a serial port (docs/modes/run-machine.md#connect). */
   async function connectSerial(target: SerialTarget): Promise<AppResult<ConnectedInfo>> {
     const where = 'machineHost.connect'
-    if (opts.serial === undefined)
+    if (serial === undefined)
       return fail('machine.connection', 'serial ports are not available here', { where })
     connecting = true
-    const opened = await opts.serial.open(target.path, target.baud)
+    const opened = await serial.open(target.path, target.baud)
     if (opened.isErr()) {
       connecting = false
       return Err(opened.unwrapErr().withContext(where, { path: target.path }))
@@ -497,6 +516,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   async function connectVirtual(target: VirtualTarget): Promise<AppResult<ConnectedInfo>> {
+    connectingVirtual = true
+    try {
+      return await openVirtual(target)
+    } finally {
+      connectingVirtual = false
+    }
+  }
+
+  async function openVirtual(target: VirtualTarget): Promise<AppResult<ConnectedInfo>> {
     // DF134: hard limits on ($21=1) as on a router's controller, so a simulated limit switch alarms
     const settings: Record<number, number> = { 21: 1 }
     for (const [k, v] of Object.entries(target.settings)) settings[Number(k)] = v
@@ -2557,11 +2585,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'jobControl':
         return jobControl(m.jobId, m.action, m.expect)
       case 'listPorts': {
-        if (opts.serial === undefined)
+        if (serial === undefined)
           return fail('machine.connection', 'serial ports are not available here', {
             where: 'machineHost.listPorts',
           })
-        return (await opts.serial.list()).map(sortPorts)
+        return (await serial.list()).map(sortPorts)
       }
       case 'timeScale': {
         const c = conn

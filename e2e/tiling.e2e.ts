@@ -193,11 +193,11 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const machine = page.getByRole('group', { name: 'Machine' })
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   /** Home, then jog to the zero (X by 100 and 10 mm steps, Y −200, Z −50) and zero there. */
   const toZero = async (x100: number, x10: number) => {
     await navigator.getByRole('button', { name: 'Home' }).click()
@@ -229,7 +229,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   await bridgeCall(page, 'run.workZero.set', { axes: ['x'], values: [24 - zx, 0, 0] })
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const waitsUntil = async (end: ReturnType<Page['getByRole']>) => {
     for (;;) {
       const wait = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
@@ -273,6 +273,6 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: [\d,]+ lines in/))
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

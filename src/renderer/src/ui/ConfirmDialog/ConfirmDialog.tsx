@@ -4,7 +4,7 @@
 import { AlertDialog } from 'radix-ui'
 import { useRef, type ReactElement, type ReactNode } from 'react'
 import { Button } from '../Button/Button'
-import { useOpenState } from '../Dialog/Dialog'
+import { DialogHead, useOpenState } from '../Dialog/Dialog'
 import styles from '../Dialog/Dialog.module.css'
 import { useModalStack } from '../Dialog/modal-stack'
 import { MODAL_ATTR } from '../ApplyButton/ApplyScope'
@@ -60,7 +60,9 @@ export function ConfirmDialog({
           data-size="sm"
           {...{ [MODAL_ATTR]: '' }}
         >
-          <AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>
+          <DialogHead
+            title={<AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>}
+          />
           <AlertDialog.Description className={styles['body']}>
             {description}
           </AlertDialog.Description>

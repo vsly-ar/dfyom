@@ -64,7 +64,7 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   await navigator.getByRole('button', { name: 'Go to Run' }).click()
   // DF215: the spindle panel is the navigator's Spindle tab
   await navigator.getByRole('tab', { name: /^Spindle/ }).click()
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -122,7 +122,7 @@ test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', a
   await expect(state).toHaveAccessibleName('Spindle: Off')
   await expect(machine.getByText('Idle')).toBeVisible()
 
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })

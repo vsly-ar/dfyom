@@ -142,10 +142,10 @@ test('after a crash: the next launch offers the panel; open the project, connect
   }
 
   // the first launch: connect, home, zero over the stock, save, then run at 10x
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await timeScale(page, 'Max')
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await bridgeCall(page, 'run.machine.jog', { by: [-400, -300, -60], feed: 5000 })
@@ -166,7 +166,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
   await timeScale(page, '10×')
   await inspector.getByRole('button', { name: 'Start run' }).click()
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
   // a few passes in (past any wait), then the record a serial run would have journaled
   const wait = page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   await expect
@@ -236,11 +236,11 @@ test('after a crash: the next launch offers the panel; open the project, connect
     const mach = p.getByRole('group', { name: 'Machine' })
     await p
       .getByRole('navigation', { name: 'Navigator' })
-      .getByRole('radio', { name: 'Virtual machine' })
+      .getByRole('radio', { name: 'Simulation' })
       .click()
     await timeScale(p, 'Max')
-    await panel.getByRole('button', { name: 'Connect to the virtual machine' }).click()
-    await expect(mach.getByText('Virtual machine · Max')).toBeVisible({ timeout: 30_000 })
+    await panel.getByRole('button', { name: 'Start the simulation' }).click()
+    await expect(mach.getByText('Simulation · Max')).toBeVisible({ timeout: 30_000 })
     await panel.getByRole('button', { name: 'Home the machine' }).click()
     await expect(mach.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 

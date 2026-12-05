@@ -14,7 +14,9 @@
 // docs/modes/run.md#machine-frame-and-manual-control-hardening-df31df35, #run-mode-presentation-df46,
 // docs/modes/run-v0.1.md#commands-and-queries; serial port and real-machine confirmations:
 // docs/modes/run-machine.md#ports-and-the-port-picker, docs/modes/run.md#3-confirmations-before-motion;
-// continuous jog and the alarm panel: docs/modes/run-machine.md#machine-readiness-m3
+// continuous jog and the alarm panel: docs/modes/run-machine.md#machine-readiness-m3; DF227 SM1:
+// Simulate beside Connect, Restart and Stop simulation, a plan change restarting the simulation
+// (docs/modes/run-simulation.md#implementation-sm1)
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
@@ -65,6 +67,7 @@ import { SpindleControl } from './SpindleControl'
 import { useRunWorkholding } from './useRunWorkholding'
 import { useMachineOverrideLimits } from './OverridesSection'
 import { QuickCutsPanel } from './QuickCutsPanel'
+import { isSimulating } from './Simulation'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
@@ -249,6 +252,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     setHomeOpen(true)
   }
   const [dontAsk, setDontAsk] = useState(false)
+  /** DF227 SM1: a plan chosen while simulating, waiting for "Restart the simulation with …?". */
+  const [simPlan, setSimPlan] = useState<string | undefined>(undefined)
   const connectTo = useRun((s) => s.connectTo)
   const ports = useRun((s) => s.ports)
   const portPath = useRun((s) => s.portPath)
@@ -297,6 +302,20 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const serial = connected ? status.connection.target === 'serial' : connectTo === 'serial'
   const units = useRunUnits(doc)
   const busy = (name: string) => pending.includes(name)
+  // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
+  const simulating = connected && isSimulating(status)
+  const s = m.sim
+  const canOpen =
+    (manual ? machineChosen !== undefined : chosen !== undefined) &&
+    status.connection.state === 'closed' &&
+    !busy('run.connection.open')
+  // the one primary of the section: Simulate when no serial port was found (SMQ1), else Connect
+  const simulatePrimary = connectTo === 'serial' && ports !== undefined && ports.length === 0
+  const planName = (id: string): string => {
+    if (id === NO_PLAN) return m.noPlan
+    const p = doc?.plans[id]
+    return p === undefined || doc === undefined ? id : planLabel(doc, p)
+  }
   // v0.5 RV5: Set X/Y zero needs the work-zero gate and no program (the routine is a job)
   const xyZeroGate =
     gates.workZero ?? (activeJob(status) !== undefined ? runMessages.xyZero.gate.running : null)
@@ -321,6 +340,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     check: `${whyBase}-check`,
     trace: `${whyBase}-trace`,
     probe: `${whyBase}-probe`,
+    simulate: `${whyBase}-simulate`,
   }
   // DF172 OT2: "Trace outline…" beside Check alignment (RQ9); a reason the notice already says is
   // not repeated under the buttons
@@ -501,11 +521,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             aria-label={m.plan}
             placeholder={m.planPlaceholder}
             // DF178: on a real connection another plan may be chosen (its copy is checked against
-            // the controller); the virtual machine emulates the copy it was connected with
-            disabled={
-              connected &&
-              (status.connection.target !== 'serial' || activeJob(status) !== undefined)
-            }
+            // the controller); DF227 SM1: while simulating it restarts the simulation with the
+            // plan's copy (after a confirmation); never during a run
+            disabled={connected && activeJob(status) !== undefined}
             options={[
               { value: NO_PLAN, label: m.noPlan },
               ...plans.map((p) => ({
@@ -514,7 +532,25 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               })),
             ]}
             {...(chosen === undefined ? {} : { value: chosen })}
-            onValueChange={(v) => a.setPlan(v)}
+            onValueChange={(v) => {
+              if (simulating && v !== chosen) setSimPlan(v)
+              else a.setPlan(v)
+            }}
+          />
+          <ConfirmDialog
+            open={simPlan !== undefined}
+            onOpenChange={(o) => {
+              if (!o) setSimPlan(undefined)
+            }}
+            title={s.planTitle(simPlan === undefined ? '' : planName(simPlan))}
+            description={s.planDescription}
+            confirmLabel={s.planConfirm}
+            destructive={false}
+            onConfirm={() => {
+              if (simPlan === undefined) return
+              a.setPlan(simPlan)
+              void a.restartSimulation()
+            }}
           />
           {manual ? (
             <div className={styles['row']}>
@@ -564,6 +600,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             onScan={() => void a.scanPorts()}
           />
         )}
+        {simulating ? (
+          <>
+            <p className={styles['simState']}>
+              <Icon name="simulate" />
+              <span>{s.state}</span>
+            </p>
+            <p className={styles['hint']}>{s.stateHint}</p>
+          </>
+        ) : null}
         {serial ? null : (
           <div className={styles['row']}>
             <span className={styles['rowLabel']} aria-hidden="true">
@@ -580,7 +625,41 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             />
           </div>
         )}
-        {connected ? (
+        {simulating ? (
+          // DF227 SM1: "Simulation" and its time scale above, then Restart and Stop simulation
+          <>
+            <div className={styles['buttons']}>
+              <Button
+                icon={<Icon name="refresh" />}
+                title={s.restartHint}
+                disabled={
+                  gates.disconnect !== null ||
+                  busy('run.connection.close') ||
+                  busy('run.connection.open')
+                }
+                {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
+                onClick={() => void a.restartSimulation()}
+              >
+                {s.restart}
+              </Button>
+              <Button
+                icon={<Icon name="disconnect" />}
+                disabled={gates.disconnect !== null || busy('run.connection.close')}
+                {...(gates.disconnect === null ? {} : { 'aria-describedby': ids.connect })}
+                onClick={() => void a.disconnect()}
+              >
+                {s.stop}
+              </Button>
+            </div>
+            {/* DF129, Q173: practise a lost connection on the simulated machine, mid-run */}
+            {status.job !== undefined ? (
+              <>
+                <Button onClick={() => void a.reconnect('simulate')}>{m.reconnect.simulate}</Button>
+                <p className={styles['hint']}>{m.reconnect.simulateHint}</p>
+              </>
+            ) : null}
+          </>
+        ) : connected ? (
           <>
             <Button
               size="lg"
@@ -591,37 +670,55 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             >
               {m.disconnect}
             </Button>
-            {/* DF129, Q173: practise a lost connection on the virtual machine, mid-run */}
-            {!serial && status.job !== undefined ? (
-              <>
-                <Button onClick={() => void a.reconnect('simulate')}>{m.reconnect.simulate}</Button>
-                <p className={styles['hint']}>{m.reconnect.simulateHint}</p>
-              </>
-            ) : null}
             {serial && settingsCheck !== undefined ? (
               <SettingsWarning check={settingsCheck} machineId={manual ? machineId : undefined} />
             ) : null}
+            {/* DF227 SM1: one connection per app instance; a simulation never follows a real one */}
+            <Button icon={<Icon name="simulate" />} disabled aria-describedby={ids.simulate}>
+              {s.simulate}
+            </Button>
+            <p id={ids.simulate} className={styles['hint']}>
+              {s.realOpen}
+            </p>
           </>
         ) : (
           <>
-            <Button
-              size="lg"
-              variant="primary"
-              className={styles['wrapButton']}
-              icon={<Icon name="connect" />}
-              disabled={
-                (manual ? machineChosen === undefined : chosen === undefined) ||
-                (serial && portPath === undefined) ||
-                status.connection.state !== 'closed' ||
-                busy('run.connection.open')
-              }
-              onClick={() => void a.connect()}
-            >
-              {m.connect}
-            </Button>
+            <div className={styles['buttons']}>
+              <Button
+                size="lg"
+                {...(simulatePrimary ? {} : { variant: 'primary' as const })}
+                className={styles['wrapButton']}
+                icon={<Icon name="connect" />}
+                disabled={!canOpen || (serial && portPath === undefined)}
+                onClick={() => void a.connect()}
+              >
+                {m.connect}
+              </Button>
+              {/* DF227 SM1 (SMQ1): one click to a simulation, without a port, a cable or a controller */}
+              <Button
+                size="lg"
+                {...(simulatePrimary ? { variant: 'primary' as const } : {})}
+                className={styles['wrapButton']}
+                icon={<Icon name="simulate" />}
+                disabled={!canOpen}
+                aria-describedby={ids.simulate}
+                onClick={() => void a.simulate()}
+              >
+                {s.simulate}
+              </Button>
+            </div>
             <p className={styles['hint']}>
               {serial ? m.connectHintSerial : manual ? m.connectHintNoPlan : m.connectHint}
             </p>
+            {serial ? (
+              <p id={ids.simulate} className={styles['hint']}>
+                {s.hint}
+              </p>
+            ) : (
+              <span id={ids.simulate} hidden>
+                {s.hint}
+              </span>
+            )}
           </>
         )}
       </Section>

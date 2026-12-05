@@ -249,7 +249,7 @@ export function FilePreflightDialog({
                 : runMessages.startAt.startAtLine(start.at.fromLine)
               : serial
                 ? p.startMachine
-                : p.start}
+                : p.startSimulation}
           </Button>
         </RunDialogFooter>
       }

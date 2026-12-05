@@ -261,11 +261,11 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const machine = page.getByRole('group', { name: 'Machine' })
   // a serial port is the default connection (DF101): choose the virtual machine
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(machine.getByText('Virtual machine · Max')).toBeVisible()
+  await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   // jog to the middle of the table, then set the work zero there
@@ -297,9 +297,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible({
     timeout: 30_000,
   })
-  await expect(preflight.getByRole('button', { name: 'Start run' })).toBeFocused()
+  await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeFocused()
   await render(page, 'df46-run-preflight')
-  await preflight.getByRole('button', { name: 'Start run' }).click()
+  await preflight.getByRole('button', { name: 'Start simulation' }).click()
 
   // on screen, even when the first program pause's modal already hides it (and the inspector
   // around it) from the a11y tree
@@ -325,7 +325,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   expect(done).toBe(total)
   expect(Number(total)).toBe(lineCount)
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)
 
   // ── Save, close and reopen ───────────────────────────────────────────────────────────────

@@ -119,7 +119,7 @@ test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run', 
   const machineGroup = page.getByRole('group', { name: 'Machine', includeHidden: true })
   const dro = runInspector.getByRole('table', { name: 'Position', includeHidden: true })
   const idle = () => expect(machineGroup.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()

@@ -58,7 +58,7 @@ test('the work zero survives a reconnect, shows before homing, and Go to work ze
   const machine = page.getByRole('group', { name: 'Machine' })
   const connect = async () => {
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machine.getByText(/^Virtual machine/)).toBeVisible()
+    await expect(machine.getByText(/^Simulation/)).toBeVisible()
   }
   const home = async () => {
     await navigator.getByRole('button', { name: 'Home' }).click()
@@ -66,7 +66,7 @@ test('the work zero survives a reconnect, shows before homing, and Go to work ze
     await expect(machine.getByText('Idle')).toBeVisible()
   }
 
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await connect()
   await home()
   // the stock's zero corner: jog there and set the work zero
@@ -79,7 +79,7 @@ test('the work zero survives a reconnect, shows before homing, and Go to work ze
   expect((await call(page, 'run.machine.jog', { by: [-50, -30, 20], feed: 5000 })).ok).toBe(true)
   await expect.poll(async () => (await status(page)).mpos).toEqual([-171, -111, -21])
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
 
   // next session: the controller still has it; DFYOM shows it before homing and never writes it
   await connect()

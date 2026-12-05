@@ -110,7 +110,7 @@ async function connectAndHome(page: Page) {
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
-  await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
@@ -147,7 +147,7 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async
   expect(range).toBeLessThan(1)
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
-  await first.navigator.getByRole('button', { name: 'Disconnect' }).click()
+  await first.navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 
   // ── close (the project unsaved), relaunch on the same data: the map stays with the machine ──
@@ -176,7 +176,7 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async
     await expect(preflight.getByText(/^The program moves by up to [\d.]+ mm\.$/)).toBeVisible({
       timeout: 30_000,
     })
-    const start = preflight.getByRole('button', { name: 'Start run' })
+    const start = preflight.getByRole('button', { name: 'Start simulation' })
     await expect(start).toBeEnabled()
     await start.click()
     const waits = () => page2.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
@@ -196,7 +196,7 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async
       status.lastRun!.jobId,
     )
     expect(streamed!.lines.length).toBeGreaterThan(plain.program.lines.length)
-    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    await navigator.getByRole('button', { name: 'Stop simulation' }).click()
     expect(second.rendererErrors).toEqual([])
   } finally {
     await second.app.close()
