@@ -16,7 +16,8 @@ import {
   type SpindleDir,
   type StatusCode,
 } from './gcode'
-import { Planner, PLANNER_BLOCKS, type Vec3 } from './planner'
+import { distance, Planner, PLANNER_BLOCKS, type Block, type Vec3 } from './planner'
+import type { MotionKind, MotionTap } from './motion-tap'
 import { hasBuildOption, type BuildOptions } from '../status'
 import {
   firstChange,
@@ -112,6 +113,11 @@ export interface EmulatorOptions {
    * (the pins only through `setLimitPin`).
    */
   readonly limitSwitches?: LimitSwitches
+  /**
+   * Hardening DF227 SM2: the motion tap, called with every executed segment (`setMotionTap`);
+   * absent: no tap, no cost (docs/architecture/grbl.md#motion-tap-df227-sm2).
+   */
+  readonly motionTap?: MotionTap
 }
 
 /**
@@ -285,6 +291,11 @@ export class GrblEmulator {
   private reportWco = 0
   private reportOv = 0
 
+  /** DF227 SM2: the motion tap, and where and when its last segment ended (reported MPos, ms). */
+  private motionTap: MotionTap | undefined
+  private tapAt: Vec3 = zero
+  private tapTime = 0
+
   private output: string[] = []
   private readonly rec: MutableTrace = emptyTrace()
   private lastState = ''
@@ -348,6 +359,7 @@ export class GrblEmulator {
         e.scatter = [w?.x ?? 0, w?.y ?? 0, w?.z ?? 0]
         e.seed = (options.homingSeed ?? 1) >>> 0 || 1
         if (options.limitSwitches !== undefined) e.setLimitSwitches(options.limitSwitches)
+        if (options.motionTap !== undefined) e.setMotionTap(options.motionTap)
         return e
       }),
     )
@@ -520,6 +532,7 @@ export class GrblEmulator {
    */
   triggerHardLimit(): void {
     if (this.critical || this.silent) return
+    this.tapNow(true)
     this.stopping = undefined
     this.holdComplete = false
     this.probing = undefined
@@ -590,6 +603,28 @@ export class GrblEmulator {
     this.silent = false
     this.reset(true)
     this.noteState()
+  }
+
+  /**
+   * Hardening DF227 SM2: sets (or removes, `undefined`) the motion tap. It is called synchronously
+   * with each segment the machine executed since it was set, in the emulator's clock order: a
+   * whole planner block when it ends, the part a stop left (feed hold, jog cancel, probe contact,
+   * reset, alarm), and the homing cycle's straight pieces. Segments chain (each starts where the
+   * previous ended) except across the end of a homing, which sets the position anew
+   * (docs/architecture/grbl.md#motion-tap-df227-sm2).
+   */
+  setMotionTap(tap: MotionTap | undefined): void {
+    this.motionTap = tap
+    this.tapAt = this.position()
+    this.tapTime = this.now
+  }
+
+  /**
+   * DF227 SM2: hands the tap the part of the running motion executed so far (a `partial`
+   * segment), so a consumer can follow a long block live; nothing while standing or without a tap.
+   */
+  flushMotion(): void {
+    this.tapNow(true)
   }
 
   /** Fault hook: a hung controller (true): bytes are dropped and nothing is answered. */
@@ -728,6 +763,7 @@ export class GrblEmulator {
         jog: s.kind === 'jog',
         line: cur.line,
         lastOfLine,
+        tool: this.parser.tool,
       })
       cur.next++
       if (added) {
@@ -817,6 +853,10 @@ export class GrblEmulator {
   private startBlock(v0: number): void {
     const b = this.planner.blocks[0]
     if (!b) return
+    // DF227 SM2: a motion that starts from a standstill (a resume, the next line) starts the tap's
+    // segment now, not when the machine last stopped
+    if (this.motionTap !== undefined && distance(this.tapAt, b.start) < 1e-9)
+      this.tapTime = this.now
     b.entrySq = v0 * v0
     this.planner.recalculate()
     const profile = this.stopping
@@ -849,8 +889,10 @@ export class GrblEmulator {
       b.start = add(b.start, b.unit, p.length)
       b.length -= p.length
       this.mpos = b.start
+      this.tapTo(b.start, true)
       return this.stopped()
     }
+    this.tapTo(b.target, false)
     this.planner.blocks.shift()
     this.mpos = b.target
     const entry = this.rec.lines[b.line]
@@ -883,6 +925,7 @@ export class GrblEmulator {
     if (v <= 1e-9) {
       this.exec = undefined
       this.mpos = b.start
+      this.tapTo(b.start, true)
       return this.stopped()
     }
     this.exec = { startedAt: this.now, profile: holdProfile(b.length, v, b.accel) }
@@ -947,6 +990,7 @@ export class GrblEmulator {
       jog: false,
       line,
       lastOfLine: true,
+      tool: this.parser.tool,
     })
     if (!added) {
       this.finishProbe(false)
@@ -1015,6 +1059,7 @@ export class GrblEmulator {
 
   /** mc_reset() + a critical alarm: everything stops, only a reset continues. */
   private criticalAlarm(code: number): void {
+    this.tapNow(true)
     this.mpos = this.position()
     this.exec = undefined
     this.planner.clear()
@@ -1043,6 +1088,7 @@ export class GrblEmulator {
     }
     if (this.homingEndsAt !== undefined && this.homingEndsAt <= t) {
       this.homingEndsAt = undefined
+      if (this.homingPath !== undefined) this.tapHoming(this.homingPath, t, false)
       this.homingPath = undefined
       const homed = homedPosition({ ...this.frame(), pullOff: this.settings.get(27) })
       // RV8: homing finds the switch again (lost steps gone), within the switch's scatter;
@@ -1055,6 +1101,9 @@ export class GrblEmulator {
       this.slip = pick(scatter, this.slip)
       this.homingAxes = [0, 1, 2]
       this.parser = { ...this.parser, position: this.mpos }
+      // DF227 SM2: the homed position is set anew; the tap's next segment starts there
+      this.tapAt = this.mpos
+      this.tapTime = this.now
       this.state = 'Idle'
       this.sample()
       if (this.reportAfterHoming) {
@@ -1243,6 +1292,7 @@ export class GrblEmulator {
    * (`powerCycle`): no alarm message, the state as at power-up (`$22`).
    */
   private reset(powerUp = false): void {
+    this.tapNow(true)
     const moving = this.exec !== undefined || this.state === 'Home'
     if (powerUp) {
       this.critical = false
@@ -1418,10 +1468,10 @@ export class GrblEmulator {
     this.current = current([], line)
   }
 
-  private homingPosition(path: readonly HomingMove[]): Vec3 {
-    const m = path.find((x) => this.now < x.endsAt) ?? path[path.length - 1]
+  private homingPosition(path: readonly HomingMove[], t = this.now): Vec3 {
+    const m = path.find((x) => t < x.endsAt) ?? path[path.length - 1]
     if (m === undefined) return this.mpos
-    const dt = Math.max(0, this.now - m.startsAt)
+    const dt = Math.max(0, t - m.startsAt)
     const axis = (i: number) => {
       const ms = m.ms[i]!
       const f = ms <= 0 ? 1 : Math.min(1, dt / ms)
@@ -1553,6 +1603,75 @@ export class GrblEmulator {
       `[PRB:${this.coords(this.prb.pos)}:${this.prb.ok ? 1 : 0}]`,
     )
     return lines
+  }
+
+  // ── Motion tap (DF227 SM2) ──────────────────────────────────────────────────────────────
+
+  /** Taps the motion up to now: the homing cycle's pieces, or the executing block's part. */
+  private tapNow(partial: boolean): void {
+    if (this.motionTap === undefined) return
+    if (this.homingPath !== undefined) return this.tapHoming(this.homingPath, this.now, partial)
+    this.tapTo(this.position(), partial)
+  }
+
+  /** One segment of the executing (or held) block from where the tap stands to `to`. */
+  private tapTo(to: Vec3, partial: boolean): void {
+    if (this.motionTap === undefined) return
+    const b: Block | undefined = this.planner.blocks[0]
+    const kind: MotionKind =
+      b === undefined
+        ? 'feed'
+        : b.jog
+          ? 'jog'
+          : this.probing !== undefined
+            ? 'probe'
+            : b.rapid
+              ? 'rapid'
+              : 'feed'
+    this.emitSegment(to, this.now, kind, b?.tool ?? this.parser.tool, partial)
+  }
+
+  /**
+   * The homing cycle up to time `t`: its axes move each at its own rate, so the path bends where
+   * one axis stops; a segment per straight piece.
+   */
+  private tapHoming(path: readonly HomingMove[], t: number, partial: boolean): void {
+    const bends = path
+      .flatMap((m) => [m.startsAt + m.ms[0], m.startsAt + m.ms[1], m.startsAt + m.ms[2]])
+      .filter((b) => b > this.tapTime && b < t)
+      .sort((a, b) => a - b)
+    for (const b of bends)
+      this.emitSegment(this.homingPosition(path, b), b, 'homing', this.parser.tool, false)
+    this.emitSegment(this.homingPosition(path, t), t, 'homing', this.parser.tool, partial)
+  }
+
+  private emitSegment(
+    to: Vec3,
+    t1: number,
+    kind: MotionKind,
+    tool: number,
+    partial: boolean,
+  ): void {
+    const tap = this.motionTap
+    if (tap === undefined) return
+    const from = this.tapAt
+    const t0 = this.tapTime
+    this.tapAt = to
+    this.tapTime = t1
+    if (distance(from, to) < 1e-9) return
+    tap({
+      from,
+      to,
+      t0,
+      t1,
+      kind,
+      rapid: kind === 'rapid',
+      spindleOn: this.spindleOn(),
+      spindleRpm: this.spindleRpm(),
+      tool,
+      tipOffset: this.tipOffset(),
+      partial,
+    })
   }
 
   // ── Output and trace ────────────────────────────────────────────────────────────────────

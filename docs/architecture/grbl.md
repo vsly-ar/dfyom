@@ -431,7 +431,17 @@ Test hooks on `GrblEmulator` for failures hardware produces and the protocol can
 
 ### Observability for tests
 
-The emulator records a trace readable in-process (`GrblEmulator.trace`): executed lines (text with comments, received/acknowledged time and response, start/end time of the line's motion or dwell), position samples (time, MPos, state, speed) at block boundaries and stops, every response sent, every state transition, and protocol violations (RX overflow, a byte ≥ 0x80 inside a line, a line over 80 bytes as sent). The trace is unbounded; `trace: false` records nothing, and the machine host always runs with `trace: false` ([run-v0.1.md decision 10](../modes/run-v0.1.md#decisions)). Material removal against the stock comes later, via plan-mode simulation.
+The emulator records a trace readable in-process (`GrblEmulator.trace`): executed lines (text with comments, received/acknowledged time and response, start/end time of the line's motion or dwell), position samples (time, MPos, state, speed) at block boundaries and stops, every response sent, every state transition, and protocol violations (RX overflow, a byte ≥ 0x80 inside a line, a line over 80 bytes as sent). The trace is unbounded; `trace: false` records nothing, and the machine host always runs with `trace: false` ([run-v0.1.md decision 10](../modes/run-v0.1.md#decisions)). Material removal against the stock comes from the motion tap (below).
+
+### Motion tap (DF227 SM2)
+
+For the simulated stock ([run-simulation.md § The sweep](../modes/run-simulation.md#the-sweep)) the emulator hands what it **executed** to a listener: the emulator option `motionTap` or `setMotionTap(tap | undefined)` (`src/core/run/grbl/emulator/motion-tap.ts`). It is not part of the trace and works with `trace: false`.
+
+- **Segments**, synchronously in clock order: a whole planner block when it ends; the part a stop left when a feed hold, a jog cancel, a door, a probe contact (the contact plus the deceleration), a soft-limit stop, a soft reset (`ALARM:3`/`6`), a hard limit or `powerCycle()` ends motion mid-block (`partial`); the homing cycle as straight pieces (its axes move at their own rates, so the path bends where one stops). Arcs arrive as the `$12` chords the parser already makes. Check mode (`$C`) executes nothing, so taps nothing.
+- **Fields:** `from`, `to` (reported MPos, mm), `t0`, `t1` (emulator ms; a motion resumed after a stop starts its time at the resume), `kind` (`feed`, `rapid`, `jog`, `probe`, `homing`), `rapid`, `spindleOn` and `spindleRpm` (as reported: suspended by a door only once the motion stopped, so the deceleration counts as turning), `tool` (the line's modal `T`, which GRBL otherwise ignores), `tipOffset` (physical tip − reported position: the RV8 slip and, in Z, minus `setToolLength`), `partial`.
+- **Chained:** each segment starts where the previous ended, except across the end of a homing, which sets the position anew (the next segment starts at the homed position).
+- **Live:** `flushMotion()` hands over the running part of a long block as a `partial` segment; the rest follows when the block ends. Overrides change the times, never the path.
+- **Cost:** without a tap nothing is computed or kept (one check per block end); with one, nothing is buffered: the listener consumes each segment.
 
 ### Not emulated in v0.1
 
@@ -441,18 +451,18 @@ Limit switch positions unless given (`setLimitSwitches()`, DF221; otherwise the 
 
 Implemented (task 3.8): `src/core/run/clock.ts`, `transport.ts`, `grbl/emulator/*.ts` (`emulator.ts` state machine, `gcode.ts` parser subset, `planner.ts` and `profile.ts` timing, `settings.ts`, `trace.ts`), `grbl/virtual-transport.ts`; `grbl/emulator.fixture.ts` holds byte-level test helpers. Implemented (task 2.11): `src/core/post/program.ts`, `export.ts`, `grbl/post.ts`, `grbl/format.ts`; `post.fixture.ts` holds test inputs. Implemented (task 3.9): `grbl/sender.ts`, `grbl/status.ts`, the machine host and `src/main/machine/` ([run-v0.1.md](../modes/run-v0.1.md#files)). `SerialTransport`: hardening M1 ([run-machine.md](../modes/run-machine.md#files)).
 
-| File                                       | Contents                                                                            |
-| ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `src/core/post/program.ts`                 | `MachiningProgram` and block types (the plan → post contract), `drillBlocks`        |
-| `src/core/post/export.ts`                  | `exportProgram`, `toMachiningProgram`, export checks, stats                         |
-| `src/core/post/file-name.ts`               | `gcodeFileStem`: the suggested gCode file name (DF62)                               |
-| `src/core/post/height-map.ts`              | `HeightMap`, `applyHeightMap`: surface map compensation (v0.5 RV10)                 |
-| `src/core/post/grbl/post.ts`, `format.ts`  | `postGrbl`, number and comment formatting                                           |
-| `src/core/plan/setup-header.ts`            | `setupHeader`, `setupMotion`, `setupCorner`: the header's setup instructions (DF58) |
-| `src/core/run/clock.ts`                    | `Clock` port, `VirtualClock`, `ScaledClock`                                         |
-| `src/core/run/transport.ts`                | `ControllerTransport` port                                                          |
-| `src/core/run/grbl/sender.ts`, `status.ts` | Streaming sender; status-report and response parsers                                |
-| `src/core/run/grbl/emulator/*.ts`          | Parser subset, planner/timing, state machine, trace; `probe-scene.ts` (RV3)         |
-| `src/core/run/grbl/virtual-transport.ts`   | `VirtualGrblTransport`                                                              |
-| `src/main/machine/utility.ts`              | Utility-process entry of the machine host                                           |
-| `src/main/machine/serial-transport.ts`     | `SerialTransport`, `nodeSerialPorts` (Node `serialport`, M1)                        |
+| File                                       | Contents                                                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `src/core/post/program.ts`                 | `MachiningProgram` and block types (the plan → post contract), `drillBlocks`                             |
+| `src/core/post/export.ts`                  | `exportProgram`, `toMachiningProgram`, export checks, stats                                              |
+| `src/core/post/file-name.ts`               | `gcodeFileStem`: the suggested gCode file name (DF62)                                                    |
+| `src/core/post/height-map.ts`              | `HeightMap`, `applyHeightMap`: surface map compensation (v0.5 RV10)                                      |
+| `src/core/post/grbl/post.ts`, `format.ts`  | `postGrbl`, number and comment formatting                                                                |
+| `src/core/plan/setup-header.ts`            | `setupHeader`, `setupMotion`, `setupCorner`: the header's setup instructions (DF58)                      |
+| `src/core/run/clock.ts`                    | `Clock` port, `VirtualClock`, `ScaledClock`                                                              |
+| `src/core/run/transport.ts`                | `ControllerTransport` port                                                                               |
+| `src/core/run/grbl/sender.ts`, `status.ts` | Streaming sender; status-report and response parsers                                                     |
+| `src/core/run/grbl/emulator/*.ts`          | Parser subset, planner/timing, state machine, trace; `probe-scene.ts` (RV3); `motion-tap.ts` (DF227 SM2) |
+| `src/core/run/grbl/virtual-transport.ts`   | `VirtualGrblTransport`                                                                                   |
+| `src/main/machine/utility.ts`              | Utility-process entry of the machine host                                                                |
+| `src/main/machine/serial-transport.ts`     | `SerialTransport`, `nodeSerialPorts` (Node `serialport`, M1)                                             |

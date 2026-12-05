@@ -40,6 +40,8 @@ export interface BlockInput {
   readonly line: number
   /** Last block of its line. */
   readonly lastOfLine: boolean
+  /** The modal `T` word of its line, for the motion tap (DF227 SM2; default 0). */
+  readonly tool?: number
 }
 
 export interface Block extends BlockInput {
