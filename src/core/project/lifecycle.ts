@@ -114,7 +114,7 @@ export const projectOpen = defineCommand({
       .boolean()
       .default(false)
       .describe(
-        'Only after the user confirmed: when the file holds data of an earlier pre-alpha version that no longer loads (error frame project.incompatible), replace it with an empty project of the same name and open that',
+        'Only after the user confirmed: on project.incompatible (data of an earlier pre-alpha version), replace the file with an empty project of the same name and open that',
       ),
   }),
   result: OpenedSchema.extend({

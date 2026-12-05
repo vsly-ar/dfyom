@@ -147,7 +147,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
       .string()
       .min(1)
       .optional()
-      .describe("Instead of values: copy the open project's snapshot (a snapshotId)"),
+      .describe('Instead of values: copy this snapshotId of the open project'),
     units: UNITS_ARG,
     parentId: ItemIdSchema.optional().describe('Add as a variant of this root stock'),
   })
@@ -471,7 +471,7 @@ const settingsImport = defineCommand({
   kind: 'effect',
   name: 'library.machine.settings.import',
   summary:
-    'Apply the accepted changes of pasted GRBL $$ output to a library machine (see library.machine.settings.preview; not undoable, never writes to GRBL).',
+    'Apply the accepted changes of pasted GRBL $$ output to a library machine (see library.machine.settings.preview; never writes to GRBL).',
   title: () => 'Import GRBL settings into library machine',
   machine: false,
   args: z.object({

@@ -456,6 +456,7 @@ describe('agent tools', () => {
     expect(sketched.sort()).toEqual([
       'design.clones.preview',
       'design.clones.update',
+      'design.drilling.add',
       'design.engraving.add',
       'design.engraving.update',
       'design.facing.add',
@@ -464,7 +465,9 @@ describe('agent tools', () => {
       'design.part.add',
       'design.part.update',
       'design.pattern.update',
+      'design.pocket.add',
       'design.pocket.update',
+      'design.profile.add',
       'design.profile.update',
       'design.shape.item.update',
       'design.shape.update',

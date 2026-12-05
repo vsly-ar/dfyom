@@ -275,7 +275,7 @@ const lineParams = {
 const chamferParams = {
   edgeOf: OperationIdSchema.describe('Earlier drilling, pocket or outside/inside profile'),
   on: SurfaceIdSchema.describe(
-    "Default the edge's face; the opposite stock face: a through profile's bottom edge (flip); a one-sided Line chamfer: a top facing's floor (default: the band holding its kept side, DF155)",
+    "Default the edge's face; the opposite stock face: a through profile's bottom edge (flip); a one-sided Line chamfer: a top facing's floor (default: the band holding its kept side)",
   ),
   width: Src.describe('At the face (1.5 × 45°: 1.5); default 0.5 mm'),
   depth: Src.describe('Instead of width'),
@@ -1391,6 +1391,9 @@ function librarySlotWidth(
   })
 }
 
+/** The add tools' `tool` arg in tools/list (llm-api.md#schemas, listed sketches). */
+const TOOL_LISTED = listedAs('object', 'design.operation.tool.set tool')
+
 /**
  * `lean` (v0.4 chamfer, tools/list budget): no `tool` and `generalTolerance` args (the tool via
  * `design.operation.tool.set` or Apply's auto choice, tolerances on the values themselves).
@@ -1416,7 +1419,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
     name: `design.${spec.kind}.add`,
     summary: lean
       ? `Add a ${lower} at the end of the part.`
-      : `Add a ${lower} operation at the end of the part; omitted parameters take defaults.`,
+      : `Add a ${lower} operation at the end of the part.`,
     title: () => `Add ${lower}`,
     machine: false,
     args: z.object({
@@ -1426,7 +1429,12 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       ...addParams,
       ...(lean ? {} : { tool: ToolArg.optional() }),
     }),
-    ...(spec.addListed === undefined ? {} : { listedArgs: spec.addListed }),
+    // the tool union is listed in full on design.operation.tool.set only (tools/list budget)
+    ...(lean
+      ? spec.addListed === undefined
+        ? {}
+        : { listedArgs: spec.addListed }
+      : { listedArgs: { ...spec.addListed, tool: TOOL_LISTED } }),
     result: z.object({
       operationId: OperationIdSchema,
       tool: DesignToolDtoSchema.optional().describe('Absent: chosen on Apply'),
@@ -1519,7 +1527,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
     name: `design.${spec.kind}.update`,
     summary: lean
       ? `Change a ${lower}.`
-      : `Change parameters of a ${lower} operation; dependent formulas are recalculated.`,
+      : `Change a ${lower} operation; dependent formulas follow.`,
     title: () => `Update ${lower}`,
     machine: false,
     args: z.object({
