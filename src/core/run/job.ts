@@ -922,6 +922,7 @@ async function checkAndStart(
           order: (plan.setups.find((s) => s.id === setupId)?.operations ?? []).map((o) => o.id),
         }),
     origin,
+    ...(from === undefined || fromLine !== undefined ? {} : { reentry: true as const }),
     ...projectOf(ctx),
   }
   const started = await m.startJob(

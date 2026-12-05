@@ -1711,15 +1711,26 @@ export const runMessages = {
       pending: (seconds: number) => duration(seconds),
       running: (share: number) => `${Math.floor(share * 100)} %`,
       done: 'Done',
-      /** After a run that did not finish: the operation it ended in (RO3 marks it stopped). */
+      /** After a run that did not finish, without its record: the operation it ended in. */
       unfinished: 'Not finished',
+      /** RO3: stopped at a share of its time (the 90 % rule: completed (stopped) above it). */
+      stopped: (share: number) => `${Math.floor(share * 100)} % · stopped`,
+      completedStopped: 'Completed (stopped)',
+      skipped: 'Skipped',
     },
     statusLabel: {
       pending: 'Pending',
       running: 'Running',
       done: 'Done',
       unfinished: 'Not finished',
+      stopped: 'Stopped',
+      completedStopped: 'Completed (stopped)',
+      skipped: 'Skipped',
     },
+    /** RO3: the remembered stop line (the setup's full program's or the file's numbering). */
+    stopLine: (line: number) => `Stopped at line ${line.toLocaleString('en-GB')}`,
+    /** RO3: the stop line under the row's label (narrow: the status column says stopped). */
+    stopLineShort: (line: number) => `Line ${line.toLocaleString('en-GB')}`,
     toolShort: (n: number) => `T${n}`,
     doneCollapsed: (n: number) => `${n} done`,
     doneHide: 'Hide done',

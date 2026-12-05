@@ -153,6 +153,29 @@ describe('launchRecord (DF129 RC6)', () => {
     }
   }
 
+  it('DF226 RO3: the journal’s operation record comes back, the running one stopped by interruption', () => {
+    const entry = (index: number, status: 'done' | 'running' | 'pending', progress: number) => ({
+      index,
+      id: `op${index + 1}`,
+      label: `Op ${index + 1}`,
+      status,
+      progress,
+      ...(status === 'running' ? { stopLine: 30 } : {}),
+    })
+    const operations = {
+      key: 'plan:p1:s1:h1',
+      jobId: 'job-r',
+      operations: [entry(0, 'done', 1), entry(1, 'running', 0.4), entry(2, 'pending', 0)],
+    }
+    const r = launchRecord({ journal: planJournal({ operations }), program: original })!
+    expect(r.operations!.operations.map((e) => e.status)).toEqual(['done', 'stopped', 'pending'])
+    expect(r.operations!.operations[1]).toMatchObject({ stopLine: 30, stoppedBy: 'interruption' })
+    // a finished run's record is kept as it was; a journal without one has none
+    const done = launchRecord({ journal: planJournal({ state: 'done', operations }) })!
+    expect(done.operations?.operations[0]!.status).toBe('done')
+    expect(launchRecord({ journal: planJournal(), program: original })!.operations).toBeUndefined()
+  })
+
   it('DF209: a plan run that finished is the completed run, its operations finished', () => {
     const r = launchRecord({ journal: planJournal({ state: 'done' }) })!
     expect(r.program).toBeUndefined()

@@ -417,6 +417,100 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(tool2.secondsLeft).toBeGreaterThan(0)
   })
 
+  it('records each operation stopped or done across a stop and a re-entry, with stop lines (DF226 RO3)', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    /** Continues waits until the job ends, or until `stopWhen` says to abort it. */
+    const drive = async (
+      jobId: string,
+      result: Promise<unknown>,
+      stopWhen?: (j: NonNullable<RunStatus['job']>) => boolean,
+    ): Promise<'done' | 'stopped'> => {
+      let finished = false
+      void result.then(() => (finished = true))
+      for (;;) {
+        const hit = await waitFor(() => {
+          const j = t.status().job
+          return (
+            finished ||
+            j?.phase === 'toolChange' ||
+            j?.phase === 'programPause' ||
+            (j !== undefined && stopWhen?.(j) === true)
+          )
+        })
+        expect(hit).toBe(true)
+        if (finished) return 'done'
+        const j = t.status().job!
+        if (stopWhen?.(j) === true) {
+          expectOk(await t.run('job.abort', { jobId }))
+          await result
+          expect(await waitFor(() => t.status().job === undefined)).toBe(true)
+          // the controlled stop keeps the position: Idle and homed after the reset
+          expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+          expect(t.status().homed).toBe(true)
+          return 'stopped'
+        }
+        expectOk(await t.run('run.job.continue', {}))
+        await waitFor(() => finished || t.status().job?.phase === 'streaming')
+      }
+    }
+    const midway = (j: NonNullable<RunStatus['job']>) =>
+      j.phase === 'streaming' &&
+      j.operation?.phase === 'running' &&
+      j.operation.progress > 0.1 &&
+      j.operation.progress < 0.8
+    // slower, so a status lands mid-operation
+    const scale = async (v: number | 'max') =>
+      expectOk(await t.run('run.timeScale.set', { scale: v }))
+    await scale(20)
+    const first = await t.job('run.job.start', { planId: t.planId })
+    expect(await drive(first.jobId, first.result, midway)).toBe('stopped')
+    await scale('max')
+    const record = t.status().operationRecord!
+    expect(record.key).toContain(t.planId)
+    const ops = record.operations
+    const at = ops.findIndex((e) => e.status !== 'done')
+    const stopped = ops[at]!
+    expect(['stopped', 'completedStopped', 'skipped']).toContain(stopped.status)
+    expect(ops.slice(0, at).every((e) => e.status === 'done')).toBe(true)
+    expect(ops.slice(at + 1).every((e) => e.status === 'pending')).toBe(true)
+    if (stopped.status !== 'skipped') {
+      expect(stopped.stoppedBy).toBe('user')
+      expect(stopped.stopLine).toBeGreaterThanOrEqual(stopped.first!)
+      expect(stopped.stopLine).toBeLessThanOrEqual(stopped.last!)
+      expect(stopped.stopAcknowledged).toBeGreaterThanOrEqual(stopped.stopLine!)
+    }
+    // run.status.get carries it for agents
+    const queried = expectOk(t.d.query('run.status.get', {}, agent)).value as RunStatus
+    expect(queried.operationRecord).toEqual(record)
+    const next = ops[at + 1]
+    if (next === undefined) return
+    // the next operation by M5's re-entry: the stopped one keeps its status and line
+    const second = await t.job('run.job.start', { planId: t.planId, from: next.id })
+    await waitFor(() => t.status().operationRecord?.jobId === second.jobId, 3000)
+    expect(await waitFor(() => t.status().operationRecord?.jobId === second.jobId)).toBe(true)
+    expect(t.status().operationRecord!.operations[at]).toEqual(stopped)
+    expect(await drive(second.jobId, second.result)).toBe('done')
+    const after = t.status().operationRecord!.operations
+    expect(after[at]).toEqual(stopped)
+    expect(after.slice(at + 1).every((e) => e.status === 'done' && e.jobId === second.jobId)).toBe(
+      true,
+    )
+    // a stop inside the re-entry maps its line into the full program's numbering (from the end)
+    await scale(20)
+    const third = await t.job('run.job.start', { planId: t.planId, from: next.id })
+    expect(await drive(third.jobId, third.result, midway)).toBe('stopped')
+    const again = t.status().operationRecord!.operations
+    const inThird = again.find(
+      (e) => e.jobId === third.jobId && (e.status === 'stopped' || e.status === 'completedStopped'),
+    )
+    if (inThird !== undefined) {
+      expect(inThird.stopLine).toBeGreaterThanOrEqual(inThird.first!)
+      expect(inThird.stopLine).toBeLessThanOrEqual(inThird.last!)
+    }
+    expect(again[at]).toEqual(stopped)
+  })
+
   it('an already-cut pocket: Run streams exactly the export, no pocket moves (DF137, TG #454)', async () => {
     const t = await setup({ region2d: true })
     const { s } = t

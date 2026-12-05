@@ -28,6 +28,7 @@ import {
   type InterruptionReason,
   type RunOrigin,
 } from './interruption'
+import { OperationRecordSchema, sameStatuses, type OperationRecord } from './operation-record'
 
 /** The journal's own format; another one at launch is discarded (pre-alpha, no migration). */
 export const JOURNAL_FORMAT = 1
@@ -184,6 +185,12 @@ export const RunJournalSchema = z.object({
       coolant: z.object({ mist: z.boolean(), flood: z.boolean() }),
     }),
   }),
+  /**
+   * Hardening DF226 RO3: the run's operation record (each operation's status, a stopped one's stop
+   * line in the origin program), carried across the jobs of one setup program or file; optional in
+   * `format: 1` (docs/modes/run-operations.md#the-run-record-across-jobs).
+   */
+  operations: OperationRecordSchema.exactOptional(),
 })
 export type RunJournal = z.output<typeof RunJournalSchema>
 /** DF129 RC4: a serial port's USB identity (any of it the OS reported). */
@@ -453,6 +460,16 @@ export class RunRecorder {
     }
     this.section = sectionAt(program.sections, 1)
     this.throttle.take(now, true)
+  }
+
+  /**
+   * Hardening DF226 RO3: the run's operation record as it is now; answers whether to write at once
+   * (an operation's status changed). Also after the end: the stopped operation's status comes then.
+   */
+  setOperationRecord(record: OperationRecord): boolean {
+    const due = !sameStatuses(this.journal.operations, record)
+    this.journal = { ...this.journal, operations: structuredClone(record) }
+    return due
   }
 
   /** The record as it is now (a copy). */

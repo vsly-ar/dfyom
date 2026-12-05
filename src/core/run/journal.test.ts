@@ -172,6 +172,21 @@ describe('RunRecorder', () => {
     expect(r.snapshot().progress.executing).toBe(6)
   })
 
+  it('DF226 RO3: keeps the operation record; a status change writes at once, progress alone not', () => {
+    const r = recorder()
+    const rec = (status: 'pending' | 'running' | 'stopped', progress: number) => ({
+      key: 'plan:p:s:h',
+      jobId: 'j1',
+      operations: [{ index: 0, label: 'Pocket 1', status, progress }],
+    })
+    expect(r.setOperationRecord(rec('pending', 0))).toBe(true)
+    expect(r.setOperationRecord(rec('running', 0.2))).toBe(true)
+    expect(r.setOperationRecord(rec('running', 0.3))).toBe(false)
+    expect(r.snapshot().operations?.operations[0]?.progress).toBe(0.3)
+    expectOk(parseWith(RunJournalSchema, r.snapshot(), 'test'))
+    expect(r.setOperationRecord(rec('stopped', 0.3))).toBe(true)
+  })
+
   it('a tool change, a pause or a hold writes at once', () => {
     const r = recorder()
     expect(r.phase('streaming', 10)).toBe(false)
