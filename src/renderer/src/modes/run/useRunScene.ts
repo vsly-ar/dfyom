@@ -23,7 +23,8 @@
 // (docs/modes/run-operations.md#implementation-ro2). DF227 SM4b: the simulated stock's box and
 // when to frame it (docs/modes/run-simulation.md#implementation-sm4b). SM7: its colour mode and,
 // for Deviation, the simulated plan's part on its grid (#implementation-sm7). Hardening DF198
-// BH2: the bed's holes in the machine frame (run-bed.ts, docs/modes/bed-hole-pattern.md#2-see-the-bed).
+// BH2: the bed's holes in the machine frame (run-bed.ts, docs/modes/bed-hole-pattern.md#2-see-the-bed);
+// BH5: the holes carrying a bolt filled (#implementation-notes-bh5).
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -58,6 +59,7 @@ import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
 import { runBedOverlay } from './run-bed'
+import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
 import { useLibraryItems } from '../plan/usePlan'
 import { PREVIEW_JOB, useRun, useRunStore } from './run-store'
 import { workZeroPath } from './work-zero-path'
@@ -499,11 +501,21 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const bedZ =
     simBox !== undefined ? simBox.min[2] : thickness === undefined ? envelope?.min[2] : -thickness
   const bedThrough = status.simulation === undefined
+  // DF198 BH5: the holes carrying a bolt of the run's setup, filled (by value)
+  const runHolding = useRunWorkholding()?.holding
+  const boltsKey = runHolding === undefined ? '' : JSON.stringify(boltHoles(runHolding.items))
   const bed = useMemo(
     () =>
       env === undefined || bedZ === undefined
         ? undefined
-        : runBedOverlay(bedHoles, env, wz, bedZ, bedThrough),
+        : runBedOverlay(
+            bedHoles,
+            env,
+            wz,
+            bedZ,
+            bedThrough,
+            boltsKey === '' ? [] : (JSON.parse(boltsKey) as [number, number][]),
+          ),
     // the work zero by value (a new status each report)
     [
       bedHoles,
@@ -515,6 +527,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       wz[1],
       bedZ,
       bedThrough,
+      boltsKey,
     ],
   )
   const simTarget = simHeader?.workZero

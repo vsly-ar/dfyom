@@ -19,6 +19,10 @@ const ALARM_NAMES: Readonly<Record<number, string>> = {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** "O2", "O2 and O10", "B2, O2 and O10". */
+const andList = (items: readonly string[]): string =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
 /** DF226 RO2: an estimated duration in whole minutes ("< 1 min", "3 min", "1 h 05 min"). */
 export function duration(seconds: number): string {
   const min = Math.round(Math.max(0, seconds) / 60)
@@ -1684,6 +1688,12 @@ export const runMessages = {
     /** A placed axis off by more than 0.5 mm: what it may mean (the pre-flight still decides). */
     driftHint: (axis: 'x' | 'y', more: boolean, by: string, unit: string, tiled: boolean) =>
       `The stock sits ${by} ${unit} further ${axis === 'x' ? (more ? 'right' : 'left') : more ? 'back' : 'to the front'} than planned: ${tiled ? 'tile marks' : 'cuts'} near the ${axis.toUpperCase()} reach may be out of reach.`,
+    /** BH5: the bed bolts a drift brings closer to the cut, as a label; `driftBoltsHint` its (i). */
+    driftBoltsShort: (holes: readonly string[]) =>
+      `${holes.length === 1 ? 'Bolt' : 'Bolts'} ${holes.join(', ')}`,
+    /** BH5: the bolts stay in their holes while the stock moved under them. */
+    driftBoltsHint: (holes: readonly string[], by: string, unit: string) =>
+      `${holes.length === 1 ? 'The bolt in' : 'The bolts in'} ${andList(holes)} ${holes.length === 1 ? 'is' : 'are'} ${by} ${unit} closer to the cut than in the plan: Run checks jogs against the bolts where they are.`,
     save: "Save as the setup's placement",
     saveHint:
       "Stores this corner as the setup's placement in the plan: Plan checks the cut, the zero and the marks against what the machine reaches there.",
@@ -2309,6 +2319,8 @@ export const runMessages = {
     /** DF78 (N9): the zero is offset from the corner. */
     offsetCorner: (corner: string) => `That corner is the part’s ${corner} corner.`,
     stockOnMachine: 'Stock on the machine',
+    /** DF198 BH5: the setup's bed bolts by hole ("B2, B10, O2, O10"). */
+    bedBolts: 'Bed bolts',
     zeroLabel: 'X0 Y0',
     /** DF207: the cards; the last one is the start (`startCard`). */
     cards: (

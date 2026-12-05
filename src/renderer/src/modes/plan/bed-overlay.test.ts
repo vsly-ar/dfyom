@@ -9,7 +9,7 @@ import { exampleBedValues, len, machineValues } from '../../../../core/library/l
 import { Machine } from '../../../../core/library/machine'
 import { None, Some } from '../../../../shared/result'
 import { expectOk } from '../../../../shared/testing/result'
-import { RING_SEGMENTS, ringVertices } from '../../viewport/BedLayer'
+import { discVertices, RING_SEGMENTS, ringVertices } from '../../viewport/BedLayer'
 import { bedOverlay } from './bed-overlay'
 import { REACH_OVERRUN } from './reach-outline'
 
@@ -86,5 +86,16 @@ describe('ringVertices', () => {
     expect(r3([v[v.length - 3]!, v[v.length - 2]!])).toEqual([13, 20])
     expect(v[2]).toBeGreaterThan(-12)
     expect(v[2]).toBeLessThan(-11.9)
+  })
+})
+
+describe('discVertices (BH5: a hole carrying a bolt)', () => {
+  it('a fan of triangles from the centre to the ring, just over the spoilboard top', () => {
+    const v = discVertices({ radius: 3, z: -12 }, [[10, 20]])
+    expect(v).toHaveLength(RING_SEGMENTS * 9)
+    expect(r3([v[0]!, v[1]!])).toEqual([10, 20])
+    expect(r3([v[3]!, v[4]!])).toEqual([13, 20])
+    expect(v[2]).toBeGreaterThan(-12)
+    expect(discVertices({ radius: 3, z: 0 }, [])).toHaveLength(0)
   })
 })

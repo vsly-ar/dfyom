@@ -4,7 +4,8 @@
 // { placement }`) while the plan is editable (draft, settled design; SQ5) and the setup is no tile
 // copy. A placed axis off by more than 0.5 mm turns the lines into an info notice; the pre-flight
 // still decides what may run. DF228 RL4: label rows and chips, the sentences behind (i)
-// (docs/modes/run-layout.md#42-run-inventory).
+// (docs/modes/run-layout.md#42-run-inventory). DF198 BH5: a drift names the bed bolts it brings
+// closer to the cut (docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles).
 // Doc: docs/modes/stock-placement.md#ui-sketch
 import { useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -89,18 +90,26 @@ export function StockCornerView({
       {drift.length === 0 ? null : (
         <div role="status" className={styles['stockDrift']}>
           {drift.map((d) => {
-            const text = m.driftHint(
+            const hint = m.driftHint(
               d.axis,
               d.by > 0,
               L(Math.abs(d.by)),
               unit,
               setup.tile !== undefined,
             )
+            // BH5: the bed bolts it brings closer to the cut, named
+            const text =
+              d.bolts.length === 0
+                ? hint
+                : `${hint} ${m.driftBoltsHint(d.bolts, L(Math.abs(d.by)), unit)}`
             return (
               <p key={d.axis} className={styles['labelInfo']} data-stock-corner-drift={d.axis}>
                 <StatusChip tone="warning">
                   {m.driftShort(d.axis, L(Math.abs(d.by)), unit)}
                 </StatusChip>
+                {d.bolts.length === 0 ? null : (
+                  <span data-stock-corner-bolts="">{m.driftBoltsShort(d.bolts)}</span>
+                )}
                 <span className={styles['srOnly']}>{text}</span>
                 <Info
                   label={runMessages.about(m.driftShort(d.axis, L(Math.abs(d.by)), unit))}

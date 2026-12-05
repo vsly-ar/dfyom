@@ -6,12 +6,19 @@
 // `plan.get` shows. Windows stay hidden (fixture).
 // With DFYOM_BH4_SHOTS=<dir>: bh4-pick (the hole targets) and bh4-bolt (the bolt drawn in its
 // hole), light and dark, 1280 wide.
-// Doc: docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles
+// BH5, bed bolts in Run: a board with a small pocket from each face (two setups), both bolted in B2
+// and O2. The virtual machine lays the stock at the placement and zeroes on its corner; G54 set
+// 6 mm right of it: the drift notice names the bolt in O2, and a 10 mm X+ step toward the bolt in
+// B2 stops 2 mm from it where it is (WCS X −2), not where the plan's placement puts it (X 4).
+// Back on the corner, setup 1 runs; the setup change lists the bolts by hole ("B2, O2"). With
+// DFYOM_BH5_SHOTS=<dir>: bh5-guard and bh5-setup-change, light and dark, 1280 wide.
+// Doc: docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles, #implementation-notes-bh5
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_BH4_SHOTS']
+const BH5_SHOTS = process.env['DFYOM_BH5_SHOTS']
 
 async function call<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -24,8 +31,8 @@ async function call<T>(page: Page, name: string, args: object = {}): Promise<T> 
 }
 
 /** With DFYOM_BH4_SHOTS: `name`-light.png and -dark.png (the theme set as Settings does). */
-async function shots(page: Page, name: string, show?: Locator): Promise<void> {
-  if (SHOTS === undefined) return
+async function shots(page: Page, name: string, show?: Locator, dir = SHOTS): Promise<void> {
+  if (dir === undefined) return
   await show?.scrollIntoViewIfNeeded()
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => {
@@ -36,21 +43,12 @@ async function shots(page: Page, name: string, show?: Locator): Promise<void> {
       ).document.documentElement.dataset['theme'] = t
     }, theme)
     await page.waitForTimeout(600)
-    await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
+    await page.screenshot({ path: `${dir}/${name}-${theme}.png` })
   }
 }
 
-interface PlanView {
-  plan: { setups: { id: string; workholding?: { kind: string; hole?: string }[] }[] }
-}
-
-test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the viewport pick', async ({
-  dfyom,
-}) => {
-  test.setTimeout(180_000)
-  const page = await dfyom.app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1280, height: 860 })
+/** The board, a flat 6 mm and the 3020 with the doc's worked example (BQ1 open: a fixture). */
+async function library(page: Page): Promise<{ stock: { id: string }; machine: { id: string } }> {
   const stock = await call<{ id: string }>(page, 'library.stock.add', {
     values: {
       name: 'Board',
@@ -93,6 +91,21 @@ test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the 
       },
     },
   })
+  return { stock, machine }
+}
+
+interface PlanView {
+  plan: { setups: { id: string; name: string; workholding?: { kind: string; hole?: string }[] }[] }
+}
+
+test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the viewport pick', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 860 })
+  const { stock, machine } = await library(page)
   await call(page, 'project.create', { name: 'Jewellery box', unitSystem: 'mm' })
   const { partId } = await call<{ partId: string }>(page, 'design.part.add', {
     name: 'Box layer',
@@ -146,4 +159,154 @@ test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the 
   await expect(fields.locator('[data-bed-bolt-at="stock"]')).toHaveText(/X 54 mm · Y 53 mm/)
   await expect(fields.getByRole('combobox', { name: 'Hole' })).toHaveText(/D4/)
   await shots(page, 'bh4-bolt', section)
+})
+
+interface StatusView {
+  state: string
+  mpos: number[]
+  wpos: number[]
+  workZero: number[]
+  job?: { phase: string }
+}
+
+test('bed bolts in Run (DF198 BH5): at the hole when the stock sits off the plan, the setup change by hole', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 860 })
+  const { stock, machine } = await library(page)
+  await call(page, 'project.create', { name: 'Bolted board', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>(page, 'design.part.add', {
+    name: 'Board',
+    stockLibraryItemId: stock.id,
+  })
+  // a small pocket from each face in the middle of the board: two setups, far from the bolts
+  const pocket = { kind: 'rectangle', center: ['144', '80'], length: '12', width: '12' }
+  await call(page, 'design.pocket.add', { partId, shape: pocket, depth: '2' })
+  await call(page, 'design.pocket.add', { partId, on: 'stock.bottom', shape: pocket, depth: '2' })
+  await call(page, 'project.apply', {})
+  const { planId } = await call<{ planId: string }>(page, 'plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  const plan = await call<PlanView>(page, 'plan.get', { planId })
+  expect(plan.plan.setups).toHaveLength(2)
+  // both setups bolted through the board's holes into B2 and O2 (stock (14, 13) and (274, 13))
+  for (const setup of plan.plan.setups) {
+    await call(page, 'plan.setup.update', {
+      planId,
+      setupId: setup.id,
+      placement: { x: '22.8', y: '17' },
+    })
+    await call(page, 'plan.workholding.set', {
+      planId,
+      setupId: setup.id,
+      items: [
+        { kind: 'screw', hole: 'O2' },
+        { kind: 'screw', hole: 'B2' },
+      ],
+    })
+  }
+  // the top first, so the scene shows the board as it lies (a bottom setup is drawn in the part frame)
+  const top = plan.plan.setups.find((x) => x.name === 'Top')!
+  await call(page, 'plan.setup.move', { planId, setupId: top.id, toIndex: 0 })
+  const status = () => call<StatusView>(page, 'run.status.get')
+
+  // ── Run: the virtual machine lays the stock at the placement and zeroes on its corner ──────
+  await page.getByRole('radio', { name: 'Run' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector', includeHidden: true })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machineGroup = page.getByRole('group', { name: 'Machine', includeHidden: true })
+  await call(page, 'run.connection.open', {
+    target: 'virtual',
+    planId,
+    timeScale: 'max',
+    prepare: true,
+  })
+  await expect(machineGroup.getByText('Idle')).toBeVisible({ timeout: 60_000 })
+  const corner = (await status()).workZero
+  // the stock corner at the placement: MPos (−300 + 22.8, −200 + 17)
+  expect(corner[0]).toBeCloseTo(-277.2, 3)
+  expect(corner[1]).toBeCloseTo(-183, 3)
+  const line = inspector.locator('[data-workholding-trust]')
+  await expect(line).toHaveAttribute('data-workholding-trust', 'trusted')
+  await expect(inspector.locator('[data-stock-corner-drift]')).toHaveCount(0)
+
+  // ── G54 set 6 mm right of the stock: the drift names the bolt it brings closer to the cut ──
+  const shift = async (by: number) => {
+    const s = await status()
+    await call(page, 'run.workZero.set', { axes: ['x'], values: [s.wpos[0]! - by, 0, 0] })
+    await expect.poll(async () => (await status()).workZero[0]).toBeCloseTo(s.workZero[0]! + by, 3)
+  }
+  await shift(6)
+  const drift = inspector.locator('[data-stock-corner-drift="x"]')
+  await expect(drift).toContainText('X off by 6.000 mm')
+  await expect(drift.locator('[data-stock-corner-bolts]')).toHaveText('Bolt O2')
+  await expect(drift).toContainText('The bolt in O2 is 6.000 mm closer to the cut than in the plan')
+
+  // ── The guard: the bolt in B2 where it is (WCS X 8), not where the plan puts it (X 14) ──────
+  // the tool left of the stock at the bolt's Y, 4 mm above the stock top: across at the top, down
+  const g54 = (await status()).workZero
+  const start = [-20 + g54[0]!, 13 + g54[1]!, 4 + g54[2]!]
+  const moveTo = async (to: number[]) => {
+    await call(page, 'run.machine.jog', { to, feed: 5000 })
+    await expect
+      .poll(async () => {
+        const s = await status()
+        return s.state === 'Idle' && Math.hypot(...s.mpos.map((v, i) => v - to[i]!)) < 1e-3
+      })
+      .toBe(true)
+  }
+  await moveTo([start[0]!, start[1]!, (await status()).mpos[2]!])
+  await moveTo(start)
+  await navigator.getByRole('radio', { name: '10 mm', exact: true }).click()
+  const xPlus = navigator.getByRole('button', { name: 'Jog X+' })
+  await xPlus.scrollIntoViewIfNeeded()
+  // X −20 → −10: clear of both
+  await xPlus.click()
+  await expect.poll(async () => (await status()).wpos[0]).toBeCloseTo(-10, 3)
+  await expect(machineGroup.getByText('Idle')).toBeVisible()
+  // → 0 would pass the planned bolt's stop (X 4); the bolt where it is stops it at X −2
+  await xPlus.click()
+  const notice = navigator.locator('[data-guard-notice] [role="status"]')
+  await expect(notice).toHaveText(/^Stopped 2(\.0)? mm from Screw 2 \(tool\)$/)
+  await expect(machineGroup.getByText('Idle')).toBeVisible()
+  const x = (await status()).wpos[0]!
+  expect(x).toBeLessThanOrEqual(-2)
+  expect(x).toBeGreaterThan(-2.05)
+  await page.getByRole('button', { name: 'Fit' }).click()
+  await shots(page, 'bh5-guard', undefined, BH5_SHOTS)
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await viewport.getByRole('button', { name: 'Views' }).click()
+  await page.getByRole('menuitem', { name: 'Top' }).click()
+  await shots(page, 'bh5-guard-top', undefined, BH5_SHOTS)
+
+  // ── Back on the stock corner, setup 1 runs; the setup change lists the bolts by hole ───────
+  await shift(-6)
+  await moveTo([start[0]!, start[1]!, -2])
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const go = preflight.getByRole('button', { name: 'Start simulation' })
+  await expect(go).toBeEnabled({ timeout: 30_000 })
+  await go.click()
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const change = page.getByRole('dialog', { name: /^Setup change: setup 2\b/ })
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        return change.isVisible()
+      },
+      { timeout: 180_000 },
+    )
+    .toBe(true)
+  const bolts = change.locator('[data-bed-bolts]')
+  await expect(bolts).toHaveText('B2, O2')
+  await bolts.scrollIntoViewIfNeeded()
+  await shots(page, 'bh5-setup-change', undefined, BH5_SHOTS)
+  expect(dfyom.rendererErrors).toEqual([])
 })

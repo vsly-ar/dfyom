@@ -62,6 +62,15 @@ describe('runBedOverlay', () => {
     expect(at(o, B2)).toEqual([14, 13])
   })
 
+  it('BH5: the holes carrying a bolt filled where the rings are; none past the travel', () => {
+    const o = runBedOverlay(bed, { travel }, [-277.2, -183, -40], 0, true, [
+      [36.8, 30],
+      [400, 30],
+    ])!
+    expect(o.filled).toEqual([[expect.closeTo(14, 9), expect.closeTo(13, 9)]])
+    expect(runBedOverlay(bed, { travel }, [0, 0, 0], 0)!.filled).toBeUndefined()
+  })
+
   it('a simulated stock drawn: no pass through it (`through: false`); else absent', () => {
     expect(runBedOverlay(bed, { travel }, [0, 0, 0], 0, false)!.through).toBe(false)
     expect(runBedOverlay(bed, { travel }, [0, 0, 0], 0)!.through).toBeUndefined()

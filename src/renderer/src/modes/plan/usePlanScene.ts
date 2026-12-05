@@ -40,6 +40,7 @@ import {
   lengthText as summaryLength,
 } from '../../../../core/plan/workholding/items'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
+import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
 import { resolveHolder } from '../../../../core/library/holder'
 import { holderSizes } from '../../../../core/plan/workholding/findings'
 import { runStickoutNeeded, toolRuns } from '../../../../core/plan/tool-runs'
@@ -515,6 +516,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
             localStock(setupDirection(setup), stock).thickness,
             setupZeroOf(setup, info),
             marked,
+            holding === undefined ? [] : boltHoles(holding.items),
           )
     // DF198 BH4: while a field picks a bed hole, every hole in the travel is a target
     const pickTargets =

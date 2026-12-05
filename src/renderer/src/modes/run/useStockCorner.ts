@@ -2,10 +2,13 @@
 // stock corner from the travel's left/front ends, core `stockCorner`), against the setup's planned
 // placement. The run's setup is the one `useRunWorkholding` takes: a run job's own setup when it is
 // of the chosen plan, else the chosen one. Read by the Position panel's stock line and the Plan
-// inspector's "Take from Run". `undefined` without a plan or until X/Y zero is set.
+// inspector's "Take from Run". `undefined` without a plan or until X/Y zero is set. DF198 BH5: each
+// drift names the bed bolts it brings closer to the cut (`driftBolts`, the planned bolts).
 // Doc: docs/modes/stock-placement.md#ui-sketch, #how-it-is-set
 import { useMemo } from 'react'
 import { setupZero } from '../../../../core/plan/alignment'
+import { setupWorkholding } from '../../../../core/plan/workholding/setup'
+import { driftBolts, placedBedBolts } from '../../../../core/run/run-bed-bolts'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import {
   placementDrift,
@@ -23,8 +26,11 @@ export interface RunStockCorner {
   readonly plan: PlanDTO
   readonly setup: SetupDTO
   readonly corner: StockCorner
-  /** The placed axes more than 0.5 mm off the plan. */
-  readonly drift: readonly PlacementDrift[]
+  /**
+   * The placed axes more than 0.5 mm off the plan, each with the bed bolts it brings closer to
+   * the cut (BH5; holes in item order, empty without bed bolts).
+   */
+  readonly drift: readonly (PlacementDrift & { readonly bolts: readonly string[] })[]
   /** The plan takes `plan.setup.update` (draft, settled design; SQ5) and the setup is no tile copy. */
   readonly editable: boolean
   /** A tile copy (tile 2…): its placement follows tile 1's. */
@@ -48,7 +54,13 @@ export function useStockCorner(): RunStockCorner | undefined {
     if (loaded === undefined) return undefined
     const setup = runSetup(plan, setupId)
     const zero = setupZero(loaded, setup)
-    return { setup, zero: [zero[0], zero[1]] as const }
+    const holding = setupWorkholding(setup, loaded)
+    return {
+      setup,
+      zero: [zero[0], zero[1]] as const,
+      bolts: placedBedBolts(holding.items),
+      stock: holding.stock,
+    }
   }, [doc, plan, setupId])
   const env = status.envelope
   const [gx, gy] = status.workZero
@@ -66,7 +78,10 @@ export function useStockCorner(): RunStockCorner | undefined {
       plan,
       setup: base.setup,
       corner,
-      drift: placementDrift(corner, base.setup.placement),
+      drift: placementDrift(corner, base.setup.placement).map((d) => ({
+        ...d,
+        bolts: driftBolts(d, base.bolts, base.stock),
+      })),
       editable: allows(plan, 'plan.setup.update') && !copy,
       copy,
     }
