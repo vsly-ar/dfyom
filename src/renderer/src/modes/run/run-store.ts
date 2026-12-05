@@ -362,7 +362,14 @@ export type ProgramLoad =
   | { readonly state: 'ready'; readonly value: RunProgram }
 
 /** DF226 RO2: the operation row chosen in the Run inspector's list. */
+/**
+ * Hardening DF228 RL3: the `FocusedOperation.jobId` of a plan's row before a run (no job yet): the
+ * run scene shows that plan operation's toolpath alone whichever job it last showed.
+ */
+export const PREVIEW_JOB = ''
+
 export interface FocusedOperation {
+  /** The job whose program the row is in; `PREVIEW_JOB` before a run. */
   readonly jobId: string
   readonly index: number
   /** The plan operation (absent for files). */

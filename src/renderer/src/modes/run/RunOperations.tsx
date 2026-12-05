@@ -1,38 +1,57 @@
-// Hardening DF226 RO2: the operations of the run in the Run inspector's Run group, under the
-// progress bar, in machining order: the done ones (more than three collapse into "n done"), the
-// current-operation card in its place (count, label, the tool in bold (DF216), progress by
-// estimated time, time left, what the machine does; between operations the next one, "Up next"),
-// then the ones to come, each row with its status (pending, running, done). A row's click scrolls the gCode panel to the
-// operation's first line and shows its toolpath alone in the 3D view (again: back to all). The
-// operations come with the program (`RunProgram.runOperations`, `useRunProgram`), the current one
-// and the time left with the 5 Hz status (`job.operation`, `job.secondsLeft`); the statuses from
-// the executing line (`operationStatuses`, core). A program of one operation shows neither: the
-// run's progress bar says it all. RO3: with the run's operation record (`status.operationRecord`)
-// the rows are the record's: every operation of the setup program or file across its jobs, with
-// stopped (the stop line under the label), completed (stopped) and skipped rows; the operations
-// a job does not stream (earlier ones) have no lines to show. RO4: the card carries "Stop and start
-// next" (RunSkip.tsx). RO5: once no job runs, a stopped or completed (stopped) row has "Resume from
+// Hardening DF226 RO2: the operations of the run in machining order: the current-operation card
+// (count, label, the tool in bold (DF216), progress by estimated time, time left, what the machine
+// does; between operations the next one, "Up next"), then the list, each row with its status
+// (pending, running, done). A row's click scrolls the gCode panel to the operation's first line
+// and shows its toolpath alone in the 3D view (again: back to all). The operations come with the
+// program (`RunProgram.runOperations`, `useRunProgram`), the current one and the time left with
+// the 5 Hz status (`job.operation`, `job.secondsLeft`); the statuses from the executing line
+// (`operationStatuses`, core). A program of one operation shows neither: the run's progress bar
+// says it all. RO3: with the run's operation record (`status.operationRecord`) the rows are the
+// record's: every operation of the setup program or file across its jobs, with stopped (the stop
+// line under the label), completed (stopped) and skipped rows; the operations a job does not
+// stream (earlier ones) have no lines to show. RO4: the card carries "Stop and start next"
+// (RunSkip.tsx). RO5: once no job runs, a stopped or completed (stopped) row has "Resume from
 // where it stopped…" (a button beside it and the row's context menu): the pre-flight at its stop
 // line's resume point; without a stop line (an M5 re-entry before any full run) "Resume from its
 // start…" (M5's operation resume).
+// Hardening DF228 RL3: the section sits at the top of the Run navigator under the plan and setup
+// selects, with a stable height so the jog pad below never moves (DF34): the card is above the
+// list and keeps its box and every line from the run's start until the plan, setup or record
+// changes (after the run: where it ended); the list shows every row (the current one in the
+// accent) in a viewport of up to five rows that scrolls itself to keep the current row in view
+// (instant under reduced motion), with "Show all" to let it grow. Before a run the list shows the
+// chosen setup's operations from the plan (label, tool, the toolpath's estimated time), all
+// pending, without a card; a loaded gCode file shows its operations (`fileOperations`).
 // Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3,
-// #implementation-ro4, #implementation-ro5
-import { useId, useState } from 'react'
+// #implementation-ro4, #implementation-ro5; docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ProjectDoc } from '../../../../core/project/document'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { roleOfCode } from '../../../../core/post/program'
-import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
+import type { PreparedGcodeFile } from '../../../../core/run/gcode-file'
+import {
+  fileOperations,
+  operationStatuses,
+  type RunOperation,
+} from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import type { OperationRecord, RecordEntry } from '../../../../core/run/operation-record'
+import type { Toolpath } from '../../../../core/toolpath/model'
 import { runMessages } from '../../messages/run'
+import { useShell } from '../../shell/ShellContext'
 import {
+  Button,
   ContextMenu,
   Icon,
   IconButton,
   isContextMenuKey,
   openContextMenu,
   Progress,
+  useReducedMotion,
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
-import { useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
+import { resumePoints } from './plan-info'
+import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
 import { SkipButton } from './RunSkip'
 import styles from './Run.module.css'
@@ -42,50 +61,200 @@ const m = runMessages.operations
 type RowStatus =
   'pending' | 'running' | 'done' | 'unfinished' | 'stopped' | 'completedStopped' | 'skipped'
 
-/** One row of the list: an operation of the program, of the record, or both. */
+type Tool = { readonly n: number; readonly name: string }
+
+/** One row of the list: an operation of the program, of the record, of the plan or the file. */
 interface Row {
   readonly key: string
   /** The program's operation (lines, seconds); absent for a record's operation not streamed. */
   readonly op?: RunOperation
   readonly label: string
-  readonly tool?: { readonly n: number; readonly name: string } | undefined
+  readonly tool?: Tool | undefined
   readonly status: RowStatus
   readonly progress: number
   readonly stopLine?: number | undefined
   /** RO5: the record's entry (the resume entry of a stopped row). */
   readonly entry?: RecordEntry
+  /** RL3: a pending row's estimated seconds when there is no program (the plan's toolpath). */
+  readonly seconds?: number | undefined
+  /** RL3: before a run, the plan operation (3D focus) or the file's first line (gCode panel). */
+  readonly preview?: { readonly id?: string; readonly first?: number }
 }
 
-/** Done rows shown before they collapse into "n done" (docs/modes/run-operations.md#ui-sketch). */
-export const DONE_SHOWN = 3
+/** RL3: rows shown before the list scrolls inside itself (docs/modes/run-layout.md#stable-height-df34). */
+export const VIEWPORT_ROWS = 5
 
-/** The connected section: the program's operations and where the run is in them. */
-export function RunOperations(): React.JSX.Element | null {
+export interface RunOperationsProps {
+  readonly doc?: ProjectDoc | undefined
+  /** The plan chosen in the navigator; undefined: none, manual control or no project. */
+  readonly planId?: string | undefined
+  /** The setup whose program runs (the navigator's choice, resolved). */
+  readonly setupId?: string | undefined
+}
+
+/**
+ * Whether the current or last job's program is the one to show: a running job always is; after
+ * it, unless it is known to be another plan's or setup's (the last run, the record's key) or a
+ * file's while a plan is chosen.
+ */
+function programFits(
+  program: RunProgram,
+  job: RunStatus['job'],
+  lastRun: RunStatus['lastRun'],
+  record: OperationRecord | undefined,
+  planId: string | undefined,
+  setupId: string | undefined,
+): boolean {
+  if (job !== undefined) return job.jobId === program.jobId
+  const samePlan = (p: string, s: string | undefined) =>
+    p === planId && (setupId === undefined || s === undefined || s === setupId)
+  if (lastRun?.jobId === program.jobId && lastRun.planId !== undefined)
+    return samePlan(lastRun.planId, lastRun.setupId)
+  const key = record?.key
+  if (key?.startsWith('plan:')) {
+    const [, p = '', s] = key.split(':')
+    return samePlan(p, s)
+  }
+  if (key?.startsWith('file:')) return planId === undefined
+  return true
+}
+
+/** The navigator's operations: the run's (card and list), else the plan's or the file's (list). */
+export function RunOperations({
+  doc,
+  planId,
+  setupId,
+}: RunOperationsProps): React.JSX.Element | null {
   const load = useRunProgram()
   const job = useRun((s) => s.status.job)
+  const lastRun = useRun((s) => s.status.lastRun)
   const ended = useRun((s) => s.ended)
+  const record = useRun((s) => s.status.operationRecord)
+  const prepared = useRun((s) => (s.file?.state === 'ready' ? s.file.prepared : undefined))
+  const filePath = useRun((s) => (s.file?.state === 'ready' ? s.file.path : undefined))
   const program = load.state === 'ready' ? load.value : undefined
   const ops = program?.runOperations
-  const record = useRun((s) => s.status.operationRecord)
   // the last executing line of each job: after a run that did not finish, where it ended
   const [last, setLast] = useState<{ jobId: string; line: number } | undefined>(undefined)
   const seen = job?.jobId === program?.jobId ? job?.executing : undefined
   if (job !== undefined && seen !== undefined && (last?.jobId !== job.jobId || last.line !== seen))
     setLast({ jobId: job.jobId, line: seen })
-  if (program === undefined || ops === undefined) return null
-  const own = record?.jobId === program.jobId ? record : undefined
-  if ((own?.operations.length ?? ops.length) < 2) return null
-  const live = job !== undefined && job.jobId === program.jobId ? job : undefined
-  return (
-    <RunOperationsView
-      program={program}
-      ops={ops}
-      record={own}
-      job={live}
-      ended={ended?.jobId === program.jobId ? ended : undefined}
-      lastLine={last?.jobId === program.jobId ? last.line : undefined}
-    />
+  const plan = planId === undefined ? undefined : doc?.plans[planId]
+  const preview = usePreviewRows(plan, setupId, plan === undefined ? prepared : undefined)
+  const own = program !== undefined && record?.jobId === program.jobId ? record : undefined
+  const runShown =
+    program !== undefined &&
+    ops !== undefined &&
+    (own?.operations.length ?? ops.length) >= 2 &&
+    programFits(program, job, lastRun, own, planId, setupId)
+  // a plan row chosen before a run stops being chosen once its list is not shown
+  const store = useRunStore()
+  const previewFocus = useRun((s) => s.focusedOperation?.jobId === PREVIEW_JOB)
+  const previewShown = !runShown && preview.length >= 2
+  useEffect(() => {
+    if (previewFocus && !previewShown) store.getState().focusOperation(undefined)
+  }, [previewFocus, previewShown, store])
+  if (runShown && program !== undefined && ops !== undefined) {
+    const live = job !== undefined && job.jobId === program.jobId ? job : undefined
+    return (
+      <RunOperationsView
+        program={program}
+        ops={ops}
+        record={own}
+        job={live}
+        ended={ended?.jobId === program.jobId ? ended : undefined}
+        lastLine={last?.jobId === program.jobId ? last.line : undefined}
+      />
+    )
+  }
+  if (!previewShown) return null
+  // the run's own job before main has timed its program: the card's place is kept from its start
+  const ownJob =
+    job !== undefined &&
+    (job.plan !== undefined
+      ? job.plan.planId === planId && (setupId === undefined || job.plan.setupId === setupId)
+      : job.file !== undefined && job.file.path === filePath)
+  return <PreviewView rows={preview} reserveCard={ownJob} plan={plan !== undefined} />
+}
+
+/**
+ * RL3: the operations before a run: the plan's chosen setup (label, tool numbered as the program
+ * numbers them, the toolpath's estimated time while it is current; already-cut ones left out,
+ * DF137), else a loaded file's (`fileOperations`; their times need the controller's rates).
+ */
+function usePreviewRows(
+  plan: PlanDTO | undefined,
+  setupId: string | undefined,
+  prepared: PreparedGcodeFile | undefined,
+): Row[] {
+  const { bridge, replica: events } = useShell()
+  const points = useMemo(() => (plan ? resumePoints(plan, setupId) : []), [plan, setupId])
+  const planId = plan?.id
+  // the estimates of one list of points (another plan or setup shows none until its own arrive)
+  const [read, setRead] = useState<{
+    readonly of: readonly unknown[]
+    readonly seconds: ReadonlyMap<string, number>
+  }>({ of: [], seconds: new Map() })
+  // toolpaths generated meanwhile (Plan mode, a run, another window)
+  const [generated, setGenerated] = useState(0)
+  useEffect(
+    () =>
+      events.onEvent((e) => {
+        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
+          setGenerated((n) => n + 1)
+      }),
+    [events],
   )
+  useEffect(() => {
+    if (planId === undefined || points.length < 2) return
+    let live = true
+    void Promise.all(
+      points.map((p) =>
+        bridge.call('plan.toolpath.get', { planId, planOperationId: p.planOperationId }),
+      ),
+    ).then((replies) => {
+      if (!live) return
+      const got = new Map<string, number>()
+      replies.forEach((r, i) => {
+        if (!r.ok) return
+        const v = r.value as { toolpath: Toolpath | null; stale: boolean }
+        if (v.toolpath !== null && !v.stale)
+          got.set(points[i]!.planOperationId, v.toolpath.stats.estimatedSeconds)
+      })
+      setRead({ of: points, seconds: got })
+    })
+    return () => {
+      live = false
+    }
+  }, [bridge, planId, points, generated])
+  const fileOps = useMemo(
+    () =>
+      prepared === undefined
+        ? []
+        : fileOperations(prepared.lines, new Float64Array(prepared.lines.length)),
+    [prepared],
+  )
+  const seconds = read.of === points ? read.seconds : undefined
+  return useMemo((): Row[] => {
+    if (plan !== undefined)
+      return points.map((p) => ({
+        key: `plan:${p.planOperationId}`,
+        label: p.label,
+        tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
+        status: 'pending',
+        progress: 0,
+        seconds: seconds?.get(p.planOperationId),
+        preview: { id: p.planOperationId },
+      }))
+    return fileOps.map((o) => ({
+      key: `file:${o.index}:${o.first}`,
+      label: o.label,
+      tool: o.tool,
+      status: 'pending',
+      progress: 0,
+      preview: { first: o.first },
+    }))
+  }, [plan, points, seconds, fileOps])
 }
 
 export interface RunOperationsViewProps {
@@ -139,6 +308,34 @@ function rowsOf(
   })
 }
 
+/** What the card shows: the live operation, or (no live one) where the run ended or stands. */
+interface CardModel {
+  /** Keyed body: a new operation slides in. */
+  readonly key: string
+  readonly op?: RunOperation | undefined
+  readonly label: string
+  readonly tool?: Tool | undefined
+  /** "Operation 3 of 7", "Up next", or how it ended ("Stopped"). */
+  readonly head: string
+  readonly percent?: string | undefined
+  readonly progress: number
+  /** The live operation's state (phase, time left, the announcement); absent after the run. */
+  readonly live?: {
+    readonly job: NonNullable<RunStatus['job']>
+    readonly now: NonNullable<NonNullable<RunStatus['job']>['operation']>
+  }
+  /** After the run: the line under the progress (the stop line). */
+  readonly note?: string | undefined
+}
+
+/** The row the card stands for when no operation is live: the furthest one reached. */
+function restingRow(rows: readonly Row[]): number {
+  const reached = rows.findLastIndex((r) => r.status !== 'pending' && r.status !== 'skipped')
+  if (reached >= 0) return reached
+  const next = rows.findIndex((r) => r.status === 'pending')
+  return next >= 0 ? next : 0
+}
+
 export function RunOperationsView({
   program,
   ops,
@@ -156,16 +353,12 @@ export function RunOperationsView({
     record !== undefined &&
     (record.key.startsWith('plan:') ||
       (filePath !== undefined && record.key.startsWith(`file:${filePath}:`)))
-  const listId = useId()
   const hintId = useId()
   const executing = job?.executing ?? (job === undefined ? lastLine : undefined)
   const finished = job === undefined && ended?.kind === 'done'
   const rows = rowsOf(ops, record, job, executing, finished)
   const now = job?.operation
   const current = now === undefined ? -1 : rows.findIndex((r) => r.op?.index === now.index)
-  const doneCount = rows.filter((r) => r.status === 'done').length
-  const [showDone, setShowDone] = useState(false)
-  const collapse = doneCount > DONE_SHOWN && !showDone
   const focusedIndex = focus?.jobId === program.jobId ? focus.index : undefined
   const plan = ops.some((o) => o.id !== undefined)
   const choose = (o: RunOperation): void => {
@@ -174,105 +367,72 @@ export function RunOperationsView({
     s.focusOperation(again ? undefined : { jobId: program.jobId, index: o.index, id: o.id })
     if (!again) s.revealLine(o.first)
   }
-  const card = job !== undefined && now !== undefined ? current : -1
+  const at = job !== undefined && now !== undefined && current >= 0 ? current : restingRow(rows)
+  const row = rows[at]!
+  const card: CardModel =
+    job !== undefined && now !== undefined && current >= 0
+      ? {
+          key: `${now.index}:${now.phase}`,
+          op: row.op,
+          label: row.op?.label ?? row.label,
+          tool: now.tool ?? row.op?.tool ?? row.tool,
+          head: now.phase === 'running' ? m.count(at + 1, rows.length) : m.upNext,
+          percent: now.phase === 'running' ? m.percent(now.progress) : undefined,
+          progress: now.progress,
+          live: { job, now },
+        }
+      : {
+          key: `rest:${row.key}:${row.status}`,
+          op: row.op,
+          label: row.label,
+          tool: row.tool,
+          head: row.status === 'pending' ? m.upNext : m.statusLabel[row.status],
+          percent: row.status === 'pending' ? undefined : m.percent(row.progress),
+          progress: row.progress,
+          note:
+            row.stopLine !== undefined &&
+            (row.status === 'stopped' || row.status === 'completedStopped')
+              ? m.stopLineShort(row.stopLine)
+              : undefined,
+        }
   return (
     <div className={styles['operations']}>
       <p id={hintId} className={styles['srOnly']}>
         {plan ? m.rowHint : m.rowHintFile}
       </p>
-      <ol id={listId} className={styles['opList']} aria-label={m.list}>
-        {collapse ? (
-          <li>
-            <button
-              type="button"
-              className={styles['opDoneToggle']}
-              aria-expanded={false}
-              aria-controls={listId}
-              onClick={() => setShowDone(true)}
-            >
-              <Icon name="check" className={styles['opIcon']} />
-              {m.doneCollapsed(doneCount)}
-            </button>
-          </li>
-        ) : null}
-        {rows.map((row, i) => {
-          const { status, op: o } = row
-          if (collapse && status === 'done') return null
-          const text = statusText(row)
-          if (i === card && o !== undefined)
-            return (
-              <li key={row.key}>
-                <OperationCard
-                  program={program}
-                  op={o}
-                  n={i + 1}
-                  total={rows.length}
-                  job={job!}
-                  now={now!}
-                  focused={focusedIndex === o.index}
-                  hintId={hintId}
-                  onChoose={() => choose(o)}
-                />
-              </li>
-            )
-          const stop =
-            row.stopLine !== undefined && (status === 'stopped' || status === 'completedStopped')
-              ? m.stopLine(row.stopLine)
-              : undefined
-          const tool = row.tool
+      <OperationCard
+        program={program}
+        model={card}
+        focused={card.op !== undefined && focusedIndex === card.op.index}
+        hintId={hintId}
+        onChoose={card.op === undefined ? undefined : () => choose(card.op!)}
+      />
+      <OperationList rows={rows} current={at}>
+        {(r) => {
+          const { status, op: o } = r
           const entry =
             resumable &&
-            row.entry !== undefined &&
+            r.entry !== undefined &&
             (status === 'stopped' || status === 'completedStopped') &&
-            (row.entry.stopLine !== undefined || plan)
-              ? row.entry
+            (r.entry.stopLine !== undefined || plan)
+              ? r.entry
               : undefined
           const button = (
-            <button
-              type="button"
-              className={styles['opRow']}
-              data-status={status}
-              data-op-index={o?.index}
-              aria-pressed={o !== undefined && focusedIndex === o.index}
-              aria-current={status === 'running' ? 'step' : undefined}
-              aria-label={[
-                row.label,
-                m.statusLabel[status],
-                ...(status === 'pending' || status === 'running' ? [text] : []),
-                ...(stop === undefined ? [] : [stop]),
-                ...(tool === undefined ? [] : [m.tool(tool.n, tool.name)]),
-              ].join(', ')}
-              aria-describedby={o === undefined ? undefined : hintId}
+            <OperationRow
+              row={r}
+              pressed={o !== undefined && focusedIndex === o.index}
+              hintId={o === undefined ? undefined : hintId}
               // an operation this program does not stream has no lines to show
-              aria-disabled={o === undefined ? true : undefined}
-              onClick={() => (o === undefined ? undefined : choose(o))}
-            >
-              <StatusIcon status={status} />
-              <span className={styles['opLabel']}>
-                {row.label}
-                {stop === undefined ? null : (
-                  <span className={styles['opStopLine']} data-stop-line={row.stopLine} title={stop}>
-                    {m.stopLineShort(row.stopLine!)}
-                  </span>
-                )}
-              </span>
-              {tool === undefined ? (
-                <span />
-              ) : (
-                <span className={styles['opTool']} title={m.tool(tool.n, tool.name)}>
-                  {m.toolShort(tool.n)}
-                </span>
-              )}
-              <span className={styles['opStatus']}>{text}</span>
-            </button>
+              onChoose={o === undefined ? undefined : () => choose(o)}
+            />
           )
-          if (entry === undefined) return <li key={row.key}>{button}</li>
+          if (entry === undefined) return <li key={r.key}>{button}</li>
           const fromStop = entry.stopLine !== undefined
           const resume = () => store.getState().openStopResume(entry)
           const name = fromStop ? m.resumeStopped : m.resumeStart
           return (
-            <li key={row.key} className={styles['opRowWith']} data-row-menu="">
-              <ContextMenu label={m.menu(row.label)} items={[{ label: name, onSelect: resume }]}>
+            <li key={r.key} className={styles['opRowWith']} data-row-menu="">
+              <ContextMenu label={m.menu(r.label)} items={[{ label: name, onSelect: resume }]}>
                 {/* Shift+F10 / the Menu key: the row's menu, at the row */}
                 <div
                   onKeyDown={(e) => {
@@ -285,7 +445,7 @@ export function RunOperationsView({
                 </div>
               </ContextMenu>
               <IconButton
-                label={fromStop ? m.resumeStoppedTip(row.label) : m.resumeStartTip(row.label)}
+                label={fromStop ? m.resumeStoppedTip(r.label) : m.resumeStartTip(r.label)}
                 icon={<Icon name="run" />}
                 data-resume-stopped={fromStop ? '' : undefined}
                 data-resume-start={fromStop ? undefined : ''}
@@ -293,30 +453,202 @@ export function RunOperationsView({
               />
             </li>
           )
-        })}
-        {doneCount > DONE_SHOWN && showDone ? (
-          <li>
-            <button
-              type="button"
-              className={styles['opDoneToggle']}
-              aria-expanded={true}
-              aria-controls={listId}
-              onClick={() => setShowDone(false)}
-            >
-              {m.doneHide}
-            </button>
-          </li>
-        ) : null}
-      </ol>
+        }}
+      </OperationList>
     </div>
+  )
+}
+
+/**
+ * RL3: before a run, the plan's or the file's operations, all pending; a row shows its toolpath
+ * alone in the 3D view (a plan) or its lines in the gCode panel (a file). `reserveCard`: the run
+ * of these operations has started but main has not timed its program yet: the card's box is kept.
+ */
+function PreviewView({
+  rows,
+  reserveCard,
+  plan,
+}: {
+  rows: readonly Row[]
+  reserveCard: boolean
+  plan: boolean
+}): React.JSX.Element {
+  const store = useRunStore()
+  const focus = useRun((s) => s.focusedOperation)
+  const hintId = useId()
+  const focusedId = focus?.jobId === PREVIEW_JOB ? focus.id : undefined
+  const choose = (r: Row): void => {
+    const s = store.getState()
+    const id = r.preview?.id
+    if (id !== undefined) {
+      const again = focusedId === id
+      s.focusOperation(again ? undefined : { jobId: PREVIEW_JOB, index: -1, id })
+    } else if (r.preview?.first !== undefined) s.revealLine(r.preview.first)
+  }
+  const first = rows[0]!
+  return (
+    <div className={styles['operations']}>
+      <p id={hintId} className={styles['srOnly']}>
+        {plan ? m.rowHintPreview : m.rowHintFile}
+      </p>
+      {reserveCard ? (
+        <OperationCard
+          program={undefined}
+          model={{
+            key: 'starting',
+            label: first.label,
+            tool: first.tool,
+            head: m.upNext,
+            progress: 0,
+          }}
+          focused={false}
+          hintId={hintId}
+          onChoose={undefined}
+        />
+      ) : null}
+      <OperationList rows={rows} current={-1}>
+        {(r) => (
+          <li key={r.key}>
+            <OperationRow
+              row={r}
+              pressed={r.preview?.id !== undefined && focusedId === r.preview.id}
+              hintId={hintId}
+              onChoose={() => choose(r)}
+            />
+          </li>
+        )}
+      </OperationList>
+    </div>
+  )
+}
+
+/**
+ * RL3: the list as a viewport of up to `VIEWPORT_ROWS` rows (its height fixed by the row count,
+ * which changes only with the plan, the setup or the record), scrolled inside itself to keep the
+ * `current` row in view with one row before it; "Show all" lets it grow to every row.
+ */
+function OperationList({
+  rows,
+  current,
+  children,
+}: {
+  rows: readonly Row[]
+  current: number
+  children: (row: Row) => React.ReactNode
+}): React.JSX.Element {
+  const listId = useId()
+  const ref = useRef<HTMLOListElement>(null)
+  const [all, setAll] = useState(false)
+  const reduced = useReducedMotion()
+  const scrolls = rows.length > VIEWPORT_ROWS
+  const viewport = scrolls && !all
+  const target = rows[current]?.key
+  useEffect(() => {
+    const list = ref.current
+    if (!viewport || list === null || target === undefined) return
+    const items = [...list.children] as HTMLElement[]
+    const i = rows.findIndex((r) => r.key === target)
+    const anchor = items[Math.max(0, i - 1)]
+    if (anchor === undefined || typeof list.scrollTo !== 'function') return
+    // inside the list only: the navigator itself never scrolls for it
+    list.scrollTo({ top: anchor.offsetTop, behavior: reduced ? 'instant' : 'smooth' })
+    // the rows' keys are stable; a new target or the viewport coming back moves it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, viewport, reduced])
+  return (
+    <>
+      <ol
+        ref={ref}
+        id={listId}
+        className={styles['opList']}
+        aria-label={m.list}
+        // a scrolling viewport; its rows are buttons, so Tab reaches the ones past its fold
+        data-viewport={viewport ? '' : undefined}
+      >
+        {rows.map((r) => children(r))}
+      </ol>
+      {scrolls ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className={styles['opShowAll']}
+          aria-expanded={all}
+          aria-controls={listId}
+          onClick={() => setAll(!all)}
+        >
+          {all ? m.showFewer : m.showAll(rows.length)}
+        </Button>
+      ) : null}
+    </>
+  )
+}
+
+/** A row's button: status icon, label (and the stop line), tool number, status text. */
+function OperationRow({
+  row,
+  pressed,
+  hintId,
+  onChoose,
+}: {
+  row: Row
+  pressed: boolean
+  hintId: string | undefined
+  /** Absent: a record's operation without lines in this program (`aria-disabled`). */
+  onChoose: (() => void) | undefined
+}): React.JSX.Element {
+  const { status, op: o, tool } = row
+  const text = statusText(row)
+  const stop =
+    row.stopLine !== undefined && (status === 'stopped' || status === 'completedStopped')
+      ? m.stopLine(row.stopLine)
+      : undefined
+  return (
+    <button
+      type="button"
+      className={styles['opRow']}
+      data-status={status}
+      data-op-index={o?.index}
+      aria-pressed={pressed}
+      aria-current={status === 'running' ? 'step' : undefined}
+      aria-label={[
+        row.label,
+        m.statusLabel[status],
+        ...((status === 'pending' || status === 'running') && text !== '' ? [text] : []),
+        ...(stop === undefined ? [] : [stop]),
+        ...(tool === undefined ? [] : [m.tool(tool.n, tool.name)]),
+      ].join(', ')}
+      aria-describedby={hintId}
+      aria-disabled={onChoose === undefined ? true : undefined}
+      onClick={onChoose}
+    >
+      <StatusIcon status={status} />
+      <span className={styles['opLabel']}>
+        {row.label}
+        {stop === undefined ? null : (
+          <span className={styles['opStopLine']} data-stop-line={row.stopLine} title={stop}>
+            {m.stopLineShort(row.stopLine!)}
+          </span>
+        )}
+      </span>
+      {tool === undefined ? (
+        <span />
+      ) : (
+        <span className={styles['opTool']} title={m.tool(tool.n, tool.name)}>
+          {m.toolShort(tool.n)}
+        </span>
+      )}
+      <span className={styles['opStatus']}>{text}</span>
+    </button>
   )
 }
 
 /** A row's status text, right-aligned (docs/modes/run-operations.md#ui-sketch). */
 function statusText(row: Row): string {
   switch (row.status) {
-    case 'pending':
-      return row.op === undefined ? '' : m.status.pending(row.op.seconds)
+    case 'pending': {
+      const seconds = row.op?.seconds ?? row.seconds
+      return seconds === undefined ? '' : m.status.pending(seconds)
+    }
     case 'running':
       return m.status.running(row.progress)
     case 'done':
@@ -347,95 +679,116 @@ function StatusIcon({ status }: { status: RowStatus }): React.JSX.Element {
   return <Icon name={STATUS_ICON[status]} className={styles['opIcon']} />
 }
 
-/** The card of the operation the executing line is in, or of the next one between operations. */
+/**
+ * The phase under the card's progress. Inside the card's keyed body, so a new operation starts
+ * with its own phase at once; the move role changes several times a second: held as the gCode
+ * panel's header holds it.
+ */
+function PhaseText({ phase, hold }: { phase: string | undefined; hold: boolean }) {
+  const shown = useDwell(phase, PHRASE_DWELL_MS, hold)
+  return <span data-op-phase="">{shown ?? ''}</span>
+}
+
+/**
+ * The card of the operation the executing line is in (between operations the next one), else of
+ * where the run ended or stands. RL3: every line keeps its place whether or not it has content
+ * (the tool, the phase and time left, "Stop and start next" and its reason), so the card never
+ * changes height and the sections below it never move (DF34).
+ */
 function OperationCard({
   program,
-  op,
-  n,
-  total,
-  job,
-  now,
+  model,
   focused,
   hintId,
   onChoose,
 }: {
-  program: RunProgram
-  op: RunOperation
-  n: number
-  total: number
-  job: NonNullable<RunStatus['job']>
-  now: NonNullable<NonNullable<RunStatus['job']>['operation']>
+  program: RunProgram | undefined
+  model: CardModel
   focused: boolean
   hintId: string
-  onChoose: () => void
+  onChoose: (() => void) | undefined
 }): React.JSX.Element {
-  const running = now.phase === 'running'
-  const line = job.executing
+  const live = model.live
+  const job = live?.job
+  const now = live?.now
+  const running = now?.phase === 'running'
+  const line = job?.executing
   const role =
-    running && line !== undefined && job.phase === 'streaming'
-      ? roleOfCode(program.lineRoles?.[line - 1] ?? 0)
+    running && line !== undefined && job?.phase === 'streaming'
+      ? roleOfCode(program?.lineRoles?.[line - 1] ?? 0)
       : undefined
   const leadIn =
+    program !== undefined &&
     program.sections[0]?.label === 'Lead-in' &&
     line !== undefined &&
     line < (program.sections[1]?.fromLine ?? 0)
   const phase =
-    job.phase === 'toolChange'
-      ? m.phase.toolChange
-      : job.phase === 'programPause'
-        ? m.phase.programPause
-        : job.phase === 'held'
-          ? m.phase.held
-          : role !== undefined
-            ? runMessages.gcode.doing(role, undefined)
-            : leadIn
-              ? m.phase.leadIn
-              : running
-                ? undefined
-                : m.phase.next
-  // the move role changes several times a second: held as the gCode panel's header holds it
-  const shownPhase = useDwell(phase, PHRASE_DWELL_MS, job.phase === 'streaming')
+    job === undefined
+      ? undefined
+      : job.phase === 'toolChange'
+        ? m.phase.toolChange
+        : job.phase === 'programPause'
+          ? m.phase.programPause
+          : job.phase === 'held'
+            ? m.phase.held
+            : role !== undefined
+              ? runMessages.gcode.doing(role, undefined)
+              : leadIn
+                ? m.phase.leadIn
+                : running
+                  ? undefined
+                  : m.phase.next
   // announced once per operation (politely): the text changes only when the operation does
-  const announced = running ? m.started(op.label) : ''
-  const tool = now.tool ?? op.tool
-  const cutting = running && job.phase === 'streaming'
+  const announced = running ? m.started(model.label) : ''
+  const cutting = running && job?.phase === 'streaming'
   return (
     <section
       className={styles['opCard']}
       aria-label={m.card}
-      data-phase={now.phase}
+      data-phase={now?.phase ?? 'rest'}
       data-cutting={cutting ? '' : undefined}
     >
       {/* keyed: a new operation slides in */}
-      <div key={`${op.index}:${now.phase}`} className={styles['opCardBody']}>
+      <div key={model.key} className={styles['opCardBody']}>
         <div className={styles['opCardHead']}>
-          <span>{running ? m.count(n, total) : m.upNext}</span>
-          {running ? <span className={styles['mono']}>{m.percent(now.progress)}</span> : null}
+          <span>{model.head}</span>
+          {model.percent === undefined ? null : (
+            <span className={styles['mono']}>{model.percent}</span>
+          )}
         </div>
-        <button
-          type="button"
-          className={styles['opCardLabel']}
-          data-op-index={op.index}
-          aria-pressed={focused}
-          aria-describedby={hintId}
-          onClick={onChoose}
-        >
-          {op.label}
-        </button>
-        {tool === undefined ? null : (
-          <p className={styles['opCardTool']}>
-            {withToolName(m.tool(tool.n, tool.name), tool.name)}
-          </p>
+        {onChoose === undefined ? (
+          <p className={styles['opCardLabel']}>{model.label}</p>
+        ) : (
+          <button
+            type="button"
+            className={styles['opCardLabel']}
+            data-op-index={model.op?.index}
+            aria-pressed={focused}
+            aria-describedby={hintId}
+            onClick={onChoose}
+          >
+            {model.label}
+          </button>
         )}
+        {/* reserved: an operation without a tool keeps the line */}
+        <p className={styles['opCardTool']}>
+          {model.tool === undefined
+            ? null
+            : withToolName(m.tool(model.tool.n, model.tool.name), model.tool.name)}
+        </p>
         <Progress
           label={m.progress}
-          value={Math.round(now.progress * 1000)}
+          value={Math.round(model.progress * 1000)}
           max={1000}
-          valueText={m.percent(now.progress)}
+          valueText={m.percent(model.progress)}
         />
         <div className={styles['progressLine']}>
-          <span data-op-phase="">{shownPhase ?? ''}</span>
-          <span className={styles['mono']}>{m.left(now.secondsLeft)}</span>
+          {live === undefined ? (
+            <span data-op-phase="">{model.note ?? ''}</span>
+          ) : (
+            <PhaseText phase={phase} hold={job?.phase === 'streaming'} />
+          )}
+          <span className={styles['mono']}>{now === undefined ? '' : m.left(now.secondsLeft)}</span>
         </div>
       </div>
       {/* RO4: outside the keyed body, so it does not slide with a new operation */}

@@ -4,9 +4,13 @@
 // collapse of done rows, a row's click (the gCode panel's line, the 3D focus), axe. RO3: the rows
 // from the run's operation record (stopped with its line, completed (stopped), skipped). RO5: a
 // stopped row's "Resume from where it stopped…" (button and menu), from its start without a line.
-// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro5
+// DF228 RL3: the card above the list keeps its box after the run (where it ended), every row in
+// the list (the current one too) in a viewport of five rows that scrolls to the current one, "Show
+// all", short skip reasons with the sentence as description, the run of another setup not shown.
+// Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro5,
+// docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RunOperation } from '../../../../core/run/operations'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
 import type { RecordEntry } from '../../../../core/run/operation-record'
@@ -15,7 +19,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
-import { RunOperations } from './RunOperations'
+import { RunOperations, type RunOperationsProps } from './RunOperations'
 
 const OPS: RunOperation[] = [
   {
@@ -99,12 +103,13 @@ function job(over: Partial<NonNullable<RunStatus['job']>> = {}): RunStatus {
   } as RunStatus
 }
 
-async function renderOps() {
+/** The navigator's plan and setup: the record keys' (`plan:p:s:…`) unless a test says otherwise. */
+async function renderOps(props: RunOperationsProps = { planId: 'p', setupId: 's' }) {
   const bridge = createFakeBridge()
   const shell = createShell(bridge)
   const r = renderUi(
     <ShellProvider shell={shell}>
-      <RunOperations />
+      <RunOperations {...props} />
     </ShellProvider>,
   )
   const emit = (s: RunStatus) => act(() => bridge.emitRunStatus(s))
@@ -132,7 +137,13 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     }
     t.emit(job({ executing: 25, operation, secondsLeft: 600 }))
     const list = await screen.findByRole('list', { name: 'Operations' })
-    const card = within(list).getByRole('region', { name: 'Current operation' })
+    // RL3: the card above the list, the current row in the list in the accent
+    const card = screen.getByRole('region', { name: 'Current operation' })
+    expect(list).not.toContainElement(card)
+    expect(within(list).getByRole('button', { name: /^Pocket 2, Running, 62 %/ })).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
     expect(card).toHaveTextContent('Operation 3 of 6')
     expect(card).toHaveTextContent('62 %')
     expect(card).toHaveTextContent('Tool 2: Flat 3')
@@ -158,7 +169,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(rows[4]).toHaveTextContent(`Profile 1T2${duration(200)}`)
     // announced once per operation
     expect(within(card).getByRole('status')).toHaveTextContent('Pocket 2 started')
-    await expectNoAxeViolations(list)
+    await expectNoAxeViolations(t.container)
   })
 
   it('between operations the card shows the next one; a tool-change wait names its phase', async () => {
@@ -210,32 +221,69 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(now).not.toHaveTextContent('Operation 3 of 6')
   })
 
-  it('collapses more than three done rows into "n done"; expands and hides again', async () => {
-    const t = await renderOps()
-    t.bridge.setRunProgram(program(true))
-    t.emit(
-      job({
-        executing: 52,
-        operation: {
-          index: 5,
-          id: 'pr',
-          label: 'Profile 1',
-          tool: { n: 2, name: 'Flat 3' },
-          phase: 'running',
-          progress: 0.1,
+  it('RL3: more than five rows scroll inside a viewport to the current row; Show all lifts it', async () => {
+    const scrolled: number[] = []
+    // jsdom has no element scrolling
+    const had = 'scrollTo' in HTMLElement.prototype
+    if (!had) HTMLElement.prototype.scrollTo = () => undefined
+    const scrollTo = vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation(function (
+      this: HTMLElement,
+      o?: ScrollToOptions | number,
+    ) {
+      if (typeof o === 'object') scrolled.push(o.top ?? 0)
+    })
+    try {
+      const t = await renderOps()
+      t.bridge.setRunProgram(program(true))
+      const at = (index: number, label: string) =>
+        job({
+          executing: OPS[index]!.first + 1,
+          operation: {
+            index,
+            id: OPS[index]!.id!,
+            label,
+            tool: OPS[index]!.tool!,
+            phase: 'running',
+            progress: 0.1,
+            secondsLeft: 180,
+          },
           secondsLeft: 180,
-        },
-        secondsLeft: 180,
-      }),
-    )
+        })
+      t.emit(at(2, 'Pocket 2'))
+      const list = await screen.findByRole('list', { name: 'Operations' })
+      expect(list).toHaveAttribute('data-viewport')
+      // every row is in the list (no "n done" collapse): it scrolls instead
+      expect(within(list).getAllByRole('listitem')).toHaveLength(6)
+      await waitFor(() => expect(scrollTo).toHaveBeenCalled())
+      const calls = scrollTo.mock.calls.length
+      // the next operation: scrolled again, inside the list only
+      t.emit(at(5, 'Profile 1'))
+      await waitFor(() => expect(scrollTo.mock.calls.length).toBeGreaterThan(calls))
+      expect(scrollTo.mock.contexts.every((c) => c === list)).toBe(true)
+      const all = screen.getByRole('button', { name: 'Show all 6' })
+      expect(all).toHaveAttribute('aria-expanded', 'false')
+      expect(all).toHaveAttribute('aria-controls', list.id)
+      await t.user.click(all)
+      expect(list).not.toHaveAttribute('data-viewport')
+      const fewer = screen.getByRole('button', { name: 'Show fewer' })
+      expect(fewer).toHaveAttribute('aria-expanded', 'true')
+      await expectNoAxeViolations(t.container)
+      await t.user.click(fewer)
+      expect(list).toHaveAttribute('data-viewport')
+      expect(scrolled.length).toBeGreaterThan(0)
+    } finally {
+      scrollTo.mockRestore()
+      if (!had) delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo
+    }
+  })
+
+  it('RL3: five rows or fewer are no viewport and have no Show all', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram({ ...program(true), runOperations: OPS.slice(0, 5) })
+    t.emit(job({ executing: 25, secondsLeft: 600 }))
     const list = await screen.findByRole('list', { name: 'Operations' })
-    const more = within(list).getByRole('button', { name: '5 done' })
-    expect(more).toHaveAttribute('aria-expanded', 'false')
-    expect(within(list).queryByRole('button', { name: /Facing 1/ })).toBeNull()
-    await t.user.click(more)
-    expect(within(list).getByRole('button', { name: /Facing 1, Done/ })).toBeInTheDocument()
-    await t.user.click(within(list).getByRole('button', { name: 'Hide done' }))
-    expect(within(list).getByRole('button', { name: '5 done' })).toBeInTheDocument()
+    expect(list).not.toHaveAttribute('data-viewport')
+    expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull()
   })
 
   it("a row's click reveals its first line in the gCode panel and focuses its toolpath; again: back", async () => {
@@ -263,7 +311,12 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     t.emit({ ...closedStatus(), lastRun: { jobId: 'run-1', outcome: 'stopped' } } as RunStatus)
     const row = await screen.findByRole('button', { name: /Pocket 2, Not finished/ })
     expect(row).toHaveAttribute('data-status', 'unfinished')
-    expect(screen.queryByRole('region', { name: 'Current operation' })).toBeNull()
+    // RL3: the card keeps its box, on the operation the run ended in, without its button
+    const card = screen.getByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Not finished')
+    expect(card).toHaveTextContent('Pocket 2')
+    expect(card).toHaveAttribute('data-phase', 'rest')
+    expect(within(card).queryByRole('button', { name: 'Stop and start next' })).toBeNull()
     t.store.setState({
       ended: {
         jobId: 'run-1',
@@ -271,8 +324,9 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
         summary: { lines: 61, elapsedSeconds: 900 },
       } as never,
     })
-    expect(await screen.findByRole('button', { name: '6 done' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /, Done/ })).toHaveLength(6))
     expect(screen.queryByRole('button', { name: /Pending|Not finished/ })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Current operation' })).toHaveTextContent('Profile 1')
   })
 
   it('RO3: after a stop the record says stopped (with its line), completed (stopped), skipped', async () => {
@@ -313,6 +367,10 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(stopped).toHaveTextContent('62 % · stopped')
     expect(stopped).toHaveTextContent('Line 4,705')
     expect(stopped).toHaveAccessibleName(/Stopped at line 4,705/)
+    // RL3: the card on where it stopped, with its line
+    const card = screen.getByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Stopped')
+    expect(card).toHaveTextContent('Line 4,705')
     const completed = screen.getByRole('button', { name: /^Pocket 1, Completed \(stopped\)/ })
     expect(completed).toHaveTextContent('Line 19')
     expect(screen.getByRole('button', { name: /^Drill 1, Skipped/ })).toHaveAttribute(
@@ -459,7 +517,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
   })
 
   it('RO5: a file’s stopped row resumes only while that file is shown', async () => {
-    const t = await renderOps()
+    const t = await renderOps({})
     t.bridge.setRunProgram({ ...program(true), runOperations: OPS.map(({ id: _i, ...o }) => o) })
     const operationRecord = {
       key: 'file:/cam/a.nc:abc',
@@ -493,6 +551,82 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(
       await screen.findByRole('button', { name: 'Resume Pocket 2 from where it stopped…' }),
     ).toBeVisible()
+  })
+
+  it('RL3: the last run of another setup is not shown; a run streaming always is', async () => {
+    const t = await renderOps({ planId: 'p', setupId: 'other' })
+    t.bridge.setRunProgram(program(true))
+    t.emit(job({ executing: 25, secondsLeft: 600 }))
+    // streaming: shown whichever setup the navigator names
+    await screen.findByRole('list', { name: 'Operations' })
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped', planId: 'p', setupId: 's' },
+    } as RunStatus)
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull())
+  })
+
+  it('RL3: the skip reason is short, its sentence the button’s description', async () => {
+    const t = await renderOps()
+    t.bridge.setRunProgram(program(true))
+    t.emit(
+      job({
+        executing: 55,
+        operation: {
+          index: 5,
+          id: 'pr',
+          label: 'Profile 1',
+          tool: { n: 2, name: 'Flat 3' },
+          phase: 'running',
+          progress: 0.4,
+          secondsLeft: 100,
+        },
+        secondsLeft: 100,
+      }),
+    )
+    const skip = await screen.findByRole('button', { name: 'Stop and start next' })
+    expect(skip).toBeDisabled()
+    expect(skip).toHaveAccessibleDescription('This is the last operation: use Stop.')
+    const reason = screen.getByText('Last operation')
+    expect(reason).toBeVisible()
+    expect(reason.closest('[data-skip-reason]')).not.toBeNull()
+    expect(screen.getByTestId('skip-reason-info')).toBeInTheDocument()
+  })
+
+  it('RL3: a loaded file shows its operations before a run, all pending; a row shows its lines', async () => {
+    const t = await renderOps({})
+    const lines = [
+      '(Contour1)',
+      '(DFYOM TOOL CHANGE 1: Flat 6)',
+      'M0',
+      'G0 X0 Y0',
+      'G1 X10 F600',
+      '(Contour2)',
+      '(DFYOM TOOL CHANGE 2: Flat 3)',
+      'M0',
+      'G0 X0 Y0',
+      'G1 X20 F600',
+    ]
+    act(() =>
+      t.store.setState({
+        file: {
+          state: 'ready',
+          path: '/cam/b.nc',
+          name: 'b.nc',
+          prepared: { lines, sections: [], refusalCount: 0, refusals: [], warnings: [] },
+        } as never,
+      }),
+    )
+    const list = await screen.findByRole('list', { name: 'Operations' })
+    const rows = within(list).getAllByRole('button')
+    expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['pending', 'pending'])
+    expect(rows[0]).toHaveAccessibleName('Contour1, Pending, Tool 1: Flat 6')
+    expect(screen.queryByRole('region', { name: 'Current operation' })).toBeNull()
+    await t.user.click(rows[1]!)
+    // the file's operation starts at its tool change
+    expect(t.store.getState().gcodeReveal?.line).toBe(7)
+    await expectNoAxeViolations(t.container)
   })
 
   it('a program of one operation shows neither card nor list', async () => {
