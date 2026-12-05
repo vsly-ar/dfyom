@@ -19,6 +19,7 @@ import {
 } from './tiling-oracle.testing'
 
 describe('tiling exit X3: the box-shaped tray on 300 × 200 mm of travel', () => {
+  // heavy: plans, generates and exports every tile (≈ 4–5 s alone, past 15 s under load)
   it('both faces turned 90° and tiled along Y: 2 tiles each, within the travel, the same cut', async () => {
     const s = await planSetup({ part: false, stock: BOX_STOCK, services: { region2d } })
     await buildMirrorLayer(s)
@@ -108,7 +109,7 @@ describe('tiling exit X3: the box-shaped tray on 300 × 200 mm of travel', () =>
         expect(programSpan(text, 'Y')).toBeLessThanOrEqual(200)
       }
     }
-  })
+  }, 60_000)
 })
 
 describe('tiling: a tool change touches off inside the tile (IM10)', () => {

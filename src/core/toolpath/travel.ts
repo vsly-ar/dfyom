@@ -1,0 +1,264 @@
+/**
+ * The travel pass (hardening DF225 T2): TV-1's enforcer. It walks every move of a setup's program
+ * in machining order over the in-process stock (the material check's field, updated move by move)
+ * and raises every run of rapids that breaks TV-1 to up–across–down at the lowest level that
+ * passes, at most the clearance height; a run it cannot fix (its descent ends in material, or the
+ * level would pass the clearance height) and a fed non-cutting move that breaks TV-1 are blocked
+ * (the export stops with the move). It only raises; the check (`materialCheck`) verifies the
+ * result with the same TV-1 definition (`travelBreak`). Pure, headless, float64.
+ * Doc: docs/modes/safe-links.md#travel-pass-df225-t2
+ */
+import {
+  TRAVEL_MARGIN,
+  travelBreak,
+  travelProbe,
+  travelTop,
+  type TravelProbe,
+} from './material-check'
+import type { Move, MoveRole, RapidMove, Toolpath, ToolpathTool, Vec3 } from './model'
+import type { StockHeights } from './stock-heights'
+
+const EPS = 1e-9
+
+/** An earlier setup's toolpath of the same face, in this setup's WCS: it seeds the field. */
+export interface TravelSeed {
+  readonly tool: ToolpathTool
+  readonly toolpath: Toolpath
+}
+
+/** One toolpath of the setup in machining order, as the travel pass walks it. */
+export interface TravelOperation {
+  readonly tool: ToolpathTool
+  readonly toolpath: Toolpath
+  /**
+   * Not walked: lowers the field only (already cut, before a section resume, or a recut unit
+   * whose as-cut start the field does not hold).
+   */
+  readonly skip?: boolean
+}
+
+/** A run of rapids the pass raised: from where it started to where it ended. */
+export interface RaisedTravel {
+  /** Index into the operations. */
+  readonly index: number
+  readonly from: Vec3
+  readonly to: Vec3
+  /** The level it crosses at now (mm). */
+  readonly level: number
+  /** Rapid time it adds (s, no acceleration; 0 untimed). */
+  readonly seconds: number
+}
+
+/** A move that breaks TV-1 and that raising cannot fix (a bug, or a generator to fix). */
+export interface TravelBlocked {
+  readonly index: number
+  readonly role: MoveRole
+  readonly rapid: boolean
+  readonly from: Vec3
+  readonly to: Vec3
+  /** The material's top under it (mm). */
+  readonly material: number
+  /** The lowest safe Z for the move's lowest point (material + margin, mm). */
+  readonly needed: number
+}
+
+export interface TravelOptions {
+  readonly clearance: number
+  /** Levels are rounded up to this (mm; the links' level step). */
+  readonly step: number
+  /** The machine's max rate per axis (mm/min), for the added time; absent = not timed. */
+  readonly rates?: Vec3
+}
+
+export interface TravelPass {
+  /** The toolpaths with their raised runs (the same objects where nothing changed). */
+  readonly toolpaths: readonly Toolpath[]
+  readonly raised: readonly RaisedTravel[]
+  /** At most one per operation: its first. */
+  readonly blocked: readonly TravelBlocked[]
+}
+
+/** Rapid time of a polyline at the axes' max rates, no acceleration (as the export stats). */
+export function rapidSeconds(points: readonly Vec3[], rates: Vec3 | undefined): number {
+  if (rates === undefined) return 0
+  let s = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    s += Math.max(...[0, 1, 2].map((k) => Math.abs(b[k]! - a[k]!) / rates[k]!)) * 60
+  }
+  return s
+}
+
+const sameXY = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS
+
+/**
+ * The travel pass over `f` (the stock as the setup starts: earlier setups of its face cut, see
+ * `materialField`/`cutField`), cutting it as the program goes: a skipped operation lowers it, the
+ * others are walked move by move (each starts where it is entered from, unknown, as the check).
+ */
+export function raiseTravel(
+  f: StockHeights,
+  ops: readonly TravelOperation[],
+  o: TravelOptions,
+): TravelPass {
+  const raised: RaisedTravel[] = []
+  const blocked: TravelBlocked[] = []
+  const toolpaths = ops.map((op, index) => {
+    if (op.skip === true) {
+      f.cut(
+        op.tool,
+        undefined,
+        op.toolpath.passes.flatMap((p) => p.moves),
+        -Infinity,
+      )
+      return op.toolpath
+    }
+    return raiseOperation(f, op, index, o, raised, blocked)
+  })
+  return { toolpaths, raised, blocked }
+}
+
+function raiseOperation(
+  f: StockHeights,
+  op: TravelOperation,
+  index: number,
+  o: TravelOptions,
+  raised: RaisedTravel[],
+  blocked: TravelBlocked[],
+): Toolpath {
+  const probe = travelProbe(op.tool)
+  const passes = op.toolpath.passes
+  const out: Move[][] = passes.map(() => [])
+  let changed = false
+  let stopped = false
+  let at: Vec3 | undefined
+  // the rapids since the last fed move, with the pass each came from
+  let run: { move: RapidMove; pass: number }[] = []
+  const block = (b: TravelBlocked) => {
+    if (stopped) return
+    stopped = true
+    blocked.push(b)
+  }
+  const flush = () => {
+    if (run.length === 0) return
+    let k = 0
+    // where the operation is entered from is unknown: its first rapid stays as it is
+    if (at === undefined) {
+      out[run[0]!.pass]!.push(run[0]!.move)
+      at = run[0]!.move.to
+      k = 1
+    }
+    const legs = run.slice(k)
+    run = []
+    if (legs.length === 0) return
+    const start: Vec3 = at
+    let p = start
+    let first: TravelBlocked | undefined
+    for (const { move } of legs) {
+      const b = travelBreak(f, probe, p, move)
+      if (b !== undefined && first === undefined)
+        first = {
+          index,
+          role: move.role,
+          rapid: true,
+          from: p,
+          to: move.to,
+          material: b.material,
+          needed: b.material + (b.at[2] - b.limit),
+        }
+      p = move.to
+    }
+    at = p
+    if (first === undefined) {
+      for (const l of legs) out[l.pass]!.push(l.move)
+      return
+    }
+    const moves = legs.map((l) => l.move)
+    const up = raiseRun(f, probe, start, moves, o)
+    if (up === undefined) {
+      for (const l of legs) out[l.pass]!.push(l.move)
+      block(first)
+      return
+    }
+    out[legs[0]!.pass]!.push(...up.moves)
+    changed = true
+    const ends = (ms: readonly Move[]) => [start, ...ms.map((m) => (m as RapidMove).to)]
+    raised.push({
+      index,
+      from: start,
+      to: p,
+      level: up.level,
+      seconds: rapidSeconds(ends(up.moves), o.rates) - rapidSeconds(ends(moves), o.rates),
+    })
+  }
+  passes.forEach((pass, pi) => {
+    for (const m of pass.moves) {
+      if (m.kind === 'rapid') {
+        run.push({ move: m, pass: pi })
+        continue
+      }
+      flush()
+      // a fed non-cutting move is not raised (it is fed for a reason): one that breaks TV-1
+      // stops the export
+      if (at !== undefined && m.kind !== 'drill') {
+        const b = travelBreak(f, probe, at, m)
+        if (b !== undefined)
+          block({
+            index,
+            role: m.role,
+            rapid: false,
+            from: at,
+            to: m.to,
+            material: b.material,
+            needed: b.material + (b.at[2] - b.limit),
+          })
+      }
+      out[pi]!.push(m)
+      at = f.cut(op.tool, at, [m], -Infinity) ?? at
+    }
+  })
+  flush()
+  if (!changed) return op.toolpath
+  return { ...op.toolpath, passes: passes.map((p, i) => ({ ...p, moves: out[i]! })) }
+}
+
+/**
+ * A run of rapids from `start` raised: straight up at its start to the level, across through its
+ * XY corners at the level (the path it took, so it stays over ground the operation already
+ * crosses), straight down to its end. The level is the lowest at which the across keeps TV-1's
+ * margin, at least the run's highest point (it only raises), rounded up to the level step.
+ * Undefined when that is above the clearance height or a move of it still breaks TV-1 (the
+ * descent ends in material).
+ */
+function raiseRun(
+  f: StockHeights,
+  probe: TravelProbe,
+  start: Vec3,
+  moves: readonly RapidMove[],
+  o: TravelOptions,
+): { moves: RapidMove[]; level: number } | undefined {
+  const end = moves.at(-1)!.to
+  const corners: Vec3[] = [start]
+  for (const m of moves) if (!sameXY(corners.at(-1)!, m.to)) corners.push(m.to)
+  let top = -Infinity
+  for (let i = 1; i < corners.length; i++)
+    top = Math.max(top, travelTop(f, probe, corners[i - 1]!, corners[i]!))
+  const highest = Math.max(start[2], ...moves.map((m) => m.to[2]))
+  const need =
+    top === -Infinity ? -Infinity : Math.ceil((top + TRAVEL_MARGIN) / o.step - 1e-6) * o.step
+  const level = Math.max(highest, need)
+  if (level > o.clearance + EPS) return undefined
+  const out: RapidMove[] = []
+  if (level > start[2] + EPS)
+    out.push({ kind: 'rapid', to: [start[0], start[1], level], role: 'retract' })
+  for (const c of corners.slice(1))
+    out.push({ kind: 'rapid', to: [c[0], c[1], level], role: 'traverse' })
+  if (level > end[2] + EPS) out.push({ kind: 'rapid', to: end, role: 'approach' })
+  let at = start
+  for (const m of out) {
+    if (travelBreak(f, probe, at, m) !== undefined) return undefined
+    at = m.to
+  }
+  return { moves: out, level }
+}

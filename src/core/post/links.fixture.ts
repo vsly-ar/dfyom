@@ -13,6 +13,14 @@ import {
   type LinkSettings,
   type SetupLinks,
 } from '../toolpath/links'
+import {
+  materialCheck,
+  materialField,
+  TRAVEL_MARGIN,
+  travelProbe,
+  travelTop,
+} from '../toolpath/material-check'
+import { moveEnd } from '../toolpath/stats'
 import type { Move, Toolpath, ToolpathTool, Vec3 } from '../toolpath/model'
 import { generatePocket } from '../toolpath/pocket'
 import { generateProfile } from '../toolpath/profile'
@@ -95,17 +103,37 @@ export interface Checked {
   readonly eFull: ProgramExport
 }
 
-/** Exports `c` with `full` and `minimum`, replays both and checks properties 1–6. */
+/**
+ * DF225 T2: T1's material check over a setup's final toolpaths (the stock at Z0, no earlier
+ * setups): the travel pass leaves it nothing to find.
+ */
+export function travelHits(c: SetupCase, toolpaths: readonly Toolpath[]) {
+  const field = materialField(
+    [c.settings.stock[0], c.settings.stock[1]],
+    [0, 0],
+    toolpaths,
+    Math.max(...c.ops.map((o) => o.tool.diameter / 2)),
+  )
+  return materialCheck(
+    field,
+    toolpaths.map((toolpath, i) => ({ tool: c.ops[i]!.tool, toolpath })),
+  ).hits.filter((h) => h.kind === 'travel')
+}
+
+/**
+ * Exports `c` with `full` and `minimum` (both through the travel pass, DF225 T2), replays both
+ * and checks properties 1–6, and that T1's check finds no travel hit in either.
+ */
 export async function checkCase(c: SetupCase): Promise<Checked> {
   const what = c.what
   const ops = linkOps(c)
   const links = planLinks(ops, c.settings)
   expect(links.collisions, what).toEqual([])
-  const eFull = exported(
-    c,
-    ops.map((o) => o.toolpath),
-    MACHINE,
-  )
+  const fullLinks = planLinks(ops, { ...c.settings, retraction: 'full' })
+  expect(fullLinks.collisions, what).toEqual([])
+  expect(travelHits(c, links.toolpaths), what).toEqual([])
+  expect(travelHits(c, fullLinks.toolpaths), what).toEqual([])
+  const eFull = exported(c, fullLinks.toolpaths, MACHINE)
   const eMin = exported(c, links.toolpaths, MACHINE)
   const full = await replay(c, eFull)
   expect(full.failures, what).toEqual([])
@@ -322,6 +350,73 @@ export async function loweredFedApproach(
 }
 
 /**
+ * DF225 T2's mutation test (proposal-toolpath-ir.md § Material-aware travel): `r`'s minimum
+ * program with its tightest traverse (the least margin over the material under it, walked over
+ * the check's field as the program runs) lowered by `by`, straight down before it and back up
+ * after it, exported and replayed without the links' margins (rapids get TV-1 and the strict
+ * collision only); the replay's failures, or undefined when no traverse is within `by` + TV-1's
+ * margin of the material (lowering it would keep the margin).
+ */
+export async function loweredTraverse(
+  c: SetupCase,
+  r: Checked,
+  by: number,
+): Promise<readonly string[] | undefined> {
+  const tps = r.links.toolpaths
+  const field = materialField(
+    [c.settings.stock[0], c.settings.stock[1]],
+    [0, 0],
+    tps,
+    Math.max(...c.ops.map((o) => o.tool.diameter / 2)),
+  )
+  let best: { op: number; pass: number; move: number; margin: number } | undefined
+  tps.forEach((tp, op) => {
+    const probe = travelProbe(c.ops[op]!.tool)
+    let at: Vec3 | undefined
+    tp.passes.forEach((p, pass) =>
+      p.moves.forEach((m, move) => {
+        if (m.kind !== 'rapid') {
+          at = field.cut(c.ops[op]!.tool, at, [m], -Infinity) ?? at
+          return
+        }
+        const flat = at !== undefined && Math.abs(at[2] - m.to[2]) < 1e-9
+        const xy =
+          at !== undefined && (Math.abs(at[0] - m.to[0]) > 1e-6 || Math.abs(at[1] - m.to[1]) > 1e-6)
+        if (at !== undefined && flat && xy && m.role === 'traverse') {
+          const margin = m.to[2] - travelTop(field, probe, at, m.to)
+          if (best === undefined || margin < best.margin) best = { op, pass, move, margin }
+        }
+        at = m.to
+      }),
+    )
+  })
+  if (best === undefined || best.margin >= by + TRAVEL_MARGIN - 0.1) return undefined
+  const b = best
+  const lowered = tps.map((tp, op) =>
+    op !== b.op
+      ? tp
+      : {
+          ...tp,
+          passes: tp.passes.map((p, pass) => {
+            if (pass !== b.pass) return p
+            const moves = p.moves.flatMap((m, k): Move[] => {
+              if (k !== b.move || m.kind !== 'rapid') return [m]
+              const from = moveEnd(p.moves[k - 1] ?? tp.passes[pass - 1]!.moves.at(-1)!)
+              const z = m.to[2] - by
+              return [
+                { kind: 'rapid', to: [from[0], from[1], z], role: 'approach' },
+                { ...m, to: [m.to[0], m.to[1], z] },
+                { kind: 'rapid', to: m.to, role: 'retract' },
+              ]
+            })
+            return { ...p, moves }
+          }),
+        },
+  )
+  return (await replay(c, exported(c, lowered, MACHINE))).failures
+}
+
+/**
  * The mutation test of one link: `c`'s link `index` lowered to `z`, exported and replayed against
  * the full program's rapids; the replay's failures.
  */
@@ -356,13 +451,19 @@ function lowered(links: SetupLinks, index: number, z: number): Toolpath[] {
 
 /**
  * One seeded random setup: properties 1–6 (`checkCase`), 7 (a 2 mm field never lowers a link) and
- * the mutation test: a link whose level the field's need sets, lowered by the margin + 0.5 mm, must
- * fail the replay. Returns the low links and whether a mutation ran (the corpus counts them).
+ * the mutation tests: a link whose level the field's need sets, lowered by the margin + 0.5 mm, and
+ * (DF225 T2) a traverse below the stock top lowered by 1.5 mm must fail the replay. Returns the low
+ * links and whether each mutation ran (the corpus counts them).
  */
-export async function seededCase(seed: number): Promise<{ low: number; mutated: boolean }> {
+export async function seededCase(
+  seed: number,
+): Promise<{ low: number; mutated: boolean; traverse: boolean }> {
   const c = randomSetup(seed)
-  if (c.ops.length < 2) return { low: 0, mutated: false }
+  if (c.ops.length < 2) return { low: 0, mutated: false, traverse: false }
   const r = await checkCase(c)
+  const tv = await loweredTraverse(c, r, 1.5)
+  if (tv !== undefined) expect(tv.length, `${c.what}: traverse lowered 1.5 mm`).toBeGreaterThan(0)
+  const traverse = tv !== undefined
   const coarse = planLinks(linkOps(c), { ...c.settings, cell: 2 })
   r.links.links.forEach((l, i) =>
     expect(coarse.links[i]!.level, c.what).toBeGreaterThanOrEqual(l.level - 1e-9),
@@ -372,11 +473,11 @@ export async function seededCase(seed: number): Promise<{ low: number; mutated: 
   const bound = r.links.links.find(
     (l) => l.low && Number.isFinite(l.floor) && l.level - l.floor < c.settings.margin + 0.4,
   )
-  if (bound === undefined) return { low: r.links.summary.low, mutated: false }
+  if (bound === undefined) return { low: r.links.summary.low, mutated: false, traverse }
   const z = bound.level - c.settings.margin - 0.5
   const e = exported(c, lowered(r.links, bound.index, z), MACHINE)
   const fullRapids = new Set(r.full.moves.filter((m) => m.rapid).map(moveKey))
   const bad = await replay(c, e, fullRapids)
   expect(bad.failures.length, `${c.what}: link ${bound.index} at ${z}`).toBeGreaterThan(0)
-  return { low: r.links.summary.low, mutated: true }
+  return { low: r.links.summary.low, mutated: true, traverse }
 }

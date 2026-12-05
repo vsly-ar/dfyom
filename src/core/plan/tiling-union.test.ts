@@ -15,6 +15,7 @@ import {
 } from './tiling-oracle.testing'
 
 describe('tiling: the tiles cut what the untiled setup cuts', () => {
+  // heavy: plans, generates and exports every tile (≈ 4–5 s alone, past 15 s under load)
   it('the test part on 70 mm of X travel, 2 tiles: heightmaps within 0.05 mm', async () => {
     const s = await planSetup({ services: { region2d } })
     await addVBit(s)
@@ -39,5 +40,5 @@ describe('tiling: the tiles cut what the untiled setup cuts', () => {
     expect(compare(tiles, whole, 0.05)).toMatchObject({ higher: 0 })
     expect(compare(slim, whole, 0.05)).toMatchObject({ deeper: 0 })
     expect(compare(tiles, whole, 0.05).cut).toBeGreaterThan(whole.z.length / 2)
-  })
+  }, 60_000)
 })

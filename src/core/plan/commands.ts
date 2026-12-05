@@ -88,7 +88,7 @@ import {
   linksSummaryDTO,
   setupRetraction,
 } from './setup-links'
-import { currentSetupMaterial, materialFindings } from './material-check'
+import { currentSetupMaterial, currentSetupTravel, materialFindings } from './material-check'
 import { RETRACTIONS } from '../toolpath/links'
 import { designChanged, hasPlanEdits, planStale } from './snapshot'
 import { shapeFindings } from './shape-findings'
@@ -2275,20 +2275,23 @@ const warningList = defineQuery({
         const own =
           inputs === undefined || cache === undefined
             ? undefined
-            : currentSetupLinks(inputs, cache, s, plan.stock, plan.machine)
+            : currentSetupLinks(
+                inputs,
+                cache,
+                s,
+                plan.stock,
+                plan.machine,
+                // DF225 T2: the travel pass starts from the earlier setups of the face
+                currentSetupTravel(plan, inputs, cache, s),
+              )
         if (own !== undefined && setupRetraction(s) === 'minimum')
           findings.push(...linksFindings(s.id, own, timed))
         // DF225 T1: the export's material check, once the toolpaths it needs are current
         const material =
           inputs === undefined || cache === undefined
             ? undefined
-            : currentSetupMaterial(
-                plan,
-                inputs,
-                cache,
-                s,
-                setupRetraction(s) === 'minimum' ? own : undefined,
-              )
+            : // the travel pass runs with full retraction too (DF225 T2)
+              currentSetupMaterial(plan, inputs, cache, s, own)
         if (material !== undefined)
           findings.push(
             ...materialFindings(
