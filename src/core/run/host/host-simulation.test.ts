@@ -264,3 +264,152 @@ describe('machine host: the simulated stock (hardening DF227 SM3)', () => {
     expect(r.isErr() && r.unwrapErr().code).toBe('run.state')
   })
 })
+
+/** A 46 × 26 × 4 mm pocket (X 17…63, Y 17…43) and a Ø6 through hole at X 85 Y 30, tool 1. */
+const POCKET_AND_HOLE = [
+  'G21 G90 G54',
+  'M3 S800',
+  'G0 X20 Y20 Z5',
+  'G1 Z-4 F600',
+  ...[20, 25, 30, 35, 40].flatMap((y) => [`G1 X20 Y${y}`, `G1 X60 Y${y}`]),
+  'G0 Z5',
+  'G0 X85 Y30',
+  'G1 Z-13 F300',
+  'G0 Z5',
+  'M5',
+  'M30',
+]
+
+describe('machine host: probing the simulated stock as cut (hardening DF227 SM5)', () => {
+  const probeZ = { kind: 'probeZ', plateThickness: 5, maxTravel: 30, feed: 300, retract: 2 }
+  /** A simulation with the pocket and the hole cut. */
+  async function cut() {
+    const h = harness()
+    await h.connect()
+    expectOk(
+      await h.request({
+        type: 'jobStart',
+        jobId: 'cut',
+        program: { lines: POCKET_AND_HOLE, sections: [] },
+      }),
+    )
+    expect(await h.pump(() => h.jobEnds() === 1)).toBe(true)
+    await h.pump(() => h.status()?.state === 'Idle')
+    expect(h.simulation()!.removedVolume).toBeGreaterThan(46 * 26 * 4 * 0.9)
+    return h
+  }
+  const probeZAt = async (h: ReturnType<typeof harness>, at: Vec3) => {
+    await h.jogTo(at)
+    const r = await h.request({ type: 'machine', action: probeZ })
+    await h.pump(() => h.status()?.state !== 'Run')
+    return r
+  }
+
+  it('Probe Z on a pocket floor reads the floor; on the raw top the top', async () => {
+    const h = await cut()
+    const floor = expectOk(await probeZAt(h, [40, 30, 10])) as { workZero: Vec3; contact: Vec3 }
+    expect(floor.workZero[2]).toBeCloseTo(CORNER[2] - 4, 2)
+    expect(floor.contact[2]).toBeCloseTo(CORNER[2] - 4 + 5, 2)
+    // the Z zero moved to the floor: the tool sits 2 mm above the plate after its retract
+    const top = expectOk(await probeZAt(h, [80, 10, 20])) as { workZero: Vec3 }
+    expect(top.workZero[2]).toBeCloseTo(CORNER[2], 2)
+  })
+
+  it('Probe Z beside the stock or over the through hole: no plate to lie on, the seek misses', async () => {
+    const h = await cut()
+    const hole = await probeZAt(h, [85, 30, 10])
+    expect(hole.isErr()).toBe(true)
+    expect(h.status()?.state).toMatch(/^Alarm/)
+    expect(h.status()?.workZero).toEqual(CORNER)
+  })
+
+  it('a hole centre routine with the bit finds the pocket walls (within a cell)', async () => {
+    const h = await cut()
+    await h.jogTo([40, 30, 5])
+    await h.jogTo([40, 30, -2])
+    const r = expectOk(
+      await h.request({
+        type: 'machine',
+        action: {
+          kind: 'probeRoutine',
+          routine: { cycle: 'centre', feature: 'hole', diameter: 60 },
+          probe: { kind: 'tool', tipDiameter: 6 },
+          reach: 10,
+          zDistance: 10,
+          depth: 2,
+          clearance: 2,
+          fastFeed: 300,
+          slowFeed: 50,
+          moveFeed: 600,
+        },
+      }),
+    ) as { centre: { x: { value: number }; y: { value: number } } }
+    // the walls read up to one cell (0.5 mm) beyond the true ones: the centre within half of it
+    expect(Math.abs(r.centre.x.value - (CORNER[0] + 40))).toBeLessThanOrEqual(0.25 + 1e-3)
+    expect(Math.abs(r.centre.y.value - (CORNER[1] + 30))).toBeLessThanOrEqual(0.25 + 1e-3)
+  })
+
+  it("a corner routine with the bit: the raw stock's top and edges exactly", async () => {
+    const h = harness()
+    await h.connect()
+    await h.jogTo([4, 4, 8])
+    const r = expectOk(
+      await h.request({
+        type: 'machine',
+        action: {
+          kind: 'probeRoutine',
+          routine: { cycle: 'corner', corner: [-1, -1] },
+          probe: { kind: 'tool', tipDiameter: 6 },
+          reach: 12,
+          zDistance: 20,
+          depth: 3,
+          clearance: 2,
+          fastFeed: 300,
+          slowFeed: 50,
+          moveFeed: 600,
+        },
+      }),
+    ) as { top: { value: number }; x: { value: number }; y: { value: number } }
+    expect(r.top.value).toBeCloseTo(CORNER[2], 2)
+    expect(r.x.value).toBeCloseTo(CORNER[0], 2)
+    expect(r.y.value).toBeCloseTo(CORNER[1], 2)
+    // the seeks' overtravel is absorbed, not cut: nothing removed, no finding
+    expect(h.simulation()).toMatchObject({ removedVolume: 0, findings: [] })
+  })
+
+  it("the touch readout sees the stock as cut, not run.virtual.stock's box", async () => {
+    const h = await cut()
+    // a box the dialog laid elsewhere is not what the bit touches in a simulation
+    const elsewhere = { min: [-700, -500, -90], max: [-600, -450, -80] }
+    expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'virtualStock', stock: elsewhere, touch: true, toolDiameter: 6 },
+      }),
+    )
+    await h.jogTo([40, 30, 1])
+    await h.jogTo([40, 30, -3.9])
+    expect(h.status()?.pins ?? '').not.toContain('P')
+    await h.jogTo([40, 30, -4])
+    await h.pump(() => h.status()?.pins?.includes('P') === true)
+    expect(h.status()?.pins).toContain('P')
+    expectOk(await h.request({ type: 'machine', action: { kind: 'virtualStock', touch: false } }))
+    await h.pump(() => h.status()?.pins?.includes('P') !== true)
+    expect(h.status()?.pins ?? '').not.toContain('P')
+  })
+
+  it('the tool setter is unaffected: its plate on the spoilboard, not the stock', async () => {
+    const h = harness()
+    await h.connect()
+    const spot = [CORNER[0] - 40, CORNER[1] + 30] as const
+    await h.jogTo([-40, 30, 5])
+    const r = expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'probeSetter', step: 'measure', spot, feed: 300, slowFeed: 50, retract: 2 },
+      }),
+    ) as { contact: number }
+    // RV's virtual setter: 8 mm below the work zero's stock top
+    expect(r.contact).toBeCloseTo(CORNER[2] - 8, 2)
+  })
+})

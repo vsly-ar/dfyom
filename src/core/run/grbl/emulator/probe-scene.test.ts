@@ -3,7 +3,16 @@
 import { describe, expect, it } from 'vitest'
 import { emulator, outLines, send, settle, statusOf } from '../emulator.fixture'
 import type { EmulatorOptions } from './emulator'
-import { firstChange, heightAt, probeClosed, seededBumps, type ProbeTarget } from './probe-scene'
+import type { ToolProfile } from '../../../toolpath/simulate'
+import {
+  firstChange,
+  heightAt,
+  POINT_TIP,
+  probeClosed,
+  seededBumps,
+  tipProfile,
+  type ProbeTarget,
+} from './probe-scene'
 
 /** Idle at `at` with the scene; the output so far dropped. */
 function scene(
@@ -184,5 +193,30 @@ describe('emulator: G38 variants on the scene', () => {
     emu.setProbeScene(undefined)
     run(emu, 'G0 X10 Z0')
     expect(run(emu, 'G38.3 Z-40 F500')[0]).toBe('[PRB:10.000,10.000,-40.000:0]')
+  })
+})
+
+describe('probe scene: the stockMap target (DF227 SM5)', () => {
+  it('asks its surface with the physical tool, else the tip as a profile', () => {
+    const asked: { radius: number; flat: boolean; rise: number }[] = []
+    const map = {
+      touches: (p: ToolProfile, at: readonly [number, number, number]) => {
+        asked.push({ radius: p.radius, flat: p.flat, rise: p.surface(p.radius) })
+        return at[2] <= 0
+      },
+    }
+    const tool: ToolProfile = { radius: 4, flat: false, surface: (r) => r / 2 }
+    const withTool: ProbeTarget[] = [{ kind: 'stockMap', map, tool }]
+    const bare: ProbeTarget[] = [{ kind: 'stockMap', map }]
+    expect(probeClosed({ targets: withTool }, POINT_TIP, [0, 0, 0])).toBe(true)
+    expect(probeClosed({ targets: bare }, { shape: 'ball', radius: 2 }, [0, 0, 1])).toBe(false)
+    expect(probeClosed({ targets: bare }, POINT_TIP, [0, 0, 0])).toBe(true)
+    expect(asked).toEqual([
+      { radius: 4, flat: false, rise: 2 },
+      { radius: 2, flat: false, rise: 2 },
+      { radius: 0, flat: true, rise: 0 },
+    ])
+    expect(tipProfile({ shape: 'cylinder', radius: 3 })).toMatchObject({ radius: 3, flat: true })
+    expect(tipProfile({ shape: 'ball', radius: 3 }).surface(3)).toBeCloseTo(3, 9)
   })
 })

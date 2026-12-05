@@ -186,9 +186,13 @@ describe('motion tap: jogs, probes, homing', () => {
     send(emu, 'G38.2 Z-30 F100\n')
     settle(emu)
     expect(outLines(emu)).toContain('[PRB:0.000,0.000,-20.000:1]')
-    expect(segments).toHaveLength(1)
-    const s = segments[0]!
-    expect(s).toMatchObject({ kind: 'probe', partial: true, from: [0, 0, 0] })
+    // DF227 SM5: split at the contact, the deceleration past it marked overtravel
+    expect(segments).toHaveLength(2)
+    const [approach, s] = segments as [MotionSegment, MotionSegment]
+    expect(approach).toMatchObject({ kind: 'probe', partial: true, from: [0, 0, 0] })
+    expect(approach.overtravel).toBeUndefined()
+    expect(approach.to[2]).toBeCloseTo(-20, 6)
+    expect(s).toMatchObject({ kind: 'probe', partial: true, overtravel: true, from: approach.to })
     expect(s.to[2]).toBeLessThanOrEqual(-20)
     expect(s.to[2]).toBeGreaterThan(-20.05)
     expect(s.to).toEqual(emu.status().mpos)
