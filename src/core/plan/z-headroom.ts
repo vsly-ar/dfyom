@@ -44,6 +44,22 @@ export function zHeadroomMissing(machine: Machine): ('noseToTable' | 'spoilboard
   ]
 }
 
+/**
+ * The tool tip's height above the stock top (Z0) with Z homed (MPos −pull-off, mm):
+ * `noseToTable − spoilboardThickness − stockThickness − stickout`; a spoilboard not entered counts
+ * as 0. Undefined without `noseToTable`. Also the time estimate's `G53` lift (DF220 A7 follow-up,
+ * docs/modes/plan-v0.1.md#time-estimate).
+ */
+export function tipAtHome(
+  machine: Machine,
+  stockThickness: number,
+  stickout: number,
+): number | undefined {
+  if (machine.noseToTable.isNone()) return undefined
+  const board = machine.spoilboardThickness.mapOr(0, (q) => q.canonical)
+  return machine.noseToTable.unwrap().canonical - board - stockThickness - stickout
+}
+
 const FIELD_TEXT = {
   noseToTable: 'the spindle nose to table distance',
   spoilboardThickness: 'the spoilboard thickness (0 if none)',
@@ -73,7 +89,7 @@ export function zHeadroomFindings(machine: Machine, input: ZHeadroomInput): Plan
     if (seen.has(key)) continue
     seen.add(key)
     // the tool tip's height above the stock top (Z0) with Z homed
-    const atHome = nose - board - input.stockThickness - t.stickout
+    const atHome = tipAtHome(machine, input.stockThickness, t.stickout)!
     const needed = input.clearance + Z_HEADROOM_MARGIN
     const base = {
       setupId: input.setupId,

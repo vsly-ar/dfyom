@@ -172,13 +172,20 @@ export function start(
 /**
  * Streams a program through the virtual machine of `machine` (no homing, so no soft limits),
  * continuing at once at every DFYOM tool change and `M0`; expects no `error:`, no `ALARM`, no
- * trace violation and an Idle machine at the end. Returns the run summary.
+ * trace violation and an Idle machine at the end. Returns the run summary. `start`: where the
+ * machine and G54 are at power-up (MPos, default 0,0,0 both: machine and work frame the same);
+ * `atToolChange(k)`: lines the operator sends during the k-th tool-change wait (0, 1, …), each
+ * run to the end before the next (not counted in `seconds`, as a wait).
  */
 export async function streamProgram(
   lines: readonly string[],
   machine: Machine,
+  start: Pick<EmulatorOptions, 'position' | 'workOffset'> = {},
+  atToolChange?: (k: number) => readonly string[],
 ): Promise<RunSummary> {
-  const emu = expectOk(GrblEmulator.create({ settings: machineSettings(machine), homing: false }))
+  const emu = expectOk(
+    GrblEmulator.create({ settings: machineSettings(machine), homing: false, ...start }),
+  )
   const r = await connected(emu)
   let finished = false
   const run = r.sender.run({ lines, sections: [] }).then((res) => {
@@ -186,9 +193,17 @@ export async function streamProgram(
     return res
   })
   const waiting = () => r.sender.phase === 'toolChange' || r.sender.phase === 'programPause'
+  let changes = 0
   for (;;) {
     expect(await until(r.clock, () => finished || waiting(), 24 * HOUR)).toBe(true)
     if (finished) break
+    if (r.sender.phase === 'toolChange' && atToolChange !== undefined)
+      for (const line of atToolChange(changes++)) {
+        expectOk(await drive(r.clock, r.sender.command(line)))
+        expect(await until(r.clock, () => emu.status().state === 'Idle')).toBe(true)
+        // the sender continues only once a status after the move reads Idle
+        expect((await drive(r.clock, r.sender.freshStatus()))?.state).toBe('Idle')
+      }
     expectOk(r.sender.continueProgram())
   }
   const summary = expectOk(await drive(r.clock, run))

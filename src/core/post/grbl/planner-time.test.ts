@@ -6,9 +6,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
+import { len } from '../../library/library.fixture'
+import { tipAtHome } from '../../plan/z-headroom'
 import { exportProgram } from '../export'
 import { OPTS, testMachine, testPartExport } from '../post.fixture'
-import { flatTime, plannerTime } from './planner-time.fixture'
+import { flatTime, plannerTime, type HarnessFrame } from './planner-time.fixture'
 
 // core stays environment-neutral (no node: imports, eslint): the built-in fs as gcode-file.test.ts
 const fs = (
@@ -40,6 +42,13 @@ const goldens = GOLDEN_DIRS.flatMap((dir) => {
     .sort()
     .map((f) => ({ name: f.replace(/\.nc$/, ''), url: new URL(f, url) }))
 })
+
+/**
+ * The snapshot's frame (DF220 A7 follow-up): the tool tip 30 mm above Z0 with Z homed, a desktop
+ * router's (the plate dogfood's profile gave 87 mm with a thin plate, the exit-criteria machines
+ * 25–45 mm), so a `G53 G0 Z-1` lifts 20 mm from the 10 mm clearance as on a homed machine.
+ */
+const FRAME: HarnessFrame = { tipAtHome: 30 }
 
 const linesOf = (url: URL) =>
   fs
@@ -73,6 +82,29 @@ describe('planner-time harness', () => {
     expect(t.plannerSeconds / e.stats.estimatedSeconds - 1).toBeLessThan(0.01)
   })
 
+  it('times the G53 lifts from the Z headroom fields as the virtual machine runs them in that frame', async () => {
+    const m = testMachine({ noseToTable: len('110'), spoilboardThickness: len('10') })
+    const base = testPartExport(m)
+    const input = {
+      ...base,
+      setup: { ...base.setup, stockThickness: 20 },
+      operations: base.operations.map((o) => ({ ...o, stickout: 30 })),
+    }
+    const e = expectOk(exportProgram(input, OPTS))
+    const without = expectOk(exportProgram(base, OPTS))
+    // 110 − 10 − 20 − 30: the tip 50 mm above the stock top at the top of the Z travel
+    const frame = { tipAtHome: tipAtHome(m, 20, 30)! }
+    expect(frame.tipAtHome).toBe(50)
+    const t = await plannerTime(e.lines, m, frame)
+    // five lifts 40 mm up from the 10 mm clearance: 716.1 → 728.6 s
+    expect(e.stats.estimatedSeconds).toBeGreaterThan(without.stats.estimatedSeconds + 1)
+    expect(Math.abs((t.modelSeconds ?? Number.NaN) / e.stats.estimatedSeconds - 1)).toBeLessThan(
+      0.001,
+    )
+    // the virtual machine, in that frame and with the operator zeroing at Z0: 729.0 s, 0.06 % over
+    expect(Math.abs(t.plannerSeconds / e.stats.estimatedSeconds - 1)).toBeLessThan(0.003)
+  })
+
   it('counts XY corners between feed blocks, not inside arcs or across rapids and plunges', () => {
     const program = [
       'G21 G90',
@@ -95,11 +127,11 @@ describe('planner-time harness', () => {
   it('records the baseline of the committed goldens', async () => {
     const rows: string[] = []
     for (const g of goldens) {
-      const t = await plannerTime(linesOf(g.url), machine)
+      const t = await plannerTime(linesOf(g.url), machine, FRAME)
       const flat = t.seconds + t.skippedSeconds
       // acceleration only adds time
       expect(t.plannerSeconds).toBeGreaterThanOrEqual(flat - 1e-6)
-      // DF220 A7: the planner-based estimate within −0.5…+6 % (it leaves out the G53 retracts)
+      // DF220 A7: the planner-based estimate (G53 lifts timed in FRAME) within −0.5…+6 %
       const model = t.modelSeconds ?? Number.NaN
       if (t.plannerSeconds > 0) {
         expect(t.plannerSeconds / model - 1, g.name).toBeGreaterThan(-0.005)

@@ -1,6 +1,6 @@
 # Planner time of the committed goldens: baseline before arcs (A0)
 
-Status: draft (measurement report, 2026-12-04) · Task: slice A0 of [proposal-arcs.md](../plans/proposal-arcs.md#slices-priority-order) (hardening [DF220](../plans/hardening.md)) · Model: [grbl.md § Motion timing](../architecture/grbl.md#motion-timing) · Estimate: [plan-v0.1.md § Toolpath data model](../modes/plan-v0.1.md#toolpath-data-model), F14 in [v0.4-llm-first.md](../plans/v0.4-llm-first.md)
+Status: draft (measurement report, 2026-12-04; A7 and its follow-up 2026-12-05) · Task: slice A0 of [proposal-arcs.md](../plans/proposal-arcs.md#slices-priority-order) (hardening [DF220](../plans/hardening.md)) · Model: [grbl.md § Motion timing](../architecture/grbl.md#motion-timing) · Estimate: [plan-v0.1.md § Toolpath data model](../modes/plan-v0.1.md#toolpath-data-model), F14 in [v0.4-llm-first.md](../plans/v0.4-llm-first.md)
 
 ## Result
 
@@ -121,3 +121,28 @@ Slice A7 (2026-12-05, [plan-v0.1.md § Time estimate](../modes/plan-v0.1.md#time
 | `exit-criteria-shapes-1-bottom`                 |   20.9 |      26.4 |         26.6 |   25.4 |         3.8 |
 | `exit-criteria-shapes-2-top`                    |  892.3 |     946.2 |          6.0 |  943.9 |         0.2 |
 | `exit-criteria-slotted-recessed-countersink-m5` |   39.0 |      47.2 |         20.9 |   46.0 |         2.5 |
+
+## After the A7 follow-up
+
+The A7 follow-up (2026-12-05, [plan-v0.1.md § Time estimate](../modes/plan-v0.1.md#time-estimate)) times the `G53` lift before a tool-change pause from the Z headroom fields (the tool tip's height above Z0 with Z homed, `tipAtHome`). The harness changes with it (`HarnessFrame`): the virtual machine was unhomed with its machine frame equal to the work frame, so `G53 G0 Z-1` went to work Z −1, 11 mm _down_ from the 10 mm clearance, a move no real machine makes. The snapshot now runs it in the frame the estimate assumes: it starts at the work zero with G54 Z set so the top of the Z travel is 30 mm above Z0 (a desktop router's; the lift goes 20 mm up), and at each tool-change wait the operator leaves the tool at Z0 of its Z reference, as A7 assumes (`operatorLines`, sent during the wait, so not counted). The **A7 s** column replays the estimate with the lifts in that frame; the flat and skipped columns are unchanged in meaning (the skipped `G53` moves are now 20 mm up instead of 11 mm down).
+
+- **All 70 programs:** the virtual machine is −0.0–5.6 % over the estimate (median 0.1 %, 68 within 1 %, 69 within 3 %; before: median 0.3 %, 56 within 1 %). In total 21 796 s against 21 810 s on the virtual machine (−0.06 %). Over 1 %: `cut-enlarged-chamfer` 5.6 % (4.8 s) and `cut-deeper-engraving` 2.5 % (12 s), short programs where the 0.2 s status-poll step and the start dominate; neither has a `G53`.
+- **Exit-criteria programs (F14):** 0.0–1.0 % on all 12 (before: 0.0–4.2 %, two over 3 %), so A7's target of ≤ 3 % now holds on every one.
+- **What this does not show:** whether the lift's length is right on a real machine. The harness puts the work zero where the estimate assumes it, so it checks only that the model times the move it is given; the length depends on the profile's `noseToTable`, spoilboard and the stickout, as the Z headroom check does.
+
+| Golden                                          | Planner s | A7 s before | Gap % before | A7 s after | Gap % after |
+| ----------------------------------------------- | --------: | ----------: | -----------: | ---------: | ----------: |
+| `exit-criteria-bracket`                         |    1340.3 |      1334.5 |          0.3 |     1339.4 |         0.1 |
+| `exit-criteria-clones-mirror-handles`           |      34.2 |        34.0 |          0.6 |       34.0 |         0.6 |
+| `exit-criteria-enclosure-1-bottom`              |      33.8 |        33.6 |          0.7 |       33.6 |         0.7 |
+| `exit-criteria-enclosure-2-right`               |      22.6 |        22.5 |          0.6 |       22.5 |         0.6 |
+| `exit-criteria-enclosure-3-top`                 |    1047.2 |      1047.0 |          0.0 |     1047.0 |         0.0 |
+| `exit-criteria-lid`                             |     347.4 |       343.3 |          0.7 |      346.9 |         0.1 |
+| `exit-criteria-llm-first-1-bottom`              |     444.3 |       443.5 |          1.0 |      444.0 |         0.1 |
+| `exit-criteria-llm-first-2-top`                 |    2183.0 |      2182.9 |          0.0 |     2182.9 |         0.0 |
+| `exit-criteria-recessed-countersink-m5`         |      27.5 |        26.1 |          4.2 |       27.3 |         0.7 |
+| `exit-criteria-shapes-1-bottom`                 |      26.9 |        25.4 |          3.8 |       26.6 |         1.0 |
+| `exit-criteria-shapes-2-top`                    |     946.9 |       943.9 |          0.2 |      946.3 |         0.1 |
+| `exit-criteria-slotted-recessed-countersink-m5` |      47.7 |        46.0 |          2.5 |       47.2 |         1.0 |
+
+Planner s is the virtual machine in the new frame; the "before" gaps are against the old frame's planner seconds (the table above).

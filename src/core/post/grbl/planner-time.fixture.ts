@@ -34,9 +34,10 @@ export interface FlatTime {
   readonly xyCorners: number
   /**
    * DF220 A7: the export's planner-based estimate (`PlannerTimer`, from the machine's settings)
-   * replayed over the same text: every move but `G53` retracts, timed from where the virtual
-   * machine is (it starts at the work zero as the estimate assumes), the planner emptied at each
-   * `G53`, dwell, spindle change and pause; plus dwells. Undefined without acceleration.
+   * replayed over the same text: every move timed from where the virtual machine is (it starts at
+   * the work zero as the estimate assumes), the planner emptied at each dwell, spindle change and
+   * pause; plus dwells. `G53` lifts are timed with `HarnessFrame.tipAtHome` (as the export with
+   * the Z headroom fields), else left out and the planner emptied. Undefined without acceleration.
    */
   readonly modelSeconds?: number
 }
@@ -57,15 +58,63 @@ const code = (line: string) =>
 const sub = (a: readonly number[], b: readonly number[]) => [a[0]! - b[0]!, a[1]! - b[1]!]
 
 /**
+ * Where the work zero is in machine coordinates and what the operator does (DF220 A7 follow-up).
+ * Without `tipAtHome` the machine frame is the work frame (a `G53 G0 Z-1` goes to work Z −1, 11 mm
+ * down from a 10 mm clearance) and each tool change continues from where the program left the
+ * tool. With it the virtual machine starts at the work zero with G54 Z set so the top of the Z
+ * travel (MPos −pull-off) is `tipAtHome` mm above Z0, the frame the export's estimate assumes
+ * from the Z headroom fields (`tipAtHome` in z-headroom.ts); the replay times the `G53` lifts in
+ * it; and at each tool-change wait the operator zeroes Z, leaving the tool at Z0 of its Z
+ * reference (`operatorLines`), as the estimate assumes.
+ */
+export interface HarnessFrame {
+  readonly tipAtHome?: number
+}
+
+/** "(Z0 for tool 2: Facing 1 floor, 1.00 below the stock top)" (post.ts `touchOff`). */
+const Z0_BELOW = /^\(Z0 for tool \d+: .*, ([\d.]+) below the stock top\)$/
+
+/**
+ * Per tool-change wait (a marker followed by `M0`), in order: the operator's lines in
+ * `HarnessFrame`, a rapid to Z0 of the tool's Z reference (the touch-off comment's level before
+ * the marker, else the stock top), in the program's units.
+ */
+export function operatorLines(lines: readonly string[]): string[][] {
+  const out: string[][] = []
+  let level = '0'
+  for (let i = 0; i < lines.length; i++) {
+    const below = Z0_BELOW.exec(lines[i]!)
+    if (below !== null) level = `-${below[1]!}`
+    if (lines[i]!.startsWith('(DFYOM TOOL CHANGE') && code(lines[i + 1] ?? '').startsWith('M0')) {
+      out.push([`G0 Z${level}`])
+      level = '0'
+    }
+  }
+  return out
+}
+
+/** The G54 Z offset (MPos of the work Z0) of `frame`; 0 without `tipAtHome`. */
+function workOffsetZ(machine: Machine, frame: HarnessFrame): number {
+  if (frame.tipAtHome === undefined) return 0
+  return -machine.pullOff.mapOr(1, (q) => q.canonical) - frame.tipAtHome
+}
+
+/**
  * The export's `estimatedSeconds` formula (`programStats` in export.ts) replayed over the program
  * text with the virtual machine's parser (arcs as their `$12` chords), from machine zero.
  */
-export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
+export function flatTime(
+  lines: readonly string[],
+  machine: Machine,
+  frame: HarnessFrame = {},
+): FlatTime {
   const rate = [machine.maxFeedRate.x, machine.maxFeedRate.y, machine.maxFeedRate.z].map(
     (q) => q.canonical,
   )
   const arcTolerance = machine.arcTolerance.mapOr(0.002, (q) => q.canonical)
-  let state = initialParserState([0, 0, 0], [0, 0, 0])
+  const wco: Vec3 = [0, 0, workOffsetZ(machine, frame)]
+  const liftTimed = frame.tipAtHome !== undefined
+  let state = initialParserState(wco, wco)
   const planner = machinePlanner(machine)
   const model =
     planner === undefined ? undefined : new PlannerTimer(rate as unknown as Vec3, planner)
@@ -78,9 +127,14 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
   const cosCorner = Math.cos((CORNER_DEGREES * Math.PI) / 180)
   /** Direction of the last feed chord when the previous block ended in one at constant Z. */
   let lastDir: readonly number[] | undefined
+  const operator = liftTimed ? operatorLines(lines) : []
+  let waits = 0
+  let marker = false
   for (const line of lines) {
     const c = code(line)
-    if (line.startsWith('(DFYOM TOOL CHANGE')) unknown = true
+    const wait = marker && c.startsWith('M0')
+    marker = line.startsWith('(DFYOM TOOL CHANGE')
+    if (marker) unknown = true
     if (c === '' || c.startsWith('$')) continue
     const parsed = parseBlock(c, state, { arcTolerance })
     if (parsed.isErr()) throw new Error(`error:${parsed.unwrapErr()} in "${line}"`)
@@ -103,7 +157,7 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
         const t = Math.max(...d.map((v, k) => Math.abs(v) / rate[k]!)) * 60
         if (unknown || c.includes('G53')) skippedSeconds += t
         else seconds += t
-        if (c.includes('G53')) model?.stop()
+        if (c.includes('G53') && !liftTimed) model?.stop()
         else model?.line(pos, m.target, undefined)
         if (/[XY]/.test(c) && !c.includes('G53')) unknown = false
         lastDir = undefined
@@ -124,6 +178,10 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
       pos = m.target
     }
     state = p.state
+    // the operator's moves at the wait: where the tool is after it, not timed
+    if (wait)
+      for (const o of operator[waits++] ?? [])
+        state = parseBlock(code(o), state, { arcTolerance }).unwrap().state
   }
   model?.stop()
   return {
@@ -137,13 +195,21 @@ export function flatTime(lines: readonly string[], machine: Machine): FlatTime {
 
 /**
  * Streams `lines` through the virtual machine of `machine` (GrblSender, VirtualClock, no homing,
- * continuing at once at tool changes and `M0`; `$11`, `$12`, `$110–$122` from the machine) and
- * returns its seconds next to the replayed export estimate.
+ * in `frame`, continuing at once at tool changes and `M0`; `$11`, `$12`, `$110–$122` from the
+ * machine) and returns its seconds next to the replayed export estimate.
  */
 export async function plannerTime(
   lines: readonly string[],
   machine: Machine,
+  frame: HarnessFrame = {},
 ): Promise<PlannerTime> {
-  const run = await streamProgram(lines, machine)
-  return { ...flatTime(lines, machine), plannerSeconds: run.seconds }
+  const wco: Vec3 = [0, 0, workOffsetZ(machine, frame)]
+  const operator = frame.tipAtHome === undefined ? undefined : operatorLines(lines)
+  const run = await streamProgram(
+    lines,
+    machine,
+    { position: wco, workOffset: wco },
+    operator === undefined ? undefined : (k) => operator[k] ?? [],
+  )
+  return { ...flatTime(lines, machine, frame), plannerSeconds: run.seconds }
 }

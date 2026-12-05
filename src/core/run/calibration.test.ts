@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { OPTS, programTool, testMachine } from '../post/post.fixture'
 import { endMill, RATES } from '../toolpath/testing/fixtures'
+import type { PlannerSettings } from '../toolpath/motion-time'
+import { toolpathStats } from '../toolpath/stats'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
 import { roleViolations } from '../toolpath/testing/rules'
 import { fileSoftLimits } from './gcode-file'
@@ -194,6 +196,32 @@ describe('feed ladder', () => {
     expect(p.steps!.every((s) => s.feed === 1000)).toBe(true)
     expectInside(simulate(p), p.footprint, -1.95)
     expect(ladderSuggestion(p, 4)).toEqual({ vary: 'stepdown', step: 4, value: 1.725, percent: 15 })
+  })
+})
+
+describe('time estimate', () => {
+  const planner: PlannerSettings = {
+    acceleration: [400, 400, 200],
+    junctionDeviation: 0.01,
+    arcTolerance: 0.002,
+  }
+
+  it("times every cut with GRBL's planner when the machine has acceleration (DF220 A7)", () => {
+    for (const spec of [
+      { test: 'dimension', at: [40, 40] },
+      { test: 'feedLadder', at: [40, 40] },
+    ] satisfies CalibrationSpec[]) {
+      const flat = expectOk(calibrationToolpaths(spec, tooling))
+      const timed = expectOk(calibrationToolpaths(spec, { ...tooling, planner }))
+      timed.toolpaths.forEach(({ toolpath }, k) => {
+        const without = flat.toolpaths[k]!.toolpath
+        // the same moves, timed as the toolpath stats of the plan's operations
+        expect(toolpath.passes).toEqual(without.passes)
+        expect(toolpath.stats).toEqual(toolpathStats(toolpath.passes, RATES, planner))
+        // accelerating to every feed and stopping at every reversal takes longer
+        expect(toolpath.stats.estimatedSeconds).toBeGreaterThan(without.stats.estimatedSeconds)
+      })
+    }
   })
 })
 
