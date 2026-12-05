@@ -291,6 +291,106 @@ describe('clean-up and report', () => {
   })
 })
 
+describe('polyline and polygon fitting (DF220 A6)', () => {
+  const ngon = (cx: number, cy: number, r: number, n: number): string =>
+    Array.from({ length: n }, (_, k) => {
+      const a = (2 * Math.PI * k) / n
+      return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`
+    }).join(' ')
+  const radii = (s: SvgShape): number[] =>
+    s.items
+      .flatMap((i) => (i.kind === 'loop' ? i.loop.elements : i.path.elements))
+      .flatMap((e) => (e.kind === 'arc' ? [arcRadius(e)] : []))
+
+  it('a dense polygon becomes tangent arcs within 0.01 mm; off keeps every vertex', () => {
+    const svg = doc(`<polygon points="${ngon(50, 50, 20, 64)}"/>`)
+    const r = ok(svg)
+    validShapes(r)
+    const s = r.shapes[0]!
+    expect(kinds(s).every((k) => k === 'arc')).toBe(true)
+    expect(kinds(s).length).toBeLessThanOrEqual(8)
+    for (const rad of radii(s)) expect(rad).toBeCloseTo(20, 1)
+    // through the vertices: the circle, not the 64-gon (1254.6 mm²)
+    expect(area(s)).toBeCloseTo(400 * Math.PI, 0)
+    expect(r.report.polylines).toEqual({
+      runs: 1,
+      segmentsIn: 64,
+      elementsOut: kinds(s).length,
+      maxDeviation: expect.any(Number),
+    })
+    expect(r.report.polylines!.maxDeviation).toBeLessThanOrEqual(0.01)
+    expect(r.report.maxDeviation).toBeCloseTo(r.report.polylines!.maxDeviation, 6)
+    const off = ok(svg, { fitPolylines: false })
+    expect(kinds(off.shapes[0]!)).toEqual(Array(64).fill('line'))
+    expect(off.report.polylines).toBeUndefined()
+  })
+
+  it('fits in mm after the transforms: 20 mm facets scaled to 2 mm are fitted', () => {
+    const pts = ngon(0, 0, 200, 64)
+    const scaled = ok(doc(`<polygon points="${pts}" transform="translate(50 50) scale(0.1)"/>`))
+    expect(scaled.report.polylines?.segmentsIn).toBe(64)
+    // unscaled, 19.6 mm sides are drawn lines
+    const r = ok(
+      doc(
+        `<polygon points="${pts}"/>`,
+        'xmlns="http://www.w3.org/2000/svg" width="500mm" height="500mm" viewBox="-250 -250 500 500"',
+      ),
+    )
+    expect(r.report.polylines).toBeUndefined()
+    expect(r.report.lines).toBe(64)
+  })
+
+  it('never refits path data, rects or lines; a sparse polygon stays as drawn', () => {
+    const pts = ngon(50, 50, 20, 64)
+    const d = `M ${pts.replaceAll(' ', ' L ').replaceAll(',', ' ')} Z`
+    const r = ok(
+      doc(
+        `<path id="p" d="${d}"/><polygon id="tri" points="0,0 10,0 10,10"/>` +
+          '<rect id="r" x="80" y="80" width="3" height="3"/><line id="l" x1="0" y1="99" x2="2" y2="99"/>',
+      ),
+    )
+    const by = Object.fromEntries(r.shapes.map((s) => [s.name, s]))
+    expect(kinds(by['p']!)).toEqual(Array(64).fill('line'))
+    expect(kinds(by['tri']!)).toEqual(['line', 'line', 'line'])
+    expect(kinds(by['r']!)).toEqual(['line', 'line', 'line', 'line'])
+    expect(kinds(by['l']!)).toEqual(['line'])
+    expect(r.report.polylines).toBeUndefined()
+  })
+
+  it('a flattened drawing: fillets, a bore and an open groove come back as arcs (fixture)', () => {
+    const r = ok(fixture('flattened-plate.svg'))
+    validShapes(r)
+    const by = Object.fromEntries(r.shapes.map((s) => [s.name, s]))
+    expect(Object.keys(by)).toEqual(['plate', 'groove', 'kept'])
+    // the outline: 4 long sides and arcs of the 6 mm fillets; the bore a hole of arcs
+    const plate = by['plate']!
+    expect(plate.items.map((i) => i.kind === 'loop' && i.op)).toEqual(['add', 'subtract'])
+    const [outline, bore] = loops(plate)
+    expect(outline!.elements.filter((e) => e.kind === 'line')).toHaveLength(4)
+    for (const e of outline!.elements) if (e.kind === 'arc') expect(arcRadius(e)).toBeCloseTo(6, 2)
+    expect(bore!.elements.every((e) => e.kind === 'arc')).toBe(true)
+    for (const e of bore!.elements) if (e.kind === 'arc') expect(arcRadius(e)).toBeCloseTo(8, 2)
+    // the groove: lead lines kept with their exact ends, the half circle as tangent arcs
+    const groove = by['groove']!.items[0]!
+    if (groove.kind !== 'path') throw new Error('expected an open path')
+    const g = groove.path.elements
+    expect(g[0]).toMatchObject({ kind: 'line', a: [10, 10] })
+    expect(g[g.length - 1]).toMatchObject({ kind: 'line', b: [60, 10] })
+    const arcs = g.flatMap((e) => (e.kind === 'arc' ? [e] : []))
+    // the fitter's ends at a corner leave a flat (< 2°) piece of a larger radius; never a smaller
+    for (const e of arcs) expect(arcRadius(e)).toBeGreaterThan(10 - 0.01)
+    const round = arcs.filter((e) => Math.abs(arcRadius(e) - 10) < 0.01)
+    expect(round.reduce((a, e) => a + Math.abs(arcSweep(e)), 0)).toBeGreaterThan(0.9 * Math.PI)
+    // path data stays as drawn
+    expect(kinds(by['kept']!)).toEqual(Array(32).fill('line'))
+    // the report: 4 fillet runs, the bore and the groove's half circle
+    expect(r.report.polylines).toMatchObject({ runs: 6, segmentsIn: 4 * 12 + 48 + 24 })
+    expect(r.report.polylines!.elementsOut).toBeLessThan(30)
+    expect(r.report.polylines!.maxDeviation).toBeLessThanOrEqual(0.01)
+    expect(r.report.warnings).toEqual([])
+  })
+})
+
 describe('errors and limits', () => {
   it('refuses malformed files with rules', () => {
     expect(rule('<svg')).toBe('svgSyntax')

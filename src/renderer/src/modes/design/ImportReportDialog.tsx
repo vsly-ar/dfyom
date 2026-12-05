@@ -52,8 +52,8 @@ export type ImportReportStep =
     }
 
 /**
- * The options step's choices; a DXF (IM2) has mm/in, a layer split and the polyline fit, and
- * (IM4) the face, where it is seen from, the placement and the parts choice.
+ * The options step's choices; both have the polyline fit (an SVG's `<polyline>`/`<polygon>`,
+ * DF220 A6), a DXF (IM2) has mm/in, a layer split and (IM4) the face, where it is seen from, the placement and the parts choice.
  */
 export interface ImportOptions {
   readonly unit: SvgUnit
@@ -161,15 +161,8 @@ export function ImportReportDialog(props: ImportReportDialogProps): React.JSX.El
               <Fact label={t.dropped} value={String(r.loopsDropped)} note />
             ) : null}
             {r.gapsClosed > 0 ? <Fact label={t.gaps} value={String(r.gapsClosed)} /> : null}
-            {'dxf' in r ? (
-              <Fact
-                label={t.polylines}
-                value={t.polylinesValue(
-                  r.dxf.polylines.segmentsIn,
-                  r.dxf.polylines.elementsOut,
-                  r.dxf.polylines.maxDeviation,
-                )}
-              />
+            {'dxf' in r || r.polylines !== undefined ? (
+              <PolylinesFact polylines={'dxf' in r ? r.dxf.polylines : r.polylines!} />
             ) : null}
             <Fact label={t.elements} value={t.elementsValue(r.lines, r.arcs)} />
           </dl>
@@ -252,6 +245,19 @@ function Preview({ preview }: { preview: ImportPreview }): React.JSX.Element {
   )
 }
 
+/** "Polylines refitted": segments → elements, max deviation (DXF; SVG polylines, DF220 A6). */
+function PolylinesFact(props: {
+  readonly polylines: NonNullable<SvgImportReport['polylines']>
+}): React.JSX.Element {
+  const p = props.polylines
+  return (
+    <Fact
+      label={t.polylines}
+      value={t.polylinesValue(p.segmentsIn, p.elementsOut, p.maxDeviation)}
+    />
+  )
+}
+
 function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
   const path = props.step.kind === 'options' ? props.step.path : undefined
   const dxf = isDxfPath(path)
@@ -281,7 +287,8 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
               props.onImport?.({
                 unit,
                 split,
-                ...(dxf ? { fitPolylines: fit, face, seenFrom, place, parts } : {}),
+                fitPolylines: fit,
+                ...(dxf ? { face, seenFrom, place, parts } : {}),
               })
             }
           >
@@ -313,14 +320,14 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
             onValueChange={setSplit}
           />
         </Field>
+        <Checkbox
+          id="dxf-import-fit"
+          label={t.fitPolylines}
+          checked={fit}
+          onCheckedChange={(c) => setFit(c === true)}
+        />
         {dxf ? (
           <>
-            <Checkbox
-              id="dxf-import-fit"
-              label={t.fitPolylines}
-              checked={fit}
-              onCheckedChange={(c) => setFit(c === true)}
-            />
             <Field label={t.face}>
               <Select
                 id="dxf-import-face"

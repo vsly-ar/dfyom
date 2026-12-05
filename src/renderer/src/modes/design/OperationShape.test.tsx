@@ -66,12 +66,15 @@ const port = loadRegion2dSync(read('vendor/cavalier-contours/cavalier_contours.w
 const SVG = '/drawings/enclosure-sections.svg'
 const DXF = '/drawings/tray-top.dxf'
 const PARTS = '/drawings/parts.dxf'
+/** Dense polygons and a polyline (DF220 A6). */
+const FLAT = '/drawings/flattened-plate.svg'
 /** A linked drawing the Imports test edits (IM5). */
 const LINKED = '/drawings/linked.dxf'
 const onDisk = new Map<string, Uint8Array>([
   [SVG, new Uint8Array(read('src/core/design/__fixtures__/enclosure-sections.svg'))],
   [DXF, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
   [PARTS, new Uint8Array(read('src/core/import/dxf/__fixtures__/parts.dxf'))],
+  [FLAT, new Uint8Array(read('src/core/import/svg/__fixtures__/flattened-plate.svg'))],
   [LINKED, new Uint8Array(read('src/core/import/dxf/__fixtures__/tray-top.dxf'))],
 ])
 const files = memoryFiles(onDisk)
@@ -463,6 +466,28 @@ describe('operation inspector for shapes', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(bridge.shapeEditorOpens).toEqual([{ partId: part().id, shapeId: 'shape1' }])
     expect(screen.queryByRole('region', { name: 'Shape Editor' })).toBeNull()
+  })
+
+  it("fits an SVG's polylines and polygons by default and reports them (DF220 A6)", async () => {
+    const { user, part, bridge } = await renderOps()
+    bridge.setFileChoice({ svg: FLAT })
+    const tools = screen.getByRole('toolbar', { name: 'Part setup' })
+    act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
+    const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
+    await user.click(within(shapes).getByRole('button', { name: 'Import drawing…' }))
+    const options = await screen.findByRole('dialog', { name: 'Import SVG' })
+    expect(
+      within(options).getByRole('checkbox', { name: 'Fit arcs to dense polylines' }),
+    ).toBeChecked()
+    await user.click(within(options).getByRole('button', { name: 'Import' }))
+    const report = await screen.findByRole('dialog', { name: /^Imported/ })
+    expect(within(report).getByText('Polylines refitted')).toBeVisible()
+    expect(bridge.calls.find((c) => c.name === 'design.shape.import')?.args).toMatchObject({
+      path: FLAT,
+      fitPolylines: true,
+    })
+    // the stored read options repeat the fit on an update (IM5)
+    expect(part().shapes?.[0]?.source?.options).toMatchObject({ fitPolylines: true })
   })
 
   it('imports a DXF with its own options: mm/in, one shape per layer, the polyline fit (IM2)', async () => {

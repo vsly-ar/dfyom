@@ -24,7 +24,7 @@ import type { SvgImportReport, SvgShape, SvgShapeItem } from '../svg'
 import { DXF_LIMITS, readDrawing, type DxfLimits, type DxfUnit } from './drawing'
 import { dxfError } from './read'
 import { emptyJoinStats, joinPieces } from './join'
-import { emptyPolylineStats, fitChainPolylines } from './polylines'
+import { emptyPolylineStats, fitChainPolylines } from '../common/polylines'
 import type { Piece } from './entities'
 
 /** How the drawing becomes shapes (`element` reads as `loop` for DXF). */

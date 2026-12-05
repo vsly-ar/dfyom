@@ -183,11 +183,16 @@ export async function prepareFile(
   const split = args.split === 'layer' ? 'element' : args.split
   const r = await ctx.services.workers.run(
     svgImportTask,
-    { path, unit: args.unit, split },
+    { path, unit: args.unit, split, fitPolylines: args.fitPolylines },
     noSignal,
   )
   if (r.isErr()) return Err(r.unwrapErr().withContext(where, { path }))
-  const link = await linkOf(ctx, path, 'svg', readOptions({ unit: args.unit, split }))
+  const link = await linkOf(
+    ctx,
+    path,
+    'svg',
+    readOptions({ unit: args.unit, split, fitPolylines: args.fitPolylines }),
+  )
   return Ok({ kind: 'svg' as const, svg: r.unwrap(), link })
 }
 

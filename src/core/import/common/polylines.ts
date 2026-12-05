@@ -1,10 +1,11 @@
 /**
- * Polyline arc fitting of an imported chain (IM2, IQ6): the faceted curves of a CAD export (runs
- * of consecutive lines shorter than 5 mm) are refitted with lines and tangent arcs within the fit
- * tolerance by the reference section fitter (`fitOpenPolyline` between the run's fixed end
- * vertices; `fitClosedPolyline` for a loop of facets only), corners kept where the fitter's rule
- * (a turn over 15°) says so. Arcs and lines of 5 mm or more stay as drawn: the fitter holds only
- * the vertices within the tolerance, so a long chord would be free to bulge.
+ * Polyline arc fitting of an imported chain (IM2, IQ6; SVG `<polyline>`/`<polygon>` since DF220
+ * A6): the faceted curves of a CAD export (runs of consecutive lines shorter than 5 mm) are
+ * refitted with lines and tangent arcs within the fit tolerance by the reference section fitter
+ * (`fitOpenPolyline` between the run's fixed end vertices; `fitClosedPolyline` for a loop of
+ * facets only), corners kept where the fitter's rule (a turn over 15°) says so. Arcs and lines of
+ * 5 mm or more stay as drawn: the fitter holds only the vertices within the tolerance, so a long
+ * chord would be free to bulge.
  * Doc: docs/modes/import.md#curves-chaining-and-arc-fitting
  */
 import type { Vec2 } from '../../geometry/model'
