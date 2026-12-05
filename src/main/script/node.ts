@@ -13,9 +13,18 @@ import type { FromWorker, SandboxWorkerData, ToWorker, WasmModule } from './prot
 /** Second cap beside QuickJS's own heap limit (the worker's V8 heap). */
 const WORKER_HEAP_MB = 128
 
+/**
+ * Host-side backstop past the script's own deadline: QuickJS's interrupt handler in the worker is
+ * the deadline; this ends a worker that is starved or stuck (no interrupt reached) so `done`
+ * always settles.
+ */
+export const HOST_DEADLINE_GRACE_MS = 10_000
+
 export interface ScriptSandboxOptions {
   /** The bundled worker entry (`?modulePath` in the build, a temp bundle in tests). */
   readonly entryPath: string
+  /** Host watchdog grace past the deadline (default `HOST_DEADLINE_GRACE_MS`; tests shorten it). */
+  readonly hostGraceMs?: number
 }
 
 let compiled: Promise<WasmModule> | undefined
@@ -41,9 +50,15 @@ export function createScriptSandbox(o: ScriptSandboxOptions): SandboxPort {
       const settle = (outcome: SandboxOutcome) => {
         if (settled) return
         settled = true
+        clearTimeout(watchdog)
         void worker?.terminate()
         resolveDone(outcome)
       }
+      // settle runs only after this line (from callbacks), so `watchdog` is initialised
+      const watchdog = setTimeout(
+        () => settle({ kind: 'timeout' }),
+        limits.timeoutMs + (o.hostGraceMs ?? HOST_DEADLINE_GRACE_MS),
+      )
       quickjsModule().then(
         (wasmModule) => {
           if (settled) return

@@ -562,15 +562,15 @@ A name that is not an API name is `command.unknown`, as for a tool. A refusal is
 - **Ok:** `structuredContent` `{ value, logs, calls, committed, jobIds, revision? }`: `value` the returned value (JSON; `undefined` → `null`), `logs` the console lines, `calls` the number of API calls, `committed` the names of the successful calls that were not reads, `jobIds` the jobs started (they keep running after the script), `revision` the bound project's at the end. Text: the JSON up to 32,000 chars, else the outline ([Result size](#result-size) rule 6), then the digest line.
 - **Error:** `isError: true`, `structuredContent` `{ error, retryable, logs, calls, committed, jobIds, failed? }`. An uncaught `DfyomError` returns the failing call's `AppError` with a frame `{ where: 'execute', data: { call, index } }` and `failed: { name, index }`; any other throw is `script.runtime` (message and `data.line`); a parse error `script.syntax`; a limit `script.limit` (`data.limit`: `memory`, `calls`, `bytes`, `output`; the host enforces calls, bytes and output, so the script cannot catch them); the timeout `op.timeout`; a cancel or Stop `op.aborted`. Jobs started by the script keep running in every case; `jobIds` names them.
 
-| Limit                  | Default                                                                                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wall time              | 60 s (`timeoutSeconds` up to 300): the interpreter is interrupted, then the worker terminated                                                       |
-| Memory                 | 64 MB QuickJS heap (the heap cannot grow past it; an uncaught out-of-memory error is `script.limit`); the worker's `resourceLimits` as a second cap |
-| Stack                  | 1 MB (an overflow is a catchable `InternalError: stack overflow`, uncaught `script.runtime`)                                                        |
-| API calls per script   | 2,000                                                                                                                                               |
-| Bytes into the sandbox | 64 MB of results per script                                                                                                                         |
-| Output                 | the return value's JSON ≤ 1 MB; 200 log lines of ≤ 1,000 chars (more are counted, not kept)                                                         |
-| Concurrent scripts     | 1 per session (4 more queued, each waiting at most its `timeoutSeconds`), 4 per instance                                                            |
+| Limit                  | Default                                                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wall time              | 60 s (`timeoutSeconds` up to 300): the interpreter is interrupted, then the worker terminated; a host watchdog ends a worker still running 10 s past the deadline (`timeout`) |
+| Memory                 | 64 MB QuickJS heap (the heap cannot grow past it; an uncaught out-of-memory error is `script.limit`); the worker's `resourceLimits` as a second cap                           |
+| Stack                  | 1 MB (an overflow is a catchable `InternalError: stack overflow`, uncaught `script.runtime`)                                                                                  |
+| API calls per script   | 2,000                                                                                                                                                                         |
+| Bytes into the sandbox | 64 MB of results per script                                                                                                                                                   |
+| Output                 | the return value's JSON ≤ 1 MB; 200 log lines of ≤ 1,000 chars (more are counted, not kept)                                                                                   |
+| Concurrent scripts     | 1 per session (4 more queued, each waiting at most its `timeoutSeconds`), 4 per instance                                                                                      |
 
 ### Progress, cancellation, the GUI
 

@@ -1,6 +1,9 @@
 // The real script sandbox (QuickJS-wasm in a worker) over a fake bridge: the bridge, TypeScript,
 // errors, and the escapes and limits of untrusted code.
 // Spec: docs/architecture/llm-api.md#scripts, #script-results-and-errors
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, inject, it } from 'vitest'
 import type {
   BridgeReply,
@@ -183,6 +186,22 @@ describe('script sandbox', { timeout: 20_000 }, () => {
     // runs many test files in parallel and this one timed out at 20 s under that load
     expect(Date.now() - t0).toBeLessThan(30_000)
   }, 60_000)
+
+  it('a worker that never reaches its interrupt is ended by the host watchdog', async () => {
+    // a stand-in worker that never answers (as one starved or stuck before QuickJS runs)
+    const entry = join(tmpdir(), `dfyom-stuck-worker-${process.pid}.mjs`)
+    writeFileSync(entry, 'setInterval(() => {}, 1000)\n')
+    const stuck = createScriptSandbox({ entryPath: entry, hostGraceMs: 200 })
+    const bridge: SandboxBridge = {
+      call: () => Promise.resolve({ ok: true, json: 'null' }),
+      log: () => undefined,
+      progress: () => undefined,
+    }
+    const t0 = Date.now()
+    const r = stuck.start('1', NAMES, { ...LIMITS, timeoutMs: 100 }, bridge)
+    expect(await r.done).toEqual({ kind: 'timeout' })
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(250)
+  })
 
   it('a memory bomb hits the heap limit; a stack overflow is an InternalError', async () => {
     const bomb = await run(`const a = []; while (true) a.push(new Array(100000).fill(a.length))`, {
