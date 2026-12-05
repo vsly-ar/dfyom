@@ -163,6 +163,37 @@ describe('Viewport', () => {
     expect(controls.camera.up).toMatchObject({ x: 0, y: 1, z: 0 })
   })
 
+  it('DF198 BH2: with bed holes the Views menu toggles them (on by default), axe clean', async () => {
+    const bed = { holes: [[10, 20] as const], radius: 3.25, z: -12, lines: [] }
+    const { user, unmount } = renderUi(
+      <Viewport mesh={mesh} stock={SAMPLE_STOCK} run={{ lines: null, done: 0, tool: null, bed }} />,
+    )
+    const scene = () => (sceneProps.last['run'] as { bed?: unknown } | undefined)?.bed
+    expect(scene()).toBe(bed)
+    await user.click(screen.getByRole('button', { name: 'Views' }))
+    let menu = await screen.findByRole('menu', { name: 'Views' })
+    const item = within(menu).getByRole('menuitemcheckbox', { name: 'Bed holes' })
+    expect(item).toHaveAttribute('aria-checked', 'true')
+    await expectNoAxeViolations()
+    await user.click(item)
+    expect(scene()).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Views' }))
+    menu = await screen.findByRole('menu', { name: 'Views' })
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Bed holes' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    await user.keyboard('{Escape}')
+    unmount()
+    // without a pattern the toggle is not offered
+    const plain = renderUi(
+      <Viewport mesh={mesh} stock={SAMPLE_STOCK} run={{ lines: null, done: 0, tool: null }} />,
+    )
+    await plain.user.click(screen.getByRole('button', { name: 'Views' }))
+    menu = await screen.findByRole('menu', { name: 'Views' })
+    expect(within(menu).queryByRole('menuitemcheckbox')).toBeNull()
+  })
+
   it('Escape on the region clears the selection', () => {
     const onSelect = vi.fn()
     renderUi(<Viewport mesh={mesh} selectedOperation="pocket1" onSelect={onSelect} />)

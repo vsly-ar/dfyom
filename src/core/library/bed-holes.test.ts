@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseWith } from '../../shared/parse'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { bedHolesMm, columnLetters, type BedPatternMm } from './bed'
+import { bedHolesMm, bedLines, columnLetters, type BedPatternMm } from './bed'
 import type { BedDTO } from './bed.dto'
 import { len, machineValues } from './library.fixture'
 import { Machine } from './machine'
@@ -96,6 +96,15 @@ describe('bed hole labels', () => {
   it('left-out holes are gone; labels stay where they were', () => {
     const holes = bedHolesMm({ grids: [one([0, 0], [20, 20], [3, 1])], omit: ['B1'] })
     expect(holes.map((h) => h.label)).toEqual(['A1', 'C1'])
+  })
+
+  it('BH2: columns and rows of the holes, ascending, a staggered grid and extra holes joining', () => {
+    const p: BedPatternMm = {
+      grids: [one([0, 0], [20, 20], [2, 2]), one([10, 10], [20, 20], [1, 1])],
+      extra: [[50.02, 0]],
+    }
+    expect(bedLines(bedHolesMm(p))).toEqual({ columns: [0, 10, 20, 50.02], rows: [0, 10, 20] })
+    expect(bedLines([])).toEqual({ columns: [], rows: [] })
   })
 })
 
