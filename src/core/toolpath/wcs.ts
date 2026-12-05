@@ -21,6 +21,7 @@ import {
 } from '../geometry/face'
 import { applyPlacement, type Placement, type Vec2, type Vec3 } from '../geometry/model'
 import type { AxisRates, Move, Pass, Toolpath } from './model'
+import type { PlannerSettings } from './motion-time'
 import { toolpathStats } from './stats'
 
 /** Quarter turns of a setup about machine +Z (counter-clockwise seen from above); 0 = none. */
@@ -120,12 +121,17 @@ function turnMove(m: Move, wcs: SetupWcs): Move {
  * A toolpath generated in the face frame, turned and shifted into the setup's WCS; stats are
  * recomputed, since rapids are timed per axis and a quarter turn swaps X and Y.
  */
-export function turnToolpath(tp: Toolpath, wcs: SetupWcs, maxFeedRate?: AxisRates): Toolpath {
+export function turnToolpath(
+  tp: Toolpath,
+  wcs: SetupWcs,
+  maxFeedRate?: AxisRates,
+  planner?: PlannerSettings,
+): Toolpath {
   const passes: Pass[] = tp.passes.map((p) => ({
     ...p,
     moves: p.moves.map((m) => turnMove(m, wcs)),
   }))
-  return { ...tp, passes, stats: toolpathStats(passes, maxFeedRate) }
+  return { ...tp, passes, stats: toolpathStats(passes, maxFeedRate, planner) }
 }
 
 /**

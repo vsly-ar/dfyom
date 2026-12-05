@@ -5,6 +5,7 @@
  * the clamps, and checks every link it writes against the field (the export guard). Pure,
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
+import type { PlannerSettings } from './motion-time'
 import { cutField, materialField, TRAVEL_MARGIN } from './material-check'
 import type { Move, MoveRole, Pass, Toolpath, ToolpathTool, Vec3 } from './model'
 import { STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
@@ -163,6 +164,8 @@ export interface LinkSettings {
   readonly stock: Vec3
   /** The machine's max rate per axis (mm/min), for the link times; absent = not timed. */
   readonly rates?: Vec3
+  /** The machine's planner settings (DF220 A7): link times with acceleration; absent = without. */
+  readonly planner?: PlannerSettings
   /**
    * The work zero in the setup frame (mm; alignment DF78): the toolpaths are in the WCS, shifted
    * by it, so the stock sits at `−zero` and the obstacles are read at `+zero`. Absent = [0, 0].
@@ -184,7 +187,7 @@ export interface Link {
   /** What the field and the clamps need under the corridor (−∞ none; +∞ unknown clamps). */
   readonly floor: number
   readonly low: boolean
-  /** Rapid time at the clearance height and as linked (s, no acceleration; 0 untimed). */
+  /** Rapid time at the clearance height and as linked (s, `rapidSeconds`; 0 untimed). */
   readonly fullSeconds: number
   readonly seconds: number
   /** Rapid length at the clearance height and as linked (mm; DF225 U2). */
@@ -461,7 +464,7 @@ export function planLinks(
           [entry[0], entry[1], clearance],
           ...descent,
         ]
-        const fullSeconds = rapidSeconds(fullPath, s.rates)
+        const fullSeconds = rapidSeconds(fullPath, s.rates, s.planner)
         const fullLength = polylineLength(fullPath)
         const full: Link = {
           index: i,
@@ -497,7 +500,7 @@ export function planLinks(
             [entry[0], entry[1], z],
             entry,
           ]
-          const seconds = (z: number) => rapidSeconds(path(z), s.rates)
+          const seconds = (z: number) => rapidSeconds(path(z), s.rates, s.planner)
           if (level < clearance - EPS) {
             const legs = linkMoves(exit, entry, level)
             const edit: LinkEdit = {
@@ -601,6 +604,7 @@ function travelPass(
       clearance: s.clearance,
       step: LINK_LEVEL_STEP,
       ...(s.rates === undefined ? {} : { rates: s.rates }),
+      ...(s.planner === undefined ? {} : { planner: s.planner }),
     },
   )
 }

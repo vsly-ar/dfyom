@@ -171,6 +171,9 @@ const base = {
   heights: z.object({ clearanceHeight: z.number(), retractHeight: z.number() }),
   stock: StockGeometrySchema,
   maxFeedRate: Vec3Schema.exactOptional(),
+  planner: z
+    .object({ acceleration: Vec3Schema, junctionDeviation: z.number(), arcTolerance: z.number() })
+    .exactOptional(),
   material: z
     .object({ top: z.number().exactOptional(), bottom: z.number().exactOptional() })
     .exactOptional(),

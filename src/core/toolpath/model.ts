@@ -14,6 +14,7 @@ import type {
   Vec3,
 } from '../geometry/model'
 import type { MaterialBand } from '../geometry/through-depth'
+import type { PlannerSettings } from './motion-time'
 
 export type { Vec2, Vec3 }
 
@@ -142,7 +143,10 @@ export interface ToolpathStats {
   readonly cutLength: number
   /** Length of all rapid moves incl. expanded drill cycles (mm). */
   readonly rapidLength: number
-  /** Feed time plus rapid time at the machine's max feed rates; no acceleration (s). */
+  /**
+   * Feed and rapid time (s, docs/modes/plan-v0.1.md#time-estimate): GRBL's planner with the
+   * machine's acceleration (DF220 A7), else at the feeds and max rates without acceleration.
+   */
   readonly estimatedSeconds: number
   /**
    * Length and time per role class (DF225 U2, `ROLE_CLASS`): the lengths add up to
@@ -315,6 +319,11 @@ export interface GeneratorInput<Op, Strategy, Cutting = CuttingParams> {
   readonly material?: MaterialBand
   /** Without a machine copy rapids are not timed (`estimatedSeconds` covers feed moves only). */
   readonly maxFeedRate?: AxisRates
+  /**
+   * The machine copy's planner settings (DF220 A7, `machinePlanner`): with them and
+   * `maxFeedRate` the stats time moves with GRBL's planner; absent = no acceleration.
+   */
+  readonly planner?: PlannerSettings
 }
 
 export type FacingOperation = Extract<OperationGeometry, { kind: 'facing' }>

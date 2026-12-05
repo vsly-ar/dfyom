@@ -17,6 +17,7 @@ import {
 } from './material-check'
 import type { Move, MoveRole, RapidMove, Toolpath, ToolpathTool, Vec3 } from './model'
 import type { StockHeights } from './stock-heights'
+import { rapidPathSeconds, type PlannerSettings } from './motion-time'
 
 const EPS = 1e-9
 
@@ -45,7 +46,7 @@ export interface RaisedTravel {
   readonly to: Vec3
   /** The level it crosses at now (mm). */
   readonly level: number
-  /** Rapid time it adds (s, no acceleration; 0 untimed). */
+  /** Rapid time it adds (s, as `rapidSeconds`; 0 untimed). */
   readonly seconds: number
   /** Rapid length it adds (mm; DF225 U2, the non-cutting length). */
   readonly length: number
@@ -70,6 +71,8 @@ export interface TravelOptions {
   readonly step: number
   /** The machine's max rate per axis (mm/min), for the added time; absent = not timed. */
   readonly rates?: Vec3
+  /** The machine's planner settings (DF220 A7): the added time with acceleration. */
+  readonly planner?: PlannerSettings
 }
 
 export interface TravelPass {
@@ -91,16 +94,16 @@ export function polylineLength(points: readonly Vec3[]): number {
   return l
 }
 
-/** Rapid time of a polyline at the axes' max rates, no acceleration (as the export stats). */
-export function rapidSeconds(points: readonly Vec3[], rates: Vec3 | undefined): number {
-  if (rates === undefined) return 0
-  let s = 0
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!
-    const b = points[i]!
-    s += Math.max(...[0, 1, 2].map((k) => Math.abs(b[k]! - a[k]!) / rates[k]!)) * 60
-  }
-  return s
+/**
+ * Rapid time of a polyline from rest to rest (as the export stats): GRBL's planner model with
+ * `planner` (DF220 A7), else the axes' max rates without acceleration; 0 without rates.
+ */
+export function rapidSeconds(
+  points: readonly Vec3[],
+  rates: Vec3 | undefined,
+  planner?: PlannerSettings,
+): number {
+  return rapidPathSeconds(points, rates, planner)
 }
 
 const sameXY = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS
@@ -202,7 +205,9 @@ function raiseOperation(
       from: start,
       to: p,
       level: up.level,
-      seconds: rapidSeconds(ends(up.moves), o.rates) - rapidSeconds(ends(moves), o.rates),
+      seconds:
+        rapidSeconds(ends(up.moves), o.rates, o.planner) -
+        rapidSeconds(ends(moves), o.rates, o.planner),
       length: polylineLength(ends(up.moves)) - polylineLength(ends(moves)),
     })
   }

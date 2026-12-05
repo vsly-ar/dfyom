@@ -754,7 +754,7 @@ export const LINKS_NOTE =
 const ProgramStatsSchema = z.object({
   cutLength: z.number().describe('mm'),
   rapidLength: z.number().describe('mm'),
-  estimatedSeconds: z.number().describe('Without acceleration, incl. dwells'),
+  estimatedSeconds: z.number().describe('Machine acceleration if set, incl. dwells'),
   dwellSeconds: z.number(),
   toolChanges: z.number().int().describe('Tool changes that pause the program (M0)'),
 })

@@ -46,6 +46,7 @@ import type { RegionProfileOperation } from './region-profile'
 import type { GeneratorRequest, SingleRequest } from './request'
 import { setupWcs, toWcs } from './wcs'
 import { facingRegion, keepOutRegion, regionFacingArea } from './keep-out'
+import { machinePlanner } from './motion-time'
 
 const WHERE = 'toGeneratorInputs'
 
@@ -397,12 +398,14 @@ function requestOf(
           machine.maxFeedRate.y.canonical,
           machine.maxFeedRate.z.canonical,
         ]
+  const planner = machine === undefined ? undefined : machinePlanner(machine)
   const base = {
     planOperationId: id,
     tool,
     heights,
     stock,
     ...(maxFeedRate === undefined ? {} : { maxFeedRate }),
+    ...(planner === undefined ? {} : { planner }),
   }
   // the material earlier cuts left (DF61): milled cuts skip the passes wholly in air
   // (the band only: a pocket's partial coverage is resolved here, below)

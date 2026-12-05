@@ -137,7 +137,7 @@ describe('test part on the virtual machine', () => {
     expect(r.emu.status().mpos[1]).toBeCloseTo(WORK_ZERO[1] + y, 3)
   })
 
-  it('runs within a sensible ratio of the estimate (acceleration only adds time)', async () => {
+  it('runs within a sensible ratio of the estimate (it leaves out homing and the G53 retracts)', async () => {
     const r = await run(machine, e.lines)
     const toolpaths = testPartExport(machine).operations.reduce(
       (t, o) => t + o.toolpath.stats.estimatedSeconds,
@@ -145,9 +145,10 @@ describe('test part on the virtual machine', () => {
     )
     const seconds = r.result?.seconds ?? 0
     const ratio = seconds / e.stats.estimatedSeconds
-    // grbl.md#determinism-and-tests records the numbers: 626.6 s vs 591.4 s (572.5 s), 1.06
+    // grbl.md#determinism-and-tests records the numbers: 745.5 s vs 716.1 s (674.5 s), 1.04; the
+    // estimate is planner-based (DF220 A7), the rest is homing's moves and the G53 retracts
     expect(ratio).toBeGreaterThan(1)
-    expect(ratio).toBeLessThan(1.5)
+    expect(ratio).toBeLessThan(1.1)
     expect(seconds / toolpaths).toBeLessThan(1.5)
   })
 

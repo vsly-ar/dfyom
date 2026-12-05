@@ -51,14 +51,26 @@ describe('planner-time harness', () => {
   // the post fixture's machine: 5000/5000/1000 mm/min, 400/400/200 mm/s², $11 0.01, $12 0.002
   const machine = testMachine()
 
-  it("replays the export's estimate and the virtual machine takes longer", async () => {
-    const e = expectOk(exportProgram(testPartExport(machine), OPTS))
+  it("replays the export's estimate without acceleration and the virtual machine takes longer", async () => {
+    const flat = testMachine({ acceleration: undefined })
+    const e = expectOk(exportProgram(testPartExport(flat), OPTS))
     const t = await plannerTime(e.lines, machine)
     // within 0.1 %: the replay chords the arcs
     expect(Math.abs(t.seconds / e.stats.estimatedSeconds - 1)).toBeLessThan(0.001)
     expect(t.dwellSeconds).toBeCloseTo(e.stats.dwellSeconds, 6)
     expect(t.skippedSeconds).toBeGreaterThan(0)
     expect(t.plannerSeconds).toBeGreaterThan(t.seconds + t.skippedSeconds)
+  })
+
+  it("replays the export's planner-based estimate (DF220 A7), within 1 % of the virtual machine", async () => {
+    const e = expectOk(exportProgram(testPartExport(machine), OPTS))
+    const t = await plannerTime(e.lines, machine)
+    const model = t.modelSeconds ?? Number.NaN
+    // the replay on the text within 0.1 %; the virtual machine 0.6 % over it (716.1 → 720.8 s,
+    // the G53 retracts), where the estimate without acceleration read 4.0 % under (693.3 s)
+    expect(Math.abs(model / e.stats.estimatedSeconds - 1)).toBeLessThan(0.001)
+    expect(t.plannerSeconds / e.stats.estimatedSeconds - 1).toBeGreaterThan(0)
+    expect(t.plannerSeconds / e.stats.estimatedSeconds - 1).toBeLessThan(0.01)
   })
 
   it('counts XY corners between feed blocks, not inside arcs or across rapids and plunges', () => {
@@ -87,6 +99,12 @@ describe('planner-time harness', () => {
       const flat = t.seconds + t.skippedSeconds
       // acceleration only adds time
       expect(t.plannerSeconds).toBeGreaterThanOrEqual(flat - 1e-6)
+      // DF220 A7: the planner-based estimate within −0.5…+6 % (it leaves out the G53 retracts)
+      const model = t.modelSeconds ?? Number.NaN
+      if (t.plannerSeconds > 0) {
+        expect(t.plannerSeconds / model - 1, g.name).toBeGreaterThan(-0.005)
+        expect(t.plannerSeconds / model - 1, g.name).toBeLessThan(0.06)
+      }
       const pct = (v: number) => (flat === 0 ? '-' : `${(v * 100).toFixed(1)}`).padStart(7)
       rows.push(
         [
@@ -97,19 +115,27 @@ describe('planner-time harness', () => {
           pct(t.plannerSeconds / t.seconds - 1),
           pct(t.plannerSeconds / flat - 1),
           String(t.xyCorners).padStart(7),
+          model.toFixed(1).padStart(8),
+          (t.plannerSeconds === 0
+            ? '-'
+            : `${((t.plannerSeconds / model - 1) * 100).toFixed(1)}`
+          ).padStart(8),
         ].join(' '),
       )
     }
-    // estimate: the export's estimatedSeconds; skipped: rapids it cannot time; gap %: planner vs
-    // estimate (F14's figure); accel %: planner vs estimate + skipped (the same motion)
+    // flat: the estimate without acceleration (the export's before DF220 A7); skipped: rapids it
+    // cannot time; gap %: planner vs flat (F14's figure); accel %: planner vs flat + skipped (the
+    // same motion); A7: the planner-based estimate (the export's with acceleration) and planner vs it
     const head = [
       'golden'.padEnd(45),
-      'estimate s',
+      'flat s'.padStart(10),
       'skipped',
       'planner s',
       'gap %',
       'accel %',
       'corners',
+      'A7 s'.padStart(8),
+      'A7 gap %',
     ].join(' ')
     await expect([head, ...rows].join('\n') + '\n').toMatchFileSnapshot(
       '__golden__/planner-time-baseline.txt',

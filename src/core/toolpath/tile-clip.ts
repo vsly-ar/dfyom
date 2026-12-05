@@ -10,6 +10,7 @@
  */
 import { z } from 'zod'
 import type { ArcMove, AxisRates, Move, Pass, RapidMove, Toolpath, Vec2, Vec3 } from './model'
+import type { PlannerSettings } from './motion-time'
 import { toolpathStats } from './stats'
 
 /** The clip of one tile, in its WCS (mm). `from`/`to` absent: the stock's end tile. */
@@ -391,12 +392,13 @@ export function clipToolpath(
   mode: ClipMode,
   maxFeedRate?: AxisRates,
   toolRadius = 0,
+  planner?: PlannerSettings,
 ): Toolpath {
   const out = new Out(clearanceOf(tp))
   if (mode === 'point') clipPoints(tp, clip, out, toolRadius)
   else clipPaths(tp, clip, mode, out, toolRadius)
   out.finish()
-  return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate) }
+  return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate, planner) }
 }
 
 function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out, R: number): void {

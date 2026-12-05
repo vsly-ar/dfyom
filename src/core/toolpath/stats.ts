@@ -17,6 +17,7 @@ import {
   type ToolpathStats,
   type Vec3,
 } from './model'
+import { PlannerTimer, type PlannerSettings } from './motion-time'
 
 /** Rapid back down to this far above the last peck depth (mm; grbl.md: 0.5 mm / 0.02″). */
 export const PECK_CLEARANCE = 0.5
@@ -100,10 +101,9 @@ export function addClassStats(a: ClassStats, b: ClassStats): ClassStats {
 }
 
 /**
- * The time model of the estimate (s): a fed move at its feed, a rapid at the slowest axis's
- * maximum rate (untimed without rates), no acceleration (plan-v0.1.md#toolpath-data-model).
- * The one place DF220 A7's planner model replaces (proposal-arcs.md A7): the stats and their
- * classes (DF225 U2) both take their seconds from here.
+ * The estimate without acceleration (s): a fed move at its feed, a rapid at the slowest axis's
+ * maximum rate (untimed without rates). Used when the machine copy has no acceleration; with it
+ * `PlannerTimer` (DF220 A7) times the moves (plan-v0.1.md#time-estimate).
  */
 function moveSeconds(from: Vec3, m: RapidMove | LineMove | ArcMove, maxFeedRate?: Vec3): number {
   if (m.kind !== 'rapid') return (feedLength(from, m) / m.feed) * 60
@@ -111,12 +111,21 @@ function moveSeconds(from: Vec3, m: RapidMove | LineMove | ArcMove, maxFeedRate?
   return Math.max(...[0, 1, 2].map((i) => Math.abs(m.to[i]! - from[i]!) / maxFeedRate[i]!)) * 60
 }
 
+/** The classes in `PlannerTimer` tag order. */
+const CLASSES: readonly MoveRoleClass[] = ['cutting', 'entry', 'nonCutting']
+
 /**
  * Stats over all passes, in total and per role class (DF225 U2: an expanded drill cycle's
  * rapids are `drill`, so cutting). The position before the first move is unknown, so the first
- * move (the horizontal rapid at clearance height) is not counted.
+ * move (the horizontal rapid at clearance height) is not counted. Time
+ * (plan-v0.1.md#time-estimate): with `maxFeedRate` and `planner` GRBL's planner model from rest
+ * to rest (DF220 A7), each block's time in its move's class; else no acceleration.
  */
-export function toolpathStats(passes: readonly Pass[], maxFeedRate?: Vec3): ToolpathStats {
+export function toolpathStats(
+  passes: readonly Pass[],
+  maxFeedRate?: Vec3,
+  planner?: PlannerSettings,
+): ToolpathStats {
   let cut = 0
   let rapid = 0
   let seconds = 0
@@ -125,6 +134,10 @@ export function toolpathStats(passes: readonly Pass[], maxFeedRate?: Vec3): Tool
     entry: { length: 0, seconds: 0 },
     nonCutting: { length: 0, seconds: 0 },
   }
+  const timer =
+    maxFeedRate === undefined || planner === undefined
+      ? undefined
+      : new PlannerTimer(maxFeedRate, planner, CLASSES.length)
   let pos: Vec3 | undefined
   const visit = (m: Move): void => {
     if (m.kind === 'drill') {
@@ -133,16 +146,27 @@ export function toolpathStats(passes: readonly Pass[], maxFeedRate?: Vec3): Tool
     }
     if (pos !== undefined) {
       const len = m.kind === 'rapid' ? dist(pos, m.to) : feedLength(pos, m)
-      const t = moveSeconds(pos, m, maxFeedRate)
       if (m.kind === 'rapid') rapid += len
       else cut += len
-      seconds += t
-      const c = byClass[ROLE_CLASS[m.role]]
-      c.length += len
-      c.seconds += t
+      const k = ROLE_CLASS[m.role]
+      byClass[k].length += len
+      if (timer === undefined) {
+        const t = moveSeconds(pos, m, maxFeedRate)
+        seconds += t
+        byClass[k].seconds += t
+      } else {
+        const tag = CLASSES.indexOf(k)
+        if (m.kind === 'arc') timer.arc(pos, m.to, m.center, m.cw, m.feed, tag)
+        else timer.line(pos, m.to, m.kind === 'rapid' ? undefined : m.feed, tag)
+      }
     }
     pos = m.to
   }
   for (const p of passes) for (const m of p.moves) visit(m)
+  if (timer !== undefined) {
+    timer.stop()
+    CLASSES.forEach((k, i) => (byClass[k].seconds = timer.seconds[i]!))
+    seconds = timer.total
+  }
   return { cutLength: cut, rapidLength: rapid, estimatedSeconds: seconds, byClass }
 }
