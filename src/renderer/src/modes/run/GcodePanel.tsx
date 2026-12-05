@@ -3,7 +3,8 @@
 // line (estimated in main from `Bf`, the acknowledged lines' planner blocks and the position)
 // highlighted, the lines in the planner and the lines sent marked. A DFYOM program's lines carry
 // their move role ("link", "ramp") and the header names the executing line's ("Ramping into
-// pocket1"; hardening DF225 U1, from the export's line map). "Follow" keeps the executing
+// pocket1"; hardening DF225 U1, from the export's line map), each phrase held for at least
+// `PHRASE_DWELL_MS` so short moves do not make it flicker. "Follow" keeps the executing
 // line in view; the user's own scroll turns it off. The program comes once per job from main
 // (`window.dfyom.run.program`, renderer only, no agent tool). DF129 RC6: after an interrupted
 // run, the lines where it stopped are marked (from the executing estimate to the acknowledged
@@ -43,6 +44,41 @@ export const GCODE_HEADER_REM = 2
 export const GCODE_MIN_REM = 6
 /** The open panel's largest share of the viewport. */
 export const GCODE_MAX_SHARE = 0.6
+
+/**
+ * The least time (ms) a streaming run's header phrase stays before it changes (DF225 U1
+ * follow-up): the executing estimate can pass several short moves a second.
+ */
+export const PHRASE_DWELL_MS = 400
+
+/**
+ * `value`, but while `hold` a new value replaces the shown one only once the shown one has been
+ * up for `ms`; the latest value then shows (the ones in between are skipped). Without `hold` a
+ * change shows at once. Values compare with `Object.is`.
+ */
+export function useDwell<T>(value: T, ms: number, hold: boolean): T {
+  const [shown, setShown] = useState(value)
+  // when the shown value came up (the first on mount)
+  const since = useRef(0)
+  useLayoutEffect(() => {
+    since.current = Date.now()
+  }, [])
+  useLayoutEffect(() => {
+    if (Object.is(value, shown)) return
+    const show = (): void => {
+      since.current = Date.now()
+      setShown(value)
+    }
+    const wait = since.current + ms - Date.now()
+    if (!hold || wait <= 0) {
+      show()
+      return
+    }
+    const timer = setTimeout(show, wait)
+    return () => clearTimeout(timer)
+  }, [value, shown, ms, hold])
+  return shown
+}
 
 /** Keys that scroll a focused list: pressing one ends Follow. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
@@ -258,10 +294,16 @@ export function GcodePanelView({
       ? roleOfCode(p?.lineRoles?.[current - 1] ?? 0)
       : undefined
   const parts = sectionParts(section)
-  const heading =
+  const phrase =
     role === undefined
       ? section
       : [m.doing(role, parts.op), parts.tool].filter((x) => x !== undefined).join(' · ')
+  // held while a run streams; a start line, a stop or the end shows at once
+  const streaming = run !== undefined && run.finished !== true && start === undefined
+  const shownPhrase = useDwell(`${role ?? ''}\n${phrase ?? ''}`, PHRASE_DWELL_MS, streaming)
+  const split = shownPhrase.indexOf('\n')
+  const headingRole = shownPhrase.slice(0, split) || undefined
+  const heading = shownPhrase.slice(split + 1) || undefined
   const heightRem = gcodePanelRem(state)
   // the 3D view ends above the panel (AppShell's `.viewportCanvas` reads the inset)
   useLayoutEffect(() => {
@@ -310,7 +352,7 @@ export function GcodePanelView({
           <Icon name="chevron-down" className={styles['gcodeChevron']} />
           {m.title}
         </button>
-        <span className={styles['gcodeSection']} data-role={role}>
+        <span className={styles['gcodeSection']} data-role={headingRole}>
           {heading ?? ''}
         </span>
         {p !== undefined ? (
