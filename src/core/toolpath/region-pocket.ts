@@ -132,9 +132,30 @@ export function stepoverClamped(tool: ToolpathTool, stepover: number): boolean {
   return clearingStep(tool, stepover) < stepover - EPSILON
 }
 
+/**
+ * Smallest entry helix radius, as a share of the tool diameter (DF220 A5): a leaf whose inscribed
+ * circle leaves less ramps along its ring instead.
+ */
+export const MIN_HELIX_SHARE = 0.1
+
 interface Leaf {
-  /** Helix centre and the loop/point where the ring starts after it; undefined: no helix. */
-  readonly helix?: { readonly center: Vec2; readonly loop: number; readonly from: Vec2 }
+  /**
+   * Helix centre and radius (DF220 A5: `helixDiameter` / 2, or smaller to fit the leaf), and the
+   * loop/point where the ring starts after it; undefined: no helix.
+   */
+  readonly helix?: {
+    readonly center: Vec2
+    readonly radius: number
+    /** Where the helix starts and ends on its circle (rad). */
+    readonly angle: number
+    readonly loop: number
+    readonly from: Vec2
+  }
+  /**
+   * DF220 A5: the leaf's outer ring with its corners rounded, for the ramp entry to walk (the
+   * flat lap at the level is the ring itself); undefined: the ramp walks the ring.
+   */
+  readonly rampRing?: Seg[]
 }
 
 /** Unit tangent at the start of a piece (`leads.ts`). */
@@ -264,8 +285,11 @@ export function generateRegionPocket(
     return r
   }
 
-  // entries per leaf, computed once for every level
+  // entries per leaf, computed once for every level. DF220 A5: a leaf too small for the helix
+  // gets the largest one its room allows (≥ MIN_HELIX_SHARE · D), else ramps along its ring
+  // rounded (an opening of the leaf's region: the lap at the level still cuts the ring itself)
   const helixRadius = Math.min(st.helixDiameter, tool.diameter) / 2
+  const minHelixRadius = MIN_HELIX_SHARE * tool.diameter
   const order = ['helix', 'ramp', 'plunge'] as const
   const allowed = order.slice(order.indexOf(st.entry))
   const leafMap = (roots: readonly RingNode[]): AppResult<Map<RingNode, Leaf>> => {
@@ -276,22 +300,50 @@ export function generateRegionPocket(
         const n = stack.pop()!
         stack.push(...n.children)
         if (n.children.length > 0) continue
+        if (!allowed.includes('ramp')) {
+          leaves.set(n, {}) // plunge
+          continue
+        }
         let helix: Leaf['helix']
+        const deep = deepestPoint(port, n.region, step)
+        if (deep.isErr()) return Err(deep.unwrapErr())
         if (allowed.includes('helix')) {
-          const deep = deepestPoint(port, n.region, step)
-          if (deep.isErr()) return Err(deep.unwrapErr())
           const c = deep.unwrap().point
           const room = port.distance(regionLoops(root.region), c)?.distance ?? 0
-          if (port.contains(root.region, c) && room >= helixRadius - 1e-9) {
+          const radius = Math.min(helixRadius, room)
+          if (port.contains(root.region, c) && radius >= minHelixRadius - 1e-9) {
             // the ring starts at its closest point to the centre: that link stays in the bore
             const near = rings(n)
               .map((ring, loop) => ({ loop, p: ringClosest(ring, c) }))
               .filter((x) => x.p !== undefined)
               .sort((x, y) => x.p!.distance - y.p!.distance)[0]
-            if (near !== undefined) helix = { center: c, loop: near.loop, from: near.p!.point }
+            if (near !== undefined) {
+              const from = near.p!.point
+              // the full helix starts at its front point; a smaller one (A5) at its point towards
+              // the ring's start, which lies within it (the ring is inside the root region), so
+              // the link to the ring is radial and inside the bore, or nothing at all
+              const dx = from[0] - c[0]
+              const dy = from[1] - c[1]
+              const angle =
+                radius < helixRadius - 1e-9 && Math.hypot(dx, dy) > 1e-9
+                  ? Math.atan2(dy, dx)
+                  : -Math.PI / 2
+              helix = { center: c, radius, angle, loop: near.loop, from }
+            }
           }
         }
-        leaves.set(n, helix === undefined ? {} : { helix })
+        if (helix !== undefined) {
+          leaves.set(n, { helix })
+          continue
+        }
+        // no coverage cap: the ramp only walks inside the ring, whose lap follows at the level;
+        // below the leaf's inscribed radius, so a narrow leaf's ends round instead of vanishing
+        const r = Math.min(target, 0.9 * deep.unwrap().radius)
+        const rounded = roundCorners(port, n.region, r, { kind: 'free' })
+        if (rounded.isErr()) return Err(rounded.unwrapErr())
+        const { region, radius } = rounded.unwrap()
+        const rampRing = radius > 0 ? loopRing(region.pieces[0]!.outer, cw) : []
+        leaves.set(n, rampRing.length === 0 ? {} : { rampRing })
       }
     }
     return Ok(leaves)
@@ -306,14 +358,10 @@ export function generateRegionPocket(
   const retract = op.onZ + heights.retractHeight
   const tan = Math.tan((st.rampAngle * Math.PI) / 180)
   const feed = cutting.feedRate
-  // DF166: the entry helix bores a hole of 2·helixRadius + D; its centre feed keeps the planned
+  // DF166: an entry helix of radius r bores a hole of 2r + D; its centre feed keeps the planned
   // chip at that wall (F13)
-  const helixFeed = insideArcFeed(
-    feed,
-    cutting.plungeRate,
-    2 * helixRadius + tool.diameter,
-    tool.diameter,
-  )
+  const helixFeed = (r: number) =>
+    insideArcFeed(feed, cutting.plungeRate, 2 * r + tool.diameter, tool.diameter)
   // DF220 A3: the material lies outside the rings (right of the travel for climb: the region
   // lies left of its loops), so their arcs, the leads and the slots' loops feed at the
   // concave-arc feed; links and the helix (already F13) do not
@@ -425,37 +473,53 @@ export function generateRegionPocket(
     const leaf = leaves.get(n)!
     const all = rings(n)
     if (leaf.helix !== undefined) {
-      const { center: c, loop, from } = leaf.helix
-      const start: Vec2 = [c[0], c[1] - helixRadius]
+      const { center: c, radius, angle, loop, from } = leaf.helix
+      const start: Vec2 = [c[0] + radius * Math.cos(angle), c[1] + radius * Math.sin(angle)]
       const circle: Seg = {
         kind: 'arc',
         center: c,
-        radius: helixRadius,
-        start: -Math.PI / 2,
+        radius,
+        start: angle,
         sweep: cw ? -2 * Math.PI : 2 * Math.PI,
       }
-      const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * helixRadius * tan) - 1e-9))
+      const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * tan) - 1e-9))
+      const f = helixFeed(radius)
       approach(start)
       b.line(at(start, top), cutting.plungeRate, 'approach')
-      for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, helixFeed, 'ramp')
-      for (const s of flat([circle], z)) b.seg(s, helixFeed, 'cut') // flatten the helix floor
+      for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, f, 'ramp')
+      for (const s of flat([circle], z)) b.seg(s, f, 'cut') // flatten the helix floor
       const p = ringClosest(all[loop]!, from)!
       const ring = ringFrom(all[loop]!, p.index, p.u)
       b.line(at(ringStart(ring), z), feed, 'link')
       return { loop, ring }
     }
-    // ramp along (or plunge onto) the leaf's outer ring, from its point nearest the tool
+    // ramp along (or plunge onto) the leaf's outer ring (DF220 A5: the ramp along it rounded),
+    // from its point nearest the tool
     const here = xy()
     const outer = all[0]!
-    const p = here === undefined ? undefined : ringClosest(outer, here)
-    const ring = p === undefined ? outer : ringFrom(outer, p.index, p.u)
+    const rounded =
+      allowed.includes('ramp') &&
+      leaf.rampRing !== undefined &&
+      segsLength(leaf.rampRing) >= tool.diameter - EPSILON
+        ? leaf.rampRing
+        : undefined
+    const path = rounded ?? outer
+    const p = here === undefined ? undefined : ringClosest(path, here)
+    const ring = p === undefined ? path : ringFrom(path, p.index, p.u)
     const s0 = ringStart(ring)
     approach(s0)
     if (allowed.includes('ramp') && segsLength(ring) >= tool.diameter - EPSILON) {
       b.line(at(s0, top), cutting.plungeRate, 'approach')
       const { walked, lap } = walkRing(ring, (top - z) / tan)
       for (const s of slope(walked, top, z)) b.seg(s, feed, 'ramp', materialLeft)
-      return { loop: 0, ring: lap }
+      if (rounded === undefined) return { loop: 0, ring: lap }
+      // over to the ring itself (it meets the rounded one between the corners) and its lap from
+      // there: the straight move stays inside the ring (its nearest point to a point inside)
+      const last = walked.at(-1)
+      const end = last === undefined ? s0 : segPoint(last, 1)
+      const q = ringClosest(outer, end)!
+      b.line(at(q.point, z), feed, 'cut')
+      return { loop: 0, ring: ringFrom(outer, q.index, q.u) }
     }
     b.line(at(s0, z), cutting.plungeRate, 'plunge')
     return { loop: 0, ring }

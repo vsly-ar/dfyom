@@ -40,8 +40,9 @@ export const ringCornerRadius = (cornerRadius: number | undefined, toolDiameter:
  *   the gap along the bisector, step / sin(θ/2) + d, must stay ≤ 2·reach.
  * - `leftover`: the last ring before a finishing pass (AQ3): the extra corner material d ≤ the
  *   finishing allowance.
- * - `free`: no cap but the radius. Unused by the generators: a roughing-only operation's last
- *   ring keeps its corners (its rest operation's `roughCleared` assumes them, plan-v0.3.md).
+ * - `free`: no cap but the radius. Never for a ring that is cut (a roughing-only operation's
+ *   last ring keeps its corners: its rest operation's `roughCleared` assumes them,
+ *   plan-v0.3.md); only for the path a ramp entry walks before the leaf's own ring (DF220 A5).
  */
 export type RoundLimit =
   | { readonly kind: 'coverage'; readonly step: number; readonly reach: number }

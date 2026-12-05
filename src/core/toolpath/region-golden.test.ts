@@ -34,7 +34,11 @@ const pocketStrategy = (over: Partial<PocketStrategy> = {}): PocketStrategy => (
   ...over,
 })
 
-function pocketInput(loops: Loop[], depth: number): RegionPocketInput {
+function pocketInput(
+  loops: Loop[],
+  depth: number,
+  over: Partial<PocketStrategy> = {},
+): RegionPocketInput {
   const region = port.normalise(placeLoops(loops).loops).unwrap()
   return {
     planOperationId: 'op-pocket',
@@ -43,7 +47,7 @@ function pocketInput(loops: Loop[], depth: number): RegionPocketInput {
     heights: HEIGHTS,
     stock: { length: 300, width: 300, thickness: 20 },
     operation: { region, onZ: 0, depth },
-    strategy: pocketStrategy({ finishStepdown: depth }),
+    strategy: pocketStrategy({ finishStepdown: depth, ...over }),
     maxFeedRate: RATES,
   }
 }
@@ -110,15 +114,18 @@ const inRegion = (region: Region, onZ: number, floor: number) => (p: Vec3) =>
   p[2] > onZ + 1e-9 || (p[2] >= floor - 1e-9 && port.contains(region, [p[0], p[1]]))
 
 describe('golden files: region pockets', () => {
-  const cases: [string, Loop[], number][] = [
+  // DF220 A5: the 8 mm slot is entered by a smaller helix by default (`slot-helix`) and, with
+  // entry `ramp`, by a ramp along its ring rounded (`slot-ramp`)
+  const cases: [string, Loop[], number, Partial<PocketStrategy>?][] = [
     ['region-pocket-two-islands', twoIslands(), 4],
     ['region-pocket-neck-splits', [dumbbell(5)], 3],
     ['region-pocket-triangle-30', [triangle(30, 40)], 2],
-    ['region-pocket-slot-ramp', slot(), 3],
+    ['region-pocket-slot-ramp', slot(), 3, { entry: 'ramp' }],
+    ['region-pocket-slot-helix', slot(), 3],
   ]
-  for (const [name, loops, depth] of cases)
+  for (const [name, loops, depth, over] of cases)
     it(name, async () => {
-      const inp = pocketInput(loops, depth)
+      const inp = pocketInput(loops, depth, over)
       const tp = generateRegionPocket(inp, port).unwrap()
       const wall = port.offset(inp.operation.region, 3 - 1e-4).unwrap()
       expect(rules(tp, inp, 0, -depth, 3, inRegion(wall, 0, -depth), true)).toEqual([])
@@ -128,13 +135,13 @@ describe('golden files: region pockets', () => {
       await expectToolpathGolden(tp, `__golden__/${name}.txt`)
     })
 
-  it('the slot enters by ramp along its ring, the pocket with islands by helix', () => {
+  it('the slot enters by a smaller helix, the pocket with islands by the full one (DF220 A5)', () => {
     const st = pocketInput(slot(), 3).strategy
     /**
      * Arc moves that change Z in the rough passes and have the helix's radius (DF220 A1: a ramp
      * along a rounded ring also changes Z on its corner arcs).
      */
-    const helixArcs = (tp: Toolpath) =>
+    const helixArcs = (tp: Toolpath, radius = Math.min(st.helixDiameter, D6.diameter) / 2) =>
       tp.passes
         .filter((p) => p.kind === 'rough')
         .flatMap((p) =>
@@ -145,14 +152,15 @@ describe('golden files: region pockets', () => {
               prev !== undefined &&
               prev.kind !== 'drill' &&
               prev.to[2] !== m.to[2] &&
-              Math.abs(
-                Math.hypot(prev.to[0] - m.center[0], prev.to[1] - m.center[1]) -
-                  Math.min(st.helixDiameter, D6.diameter) / 2,
-              ) < 1e-6
+              Math.abs(Math.hypot(prev.to[0] - m.center[0], prev.to[1] - m.center[1]) - radius) <
+                1e-6
             )
           }),
         )
-    expect(helixArcs(generateRegionPocket(pocketInput(slot(), 3), port).unwrap())).toEqual([])
+    const slotTp = generateRegionPocket(pocketInput(slot(), 3), port).unwrap()
+    expect(helixArcs(slotTp)).toEqual([])
+    // the slot's tool-centre region is 8 − 6 − 2·0.2 = 1.6 wide: a helix of r 0.8
+    expect(helixArcs(slotTp, 0.8).length).toBeGreaterThan(0)
     expect(
       helixArcs(generateRegionPocket(pocketInput(twoIslands(), 4), port).unwrap()).length,
     ).toBeGreaterThan(0)
