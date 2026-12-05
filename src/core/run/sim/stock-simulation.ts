@@ -18,7 +18,13 @@ import {
 import type { Vec3 } from '../../toolpath/model'
 import { setupFrame } from '../../toolpath/wcs'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
-import { ColumnMap, MARK_RAPID, MARK_SPINDLE_OFF } from './column-map'
+import {
+  ColumnMap,
+  MARK_RAPID,
+  MARK_SPINDLE_OFF,
+  simulationCell,
+  type SimPreset,
+} from './column-map'
 
 /** A removal shallower than this (mm) is no finding: a probe's overtravel, float noise at a face. */
 export const FINDING_DEPTH = 0.02
@@ -118,7 +124,9 @@ interface OpenFinding {
 }
 
 export class StockSimulation {
-  readonly map: ColumnMap
+  private grid: ColumnMap
+  /** The quality preset the cell came from (SM4: the Simulation tab's select; the setup's is Balanced). */
+  private quality: SimPreset = 'balanced'
   /** The tool sweeps from below in the stock frame (a bottom setup). */
   readonly fromBelow: boolean
   private readonly profiles = new Map<number, ToolProfile>()
@@ -132,7 +140,7 @@ export class StockSimulation {
   private open = new Map<FindingKind, OpenFinding>()
 
   constructor(readonly setup: SimulationSetup) {
-    this.map = new ColumnMap(setup.stock, setup.cell)
+    this.grid = new ColumnMap(setup.stock, setup.cell)
     const f = setupFrame(setup.direction, setup.rotation, setup.stock)
     this.fromBelow = f.n[2] < 0
     // the part frame's stock spans z [−T, 0]; the stock frame's [0, T]
@@ -141,6 +149,50 @@ export class StockSimulation {
     for (const { n, tool } of setup.tools) this.profiles.set(n, toolProfile(tool))
     this.installed =
       setup.spindle !== undefined && this.profiles.has(setup.spindle) ? setup.spindle : undefined
+  }
+
+  /** The column map (a new one after `setPreset`). */
+  get map(): ColumnMap {
+    return this.grid
+  }
+
+  get preset(): SimPreset {
+    return this.quality
+  }
+
+  /** The cell now (mm): the setup's, or the chosen preset's. */
+  get cell(): number {
+    return this.grid.cell
+  }
+
+  /**
+   * DF227 SM4: another quality preset: the cell for this stock (`simulationCell`) and a new map,
+   * raw; findings cleared. The pose and the tool in the spindle stay.
+   */
+  setPreset(preset: SimPreset): void {
+    this.quality = preset
+    const revision = this.grid.revision
+    this.grid = new ColumnMap(this.setup.stock, simulationCell(this.setup.stock, preset))
+    // the revision keeps counting up across maps
+    this.grid.revision = revision + 1
+    this.clearFindings()
+  }
+
+  /**
+   * DF227 SM4: the pose as a 3 × 4 matrix row by row, stock frame → physical machine frame
+   * (`p = R · s + t`; the inverse of `toStock`), for the view.
+   */
+  pose(): number[] {
+    const { o, m } = this
+    const c = this.setup.corner
+    // toStock: s = o + M (p − c), M orthonormal → p = Mᵀ s + (c − Mᵀ o)
+    const out: number[] = []
+    for (let i = 0; i < 3; i++) {
+      const r: [number, number, number] = [m[0]![i]!, m[1]![i]!, m[2]![i]!]
+      const t = c[i]! - (r[0] * o[0] + r[1] * o[1] + r[2] * o[2])
+      out.push(r[0] || 0, r[1] || 0, r[2] || 0, t || 0)
+    }
+    return out
   }
 
   /** The tool in the virtual spindle (`T` number); undefined: none known, nothing cuts. */
@@ -236,7 +288,11 @@ export class StockSimulation {
 
   /** Raw stock again, findings cleared; the pose and the tool in the spindle stay. */
   reset(): void {
-    this.map.reset()
+    this.grid.reset()
+    this.clearFindings()
+  }
+
+  private clearFindings(): void {
     this.listed.length = 0
     this.total = 0
     this.open.clear()
@@ -245,7 +301,7 @@ export class StockSimulation {
   summary(): SimulationSummary {
     const more = this.total - this.listed.length
     return {
-      cell: this.setup.cell,
+      cell: this.grid.cell,
       removedVolume: r3(this.map.removedVolume),
       ...(this.installed === undefined ? {} : { tool: this.installed }),
       findings: this.listed.map((f) => ({ ...f, at: [f.at[0], f.at[1], f.at[2]] })),

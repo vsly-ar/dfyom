@@ -6,7 +6,8 @@ import type { RunProgram, RunStatus } from '../../core/run/service'
 import type { RunJournal } from '../../core/run/journal'
 import { SIMULATED_INPUTS, type SimulatedInput } from '../../core/run/host/protocol'
 import type { AppErrorData } from '../../shared/errors/app-error'
-import { IPC, RUN_STATUS_IPC_CHANNEL } from '../../shared/preload-api'
+import type { SimTiles } from '../../core/run/sim/tiles'
+import { IPC, RUN_SIM_TILES_IPC_CHANNEL, RUN_STATUS_IPC_CHANNEL } from '../../shared/preload-api'
 
 /** Forks `entryPath` (the bundled utility.ts) per connection. */
 export function utilityHostFactory(entryPath: string): MachineHostFactory {
@@ -51,6 +52,7 @@ export function registerRunRecoveryIpc(
     | 'dismissInterruption'
     | 'markMachinePowerLost'
     | 'simulateInput'
+    | 'simSnapshot'
   >,
   isWindow: (webContentsId: number) => boolean,
 ): void {
@@ -75,6 +77,10 @@ export function registerRunRecoveryIpc(
       return r.isOk() ? null : r.unwrapErr().toWireData()
     },
   )
+  // DF227 SM4: a window starts drawing the simulated stock: every tile once (docs/modes/run-simulation.md#where-it-runs)
+  ipcMain.handle(IPC.runSimSnapshot, async (event): Promise<void> => {
+    if (isWindow(event.sender.id)) await machine.simSnapshot()
+  })
   ipcMain.handle(IPC.runRecord, (event): RunJournal | null =>
     isWindow(event.sender.id) ? (machine.runRecord() ?? null) : null,
   )
@@ -117,4 +123,13 @@ export function keepAwake(): (on: boolean) => void {
 export function pushRunStatus(status: RunStatus): void {
   for (const win of BrowserWindow.getAllWindows())
     if (!win.isDestroyed()) win.webContents.send(RUN_STATUS_IPC_CHANNEL, status)
+}
+
+/**
+ * DF227 SM4: pushes the simulated stock's tile messages to all windows (typed arrays are
+ * structured-cloned; docs/modes/run-simulation.md#where-it-runs).
+ */
+export function pushSimTiles(tiles: SimTiles): void {
+  for (const win of BrowserWindow.getAllWindows())
+    if (!win.isDestroyed()) win.webContents.send(RUN_SIM_TILES_IPC_CHANNEL, tiles)
 }

@@ -92,7 +92,12 @@ export function Tabs<V extends string>({
   const remembered = useRememberedTab(rememberKey)
   const [inner, setInner] = useState<V | undefined>(defaultValue ?? items[0]?.value)
   const rememberedItem = items.find((i) => i.value === remembered && i.disabled !== true)?.value
-  const current = value ?? (rememberKey !== undefined ? (rememberedItem ?? inner) : inner)
+  const chosen = value ?? (rememberKey !== undefined ? (rememberedItem ?? inner) : inner)
+  // a tab that left the strip (DF227 SM4: Simulation after the simulation ends): the first one
+  const current =
+    value !== undefined || chosen === undefined || items.some((i) => i.value === chosen)
+      ? chosen
+      : items[0]?.value
   const list = useRef<HTMLDivElement>(null)
   // the tabs that do not fit (their values), measured from every trigger's natural width (an
   // overflowed trigger stays rendered, out of flow and invisible, so it can be measured)

@@ -13,6 +13,7 @@ import type { ProjectDoc } from '../core/project/document'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
 import type { SimulatedInput } from '../core/run/host/protocol'
+import type { SimTiles } from '../core/run/sim/tiles'
 import type { LibraryTabKind } from '../core/library/item'
 import type { LibraryChange } from '../core/library/library'
 import type { UnitSystem } from '../core/project/document'
@@ -22,6 +23,11 @@ import type { AppSettings, AppSettingsPatch } from './settings'
 
 /** Main → renderer push of the machine status (docs/modes/run-v0.1.md#status). */
 export const RUN_STATUS_IPC_CHANNEL = 'dfyom:run.status'
+/**
+ * Main → renderer push of the simulated stock's changed tiles (hardening DF227 SM4,
+ * docs/modes/run-simulation.md#where-it-runs). Renderer only.
+ */
+export const RUN_SIM_TILES_IPC_CHANNEL = 'dfyom:run.simTiles'
 
 /**
  * Project and agent IPC (docs/architecture/llm-api.md#processes-and-hosting): every window is a
@@ -95,6 +101,11 @@ export const IPC = {
    * Doc: docs/modes/run-machine.md#after-a-hard-limit-df134
    */
   runSimulateInput: 'dfyom:run.simulateInput',
+  /**
+   * Renderer → main (invoke): DF227 SM4 a full snapshot of the simulated stock's tiles, pushed on
+   * `RUN_SIM_TILES_IPC_CHANNEL` (a window that starts drawing it). Renderer only.
+   */
+  runSimSnapshot: 'dfyom:run.simSnapshot',
   /**
    * Renderer → main (invoke): DF129 RC5 the recovery panel's actions (`RunRecoveryAction`): null
    * when done, else the refusal (`AppErrorData`). Renderer only.
@@ -517,6 +528,13 @@ export interface PreloadApi {
      * end-to-end tests, docs/modes/run-machine.md#after-a-hard-limit-df134).
      */
     simulateInput(input: SimulatedInput, pressed: boolean): Promise<AppErrorData | null>
+    /**
+     * Hardening DF227 SM4: the simulated stock's changed tiles (docs/modes/run-simulation.md#where-it-runs);
+     * returns the unsubscribe. Renderer only.
+     */
+    onSimTiles(listener: (tiles: SimTiles) => void): () => void
+    /** DF227 SM4: asks for a full snapshot of the tiles (pushed through `onSimTiles`). */
+    simSnapshot(): Promise<void>
     /**
      * DF129 RC6: main asks this window (the first at launch) to show the recovery panel of a run
      * the last session left interrupted; queued until subscribed. Returns the unsubscribe.

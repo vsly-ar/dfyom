@@ -2334,7 +2334,7 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
       'primary',
     )
     expect(simulate).toHaveAccessibleDescription(
-      'Practise on a simulated machine. Nothing is sent to a machine; no machine needs to be connected.',
+      'Practise on a simulated machine and stock. Nothing is sent to a machine; no machine needs to be connected.',
     )
     // no banner, no frame, before
     expect(screen.queryByText('nothing is sent to a machine')).toBeNull()

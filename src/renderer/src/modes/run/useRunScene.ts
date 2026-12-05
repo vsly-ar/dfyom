@@ -47,6 +47,7 @@ import {
   type ToolpathLines,
   type ToolSetterOverlay,
   type ZRefOverlay,
+  type Box,
 } from '../../viewport'
 import type { LoweredLinkView, SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
@@ -66,6 +67,7 @@ import { useToolSetter } from './ToolSetter'
 import { useRunWorkholding } from './useRunWorkholding'
 import { itemClearances } from '../../../../core/run/jog-guard'
 import { GAP_TOLERANCE } from '../../../../core/plan/workholding/check'
+import { useSimStock, useSimStockStore } from './sim-stock-store'
 
 export function useRunScene(mode: AppMode): RunScene | null {
   const { bridge, replica: events } = useShell()
@@ -362,6 +364,32 @@ export function useRunScene(mode: AppMode): RunScene | null {
   ])
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
   const inProcessStock = useInProcessStock(plan, units, active)
+  // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
+  const simStore = useSimStockStore()
+  const simulated = status.simulation
+  const simChosen = useSimStock((s) => s.chosen?.index)
+  const simStock = useMemo(
+    () =>
+      simulated === undefined || wco === undefined
+        ? undefined
+        : {
+            source: simStore.source,
+            offset: [-wco[0]!, -wco[1]!, -wco[2]! + level] as const,
+          },
+    // the offset by value (a new status each report)
+    [simulated === undefined, simStore, wco?.[0], wco?.[1], wco?.[2], level],
+  )
+  const findings = simulated?.findings
+  const simFindings = useMemo(
+    () =>
+      findings === undefined || findings.length === 0
+        ? undefined
+        : {
+            points: findings.map((f) => [f.at[0], f.at[1], f.at[2] + level] as const),
+            ...(simChosen === undefined ? {} : { chosen: simChosen }),
+          },
+    [findings, simChosen, level],
+  )
   return useMemo(
     () =>
       active
@@ -382,6 +410,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
+            ...(simStock === undefined ? {} : { simStock }),
+            ...(simFindings === undefined ? {} : { simFindings }),
           }
         : null,
     [
@@ -400,6 +430,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
       ghost,
       workholding,
       inProcessStock,
+      simStock,
+      simFindings,
     ],
   )
 }
@@ -535,4 +567,42 @@ function fileToolpathLines(lines: readonly string[]): ToolpathLines {
     segments: moves.segments,
     starts: new Uint32Array([0]),
   }
+}
+
+/** Half the side of the box a chosen finding is framed with (mm). */
+export const FINDING_FOCUS_MM = 8
+
+/**
+ * DF227 SM4: the finding chosen in the Simulation tab framed in the 3D view (the viewport's
+ * `focus`, part frame): a box around its marker through the setup's frame; again on every choice.
+ */
+export function useRunFocus(
+  run: RunScene | null,
+): { focus: { readonly box: Box; readonly seq: number } } | Record<string, never> {
+  const chosen = useSimStock((s) => s.chosen)
+  const at = chosen === undefined ? undefined : run?.simFindings?.points[chosen.index]
+  const frame = run?.frame
+  const seq = chosen?.seq
+  return useMemo(() => {
+    if (at === undefined || seq === undefined) return {}
+    const p = (x: number, y: number, z: number): [number, number, number] =>
+      frame === undefined
+        ? [x, y, z]
+        : ([0, 1, 2].map(
+            (i) => frame.origin[i]! + frame.u[i]! * x + frame.v[i]! * y + frame.n[i]! * z,
+          ) as [number, number, number])
+    const r = FINDING_FOCUS_MM
+    const a = p(at[0] - r, at[1] - r, at[2] - r)
+    const b = p(at[0] + r, at[1] + r, at[2] + r)
+    return {
+      focus: {
+        box: {
+          min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+          max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+        },
+        seq,
+      },
+    }
+    // the point by value
+  }, [at?.[0], at?.[1], at?.[2], frame, seq])
 }

@@ -792,7 +792,10 @@ export function Viewport({
     summary ?? msg.summary({ operations, status: mesh ? status : 'empty' }),
     regionMarker?.label,
     run?.rest ? msg.restShaded : undefined,
-    run?.inProcessStock ? msg.inProcessStock(run.inProcessStock.operations) : undefined,
+    run?.inProcessStock && !run.simStock
+      ? msg.inProcessStock(run.inProcessStock.operations)
+      : undefined,
+    run?.simStock ? msg.simStock : undefined,
   ]
     .filter(Boolean)
     .join(' ')

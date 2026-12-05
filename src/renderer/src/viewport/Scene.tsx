@@ -132,7 +132,10 @@ export function Scene(props: SceneProps): React.JSX.Element {
         />
       ) : (
         <>
-          {mesh && triangleCount(mesh) > 0 ? <PartMesh {...props} mesh={mesh} /> : null}
+          {/* DF227 SM4: the simulated stock is drawn instead of the part */}
+          {mesh && triangleCount(mesh) > 0 && props.run?.simStock === undefined ? (
+            <PartMesh {...props} mesh={mesh} />
+          ) : null}
           {stock ? <StockOutline box={stock} colour={palette.stock} /> : null}
         </>
       )}

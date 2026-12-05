@@ -23,7 +23,14 @@ import {
   usePlanPartScene,
   usePlanScene,
 } from './plan'
-import { JogHotkeys, RunInspector, RunNavigator, SimDialogTag, useRunScene } from './run'
+import {
+  JogHotkeys,
+  RunInspector,
+  RunNavigator,
+  SimDialogTag,
+  useRunFocus,
+  useRunScene,
+} from './run'
 
 const m = shellMessages.empty
 
@@ -155,12 +162,14 @@ export function ModeStatus({
 export function useModeScene(mode: AppMode): SceneProps {
   const design = useDesignScene()
   const run = useRunScene(mode)
+  // DF227 SM4: a finding chosen in the Simulation tab is framed
+  const runFocus = useRunFocus(run)
   const plan = usePlanScene(mode)
   const planPart = usePlanPartScene(mode)
   const deviation = usePlanDeviationScene(mode)
   if (mode === 'design') return design
   const base = { mesh: design.mesh, stock: design.stock ?? null, status: design.status ?? 'done' }
-  if (mode === 'run') return { ...base, run }
+  if (mode === 'run') return { ...base, run, ...runFocus }
   // snapshot scene (E3b): the plan's own part on its stock copy, edited operations tinted; the
   // deviation panel's chosen region marked and framed (U4 follow-up)
   return { ...(planPart ?? base), run: plan, ...deviation }

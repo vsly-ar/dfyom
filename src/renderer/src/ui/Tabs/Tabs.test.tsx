@@ -177,4 +177,19 @@ describe('Tabs in an inspector', () => {
     expect(screen.getByRole('tab', { name: /^Feeds/ })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByLabelText('Feed rate')).toBeVisible()
   })
+
+  it('a selected tab that leaves the strip falls back to the first (DF227 SM4)', async () => {
+    const { user, rerender } = renderUi(
+      <Tabs label="Operation" items={PLAN_ITEMS} rememberKey="plan.gone" />,
+    )
+    await user.click(screen.getByRole('tab', { name: /^Feeds/ }))
+    rerender(
+      <Tabs
+        label="Operation"
+        items={PLAN_ITEMS.filter((i) => !i.label.startsWith('Feeds'))}
+        rememberKey="plan.gone"
+      />,
+    )
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true')
+  })
 })
