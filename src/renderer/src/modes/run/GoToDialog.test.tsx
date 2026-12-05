@@ -396,40 +396,39 @@ describe('the DRO’s =0 and →0 (DF140)', () => {
     await screen.findByRole('group', { name: 'Machine' })
     t.push({ workZero: [-250, -150, -80] })
     const nav = within(t.nav())
-    expect(
-      nav.getByText(
-        'Work zero from the controller: X -250.000 Y -150.000 Z -80.000 mm — valid after homing. Homing keeps it.',
-      ),
-    ).toBeInTheDocument()
-    expect(nav.queryByText(/^Not homed: positions count/)).toBeNull()
-    expect(nav.queryByRole('button', { name: 'Go to work zero' })).toBeNull()
-    // unlocked, still not homed: the warning
+    // DF228 RL4: a label row (Stored zero, the value, "After homing"), the sentence in its (i)
+    const stored = () => t.nav().querySelector('[data-stored-work-zero]')
+    expect(stored()).toHaveTextContent('Stored zero')
+    expect(stored()).toHaveTextContent('X -250.000 Y -150.000 Z -80.000 mm')
+    expect(stored()).toHaveTextContent('After homing')
+    expect(nav.getByTestId('stored-zero-info')).toHaveAccessibleDescription(
+      'The controller kept a work zero: X -250.000 Y -150.000 Z -80.000 mm. It becomes valid after homing; homing keeps it.',
+    )
+    expect(t.nav().querySelector('[data-unhomed-zero]')).toBeNull()
+    // always in the homing row (its height does not change), disabled until homed
+    expect(nav.getByRole('button', { name: 'Go to work zero' })).toBeDisabled()
+    // unlocked, still not homed: the warning chip
     t.push({ state: 'Idle' })
-    expect(
-      nav.getByText(/^Not homed: positions count from where the controller/),
-    ).toBeInTheDocument()
+    expect(t.nav().querySelector('[data-unhomed-zero]')).toHaveTextContent('Lost on homing')
+    expect(nav.getByTestId('unhomed-zero-info')).toHaveAccessibleDescription(
+      /^Not homed: positions count from where the controller/,
+    )
     await expectNoAxeViolations()
     t.push({ state: 'Alarm' })
     // homed: Go to work zero, X and Y together after the lift; Z stays up
     await t.user.click(nav.getByRole('button', { name: 'Home' }))
     await within(screen.getByRole('group', { name: 'Machine' })).findByText('Idle')
-    expect(nav.queryByText(/^Work zero from the controller/)).toBeNull()
-    expect(
-      nav.getByText(
-        'Rises to the safe height, then moves over the work zero (machine X -250.000 Y -150.000 mm).',
-      ),
-    ).toBeInTheDocument()
-    // DF211: the reason line under it is reserved: jogging fills it, nothing below moves
+    expect(stored()).toBeNull()
     const goZero = nav.getByRole('button', { name: 'Go to work zero' })
-    const line = t.nav().querySelector('[data-go-zero-why]')!
-    expect(line).toHaveTextContent('')
+    const hint =
+      'Rises to the safe height, then moves over the work zero (machine X -250.000 Y -150.000 mm).'
+    await waitFor(() => expect(goZero).toHaveAccessibleDescription(hint))
+    // jogging: the reason is its description, nothing in the panel moves
     t.push({ state: 'Jog' })
     await waitFor(() => expect(goZero).toHaveAccessibleDescription('The machine is still jogging.'))
-    expect(t.nav().querySelector('[data-go-zero-why]')).toBe(line)
     t.push({ state: 'Idle' })
     await waitFor(() => expect(goZero).toBeEnabled())
-    expect(t.nav().querySelector('[data-go-zero-why]')).toBe(line)
-    expect(line).toHaveTextContent('')
+    expect(goZero).toHaveAccessibleDescription(hint)
     await t.user.click(nav.getByRole('button', { name: 'Go to work zero' }))
     await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(2))
     const jogs = t.callsOf('run.machine.jog') as { to: number[]; feed: number }[]

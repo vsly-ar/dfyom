@@ -105,11 +105,10 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   // DF173 G2: before the reset, one "Reset and unlock" stands in for Unlock
   await expect(unlock).toBeHidden()
   await expect(resetUnlock).toBeEnabled()
-  await expect(
-    navigator
-      .getByText('Reset the controller first: Reset and unlock, or Reset (immediate).')
-      .first(),
-  ).toBeVisible()
+  // DF228 RL4: the reason chip's sentence is the disabled control's description
+  await expect(home).toHaveAccessibleDescription(
+    /Reset the controller first: Reset and unlock, or Reset \(immediate\)\./,
+  )
   // a pressed switch is ignored in the alarm; pressed again before the reset (still held)
   await press(page, 'x', false)
   await press(page, 'x', true)
@@ -125,14 +124,19 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   const inputs = page.getByRole('list', { name: 'Inputs' })
   await expect(inputs.getByRole('listitem').first()).toHaveAttribute('data-on', '')
   await expect(inputs.getByRole('listitem').nth(1)).not.toHaveAttribute('data-on', '')
-  await expect(panel.getByText(/^The X limit switch is still pressed\. Release it/)).toBeVisible()
-  await expect(navigator.getByText('Release the X limit switch first.')).toBeVisible()
+  // DF228 RL4: the next steps are the headline's (i); the chip says "Limit switch"
+  await expect(panel.getByTestId('alarm-info')).toHaveAccessibleDescription(
+    /Next: The X limit switch is still pressed\. Release it/,
+  )
+  await expect(home).toHaveAccessibleDescription(/Release the X limit switch first\./)
   await expect(home).toBeDisabled()
   await expect(unlock).toBeEnabled()
 
   // released: Home (recommended) or Unlock, one line why
   await press(page, 'x', false)
-  await expect(panel.getByText(/^Home the machine \(recommended\)/)).toBeVisible()
+  await expect(panel.getByTestId('alarm-info')).toHaveAccessibleDescription(
+    /Next: Home the machine \(recommended\)/,
+  )
   await expect(panel.getByText(/Inputs active/)).toBeHidden()
   await expect(home).toBeEnabled()
   await expect(unlock).toBeEnabled()
@@ -154,8 +158,9 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   await resetUnlock.click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
   await expect(panel).toBeHidden()
+  // DF228 RL4: the homing header's chip
   await expect(
-    navigator.getByText('Position unverified — re-home before cutting', { exact: true }),
+    navigator.locator('[data-run-homing]').getByText('Unverified', { exact: true }),
   ).toBeVisible()
   expect((await zeroOf()).workZero).toEqual(workZero)
 

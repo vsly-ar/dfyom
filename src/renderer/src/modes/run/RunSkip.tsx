@@ -12,7 +12,7 @@
 import { useEffect, useId } from 'react'
 import type { RunProgram } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, Dialog, ErrorMessage, Icon, InfoTip, Tooltip } from '../../ui'
+import { Button, Checkbox, Dialog, ErrorMessage, Icon, Info, Tooltip } from '../../ui'
 import { activeJob } from './machine-state'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { useReplica } from '../../shell/ShellContext'
@@ -74,14 +74,19 @@ export function SkipButton({ program }: { program: RunProgram | undefined }): Re
       ) : (
         <Tooltip content={m.tooltip(target.current.label, target.next.label)}>{button}</Tooltip>
       )}
-      {/* reserved: a reason never moves the controls (DF34); RL3: short, the sentence in its (i) */}
+      {/* reserved: a reason never moves the controls (DF34); RL3: short, the sentence in its (i) (RL4: the plain (i), a Tab stop) */}
       <p className={styles['opSkipReason']} data-skip-reason="">
         {reason === undefined ? null : (
           <>
             <span>{SHORT.get(reason) ?? reason}</span>
-            <InfoTip id={reasonId} align="start" testId="skip-reason-info">
+            <Info
+              id={reasonId}
+              label={runMessages.aboutButton.skip}
+              align="start"
+              testId="skip-reason-info"
+            >
               {reason}
-            </InfoTip>
+            </Info>
           </>
         )}
       </p>

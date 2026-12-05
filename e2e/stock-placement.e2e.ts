@@ -134,16 +134,15 @@ test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run', 
   await idle()
   for (const axis of ['X', 'Y']) await dro.getByRole('button', { name: `Set ${axis} zero` }).click()
   const line = runInspector.getByRole('region', { name: 'Stock on the machine' })
-  await expect(
-    line.getByText("Stock corner at X 30.000 Y 50.000 mm from the travel's left/front ends"),
-  ).toBeVisible()
-  await expect(line.getByText('Planned: X 22.800 mm · Y anywhere')).toBeVisible()
+  // DF228 RL4: labels and values; what they mean is the (i)
+  await expect(line.getByText('Stock corner X 30.000 Y 50.000 mm')).toBeVisible()
+  await expect(line.getByText('Planned X 22.800 mm · Y anywhere')).toBeVisible()
   await expect(line.getByRole('status')).toContainText(
     'The stock sits 7.200 mm further right than planned',
   )
   await shot(page, 'sp4-run')
   await line.getByRole('button', { name: "Save as the setup's placement" }).click()
-  await expect(line.getByText('The setup’s placement matches.')).toBeVisible()
+  await expect(line.getByText('Placement matches')).toBeVisible()
 
   // the placement is G54 − travelMin (the travel spans [−300, 0] homing to the back right)
   const st = await call<{ workZero: number[]; stockCorner?: { x: number; y: number } }>(

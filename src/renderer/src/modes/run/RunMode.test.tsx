@@ -302,6 +302,12 @@ async function renderRun(
 
 const machineGroup = () => screen.queryByRole('group', { name: 'Machine' })
 
+/** DF228 RL4: the text behind a plain (i) (its description). */
+function infoText(info: HTMLElement): string {
+  const id = info.getAttribute('aria-describedby') ?? ''
+  return document.getElementById(id)?.textContent ?? ''
+}
+
 /**
  * DF215: a click on a tab. Radix selects on `mousedown`; in jsdom the panel group's resize-handle
  * hit test (zero-size rects) prevents the `pointerdown`, so user-event sends no `mousedown`.
@@ -331,11 +337,20 @@ function touchProbe(t: { machine: Machine }) {
 describe('Run mode', () => {
   it('says once why the disconnected controls are disabled, and each control points at it', async () => {
     const t = await renderRun()
-    const why = within(t.nav()).getByText('Connect to a machine first.')
+    // DF228 RL4: on screen a short chip; the sentence is the (i)'s and the description
+    expect(within(t.nav()).getByRole('status', { name: 'Status' })).toHaveTextContent(
+      'Not connected',
+    )
+    expect(within(t.nav()).getByTestId('reason-info')).toHaveAccessibleDescription(
+      'Connect to a machine first.',
+    )
     for (const name of ['Home', 'Jog X+']) {
       const button = within(t.nav()).getByRole('button', { name })
       expect(button).toBeDisabled()
-      expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(why.id)
+      expect(button).toHaveAccessibleDescription(/Connect to a machine first\.$/)
+      const ids = button.getAttribute('aria-describedby')!.split(' ')
+      // described by the reason chip's hidden sentence
+      expect(ids.some((id) => t.nav().querySelector(`[data-run-reason] > [id="${id}"]`))).toBe(true)
     }
     // DF88: no "Zero X Y Z"; the per-axis zero buttons are in the Position table
     expect(within(t.nav()).queryByRole('button', { name: /^Zero / })).toBeNull()
@@ -344,6 +359,41 @@ describe('Run mode', () => {
       'aria-selected',
       'true',
     )
+  })
+
+  it('DF228 RL4: compact homing: a header chip and (i), one row of buttons; readiness chips', async () => {
+    const t = await renderRun()
+    const homing = t.nav().querySelector<HTMLElement>('[data-run-homing]')!
+    const h = within(homing)
+    // the header: title, chip, (i) (a Tab stop named "About Homing")
+    const info = h.getByRole('button', { name: 'About Homing' })
+    expect(info).toHaveAttribute('tabindex', '0')
+    expect(infoText(info)).toMatch(/^Home moves each axis to its limit switch/)
+    // one row: Home, Unlock, Go to work zero, each disabled with its reason as the description
+    for (const name of ['Home', 'Go to work zero']) {
+      expect(h.getByRole('button', { name })).toBeDisabled()
+      expect(h.getByRole('button', { name })).toHaveAccessibleDescription(
+        /Connect to a machine first\./,
+      )
+    }
+    // no sentence on screen in the section: the go-to hint is a tooltip
+    expect(h.queryByText(/Rises to the safe height/)).toBeNull()
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    const ready = inspector.getByRole('list', { name: 'Ready to run' })
+    expect(
+      within(ready)
+        .getAllByRole('listitem')
+        .map((li) => li.dataset['done']),
+    ).toEqual([undefined, undefined, undefined])
+    await connectAndHome(t)
+    expect(h.getByText('Homed')).toBeVisible()
+    expect(
+      within(inspector.getByRole('list', { name: 'Ready to run' }))
+        .getAllByRole('listitem')
+        .map((li) => li.dataset['done']),
+    ).toEqual(['true', 'true', undefined])
+    await expectNoAxeViolations(t.container)
   })
 
   it('DF215: the tool panels are tabs (Probing, Spindle) under the jog pad; arrow keys, remembered', async () => {
@@ -370,11 +420,10 @@ describe('Run mode', () => {
     // disabled until connected, described by the notice's "Connect to a machine first."
     expect(nav.getByRole('tab', { name: 'Calibration' })).toHaveAttribute('aria-selected', 'true')
     const calibration = within(nav.getByRole('tabpanel', { name: 'Calibration' }))
-    const why = nav.getByText('Connect to a machine first.')
     for (const name of ['Work area…', 'Test homing repeatability…', 'Calibration cut…']) {
       const button = calibration.getByRole('button', { name })
       expect(button).toBeDisabled()
-      expect(button).toHaveAttribute('aria-describedby', why.id)
+      expect(button).toHaveAccessibleDescription('Connect to a machine first.')
     }
     await t.user.keyboard('{ArrowRight}')
     const spindleTab = nav.getByRole('tab', { name: 'Spindle' })
@@ -462,9 +511,13 @@ describe('Run mode', () => {
     // v0.5 RV3, DF143: the probe input live, and the probe check's prompt
     const probe = within(t.nav()).getByRole('group', { name: 'Probe input' })
     expect(within(probe).getByText('Open')).toBeInTheDocument()
+    // DF228 RL4: a short label; the sentence is the (i)'s and the announced status
+    expect(within(probe).getByText('Touch plate to bit')).toBeVisible()
     expect(
-      within(probe).getByText('Touch the plate to the bit to test the probe.'),
-    ).toHaveAttribute('role', 'status')
+      within(probe)
+        .getAllByText('Touch the plate to the bit to test the probe.')
+        .some((e) => e.getAttribute('role') === 'status'),
+    ).toBe(true)
     await expectNoAxeViolations()
   })
 
@@ -476,13 +529,12 @@ describe('Run mode', () => {
     const cell = (name: string) => within(dro).getByRole('cell', { name })
     expect(cell('Machine position X')).toHaveTextContent('—')
     expect(dro).toHaveAccessibleDescription('Position unknown until homed.')
-    // "Connect … first" shown once, in the navigator (the zero buttons' copy is for screen
-    // readers only); the idle line describes Start run
-    expect(
-      screen
-        .getAllByText('Connect to a machine first.')
-        .filter((e) => !e.classList.contains('srOnly')),
-    ).toHaveLength(1)
+    // "Connect … first" is never a visible sentence (DF228 RL4): the navigator's chip says "Not
+    // connected" once; the readiness chips say what a run needs; the idle hint describes Start run
+    expect(screen.getAllByText('Not connected')).toHaveLength(1)
+    expect(within(inspector).getByRole('list', { name: 'Ready to run' })).toHaveTextContent(
+      /Connected.*to do.*Homed.*to do.*Work zero.*to do/,
+    )
     expect(within(dro).getByRole('button', { name: 'Set X zero' })).toHaveAccessibleDescription(
       'Connect to a machine first.',
     )
@@ -1659,7 +1711,14 @@ describe('Run mode', () => {
       }),
     })
     expect(await within(inspector).findByText(plan.name)).toBeInTheDocument()
-    expect(within(inspector).getByText('Started in another window or by an agent.')).toBeVisible()
+    // DF228 RL4: a short phrase, the sentence behind its (i)
+    expect(within(inspector).getByText(/Started elsewhere/)).toBeVisible()
+    expect(
+      within(inspector).getByRole('button', {
+        name: 'About Started elsewhere',
+        description: 'Started in another window or by an agent.',
+      }),
+    ).toBeInTheDocument()
     expect(within(inspector).queryByRole('button', { name: 'Resume from…' })).toBeNull()
     // it is stopped in the second operation
     t.machine.outcome = {
@@ -1823,7 +1882,8 @@ describe('Run mode', () => {
     const t = await renderRun()
     await connectAndHome(t)
     const notice = within(t.nav()).getByRole('status', { name: 'Status' })
-    expect(notice).toHaveTextContent('Ready to jog.')
+    expect(notice).toHaveTextContent('Ready')
+    expect(infoText(within(t.nav()).getByTestId('reason-info'))).toBe('Ready to jog.')
     // DF88: the live G54 and its hint under the Position table
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
@@ -1956,7 +2016,8 @@ describe('Run mode', () => {
     // locked at start ($22=1), no alarm code: the next step, not an error (DF46)
     let panel = await nav.findByRole('region', { name: 'Needs homing' })
     expect(within(panel).getByRole('heading', { name: 'Needs homing' })).toBeInTheDocument()
-    expect(within(panel).getByText('Home the machine.')).toBeInTheDocument()
+    // DF228 RL4: what happened and the next steps are the headline's (i)
+    expect(infoText(within(panel).getByTestId('alarm-info'))).toContain('Home the machine.')
     // a hard limit: check the switch, Reset and unlock (DF173 G2), home before the next run
     t.machine.push({
       state: 'Alarm',
@@ -1964,12 +2025,10 @@ describe('Run mode', () => {
     })
     panel = nav.getByRole('region', { name: 'Alarm' })
     expect(within(panel).getByRole('heading', { name: 'Alarm 1: hard limit' })).toBeInTheDocument()
-    const steps = within(panel)
-      .getAllByRole('listitem')
-      .map((li) => li.textContent)
-    expect(steps[0]).toBe('Check what tripped it: a crash, chips, a loose wire.')
-    expect(steps[1]).toMatch(/^Reset and unlock \(nothing moves\)/)
-    expect(steps.at(-1)).toBe('Home the machine before the next run: a hard stop may lose steps.')
+    const steps = infoText(within(panel).getByTestId('alarm-info'))
+    expect(steps).toContain('Next: Check what tripped it: a crash, chips, a loose wire.')
+    expect(steps).toMatch(/Reset and unlock \(nothing moves\)/)
+    expect(steps).toMatch(/Home the machine before the next run: a hard stop may lose steps\.$/)
     expect(within(panel).getByText(/Controller: Hard limit triggered/)).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
     // reset and homed: the panel goes
@@ -1997,8 +2056,8 @@ describe('Run mode', () => {
     expect(
       within(panel).getByRole('heading', { name: 'Alarm 1: reset done, still locked' }),
     ).toBeInTheDocument()
-    expect(within(panel).getByRole('listitem').textContent).toMatch(
-      /^The X limit switch is still pressed\. Release it, then home\./,
+    expect(infoText(within(panel).getByTestId('alarm-info'))).toMatch(
+      /Next: The X limit switch is still pressed\. Release it, then home\./,
     )
     expect(within(panel).getByText('Inputs active: X limit switch')).toBeInTheDocument()
     expect(nav.getByRole('button', { name: 'Home' })).toBeDisabled()
@@ -2011,8 +2070,8 @@ describe('Run mode', () => {
     t.machine.status = released
     t.machine.push({ state: 'Alarm' })
     panel = nav.getByRole('region', { name: 'Alarm' })
-    expect(within(panel).getByRole('listitem').textContent).toMatch(
-      /^Home the machine \(recommended\): a hard limit stops the motors at once/,
+    expect(infoText(within(panel).getByTestId('alarm-info'))).toMatch(
+      /Next: Home the machine \(recommended\): a hard limit stops the motors at once/,
     )
     expect(within(panel).queryByText(/Inputs active/)).toBeNull()
     expect(nav.getByRole('button', { name: 'Home' })).toBeEnabled()
@@ -2056,16 +2115,19 @@ describe('Run mode', () => {
     // DF143: probing waits for the probe check (touching, then open), said by the prompt
     const button = nav.getByRole('button', { name: 'Probe Z' })
     expect(button).toBeDisabled()
-    const prompt = nav.getByText('Touch the plate to the bit to test the probe.')
-    expect(button.getAttribute('aria-describedby')).toBe(prompt.id)
+    expect(button).toHaveAccessibleDescription('Touch the plate to the bit to test the probe.')
+    expect(nav.getByText('Touch plate to bit')).toBeVisible()
     t.machine.push({ pins: 'P' })
-    expect(nav.getByText('Touching: now let go.')).toBeInTheDocument()
+    expect(nav.getByText('Let go')).toBeVisible()
     expect(
       within(nav.getByRole('group', { name: 'Probe input' })).getByText('Touching'),
     ).toBeVisible()
     expect(button).toBeDisabled()
     t.machine.push({ pins: '' })
-    expect(nav.getByText('Probe tested: probing is enabled.')).toBeInTheDocument()
+    expect(nav.getByText('Probe tested')).toBeVisible()
+    expect(nav.getByTestId('probe-input-info')).toHaveAccessibleDescription(
+      'Probe tested: probing is enabled.',
+    )
     // the virtual machine offers to touch its probe
     expect(nav.getByRole('button', { name: 'Touch probe' })).toBeInTheDocument()
     await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
@@ -2242,7 +2304,7 @@ describe('Run mode', () => {
       },
     })
     const panel = within(dialog).getByRole('region', { name: 'Alarm' })
-    expect(within(panel).getByText('Unlock and probe again.')).toBeInTheDocument()
+    expect(infoText(within(panel).getByTestId('alarm-info'))).toContain('Unlock and probe again.')
     expect(within(dialog).getByRole('button', { name: 'Probe Z' })).toBeDisabled()
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Unlock' }))
@@ -2288,14 +2350,16 @@ describe('Run mode', () => {
       'Machine settings',
     ])
     expect(inspector.getByRole('region', { name: 'Reset (immediate)' })).toBeInTheDocument()
-    // not reported yet
-    expect(section.queryByText('Overrides apply until reset or the program ends.')).toBeNull()
+    // DF228 RL4: how long an override lasts is the group's (i), never a line under the sliders
+    expect(
+      inspector.getByRole('button', {
+        name: 'About Overrides',
+        description: /Overrides apply until reset or the program ends\./,
+      }),
+    ).toBeInTheDocument()
     t.machine.push({ overrides: { feed: 120, rapid: 100, spindle: 100 } })
     const feed = within(section.getByRole('group', { name: 'Feed' }))
     expect(feed.getByText('120 %')).toHaveAttribute('data-changed')
-    expect(
-      section.getByText('Overrides apply until reset or the program ends.'),
-    ).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
     await t.user.click(feed.getByRole('button', { name: 'Increase feed override by 10 %' }))
     await t.user.click(feed.getByRole('button', { name: 'Reset feed override to 100 %' }))
@@ -2409,7 +2473,9 @@ describe('Run mode: simulation (hardening DF227 SM1)', () => {
     await screen.findByRole('group', { name: 'Machine' })
     // the banner: a labelled status region at the top of the viewport, the 3D view below it
     const banner = screen.getByRole('status', { name: 'Simulation: nothing is sent to a machine' })
-    expect(within(banner).getByText('nothing is sent to a machine')).toBeInTheDocument()
+    // DF228 RL4: "Simulation · 1×" with an (i); the name keeps "nothing is sent to a machine"
+    expect(within(banner).getByText('Simulation')).toBeVisible()
+    expect(within(banner).getByTestId('sim-banner-info')).toBeInTheDocument()
     expect(banner.querySelector('[data-sim-frame]')).not.toBeNull()
     const viewport = screen.getByRole('main', { name: 'Viewport' })
     expect(viewport.style.getPropertyValue('--viewport-inset-top')).toBe('2rem')
@@ -3313,9 +3379,13 @@ describe('Recovery panel (DF129 RC5)', () => {
     const { job: _job, ...idle } = t.machine.status
     t.machine.status = idle
     t.machine.push({ state: 'Idle' })
-    const power = await within(inspector).findByRole('button', { name: 'The machine lost power' })
+    // DF228 RL4: a quiet option with a confirmation, no "The machine lost power" help block
+    const power = await within(inspector).findByRole('button', { name: 'The machine lost power…' })
     expect(power).toHaveAccessibleDescription(/marks the position lost/)
     await t.user.click(power)
+    expect(t.bridge.recoveries).toEqual([])
+    const ask = screen.getByRole('alertdialog', { name: 'The machine lost power?' })
+    await t.user.click(within(ask).getByRole('button', { name: 'Mark the position lost' }))
     expect(t.bridge.recoveries).toEqual(['powerLost'])
     // main answers with the record: the panel takes the run section
     await interrupted(t, { reason: 'controllerReset' })
@@ -3539,12 +3609,12 @@ describe('Saved at a change, reopened at launch (DF203, DF209)', () => {
         },
       },
     })
-    const note = await within(inspector).findByText(/The last run finished at/)
-    expect(note).toHaveTextContent(`${t.plan().name}, setup 1 of 2 (Bottom). Next: setup 2 (Top).`)
-    expect(within(inspector).queryByText(/^No run yet/)).toBeNull()
+    const note = await within(inspector).findByText(/^Finished /)
+    expect(note).toHaveTextContent(`${t.plan().name}, setup 1 of 2 (Bottom) · Next: setup 2 (Top)`)
+    expect(within(inspector).queryByRole('list', { name: 'Ready to run' })).toBeNull()
     const go = within(inspector).getByRole('button', { name: 'Continue with setup 2' })
     expect(go).toBeDisabled()
-    expect(within(inspector).getByText('Connect the machine to continue.')).toBeVisible()
+    expect(go).toHaveAccessibleDescription('Connect the machine to continue.')
     await expectNoAxeViolations()
     await connectAndHome(t)
     // a real connection: the setup-change dialog says the run is saved there
@@ -3653,7 +3723,7 @@ describe('tool setter (DF172 TS2)', () => {
       'Measure the tool in the spindle on the tool setter before you take it out',
     )
     const block = within(dialog).getByRole('region', { name: 'Tool setter' })
-    expect(within(block).getByText('No setter reference yet.')).toBeInTheDocument()
+    expect(within(block).getByText('No setter reference')).toBeInTheDocument()
     // the setter block leads; today's surface touch-off stays below it
     const probeZ = within(dialog).getByRole('button', { name: 'Probe Z' })
     expect(block.compareDocumentPosition(probeZ) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -3791,12 +3861,9 @@ describe('tool setter (DF172 TS2)', () => {
     expect(t.callsOf('run.machine.probeSetter')).toEqual([{ step: 'rezero', planId: t.plan().id }])
     // stale: G54 Z written otherwise; Measure again with the reason
     t.machine.push({ toolSetter: { height: -8, measuredAt, stale: 'zeroChanged' } })
-    await waitFor(() =>
-      expect(
-        within(block).getByText(
-          'Z zero changed after the setter reference was measured: measure the reference again.',
-        ),
-      ).toBeVisible(),
+    await waitFor(() => expect(within(block).getByText('Measure again')).toBeVisible())
+    expect(dialog.querySelector('[data-setter-stale]')).toHaveTextContent(
+      'Z zero changed after the setter reference was measured: measure the reference again.',
     )
     expect(within(block).queryByRole('button', { name: 'Re-zero on the setter' })).toBeNull()
     expect(within(block).getByRole('button', { name: 'Measure on the setter' })).toBeInTheDocument()
@@ -3834,7 +3901,7 @@ describe('tool setter (DF172 TS2)', () => {
     await connectAndHome(t)
     scriptSetter(t, () => ({ ok: true, value: {} }))
     const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
-    expect(probing.getByText('No setter reference yet.')).toBeInTheDocument()
+    expect(probing.getByText('No setter reference')).toBeInTheDocument()
     touchProbe(t)
     const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })
     await waitFor(() => expect(measure).toBeEnabled())

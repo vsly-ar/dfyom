@@ -1,6 +1,6 @@
 // Auto-reconnect in the real app (hardening DF129, RC4) on the virtual machine: a gCode file runs,
-// "Simulate a lost connection" pulls the virtual cable mid-run, the navigator says "Reconnecting…
-// attempt n" (polite), then "Reconnected — machine needs homing": the controller restarted, locked
+// "Simulate a lost connection" pulls the virtual cable mid-run, the navigator says "Reconnecting ·
+// attempt n" (polite), then "Reconnected · needs homing": the controller restarted, locked
 // and not homed, nothing moved; the run record says interrupted (connectionLost). Windows stay
 // hidden (fixture). Docs: docs/modes/run-recovery.md#implementation-rc4,
 // docs/conventions/testing.md#end-to-end
@@ -96,9 +96,9 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
   await sheet.getByRole('button', { name: 'Later' }).click()
   const reconnect = navigator.getByRole('status', { name: 'Reconnecting' })
   await expect(
-    reconnect.getByText(/^Reconnecting… attempt \d+$|^Reconnected — machine needs homing$/),
+    reconnect.getByText(/^Reconnecting · attempt \d+$|^Reconnected · needs homing$/),
   ).toBeVisible()
-  await expect(reconnect.getByText('Reconnected — machine needs homing')).toBeVisible({
+  await expect(reconnect.getByText('Reconnected · needs homing')).toBeVisible({
     timeout: 30_000,
   })
   const phases = await page.evaluate(() => (globalThis as unknown as { phases: string[] }).phases)
@@ -108,7 +108,7 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
   expect(phases.at(-1)).toBe('reconnected')
   // the controller restarted: GRBL's start-up lock, not homed; DFYOM moved nothing
   await expect(machine.getByText('Needs homing')).toBeVisible()
-  await expect(navigator.getByText('Not homed')).toBeVisible()
+  await expect(navigator.getByText('Not homed').first()).toBeVisible()
   const before = await cell('Machine position X').textContent()
   await page.waitForTimeout(1000)
   expect(await cell('Machine position X').textContent()).toBe(before)

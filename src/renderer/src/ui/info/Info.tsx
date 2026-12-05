@@ -1,0 +1,121 @@
+// Info: the plain (i) (docs/conventions/info-tips.md#plain-i). Adopted from cnc-code
+// `src/ui/Info.tsx` (`Info`, `PlainInfo`), rewritten on DFYOM's parts: the hover popover is the
+// shared `Tooltip` (Radix), the glyph DFYOM's `info` icon. Hovering, focusing or clicking it shows
+// its text; it is a Tab stop (`role="button"`, named "About Homing") whose description is the same
+// text, and the text sits in a hidden element under `id` so a control it explains (a disabled
+// button, a reason chip) can name it in its `aria-describedby`. A field's (i) keeps DF105
+// (`InfoTip`, not a Tab stop). The active (i) (views in an `InfoSlot`) comes in RL5.
+//
+// Escape: the plain (i) binds no key. Radix closes the tooltip on Escape; the run's feed hold
+// listens on `document` in the capture phase (MachineToolbar, ui.md decision 11), so it runs first
+// and nothing here can swallow it (docs/modes/run-layout.md#implementation-rl4).
+import { useId, useState, type ReactNode } from 'react'
+import { Icon } from '../icons/Icon'
+import { Tooltip } from '../Tooltip/Tooltip'
+import styles from './Info.module.css'
+
+export interface InfoProps {
+  /** The text: one to three sentences, an example with real numbers where it helps. */
+  children: ReactNode
+  /** The accessible name: "About Homing" (`infoLabel`). */
+  label: string
+  /**
+   * The hidden text's id, for the `aria-describedby` of a control it explains; generated when
+   * not given.
+   */
+  id?: string
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  align?: 'start' | 'center' | 'end'
+  /** `data-testid` of the icon (tests, e2e). */
+  testId?: string
+  /** Layout only; appended to the icon's class. */
+  className?: string | undefined
+}
+
+export function Info({
+  children,
+  label,
+  id,
+  side = 'top',
+  align = 'center',
+  testId = 'info',
+  className,
+}: InfoProps): React.JSX.Element {
+  const own = useId()
+  const descId = id ?? own
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Tooltip
+        content={<span className={styles['tip']}>{children}</span>}
+        side={side}
+        align={align}
+        open={open}
+        onOpenChange={setOpen}
+        keepOnPress
+      >
+        {/* the trigger is a wrapper: Radix's own aria-describedby (the open tooltip, whose text
+            it holds twice) lands there, and the (i) keeps its one description */}
+        <span className={styles['trigger']}>
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={label}
+            aria-describedby={descId}
+            className={[styles['info'], className].filter(Boolean).join(' ')}
+            data-testid={testId}
+            data-open={open || undefined}
+            // inside a label or a summary a click would toggle the control or the section
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(true)
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              setOpen(true)
+            }}
+          >
+            <Icon name="info" />
+          </span>
+        </span>
+      </Tooltip>
+      <span id={descId} hidden>
+        {children}
+      </span>
+    </>
+  )
+}
+
+/** A short label (a value, a state word) with its explanation behind a plain (i). */
+export function LabelInfo({
+  children,
+  info,
+  label,
+  id,
+  className,
+  testId,
+}: {
+  children: ReactNode
+  info: ReactNode
+  /** The (i)'s name ("About Workholding"). */
+  label: string
+  id?: string
+  className?: string | undefined
+  testId?: string
+}): React.JSX.Element {
+  return (
+    <p className={[styles['labelInfo'], className].filter(Boolean).join(' ')}>
+      <span>{children}</span>
+      <Info
+        label={label}
+        align="start"
+        {...(id === undefined ? {} : { id })}
+        {...(testId === undefined ? {} : { testId })}
+      >
+        {info}
+      </Info>
+    </p>
+  )
+}

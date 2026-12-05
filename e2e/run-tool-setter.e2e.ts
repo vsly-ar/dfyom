@@ -166,7 +166,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
 
     // the reference: Probing › Measure on the tool setter (DF143 check, DF168 touch)
     const probing = navigator.getByRole('tabpanel', { name: 'Probing' })
-    await expect(probing.getByText('No setter reference yet.')).toBeVisible()
+    await expect(probing.getByText('No setter reference')).toBeVisible()
     await probing.getByRole('button', { name: 'Touch probe' }).first().click()
     const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })
     await expect(measure).toBeEnabled()

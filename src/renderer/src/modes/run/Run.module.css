@@ -750,12 +750,13 @@
   color: var(--text-muted);
 }
 
-.droUnknown {
-  margin: 0;
-  min-height: var(--lh-sm);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-  color: var(--text-muted);
+/* DF228 RL4: "Zero at home corner" and its (i) after the G54 values */
+.droAtHome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  vertical-align: middle;
 }
 
 .droMeta {
@@ -872,6 +873,13 @@
 
 .endNote {
   margin: 0;
+}
+
+/* DF228 RL4: an end note's status phrase with its (i) */
+p.endNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .wait {
@@ -1164,6 +1172,9 @@
 }
 
 .overrideReason {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
@@ -2645,9 +2656,9 @@
   justify-items: start;
 }
 
-.stockCorner > .notice {
-  justify-self: stretch;
-  min-height: 0;
+.stockDrift {
+  display: grid;
+  gap: var(--space-1);
 }
 
 /* DF172 TS2: the tool setter block in the tool-change dialog and its Probing row
@@ -2706,11 +2717,54 @@
   justify-self: start;
 }
 
-/* DF228 RL3: a section title's (i) (the group tip until RL4's plain (i)) */
-.sectionInfo {
+/* DF228 RL4: an alarm, door, lost-connection or reconnect headline with its (i) at the end */
+.alarmHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* DF228 RL4: a section header's end: the state chip, the plain (i), the menu */
+.sectionEnd {
   display: inline-flex;
-  margin-right: auto;
-  padding-left: var(--space-2);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* DF228 RL4: the reason chip and its (i) on one reserved line (DF34) */
+.reasonRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+}
+
+.reasonStatus {
+  display: inline-flex;
+  min-width: 0;
+}
+
+/* DF228 RL4: the readiness chips before a run (Connected · Homed · Work zero) */
+.readiness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* DF228 RL4: the stored work zero's label rows under the homing buttons (before homing) */
+.storedZero {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.storedZero .labelInfo {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
 }
 
 /* DF228 RL3: a short label with its sentence behind an (i) */
@@ -3108,4 +3162,16 @@
 
 .simState svg {
   color: var(--sim);
+}
+
+/* DF228 RL4: the homing header keeps the chip's height whether or not a chip shows (connected) */
+.section[data-run-homing] > .sectionHead {
+  min-height: 22px;
+}
+
+/* DF228 RL4: Go to work zero, icon only in the homing row */
+.iconOnly {
+  width: var(--control-md);
+  padding-inline: 0;
+  justify-content: center;
 }

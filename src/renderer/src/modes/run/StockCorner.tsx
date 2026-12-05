@@ -3,14 +3,15 @@
 // setup's planned placement, and "Save as the setup's placement" (one `plan.setup.update
 // { placement }`) while the plan is editable (draft, settled design; SQ5) and the setup is no tile
 // copy. A placed axis off by more than 0.5 mm turns the lines into an info notice; the pre-flight
-// still decides what may run.
+// still decides what may run. DF228 RL4: label rows and chips, the sentences behind (i)
+// (docs/modes/run-layout.md#42-run-inventory).
 // Doc: docs/modes/stock-placement.md#ui-sketch
 import { useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
-import { Button, ErrorMessage, Icon } from '../../ui'
+import { Button, ErrorMessage, Info, LabelInfo, StatusChip, Tooltip } from '../../ui'
 import { formatLength } from './machine-state'
 import { useStockCorner, type RunStockCorner } from './useStockCorner'
 import styles from './Run.module.css'
@@ -62,12 +63,17 @@ export function StockCornerView({
     p.y !== undefined &&
     Math.abs(p.x - corner.x) < SAME_MM &&
     Math.abs(p.y - corner.y) < SAME_MM
+  // DF228 RL4: label rows with the explanation behind the (i), a drift as a warning chip with its
+  // sentence behind its (i) (docs/modes/run-layout.md#42-run-inventory)
   const lines = (
     <>
-      <p className={styles['hint']} data-stock-corner-at="">
-        {m.at(L(corner.x), L(corner.y), unit)}
+      <p className={styles['labelInfo']} data-stock-corner-at="">
+        <span>{m.at(L(corner.x), L(corner.y), unit)}</span>
+        <Info label={runMessages.about(m.group)} align="start" testId="stock-corner-info">
+          {m.info.at}
+        </Info>
       </p>
-      <p className={styles['hint']} data-stock-corner-planned="">
+      <p className={styles['labelInfo']} data-stock-corner-planned="">
         {m.planned(
           p?.x === undefined ? undefined : L(p.x),
           p?.y === undefined ? undefined : L(p.y),
@@ -79,31 +85,51 @@ export function StockCornerView({
   const save = async () => setFailed(await onSave())
   return (
     <section className={styles['stockCorner']} aria-label={m.group} data-stock-corner="">
-      {drift.length === 0 ? (
-        lines
-      ) : (
-        <div className={styles['notice']} role="status">
-          <Icon name="info" />
-          <div>
-            {lines}
-            {drift.map((d) => (
-              <p key={d.axis} className={styles['why']} data-stock-corner-drift={d.axis}>
-                {m.drift(d.axis, d.by > 0, L(Math.abs(d.by)), unit, setup.tile !== undefined)}
+      {lines}
+      {drift.length === 0 ? null : (
+        <div role="status" className={styles['stockDrift']}>
+          {drift.map((d) => {
+            const text = m.driftHint(
+              d.axis,
+              d.by > 0,
+              L(Math.abs(d.by)),
+              unit,
+              setup.tile !== undefined,
+            )
+            return (
+              <p key={d.axis} className={styles['labelInfo']} data-stock-corner-drift={d.axis}>
+                <StatusChip tone="warning">
+                  {m.driftShort(d.axis, L(Math.abs(d.by)), unit)}
+                </StatusChip>
+                <span className={styles['srOnly']}>{text}</span>
+                <Info
+                  label={runMessages.about(m.driftShort(d.axis, L(Math.abs(d.by)), unit))}
+                  align="start"
+                >
+                  {text}
+                </Info>
               </p>
-            ))}
-          </div>
+            )
+          })}
         </div>
       )}
       {same ? (
-        <p className={styles['hint']}>{m.saved}</p>
+        <p className={styles['labelInfo']}>{m.saved}</p>
       ) : sc.editable ? (
         <div className={styles['buttons']}>
-          <Button size="sm" title={m.saveHint} onClick={() => void save()}>
-            {m.save}
-          </Button>
+          <Tooltip content={m.saveHint} side="top">
+            <Button size="sm" onClick={() => void save()}>
+              {m.save}
+            </Button>
+          </Tooltip>
         </div>
       ) : (
-        <p className={styles['hint']}>{sc.copy ? m.tileCopy : m.notEditable}</p>
+        <LabelInfo
+          label={runMessages.about(sc.copy ? m.tileCopyShort : m.notEditableShort)}
+          info={sc.copy ? m.info.tileCopy : m.info.notEditable}
+        >
+          {sc.copy ? m.tileCopyShort : m.notEditableShort}
+        </LabelInfo>
       )}
       {failed === undefined ? null : <ErrorMessage error={failed} />}
     </section>

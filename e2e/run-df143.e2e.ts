@@ -82,10 +82,11 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   const probeZ = navigator.getByRole('button', { name: 'Probe Z' })
   await expect(probeZ).toBeDisabled()
   const input = navigator.getByRole('group', { name: 'Probe input' })
-  await expect(input.getByText('Touch the plate to the bit to test the probe.')).toBeVisible()
+  // DF228 RL4: a short label, the sentence behind its (i)
+  await expect(input.getByText('Touch plate to bit')).toBeVisible()
   await expect(input.getByText('Open', { exact: true })).toBeVisible()
   await input.getByRole('button', { name: 'Touch probe' }).click()
-  await expect(input.getByText('Probe tested: probing is enabled.')).toBeVisible()
+  await expect(input.getByText('Probe tested', { exact: true })).toBeVisible()
   await expect(probeZ).toBeEnabled()
   // DF168: an advanced user gets "Probe Z?" too; Probe waits for a touch since it opened
   await probeZ.click()
@@ -107,7 +108,10 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   await press(page, 'x', true)
   await expect(machine.getByText('Alarm 1: hard limit')).toBeVisible()
   const panel = navigator.getByRole('region', { name: 'Alarm' })
-  await expect(panel.getByText(/jogs X\+ 3\.000 mm off the switch, slowly/)).toBeVisible()
+  // DF228 RL4: what the back-off does is the button's description and its (i)
+  await expect(
+    panel.getByRole('button', { name: 'Unlock and back off' }),
+  ).toHaveAccessibleDescription(/jogs X\+ 3\.000 mm off the switch, slowly/)
   // the cells read "—" while not homed; GRBL reports nothing in the critical alarm, so this is the
   // last report before the switch stopped the jog (the axis went on a little X− after it)
   const now = await call(page, 'run.status.get')
@@ -119,8 +123,9 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   await expect.poll(machineX).toBeGreaterThan(x - 10)
   const backedOff = await machineX()
   expect(backedOff).toBeLessThanOrEqual(x + 3 + 0.001)
+  // DF228 RL4: the homing header's "Unverified" chip, the sentence behind the (i)
   await expect(
-    navigator.getByText('Position unverified — re-home before cutting', { exact: true }),
+    navigator.locator('[data-run-homing]').getByText('Unverified', { exact: true }),
   ).toBeVisible()
 
   // jogging works again once the quiet time is over (refused meanwhile)

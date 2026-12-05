@@ -123,6 +123,7 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
   const cell = (name: string) => dro.getByRole('cell', { name, includeHidden: true })
   const at = async (name: string) => parseFloat((await cell(name).textContent()) ?? '')
+  // DF228 RL4: a short label with the sentence behind its (i); the line's text holds both
   const line = inspector.locator('[data-workholding-trust]')
 
   await page.getByRole('radio', { name: 'Run' }).click()
@@ -131,13 +132,13 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '10×' }).click()
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(line).toHaveText('Home the machine to check jogs against the workholding.')
+  await expect(line).toContainText('Home the machine to check jogs against the workholding.')
   await page.getByRole('button', { name: 'Fit' }).click()
   await render(page, 'df133-rw1-outlined')
 
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machineGroup.getByText('Idle')).toBeVisible()
-  await expect(line).toHaveText('Set the work zero to check jogs against the workholding.')
+  await expect(line).toContainText('Set the work zero to check jogs against the workholding.')
 
   // the work zero at machine (−290, −160, −75), then the tool beside the front clamp, above it
   await call(page, 'run.machine.jog', { to: [-290, -160, -75], feed: 5000 })
@@ -145,7 +146,7 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   await expect(machineGroup.getByText('Idle')).toBeVisible()
   for (const axis of ['X', 'Y', 'Z'])
     await dro.getByRole('button', { name: `Set ${axis} zero` }).click()
-  await expect(line).toHaveText('Checks the clamps as placed in Plan, at the work zero.')
+  await expect(line).toContainText('Checks the clamps as placed in Plan, at the work zero.')
   await call(page, 'run.machine.jog', { to: [-205, -150, -50], feed: 5000 })
   await expect.poll(() => at('Work position Z')).toBeCloseTo(25, 3)
   await expect(machineGroup.getByText('Idle')).toBeVisible()
@@ -237,7 +238,7 @@ test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go
   // the Jog menu's switch: off, the status line warns
   await navigator.getByRole('button', { name: 'Jog options' }).click()
   await page.getByRole('menuitemradio', { name: /Workholding guard/ }).click()
-  await expect(line).toHaveText('Workholding guard off.')
+  await expect(line).toContainText('Workholding guard off.')
   await expect(line).toHaveAttribute('data-tone', 'warning')
   await render(page, 'df133-rw6-guard-off')
 

@@ -36,6 +36,8 @@ export interface RunWorkholding {
   readonly tool?: GuardTool
   /** The Position panel's status line; absent when there is nothing to say (not connected). */
   readonly line?: string
+  /** DF228 RL4: the line's label on screen ("Workholding: checked"); `line` is its (i). */
+  readonly short?: string
   /** The line is a warning (the guard switched off). */
   readonly warn?: true
   /** RW6: the G54 a setup change to this setup began with, while it is still set (the guard's). */
@@ -105,7 +107,8 @@ export function useRunWorkholding(): RunWorkholding | undefined {
       ...(tool === undefined ? {} : { tool }),
       ...(staleZero === undefined ? {} : { staleZero }),
     }
-    if (trust === 'trusted' && off) return { ...head, line: g.off, warn: true as const }
+    if (trust === 'trusted' && off)
+      return { ...head, line: g.off, short: g.short.off, warn: true as const }
     // a setup without a tool: nothing to check with, the RW1 line says so
     const line =
       trust === 'trusted'
@@ -115,6 +118,14 @@ export function useRunWorkholding(): RunWorkholding | undefined {
             ? `${g.trusted} ${g.zUnset}`
             : g.trusted
         : trustLine[trust]
-    return { ...head, ...(line === undefined ? {} : { line }) }
+    const short =
+      trust === 'noItems'
+        ? g.short.noItems
+        : trust === 'trusted' && tool !== undefined
+          ? zUnset
+            ? `${g.short.checked} · ${g.short.zUnset}`
+            : g.short.checked
+          : g.short.notChecked
+    return { ...head, ...(line === undefined ? {} : { line, short }) }
   }, [base, trust, tool, off, zUnset, staleZero])
 }

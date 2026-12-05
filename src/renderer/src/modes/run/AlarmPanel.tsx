@@ -6,11 +6,14 @@
 // state after a connection lost during a run (DF129 RC4: polite, neutral, "Stop trying").
 // DF143 (advanced user): "Unlock and back off" after a hard limit hit while jogging, outside a run.
 // DF214: a homed jog up into the Z switch says the Z home may be off (home again).
+// DF228 RL4: headlines, status words and actions on screen, the explanations behind (i); safety
+// headlines keep a short imperative (docs/modes/run-layout.md#43-blocking-reasons-and-errors).
 // Doc: docs/modes/run-machine.md#machine-readiness-m3, #lost-connection-m2, #unlock-and-back-off-df143,
 // docs/modes/run.md#run-mode-presentation-df46, docs/modes/run-recovery.md#implementation-rc4
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Button, Icon } from '../../ui'
+import { useId } from 'react'
+import { Button, Icon, Info, LabelInfo, StatusChip } from '../../ui'
 import { limitSwitches } from '../../../../core/run/grbl/status'
 import { backOffMove, type JogDirection, type SwitchEnds } from '../../../../core/run/back-off'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -67,19 +70,24 @@ function BackOffOffer({
   busy: boolean
   onBackOff: () => void
 }): React.JSX.Element {
+  const id = useId()
   const move = backOffMove(jog, pins, distance, 'BackOffOffer', ends)
-  if (move.isErr()) return <p className={styles['hint']}>{m.backOff.unknown}</p>
+  if (move.isErr())
+    return (
+      <LabelInfo label={runMessages.about(m.backOff.unknownShort)} info={m.backOff.unknown}>
+        {m.backOff.unknownShort}
+      </LabelInfo>
+    )
+  // DF228 RL4: the button with what it does behind its (i) and in its description
+  const what = `${m.backOff.what(moveText(move.unwrap(), units), runMessages.dro.units[units])} ${m.backOff.after}`
   return (
-    <div className={styles['backOff']}>
-      <p className={styles['why']}>
-        {m.backOff.what(moveText(move.unwrap(), units), runMessages.dro.units[units])}
-      </p>
-      <p className={styles['hint']}>{m.backOff.after}</p>
-      <div className={styles['buttons']}>
-        <Button disabled={busy} onClick={onBackOff}>
-          {m.backOff.button}
-        </Button>
-      </div>
+    <div className={styles['buttons']} data-back-off="">
+      <Button disabled={busy} aria-describedby={id} onClick={onBackOff}>
+        {m.backOff.button}
+      </Button>
+      <Info id={id} label={runMessages.aboutButton.backOff} align="start">
+        {what}
+      </Info>
     </div>
   )
 }
@@ -122,6 +130,8 @@ export function AlarmPanel({
       : afterReset
         ? m.afterReset.title(code)
         : runMessages.state.alarm(code)
+  // DF228 RL4: the headline and the actions stay visible; what happened and the next steps are
+  // the (i) (announced with the alarm, RunDialogs' Announcer)
   return (
     <section
       className={styles['alarmPanel']}
@@ -130,14 +140,12 @@ export function AlarmPanel({
     >
       <Icon name={lock ? 'info' : 'error'} />
       <div>
-        <h3 className={styles['alarmTitle']}>{title}</h3>
-        {info.what === '' ? null : <p className={styles['why']}>{info.what}</p>}
-        <p className={styles['alarmNext']}>{m.next}</p>
-        <ol className={styles['alarmSteps']}>
-          {steps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
+        <div className={styles['alarmHead']}>
+          <h3 className={styles['alarmTitle']}>{title}</h3>
+          <Info label={runMessages.about(title)} align="end" testId="alarm-info">
+            {[info.what, `${m.next}: ${steps.join(' ')}`].filter((t) => t !== '').join(' ')}
+          </Info>
+        </div>
         {pins === undefined ? null : (
           <p className={styles['hint']}>
             {m.pins.label}: {pins}
@@ -152,8 +160,11 @@ export function AlarmPanel({
         status.alarm?.jog?.[2] === 1 &&
         status.positionUnverified === true &&
         !activeJob(status) ? (
-          <p className={styles['why']} data-z-home="">
-            {m.backOff.zHome}
+          <p className={styles['labelInfo']} data-z-home="">
+            <StatusChip tone="warning">{m.backOff.zHomeShort}</StatusChip>
+            <Info label={runMessages.about(m.backOff.zHomeShort)} align="start">
+              {m.backOff.zHome}
+            </Info>
           </p>
         ) : null}
         {backOff !== undefined &&
@@ -186,12 +197,16 @@ export function DoorPanel({ status }: { status: RunStatus }): React.JSX.Element 
     <section className={styles['alarmPanel']} data-kind="lock" aria-label={m.door.region}>
       <Icon name="info" />
       <div>
-        <h3 className={styles['alarmTitle']}>{closed ? m.door.closed : m.door.open}</h3>
-        <p className={styles['why']}>{closed ? m.door.closedWhat : m.door.openWhat}</p>
-        <p className={styles['alarmNext']}>{m.next}</p>
-        <ol className={styles['alarmSteps']}>
-          <li>{closed ? m.door.closedNext : m.door.openNext}</li>
-        </ol>
+        {/* DF228 RL4 (safety): the headline and a short imperative; the sentences in the (i) */}
+        <div className={styles['alarmHead']}>
+          <h3 className={styles['alarmTitle']}>{closed ? m.door.closed : m.door.open}</h3>
+          <Info label={runMessages.about(m.door.region)} align="end">
+            {closed
+              ? `${m.door.closedWhat} ${m.door.closedNext}`
+              : `${m.door.openWhat} ${m.door.openNext}`}
+          </Info>
+        </div>
+        <p className={styles['why']}>{closed ? m.door.closedAction : m.door.openAction}</p>
         {pins === undefined ? null : (
           <p className={styles['hint']}>
             {m.pins.label}: {pins}
@@ -206,11 +221,27 @@ export function DoorPanel({ status }: { status: RunStatus }): React.JSX.Element 
 export function LostConnectionWarning({ status }: { status: RunStatus }): React.JSX.Element | null {
   // DF129 RC4: also while auto-reconnect connects (lost is kept), so it is not announced again
   if (status.connection.state === 'open' || status.connection.lost?.target !== 'serial') return null
+  // DF228 RL4 (safety): the headline "Connection lost" and "Use the emergency stop" on screen;
+  // the alert announces the full sentence, which is also the (i)
+  const n = runMessages.navigator
   return (
-    <div className={styles['alarmPanel']} role="alert">
+    <div className={styles['alarmPanel']} data-lost="">
       <Icon name="error" />
       <div>
-        <p className={styles['why']}>{runMessages.navigator.lost}</p>
+        <div className={styles['alarmHead']}>
+          <h3 className={styles['alarmTitle']} aria-hidden="true">
+            {n.lostTitle}
+          </h3>
+          <Info label={runMessages.about(n.lostTitle)} align="end">
+            {n.info.lost}
+          </Info>
+        </div>
+        <p className={styles['why']} aria-hidden="true">
+          {n.lostAction}
+        </p>
+        <p role="alert" className={styles['srOnly']}>
+          {n.info.lost}
+        </p>
       </div>
     </div>
   )
@@ -241,16 +272,19 @@ export function ReconnectStatus({
         <div className={styles['alarmPanel']} data-kind="lock">
           <Icon name="info" />
           <div>
-            <h3 className={styles['alarmTitle']}>
-              {trying
-                ? r.trying(Math.max(1, rc.attempt))
-                : rc.phase === 'gaveUp'
-                  ? r.gaveUp
-                  : r.reconnected}
-            </h3>
-            <p className={styles['why']}>
-              {trying ? r.tryingHint : rc.phase === 'gaveUp' ? r.gaveUpHint : r.reconnectedHint}
-            </p>
+            {/* DF228 RL4: status words, the explanation behind the (i) */}
+            <div className={styles['alarmHead']}>
+              <h3 className={styles['alarmTitle']}>
+                {trying
+                  ? r.trying(Math.max(1, rc.attempt))
+                  : rc.phase === 'gaveUp'
+                    ? r.gaveUp
+                    : r.reconnected}
+              </h3>
+              <Info label={runMessages.about(r.region)} align="end">
+                {trying ? r.tryingHint : rc.phase === 'gaveUp' ? r.gaveUpHint : r.reconnectedHint}
+              </Info>
+            </div>
             {trying ? <Button onClick={onStop}>{r.stop}</Button> : null}
           </div>
         </div>
