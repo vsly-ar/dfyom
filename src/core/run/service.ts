@@ -212,7 +212,8 @@ export interface RunProgram {
   readonly operations: readonly { readonly planOperationId: string; readonly fromLine: number }[]
   /**
    * Hardening DF225 U1: per line its move role code (`SenderProgram.lineRoles`, the export's line
-   * map) for the gCode panel's role marks; absent for files, journaled and resumed programs.
+   * map) for the gCode panel's role marks; absent for files and journaled programs (a resumed
+   * program's is shifted, its lead-in without roles, DF225 U3).
    */
   readonly lineRoles?: Uint8Array
 }

@@ -156,6 +156,8 @@ export interface ResumedOrigin {
   readonly lines: readonly string[]
   /** A plan's operation lines in the original program (`resumePoints`' operation starts). */
   readonly operationStarts?: readonly number[] | undefined
+  /** DF225 U3: the original program's line roles (a plan's, in this session; not journaled). */
+  readonly lineRoles?: Uint8Array | undefined
 }
 
 /** What the run's lines refer to: the original program's hash, and its lead-in when resumed. */
@@ -193,6 +195,8 @@ export function interruptionOf(
   input: {
     readonly program: readonly string[]
     readonly operationStarts?: readonly number[] | undefined
+    /** DF225 U3: the streamed program's line roles (a plan run in this session, not resumed). */
+    readonly lineRoles?: Uint8Array | undefined
     readonly origin?: RunOrigin | undefined
     /**
      * The run was waiting at a tool change or pause when it ended (the client's own view; the
@@ -205,7 +209,9 @@ export function interruptionOf(
   const map = (l: number) => originalLine(l, resumed)
   const p = record.progress
   const lines = resumed?.lines ?? input.program
-  const scan = scanProgram(lines)
+  // DF225 U3: pass starts by role when the run's program had a line map
+  const lineRoles = resumed !== undefined ? resumed.lineRoles : input.lineRoles
+  const scan = scanProgram(lines, { lineRoles })
   const points = resumePoints(
     scan,
     resumed !== undefined

@@ -2,12 +2,14 @@
  * The interruption record (hardening DF129, slice RC5): the run record's lines mapped back to the
  * original program (a run started at a line: lead-in, then the program from the line on), the
  * suggested resume point (Q160) and the operation start as "safest", and "The machine lost power"
- * (Q171) suggesting the operation start.
- * Doc: docs/modes/run-recovery.md#implementation-rc5
+ * (Q171) suggesting the operation start. DF225 U3: with the run's line roles, the suggestion is a
+ * pass start by role, also for a run started at a line (its origin's roles).
+ * Doc: docs/modes/run-recovery.md#implementation-rc5, #resume-points-by-role-hardening-df225-u3
  */
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { testMachine } from '../post/post.fixture'
+import { exportProgram } from '../post/export'
+import { OPTS, testMachine, testPartExport } from '../post/post.fixture'
 import { prepareGcodeFile } from './gcode-file'
 import { machineTopZ } from './goto'
 import { envelopeOf } from './grbl/envelope'
@@ -200,5 +202,48 @@ describe('the interruption record', () => {
       { program: program.lines, waiting: true },
     )
     expect(i.suggestion?.line).toBe(op.line)
+  })
+
+  it('DF225 U3: with the run’s line roles the suggestion is the pass start by role', () => {
+    const e = expectOk(exportProgram(testPartExport(testMachine()), OPTS))
+    const byRole = resumePoints(scanProgram(e.lines, { lineRoles: e.lineRoles }))
+    const byMotion = resumePoints(scanProgram(e.lines))
+    // a pass whose start moved to the rapid approach before it
+    const i = byRole.findIndex((p, k) => p.line !== byMotion[k]!.line)
+    const h = byMotion[i]!.line
+    const at = (executing: number) => ({
+      sent: executing + 20,
+      acknowledged: executing + 8,
+      executing,
+    })
+    const plain = interruptionOf(record(e.lines, at(h)), 'connectionLost', { program: e.lines })
+    expect(plain.suggestion?.line).toBe(h)
+    const roles = interruptionOf(record(e.lines, at(h)), 'connectionLost', {
+      program: e.lines,
+      lineRoles: e.lineRoles,
+    })
+    expect(roles.suggestion?.line).toBe(byRole[i]!.line)
+    expect(byRole[i]!.line).toBeLessThan(h)
+    // a run started at an earlier point: the original program's roles from its origin
+    const r = expectOk(
+      resumeProgram({ lines: e.lines, sections: [], lineRoles: e.lineRoles }, byRole[0]!.line, {
+        topZ: machineTopZ(envelope),
+        spinUpSeconds: FILE_SPIN_UP_SECONDS,
+        spindleControl: 'gcode',
+      }),
+    )
+    const resumed = interruptionOf(record(r.program.lines, at(h + r.offset)), 'connectionLost', {
+      program: r.program.lines,
+      lineRoles: r.program.lineRoles,
+      origin: {
+        resumed: {
+          fromLine: r.fromLine,
+          leadIn: r.leadIn.length,
+          lines: e.lines,
+          lineRoles: e.lineRoles,
+        },
+      },
+    })
+    expect(resumed.suggestion?.line).toBe(byRole[i]!.line)
   })
 })

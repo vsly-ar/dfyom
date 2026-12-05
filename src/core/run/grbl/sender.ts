@@ -158,8 +158,9 @@ export interface SenderProgram {
   /**
    * Hardening DF225 R2, DFYOM programs only (the export's line map,
    * docs/architecture/grbl.md#line-map-hardening-df225-r2): per line its move role code
-   * (`roleOfCode`) and export operation (−1: none). Absent for files and resumed programs; the
-   * host does not get them (it streams `lines`).
+   * (`roleOfCode`) and export operation (−1: none); a program resumed at a line keeps them
+   * shifted (DF225 U3, `resumeProgram`). Absent for files; the host does not get them (it streams
+   * `lines`).
    */
   readonly lineRoles?: Uint8Array
   readonly lineOps?: Int32Array

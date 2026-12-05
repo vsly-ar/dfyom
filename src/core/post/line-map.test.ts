@@ -143,7 +143,7 @@ describe.each(cases)('line map: %s', (_, make) => {
     const p = senderProgram(e)
     expect(p.lineRoles).toBe(e.lineRoles)
     expect(p.lineOps).toBe(e.lineOps)
-    expect(scanProgram(p.lines, p.toolChanges)).toEqual(scanProgram(p.lines))
+    expect(scanProgram(p.lines, { toolChanges: p.toolChanges })).toEqual(scanProgram(p.lines))
   })
 })
 

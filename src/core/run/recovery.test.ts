@@ -2,12 +2,17 @@
  * Resume points and the lead-in (hardening DF129, slice RC2): the modal state at a line, the
  * resume points and findings of DFYOM goldens and the DF93 sample files, the suggestion, the
  * lead-in's lines, and on the virtual machine: a program resumed at each resume point moves exactly
- * as the full program from that line on and ends Idle.
- * Doc: docs/modes/run-recovery.md#choosing-where-to-resume, #the-lead-in, #implementation-rc2
+ * as the full program from that line on and ends Idle. DF225 U3: a DFYOM program's pass starts by
+ * role (the first approach before each entry), the role-aware ramp finding and the line map
+ * shifted with a resumed program; the heuristics stay for files.
+ * Doc: docs/modes/run-recovery.md#choosing-where-to-resume, #the-lead-in, #implementation-rc2,
+ * #resume-points-by-role-hardening-df225-u3
  */
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { exportProgram } from '../post/export'
+import { exportProgram, programToolChanges, type ProgramExport } from '../post/export'
+import { NO_ROLE, roleCode, roleOfCode } from '../post/program'
+import { ROLE_CLASS } from '../toolpath/model'
 import { OPTS, testMachine, testPartExport } from '../post/post.fixture'
 import { prepareGcodeFile } from './gcode-file'
 import { machineTopZ } from './goto'
@@ -57,6 +62,15 @@ const GOLDEN = {
 
 const machine = testMachine()
 const envelope = envelopeOf(machineSettings(machine))!
+/** A DFYOM export as Run gets it, with the line map (`senderProgram` in `run/job.ts`). */
+const mapped = (e: ProgramExport): SenderProgram => ({
+  lines: e.lines,
+  sections: [],
+  lineRoles: e.lineRoles,
+  lineOps: e.lineOps,
+  toolChanges: programToolChanges(e),
+})
+const testPart = mapped(expectOk(exportProgram(testPartExport(machine), OPTS)))
 const OPTS_FILE: LeadInOptions = {
   topZ: machineTopZ(envelope),
   spinUpSeconds: FILE_SPIN_UP_SECONDS,
@@ -190,6 +204,131 @@ describe('resume points and findings', () => {
       suggestResume(points, { executing: 100, acknowledged: 110, waitingAt: 115 })?.suggestion,
     ).toBe(points[3])
     expect(suggestResume([], { executing: 1, acknowledged: 1 })).toBeUndefined()
+  })
+})
+
+describe('resume points by role (DF225 U3)', () => {
+  const scan = scanProgram(testPart.lines, testPart)
+  const byRole = resumePoints(scan).map((p) => p.line)
+  const byMotion = resumePoints(scanProgram(testPart.lines)).map((p) => p.line)
+  const travels = (line: number) => {
+    const r = scan[line - 1]?.role
+    return r === undefined || (r !== 'drill' && ROLE_CLASS[r] === 'nonCutting')
+  }
+  /** The moving line before `line` (1-based). */
+  const movingBefore = (line: number) =>
+    scan.slice(0, line - 1).findLast((l) => l.motion !== 'none')?.line ?? 0
+
+  it('every pass start is the first approach before an entry, else the entry right after travel', () => {
+    expect(byRole.length).toBeGreaterThan(3)
+    for (const line of byRole) {
+      const role = scan[line - 1]!.role
+      if (role === 'approach') {
+        // the first approach of its travel: the moving line before it travels and is no approach
+        expect(scan[movingBefore(line) - 1]!.role, `line ${line}`).not.toBe('approach')
+        expect(travels(movingBefore(line)), `line ${line}`).toBe(true)
+      } else {
+        // no approach in the travel before: the entry itself, never inside a ramp, lead-in or link
+        expect(travels(line), `line ${line}`).toBe(false)
+        expect(travels(movingBefore(line)), `line ${line}`).toBe(true)
+      }
+      expect(
+        resumeFindings(scan, line).filter((f) => f.rule === 'ramp'),
+        `line ${line}`,
+      ).toEqual([])
+    }
+  })
+
+  it('moves a point only to the rapid approach before it (an operation start, a drill hole)', () => {
+    // the same passes as the heuristics, each at or before its heuristic line in the same travel
+    expect(byRole).toHaveLength(byMotion.length)
+    const moved = byRole.filter((line, i) => line !== byMotion[i])
+    byRole.forEach((line, i) => {
+      const h = byMotion[i]!
+      expect(line).toBeLessThanOrEqual(h)
+      for (let k = line; k < h; k++)
+        if (scan[k - 1]!.motion !== 'none') expect(travels(k), `${line}…${h}`).toBe(true)
+    })
+    expect(moved.length).toBeGreaterThan(0)
+    for (const line of moved) {
+      expect(scan[line - 1]).toMatchObject({ role: 'approach', motion: 'rapid' })
+      // the lead-in rapids straight down to the approach's start (no plunge): the program's own
+      // approach, planned by the travel pass, descends from there
+      const leadIn = expectOk(resumeProgram(testPart, line, OPTS_FILE)).leadIn
+      expect(
+        leadIn.filter((l) => /^G1\b/.test(l)),
+        `line ${line}`,
+      ).toEqual([])
+    }
+    // a file of the same text keeps the heuristics
+    expect(byMotion).toContain(byRole.find((l) => !byMotion.includes(l))! + 1)
+  })
+
+  it('a fed approach after a fed retract: a pass start by role, no ramp finding; a ramp still is one', () => {
+    const lines = [
+      'G21 G90',
+      'G0 X0 Y0 Z5',
+      'G1 Z-1 F100',
+      'G1 X10',
+      'G1 Z1',
+      'G1 Z-2',
+      'G1 X20 Z-3',
+      'G1 X25 Z-4',
+      'G1 X30',
+    ]
+    const roles = [
+      NO_ROLE,
+      roleCode('traverse'),
+      roleCode('plunge'),
+      roleCode('cut'),
+      roleCode('retract'),
+      roleCode('approach'),
+      roleCode('ramp'),
+      roleCode('ramp'),
+      roleCode('cut'),
+    ]
+    const withRoles = scanProgram(lines, { lineRoles: Uint8Array.from(roles) })
+    const plain = scanProgram(lines)
+    expect(resumePoints(withRoles).map((p) => p.line)).toEqual([3, 6])
+    expect(resumePoints(plain).map((p) => p.line)).toEqual([3])
+    // the heuristics see the fed retract and approach as one Z run; the roles do not
+    expect(resumeFindings(plain, 6)).toContainEqual({ rule: 'ramp', helix: false, from: 5 })
+    expect(resumeFindings(withRoles, 6).filter((f) => f.rule === 'ramp')).toEqual([])
+    // inside the ramp: resume at its pass start, the approach
+    expect(resumeFindings(withRoles, 8)).toContainEqual({ rule: 'ramp', helix: false, from: 6 })
+    // a map that does not fit the lines is not read
+    expect(scanProgram(lines, { lineRoles: new Uint8Array(3) })).toEqual(plain)
+  })
+
+  it('a program resumed at a line keeps its line map, shifted; the lead-in has no roles', () => {
+    for (const line of byRole) {
+      const r = expectOk(resumeProgram(testPart, line, OPTS_FILE))
+      const p = r.program
+      const n = r.leadIn.length
+      expect(p.lineRoles).toHaveLength(p.lines.length)
+      expect(p.lineOps).toHaveLength(p.lines.length)
+      expect([...p.lineRoles!.subarray(0, n)].every((c) => c === NO_ROLE)).toBe(true)
+      expect([...p.lineOps!.subarray(0, n)].every((o) => o === -1)).toBe(true)
+      expect([...p.lineRoles!.subarray(n)]).toEqual([
+        ...testPart.lineRoles!.subarray(r.fromLine - 1),
+      ])
+      expect([...p.lineOps!.subarray(n)]).toEqual([...testPart.lineOps!.subarray(r.fromLine - 1)])
+      // the map's tool changes are the text's: the lead-in's tool wait, then the remainder's
+      const resumed = scanProgram(p.lines, p)
+      const text = scanProgram(p.lines)
+      expect(resumed.map((l) => [l.toolChange, l.tool])).toEqual(
+        text.map((l) => [l.toolChange, l.tool]),
+      )
+      expect(p.toolChanges?.[0]).toMatchObject({ pauses: true })
+      // the remainder's roles as in the program
+      expect(roleOfCode(p.lineRoles![n] ?? NO_ROLE)).toBe(scan[r.fromLine - 1]!.role)
+    }
+    // a file has no map, and gets none
+    const file = expectOk(
+      resumeProgram({ lines: testPart.lines, sections: [] }, byRole[1]!, OPTS_FILE),
+    )
+    expect(file.program).not.toHaveProperty('lineRoles')
+    expect(file.program).not.toHaveProperty('toolChanges')
   })
 })
 
@@ -420,6 +559,16 @@ describe('resumed on the virtual machine', () => {
       const points = resumePoints(scan).map((p) => p.line)
       expect(points.length).toBeGreaterThan(3)
       await equivalence(program, points, 'test part')
+    },
+  )
+
+  it(
+    'every resume point by role of the test part moves as the full program (DF225 U3)',
+    { timeout: 120_000 },
+    async () => {
+      const points = resumePoints(scanProgram(testPart.lines, testPart)).map((p) => p.line)
+      expect(points.length).toBeGreaterThan(3)
+      await equivalence(testPart, points, 'test part by role')
     },
   )
 

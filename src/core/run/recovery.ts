@@ -6,10 +6,15 @@
  * homed, idle state to the start point of a line: retract to the tool-change height (DF169), wait at the tool,
  * spindle on and spin-up, X/Y above the start point, plunge at feed, then the program from the
  * line on, unchanged. Pure and headless; `run.job.start`/`run.job.check { fromLine }` use it.
- * Doc: docs/modes/run-recovery.md#choosing-where-to-resume, #the-lead-in, #implementation-rc2
+ * DF225 U3: a DFYOM program's line map gives the pass starts by role; files keep the heuristics.
+ * Doc: docs/modes/run-recovery.md#choosing-where-to-resume, #the-lead-in, #implementation-rc2,
+ * #resume-points-by-role-hardening-df225-u3
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
+import type { ProgramToolChange } from '../post/export'
 import { commentLine, fitName, formatNumber, pauseLine } from '../post/grbl/format'
+import { NO_ROLE, roleOfCode } from '../post/program'
+import { ROLE_CLASS, type MoveRole } from '../toolpath/model'
 import { normalize } from './executing'
 import { PLANNER_BLOCKS } from './grbl/emulator/planner'
 import {
@@ -126,17 +131,28 @@ export interface ScannedLine {
   readonly plungeFeed: number | undefined
   /** A whole-line comment's text. */
   readonly comment?: string
+  /**
+   * DF225 U3: the line's move role from the program's line map (`SenderProgram.lineRoles`);
+   * absent without a map, and for a line that does not move or that the map gives none (a lead-in's).
+   */
+  readonly role?: MoveRole
+}
+
+/** A DFYOM program's line map, as `SenderProgram` carries it (DF225 R2); absent for files. */
+export interface LineMap {
+  readonly toolChanges?: SenderProgram['toolChanges'] | undefined
+  readonly lineRoles?: SenderProgram['lineRoles'] | undefined
 }
 
 /**
  * Parses a program once, line by line (docs/modes/run-recovery.md#implementation-rc2).
- * `toolChanges`: a DFYOM program's tool changes from the export's line map (DF225 R2); without
- * them (files, journaled and resumed programs) the markers are read from the text.
+ * `map`: a DFYOM program's line map (DF225 R2): its tool changes, else (files, journaled
+ * programs) the markers are read from the text; its roles (DF225 U3) give each moving line its
+ * `role`, when the map has one per line (a map that does not fit the lines is not read).
  */
-export function scanProgram(
-  lines: readonly string[],
-  toolChanges?: SenderProgram['toolChanges'],
-): ScannedLine[] {
+export function scanProgram(lines: readonly string[], map: LineMap = {}): ScannedLine[] {
+  const toolChanges = map.toolChanges
+  const roles = map.lineRoles?.length === lines.length ? map.lineRoles : undefined
   const mapped =
     toolChanges === undefined ? undefined : new Map(toolChanges.map((c) => [c.line - 1, c]))
   const out: ScannedLine[] = []
@@ -191,6 +207,7 @@ export function scanProgram(
       step.code === '' && /^\(.*\)$/.test(text) && marker === undefined
         ? text.slice(1, -1)
         : undefined
+    const role = motion === 'none' ? undefined : roleOfCode(roles?.[i] ?? NO_ROLE)
     out.push({
       line: i + 1,
       before,
@@ -203,6 +220,7 @@ export function scanProgram(
       rapidZ,
       plungeFeed,
       ...(comment === undefined ? {} : { comment }),
+      ...(role === undefined ? {} : { role }),
     })
     pos = end
   })
@@ -243,19 +261,49 @@ export interface ResumePoint {
   readonly label?: string
 }
 
+/** The program has a line map's roles (a DFYOM program, DF225 U3). */
+const hasRoles = (scan: readonly ScannedLine[]): boolean => scan.some((l) => l.role !== undefined)
+
 /**
- * The resume points of a program (docs/modes/run-recovery.md#choosing-where-to-resume):
- * **pass starts** – the first feed move after an X/Y rapid (programs rapid sideways only above
- * the stock) or after a rapid back up to the height of the last X/Y rapid, with its start point
- * known; and **operation starts** – the first pass start at or after each operation boundary:
- * `operationStarts` (a plan's operation lines), else the tool-change markers and the whole-line
- * comments between passes (a file's operation comments, e.g. Fusion's `(Pocket2)`). Never inside
- * a ramp, a helix or a tool change: a pass start is the first line of its entry.
+ * A moving line of a program with roles that travels: `approach`, `retract`, `traverse` (a
+ * `drill` cycle's rapids are its cut), or no role (a lead-in's own moves).
  */
-export function resumePoints(
-  scan: readonly ScannedLine[],
-  opts: { readonly operationStarts?: readonly number[] } = {},
-): ResumePoint[] {
+const travels = (l: ScannedLine): boolean =>
+  l.role === undefined || (l.role !== 'drill' && ROLE_CLASS[l.role] === 'nonCutting')
+
+/**
+ * Pass starts by role (DF225 U3): the moving lines that travel form a run, the next other moving
+ * line is the entry; the pass start is the run's first `approach` with its start point known,
+ * at or after the last of `bounds` (operation starts, tool changes) in the run, else the entry
+ * itself. Never inside a ramp, lead-in or link: none of them travels.
+ */
+function passStartsByRole(scan: readonly ScannedLine[], bounds: ReadonlySet<number>): number[] {
+  const passes: number[] = []
+  // before the first entry the program travels (the header's clearance moves)
+  let travel = true
+  let approach: number | undefined
+  for (const l of scan) {
+    if (bounds.has(l.line)) approach = undefined
+    if (l.motion === 'none') continue
+    if (travels(l)) {
+      if (approach === undefined && l.role === 'approach' && known(l.start)) approach = l.line
+      travel = true
+      continue
+    }
+    const at = travel ? (approach ?? (known(l.start) ? l.line : undefined)) : undefined
+    if (at !== undefined) passes.push(at)
+    travel = false
+    approach = undefined
+  }
+  return passes
+}
+
+/**
+ * Pass starts of a program without roles (files, journaled programs): the first feed move after
+ * an X/Y rapid (programs rapid sideways only above the stock) or after a rapid back up to the
+ * height of the last X/Y rapid, with its start point known.
+ */
+function passStartsByMotion(scan: readonly ScannedLine[]): number[] {
   const passes: number[] = []
   let sinceFeed = { xyRapid: false, upTo: -Infinity }
   let xyRapidZ = Infinity
@@ -274,6 +322,29 @@ export function resumePoints(
       sinceFeed = { xyRapid: false, upTo: -Infinity }
     }
   }
+  return passes
+}
+
+/** The tool-change marker lines of a scan (any marker, also a first, loaded tool's). */
+const toolLines = (scan: readonly ScannedLine[]): number[] =>
+  scan.filter((l) => l.tool?.line === l.line).map((l) => l.line)
+
+/**
+ * The resume points of a program (docs/modes/run-recovery.md#choosing-where-to-resume):
+ * **pass starts** – with a line map's roles (a DFYOM program, DF225 U3) the first `approach`
+ * before each entry (`passStartsByRole`), else the first feed move after a retract
+ * (`passStartsByMotion`); and **operation starts** – the first pass start at or after each
+ * operation boundary: `operationStarts` (a plan's operation lines), else the tool-change markers
+ * and the whole-line comments between passes (a file's operation comments, e.g. Fusion's
+ * `(Pocket2)`). Never inside a ramp, a helix or a tool change.
+ */
+export function resumePoints(
+  scan: readonly ScannedLine[],
+  opts: { readonly operationStarts?: readonly number[] } = {},
+): ResumePoint[] {
+  const passes = hasRoles(scan)
+    ? passStartsByRole(scan, new Set([...(opts.operationStarts ?? []), ...toolLines(scan)]))
+    : passStartsByMotion(scan)
   // operation boundaries: a plan's operation lines, else tool changes and comments between passes
   const bounds: { line: number; label: string; tool: boolean }[] = []
   if (opts.operationStarts !== undefined) {
@@ -344,8 +415,11 @@ export function resumeFindings(scan: readonly ScannedLine[], line: number): Resu
   if (at === undefined) return out
   if (at.start[2] !== undefined && at.start[2] < -EPS)
     out.push({ rule: 'inMaterial', z: at.start[2] })
-  // inside a run of feed moves that change Z (a plunge, a ramp, a helix), not at its first line
-  const zFeed = (l: ScannedLine | undefined) => l?.motion === 'feed' && changesZ(l)
+  // inside a run of feed moves that change Z (a plunge, a ramp, a helix), not at its first line;
+  // by role (DF225 U3): inside a run of `plunge` and `ramp` lines, so a fed approach is none
+  const roles = hasRoles(scan)
+  const zFeed = (l: ScannedLine | undefined) =>
+    roles ? l?.role === 'ramp' || l?.role === 'plunge' : l?.motion === 'feed' && changesZ(l)
   let k = at.line - 1
   // the first motion line at or after the line
   while (k < scan.length && scan[k]?.motion === 'none') k++
@@ -359,11 +433,27 @@ export function resumeFindings(scan: readonly ScannedLine[], line: number): Resu
       from = j
       helix ||= l?.arc === true
     }
-    if (from < k) out.push({ rule: 'ramp', helix, from: from + 1 })
+    if (from < k) out.push({ rule: 'ramp', helix, from: roles ? entryStart(scan, from) : from + 1 })
   }
   if (at.tool !== undefined) out.push({ rule: 'toolChange', n: at.tool.n, name: at.tool.name })
   if (!at.before.parser.absolute) out.push({ rule: 'incremental' })
   return out
+}
+
+/**
+ * The pass start of the entry whose first line is `scan[k]` (by role, DF225 U3): the pass start
+ * in the travel right before it, else the entry's first line (1-based).
+ */
+function entryStart(scan: readonly ScannedLine[], k: number): number {
+  const before = passStartsByRole(scan, new Set(toolLines(scan)))
+    .filter((p) => p <= k)
+    .at(-1)
+  if (before === undefined) return k + 1
+  for (let j = before - 1; j < k; j++) {
+    const l = scan[j]
+    if (l !== undefined && l.motion !== 'none' && !travels(l)) return k + 1
+  }
+  return before
 }
 
 /**
@@ -419,7 +509,10 @@ export interface ResumedProgram {
   /** The line the program resumes at (after `resumeLineOf`). */
   readonly fromLine: number
   readonly leadIn: readonly string[]
-  /** Lead-in + remainder; sections shifted, a `Lead-in` section first. */
+  /**
+   * Lead-in + remainder; sections shifted, a `Lead-in` section first. A DFYOM program's line map
+   * is shifted with it (DF225 U3, `shiftLineMap`).
+   */
   readonly program: SenderProgram
   /** Added to an original line (≥ `fromLine`) gives its line in `program`. */
   readonly offset: number
@@ -435,7 +528,7 @@ export function resumeProgram(
   program: SenderProgram,
   line: number,
   opts: LeadInOptions,
-  scan: readonly ScannedLine[] = scanProgram(program.lines, program.toolChanges),
+  scan: readonly ScannedLine[] = scanProgram(program.lines, program),
 ): AppResult<ResumedProgram> {
   const where = 'resumeProgram'
   const n = program.lines.length
@@ -468,10 +561,51 @@ export function resumeProgram(
   return Ok({
     fromLine: from,
     leadIn,
-    program: { lines: [...leadIn, ...rest], sections },
+    program: { lines: [...leadIn, ...rest], sections, ...shiftLineMap(program, leadIn, from) },
     offset,
     findings: resumeFindings(scan, from),
   })
+}
+
+/**
+ * A DFYOM program's line map for the program resumed at `from` (DF225 U3,
+ * docs/modes/run-recovery.md#resume-points-by-role-hardening-df225-u3): the lead-in's lines have
+ * no role and no operation, its tool wait is a tool change of the map (as the text reads it), and
+ * the remainder keeps its roles, operations and tool changes, shifted. Nothing for a file.
+ */
+function shiftLineMap(
+  program: SenderProgram,
+  leadIn: readonly string[],
+  from: number,
+): Pick<SenderProgram, 'lineRoles' | 'lineOps' | 'toolChanges'> {
+  const n = leadIn.length
+  const offset = n - (from - 1)
+  const out: { lineRoles?: Uint8Array; lineOps?: Int32Array; toolChanges?: ProgramToolChange[] } =
+    {}
+  if (program.lineRoles !== undefined) {
+    const roles = new Uint8Array(n + program.lines.length - (from - 1)).fill(NO_ROLE)
+    roles.set(program.lineRoles.subarray(from - 1), n)
+    out.lineRoles = roles
+  }
+  if (program.lineOps !== undefined) {
+    const ops = new Int32Array(n + program.lines.length - (from - 1)).fill(-1)
+    ops.set(program.lineOps.subarray(from - 1), n)
+    out.lineOps = ops
+  }
+  if (program.toolChanges !== undefined) {
+    const wait: ProgramToolChange[] = []
+    leadIn.forEach((text, i) => {
+      const m = markerOf(text, leadIn[i + 1])
+      if (m !== undefined) wait.push({ line: i + 1, ...m })
+    })
+    out.toolChanges = [
+      ...wait,
+      ...program.toolChanges
+        .filter((c) => c.line >= from)
+        .map((c) => ({ ...c, line: c.line + offset })),
+    ]
+  }
+  return out
 }
 
 /**
