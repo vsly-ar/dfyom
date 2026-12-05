@@ -12,7 +12,7 @@ import type { TimeScale } from '../../../../core/run/clock'
 import { matchPort } from '../../../../core/run/host/reconnect'
 import type { LaunchInfo } from '../../../../core/run/interruption'
 import type { ResumeFinding, ResumePoint } from '../../../../core/run/recovery'
-import { closedStatus, type RunStatus } from '../../../../core/run/service'
+import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
 import { DEFAULT_BAUD, type SerialPortInfo } from '../../../../core/run/serial'
 import type { SettingsCheck } from '../../../../core/run/settings-check'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -291,6 +291,22 @@ export interface GcodePanelState {
   readonly follow: boolean
 }
 
+/**
+ * A run job's program as the renderer holds it (DF84): fetched from main once per job, and once
+ * more when its operations are made (hardening DF226 RO2, `RunProgram.runOperations`).
+ */
+export type ProgramLoad =
+  | { readonly state: 'none' | 'loading' | 'gone'; readonly value?: undefined }
+  | { readonly state: 'ready'; readonly value: RunProgram }
+
+/** DF226 RO2: the operation row chosen in the Run inspector's list. */
+export interface FocusedOperation {
+  readonly jobId: string
+  readonly index: number
+  /** The plan operation (absent for files). */
+  readonly id?: string | undefined
+}
+
 /** Open height of the gCode panel in a new window (rem). */
 export const GCODE_HEIGHT_REM = 12
 
@@ -404,6 +420,21 @@ export interface RunState {
   readonly probeJobId: string | undefined
   /** DF84: the gCode panel under the 3D view, per window (docs/modes/run.md#gcode-panel-df84). */
   readonly gcode: GcodePanelState
+  /**
+   * DF84: the current or last run job's program (`useRunProgram`); one fetch shared by the gCode
+   * panel and the operations list (hardening DF226 RO2).
+   */
+  readonly program: { readonly jobId: string; readonly load: ProgramLoad } | undefined
+  /**
+   * DF226 RO2: a line the gCode panel scrolls to once (an operation row's click); `seq` makes the
+   * same line again a new request (docs/modes/run-operations.md#implementation-ro2).
+   */
+  readonly gcodeReveal: { readonly line: number; readonly seq: number } | undefined
+  /**
+   * DF226 RO2: the operation row chosen in the list (`RunOperation.index`, and its plan operation
+   * whose toolpath the 3D view shows alone).
+   */
+  readonly focusedOperation: FocusedOperation | undefined
   /** DF93: the external gCode file shown, while one is. */
   readonly file: RunFileView | undefined
   /** DF93: the recently run gCode files (main's list), newest first. */
@@ -499,6 +530,15 @@ export interface RunState {
   /** DF218: the hovered target (machine mm), or undefined to clear it. */
   setHoverTarget(target: readonly [number, number, number] | undefined): void
   setGcode(patch: Partial<GcodePanelState>): void
+  /**
+   * DF84 / DF226 RO2: fetches job `jobId`'s program unless held or asked; `timed` (the status has
+   * `job.secondsLeft`) asks once more when the held one has no operations yet.
+   */
+  loadProgram(jobId: string, timed: boolean): void
+  /** DF226 RO2: opens the gCode panel at `line` (follow off) once. */
+  revealLine(line: number): void
+  /** DF226 RO2: chooses an operation row of a job (`undefined`: none). */
+  focusOperation(focus: FocusedOperation | undefined): void
   setMachine(machineId: string | undefined): void
   setSetup(setupId: string | undefined): void
   setSetupChangeOpen(open: boolean): void
@@ -767,6 +807,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
   let onJogStatus: (status: RunStatus) => void = () => {}
   /** The plan or library machine the open serial connection was checked against (DF87). */
   let checkedAgainst: { planId: string } | { machineId: string } | undefined
+  /** DF84 / DF226 RO2: the program fetches asked (`jobId:first` and `jobId:timed`), once each. */
+  const programAsked = new Set<string>()
 
   const store = createStore<RunState>()((set, get) => {
     /** One command; a refusal goes to the action banner (`op.aborted` is never a failure). */
@@ -1027,6 +1069,9 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       pending: [],
       probeJobId: undefined,
       gcode: { open: false, height: GCODE_HEIGHT_REM, follow: true },
+      program: undefined,
+      gcodeReveal: undefined,
+      focusedOperation: undefined,
       file: undefined,
       recentFiles: [],
       goTo: undefined,
@@ -1062,6 +1107,39 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       },
 
       setGcode: (patch) => set((s) => ({ gcode: { ...s.gcode, ...patch } })),
+      loadProgram(jobId, timed) {
+        const held = get().program
+        const ready = held?.jobId === jobId && held.load.state === 'ready'
+        if (ready && (!timed || held.load.value?.runOperations !== undefined)) return
+        const key = `${jobId}:${ready ? 'timed' : 'first'}`
+        if (programAsked.has(key)) return
+        programAsked.add(key)
+        if (held?.jobId !== jobId) set({ program: { jobId, load: { state: 'loading' } } })
+        let tries = 0
+        const attempt = (): void => {
+          void bridge.run.program(jobId).then(
+            (p) => {
+              if (get().program?.jobId !== jobId) return // another job meanwhile
+              if (p !== null) set({ program: { jobId, load: { state: 'ready', value: p } } })
+              else if (ready)
+                return // keeps the program held
+              else if (++tries < 5) setTimeout(attempt, 400)
+              else set({ program: { jobId, load: { state: 'gone' } } })
+            },
+            () => {
+              if (get().program?.jobId === jobId && !ready)
+                set({ program: { jobId, load: { state: 'gone' } } })
+            },
+          )
+        }
+        attempt()
+      },
+      revealLine: (line) =>
+        set((s) => ({
+          gcode: { ...s.gcode, open: true, follow: false },
+          gcodeReveal: { line, seq: (s.gcodeReveal?.seq ?? 0) + 1 },
+        })),
+      focusOperation: (focusedOperation) => set({ focusedOperation }),
       setPlan: (planId) => {
         if (get().planId === planId) return
         set({ planId, setupId: undefined, setupChange: undefined, setupChangeOpen: false })
@@ -1815,6 +1893,25 @@ export function useRunStore(): RunStore {
 
 export function useRun<T>(selector: (s: RunState) => T): T {
   return useStore(useRunStore(), selector)
+}
+
+/**
+ * DF84: the program of the current run job, else of the last run (`window.dfyom.run.program`);
+ * once the status has `job.secondsLeft` it is fetched again for its operations (hardening DF226
+ * RO2). Shared through the store, so the gCode panel and the operations list fetch it once.
+ */
+export function useRunProgram(): ProgramLoad {
+  const store = useRunStore()
+  const jobId = useRun((s) => s.status.job?.jobId ?? s.status.lastRun?.jobId)
+  const timed = useRun((s) => s.status.job?.secondsLeft !== undefined)
+  const held = useRun((s) => s.program)
+  // again once a first fetch lands without operations after the status was timed
+  const ready = held?.jobId === jobId && held?.load.state === 'ready'
+  useEffect(() => {
+    if (jobId !== undefined) store.getState().loadProgram(jobId, timed)
+  }, [store, jobId, timed, ready])
+  if (jobId === undefined) return { state: 'none' }
+  return held?.jobId === jobId ? held.load : { state: 'loading' }
 }
 
 /**

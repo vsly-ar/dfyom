@@ -768,8 +768,12 @@ export class MachineClient implements MachineService {
     if (this.job !== job) return
     const traced = job.tracer.step(TRACE_SLICE)
     const timed = job.timer === undefined || job.timer.step(TRACE_SLICE)
-    if (timed && job.ops === undefined && job.timer?.timeline !== undefined)
+    if (timed && job.ops === undefined && job.timer?.timeline !== undefined) {
       job.ops = job.makeOps(job.timer.timeline)
+      // RO2: the renderers' list comes with the program (`window.dfyom.run.program`)
+      if (this.lastProgram?.jobId === job.jobId)
+        this.lastProgram = { ...this.lastProgram, runOperations: job.ops }
+    }
     if (traced && timed) return
     setTimeout(() => this.traceSlices(job), 0)
   }

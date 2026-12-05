@@ -354,6 +354,10 @@ describe('run commands', { timeout: 60_000 }, () => {
     expectOk(await result)
     expect(t.client.program(jobId)!.operations.length).toBeGreaterThan(1)
     const ids = t.client.program(jobId)!.operations.map((o) => o.planOperationId)
+    // RO2: the renderers' list comes with the program, the plan operations in machining order
+    const listed = t.client.program(jobId)!.runOperations!
+    expect(listed.map((o) => o.id)).toEqual(ids)
+    expect(listed.every((o, i) => i === 0 || o.first > listed[i - 1]!.last)).toBe(true)
     const timed = seen.filter((j) => j.operation !== undefined)
     expect(timed.length).toBeGreaterThan(3)
     // the plan operations are named in machining order (at 'max' a short one can pass between

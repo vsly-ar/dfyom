@@ -13,6 +13,9 @@
 // RW5: under it the live clearance chip (#live-clearance). DF198 SP4: then the stock corner on the
 // machine against the setup's placement (docs/modes/stock-placement.md#ui-sketch).
 // DF216: the expected tool's line in the Run group and the tool names in bold.
+// Hardening DF226 RO2: the program's time left beside the elapsed time, and under the progress
+// bar the run's operations (`RunOperations`: the current-operation card and the list).
+// Doc: docs/modes/run-operations.md#ui-sketch
 // Doc: docs/modes/run.md#run-without-a-project-df80, #run-an-external-g-code-file-df93, #the-expected-tool-in-bold-df216
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #jobs-and-progress,
 // docs/conventions/inspector-layout.md#group-header-style
@@ -42,6 +45,7 @@ import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
 import { RunFileSection } from './RunFile'
+import { RunOperations } from './RunOperations'
 import { StockCornerLine } from './StockCorner'
 import { activeJob, goToGate, goToOpenGate, isConnected, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, waitKey, type RunEnd } from './run-store'
@@ -250,8 +254,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 job?.elapsedSeconds ??
                 (ended?.kind === 'done' ? ended.summary.elapsedSeconds : undefined)
               }
+              left={job?.secondsLeft}
             />
           ) : null}
+          {/* DF226 RO2: the operations, the current one as a card */}
+          <RunOperations />
           {job === undefined && ended && !recovering ? <EndNote ended={ended} /> : null}
           {/* DF209: the run the last session finished, read at launch */}
           {job === undefined && !ended && !recovering && status.lastRun?.completed ? (
@@ -409,11 +416,14 @@ export function RunProgressView({
   total,
   label,
   elapsed,
+  left,
 }: {
   done: number
   total: number | undefined
   label: string | undefined
   elapsed: number | undefined
+  /** DF226 RO2: the program's estimated seconds left at the run's pace (`job.secondsLeft`). */
+  left?: number | undefined
 }): React.JSX.Element {
   const text = total === undefined ? undefined : m.linesText(done, total)
   return (
@@ -430,6 +440,7 @@ export function RunProgressView({
           <span className={styles['mono']}>
             <span className={styles['srOnly']}>{m.elapsedLabel} </span>
             {m.elapsed(elapsed)}
+            {left === undefined ? null : ` · ${runMessages.operations.left(left)}`}
           </span>
         )}
       </div>

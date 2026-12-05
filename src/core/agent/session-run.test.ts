@@ -19,6 +19,7 @@ interface RunJobStatus {
   toolChange?: { n: number; name: string }
   pause?: number
   line?: number
+  operation?: Record<string, unknown>
 }
 
 /** Timers fired by elapsed time, so a poll can run without the wait's timeout. */
@@ -239,6 +240,34 @@ describe('job.wait on a run', () => {
     const v = t.value((await wait).result)
     expect(v).toMatchObject({ state: 'running', timedOut: true })
     expect(v['waiting']).toBeUndefined()
+    t.finish()
+  })
+
+  it("carries the current operation beside the job while it is the machine's run (DF226 RO2)", async () => {
+    const t = setup()
+    const s = t.session
+    t.value((await s.call('project.create', { name: 'A', unitSystem: 'mm' })).result)
+    const { jobId } = t.value((await s.call('run.job.start', { planId: 'pl' })).result) as {
+      jobId: string
+    }
+    const operation = {
+      index: 1,
+      id: 'op2',
+      label: 'Pocket 2',
+      tool: { n: 2, name: 'Flat 3' },
+      phase: 'running',
+      progress: 0.62,
+      secondsLeft: 185,
+    }
+    t.status.job = { jobId, phase: 'toolChange', toolChange: { n: 2, name: 'Flat 3' }, operation }
+    const v = t.value((await s.call('job.wait', { jobId, timeoutSeconds: 60 })).result)
+    expect(v).toMatchObject({ waiting: { kind: 'toolChange' }, operation })
+    // another job on the machine: not this run's operation
+    t.status.job = { jobId: 'other', phase: 'streaming', operation }
+    const wait = s.call('job.wait', { jobId, timeoutSeconds: 1 })
+    await settle()
+    t.timers.advance(1000)
+    expect(t.value((await wait).result)['operation']).toBeUndefined()
     t.finish()
   })
 })

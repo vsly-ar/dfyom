@@ -18,7 +18,9 @@
 // (docs/modes/run-workholding.md#implementation-rw1). DF135 C5: the in-process stock, always
 // (Run has no switch; docs/modes/cut-state.md#in-process-stock-display-c5). RW5: the items amber while the tool and
 // holder are within 2 × margin, red at or within the margin, the holder ghost red with them; the
-// interrupted run's ghost tool red when it was inside an item (#implementation-rw5).
+// interrupted run's ghost tool red when it was inside an item (#implementation-rw5). Hardening
+// DF226 RO2: the operation chosen in the Run inspector's list drawn alone, the others faded
+// (docs/modes/run-operations.md#implementation-ro2).
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -184,6 +186,15 @@ export function useRunScene(mode: AppMode): RunScene | null {
     const program = linked.filter((_, i) => cut?.has(read.ids[i]!) !== true)
     return program.length === 0 ? null : toolpathLines(program)
   }, [read, lowered, fileLines, calibration, quickCut, cut])
+  // DF226 RO2: the list's chosen operation, by its plan operation, in the program's toolpaths
+  const focus = useRun((s) => s.focusedOperation)
+  const shownJob = status.job?.jobId ?? status.lastRun?.jobId
+  const planLines =
+    quickCut === undefined && fileLines === undefined && calibration === undefined && read !== null
+  const focused =
+    planLines && focus?.id !== undefined && focus.jobId === shownJob
+      ? read.ids.filter((id) => cut?.has(id) !== true).indexOf(focus.id)
+      : -1
 
   // playback: a cursor that only moves forward during one run
   const cursor = useRef({ jobId: undefined as string | undefined, done: 0 })
@@ -358,6 +369,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             lines,
             done,
             tool,
+            ...(focused < 0 ? {} : { focused }),
             ...(workholding.overlay === undefined ? {} : { workholding: workholding.overlay }),
             ...(workholding.holder === undefined ? {} : { holder: workholding.holder }),
             ...(frame === undefined ? {} : { frame }),
@@ -377,6 +389,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       lines,
       done,
       tool,
+      focused,
       frame,
       envelope,
       zRef,

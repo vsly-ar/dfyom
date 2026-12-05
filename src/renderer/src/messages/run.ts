@@ -19,6 +19,14 @@ const ALARM_NAMES: Readonly<Record<number, string>> = {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** DF226 RO2: an estimated duration in whole minutes ("< 1 min", "3 min", "1 h 05 min"). */
+export function duration(seconds: number): string {
+  const min = Math.round(Math.max(0, seconds) / 60)
+  if (min < 1) return '< 1 min'
+  if (min < 60) return `${min} min`
+  return `${Math.floor(min / 60)} h ${pad(min % 60)} min`
+}
+
 /**
  * A step card of the tool-change and setup-change dialogs (DF206): `bold`, its important part,
  * then `rest` (starting with its own space or punctuation).
@@ -1674,6 +1682,51 @@ export const runMessages = {
     runOf: (plan: string, setup: number, setups: number, setupName: string) =>
       setups > 1 ? `${plan} · setup ${setup} of ${setups}: ${setupName}` : plan,
     startedElsewhere: 'Started in another window or by an agent.',
+  },
+
+  /**
+   * Hardening DF226 RO2: the current-operation card and the operations list in the Run group
+   * (docs/modes/run-operations.md#ui-sketch).
+   */
+  operations: {
+    card: 'Current operation',
+    count: (n: number, total: number) => `Operation ${n} of ${total}`,
+    upNext: 'Up next',
+    tool: (n: number, name: string) => `Tool ${n}: ${name}`,
+    progress: 'Operation progress',
+    percent: (share: number) => `${Math.floor(share * 100)} %`,
+    /** Time left at the run's pace (`job.operation.secondsLeft`, `job.secondsLeft`). */
+    left: (seconds: number) =>
+      seconds < 30 ? 'Under a minute left' : `About ${duration(seconds)} left`,
+    /** What the machine does between and inside operations, when no move role says it. */
+    phase: {
+      toolChange: 'Changing tool',
+      programPause: 'Paused by program',
+      held: 'Held',
+      leadIn: 'Lead-in',
+      next: 'Moving to it',
+    },
+    list: 'Operations',
+    status: {
+      pending: (seconds: number) => duration(seconds),
+      running: (share: number) => `${Math.floor(share * 100)} %`,
+      done: 'Done',
+      /** After a run that did not finish: the operation it ended in (RO3 marks it stopped). */
+      unfinished: 'Not finished',
+    },
+    statusLabel: {
+      pending: 'Pending',
+      running: 'Running',
+      done: 'Done',
+      unfinished: 'Not finished',
+    },
+    toolShort: (n: number) => `T${n}`,
+    doneCollapsed: (n: number) => `${n} done`,
+    doneHide: 'Hide done',
+    rowHint: 'Shows its lines in the gCode panel and its toolpath alone in the 3D view.',
+    rowHintFile: 'Shows its lines in the gCode panel.',
+    /** Announced politely once per operation. */
+    started: (label: string) => `${label} started`,
   },
 
   /** DF135 C2: already-cut marks from Run (docs/modes/cut-state.md#marking). */

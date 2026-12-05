@@ -241,6 +241,18 @@ function operatorWait(d: Dispatcher, source: Source, jobId: string): OperatorWai
       }
 }
 
+/**
+ * Hardening DF226 RO2: the operation run `jobId` is in or comes to next (`run.status.get` →
+ * `job.operation`), while it is the machine's job; `job.wait` returns it beside the job
+ * (docs/modes/run-operations.md#agent-api).
+ */
+function runOperation(d: Dispatcher, source: Source, jobId: string): unknown {
+  const status = d.query('run.status.get', {}, source)
+  if (status.isErr()) return undefined
+  const job = (status.unwrap().value as { job?: Record<string, unknown> } | null)?.job
+  return job?.['jobId'] === jobId ? job['operation'] : undefined
+}
+
 /** A finished run whose plan has another setup: the setup change, then `run.job.start`. */
 function setupChange(info: unknown): OperatorWait | undefined {
   const outcome = (info as { outcome?: { ok: boolean; value?: unknown } } | null)?.outcome
@@ -811,6 +823,7 @@ export class AgentSession {
         data: { jobId: args.jobId },
       })
     const info = d.query('job.get', { jobId: args.jobId }, this.source)
+    const operation = isRun ? runOperation(d, this.source, args.jobId) : undefined
     return info.map((o) => {
       const waiting = waited === 'waiting' ? operator : isRun ? setupChange(o.value) : undefined
       return {
@@ -818,6 +831,7 @@ export class AgentSession {
           ...(o.value as object),
           timedOut: waited === 'timeout',
           ...(waiting === undefined ? {} : { waiting }),
+          ...(operation === undefined ? {} : { operation }),
         },
         revision: o.revision,
       }
