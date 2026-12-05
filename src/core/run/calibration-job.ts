@@ -24,6 +24,7 @@ import type { ProgramExport } from '../post/export'
 import { programGenerator } from '../post/plan-export'
 import { cacheOf, ensureToolpath } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
+import { machinePlanner } from '../toolpath/motion-time'
 import type { CuttingParams } from '../toolpath/model'
 import { alignmentGate } from './alignment'
 import {
@@ -203,6 +204,7 @@ async function build(
     })
   const machine = plan.machine.unwrap()
   const input = tool.input
+  const planner = machinePlanner(machine)
   const tooling = {
     tool: toolpathTool(input.tool, tool.id),
     cutting: tool.cutting,
@@ -215,6 +217,8 @@ async function build(
       machine.maxFeedRate.y.canonical,
       machine.maxFeedRate.z.canonical,
     ] as const,
+    // the stats time with GRBL's planner when the machine has acceleration, as the export (DF220 A7)
+    ...(planner === undefined ? {} : { planner }),
   }
   // what the cut keeps out of: every operation of the setup (already-cut ones too: their region
   // is gone) but a facing (it skims the whole top, the test sits below it either way) and the

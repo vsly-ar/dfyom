@@ -11,7 +11,12 @@ import type { Machine } from '../library/machine'
 import type { PlanWarning } from '../plan/checks'
 import type { PlacementDTO } from '../plan/plan.dto'
 import { toolpathReachFindings } from '../plan/placement'
-import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from '../plan/z-headroom'
+import {
+  tipAtHome,
+  zHeadroomFindings,
+  zHeadroomUnknown,
+  type ZHeadroomTool,
+} from '../plan/z-headroom'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
@@ -189,7 +194,7 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
     lineBlocks: block,
     lineRoles: role,
     lineOps: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.op ?? -1))),
-    stats: programStats(program, machine, opts),
+    stats: programStats(program, machine, opts, toolChangeLift(input, program, machine)),
     warnings: machineChecks(input, program, machine, opts.firstToolLoaded !== false),
     travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
   }))
@@ -411,16 +416,24 @@ type Pos = [number | undefined, number | undefined, number | undefined]
  * operator left the tool in place of unknown: the program starts at the work zero (Z0, X0 Y0)
  * and rises to the clearance height; after a tool-change pause the tool is at Z0 of its Z
  * reference (`zRef.level`, else 0) where the program left it (the touch-off spot after DF69's
- * rapid) and rises to the clearance height.
+ * rapid) and rises to the clearance height. `assumed.lift` (the DF220 A7 follow-up): the work Z
+ * the `G53` lift before a pause reaches with the tool of export operation `op` (the outgoing
+ * tool's last move, the incoming tool's at a first tool change), visited as a rapid up from the
+ * spot; undefined = not timed. `assumed.pause` is called at each pause (the machine stops).
  */
 function walk(
   p: MachiningProgram,
   firstToolLoaded: boolean,
   visit: (from: Pos, b: Motion | { kind: 'clearance'; to: Vec3 }) => void,
   onBlock?: (b: Block) => void,
-  assumed = false,
+  assumed?: {
+    readonly lift?: (op: number) => number | undefined
+    readonly pause?: () => void
+  },
 ): void {
   let pos: Pos = [undefined, undefined, p.clearanceZ]
+  /** The export operation of the last motion block (the tool in the spindle). */
+  let lastOp: number | undefined
   /** From where the operator zeroed Z (`assumed`): up to the clearance height. */
   const rise = (x: number, y: number, z: number) => {
     pos = [x, y, z]
@@ -432,6 +445,7 @@ function walk(
   const go = (b: Motion) => {
     visit(pos, b)
     pos = [...b.to]
+    lastOp = b.op
   }
   const clearance = () => {
     const to: Vec3 = [pos[0] ?? Number.NaN, pos[1] ?? Number.NaN, p.clearanceZ]
@@ -447,6 +461,7 @@ function walk(
       loaded = true
       if (!first) clearance()
       if (toolChangePauses(b, first, firstToolLoaded)) {
+        const outgoing = first ? b.op : lastOp
         // DF69: the rapid to the touch-off spot before the pause
         if (b.zRef !== undefined)
           go({
@@ -455,9 +470,14 @@ function walk(
             role: 'traverse',
             op: b.op ?? -1,
           })
-        if (assumed && pos[0] !== undefined && pos[1] !== undefined)
+        if (assumed && pos[0] !== undefined && pos[1] !== undefined) {
+          // DF169's `G53 G0 Z…` up to the tool-change position, then the pause
+          const z = outgoing !== undefined && outgoing >= 0 ? assumed.lift?.(outgoing) : undefined
+          if (z !== undefined && outgoing !== undefined)
+            go({ kind: 'rapid', to: [pos[0], pos[1], z], role: 'retract', op: outgoing })
+          assumed.pause?.()
           rise(pos[0], pos[1], b.zRef?.level ?? 0)
-        else pos = [undefined, undefined, p.clearanceZ]
+        } else pos = [undefined, undefined, p.clearanceZ]
       }
     }
   }
@@ -483,6 +503,7 @@ export function programStats(
   p: MachiningProgram,
   machine: Machine,
   opts: PostOptions,
+  lift?: (op: number) => number | undefined,
 ): ProgramStats {
   const rate: Vec3 = [
     machine.maxFeedRate.x.canonical,
@@ -531,7 +552,7 @@ export function programStats(
     },
   )
   const planner = machinePlanner(machine)
-  if (planner !== undefined) seconds = plannerSeconds(p, firstToolLoaded, rate, planner)
+  if (planner !== undefined) seconds = plannerSeconds(p, firstToolLoaded, rate, planner, lift)
   return {
     cutLength: cut,
     rapidLength: rapid,
@@ -544,14 +565,15 @@ export function programStats(
 /**
  * The program's motion time with GRBL's planner (DF220 A7, plan-v0.1.md#time-estimate): every
  * move from where the operator left the tool (`walk`'s `assumed`); the planner empties at each
- * spindle block (`M3`/`M5` and the spin-up dwell wait for it) and tool change. The `G53` retract
- * to the machine top is not timed: its length depends on the work offset.
+ * spindle block (`M3`/`M5` and the spin-up dwell wait for it), tool change and pause. The `G53`
+ * lift to the tool-change position is timed up to `lift`'s work Z (`toolChangeLift`), else not.
  */
 function plannerSeconds(
   p: MachiningProgram,
   firstToolLoaded: boolean,
   rate: Vec3,
   planner: PlannerSettings,
+  lift?: (op: number) => number | undefined,
 ): number {
   const timer = new PlannerTimer(rate, planner)
   walk(
@@ -565,10 +587,35 @@ function plannerSeconds(
     (b) => {
       if (b.kind === 'spindle' || b.kind === 'toolChange') timer.stop()
     },
-    true,
+    { ...(lift === undefined ? {} : { lift }), pause: () => timer.stop() },
   )
   timer.stop()
   return timer.total
+}
+
+/**
+ * Where the `G53` lift before a tool-change pause takes the tool, in work Z (DF220 A7 follow-up,
+ * plan-v0.1.md#time-estimate), by export operation: the Z headroom estimate's tip at Z home
+ * (`tipAtHome`, from `noseToTable`, the spoilboard, the setup's stock thickness and the
+ * operation's stickout) plus how far the tool-change Z is below the top of the travel. Undefined
+ * without those fields (the lift is then not timed); a live work zero is not used, so Plan and
+ * Run show the same estimate.
+ */
+function toolChangeLift(
+  input: ExportInput,
+  p: MachiningProgram,
+  machine: Machine,
+): ((op: number) => number | undefined) | undefined {
+  const stock = input.setup.stockThickness
+  const at = p.toolChangeAt
+  if (stock === undefined || at === undefined || machine.noseToTable.isNone()) return undefined
+  const top = -machine.pullOff.mapOr(1, (q) => q.canonical)
+  return (op) => {
+    const stickout = input.operations[op]?.stickout
+    if (stickout === undefined) return undefined
+    const tip = tipAtHome(machine, stock, stickout)
+    return tip === undefined ? undefined : tip + (at.z - top)
+  }
 }
 
 // ── Machine checks ────────────────────────────────────────────────────────────────────────

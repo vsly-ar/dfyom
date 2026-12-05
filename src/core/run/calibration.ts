@@ -25,6 +25,7 @@ import { MoveBuilder } from '../toolpath/path'
 import { generatePocket } from '../toolpath/pocket'
 import { generateProfile } from '../toolpath/profile'
 import { toolpathStats } from '../toolpath/stats'
+import type { PlannerSettings } from '../toolpath/motion-time'
 import type { Machine } from '../library/machine'
 import { exportProgram, type ProgramExport } from '../post/export'
 import type { ProgramTool } from '../post/program'
@@ -74,6 +75,11 @@ export interface CalibrationTooling {
   readonly cutting: CuttingParams
   readonly heights: { readonly clearanceHeight: number; readonly retractHeight: number }
   readonly maxFeedRate?: AxisRates
+  /**
+   * The machine copy's planner settings (`machinePlanner`): with them the toolpath stats time the
+   * moves with GRBL's planner as the export does (DF220 A7, plan-v0.1.md#time-estimate).
+   */
+  readonly planner?: PlannerSettings
 }
 
 /** One feature of the dimension test, nominal sizes in mm. */
@@ -192,6 +198,7 @@ function dimensionTest(
     // only the profile reads it (its depth is `throughDepth`); never the stock's real size
     stock: { length: w, width: h, thickness: depth },
     ...(t.maxFeedRate === undefined ? {} : { maxFeedRate: t.maxFeedRate }),
+    ...(t.planner === undefined ? {} : { planner: t.planner }),
   }
   const pocketInput: PocketInput = {
     ...base,
@@ -356,7 +363,7 @@ function slotToolpath(
     tool: t.tool.id,
     spindleSpeed: t.cutting.spindleSpeed,
     passes,
-    stats: toolpathStats(passes, t.maxFeedRate),
+    stats: toolpathStats(passes, t.maxFeedRate, t.planner),
   }
 }
 
