@@ -166,6 +166,25 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
        * lines' planner blocks and the position); absent until estimated.
        */
       executing: z.number().int().exactOptional(),
+      /**
+       * Hardening DF226 RO1: the operation at the executing line (`running`), else the next one
+       * (`next`); progress by estimated time (0–1) and its seconds left at the run's pace. Absent
+       * after the last operation and until the program is timed
+       * (docs/modes/run-operations.md#agent-api).
+       */
+      operation: z
+        .object({
+          index: z.number().int(),
+          id: z.string().exactOptional(),
+          label: z.string(),
+          tool: z.object({ n: z.number().int(), name: z.string() }).exactOptional(),
+          phase: z.enum(['running', 'next']),
+          progress: z.number(),
+          secondsLeft: z.number(),
+        })
+        .exactOptional(),
+      /** DF226 RO1: the program's estimated seconds left at the run's pace, once timed. */
+      secondsLeft: z.number().exactOptional(),
     })
     .exactOptional(),
   /** The run that ended last; kept until the next run starts, across connections (M5). */

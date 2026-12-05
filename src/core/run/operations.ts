@@ -1,0 +1,412 @@
+/**
+ * The operations of a run program and where the run is in them (hardening DF226, slice RO1):
+ * `programTimeline` gives each line's estimated end time (the A7 planner model over the program
+ * text, the export's `estimatedSeconds` replayed), `programOperations` the operations in
+ * machining order (from the export's line map, DF225 R2; files from their tool changes and
+ * operation comments), `currentOperation` the operation at the executing line (DF84) with its
+ * progress by time and the time left at the run's pace. Pure and headless; `MachineClient`
+ * computes them per job and puts the current operation in `run.status.get`.
+ * Doc: docs/modes/run-operations.md#model
+ */
+import type { ProgramToolChange } from '../post/export'
+import type { PlannerSettings } from '../toolpath/motion-time'
+import { PlannerTimer } from '../toolpath/motion-time'
+import { DEFAULT_ARC_TOLERANCE, normalize } from './executing'
+import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
+import type { Vec3 } from './grbl/emulator/planner'
+import { operationBounds, scanProgram } from './recovery'
+
+// ── Timeline ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What the timeline is timed with: the controller's settings (`timingOf`), and where the run
+ * starts, so a `G53` move can be timed.
+ */
+export interface ProgramTiming {
+  /** `$110–$112`, mm/min. */
+  readonly maxRate: Vec3
+  /** `$120–$122`, `$11`, `$12`; without it feeds at F and rapids at the slowest axis's rate. */
+  readonly planner?: PlannerSettings | undefined
+  /** `$12` for the arc chords (the planner's when given), mm. */
+  readonly arcTolerance?: number | undefined
+  /**
+   * The machine position and G54 at the start (mm): `G53` moves are timed in that frame. Without
+   * it the program starts at the work zero and `G53` moves are not timed (the planner empties), as
+   * the export's estimate without the Z headroom fields (plan-v0.1.md#time-estimate).
+   */
+  readonly frame?: { readonly mpos: Vec3; readonly workZero: Vec3 } | undefined
+}
+
+/** The timing of a controller's `$$` (mm/min, mm/s², mm); undefined without `$110–$112`. */
+export function timingOf(
+  settings: Readonly<Record<string, number>> | undefined,
+): ProgramTiming | undefined {
+  const s = settings ?? {}
+  const rate = [s['110'], s['111'], s['112']]
+  if (!rate.every((v) => v !== undefined && v > 0)) return undefined
+  const accel = [s['120'], s['121'], s['122']]
+  const arcTolerance = s['12'] !== undefined && s['12'] > 0 ? s['12'] : DEFAULT_ARC_TOLERANCE
+  return {
+    maxRate: rate as unknown as Vec3,
+    arcTolerance,
+    ...(accel.every((v) => v !== undefined && v > 0)
+      ? {
+          planner: {
+            acceleration: accel as unknown as Vec3,
+            junctionDeviation: s['11'] !== undefined && s['11'] >= 0 ? s['11'] : 0.01,
+            arcTolerance,
+          },
+        }
+      : {}),
+  }
+}
+
+/**
+ * Times a program line by line in slices (`step`), so a long program never holds the caller's
+ * thread for long (the executing estimate's `ProgramTracer` works the same way). The program text
+ * goes through the virtual machine's parser (arcs as their `$12` chords) and GRBL's planner model
+ * (`PlannerTimer`, DF220 A7) with each block's time on its line; the planner empties at every
+ * step that waits for it (spindle, dwell, pause, program end), as the export's estimate. Dwells
+ * count (the spin-up), operator waits (tool change, `M0`) count 0 s. A line the parser refuses
+ * adds no time.
+ */
+export class ProgramTimer {
+  private readonly perLine: Float64Array
+  private readonly planner: PlannerTimer | undefined
+  private readonly arcTolerance: number
+  private readonly timedG53: boolean
+  private state: ParserState
+  private done = 0
+  private result: Float64Array | undefined
+
+  constructor(
+    private readonly lines: readonly string[],
+    private readonly timing: ProgramTiming,
+  ) {
+    this.perLine = new Float64Array(lines.length)
+    this.planner =
+      timing.planner === undefined
+        ? undefined
+        : new PlannerTimer(timing.maxRate, timing.planner, Math.max(1, lines.length))
+    this.arcTolerance = timing.arcTolerance ?? timing.planner?.arcTolerance ?? DEFAULT_ARC_TOLERANCE
+    this.timedG53 = timing.frame !== undefined
+    const wco = timing.frame?.workZero ?? [0, 0, 0]
+    this.state = initialParserState(timing.frame?.mpos ?? wco, wco)
+  }
+
+  get finished(): boolean {
+    return this.result !== undefined
+  }
+
+  /**
+   * The cumulative estimated seconds at the end of each line (0-based index), once `finished`;
+   * undefined before.
+   */
+  get timeline(): Float64Array | undefined {
+    return this.result
+  }
+
+  /** Times up to `n` more lines; returns `finished`. */
+  step(n: number): boolean {
+    if (this.result !== undefined) return true
+    const end = Math.min(this.lines.length, this.done + n)
+    for (let i = this.done; i < end; i++) this.line(i)
+    this.done = end
+    if (end >= this.lines.length) this.finish()
+    return this.finished
+  }
+
+  private finish(): void {
+    const planner = this.planner
+    if (planner !== undefined) {
+      planner.stop()
+      for (let i = 0; i < this.perLine.length; i++) this.perLine[i]! += planner.seconds[i] ?? 0
+    }
+    let sum = 0
+    const out = new Float64Array(this.perLine.length)
+    for (let i = 0; i < out.length; i++) out[i] = sum += this.perLine[i]!
+    this.result = out
+  }
+
+  private line(i: number): void {
+    const text = normalize(this.lines[i] ?? '')
+    if (text === '' || text.startsWith('$')) return
+    const parsed = parseBlock(text, this.state, { arcTolerance: this.arcTolerance })
+    if (parsed.isErr()) return
+    const block = parsed.unwrap()
+    const g53 = text.includes('G53')
+    let pos = this.state.position
+    for (const a of block.actions) {
+      if (a.kind !== 'move') {
+        this.planner?.stop()
+        if (a.kind === 'dwell') this.perLine[i]! += a.seconds
+        // a probe ends where it touches: not timed, the next move starts from its target
+        if (a.kind === 'probe') pos = a.target
+        continue
+      }
+      const to = a.target
+      if (Math.hypot(to[0] - pos[0], to[1] - pos[1], to[2] - pos[2]) < 1e-9) continue
+      if (g53 && !this.timedG53) this.planner?.stop()
+      else if (this.planner !== undefined)
+        this.planner.line(pos, to, a.rapid ? undefined : a.feed, i)
+      else this.perLine[i]! += flatSeconds(pos, to, a.rapid ? undefined : a.feed, this.timing)
+      pos = to
+    }
+    this.state = block.state
+  }
+}
+
+/** Without acceleration: a feed at F, a rapid at the slowest axis's maximum rate (stats.ts). */
+function flatSeconds(from: Vec3, to: Vec3, feed: number | undefined, t: ProgramTiming): number {
+  if (feed !== undefined)
+    return feed > 0
+      ? (Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) / feed) * 60
+      : 0
+  let s = 0
+  for (let k = 0; k < 3; k++) s = Math.max(s, Math.abs(to[k]! - from[k]!) / t.maxRate[k]!)
+  return s * 60
+}
+
+/** The whole program's timeline at once (tests, short programs). */
+export function programTimeline(lines: readonly string[], timing: ProgramTiming): Float64Array {
+  const t = new ProgramTimer(lines, timing)
+  t.step(lines.length)
+  return t.timeline!
+}
+
+/** Seconds of lines `first..last` (1-based, inclusive) of a timeline. */
+export function secondsOf(timeline: Float64Array, first: number, last: number): number {
+  if (last < first) return 0
+  return (timeline[last - 1] ?? 0) - (first >= 2 ? (timeline[first - 2] ?? 0) : 0)
+}
+
+// ── Operations ────────────────────────────────────────────────────────────────────────────
+
+/** One operation of a run program (docs/modes/run-operations.md#operations-of-a-run-program). */
+export interface RunOperation {
+  /** The export operation's index (`lineOps`); for a file, its place in the list. */
+  readonly index: number
+  /** The plan operation (`JobAbout.operations`); absent for files. */
+  readonly id?: string
+  readonly label: string
+  /** The operation's tool (the last tool change at or before its last line). */
+  readonly tool?: { readonly n: number; readonly name: string }
+  /** First and last line in the program (1-based, as the gCode panel numbers them). */
+  readonly first: number
+  readonly last: number
+  /** Estimated seconds of its lines. */
+  readonly seconds: number
+}
+
+/** A DFYOM program's line map and plan operations, as `SenderProgram` and `JobAbout` carry them. */
+export interface OperationMap {
+  readonly lineOps?: Int32Array | undefined
+  readonly toolChanges?: readonly ProgramToolChange[] | undefined
+  /** Progress labels (`SenderProgram.sections`): the operation's label after a resume at a line. */
+  readonly sections?: readonly { readonly fromLine: number; readonly label: string }[] | undefined
+  /** The plan operation of each export operation's first line (`JobAbout.operations`). */
+  readonly operations?: readonly { readonly planOperationId: string; readonly fromLine: number }[]
+}
+
+/** The label of the whole program when a file has no tool change and no operation comment. */
+export const WHOLE_PROGRAM = 'Whole program'
+
+/** The program as one operation (quick and calibration cuts, a file without boundaries). */
+export function wholeProgram(lines: readonly string[], timeline: Float64Array): RunOperation[] {
+  return [
+    {
+      index: 0,
+      label: WHOLE_PROGRAM,
+      first: 1,
+      last: Math.max(1, lines.length),
+      seconds: secondsOf(timeline, 1, lines.length),
+    },
+  ]
+}
+
+/**
+ * The operations of a run program in machining order (docs/modes/run-operations.md#model): from
+ * the line map (`lineOps`, one per line) when the program has one, else from the text
+ * (`fileOperations`). `timeline` (`programTimeline`) gives each its seconds.
+ */
+export function programOperations(
+  lines: readonly string[],
+  map: OperationMap | null,
+  timeline: Float64Array,
+): RunOperation[] {
+  const ops = map?.lineOps
+  if (ops === undefined || ops.length !== lines.length) return fileOperations(lines, timeline)
+  const ranges = new Map<number, { first: number; last: number }>()
+  ops.forEach((k, i) => {
+    if (k < 0) return
+    const r = ranges.get(k)
+    if (r === undefined) ranges.set(k, { first: i + 1, last: i + 1 })
+    else r.last = i + 1
+  })
+  const changes = map?.toolChanges ?? []
+  const ids = new Map((map?.operations ?? []).map((o) => [o.fromLine, o.planOperationId]))
+  return [...ranges.entries()]
+    .sort((a, b) => a[1].first - b[1].first)
+    .map(([index, { first, last }]) => {
+      const change = changes.filter((c) => c.line <= last).at(-1)
+      const id = ids.get(first)
+      return {
+        index,
+        ...(id === undefined ? {} : { id }),
+        label: mappedLabel(lines, map?.sections, first) ?? `Operation ${index + 1}`,
+        ...(change === undefined ? {} : { tool: { n: change.n, name: change.name } }),
+        first,
+        last,
+        seconds: secondsOf(timeline, first, last),
+      }
+    })
+}
+
+/** A section label's tool part (`programSections`: `pocket1 · tool 2: 6 mm end mill`). */
+const SECTION_TOOL = /(?:^| · )tool \d+: .*$/
+
+/**
+ * An operation's label: its first line's comment (the export's label comment), else (a program
+ * resumed inside the operation) the operation part of the section in effect there.
+ */
+function mappedLabel(
+  lines: readonly string[],
+  sections: OperationMap['sections'],
+  first: number,
+): string | undefined {
+  const text = (lines[first - 1] ?? '').trim()
+  if (/^\([^()]*\)$/.test(text)) return text.slice(1, -1)
+  const section = sections?.filter((s) => s.fromLine <= first).at(-1)
+  const label = section?.label.replace(SECTION_TOOL, '')
+  return label === undefined || label === '' || label === 'Lead-in' ? undefined : label
+}
+
+/**
+ * The operations of a program without a line map (an external file, a journaled program):
+ * the boundaries "Start at → Operation…" reads (`operationBounds`: tool-change markers and whole-
+ * line operation comments between passes); boundaries without a feed move between them make one
+ * operation, labelled by its comment (the last before its tool change, else the last), else by
+ * its tool. Feed moves before the first boundary make an operation of their own. Without any
+ * boundary the program is one operation, `WHOLE_PROGRAM`. The last operation ends at the last
+ * moving line (the footer's own lines belong to none).
+ */
+export function fileOperations(lines: readonly string[], timeline: Float64Array): RunOperation[] {
+  const scan = scanProgram(lines)
+  const bounds = operationBounds(scan)
+  // feed lines up to each line (1-based prefix counts)
+  const feeds = new Uint32Array(lines.length + 1)
+  let lastMoving = 0
+  scan.forEach((l, i) => {
+    feeds[i + 1] = feeds[i]! + (l.motion === 'feed' ? 1 : 0)
+    if (l.motion !== 'none') lastMoving = i + 1
+  })
+  const groups: { bounds: typeof bounds }[] = []
+  let prev: number | undefined
+  for (const b of bounds) {
+    const fed = prev === undefined || feeds[b.line - 1]! > feeds[prev]!
+    if (fed || groups.length === 0) groups.push({ bounds: [b] })
+    else groups.at(-1)!.bounds.push(b)
+    prev = b.line
+  }
+  const heads = groups.map((g) => {
+    const tool = g.bounds.filter((b) => b.tool).at(-1)
+    const comments = g.bounds.filter((b) => !b.tool)
+    const comment =
+      (tool === undefined ? undefined : comments.filter((c) => c.line < tool.line).at(-1)) ??
+      comments.at(-1)
+    const first = Math.min(...[comment, tool].flatMap((b) => (b === undefined ? [] : [b.line])))
+    return { first, comment }
+  })
+  if (heads.length === 0 || feeds[heads[0]!.first - 1]! > 0)
+    heads.unshift({ first: 1, comment: undefined })
+  const whole = bounds.length === 0
+  return heads.map((h, k) => {
+    const next = heads[k + 1]
+    const last = next === undefined ? Math.max(h.first, lastMoving) : next.first - 1
+    const t = scan[last - 1]?.tool
+    const tool = t === undefined ? undefined : { n: t.n, name: t.name }
+    return {
+      index: k,
+      label: whole
+        ? WHOLE_PROGRAM
+        : (h.comment?.label ??
+          (tool === undefined ? `Operation ${k + 1}` : `Tool ${tool.n}: ${tool.name}`)),
+      ...(tool === undefined ? {} : { tool }),
+      first: h.first,
+      last,
+      seconds: secondsOf(timeline, h.first, last),
+    }
+  })
+}
+
+// ── Where the run is ──────────────────────────────────────────────────────────────────────
+
+/** Estimated seconds a job must have done before its pace is used (s). */
+export const PACE_AFTER_SECONDS = 30
+/** The pace is clamped to this range (a wrong start position or a long hold cannot run away). */
+export const PACE_RANGE: readonly [number, number] = [0.5, 2]
+
+/**
+ * The run's pace (docs/modes/run-operations.md#progress-and-time-left): streaming seconds (waits
+ * excluded) over the estimated seconds done, once `PACE_AFTER_SECONDS` are done, clamped to
+ * `PACE_RANGE`; 1 before (the estimate alone).
+ */
+export function runPace(streamingSeconds: number, estimatedDone: number): number {
+  if (!(estimatedDone >= PACE_AFTER_SECONDS) || !(streamingSeconds > 0)) return 1
+  return Math.min(PACE_RANGE[1], Math.max(PACE_RANGE[0], streamingSeconds / estimatedDone))
+}
+
+/** The current or next operation of a run (`run.status.get` → `job.operation`). */
+export interface OperationNow {
+  readonly index: number
+  readonly id?: string
+  readonly label: string
+  readonly tool?: { readonly n: number; readonly name: string }
+  /** `running`: the executing line is in it; `next`: between operations, the one to come. */
+  readonly phase: 'running' | 'next'
+  /** Share of its estimated time done (0–1). */
+  readonly progress: number
+  /** Its estimated seconds left at the run's pace. */
+  readonly secondsLeft: number
+}
+
+/**
+ * Where the run is: the operation holding the executing line (`running`; a tool-change wait inside
+ * it too), else the next one (`next`, progress 0); none after the last. Progress by estimated time
+ * (by lines when the operation has no time), the time left × `pace`; `secondsLeft` is the
+ * program's. `executing`: 1-based, undefined before the first estimate (the run has not started).
+ */
+export function currentOperation(
+  ops: readonly RunOperation[],
+  timeline: Float64Array,
+  executing: number | undefined,
+  pace = 1,
+): { operation?: OperationNow; secondsLeft: number } {
+  const line = executing ?? 0
+  const doneSeconds = line >= 1 ? (timeline[line - 1] ?? 0) : 0
+  const total = timeline.length === 0 ? 0 : timeline[timeline.length - 1]!
+  const secondsLeft = Math.max(0, total - doneSeconds) * pace
+  const op = ops.find((o) => o.last >= line)
+  if (op === undefined) return { secondsLeft }
+  const running = line >= op.first
+  let progress = 0
+  if (running)
+    progress =
+      op.seconds > 0
+        ? secondsOf(timeline, op.first, line) / op.seconds
+        : (line - op.first + 1) / (op.last - op.first + 1)
+  progress = Math.min(1, Math.max(0, progress))
+  const left = running ? secondsOf(timeline, line + 1, op.last) : op.seconds
+  return {
+    secondsLeft,
+    operation: {
+      index: op.index,
+      ...(op.id === undefined ? {} : { id: op.id }),
+      label: op.label,
+      ...(op.tool === undefined ? {} : { tool: { ...op.tool } }),
+      phase: running ? 'running' : 'next',
+      progress,
+      secondsLeft: Math.max(0, left) * pace,
+    },
+  }
+}
