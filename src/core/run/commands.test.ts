@@ -1269,12 +1269,22 @@ describe('run commands', { timeout: 60_000 }, () => {
     t.client.onSimTiles((m) => messages.push(m))
     expectOk(await t.open({ homing: true }))
     expectOk(await (await t.job('run.machine.home', {})).result)
-    const settled = () =>
-      waitFor(
-        () =>
-          t.status().state === 'Idle' &&
-          messages.at(-1)?.revision === t.status().simulation?.revision,
-      )
+    /**
+     * Waits until the machine is idle and the window has every tile of the stock as it now is;
+     * returns how many messages came before the snapshot this asks for. A message carrying the
+     * status's revision is not enough: a pushed message holds only the tiles within the byte
+     * budget, the rest stay owed and follow under the same revision (run-simulation.md, tile
+     * messages). Once idle the stock no longer changes, so a full snapshot at that revision is
+     * the whole of it.
+     */
+    const settled = async (): Promise<number> => {
+      const revision = () => t.status().simulation?.revision
+      await waitFor(() => t.status().state === 'Idle' && messages.at(-1)?.revision === revision())
+      const before = messages.length
+      expectOk(await t.client.simSnapshot())
+      await waitFor(() => messages.slice(before).some((m) => m.full && m.revision === revision()))
+      return before
+    }
     await settled()
     /** "Zero at stock corner" as sim-zero.ts does it: G54 on the laid setup's work zero. */
     const zeroAtCorner = async () => {
@@ -1327,13 +1337,14 @@ describe('run commands', { timeout: 60_000 }, () => {
     await zeroAtCorner()
     const first = await runSetup(bottom!.id)
     expect(first.next?.setupId).toBe(top!.id)
-    await settled()
+    const pushed = messages.slice(0, await settled())
     // the setup change turned it top up, sent whole under a new id, with the top's work zero
     const turned = messages.at(-1)!
     const laidId = messages.find((m) => m.header.fromBelow)!.header.id
     expect(turned.header.fromBelow).toBe(false)
     expect(turned.header.id).not.toBe(laidId)
-    expect(messages.some((m) => m.full && m.header.id === turned.header.id)).toBe(true)
+    // whole without the asked snapshot
+    expect(pushed.some((m) => m.full && m.header.id === turned.header.id)).toBe(true)
     // the bottom pocket alone does not go through
     expect(emptyAt(50, 30)).toBe(false)
     await zeroAtCorner()
