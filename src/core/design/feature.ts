@@ -402,17 +402,24 @@ function toolSuitsKind(type: ToolType | undefined, kind: Operation['kind']): boo
 }
 
 /**
- * Readable words of the roles whose key is not a word (hardening DF182): the hex recess pair reads
- * like a pocket and its roughing ("Bolt hole 1 · hex recess", "… · hex recess roughing"). Any
- * other role is its key with `_` as spaces. Doc: docs/modes/hex-recess.md#expansion
+ * Readable words of the roles whose key does not read as words (hardening DF182): the hex recess
+ * pair reads like a pocket and its roughing ("Bolt hole 1 · hex recess", "… · hex recess
+ * roughing"). Any other role is its key split into lower-case words at `_` and at camelCase humps
+ * (B27: a layer joint's "outerBevel" reads "outer bevel"). The role key itself (ids, `featureRole`,
+ * the agent's `<feature>_<role>` ids) is unchanged. Doc: docs/modes/features.md#persistence-high-level
  */
 const ROLE_NAMES: Readonly<Record<string, string>> = {
   hex_roughing: 'hex recess roughing',
   hex: 'hex recess',
 }
 
-/** The words a role adds to its feature's name ("counterbore", "hex recess roughing"). */
-export const roleName = (role: string): string => ROLE_NAMES[role] ?? role.replaceAll('_', ' ')
+/** The words a role adds to its feature's name ("counterbore", "hex recess roughing", "outer step"). */
+export const roleName = (role: string): string =>
+  ROLE_NAMES[role] ??
+  role
+    .replaceAll('_', ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
 
 /** Default name of an owned operation: "Hole 1 · counterbore", "Bolt hole 1 · hex recess". */
 export const ownedName = (featureName: string, role: string): string =>

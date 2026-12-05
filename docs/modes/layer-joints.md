@@ -38,7 +38,7 @@ Feature kind `joint`, id prefix `joint` (`joint1`), label "Layer joint". Stored 
 
 ## Expansion
 
-`ridge` → in design order (h = the ridge height):
+`ridge` → in design order (h = the ridge height; the operations are named by their role's words, "Layer joint 1 · outer step" … "Layer joint 1 · inner bevel", [features.md](features.md#persistence-high-level), B27):
 
 | Role         | Operation                                                                                                                                                                                                      |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

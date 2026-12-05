@@ -14,7 +14,7 @@
 G90 G94 G17 G21
 G54
 G0 Z10
-(Grille - bottomChamfer)
+(Grille - bottom chamfer)
 (DFYOM TOOL CHANGE 1: V-bit 90 deg, 6 mm chamfer, min stickout 5.5 mm)
 M3 S18000
 (Set spindle to 18000 rpm)
