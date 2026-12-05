@@ -28,7 +28,7 @@ import {
 } from '../../../../core/plan/plan.dto'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import { setupXY } from '../../../../core/plan/aids'
-import { setupReach } from '../../../../core/plan/placement'
+import { machinePitch, setupReach } from '../../../../core/plan/placement'
 import { None, type Option } from '../../../../shared/result'
 import type { Machine } from '../../../../core/library/machine'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -423,6 +423,10 @@ export function SetupInspector({
           units={units}
           readOnly={readOnly}
           warnings={plan.setups.length === 1 ? warnings : mine}
+          pitch={machine.mapOr(undefined, (x) => ({
+            x: machinePitch(x, 'x'),
+            y: machinePitch(x, 'y'),
+          }))}
           onUpdate={(args) => void update(args)}
         />
         <Workholding doc={doc} plan={plan} setup={setup} warnings={mine} />

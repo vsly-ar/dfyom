@@ -25,7 +25,7 @@ import {
 } from '../../../../core/library/workholding-builtins'
 import type { WorkholdingValuesDTO } from '../../../../core/library/workholding.dto'
 import type { BedHole } from '../../../../core/library/bed'
-import { freeBedHole } from '../../../../core/plan/workholding/bed-bolts'
+import { freeBedHole, offBedSide } from '../../../../core/plan/workholding/bed-bolts'
 import { deviceLabel } from '../../../../core/plan/workholding/devices'
 import {
   defaultMargin,
@@ -1199,7 +1199,9 @@ function BedBoltHole({
     bed === undefined
       ? undefined
       : bed.state === 'noHole'
-        ? mb.noHole
+        ? offBedSide(hole) === undefined
+          ? mb.noHole
+          : mb.offBed
         : bed.state === 'unplaced' || center === undefined
           ? mb.unplaced(bed.unplacedAxes.map((a) => a.toUpperCase()).join(' · '))
           : mb.at(L(center[0]), L(center[1]))

@@ -25,6 +25,36 @@ const m = planMessages.tiling
 
 type Aids = NonNullable<TileDTO['aids']>
 
+/**
+ * Hardening DF198 BH6: the push in bed hole pitches ("Push 7 holes × 20 mm · overlap 50 mm (45 mm
+ * entered)"), or under one pitch; nothing without a pattern or for a push that is no whole pitch.
+ * Doc: docs/modes/bed-hole-pattern.md#5-tile-pushes-in-whole-pitches
+ */
+function pitchLine(
+  tile: TileDTO,
+  pitch: number | undefined,
+  units: UnitSystem,
+): React.JSX.Element | null {
+  if (pitch === undefined) return null
+  const step = tile.window - tile.overlap
+  if (step < pitch - 1e-6)
+    return (
+      <span className={styles['noteLine']} data-tile-pitch="under">
+        {m.underPitch(formatHeight(pitch, units))}
+      </span>
+    )
+  const holes = Math.round(step / pitch)
+  if (Math.abs(holes * pitch - step) > 1e-6) return null
+  return (
+    <span className={styles['noteLine']} data-tile-pitch="">
+      {m.pitch(holes, formatHeight(pitch, units))}
+      {tile.asked === undefined
+        ? ''
+        : ` · ${m.pitchOverlap(formatHeight(tile.overlap, units), formatHeight(tile.asked, units))}`}
+    </span>
+  )
+}
+
 const mm = (v: number): Quantity | undefined =>
   Quantity.parse(String(v), { kind: 'length', defaultUnit: 'mm' }).mapOr(undefined, (q) => q)
 
@@ -33,11 +63,14 @@ export function Tiling({
   units,
   readOnly,
   warnings,
+  pitch,
   onUpdate,
 }: {
   setup: SetupDTO
   units: UnitSystem
   readOnly: boolean
+  /** BH6: the machine's bed hole pitch along X and Y (mm), absent without a pattern. */
+  pitch?: { readonly x?: number | undefined; readonly y?: number | undefined } | undefined
   /** The setup's findings: `plan.machine` `travel` on X or Y shows the section. */
   warnings: readonly PlanWarning[]
   onUpdate: (args: object) => void
@@ -58,7 +91,8 @@ export function Tiling({
   const [axis, setAxis] = useState<TileAxis>(
     tile?.axis ?? (over?.params['axis'] === 'x' ? 'x' : 'y'),
   )
-  const [overlap, setOverlap] = useState(() => mm(tile?.overlap ?? TILING.overlap))
+  // BH6: the overlap entered (the pitch rounding may have grown the one in use)
+  const [overlap, setOverlap] = useState(() => mm(tile?.asked ?? tile?.overlap ?? TILING.overlap))
   const [margin, setMargin] = useState(() => mm(tile?.margin ?? TILING.margin))
   const [seam, setSeam] = useState(() => mm(tile?.seam ?? TILING.seam))
   const [aids, setAids] = useState<Aids>(tile?.aids ?? 'marks')
@@ -102,6 +136,7 @@ export function Tiling({
             formatHeight(tile.window - tile.overlap, units),
           )}
           {tile.index > 0 ? ` ${m.copy}` : ''}
+          {pitchLine(tile, pitch?.[tile.axis], units)}
         </p>
       )}
       {zero === undefined || fixAt.length !== 2 || fixAt.some((v) => !Number.isFinite(v)) ? null : (

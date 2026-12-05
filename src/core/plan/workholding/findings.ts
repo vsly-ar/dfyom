@@ -20,6 +20,7 @@ import type { PlanOperationInput } from '../inputs'
 import { aidName, planOpLabel } from '../labels'
 import type { LoadedPlan } from '../plan'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { offBedSide } from './bed-bolts'
 import { checkWorkholding, type CheckOperation, type Collision } from './check'
 import type { HolderSizes } from './envelope'
 import { heldFindings } from './held'
@@ -105,10 +106,15 @@ export function bedBoltFindings(setup: SetupDTO, h: SetupWorkholding): PlanWarni
     const { hole } = item.bed
     const params = { setupId: setup.id, itemId: item.id, hole }
     if (item.bed.state === 'noHole') {
+      // BH6: a tile copy's bolt pushed past the pattern's end (`shiftedBedHole`)
+      const side = offBedSide(hole)
       out.push({
         code: 'plan.workholding.noBedHole',
         severity: 'warning',
-        message: `${item.name} names bed hole ${hole}, which the machine's bed does not have: it is not checked; choose another hole (hole) or give it a center`,
+        message:
+          side === undefined
+            ? `${item.name} names bed hole ${hole}, which the machine's bed does not have: it is not checked; choose another hole (hole) or give it a center`
+            : `${item.name} would sit ${side === 'front' ? 'in front of' : 'left of'} the bed after the push (${hole}): it is not checked; move it to another stock hole (hole) or remove it`,
         field: 'hole',
         rule: 'noBedHole',
         params,

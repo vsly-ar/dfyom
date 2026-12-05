@@ -31,19 +31,20 @@ All proposed with a recommendation and built provisionally ([TQ1–TQ6](#questio
 
 A tiled setup's tiles each carry the same `tile` record except `index` (stored in mm, like `zero` and aids):
 
-| Field     | Meaning                                                                                                                                        |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `group`   | The id of tile 1's setup when it was tiled: the group's key                                                                                    |
-| `index`   | 0-based (the UI says "Tile 1 of 2")                                                                                                            |
-| `count`   | Number of tiles, 2–20                                                                                                                          |
-| `axis`    | `x` or `y`: the setup-frame axis (= the machine axis) the stock is pushed along; default the axis on which the stock is longer than the travel |
-| `window`  | Reach per tile along the axis (mm): the machine travel on that axis less 2 × `margin`, frozen when tiled                                       |
-| `start`   | Where tile 1's window starts on the axis (setup frame, mm): the cut extent's start                                                             |
-| `overlap` | Shared length of neighbouring windows (default 50 mm; 10 mm to window / 2)                                                                     |
-| `margin`  | Safety margin per side of the window (default 5 mm, 0–100): tool radius, overshoot and slack beyond the window                                 |
-| `seam`    | How far clearing runs past a boundary (default 0.5 mm, 0–5)                                                                                    |
-| `aids`    | `marks` (default) or `holes`                                                                                                                   |
-| `islands` | Marks may sit on the part where the next tile clears it (default true; TG #246)                                                                |
+| Field     | Meaning                                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `group`   | The id of tile 1's setup when it was tiled: the group's key                                                                                                                                                  |
+| `index`   | 0-based (the UI says "Tile 1 of 2")                                                                                                                                                                          |
+| `count`   | Number of tiles, 2–20                                                                                                                                                                                        |
+| `axis`    | `x` or `y`: the setup-frame axis (= the machine axis) the stock is pushed along; default the axis on which the stock is longer than the travel                                                               |
+| `window`  | Reach per tile along the axis (mm): the machine travel on that axis less 2 × `margin`, frozen when tiled                                                                                                     |
+| `start`   | Where tile 1's window starts on the axis (setup frame, mm): the cut extent's start                                                                                                                           |
+| `overlap` | Shared length of neighbouring windows (default 50 mm; 10 mm to window / 2)                                                                                                                                   |
+| `asked`   | The overlap entered when the push was rounded down to whole bed hole pitches and `overlap` grew ([bed-hole-pattern.md § 5](bed-hole-pattern.md#5-tile-pushes-in-whole-pitches), DF198 BH6); absent otherwise |
+| `margin`  | Safety margin per side of the window (default 5 mm, 0–100): tool radius, overshoot and slack beyond the window                                                                                               |
+| `seam`    | How far clearing runs past a boundary (default 0.5 mm, 0–5)                                                                                                                                                  |
+| `aids`    | `marks` (default) or `holes`                                                                                                                                                                                 |
+| `islands` | Marks may sit on the part where the next tile clears it (default true; TG #246)                                                                                                                              |
 
 A plan operation in tile 2..N carries `tileOf`: the id of the operation in tile 1 it copies. All coordinates stay in the **setup frame**, which is fixed to the stock ([alignment.md § Frames](alignment.md#frames)) and identical for every tile of a group; the push is not a transform of the program, it is the next tile's **work zero** (on a mark that moved with the stock).
 
@@ -124,7 +125,7 @@ The developer's layers are machined from both faces, each face tiled: bottom til
 
 ## Workholding per tile
 
-Each tile is a setup with its own workholding ([workholding.md](workholding.md)) and its own check (`plan.workholding.*` against that tile's toolpaths). Tiling copies tile 1's items to every new tile unchanged: items are in the setup frame, which moves with the stock, so a screw through the waste keeps its hole and the spoilboard stays the spoilboard. After the push the operator re-clamps as needed (a toe clamp fixed to the bed now sits one step further along the stock) and edits that tile's items; each tile's clamps are checked against that tile's clipped toolpaths only, so a screw in the part of the stock another tile cuts is no collision here.
+Each tile is a setup with its own workholding ([workholding.md](workholding.md)) and its own check (`plan.workholding.*` against that tile's toolpaths). Tiling copies tile 1's items to every new tile unchanged: items are in the setup frame, which moves with the stock, so a screw through the waste keeps its hole and the spoilboard stays the spoilboard. A bed bolt (a screw in a bed hole) keeps its spot on the stock too, so its hole label moves by the push (O10 → O3 after 140 mm along −Y; off the bed it warns `noBedHole` on that tile), and on a machine with a hole pattern a placed setup's push is rounded down to whole hole pitches ([bed-hole-pattern.md § 5](bed-hole-pattern.md#5-tile-pushes-in-whole-pitches), DF198 BH6). After the push the operator re-clamps as needed (a toe clamp fixed to the bed now sits one step further along the stock) and edits that tile's items; each tile's clamps are checked against that tile's clipped toolpaths only, so a screw in the part of the stock another tile cuts is no collision here.
 
 ## Travel check per tile
 

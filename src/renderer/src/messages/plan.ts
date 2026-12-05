@@ -143,6 +143,10 @@ export const planMessages = {
     tiled: (index: number, count: number, window: string, push: string) =>
       `Tile ${index} of ${count} · window ${window} · push ${push}`,
     copy: 'Its operations follow tile 1; re-clamp after the push.',
+    /** Hardening DF198 BH6: the push in bed hole pitches (labels; the sentence is the finding). */
+    pitch: (holes: number, pitch: string) => `Push ${holes} holes × ${pitch}`,
+    pitchOverlap: (overlap: string, asked: string) => `overlap ${overlap} (${asked} entered)`,
+    underPitch: (pitch: string) => `Push under 1 hole of ${pitch}`,
     zeroOutside: (x: string, y: string) =>
       `The work zero lies outside this tile's reach: the operator cannot touch it off. Move it to X ${x} Y ${y}, in the window.`,
     zeroFix: 'Move the zero into the window',
@@ -277,6 +281,8 @@ export const planMessages = {
     at: (x: string, y: string) => `X ${x} · Y ${y}`,
     unplaced: (axes: string) => `${axes} not placed`,
     noHole: 'No such hole',
+    /** BH6: a tile copy's bolt pushed past the pattern's front or left end. */
+    offBed: 'Off the bed',
     standsOn: { stock: 'on the stock', spoilboard: 'on the spoilboard' },
     info: {
       hole: "The bed hole the bolt goes in, by its label (columns A, B, … from the left, rows 1, 2, … from the front). The bolt stays in its hole: its position on the stock follows the setup's placement.",

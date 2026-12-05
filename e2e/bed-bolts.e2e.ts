@@ -12,13 +12,19 @@
 // B2 stops 2 mm from it where it is (WCS X −2), not where the plan's placement puts it (X 4).
 // Back on the corner, setup 1 runs; the setup change lists the bolts by hole ("B2, O2"). With
 // DFYOM_BH5_SHOTS=<dir>: bh5-guard and bh5-setup-change, light and dark, 1280 wide.
+// BH6, tiling on the bed: a 288 × 400 board placed at X 22.8 Y 17, bolted in B2 and O10, tiled in
+// the Tiling section with a 45 mm overlap: the push is rounded down to 140 mm (7 holes of 20 mm,
+// overlap 50), the section says "Push 7 holes × 20 mm"; tile 2's bolts sit at the same stock spot
+// (O10 → O3, B2 off the bed in front, "Off the bed"). With DFYOM_BH6_SHOTS=<dir>: bh6-tiling and
+// bh6-copy, light and dark, 1280 wide.
 // Doc: docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles, #implementation-notes-bh5
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, openInspectorGroup, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_BH4_SHOTS']
 const BH5_SHOTS = process.env['DFYOM_BH5_SHOTS']
+const BH6_SHOTS = process.env['DFYOM_BH6_SHOTS']
 
 async function call<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -308,5 +314,122 @@ test('bed bolts in Run (DF198 BH5): at the hole when the stock sits off the plan
   await expect(bolts).toHaveText('B2, O2')
   await bolts.scrollIntoViewIfNeeded()
   await shots(page, 'bh5-setup-change', undefined, BH5_SHOTS)
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+interface TiledView {
+  plan: {
+    setups: {
+      id: string
+      name: string
+      tile?: { index: number; count: number; window: number; overlap: number; asked?: number }
+      workholding?: { kind: string; hole?: string }[]
+    }[]
+  }
+}
+
+test('tiling on the bed (DF198 BH6): the push in whole hole pitches, the copies’ bolts shifted', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 860 })
+  const { machine } = await library(page)
+  // the DF184 layer: 400 mm along Y on the 200 mm Y travel, placed at X 22.8 Y 17
+  const stock = await call<{ id: string }>(page, 'library.stock.add', {
+    values: {
+      name: 'Long board',
+      shape: 'block',
+      length: '288',
+      width: '400',
+      thickness: '18',
+      material: { name: 'Birch ply', class: 'softwood' },
+    },
+  })
+  await call(page, 'project.create', { name: 'Tiled layer', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>(page, 'design.part.add', {
+    name: 'Layer',
+    stockLibraryItemId: stock.id,
+  })
+  await call(page, 'design.facing.add', { partId, depth: '0.5' })
+  await call(page, 'project.apply', {})
+  const { planId } = await call<{ planId: string }>(page, 'plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  const get = () => call<TiledView>(page, 'plan.get', { planId })
+  const setupId = (await get()).plan.setups[0]!.id
+  await call(page, 'plan.setup.update', { planId, setupId, placement: { x: '22.8', y: '17' } })
+  // bolted through the board's holes into B2 (front) and O10 (back)
+  await call(page, 'plan.workholding.set', {
+    planId,
+    setupId,
+    items: [
+      { kind: 'screw', hole: 'B2' },
+      { kind: 'screw', hole: 'O10' },
+    ],
+  })
+
+  // ── Plan: the setup's Tiling section, overlap 45 mm ───────────────────────────────────────
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
+  await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const tiling = await openInspectorGroup(inspector, 'Tiling')
+  await expect(tiling).toBeVisible()
+  const overlap = tiling.getByLabel('Overlap', { exact: true })
+  await overlap.fill('45')
+  await overlap.press('Enter')
+  await tiling.getByRole('button', { name: 'Tile this setup' }).click()
+
+  // ── the push rounded down to 7 holes of 20 mm: 145 → 140, overlap 50 ──────────────────────
+  await expect.poll(async () => (await get()).plan.setups.length).toBe(3)
+  const tiled = (await get()).plan.setups
+  expect(tiled.map((s) => [s.tile?.window, s.tile?.overlap, s.tile?.asked])).toEqual([
+    [190, 50, 45],
+    [190, 50, 45],
+    [190, 50, 45],
+  ])
+  const holesOf = (n: number) => tiled[n]!.workholding!.map((i) => i.hole)
+  expect(holesOf(0)).toEqual(['B2', 'O10'])
+  // the same spot on the stock: O10 → O3; B2 falls in front of the bed (row −5)
+  expect(holesOf(1)).toEqual(['B-5', 'O3'])
+  const line = inspector.locator('[data-tile-pitch]')
+  await expect(line).toHaveText('Push 7 holes × 20 mm · overlap 50 mm (45 mm entered)')
+  await expect(tiling.getByLabel('Overlap', { exact: true })).toHaveValue(/^45/)
+  const warnings = await call<{ warnings: { rule?: string; message: string }[] }>(
+    page,
+    'plan.warning.list',
+    { planId },
+  )
+  expect(warnings.warnings.find((w) => w.rule === 'stepToPitch')?.message).toMatch(
+    /push 140 mm \(7 holes of 20 mm\) instead of 145 mm/,
+  )
+  await shots(page, 'bh6-tiling', line, BH6_SHOTS)
+
+  // ── tile 2: Screw 2 in O3 at the same stock spot, Screw 1 off the bed ─────────────────────
+  await setups
+    .getByRole('button', { name: /^2\. Top, tile 2/ })
+    .click({ position: { x: 24, y: 12 } })
+  const section = inspector.getByRole('region', { name: /^Workholding/ })
+  await expect(section).toBeVisible()
+  const item = (name: string) => section.getByRole('group', { name: `Item ${name}` })
+  const open = async (name: string) => {
+    if ((await item(name).count()) === 0)
+      await section.getByRole('button', { name: new RegExp(`^${name}\\b`) }).click()
+    await expect(item(name)).toBeVisible()
+  }
+  await open('Screw 1')
+  await expect(item('Screw 1').locator('[data-bed-bolt-at="stock"]')).toHaveText(/Off the bed/)
+  await open('Screw 2')
+  await expect(item('Screw 2').locator('[data-bed-bolt-at="stock"]')).toHaveText(
+    /X 274 mm · Y 173 mm/,
+  )
+  await expect(item('Screw 2').getByRole('combobox', { name: 'Hole' })).toHaveText(/O3/)
+  await page.getByRole('button', { name: 'Fit' }).click()
+  await shots(page, 'bh6-copy', item('Screw 2'), BH6_SHOTS)
   expect(dfyom.rendererErrors).toEqual([])
 })

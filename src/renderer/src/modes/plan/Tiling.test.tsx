@@ -120,6 +120,69 @@ describe('Tiling', () => {
     expect(screen.queryByRole('button', { name: 'Remove tiling' })).toBeNull()
   })
 
+  it('on a bed with holes: the push in holes, the overlap entered in its field (DF198 BH6)', async () => {
+    const onUpdate = vi.fn()
+    const tile = {
+      group: 'setup-1',
+      index: 0,
+      count: 3,
+      axis: 'y' as const,
+      window: 190,
+      start: 0,
+      overlap: 50,
+      asked: 45,
+      margin: 5,
+      seam: 0.5,
+    }
+    const { user, container, unmount } = renderUi(
+      <Tiling
+        setup={setup({ tile, placement: { y: 17 } })}
+        units="mm"
+        readOnly={false}
+        warnings={[]}
+        pitch={{ x: 20, y: 20 }}
+        onUpdate={onUpdate}
+      />,
+    )
+    expect(screen.getByText(/push 140 mm/)).toBeTruthy()
+    expect(container.querySelector('[data-tile-pitch]')?.textContent).toBe(
+      'Push 7 holes × 20 mm · overlap 50 mm (45 mm entered)',
+    )
+    expect((screen.getByLabelText('Overlap') as HTMLInputElement).value).toBe('45')
+    await user.click(screen.getByRole('button', { name: 'Update tiling' }))
+    expect(onUpdate).toHaveBeenCalledWith({
+      tiling: expect.objectContaining({ overlap: '45' }) as unknown,
+    })
+    await expectNoAxeViolations()
+    unmount()
+    // under one pitch; no pattern: no line
+    const under = { ...tile, overlap: 95, asked: undefined }
+    const { container: c2, unmount: u2 } = renderUi(
+      <Tiling
+        setup={setup({ tile: under })}
+        units="mm"
+        readOnly={false}
+        warnings={[]}
+        pitch={{ y: 100 }}
+        onUpdate={onUpdate}
+      />,
+    )
+    expect(c2.querySelector('[data-tile-pitch="under"]')?.textContent).toBe(
+      'Push under 1 hole of 100 mm',
+    )
+    u2()
+    const { container: c3 } = renderUi(
+      <Tiling
+        setup={setup({ tile })}
+        units="mm"
+        readOnly={false}
+        warnings={[]}
+        onUpdate={onUpdate}
+      />,
+    )
+    expect(c3.querySelector('[data-tile-pitch]')).toBeNull()
+  })
+
   it("offers to move a zero outside the tile's reach into its window (TG #559)", async () => {
     const onUpdate = vi.fn()
     const tile = {
