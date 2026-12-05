@@ -26,8 +26,9 @@ import {
   simulationSetupOf,
   STOCK_TOP_MARGIN,
 } from './sim/plan-setup'
-import { SIM_PRESET_NAMES } from './sim/tiles'
-import type { SimPreset } from './sim/column-map'
+import { SIM_PRESET_NAMES, SimStockMapSchema } from './sim/tiles'
+import type { SimPreset, SimStart } from './sim/column-map'
+import { asCutStart } from './sim/start-state'
 import { SIM_TURNS, type SimulationLayout } from './sim/stock-simulation'
 import type { ProjectDoc } from '../project/document'
 import type { Vec3 } from '../toolpath/model'
@@ -1360,9 +1361,11 @@ export const runVirtualStock = defineCommand({
  * findings cleared; the machine, homing and G54 kept) and quality preset (`preset`: a new grid,
  * raw). SM6: the setup-change dialog lays the stock for its setup (`lay`: turned, placed or pushed
  * as the plan says; a setup laid already: nothing) or turns it over as the user says (`turn`, a
- * side setup). A simulation with a stock only. Not an agent tool: agents restart the simulation,
- * and `run.job.start` lays each setup itself (docs/modes/run-simulation.md#agent-api,
- * #implementation-sm4, #implementation-sm6).
+ * side setup). SM8: practice errors on or off (`practice`, a new seed each time), "Lay stock at
+ * work zero" (`layAtZero`) and the start state (`start`: raw, or the plan's already-cut operations
+ * swept, `asCutStart`). A simulation with a stock only. Not an agent tool: agents restart the
+ * simulation, and `run.job.start` lays each setup itself (docs/modes/run-simulation.md#agent-api,
+ * #implementation-sm4, #implementation-sm6, #implementation-sm8).
  */
 export const runSimulationStock = defineCommand({
   kind: 'effect',
@@ -1373,7 +1376,11 @@ export const runSimulationStock = defineCommand({
       ? 'Turn the simulated stock'
       : a.preset !== undefined
         ? 'Simulation quality'
-        : 'Reset simulated stock',
+        : a.practice !== undefined
+          ? 'Practice errors'
+          : a.layAtZero === true
+            ? 'Lay stock at work zero'
+            : 'Reset simulated stock',
   machine: false,
   agentTool: false,
   args: z.object({
@@ -1382,6 +1389,10 @@ export const runSimulationStock = defineCommand({
     // DF227 SM6: the setup change's stock, as the plan says or as the user turned it
     lay: z.object({ planId: PlanIdSchema, setupId: PlanRecordIdSchema }).optional(),
     turn: z.enum(SIM_TURNS).optional(),
+    // DF227 SM8
+    practice: z.boolean().optional(),
+    layAtZero: z.literal(true).optional(),
+    start: z.enum(['raw', 'asCut']).optional(),
   }),
   result: Done,
   async run(doc, args, ctx) {
@@ -1407,11 +1418,28 @@ export const runSimulationStock = defineCommand({
           issues: [{ path: ['lay', 'setupId'], rule: 'sideSetup', message: 'turn it by hand' }],
         })
     }
+    // SM8: "As cut so far" on the simulated stock's own grid
+    let start: SimStart | false | undefined = args.start === 'raw' ? false : undefined
+    if (args.start === 'asCut') {
+      const got = await act(ctx.services, { kind: 'simStock', map: true }, where)
+      if (got.isErr()) return got
+      const map = SimStockMapSchema.safeParse(got.unwrap())
+      if (!map.success)
+        return fail('internal.unexpected', 'the machine host sent no stock map', { where })
+      const made = await asCutStart(doc, ctx.services, map.data, where)
+      if (made.isErr()) return made
+      start = made.unwrap()
+    }
     const r = await act(
       ctx.services,
       {
         kind: 'simStock',
         ...(args.reset === undefined ? {} : { reset: args.reset }),
+        ...(args.practice === undefined
+          ? {}
+          : { practice: args.practice ? { seed: practiceSeed() } : false }),
+        ...(args.layAtZero === undefined ? {} : { layAtZero: true }),
+        ...(start === undefined ? {} : { start }),
         ...(args.preset === undefined ? {} : { preset: args.preset }),
         ...(lay === undefined ? {} : { lay }),
         ...(args.turn === undefined ? {} : { turn: args.turn }),
@@ -1421,6 +1449,11 @@ export const runSimulationStock = defineCommand({
     return r.map(() => ({}))
   },
 })
+
+/** DF227 SM8: a new practice errors' seed (each switch-on lays other errors). */
+export function practiceSeed(): number {
+  return Math.floor(Math.random() * 0x100000000)
+}
 
 /** A length quantity of `mm`, 3 decimals (a marked machine position or the margin). */
 function mmQuantity(mm: number): AppResult<Quantity> {

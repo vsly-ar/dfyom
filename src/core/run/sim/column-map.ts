@@ -47,6 +47,15 @@ const outside = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi
 export const MARK_RAPID = 1
 export const MARK_SPINDLE_OFF = 2
 
+/**
+ * DF227 SM8: a start state's column heights ("As cut so far"): `top` and `under` per cell, as
+ * `ColumnMap.top` / `under` (docs/modes/run-simulation.md#implementation-sm8).
+ */
+export interface SimStart {
+  readonly top: Float32Array<ArrayBuffer>
+  readonly under: Float32Array<ArrayBuffer>
+}
+
 export interface StockBox {
   readonly length: number
   readonly width: number
@@ -90,9 +99,9 @@ export class ColumnMap {
   readonly nu: number
   readonly nv: number
   /** Material top per cell (mm, stock frame); starts at the thickness. */
-  readonly top: Float32Array
+  readonly top: Float32Array<ArrayBuffer>
   /** −material bottom per cell (the bottom mirrored, as the from-below sweep sees it); starts at 0. */
-  readonly under: Float32Array
+  readonly under: Float32Array<ArrayBuffer>
   /** The tool (its number, 0 = raw) that last cut each cell. */
   readonly tool: Uint8Array
   /** Finding bits per cell (`MARK_RAPID`, `MARK_SPINDLE_OFF`). */
@@ -140,10 +149,18 @@ export class ColumnMap {
     return -this.under[k]! || 0
   }
 
-  /** Back to raw stock: every tile dirty. */
-  reset(): void {
-    this.top.fill(this.stock.thickness)
-    this.under.fill(0)
+  /**
+   * Back to raw stock, or (DF227 SM8) to `start`'s heights (the stock as cut so far, the same
+   * grid): every tile dirty, no tool recorded, no volume removed yet.
+   */
+  reset(start?: SimStart): void {
+    if (start === undefined) {
+      this.top.fill(this.stock.thickness)
+      this.under.fill(0)
+    } else {
+      this.top.set(start.top)
+      this.under.set(start.under)
+    }
     this.tool.fill(0)
     this.flags.fill(0)
     this.removedVolume = 0

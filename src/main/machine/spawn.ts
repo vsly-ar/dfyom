@@ -43,6 +43,8 @@ export interface MachineClientSetup {
   readonly settingsRestore?: SettingsRestorePort
   /** DF227 SM4b: the setting `simQuality`, the preset a new simulation lays (docs/modes/run-simulation.md#implementation-sm4b). */
   readonly simPreset?: () => SimPreset
+  /** DF227 SM8: the setting `simPractice` (docs/modes/run-simulation.md#implementation-sm8). */
+  readonly simPractice?: () => boolean
 }
 
 /** The app instance's one machine connection (`services.machine`). */
@@ -56,6 +58,7 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     ...(o.settingsRestore === undefined ? {} : { settingsRestore: o.settingsRestore }),
     ...(o.autoReconnect === undefined ? {} : { reconnect: { enabled: o.autoReconnect } }),
     ...(o.simPreset === undefined ? {} : { simPreset: o.simPreset }),
+    ...(o.simPractice === undefined ? {} : { simPractice: o.simPractice }),
     // DF135 C2 test seam: e2e tests mark already cut from a virtual machine's run
     ...(process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] === '1' ? { virtualCutMarks: true } : {}),
     // v0.5 RV8 test seam: e2e tests give the virtual machine's homing a scatter (mm)

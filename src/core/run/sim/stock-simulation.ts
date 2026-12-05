@@ -5,6 +5,8 @@
  * emulator. Doc: docs/modes/run-simulation.md#model, #findings, #implementation-sm3
  * SM6: a setup change lays the same cut stock for the next setup (`lay`, `turnOver`),
  * docs/modes/run-simulation.md#implementation-sm6
+ * SM8: practice errors (a seeded misplacement and twist per lay, a length per tool), "Lay stock at
+ * work zero" and the start state (`setStart`), docs/modes/run-simulation.md#implementation-sm8
  *
  * Pure and headless: the host hands it segments and the executing line; it never stops the run.
  */
@@ -20,9 +22,10 @@ import {
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { setupFrame } from '../../toolpath/wcs'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
-import type { ProbeSurface } from '../grbl/emulator/probe-scene'
+import { seededRandom, type ProbeSurface } from '../grbl/emulator/probe-scene'
 import {
   ColumnMap,
+  type SimStart,
   MARK_RAPID,
   MARK_SPINDLE_OFF,
   SIM_PRESETS,
@@ -38,6 +41,18 @@ export const FINDING_DEPTH = 0.02
  * to spare. A pointed tool's point (a drill's, a V-bit's, a ball's) goes deeper by its length.
  */
 export const THROUGH_ALLOWANCE = 1
+/**
+ * DF227 SM8: the practice errors' sizes (SMQ5, docs/modes/run-simulation.md#implementation-sm8):
+ * each lay misplaces the stock by `shift` mm per axis (either sign) and twists it by up to
+ * `twist`° about its centre; every tool but the plan's first reaches `toolLength` mm further down
+ * or less far (either sign) than the first one.
+ */
+export const PRACTICE_ERRORS = { shift: [1, 3], twist: 0.5, toolLength: [2, 10] } as const
+
+/** DF227 SM8: practice errors on, from this seed (the same seed lays the same errors). */
+export const SimPracticeSchema = z.object({ seed: z.number().int().min(0).max(0xffffffff) })
+export type SimPractice = z.output<typeof SimPracticeSchema>
+
 /** Findings listed in the summary; the rest are counted in `more`. */
 export const FINDINGS_LISTED = 20
 
@@ -114,6 +129,8 @@ export const SimulationSetupSchema = SimulationLayoutSchema.extend({
   preset: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]).exactOptional(),
   /** DF227 SM7: the plan simulated (its part is the design the stock is compared with). */
   planId: z.string().max(200).exactOptional(),
+  /** DF227 SM8: practice errors (the setting "Practice errors"); absent: an exact operator. */
+  practice: SimPracticeSchema.exactOptional(),
 }).refine((s) => {
   const [nu, nv] = cutGridSize(s.stock.length, s.stock.width, s.cell)
   return nu * nv <= SIMULATE_CELLS_MAX
@@ -178,6 +195,19 @@ interface Installed {
 
 const toolKey = (tool: ToolpathTool): string => tool.id
 
+/** DF227 SM8: one lay's misplacement: turned by `theta` (rad) about `centre`, then moved by `d`. */
+interface Misplacement {
+  readonly d: readonly [number, number]
+  readonly theta: number
+  readonly centre: readonly [number, number]
+}
+
+/** A seeded draw in ±[lo, hi]. */
+function signed(r: () => number, [lo, hi]: readonly [number, number]): number {
+  const sign = r() < 0.5 ? -1 : 1
+  return sign * (lo + r() * (hi - lo))
+}
+
 export class StockSimulation implements ProbeSurface {
   private grid: ColumnMap
   /** The quality preset the cell came from (SM4: the Simulation tab's select; the setup's is Balanced). */
@@ -189,9 +219,20 @@ export class StockSimulation implements ProbeSurface {
   /** DF227 SM6: the tools' plan-wide indexes for the map's `tool` byte, so setups don't mix them. */
   private readonly marks = new Map<string, number>()
   private installed: Installed | undefined
-  /** Physical machine frame → stock frame: `stock[i] = o[i] + Σ m[i][j]·(p[j] − corner[j])`. */
+  /**
+   * Physical machine frame → stock frame: `stock[i] = o[i] + Σ m[i][j]·(p[j] − corner[j])` as
+   * the setup lays it (`laid.corner`); `em`, `ec` the same with the practice error (`err`) on top.
+   */
   private o: Vec3 = [0, 0, 0]
   private m: readonly Vec3[] = []
+  private em: readonly Vec3[] = []
+  private ec: Vec3 = [0, 0, 0]
+  /** DF227 SM8: the practice errors' seed (absent: off), the lays drawn so far, this lay's error. */
+  private seed: number | undefined
+  private lays = 0
+  private err: Misplacement | undefined
+  /** DF227 SM8: the start state Reset stock lays (absent: raw). */
+  private start: SimStart | undefined
   private readonly listed: SimulationFinding[] = []
   private total = 0
   /** The findings the previous segment made, by kind: the next one's of the same run merge in. */
@@ -210,7 +251,10 @@ export class StockSimulation implements ProbeSurface {
     this.laid = setup
     this.quality = setup.preset ?? 'balanced'
     this.grid = new ColumnMap(setup.stock, setup.cell)
+    this.seed = setup.practice?.seed
     this.orient(setup.direction, setup.rotation)
+    this.draw()
+    this.place()
     this.useTools(setup.tools)
     this.installed = setup.spindle === undefined ? undefined : this.fromTable(setup.spindle)
   }
@@ -232,6 +276,60 @@ export class StockSimulation implements ProbeSurface {
     // the part frame's stock spans z [−T, 0]; the stock frame's [0, T]
     this.o = [f.origin[0], f.origin[1], f.origin[2] + stock.thickness]
     this.m = [0, 1, 2].map((i): Vec3 => [f.u[i]!, f.v[i]!, f.n[i]!])
+  }
+
+  /** The nominal pose's physical point of a stock-frame point (`m` orthonormal). */
+  private nominal(s: Vec3): Vec3 {
+    const { o, m } = this
+    const c = this.laid.corner
+    const at = (i: number) =>
+      m[0]![i]! * (s[0] - o[0]) + m[1]![i]! * (s[1] - o[1]) + m[2]![i]! * (s[2] - o[2]) + c[i]!
+    return [at(0), at(1), at(2)]
+  }
+
+  /** DF227 SM8: a physical point laid nominally, where the practice error puts it. */
+  private misplace(p: Vec3): Vec3 {
+    const e = this.err
+    if (e === undefined) return p
+    const cs = Math.cos(e.theta)
+    const sn = Math.sin(e.theta)
+    const x = p[0] - e.centre[0]
+    const y = p[1] - e.centre[1]
+    return [e.centre[0] + cs * x - sn * y + e.d[0], e.centre[1] + sn * x + cs * y + e.d[1], p[2]]
+  }
+
+  /** DF227 SM8: the next lay's error from the seed (none with practice errors off). */
+  private draw(): void {
+    if (this.seed === undefined) {
+      this.err = undefined
+      return
+    }
+    this.lays++
+    const r = seededRandom((this.seed ^ Math.imul(this.lays, 0x9e3779b1)) >>> 0)
+    const d: [number, number] = [signed(r, PRACTICE_ERRORS.shift), signed(r, PRACTICE_ERRORS.shift)]
+    const theta = (r() * 2 - 1) * PRACTICE_ERRORS.twist * (Math.PI / 180)
+    const { length: L, width: W, thickness: T } = this.laid.stock
+    const centre = this.nominal([L / 2, W / 2, T / 2])
+    this.err = { d, theta, centre: [centre[0], centre[1]] }
+  }
+
+  /** The effective pose: the nominal one (`m`, `laid.corner`) with the practice error on top. */
+  private place(): void {
+    const e = this.err
+    if (e === undefined) {
+      this.em = this.m
+      this.ec = this.laid.corner
+      return
+    }
+    // em = m · Rᵀ, R the turn about Z by theta: the same stock point lies at misplace(p)
+    const cs = Math.cos(e.theta)
+    const sn = Math.sin(e.theta)
+    this.em = this.m.map((row): Vec3 => [
+      row[0]! * cs - row[1]! * sn,
+      row[0]! * sn + row[1]! * cs,
+      row[2]!,
+    ])
+    this.ec = this.misplace(this.laid.corner)
   }
 
   private useTools(tools: SimulationLayout['tools']): void {
@@ -282,6 +380,8 @@ export class StockSimulation implements ProbeSurface {
     this.grid = new ColumnMap(this.setup.stock, simulationCell(this.setup.stock, preset))
     // the revision keeps counting up across maps
     this.grid.revision = revision + 1
+    // SM8: the start state belongs to the old grid
+    this.start = undefined
     this.clearFindings()
   }
 
@@ -310,6 +410,9 @@ export class StockSimulation implements ProbeSurface {
       ...layout,
     }
     this.orient(layout.direction, layout.rotation)
+    // SM8: the nominal pose first; this lay's practice error comes on top at the end
+    this.err = undefined
+    this.place()
     let dx = 0
     let dy = 0
     if (pushed) {
@@ -343,6 +446,8 @@ export class StockSimulation implements ProbeSurface {
       const n = [...this.table].find(([, t]) => t.key === kept.key)?.[0]
       this.installed = { ...kept, n }
     }
+    this.draw()
+    this.place()
     this.open.clear()
     this.dent = undefined
     this.grid.revision++
@@ -357,8 +462,8 @@ export class StockSimulation implements ProbeSurface {
    */
   turnOver(turn: SimTurn): void {
     const r: Vec3 = turn === 'leftRight' ? [-1, 1, -1] : [1, -1, -1]
-    const b = this.box()
-    const centre: Vec3 = [0, 1, 2].map((i) => (b.min[i]! + b.max[i]!) / 2) as unknown as Vec3
+    const { length: L, width: W, thickness: T } = this.laid.stock
+    const centre = this.nominal([L / 2, W / 2, T / 2])
     // M' = M·R, c' = C + R(c − C): the same stock point lies at C + R(p − C)
     this.m = this.m.map((row): Vec3 => [row[0]! * r[0], row[1]! * r[1], row[2]! * r[2]])
     const c = this.laid.corner
@@ -367,6 +472,7 @@ export class StockSimulation implements ProbeSurface {
     ) as unknown as Vec3
     const { setupId: _id, workZero: _zero, ...rest } = this.laid
     this.laid = { ...rest, corner }
+    this.place()
     this.open.clear()
     this.dent = undefined
     this.grid.revision++
@@ -377,8 +483,7 @@ export class StockSimulation implements ProbeSurface {
    * (`p = R · s + t`; the inverse of `toStock`), for the view.
    */
   pose(): number[] {
-    const { o, m } = this
-    const c = this.setup.corner
+    const { o, em: m, ec: c } = this
     // toStock: s = o + M (p − c), M orthonormal → p = Mᵀ s + (c − Mᵀ o)
     const out: number[] = []
     for (let i = 0; i < 3; i++) {
@@ -412,8 +517,7 @@ export class StockSimulation implements ProbeSurface {
 
   /** A physical machine position (MPos + tip offset) in the stock frame. */
   toStock(p: Vec3): Vec3 {
-    const { o, m } = this
-    const c = this.setup.corner
+    const { o, em: m, ec: c } = this
     const x = p[0] - c[0]
     const y = p[1] - c[1]
     const z = p[2] - c[2]
@@ -563,6 +667,86 @@ export class StockSimulation implements ProbeSurface {
     }
   }
 
+  /** DF227 SM8: practice errors are on. */
+  get practice(): boolean {
+    return this.seed !== undefined
+  }
+
+  /**
+   * DF227 SM8: practice errors on (from `seed`) or off: the operator lays the stock again where
+   * the setup says, with a new error or exactly; the cut and the findings stay. The tool in the
+   * spindle gets its length (`toolLength`) from the seed.
+   */
+  setPractice(seed: number | undefined): void {
+    this.seed = seed
+    this.draw()
+    this.place()
+    this.open.clear()
+    this.dent = undefined
+    this.grid.revision++
+  }
+
+  /**
+   * DF227 SM8: how much further down (mm) the tool in the spindle reaches than the plan's first
+   * tool (`setToolLength`); 0 without practice errors or for that first tool.
+   */
+  get toolLength(): number {
+    const t = this.installed
+    if (t === undefined || this.seed === undefined || t.mark <= 1) return 0
+    const r = seededRandom((this.seed ^ Math.imul(t.mark, 0x85ebca6b)) >>> 0)
+    return r3(signed(r, PRACTICE_ERRORS.toolLength))
+  }
+
+  /**
+   * DF227 SM4b/SM8: the laid setup's work zero on the stock as it really lies (the practice error
+   * moves it with the stock), MPos; undefined: unknown.
+   */
+  get workZero(): Vec3 | undefined {
+    const w = this.laid.workZero
+    return w === undefined ? undefined : this.misplace(w)
+  }
+
+  /**
+   * DF227 SM8: "Lay stock at work zero": the operator moves the stock, square and exact, so the
+   * laid setup's work zero lies at `zero` (G54's origin, MPos) in X and Y; it stays on the bed.
+   * The cut and the findings stay. False without a known work zero (a hand-turned stock).
+   */
+  layAtZero(zero: Vec3): boolean {
+    const w = this.laid.workZero
+    if (w === undefined) return false
+    const dx = zero[0] - w[0]
+    const dy = zero[1] - w[1]
+    const c = this.laid.corner
+    this.laid = {
+      ...this.laid,
+      corner: [c[0] + dx, c[1] + dy, c[2]],
+      workZero: [zero[0], zero[1], w[2]],
+    }
+    this.err = undefined
+    this.place()
+    this.open.clear()
+    this.dent = undefined
+    this.grid.revision++
+    return true
+  }
+
+  /**
+   * DF227 SM8: the start state Reset stock lays from now on (`start`: the stock as cut so far on
+   * this grid; undefined: raw), laid at once. False when `start` is not this grid's size.
+   */
+  setStart(start: SimStart | undefined): boolean {
+    const n = this.grid.nu * this.grid.nv
+    if (start !== undefined && (start.top.length !== n || start.under.length !== n)) return false
+    this.start = start
+    this.reset()
+    return true
+  }
+
+  /** DF227 SM8: Reset stock lays the stock as cut so far (not raw). */
+  get asCut(): boolean {
+    return this.start !== undefined
+  }
+
   /**
    * DF227 SM5: where `seg` starts cutting after a probe's overtravel: a move from the overtravel's
    * end back through the contact cuts from the contact on (undefined: it never leaves the dent);
@@ -591,9 +775,12 @@ export class StockSimulation implements ProbeSurface {
     return [a[0] + t * u[0], a[1] + t * u[1], a[2] + t * u[2]]
   }
 
-  /** Raw stock again, findings cleared; the pose and the tool in the spindle stay. */
+  /**
+   * Raw stock again (SM8: or the start state), findings cleared; the pose and the tool in the
+   * spindle stay.
+   */
   reset(): void {
-    this.grid.reset()
+    this.grid.reset(this.start)
     this.dent = undefined
     this.clearFindings()
   }

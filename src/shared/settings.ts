@@ -336,6 +336,12 @@ const fields = {
    * state; docs/modes/run-simulation.md#implementation-sm4b). Not in the dialog.
    */
   simQuality: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]),
+  /**
+   * Hardening DF227 SM8: "Practice errors" (SMQ5, off by default): every new simulation lays its
+   * stock a little misplaced and twisted and gives each tool a length, written by the Simulation
+   * tab (UI state; docs/modes/run-simulation.md#implementation-sm8). Not in the dialog.
+   */
+  simPractice: z.boolean(),
 }
 
 /** The settings file; a missing field takes its default (new settings need no migration). */
@@ -371,6 +377,7 @@ export const AppSettingsSchema = z.object({
   quickSlots: fields.quickSlots.default({}),
   dockLayouts: fields.dockLayouts.default({}),
   simQuality: fields.simQuality.catch('balanced').default('balanced'),
+  simPractice: fields.simPractice.catch(false).default(false),
 })
 
 export type AppSettings = Readonly<z.output<typeof AppSettingsSchema>>
@@ -434,5 +441,6 @@ export function mergeSettings(
     quickSlots: { ...current.quickSlots, ...(patch.quickSlots ?? {}) },
     dockLayouts: { ...current.dockLayouts, ...(patch.dockLayouts ?? {}) },
     simQuality: patch.simQuality ?? current.simQuality,
+    simPractice: patch.simPractice ?? current.simPractice,
   }
 }

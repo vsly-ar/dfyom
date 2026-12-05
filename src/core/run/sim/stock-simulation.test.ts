@@ -536,3 +536,170 @@ describe('StockSimulation: setup changes carry the stock (DF227 SM6, run-simulat
     expect(s.map.top[cellAt(s, 50, 30)]).toBeCloseTo(8, 4)
   })
 })
+
+describe('StockSimulation: practice errors and start state (DF227 SM8, run-simulation.md#implementation-sm8)', () => {
+  const practised = (seed: number, over: Partial<SimulationSetup> = {}) =>
+    new StockSimulation(setup({ setupId: 'top', workZero: CORNER, practice: { seed }, ...over }))
+  /** The laid stock's front-left corner of its up face (stock x 0, y 0, top), MPos. */
+  const corner = (s: StockSimulation) => s.fromStock([0, 0, STOCK.thickness])
+  /** The stock's twist about Z (rad): the direction of its X edge. */
+  const twist = (s: StockSimulation) => {
+    const a = s.fromStock([0, 0, 0])
+    const b = s.fromStock([STOCK.length, 0, 0])
+    return Math.atan2(b[1] - a[1], b[0] - a[0])
+  }
+  const bottomLayout: SimulationLayout = {
+    setupId: 'bottom',
+    direction: '-z',
+    rotation: 0,
+    corner: CORNER,
+    tools: [{ n: 1, tool: endMill(6) }],
+    spindle: 1,
+    workZero: CORNER,
+  }
+
+  it('off: the stock lies exactly where the setup says, every tool the same length', () => {
+    const s = new StockSimulation(setup({ workZero: CORNER }))
+    expect(s.practice).toBe(false)
+    expect(corner(s)).toEqual(CORNER)
+    expect(s.workZero).toEqual(CORNER)
+    s.install(2)
+    expect(s.toolLength).toBe(0)
+  })
+
+  it('misplacement: a few mm and a small twist, the same for the same seed, other for another', () => {
+    const a = practised(7)
+    const b = practised(7)
+    const c = practised(8)
+    expect(a.practice).toBe(true)
+    expect(a.pose()).toEqual(b.pose())
+    expect(a.pose()).not.toEqual(c.pose())
+    for (const seed of [1, 2, 3, 7, 8, 1234, 0xffffffff]) {
+      const s = practised(seed)
+      // the centre moves by the shift (1–3 mm per axis); the twist turns it about the centre
+      const centre = s.fromStock([STOCK.length / 2, STOCK.width / 2, 0])
+      const dx = centre[0] - (CORNER[0] + STOCK.length / 2)
+      const dy = centre[1] - (CORNER[1] + STOCK.width / 2)
+      for (const d of [dx, dy]) {
+        expect(Math.abs(d)).toBeGreaterThanOrEqual(1 - 1e-9)
+        expect(Math.abs(d)).toBeLessThanOrEqual(3 + 1e-9)
+      }
+      expect(Math.abs(twist(s))).toBeLessThanOrEqual((0.5 * Math.PI) / 180 + 1e-12)
+      // still on the bed, flat: the up face where the setup says in Z
+      expect(corner(s)[2]).toBeCloseTo(CORNER[2], 9)
+      expect(s.bed).toBeCloseTo(CORNER[2] - STOCK.thickness, 9)
+      // the setup's work zero moves with the stock (Zero at stock corner finds the real corner)
+      const wz = s.workZero!
+      expect(wz[0]).toBeCloseTo(corner(s)[0], 9)
+      expect(wz[1]).toBeCloseTo(corner(s)[1], 9)
+      // the nominal setup is unchanged
+      expect(s.setup.corner).toEqual(CORNER)
+    }
+  })
+
+  it('the misplaced stock is cut where it really lies, and probing reads it there', () => {
+    const s = practised(7)
+    const exact = new StockSimulation(setup())
+    // a plunge at the nominal corner + (20, 20): in the stock frame elsewhere than without errors
+    s.segment(seg([20, 20, 5], [20, 20, -2]), WCO)
+    exact.segment(seg([20, 20, 5], [20, 20, -2]), WCO)
+    const p = s.toStock([CORNER[0] + 20, CORNER[1] + 20, CORNER[2] - 2])
+    expect(s.map.top[cellAt(s, p[0], p[1])]).toBeCloseTo(10, 4)
+    // the plunge lies 1–3 mm off where it would on an exactly laid stock
+    expect(Math.abs(p[0] - 20)).toBeGreaterThan(0.9)
+    expect(Math.abs(p[1] - 20)).toBeGreaterThan(0.9)
+    expect(exact.map.top[cellAt(exact, 20, 20)]).toBeCloseTo(10, 4)
+    // the raw corner reads at the real corner: just inside it touches, outside not
+    const c = corner(s)
+    const tip = toolProfile(endMill(0.2))
+    expect(s.touches(tip, s.fromStock([0.5, 0.5, STOCK.thickness - 0.01]))).toBe(true)
+    expect(s.touches(tip, s.fromStock([-0.5, -0.5, STOCK.thickness - 0.01]))).toBe(false)
+    expect(s.touches(tip, [c[0] + 0.5, c[1] + 0.5, c[2] + 0.01])).toBe(false)
+  })
+
+  it('tool lengths: the first tool is the reference, each other one seeded within 2–10 mm', () => {
+    const s = practised(7)
+    expect(s.toolLength).toBe(0)
+    s.install(2)
+    const l = s.toolLength
+    expect(Math.abs(l)).toBeGreaterThanOrEqual(2)
+    expect(Math.abs(l)).toBeLessThanOrEqual(10)
+    expect(practised(7, { spindle: 2 }).toolLength).toBe(l)
+    // the same tool back in the spindle: the same length
+    s.install(1)
+    expect(s.toolLength).toBe(0)
+    s.install(2)
+    expect(s.toolLength).toBe(l)
+    const lengths = new Set(
+      [1, 2, 3, 4, 5, 6].map((seed) => practised(seed, { spindle: 2 }).toolLength),
+    )
+    expect(lengths.size).toBeGreaterThan(1)
+  })
+
+  it('switched on and off while simulating: laid again, the cut kept', () => {
+    const s = new StockSimulation(setup({ setupId: 'top', workZero: CORNER }))
+    s.segment(seg([20, 20, 5], [20, 20, -2]), WCO)
+    const removed = s.map.removedVolume
+    const rev = s.map.revision
+    s.setPractice(7)
+    expect(s.pose()).toEqual(practised(7).pose())
+    expect(s.map.removedVolume).toBe(removed)
+    expect(s.map.top[cellAt(s, 20, 20)]).toBeCloseTo(10, 4)
+    expect(s.map.revision).toBeGreaterThan(rev)
+    s.setPractice(undefined)
+    expect(corner(s)).toEqual(CORNER)
+  })
+
+  it('a setup change lays it with a new error, the same for the same seed', () => {
+    const s = practised(7)
+    const first = s.pose()
+    s.lay(bottomLayout)
+    expect(s.fromBelow).toBe(true)
+    expect(s.pose()).not.toEqual(first)
+    const again = practised(7)
+    again.lay(bottomLayout)
+    expect(again.pose()).toEqual(s.pose())
+  })
+
+  it('Lay stock at work zero: square and exact under G54 in X/Y, on the bed, the cut kept', () => {
+    const s = practised(7)
+    s.segment(seg([20, 20, 5], [20, 20, -2]), WCO)
+    const removed = s.map.removedVolume
+    const g54: Vec3 = [-240, -190, -10]
+    expect(s.layAtZero(g54)).toBe(true)
+    const wz = s.workZero!
+    expect(wz[0]).toBeCloseTo(-240, 9)
+    expect(wz[1]).toBeCloseTo(-190, 9)
+    expect(wz[2]).toBeCloseTo(CORNER[2], 9)
+    expect(twist(s)).toBeCloseTo(0, 12)
+    expect(corner(s)[0]).toBeCloseTo(-240, 9)
+    expect(corner(s)[1]).toBeCloseTo(-190, 9)
+    expect(s.bed).toBeCloseTo(CORNER[2] - STOCK.thickness, 9)
+    expect(s.map.removedVolume).toBe(removed)
+    // without a known work zero (turned by hand) it cannot
+    s.turnOver('leftRight')
+    expect(s.layAtZero(g54)).toBe(false)
+  })
+
+  it('start state: Reset stock lays it; a preset change or a wrong grid drops it', () => {
+    const s = new StockSimulation(setup())
+    const n = s.map.nu * s.map.nv
+    const top = new Float32Array(n).fill(STOCK.thickness)
+    const under = new Float32Array(n)
+    top[cellAt(s, 50, 30)] = 4
+    expect(s.setStart({ top: new Float32Array(3), under: new Float32Array(3) })).toBe(false)
+    expect(s.asCut).toBe(false)
+    expect(s.setStart({ top, under })).toBe(true)
+    expect(s.asCut).toBe(true)
+    expect(s.map.top[cellAt(s, 50, 30)]).toBe(4)
+    expect(s.map.removedVolume).toBe(0)
+    s.segment(seg([20, 20, 5], [20, 20, -2]), WCO)
+    s.reset()
+    expect(s.map.top[cellAt(s, 20, 20)]).toBe(STOCK.thickness)
+    expect(s.map.top[cellAt(s, 50, 30)]).toBe(4)
+    s.setPreset('fast')
+    expect(s.asCut).toBe(false)
+    expect(s.map.top.every((h) => h === STOCK.thickness)).toBe(true)
+    expect(s.setStart(undefined)).toBe(true)
+  })
+})
