@@ -41,10 +41,13 @@ export type DockState = (typeof DOCK_STATES)[number]
 /**
  * One dock layout per mode and window size class (`run.wide`): its state, its expanded height
  * (rem) and its panes (tab ids, the selected one, the share of the dock's width). RL1 keeps one
- * pane; RL6 adds the side-by-side panes. An entry that does not parse reads as null: that class
- * starts from its default (pre-alpha, no migration).
+ * pane; RL6 adds the side-by-side panes and `arranged`, set by every dock that has panes: a
+ * one-pane entry without it was written before panes existed and takes its class's default panes
+ * once (`normalizeLayout`). An entry that does not parse reads as null: that class starts from its
+ * default (pre-alpha, no migration).
  */
 export const DockLayoutSchema = z.object({
+  arranged: z.literal(true).optional(),
   state: z.enum(DOCK_STATES),
   height: z.number().finite().min(2).max(500),
   panes: z

@@ -191,3 +191,23 @@
   gap: var(--space-1);
   min-width: 0;
 }
+
+/* DF228 RL6: a tab whose pane folded into this one: a small folded corner before its label */
+.tab[data-folded] {
+  position: relative;
+}
+
+.fold {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid var(--text-faint);
+  border-right: 5px solid transparent;
+}
+
+/* DF228 RL6: the box-less host of a tab's context menu */
+.menuHost {
+  display: contents;
+}

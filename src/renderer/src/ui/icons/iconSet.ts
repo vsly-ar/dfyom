@@ -856,6 +856,17 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ d: 'M9.5 2.5h4v4M13.5 2.5l-4 4M6.5 13.5h-4v-4M2.5 13.5l4-4' }],
   },
+  // DF228 RL6: the dock's split button ("Show beside"): a pane and a new one beside it
+  'pane-split': {
+    label: 'Show beside',
+    group: 'view',
+    src: 'redraw',
+    parts: [
+      { rect: [2.5, 3, 11, 10, 1.5] },
+      { d: 'M7 3v10' },
+      { d: 'M10.25 6.5v3M8.75 8h3', a: true },
+    ],
+  },
   restore: {
     label: 'Restore',
     group: 'view',

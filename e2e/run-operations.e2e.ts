@@ -585,19 +585,23 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
   const dock = page.getByRole('region', { name: 'Dock' })
-  const selected = dock.getByRole('tab', { selected: true })
+  // DF228 RL6: at 1280 (wide) two panes, [Probing, Calibration, Quick cuts] · [Spindle, gCode]
+  const selected = dock.getByRole('tablist').first().getByRole('tab', { selected: true })
+  const isSelected = (name: string) =>
+    expect(dock.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true')
   const { navigator } = await startRun(
     page,
     async (nav) => {
       // the navigator keeps no tab strip; the dock opens on Probing, never on gCode
       await expect(nav.getByRole('tablist')).toHaveCount(0)
-      await expect(dock.getByRole('tablist', { name: 'Dock tabs' }).getByRole('tab')).toHaveText([
+      await expect(dock.getByRole('tab')).toHaveText([
         'Probing',
         'Calibration',
-        'Spindle',
         'Quick cuts',
+        'Spindle',
         'gCode',
       ])
+      await isSelected('Spindle')
       await expect(selected).toHaveText('Probing')
       const probing = dock.getByRole('tabpanel', { name: 'Probing' })
       await expect(probing.getByText('Not connected', { exact: true })).toBeVisible()
@@ -615,7 +619,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
         .toBe(true)
       for (const name of ['Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Probing']) {
         await dock.getByRole('tab', { name }).click()
-        await expect(selected).toHaveText(name)
+        await isSelected(name)
         expect(await jog.boundingBox()).toEqual(at)
       }
       await captureDock(page, 'disconnected', /^Probing/)

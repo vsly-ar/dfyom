@@ -2662,11 +2662,11 @@ export const runMessages = {
   /** Hardening DF219: Quick cuts (docs/modes/run-quick-cuts.md). */
   quickCuts: {
     title: 'Quick cuts',
-    description:
-      'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
+    // DF228 RL6: behind the Cut row's (i), not on screen (labels, not sentences)
+    info: 'Surface an area, drill a hole or cut a line with the tool in the spindle, without a plan.',
     cut: 'Cut',
     cuts: { surface: 'Surface', drill: 'Drill', line: 'Line' },
-    hints: {
+    kindInfo: {
       surface: 'Faces a rectangle flat: the tool’s edge reaches its sides.',
       drill: 'One hole at a point: peck drilling, or a helix for a hole wider than the tool.',
       line: 'A slot the tool’s width from A to B.',

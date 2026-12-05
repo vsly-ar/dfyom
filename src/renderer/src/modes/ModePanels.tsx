@@ -25,6 +25,7 @@ import {
 } from './plan'
 import {
   JogHotkeys,
+  RunInfoScope,
   RunInspector,
   RunNavigator,
   SimDialogTag,
@@ -66,7 +67,10 @@ export function ModeNavigator({ mode, doc, onMode }: ModePanelProps): React.JSX.
         <PanelHeader title={title} />
         {/* DF227 SM1: its confirmations carry "Simulated" while simulating */}
         <SimDialogTag>
-          <RunNavigator doc={doc} />
+          {/* DF228 RL6: another plan or setup closes the open (i) views */}
+          <RunInfoScope>
+            <RunNavigator doc={doc} />
+          </RunInfoScope>
         </SimDialogTag>
       </>
     )
@@ -130,7 +134,9 @@ export function ModeInspector({ mode, doc }: Omit<ModePanelProps, 'onMode'>): Re
   if (mode === 'run')
     return (
       <SimDialogTag>
-        <RunInspector doc={doc} />
+        <RunInfoScope>
+          <RunInspector doc={doc} />
+        </RunInfoScope>
       </SimDialogTag>
     )
   return (

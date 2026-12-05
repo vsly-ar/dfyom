@@ -26,6 +26,27 @@ export const shellMessages = {
     /** The collapse/expand button (`aria-expanded`). */
     toggle: 'Dock',
     maximise: 'Maximise dock',
+    /** RL6: a pane's tab list among several. */
+    tabsPane: (i: number, n: number) => `Dock tabs, pane ${i} of ${n}`,
+    /** RL6: the split button and its menu. */
+    split: 'Show beside',
+    noRoom: 'No room: widen the window or narrow the side panels',
+    maxPanes: 'At most 4 panes',
+    allShown: 'Every tab is shown',
+    /** RL6: a tab's context menu (the keyboard path of a drag). */
+    tabMenu: (tab: string) => `${tab} tab`,
+    moveNew: 'Move to new pane on the right',
+    moveLeft: 'Move to the pane on the left',
+    moveRight: 'Move to the pane on the right',
+    mergeLeft: 'Merge pane into the left one',
+    /** RL6: a pane strip's own context menu. */
+    paneMenu: 'Pane',
+    closePane: 'Close pane (merge into the left one)',
+    resizePanes: 'Resize panes',
+    /** RL6: what a pane made or closed by the user announces (politely). */
+    beside: (tab: string, other: string) => `${tab} beside ${other}`,
+    joined: (tab: string, other: string) => `${tab} with ${other}`,
+    panes: (n: number) => (n === 1 ? '1 pane' : `${n} panes`),
   },
   resize: {
     navigator: 'Resize navigator',

@@ -24,4 +24,5 @@ export {
   niceTicks,
   spreadLabels,
 } from './scale'
+export { DrawingFit, FIT_MIN_HEIGHT, useDrawingFit } from './fit'
 export { useWidth } from './useWidth'

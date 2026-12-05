@@ -79,7 +79,7 @@ A slot of the tool's width from **A** to **B** ("Here" fills either), **Depth** 
 
 `QuickCutsPanel` (`src/renderer/src/modes/run/QuickCutsPanel.tsx`), a standalone section for the Run inspector's "Quick cuts" tab:
 
-- **Cut:** segmented control Surface / Drill / Line, with a one-line hint each.
+- **Cut:** segmented control Surface / Drill / Line; what Quick cuts and the chosen cut do is behind the (i) at its end (DF228 RL6: labels, not sentences).
 - The cut's fields (above), the tool and feeds group, **Safe Z**.
 - **Preview** (secondary), the summary (`role="status"`), the warnings and problems, **Start** (primary, `aria-describedby` its reason when disabled) and Stop while running.
 - Quantity fields in the Run unit; "Here" buttons are disabled until connected (they read the live work position).

@@ -40,6 +40,7 @@ export {
 export {
   chooseView,
   InfoChoicesProvider,
+  InfoScope,
   InfoSlot,
   resolveView,
   useInfoChoice,
@@ -135,7 +136,7 @@ export { groupOptions, Select, type SelectOption, type SelectProps } from './Sel
 export { StatusChip, type StatusChipProps, type StatusTone } from './StatusChip/StatusChip'
 export { StopControl, type StopControlProps } from './StopControl/StopControl'
 export { Switch, type SwitchProps } from './Switch/Switch'
-export { Tabs, type TabItem, type TabsProps } from './Tabs/Tabs'
+export { Tabs, type TabItem, type TabsMenu, type TabsProps } from './Tabs/Tabs'
 export {
   InfoTip,
   InspectorGroup,

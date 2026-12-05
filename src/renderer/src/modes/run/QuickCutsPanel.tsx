@@ -34,6 +34,7 @@ import {
   Field,
   FieldInput,
   Icon,
+  Info,
   Progress,
   SegmentedControl,
   Select,
@@ -652,263 +653,276 @@ export function QuickCutsPanel(): React.JSX.Element {
 
   return (
     <section className={styles['quickCuts']} aria-label={m.title} data-quick-cuts="">
-      <p className={styles['hint']}>{m.description}</p>
-      <SegmentedControl
-        label={m.cut}
-        options={QUICK_CUT_KINDS.map((k) => ({ value: k, label: m.cuts[k] }))}
-        value={draft.kind}
-        disabled={busy}
-        onValueChange={(kind) => setDraft({ kind })}
-      />
-      <p className={styles['hint']}>{m.hints[draft.kind]}</p>
-
-      {draft.kind === 'surface' ? (
-        <>
-          {xyFields('c1', m.corner1)}
-          {xyFields('c2', m.corner2)}
-        </>
-      ) : draft.kind === 'drill' ? (
-        xyFields('at', m.at)
-      ) : (
-        <>
-          {xyFields('a', m.pointA)}
-          {xyFields('b', m.pointB)}
-        </>
-      )}
-
-      <div className={styles['quickCutsGrid']}>
-        {lengthField(m.depth, draft.depth[draft.kind], (v) =>
-          setDraft({ depth: { ...draft.depth, [draft.kind]: v } }),
-        )}
-        {draft.kind === 'drill'
-          ? null
-          : lengthField(m.stepdown, draft.stepdown, (stepdown) => setDraft({ stepdown }))}
-        {draft.kind === 'surface' ? (
-          <NumberField
-            label={m.stepover}
-            value={draft.stepover}
+      {/* DF228 RL6: the form, and beside it in a wide dock pane the start, the summary and the
+          progress (Run.module.css, the dock pane's container query); one column otherwise */}
+      <div className={styles['quickCutsForm']}>
+        {/* DF228 RL6: what Quick cuts and the chosen cut do, behind the (i) beside the cut */}
+        <div className={styles['quickCutsKind']}>
+          <SegmentedControl
+            label={m.cut}
+            options={QUICK_CUT_KINDS.map((k) => ({ value: k, label: m.cuts[k] }))}
+            value={draft.kind}
             disabled={busy}
-            onChange={(stepover) => setDraft({ stepover })}
+            onValueChange={(kind) => setDraft({ kind })}
+          />
+          <Info label={runMessages.about(m.title)} align="start" testId="quick-cuts-info">
+            {`${m.info} ${m.kindInfo[draft.kind]}`}
+          </Info>
+        </div>
+
+        {draft.kind === 'surface' ? (
+          <>
+            {xyFields('c1', m.corner1)}
+            {xyFields('c2', m.corner2)}
+          </>
+        ) : draft.kind === 'drill' ? (
+          xyFields('at', m.at)
+        ) : (
+          <>
+            {xyFields('a', m.pointA)}
+            {xyFields('b', m.pointB)}
+          </>
+        )}
+
+        <div className={styles['quickCutsGrid']}>
+          {lengthField(m.depth, draft.depth[draft.kind], (v) =>
+            setDraft({ depth: { ...draft.depth, [draft.kind]: v } }),
+          )}
+          {draft.kind === 'drill'
+            ? null
+            : lengthField(m.stepdown, draft.stepdown, (stepdown) => setDraft({ stepdown }))}
+          {draft.kind === 'surface' ? (
+            <NumberField
+              label={m.stepover}
+              value={draft.stepover}
+              disabled={busy}
+              onChange={(stepover) => setDraft({ stepover })}
+            />
+          ) : null}
+          {draft.kind === 'drill' && draft.method === 'peck'
+            ? lengthField(m.peck, draft.peck, (peck) => setDraft({ peck }), draft.diameter)
+            : null}
+          {draft.kind === 'drill'
+            ? lengthField(m.retract, draft.retract, (retract) => setDraft({ retract }))
+            : null}
+          {draft.kind === 'drill' && draft.method === 'helix' ? (
+            <>
+              {lengthField(m.holeDiameter, draft.hole, (hole) => setDraft({ hole }))}
+              {lengthField(m.pitch, draft.pitch, (pitch) => setDraft({ pitch }))}
+            </>
+          ) : null}
+        </div>
+
+        {draft.kind === 'surface' ? (
+          <SegmentedControl
+            label={m.pattern}
+            size="sm"
+            options={(['x', 'y', 'spiral'] as const).map((v) => ({
+              value: v,
+              label: m.patterns[v],
+            }))}
+            value={draft.pattern}
+            disabled={busy}
+            onValueChange={(pattern) => setDraft({ pattern })}
           />
         ) : null}
-        {draft.kind === 'drill' && draft.method === 'peck'
-          ? lengthField(m.peck, draft.peck, (peck) => setDraft({ peck }), draft.diameter)
-          : null}
-        {draft.kind === 'drill'
-          ? lengthField(m.retract, draft.retract, (retract) => setDraft({ retract }))
-          : null}
-        {draft.kind === 'drill' && draft.method === 'helix' ? (
+        {draft.kind === 'drill' ? (
+          <SegmentedControl
+            label={m.method}
+            size="sm"
+            options={(['peck', 'helix'] as const).map((v) => ({ value: v, label: m.methods[v] }))}
+            value={draft.method}
+            disabled={busy}
+            onValueChange={(method) => setDraft({ method })}
+          />
+        ) : null}
+        {draft.kind === 'surface' || (draft.kind === 'drill' && draft.method === 'helix') ? (
+          <SegmentedControl
+            label={m.direction}
+            size="sm"
+            options={directions.map((v) => ({ value: v, label: m.directions[v] }))}
+            value={direction}
+            disabled={busy}
+            onValueChange={(d) => setDraft({ direction: d })}
+          />
+        ) : null}
+        {draft.kind === 'line' ? (
+          <Checkbox
+            label={m.ramp}
+            checked={draft.ramp}
+            disabled={busy}
+            onCheckedChange={(c) => setDraft({ ramp: c === true })}
+          />
+        ) : null}
+
+        <Field label={m.tool}>
+          <Select
+            options={[
+              ...tools.map((t) => ({ value: t.id, label: t.name })),
+              { value: OTHER, label: m.otherTool },
+            ]}
+            value={tool === undefined ? OTHER : draft.toolId}
+            disabled={busy}
+            onValueChange={chooseTool}
+          />
+        </Field>
+        <div className={styles['quickCutsGrid']}>
+          {tool === undefined
+            ? lengthField(m.diameter, draft.diameter, (diameter) => setDraft({ diameter }))
+            : null}
+          <NumberField
+            label={m.spindle}
+            value={draft.spindle}
+            disabled={busy}
+            onChange={(spindle) => setDraft({ spindle })}
+          />
+          <NumberField
+            label={`${m.feed} (${feedUnit})`}
+            value={draft.feed}
+            disabled={busy}
+            onChange={(feed) => setDraft({ feed })}
+          />
+          <NumberField
+            label={`${m.plunge} (${feedUnit})`}
+            value={draft.plunge}
+            disabled={busy}
+            onChange={(plunge) => setDraft({ plunge })}
+          />
+          {lengthField(m.safeZ, draft.safeZ, (safeZ) => setDraft({ safeZ }))}
+        </div>
+        {tool === undefined ? null : (
+          <div className={styles['buttons']}>
+            <Field label={m.material}>
+              <Select
+                options={MATERIAL_CLASSES.map((c) => ({
+                  value: c,
+                  label: libraryMessages.classes[c],
+                }))}
+                value={draft.material}
+                disabled={busy}
+                onValueChange={(material) => setDraft({ material })}
+              />
+            </Field>
+            <Button
+              size="sm"
+              disabled={busy || suggesting}
+              title={m.suggestHint}
+              onClick={() => void suggest()}
+            >
+              {m.suggest}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div className={styles['quickCutsSide']}>
+        <div className={styles['buttons']}>
+          <Button
+            disabled={busy || spec === undefined}
+            onClick={() => {
+              setPreviewed(true)
+              setEnded(undefined)
+            }}
+          >
+            {m.preview}
+          </Button>
+          {busy ? (
+            <Button variant="danger" onClick={stop}>
+              {m.stop}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              icon={<Icon name="play" />}
+              disabled={!canStart}
+              aria-describedby={ids.why}
+              onClick={() => (serial ? setConfirm(true) : void start())}
+            >
+              {serial ? m.startReal : m.start}
+            </Button>
+          )}
+        </div>
+
+        {s === undefined ? null : (
+          <ul className={styles['quickCutsSummary']} id={ids.summary} data-summary="">
+            <li>{m.summary.title(s.title)}</li>
+            <li className={styles['hint']}>{m.summary.time(s.lines, formatDuration(s.seconds))}</li>
+            <li className={styles['hint']}>
+              {m.summary.extent(
+                fmt(s.extent.x[0]),
+                fmt(s.extent.x[1]),
+                fmt(s.extent.y[0]),
+                fmt(s.extent.y[1]),
+                unit,
+              )}
+            </li>
+            <li className={styles['hint']}>
+              {m.summary.bottom(fmt(-s.bottom), unit)}{' '}
+              {stockThickness === undefined
+                ? m.summary.noStock
+                : m.summary.stock(fmt(stockThickness), unit)}
+            </li>
+            <li className={styles['hint']}>{m.summary.safeZ(fmt(s.safeZ), unit)}</li>
+            {current!.warnings.map((w) => (
+              <li key={w.rule} className={styles['hint']} data-tone="warning" data-warning={w.rule}>
+                {w.message}.
+              </li>
+            ))}
+            <li
+              className={current!.findings.length > 0 ? styles['why'] : styles['hint']}
+              data-travel={current!.findings.length > 0 ? 'finding' : current!.travelChecked}
+            >
+              {current!.findings.length > 0
+                ? m.summary.finding
+                : current!.travelChecked
+                  ? m.summary.travelOk
+                  : m.summary.travelNotChecked}
+            </li>
+            <li
+              className={guard.kind === 'hit' ? styles['why'] : styles['hint']}
+              data-guard={guard.kind}
+            >
+              {guard.kind === 'hit' && guardSetup !== undefined
+                ? m.summary.guardHit(
+                    contactItem(guardSetup, guard.contact),
+                    runMessages.guard.part[guard.contact.part],
+                    fmt(guard.contact.work[0]),
+                    fmt(guard.contact.work[1]),
+                  )
+                : guard.kind === 'ok'
+                  ? m.summary.guardOk
+                  : guard.kind === 'off'
+                    ? m.summary.guardOff
+                    : m.summary.guardNone}
+            </li>
+          </ul>
+        )}
+        {checkError === undefined ? null : <ErrorMessage error={checkError} />}
+        {busy && progress !== undefined ? (
           <>
-            {lengthField(m.holeDiameter, draft.hole, (hole) => setDraft({ hole }))}
-            {lengthField(m.pitch, draft.pitch, (pitch) => setDraft({ pitch }))}
+            <Progress
+              label={m.progress}
+              value={progress.done}
+              max={progress.total ?? current?.lines.length ?? 1}
+              valueText={m.running(progress.done, progress.total ?? 0)}
+            />
+            {waiting ? (
+              <div className={styles['buttons']}>
+                <p className={styles['hint']} role="status">
+                  {m.waitPause}
+                </p>
+                <Button size="sm" onClick={continueJob}>
+                  {m.continue}
+                </Button>
+              </div>
+            ) : null}
           </>
         ) : null}
+        <p id={ids.why} className={styles['why']} role="status">
+          {ended === 'stopped' ? m.stopped : ended === 'done' ? m.done : (why ?? '')}
+        </p>
+        {error === undefined ? null : <ErrorMessage error={error} />}
       </div>
-
-      {draft.kind === 'surface' ? (
-        <SegmentedControl
-          label={m.pattern}
-          size="sm"
-          options={(['x', 'y', 'spiral'] as const).map((v) => ({ value: v, label: m.patterns[v] }))}
-          value={draft.pattern}
-          disabled={busy}
-          onValueChange={(pattern) => setDraft({ pattern })}
-        />
-      ) : null}
-      {draft.kind === 'drill' ? (
-        <SegmentedControl
-          label={m.method}
-          size="sm"
-          options={(['peck', 'helix'] as const).map((v) => ({ value: v, label: m.methods[v] }))}
-          value={draft.method}
-          disabled={busy}
-          onValueChange={(method) => setDraft({ method })}
-        />
-      ) : null}
-      {draft.kind === 'surface' || (draft.kind === 'drill' && draft.method === 'helix') ? (
-        <SegmentedControl
-          label={m.direction}
-          size="sm"
-          options={directions.map((v) => ({ value: v, label: m.directions[v] }))}
-          value={direction}
-          disabled={busy}
-          onValueChange={(d) => setDraft({ direction: d })}
-        />
-      ) : null}
-      {draft.kind === 'line' ? (
-        <Checkbox
-          label={m.ramp}
-          checked={draft.ramp}
-          disabled={busy}
-          onCheckedChange={(c) => setDraft({ ramp: c === true })}
-        />
-      ) : null}
-
-      <Field label={m.tool}>
-        <Select
-          options={[
-            ...tools.map((t) => ({ value: t.id, label: t.name })),
-            { value: OTHER, label: m.otherTool },
-          ]}
-          value={tool === undefined ? OTHER : draft.toolId}
-          disabled={busy}
-          onValueChange={chooseTool}
-        />
-      </Field>
-      <div className={styles['quickCutsGrid']}>
-        {tool === undefined
-          ? lengthField(m.diameter, draft.diameter, (diameter) => setDraft({ diameter }))
-          : null}
-        <NumberField
-          label={m.spindle}
-          value={draft.spindle}
-          disabled={busy}
-          onChange={(spindle) => setDraft({ spindle })}
-        />
-        <NumberField
-          label={`${m.feed} (${feedUnit})`}
-          value={draft.feed}
-          disabled={busy}
-          onChange={(feed) => setDraft({ feed })}
-        />
-        <NumberField
-          label={`${m.plunge} (${feedUnit})`}
-          value={draft.plunge}
-          disabled={busy}
-          onChange={(plunge) => setDraft({ plunge })}
-        />
-        {lengthField(m.safeZ, draft.safeZ, (safeZ) => setDraft({ safeZ }))}
-      </div>
-      {tool === undefined ? null : (
-        <div className={styles['buttons']}>
-          <Field label={m.material}>
-            <Select
-              options={MATERIAL_CLASSES.map((c) => ({
-                value: c,
-                label: libraryMessages.classes[c],
-              }))}
-              value={draft.material}
-              disabled={busy}
-              onValueChange={(material) => setDraft({ material })}
-            />
-          </Field>
-          <Button
-            size="sm"
-            disabled={busy || suggesting}
-            title={m.suggestHint}
-            onClick={() => void suggest()}
-          >
-            {m.suggest}
-          </Button>
-        </div>
-      )}
-
-      <div className={styles['buttons']}>
-        <Button
-          disabled={busy || spec === undefined}
-          onClick={() => {
-            setPreviewed(true)
-            setEnded(undefined)
-          }}
-        >
-          {m.preview}
-        </Button>
-        {busy ? (
-          <Button variant="danger" onClick={stop}>
-            {m.stop}
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            icon={<Icon name="play" />}
-            disabled={!canStart}
-            aria-describedby={ids.why}
-            onClick={() => (serial ? setConfirm(true) : void start())}
-          >
-            {serial ? m.startReal : m.start}
-          </Button>
-        )}
-      </div>
-
-      {s === undefined ? null : (
-        <ul className={styles['quickCutsSummary']} id={ids.summary} data-summary="">
-          <li>{m.summary.title(s.title)}</li>
-          <li className={styles['hint']}>{m.summary.time(s.lines, formatDuration(s.seconds))}</li>
-          <li className={styles['hint']}>
-            {m.summary.extent(
-              fmt(s.extent.x[0]),
-              fmt(s.extent.x[1]),
-              fmt(s.extent.y[0]),
-              fmt(s.extent.y[1]),
-              unit,
-            )}
-          </li>
-          <li className={styles['hint']}>
-            {m.summary.bottom(fmt(-s.bottom), unit)}{' '}
-            {stockThickness === undefined
-              ? m.summary.noStock
-              : m.summary.stock(fmt(stockThickness), unit)}
-          </li>
-          <li className={styles['hint']}>{m.summary.safeZ(fmt(s.safeZ), unit)}</li>
-          {current!.warnings.map((w) => (
-            <li key={w.rule} className={styles['hint']} data-tone="warning" data-warning={w.rule}>
-              {w.message}.
-            </li>
-          ))}
-          <li
-            className={current!.findings.length > 0 ? styles['why'] : styles['hint']}
-            data-travel={current!.findings.length > 0 ? 'finding' : current!.travelChecked}
-          >
-            {current!.findings.length > 0
-              ? m.summary.finding
-              : current!.travelChecked
-                ? m.summary.travelOk
-                : m.summary.travelNotChecked}
-          </li>
-          <li
-            className={guard.kind === 'hit' ? styles['why'] : styles['hint']}
-            data-guard={guard.kind}
-          >
-            {guard.kind === 'hit' && guardSetup !== undefined
-              ? m.summary.guardHit(
-                  contactItem(guardSetup, guard.contact),
-                  runMessages.guard.part[guard.contact.part],
-                  fmt(guard.contact.work[0]),
-                  fmt(guard.contact.work[1]),
-                )
-              : guard.kind === 'ok'
-                ? m.summary.guardOk
-                : guard.kind === 'off'
-                  ? m.summary.guardOff
-                  : m.summary.guardNone}
-          </li>
-        </ul>
-      )}
-      {checkError === undefined ? null : <ErrorMessage error={checkError} />}
-      {busy && progress !== undefined ? (
-        <>
-          <Progress
-            label={m.progress}
-            value={progress.done}
-            max={progress.total ?? current?.lines.length ?? 1}
-            valueText={m.running(progress.done, progress.total ?? 0)}
-          />
-          {waiting ? (
-            <div className={styles['buttons']}>
-              <p className={styles['hint']} role="status">
-                {m.waitPause}
-              </p>
-              <Button size="sm" onClick={continueJob}>
-                {m.continue}
-              </Button>
-            </div>
-          ) : null}
-        </>
-      ) : null}
-      <p id={ids.why} className={styles['why']} role="status">
-        {ended === 'stopped' ? m.stopped : ended === 'done' ? m.done : (why ?? '')}
-      </p>
-      {error === undefined ? null : <ErrorMessage error={error} />}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
@@ -935,18 +949,22 @@ function NumberField({
   placeholder?: string
 }): React.JSX.Element {
   const ok = value.trim() === '' || Number.isFinite(Number(value))
+  // DF228 RL6: its own container, so a field half a pane wide puts its label above the input
+  // (Field's narrow-container rule) instead of squashing the input beside the label
   return (
-    <Field
-      label={label}
-      messages={ok ? [] : [{ id: 'invalid', severity: 'error', text: m.invalid }]}
-    >
-      <FieldInput
-        inputMode="decimal"
-        value={value}
-        disabled={disabled}
-        {...(placeholder === undefined || placeholder === '' ? {} : { placeholder })}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </Field>
+    <div className={styles['quickCutsCell']}>
+      <Field
+        label={label}
+        messages={ok ? [] : [{ id: 'invalid', severity: 'error', text: m.invalid }]}
+      >
+        <FieldInput
+          inputMode="decimal"
+          value={value}
+          disabled={disabled}
+          {...(placeholder === undefined || placeholder === '' ? {} : { placeholder })}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </Field>
+    </div>
   )
 }

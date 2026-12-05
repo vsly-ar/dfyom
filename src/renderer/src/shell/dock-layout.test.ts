@@ -1,12 +1,30 @@
 // Hardening DF228 RL1: the dock's pure layout model (states, the default tab rule, the defaults
 // per size class, the settings parse and reset, missing tabs appended, the height bounds, the
 // reveal) and its settings field; RL2: tabs added in the registry's order, RL1's gCode-only pane
-// gaining the default, the seed, and a tab shown only at times. Doc: docs/modes/run-layout.md#33-states, #36-persistence
+// gaining the default, the seed, and a tab shown only at times; RL6: the size classes' default
+// arrangements, a layout from before panes, show beside, move, merge, the pane widths, fold and
+// unfold with the hysteresis. Doc: docs/modes/run-layout.md#33-states, #36-persistence
 import { describe, expect, it } from 'vitest'
 import { AppSettingsSchema, DEFAULT_SETTINGS, mergeSettings } from '../../../shared/settings'
 import {
+  canShowBeside,
   clampHeight,
   defaultLayout,
+  DOCK_MAX_PANES,
+  DOCK_PANE_GAP_REM,
+  DOCK_UNFOLD_REM,
+  evenPanes,
+  fitFractions,
+  foldCount,
+  foldLayout,
+  layoutFits,
+  layoutNeedRem,
+  mergeLeft,
+  moveToPane,
+  paneMinRem,
+  paneOf,
+  resizePanes,
+  showBeside,
   defaultTab,
   dockInsetRem,
   dockKey,
@@ -20,6 +38,7 @@ import {
   sizeClassOf,
   toggleCollapsed,
   toggleMaximised,
+  type DockLayout,
   type DockTabSpec,
 } from './dock-layout'
 
@@ -78,6 +97,7 @@ describe('dock layout (DF228 RL1)', () => {
       ),
     ).toEqual({ ...defaultLayout([GCODE], 'narrow'), state: 'maximised', height: 8 })
     expect(layoutSetting(normalizeLayout(stored, [GCODE], 'wide'))).toEqual({
+      arranged: true,
       state: 'collapsed',
       height: 22,
       panes: [{ tabs: ['gcode'], selected: 'gcode', fraction: 1 }],
@@ -179,5 +199,206 @@ describe('dock layout (DF228 RL1)', () => {
     expect(l.panes[0]?.selected).toBe('simulation')
     expect(isTabVisible(without, 'probing')).toBe(true)
     expect(shownLayout(l, registry, new Set()).panes).toEqual([])
+  })
+})
+
+// RL6: panes side by side. Doc: docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side
+describe('dock panes (DF228 RL6)', () => {
+  const SIM: DockTabSpec = { id: 'simulation', minWidthRem: 18, notDefault: true }
+  const PROBE: DockTabSpec = { id: 'probing', minWidthRem: 18 }
+  const CAL: DockTabSpec = { id: 'calibration', minWidthRem: 16 }
+  const SPIN: DockTabSpec = { id: 'spindle', minWidthRem: 18, defaultPane: { wide: 1, xwide: 1 } }
+  const QUICK: DockTabSpec = { id: 'quickCuts', minWidthRem: 24, defaultPane: { xwide: 2 } }
+  const CODE: DockTabSpec = {
+    id: 'gcode',
+    minWidthRem: 28,
+    notDefault: true,
+    defaultPane: { wide: 1, xwide: 2 },
+  }
+  const RUN = [SIM, PROBE, CAL, SPIN, QUICK, CODE]
+  const tabsOf = (l: DockLayout) => l.panes.map((p) => [...p.tabs])
+  const selOf = (l: DockLayout) => l.panes.map((p) => p.selected)
+  const sum = (l: DockLayout) => l.panes.reduce((a, p) => a + p.fraction, 0)
+
+  it('arranges each size class by default: one, two and three panes, gCode never selected', () => {
+    const narrow = defaultLayout(RUN, 'narrow')
+    expect(tabsOf(narrow)).toEqual([RUN.map((t) => t.id)])
+    expect(selOf(narrow)).toEqual(['probing'])
+    const wide = defaultLayout(RUN, 'wide')
+    expect(tabsOf(wide)).toEqual([
+      ['simulation', 'probing', 'calibration', 'quickCuts'],
+      ['spindle', 'gcode'],
+    ])
+    expect(selOf(wide)).toEqual(['probing', 'spindle'])
+    // widths in proportion to the minimums (24 : 28)
+    expect(wide.panes[0]!.fraction).toBeCloseTo(24 / 52)
+    const xwide = defaultLayout(RUN, 'xwide')
+    expect(tabsOf(xwide)).toEqual([
+      ['simulation', 'probing', 'calibration'],
+      ['spindle'],
+      ['quickCuts', 'gcode'],
+    ])
+    expect(selOf(xwide)).toEqual(['probing', 'spindle', 'quickCuts'])
+    expect(sum(xwide)).toBeCloseTo(1)
+    // the seed selects in its own pane only
+    expect(selOf(defaultLayout(RUN, 'wide', 'calibration'))).toEqual(['calibration', 'spindle'])
+    expect(selOf(defaultLayout(RUN, 'wide', 'spindle'))).toEqual(['probing', 'spindle'])
+  })
+
+  it('gives a one-pane layout written before panes their class default once, keeping state, height and tab', () => {
+    const old = {
+      state: 'collapsed' as const,
+      height: 21,
+      panes: [{ tabs: RUN.map((t) => t.id), selected: 'calibration', fraction: 1 }],
+    }
+    const l = normalizeLayout(old, RUN, 'wide')
+    expect(tabsOf(l)).toEqual(tabsOf(defaultLayout(RUN, 'wide')))
+    expect(selOf(l)).toEqual(['calibration', 'spindle'])
+    expect([l.state, l.height]).toEqual(['collapsed', 21])
+    // the user's own one pane (written by RL6 or later) stays one pane
+    expect(tabsOf(normalizeLayout({ ...old, arranged: true }, RUN, 'wide'))).toEqual([
+      RUN.map((t) => t.id),
+    ])
+    // narrow has one pane anyway
+    expect(tabsOf(normalizeLayout(old, RUN, 'narrow'))).toEqual([RUN.map((t) => t.id)])
+    // every write marks the layout
+    expect(layoutSetting(l).arranged).toBe(true)
+  })
+
+  it('shows a tab beside a pane: a new pane to its right, half its width, the source keeping a tab selected', () => {
+    const l = defaultLayout(RUN, 'narrow')
+    const two = showBeside(l, 'gcode', 'probing', RUN)
+    expect(tabsOf(two)).toEqual([
+      ['simulation', 'probing', 'calibration', 'spindle', 'quickCuts'],
+      ['gcode'],
+    ])
+    expect(selOf(two)).toEqual(['probing', 'gcode'])
+    expect(two.panes.map((p) => p.fraction)).toEqual([0.5, 0.5])
+    // the selected tab moved out: its pane selects its default
+    const moved = showBeside(two, 'probing', 'probing', RUN)
+    expect(tabsOf(moved)[1]).toEqual(['probing'])
+    expect(selOf(moved)).toEqual(['calibration', 'probing', 'gcode'])
+    // widths fitted to the minimums in a measured dock
+    const fitted = showBeside(l, 'gcode', 'probing', RUN, 60)
+    expect(fitted.panes[1]!.fraction * (60 - DOCK_PANE_GAP_REM)).toBeGreaterThanOrEqual(28 - 1e-6)
+    expect(sum(fitted)).toBeCloseTo(1)
+    // a tab alone beside itself, an unknown tab, the fifth pane: unchanged
+    const alone = showBeside(two, 'gcode', 'gcode', RUN)
+    expect(alone).toBe(two)
+    expect(showBeside(two, 'nope', 'probing', RUN)).toBe(two)
+    let four = moved
+    four = showBeside(four, 'spindle', 'gcode', RUN)
+    expect(four.panes).toHaveLength(DOCK_MAX_PANES)
+    expect(showBeside(four, 'quickCuts', 'gcode', RUN)).toBe(four)
+  })
+
+  it('allows a split only when the new panes fit the dock', () => {
+    const l = defaultLayout(RUN, 'narrow')
+    // 24 + 28 + gap: no room in 50 rem, room in 60 rem; an unmeasured dock allows it
+    expect(layoutNeedRem(showBeside(l, 'gcode', 'probing', RUN).panes, RUN)).toBeCloseTo(
+      24 + 28 + DOCK_PANE_GAP_REM,
+    )
+    expect(canShowBeside(l, 'gcode', 'probing', RUN, 50)).toBe(false)
+    expect(canShowBeside(l, 'gcode', 'probing', RUN, 60)).toBe(true)
+    expect(canShowBeside(l, 'gcode', 'probing', RUN, 0)).toBe(true)
+    expect(layoutFits(l, RUN, 10)).toBe(false)
+    expect(paneMinRem({ tabs: ['probing', 'calibration'] }, RUN)).toBe(18)
+  })
+
+  it('moves a tab to a pane and merges a pane into its left neighbour', () => {
+    const wide = defaultLayout(RUN, 'wide')
+    const moved = moveToPane(wide, 'calibration', 'spindle', RUN)
+    expect(tabsOf(moved)).toEqual([
+      ['simulation', 'probing', 'quickCuts'],
+      ['spindle', 'gcode', 'calibration'],
+    ])
+    expect(selOf(moved)).toEqual(['probing', 'calibration'])
+    expect(moveToPane(wide, 'probing', 'calibration', RUN)).toBe(wide)
+    // a pane emptied by a move goes; its width goes to its neighbour
+    const two = showBeside(defaultLayout(RUN, 'narrow'), 'gcode', 'probing', RUN)
+    const back = moveToPane(two, 'gcode', 'probing', RUN)
+    expect(back.panes).toHaveLength(1)
+    expect(back.panes[0]!.fraction).toBeCloseTo(1)
+    expect(back.panes[0]!.selected).toBe('gcode')
+    const merged = mergeLeft(wide, 'gcode')
+    expect(tabsOf(merged)).toEqual([
+      ['simulation', 'probing', 'calibration', 'quickCuts', 'spindle', 'gcode'],
+    ])
+    expect(selOf(merged)).toEqual(['probing'])
+    expect(merged.panes[0]!.fraction).toBeCloseTo(1)
+    expect(mergeLeft(wide, 'probing')).toBe(wide)
+    expect(paneOf(wide, 'gcode')).toBe(1)
+  })
+
+  it('resizes two panes by a splitter within their minimums, and shares the width evenly', () => {
+    const two = showBeside(defaultLayout(RUN, 'narrow'), 'gcode', 'probing', RUN)
+    // 80 rem available: 40 | 40; the right pane keeps its 28
+    const r = resizePanes(two, 'probing', 'gcode', 5, RUN, 80)
+    expect(r.panes.map((p) => p.fraction * 80)).toEqual([45, 35].map((x) => expect.closeTo(x)))
+    const max = resizePanes(two, 'probing', 'gcode', 100, RUN, 80)
+    expect(max.panes[1]!.fraction * 80).toBeCloseTo(28)
+    const min = resizePanes(two, 'probing', 'gcode', -100, RUN, 80)
+    expect(min.panes[0]!.fraction * 80).toBeCloseTo(24)
+    expect(resizePanes(two, 'probing', 'gcode', 1, RUN, 0)).toBe(two)
+    const even = evenPanes(max, RUN, 80 + DOCK_PANE_GAP_REM)
+    expect(even.panes.map((p) => p.fraction)).toEqual([0.5, 0.5])
+    // even, then fitted: 30 | 30 would leave gCode short of 28 only below 56
+    const tight = evenPanes(
+      { ...max, panes: [...max.panes, { tabs: ['x'], selected: 'x', fraction: 0 }] },
+      [...RUN, { id: 'x', minWidthRem: 4 }],
+      60,
+    )
+    expect(tight.panes[1]!.fraction * (60 - 2 * DOCK_PANE_GAP_REM)).toBeGreaterThanOrEqual(
+      28 - 1e-6,
+    )
+  })
+
+  it('fits fractions to the minimums', () => {
+    expect(fitFractions([0.5, 0.5], [10, 30], 50)).toEqual([0.4, 0.6])
+    expect(fitFractions([1, 3], [0, 0], 0)).toEqual([0.25, 0.75])
+    expect(fitFractions([0.5, 0.5], [30, 30], 40)).toEqual([0.5, 0.5])
+    expect(fitFractions([0.9, 0.1], [10, 30], 40)).toEqual([0.25, 0.75])
+    expect(fitFractions([], [], 10)).toEqual([])
+  })
+
+  it('folds the rightmost panes when narrow and unfolds them only with 2 rem to spare', () => {
+    const mins = [24, 18, 28]
+    const all = 24 + 18 + 28 + 2 * DOCK_PANE_GAP_REM
+    expect(foldCount(mins, all, 0)).toBe(0)
+    expect(foldCount(mins, all - 0.5, 0)).toBe(1)
+    // folded, the last kept pane needs the larger of the two: 24 + 28
+    expect(foldCount(mins, 24 + 28 + DOCK_PANE_GAP_REM, 0)).toBe(1)
+    expect(foldCount(mins, 40, 0)).toBe(2)
+    // hysteresis: back at the width it folded at, it stays folded; 2 rem more unfolds
+    expect(foldCount(mins, all, 1)).toBe(1)
+    expect(foldCount(mins, all + DOCK_UNFOLD_REM - 0.01, 1)).toBe(1)
+    expect(foldCount(mins, all + DOCK_UNFOLD_REM, 1)).toBe(0)
+    expect(foldCount(mins, 200, 2)).toBe(0)
+    // one pane, an unmeasured dock: nothing folds
+    expect(foldCount([24], 10, 0)).toBe(0)
+    expect(foldCount(mins, 0, 2)).toBe(0)
+  })
+
+  it('shows folded panes in their left neighbour: tabs after its own, its selection unless the front is theirs', () => {
+    const xwide = defaultLayout(RUN, 'xwide')
+    expect(foldLayout(xwide, 0).layout).toBe(xwide)
+    const one = foldLayout(xwide, 1)
+    expect(tabsOf(one.layout)).toEqual([
+      ['simulation', 'probing', 'calibration'],
+      ['spindle', 'quickCuts', 'gcode'],
+    ])
+    expect(selOf(one.layout)).toEqual(['probing', 'spindle'])
+    expect([...one.folded]).toEqual(['quickCuts', 'gcode'])
+    expect(one.layout.panes[1]!.fraction).toBeCloseTo(
+      xwide.panes[1]!.fraction + xwide.panes[2]!.fraction,
+    )
+    // the folded pane held the focus (or a folded tab was selected): its selection shows
+    expect(selOf(foldLayout(xwide, 1, 'gcode').layout)).toEqual(['probing', 'quickCuts'])
+    expect(selOf(foldLayout(xwide, 1, 'probing').layout)).toEqual(['probing', 'spindle'])
+    const both = foldLayout(xwide, 5)
+    expect(both.layout.panes).toHaveLength(1)
+    expect(both.layout.panes[0]!.selected).toBe('probing')
+    // the layout itself is untouched
+    expect(xwide.panes).toHaveLength(3)
   })
 })

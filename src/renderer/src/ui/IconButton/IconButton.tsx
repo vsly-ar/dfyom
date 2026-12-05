@@ -1,5 +1,6 @@
 // IconButton: icon-only control with an accessible name and a tooltip of the same text plus its
-// shortcut. As a toggle (`pressed`), the icon's accent part turns amber.
+// shortcut. As a toggle (`pressed`), the icon's accent part turns amber. `aria-disabled` looks
+// disabled and keeps its tooltip (DF228 RL6: the split button's reason).
 // Doc: docs/conventions/ui.md#radix-wrapping-pattern, #buttons, #icons
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { Tooltip } from '../Tooltip/Tooltip'
@@ -14,6 +15,11 @@ export interface IconButtonProps extends Omit<
   icon: ReactNode
   /** Shown in the tooltip after the label. */
   shortcut?: string
+  /**
+   * The tooltip's text when it is not the label (DF228 RL6: an `aria-disabled` control's reason,
+   * "No room: widen the window or narrow the side panels").
+   */
+  tooltip?: ReactNode
   /** Toggle state (tool selection, view options); omit for plain actions. */
   pressed?: boolean
   size?: 'md' | 'lg'
@@ -27,6 +33,7 @@ export function IconButton({
   label,
   icon,
   shortcut,
+  tooltip,
   pressed,
   size = 'md',
   tooltipSide,
@@ -36,7 +43,7 @@ export function IconButton({
 }: IconButtonProps): React.JSX.Element {
   return (
     <Tooltip
-      content={label}
+      content={tooltip ?? label}
       {...(shortcut ? { shortcut } : {})}
       {...(tooltipSide ? { side: tooltipSide } : {})}
     >

@@ -91,29 +91,33 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   return (
     <TabBody tab="probing">
       <ReasonChip reasons={reasons} live={false} />
-      <ProbeZButton
-        doc={doc}
-        input={ids.probe}
-        thickness={plate}
-        gate={gates.workZero}
-        reasonId={ids.zero}
-        units={units}
-        busy={pending.includes('run.machine.probeZ')}
-        onProbe={(t) => void a.probeZ(t)}
-      />
-      {plate === undefined ? (
-        // DF228 RL4: a chip, the sentence behind its (i)
-        <p className={styles['labelInfo']}>
-          <StatusChip tone="warning">{m.noPlateShort}</StatusChip>
-          <Info label={runMessages.about(m.noPlateShort)} align="start" testId="no-plate-info">
-            {m.info.noPlate}
-          </Info>
-        </p>
-      ) : null}
-      {/* DF172 TS2: the tool setter's reference, Measure and Clear (run-tool-setter-outline.md) */}
-      <ToolSetterRow doc={doc} gate={gates.workZero} reasonId={ids.zero} />
+      {/* DF228 RL6: three groups that stack in a narrow pane and stand side by side in a wide one
+          (Run.module.css, the dock pane's container query) */}
+      <div className={styles['probeGroup']} data-probe-group="zero">
+        <ProbeZButton
+          doc={doc}
+          input={ids.probe}
+          thickness={plate}
+          gate={gates.workZero}
+          reasonId={ids.zero}
+          units={units}
+          busy={pending.includes('run.machine.probeZ')}
+          onProbe={(t) => void a.probeZ(t)}
+        />
+        {plate === undefined ? (
+          // DF228 RL4: a chip, the sentence behind its (i)
+          <p className={styles['labelInfo']}>
+            <StatusChip tone="warning">{m.noPlateShort}</StatusChip>
+            <Info label={runMessages.about(m.noPlateShort)} align="start" testId="no-plate-info">
+              {m.info.noPlate}
+            </Info>
+          </p>
+        ) : null}
+        {/* DF172 TS2: the tool setter's reference, Measure and Clear (run-tool-setter-outline.md) */}
+        <ToolSetterRow doc={doc} gate={gates.workZero} reasonId={ids.zero} />
+      </div>
       {/* v0.5 RV5: Set X/Y zero (run-probing.md#set-xy-zero-rv5) and the undo of its last set */}
-      <div className={styles['buttons']}>
+      <div className={`${styles['buttons']} ${styles['probeRoutines']}`} data-probe-group="xy">
         <Button
           disabled={xyZeroGate !== null}
           {...(xyZeroGate === null ? {} : { 'aria-describedby': ids.xyZero })}
@@ -177,7 +181,9 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
         )}
       </div>
       {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
-      <ProbeInput doc={doc} id={ids.probe} compact />
+      <div className={styles['probeGroup']} data-probe-group="input">
+        <ProbeInput doc={doc} id={ids.probe} compact />
+      </div>
     </TabBody>
   )
 }

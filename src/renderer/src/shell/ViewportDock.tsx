@@ -18,6 +18,14 @@
 // DOM node, not the React tree, so a confirmation, a form or a scroll keep their state); a tab may
 // be `hidden` for a while (Simulation outside a simulation) and its pane then shows its default
 // tab, keeping the remembered selection; `seed` picks a first layout's tab (DF215's `run.tools`).
+// RL6: panes side by side, each a tab group with its own strip (`Tabs`, "Dock tabs, pane 1 of 2"):
+// the split button ("Show beside") at each strip's end opens a tab that is not visible in a new
+// pane to the right, refused (`aria-disabled`, its reason as tooltip and description) when the
+// dock lacks the width; a tab's context menu moves it (the keyboard path of RL7's drag); a vertical
+// splitter between two panes resizes them (arrows, Shift+arrows, Home/End, double-click shares the
+// width); when the dock is narrower than the panes' minimums the rightmost panes fold into their
+// left neighbour and unfold when the width returns by 2 rem (`foldCount`), a view of the layout
+// that never changes it. A pane made or closed by the user is announced politely.
 // Doc: docs/modes/run-layout.md#3-the-dock-under-the-3d-view, docs/conventions/ui.md#app-shell
 import {
   Fragment,
@@ -32,9 +40,23 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { shellMessages } from '../messages/shell'
-import { Icon, IconButton, motionMs, Tabs } from '../ui'
+import { Icon, IconButton, Menu, motionMs, Tabs, type MenuEntry } from '../ui'
 import {
+  canShowBeside,
   clampHeight,
+  DOCK_MAX_PANES,
+  DOCK_PANE_GAP_REM,
+  evenPanes,
+  foldCount,
+  foldLayout,
+  mergeLeft,
+  moveToPane,
+  PANE_BIG_STEP_REM,
+  PANE_STEP_REM,
+  paneMinRem,
+  paneOf,
+  resizePanes,
+  showBeside,
   DOCK_BIG_STEP_REM,
   DOCK_DEFAULT_REM,
   DOCK_MIN_REM,
@@ -154,13 +176,19 @@ export function ViewportDock({
   const { settings, ui } = useShell()
   const cls = useDockSizeClass()
   const key = dockKey(mode, cls)
-  const specKey = tabs.map((t) => `${t.id}:${t.minWidthRem}:${t.notDefault === true}`).join('|')
+  const specKey = tabs
+    .map(
+      (t) =>
+        `${t.id}:${t.minWidthRem}:${t.notDefault === true}:${JSON.stringify(t.defaultPane ?? {})}`,
+    )
+    .join('|')
   const specs = useMemo(
     (): DockTabSpec[] =>
       tabs.map((t) => ({
         id: t.id,
         minWidthRem: t.minWidthRem,
         ...(t.notDefault === undefined ? {} : { notDefault: t.notDefault }),
+        ...(t.defaultPane === undefined ? {} : { defaultPane: t.defaultPane }),
       })),
     // the tabs by their specs (a new array each render)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -179,7 +207,9 @@ export function ViewportDock({
     .map((t) => t.id)
     .join('|')
   const shown = useMemo(() => new Set(shownKey.split('|')), [shownKey])
-  const view = shownLayout(layout, specs, shown)
+  // RL6: a pane splitter's drag shows its widths at once and keeps them on release
+  const [paneDrag, setPaneDrag] = useState<DockLayout | undefined>(undefined)
+  const view = shownLayout(paneDrag ?? layout, specs, shown)
 
   // RL2: one host element per tab, kept while the dock is mounted (portal mounting); the registry's
   // ids do not change while it is
@@ -200,6 +230,46 @@ export function ViewportDock({
 
   const rootRef = useRef<HTMLElement>(null)
   const dockId = useId()
+  const labelOf = (id: string): string => tabs.find((t) => t.id === id)?.label ?? id
+
+  // RL6: the dock's width (rem) decides which panes fold; 0 until measured (nothing folds)
+  const [widthRem, setWidthRem] = useState(0)
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (el === null) return
+    const read = (): void => setWidthRem(el.getBoundingClientRect().width / remPx())
+    read()
+    const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read)
+    ro?.observe(el)
+    window.addEventListener('resize', read)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', read)
+    }
+  }, [])
+  // the folded panes (with the hysteresis) and the tab whose pane shows in a folded group
+  const [foldN, setFoldN] = useState(0)
+  const [front, setFront] = useState<string | undefined>(undefined)
+  const nextFold = foldCount(
+    view.panes.map((p) => paneMinRem(p, specs)),
+    widthRem,
+    foldN,
+  )
+  // the new count is kept (the hysteresis' memory) before paint; a folding pane that holds the
+  // focus shows its tab in its neighbour's strip
+  useLayoutEffect(() => {
+    if (nextFold === foldN) return
+    const focused = nextFold > foldN ? focusedTab(rootRef.current) : undefined
+    const at = focused === undefined ? -1 : paneOf(view, focused)
+    if (at >= view.panes.length - nextFold) setFront(view.panes[at]!.selected)
+    setFoldN(nextFold)
+    // only when the count changes (`view` is a new object each render)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextFold, foldN])
+  const shownView = foldLayout(view, nextFold, front)
+  const panes = shownView.layout.panes
+  // a pane made or closed by the user, announced politely
+  const [said, setSaid] = useState('')
 
   // the viewport region's height (below the banner) bounds the expanded dock
   const [regionRem, setRegionRem] = useState(0)
@@ -325,7 +395,6 @@ export function ViewportDock({
     }
   }, [visual, ui])
 
-  const pane = view.panes[0]
   const selectedTab = (): HTMLElement | null =>
     rootRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? null
 
@@ -362,6 +431,7 @@ export function ViewportDock({
     if (revealSeq === undefined || revealTabId === undefined) return
     if (revealSeq === handledReveal.current) return
     handledReveal.current = revealSeq
+    setFront(revealTabId)
     changeRef.current((l) => revealTab(l, revealTabId))
   }, [revealSeq, revealTabId])
 
@@ -386,18 +456,202 @@ export function ViewportDock({
   const collapsed = layout.state === 'collapsed'
   const maximised = layout.state === 'maximised'
   const hidden = tabs.filter(
-    (t) => t.hidden !== true && t.summary !== undefined && !isTabVisible(view, t.id),
+    (t) => t.hidden !== true && t.summary !== undefined && !isTabVisible(shownView.layout, t.id),
   )
-  const strip = (
+
+  // RL6: the pane operations, each on the whole layout (folding is only a view of it)
+  const paneSplitter = useRef<
+    { x: number; from: DockLayout; left: string; right: string; avail: number } | undefined
+  >(undefined)
+  const paneTo = useRef<DockLayout | undefined>(undefined)
+  const [paneDragging, setPaneDragging] = useState<string | undefined>(undefined)
+  const paneFrame = useRef<number | undefined>(undefined)
+  const availRem = Math.max(0, widthRem - DOCK_PANE_GAP_REM * Math.max(0, panes.length - 1))
+  const fractionSum = panes.reduce((a, p) => a + p.fraction, 0) || 1
+  const widthOf = (v: number): number => (panes[v]!.fraction / fractionSum) * availRem
+  const minOf = (v: number): number => paneMinRem(panes[v]!, specs)
+  const split = (tab: string, beside: string): void => {
+    setFront(undefined)
+    change((l) => showBeside(l, tab, beside, specs, widthRem))
+    setSaid(m.beside(labelOf(tab), labelOf(beside)))
+  }
+  const move = (tab: string, to: string): void => {
+    setFront(tab)
+    change((l) => moveToPane(l, tab, to, specs, widthRem))
+    setSaid(m.joined(labelOf(tab), labelOf(to)))
+  }
+  const merge = (v: number): void => {
+    const next = change((l) => mergeLeft(l, panes[v]!.tabs[0]!))
+    setSaid(m.panes(next.panes.length))
+  }
+  const visible = new Set(panes.map((p) => p.selected))
+  const offstage = tabs.filter((t) => t.hidden !== true && !visible.has(t.id))
+  const full = layout.panes.length >= DOCK_MAX_PANES
+  const refusal = (ok: boolean): string | undefined =>
+    ok ? undefined : full ? m.maxPanes : m.noRoom
+  /** The split button of pane `v`: a menu of the tabs not visible, each opening beside it. */
+  const splitButton = (v: number): React.JSX.Element => {
+    const beside = panes[v]!.selected
+    const items: MenuEntry[] = offstage.map((t) => {
+      const why = refusal(canShowBeside(layout, t.id, beside, specs, widthRem))
+      return {
+        label: t.label,
+        onSelect: () => split(t.id, beside),
+        ...(why === undefined ? {} : { disabled: true, disabledReason: why }),
+      }
+    })
+    const why =
+      offstage.length === 0
+        ? m.allShown
+        : items.every((i) => typeof i !== 'string' && 'disabled' in i && i.disabled === true)
+          ? (refusal(false) ?? m.noRoom)
+          : undefined
+    if (why !== undefined)
+      return (
+        <>
+          <IconButton
+            label={m.split}
+            tooltip={why}
+            aria-disabled
+            aria-describedby={`${dockId}-split-${v}`}
+            data-dock-split=""
+            icon={<Icon name="pane-split" />}
+          />
+          <span id={`${dockId}-split-${v}`} hidden>
+            {why}
+          </span>
+        </>
+      )
+    return (
+      <Menu label={m.split} align="end" items={items}>
+        <IconButton label={m.split} data-dock-split="" icon={<Icon name="pane-split" />} />
+      </Menu>
+    )
+  }
+  /** A tab's context menu in pane `v` (the keyboard path of a drag, RL7). */
+  const tabMenu = (v: number) => ({
+    label: m.tabMenu(labelOf(panes[v]!.selected)),
+    items: (tab: string): readonly MenuEntry[] => {
+      const left = panes[v - 1]
+      const right = panes[v + 1]
+      const alone = paneOf(layout, tab) >= 0 && layout.panes[paneOf(layout, tab)]!.tabs.length === 1
+      const why = alone ? undefined : refusal(canShowBeside(layout, tab, tab, specs, widthRem))
+      return [
+        {
+          label: m.moveNew,
+          onSelect: () => split(tab, tab),
+          ...(alone
+            ? { disabled: true }
+            : why === undefined
+              ? {}
+              : { disabled: true, disabledReason: why }),
+        },
+        {
+          label: m.moveLeft,
+          onSelect: () => left !== undefined && move(tab, left.selected),
+          disabled: left === undefined,
+        },
+        {
+          label: m.moveRight,
+          onSelect: () => right !== undefined && move(tab, right.selected),
+          disabled: right === undefined,
+        },
+        'separator',
+        { label: m.mergeLeft, onSelect: () => merge(v), disabled: v === 0 },
+      ]
+    },
+  })
+  const endPaneDrag = (): void => {
+    if (paneFrame.current !== undefined) cancelAnimationFrame(paneFrame.current)
+    paneFrame.current = undefined
+    if (paneSplitter.current === undefined) return
+    paneSplitter.current = undefined
+    setPaneDragging(undefined)
+    const to = paneTo.current
+    paneTo.current = undefined
+    setPaneDrag(undefined)
+    if (to !== undefined) change(() => to)
+  }
+  /** The splitter between panes `v` and `v + 1` (WAI-ARIA window splitter, vertical). */
+  const paneSplitterAt = (v: number): React.JSX.Element => {
+    const left = panes[v]!.tabs[0]!
+    const right = panes[v + 1]!.tabs[0]!
+    const w = widthOf(v)
+    const max = w + widthOf(v + 1) - minOf(v + 1)
+    const resize = (delta: number): void => {
+      change((l) => resizePanes(l, left, right, delta, specs, availRem))
+    }
+    return (
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={m.resizePanes}
+        aria-valuenow={Math.round(w)}
+        aria-valuemin={Math.round(minOf(v))}
+        aria-valuemax={Math.max(Math.round(minOf(v)), Math.round(max))}
+        tabIndex={0}
+        className={styles['paneSplitter']}
+        data-dragging={paneDragging === left ? '' : undefined}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !(availRem > 0)) return
+          e.currentTarget.setPointerCapture?.(e.pointerId)
+          paneSplitter.current = { x: e.clientX, from: layout, left, right, avail: availRem }
+          setPaneDragging(left)
+        }}
+        onPointerMove={(e) => {
+          const d = paneSplitter.current
+          if (d === undefined) return
+          const next = resizePanes(
+            d.from,
+            d.left,
+            d.right,
+            (e.clientX - d.x) / remPx(),
+            specs,
+            d.avail,
+          )
+          paneTo.current = next
+          if (paneFrame.current !== undefined) cancelAnimationFrame(paneFrame.current)
+          paneFrame.current = requestAnimationFrame(() => {
+            paneFrame.current = undefined
+            setPaneDrag(next)
+          })
+        }}
+        onPointerUp={endPaneDrag}
+        onPointerCancel={endPaneDrag}
+        onLostPointerCapture={endPaneDrag}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? PANE_BIG_STEP_REM : PANE_STEP_REM
+          let delta: number | undefined
+          if (e.key === 'ArrowRight') delta = step
+          else if (e.key === 'ArrowLeft') delta = -step
+          else if (e.key === 'Home') delta = minOf(v) - w
+          else if (e.key === 'End') delta = max - w
+          if (delta === undefined) return
+          e.preventDefault()
+          resize(delta)
+        }}
+        onDoubleClick={() => change((l) => evenPanes(l, specs, widthRem))}
+      />
+    )
+  }
+
+  /** The last pane's strip end: the hidden tabs' summaries, its split button, the dock's buttons. */
+  const strip = (v: number): React.JSX.Element => (
     <>
       {hidden.map((t) => {
         const Summary = t.summary!
         return (
           <span key={t.id} className={styles['summary']} data-strip-fill="">
-            <Summary onReveal={() => change((l) => revealTab(l, t.id))} />
+            <Summary
+              onReveal={() => {
+                setFront(t.id)
+                change((l) => revealTab(l, t.id))
+              }}
+            />
           </span>
         )
       })}
+      {splitButton(v)}
       <IconButton
         label={m.maximise}
         shortcut={shortcutLabel('J', { shift: true })}
@@ -490,31 +744,60 @@ export function ViewportDock({
           onDoubleClick={() => setHeight(DOCK_DEFAULT_REM)}
         />
       )}
-      {pane === undefined ? null : (
+      {panes.length === 0 ? null : (
         <div className={styles['body']}>
-          <Tabs
-            variant="dock"
-            label={m.tabs}
-            value={pane.selected}
-            onValueChange={(v) => change((l) => selectTab(l, v))}
-            // a tab's click on a collapsed dock expands it on that tab
-            onTabClick={(v) =>
-              collapsed && change((l) => ({ ...selectTab(l, v), state: 'expanded' }))
-            }
-            collapsed={visual === 'collapsed'}
-            stripEnd={strip}
-            items={pane.tabs.map((id) => {
-              const t = tabs.find((x) => x.id === id)!
-              return {
-                value: id,
-                label: t.label,
-                active: t.active,
-                content: <TabSlot host={hostOf(id)} />,
-              }
-            })}
-          />
+          {panes.map((pane, v) => (
+            <Fragment key={v}>
+              {v > 0 ? paneSplitterAt(v - 1) : null}
+              <div
+                className={styles['pane']}
+                data-dock-pane={v}
+                style={{ flex: `${pane.fraction} 1 0px`, minWidth: `${minOf(v)}rem` }}
+              >
+                <Tabs
+                  variant="dock"
+                  label={panes.length === 1 ? m.tabs : m.tabsPane(v + 1, panes.length)}
+                  value={pane.selected}
+                  onValueChange={(t) => {
+                    setFront(t)
+                    change((l) => selectTab(l, t))
+                  }}
+                  // a tab's click on a collapsed dock expands it on that tab
+                  onTabClick={(t) => {
+                    if (!collapsed) return
+                    setFront(t)
+                    change((l) => ({ ...selectTab(l, t), state: 'expanded' }))
+                  }}
+                  collapsed={visual === 'collapsed'}
+                  tabMenu={tabMenu(v)}
+                  {...(v === 0
+                    ? {}
+                    : {
+                        stripMenu: {
+                          label: m.paneMenu,
+                          items: () => [{ label: m.closePane, onSelect: () => merge(v) }],
+                        },
+                      })}
+                  stripEnd={v === panes.length - 1 ? strip(v) : splitButton(v)}
+                  items={pane.tabs.map((id) => {
+                    const t = tabs.find((x) => x.id === id)!
+                    return {
+                      value: id,
+                      label: t.label,
+                      active: t.active,
+                      folded: shownView.folded.has(id),
+                      content: <TabSlot host={hostOf(id)} />,
+                    }
+                  })}
+                />
+              </div>
+            </Fragment>
+          ))}
         </div>
       )}
+      <span role="status" className={styles['srOnly']}>
+        {said}
+      </span>
       {/* RL2: every shown tab's content, once, into its host wherever the host is placed */}
       {tabs
         .filter((t) => t.hidden !== true)
@@ -523,4 +806,16 @@ export function ViewportDock({
         ))}
     </section>
   )
+}
+
+/** The tab the focus is in (its tab or its panel) inside the dock `root`, if any. */
+function focusedTab(root: HTMLElement | null): string | undefined {
+  const el = document.activeElement
+  if (root === null || el === null || !root.contains(el)) return undefined
+  const inHost = el.closest<HTMLElement>('[data-dock-tab]')?.dataset['dockTab']
+  if (inHost !== undefined) return inHost
+  const tab = el.closest('[role="tab"]')
+  const panel =
+    tab === null ? null : document.getElementById(tab.getAttribute('aria-controls') ?? '')
+  return panel?.querySelector<HTMLElement>('[data-dock-tab]')?.dataset['dockTab']
 }
