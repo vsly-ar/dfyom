@@ -1,9 +1,9 @@
 // Set X/Y zero in the real app (v0.5 RV4/RV5) on the virtual machine (the GRBL emulator, no
-// hardware): the machine probes with the bit; the virtual operator lays the plan's stock 3.2 mm in
-// X and −1.7 mm in Y off where G54 says. A corner probe from the dialog, confirmed, sets G54 so
-// the DRO's "→0" X and Y land on the stock's front-left corner within 0.01 mm; Undo puts G54
-// back; a touch-off on the X+ edge by jogging (a 0.1 mm feeler, the probe input as the readout)
-// sets X again. Windows stay hidden (fixture). With DFYOM_RV45_SHOTS=<dir>: light screenshots of
+// hardware): the machine probes with the bit; the simulation lays the plan's stock (its placement,
+// DF227 SM5) 3.2 mm in X and −1.7 mm in Y off where G54 is set by eye. A corner probe from the
+// dialog, confirmed, sets G54 so the DRO's "→0" X and Y land on the stock's front-left corner
+// within 0.01 mm; Undo puts G54 back; a touch-off on the X+ edge by jogging (a 0.1 mm feeler, the
+// probe input as the readout) sets X again. Windows stay hidden (fixture). With DFYOM_RV45_SHOTS=<dir>: light screenshots of
 // the dialog's steps there.
 // Docs: docs/modes/run-probing.md#set-xy-zero-rv5, #xy-probing-rv4
 import type { Page } from '@playwright/test'
@@ -85,7 +85,21 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
   })
   await call(page, 'design.facing.add', { partId, depth: '0.5' })
   await call(page, 'project.apply', {})
-  await call(page, 'plan.create', { partId, machineLibraryItemId: machine.id })
+  const { planId } = await call<{ planId: string }>(page, 'plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  // DF227 SM5: Connect lays the plan's stock in a simulation, and every probe sees that stock,
+  // not the dialog's box 3.2/−1.7 mm off G54: the setup's placement and a 55 mm clearance height
+  // lay it there, its top at Z −60 (docs/modes/run-simulation.md#implementation-sm5)
+  const setupId = (await call<{ plan: { setups: { id: string }[] } }>(page, 'plan.get', { planId }))
+    .plan.setups[0]!.id
+  await call(page, 'plan.setup.update', {
+    planId,
+    setupId,
+    placement: { x: '403.2', y: '298.3' },
+    clearanceHeight: '55',
+  })
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   // DF228 RL2: the tool panels are tabs of the dock under the 3D view
@@ -120,7 +134,7 @@ test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner
   await idle()
 
   // G54 by eye at machine (−400, −300, −60): the stock top's front-left corner, as the user
-  // believes it is; the virtual operator laid it 3.2 mm right and 1.7 mm toward the front
+  // believes it is; the simulation laid it 3.2 mm right and 1.7 mm toward the front
   await jog([-400, -300, -60])
   for (const axis of ['X', 'Y', 'Z'])
     await dro.getByRole('button', { name: `Set ${axis} zero` }).click()

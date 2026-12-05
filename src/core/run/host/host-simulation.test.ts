@@ -391,6 +391,49 @@ describe('machine host: probing the simulated stock as cut (hardening DF227 SM5)
     expect(h.simulation()).toMatchObject({ removedVolume: 0, findings: [] })
   })
 
+  // Hardening DF227 (after SM5): the e2e's Set X/Y zero and Check alignment assumed in a
+  // simulation the box the dialogs lay 3.2/−1.7 mm off G54; the bit then sat inside the laid
+  // stock ("The probe reads as touching") or probed it at the wrong place
+  it("a routine probes the laid stock, not run.virtual.stock's box; without a simulation the box", async () => {
+    // the dialogs' box: 3.2/−1.7 mm off the laid stock's corner, its top 1 mm lower
+    const box = {
+      min: [CORNER[0] + 3.2, CORNER[1] - 1.7, CORNER[2] - 13],
+      max: [CORNER[0] + 103.2, CORNER[1] + 58.3, CORNER[2] - 1],
+    }
+    for (const simulate of [true, false]) {
+      const h = harness()
+      await h.connect({}, simulate)
+      expectOk(
+        await h.request({
+          type: 'machine',
+          action: { kind: 'virtualStock', stock: box, touch: false },
+        }),
+      )
+      await h.jogTo([8, 4, 8])
+      const r = expectOk(
+        await h.request({
+          type: 'machine',
+          action: {
+            kind: 'probeRoutine',
+            routine: { cycle: 'corner', corner: [-1, -1] },
+            probe: { kind: 'tool', tipDiameter: 6 },
+            reach: 12,
+            zDistance: 20,
+            depth: 3,
+            clearance: 2,
+            fastFeed: 300,
+            slowFeed: 50,
+            moveFeed: 600,
+          },
+        }),
+      ) as { top: { value: number }; x: { value: number }; y: { value: number } }
+      const want = simulate ? CORNER : [box.min[0]!, box.min[1]!, box.max[2]!]
+      expect(r.x.value).toBeCloseTo(want[0]!, 2)
+      expect(r.y.value).toBeCloseTo(want[1]!, 2)
+      expect(r.top.value).toBeCloseTo(want[2]!, 2)
+    }
+  })
+
   it("the touch readout sees the stock as cut, not run.virtual.stock's box", async () => {
     const h = await cut()
     // a box the dialog laid elsewhere is not what the bit touches in a simulation

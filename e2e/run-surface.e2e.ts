@@ -1,9 +1,9 @@
 // Map stock surface in the built app (v0.5 RV10) on the virtual machine (the GRBL emulator, no
 // hardware): a block with a pocket planned through the bridge; in Run, after connecting, homing and
 // zeroing on the stock top, "Map stock surface…" probes the default 5 × 4 grid on the virtual
-// operator's tilted stock top (VIRTUAL_TILT), shows the heat map and keeps the map; the pre-flight
-// offers "Follow the surface map" off by default; ticked, the run streams the followed program
-// (more lines than the plain export: the split moves) to its end.
+// operator's tilted stock top (VIRTUAL_TILT, no simulation), shows the heat map and keeps the map;
+// the pre-flight offers "Follow the surface map" off by default; ticked, the run streams the
+// followed program (more lines than the plain export: the split moves) to its end.
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
 // Docs: docs/modes/run-surface.md
 import type { Page } from '@playwright/test'
@@ -31,7 +31,7 @@ const WOOD = {
   stepover: '2.4',
 }
 
-async function blockPlan(page: Page): Promise<string> {
+async function blockPlan(page: Page): Promise<{ planId: string; machineId: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -87,14 +87,14 @@ async function blockPlan(page: Page): Promise<string> {
     partId,
     machineLibraryItemId: machine.id,
   })
-  return planId
+  return { planId, machineId: machine.id }
 }
 
 test('run: map the stock surface, follow it, run to the end (RV10)', async ({ dfyom }) => {
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  const planId = await blockPlan(page)
+  const { planId, machineId } = await blockPlan(page)
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   // DF228 RL2: the tool panels are tabs of the dock under the 3D view
   const dock = page.getByRole('region', { name: 'Dock' })
@@ -103,16 +103,11 @@ test('run: map the stock surface, follow it, run to the end (RV10)', async ({ df
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
-  await navigator.getByRole('radio', { name: 'Simulation' }).click()
-  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
-  await page.getByRole('option', { name: 'Max' }).click()
-  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-  // DF228 RL2: the first simulation with a stock selects the dock's Simulation tab
-  await expect(dock.getByRole('tab', { name: 'Simulation' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
-  await dock.getByRole('tab', { name: 'Probing' }).click()
+  // DF227 SM5: Connect with a plan is a simulation, whose stock lies flat (a tilt is a practice
+  // error, SM8) and whose surface map sees it, not VIRTUAL_TILT: the virtual machine without a
+  // simulation, connected with the library machine, the plan staying chosen
+  // (docs/modes/run-simulation.md#implementation-sm5)
+  await bridgeCall(page, 'run.connection.open', { target: 'virtual', machineId, timeScale: 'max' })
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await bridgeCall(page, 'run.machine.jog', { to: [-500, -400, -60], feed: 5000 })

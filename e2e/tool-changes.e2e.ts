@@ -24,7 +24,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, test, zeroXyz } from './app.fixture'
+import { expect, openInspectorGroup, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -84,7 +84,7 @@ const endMill = (name: string, diameter: string, stepover: string) => ({
 async function twoToolPlan(
   page: Page,
   opts: { topFacing?: boolean; plate?: string; holder?: object } = {},
-): Promise<void> {
+): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -137,7 +137,11 @@ async function twoToolPlan(
   if (opts.topFacing === true)
     await call('design.facing.add', { partId, on: 'stock.top', depth: '0.5' })
   await call('project.apply', {})
-  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  return planId
 }
 
 test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF65)', async ({
@@ -365,7 +369,15 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await twoToolPlan(page, { topFacing: true, plate: '5' })
+  const planId = await twoToolPlan(page, { topFacing: true, plate: '5' })
+  // DF227 SM5: Connect lays the first setup's stock in a simulation and Probe Z lays the plate on
+  // it (or on the bed beside it): a 40 mm clearance height puts its top at Z −45, well below the
+  // tool-change height; the work zero goes on its corner
+  // (docs/modes/run-simulation.md#implementation-sm5)
+  const setupId = (
+    await bridgeCall<{ plan: { setups: { id: string }[] } }>(page, 'plan.get', { planId })
+  ).plan.setups[0]!.id
+  await bridgeCall(page, 'plan.setup.update', { planId, setupId, clearanceHeight: '40' })
 
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
@@ -383,29 +395,20 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await expect(machine.getByText('Simulation · Max')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
-  // the middle of the table, 50 mm down: the work zero
-  await navigator.getByRole('radio', { name: '100 mm' }).click()
-  for (const name of ['Jog X−', 'Jog Y−'])
-    for (let i = 0; i < 4; i++) {
-      await navigator.getByRole('button', { name }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
-  await navigator.getByRole('radio', { name: '10 mm' }).click()
-  for (let i = 0; i < 5; i++) {
-    await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-    await expect(machine.getByText('Idle')).toBeVisible()
-  }
-  await zeroXyz(page)
+  // the work zero on the laid stock's corner: the pre-flight's Zero at stock corner (DF227 SM4b)
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  await preflight
+    .getByRole('group', { name: 'Zero at stock corner' })
+    .getByRole('button', { name: 'Zero at stock corner' })
+    .click({ timeout: 30_000 })
+  await expect(start).toBeEnabled({ timeout: 30_000 })
   const zeroZ = async () =>
     (await bridgeCall<{ workZero: number[] }>(page, 'run.status.get')).workZero[2]!
   await expect.poll(zeroZ).toBeLessThan(-40)
   const top = await zeroZ()
-
-  await inspector.getByRole('button', { name: 'Start run' }).click()
-  await page
-    .getByRole('dialog', { name: 'Start run?' })
-    .getByRole('button', { name: 'Start simulation' })
-    .click()
+  await start.click()
   // through the facing's waits (manual spindle) to the Flat 3 tool change
   const change = page.getByRole('dialog', { name: 'Tool change 2' })
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
