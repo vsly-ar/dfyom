@@ -31,6 +31,7 @@ import { WorkholdingLayer, type WorkholdingOverlay } from './WorkholdingLayer'
 import { ZRefLayer, type ZRefOverlay } from './ZRefLayer'
 import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
+import { ReachLayer, type ReachOverlay } from './ReachLayer'
 import { GoToPath, type GoToOverlay } from './GoToPath'
 import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
@@ -72,6 +73,11 @@ export interface RunScene {
   readonly flipAxes?: readonly FlipAxisLine[] | undefined
   /** The shown tile's window band and boundaries (plan scene, DF184), WCS; absent: untiled. */
   readonly tileWindow?: TileWindowOverlay | undefined
+  /**
+   * A placed setup's travel and reach on the up face and the stock past the reach (plan scene,
+   * hardening DF198 SP4), WCS; absent: not placed (docs/modes/stock-placement.md#ui-sketch).
+   */
+  readonly reach?: ReachOverlay | undefined
   /** The setup's alignment aids as drag handles (plan scene, DF83), in work coordinates. */
   readonly aids?: AidOverlay | undefined
   /**
@@ -310,6 +316,7 @@ export function RunLayer({
           <ZRefLayer zRef={run.zRef} palette={palette} reducedMotion={reducedMotion} />
         ) : null}
         {run.tileWindow ? <TileLayer tile={run.tileWindow} palette={palette} /> : null}
+        {run.reach ? <ReachLayer reach={run.reach} palette={palette} /> : null}
         {run.flipAxes && run.flipAxes.length > 0 ? (
           <FlipAxes axes={run.flipAxes} palette={palette} reducedMotion={reducedMotion} />
         ) : null}

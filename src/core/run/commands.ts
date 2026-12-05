@@ -64,7 +64,8 @@ import {
   type MachineAction,
 } from './host/protocol'
 import { overrideCap, overrideLimits } from './override'
-import { RunStatusSchema, type MachineService } from './service'
+import { closedStatus, RunStatusSchema, type MachineService, type RunStatus } from './service'
+import { stockCorner, type StockCorner } from './stock-corner'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { settingsCheck, SettingsCheckSchema } from './settings-check'
@@ -777,27 +778,48 @@ export const runPortsScan = defineCommand({
   },
 })
 
+/**
+ * The machine status; with a plan setup (`planId` + `setupId`, else the running job's or the
+ * alignment step's) and X/Y zero set, `stockCorner`: where that setup's stock corner sits from the
+ * travel's left/front ends, the value `plan.setup.update { placement }` stores (hardening DF198
+ * SP4, docs/modes/stock-placement.md#agent-api). An unknown plan or setup gives no `stockCorner`.
+ */
 export const runStatusGet = defineQuery({
   name: 'run.status.get',
   summary:
-    'Get the machine status: connection, state, homed, positions, work zero, feed, spindle and the running job.',
-  args: Empty,
-  result: RunStatusSchema,
+    "Machine status: connection, state, homed, positions, work zero, spindle, job; a setup's stockCorner once X/Y zero is set.",
+  args: z.object({ planId: PlanIdSchema.optional(), setupId: z.string().optional() }),
+  result: RunStatusSchema.extend({
+    stockCorner: z.object({ x: z.number(), y: z.number() }).exactOptional(),
+  }),
   readsDocument: false,
-  run: (_doc, _args, ctx) =>
-    Ok(
-      ctx.services.machine?.status() ?? {
-        connection: { state: 'closed' as const, timeScale: 1 },
-        state: 'Disconnected',
-        homed: false,
-        mpos: [0, 0, 0] as const,
-        wpos: [0, 0, 0] as const,
-        workZero: [0, 0, 0] as const,
-        feed: 0,
-        spindle: 0,
-      },
-    ),
+  run: (doc, args, ctx) => {
+    const status: RunStatus = ctx.services.machine?.status() ?? closedStatus()
+    const which =
+      args.planId !== undefined && args.setupId !== undefined
+        ? { planId: args.planId, setupId: args.setupId }
+        : (status.job?.plan ?? status.alignment)
+    const corner = which === undefined ? undefined : setupStockCorner(doc, which, status, ctx)
+    return Ok(corner === undefined ? status : { ...status, stockCorner: corner })
+  },
 })
+
+/** `stockCorner` of a plan setup, undefined when the plan or setup is unknown or X/Y zero unset. */
+function setupStockCorner(
+  doc: ProjectDoc,
+  which: { readonly planId: string; readonly setupId: string },
+  status: RunStatus,
+  ctx: { readonly services: Services },
+): StockCorner | undefined {
+  if (status.connection.state !== 'open' || !(which.planId in doc.plans)) return undefined
+  const loaded = loadPlan(doc, which.planId, 'run.status.get')
+  if (loaded.isErr()) return undefined
+  const plan = loaded.unwrap()
+  const setup = plan.setups.find((s) => s.id === which.setupId)
+  return setup === undefined
+    ? undefined
+    : stockCorner(status, setupZero(plan, setup, ctx.services.region2d))
+}
 
 /**
  * The settings check again, against the machine as it is now (DF87): the window re-asks after a

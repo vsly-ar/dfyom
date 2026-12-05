@@ -6,10 +6,12 @@
 // the clamp height (DF64), the Z headroom estimate (DF68), the tool changes (DF66, `ToolChanges`:
 // the tool runs, reorderable), the workholding (`Workholding`, workholding.md) and the machine
 // checks of this setup. Each change is one `plan.setup.update`. DF78: the work zero and the
-// alignment points (`AlignmentFields`).
+// alignment points (`AlignmentFields`). DF198 SP4: On the machine (`Placement`) below the work zero,
+// and a placement finding's `fixAt` as "Move the stock to X …" in Findings.
 // Read-only (with the plan's reason in the navigator) outside draft and settled design.
 // Doc: docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/plan-v0.2.md#setups-from-face-directions,
-// docs/modes/safe-links.md#agent-api-and-settings, docs/modes/alignment.md#plan-ui
+// docs/modes/safe-links.md#agent-api-and-settings, docs/modes/alignment.md#plan-ui,
+// docs/modes/stock-placement.md#ui-sketch
 import { useState } from 'react'
 import { fieldContext } from '../../../../core/design/operation'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
@@ -21,6 +23,10 @@ import {
   type SetupRotation,
 } from '../../../../core/plan/plan.dto'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
+import { setupXY } from '../../../../core/plan/aids'
+import { setupReach } from '../../../../core/plan/placement'
+import { None, type Option } from '../../../../shared/result'
+import type { Machine } from '../../../../core/library/machine'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { RETRACTIONS, type Retraction } from '../../../../core/toolpath/links'
 import { Quantity } from '../../../../core/quantity/quantity'
@@ -52,6 +58,7 @@ import { DirectionIcon } from './DirectionIcon'
 import {
   allows,
   directionOfSetup,
+  loadedPlanOf,
   planPart,
   planStockSize,
   setupOverreach,
@@ -59,6 +66,8 @@ import {
   type ToolpathEntry,
 } from './model'
 import { AlignmentFields } from './AlignmentFields'
+import { useStockCorner } from '../run/useStockCorner'
+import { Placement } from './Placement'
 import { usePlanCommand, usePlanState } from './plan-store'
 import styles from './Plan.module.css'
 import { NameField, planWarningLabels, planWarningView } from './PlanInspector'
@@ -156,6 +165,15 @@ export function SetupInspector({
     },
   ]
   const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
+  // DF198 SP4: the stock on the machine (docs/modes/stock-placement.md#ui-sketch)
+  const machine: Option<Machine> = loadedPlanOf(doc, plan)?.machine ?? None
+  const reachOnStock = setupReach(machine, setup)
+  const ranRun = useStockCorner()
+  const runCorner =
+    ranRun !== undefined && ranRun.plan.id === plan.id && ranRun.setup.id === setup.id
+      ? ranRun.corner
+      : undefined
+  const tileCopy = (setup.tile?.index ?? 0) > 0
   const linksText =
     links === undefined || links === null
       ? m.linksUnknown
@@ -178,9 +196,9 @@ export function SetupInspector({
     setErrors(r.ok ? [] : r.error.issues)
     setFailed(r.ok || r.error.issues.length > 0 ? undefined : r.error)
   }
-  const messages = (key: string): FieldMessage[] =>
+  const messages = (key: string, sub?: string): FieldMessage[] =>
     errors
-      .filter((i) => i.path[0] === key)
+      .filter((i) => i.path[0] === key && (sub === undefined || i.path[1] === sub))
       .map((i, n) => ({ id: `${key}-${n}`, severity: 'error', text: sentence(i.message) }))
 
   return (
@@ -261,95 +279,108 @@ export function SetupInspector({
           sources={sources ?? NO_SOURCES}
           warnings={mine}
           afterZero={
-            <InspectorGroup
-              title={m.linksGroup}
-              collapsible
-              rememberKey="setup.links"
-              summary={m.linksSummary(
-                quantityOf(setup.retractHeight)?.source,
-                retraction === 'full',
-                setup.rotation ?? 0,
-              )}
-              severity={
-                errors.some((i) => i.path[0] === 'retractHeight' || i.path[0] === 'clampHeight')
-                  ? 'error'
-                  : undefined
-              }
-            >
-              <QuantityInput
-                label={m.retractHeight}
-                stepKind="depth"
-                stepUncapped
-                kind="length"
-                defaultUnit={defaultUnit('length', units)}
-                value={quantityOf(setup.retractHeight)}
-                illustration={<FieldIcon name="retract" />}
+            <>
+              <Placement
+                setup={setup}
+                units={units}
                 readOnly={readOnly}
-                messages={messages('retractHeight')}
-                onCommit={(q, gesture) => void update({ retractHeight: q.source }, gesture)}
-                onCancelGesture={cancelGesture}
+                hasMachine={machine.isSome()}
+                reach={reachOnStock}
+                stock={stock === undefined ? undefined : setupXY(setup, stock)}
+                run={runCorner}
+                messages={{ x: messages('placement', 'x'), y: messages('placement', 'y') }}
+                onUpdate={(args) => void update(args)}
               />
-              <Field
-                label={m.retraction}
-                kind="toggle"
-                illustration={<FieldIcon name="retract" />}
-                readOnly={readOnly}
-                messages={[
-                  { id: 'retractionHint', severity: 'note', text: m.retractionHint[retraction] },
-                ]}
+              <InspectorGroup
+                title={m.linksGroup}
+                collapsible
+                rememberKey="setup.links"
+                summary={m.linksSummary(
+                  quantityOf(setup.retractHeight)?.source,
+                  retraction === 'full',
+                  setup.rotation ?? 0,
+                )}
+                severity={
+                  errors.some((i) => i.path[0] === 'retractHeight' || i.path[0] === 'clampHeight')
+                    ? 'error'
+                    : undefined
+                }
               >
-                <SegmentedControl<Retraction>
-                  label={m.retraction}
-                  options={RETRACTIONS.map((r) => ({
-                    value: r,
-                    label: r === 'minimum' ? m.retractionMinimum : m.retractionFull,
-                  }))}
-                  value={retraction}
-                  disabled={readOnly}
-                  onValueChange={(v) => {
-                    if (v !== retraction) void update({ retraction: v })
-                  }}
-                />
-              </Field>
-              {/* workholding.md#links-and-safe-heights: items supersede the clamp height */}
-              {(holding?.items.length ?? 0) > 0 ? null : (
                 <QuantityInput
-                  label={m.clampHeight}
+                  label={m.retractHeight}
                   stepKind="depth"
                   stepUncapped
                   kind="length"
-                  optional
-                  placeholder={m.clampHeightPlaceholder}
                   defaultUnit={defaultUnit('length', units)}
-                  value={clampHeight}
-                  illustration={<FieldIcon name="clearance" />}
+                  value={quantityOf(setup.retractHeight)}
+                  illustration={<FieldIcon name="retract" />}
                   readOnly={readOnly}
-                  messages={[...messages('clampHeight'), ...clampHeightNote]}
-                  onCommit={(q, gesture) =>
-                    void update({ clampHeight: q?.source ?? null }, gesture)
-                  }
+                  messages={messages('retractHeight')}
+                  onCommit={(q, gesture) => void update({ retractHeight: q.source }, gesture)}
                   onCancelGesture={cancelGesture}
                 />
-              )}
-              <Field
-                label={m.rotation}
-                kind="toggle"
-                illustration={<FieldIcon name="rotation" />}
-                readOnly={readOnly}
-                info={m.rotationHint}
-              >
-                <SegmentedControl<string>
+                <Field
+                  label={m.retraction}
+                  kind="toggle"
+                  illustration={<FieldIcon name="retract" />}
+                  readOnly={readOnly}
+                  messages={[
+                    { id: 'retractionHint', severity: 'note', text: m.retractionHint[retraction] },
+                  ]}
+                >
+                  <SegmentedControl<Retraction>
+                    label={m.retraction}
+                    options={RETRACTIONS.map((r) => ({
+                      value: r,
+                      label: r === 'minimum' ? m.retractionMinimum : m.retractionFull,
+                    }))}
+                    value={retraction}
+                    disabled={readOnly}
+                    onValueChange={(v) => {
+                      if (v !== retraction) void update({ retraction: v })
+                    }}
+                  />
+                </Field>
+                {/* workholding.md#links-and-safe-heights: items supersede the clamp height */}
+                {(holding?.items.length ?? 0) > 0 ? null : (
+                  <QuantityInput
+                    label={m.clampHeight}
+                    stepKind="depth"
+                    stepUncapped
+                    kind="length"
+                    optional
+                    placeholder={m.clampHeightPlaceholder}
+                    defaultUnit={defaultUnit('length', units)}
+                    value={clampHeight}
+                    illustration={<FieldIcon name="clearance" />}
+                    readOnly={readOnly}
+                    messages={[...messages('clampHeight'), ...clampHeightNote]}
+                    onCommit={(q, gesture) =>
+                      void update({ clampHeight: q?.source ?? null }, gesture)
+                    }
+                    onCancelGesture={cancelGesture}
+                  />
+                )}
+                <Field
                   label={m.rotation}
-                  options={SETUP_ROTATIONS.map((r) => ({ value: String(r), label: `${r}°` }))}
-                  value={String(setup.rotation ?? 0)}
-                  disabled={readOnly}
-                  onValueChange={(v) => {
-                    const rotation = Number(v) as SetupRotation
-                    if (rotation !== (setup.rotation ?? 0)) void update({ rotation })
-                  }}
-                />
-              </Field>
-            </InspectorGroup>
+                  kind="toggle"
+                  illustration={<FieldIcon name="rotation" />}
+                  readOnly={readOnly}
+                  info={m.rotationHint}
+                >
+                  <SegmentedControl<string>
+                    label={m.rotation}
+                    options={SETUP_ROTATIONS.map((r) => ({ value: String(r), label: `${r}°` }))}
+                    value={String(setup.rotation ?? 0)}
+                    disabled={readOnly}
+                    onValueChange={(v) => {
+                      const rotation = Number(v) as SetupRotation
+                      if (rotation !== (setup.rotation ?? 0)) void update({ rotation })
+                    }}
+                  />
+                </Field>
+              </InspectorGroup>
+            </>
           }
         />
         <ToolChanges plan={plan} setup={setup} units={units} toolpaths={toolpaths} />
@@ -367,6 +398,27 @@ export function SetupInspector({
               labels={planWarningLabels}
               items={mine.map((w, i) => {
                 const item = planWarningView(w, plan, select, i, units)
+                // DF198 SP4: a placement finding's fixAt moves the stock (sets the field)
+                const fixAt = w.params['fixAt']
+                const axis = w.params['axis']
+                if (
+                  w.code === 'plan.machine' &&
+                  w.field?.startsWith('placement.') === true &&
+                  typeof fixAt === 'number' &&
+                  (axis === 'x' || axis === 'y') &&
+                  !readOnly &&
+                  !tileCopy
+                )
+                  return {
+                    ...item,
+                    fix: {
+                      label: planMessages.placement.fix(
+                        axis.toUpperCase(),
+                        formatHeight(fixAt, units),
+                      ),
+                      onApply: () => void update({ placement: { [axis]: `${fixAt} mm` } }),
+                    },
+                  }
                 // DF78 markLast: "Move to end" moves the setup's last witness mark to the end
                 const mark = w.params['planOperationId']
                 return w.rule === 'markLast' && typeof mark === 'string' && !readOnly

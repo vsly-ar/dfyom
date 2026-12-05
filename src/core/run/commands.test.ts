@@ -245,6 +245,37 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(t.status().connection.state).toBe('closed')
   })
 
+  it("gives a setup's stockCorner once X/Y zero is set: G54 − zero − travelMin (DF198 SP4)", async () => {
+    const t = await setup()
+    const setupId = t.s.plan(t.planId).setups[0]!.id
+    const query = (args: object) =>
+      expectOk(t.d.query('run.status.get', args, agent)).value as RunStatus & {
+        stockCorner?: { x: number; y: number }
+      }
+    // not connected: none
+    expect(query({ planId: t.planId, setupId }).stockCorner).toBeUndefined()
+    expectOk(await t.open({ prepare: true }))
+    const st = query({ planId: t.planId, setupId })
+    const travel = st.envelope!.travel
+    // the zero on the corner (the default): the corner is G54, measured from −travel
+    expect(st.stockCorner!.x).toBeCloseTo(st.workZero[0] + travel[0], 3)
+    expect(st.stockCorner!.y).toBeCloseTo(st.workZero[1] + travel[1], 3)
+    // no setup named and no job or alignment step: none; an unknown setup: none
+    expect(query({}).stockCorner).toBeUndefined()
+    expect(query({ planId: t.planId, setupId: 'nope' }).stockCorner).toBeUndefined()
+    // the zero moved 10 mm into the stock: the corner lies 10 mm before G54
+    expectOk(
+      await t.run(
+        'plan.setup.update',
+        { planId: t.planId, setupId, zero: { at: ['10 mm', '5 mm'] } },
+        ui,
+      ),
+    )
+    const moved = query({ planId: t.planId, setupId })
+    expect(moved.stockCorner!.x).toBeCloseTo(st.workZero[0] + travel[0] - 10, 3)
+    expect(moved.stockCorner!.y).toBeCloseTo(st.workZero[1] + travel[1] - 5, 3)
+  })
+
   it('keeps the streamed program and estimates the executing line in the status (DF84)', async () => {
     const t = await setup()
     expectOk(await t.open({ prepare: true }))

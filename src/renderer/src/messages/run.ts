@@ -1304,6 +1304,28 @@ export const runMessages = {
   },
 
   /**
+   * Hardening DF198 SP4: where the stock sits on the machine once X/Y zero is set, against the
+   * setup's planned placement (docs/modes/stock-placement.md#ui-sketch).
+   */
+  stockCorner: {
+    group: 'Stock on the machine',
+    at: (x: string, y: string, unit: string) =>
+      `Stock corner at X ${x} Y ${y} ${unit} from the travel's left/front ends`,
+    planned: (x: string | undefined, y: string | undefined, unit: string) =>
+      `Planned: X ${x === undefined ? 'anywhere' : `${x} ${unit}`} · Y ${y === undefined ? 'anywhere' : `${y} ${unit}`}`,
+    /** A placed axis off by more than 0.5 mm: what it may mean (the pre-flight still decides). */
+    drift: (axis: 'x' | 'y', more: boolean, by: string, unit: string, tiled: boolean) =>
+      `The stock sits ${by} ${unit} further ${axis === 'x' ? (more ? 'right' : 'left') : more ? 'back' : 'to the front'} than planned: ${tiled ? 'tile marks' : 'cuts'} near the ${axis.toUpperCase()} reach may be out of reach.`,
+    save: "Save as the setup's placement",
+    saveHint:
+      "Stores this corner as the setup's placement in the plan: Plan checks the cut, the zero and the marks against what the machine reaches there.",
+    saved: 'The setup’s placement matches.',
+    /** SQ5: a finalized plan (or a tile copy) shows the comparison only. */
+    notEditable: 'The plan is not editable: the comparison only.',
+    tileCopy: "A tile copy follows tile 1's placement: save it on tile 1.",
+  },
+
+  /**
    * DF133: the workholding in the Run scene and the jog guard: the Position panel's status line
    * per trust state (docs/modes/run-workholding.md#trust-what-the-guard-knows), the jog notice and
    * the Jog menu's switch (#jogs, RW3).

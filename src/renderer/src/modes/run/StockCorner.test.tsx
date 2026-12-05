@@ -1,0 +1,90 @@
+// Run's stock corner line (hardening DF198 SP4): the corner and the planned placement, the info
+// notice when a placed axis is off by more than 0.5 mm, Save while editable, the comparison only
+// for a finalized plan or a tile copy, "matches" once saved, axe.
+// Doc: docs/modes/stock-placement.md#ui-sketch
+import { screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import { placementDrift } from '../../../../core/run/stock-corner'
+import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { StockCornerView } from './StockCorner'
+import type { RunStockCorner } from './useStockCorner'
+
+const setup = (extra: object = {}): SetupDTO =>
+  ({
+    id: 'setup-1',
+    name: 'Top',
+    workOffset: 'G54',
+    operations: [],
+    ...extra,
+  }) as unknown as SetupDTO
+
+function value(s: SetupDTO, corner = { x: 22.8, y: 41 }, editable = true): RunStockCorner {
+  return {
+    plan: { id: 'plan-1' } as PlanDTO,
+    setup: s,
+    corner,
+    drift: placementDrift(corner, s.placement),
+    editable,
+    copy: (s.tile?.index ?? 0) > 0,
+  }
+}
+
+describe('StockCornerView', () => {
+  it('shows the corner and the plan, and saves it as the placement', async () => {
+    const onSave = vi.fn(async () => undefined)
+    const { user } = renderUi(
+      <StockCornerView
+        value={value(setup({ placement: { x: 22.8 } }))}
+        units="mm"
+        onSave={onSave}
+      />,
+    )
+    const region = screen.getByRole('region', { name: 'Stock on the machine' })
+    expect(region.textContent).toContain(
+      "Stock corner at X 22.800 Y 41.000 mm from the travel's left/front ends",
+    )
+    expect(region.textContent).toContain('Planned: X 22.800 mm · Y anywhere')
+    // within 0.5 mm: no notice
+    expect(screen.queryByRole('status')).toBeNull()
+    await user.click(screen.getByRole('button', { name: "Save as the setup's placement" }))
+    expect(onSave).toHaveBeenCalledOnce()
+    await expectNoAxeViolations()
+  })
+
+  it('turns into an info notice when the stock sits off the plan', async () => {
+    renderUi(
+      <StockCornerView
+        value={value(setup({ placement: { x: 22.8 } }), { x: 28.8, y: 41 })}
+        units="mm"
+        onSave={vi.fn(async () => undefined)}
+      />,
+    )
+    expect(screen.getByRole('status').textContent).toContain(
+      'The stock sits 6.000 mm further right than planned: cuts near the X reach may be out of reach.',
+    )
+    await expectNoAxeViolations()
+  })
+
+  it('compares only on a finalized plan or a tile copy; says when it matches', () => {
+    const { unmount } = renderUi(
+      <StockCornerView
+        value={value(setup({ placement: { x: 20 } }), undefined, false)}
+        units="mm"
+        onSave={vi.fn(async () => undefined)}
+      />,
+    )
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText('The plan is not editable: the comparison only.')).toBeTruthy()
+    unmount()
+    renderUi(
+      <StockCornerView
+        value={value(setup({ placement: { x: 22.8, y: 41 } }))}
+        units="mm"
+        onSave={vi.fn(async () => undefined)}
+      />,
+    )
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText('The setup’s placement matches.')).toBeTruthy()
+  })
+})

@@ -2551,3 +2551,16 @@
   background: var(--bg-field);
   list-style: none;
 }
+
+/* DF198 SP4: the stock corner on the machine and the planned placement under the Position table
+   (docs/modes/stock-placement.md#ui-sketch) */
+.stockCorner {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.stockCorner > .notice {
+  justify-self: stretch;
+  min-height: 0;
+}
