@@ -5,16 +5,24 @@
  * the clamps, and checks every link it writes against the field (the export guard). Pure,
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
-import type { Move, Pass, Toolpath, ToolpathTool, Vec3 } from './model'
+import { cutField, materialField, TRAVEL_MARGIN } from './material-check'
+import type { Move, MoveRole, Pass, Toolpath, ToolpathTool, Vec3 } from './model'
 import { STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
 import { moveEnd } from './stats'
+import {
+  raiseTravel,
+  rapidSeconds,
+  type RaisedTravel,
+  type TravelPass,
+  type TravelSeed,
+} from './travel'
 
 /** Retraction policy between operations (setup field `retraction`, default `minimum`). */
 export const RETRACTIONS = ['minimum', 'full'] as const
 export type Retraction = (typeof RETRACTIONS)[number]
 
-/** Radial margin of a link's corridor beyond the tool's radius (mm). */
-export const LINK_RADIAL_MARGIN = 1
+/** Radial margin of a link's corridor beyond the tool's radius (mm): TV-1's travel margin. */
+export const LINK_RADIAL_MARGIN = TRAVEL_MARGIN
 /** Link levels are rounded up to this (mm): stable goldens. */
 export const LINK_LEVEL_STEP = 0.1
 
@@ -40,6 +48,11 @@ export interface LinkOperation {
    * out of; its removal still lowers the field for the operations after it.
    */
   readonly cut?: boolean
+  /**
+   * In the program but not walked by the travel pass (DF225 T2): its start is not in the field (a
+   * recut unit's as-cut state, DF135 C4), so it only lowers the field, as the check skips it.
+   */
+  readonly unchecked?: boolean
 }
 
 /** What the links read of the setup's workholding (`WorkholdingObstacles` in plan/workholding). */
@@ -194,13 +207,18 @@ export interface LinkEdit {
   readonly head: readonly Vec3[]
 }
 
-/** A link rapid that passes lower than the field allows (a bug; it blocks the export). */
+/**
+ * A link rapid that passes lower than the field allows (a bug; it blocks the export), or (with
+ * `travel`) a move of an operation that breaks TV-1 and that the travel pass cannot raise.
+ */
 export interface LinkCollision {
   readonly index: number
   readonly from: Vec3
   readonly to: Vec3
   /** The lowest safe Z for that rapid. */
   readonly needed: number
+  /** DF225 T2: a move of the operation's own, not a link: its role and the material under it. */
+  readonly travel?: { readonly role: MoveRole; readonly rapid: boolean; readonly material: number }
 }
 
 export interface LinksSummary {
@@ -213,6 +231,9 @@ export interface LinksSummary {
   readonly seconds: number
   /** Time saved against the clearance height (s). */
   readonly savedSeconds: number
+  /** DF225 T2: runs of rapids the travel pass raised, and the rapid time they add (s). */
+  readonly raised: number
+  readonly raisedSeconds: number
 }
 
 export interface SetupLinks {
@@ -223,6 +244,8 @@ export interface SetupLinks {
   /** Links a clamp height would lower (no clamp height set): count and seconds saved. */
   readonly clampHeightUnknown?: { readonly links: number; readonly savedSeconds: number }
   readonly collisions: readonly LinkCollision[]
+  /** DF225 T2: the runs of rapids the travel pass raised. */
+  readonly raised: readonly RaisedTravel[]
 }
 
 // ── Toolpath ends ─────────────────────────────────────────────────────────────────────────
@@ -292,20 +315,6 @@ function withTail(tp: Toolpath, n: number, tail: readonly Move[]): Toolpath {
   const at = passes[k]!
   passes[k] = { ...at, moves: [...at.moves, ...tail] }
   return { ...tp, passes }
-}
-
-// ── Timing ────────────────────────────────────────────────────────────────────────────────
-
-/** Rapid time of a polyline at the axes' max rates, no acceleration (as the export stats). */
-function rapidSeconds(points: readonly Vec3[], rates: Vec3 | undefined): number {
-  if (rates === undefined) return 0
-  let s = 0
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!
-    const b = points[i]!
-    s += Math.max(...[0, 1, 2].map((k) => Math.abs(b[k]! - a[k]!) / rates[k]!)) * 60
-  }
-  return s
 }
 
 // ── Corridor ──────────────────────────────────────────────────────────────────────────────
@@ -389,13 +398,20 @@ function extentOf(ops: readonly LinkOperation[], grow: number): FieldExtent {
 // ── The pass ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * The setup's links (docs/modes/safe-links.md#where-it-runs): pass 1 builds the cleared footprint
- * from the whole program, pass 2 walks the toolpaths in order, links each into the next one of
- * the same tool run without a pause at the lowest safe level over the field, checks the rapids
- * it wrote (the guard) and stamps the toolpath into the field. `retraction: 'full'` returns the
- * toolpaths unchanged (every link at the clearance height).
+ * The setup's links and travel (docs/modes/safe-links.md#where-it-runs): pass 1 builds the cleared
+ * footprint from the whole program, pass 2 walks the toolpaths in order, links each into the next
+ * one of the same tool run without a pause at the lowest safe level over the field, checks the
+ * rapids it wrote (the guard) and stamps the toolpath into the field. `retraction: 'full'` keeps
+ * every link at the clearance height. Then the travel pass (DF225 T2, `raiseTravel`) walks every
+ * move of the linked program over the material check's field, seeded by `seed` (the earlier
+ * setups of the face, in this WCS), and raises the runs of rapids that break TV-1; a move it
+ * cannot raise is a collision with `travel`.
  */
-export function planLinks(ops: readonly LinkOperation[], s: LinkSettings): SetupLinks {
+export function planLinks(
+  ops: readonly LinkOperation[],
+  s: LinkSettings,
+  seed: readonly TravelSeed[] = [],
+): SetupLinks {
   const clearance = s.clearance
   const out: Toolpath[] = ops.map((o) => o.toolpath)
   const links: Link[] = []
@@ -490,11 +506,21 @@ export function planLinks(ops: readonly LinkOperation[], s: LinkSettings): Setup
     prev = op
   }
   const low = links.filter((l) => l.low).length
+  const linked = linkedToolpaths(
+    out,
+    links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
+  )
+  const travel = travelPass(ops, linked, s, seed)
+  for (const b of travel.blocked)
+    collisions.push({
+      index: b.index,
+      from: b.from,
+      to: b.to,
+      needed: b.needed,
+      travel: { role: b.role, rapid: b.rapid, material: b.material },
+    })
   return {
-    toolpaths: linkedToolpaths(
-      out,
-      links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
-    ),
+    toolpaths: travel.toolpaths,
     links,
     summary: {
       count: links.length,
@@ -502,12 +528,52 @@ export function planLinks(ops: readonly LinkOperation[], s: LinkSettings): Setup
       atClearance: links.length - low,
       seconds: links.reduce((t, l) => t + l.seconds, 0),
       savedSeconds: links.reduce((t, l) => t + l.fullSeconds - l.seconds, 0),
+      raised: travel.raised.length,
+      raisedSeconds: travel.raised.reduce((t, r) => t + r.seconds, 0),
     },
     ...(unknownLinks > 0
       ? { clampHeightUnknown: { links: unknownLinks, savedSeconds: unknownSaved } }
       : {}),
     collisions,
+    raised: travel.raised,
   }
+}
+
+/**
+ * The travel pass over the linked program (DF225 T2): the material check's field (the stock at Z0
+ * in the WCS, no through pinning), lowered by `seed`, then by the program as it runs.
+ */
+function travelPass(
+  ops: readonly LinkOperation[],
+  linked: readonly Toolpath[],
+  s: LinkSettings,
+  seed: readonly TravelSeed[],
+): TravelPass {
+  const radius = Math.max(
+    0,
+    ...ops.map((o) => o.tool.diameter / 2),
+    ...seed.map((x) => x.tool.diameter / 2),
+  )
+  const field = materialField(
+    [s.stock[0], s.stock[1]],
+    [-(s.zero?.[0] ?? 0), -(s.zero?.[1] ?? 0)],
+    [...linked, ...seed.map((x) => x.toolpath)],
+    radius,
+  )
+  for (const x of seed) cutField(field, x.tool, x.toolpath)
+  return raiseTravel(
+    field,
+    ops.map((o, i) => ({
+      tool: o.tool,
+      toolpath: linked[i]!,
+      ...(o.cut === true || o.unchecked === true ? { skip: true } : {}),
+    })),
+    {
+      clearance: s.clearance,
+      step: LINK_LEVEL_STEP,
+      ...(s.rates === undefined ? {} : { rates: s.rates }),
+    },
+  )
 }
 
 /**

@@ -1,6 +1,7 @@
 // Test-only: replays an exported program on the virtual machine and checks every executed rapid,
 // and every line the line map calls non-cutting (DF225 T1), against an independent stock
-// simulation (hardening DF64). Not app code.
+// simulation (hardening DF64); every one with XY motion keeps TV-1's margin (DF225 T2). Not app
+// code.
 // Doc: docs/modes/safe-links.md#verification-on-the-virtual-machine (2)
 import { expect } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
@@ -10,6 +11,8 @@ import { initialParserState, parseBlock, type Move as GMove } from '../run/grbl/
 import { machineSettings } from '../run/grbl/emulator/settings'
 import { connected, drive, HOUR, until } from '../run/grbl/sender.fixture'
 import { LINK_RADIAL_MARGIN } from '../toolpath/links'
+import { FOOTPRINT_INSET, TRAVEL_MARGIN } from '../toolpath/material-check'
+import { STOCK_CELL } from '../toolpath/stock-heights'
 import { ROLE_CLASS, type MoveRole, type ToolpathTool, type Vec3 } from '../toolpath/model'
 import { Heightmap, toolSurface } from '../toolpath/testing/oracles'
 import { toolChangePauses, type ProgramExport } from './export'
@@ -257,11 +260,15 @@ export async function replayRapids(
             break
           }
         }
+        const tv = travelLow(hm, t, m)
+        if (tv !== undefined) failures.push(`travel (fed ${m.role}) "${m.line}": ${tv}`)
       }
       for (const p of along(m.from, m.to)) hm.stamp(t, p)
       continue
     }
     if (m.to[2] > check.clearance + 1e-6) failures.push(`above the clearance height: ${m.line}`)
+    const tv = travelLow(hm, t, m)
+    if (tv !== undefined) failures.push(`travel "${m.line}": ${tv}`)
     const link =
       check.fullRapids !== undefined &&
       !check.fullRapids.has(moveKey(m)) &&
@@ -336,6 +343,41 @@ function holderLow(
         if (Math.hypot(dx, dy) - c.radius < h.margin - TOL)
           return `${c.above === 0 ? 'the tool' : 'the holder'} (Ø${2 * c.radius}) at Z${r3(bottom)} passes ${r3(bottom - box.top)} mm over an item at ${p.map(r3).join(',')}`
       }
+  return undefined
+}
+
+/**
+ * TV-1 (DF225 T2), independently of the field: a travel move with XY motion keeps its tip
+ * `TRAVEL_MARGIN` (less one oracle cell) over the material under the tool, read as the check
+ * reads it (`FOOTPRINT_INSET` inside the radius, less a field cell for its rasterisation, against
+ * the tool's lower surface); a description of the first point too low, else undefined.
+ */
+function travelLow(hm: Heightmap, tool: ToolpathTool, m: ReplayMove): string | undefined {
+  if (Math.abs(m.from[0] - m.to[0]) < 1e-6 && Math.abs(m.from[1] - m.to[1]) < 1e-6) return undefined
+  // the stock never rises above Z0
+  if (Math.min(m.from[2], m.to[2]) >= TRAVEL_MARGIN) return undefined
+  const reach = tool.diameter / 2 - FOOTPRINT_INSET - STOCK_CELL
+  if (!(reach > 0)) return undefined
+  const reach2 = reach * reach
+  for (const p of along(m.from, m.to)) {
+    if (p[2] >= TRAVEL_MARGIN) continue
+    const i0 = Math.max(0, Math.floor((p[0] - reach) / hm.cell))
+    const i1 = Math.min(hm.nx - 1, Math.ceil((p[0] + reach) / hm.cell))
+    const j0 = Math.max(0, Math.floor((p[1] - reach) / hm.cell))
+    const j1 = Math.min(hm.ny - 1, Math.ceil((p[1] + reach) / hm.cell))
+    for (let j = j0; j <= j1; j++) {
+      const y = (j + 0.5) * hm.cell
+      for (let i = i0; i <= i1; i++) {
+        const x = (i + 0.5) * hm.cell
+        const d2 = (x - p[0]) ** 2 + (y - p[1]) ** 2
+        if (d2 > reach2) continue
+        const material = hm.z[j * hm.nx + i]!
+        const gap = p[2] + toolSurface(tool, Math.sqrt(d2) + STOCK_CELL * Math.SQRT2) - material
+        if (gap < TRAVEL_MARGIN - CELL)
+          return `at ${p.map(r3).join(',')} ${gap.toFixed(3)} mm over material (TV-1)`
+      }
+    }
+  }
   return undefined
 }
 

@@ -55,11 +55,14 @@ import { deviceLabel } from '../plan/workholding/devices'
 import { itemSummary, lengthText } from '../plan/workholding/items'
 import { setupWorkholding } from '../plan/workholding/setup'
 import {
+  earlierSetups,
   engagementFinding,
+  exportTravel,
   materialMessage,
   materialParams,
   setupMaterialCheck,
 } from '../plan/material-check'
+import type { MaterialHit } from '../toolpath/material-check'
 
 /** The generator string of exported programs' header, without the app version. */
 export const PROGRAM_GENERATOR = 'DFYOM'
@@ -295,47 +298,69 @@ export async function exportPlan(
   )
   // DF64: links between operations over the in-process stock (docs/modes/safe-links.md)
   const settings = linkSettings(setup, plan.stock, plan.machine)
-  // a section resume (M5) links only from its operation on: the resumed operation starts as
-  // generated, from the clearance height (safe-links.md#not-covered), and the field ignores the
-  // operations left out (higher, so never less safe)
+  // DF224, DF225: the earlier setups of the face (other tiles included) seed the travel pass and
+  // the material check
+  const before = await earlierSetups(
+    doc,
+    plan,
+    all,
+    { workers: services.workers, toolpaths: cache.unwrap() },
+    opts.signal ?? neverAborted,
+    services.region2d,
+  )
+  // a section resume (M5): the operations left out are cut, so they lower the field and the
+  // resumed operation's re-entry is planned over what they left; it starts as generated, from the
+  // clearance height (safe-links.md#travel-pass-df225-t2). The travel pass runs with full
+  // retraction too.
   const from = resumeFrom ?? 0
-  const links =
-    settings.retraction === 'full'
-      ? undefined
-      : cachedSetupLinks(
-          all.slice(from),
-          generated.slice(from).map((g) => g.toolpath),
-          settings,
-        )
-  const hit = links?.collisions[0]
-  if (hit !== undefined)
+  const links = cachedSetupLinks(
+    all.map((x, i) => (i < from && x.cut !== true ? { ...x, cut: true } : x)),
+    generated.map((g) => g.toolpath),
+    settings,
+    exportTravel(plan, all, before),
+  )
+  const linkHits = links.collisions.filter((c) => c.travel === undefined)
+  if (linkHits.length > 0)
     return fail('plan.links.collision', 'a link between operations would hit the material', {
       where,
       data: { planId, setupId: setup.id },
-      issues: links!.collisions.map((c) => ({
-        path: [all[from + c.index]!.planOperationId, 'link'],
+      issues: linkHits.map((c) => ({
+        path: [all[c.index]!.planOperationId, 'link'],
         rule: 'collision',
         message: `the link into this operation runs at Z ${c.to[2]}, below the safe Z ${c.needed}`,
         params: { z: c.to[2], needed: c.needed },
       })),
     })
-  const linkedPath = (i: number) =>
-    (i < from ? undefined : links?.toolpaths[i - from]) ?? generated[i]!.toolpath
+  // DF225 T2: a move of an operation's own that breaks TV-1 and that the travel pass cannot raise
+  // (its descent ends in material, or it is fed): the export stops with the move
+  const stuck = links.collisions.flatMap((c): MaterialHit[] =>
+    c.travel === undefined
+      ? []
+      : [
+          {
+            index: c.index,
+            kind: 'travel',
+            role: c.travel.role,
+            rapid: c.travel.rapid,
+            at: c.to[2] <= c.from[2] ? c.to : c.from,
+            material: c.travel.material,
+            limit: Math.min(c.to[2], c.from[2]) - (c.needed - c.travel.material),
+          },
+        ],
+  )
+  const linkedPath = (i: number) => links.toolpaths[i] ?? generated[i]!.toolpath
   // DF224, DF225 T1: no cutting or travel move into material still there (other tiles, earlier
-  // setups); travel by role (TV-1), unplanned cuts of leads and links a warning (TV-2)
+  // setups); travel by role (TV-1), unplanned cuts of leads and links a warning (TV-2); after the
+  // travel pass (T2) a travel hit of the check is a bug
   const inProgramSet = new Set(program.filter((i) => i >= from))
-  const material = await setupMaterialCheck(
-    doc,
+  const material = setupMaterialCheck(
     plan,
     all,
     all.map((_, i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
     generated.map((g) => g.toolpath),
-    { workers: services.workers, toolpaths: cache.unwrap() },
-    opts.signal ?? neverAborted,
-    services.region2d,
+    before,
   )
-  if (material.isErr()) return Err(material.unwrapErr().withContext(where, { planId }))
-  const blocked = material.unwrap().hits
+  const blocked = [...stuck, ...material.hits]
   // a travel hit first: the code says what kind of move (plan.travel.collision, else plan.check)
   const firstMaterial =
     blocked.find((h) => h.kind === 'travel') ?? (blocked.length > 0 ? blocked[0] : undefined)
@@ -354,9 +379,9 @@ export async function exportPlan(
         })),
       },
     )
-  const engagements = material
-    .unwrap()
-    .engagements.map((g) => engagementFinding(setup.id, all[g.index]!.planOperationId, g))
+  const engagements = material.engagements.map((g) =>
+    engagementFinding(setup.id, all[g.index]!.planOperationId, g),
+  )
   // from here on the exported operations only (DF135: cut ones left out)
   const inProgram = program.map((i) => all[i]!)
   const finalPath = (k: number) => linkedPath(program[k]!)
@@ -560,7 +585,7 @@ export async function exportPlan(
       setupId: setup.id,
       regenerated,
       softLimitChecked: opts.workZero !== undefined,
-      lowLinks: links?.summary.low ?? 0,
+      lowLinks: links.summary.low,
       operationLines: operationLines(
         e.lineOps,
         inProgram.map((x) => x.planOperationId),

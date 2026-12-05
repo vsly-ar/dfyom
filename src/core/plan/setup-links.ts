@@ -24,6 +24,7 @@ import {
 import type { Toolpath, Vec3 } from '../toolpath/model'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
+import type { SetupTravel } from './material-check'
 import type { SetupDTO } from './plan.dto'
 import { setupWorkholding } from './workholding/setup'
 import { setupStockSize } from './setups'
@@ -97,12 +98,14 @@ function linkHolderOf(h: Holder, margin: number): LinkHolder {
  * The link operations of a setup: one per plan operation in machining order; a tool change, or a
  * spindle speed change on a manual spindle (its `M0`), pauses before it. With the workholding
  * `margin` (items with prisms), a tool with its own holder (DF132 H6) carries it for the floor.
+ * `unchecked`: per input, an operation the travel pass leaves as generated (DF225 T2).
  */
 export function linkOperations(
   inputs: readonly PlanOperationInput[],
   toolpaths: readonly Toolpath[],
   machine: Option<Machine>,
   margin?: number,
+  unchecked?: readonly boolean[],
 ): LinkOperation[] {
   const manual = machine.mapOr(false, (m) => m.spindle.control === 'manual')
   // the program's toolpath before: already-cut operations are not in it (DF135)
@@ -113,6 +116,7 @@ export function linkOperations(
     if (input.cut !== true) before = tp
     return {
       ...(input.cut === true ? { cut: true } : {}),
+      ...(unchecked?.[i] === true ? { unchecked: true } : {}),
       toolpath: tp,
       tool: toolpathTool(input.tool, input.toolSnapshotId),
       stickout: input.stickout,
@@ -133,13 +137,16 @@ const CACHE_SIZE = 16
 const cache = new Map<string, { toolpaths: readonly Toolpath[]; links: SetupLinks }>()
 
 /**
- * `planLinks` for a setup, cached by the chain of input hashes (they cover the toolpaths) and the
- * link settings: an edit elsewhere recomputes only its own setup's links.
+ * `planLinks` for a setup, cached by the chain of input hashes (they cover the toolpaths), the
+ * link settings and the travel pass's seed (`travel`, DF225 T2: the earlier setups of the face;
+ * absent = none, the field starts at the stock top): an edit elsewhere recomputes only its own
+ * setup's links and those of the later setups of its face.
  */
 export function cachedSetupLinks(
   inputs: readonly PlanOperationInput[],
   toolpaths: readonly Toolpath[],
   settings: LinkSettings,
+  travel?: SetupTravel,
 ): SetupLinks {
   const machine = inputs[0]?.machine
   // the toolpaths are in the WCS: a moved work zero (alignment DF78) moves the stock and items
@@ -149,10 +156,13 @@ export function cachedSetupLinks(
   const key = JSON.stringify([
     inputs.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
     settings,
+    travel?.key ?? [],
+    travel?.unchecked ?? [],
   ])
   const hit = cache.get(key)
   // the same toolpath objects too (the toolpath cache hands out one object per hash)
-  if (hit !== undefined && hit.toolpaths.every((t, i) => t === toolpaths[i])) {
+  const objects = [...toolpaths, ...(travel?.sources ?? [])]
+  if (hit !== undefined && hit.toolpaths.every((t, i) => t === objects[i])) {
     cache.delete(key)
     cache.set(key, hit)
     return hit.links
@@ -160,17 +170,17 @@ export function cachedSetupLinks(
   const ops =
     machine === undefined
       ? []
-      : linkOperations(inputs, toolpaths, machine, settings.obstacles?.margin)
-  const links = planLinks(ops, settings)
+      : linkOperations(inputs, toolpaths, machine, settings.obstacles?.margin, travel?.unchecked)
+  const links = planLinks(ops, settings, travel?.seed)
   cache.delete(key)
-  cache.set(key, { toolpaths: [...toolpaths], links })
+  cache.set(key, { toolpaths: objects, links })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   return links
 }
 
 /**
  * The links of a setup from the toolpath cache; undefined until every toolpath of the setup is
- * current (like `overreach`).
+ * current (like `overreach`). `travel`: the travel pass's seed (`currentSetupTravel`).
  */
 export function currentSetupLinks(
   inputs: readonly PlanOperationInput[],
@@ -178,6 +188,7 @@ export function currentSetupLinks(
   setup: SetupDTO,
   stock: Stock,
   machine: Option<Machine>,
+  travel?: SetupTravel,
 ): SetupLinks | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
   if (own.length === 0 || own.length !== setup.operations.length) return undefined
@@ -187,7 +198,7 @@ export function currentSetupLinks(
     if (tp === undefined) return undefined
     current.push(tp)
   }
-  return cachedSetupLinks(own, current, linkSettings(setup, stock, machine))
+  return cachedSetupLinks(own, current, linkSettings(setup, stock, machine), travel)
 }
 
 /**

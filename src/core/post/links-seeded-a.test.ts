@@ -14,11 +14,13 @@ const seeds = Array.from({ length: 20 }, (_, i) => i + 1).filter(
 describe('safe links: seeded random setups 1–20', () => {
   let low = 0
   let mutations = 0
+  let traverses = 0
   for (const seed of seeds)
     it(`seed ${seed}`, { timeout: 60_000 }, async () => {
       const r = await seededCase(seed)
       low += r.low
       if (r.mutated) mutations++
+      if (r.traverse) traverses++
     })
 
   it.skipIf(only !== undefined)(
@@ -26,6 +28,8 @@ describe('safe links: seeded random setups 1–20', () => {
     () => {
       expect(low).toBeGreaterThan(10)
       expect(mutations).toBeGreaterThan(2)
+      // DF225 T2: traverses lowered 1.5 mm fail the replay's TV-1
+      expect(traverses).toBeGreaterThan(2)
     },
   )
 })

@@ -8,7 +8,6 @@
  * result as setup findings once every toolpath it needs is current (`currentSetupMaterial`,
  * `materialFindings`). Doc: docs/modes/safe-links.md#material-check-df224
  */
-import { Ok, type AsyncAppResult } from '../../shared/result'
 import type { Services } from '../commands/context'
 import { recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
@@ -31,6 +30,7 @@ import {
 import type { Move, Toolpath, Vec2 } from '../toolpath/model'
 import type { ToolpathCache } from '../toolpath/cache'
 import type { SetupLinks } from '../toolpath/links'
+import type { TravelSeed } from '../toolpath/travel'
 import { fromWcs, setupWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
 import { stockSizeOf } from './aids'
 import type { PlanWarning } from './checks'
@@ -41,7 +41,7 @@ import type { SetupDTO } from './plan.dto'
 type Frame = PlanOperationInput['setup']
 
 /** An earlier setup's toolpath, in its own WCS. */
-interface Before {
+export interface Before {
   readonly input: PlanOperationInput
   readonly toolpath: Toolpath
 }
@@ -78,6 +78,59 @@ function reframe(tp: Toolpath, from: SetupWcs, to: SetupWcs): Toolpath {
 
 const EMPTY: MaterialCheck = { hits: [], engagements: [] }
 
+/** The earlier setups' toolpaths of `first`'s face, put into its WCS. */
+function earlierOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): TravelSeed[] {
+  const here = wcsOf(plan, first)
+  return before
+    .filter((b) => b.input.setup.direction === first.direction)
+    .map((b) => ({
+      tool: toolpathTool(b.input.tool, b.input.toolSnapshotId),
+      toolpath: reframe(b.toolpath, wcsOf(plan, b.input.setup), here),
+    }))
+}
+
+/** Per input: an operation of a recut unit (DF135 C4), whose as-cut start the field does not hold. */
+function recutOps(plan: LoadedPlan, all: readonly PlanOperationInput[]): boolean[] {
+  const part = plan.dto.design.part
+  const recut = recutUnits(part)
+  return all.map(
+    (input) =>
+      recut.size > 0 && input.operations.some((o) => recut.has(unitOfOperation(part, o.id))),
+  )
+}
+
+/**
+ * What the travel pass of a setup needs beyond its own toolpaths (DF225 T2, `planLinks`): the
+ * earlier setups of its face as the field's seed, and the operations it leaves as generated.
+ */
+export interface SetupTravel {
+  /** The earlier setups' toolpaths of the face, in this setup's WCS. */
+  readonly seed: readonly TravelSeed[]
+  /** Their input hashes (the links cache key) and toolpath objects (as the cache hands them out). */
+  readonly key: readonly string[]
+  readonly sources: readonly Toolpath[]
+  /** Per input of the setup: a recut unit's operation, not walked (as the check skips it). */
+  readonly unchecked: readonly boolean[]
+}
+
+function setupTravel(
+  plan: LoadedPlan,
+  all: readonly PlanOperationInput[],
+  before: readonly Before[] | undefined,
+): SetupTravel {
+  const first = all[0]
+  const same =
+    first === undefined || before === undefined
+      ? []
+      : before.filter((b) => b.input.setup.direction === first.setup.direction)
+  return {
+    seed: first === undefined ? [] : earlierOf(plan, first.setup, same),
+    key: same.map((b) => b.input.inputHash),
+    sources: same.map((b) => b.toolpath),
+    unchecked: recutOps(plan, all),
+  }
+}
+
 /**
  * The check over a setup's program. `all`: the setup's inputs in order; `paths` their final
  * toolpaths (links included) or undefined where not in the program (cut, before a resume, empty
@@ -92,25 +145,16 @@ function checkSetup(
 ): MaterialCheck {
   const first = all[0]
   if (first === undefined) return EMPTY
-  const here = wcsOf(plan, first.setup)
-  const earlier = before
-    .filter((b) => b.input.setup.direction === first.setup.direction)
-    .map((b) => ({
-      tool: toolpathTool(b.input.tool, b.input.toolSnapshotId),
-      toolpath: reframe(b.toolpath, wcsOf(plan, b.input.setup), here),
-    }))
+  const earlier = earlierOf(plan, first.setup, before)
   // DF135 C4: a recut unit starts from its as-cut state, which the field does not hold (an
   // as-cut Line or chamfer has no region): it lowers the field, it is not checked
-  const part = plan.dto.design.part
-  const recut = recutUnits(part)
-  const recutOp = (input: PlanOperationInput) =>
-    recut.size > 0 && input.operations.some((o) => recut.has(unitOfOperation(part, o.id)))
+  const recut = recutOps(plan, all)
   const ops: MaterialOperation[] = all.map((input, i) => {
     const path = paths[i]
     return {
       tool: toolpathTool(input.tool, input.toolSnapshotId),
       toolpath: path ?? generated[i]!,
-      ...(path === undefined || recutOp(input) ? { skip: true } : {}),
+      ...(path === undefined || recut[i] === true ? { skip: true } : {}),
     }
   })
   const face = localStock(first.setup.direction, stockSizeOf(plan))
@@ -132,22 +176,19 @@ function checkSetup(
 }
 
 /**
- * The export's check of a setup's program (see `checkSetup`): the earlier setups' toolpaths are
- * generated where stale. An earlier setup that cannot be generated leaves its cut unknown, so
- * nothing is checked.
+ * The earlier setups' toolpaths of `all`'s face (generated where stale), for the export's travel
+ * pass and check; undefined when one cannot be generated (its cut is unknown).
  */
-export async function setupMaterialCheck(
+export async function earlierSetups(
   doc: ProjectDoc,
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
-  paths: readonly (Toolpath | undefined)[],
-  generated: readonly Toolpath[],
   services: Pick<Services, 'workers'> & { readonly toolpaths: ToolpathCache },
   signal: AbortSignal,
   region2d?: Region2dPort,
-): AsyncAppResult<MaterialCheck> {
+): Promise<readonly Before[] | undefined> {
   const first = all[0]
-  if (first === undefined) return Ok(EMPTY)
+  if (first === undefined) return []
   const index = plan.setups.findIndex((s) => s.id === first.setup.id)
   const before: Before[] = []
   for (const s of plan.setups.slice(0, Math.max(0, index))) {
@@ -157,7 +198,7 @@ export async function setupMaterialCheck(
       s.operations.map((o) => o.id),
       region2d,
     )
-    if (ins.isErr()) return Ok(EMPTY)
+    if (ins.isErr()) return undefined
     for (const input of ins.unwrap()) {
       if (input.setup.direction !== first.setup.direction) continue
       const tp = await ensureToolpath(
@@ -167,17 +208,82 @@ export async function setupMaterialCheck(
         { signal, progress: () => undefined },
         region2d,
       )
-      if (tp.isErr()) return Ok(EMPTY)
+      if (tp.isErr()) return undefined
       before.push({ input, toolpath: tp.unwrap().toolpath })
     }
   }
-  return Ok(checkSetup(plan, all, paths, generated, before))
+  return before
+}
+
+/**
+ * The export's travel inputs of a setup (`SetupTravel`) from `earlierSetups`: without them (one
+ * cannot be generated) the field starts at the stock top, which only raises more.
+ */
+export function exportTravel(
+  plan: LoadedPlan,
+  all: readonly PlanOperationInput[],
+  before: readonly Before[] | undefined,
+): SetupTravel {
+  return setupTravel(plan, all, before)
+}
+
+/**
+ * The export's check of a setup's program (see `checkSetup`) over `earlierSetups`: when one cannot
+ * be generated its cut is unknown, so nothing is checked.
+ */
+export function setupMaterialCheck(
+  plan: LoadedPlan,
+  all: readonly PlanOperationInput[],
+  paths: readonly (Toolpath | undefined)[],
+  generated: readonly Toolpath[],
+  before: readonly Before[] | undefined,
+): MaterialCheck {
+  if (all.length === 0 || before === undefined) return EMPTY
+  return checkSetup(plan, all, paths, generated, before)
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
 
 const CACHE_SIZE = 16
 const cache = new Map<string, { paths: readonly Toolpath[]; check: MaterialCheck }>()
+
+/**
+ * The earlier setups' toolpaths of `setup`'s face from the toolpath cache; undefined until every
+ * one is current.
+ */
+function currentBefore(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+): Before[] | undefined {
+  const index = plan.setups.findIndex((s) => s.id === setup.id)
+  const direction = inputs.find((i) => i.setup.id === setup.id)?.setup.direction
+  const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
+  const before: Before[] = []
+  for (const input of inputs) {
+    if (!earlierIds.has(input.setup.id) || input.setup.direction !== direction) continue
+    const tp = toolpaths.get(input.inputHash)
+    if (tp === undefined) return undefined
+    before.push({ input, toolpath: tp })
+  }
+  return before
+}
+
+/**
+ * Plan's travel inputs of a setup (`SetupTravel`, for `currentSetupLinks`): the earlier setups of
+ * its face from the toolpath cache once every one is current, else none (the field starts at the
+ * stock top, which only raises more; the material finding waits for them anyway).
+ */
+export function currentSetupTravel(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+): SetupTravel {
+  const own = inputs.filter((i) => i.setup.id === setup.id)
+  return setupTravel(plan, own, currentBefore(plan, inputs, toolpaths, setup) ?? [])
+}
 
 /**
  * The check of a setup for Plan's findings, from the toolpath cache and the setup's current
@@ -200,16 +306,8 @@ export function currentSetupMaterial(
     if (tp === undefined) return undefined
     generated.push(tp)
   }
-  const index = plan.setups.findIndex((s) => s.id === setup.id)
-  const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
-  const before: Before[] = []
-  for (const input of inputs) {
-    if (!earlierIds.has(input.setup.id) || input.setup.direction !== own[0]!.setup.direction)
-      continue
-    const tp = toolpaths.get(input.inputHash)
-    if (tp === undefined) return undefined
-    before.push({ input, toolpath: tp })
-  }
+  const before = currentBefore(plan, inputs, toolpaths, setup)
+  if (before === undefined) return undefined
   // as the export: cut operations and those empty in a tile are not in the program
   const paths = own.map((input, i) =>
     input.cut === true || (input.tileClip !== undefined && generated[i]!.passes.length === 0)

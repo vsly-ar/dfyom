@@ -20,7 +20,6 @@
  * reads it `FOOTPRINT_INSET` inside the tool's radius, so a wall the tool passes at its radius
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
-import { LINK_RADIAL_MARGIN } from './links'
 import {
   ROLE_CLASS,
   type Move,
@@ -40,9 +39,9 @@ import {
 
 /**
  * Travel stays this far above the material under the tool (mm; TG #616, TV-1): one constant with
- * the links' radial margin.
+ * the links' radial margin (`LINK_RADIAL_MARGIN` is this constant).
  */
-export const TRAVEL_MARGIN = LINK_RADIAL_MARGIN
+export const TRAVEL_MARGIN = 1
 /** A rapid approach straight down may end this far above the material (mm; TV-1, MQ3). */
 export const APPROACH_MARGIN = 0.5
 /** A link, lead or fed approach may remove this much material outside its region (mm³; MQ6). */
@@ -198,6 +197,50 @@ export function cutField(f: StockHeights, tool: ToolpathTool, tp: Toolpath): voi
   f.cut(tool, undefined, flat(tp), -Infinity)
 }
 
+/**
+ * How TV-1 reads the field for a tool: `FOOTPRINT_INSET` inside its radius, less its lower surface
+ * at the distance (a V-bit's cone clears the material beside its tip).
+ */
+export interface TravelProbe {
+  readonly radius: number
+  readonly under: (rho: number) => number
+}
+
+export function travelProbe(tool: ToolpathTool): TravelProbe {
+  return { radius: tool.diameter / 2 - FOOTPRINT_INSET, under: (rho) => toolSurface(tool, rho) }
+}
+
+/** The highest material a horizontal move a→b of the probe passes over (−∞ none). */
+export function travelTop(f: StockHeights, probe: TravelProbe, a: Vec3, b: Vec3): number {
+  return highest(f, a, b, probe.radius, probe.under)
+}
+
+/**
+ * TV-1 of one move from `at` over the field as it is (the definition the check and the travel
+ * pass share, DF225 T2): undefined when the move is not travel or keeps its margin, else where the
+ * tool is lowest, the material's top and the lowest the material may be. Every rapid and every fed
+ * `nonCutting` move is travel; a move straight up is not checked (it leaves the material), nor a
+ * fed one straight down (it ends where its entry starts, on the material: TV-2 measures it); a
+ * rapid `approach` straight down keeps `APPROACH_MARGIN`, the rest `TRAVEL_MARGIN`.
+ */
+export function travelBreak(
+  f: StockHeights,
+  probe: TravelProbe,
+  at: Vec3,
+  m: Move,
+): { readonly at: Vec3; readonly material: number; readonly limit: number } | undefined {
+  if (m.kind === 'drill' || !travelMove(m)) return undefined
+  const vertical = Math.abs(m.to[0] - at[0]) < 1e-9 && Math.abs(m.to[1] - at[1]) < 1e-9
+  if (vertical && (m.to[2] >= at[2] || m.kind !== 'rapid')) return undefined
+  const margin = vertical && m.role === 'approach' ? APPROACH_MARGIN : TRAVEL_MARGIN
+  const low: Vec3 = m.to[2] <= at[2] ? m.to : at
+  // a horizontal move from a cut's end: its start is where the tool already is
+  const top = vertical ? travelTop(f, probe, m.to, m.to) : travelTop(f, probe, at, m.to)
+  return top > low[2] - margin + SLACK
+    ? { at: low, material: top, limit: low[2] - margin }
+    : undefined
+}
+
 /** The hits of each checked operation (`materialCheck` without the engagements). */
 export function materialHits(f: StockHeights, ops: readonly MaterialOperation[]): MaterialHit[] {
   return [...materialCheck(f, ops).hits]
@@ -216,9 +259,9 @@ export function materialCheck(f: StockHeights, ops: readonly MaterialOperation[]
       f.cut(op.tool, undefined, moves, -Infinity)
       return
     }
-    const R = op.tool.diameter / 2 - FOOTPRINT_INSET
+    const probe = travelProbe(op.tool)
+    const R = probe.radius
     const height = cuttingHeight(op.tool)
-    const under = (rho: number) => toolSurface(op.tool, rho)
     const region = moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))
       ? removalRegion(f, op.tool, moves)
       : undefined
@@ -229,26 +272,9 @@ export function materialCheck(f: StockHeights, ops: readonly MaterialOperation[]
     for (const m of moves) {
       const role = roleOf(m)
       const rapid = m.kind === 'rapid'
-      if (at !== undefined && travel === undefined && m.kind !== 'drill' && travelMove(m)) {
-        const vertical = Math.abs(m.to[0] - at[0]) < 1e-9 && Math.abs(m.to[1] - at[1]) < 1e-9
-        // a move straight up leaves the material; a fed one straight down ends where its entry
-        // starts, on the material (TV-2 measures what it removes)
-        if (!(vertical && (m.to[2] >= at[2] || !rapid))) {
-          const margin = vertical && role === 'approach' ? APPROACH_MARGIN : TRAVEL_MARGIN
-          const low: Vec3 = m.to[2] <= at[2] ? m.to : at
-          // a horizontal move from a cut's end: its start is where the tool already is
-          const top = vertical ? highest(f, m.to, m.to, R, under) : highest(f, at, m.to, R, under)
-          if (top > low[2] - margin + SLACK)
-            travel = {
-              index,
-              kind: 'travel',
-              role,
-              rapid,
-              at: low,
-              material: top,
-              limit: low[2] - margin,
-            }
-        }
+      if (at !== undefined && travel === undefined) {
+        const broken = travelBreak(f, probe, at, m)
+        if (broken !== undefined) travel = { index, kind: 'travel', role, rapid, ...broken }
       }
       if (rapid) {
         at = m.to

@@ -15,6 +15,7 @@ import {
   checkCase,
   loweredFedApproach,
   loweredReplay,
+  loweredTraverse,
   TOOLS,
   type SetupCase,
 } from './links.fixture'
@@ -133,6 +134,11 @@ describe('safe links on the virtual machine', () => {
         }
         const r = await checkCase(c)
         results[String(clampHeight)] = r.links.summary.low
+        // DF225 T2: the tightest traverse lowered 1.5 mm breaks TV-1 on the replay
+        if (clampHeight === undefined) {
+          const bad = await loweredTraverse(c, r, 1.5)
+          expect(bad?.some((f) => f.startsWith('travel'))).toBe(true)
+        }
         if (process.env['LINK_DEBUG'] !== undefined)
           process.stderr.write(`LINKS ${clampHeight} ${JSON.stringify(r.links.links)}\n`)
       }
