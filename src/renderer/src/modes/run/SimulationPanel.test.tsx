@@ -146,7 +146,7 @@ describe('Run: the Simulation tab (DF227 SM4)', () => {
     fireEvent.click(rows[0]!)
     expect(rows[0]).toHaveAttribute('aria-pressed', 'true')
     expect(t.run.getState().gcodeReveal?.line).toBe(8)
-    expect(t.run.getState().gcode.open).toBe(true)
+    expect(t.run.getState().dockReveal?.tab).toBe('gcode')
     // a jog has no line: chosen, the gCode panel stays where it was
     const seq = t.run.getState().gcodeReveal?.seq
     fireEvent.click(rows[1]!)
