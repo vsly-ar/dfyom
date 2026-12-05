@@ -9,6 +9,7 @@ import { LOG_LEVELS } from '../../../shared/logging'
 import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
+import { SETTER_STALE_REASONS } from '../tool-setter'
 
 export const PROTOCOL_VERSION = 1
 
@@ -234,6 +235,22 @@ export const HostStatusSchema = z.object({
    * (docs/modes/z-reference.md#dfyom-run).
    */
   zeroLevel: Num.exactOptional(),
+  /**
+   * Hardening DF172 R2: the tool setter reference of this connection: the setter height (mm,
+   * setup frame), the plan setup it was measured in, when (epoch ms), why it is stale (host-side
+   * reasons: G54 Z written otherwise, a failed Check; a plan run of another setup is compared by
+   * the reader, `setterStale`), and the lowest setter contact (MPos Z) the seek bound counts from
+   * (docs/modes/run-tool-setter-outline.md#agent-api).
+   */
+  toolSetter: z
+    .object({
+      height: Num,
+      setupId: Id.exactOptional(),
+      measuredAt: Num,
+      stale: z.enum(SETTER_STALE_REASONS).exactOptional(),
+      lowestContact: Num.exactOptional(),
+    })
+    .exactOptional(),
   job: z
     .object({
       jobId: Id,
@@ -497,6 +514,23 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     maxTravel: z.number().positive().max(1000).optional(),
     feed: z.number().positive().max(10_000),
     slowFeed: z.number().positive().max(10_000).optional(),
+    retract: z.number().min(0).max(100),
+  }),
+  /**
+   * Hardening DF172 R2: the tool setter (docs/modes/run-tool-setter-outline.md#flows): a Z probe
+   * at the setter `spot` (MPos X/Y; refused more than 0.5 mm off it, `notAtSetter`), homed, Idle
+   * or at a tool change, down at most to the setter bound (RQ4). `measure` keeps the setter height,
+   * `check` compares it with the kept one (refreshed within 0.05 mm, else stale), `rezero` writes
+   * G54 Z from it at the run's reference level, `clear` forgets it (no motion). `setupId`: the
+   * plan run's setup, if any.
+   */
+  z.object({
+    kind: z.literal('probeSetter'),
+    step: z.enum(['measure', 'check', 'rezero', 'clear']),
+    spot: z.tuple([Num, Num]).readonly(),
+    setupId: Id.exactOptional(),
+    feed: Feed,
+    slowFeed: Feed,
     retract: z.number().min(0).max(100),
   }),
   /**

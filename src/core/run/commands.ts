@@ -198,7 +198,14 @@ function connectionMachine(
   services: Services,
   args: { planId?: string | undefined; machineId?: string | undefined },
   where: string,
-): AppResult<{ machine: Machine; key: string; libraryId?: string; workArea?: WorkAreaSetting }> {
+): AppResult<{
+  machine: Machine
+  key: string
+  libraryId?: string
+  workArea?: WorkAreaSetting
+  /** DF172 R2: the tool setter spot (MPos X/Y): the shop's, as the work area. */
+  toolSetter?: readonly [number, number]
+}> {
   if ((args.planId === undefined) === (args.machineId === undefined))
     return fail('input.malformed', 'give exactly one of planId or machineId', {
       where,
@@ -225,11 +232,13 @@ function connectionMachine(
         ? found.item.values
         : undefined
     const workArea = machineWorkArea(lib ?? machine.unwrap())
+    const toolSetter = (lib ?? machine.unwrap()).toolSetterAt()
     return machineKeyOf(doc, planId, where).map((key) => ({
       machine: machine.unwrap(),
       key: key ?? '',
       ...(libraryId === undefined ? {} : { libraryId }),
       ...(workArea === undefined ? {} : { workArea }),
+      ...(toolSetter === undefined ? {} : { toolSetter }),
     }))
   }
   const id = args.machineId!
@@ -243,12 +252,14 @@ function connectionMachine(
     })
   const machine = found.item.values
   const workArea = machineWorkArea(machine)
+  const toolSetter = machine.toolSetterAt()
   // the same hash a plan's unchanged snapshot of this machine has (machine-key.ts)
   return Ok({
     machine,
     key: hashJson(machine.toDTO()),
     libraryId: id,
     ...(workArea === undefined ? {} : { workArea }),
+    ...(toolSetter === undefined ? {} : { toolSetter }),
   })
 }
 
@@ -945,6 +956,82 @@ export const runMachineProbeZ = defineCommand({
   },
 })
 
+/**
+ * Hardening DF172 R2: a probe on the tool setter (docs/modes/run-tool-setter-outline.md#agent-api):
+ * `measure` keeps the setter height, `check` compares it with the kept one, `rezero` sets G54 Z
+ * from it for the tool now in the spindle, `clear` forgets it. The spot is the connection
+ * machine's `toolSetter` (the library machine's, else the plan copy's); the machine must already
+ * be over it (the moves are `run.machine.jog { to }`, `setterMoves`). UI-only (RQ11, Q50): not an
+ * agent tool. A job like Probe Z (a feed hold pauses it; Stop resets).
+ */
+export const runMachineProbeSetter = defineCommand({
+  kind: 'job',
+  name: 'run.machine.probeSetter',
+  summary:
+    'Probe Z on the tool setter here: measure the setter height, check it, or re-zero G54 Z from it.',
+  title: () => 'Tool setter',
+  machine: true,
+  agentTool: false,
+  pause: { kind: 'handled' },
+  args: z.object({
+    step: z.enum(['measure', 'check', 'rezero', 'clear']),
+    planId: PlanIdSchema.optional(),
+    machineId: ItemIdSchema.optional(),
+    feed: z.number().positive().max(10_000).optional(),
+    slowFeed: z.number().positive().max(10_000).optional(),
+    retract: z.number().min(0).max(100).optional(),
+  }),
+  result: z.object({
+    contact: z.number().optional().describe('Setter contact, MPos Z mm'),
+    height: z.number().optional().describe('Setter height, mm below (−) the stock top'),
+    drift: z.number().optional(),
+    stale: z.literal('drift').optional(),
+    workZero: Vec3Schema.optional().describe('New G54 (rezero), MPos mm'),
+  }),
+  async run(doc, args, ctx) {
+    const where = 'run.machine.probeSetter'
+    const m = machineOf(ctx.services, where)
+    if (m.isErr()) return Err(m.unwrapErr())
+    let spot: readonly [number, number] = [0, 0]
+    if (args.step !== 'clear') {
+      const chosen = connectionMachine(doc, ctx.services, args, where)
+      if (chosen.isErr()) return Err(chosen.unwrapErr())
+      const at = chosen.unwrap().toolSetter
+      if (at === undefined)
+        return fail('input.malformed', 'the machine has no tool setter spot', {
+          where,
+          issues: [{ path: ['toolSetter'], rule: 'noToolSetter', message: 'set the spot' }],
+        })
+      spot = at
+    }
+    const setupId = m.unwrap().status().job?.plan?.setupId
+    const r = await actStoppable(
+      ctx,
+      {
+        kind: 'probeSetter',
+        step: args.step,
+        spot,
+        ...(setupId === undefined ? {} : { setupId }),
+        feed: args.feed ?? PROBE_DEFAULTS.feed,
+        slowFeed: args.slowFeed ?? PROBE_DEFAULTS.slowFeed,
+        retract: args.retract ?? PROBE_DEFAULTS.retract,
+      },
+      where,
+      true,
+    )
+    if (r.isErr()) return r
+    return Ok(
+      r.unwrap() as {
+        contact?: number
+        height?: number
+        drift?: number
+        stale?: 'drift'
+        workZero?: Vec3
+      },
+    )
+  },
+})
+
 const ProbedValueSchema = z.object({ value: z.number(), uncertainty: z.number() })
 const ProbeRoutineResultSchema = z.object({
   cycle: z.enum(['edge', 'corner', 'centre']),
@@ -1477,6 +1564,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkZeroSet,
   runMachineReset,
   runMachineProbeZ,
+  runMachineProbeSetter,
   runMachineProbe,
   runMachineRepeatability,
   runMachineSurfacePoint,
@@ -1520,6 +1608,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkZeroSet,
   runMachineReset,
   runMachineProbeZ,
+  runMachineProbeSetter,
   runMachineProbe,
   runMachineRepeatability,
   runMachineSurfacePoint,

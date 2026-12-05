@@ -79,6 +79,13 @@ export const ToolChangeDtoSchema = z.object({
 })
 export type ToolChangeDTO = z.output<typeof ToolChangeDtoSchema>
 
+/**
+ * Hardening DF172 R2: where the touch plate lies as a tool setter, off the stock, in machine
+ * coordinates (`[−travel, 0]`, X and Y both). Doc: docs/modes/run-tool-setter-outline.md#model
+ */
+export const ToolSetterDtoSchema = z.object({ x: quantityDto('length'), y: quantityDto('length') })
+export type ToolSetterDTO = z.output<typeof ToolSetterDtoSchema>
+
 export const MachineValuesDtoSchema = z.object({
   kind: z.literal('machine'),
   ...commonValuesShape,
@@ -141,6 +148,8 @@ export const MachineValuesDtoSchema = z.object({
   toolChange: ToolChangeDtoSchema.optional().describe(
     'Tool-change position, machine coordinates (G53); unset = top of the Z travel over the touch-off spot',
   ),
+  // DF172 R2: the tool setter (docs/modes/run-tool-setter-outline.md#model)
+  toolSetter: ToolSetterDtoSchema.optional().describe('Tool setter spot, machine X/Y'),
   // collet nut and spindle body (docs/modes/tool-holder.md#model, hardening DF132 H1)
   holder: HolderDtoSchema.optional(),
   programUnits: z.enum(['mm', 'in']).describe('G21/G20 in exported gCode'),

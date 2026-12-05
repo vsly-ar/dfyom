@@ -84,6 +84,9 @@ describe('agent tools', () => {
     ])
     expect(project.commands.map((c) => c.name)).toContain('run.machine.spindle')
     expect(names).not.toContain('run.machine.spindle')
+    // DF172 R2 (RQ11): the tool setter probe is UI-only too
+    expect(project.commands.map((c) => c.name)).toContain('run.machine.probeSetter')
+    expect(names).not.toContain('run.machine.probeSetter')
     // names are unique across both registries and the session tools
     expect(new Set(names).size).toBe(names.length)
     expect(names).toEqual(

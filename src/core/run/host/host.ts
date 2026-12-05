@@ -68,6 +68,18 @@ import {
 } from '../work-area-seek'
 import { overrideLimits, overrideSteps } from '../override'
 import { runProbeCycle, type ProbeFloor, type ProbePort } from '../probe-cycle'
+import {
+  atSetter,
+  setterCheck,
+  setterContactPlausible,
+  setterHeight,
+  setterRezeroZ,
+  setterSeekDistance,
+  setterStale,
+  setterUnusable,
+  zeroKeyOf,
+  type SetterReference,
+} from '../tool-setter'
 import { runProbeRoutine } from '../probe-routines'
 import { runTargetProbe } from '../homing-repeatability'
 import { probeSurfacePoint, VIRTUAL_TILT } from '../surface-probe'
@@ -233,12 +245,19 @@ interface Connection {
   floor?: FloorSetting | undefined
   /** v0.5 RV11: the virtual machine's warped bed (laid at the first bed map point), MPos Z. */
   virtualBed?: number | undefined
+  /** DF172 R2: the tool setter reference (docs/modes/run-tool-setter-outline.md#model). */
+  setter?: SetterReference | undefined
+  /** DF172 R2 (RQ4): the lowest setter contact of this connection (MPos Z): the seek's bound. */
+  setterLowest?: number | undefined
+  /** DF172 R2: the virtual setter plate (laid once per connection at its first probe), MPos. */
+  virtualSetter?: { readonly spot: readonly [number, number]; readonly top: number } | undefined
 }
 
 type VirtualStock = NonNullable<Extract<MachineAction, { kind: 'virtualStock' }>['stock']>
 type ProbeRoutineAction = Extract<MachineAction, { kind: 'probeRoutine' }>
 
 type ProbeZ = Extract<MachineAction, { kind: 'probeZ' }>
+type ProbeSetterAction = Extract<MachineAction, { kind: 'probeSetter' }>
 type TargetProbeAction = Extract<MachineAction, { kind: 'targetProbe' }>
 type SurfacePointAction = Extract<MachineAction, { kind: 'surfacePoint' }>
 type SpindleAction = Extract<MachineAction, { kind: 'spindle' }>
@@ -412,6 +431,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         ? {}
         : { settingsRestored: [...conn.settingsRestored] }),
       ...(conn.zeroLevel === 0 ? {} : { zeroLevel: conn.zeroLevel }),
+      ...(conn.setter === undefined ? {} : { toolSetter: setterStatus(conn, conn.setter) }),
       ...(job === undefined
         ? {}
         : {
@@ -996,6 +1016,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return c.sender.realtime(REALTIME.reset)
       case 'probeZ':
         return probeZ(c, action)
+      case 'probeSetter':
+        return probeSetter(c, action)
       case 'probeRoutine':
         return probeRoutine(c, action)
       case 'targetProbe':
@@ -1204,6 +1226,159 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (wz.isErr()) return Err(wz.unwrapErr())
     log.info({ contact, workZero: wz.unwrap() }, 'probed Z')
     return Ok({ workZero: wz.unwrap(), contact })
+  }
+
+  /** DF172 R2: the status's `toolSetter` (the host-side stale reasons). */
+  function setterStatus(c: Connection, ref: SetterReference) {
+    const stale = setterStale(ref, { workZeroZ: c.workZero[2], zeroLevel: c.zeroLevel })
+    return {
+      height: ref.height,
+      ...(ref.setupId === undefined ? {} : { setupId: ref.setupId }),
+      measuredAt: ref.measuredAt,
+      ...(stale === undefined ? {} : { stale }),
+      ...(c.setterLowest === undefined ? {} : { lowestContact: c.setterLowest }),
+    }
+  }
+
+  /**
+   * DF172 R2: a probe on the tool setter (docs/modes/run-tool-setter-outline.md#flows): homed,
+   * over the setter spot, Idle or waiting at a run's tool change (nothing of the program is
+   * buffered); the seek is DF170's bound cut to 30 mm below the lowest setter contact (RQ4); a miss
+   * is `ALARM:5` with nothing written (the alarm stays for the operator, a run keeps waiting).
+   * `measure` keeps `h`; `check` compares (0.05 mm); `rezero` writes `G10 L2 P1 Z<c′ − h + s>`.
+   */
+  async function probeSetter(c: Connection, a: ProbeSetterAction): Promise<AppResult<unknown>> {
+    const where = 'machineHost.probeSetter'
+    if (a.step === 'clear') {
+      c.setter = undefined
+      status.now()
+      return Ok({})
+    }
+    const state = machineState(c)
+    if (c.job !== undefined && c.job.phase !== 'toolChange')
+      return stateError('cannot probe during a run', state)
+    if (!c.homed || c.positionUnverified === true)
+      return fail('run.state', 'home the machine first: the tool setter is a machine position', {
+        where,
+        data: { state },
+        issues: [{ path: [], rule: 'notHomed', message: 'home first' }],
+      })
+    if (state !== 'Idle') return stateError(`cannot probe in state ${state}`, state)
+    if ((c.sender.status?.spindle ?? 0) > 0)
+      return fail('run.state', 'the spindle is on: stop it before probing', {
+        where,
+        data: { state },
+        issues: [{ path: ['spindle'], rule: 'spindleOn', message: 'turn the spindle off' }],
+      })
+    const s = c.sender.status
+    if (s === undefined) return stateError('no status report yet', state)
+    if (!atSetter(s.mpos, a.spot))
+      return fail('run.state', 'move to the tool setter first: the machine is not over it', {
+        where,
+        data: { state, spot: [...a.spot], at: [s.mpos[0], s.mpos[1]] },
+        issues: [{ path: ['spot'], rule: 'notAtSetter', message: 'not over the setter' }],
+      })
+    const now = { workZeroZ: c.workZero[2], zeroLevel: c.zeroLevel, setupId: a.setupId }
+    if (a.step !== 'measure') {
+      const unusable = setterUnusable(c.setter, c.setter && setterStale(c.setter, now))
+      if (unusable !== undefined) return Err(unusable.unwrapErr().withContext(where))
+    }
+    const distance = setterSeekDistance({
+      z: s.mpos[2],
+      bound: probeZDistance(c, s.mpos[2], undefined),
+      lowestContact: c.setterLowest,
+    })
+    if (!(distance > 0))
+      return fail('run.travel', 'the setter seek has no room below the tool', {
+        where,
+        data: { axis: 'z', target: s.mpos[2], distance },
+        issues: [{ path: [], rule: 'setterBound', message: 'no room to probe' }],
+      })
+    const emu = c.emulator
+    if (emu !== undefined) {
+      // the virtual operator lays the plate on the spoilboard at the spot once per connection: 8 mm
+      // below the stock top of the work zero (an 18 mm stock, a 10 mm plate); it stays there
+      if (c.virtualSetter === undefined)
+        c.virtualSetter = { spot: a.spot, top: zeroKeyOf(c.workZero[2], c.zeroLevel) - 8 }
+      const v = c.virtualSetter
+      emu.setProbeScene({
+        targets: [
+          {
+            kind: 'box',
+            min: [v.spot[0] - 15, v.spot[1] - 15, v.top - 10],
+            max: [v.spot[0] + 15, v.spot[1] + 15, v.top],
+          },
+        ],
+      })
+    }
+    c.jogEnd = undefined
+    const travel = probeTravel(c)
+    log.info({ step: a.step, distance }, 'probing the tool setter')
+    const probed = await runProbeCycle(
+      probePort(c),
+      {
+        axis: 'z',
+        direction: -1,
+        maxDistance: distance,
+        fastFeed: a.feed,
+        slow: { feed: a.slowFeed, backOff: PROBE_DEFAULTS.backOff },
+        retract: a.retract,
+        ...(travel === undefined ? {} : { travel }),
+        ...floorOf(c),
+        inches: c.inches,
+        onAlarm: 'stay',
+      },
+      { restorePending: (lines) => (c.restoreModes = lines) },
+    )
+    emu?.setProbeScene(touchScene(c))
+    if (probed.isErr()) return Err(probed.unwrapErr().withContext(where, { step: a.step }))
+    const contact = probed.unwrap().contact[2]
+    if (!setterContactPlausible(contact, c.setterLowest))
+      return fail(
+        'run.state',
+        'implausible setter contact, far above the last ones: is another probe connected?',
+        {
+          where,
+          data: { contact, lowestContact: c.setterLowest },
+          issues: [{ path: [], rule: 'implausibleContact', message: 'contact too high' }],
+        },
+      )
+    c.setterLowest = Math.min(c.setterLowest ?? Infinity, contact)
+    const height = setterHeight({ contact, ...now })
+    const key = zeroKeyOf(c.workZero[2], c.zeroLevel)
+    const at = timers.now()
+    if (a.step === 'measure') {
+      c.setter = {
+        height,
+        zeroKey: key,
+        ...(a.setupId === undefined ? {} : { setupId: a.setupId }),
+        measuredAt: at,
+      }
+      status.now()
+      log.info({ contact, height }, 'tool setter reference measured')
+      return Ok({ contact, height })
+    }
+    const ref = c.setter!
+    if (a.step === 'check') {
+      const { drift, ok } = setterCheck(ref, height)
+      c.setter = ok ? { ...ref, height, measuredAt: at } : { ...ref, stale: 'drift' }
+      status.now()
+      log.info({ contact, height, drift, ok }, 'tool setter checked')
+      return Ok({ contact, height, drift, ...(ok ? {} : { stale: 'drift' as const }) })
+    }
+    // rezero: Z 0 on the tool run's reference surface (level s, DF69) for the new tool
+    const level = c.job?.level ?? 0
+    const z = setterRezeroZ({ contact, height: ref.height, level })
+    const g10 = await c.sender.command(`G21 G10 L2 P1 Z${fmt(z)}`)
+    if (g10.isErr()) return Err(g10.unwrapErr().withContext(where))
+    c.zeroLevel = level
+    const wz = await readWorkZero(c)
+    if (wz.isErr()) return Err(wz.unwrapErr().withContext(where))
+    // the reference agrees with the zero it wrote (G54 as read back)
+    c.setter = { ...ref, zeroKey: zeroKeyOf(wz.unwrap()[2], level) }
+    status.now()
+    log.info({ contact, workZero: wz.unwrap() }, 'tool setter re-zero')
+    return Ok({ contact, height: ref.height, workZero: wz.unwrap() })
   }
 
   /** v0.5 RV5: the virtual scene outside a cycle: the stock while the touch-off is open. */

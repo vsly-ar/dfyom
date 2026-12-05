@@ -271,6 +271,8 @@ export class GrblEmulator {
    * the steps lost since. The probe scene is physical, so probes see it; the reports do not.
    */
   private slip: Vec3 = zero
+  /** DF172: how much further (mm) the bit in the collet reaches below the first one (`setToolLength`). */
+  private toolExtension = 0
   private scatter: Vec3 = zero
   /** RX_BUFFER_SIZE of the build (DF174). */
   private readonly rxSize: number
@@ -469,6 +471,20 @@ export class GrblEmulator {
     const s: [number, number, number] = [...this.slip]
     s[i] += mm
     this.slip = s
+  }
+
+  /**
+   * DF172 test hook: the operator changed the tool: the new bit's tip reaches `mm` further down
+   * than the first one's (negative: a shorter bit). Only the probe sees it (the scene is touched
+   * by the tip); homing keeps it (it is the tool, not the position).
+   */
+  setToolLength(mm: number): void {
+    this.toolExtension = mm
+  }
+
+  /** The tip's physical offset from the reported position: lost steps and the tool's length. */
+  private tipOffset(): Vec3 {
+    return [this.slip[0], this.slip[1], this.slip[2] - this.toolExtension]
   }
 
   /** v0.5 RV8 test hook: physical − reported position now (mm): the scatter and lost steps. */
@@ -902,7 +918,7 @@ export class GrblEmulator {
 
   /** Probe input: the probe touches a target of the scene (or the input is shorted). */
   private probeClosed(at: Vec3): boolean {
-    return this.probeShorted || probeClosed(this.scene, this.tip, shift(at, this.slip, 1))
+    return this.probeShorted || probeClosed(this.scene, this.tip, shift(at, this.tipOffset(), 1))
   }
 
   /**
@@ -922,7 +938,7 @@ export class GrblEmulator {
     // the scene is fixed during the cycle: where the input changes is known from the start
     const change = this.probeShorted
       ? undefined
-      : physicalChange(this.scene, this.tip, this.mpos, s.target, !s.away, this.slip)
+      : physicalChange(this.scene, this.tip, this.mpos, s.target, !s.away, this.tipOffset())
     this.probing = { away: s.away, noError: s.noError, change }
     const added = this.planner.add(this.mpos, {
       target: s.target,

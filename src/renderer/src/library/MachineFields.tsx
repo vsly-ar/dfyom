@@ -63,6 +63,10 @@ export const MACHINE_FIELDS: readonly string[] = [
   'toolChange.z',
   'toolChange.x',
   'toolChange.y',
+  // DF172 R2: no field yet (TS2); listed so a refused spot maps to the form
+  'toolSetter',
+  'toolSetter.x',
+  'toolSetter.y',
   'probe',
   'probe.kind',
   'probe.wallOffsetX',
