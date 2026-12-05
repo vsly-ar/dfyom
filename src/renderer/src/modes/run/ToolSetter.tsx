@@ -7,8 +7,10 @@
 // Probe Z. `ToolSetterRow` is the navigator Probing tab's row: the reference line, "Measure on the
 // tool setter" (a confirmation with the same steps and touch, as Probe Z outside a dialog) and
 // Clear. A probe that misses leaves the alarm for the operator (nothing written, the run keeps
-// waiting) with the setter's own line. Doc: docs/modes/run-tool-setter-outline.md#ui-sketch,
-// #implementation-notes-ts2
+// waiting) with the setter's own line. TS3: a reference kept from an earlier connection or the run
+// journal is offered in both ("Kept", its sentence under (i), "Use kept reference"), never used by
+// itself. Doc: docs/modes/run-tool-setter-outline.md#ui-sketch, #implementation-notes-ts2,
+// #implementation-notes-ts3
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { GoToStep, Vec3 } from '../../../../core/run/goto'
@@ -37,6 +39,7 @@ import { FreshTouch, useProbeTouch, type ProbeTouch } from './ProbeZButton'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type SetterResult } from './run-store'
 import { RUN_INFO, useSetterViews } from './runInfoViews'
 import {
+  keptOffer,
   machineToolSetter,
   plateOnStock,
   referenceStale,
@@ -79,7 +82,9 @@ function ReferenceLine({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   const planId = useRun((s) => s.planId)
   const units = useRunUnits(doc)
   const unit = runMessages.dro.units[units]
-  const ref = status.toolSetter
+  // TS3 (RQ5 (a)): without one on the connection, the reference main kept (offered, not used)
+  const kept = keptOffer(status)
+  const ref = status.toolSetter ?? kept
   const stale = referenceStale(status)
   if (ref === undefined)
     return (
@@ -96,6 +101,21 @@ function ReferenceLine({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
     setup,
     hhmm(ref.measuredAt),
   )
+  if (kept !== undefined)
+    return (
+      <>
+        <p className={styles['hint']} data-setter-reference="kept">
+          {line}
+        </p>
+        <p className={styles['labelInfo']} data-setter-kept="">
+          <StatusChip tone="neutral">{m.keptShort}</StatusChip>
+          <span className={styles['srOnly']}>{m.kept(hhmm(kept.measuredAt))}</span>
+          <Info label={runMessages.about(m.title)} align="start">
+            {m.kept(hhmm(kept.measuredAt))}
+          </Info>
+        </p>
+      </>
+    )
   return (
     <>
       <p className={styles['hint']} data-setter-reference={stale ?? 'valid'}>
@@ -112,6 +132,35 @@ function ReferenceLine({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
         </p>
       )}
     </>
+  )
+}
+
+/**
+ * TS3 (RQ5 (a)): "Use kept reference" while the connection has none and main offers the one it
+ * kept (G54 Z unchanged); hands it to the host: no motion and no touch, nothing is probed.
+ */
+function UseKept({
+  machine,
+  busy,
+  size,
+}: {
+  machine: { readonly planId: string } | { readonly machineId: string }
+  busy: boolean
+  size?: 'lg'
+}): React.JSX.Element | null {
+  const store = useRunStore()
+  const offered = useRun((s) => keptOffer(s.status) !== undefined)
+  const pending = useRun((s) => s.pending.includes('run.machine.probeSetter'))
+  if (!offered) return null
+  return (
+    <Button
+      {...(size === undefined ? {} : { size })}
+      icon={<Icon name="probe" />}
+      disabled={busy || pending}
+      onClick={() => void store.getState().probeSetter('restore', machine)}
+    >
+      {m.useKept}
+    </Button>
   )
 }
 
@@ -547,6 +596,7 @@ function SetterBlockBody({
         retract={touch.retract}
       />
       <div className={styles['buttons']}>
+        <UseKept machine={machine} busy={seq.busy} size="lg" />
         {valid ? (
           <Button
             size="lg"
@@ -678,6 +728,7 @@ function SetterRowBody({
       {slot.slot}
       <ReferenceLine doc={doc} />
       <div className={styles['buttons']}>
+        <UseKept machine={machine} busy={seq.busy} />
         <Button
           icon={<Icon name="probe" />}
           disabled={why !== null}
@@ -686,7 +737,7 @@ function SetterRowBody({
         >
           {m.measureLong}
         </Button>
-        {status.toolSetter === undefined ? null : (
+        {status.toolSetter === undefined && status.keptToolSetter === undefined ? null : (
           <Button
             variant="ghost"
             icon={<Icon name="delete" />}

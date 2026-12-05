@@ -601,6 +601,38 @@ describe('machine host: the tool setter (DF172 R2)', { timeout: 30_000 }, () => 
     expectOk(fromWire(h.of('jobEnd')[0]!.result))
   })
 
+  // Hardening DF172 TS3: docs/modes/run-tool-setter-outline.md#implementation-notes-ts3
+  it('TS3: restore takes a kept reference (G54 Z unchanged) and its bound; then a new bit re-zeroes on it', async () => {
+    const { h, jogTo } = await ready()
+    const restore = (kept?: object) => ({
+      type: 'machine',
+      action: { ...setter('restore').action, ...(kept === undefined ? {} : { kept }) },
+    })
+    const kept = { height: -8, measuredAt: 1000, lowestContact: -58, workZeroZ: -50 }
+    expectErrCode(await h.request(restore()), 'input.malformed')
+    const moved = expectErrCode(await h.request(restore({ ...kept, workZeroZ: -49 })), 'run.state')
+    expect(moved.issues[0]?.rule).toBe('zeroChanged')
+    expect(h.of('status').at(-1)!.status.toolSetter).toBeUndefined()
+    const before = h.ports.opened[0]!.written.length
+    expect(expectOk(await h.request(restore(kept)))).toEqual({ height: -8 })
+    // nothing sent to the controller: no motion, no write
+    expect(sentText(h, before).replaceAll('?', '')).toBe('')
+    expect(
+      await h.pump(() => h.of('status').at(-1)?.status.toolSetter?.lowestContact === -58),
+    ).toBe(true)
+    expect(h.of('status').at(-1)!.status.toolSetter).toMatchObject({ height: -8, measuredAt: 1000 })
+    expect(h.of('status').at(-1)!.status.toolSetter?.stale).toBeUndefined()
+    const twice = expectErrCode(await h.request(restore(kept)), 'run.state')
+    expect(twice.issues[0]?.rule).toBe('hasSetterReference')
+    // a bit 3 mm longer: re-zeroed on the restored reference, the seek bound from its contact
+    h.ports.opened[0]!.emulator.setToolLength(3)
+    await jogTo([spot[0], spot[1], -1])
+    const from = h.ports.opened[0]!.written.length
+    const r = expectOk(await h.request(setter('rezero'))) as { workZero: number[] }
+    expect(sentText(h, from)).toMatch(/G21 G90 G38\.2 Z-38 F300\n/)
+    expect(r.workZero[2]! - 3).toBeCloseTo(-50, 3)
+  })
+
   it('a miss is ALARM:5 at the bound: nothing written, homed kept; an implausible contact is refused', async () => {
     const { h, jogTo } = await ready()
     expectOk(await h.request(setter('measure')))

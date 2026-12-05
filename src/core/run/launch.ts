@@ -18,6 +18,7 @@ import {
 } from './interruption'
 import type { LastRun, RunProgram } from './service'
 import { interruptedRecord, type OperationRecord } from './operation-record'
+import type { KeptSetter } from './tool-setter'
 
 export interface LaunchInput {
   /** The journal as read (`loadRunJournal`: a `running` one already reads as `appCrashed`). */
@@ -40,6 +41,11 @@ export interface LaunchRecord {
    * stopped (or completed (stopped)) at its last journaled line (docs/modes/run-operations.md#operation-status).
    */
   readonly operations?: OperationRecord | undefined
+  /**
+   * Hardening DF172 TS3: the journal's kept tool setter reference and the machine it belongs to,
+   * offered after the connect (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
+   */
+  readonly toolSetter?: { readonly kept: KeptSetter; readonly machineKey: string } | undefined
 }
 
 /**
@@ -58,9 +64,15 @@ export function originalProgramHash(j: RunJournal): string | undefined {
  */
 export function launchRecord(input: LaunchInput): LaunchRecord | undefined {
   const j = input.journal
-  if (j.state === 'done') return withOperations(completedRecord(j), j)
+  if (j.state === 'done') return withToolSetter(withOperations(completedRecord(j), j), j)
   if (j.state !== 'interrupted' || j.reason === undefined) return undefined
-  return withOperations(interruptedLaunch(input, j.reason), j)
+  return withToolSetter(withOperations(interruptedLaunch(input, j.reason), j), j)
+}
+
+/** DF172 TS3: the record with the journal's kept setter reference and its machine. */
+function withToolSetter(r: LaunchRecord | undefined, j: RunJournal): LaunchRecord | undefined {
+  if (r === undefined || j.toolSetter === undefined) return r
+  return { ...r, toolSetter: { kept: j.toolSetter, machineKey: j.machine.machineKey } }
 }
 
 /** DF226 RO3: the record with the journal's operations (a running one: interrupted). */

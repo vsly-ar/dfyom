@@ -77,6 +77,7 @@ import {
   setterSeekDistance,
   setterStale,
   setterUnusable,
+  restoredSetter,
   zeroKeyOf,
   type SetterReference,
 } from '../tool-setter'
@@ -1467,6 +1468,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const state = machineState(c)
     if (c.job !== undefined && c.job.phase !== 'toolChange')
       return stateError('cannot probe during a run', state)
+    if (a.step === 'restore') return restoreSetter(c, a)
     if (!c.homed || c.positionUnverified === true)
       return fail('run.state', 'home the machine first: the tool setter is a machine position', {
         where,
@@ -1589,6 +1591,36 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     status.now()
     log.info({ contact, workZero: wz.unwrap() }, 'tool setter re-zero')
     return Ok({ contact, height: ref.height, workZero: wz.unwrap() })
+  }
+
+  /**
+   * DF172 TS3 (RQ5 (a)): the reference main kept from an earlier connection (or the journal), on a
+   * connection that has none, when G54 Z is still the one it agreed with; no motion. The lowest
+   * contact comes back too, so the seek stays bounded 30 mm below it.
+   */
+  function restoreSetter(c: Connection, a: ProbeSetterAction): AppResult<unknown> {
+    const where = 'machineHost.probeSetter'
+    if (a.kept === undefined)
+      return fail('input.malformed', 'restore needs the kept setter reference', {
+        where,
+        issues: [{ path: ['kept'], rule: 'required', message: 'no kept reference' }],
+      })
+    if (c.setter !== undefined)
+      return fail('run.state', 'this connection already has a setter reference', {
+        where,
+        issues: [{ path: ['kept'], rule: 'hasSetterReference', message: 'clear it first' }],
+      })
+    const restored = restoredSetter(a.kept, { workZeroZ: c.workZero[2], zeroLevel: c.zeroLevel })
+    if (restored.isErr()) return Err(restored.unwrapErr().withContext(where))
+    c.setter = restored.unwrap()
+    const lowest = a.kept.lowestContact
+    if (lowest !== undefined) c.setterLowest = Math.min(c.setterLowest ?? Infinity, lowest)
+    status.now()
+    log.info(
+      { height: a.kept.height, measuredAt: a.kept.measuredAt },
+      'tool setter reference restored',
+    )
+    return Ok({ height: a.kept.height })
   }
 
   /**

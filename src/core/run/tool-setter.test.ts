@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import {
   atSetter,
+  keepSetter,
+  keptOffered,
+  restoredSetter,
   setterCheck,
   setterContactPlausible,
   setterHeight,
@@ -15,6 +18,7 @@ import {
   setterStale,
   setterUnusable,
   zeroKeyOf,
+  type KeptSetter,
   type SetterReference,
 } from './tool-setter'
 
@@ -188,5 +192,51 @@ describe('setterMoves', () => {
       'run.travel',
     )
     expect(e.message).toContain('X would leave the work area')
+  })
+})
+
+// Hardening DF172 TS3: docs/modes/run-tool-setter-outline.md#implementation-notes-ts3
+describe('the kept reference (TS3, RQ5 (a))', () => {
+  const host = { height: -8, setupId: 's1', measuredAt: 1000, lowestContact: -58 }
+  const kept: KeptSetter = { ...host, workZeroZ: -50 }
+
+  it('follows the host’s usable reference with the G54 Z it agrees with', () => {
+    expect(keepSetter(undefined, { toolSetter: host, workZero: [0, 0, -50] }, true)).toEqual(kept)
+    // a re-zero for tool 2 on a faced floor moved G54 Z: kept with the new zero
+    expect(keepSetter(kept, { toolSetter: host, workZero: [0, 0, -47.5] }, true)).toEqual({
+      ...kept,
+      workZeroZ: -47.5,
+    })
+  })
+
+  it('drops a stale one, and one cleared on a connection that had it; a new connection keeps it', () => {
+    const stale = {
+      toolSetter: { ...host, stale: 'zeroChanged' as const },
+      workZero: [0, 0, -40] as const,
+    }
+    expect(keepSetter(kept, stale, true)).toBeUndefined()
+    expect(keepSetter(kept, { workZero: [0, 0, -50] }, true)).toBeUndefined()
+    expect(keepSetter(kept, { workZero: [0, 0, -50] }, false)).toBe(kept)
+  })
+
+  it('is offered only without a host reference and with the same G54 Z', () => {
+    expect(keptOffered(kept, { workZero: [1, 2, -50] })).toBe(true)
+    expect(keptOffered(kept, { workZero: [1, 2, -50.001] })).toBe(false)
+    expect(keptOffered(kept, { toolSetter: host, workZero: [1, 2, -50] })).toBe(false)
+    expect(keptOffered(undefined, { workZero: [1, 2, -50] })).toBe(false)
+  })
+
+  it('restores re-keyed to the zero now, which re-zeroes like the original; a changed zero is refused', () => {
+    // kept after tool 2 was re-zeroed on a floor at −0.5 (G54 Z −50.5); the new connection knows
+    // no zero level (0): the re-key still agrees with the same G54 Z
+    const ref = expectOk(
+      restoredSetter({ ...kept, workZeroZ: -50.5 }, { workZeroZ: -50.5, zeroLevel: 0 }),
+    )
+    expect(ref).toEqual({ height: -8, zeroKey: -50.5, setupId: 's1', measuredAt: 1000 })
+    expect(setterStale(ref, { workZeroZ: -50.5, zeroLevel: 0 })).toBeUndefined()
+    // a new bit after re-homing (the frame shifted 0.02 mm): Z 0 on the stock top for it
+    expect(setterRezeroZ({ contact: -55.02, height: ref.height, level: 0 })).toBeCloseTo(-47.02, 9)
+    const e = expectErrCode(restoredSetter(kept, { workZeroZ: -49, zeroLevel: 0 }), 'run.state')
+    expect(e.issues[0]?.rule).toBe('zeroChanged')
   })
 })

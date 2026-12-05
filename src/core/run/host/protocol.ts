@@ -28,6 +28,19 @@ const JogSign = z.union([z.literal(-1), z.literal(0), z.literal(1)])
 export const Vec3Schema = z.tuple([Num, Num, Num]).readonly()
 export const TimeScaleSchema = z.union([z.number().min(1).max(MAX_TIME_SCALE), z.literal('max')])
 
+/**
+ * Hardening DF172 TS3 (RQ5 (a)): the setter reference kept beyond its connection (`KeptSetter`):
+ * height (mm, setup frame), setup, when (epoch ms), the lowest contact (MPos Z) and the G54 Z
+ * (machine mm) it agreed with (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
+ */
+export const KeptSetterSchema = z.object({
+  height: Num,
+  setupId: Id.exactOptional(),
+  measuredAt: Num,
+  lowestContact: Num.exactOptional(),
+  workZeroZ: Num,
+})
+
 /** The program a job streams (docs/modes/run-v0.1.md#sender). */
 export const SenderProgramSchema = z.object({
   lines: z.array(z.string().max(1000)).max(2_000_000),
@@ -540,13 +553,15 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
    * or at a tool change, down at most to the setter bound (RQ4). `measure` keeps the setter height,
    * `check` compares it with the kept one (refreshed within 0.05 mm, else stale), `rezero` writes
    * G54 Z from it at the run's reference level, `clear` forgets it (no motion). `setupId`: the
-   * plan run's setup, if any.
+   * plan run's setup, if any. TS3: `restore` takes the reference main kept (`kept`, RQ5 (a)) when
+   * the connection has none and G54 Z is the one it agreed with (no motion).
    */
   z.object({
     kind: z.literal('probeSetter'),
-    step: z.enum(['measure', 'check', 'rezero', 'clear']),
+    step: z.enum(['measure', 'check', 'rezero', 'clear', 'restore']),
     spot: z.tuple([Num, Num]).readonly(),
     setupId: Id.exactOptional(),
+    kept: KeptSetterSchema.exactOptional(),
     feed: Feed,
     slowFeed: Feed,
     retract: z.number().min(0).max(100),

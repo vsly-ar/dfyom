@@ -1016,7 +1016,9 @@ export const runMachineProbeZ = defineCommand({
 /**
  * Hardening DF172 R2: a probe on the tool setter (docs/modes/run-tool-setter-outline.md#agent-api):
  * `measure` keeps the setter height, `check` compares it with the kept one, `rezero` sets G54 Z
- * from it for the tool now in the spindle, `clear` forgets it. The spot is the connection
+ * from it for the tool now in the spindle, `clear` forgets it; TS3: `restore` takes the reference
+ * kept from an earlier connection or the run journal (`run.status.get`'s `keptToolSetter`, RQ5
+ * (a)) when the connection has none and G54 Z is unchanged (no motion). The spot is the connection
  * machine's `toolSetter` (the library machine's, else the plan copy's); the machine must already
  * be over it (the moves are `run.machine.jog { to }`, `setterMoves`). UI-only (RQ11, Q50): not an
  * agent tool. A job like Probe Z (a feed hold pauses it; Stop resets).
@@ -1031,7 +1033,7 @@ export const runMachineProbeSetter = defineCommand({
   agentTool: false,
   pause: { kind: 'handled' },
   args: z.object({
-    step: z.enum(['measure', 'check', 'rezero', 'clear']),
+    step: z.enum(['measure', 'check', 'rezero', 'clear', 'restore']),
     planId: PlanIdSchema.optional(),
     machineId: ItemIdSchema.optional(),
     feed: z.number().positive().max(10_000).optional(),
@@ -1050,7 +1052,7 @@ export const runMachineProbeSetter = defineCommand({
     const m = machineOf(ctx.services, where)
     if (m.isErr()) return Err(m.unwrapErr())
     let spot: readonly [number, number] = [0, 0]
-    if (args.step !== 'clear') {
+    if (args.step !== 'clear' && args.step !== 'restore') {
       const chosen = connectionMachine(doc, ctx.services, args, where)
       if (chosen.isErr()) return Err(chosen.unwrapErr())
       const at = chosen.unwrap().toolSetter
