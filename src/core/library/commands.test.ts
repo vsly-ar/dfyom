@@ -254,6 +254,59 @@ describe('library commands', () => {
     expect(e.issues[0]?.path.join('.')).toContain('toolSetter.x')
   })
 
+  it('a machine bed pattern from strings; get adds the labelled holes (DF198 BH1)', async () => {
+    const { d } = await setup()
+    const bed = {
+      grids: [{ at: ['16.8', '10'], pitch: ['20', '20'], count: [15, 10] }],
+      omit: ['A1'],
+      holeDiameter: '6.5',
+      thread: 'M6',
+      bolt: { headDiameter: '10', headHeight: '8' },
+    }
+    const { id } = await add(d, 'machine', { ...libraryInput(machineValues()), bed })
+    const got = expectOk(d.query('library.machine.get', { id }, agent)).value as {
+      bed: { grids: { at: { source: string }[] }[] }
+      holes: { label: string; x: number; y: number }[]
+    }
+    expect(got.bed.grids[0]?.at[0]).toMatchObject({ source: '16.8', defaultUnit: 'mm' })
+    expect(got.holes).toHaveLength(149)
+    expect(got.holes[0]).toEqual({ label: 'B1', x: 36.8, y: 10 })
+    const plain = await add(d, 'machine', { ...libraryInput(machineValues()), name: 'Plain' })
+    expect(
+      expectOk(d.query('library.machine.get', { id: plain.id }, agent)).value,
+    ).not.toHaveProperty('holes')
+    const bad = expectErrCode(
+      await d.dispatch(
+        'library.machine.add',
+        {
+          values: {
+            ...libraryInput(machineValues()),
+            bed: { ...bed, grids: [{ at: ['0', 'x'], pitch: ['0', '20'], count: [1, 1] }] },
+          },
+        },
+        agent,
+      ),
+      'quantity.syntax',
+    )
+    expect(bad.issues[0]?.path.join('.')).toBe('values.bed.grids.0.at.1')
+    const inv = expectErrCode(
+      await d.dispatch(
+        'library.machine.add',
+        {
+          values: {
+            ...libraryInput(machineValues()),
+            bed: { ...bed, grids: [{ at: ['0', '0'], pitch: ['0', '20'], count: [1, 1] }] },
+          },
+        },
+        agent,
+      ),
+      'model.invariant',
+    )
+    expect(inv.issues.map((i) => `${i.path.join('.')} ${i.rule}`)).toEqual([
+      'values.bed.grids.0.pitch.0 positive',
+    ])
+  })
+
   it('a machine holder from a preset id alone; edited sizes; issues below values (DF132 H1)', async () => {
     const { d } = await setup()
     const { id } = await add(d, 'machine', {

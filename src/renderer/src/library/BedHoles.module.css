@@ -1,0 +1,135 @@
+/* The machine editor's Bed holes group and its 2D preview (hardening DF198 BH1).
+   Doc: docs/modes/bed-hole-pattern.md#ui-sketch, docs/conventions/inspector-layout.md */
+
+/* one grid: its title row (Grid 1 + remove) over its six fields */
+.grid {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.gridHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+}
+
+/* the field pairs (X | Y) side by side when there is room */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@container (max-width: 30rem) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.listRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.listLabel {
+  color: var(--text-muted);
+}
+
+.listValue {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the preview: neutral chrome, the hovered hole in the accent */
+.preview {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+}
+
+.travel {
+  fill: var(--bg-field);
+  stroke: var(--border-control);
+}
+
+.workArea {
+  fill: none;
+  stroke: var(--text-faint);
+}
+
+.hole {
+  fill: var(--text-muted);
+  stroke: var(--text-muted);
+  cursor: default;
+  transition:
+    fill var(--motion-fast) var(--ease-standard),
+    stroke var(--motion-fast) var(--ease-standard);
+}
+
+.hole[data-omitted] {
+  fill: none;
+  stroke: var(--text-faint);
+}
+
+.hole[data-hover] {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.hole[data-hover][data-omitted] {
+  fill: none;
+}
+
+.caption {
+  min-height: var(--lh-sm);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.paste {
+  width: 100%;
+  min-height: 160px;
+  resize: vertical;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+}
+
+.paste:focus-visible {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+}

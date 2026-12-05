@@ -872,6 +872,105 @@ describe('Library window', () => {
     await waitFor(() => expect(get('machine', id)).not.toHaveProperty('holder'))
   })
 
+  it('DF198 BH1: Bed holes: a new pattern sized to the travel, preview, left out by click and label, Paste, saved with the labelled holes; removed', async () => {
+    const { user, editor, add, get, d } = await renderLibrary()
+    const id = await add('machine', {
+      name: '3020',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '50' },
+      maxFeedRate: { x: '1000', y: '1000', z: '500' },
+      spindle: { control: 'manual', maxSpeed: '10000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const grid = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(grid).findByRole('row', { name: /3020/ }))
+    const ed = editor()
+    // closed while there is no pattern, "None" in its header
+    const group = within(ed).getByRole('region', { name: 'Bed holes' })
+    expect(within(group).getByRole('button', { name: /Bed holes/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(group.querySelector('h3')).toHaveTextContent('None')
+    await openInspectorGroup(user, ed, 'Bed holes')
+    await user.click(within(group).getByRole('button', { name: 'Add a hole pattern' }))
+    const grid1 = within(group).getByRole('group', { name: 'Grid 1' })
+    const field = (scope: HTMLElement, name: string) =>
+      within(scope).getByLabelText(name, { selector: 'input' })
+    expect(field(grid1, 'First hole X')).toHaveValue('10')
+    expect(field(grid1, 'Pitch Y')).toHaveValue('20')
+    expect(field(grid1, 'Columns')).toHaveValue('15')
+    expect(field(grid1, 'Rows')).toHaveValue('10')
+    expect(
+      within(group).getByRole('img', {
+        name: 'Bed preview: 150 holes on the 300 mm × 200 mm travel',
+      }),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+
+    // the doc's example grid: first hole at X 16.8; B2 left out by a click, C3 by its label
+    await user.clear(field(grid1, 'First hole X'))
+    await user.type(field(grid1, 'First hole X'), '16.8{Enter}')
+    const hole = (label: string) => group.querySelector<SVGCircleElement>(`[data-hole="${label}"]`)!
+    await user.hover(hole('B2'))
+    expect(within(group).getByText('B2 · X 36.8 mm · Y 30 mm')).toBeInTheDocument()
+    await user.click(hole('B2'))
+    const omit = field(group, 'Left out')
+    expect(omit).toHaveValue('B2')
+    expect(hole('B2')).toHaveAttribute('data-omitted', 'true')
+    await user.type(omit, ', c3{Enter}')
+    expect(omit).toHaveValue('B2, C3')
+    expect(within(group).getByRole('img', { name: /148 holes/ })).toBeInTheDocument()
+
+    // Paste…: a bad line is named and blocks; two good lines replace the extra holes
+    await user.click(within(group).getByRole('button', { name: 'Paste…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Extra holes' })
+    const text = within(dialog).getByRole('textbox', { name: 'Hole centres' })
+    await user.type(text, 'x;y{Enter}5; 5{Enter}oops{Enter}')
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Line 3: not two lengths')
+    expect(within(dialog).getByRole('button', { name: 'Use 1 hole' })).toBeDisabled()
+    await user.clear(text)
+    await user.type(text, '5, 5{Enter}310, 5')
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Use 2 holes' }))
+    expect(within(group).getByText('2 holes')).toBeInTheDocument()
+    // the extra hole at (5, 5) adds a column and a row: the left-out holes keep their place
+    expect(omit).toHaveValue('C3, D4')
+    await user.click(within(ed).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(
+        (get('machine', id) as unknown as { bed?: { omit: string[]; extra: unknown[] } }).bed,
+      ).toMatchObject({
+        omit: ['C3', 'D4'],
+        extra: [[{ source: '5' }, { source: '5' }], expect.anything()],
+      }),
+    )
+    const holes = (
+      get('machine', id) as unknown as { holes: { label: string; x: number; y: number }[] }
+    ).holes
+    expect(holes[0]).toEqual({ label: 'A1', x: 5, y: 5 })
+    expect(holes).toHaveLength(150)
+
+    // a count over the limit is refused at the field; too many holes in all is the group's
+    await user.clear(field(grid1, 'Columns'))
+    await user.type(field(grid1, 'Columns'), '0{Enter}')
+    expect(field(grid1, 'Columns')).toHaveAccessibleDescription(/whole number from 1 to 100/)
+    await user.clear(field(grid1, 'Columns'))
+    await user.type(field(grid1, 'Columns'), '100{Enter}')
+    await user.clear(field(grid1, 'Rows'))
+    await user.type(field(grid1, 'Rows'), '30{Enter}')
+    expect(within(group).getByRole('alert')).toHaveTextContent(/2000 holes in all/)
+    expect(d).toBeDefined()
+
+    // removing the pattern: saved without a bed
+    await user.click(within(group).getByRole('button', { name: 'Remove the hole pattern' }))
+    expect(within(group).getByRole('button', { name: 'Add a hole pattern' })).toBeInTheDocument()
+    await user.click(within(ed).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(get('machine', id)).not.toHaveProperty('bed'))
+  })
+
   it("DF132 H6: a tool's own holder in Details: a preset fills the sizes, saved, named in the summary; Machine's holder removes it", async () => {
     const { user, row, editor, get, flat6 } = await renderLibrary()
     await user.click(row(/Flat 6/))

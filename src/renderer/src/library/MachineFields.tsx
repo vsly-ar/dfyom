@@ -31,6 +31,8 @@ import { Button } from '../ui'
 import { AXES, qdto, type Axis, type MachineDraft, type QDto } from './form'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 import { HolderGroup } from './HolderGroup'
+import { BED_FIELDS, BedHolesGroup } from './BedHolesGroup'
+import { draftWorkArea } from './bed-form'
 import styles from './LibraryForm.module.css'
 
 const m = libraryMessages.machine
@@ -84,6 +86,8 @@ export const MACHINE_FIELDS: readonly string[] = [
   'holder.nutLength',
   'holder.bodyDiameter',
   'holder.maxShank',
+  // DF198 BH1: the bed hole pattern (Machine tab)
+  ...BED_FIELDS,
   'travel',
   'maxFeedRate',
   'acceleration',
@@ -701,6 +705,15 @@ export function MachineFields({
     <div className={styles['tabBody']}>
       {rigidity}
       {travel}
+      {/* DF198 BH1: the bed's bolt holes, below the travel (bed-hole-pattern.md § 1) */}
+      <BedHolesGroup
+        value={values.bed}
+        travel={values.travel}
+        workArea={draftWorkArea(values)}
+        units={units}
+        messages={messages}
+        onChange={(bed) => set({ bed })}
+      />
       {zHeight}
       <InspectorGroup title={m.probe}>{probeSettings}</InspectorGroup>
       {homing}

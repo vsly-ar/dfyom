@@ -64,6 +64,24 @@ const ITEM_RESULTS = {
   workholding: WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
 }
 
+/**
+ * DF198 BH1: `library.machine.get` adds the bed's derived holes (output only, so no tools/list
+ * cost; docs/modes/bed-hole-pattern.md#agent-api).
+ */
+const MachineGetResult = ITEM_RESULTS.machine.extend({
+  holes: z
+    .array(z.object({ label: z.string(), x: z.number(), y: z.number() }))
+    .optional()
+    .describe('The bed holes with their labels, mm from the travel left/front ends'),
+})
+
+/** The item as `get` returns it: a machine with a bed pattern adds its holes. */
+function getResult(item: LibraryItem): LibraryItemDTO {
+  const dto = item.toDTO()
+  if (item.values.kind !== 'machine' || item.values.bed.isNone()) return dto
+  return { ...dto, holes: item.values.bedHoles() } as unknown as LibraryItemDTO
+}
+
 const LABEL: Record<LibraryItemKind, string> = {
   stock: 'stock',
   tool: 'tool',
@@ -254,13 +272,13 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
     summary: `Get one library ${label} with its revision.`,
     readsDocument: false,
     args: z.object({ id: ItemIdSchema }),
-    result: itemResult,
+    result: kind === 'machine' ? (MachineGetResult as z.ZodType<LibraryItemDTO>) : itemResult,
     run(_doc, args, ctx) {
       const where = `library.${kind}.get`
       const lib = libraryOf(ctx.services, where)
       if (lib.isErr()) return lib
       const found = lib.unwrap().lookup(kind, args.id)
-      if (found.state === 'found') return Ok(found.item.toDTO())
+      if (found.state === 'found') return Ok(getResult(found.item))
       if (found.state === 'unreadable') {
         const err = lib
           .unwrap()

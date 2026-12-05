@@ -21,6 +21,7 @@ import {
   toOption,
 } from './item'
 import { checkHolder, holderFromDTO, holderToDTO, type Holder } from './holder'
+import { bedFromDTO, bedHoles, bedToDTO, checkBed, frozenBed, type Bed, type BedHole } from './bed'
 import type {
   HomingCorner,
   MachineValuesDTO,
@@ -329,6 +330,11 @@ export interface MachineProps {
   readonly toolChange: Option<ToolChangePosition>
   /** Hardening DF172 R2: the tool setter spot (machine X/Y); None = no setter, no setter flows. */
   readonly toolSetter: Option<ToolSetterSpot>
+  /**
+   * Hardening DF198 BH1: the bed's bolt hole pattern (placement frame); None = no pattern, every
+   * bed-hole flow hidden (docs/modes/bed-hole-pattern.md#machine-field-bed).
+   */
+  readonly bed: Option<Bed>
 }
 
 function checkAxes(c: InvariantChecker, field: string, a: Axes<Quantity>, kind: QuantityKind) {
@@ -387,6 +393,7 @@ export class Machine implements MachineProps {
     readonly workAreaMargin: Option<Quantity>,
     readonly toolChange: Option<ToolChangePosition>,
     readonly toolSetter: Option<ToolSetterSpot>,
+    readonly bed: Option<Bed>,
   ) {
     invariants('Machine', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -428,6 +435,7 @@ export class Machine implements MachineProps {
       if (workArea.isSome()) checkWorkArea(c, workArea.unwrap())
       if (toolChange.isSome()) checkToolChange(c, toolChange.unwrap(), travel)
       if (toolSetter.isSome()) checkToolSetter(c, toolSetter.unwrap(), travel)
+      if (bed.isSome()) checkBed(c, ['bed'], bed.unwrap())
       if (workAreaMargin.isSome()) {
         const margin = workAreaMargin.unwrap()
         if (checkKind(c, ['workAreaMargin'], margin, 'length'))
@@ -504,6 +512,7 @@ export class Machine implements MachineProps {
           p.workAreaMargin,
           p.toolChange.map((t) => ({ ...t })),
           p.toolSetter.map((t) => ({ ...t })),
+          p.bed.map(frozenBed),
         ),
     )
   }
@@ -557,6 +566,7 @@ export class Machine implements MachineProps {
         dto.toolSetter === undefined
           ? Ok(None)
           : toolSetterFromDTO(dto.toolSetter).map((t) => Some(t)),
+      bed: dto.bed === undefined ? Ok(None) : bedFromDTO(dto.bed, 'bed').map((b) => Some(b)),
     }).andThen((q) =>
       Machine.create({
         name: dto.name,
@@ -592,6 +602,7 @@ export class Machine implements MachineProps {
         workAreaMargin: q.workAreaMargin,
         toolChange: q.toolChange,
         toolSetter: q.toolSetter,
+        bed: q.bed,
       }),
     )
   }
@@ -640,6 +651,7 @@ export class Machine implements MachineProps {
         'toolSetter',
         this.toolSetter.map((t) => ({ x: t.x.toDTO(), y: t.y.toDTO() })),
       ),
+      ...optionalField('bed', this.bed.map(bedToDTO)),
     } as MachineValuesDTO
   }
 
@@ -702,6 +714,11 @@ export class Machine implements MachineProps {
     if (this.toolSetter.isNone()) return undefined
     const t = this.toolSetter.unwrap()
     return [t.x.canonical, t.y.canonical]
+  }
+
+  /** Hardening DF198 BH1: the bed's holes with their labels (mm, placement frame); none unset. */
+  bedHoles(): BedHole[] {
+    return bedHoles(this.bed)
   }
 
   private props(): MachineProps {

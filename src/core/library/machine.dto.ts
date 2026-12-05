@@ -3,6 +3,7 @@
  * Shape only; domain rules live in Machine. Doc: docs/architecture/library.md#machine
  */
 import { z } from 'zod'
+import { BedDtoSchema } from './bed.dto'
 import { HolderDtoSchema } from './holder.dto'
 import { commonValuesShape, quantityDto } from './item'
 
@@ -155,6 +156,8 @@ export const MachineValuesDtoSchema = z.object({
   toolSetter: ToolSetterDtoSchema.optional().describe('Tool setter spot, machine X/Y'),
   // collet nut and spindle body (docs/modes/tool-holder.md#model, hardening DF132 H1)
   holder: HolderDtoSchema.optional(),
+  // DF198 BH1: the bed hole pattern (docs/modes/bed-hole-pattern.md#machine-field-bed)
+  bed: BedDtoSchema.optional(),
   programUnits: z.enum(['mm', 'in']).describe('G21/G20 in exported gCode'),
   toolChanger: z.literal('none').describe('Manual tool change (M0)'),
 })
