@@ -1,0 +1,127 @@
+// The first CNC views of the active (i) (hardening DF228 RL5, docs/conventions/info-tips.md#adoption):
+// the pure geometry and each view's text alternative, with axe.
+import { screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { expectNoAxeViolations, renderUi } from '../test/render'
+import {
+  HomingAnim,
+  homingCornerOf,
+  homingPose,
+  OverrideChart,
+  overrideMarks,
+  PlateSketch,
+  PROBE_CYCLE,
+  ProbeCycleAnim,
+  probeTip,
+  SetterSketch,
+} from '.'
+
+describe('homing', () => {
+  it('names the corner $23 homes to', () => {
+    expect(homingCornerOf(0)).toBe('backRight')
+    expect(homingCornerOf(1)).toBe('backLeft')
+    expect(homingCornerOf(2)).toBe('frontRight')
+    expect(homingCornerOf(3)).toBe('frontLeft')
+  })
+
+  it('raises Z first, reaches the corner, then pulls off', () => {
+    const pull = { x: 0.05, y: 0.05, z: 0.05 }
+    const start = homingPose(0, 'backRight', pull)
+    expect(start.z).toBeGreaterThan(0.5)
+    const zTop = homingPose(0.3, 'backRight', pull)
+    expect(zTop.z).toBeCloseTo(0)
+    expect(zTop.zSwitch).toBe(true)
+    expect(zTop.x).toBeCloseTo(start.x)
+    const touch = homingPose(0.7, 'backRight', pull)
+    expect([touch.x, touch.y]).toEqual([1, 1])
+    expect(touch.xySwitch).toBe(true)
+    const end = homingPose(1, 'frontLeft', pull)
+    expect(end.x).toBeCloseTo(0.05)
+    expect(end.y).toBeCloseTo(0.05)
+    expect(end.xySwitch).toBe(false)
+  })
+
+  it('draws the cycle with the controller rates', async () => {
+    renderUi(
+      <HomingAnim
+        input={{ travel: [300, 200, 80], homingMask: 0, pullOff: 2, seek: 1500, feed: 100 }}
+        units="mm"
+      />,
+    )
+    const img = screen.getAllByRole('img')[0]!
+    expect(img.getAttribute('aria-label')).toMatch(/2 mm/)
+    expect(img.getAttribute('aria-label')).toMatch(/1500/)
+    await expectNoAxeViolations()
+  })
+})
+
+describe('probe Z', () => {
+  it('seeks down to the plate, backs off, touches slowly and retracts', () => {
+    const c = PROBE_CYCLE
+    expect(probeTip(0, 10, c)).toEqual({ tip: 20, phase: 'seek' })
+    expect(probeTip(0.4, 10, c).tip).toBeCloseTo(10)
+    expect(probeTip(0.5, 10, c)).toEqual({ tip: 10 + c.backOff, phase: 'slow' })
+    expect(probeTip(0.8, 10, c).tip).toBeCloseTo(10)
+    expect(probeTip(1, 10, c)).toEqual({ tip: 10 + c.retract, phase: 'retract' })
+  })
+
+  it('draws the plate and the cycle', async () => {
+    renderUi(
+      <>
+        <PlateSketch thickness={10} units="mm" />
+        <ProbeCycleAnim thickness={10} units="mm" />
+      </>,
+    )
+    const names = screen.getAllByRole('img').map((e) => e.getAttribute('aria-label') ?? '')
+    expect(names.some((n) => /10 mm/.test(n))).toBe(true)
+    expect(names.some((n) => /150/.test(n))).toBe(true)
+    await expectNoAxeViolations()
+  })
+})
+
+describe('tool setter', () => {
+  it('draws a measured setter below the stock top and an unmeasured one', async () => {
+    const { unmount } = renderUi(<SetterSketch height={-8} stockThickness={12} units="mm" />)
+    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/8 mm/)
+    await expectNoAxeViolations()
+    unmount()
+    renderUi(<SetterSketch height={undefined} stockThickness={undefined} units="inch" />)
+    expect(screen.getByRole('img')).toBeInTheDocument()
+    await expectNoAxeViolations()
+  })
+})
+
+describe('overrides', () => {
+  const feed = {
+    which: 'feed' as const,
+    range: { min: 10, max: 200 },
+    programmed: 1000,
+    machineMax: 1500,
+    value: 100,
+  }
+
+  it('caps the allowed band at the machine max and marks it', () => {
+    const { marks, y } = overrideMarks(feed, 'mm')
+    expect(marks[0]).toMatchObject({ kind: 'band', from: 10, to: 150 })
+    expect(marks.some((m) => m.kind === 'marker' && m.at === 150)).toBe(true)
+    expect(marks.some((m) => m.kind === 'band' && m.axis === 'y' && m.from === 1500)).toBe(true)
+    expect(y?.max).toBeGreaterThanOrEqual(2000)
+  })
+
+  it('is the range strip without a running program', () => {
+    const { marks, y } = overrideMarks({ ...feed, programmed: undefined }, 'mm')
+    expect(y).toBeUndefined()
+    expect(marks.find((m) => m.kind === 'line')).toBeUndefined()
+  })
+
+  it('shows inch feeds in in/min', () => {
+    const { y } = overrideMarks(feed, 'inch')
+    expect(y?.unit).toMatch(/in/)
+  })
+
+  it('draws the chart', async () => {
+    renderUi(<OverrideChart input={feed} units="mm" />)
+    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/1000/)
+    await expectNoAxeViolations()
+  })
+})

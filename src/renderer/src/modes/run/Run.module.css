@@ -1151,9 +1151,17 @@ p.endNote {
 
 .overrideHead {
   display: grid;
-  grid-template-columns: 3.75rem 3rem minmax(0, 1fr) auto;
+  grid-template-columns: 5rem 3rem minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
+}
+
+/* DF228 RL5: the row's label with its active (i) */
+.overrideLabelInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -2684,6 +2692,15 @@ p.endNote {
 .setterRow {
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
+}
+
+/* DF228 RL5: the row's title with its active (i) */
+.setterHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
 }
 
 .setterBlock .buttons > button {

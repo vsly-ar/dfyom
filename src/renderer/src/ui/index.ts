@@ -32,6 +32,12 @@ export { FieldInput, type FieldInputProps } from './Field/FieldInput'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
 export { Info, LabelInfo, type InfoProps } from './info/Info'
 export {
+  ActiveInfo,
+  type ActiveInfoProps,
+  type ActiveKind,
+  type ActiveView,
+} from './info/ActiveInfo'
+export {
   chooseView,
   InfoChoicesProvider,
   InfoSlot,

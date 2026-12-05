@@ -1,9 +1,9 @@
 // Adopted from cnc-code `src/ui/infoSlot.tsx` (as-is API; the slot's class is a CSS module).
 // Where an active (i) opens its inline view, and the views picked per (i)
 // (docs/conventions/info-tips.md#active-i). React only: the app puts the remembered picks in
-// `InfoChoicesProvider`, so the kit knows nothing about the settings. Hardening DF228 RL4 ports it
-// with the plain (i); the active (i) that uses it, and the provider fed from the settings'
-// `infoChoices`, come in RL5 (docs/modes/run-layout.md#slices).
+// `InfoChoicesProvider`, so the kit knows nothing about the settings. Hardening DF228 RL4 ported it
+// with the plain (i); RL5's `ActiveInfo` uses it, and the shell feeds the provider from the app
+// settings' `infoChoices` (docs/modes/run-layout.md#implementation-rl5).
 import { type ReactNode, createContext, useContext, useState } from 'react'
 import { chooseView, resolveView, viewKey, type KeyedView } from './infoChoice'
 import styles from './Info.module.css'

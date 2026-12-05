@@ -29,6 +29,7 @@ import {
   InspectorMemoryProvider,
   type InspectorMemory,
 } from '../ui/InspectorGroup/memory'
+import { InfoChoicesProvider } from '../ui/info/infoSlot'
 import { StepMemoryProvider, type StepMemory } from '../ui/QuantityInput/StepContext'
 import { createProjectFiles, type ProjectFiles } from './project/files'
 
@@ -124,9 +125,32 @@ export function ShellProvider({
   return (
     <ShellContext.Provider value={shell}>
       <StepMemoryProvider memory={stepMemory}>
-        <InspectorMemoryProvider memory={inspector}>{children}</InspectorMemoryProvider>
+        <InspectorMemoryProvider memory={inspector}>
+          <SettingsInfoChoices settings={shell.settings}>{children}</SettingsInfoChoices>
+        </InspectorMemoryProvider>
       </StepMemoryProvider>
     </ShellContext.Provider>
+  )
+}
+
+/**
+ * Hardening DF228 RL5: the active (i)'s remembered views come from the app settings
+ * (`infoChoices`, replaced whole on each pick: `chooseView` forgets a pick of the first view),
+ * docs/conventions/info-tips.md#active-i.
+ */
+function SettingsInfoChoices({
+  settings,
+  children,
+}: {
+  settings: SettingsStore
+  children: ReactNode
+}): React.JSX.Element {
+  const choices = useStore(settings, (s) => s.settings.infoChoices)
+  const update = useStore(settings, (s) => s.update)
+  return (
+    <InfoChoicesProvider choices={choices} choose={(next) => update({ infoChoices: next })}>
+      {children}
+    </InfoChoicesProvider>
   )
 }
 

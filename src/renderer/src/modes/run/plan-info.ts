@@ -10,7 +10,12 @@ import { setupAlignment } from '../../../../core/plan/alignment'
 import { cutTest } from '../../../../core/plan/cut'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { loadPlanDTO } from '../../../../core/plan/plan'
-import { PROBE_KINDS, type ProbeKind } from '../../../../core/library/machine.dto'
+import {
+  HomingCornerSchema,
+  PROBE_KINDS,
+  type ProbeKind,
+} from '../../../../core/library/machine.dto'
+import { homingMaskOf } from '../../../../core/run/grbl/envelope'
 import { QuantityDtoSchema } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
@@ -490,6 +495,43 @@ export function machineJog(
     ...(key === undefined ? {} : { key }),
     ...(maxFeed === undefined ? {} : { maxFeed }),
     ...(maxZ === undefined ? {} : { maxZ }),
+  }
+}
+
+/**
+ * Hardening DF228 RL5: the travel (mm), the `$23` and the `$27` pull-off (mm, unset 1) of the plan's
+ * machine copy, else the chosen
+ * library machine, for the homing cycle before a controller reports its own (the Homing (i)'s
+ * animation); undefined without a machine or its travel.
+ */
+export function machineHoming(
+  plan: PlanDTO | undefined,
+  machines: readonly { readonly id: string; readonly [field: string]: unknown }[] | undefined,
+  machineId: string | undefined,
+):
+  | {
+      readonly travel: [number, number, number]
+      readonly homingMask: number
+      readonly pullOff: number
+    }
+  | undefined {
+  const copy = plan === undefined ? undefined : plan.snapshots.find((x) => x.id === plan.machine)
+  const key = plan === undefined ? machineId : copy?.libraryItemId
+  const values = (copy?.values ?? machines?.find((x) => x.id === key)) as
+    | {
+        travel?: { x?: unknown; y?: unknown; z?: unknown }
+        homingCorner?: unknown
+        pullOff?: unknown
+      }
+    | undefined
+  if (values === undefined || values === null) return undefined
+  const t = [values.travel?.x, values.travel?.y, values.travel?.z].map((v) => positive(v, 'length'))
+  if (t.some((v) => v === undefined)) return undefined
+  const corner = HomingCornerSchema.safeParse(values.homingCorner)
+  return {
+    travel: [t[0]!, t[1]!, t[2]!],
+    homingMask: homingMaskOf(corner.success ? corner.data : 'backRight'),
+    pullOff: positive(values.pullOff, 'length') ?? 1,
   }
 }
 

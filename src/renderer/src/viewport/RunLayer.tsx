@@ -9,7 +9,8 @@
 // (WorkholdingLayer.tsx, workholding.md; in the run scene too, outlined until the place is
 // known, DF133 RW1); an operation's rest after its roughing (DF122,
 // RestLayer.tsx); the shown operation's holder ghost (DF132 H5, HolderGhost.tsx); the open Go to dialog's path and target (DF128 GT2, GoToPath.tsx); a hovered quick slot's or
-// "→0"'s target (DF218, HoverTarget.tsx); the program's outline at the trace height and its
+// "→0"'s target (DF218, HoverTarget.tsx); an active (i)'s `show` highlight (DF228 RL5,
+// InfoHighlight.tsx); the program's outline at the trace height and its
 // projection on the stock top while the pre-flight or the trace dialog is open (DF172 OT2,
 // OutlinePath.tsx); an interrupted
 // run's last seen tool position as a translucent ghost tool (DF129 RC6; `--danger` when it was
@@ -45,6 +46,7 @@ import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
 import { ReachLayer, type ReachOverlay } from './ReachLayer'
 import { GoToPath, type GoToOverlay } from './GoToPath'
+import { InfoHighlight, type InfoHighlightOverlay } from './InfoHighlight'
 import { OutlinePath, type OutlineOverlay } from './OutlinePath'
 import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
@@ -137,6 +139,12 @@ export interface RunScene {
    * coordinates; absent: none (docs/modes/run-tool-setter-outline.md#ui-sketch).
    */
   readonly toolSetter?: ToolSetterOverlay | undefined
+  /**
+   * Hardening DF228 RL5: an active (i)'s `show` highlight (run scene), in work coordinates: a
+   * pulsing accent ring with a chip at the homing corner or the tool setter; absent: none
+   * (docs/conventions/info-tips.md#view-kinds).
+   */
+  readonly highlight?: InfoHighlightOverlay | undefined
   /**
    * DF172 OT2: the program's outline at the trace height and its projection on the stock top (run
    * scene, while the pre-flight or the trace dialog is open), in work coordinates; absent: none
@@ -490,6 +498,13 @@ export function RunLayer({
           <AlignmentLayer points={run.alignment} palette={palette} reducedMotion={reducedMotion} />
         ) : null}
         {run.toolSetter ? <ToolSetterDisc setter={run.toolSetter} palette={palette} /> : null}
+        {run.highlight ? (
+          <InfoHighlight
+            highlight={run.highlight}
+            palette={palette}
+            reducedMotion={reducedMotion}
+          />
+        ) : null}
         {run.outline ? (
           <OutlinePath outline={run.outline} palette={palette} reducedMotion={reducedMotion} />
         ) : null}

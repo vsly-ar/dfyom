@@ -112,6 +112,46 @@ export default defineConfig(
     rules: { 'layers/no-import-from': ['error', ['src/main', 'src/preload']] },
   },
   {
+    // Hardening DF228 RL5: the (i) kit and its views are React only, with no CNC knowledge; the
+    // CNC views (`explain/`) never reach a mode, the stores, the shell or the viewport: a mode
+    // passes the data in (docs/conventions/info-tips.md#what-is-ported-and-what-is-rewritten).
+    // `src/renderer/src/explain/layers.test.ts` checks the same on the source text.
+    files: ['src/renderer/src/ui/info/**', 'src/renderer/src/ui/explain/**'],
+    plugins: { layers },
+    rules: {
+      'layers/no-import-from': [
+        'error',
+        [
+          'src/main',
+          'src/preload',
+          'src/core',
+          'src/renderer/src/explain',
+          'src/renderer/src/modes',
+          'src/renderer/src/state',
+          'src/renderer/src/shell',
+          'src/renderer/src/viewport',
+        ],
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/src/explain/**'],
+    plugins: { layers },
+    rules: {
+      'layers/no-import-from': [
+        'error',
+        [
+          'src/main',
+          'src/preload',
+          'src/renderer/src/modes',
+          'src/renderer/src/state',
+          'src/renderer/src/shell',
+          'src/renderer/src/viewport',
+        ],
+      ],
+    },
+  },
+  {
     files: ['src/main/**', 'src/preload/**', 'src/renderer/**', 'scripts/**'],
     ignores: ['src/renderer/src/ui/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: [radixImports] }] },

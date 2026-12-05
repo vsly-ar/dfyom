@@ -8,5 +8,9 @@
     "types": []
   },
   "include": ["src/renderer/src/**/*", "src/core/**/*", "src/shared/**/*"],
-  "exclude": ["src/renderer/src/ui/tokens.test.ts", "src/renderer/src/messages/copy.test.ts"]
+  "exclude": [
+    "src/renderer/src/ui/tokens.test.ts",
+    "src/renderer/src/messages/copy.test.ts",
+    "src/renderer/src/explain/layers.test.ts"
+  ]
 }

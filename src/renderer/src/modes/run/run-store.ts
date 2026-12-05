@@ -414,6 +414,9 @@ export type RunFileView =
 /** `planId` of "No plan (manual control)": connect with a library machine (DF31). */
 export const NO_PLAN = '__noPlan__'
 
+/** Hardening DF228 RL5: what an active (i)'s `show` view highlights in the run scene. */
+export type InfoShow = 'homing' | 'setter' | 'workZero'
+
 export interface RunState {
   readonly status: RunStatus
   /** Plan chosen in the navigator (per window); `NO_PLAN` = manual control without a plan. */
@@ -561,6 +564,12 @@ export interface RunState {
    */
   readonly hoverTarget: readonly [number, number, number] | undefined
   /**
+   * Hardening DF228 RL5: the highlight an active (i)'s `show` view has on in the run scene (one at
+   * a time per window): the homing corner, the tool setter's spot or the path to the work zero;
+   * absent: none (docs/conventions/info-tips.md#view-kinds, docs/modes/run-layout.md#implementation-rl5).
+   */
+  readonly infoShow: InfoShow | undefined
+  /**
    * DF129 RC5: the program hash a start line opened from the recovery panel refers to (the
    * interrupted run's program); the pre-flight refuses a preview of another program.
    */
@@ -635,6 +644,9 @@ export interface RunState {
   setGoToPreview(preview: GoToPreview | undefined): void
   /** DF218: the hovered target (machine mm), or undefined to clear it. */
   setHoverTarget(target: readonly [number, number, number] | undefined): void
+  /** RL5: turns a `show` highlight on (another one off), or off when it is on already. */
+  toggleInfoShow(show: InfoShow): void
+  clearInfoShow(): void
   setGcode(patch: Partial<GcodePanelState>): void
   /**
    * DF84 / DF226 RO2: fetches job `jobId`'s program unless held or asked; `timed` (the status has
@@ -1244,6 +1256,9 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       setGoToPreview: (goToPreview) => set({ goToPreview }),
       hoverTarget: undefined,
       setHoverTarget: (hoverTarget) => set({ hoverTarget }),
+      infoShow: undefined,
+      toggleInfoShow: (show) => set((s) => ({ infoShow: s.infoShow === show ? undefined : show })),
+      clearInfoShow: () => set({ infoShow: undefined }),
       setGoToLiftTop: (goToLiftTop) => set({ goToLiftTop }),
       async loadFile(path) {
         const name = fileNameOf(path)

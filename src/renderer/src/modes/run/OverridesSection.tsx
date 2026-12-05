@@ -16,11 +16,20 @@ import {
 } from '../../../../core/run/override'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { Button, Info, InspectorGroup, SegmentedControl, Slider } from '../../ui'
+import {
+  Button,
+  Info,
+  InfoSlot,
+  InspectorGroup,
+  SegmentedControl,
+  Slider,
+  useInfoSlotHost,
+} from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { formatFeed } from './machine-state'
 import { machineOverrideLimits, type MachineOverrideLimits } from './plan-info'
 import { NO_PLAN, useRun, type OverrideChange } from './run-store'
+import { overrideViews, RUN_INFO } from './runInfoViews'
 import styles from './Run.module.css'
 
 const m = runMessages.overrides
@@ -139,6 +148,7 @@ function OverrideRow({
   onChange: (change: OverrideChange) => Promise<void> | void
 }): React.JSX.Element {
   const reasonId = useId()
+  const slot = useInfoSlotHost()
   const cap = overrideCap(range, programmed, machineMax, machineMin)
   // the target being dragged or sent; the reported value shows once nothing is pending
   const [draft, setDraft] = useState<number | undefined>(undefined)
@@ -231,7 +241,24 @@ function OverrideRow({
   return (
     <div className={styles['overrideItem']} role="group" aria-label={label}>
       <div className={styles['overrideHead']}>
-        <span className={styles['overrideLabel']}>{label}</span>
+        {/* DF228 RL5: an active (i): programmed vs actual over the override range */}
+        <span className={styles['overrideLabelInfo']}>
+          <span className={styles['overrideLabel']}>{label}</span>
+          <InfoSlot value={slot.el}>
+            <Info
+              label={runMessages.about(label)}
+              align="start"
+              testId={`override-${which}-info`}
+              active={overrideViews(
+                { which, range, programmed, machineMax, machineMin, value },
+                units,
+              )}
+              infoId={which === 'feed' ? RUN_INFO.feed : RUN_INFO.spindle}
+            >
+              {which === 'feed' ? m.feedInfoHint : m.spindleInfoHint}
+            </Info>
+          </InfoSlot>
+        </span>
         <span
           className={styles['overrideValue']}
           data-changed={shown !== undefined && shown !== 100 ? '' : undefined}
@@ -253,6 +280,7 @@ function OverrideRow({
           {m.reset}
         </Button>
       </div>
+      {slot.slot}
       <div className={styles['overrideControl']}>
         <Button
           size="sm"

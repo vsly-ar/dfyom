@@ -52,6 +52,7 @@ describe('settings store', () => {
       jogStep: {},
       inspectorGroups: {},
       inspectorTabs: {},
+      infoChoices: {},
       dockLayouts: {},
       simQuality: 'balanced',
       homingRepeatability: {},
@@ -105,6 +106,20 @@ describe('settings store', () => {
     expect((await loadSettings(tmp.dir, log)).simQuality).toBe('fine')
     await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ simQuality: 'ultra' }))
     expect((await loadSettings(tmp.dir, log)).simQuality).toBe('balanced')
+  })
+
+  it('DF228 RL5: remembers the active (i) picks, replaced whole; a bad record reads as none', async () => {
+    const log = createTestLogger()
+    const store = createSettingsStore({ appData: tmp.dir, initial: DEFAULT_SETTINGS, log })
+    expect(store.get().infoChoices).toEqual({})
+    expectOk(store.update({ infoChoices: { 'run.homing': 'show', 'run.probeZ': 'anim' } }))
+    expectOk(store.update({ infoChoices: { 'run.homing': 'anim' } }))
+    expect(store.get().infoChoices).toEqual({ 'run.homing': 'anim' })
+    expectErrCode(store.update({ infoChoices: { '': 'anim' } }), 'input.malformed')
+    await store.flush()
+    expect((await loadSettings(tmp.dir, log)).infoChoices).toEqual({ 'run.homing': 'anim' })
+    await writeFile(join(tmp.dir, SETTINGS_FILE), JSON.stringify({ infoChoices: [1] }))
+    expect((await loadSettings(tmp.dir, log)).infoChoices).toEqual({})
   })
 
   it('falls back to the defaults for an invalid file, with a warning', async () => {

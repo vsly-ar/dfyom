@@ -4,7 +4,7 @@
 // its text; it is a Tab stop (`role="button"`, named "About Homing") whose description is the same
 // text, and the text sits in a hidden element under `id` so a control it explains (a disabled
 // button, a reason chip) can name it in its `aria-describedby`. A field's (i) keeps DF105
-// (`InfoTip`, not a Tab stop). The active (i) (views in an `InfoSlot`) comes in RL5.
+// (`InfoTip`, not a Tab stop). With `active` views it is the active (i) (`ActiveInfo.tsx`, RL5).
 //
 // Escape: the plain (i) binds no key. Radix closes the tooltip on Escape; the run's feed hold
 // listens on `document` in the capture phase (MachineToolbar, ui.md decision 11), so it runs first
@@ -12,6 +12,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Icon } from '../icons/Icon'
 import { Tooltip } from '../Tooltip/Tooltip'
+import { ActiveInfo, type ActiveView } from './ActiveInfo'
 import styles from './Info.module.css'
 
 export interface InfoProps {
@@ -30,6 +31,12 @@ export interface InfoProps {
   testId?: string
   /** Layout only; appended to the icon's class. */
   className?: string | undefined
+  /**
+   * Hardening DF228 RL5: the views of an active (i) (docs/conventions/info-tips.md#active-i);
+   * with `infoId`, the stable id its remembered pick is kept under (`run.homing`).
+   */
+  active?: readonly ActiveView[] | undefined
+  infoId?: string | undefined
 }
 
 export function Info({
@@ -40,7 +47,48 @@ export function Info({
   align = 'center',
   testId = 'info',
   className,
+  active,
+  infoId,
 }: InfoProps): React.JSX.Element {
+  if (active !== undefined && active.length > 0 && infoId !== undefined)
+    return (
+      <ActiveInfo
+        label={label}
+        infoId={infoId}
+        views={active}
+        side={side}
+        align={align}
+        testId={testId}
+        className={className}
+        {...(id === undefined ? {} : { id })}
+      >
+        {children}
+      </ActiveInfo>
+    )
+  return (
+    <PlainInfo
+      label={label}
+      side={side}
+      align={align}
+      testId={testId}
+      className={className}
+      {...(id === undefined ? {} : { id })}
+    >
+      {children}
+    </PlainInfo>
+  )
+}
+
+function PlainInfo({
+  children,
+  label,
+  id,
+  side,
+  align,
+  testId,
+  className,
+}: Required<Pick<InfoProps, 'children' | 'label' | 'side' | 'align' | 'testId'>> &
+  Pick<InfoProps, 'id' | 'className'>): React.JSX.Element {
   const own = useId()
   const descId = id ?? own
   const [open, setOpen] = useState(false)

@@ -34,11 +34,14 @@ import {
   ConfirmDialog,
   ErrorMessage,
   Info,
+  InfoSlot,
   LabelInfo,
   Menu,
   Tooltip,
   Select,
   StatusChip,
+  useInfoSlotHost,
+  type ActiveView,
 } from '../../ui'
 import { AlarmPanel, DoorPanel, LostConnectionWarning, ReconnectStatus } from './AlarmPanel'
 import { JogPad, useJogControls, useMachineJog } from './JogPad'
@@ -67,6 +70,7 @@ import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { RunOperations } from './RunOperations'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
+import { RUN_INFO, useHomingViews, useWorkZeroViews } from './runInfoViews'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator
@@ -85,6 +89,8 @@ export function Section({
   menu,
   chip,
   info,
+  active,
+  infoId: activeId,
   children,
   ...rest
 }: {
@@ -95,10 +101,17 @@ export function Section({
   chip?: React.ReactNode
   /** DF228 RL3/RL4: the section's explanation behind its plain (i). */
   info?: React.ReactNode
+  /**
+   * DF228 RL5: the (i)'s views: an active (i) whose inline views open under the header
+   * (docs/conventions/info-tips.md#active-i); `infoId` keeps its remembered view.
+   */
+  active?: readonly ActiveView[] | undefined
+  infoId?: string | undefined
   children: React.ReactNode
 } & { readonly [data: `data-${string}`]: string | undefined }): React.JSX.Element {
   const id = useId()
   const infoId = useId()
+  const host = useInfoSlotHost()
   const heading = (
     <h3 id={id} className={styles['sectionTitle']}>
       {title}
@@ -119,14 +132,24 @@ export function Section({
           <span className={styles['sectionEnd']}>
             {chip}
             {info === undefined ? null : (
-              <Info id={infoId} label={runMessages.about(title)} align="end" testId="section-info">
-                {info}
-              </Info>
+              <InfoSlot value={host.el}>
+                <Info
+                  id={infoId}
+                  label={runMessages.about(title)}
+                  align="end"
+                  testId="section-info"
+                  active={active}
+                  infoId={activeId}
+                >
+                  {info}
+                </Info>
+              </InfoSlot>
             )}
             {menu}
           </span>
         </div>
       )}
+      {active === undefined ? null : host.slot}
       {children}
     </section>
   )
@@ -285,6 +308,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   // the open connection's target decides, else the choice
   const serial = connected ? status.connection.target === 'serial' : connectTo === 'serial'
   const units = useRunUnits(doc)
+  // DF228 RL5: the Homing section's active (i): the homing cycle and the corner in the 3D view
+  const homingViews = useHomingViews(doc)
   const busy = (name: string) => pending.includes(name)
   // DF227 SM1: simulation mode is the virtual machine (docs/modes/run-simulation.md#ui-sketch)
   const simulating = connected && isSimulating(status)
@@ -618,6 +643,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               ? `${m.info.homing} ${m.info.homingAxes}`
               : m.info.homing
         }
+        active={homingViews}
+        infoId={RUN_INFO.homing}
         data-run-homing=""
       >
         <div className={styles['buttons']}>
@@ -865,6 +892,7 @@ function GoToWorkZero({
       : set
         ? m.goToWorkZeroHint(x!, y!, unit)
         : m.goToWorkZeroHintBare
+  const zeroViews = useWorkZeroViews(gate === null)
   return (
     <>
       {/* RL4: icon only, so Home, Unlock and it fit one row of the 16 rem navigator; the name is
@@ -890,6 +918,18 @@ function GoToWorkZero({
       <span id={whyId} hidden data-go-zero-why="">
         {gate ?? hint}
       </span>
+      {/* DF228 RL5: an active (i) that shows the move's path in the 3D view, while it can go */}
+      {zeroViews.length === 0 ? null : (
+        <Info
+          label={runMessages.about(m.goToWorkZero)}
+          align="start"
+          testId="go-zero-info"
+          active={zeroViews}
+          infoId={RUN_INFO.workZero}
+        >
+          {hint}
+        </Info>
+      )}
     </>
   )
 }
