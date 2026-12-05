@@ -3317,3 +3317,77 @@ p.endNote {
     top: 0;
   }
 }
+
+/* DF228 RL8: the Machine settings tab (docs/modes/run-layout.md#implementation-rl8). The library
+   machine, the draft's chip, Revert and Save stay at the tab's top while it scrolls (the sticky
+   offset undoes the tab's top padding, so nothing shows above the bar) */
+.settingsBar {
+  position: sticky;
+  top: calc(-1 * var(--space-2));
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-2));
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-chrome);
+}
+
+/* the sub-groups: one column in a narrow pane (the tab's 36 rem); their rules stay within it */
+.settingsColumns {
+  --inspector-bleed: 0px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.settingsSummaries {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* a wide pane: the sub-groups flow into balanced columns of at least 20 rem (CSS columns, not a
+   grid: the groups' heights differ several times over, and rows would leave holes); a group never
+   splits. The controller's long $$ table follows across the pane, its rows flowing into columns
+   of at least 26 rem of their own (in the groups' flow it would take its own columns and leave the
+   groups one) */
+@container (min-width: 42rem) {
+  .dockTab[data-run-tab='machineSettings'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settingsColumns {
+    display: block;
+    columns: 20rem;
+    column-gap: var(--space-5);
+  }
+
+  .settingsColumns > * {
+    break-inside: avoid;
+    margin-bottom: var(--space-4);
+  }
+
+  /* the column gap and the space under each group part them: no rules, so every column's top
+     lines up (InspectorGroup's rule and its space above a following group are for one column) */
+  .dockTab[data-run-tab='machineSettings'] .settingsColumns > * {
+    margin-top: 0;
+    padding-top: 0;
+  }
+
+  .dockTab[data-run-tab='machineSettings'] .settingsColumns > *::before {
+    content: none;
+  }
+
+  .settingsTableFlow {
+    columns: 26rem;
+    column-gap: var(--space-5);
+  }
+
+  .settingsTableFlow tr {
+    break-inside: avoid;
+  }
+}

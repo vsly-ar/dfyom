@@ -1,6 +1,7 @@
 // The bed map in the built app (v0.5 RV11) on the virtual machine (the GRBL emulator, no
-// hardware): Run inspector › Machine settings › "Map bed…" probes the default 5 × 4 grid over the
-// travel on the virtual operator's warped bed (VIRTUAL_BED) and keeps it with the library machine;
+// hardware): Run's Machine settings (DF228 RL8: a dock tab) › "Map bed…" probes the default
+// 5 × 4 grid over the travel on the virtual operator's warped bed (VIRTUAL_BED) and keeps it with
+// the library machine;
 // the app is closed and relaunched, a new project's plan for a thin sheet on the same machine
 // shows the saved map, and the pre-flight's "Compensate with the bed map" (off by default) streams
 // the compensated program (more lines than the plain export: the split moves) to its end.
@@ -119,6 +120,13 @@ async function connectAndHome(page: Page) {
   return { navigator, inspector, machine }
 }
 
+/** DF228 RL8: the dock's Machine settings tab, selected; its panel. */
+async function settingsTab(page: Page) {
+  const dock = page.getByRole('region', { name: 'Dock' })
+  await dock.getByRole('tab', { name: 'Machine settings' }).click()
+  return dock.getByRole('tabpanel', { name: 'Machine settings' })
+}
+
 test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async ({ dfyom }) => {
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
@@ -126,9 +134,8 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async
   const lib = await library(page)
   await sheetPlan(page, lib)
   const first = await connectAndHome(page)
-  const settings = first.inspector.getByRole('button', { name: 'Machine settings' })
-  await settings.click()
-  await first.inspector.getByRole('button', { name: 'Map bed…' }).click()
+  const settings = await settingsTab(page)
+  await settings.getByRole('button', { name: 'Map bed…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Map bed' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText(/^5 × 4 points/)).toBeVisible()
@@ -158,8 +165,7 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async
     await page2.waitForLoadState('domcontentloaded')
     const planId = await sheetPlan(page2, lib)
     const { navigator, inspector, machine } = await connectAndHome(page2)
-    await inspector.getByRole('button', { name: 'Machine settings' }).click()
-    await expect(inspector.getByText(/5 × 4, range/)).toBeVisible()
+    await expect((await settingsTab(page2)).getByText(/5 × 4, range/)).toBeVisible()
     await bridgeCall(page2, 'run.machine.jog', { to: [-500, -400, -60], feed: 5000 })
     await expect(machine.getByText('Idle')).toBeVisible()
     await zeroXyz(page2)

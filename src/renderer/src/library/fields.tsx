@@ -28,7 +28,7 @@ export interface FormProps<V> {
   readonly messages: (field: string) => FieldMessage[]
   /**
    * `quick`: the fields the add dialogs need (v0.1); `full`: every field (Library window); `run`:
-   * a machine's fields Run uses (v0.5 RV2, the Run inspector's "Machine settings").
+   * a machine's fields Run uses (v0.5 RV2, Run's "Machine settings" dock tab).
    */
   readonly variant: 'quick' | 'full' | 'run'
   /** Focus entered a field (the tool drawing highlights its dimension). */

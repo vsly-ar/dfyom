@@ -3,7 +3,8 @@
 // the setter from the navigator's Probing tab, and at the tool change the new tool is re-zeroed on
 // the setter (the move there, the probe, the move back); G54 Z lands where the stock-top zero was
 // (the same bit), and the run finishes. Windows stay hidden (fixture). With DFYOM_RENDERS=1 light
-// and dark renders of the tool-change dialog and Machine settings › Tool setter go to
+// and dark renders of the tool-change dialog and Machine settings › Tool setter (DF228 RL8: a
+// dock tab) go to
 // design/features/renders/df172-setter-*.png.
 // Doc: docs/modes/run-tool-setter-outline.md#implementation-notes-ts2
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -148,14 +149,15 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machine.getByText('Idle')).toBeVisible()
 
-    // Machine settings › Tool setter shows the spot (machine X/Y)
-    await inspector.getByRole('button', { name: 'Machine settings' }).click()
-    const setterX = inspector.getByRole('combobox', { name: 'Setter X (machine)' })
+    // Machine settings › Tool setter shows the spot (machine X/Y); DF228 RL8: a dock tab
+    await dock.getByRole('tab', { name: 'Machine settings' }).click()
+    const settings = dock.getByRole('tabpanel', { name: 'Machine settings' })
+    const setterX = settings.getByRole('combobox', { name: 'Setter X (machine)' })
     await expect(setterX).toHaveValue('-700')
-    await expect(inspector.getByRole('button', { name: 'Use current position' })).toBeEnabled()
+    await expect(settings.getByRole('button', { name: 'Use current position' })).toBeEnabled()
     await setterX.scrollIntoViewIfNeeded()
     await render(page, 'df172-setter-settings')
-    await inspector.getByRole('button', { name: 'Machine settings' }).click()
+    await dock.getByRole('tab', { name: 'Probing' }).click()
 
     // over the stock, Z zeroed on its top
     await navigator.getByRole('radio', { name: '100 mm' }).click()

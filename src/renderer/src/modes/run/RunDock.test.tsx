@@ -5,6 +5,7 @@
 // RL2: the tool tabs (Probing the default, gCode never), each tab's reason chip with its controls'
 // descriptions, the spindle's dot on the collapsed strip, the Simulation tab shown only while
 // simulating and selected the first time, the selected tab remembered, DF215's tab as the seed.
+// RL8: Machine settings, the last tab, in the size classes' defaults.
 // Doc: docs/modes/run-layout.md#38-auto-reveal-and-run-time-behaviour, #implementation-rl2
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -15,6 +16,7 @@ import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { defaultLayout, type DockSizeClass } from '../../shell/dock-layout'
 import { RUN_DOCK_TABS, RunDock } from './RunDock'
 import { runStoreOf } from './run-store'
 
@@ -87,7 +89,7 @@ function renderRunDock(initial: AppSettings = DEFAULT_SETTINGS) {
 }
 
 describe("Run's dock (DF228 RL1)", () => {
-  it('registers the tool tabs, Simulation and gCode; neither of the last two is a default', () => {
+  it('registers the tool tabs, Simulation, gCode and (RL8) Machine settings last; Simulation and gCode are never a default', () => {
     expect(RUN_DOCK_TABS.map((t) => [t.id, 'notDefault' in t ? t.notDefault : false])).toEqual([
       ['simulation', true],
       ['probing', false],
@@ -95,7 +97,35 @@ describe("Run's dock (DF228 RL1)", () => {
       ['spindle', false],
       ['quickCuts', false],
       ['gcode', true],
+      ['machineSettings', false],
     ])
+    // RL8: the wide first pane and the extra-wide third, never their selection
+    const panes = (cls: DockSizeClass) =>
+      defaultLayout(RUN_DOCK_TABS, cls).panes.map((p) => [p.tabs.at(-1), p.selected])
+    expect(panes('narrow')).toEqual([['machineSettings', 'probing']])
+    expect(panes('wide')).toEqual([
+      ['machineSettings', 'probing'],
+      ['gcode', 'spindle'],
+    ])
+    expect(panes('xwide')).toEqual([
+      ['calibration', 'probing'],
+      ['spindle', 'spindle'],
+      ['machineSettings', 'quickCuts'],
+    ])
+  })
+
+  it('RL8: Machine settings is the last tab; without a library machine it reads "No machine"', async () => {
+    const t = renderRunDock()
+    const tabs = within(screen.getByRole('tablist', { name: 'Dock tabs' })).getAllByRole('tab')
+    expect(tabs.at(-1)).toHaveTextContent('Machine settings')
+    await t.user.click(tabs.at(-1)!)
+    const panel = screen.getByRole('tabpanel', { name: 'Machine settings' })
+    expect(within(panel).getByText('No machine')).toBeVisible()
+    expect(
+      within(panel).getByRole('button', { name: 'About No machine' }),
+    ).toHaveAccessibleDescription('Choose a machine to see its settings.')
+    expect(t.lastLayout()?.panes[0]?.selected).toBe('machineSettings')
+    await expectNoAxeViolations()
   })
 
   it('RL2: opens on Probing; each tab says why its controls wait (a chip, its (i), the descriptions)', async () => {
@@ -105,7 +135,7 @@ describe("Run's dock (DF228 RL1)", () => {
       within(list)
         .getAllByRole('tab')
         .map((x) => x.textContent),
-    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode'])
+    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Machine settings'])
     expect(t.selected()).toHaveTextContent('Probing')
     const probing = screen.getByRole('tabpanel', { name: 'Probing' })
     expect(within(probing).getByText('Not connected')).toBeVisible()

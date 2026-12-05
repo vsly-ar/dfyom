@@ -1,7 +1,7 @@
 // Hardening DF169 in the built app: a plan with two tools (a pocket and its chamfer) on a machine
 // whose tool-change Z is machine −5 mm, run on the virtual machine. At the tool change the spindle
 // waits at machine Z −5 (the program's G53 lift, whatever the work zero) and the dialog says so;
-// Machine settings › Tool change shows the value. Windows stay hidden (fixture).
+// Machine settings › Tool change (DF228 RL8: a dock tab) shows the value. Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -105,11 +105,14 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169)'
       await page.getByRole('button', { name: 'Inspector' }).click()
     const machine = page.getByRole('group', { name: 'Machine' })
 
-    // Machine settings › Tool change shows the machine's value
-    await inspector.getByRole('button', { name: 'Machine settings' }).click()
-    await expect(inspector.getByRole('combobox', { name: 'Tool-change Z (machine)' })).toHaveValue(
-      '-5',
-    )
+    // Machine settings › Tool change shows the machine's value (DF228 RL8: the dock's tab)
+    const dock = page.getByRole('region', { name: 'Dock' })
+    await dock.getByRole('tab', { name: 'Machine settings' }).click()
+    await expect(
+      dock
+        .getByRole('tabpanel', { name: 'Machine settings' })
+        .getByRole('combobox', { name: 'Tool-change Z (machine)' }),
+    ).toHaveValue('-5')
 
     await navigator.getByRole('radio', { name: 'Simulation' }).click()
     await navigator.getByRole('combobox', { name: 'Time scale' }).click()

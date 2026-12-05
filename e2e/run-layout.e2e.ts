@@ -374,12 +374,12 @@ test('run: drag tabs between panes and to an edge; a refused drop springs back (
     const dock = page.getByRole('region', { name: 'Dock' })
     const zone = dock.locator('[data-drop-kind]')
     const panes = dock.locator('[data-dock-pane]')
-    // 1920 (extra wide): [Probing, Calibration] · [Spindle] · [Quick cuts, gCode]
+    // 1920 (extra wide): [Probing, Calibration] · [Spindle] · [Quick cuts, gCode, Machine settings]
     await expect(dock.getByRole('tablist')).toHaveCount(3)
     expect(await paneTabs(dock)).toEqual([
       ['probing', 'calibration'],
       ['spindle'],
-      ['quickCuts', 'gcode'],
+      ['quickCuts', 'gcode', 'machineSettings'],
     ])
 
     // Spindle onto the first pane's strip, after Calibration: the insertion line, then two panes
@@ -396,7 +396,7 @@ test('run: drag tabs between panes and to an edge; a refused drop springs back (
     await expect(dock.getByRole('tablist')).toHaveCount(2)
     expect(await paneTabs(dock)).toEqual([
       ['probing', 'calibration', 'spindle'],
-      ['quickCuts', 'gcode'],
+      ['quickCuts', 'gcode', 'machineSettings'],
     ])
     await expect(spindle).toHaveAttribute('aria-selected', 'true')
     await expect(
@@ -417,7 +417,7 @@ test('run: drag tabs between panes and to an edge; a refused drop springs back (
     expect(await paneTabs(dock)).toEqual([
       ['probing', 'spindle'],
       ['calibration'],
-      ['quickCuts', 'gcode'],
+      ['quickCuts', 'gcode', 'machineSettings'],
     ])
     await expect(
       dock.getByRole('status').filter({ hasText: 'Calibration beside Spindle' }),
@@ -441,7 +441,7 @@ test('run: drag tabs between panes and to an edge; a refused drop springs back (
       ['gcode'],
       ['probing', 'spindle'],
       ['calibration'],
-      ['quickCuts'],
+      ['quickCuts', 'machineSettings'],
     ])
 
     // Spindle to its own pane's right edge would make a fifth pane: the zone is hatched with its

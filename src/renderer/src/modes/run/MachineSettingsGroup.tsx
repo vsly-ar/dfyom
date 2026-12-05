@@ -1,9 +1,14 @@
-// The Run inspector's "Machine settings" (v0.5 RV2, Q218/Q219): a collapsed group with the library
-// machine's fields Run uses (the Library form, variant `run`), edited as a draft with Save / Revert
-// (one `library.machine.update`; library edits are not undoable, Revert is the undo of an unsaved
-// edit), and, while connected, the controller's `$$` read-only with names, units, the machine
-// field each maps to and a `$n=value` line to copy where the machine differs. DFYOM never writes
-// `$` settings. Doc: docs/conventions/ui.md#run-settings-v05-rv2
+// Run's "Machine settings" (v0.5 RV2, Q218/Q219): the library machine's fields Run uses (the
+// Library form, variant `run`), edited as a draft with Save / Revert (one `library.machine.update`;
+// library edits are not undoable, Revert is the undo of an unsaved edit), and, while connected, the
+// controller's `$$` read-only with names, units, the machine field each maps to and a `$n=value`
+// line to copy where the machine differs. DFYOM never writes `$` settings.
+// Hardening DF228 RL8: the dock's last tab (it was a collapsed group at the end of the Run
+// inspector): the library machine, the draft's chip, Revert and Save in a bar that stays at the
+// tab's top, then the sub-groups (probe, travel, homing, tool change, tool setter, feeds, spindle,
+// the work area, repeatability and bed map summaries, the controller) flowing into columns of at
+// least 20 rem in a wide pane (`.settingsColumns`, Run.module.css).
+// Doc: docs/conventions/ui.md#run-settings-v05-rv2, docs/modes/run-layout.md#implementation-rl8
 import { useEffect, useMemo, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { WORK_AREA_AXES } from '../../../../core/run/work-area'
@@ -23,7 +28,7 @@ import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import { libraryMessages } from '../../messages/library'
 import { runMessages } from '../../messages/run'
 import { useSettings, useShell } from '../../shell/ShellContext'
-import { Button, ErrorMessage, Icon, Info, InspectorGroup, LabelInfo, StatusChip } from '../../ui'
+import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
 import { formatLength, isConnected } from './machine-state'
@@ -36,7 +41,8 @@ import styles from './Run.module.css'
 const m = runMessages.machineSettings
 const corners = libraryMessages.machine.homingCorners
 
-export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
+/** The dock's Machine settings tab (DF228 RL8; its body scrolls inside the dock pane). */
+export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const { bridge } = useShell()
   const key = useMachineJog(doc).key
   // read again after a save (the window's library broadcast may come later)
@@ -97,13 +103,7 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
   }
 
   return (
-    <InspectorGroup
-      title={m.title}
-      collapsible
-      defaultOpen={false}
-      rememberKey="run.machineSettings"
-      meta={dirty ? <StatusChip tone="warning">{m.unsaved}</StatusChip> : undefined}
-    >
+    <div className={styles['dockTab']} data-run-tab="machineSettings">
       {item === undefined || values === undefined ? (
         // DF228: labels on screen, the sentences behind the (i)
         <LabelInfo label={runMessages.about(m.noMachineShort)} info={m.noMachine}>
@@ -111,28 +111,32 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
         </LabelInfo>
       ) : (
         <>
-          <LabelInfo
-            label={runMessages.about(m.libraryMachine)}
-            info={
-              planId !== undefined && planId !== NO_PLAN ? `${m.ofHint} ${m.planCopy}` : m.ofHint
-            }
-          >
-            <span className={styles['settingName']}>{m.libraryMachine}</span> {item.name}
-          </LabelInfo>
-          <MachineFields
-            variant="run"
-            currentPosition={currentPosition(status)}
-            values={values}
-            units={units}
-            messages={(field) => issueMessages(issues, field)}
-            onChange={(next) => {
-              setDraft({ id: item.id, values: next })
-              setError(undefined)
-            }}
-          />
-          <WorkAreaSummary values={item} units={fallbackUnits} />
-          <RepeatabilitySummary machineId={item.id} units={fallbackUnits} />
-          <BedMapSummary doc={doc} units={fallbackUnits} />
+          {/* RL8: the machine and the draft's Save / Revert stay in view while the tab scrolls */}
+          <div className={styles['settingsBar']} data-settings-bar="">
+            <LabelInfo
+              label={runMessages.about(m.libraryMachine)}
+              info={
+                planId !== undefined && planId !== NO_PLAN ? `${m.ofHint} ${m.planCopy}` : m.ofHint
+              }
+            >
+              <span className={styles['settingName']}>{m.libraryMachine}</span> {item.name}
+            </LabelInfo>
+            <div className={styles['buttons']}>
+              {dirty ? <StatusChip tone="warning">{m.unsaved}</StatusChip> : null}
+              <Button size="sm" disabled={!dirty || saving} onClick={revert}>
+                {m.revert}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Icon name="save" />}
+                disabled={!dirty || saving || live.length > 0}
+                onClick={() => void save()}
+              >
+                {m.save}
+              </Button>
+            </div>
+          </div>
           {conflict ? (
             <div className={styles['notice']} role="alert">
               <p className={styles['why']}>{m.conflict}</p>
@@ -142,27 +146,36 @@ export function MachineSettingsGroup({ doc }: { doc: ProjectDoc | undefined }): 
             </div>
           ) : null}
           {error !== undefined && error.issues.length === 0 ? <ErrorMessage error={error} /> : null}
-          <div className={styles['buttons']}>
-            <Button size="sm" disabled={!dirty || saving} onClick={revert}>
-              {m.revert}
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Icon name="save" />}
-              disabled={!dirty || saving || live.length > 0}
-              onClick={() => void save()}
-            >
-              {m.save}
-            </Button>
-          </div>
         </>
       )}
-      {isConnected(status) && read?.controller !== undefined ? (
-        <ControllerInfo build={read.controller} />
-      ) : null}
+      <div className={styles['settingsColumns']} data-settings-columns="">
+        {item === undefined || values === undefined ? null : (
+          <>
+            <MachineFields
+              variant="run"
+              currentPosition={currentPosition(status)}
+              values={values}
+              units={units}
+              messages={(field) => issueMessages(issues, field)}
+              onChange={(next) => {
+                setDraft({ id: item.id, values: next })
+                setError(undefined)
+              }}
+            />
+            <div className={styles['settingsSummaries']}>
+              <WorkAreaSummary values={item} units={fallbackUnits} />
+              <RepeatabilitySummary machineId={item.id} units={fallbackUnits} />
+              <BedMapSummary doc={doc} units={fallbackUnits} />
+            </div>
+          </>
+        )}
+        {isConnected(status) && read?.controller !== undefined ? (
+          <ControllerInfo build={read.controller} />
+        ) : null}
+      </div>
+      {/* the $$ table under the groups, its rows flowing into columns of their own */}
       {isConnected(status) && rows !== undefined ? <ControllerSettings rows={rows} /> : null}
-    </InspectorGroup>
+    </div>
   )
 }
 
@@ -221,7 +234,7 @@ export function ControllerInfo({ build }: { build: BuildInfo }): React.JSX.Eleme
   return (
     <section className={styles['controllerSettings']} aria-label={t.title} data-controller-info="">
       <p className={styles['labelInfo']}>
-        <span className={styles['controllerTitle']} role="heading" aria-level={4}>
+        <span className={styles['controllerTitle']} role="heading" aria-level={3}>
           {t.title}
         </span>
         {hasBuildOption(o, 'Z') ? (
@@ -255,61 +268,64 @@ function ControllerSettings({ rows }: { rows: readonly ControllerSettingRow[] })
   return (
     <section className={styles['controllerSettings']} aria-label={m.controller}>
       <p className={styles['labelInfo']}>
-        <span className={styles['controllerTitle']} role="heading" aria-level={4}>
+        <span className={styles['controllerTitle']} role="heading" aria-level={3}>
           {m.controller}
         </span>
         <Info label={runMessages.about(m.controller)} align="start">
           {m.controllerHint}
         </Info>
       </p>
-      <table className={styles['settingsTable']} aria-label={m.controller}>
-        <thead>
-          <tr>
-            <th scope="col">{m.columns.setting}</th>
-            <th scope="col">{m.columns.controller}</th>
-            <th scope="col">{m.columns.machine}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.n} data-differs={r.differs ? '' : undefined}>
-              <th scope="row">
-                <span className={styles['mono']}>{r.setting}</span>{' '}
-                {r.name === undefined ? null : (
-                  <span className={styles['settingName']}>{r.name}</span>
-                )}
-                {r.description === undefined ? null : (
-                  <span className={styles['settingDescription']} data-setting-description="">
-                    {r.description}
-                  </span>
-                )}
-              </th>
-              <td className={styles['mono']}>
-                {r.controller}
-                {r.unit === undefined || r.unit === 'mask' || r.unit === 'boolean'
-                  ? ''
-                  : ` ${r.unit}`}
-              </td>
-              <td>
-                {r.field === 'homingCorner' && r.machine !== undefined
-                  ? (corners[r.machine as HomingCorner] ?? r.machine)
-                  : (r.machine ?? '—')}
-                {r.differs ? <span className={styles['srOnly']}> ({m.differs})</span> : null}
-                {r.copy === undefined ? null : (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={m.copy(r.copy)}
-                    onClick={() => copy(r.copy!)}
-                  >
-                    <span className={styles['mono']}>{r.copy}</span>
-                  </Button>
-                )}
-              </td>
+      {/* DF228 RL8: in a wide pane the rows flow into columns (Run.module.css) */}
+      <div className={styles['settingsTableFlow']}>
+        <table className={styles['settingsTable']} aria-label={m.controller}>
+          <thead>
+            <tr>
+              <th scope="col">{m.columns.setting}</th>
+              <th scope="col">{m.columns.controller}</th>
+              <th scope="col">{m.columns.machine}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.n} data-differs={r.differs ? '' : undefined}>
+                <th scope="row">
+                  <span className={styles['mono']}>{r.setting}</span>{' '}
+                  {r.name === undefined ? null : (
+                    <span className={styles['settingName']}>{r.name}</span>
+                  )}
+                  {r.description === undefined ? null : (
+                    <span className={styles['settingDescription']} data-setting-description="">
+                      {r.description}
+                    </span>
+                  )}
+                </th>
+                <td className={styles['mono']}>
+                  {r.controller}
+                  {r.unit === undefined || r.unit === 'mask' || r.unit === 'boolean'
+                    ? ''
+                    : ` ${r.unit}`}
+                </td>
+                <td>
+                  {r.field === 'homingCorner' && r.machine !== undefined
+                    ? (corners[r.machine as HomingCorner] ?? r.machine)
+                    : (r.machine ?? '—')}
+                  {r.differs ? <span className={styles['srOnly']}> ({m.differs})</span> : null}
+                  {r.copy === undefined ? null : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={m.copy(r.copy)}
+                      onClick={() => copy(r.copy!)}
+                    >
+                      <span className={styles['mono']}>{r.copy}</span>
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p role="status" className={styles['srOnly']}>
         {announce}
       </p>

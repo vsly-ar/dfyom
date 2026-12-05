@@ -4,6 +4,8 @@
 // the run is at, how the last run ended, the overrides (M6) and "Reset (immediate)".
 // Feed hold, resume and Stop live in the main toolbar (MachineToolbar). Without a project (DF80) the
 // run section is the "Open a project to run a plan" empty state; the DRO, overrides and Reset stay.
+// DF228 RL8: Machine settings moved to the dock's last tab; the inspector holds the position, the
+// run and the overrides.
 // There, "Run gCode file…" and the recent files open an external gCode file, whose card and
 // "Start run" then take the run section (DF93). Run and Overrides are `InspectorGroup`s (the
 // inspectors' group header style, DF110 S6); Reset has no title, only the rule above it.
@@ -43,7 +45,6 @@ import { ClearanceChip } from './ClearanceChip'
 import { Dro } from './Dro'
 import { QuickSlots, useZeroHover } from './QuickSlots'
 import { OverridesSection, useMachineOverrideLimits } from './OverridesSection'
-import { MachineSettingsGroup } from './MachineSettingsGroup'
 import { canResume, planRunInfo } from './plan-info'
 import { pauseMessage } from './RunDialogs'
 import { CutMarksNote } from './CutMarks'
@@ -495,8 +496,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           />
         ) : null}
 
-        {/* v0.5 RV2: the library machine's Run fields and the controller's $$ */}
-        <MachineSettingsGroup doc={doc} />
+        {/* DF228 RL8: v0.5 RV2's Machine settings is the dock's last tab (RunDock) */}
 
         {isConnected(status) ? (
           // no title: the button names it; the rule of a following group (DF110)
