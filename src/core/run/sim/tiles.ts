@@ -60,6 +60,10 @@ export const SimTilesHeaderSchema = z.object({
   tools: z.array(z.string().max(200)).max(255).exactOptional(),
   /** DF227 SM7: the plan simulated (its part is the Deviation colours' design). */
   planId: z.string().max(200).exactOptional(),
+  /** DF227 SM8: practice errors are on (the stock lies misplaced, each tool has a length). */
+  practice: z.literal(true).exactOptional(),
+  /** DF227 SM8: Reset stock lays the stock as cut so far (the start state). */
+  asCut: z.literal(true).exactOptional(),
 })
 export type SimTilesHeader = z.output<typeof SimTilesHeaderSchema>
 

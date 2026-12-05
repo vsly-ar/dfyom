@@ -111,8 +111,8 @@ export function heightAt(f: Extract<ProbeTarget, { kind: 'heightField' }>, x: nu
   return h
 }
 
-/** mulberry32: a small seeded generator (deterministic scenes). */
-function random(seed: number): () => number {
+/** mulberry32: a small seeded generator (deterministic scenes; DF227 SM8's practice errors). */
+export function seededRandom(seed: number): () => number {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) >>> 0
@@ -134,7 +134,7 @@ export function seededBumps(
   amplitude: number,
   radius: number,
 ): HeightBump[] {
-  const r = random(seed)
+  const r = seededRandom(seed)
   const [x0, y0, x1, y1] = bounds
   return Array.from({ length: count }, () => ({
     x: x0 + r() * (x1 - x0),

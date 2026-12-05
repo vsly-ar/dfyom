@@ -7,8 +7,9 @@
 // dock takes it over in DF228 RL2/RL9 (docs/modes/run-layout.md). The findings are announced
 // politely, at most once a second (`SimFindingsAnnouncer`, mounted with the banner). SM4b: the
 // preset chosen is remembered (app setting `simQuality`, laid by every new simulation), and
-// "Zero at stock corner" sets G54 on the simulated stock (`useZeroAtStockCorner`).
-// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b
+// "Zero at stock corner" sets G54 on the simulated stock (`useZeroAtStockCorner`). SM8: the
+// Practice section (`SimPractice`).
+// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b, #implementation-sm8
 import { useEffect, useId, useRef, useState } from 'react'
 import { SIM_PRESETS, simulationCell, type SimPreset } from '../../../../core/run/sim/column-map'
 import { SIM_PRESET_NAMES } from '../../../../core/run/sim/tiles'
@@ -23,6 +24,7 @@ import { formatHeight as formatLength } from '../../messages/plan'
 import { useRun } from './run-store'
 import { useSimStock } from './sim-stock-store'
 import { SimColours } from './SimColours'
+import { SimPractice } from './SimPractice'
 import { useZeroAtStockCorner } from './sim-zero'
 import styles from './SimulationPanel.module.css'
 
@@ -174,6 +176,9 @@ export function SimulationPanel(): React.JSX.Element | null {
         </div>
         {zero.error ? <ErrorMessage error={zero.error} /> : null}
       </section>
+
+      {/* SM8: start state, practice errors, Lay stock at work zero */}
+      <SimPractice head={<Head title={m.practice.title} info={m.practice.info} />} />
 
       <section className={styles['section']} aria-label={m.quality}>
         <Head title={m.quality} info={m.qualityInfo} />

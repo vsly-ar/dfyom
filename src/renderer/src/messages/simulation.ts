@@ -89,6 +89,21 @@ export const simulationMessages = {
   /** Announced politely (at most once a second) when findings are added. */
   announce: (n: number) => (n === 1 ? '1 simulation finding' : `${n} simulation findings`),
   /**
+   * SM8: the start state, practice errors and "Lay stock at work zero" (labels; the explanation
+   * behind the (i), the button's hint as its description).
+   */
+  practice: {
+    title: 'Practice',
+    info: 'Start: the raw stock, or As cut so far: the plan’s operations marked already cut in Design, cut into it; Reset stock lays the chosen start again. Practice errors: the stock lies a few millimetres off and slightly twisted, again at every setup change, and each tool after the first has its own length, so probing and the touch-off after a tool change matter. Off, everything is exact.',
+    start: 'Start',
+    starts: { raw: 'Raw', asCut: 'As cut so far' },
+    errors: 'Practice errors',
+    layAtZero: 'Lay stock at work zero',
+    layAtZeroHint:
+      'Moves the stock, square, so the setup’s work zero lies at the current X/Y work zero. It stays on the bed; the cuts stay.',
+    running: 'Not during a run.',
+  },
+  /**
    * SM7: the colour select, its legends and the deviation's statistics on demand (labels; the
    * explanation behind the (i)).
    */

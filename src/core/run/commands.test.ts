@@ -1413,6 +1413,60 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(cut.unexplained).toBe(0)
   })
 
+  it('DF227 SM8: run.simulation.stock start asCut lays the already-cut pocket; raw again; practice and Lay stock at work zero', async () => {
+    const t = await setup({
+      evaluations: true,
+      part: async (s) => {
+        const pocket = { kind: 'rectangle', center: ['50', '30'], length: '30', width: '16' }
+        await s.run('design.pocket.add', { partId: s.partId, shape: pocket, depth: '5' })
+      },
+    })
+    const partId = t.s.partId
+    const compare = async () => {
+      const started = await t.run('design.reference.compare', {
+        partId,
+        source: { kind: 'simulation' },
+      })
+      if (started.isErr()) return started
+      const { jobId } = started.unwrap() as { jobId: string }
+      return t.d.job(jobId).unwrap().result
+    }
+    const headers: SimTilesHeader[] = []
+    t.client.onSimTiles((m) => headers.push(m.header))
+    expectOk(await t.open({ prepare: true }))
+    // nothing is already cut: refused, by rule
+    const none = await t.run('run.simulation.stock', { start: 'asCut' })
+    expect(none.isErr() && none.unwrapErr().toJSON().issues?.[0]?.rule).toBe('noneCut')
+    // the pocket marked already cut (the plan follows on Apply; its toolpath stays generated)
+    expectOk(await t.run('design.part.update', { partId, alreadyCut: ['pocket1'] }, ui))
+    expectOk(await t.run('project.apply', {}, ui))
+    expectOk(await t.run('plan.toolpath.generate', { planId: t.planId }))
+    expectOk(await t.run('run.simulation.stock', { start: 'asCut' }))
+    await waitFor(() => headers.at(-1)?.asCut === true)
+    expect(t.status().simulation).toMatchObject({ removedVolume: 0, findings: [] })
+    // as cut so far: the stock is the designed part (the pocket is in)
+    const asCut = expectOk(await compare()) as PlanCompareView
+    expect(asCut.stats.undercutMax).toBeLessThan(0.3)
+    expect(asCut.stats.overcutMax).toBeLessThan(0.3)
+    // Reset stock keeps the start state; raw takes it away
+    expectOk(await t.run('run.simulation.stock', { reset: true }))
+    expect((expectOk(await compare()) as PlanCompareView).stats.undercutMax).toBeLessThan(0.3)
+    expectOk(await t.run('run.simulation.stock', { start: 'raw' }))
+    await waitFor(() => headers.at(-1)?.asCut === undefined)
+    expect((expectOk(await compare()) as PlanCompareView).stats.undercutMax).toBeCloseTo(5, 1)
+    // practice errors on: laid again, misplaced (a new seed); Lay stock at work zero squares it
+    const corner = headers.at(-1)!.workZero!
+    expectOk(await t.run('run.simulation.stock', { practice: true }))
+    await waitFor(() => headers.at(-1)?.practice === true)
+    const moved = headers.at(-1)!.workZero!
+    expect(Math.hypot(moved[0] - corner[0], moved[1] - corner[1])).toBeGreaterThan(1)
+    expectOk(await t.run('run.simulation.stock', { layAtZero: true }))
+    await waitFor(() => headers.at(-1)!.workZero![0] !== moved[0])
+    const g54 = t.status().workZero
+    expect(headers.at(-1)!.workZero![0]).toBeCloseTo(g54[0], 6)
+    expect(headers.at(-1)!.workZero![1]).toBeCloseTo(g54[1], 6)
+  })
+
   it('connects without a plan (library machine): home, jog, travel refusal in words, zero (DF31, DF33)', async () => {
     const t = await setup()
     expectErrCode(

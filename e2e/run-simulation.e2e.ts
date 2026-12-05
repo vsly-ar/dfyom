@@ -20,8 +20,11 @@
 // SM7: after the plywood run, the Simulation tab's Colours: Deviation (Compare now: the stats, no
 // over-cut), Tool (the legend names the plan's tool), back to Material; with DFYOM_SHOTS=<dir>:
 // sm7-{deviation,tool}-{light,dark}.png (1280 × 800, iso).
+// SM8: Practice errors on in the Simulation tab: a corner probe finds the stock off G54 (the first
+// tool's top exact), "Lay stock at work zero" puts its corner on G54, the run cuts with no finding;
+// the setting is remembered; with DFYOM_SHOTS=<dir>: sm8-{misplaced,practice}-{light,dark}.png.
 // Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4, #implementation-sm4b,
-// #implementation-sm5, #implementation-sm6, #implementation-sm7
+// #implementation-sm5, #implementation-sm6, #implementation-sm7, #implementation-sm8
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -678,4 +681,123 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
   expect(done.removedVolume).toBeLessThan(30 * 16 * 20 * 1.05)
   expect(done.findings).toEqual([])
   await captureStock(page, 'sm6', 'done')
+})
+
+test('run: practice errors misplace the simulated stock; probing finds it, Lay stock at work zero fixes it (DF227 SM8)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(420_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await pocketPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const dock = page.getByRole('region', { name: 'Dock' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+
+  // G54 on the nominal laid corner (`prepare`), errors off: exact
+  await bridgeCall(page, 'run.connection.open', {
+    target: 'virtual',
+    planId,
+    timeScale: 100,
+    prepare: true,
+  })
+  await expect(machine.getByText('Simulation · 100×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await dock.getByRole('tab', { name: 'Simulation' }).click()
+  const practice = dock.getByRole('region', { name: 'Practice' })
+  const errors = practice.getByRole('switch', { name: 'Practice errors' })
+  await expect(errors).not.toBeChecked()
+
+  /** A corner routine with the bit from 7 mm inside G54's corner, 8 mm above: the corner (MPos). */
+  const probeCorner = async (): Promise<[number, number, number]> => {
+    const zero = (await status()).workZero
+    const over = [zero[0] + 7, zero[1] + 7, zero[2] + 8]
+    await bridgeCall(page, 'run.machine.jog', { to: over, feed: 3000 })
+    await expect
+      .poll(async () => {
+        const s = await status()
+        return s.state === 'Idle' && Math.hypot(...s.mpos.map((v, i) => v - over[i]!)) < 1e-3
+      })
+      .toBe(true)
+    const { jobId } = await bridgeCall<{ jobId: string }>(page, 'run.machine.probe', {
+      routine: { cycle: 'corner', corner: [-1, -1] },
+      probe: { kind: 'tool', tipDiameter: 6 },
+    })
+    type Probed = { value: number }
+    const r = await bridgeCall<{
+      state: string
+      outcome?: { ok: boolean; value?: { top: Probed; x: Probed; y: Probed } }
+    }>(page, 'job.wait', { jobId, timeoutSeconds: 60 })
+    expect(r).toMatchObject({ state: 'finished', outcome: { ok: true } })
+    const v = r.outcome!.value!
+    return [v.x.value, v.y.value, v.top.value]
+  }
+
+  // errors on: the stock lies 1–3 mm off per axis (twisted ≤ 0.5°); remembered for the next one
+  await errors.click()
+  await expect(errors).toBeChecked()
+  const g54 = (await status()).workZero
+  const found = await probeCorner()
+  const off = [found[0] - g54[0], found[1] - g54[1]]
+  expect(Math.max(...off.map(Math.abs))).toBeGreaterThan(0.5)
+  // the first tool is the length reference: the top is where G54 Z says
+  expect(found[2]).toBeCloseTo(g54[2], 2)
+  if (SHOTS !== undefined) {
+    const viewport = page.getByRole('region', { name: '3D viewport' })
+    await viewport.focus()
+    await page.keyboard.press('1')
+    await page.waitForTimeout(700)
+    await page.keyboard.press('f')
+    await page.waitForTimeout(700)
+    for (const theme of ['light', 'dark'] as const) {
+      await setTheme(page, theme)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${SHOTS}/sm8-misplaced-${theme}.png` })
+      await practice.scrollIntoViewIfNeeded()
+      await practice.screenshot({ path: `${SHOTS}/sm8-practice-${theme}.png` })
+    }
+    await setTheme(page, 'light')
+  }
+  await expect
+    .poll(async () => {
+      const text = await readFile(join(dfyom.dataDir, 'settings.json'), 'utf8').catch(() => '{}')
+      return (JSON.parse(text) as { simPractice?: boolean }).simPractice
+    })
+    .toBe(true)
+
+  // Lay stock at work zero: square, its corner on G54 X/Y; the probe finds it there
+  await practice.getByRole('button', { name: 'Lay stock at work zero' }).click()
+  await expect
+    .poll(async () => {
+      const at = await probeCorner()
+      return [Math.abs(at[0] - g54[0]) < 0.02, Math.abs(at[1] - g54[1]) < 0.02]
+    })
+    .toEqual([true, true])
+
+  // the run cuts the pocket in the stock where it lies, with no finding
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await page
+    .getByRole('dialog', { name: 'Start run?' })
+    .getByRole('button', { name: 'Start simulation' })
+    .click()
+  await expect
+    .poll(
+      async () => {
+        const s = await status()
+        return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+      },
+      { timeout: 300_000 },
+    )
+    .toBe('Idle')
+  const done = (await status()).simulation!
+  expect(done.removedVolume).toBeGreaterThan(50 * 30 * 6 * 0.9)
+  expect(done.removedVolume).toBeLessThan(50 * 30 * 6 * 1.1)
+  expect(done.findings).toEqual([])
 })

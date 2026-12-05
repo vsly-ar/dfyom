@@ -129,7 +129,7 @@ const PROGRAM = [
 ]
 
 describe('machine host: the simulated stock (hardening DF227 SM3)', () => {
-  it('a run cuts the stock with the tool in the spindle; the tool change installs the next', async () => {
+  it('a run cuts the stock with the tool in the spindle; the tool change installs the next as its wait begins', async () => {
     const h = harness()
     await h.connect()
     expect(h.status()?.workZero).toEqual(CORNER)
@@ -141,7 +141,8 @@ describe('machine host: the simulated stock (hardening DF227 SM3)', () => {
     const atChange = h.simulation()!
     // the slot (Ø6, 30 × 2 mm) and the rapid's plunge: ≈ (30·6 + 9π)·2 + 9π·1 mm³
     expect(atChange.removedVolume).toBeGreaterThan(400)
-    expect(atChange.tool).toBe(1)
+    // DF227 SM8: the operator put T2 in as the wait began (a touch-off now measures it)
+    expect(atChange.tool).toBe(2)
     expect(atChange.findings).toEqual([
       { kind: 'rapidInMaterial', motion: 'rapid', line: 8, at: [20, 30, -1], tool: 1, depth: 1 },
     ])
@@ -610,5 +611,153 @@ describe('machine host: setup changes carry the stock (hardening DF227 SM6)', ()
     expect(turned).toMatchObject({ full: true, header: { fromBelow: true } })
     // the work zero on a hand-turned stock is unknown: no Zero at stock corner
     expect(turned.header.workZero).toBeUndefined()
+  })
+})
+
+describe('machine host: practice errors and start state (hardening DF227 SM8)', () => {
+  const probeZ = { kind: 'probeZ', plateThickness: 5, maxTravel: 40, feed: 300, retract: 2 }
+  const simStock = (h: ReturnType<typeof harness>, action: Record<string, unknown>) =>
+    h.request({ type: 'machine', action: { kind: 'simStock', ...action } })
+  const lastHeader = (h: ReturnType<typeof harness>) => h.tiles().at(-1)!.header
+  /** The laid stock's up-face front-left corner (MPos) from the last tile header's pose. */
+  const laidCorner = (h: ReturnType<typeof harness>): Vec3 => {
+    const p = lastHeader(h).pose
+    const s: Vec3 = [0, 0, SIMULATION.stock.thickness]
+    const at = (i: number) =>
+      p[4 * i]! * s[0] + p[4 * i + 1]! * s[1] + p[4 * i + 2]! * s[2] + p[4 * i + 3]!
+    return [at(0), at(1), at(2)]
+  }
+
+  it('connects with practice errors: the stock lies misplaced, the header says so, seeded', async () => {
+    const a = harness()
+    await a.connect({ simulation: { ...SIMULATION, workZero: CORNER, practice: { seed: 7 } } })
+    await a.pump(() => a.tiles().length > 0)
+    const b = harness()
+    await b.connect({ simulation: { ...SIMULATION, workZero: CORNER, practice: { seed: 7 } } })
+    await b.pump(() => b.tiles().length > 0)
+    expect(lastHeader(a)).toMatchObject({ practice: true })
+    expect(lastHeader(a).pose).toEqual(lastHeader(b).pose)
+    const c = laidCorner(a)
+    expect(Math.abs(c[0] - CORNER[0])).toBeGreaterThan(0.5)
+    // Zero at stock corner's target is the stock's real corner
+    const wz = lastHeader(a).workZero!
+    expect(wz[0]).toBeCloseTo(c[0], 6)
+    expect(wz[1]).toBeCloseTo(c[1], 6)
+  })
+
+  it('a tool change: the next tool goes in as the wait begins with its own length; Probe Z measures it', async () => {
+    const h = harness()
+    await h.connect({ simulation: { ...SIMULATION, practice: { seed: 7 } } })
+    expectOk(
+      await h.request({ type: 'jobStart', jobId: 'j1', program: { lines: PROGRAM, sections: [] } }),
+    )
+    expect(await h.pump(() => h.status()?.job?.phase === 'toolChange')).toBe(true)
+    expect(h.simulation()?.tool).toBe(2)
+    // the raw top far from the first cuts, in work coordinates: G54 Z was the up face with T1
+    await h.jogTo([90, 50, 20])
+    const r = expectOk(await h.request({ type: 'machine', action: probeZ })) as { workZero: Vec3 }
+    await h.pump(() => h.status()?.state === 'Idle')
+    // T2 reaches further down (or less far) by its practice length: G54 Z moves by it
+    const moved = CORNER[2] - r.workZero[2]
+    expect(Math.abs(moved)).toBeGreaterThanOrEqual(2 - 0.01)
+    expect(Math.abs(moved)).toBeLessThanOrEqual(10 + 0.01)
+  })
+
+  it('switched on and off, and Lay stock at work zero: laid again under a new tile id; never during a run', async () => {
+    const h = harness()
+    await h.connect({ simulation: { ...SIMULATION, workZero: CORNER } })
+    await h.pump(() => h.tiles().length > 0)
+    const id = lastHeader(h).id
+    expect(lastHeader(h).practice).toBeUndefined()
+    expectOk(await simStock(h, { practice: { seed: 3 } }))
+    await h.pump(() => lastHeader(h).id !== id)
+    expect(lastHeader(h)).toMatchObject({ practice: true })
+    expect(Math.abs(laidCorner(h)[0] - CORNER[0])).toBeGreaterThan(0.5)
+    // G54 elsewhere: the operator moves the stock under it, square
+    await h.jogTo([-20, 15, 20])
+    expectOk(
+      await h.request({ type: 'machine', action: { kind: 'setWorkZero', axes: ['x', 'y'] } }),
+    )
+    await h.pump(() => h.status()!.workZero[0] !== CORNER[0])
+    const g54 = h.status()!.workZero
+    const before = lastHeader(h).id
+    expectOk(await simStock(h, { layAtZero: true }))
+    await h.pump(() => lastHeader(h).id !== before)
+    const c = laidCorner(h)
+    expect(c[0]).toBeCloseTo(g54[0], 6)
+    expect(c[1]).toBeCloseTo(g54[1], 6)
+    expect(c[2]).toBeCloseTo(CORNER[2], 6)
+    expectOk(await simStock(h, { practice: false }))
+    expect(await h.pump(() => lastHeader(h).practice === undefined)).toBe(true)
+    expect(laidCorner(h)[0]).toBeCloseTo(g54[0], 6)
+    // never during a run
+    expectOk(
+      await h.request({
+        type: 'jobStart',
+        jobId: 'j',
+        program: { lines: ['G21 G90', 'M0', 'M30'], sections: [] },
+      }),
+    )
+    expect(await h.pump(() => h.status()?.job?.phase === 'programPause')).toBe(true)
+    for (const a of [{ practice: false }, { layAtZero: true }, { start: false }]) {
+      const r = await simStock(h, a)
+      expect(r.isErr() && r.unwrapErr().code).toBe('run.state')
+    }
+  })
+
+  it('the start state: laid at once, and again by Reset stock; another grid refused', async () => {
+    const h = harness()
+    await h.connect()
+    await h.pump(() => h.tiles().length > 0)
+    const { nu, nv } = lastHeader(h)
+    const top = new Float32Array(nu * nv).fill(SIMULATION.stock.thickness - 1)
+    const under = new Float32Array(nu * nv)
+    const wrong = await simStock(h, { start: { top: new Float32Array(4), under } })
+    expect(wrong.isErr() && wrong.unwrapErr().code).toBe('input.malformed')
+    const id = lastHeader(h).id
+    expectOk(await simStock(h, { start: { top, under } }))
+    await h.pump(() => lastHeader(h).id !== id && h.tiles().at(-1)!.full)
+    expect(lastHeader(h)).toMatchObject({ asCut: true })
+    expect(h.tiles().at(-1)!.tiles[0]!.top[0]).toBe(11)
+    expect(h.simulation()).toMatchObject({ removedVolume: 0, findings: [] })
+    expectOk(await simStock(h, { reset: true }))
+    await h.pump(() => h.tiles().at(-1)!.full && h.tiles().at(-1)!.revision > 0)
+    expect(h.tiles().at(-1)!.tiles[0]!.top[0]).toBe(11)
+    expectOk(await simStock(h, { start: false }))
+    await h.pump(() => lastHeader(h).asCut === undefined)
+    expect(h.tiles().at(-1)!.tiles[0]!.top[0]).toBe(12)
+  })
+
+  it('one bed: a bed map reads it flat without practice errors, warped with them, as Probe Z off the stock', async () => {
+    const point = {
+      kind: 'surfacePoint',
+      travelZ: CORNER[2] + 20,
+      zDistance: 40,
+      retract: 2,
+      fastFeed: 300,
+      slowFeed: 50,
+      moveFeed: 1000,
+      bed: true,
+    }
+    const bed = CORNER[2] - SIMULATION.stock.thickness
+    // beside the stock, left of it (G54 is the laid corner: work −30, 30)
+    const at = (h: ReturnType<typeof harness>) =>
+      h.request({ type: 'machine', action: { ...point, at: [CORNER[0] - 30, CORNER[1] + 30] } })
+    const flat = harness()
+    await flat.connect()
+    await flat.jogTo([-30, 30, 20])
+    const a = expectOk(await at(flat)) as { z: number }
+    expect(a.z).toBeCloseTo(bed, 2)
+    const warped = harness()
+    await warped.connect({ simulation: { ...SIMULATION, practice: { seed: 5 } } })
+    await warped.jogTo([-30, 30, 20])
+    const b = expectOk(await at(warped)) as { z: number }
+    expect(Math.abs(b.z - bed)).toBeGreaterThan(0.001)
+    // Probe Z at the same spot, beside the stock: the plate lies on that same bed
+    await warped.jogTo([-30, 30, 20])
+    const r = expectOk(await warped.request({ type: 'machine', action: probeZ })) as {
+      workZero: Vec3
+    }
+    expect(r.workZero[2]).toBeCloseTo(b.z, 2)
   })
 })

@@ -312,6 +312,8 @@ void app.whenReady().then(async () => {
   let autoReconnect = (): boolean => true
   // DF227 SM4b: the remembered simulation quality, once the settings store exists (below)
   let simPreset = (): SimPreset => 'balanced'
+  // DF227 SM8: the setting "Practice errors"
+  let simPractice = (): boolean => false
   const machine = createMachineClient({
     factory: utilityHostFactory(MACHINE_UTILITY_ENTRY_PATH),
     log,
@@ -327,6 +329,7 @@ void app.whenReady().then(async () => {
     keepAwake: keepAwake(),
     autoReconnect: () => autoReconnect(),
     simPreset: () => simPreset(),
+    simPractice: () => simPractice(),
   })
   machine.onStatus(pushRunStatus)
   // DF227 SM4: the simulated stock's tiles (docs/modes/run-simulation.md#implementation-sm4)
@@ -368,6 +371,7 @@ void app.whenReady().then(async () => {
   })
   autoReconnect = () => settings.get().autoReconnect
   simPreset = () => settings.get().simQuality
+  simPractice = () => settings.get().simPractice
   // Remembered window bounds and dialog folders (docs/conventions/ui.md#remembered-window-state-and-dialog-folders).
   const appState = createAppStateStore({
     appData,

@@ -84,7 +84,7 @@ import { runProbeRoutine } from '../probe-routines'
 import { runTargetProbe } from '../homing-repeatability'
 import { probeSurfacePoint, VIRTUAL_TILT } from '../surface-probe'
 import { floorFunction, virtualBed, type FloorSetting } from '../bed-map'
-import type { ProbeTarget } from '../grbl/emulator/probe-scene'
+import { heightAt, type ProbeTarget } from '../grbl/emulator/probe-scene'
 import type { MotionSegment, MotionTap } from '../grbl/emulator/motion-tap'
 import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
 import { DEFAULT_ARC_TOLERANCE, estimateExecuting, ProgramTracer } from '../executing'
@@ -492,6 +492,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const tiles = c?.simTiles
     if (sim === undefined || tiles === undefined) return
     const marks = sim.toolMarks()
+    // SM8: where the setup's work zero lies on the stock as it really lies
+    const workZero = sim.workZero
     const header: SimTilesHeader = {
       id: tiles.id,
       nu: sim.map.nu,
@@ -501,9 +503,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       stock: { ...sim.setup.stock },
       pose: sim.pose(),
       fromBelow: sim.fromBelow,
-      ...(sim.setup.workZero === undefined
-        ? {}
-        : { workZero: [sim.setup.workZero[0], sim.setup.workZero[1], sim.setup.workZero[2]] }),
+      ...(workZero === undefined ? {} : { workZero: [workZero[0], workZero[1], workZero[2]] }),
+      // DF227 SM8: the Simulation tab's practice errors and start state
+      ...(sim.practice ? { practice: true as const } : {}),
+      ...(sim.asCut ? { asCut: true as const } : {}),
       // DF227 SM7: the Tool colours' legend and the Deviation colours' design
       ...(marks.length === 0 ? {} : { tools: marks }),
       ...(sim.planId === undefined ? {} : { planId: sim.planId }),
@@ -750,6 +753,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     conn = c
     lastPosted = undefined
     syncMotionTap()
+    syncToolLength(c)
     // DF227 SM4: the laid stock goes to the windows at once, raw
     if (c.sim !== undefined) {
       c.simTiles = { id: ++simStocks, full: true }
@@ -1203,11 +1207,45 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         // DF227 SM7: the map for the compare with the design (any time, also mid-run)
         if (action.map === true)
           return Ok(simStockMapOf(sim.map, sim.setup.stock, sim.toolMarks(), sim.planId))
+        if (action.practice !== undefined || action.layAtZero === true) {
+          // DF227 SM8: practice errors on or off, "Lay stock at work zero": the stock laid again
+          if (c.job !== undefined) return stateError('cannot move the stock during a run', state)
+          if (action.layAtZero === true) {
+            const emu = c.emulator
+            if (emu === undefined || !sim.layAtZero(emu.workCoordinateOffset))
+              return fail('run.state', "the setup's work zero on the simulated stock is unknown", {
+                where: 'machineHost.machine',
+                data: { state },
+              })
+          } else {
+            sim.setPractice(action.practice === false ? undefined : action.practice!.seed)
+            c.emulator?.setToolLength(sim.toolLength)
+          }
+          c.simTiles = { id: ++simStocks, full: true }
+          simTilesPush.soon()
+          status.now()
+          return Ok(undefined)
+        }
+        if (action.start !== undefined) {
+          // DF227 SM8: the start state (raw, or as cut so far on this grid), laid at once
+          if (c.job !== undefined) return stateError('cannot reset the stock during a run', state)
+          if (!sim.setStart(action.start === false ? undefined : action.start))
+            return fail('input.malformed', "the start state is not the simulated stock's grid", {
+              where: 'machineHost.machine',
+              issues: [{ path: ['start'], rule: 'otherGrid', message: 'another grid size' }],
+            })
+          c.simTiles = { id: ++simStocks, full: true }
+          simTilesPush.soon()
+          status.now()
+          return Ok(undefined)
+        }
         if (action.lay !== undefined || action.turn !== undefined) {
           // DF227 SM6: the virtual operator turns the stock between setups, never mid-run
           if (c.job !== undefined) return stateError('cannot turn the stock during a run', state)
           const moved =
             action.lay === undefined ? (sim.turnOver(action.turn!), true) : sim.lay(action.lay)
+          // SM8: an empty spindle took the setup's first tool, with its length
+          syncToolLength(c)
           // a new pose: the windows get it whole, under a new id (fit and Zero at stock corner)
           if (moved) {
             c.simTiles = { id: ++simStocks, full: true }
@@ -1393,7 +1431,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       // the plate's top: the plate touches at once (ALARM:4), as GRBL would
       const off = c.emulator.physicalTipOffset
       const tip: Vec3 = [s.mpos[0] + off[0], s.mpos[1] + off[1], s.mpos[2] + off[2]]
-      const rest = c.sim.restUnder(tip, c.sim.spindleProfile?.radius ?? 0)
+      // SM8: the bed is the simulation's one bed (warped with practice errors)
+      const rest =
+        c.sim.surfaceUnder(tip, c.sim.spindleProfile?.radius ?? 0) ??
+        bedHeight(simBed(c, c.sim), tip)
       c.emulator.setProbePlate(rest + a.plateThickness)
     } else if (c.emulator !== undefined) {
       // the virtual plate lies on the surface to zero on (the run's Z reference, DF69; else the
@@ -1601,6 +1642,33 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return { kind: 'stockMap', map: sim, ...(tool === undefined ? {} : { tool }) }
   }
 
+  /**
+   * DF227 SM8: the simulation's one bed (docs/modes/run-simulation.md#implementation-sm8): flat at
+   * the laid stock's bottom (SM5b), or with practice errors RV11's warped bed laid there; Probe Z
+   * and the touch-off beside the stock and a bed map all read it.
+   */
+  function simBed(
+    c: Connection,
+    sim: StockSimulation,
+  ): Extract<ProbeTarget, { kind: 'plane' | 'heightField' }> {
+    if (!sim.practice) return { kind: 'plane', z: sim.bed }
+    const travel = c.envelope?.travel ?? [800, 600, 100]
+    return { kind: 'heightField', ...virtualBed(travel, sim.bed) }
+  }
+
+  /** DF227 SM8: the bed's height under the physical point `p`. */
+  function bedHeight(bed: Extract<ProbeTarget, { kind: 'plane' | 'heightField' }>, p: Vec3) {
+    return bed.kind === 'plane' ? bed.z : heightAt(bed, p[0], p[1])
+  }
+
+  /**
+   * DF227 SM8: with practice errors the tool in the virtual spindle reaches as far as its length
+   * says (`setToolLength`); without them the emulator's length is left alone (DF172's test hook).
+   */
+  function syncToolLength(c: Connection): void {
+    if (c.sim?.practice === true) c.emulator?.setToolLength(c.sim.toolLength)
+  }
+
   /** The stock the virtual operator laid (MPos): the simulated one's raw box, else RV5's box. */
   function laidStock(c: Connection): VirtualStock | undefined {
     return c.sim?.box() ?? c.virtualStock?.stock
@@ -1614,8 +1682,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const v = c.virtualStock
     if (v?.touch !== true) return { targets: [] }
     // SM5b: the bit lowered beside the stock or through a through hole touches the bed
-    if (c.sim !== undefined)
-      return { targets: [stockTarget(c.sim, true), { kind: 'plane', z: c.sim.bed }] }
+    if (c.sim !== undefined) return { targets: [stockTarget(c.sim, true), simBed(c, c.sim)] }
     return v.stock !== undefined ? { targets: [{ kind: 'box', ...v.stock }] } : { targets: [] }
   }
 
@@ -2045,7 +2112,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const s = c.sender.status
     if (s === undefined) return stateError('no status report yet', state)
     const emu = c.emulator
-    if (emu !== undefined && a.bed === true) {
+    if (emu !== undefined && a.bed === true && c.sim !== undefined) {
+      // DF227 SM8: a simulation's bed map reads the simulation's one bed
+      emu.setProbeScene({ targets: [simBed(c, c.sim)] })
+      emu.setProbeTip({ shape: 'cylinder', radius: 0 })
+    } else if (emu !== undefined && a.bed === true) {
       // RV11: the virtual bed, laid once per connection under the virtual stock (or the start)
       const travel = c.envelope?.travel ?? [800, 600, 100]
       if (c.virtualBed === undefined) c.virtualBed = laidStock(c)?.min[2] ?? s.mpos[2] - 20
@@ -2577,6 +2648,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           // DF69: the tool run from this tool change on is in its surface's Z
           if (p.phase === 'toolChange') job.level = p.toolChange?.level ?? 0
           if (p.phase === 'toolChange') log.debug({ tool: p.toolChange?.n }, 'tool change')
+          // DF227 SM8: the operator puts the tool in as the wait begins, so a touch-off during
+          // the wait measures it (its practice length)
+          if (p.phase === 'toolChange' && p.toolChange !== undefined && c.sim !== undefined) {
+            c.sim.install(p.toolChange.n)
+            syncToolLength(c)
+          }
           post({
             type: 'phase',
             jobId,
@@ -2667,6 +2744,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         await c.sender.freshStatus()
         // DF227 SM3: the virtual operator put the asked tool in (docs/modes/run-simulation.md#tool-changes)
         if (wait !== undefined && 'toolChange' in wait) c.sim?.install(wait.toolChange)
+        syncToolLength(c)
         return c.sender.continueProgram()
       }
       case 'stop':
