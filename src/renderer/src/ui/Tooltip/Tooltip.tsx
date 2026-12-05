@@ -21,6 +21,11 @@ export interface TooltipProps {
   /** Controlled open state (the gallery shows tooltips open). */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * A press keeps the tooltip (DF48's "pressed trigger keeps it down" off): the trigger opens
+   * nothing else, its text is what it is for (the plain (i), docs/conventions/info-tips.md).
+   */
+  keepOnPress?: boolean
 }
 
 /** Where focus goes when a trigger opens something: its tooltip stays down meanwhile. */
@@ -35,6 +40,7 @@ export function Tooltip({
   rich = false,
   open,
   onOpenChange,
+  keepOnPress = false,
 }: TooltipProps): React.JSX.Element {
   const container = usePortalContainer()
   const [inner, setInner] = useState(false)
@@ -46,6 +52,7 @@ export function Tooltip({
     onOpenChange?.(o)
   }
   const press = () => {
+    if (keepOnPress) return
     pressed.current = true
     change(false)
   }

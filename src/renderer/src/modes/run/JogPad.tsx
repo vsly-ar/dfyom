@@ -183,6 +183,11 @@ export interface JogPadProps {
   reasonId: string
   /** false: the reason is shown elsewhere (the navigator's notice) under `reasonId`. */
   reasonShown?: boolean
+  /**
+   * Hardening DF228 RL4: false in the navigator: "Click to jog one step; …" is the Jog section's
+   * (i) and stays the pad's description, without the visible line (dialogs keep it).
+   */
+  hintShown?: boolean
 }
 
 export function JogPad({
@@ -191,6 +196,7 @@ export function JogPad({
   zOnly = false,
   reasonId,
   reasonShown = true,
+  hintShown = true,
 }: JogPadProps): React.JSX.Element {
   const disabled = disabledReason !== null
   const { units } = controls
@@ -363,9 +369,15 @@ export function JogPad({
         <Button size="sm" disabled={disabled} onClick={controls.cancel}>
           {m.cancelJog}
         </Button>
-        <p id={hintId} className={styles['jogHint']}>
-          {m.jogHint}
-        </p>
+        {hintShown ? (
+          <p id={hintId} className={styles['jogHint']}>
+            {m.jogHint}
+          </p>
+        ) : (
+          <span id={hintId} hidden>
+            {m.jogHint}
+          </span>
+        )}
       </div>
       {controls.guard === undefined ? null : (
         <GuardNoticeLine

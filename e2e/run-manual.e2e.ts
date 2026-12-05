@@ -113,7 +113,8 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   // DF46: GRBL's start-up lock reads "Needs homing"; DF173 G3: the numbers count from power-up
   await expect(machine.getByText('Needs homing')).toBeVisible()
   await expect(cell('Machine position X')).toHaveText(/\d/)
-  await expect(inspector.getByText('Not homed: positions count from power-up.')).toBeVisible()
+  // DF228 RL4: the Position header's chip, the sentence behind its (i)
+  await expect(inspector.getByText('Not homed', { exact: true }).first()).toBeVisible()
   await render(page, 'df46-run-needs-homing')
 
   // DF35: nothing moves yet, so Stop is disabled and says why
@@ -126,7 +127,7 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   await expect(machine.getByText('Idle')).toBeVisible()
   for (const axis of ['X', 'Y', 'Z'])
     await expect(cell(`Machine position ${axis}`)).toHaveText('-1.000')
-  await expect(inspector.getByText(/The work zero is at machine 0/)).toBeVisible()
+  await expect(inspector.getByText('Zero at home corner')).toBeVisible()
 
   // DF34: +X in 0.1 mm steps, queued; neither the moving state nor a message moves the jog pad.
   // P6: the refusal below overflows the panel; with always-visible scroll bars (macOS "Show scroll

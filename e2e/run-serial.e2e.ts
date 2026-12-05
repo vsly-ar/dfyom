@@ -181,7 +181,8 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     // M3: GRBL starts locked ($22=1): the panel says so and what to do, as the next step (DF46)
     const alarm = navigator.getByRole('region', { name: 'Needs homing' })
     await expect(alarm.getByRole('heading', { name: 'Needs homing' })).toBeVisible()
-    await expect(alarm.getByText('Home the machine.')).toBeVisible()
+    // DF228 RL4: what to do is the headline's (i)
+    await expect(alarm.getByTestId('alarm-info')).toHaveAccessibleDescription(/Home the machine\./)
     // at the end of the navigator (DF34): scrolled to for the render
     await alarm.scrollIntoViewIfNeeded()
     await render(page, 'm3-alarm-panel')
@@ -309,9 +310,8 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     await feedSlider.press('ArrowRight')
     await expect(feedSlider).toHaveAttribute('aria-valuenow', '112')
     await expect(feed.getByText('112 %')).toBeVisible()
-    await expect(
-      overrides.getByText('Overrides apply until reset or the program ends.'),
-    ).toBeVisible()
+    // DF228 RL4: how long it lasts is the group's (i)
+    await expect(overrides.getByRole('button', { name: 'About Overrides' })).toBeVisible()
     await overrides.getByRole('radio', { name: '50 %' }).click()
     await expect(overrides.getByRole('radio', { name: '50 %' })).toBeChecked()
     await overrides.scrollIntoViewIfNeeded()
@@ -324,20 +324,18 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     const probeZ = navigator.getByRole('button', { name: 'Probe Z' })
     await expect(probeZ).toBeDisabled()
     const probeInput = navigator.getByRole('group', { name: 'Probe input' })
-    await expect(
-      probeInput.getByText('Touch the plate to the bit to test the probe.'),
-    ).toBeVisible()
+    await expect(probeInput.getByText('Touch plate to bit')).toBeVisible()
     await navigator.getByRole('radio', { name: '10 mm' }).click()
     for (let z = -11; z >= -61; z -= 10) {
       await navigator.getByRole('button', { name: 'Jog Z−' }).click()
       await expect(cell('Machine position Z')).toHaveText(`${z}.000`)
     }
-    await expect(probeInput.getByText('Touching: now let go.')).toBeVisible()
+    await expect(probeInput.getByText('Let go', { exact: true })).toBeVisible()
     for (let z = -51; z <= -1; z += 10) {
       await navigator.getByRole('button', { name: 'Jog Z+' }).click()
       await expect(cell('Machine position Z')).toHaveText(`${z}.000`)
     }
-    await expect(probeInput.getByText('Probe tested: probing is enabled.')).toBeVisible()
+    await expect(probeInput.getByText('Probe tested', { exact: true })).toBeVisible()
 
     // M4 with DF170: the plate is 59 mm below the tool (the top of Z, where a tool change waits):
     // the seek goes down to it, backs off and probes again slowly
@@ -386,7 +384,10 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
     await expect(alarm.getByRole('heading', { name: 'Alarm 5: probe fail' })).toBeVisible({
       timeout: 30_000,
     })
-    await expect(alarm.getByText('Unlock and probe again.')).toBeVisible()
+    // DF228 RL4: the next steps are the headline's (i)
+    await expect(alarm.getByTestId('alarm-info')).toHaveAccessibleDescription(
+      /Unlock and probe again\./,
+    )
     await alarm.scrollIntoViewIfNeeded()
     await render(page, 'm4-probe-alarm')
     // still homed: a probe miss does not lose the position

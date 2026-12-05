@@ -3,6 +3,7 @@ import { act, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { UiProvider } from '../../ui/UiProvider/UiProvider'
 import { OVERRIDE_DEBOUNCE_MS, OverridesSection } from './OverridesSection'
 import type { OverrideChange } from './run-store'
 
@@ -124,11 +125,19 @@ describe('OverridesSection (DF85)', () => {
       group('Spindle').getByRole('button', { name: 'Decrease spindle override by 10 %' })
     await view.user.click(minus())
     expect(onChange).toHaveBeenLastCalledWith({ spindle: 35 })
-    view.rerender(<OverridesSection status={at(35)} onChange={onChange} machine={machine} />)
+    view.rerender(
+      <UiProvider>
+        <OverridesSection status={at(35)} onChange={onChange} machine={machine} />
+      </UiProvider>,
+    )
     expect(minus()).toBeDisabled()
     await expectNoAxeViolations()
     // spindle off (S 0): no floor, GRBL's range only
-    view.rerender(<OverridesSection status={at(35, 0)} onChange={onChange} machine={machine} />)
+    view.rerender(
+      <UiProvider>
+        <OverridesSection status={at(35, 0)} onChange={onChange} machine={machine} />
+      </UiProvider>,
+    )
     expect(group('Spindle').queryByText(/minimum speed/)).toBeNull()
     expect(screen.queryByTestId('slider-below')).toBeNull()
     expect(minus()).toBeEnabled()
@@ -154,13 +163,19 @@ describe('OverridesSection (DF85)', () => {
       spindle.getByRole('button', { name: 'Decrease spindle override by 10 %' }),
     ).toBeDisabled()
     await expectNoAxeViolations()
-    view.rerender(<OverridesSection status={statusWith({ laserMode: true })} onChange={onChange} />)
+    view.rerender(
+      <UiProvider>
+        <OverridesSection status={statusWith({ laserMode: true })} onChange={onChange} />
+      </UiProvider>,
+    )
     expect(
       group('Spindle').getByText('Laser mode is on ($32=1): no spindle override.'),
     ).toBeInTheDocument()
     // the feed works without a run: no resulting F, the controller's range only
     view.rerender(
-      <OverridesSection status={statusWith({ job: undefined } as never)} onChange={onChange} />,
+      <UiProvider>
+        <OverridesSection status={statusWith({ job: undefined } as never)} onChange={onChange} />
+      </UiProvider>,
     )
     expect(group('Feed').queryByText(/mm\/min/)).toBeNull()
   })

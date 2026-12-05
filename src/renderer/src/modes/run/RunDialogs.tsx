@@ -934,7 +934,14 @@ function Announcer({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
       : job?.phase === 'programPause'
         ? runMessages.pause.announce(pauseMessage(progress?.label))
         : status.alarm
-          ? `${runMessages.state.alarm(status.alarm.code)}. ${status.alarm.text}`
+          ? // DF228 RL4: the panel shows the headline, the announcement reads what happened
+            [
+              `${runMessages.state.alarm(status.alarm.code)}.`,
+              runMessages.alarm.codes[status.alarm.code]?.what ?? '',
+              status.alarm.text,
+            ]
+              .filter((t) => t !== '')
+              .join(' ')
           : next !== undefined && job === undefined
             ? runMessages.setupChange.announce(
                 next.setups.findIndex((x) => x.id === next.setup.id) + 1,

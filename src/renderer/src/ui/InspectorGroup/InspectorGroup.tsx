@@ -19,6 +19,7 @@ import { flushSync } from 'react-dom'
 import { inspectorMessages as m } from '../../messages/inspector'
 import { Icon } from '../icons/Icon'
 import { motionMs } from '../motion'
+import { Info } from '../info/Info'
 import { Tooltip } from '../Tooltip/Tooltip'
 import styles from './InspectorGroup.module.css'
 import { REVEAL_EVENT, useInspectorMemory, useRememberedGroup } from './memory'
@@ -69,6 +70,11 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
   actions?: ReactNode
   /** The group's static explanation as an (i) tip in the header (DF105 rule 7). */
   info?: ReactNode
+  /**
+   * Hardening DF228 RL4: the (i) is a section's plain (i), a Tab stop with this name ("About
+   * Overrides"), instead of DF105's group tip (docs/conventions/info-tips.md#plain-i); Run only.
+   */
+  infoLabel?: string
   /** Layout only; appended to the section's class. */
   className?: string | undefined
   /** The section element (the plan inspector focuses its Checks group). */
@@ -166,6 +172,7 @@ function InspectorGroupRoot({
   meta,
   actions,
   info,
+  infoLabel,
   className,
   rememberKey,
   defaultOpen,
@@ -237,7 +244,13 @@ function InspectorGroupRoot({
           )}
         </Heading>
         {meta !== undefined ? <span className={styles['meta']}>{meta}</span> : null}
-        {info !== undefined ? <InfoTip id={infoId}>{info}</InfoTip> : null}
+        {info === undefined ? null : infoLabel === undefined ? (
+          <InfoTip id={infoId}>{info}</InfoTip>
+        ) : (
+          <Info id={infoId} label={infoLabel} align="end" testId="group-info">
+            {info}
+          </Info>
+        )}
         {actions !== undefined ? <span className={styles['actions']}>{actions}</span> : null}
       </div>
       {collapsible ? (

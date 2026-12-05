@@ -6,7 +6,7 @@ import { useEffect, useId, useRef } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Icon, StatusChip } from '../../ui'
+import { Button, Icon, Info, StatusChip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { isConnected } from './machine-state'
 import { machineProbe } from './plan-info'
@@ -77,10 +77,16 @@ export function useVirtualTouch(): () => void {
 export function ProbeInput({
   doc,
   id,
+  compact = false,
 }: {
   doc: ProjectDoc | undefined
   /** id of the prompt, for the probe buttons' `aria-describedby` while they wait. */
   id?: string
+  /**
+   * DF228 RL4: the navigator's short label with the sentence behind its (i) (still the prompt's
+   * text for `id` and announced); dialogs keep the sentence.
+   */
+  compact?: boolean
 }): React.JSX.Element | null {
   const status = useRun((s) => s.status)
   const ok = useProbeCheck(doc)
@@ -89,6 +95,13 @@ export function ProbeInput({
   if (!isConnected(status)) return null
   const touching = probeTouching(status)
   const line = ok ? (touching ? m.waits : m.ok) : touching ? m.release : m.prompt
+  const short = ok
+    ? touching
+      ? m.short.waits
+      : m.short.ok
+    : touching
+      ? m.short.release
+      : m.short.prompt
   const virtual = status.connection.target === 'virtual'
   return (
     <div
@@ -105,9 +118,23 @@ export function ProbeInput({
             {touching ? m.touching : m.open}
           </StatusChip>
         </p>
-        <p id={id ?? own} className={styles['why']} role="status">
-          {line}
-        </p>
+        {compact ? (
+          <>
+            <p className={styles['labelInfo']}>
+              <span aria-hidden="true">{short}</span>
+              <Info label={runMessages.about(m.label)} align="start" testId="probe-input-info">
+                {line}
+              </Info>
+            </p>
+            <span id={id ?? own} className={styles['srOnly']} role="status">
+              {line}
+            </span>
+          </>
+        ) : (
+          <p id={id ?? own} className={styles['why']} role="status">
+            {line}
+          </p>
+        )}
         {virtual ? (
           <div className={styles['buttons']}>
             <Button size="sm" title={m.touchHint} onClick={touch}>

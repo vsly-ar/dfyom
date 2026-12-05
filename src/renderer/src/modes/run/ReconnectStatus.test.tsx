@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { ReconnectStatus } from './AlarmPanel'
+import { UiProvider } from '../../ui/UiProvider/UiProvider'
 
 const lost = (reconnect?: RunStatus['connection']['reconnect']): RunStatus => {
   const s = closedStatus()
@@ -26,7 +27,7 @@ describe('ReconnectStatus (DF129 RC4)', () => {
       <ReconnectStatus status={lost({ phase: 'waiting', attempt: 3 })} onStop={onStop} />,
     )
     const region = screen.getByRole('status', { name: 'Reconnecting' })
-    expect(region).toHaveTextContent('Reconnecting… attempt 3')
+    expect(region).toHaveTextContent('Reconnecting · attempt 3')
     await user.click(screen.getByRole('button', { name: 'Stop trying' }))
     expect(onStop).toHaveBeenCalledOnce()
     await expectNoAxeViolations()
@@ -45,13 +46,25 @@ describe('ReconnectStatus (DF129 RC4)', () => {
       homed: false,
     }
     const { rerender } = renderUi(<ReconnectStatus status={open} onStop={() => {}} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Reconnected — machine needs homing')
-    expect(screen.queryByRole('button')).toBeNull()
-    rerender(<ReconnectStatus status={{ ...open, homed: true }} onStop={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Reconnected · needs homing')
+    expect(screen.queryByRole('button', { name: 'Stop trying' })).toBeNull()
+    rerender(
+      <UiProvider>
+        <ReconnectStatus status={{ ...open, homed: true }} onStop={() => {}} />
+      </UiProvider>,
+    )
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
-    rerender(<ReconnectStatus status={lost({ phase: 'gaveUp', attempt: 15 })} onStop={() => {}} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Gave up after 2 min — reconnect manually')
-    rerender(<ReconnectStatus status={lost()} onStop={() => {}} />)
+    rerender(
+      <UiProvider>
+        <ReconnectStatus status={lost({ phase: 'gaveUp', attempt: 15 })} onStop={() => {}} />
+      </UiProvider>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Gave up after 2 min')
+    rerender(
+      <UiProvider>
+        <ReconnectStatus status={lost()} onStop={() => {}} />
+      </UiProvider>,
+    )
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 })

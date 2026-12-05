@@ -1,0 +1,63 @@
+/* The plain (i) and InfoSlot. Doc: docs/conventions/info-tips.md#plain-i; look:
+   ui-design-system.html (icon buttons: grey at rest, --text on hover, no box) */
+.trigger {
+  display: inline-flex;
+  flex: none;
+}
+
+.info {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  /* the 24 px hit area adds 12 px to the layout, as DF105's tip: never taller than a 1rem line,
+     so a reserved reason line keeps its height with or without its (i) */
+  margin: -6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: help;
+  transition: color var(--motion-fast);
+}
+
+.info:hover,
+.info[data-open] {
+  color: var(--text);
+}
+
+.info svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.tip {
+  display: block;
+  max-width: 32ch;
+  white-space: normal;
+}
+
+/* a short label with its sentence behind an (i) */
+.labelInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.labelInfo > span:first-child {
+  min-width: 0;
+}
+
+/* where an active (i) opens its inline view (RL5): full width, empty takes no space */
+.slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.slot:empty {
+  display: none;
+}
