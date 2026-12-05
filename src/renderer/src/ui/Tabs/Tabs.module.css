@@ -5,11 +5,54 @@
   min-width: 0;
 }
 
+/* the tab list and, when tabs do not fit, the "More tabs" button at its end */
+.strip {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+
 .list {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 2px;
-  border-bottom: 1px solid var(--border);
+}
+
+/* a tab in the overflow menu: out of flow and invisible, still measured (natural width) */
+.tab[data-overflow] {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.more {
+  position: relative;
+  flex: none;
+}
+
+/* a problem or a live state behind a tab in the menu */
+.moreDot {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.moreDot[data-severity='error'] {
+  background: var(--danger);
+}
+
+.moreDot[data-severity='warning'] {
+  background: var(--warning);
+}
+
+.moreDot[data-active] {
+  background: var(--accent);
 }
 
 .tab {
@@ -65,7 +108,7 @@
 }
 
 /* inspector use (DF110): the strip stays at the top of the scrolling body */
-.list[data-sticky] {
+.strip[data-sticky] {
   position: sticky;
   top: 0;
   z-index: 1;

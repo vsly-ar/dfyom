@@ -71,6 +71,12 @@ export interface ProbeSettings {
   readonly slowFeed: Option<Quantity>
   /** The lift above the top and the gap kept when stepping out (length > 0). */
   readonly retract: Option<Quantity>
+  /**
+   * Hardening DF172: an offset 3D probe is mounted on the Z carriage beside the spindle (it shares
+   * the probe input and its tip may hang below the bit): Run asks for it to be retracted before a
+   * plate probe (docs/modes/run-tool-setter-outline.md#safety).
+   */
+  readonly carriage3d: boolean
 }
 
 const PROBE_QUANTITIES = [
@@ -109,7 +115,7 @@ function probeFromDTO(dto: ProbeDTO): AppResult<ProbeSettings> {
     fastFeed: optionalQuantityFromDTO(dto.fastFeed, 'probe', 'fastFeed'),
     slowFeed: optionalQuantityFromDTO(dto.slowFeed, 'probe', 'slowFeed'),
     retract: optionalQuantityFromDTO(dto.retract, 'probe', 'retract'),
-  }).map((q) => ({ kind: dto.kind, ...q }))
+  }).map((q) => ({ kind: dto.kind, ...q, carriage3d: dto.carriage3d === true }))
 }
 
 function probeToDTO(p: ProbeSettings): ProbeDTO {
@@ -121,6 +127,7 @@ function probeToDTO(p: ProbeSettings): ProbeDTO {
     ...optionalQuantityDTO('fastFeed', p.fastFeed),
     ...optionalQuantityDTO('slowFeed', p.slowFeed),
     ...optionalQuantityDTO('retract', p.retract),
+    ...(p.carriage3d ? { carriage3d: true } : {}),
   } as ProbeDTO
 }
 

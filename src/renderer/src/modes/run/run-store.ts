@@ -124,6 +124,19 @@ export interface OutlineView {
   readonly rect: readonly (readonly [number, number])[]
 }
 
+/** DF172 OT2: why "Trace outline…" from the navigator did not open the dialog. */
+export type TraceRefusal =
+  { readonly refused: 'noCuts' } | { readonly refused: 'check'; readonly message: string }
+
+/**
+ * DF172 OT2: the outline the 3D view draws while the pre-flight or the trace dialog is open: its
+ * corners (work XY, mm) and the trace height above the stock top (mm).
+ */
+export interface OutlinePreview {
+  readonly points: readonly (readonly [number, number])[]
+  readonly height: number
+}
+
 /**
  * DF172 OT1: what the trace dialog opens on (docs/modes/run-tool-setter-outline.md#ui-sketch): the
  * outline, the setup's clearance (the default height), the largest tool's diameter (named in the
@@ -181,6 +194,8 @@ export interface GoToPreview {
    * turns red from there on (docs/modes/run-workholding.md#go-to-and-the-touch-off-spot).
    */
   readonly hit?: { readonly step: number; readonly at: readonly [number, number, number] }
+  /** DF172 OT2: the end marker's chip ("Trace start"); default Go to's "Go to target". */
+  readonly label?: string
 }
 
 /** What "Connect" opens: the GRBL emulator or a real controller (docs/modes/run-machine.md#ui). */
@@ -436,6 +451,8 @@ export interface RunState {
   readonly checkAlignOpen: boolean
   /** DF172 OT1: the trace dialog, while open (docs/modes/run-tool-setter-outline.md#ui-sketch). */
   readonly outlineTrace: OutlineTraceRequest | undefined
+  /** DF172 OT2: the outline drawn in the 3D view (pre-flight, trace dialog), else undefined. */
+  readonly outlinePreview: OutlinePreview | undefined
   /** v0.5 RV7: the Work area dialog is open (docs/modes/run.md#work-area-rv7). */
   readonly workAreaOpen: boolean
   /** v0.5 RV8: the homing repeatability dialog is open (run-machine.md#homing-repeatability-rv8). */
@@ -602,6 +619,16 @@ export interface RunState {
    */
   openOutlineTrace(request: OutlineTraceRequest): void
   closeOutlineTrace(): void
+  setOutlinePreview(preview: OutlinePreview | undefined): void
+  /**
+   * DF172 OT2: "Trace outline…" from the navigator's Probing tab (RQ9): checks the run's program
+   * (`run.job.check`, the plan's setup or the loaded file) and opens the trace dialog on its
+   * outline; why not when the check fails (its error's message) or the program has no cuts.
+   */
+  traceOutline(opts: {
+    readonly clearance?: number | undefined
+    readonly toolDiameter?: number | undefined
+  }): Promise<TraceRefusal | undefined>
   /** DF172 OT1: closes the trace dialog and reopens the pre-flight, whose checks run again. */
   backToPreflight(): void
   setWorkAreaOpen(open: boolean): void
@@ -980,6 +1007,7 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       xyZeroOpen: false,
       checkAlignOpen: false,
       outlineTrace: undefined,
+      outlinePreview: undefined,
       workAreaOpen: false,
       repeatOpen: false,
       calibrationOpen: false,
@@ -1369,6 +1397,22 @@ export function createRunStore(bridge: PreloadApi): RunStore {
             : { outlineTrace },
         ),
       closeOutlineTrace: () => set({ outlineTrace: undefined, goToPreview: undefined }),
+      setOutlinePreview: (outlinePreview) => set({ outlinePreview }),
+      async traceOutline({ clearance, toolDiameter }) {
+        const { planId, setupId, file } = get()
+        const ofFile = file?.state === 'ready'
+        if (!ofFile && (planId === undefined || planId === NO_PLAN)) return undefined
+        // not through `call`: a refusal shows beside the button, not in the action banner
+        const r = await bridge.call(
+          'run.job.check',
+          ofFile ? { file: file.path } : { planId, ...(setupId === undefined ? {} : { setupId }) },
+        )
+        if (!r.ok) return { refused: 'check', message: r.error.message }
+        const outline = (r.value as { outline?: OutlineView }).outline
+        if (outline === undefined || outline.hull.length === 0) return { refused: 'noCuts' }
+        set({ outlineTrace: { outline, clearance, toolDiameter, fromPreflight: false } })
+        return undefined
+      },
       // the check runs again on open (the work zero may have changed meanwhile)
       backToPreflight: () =>
         set({

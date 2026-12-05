@@ -223,6 +223,8 @@ async function renderRun(
     plate?: string
     /** DF172 TS2: a tool setter spot (machine X/Y) on the library machine, with the plate. */
     toolSetter?: { readonly x: string; readonly y: string }
+    /** Hardening DF172: an offset 3D probe on the Z carriage (machine `probe.carriage3d`). */
+    carriage3d?: boolean
     points?: boolean
     /** DF135 Q199: every top-level operation marked already cut; the plan in this status. */
     allCut?: 'draft' | 'settledDesign'
@@ -242,6 +244,7 @@ async function renderRun(
         ...(opts.toolSetter === undefined
           ? {}
           : { toolSetter: opts.toolSetter, probePlateSize: '30' }),
+        ...(opts.carriage3d === true ? { probe: { kind: 'zPlate', carriage3d: true } } : {}),
       },
     })
   // a bottom facing too: setups Bottom, Top (task E2)
@@ -3309,6 +3312,64 @@ describe('tool setter (DF172 TS2)', () => {
       { to: [-700, -20, -1], feed: 2000 },
       { to: [-100, -100, -1], feed: 2000 },
     ])
+  })
+
+  // hardening DF172: the offset 3D probe hangs below most bits (run-tool-setter-outline.md#safety)
+  it('a 3D probe on the carriage: Probe Z and the setter wait for "3D probe retracted or removed"', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: SPOT, carriage3d: true })
+    await connectAndHome(t)
+    scriptSetter(t, () => ({ ok: true, value: { contact: -58, height: -8 } }))
+    touchProbe(t)
+    // the navigator's Probe Z: the confirmation asks after the touch
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('button', { name: 'Probe Z' }))
+    const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
+    const probe = within(confirm).getByRole('button', { name: 'Probe' })
+    const retract = within(confirm).getByRole('checkbox', { name: '3D probe retracted or removed' })
+    expect(retract).not.toBeChecked()
+    touchProbe(t)
+    expect(
+      within(confirm).getByText(/The 3D probe on the Z carriage may hang below the bit/),
+    ).toBeInTheDocument()
+    expect(probe).toBeDisabled()
+    await t.user.click(retract)
+    expect(within(confirm).getByText('Touch seen: the probe works.')).toBeInTheDocument()
+    expect(probe).toBeEnabled()
+    await expectNoAxeViolations()
+    await t.user.click(probe)
+    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+
+    // the tool-change dialog: the setter block and the inline Probe Z share the tick
+    t.machine.push({
+      state: 'Idle',
+      mpos: [-100, -100, -1],
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    const block = within(dialog).getByRole('region', { name: 'Tool setter' })
+    const measure = within(block).getByRole('button', { name: 'Measure on the setter' })
+    touchProbe(t)
+    await waitFor(() =>
+      expect(within(block).getByText(/may hang below the bit/)).toBeInTheDocument(),
+    )
+    expect(measure).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Probe Z' })).toBeDisabled()
+    await t.user.click(
+      within(block).getByRole('checkbox', { name: '3D probe retracted or removed' }),
+    )
+    await waitFor(() => expect(measure).toBeEnabled())
+    expect(within(dialog).getByRole('button', { name: 'Probe Z' })).toBeEnabled()
+    await t.user.click(measure)
+    await waitFor(() => expect(t.callsOf('run.machine.probeSetter')).toHaveLength(1))
+  })
+
+  it('without a 3D probe on the carriage nothing more is asked', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    touchProbe(t)
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Probe Z' }))
+    const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
+    expect(within(confirm).queryByRole('checkbox')).toBeNull()
   })
 
   it('tool change with a reference: Check and Re-zero, the bound, the card; stale says why', async () => {

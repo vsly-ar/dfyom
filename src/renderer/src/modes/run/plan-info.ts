@@ -327,6 +327,8 @@ export interface MachineProbe {
   readonly retract?: number
   readonly plateThickness?: number
   readonly plateSize?: number
+  /** Hardening DF172: an offset 3D probe on the Z carriage (retract it before a plate probe). */
+  readonly carriage3d?: true
 }
 
 const lengthOf = (v: unknown, kind: 'length' | 'feedRate' = 'length'): number | undefined => {
@@ -367,6 +369,7 @@ export function machineProbe(
     ...opt('retract', lengthOf(p?.['retract'])),
     ...opt('plateThickness', lengthOf(v?.probePlateThickness)),
     ...opt('plateSize', lengthOf(v?.probePlateSize)),
+    ...(p?.['carriage3d'] === true ? { carriage3d: true as const } : {}),
   }
 }
 

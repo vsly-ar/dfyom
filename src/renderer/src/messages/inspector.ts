@@ -5,4 +5,6 @@ export const inspectorMessages = {
   more: (fields: readonly string[]) => (fields.length > 0 ? `More (${fields.join(', ')})` : 'More'),
   /** A closed accordion's or a tab's problem, for screen readers (the icon / dot is visual). */
   severity: { error: 'has errors', warning: 'has warnings' },
+  /** The tab strip's overflow menu (tabs that do not fit the width), its button's name. */
+  moreTabs: 'More tabs',
 } as const

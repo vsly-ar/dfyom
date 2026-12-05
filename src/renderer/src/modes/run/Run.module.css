@@ -4,7 +4,10 @@
 .panel {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  /* vertical only: a control wider than the panel never scrolls the sections sideways and clips
+     their labels at the edge (hardening DF172, the tab strip of "Quick cuts"); the tab strip
+     moves what does not fit into its "More tabs" menu (Tabs.tsx) */
+  overflow: hidden auto;
   /* P6/DF34: with always-visible scroll bars (macOS "Show scroll bars: Always", or a mouse
      attached) a refusal at the end overflowing the panel added a scroll bar, the narrower panel
      wrapped Home/Unlock and the jog pad moved down a row; the gutter is reserved up front */

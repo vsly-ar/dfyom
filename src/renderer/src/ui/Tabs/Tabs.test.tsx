@@ -2,7 +2,7 @@ import { act, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { revealInInspector } from '../InspectorGroup/memory'
-import { Tabs } from './Tabs'
+import { overflowTabs, Tabs } from './Tabs'
 
 const ITEMS = [
   { value: 'shape', label: 'Shape', content: <p>Shape fields</p> },
@@ -53,6 +53,67 @@ describe('Tabs', () => {
   it('has no axe violations', async () => {
     renderUi(<Tabs label="Sections" items={ITEMS} />)
     await expectNoAxeViolations()
+  })
+})
+
+// Hardening DF172: the Run navigator's four tool tabs overflowed its width
+describe('Tabs overflow', () => {
+  it('overflowTabs: none when all fit; else the tail, the selected one kept, room for the menu', () => {
+    expect(overflowTabs([60, 80, 60, 70], 300, 0)).toEqual([])
+    // 188 px: Probing + Calibration fit beside the 28 px menu
+    expect(overflowTabs([60, 80, 60, 70], 188, 0)).toEqual([2, 3])
+    // the selected last tab stays; the first that fits beside it too, the rest overflow
+    expect(overflowTabs([60, 80, 60, 70], 188, 3)).toEqual([1, 2])
+    // order is kept: once one overflows, the later ones do too
+    expect(overflowTabs([60, 120, 20, 70], 160, 0)).toEqual([1, 2, 3])
+  })
+
+  const FOUR = [
+    { value: 'probing', label: 'Probing', content: <p>P</p> },
+    { value: 'calibration', label: 'Calibration', content: <p>C</p> },
+    { value: 'spindle', label: 'Spindle', content: <p>S</p>, active: 'on' },
+    { value: 'quick', label: 'Quick cuts', content: <p>Q</p> },
+  ] as const
+
+  it('moves the tabs that do not fit into "More tabs"; choosing one selects it', async () => {
+    // jsdom has no layout: 70 px per tab in a 188 px strip
+    const width = vi
+      .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'tab' ? 70 : 0
+      })
+    const client = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(() => 188)
+    try {
+      const onChange = vi.fn()
+      const { user } = renderUi(<Tabs label="Tool panels" items={FOUR} onValueChange={onChange} />)
+      // (overflowed tabs stay rendered, hidden by CSS and disabled; jsdom has no CSS)
+      const shown = () =>
+        screen
+          .getAllByRole('tab')
+          .filter((t) => !t.hasAttribute('data-overflow'))
+          .map((t) => t.textContent)
+      expect(shown()).toEqual(['Probing', 'Calibration'])
+      const more = screen.getByRole('button', { name: 'More tabs' })
+      // the live state behind a hidden tab shows on the button
+      expect(more.querySelector('[data-active]')).not.toBeNull()
+      await user.click(more)
+      expect(screen.getByRole('menuitem', { name: 'Spindle, on' })).toBeInTheDocument()
+      await user.click(screen.getByRole('menuitem', { name: 'Quick cuts' }))
+      expect(onChange).toHaveBeenLastCalledWith('quick')
+      expect(screen.getByRole('tab', { name: 'Quick cuts' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      expect(screen.getByRole('tabpanel', { name: 'Quick cuts' })).toHaveTextContent('Q')
+      // the selected tab is kept in the strip
+      expect(shown()).toEqual(['Probing', 'Quick cuts'])
+      await expectNoAxeViolations()
+    } finally {
+      width.mockRestore()
+      client.mockRestore()
+    }
   })
 })
 
@@ -107,7 +168,7 @@ describe('Tabs in an inspector', () => {
     unmount()
     renderUi(<Tabs label="Operation" items={PLAN_ITEMS} rememberKey="plan.op" sticky />)
     expect(screen.getByRole('tab', { name: /^Feeds/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tablist')).toHaveAttribute('data-sticky')
+    expect(screen.getByRole('tablist').parentElement).toHaveAttribute('data-sticky')
   })
 
   it('a field revealed in a hidden panel selects its tab first', () => {

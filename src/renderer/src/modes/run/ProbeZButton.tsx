@@ -5,17 +5,20 @@
 // plate to the bit since the dialog opened (touching, then open), the input live in the dialog.
 // DF204: `inline` (the tool-change dialog and the setup-change prompt): no "Probe Z?" on top of the
 // dialog; the same touch and plate text sit inside it, and Probe Z itself waits for the touch.
+// Hardening DF172: with an offset 3D probe on the Z carriage (machine `probe.carriage3d`) the touch
+// group also asks "3D probe retracted or removed" and Probe waits for that tick too (the 3D probe
+// shares the input and may hang below the bit), docs/modes/run-tool-setter-outline.md#safety.
 // Doc: docs/modes/run-machine.md#probing-and-re-zero-m4, docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run-probing.md#probe-check-df143, #a-touch-before-each-probe-z-df168
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
-import { Button, ConfirmDialog, Icon, StatusChip } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Icon, StatusChip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { formatLength } from './machine-state'
 import { plateThickness } from './plan-info'
 import { NO_PLAN, useRun, useRunStore } from './run-store'
-import { ProbeInput, useProbeCheck, useVirtualTouch } from './ProbeInput'
+import { ProbeInput, useProbeCheck, useRetractAsk, useVirtualTouch } from './ProbeInput'
 import { probeTouching } from './probe-check'
 import styles from './Run.module.css'
 
@@ -67,6 +70,7 @@ export function ProbeZButton({
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   const checked = useProbeCheck(doc)
+  const retractAsk = useRetractAsk(doc)
   const inputId = useId()
   if (thickness === undefined) return null
   if (inline)
@@ -80,6 +84,7 @@ export function ProbeZButton({
         checked={checked}
         busy={busy}
         onProbe={onProbe}
+        retractAsk={retractAsk}
         {...(touch === undefined ? {} : { shared: touch })}
       />
     )
@@ -105,6 +110,7 @@ export function ProbeZButton({
         <ProbeZConfirm
           plate={plate}
           surface={surface}
+          retractAsk={retractAsk}
           onClose={() => setOpen(false)}
           onProbe={() => onProbe(thickness)}
         />
@@ -116,28 +122,59 @@ export function ProbeZButton({
 /** The touch since the dialog opened: none, touching, then open (Probe enabled). */
 export type Fresh = 'none' | 'touching' | 'seen'
 
+/**
+ * Hardening DF172: "3D probe retracted or removed", asked with an offset 3D probe on the Z
+ * carriage; ticked once per dialog opening (a probe does not untick it).
+ */
+export interface RetractConfirm {
+  readonly checked: boolean
+  readonly set: (checked: boolean) => void
+}
+
 /** DF168 inline: the touch since mount or the last probe, and whether it allows a probe now. */
 export interface ProbeTouch {
   readonly fresh: Fresh
   readonly touching: boolean
-  /** A touch since mount or the last probe, and the input open again. */
+  /**
+   * A touch since mount or the last probe, the input open again and, when asked (`retract`),
+   * the 3D probe confirmed retracted.
+   */
   readonly ready: boolean
   readonly reset: () => void
+  /** Hardening DF172: the retract confirmation, when the machine has a 3D probe on the carriage. */
+  readonly retract?: RetractConfirm | undefined
 }
+
+/** Hardening DF172: the retract tick's state when `ask`, else undefined. */
+export function useRetractConfirm(ask: boolean): RetractConfirm | undefined {
+  const [checked, set] = useState(false)
+  return ask ? { checked, set } : undefined
+}
+
+/** Whether the retract confirmation (if asked) allows a probe. */
+export const retractOk = (r: RetractConfirm | undefined): boolean => r === undefined || r.checked
 
 /**
  * DF168 / DF204 inline: the touch since mount, reset when a probe job (Probe Z, the tool setter)
- * ends, so the next probe waits for a new touch (the probe touches the plate itself).
+ * ends, so the next probe waits for a new touch (the probe touches the plate itself). Hardening
+ * DF172: `retractAsk` (the machine's 3D probe on the carriage) adds the retract confirmation.
  */
-export function useProbeTouch(): ProbeTouch {
+export function useProbeTouch(retractAsk = false): ProbeTouch {
   const { fresh, touching, reset } = useFreshTouch()
+  const retract = useRetractConfirm(retractAsk)
   const probing = useRun((s) => s.probeJobId !== undefined)
   const was = useRef(probing)
   useEffect(() => {
     if (was.current && !probing) reset()
     was.current = probing
   })
-  return { fresh, touching, ready: fresh === 'seen' && !touching, reset }
+  return {
+    fresh,
+    touching,
+    ready: fresh === 'seen' && !touching && retractOk(retract),
+    reset,
+    retract,
+  }
 }
 
 /**
@@ -147,15 +184,18 @@ export function useProbeTouch(): ProbeTouch {
 function ProbeZConfirm({
   plate,
   surface,
+  retractAsk,
   onClose,
   onProbe,
 }: {
   plate: string
   surface: string | undefined
+  retractAsk: boolean
   onClose: () => void
   onProbe: () => void
 }): React.JSX.Element {
   const { fresh, touching } = useFreshTouch()
+  const retract = useRetractConfirm(retractAsk)
   return (
     <ConfirmDialog
       open
@@ -163,9 +203,9 @@ function ProbeZConfirm({
       title={m.confirmTitle}
       description={m.confirmDescription(plate, surface)}
       confirmLabel={m.confirm}
-      confirmDisabled={fresh !== 'seen' || touching}
+      confirmDisabled={fresh !== 'seen' || touching || !retractOk(retract)}
       onConfirm={onProbe}
-      extra={<FreshTouch fresh={fresh} touching={touching} />}
+      extra={<FreshTouch fresh={fresh} touching={touching} retract={retract} />}
     />
   )
 }
@@ -197,28 +237,34 @@ export function FreshTouch({
   touching,
   id,
   plate,
+  retract,
 }: {
   fresh: Fresh
   touching: boolean
   id?: string
   /** DF204 inline: the plate text the confirmation said. */
   plate?: string
+  /** Hardening DF172: the 3D probe retract confirmation, when asked. */
+  retract?: RetractConfirm | undefined
 }): React.JSX.Element {
   const status = useRun((s) => s.status)
   const touch = useVirtualTouch()
   const virtual = status.connection.state === 'open' && status.connection.target === 'virtual'
+  const ok = fresh === 'seen' && !touching
   const line =
     fresh === 'seen'
       ? touching
         ? m.check.waits
-        : m.fresh.ok
+        : retractOk(retract)
+          ? m.fresh.ok
+          : m.retract.needed
       : touching
         ? m.fresh.release
         : m.fresh.prompt
   return (
     <div
       className={styles['notice']}
-      data-tone={fresh === 'seen' ? undefined : 'warning'}
+      data-tone={ok && retractOk(retract) ? undefined : 'warning'}
       role="group"
       aria-label={m.fresh.region}
     >
@@ -234,6 +280,13 @@ export function FreshTouch({
           {line}
         </p>
         {plate === undefined ? null : <p className={styles['hint']}>{plate}</p>}
+        {retract === undefined ? null : (
+          <Checkbox
+            label={m.retract.label}
+            checked={retract.checked}
+            onCheckedChange={(c) => retract.set(c === true)}
+          />
+        )}
         {virtual ? (
           <div className={styles['buttons']}>
             <Button size="sm" title={m.check.touchHint} onClick={touch}>
@@ -260,6 +313,7 @@ function InlineProbeZ({
   checked,
   busy,
   onProbe,
+  retractAsk,
   shared,
 }: {
   thickness: number
@@ -270,10 +324,12 @@ function InlineProbeZ({
   checked: boolean
   busy: boolean
   onProbe: (thickness: number) => void
+  /** Hardening DF172: the machine has a 3D probe on the carriage (its own touch group asks). */
+  retractAsk: boolean
   /** DF172 TS2: the touch group shown above (shared); absent: its own. */
   shared?: ProbeTouch
 }): React.JSX.Element {
-  const own = useProbeTouch()
+  const own = useProbeTouch(retractAsk)
   const touch = shared ?? own
   const lineId = useId()
   const probing = useRun((s) => s.probeJobId !== undefined)
@@ -289,6 +345,7 @@ function InlineProbeZ({
           touching={touch.touching}
           id={lineId}
           plate={m.confirmDescription(plate, surface)}
+          retract={touch.retract}
         />
       ) : (
         <p id={lineId} className={styles['hint']}>

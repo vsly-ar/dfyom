@@ -47,6 +47,9 @@ export const ProbeDtoSchema = z.object({
   fastFeed: quantityDto('feedRate').optional(),
   slowFeed: quantityDto('feedRate').optional(),
   retract: quantityDto('length').optional(),
+  // hardening DF172: an offset 3D probe on the Z carriage (shares the probe input; its tip may
+  // hang below the bit), docs/modes/run-tool-setter-outline.md#safety
+  carriage3d: z.boolean().optional().describe('3D probe on Z carriage'),
 })
 export type ProbeDTO = z.output<typeof ProbeDtoSchema>
 

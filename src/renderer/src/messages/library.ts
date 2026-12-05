@@ -495,6 +495,9 @@ export const libraryMessages = {
     probeRetract: 'Probe back-off',
     probeRetractNote:
       'Optional: unset = 2 mm. Off the contact before a re-probe and between moves.',
+    probeCarriage3d: '3D probe on the Z carriage',
+    probeCarriage3dNote:
+      'An offset 3D probe mounted beside the spindle shares the probe input, and its tip may hang below the bit. Run then asks you to retract or remove it before each Probe Z and tool setter probe.',
     /** The Spindle tab's "Holder" group (tool-holder.md § Implementation (H1), DF132). */
     holder: {
       title: 'Holder',

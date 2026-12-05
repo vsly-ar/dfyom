@@ -1,0 +1,249 @@
+// Hardening DF172 OT2 in the built app: a one-tool plan run on the virtual machine. Z is zeroed on
+// the stock; the pre-flight's "Trace outline…" opens the trace dialog (the outline drawn in the 3D
+// view at the trace height and on the stock top, the start corner marked "Trace start"); Go walks
+// the hull at the trace height and ends back at its start corner; "Back to Start run?" reopens the
+// pre-flight and the run finishes. The navigator's Probing tab offers "Trace outline…" too, and the
+// navigator never scrolls sideways: its tab strip moves what does not fit into "More tabs".
+// Windows stay hidden (fixture). With DFYOM_RENDERS=1 light and dark renders of the trace dialog
+// over the 3D view and of the navigator go to design/features/renders/df172-{outline,nav-tabs}-*.png.
+// Doc: docs/modes/run-tool-setter-outline.md#implementation-notes-ot2
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { Locator, Page } from '@playwright/test'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { expect, launchApp, test, zeroXyz } from './app.fixture'
+
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+const RENDERS = process.env['DFYOM_RENDERS'] === '1'
+const rendersDir = resolve(__dirname, '../design/features/renders')
+
+async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  await page.evaluate((t) => {
+    const doc = (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(n: string, v: string): void } }
+      }
+    ).document
+    doc.documentElement.setAttribute('data-theme', t)
+  }, theme)
+  await page.waitForTimeout(300)
+}
+
+async function render(page: Page, name: string, clip?: Locator): Promise<void> {
+  if (!RENDERS) return
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme)
+    const path = `${rendersDir}/${name}-${theme}.png`
+    if (clip === undefined) await page.screenshot({ path })
+    else await clip.screenshot({ path })
+  }
+}
+
+/** The navigator's scroll container never scrolls sideways (light and dark). */
+async function noSidewaysScroll(page: Page): Promise<void> {
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme)
+    const sizes = await page.evaluate(() => {
+      const d = (
+        globalThis as unknown as {
+          document: {
+            querySelector(s: string): { querySelectorAll(s: string): ArrayLike<unknown> } | null
+          }
+        }
+      ).document
+      const nav = d.querySelector('nav[aria-label="Navigator"]')
+      const all = Array.from(
+        (nav?.querySelectorAll('*') ?? []) as ArrayLike<{
+          scrollWidth: number
+          clientWidth: number
+          scrollLeft: number
+        }>,
+      )
+      // every scrollable box's sideways overflow (the jog step strip scrolls on purpose)
+      return all
+        .filter((e) => e.scrollWidth > e.clientWidth + 1)
+        .map((e) => {
+          const el = e as unknown as { className: string; scrollWidth: number; clientWidth: number }
+          return `${el.className}`
+        })
+        .filter((c) => /panel/i.test(c) && !/srOnly/.test(c))
+    })
+    expect(sizes, theme).toEqual([])
+  }
+}
+
+test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async () => {
+  test.setTimeout(300_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  const { app, rendererErrors } = await launchApp(dataDir)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+    const stock = await call<{ id: string }>('library.stock.add', {
+      values: {
+        name: 'Board',
+        shape: 'block',
+        length: '120',
+        width: '80',
+        thickness: '12',
+        material: { name: 'Birch ply', class: 'softwood' },
+      },
+    })
+    await call('library.tool.add', {
+      values: {
+        name: 'Flat 6',
+        type: 'flatEndMill',
+        diameter: '6',
+        overallLength: '50',
+        fluteLength: '20',
+        fluteCount: '2',
+        toolMaterial: 'carbide',
+        presets: [
+          {
+            name: 'Ply',
+            materialClass: 'softwood',
+            spindleSpeed: '18000',
+            feedRate: '1500',
+            plungeRate: '500',
+            stepdown: '2',
+            stepover: '2.4',
+          },
+        ],
+      },
+    })
+    const machine = await call<{ id: string }>('library.machine.add', {
+      values: {
+        name: 'Shapeoko',
+        controller: 'grbl',
+        travel: { x: '800', y: '800', z: '100' },
+        maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+        spindle: { control: 'gcode', maxSpeed: '24000' },
+        programUnits: 'mm',
+        toolChanger: 'none',
+        probePlateThickness: '10',
+      },
+    })
+    await call('project.create', { name: 'Outline', unitSystem: 'mm' })
+    const { partId } = await call<{ partId: string }>('design.part.add', {
+      name: 'Tray',
+      stockLibraryItemId: stock.id,
+    })
+    await call('design.pocket.add', {
+      partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['60', '40'],
+        length: '70',
+        width: '40',
+        cornerRadius: '6',
+      },
+      depth: '2',
+    })
+    await call('project.apply', {})
+    const { planId } = await call<{ planId: string }>('plan.create', {
+      partId,
+      machineLibraryItemId: machine.id,
+    })
+
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    await page.keyboard.press('ControlOrMeta+3')
+    await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+    const inspector = page.getByRole('complementary', { name: 'Inspector' })
+    if (!(await inspector.isVisible()))
+      await page.getByRole('button', { name: 'Inspector' }).click()
+    const machineGroup = page.getByRole('group', { name: 'Machine' })
+
+    // the navigator: four tool tabs, no sideways scroll; what does not fit is under "More tabs"
+    const tools = navigator.getByRole('tablist', { name: 'Tool panels' })
+    await expect(tools.getByRole('tab', { name: 'Probing' })).toBeVisible()
+    await noSidewaysScroll(page)
+    await render(page, 'df172-nav-tabs', navigator)
+    const more = navigator.getByRole('button', { name: 'More tabs' })
+    if (await more.isVisible()) {
+      await more.click()
+      await expect(page.getByRole('menuitem', { name: 'Quick cuts' })).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+
+    await navigator.getByRole('radio', { name: 'Virtual machine' }).click()
+    await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+    await page.getByRole('option', { name: '10×' }).click()
+    await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(machineGroup.getByText('Virtual machine · 10×')).toBeVisible()
+    await navigator.getByRole('button', { name: 'Home' }).click()
+    await expect(machineGroup.getByText('Idle')).toBeVisible()
+
+    // over the stock, zeroed on its top
+    await navigator.getByRole('radio', { name: '100 mm' }).click()
+    for (const name of ['Jog X−', 'Jog Y−'])
+      for (let i = 0; i < 4; i++) {
+        await navigator.getByRole('button', { name }).click()
+        await expect(machineGroup.getByText('Idle')).toBeVisible()
+      }
+    await navigator.getByRole('radio', { name: '10 mm' }).click()
+    for (let i = 0; i < 5; i++) {
+      await navigator.getByRole('button', { name: 'Jog Z−' }).click()
+      await expect(machineGroup.getByText('Idle')).toBeVisible()
+    }
+    await zeroXyz(page)
+
+    // the Probing tab's entry is enabled now (a plan setup, a work zero)
+    const probing = navigator.getByRole('tabpanel', { name: 'Probing' })
+    await expect(probing.getByRole('button', { name: 'Trace outline…' })).toBeEnabled()
+    await noSidewaysScroll(page)
+
+    // the program's outline, as the pre-flight gets it
+    const checked = await call<{ outline: { hull: [number, number][] } }>('run.job.check', {
+      planId,
+    })
+    expect(checked.outline.hull.length).toBeGreaterThanOrEqual(3)
+
+    await inspector.getByRole('button', { name: 'Start run' }).click()
+    const preflight = page.getByRole('dialog', { name: 'Start run?' })
+    const traceButton = preflight.getByRole('button', { name: 'Trace outline…' })
+    await expect(traceButton).toBeEnabled()
+    await traceButton.click()
+    const trace = page.getByRole('dialog', { name: 'Trace outline' })
+    await expect(trace).toBeVisible()
+    await expect(preflight).toBeHidden()
+    await expect(page.getByText('Trace start', { exact: true })).toBeAttached()
+    await page.waitForTimeout(500)
+    await render(page, 'df172-outline')
+
+    await trace.getByRole('button', { name: 'Go' }).click()
+    await expect(trace.getByText('Back at the start: the trace is done.')).toBeVisible({
+      timeout: 120_000,
+    })
+    // back at a hull corner (tool centre, work XY) at the trace height above the stock top
+    const height = Number(
+      await trace.getByRole('textbox', { name: 'Height above the stock top' }).inputValue(),
+    )
+    const at = await call<{ wpos: number[] }>('run.status.get')
+    const corner = checked.outline.hull.find(
+      ([x, y]) => Math.abs(x - at.wpos[0]!) < 0.01 && Math.abs(y - at.wpos[1]!) < 0.01,
+    )
+    expect(corner, JSON.stringify(at.wpos)).toBeDefined()
+    expect(at.wpos[2]).toBeCloseTo(height, 2)
+
+    await trace.getByRole('button', { name: 'Back to Start run?' }).click()
+    await expect(preflight).toBeVisible()
+    await preflight.getByRole('button', { name: 'Start run' }).click()
+    await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 180_000 })
+    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    expect(rendererErrors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})

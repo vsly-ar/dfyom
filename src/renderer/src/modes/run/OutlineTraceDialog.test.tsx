@@ -1,6 +1,7 @@
 // Trace outline (hardening DF172 R3, OT1) in the app against the fake bridge: the pre-flight's
 // Outline row and its gate, the trace dialog (shape, height, the steps, Go), the jogs it sends,
-// Stop → "Stopped at", Trace again, Back to Start run? (the check runs again); axe.
+// Stop → "Stopped at", Trace again, Back to Start run? (the check runs again); axe. OT2: the
+// outline published for the 3D view, the "Trace start" chip, the Probing tab's "Trace outline…".
 // Spec: docs/modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight, #tests-plan
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -11,6 +12,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { runStoreOf } from './run-store'
 
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 const envelope = {
@@ -53,8 +55,12 @@ async function renderRun(opts: { outline?: typeof outline } = {}) {
     )
     return ok({})
   })
-  bridge.handle('run.job.check', () =>
-    ok({ setupId: s.plan(planId).setups[0]!.id, findings: [], outline: opts.outline ?? outline }),
+  let checkReply: (() => CallReply) | undefined
+  bridge.handle(
+    'run.job.check',
+    () =>
+      checkReply?.() ??
+      ok({ setupId: s.plan(planId).setups[0]!.id, findings: [], outline: opts.outline ?? outline }),
   )
   bridge.handle('run.machine.jog', () => ok({}))
   bridge.handle('run.machine.jogCancel', () => ok({}))
@@ -80,7 +86,15 @@ async function renderRun(opts: { outline?: typeof outline } = {}) {
   })
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
-  return { ...r, nav, push, callsOf }
+  return {
+    ...r,
+    nav,
+    push,
+    callsOf,
+    run: () => runStoreOf(bridge),
+    /** The next `run.job.check` replies (default: the outline). */
+    onCheck: (reply: (() => CallReply) | undefined) => (checkReply = reply),
+  }
 }
 
 type T = Awaited<ReturnType<typeof renderRun>>
@@ -202,5 +216,75 @@ describe('Trace outline (DF172 OT1)', () => {
     await t.user.click(within(dialog()).getByRole('button', { name: 'Close' }))
     expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
     expect(screen.queryByRole('dialog', { name: 'Trace outline' })).toBeNull()
+  })
+})
+
+describe('Trace outline polish (DF172 OT2)', () => {
+  it('the 3D view gets the hull at the default height with the pre-flight, then the chosen shape and height', async () => {
+    const t = await renderRun()
+    expect(t.run().getState().outlinePreview).toBeUndefined()
+    const pre = await openPreflight(t)
+    const button = await within(pre).findByRole('button', { name: 'Trace outline…' })
+    await waitFor(() => expect(t.run().getState().outlinePreview?.points).toEqual(outline.hull))
+    const first = t.run().getState().outlinePreview!.height
+    expect(first).toBeGreaterThanOrEqual(2)
+    await waitFor(() => expect(button).toBeEnabled())
+    await t.user.click(button)
+    // the trace dialog keeps it, then follows the shape and the height
+    expect(t.run().getState().outlinePreview?.points).toEqual(outline.hull)
+    await t.user.click(within(dialog()).getByRole('radio', { name: 'Rectangle' }))
+    await waitFor(() => expect(t.run().getState().outlinePreview?.points).toEqual(outline.rect))
+    await t.user.clear(height())
+    await t.user.type(height(), '12')
+    await waitFor(() => expect(t.run().getState().outlinePreview?.height).toBe(12))
+    // the trace's end marker is its start corner, named so (not Go to's "Go to target")
+    expect(t.run().getState().goToPreview?.label).toBe('Trace start')
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Close' }))
+    expect(t.run().getState().outlinePreview).toBeUndefined()
+    expect(t.run().getState().goToPreview).toBeUndefined()
+  })
+
+  it('Probing › Trace outline… checks the program and opens the dialog without "Back to Start run?"', async () => {
+    const t = await renderRun()
+    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const button = probing.getByRole('button', { name: 'Trace outline…' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await t.user.click(button)
+    await waitFor(() => expect(dialog()).toBeVisible())
+    expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ planId: expect.any(String) })
+    expect(within(dialog()).queryByRole('button', { name: 'Back to Start run?' })).toBeNull()
+    expect(t.run().getState().outlinePreview?.points).toEqual(outline.hull)
+    // open: pressed again does nothing
+    expect(button).toBeDisabled()
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(button).toBeEnabled())
+    await expectNoAxeViolations()
+  })
+
+  it('Probing › Trace outline…: a program without cuts or a failed check says why under the buttons', async () => {
+    const t = await renderRun({ outline: { hull: [], rect: [] } })
+    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const button = probing.getByRole('button', { name: 'Trace outline…' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await t.user.click(button)
+    await probing.findByText('The program has no cutting moves.')
+    expect(button).toHaveAccessibleDescription('The program has no cutting moves.')
+    expect(screen.queryByRole('dialog', { name: 'Trace outline' })).toBeNull()
+    t.onCheck(() => ({
+      ok: false,
+      error: { code: 'run.softLimit', message: 'X leaves the travel.', issues: [], frames: [] },
+      retryable: false,
+    }))
+    await t.user.click(button)
+    await probing.findByText('The program check failed: X leaves the travel.')
+  })
+
+  it('Probing › Trace outline… waits for the work zero', async () => {
+    const t = await renderRun()
+    t.push({ workZero: [0, 0, 0] })
+    const probing = within(within(t.nav()).getByRole('tabpanel', { name: 'Probing' }))
+    const button = probing.getByRole('button', { name: 'Trace outline…' })
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(button).toHaveAccessibleDescription(/Set the work zero first/)
   })
 })

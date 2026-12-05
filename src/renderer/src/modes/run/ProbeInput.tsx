@@ -29,6 +29,19 @@ export function useProbeKind(doc: ProjectDoc | undefined): string {
 }
 
 /**
+ * Hardening DF172: the chosen machine has an offset 3D probe on the Z carriage
+ * (`probe.carriage3d`), so plate probes ask for it to be retracted first
+ * (docs/modes/run-tool-setter-outline.md#safety).
+ */
+export function useRetractAsk(doc: ProjectDoc | undefined): boolean {
+  const planId = useRun((s) => s.planId)
+  const machineId = useRun((s) => s.machineId)
+  const machines = useLibraryItems('machine')
+  const plan = planId === undefined || planId === NO_PLAN ? undefined : doc?.plans[planId]
+  return machineProbe(plan, machines, machineId).carriage3d === true
+}
+
+/**
  * Whether probing may start (the probe check passed for the probe kind in use); names the kind to
  * the store, which starts the check again when it changes.
  */

@@ -77,6 +77,7 @@ export const MACHINE_FIELDS: readonly string[] = [
   'probe.fastFeed',
   'probe.slowFeed',
   'probe.retract',
+  'probe.carriage3d',
   'holder',
   'holder.preset',
   'holder.nutDiameter',
@@ -369,6 +370,21 @@ export function MachineFields({
       (retract) => probe({ retract }),
       { optional: true, info: m.probeRetractNote },
     ),
+    // hardening DF172: an offset 3D probe beside the spindle (run-tool-setter-outline.md#safety)
+    <Field
+      key="probe.carriage3d"
+      label={m.probeCarriage3d}
+      kind="toggle"
+      info={m.probeCarriage3dNote}
+      messages={messages('probe.carriage3d')}
+    >
+      <Switch
+        label={m.probeCarriage3d}
+        hideLabel
+        checked={values.probe?.carriage3d === true}
+        onCheckedChange={(carriage3d) => probe({ carriage3d })}
+      />
+    </Field>,
   ]
   const spindleGroup = (
     <InspectorGroup title={m.spindle} {...sub}>
