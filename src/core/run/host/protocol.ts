@@ -10,6 +10,7 @@ import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
 import { SETTER_STALE_REASONS } from '../tool-setter'
+import { SimulationSetupSchema, SimulationSummarySchema } from '../sim/stock-simulation'
 
 export const PROTOCOL_VERSION = 1
 
@@ -251,6 +252,11 @@ export const HostStatusSchema = z.object({
       lowestContact: Num.exactOptional(),
     })
     .exactOptional(),
+  /**
+   * Hardening DF227 SM3: the simulated stock's summary on a virtual connection with a stock
+   * (docs/modes/run-simulation.md#agent-api); never the map.
+   */
+  simulation: SimulationSummarySchema.exactOptional(),
   job: z
     .object({
       jobId: Id,
@@ -342,6 +348,11 @@ export const VirtualTargetSchema = z.object({
       }),
     ])
     .exactOptional(),
+  /**
+   * Hardening DF227 SM3: the stock the virtual operator lays and the motion cuts, its pose, cell
+   * and the program's tools (docs/modes/run-simulation.md#implementation-sm3); absent: no stock.
+   */
+  simulation: SimulationSetupSchema.exactOptional(),
 })
 export type VirtualTarget = z.output<typeof VirtualTargetSchema>
 

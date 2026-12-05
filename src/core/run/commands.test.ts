@@ -248,6 +248,11 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(summary.toolChanges).toBe(waits.filter((w) => w === 'toolChange').length)
     expect(summary.pauses).toBe(waits.filter((w) => w === 'programPause').length)
     expect(summary.toolChanges).toBeGreaterThan(0)
+    // DF227 SM3: the virtual operator laid the plan's stock where prepare zeroed: cut, no finding
+    await waitFor(() => t.status().state === 'Idle')
+    const sim = t.status().simulation
+    expect(sim?.removedVolume).toBeGreaterThan(0)
+    expect(sim?.findings).toEqual([])
     expect(summary.pauses).toBeGreaterThan(0) // manual spindle prompts
     expect(t.status().job).toBeUndefined()
     const handle = t.d.job(jobId).unwrap()

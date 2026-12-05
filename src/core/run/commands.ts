@@ -18,10 +18,9 @@ import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../c
 import type { JobContext, JobDirectory, Services } from '../commands/context'
 import { loadPlan, snapshotById } from '../plan/plan'
 import { PlanIdSchema } from '../plan/plan.dto'
-import { setupStockSize } from '../plan/setups'
 import { setupZero } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
-import { setupWorkholding } from '../plan/workholding/setup'
+import { simulatedStockCorner, simulationSetupOf, STOCK_TOP_MARGIN } from './sim/plan-setup'
 import type { ProjectDoc } from '../project/document'
 import type { Vec3 } from '../toolpath/model'
 import { machineSettings } from './grbl/emulator/settings'
@@ -75,14 +74,15 @@ import { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 
 /** Margin between the clearance plane and the top of the machine travel in `prepare` (mm). */
-export const PREPARE_TOP_MARGIN = 5
+export const PREPARE_TOP_MARGIN = STOCK_TOP_MARGIN
 
 /**
- * Decision 7: G54 (MPos) that puts the plan's stock centred on the table (XY) with the clearance
- * plane `PREPARE_TOP_MARGIN` below the top of the travel. Work zero = stock front-left corner,
- * Z0 on the stock top (docs/modes/plan-v0.1.md#setup-orientation-work-zero-safe-heights), for the
- * first setup: the stock in its orientation (v0.2, task E2; a top setup: length × width). A moved
- * work zero (alignment phase 1, N5) is added back, so the stock stays centred.
+ * Decision 7: G54 (MPos) on the plan's stock where the simulation lays it (DF227 SM3,
+ * `simulatedStockCorner`): at the first setup's stock placement (DF198), else centred on the table
+ * (XY), with the clearance plane `PREPARE_TOP_MARGIN` below the top of the travel. Work zero =
+ * stock front-left corner, Z0 on the stock top (docs/modes/plan-v0.1.md#setup-orientation-work-zero-safe-heights),
+ * for the first setup: the stock in its orientation (v0.2, task E2; a top setup: length × width).
+ * A moved work zero (alignment phase 1, N5) is added, so the zero is exact on the laid stock.
  */
 export function prepareWorkZero(
   doc: ProjectDoc,
@@ -95,17 +95,10 @@ export function prepareWorkZero(
   const plan = loaded.unwrap()
   if (plan.machine.isNone())
     return fail('post.noMachine', 'the plan has no machine', { where, data: { planId } })
-  const machine = plan.machine.unwrap()
   const first = plan.setups[0]!
-  // the clearance the program uses (it follows the workholding, workholding.md)
-  const clearanceMm = setupWorkholding(first, plan.stock).clearance
-  const size = setupStockSize(plan.stock, first)
+  const corner = simulatedStockCorner(plan, plan.machine.unwrap(), first)
   const zero = setupZero(plan, first, port)
-  return Ok([
-    -machine.travel.x.canonical / 2 - size.x[1] / 2 + zero[0],
-    -machine.travel.y.canonical / 2 - size.y[1] / 2 + zero[1],
-    -PREPARE_TOP_MARGIN - clearanceMm,
-  ])
+  return Ok([corner[0] + zero[0], corner[1] + zero[1], corner[2]])
 }
 
 const Empty = z.object({})
@@ -373,7 +366,15 @@ export const runConnectionOpen = defineCommand({
       Object.entries(machineSettings(machine)).map(([k, v]) => [k, v]),
     )
     const t = machine.travel
-    const position: Vec3 = [-t.x.canonical / 2, -t.y.canonical / 2, -t.z.canonical / 2]
+    // DF227 SM3: a plan's stock is laid on the virtual bed and cut (docs/modes/run-simulation.md)
+    const plan = args.planId === undefined ? undefined : loadPlan(doc, args.planId, where)
+    const simulation = plan?.isOk() === true ? simulationSetupOf(plan.unwrap(), machine) : undefined
+    // powers up at the centre of its travel, above a laid stock's top (no tool inside the stock)
+    const position: Vec3 = [
+      -t.x.canonical / 2,
+      -t.y.canonical / 2,
+      simulation === undefined ? -t.z.canonical / 2 : simulation.corner[2] / 2,
+    ]
     const info = await m.connect(
       {
         kind: 'virtual',
@@ -383,9 +384,10 @@ export const runConnectionOpen = defineCommand({
         machineKey: key,
         // DF221: stop switches just outside the travel, for Work area calibration
         limitSwitches: 'travelEnds',
-        // powers up at the centre of its travel (grbl.md#homing-and-machine-coordinates)
+        // grbl.md#homing-and-machine-coordinates
         ...(args.homing ? { position } : {}),
         ...(prepare === undefined ? {} : { prepare }),
+        ...(simulation === undefined ? {} : { simulation }),
       },
       profile,
     )
