@@ -3324,7 +3324,8 @@ p.endNote {
 .settingsBar {
   position: sticky;
   top: calc(-1 * var(--space-2));
-  z-index: 1;
+  /* above the fields' controls (Field: z-index 1, 2 focused), which scroll under it (BH7) */
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

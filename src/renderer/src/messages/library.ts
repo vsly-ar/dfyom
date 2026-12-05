@@ -450,6 +450,7 @@ export const libraryMessages = {
     toolSetter: 'Tool setter',
     toolSetterX: 'Setter X (machine)',
     toolSetterY: 'Setter Y (machine)',
+    /** DF228 copy sweep: the group's (i) (it was a sentence under the title). */
     toolSetterHint:
       'Where the touch plate lies as a tool setter, off the stock. Tool changes can then re-zero Z on it without touching the stock. Fix the plate there (a shallow pocket, tape): it must not move during a setup.',
     toolSetterUse: 'Use current position',
@@ -458,8 +459,14 @@ export const libraryMessages = {
     toolSetterWaitHere: 'Wait for tool changes here too',
     toolSetterWaitHereHint:
       'Sets the tool-change X and Y to the setter spot: the wait then sits right above the setter.',
-    toolSetterCalibrateZ:
+    /** DF228 copy sweep: a chip on screen, the sentence (`toolSetterCalibrateZHint`) its (i). */
+    toolSetterCalibrateZShort: 'Z work area not marked',
+    toolSetterCalibrateZHint:
       'Calibrate the Z work area first: a missed probe would otherwise run into the Z bottom switch.',
+    /** A plain (i)'s accessible name in Run (docs/conventions/info-tips.md#plain-i). */
+    about: (what: string) => `About ${what}`,
+    /** A blocked action's chip when no shorter reason is known. */
+    blocked: 'Blocked',
     softLimits: 'Soft limits ($20)',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */
@@ -603,6 +610,45 @@ export const libraryMessages = {
       previewHint: 'Point at a hole for its label; click a grid hole to leave it out.',
       previewHole: (label: string, x: string, y: string, omitted: boolean) =>
         `${label} · X ${x} · Y ${y}${omitted ? ' · left out' : ''}`,
+      /** DF228: the empty group's label; `none` is its (i). */
+      noneShort: 'No pattern',
+      /**
+       * Hardening DF198 BH7: measuring with the spindle, in Run's Machine settings only (labels,
+       * values and chips; the sentences are the `…Hint`/`…Tip` keys: copy.test.ts checks them).
+       */
+      measure: {
+        title: 'Measure',
+        titleHint:
+          "Home, jog a V-bit or a pointer over the centre of Grid 1's front-left hole and Use current position: it becomes the first hole. Then jog over the last hole of the first row (or of the first column) and Check a far hole: it is compared with the typed pitch, the pitch that fits is offered, and a pattern turned against the axes by more than 0.2 mm warns (holes are modelled axis-aligned). Save keeps the values.",
+        use: 'Use current position',
+        useName: 'Use current position as the first hole',
+        useTip: "Takes the spindle's X and Y now as Grid 1's first hole (homed, Idle).",
+        check: 'Check a far hole',
+        checkTip:
+          "Compares the spindle's position now with the typed pitch: jog over the last hole of the first row or column first.",
+        farHole: 'Far hole',
+        farHoleValue: (label: string | undefined, n: number) =>
+          `${label === undefined ? '' : `${label} · `}${n === 1 ? '1 pitch' : `${n} pitches`}`,
+        off: 'Off by',
+        offValue: (x: string, y: string, unit: string) => `X ${x} · Y ${y} ${unit}`,
+        pitchFit: 'Pitch that fits',
+        pitchFitValue: (axis: string, v: string, unit: string) => `${axis} ${v} ${unit}`,
+        applyFit: 'Use',
+        applyFitName: (axis: string, v: string, unit: string) => `Use pitch ${axis} ${v} ${unit}`,
+        applyCount: (n: number, axis: 'x' | 'y') => `Use ${n} ${axis === 'x' ? 'columns' : 'rows'}`,
+        square: 'Square',
+        skewed: (v: string, unit: string) => `Skewed ${v} ${unit}`,
+        skewHint: (v: string, unit: string, line: 'row' | 'column', span: string) =>
+          `The far hole lies ${v} ${unit} across the first ${line} over its ${span} ${unit}: the pattern is turned against the axes. Holes are modelled axis-aligned: square the spoilboard, or accept the error.`,
+        squareHint: (v: string, unit: string) =>
+          `Across the line the far hole is off by ${v} ${unit}, within 0.2 mm.`,
+        firstShort: 'On the first hole',
+        firstHint:
+          'The spindle is over the first hole: jog over the last hole of the first row or column, then Check a far hole.',
+        offLineShort: 'Off the first row and column',
+        offLineHint:
+          'The spindle is not over a hole of the first row or column: the check measures along them.',
+      },
     },
     rigidity: 'Rigidity',
     rigidities: {

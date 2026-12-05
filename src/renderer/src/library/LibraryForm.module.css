@@ -109,6 +109,15 @@
   color: var(--text-muted);
 }
 
+/* DF228: a blocked action's chip and its (i) (PositionGate) */
+.gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

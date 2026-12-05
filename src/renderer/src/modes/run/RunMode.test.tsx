@@ -694,6 +694,8 @@ describe('Run mode', () => {
     expect(inspector.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Probe',
       'Travel',
+      // DF198 BH7: the bed's holes after Travel (collapsed, its summary in the heading)
+      'Bed holes· None',
       'Homing and limits',
       'Tool change',
       'Tool setter',
@@ -3747,7 +3749,12 @@ describe('tool setter (DF172 TS2)', () => {
     await connectAndHome(t)
     t.machine.push({ mpos: [-512.5, -18.25, -1] })
     const inspector = openSettings(t)
-    expect(inspector.getByText(/Where the touch plate lies as a tool setter/)).toBeInTheDocument()
+    // DF228 copy sweep: the group's explanation is its (i), not a sentence under the title
+    const setter = within(inspector.getByRole('region', { name: 'Tool setter' }))
+    expect(infoText(setter.getByRole('button', { name: 'About Tool setter' }))).toMatch(
+      /^Where the touch plate lies as a tool setter/,
+    )
+    expect(setter.queryByText(/Where the touch plate lies/, { ignore: '[hidden]' })).toBeNull()
     const x = inspector.getByRole('combobox', { name: 'Setter X (machine)' })
     expect(x).toHaveValue('')
     const use = inspector.getByRole('button', { name: 'Use current position' })
@@ -3755,7 +3762,10 @@ describe('tool setter (DF172 TS2)', () => {
     await waitFor(() => expect(x).toHaveValue('-512.5'))
     expect(inspector.getByRole('combobox', { name: 'Setter Y (machine)' })).toHaveValue('-18.25')
     // no Z far side marked: a missed probe could reach the Z bottom switch
-    expect(inspector.getByText(/Calibrate the Z work area first/)).toBeInTheDocument()
+    expect(setter.getByText('Z work area not marked')).toBeInTheDocument()
+    expect(infoText(setter.getByRole('button', { name: 'About Z work area not marked' }))).toMatch(
+      /^Calibrate the Z work area first/,
+    )
     // the wait right above the setter (the tool-change X/Y unset)
     await t.user.click(inspector.getByRole('button', { name: 'Wait for tool changes here too' }))
     expect(inspector.getByRole('combobox', { name: 'Tool-change X (machine)' })).toHaveValue(
@@ -3776,10 +3786,23 @@ describe('tool setter (DF172 TS2)', () => {
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
     const inspector = openSettings(t)
-    expect(inspector.getByRole('button', { name: 'Use current position' })).toBeDisabled()
+    const use = inspector.getByRole('button', { name: 'Use current position' })
+    expect(use).toBeDisabled()
+    // DF228 copy sweep: a chip, the sentence in its (i) and the button's description
+    const setter = within(inspector.getByRole('region', { name: 'Tool setter' }))
+    expect(setter.getByText('Not homed')).toBeInTheDocument()
+    expect(infoText(setter.getByRole('button', { name: 'About Not homed' }))).toBe(
+      'Home the machine first: the tool setter is a machine position.',
+    )
+    expect(use).toHaveAccessibleDescription(
+      'Home the machine first: the tool setter is a machine position.',
+    )
     expect(
-      inspector.getByText('Home the machine first: the tool setter is a machine position.'),
-    ).toBeInTheDocument()
+      setter.queryByText('Home the machine first: the tool setter is a machine position.', {
+        ignore: '[hidden]',
+      }),
+    ).toBeNull()
+    await expectNoAxeViolations()
   })
 
   it('tool change without a reference: Measure first, its steps, the DF168 touch, then back', async () => {

@@ -1527,6 +1527,16 @@ export const runMessages = {
     unsaved: 'Unsaved',
     save: 'Save',
     revert: 'Revert',
+    /**
+     * Hardening DF198 BH7: why Bed holes › Measure cannot take the spindle's position (gates: the
+     * chip's (i) and the buttons' descriptions; the chip is `navigator.reason`'s).
+     */
+    bedGate: {
+      notHomed: 'Home the machine first: hole positions count from the homed travel.',
+      notIdle: 'The machine must be Idle to take its position.',
+      noTravel: 'The controller has not reported its travel yet.',
+      noTravelShort: 'No travel',
+    },
     conflict: 'Changed elsewhere',
     reload: 'Reload',
     controller: 'Controller settings',

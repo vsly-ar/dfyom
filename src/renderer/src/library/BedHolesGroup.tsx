@@ -2,7 +2,10 @@
 // the grids (first hole, pitch, columns and rows; up to 4), the extra holes (Paste… takes `x, y`
 // lines or a CSV file), the left-out holes (labels, or a click in the preview), the hole Ø and
 // thread, the bolt's head, and the 2D preview of the travel with the holes. Closed while the
-// machine has no pattern. Doc: docs/modes/bed-hole-pattern.md#1-define-the-pattern-library-and-run
+// machine has no pattern. Hardening DF198 BH7: also in Run's Machine settings (`measure`), where
+// Grid 1 gains Measure: "Use current position" as its first hole and "Check a far hole" (the pitch
+// that fits, the skew; BedMeasure.tsx).
+// Doc: docs/modes/bed-hole-pattern.md#1-define-the-pattern-library-and-run
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Quantity } from '../../../core/quantity/quantity'
 import { BED_LIMITS, bedGridLabels, bedHolesMm } from '../../../core/library/bed'
@@ -19,6 +22,7 @@ import {
   FieldInput,
   Icon,
   IconButton,
+  Info,
   InspectorGroup,
   QuantityInput,
   type FieldIconName,
@@ -34,7 +38,9 @@ import {
   toggledLabel,
   withOmitFollowing,
 } from './bed-form'
+import { BedMeasure } from './BedMeasure'
 import { BedPreview, type PreviewHole } from './BedPreview'
+import type { BedPosition } from './PositionGate'
 import { QuantityField } from './fields'
 import { quantityOf, type QDto } from './form'
 import styles from './BedHoles.module.css'
@@ -78,6 +84,7 @@ export function BedHolesGroup({
   units,
   messages,
   onChange,
+  measure,
 }: {
   value: BedDTO | undefined
   travel: { x: QuantityDTO; y: QuantityDTO }
@@ -86,7 +93,10 @@ export function BedHolesGroup({
   units: UnitSystem
   messages: (field: string) => FieldMessage[]
   onChange: (bed: BedDTO | undefined) => void
+  /** DF198 BH7, Run only: the spindle's position for Grid 1's Measure, or why not. */
+  measure?: BedPosition | undefined
 }): React.JSX.Element {
+  const run = measure !== undefined
   const problems = BED_FIELDS.flatMap(messages)
   const problem = problems.some((x) => x.severity === 'error' || x.severity === 'hard')
   const pattern = useMemo(() => (value === undefined ? undefined : draftPatternMm(value)), [value])
@@ -105,17 +115,25 @@ export function BedHolesGroup({
     <InspectorGroup
       title={B.title}
       collapsible
-      rememberKey="library.machine.bed"
+      rememberKey={run ? 'run.machine.bed' : 'library.machine.bed'}
       defaultOpen={value !== undefined}
       forceOpen={problem}
       summary={value === undefined ? B.summaryNone : B.summary(shown)}
       severity={problem ? 'error' : undefined}
       info={B.info}
+      {...(run ? { infoLabel: libraryMessages.machine.about(B.title) } : {})}
+      className={styles['group']}
       data-bed-group=""
     >
       {value === undefined ? (
         <>
-          <p className={formStyles['groupNote']}>{B.none}</p>
+          {/* DF228: a label on screen, the sentence behind its (i) */}
+          <p className={formStyles['gate']}>
+            <span className={formStyles['groupNote']}>{B.noneShort}</span>
+            <Info label={libraryMessages.machine.about(B.noneShort)} align="start">
+              {B.none}
+            </Info>
+          </p>
           <div className={formStyles['actions']}>
             <Button size="sm" onClick={() => onChange(newBed(travel, units))}>
               {B.add}
@@ -131,6 +149,7 @@ export function BedHolesGroup({
           messages={messages}
           onChange={(next) => onChange(next === undefined ? next : withOmitFollowing(value, next))}
           holes={holes}
+          measure={measure}
         />
       )}
     </InspectorGroup>
@@ -145,6 +164,7 @@ function BedFields({
   messages,
   onChange,
   holes,
+  measure,
 }: {
   value: BedDTO
   travel: { x: QuantityDTO; y: QuantityDTO }
@@ -153,6 +173,7 @@ function BedFields({
   messages: (field: string) => FieldMessage[]
   onChange: (bed: BedDTO | undefined) => void
   holes: readonly PreviewHole[]
+  measure?: BedPosition | undefined
 }): React.JSX.Element {
   const set = (patch: Partial<BedDTO>) => onChange({ ...value, ...patch })
   const setGrid = (i: number, g: Grid) =>
@@ -260,6 +281,15 @@ function BedFields({
             {count(i, 0, g)}
             {count(i, 1, g)}
           </div>
+          {i === 0 && measure !== undefined ? (
+            <BedMeasure
+              grid={g}
+              holes={holes}
+              units={units}
+              position={measure}
+              onChange={(next) => setGrid(0, next)}
+            />
+          ) : null}
         </div>
       ))}
       {gridProblems.map((e) => (
