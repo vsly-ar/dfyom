@@ -140,6 +140,13 @@
   padding: var(--space-3);
 }
 
+/* DF198 BH6: a second line of a read-out (the Tiling section's push in bed holes) */
+.noteLine {
+  display: block;
+  margin-top: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
 .caption {
   font-size: var(--text-sm);
   color: var(--text-muted);

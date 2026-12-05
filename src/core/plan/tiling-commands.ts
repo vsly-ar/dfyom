@@ -13,7 +13,16 @@ import { resolveAndAssign, type BuildContext } from './build'
 import type { LoadedPlan } from './plan'
 import type { PlanDTO } from './plan.dto'
 import { setupStockSize } from './setups'
-import { cutExtent, syncTiles, tileLayout, tileSetup, untile } from './tiling'
+import {
+  cutExtent,
+  pitchLayout,
+  syncTiles,
+  tileLayout,
+  tileSetup,
+  tilingBed,
+  untile,
+  isPlaced,
+} from './tiling'
 import { TILE_AIDS, TILE_AXES, TILING, type TileAxis } from './tiling.dto'
 
 // as every quantity arg: max 256 (≥ 120 is not listed, llm-api.md § size budget)
@@ -59,7 +68,8 @@ export function applyTiling(
   const machine = plan.machine.unwrap()
   const ctxL = fieldContext('length', c.units)
   const len = (key: 'overlap' | 'margin' | 'seam', fallback: number): AppResult<number> => {
-    const v = arg[key] ?? leader.tile?.[key]
+    // BH6: a re-tile starts from the overlap entered, not the one the pitch rounding grew
+    const v = arg[key] ?? (key === 'overlap' ? leader.tile?.asked : undefined) ?? leader.tile?.[key]
     if (v === undefined) return Ok(fallback)
     if (typeof v === 'number') return Ok(v)
     return Quantity.parse(v, ctxL)
@@ -81,7 +91,13 @@ export function applyTiling(
   const axis: TileAxis = arg.axis ?? leader.tile?.axis ?? (over('y') > over('x') ? 'y' : 'x')
   const extent = cutExtent(plan, leader, axis, c.region2d)
   const travel = machine.travel[axis].canonical
-  const layout = tileLayout(extent[1] - extent[0], travel, overlap.unwrap(), margin.unwrap())
+  const length = extent[1] - extent[0]
+  const plain = tileLayout(length, travel, overlap.unwrap(), margin.unwrap())
+  // BH6: on a bed with holes the push is rounded down to whole pitches (stepToPitch); an
+  // unplaced setup (the stock anywhere, no bed bolt can be placed) tiles as before
+  const bed = tilingBed(machine, axis)
+  const pitch = isPlaced(leader) ? bed?.pitch : undefined
+  const layout = typeof plain === 'string' ? plain : pitchLayout(length, plain, pitch)
   if (typeof layout === 'string') {
     const text = {
       fits: `the cut extent (${Math.round(extent[1] - extent[0])} mm) fits one window on the ${axis.toUpperCase()} travel: no tiling needed`,
@@ -99,7 +115,8 @@ export function applyTiling(
     { ...layout, start: extent[0] },
     {
       axis,
-      overlap: overlap.unwrap(),
+      overlap: layout.overlap,
+      ...(layout.asked === undefined ? {} : { asked: layout.asked }),
       margin: margin.unwrap(),
       seam: seam.unwrap(),
       ...(aids === undefined || aids === 'marks' ? {} : { aids }),
@@ -107,6 +124,7 @@ export function applyTiling(
     },
     { setup: () => c.ids.next('setup'), op: () => c.ids.next('planOp') },
     c.region2d,
+    bed,
   )
   // tools for the overlap aids as phase 1's helpers resolve them (a pointed V-bit for marks)
   const resolved = resolveAndAssign(tiled.plan, tiled.aidIds, c)

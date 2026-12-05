@@ -12,6 +12,8 @@ import { localStock } from '../geometry/face'
 import { profileChain } from '../geometry/outline'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Vec2 } from '../geometry/model'
+import { bedPatternMm, bedPitch, type BedHole } from '../library/bed'
+import type { Machine } from '../library/machine'
 import type { TileClip } from '../toolpath/tile-clip'
 import {
   aidFootprint,
@@ -32,6 +34,7 @@ import { planOpLabel } from './labels'
 import type { LoadedPlan } from './plan'
 import type { PlacementDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { TILING, type TileAxis, type TileDTO } from './tiling.dto'
+import { shiftedBedHole } from './workholding/bed-bolts'
 
 const EPS = 1e-9
 const axisIndex = (axis: TileAxis): 0 | 1 => (axis === 'x' ? 0 : 1)
@@ -73,6 +76,28 @@ export function tileLayout(
   const count = Math.max(2, Math.ceil((length - window) / step - EPS) + 1)
   if (count > TILING.countMax) return 'tooMany'
   return { window, step, count }
+}
+
+/**
+ * Hardening DF198 BH6 (docs/modes/bed-hole-pattern.md#5-tile-pushes-in-whole-pitches): on a bed
+ * with a hole `pitch` along the axis the step is rounded down to whole pitches, so the stock's
+ * holes land on the bed's holes again: `step = floor((window − overlap) / pitch) × pitch`, the
+ * overlap grows by the remainder (`asked` keeps the entered one) and the count follows. Unchanged
+ * without a pitch, for a whole-pitch step, and for a step under one pitch (`stepUnderPitch`).
+ */
+export function pitchLayout(
+  length: number,
+  layout: TileLayout,
+  pitch: number | undefined,
+): (TileLayout & { readonly overlap: number; readonly asked?: number }) | 'tooMany' {
+  const overlap = layout.window - layout.step
+  if (pitch === undefined || layout.step < pitch - EPS) return { ...layout, overlap }
+  const holes = Math.floor(layout.step / pitch + 1e-6)
+  const step = r3(holes * pitch)
+  if (step >= layout.step - 1e-6) return { ...layout, overlap }
+  const count = Math.max(2, Math.ceil((length - layout.window) / step - EPS) + 1)
+  if (count > TILING.countMax) return 'tooMany'
+  return { window: layout.window, step, count, overlap: r3(layout.window - step), asked: overlap }
 }
 
 export const tileStep = (t: TileDTO): number => t.window - t.overlap
@@ -148,6 +173,30 @@ export interface TilingOptions {
   readonly seam: number
   readonly aids?: TileDTO['aids']
   readonly islands?: false
+  /** The overlap entered when `pitchLayout` grew `overlap` (BH6). */
+  readonly asked?: number
+}
+
+/** The plan machine's bed holes and their pitch along the tiled axis (BH6: the copies' bolts). */
+export interface TilingBed {
+  readonly holes: readonly BedHole[]
+  readonly pitch?: number | undefined
+}
+
+/**
+ * Whether a setup is placed on the machine on either axis (BH6: only a placed setup's push is
+ * rounded to the bed's pitch; an unplaced one tiles as before).
+ */
+export const isPlaced = (s: Pick<SetupDTO, 'placement'>): boolean =>
+  s.placement?.x !== undefined || s.placement?.y !== undefined
+
+/** The machine's bed for tiling along `axis` (BH6); undefined without a pattern. */
+export function tilingBed(machine: Machine, axis: TileAxis): TilingBed | undefined {
+  if (machine.bed.isNone()) return undefined
+  return {
+    holes: machine.bedHoles(),
+    pitch: bedPitch(bedPatternMm(machine.bed.unwrap()), axisIndex(axis)),
+  }
 }
 
 /** Ids for the new records. */
@@ -190,6 +239,7 @@ export function tileSetup(
   o: TilingOptions,
   ids: TileIds,
   port?: Region2dPort,
+  bed?: TilingBed,
 ): { plan: PlanDTO; aidIds: string[] } {
   const base = untile(plan.dto, setupId)
   const at = base.setups.findIndex((s) => s.id === setupId)
@@ -202,6 +252,7 @@ export function tileSetup(
     window: layout.window,
     start: layout.start,
     overlap: o.overlap,
+    ...(o.asked === undefined ? {} : { asked: o.asked }),
     margin: o.margin,
     seam: o.seam,
     ...(o.aids === undefined ? {} : { aids: o.aids }),
@@ -230,6 +281,7 @@ export function tileSetup(
       name: `${leader.name}, tile ${k + 1}`,
       tile: { ...tile, index: k },
       ...withPlacement(tilePlacement(leader.placement, tile, k)),
+      ...tileWorkholding(rest.workholding, tile, k, bed),
       // the spot is each tile's own (TG #559): copies keep the surface, not tile 1's spot
       operations: work.map((p) => ({
         ...withZRef(
@@ -318,6 +370,30 @@ export function tilePlacement(
 
 const withPlacement = (p: PlacementDTO | undefined): { placement?: PlacementDTO } =>
   p === undefined ? {} : { placement: p }
+
+/**
+ * Hardening DF198 BH6: tile k's copy of tile 1's workholding (TL-K): every item as entered, a bed
+ * bolt on the same stock spot, so in the hole k × step further towards −axis (`shiftedBedHole`;
+ * kept in its hole when the spot falls between holes). Docs/modes/bed-hole-pattern.md#5-tile-pushes-in-whole-pitches
+ */
+function tileWorkholding(
+  items: SetupDTO['workholding'],
+  t: TileDTO,
+  k: number,
+  bed: TilingBed | undefined,
+): { workholding?: SetupDTO['workholding'] } {
+  if (items === undefined) return {}
+  const by = k * tileStep(t)
+  return {
+    workholding: items.map((item) => {
+      const next = copy(item)
+      if (next.kind !== 'screw' || next.hole === undefined || bed === undefined) return next
+      const hole = shiftedBedHole(bed.holes, next.hole, t.axis, by, bed.pitch)
+      if (hole !== undefined) next.hole = hole
+      return next
+    }),
+  }
+}
 
 /**
  * Where a tile's zero goes when `zero` (setup frame) lies outside the tile's reach on its axis:
@@ -814,9 +890,58 @@ function groupFindings(
           { setupId: leader.id, travel, reach: tileReach(t) },
         ),
       )
+    const pitch = isPlaced(leader) ? tilingBed(m, t.axis)?.pitch : undefined
+    if (pitch !== undefined) out.push(...pitchFindings(leader, t, pitch, extent))
   })
   if (c.port !== undefined) out.push(...tabFindings(plan, leader, t, c))
   return out
+}
+
+/**
+ * Hardening DF198 BH6 (docs/modes/bed-hole-pattern.md#5-tile-pushes-in-whole-pitches), on tile 1
+ * of a plan whose machine has a hole `pitch` along the axis: `stepToPitch` (info: the push was
+ * rounded down to whole pitches, the overlap grew; says so when that added a tile) and
+ * `stepUnderPitch` (warning: a push under one pitch cannot land the stock's holes on the bed's).
+ */
+function pitchFindings(
+  leader: SetupDTO,
+  t: TileDTO,
+  pitch: number,
+  extent: readonly [number, number],
+): PlanWarning[] {
+  const step = tileStep(t)
+  if (step < pitch - 1e-6)
+    return [
+      warn(
+        'stepUnderPitch',
+        `${leader.name}: the push (${fmt(step)} mm) is shorter than one bed hole pitch (${fmt(pitch)} mm), so the stock's holes cannot land on the bed's holes again: the tile copies' bed bolts stay in their holes; use a shorter overlap or bolt the copies in new stock holes`,
+        { setupId: leader.id, step, pitch },
+      ),
+    ]
+  const holes = Math.round(step / pitch)
+  if (t.asked === undefined || Math.abs(holes * pitch - step) > 1e-6) return []
+  const asked = tileLayout(extent[1] - extent[0], t.window + 2 * t.margin, t.asked, t.margin)
+  const before = typeof asked === 'string' ? undefined : asked.count
+  const more =
+    before !== undefined && before < t.count
+      ? `; that takes ${t.count} tiles instead of ${before}`
+      : ''
+  return [
+    warn(
+      'stepToPitch',
+      `${leader.name}: push ${fmt(step)} mm (${holes} holes of ${fmt(pitch)} mm) instead of ${fmt(t.window - t.asked)} mm, so the stock's holes land on the bed's holes again; overlap ${fmt(t.overlap)} mm${more}`,
+      {
+        setupId: leader.id,
+        step,
+        holes,
+        pitch,
+        asked: t.window - t.asked,
+        overlap: t.overlap,
+        ...(before === undefined ? {} : { countBefore: before }),
+      },
+      'info',
+    ),
+  ]
 }
 
 /** `tabOnBoundary` (TL-O, docs/modes/tiling.md#profiles-holes-and-tabs). */

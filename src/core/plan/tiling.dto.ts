@@ -35,6 +35,13 @@ export const TileDtoSchema = z
     window: z.number().positive().describe('Reach per tile along the axis (mm)'),
     start: z.number().describe("Where tile 1's window starts on the axis (setup frame, mm)"),
     overlap: z.number().positive().describe('Shared length of neighbouring windows (mm)'),
+    asked: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        'Overlap entered, when the push was rounded down to whole bed hole pitches and `overlap` grew (mm, DF198 BH6)',
+      ),
     margin: z.number().min(0).describe('Safety margin per side of the window (mm)'),
     seam: z.number().min(0).describe('Clearing past a boundary (mm)'),
     aids: z.enum(TILE_AIDS).optional().describe('Overlap aids; absent = marks'),

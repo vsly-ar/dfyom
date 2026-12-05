@@ -41,8 +41,21 @@ export const EDGE_WORD: Readonly<Record<Edge, string>> = {
 export const VISE_AXES = ['u', 'v'] as const
 export { BASE_TYPES, SURFACE_TYPES }
 
-/** A bed hole label: column letters and row number ("C3", "AB12"). */
-export const BED_HOLE_LABEL = /^[A-Z]{1,3}[0-9]{1,3}$/
+/**
+ * A bed hole label: column letters and row number ("C3", "AB12"). BH6: a tile copy's bolt pushed
+ * past the pattern's front or left end names a row 0, −1, … or a column −A, −B, … ("B-5", "-A2",
+ * `offBedSide`), which no bed has (`noBedHole`).
+ */
+export const BED_HOLE_LABEL = /^-?[A-Z]{1,3}-?[0-9]{1,3}$/
+
+/**
+ * The side of the bed a label past the pattern's front / left end names (`shiftedBedHole`):
+ * `front` for rows 0, −1, … ("B0", "B-5"), `left` for columns −A, −B, … ("-A2"); else undefined.
+ */
+export function offBedSide(label: string): 'front' | 'left' | undefined {
+  if (label.startsWith('-')) return 'left'
+  return /^[A-Z]+(0|-\d+)$/.test(label) ? 'front' : undefined
+}
 
 const Len = quantityDto('length')
 const Angle = quantityDto('angle')
@@ -552,7 +565,7 @@ export function itemSummary(
       if (item.center === undefined)
         return item.bed === undefined
           ? head
-          : `in ${item.bed.hole} (${item.bed.state === 'noHole' ? 'no such hole' : 'not placed'}) ${head}`
+          : `in ${item.bed.hole} (${item.bed.state !== 'noHole' ? 'not placed' : offBedSide(item.bed.hole) === undefined ? 'no such hole' : 'off the bed'}) ${head}`
       const at = `X${l(item.center[0] - zx)} Y${l(item.center[1] - zy)}`
       return `${item.bed === undefined ? '' : `in ${item.bed.hole} `}${at} ${head} ${top(item.top)}`
     }
