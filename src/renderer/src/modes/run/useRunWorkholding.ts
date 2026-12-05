@@ -4,12 +4,16 @@
 // the tool in the spindle (Q189, RW3: the store's `spindleTool`) and the status line that says
 // what the guard does (RW3: the guard's wording; "guard off" in the warning colour; the Z note
 // after a tool change, Q190). `undefined` without a plan (an external gCode file, manual control).
-// Doc: docs/modes/run-workholding.md#trust-what-the-guard-knows, #implementation-rw1, #implementation-rw3
+// DF198 BH5: once homed, bed bolts sit at their hole's machine position (`runWorkholding`), so the
+// scene, the guard and the chip see the bolt where it is when the stock lies elsewhere than planned.
+// Doc: docs/modes/run-workholding.md#trust-what-the-guard-knows, #implementation-rw1, #implementation-rw3,
+// docs/modes/bed-hole-pattern.md#implementation-notes-bh5
 import { useMemo } from 'react'
 import { setupAlignment } from '../../../../core/plan/alignment'
 import type { LoadedPlan } from '../../../../core/plan/plan'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
-import { setupWorkholding, type SetupWorkholding } from '../../../../core/plan/workholding/setup'
+import type { SetupWorkholding } from '../../../../core/plan/workholding/setup'
+import { runPlacement, runWorkholding } from '../../../../core/run/run-bed-bolts'
 import { runMessages } from '../../messages/run'
 import { useReplica } from '../../shell/ShellContext'
 import { loadedPlanOf } from '../plan/model'
@@ -28,6 +32,10 @@ import {
 export interface RunWorkholding {
   readonly plan: LoadedPlan
   readonly setup: SetupDTO
+  /**
+   * The items as Run places them: bed bolts at their hole's machine position once homed (BH5),
+   * else as planned; every other item as entered.
+   */
   readonly holding: SetupWorkholding
   /** The setup's work zero in the setup frame (DF78). */
   readonly zero: readonly [number, number]
@@ -73,25 +81,31 @@ export function useRunWorkholding(): RunWorkholding | undefined {
     if (loaded === undefined) return undefined
     const setup = runSetup(plan, setupId)
     const zero = setupAlignment(loaded, setup).zero
-    return {
-      plan: loaded,
-      setup,
-      holding: setupWorkholding(setup, loaded),
-      zero: [zero[0], zero[1]] as const,
-    }
+    return { plan: loaded, setup, zero: [zero[0], zero[1]] as const }
   }, [doc, plan, setupId])
+  // BH5: where the setup frame sits on the machine (the tool marker's MPos − WPos), by value
+  const at = base === undefined ? undefined : runPlacement(status, base.zero)
+  const atX = at?.x
+  const atY = at?.y
+  const holding = useMemo(
+    () =>
+      base === undefined
+        ? undefined
+        : runWorkholding(
+            base.setup,
+            base.plan,
+            atX === undefined || atY === undefined ? undefined : { x: atX, y: atY },
+          ),
+    [base, atX, atY],
+  )
   // RW6: after a setup change to this setup, until G54 changes (outlined, the guard off)
   const setupChange = useRun((s) => s.setupChange)
   const changeZero = useRun((s) => s.setupChangeZero)
   const staleZero = base !== undefined && setupChange === base.setup.id ? changeZero : undefined
   const trust =
-    base === undefined
+    holding === undefined
       ? undefined
-      : workholdingTrust(
-          status,
-          base.holding.prisms.length > 0,
-          zeroStale(status.workZero, staleZero),
-        )
+      : workholdingTrust(status, holding.prisms.length > 0, zeroStale(status.workZero, staleZero))
   const n = useRun((s) => s.spindleTool)
   const off = useRun((s) => s.guardOff)
   const zUnset = useRun((s) => s.zUnset)
@@ -100,9 +114,10 @@ export function useRunWorkholding(): RunWorkholding | undefined {
     [base, n],
   )
   return useMemo(() => {
-    if (base === undefined || trust === undefined) return undefined
+    if (base === undefined || holding === undefined || trust === undefined) return undefined
     const head = {
       ...base,
+      holding,
       trust,
       ...(tool === undefined ? {} : { tool }),
       ...(staleZero === undefined ? {} : { staleZero }),
@@ -127,5 +142,5 @@ export function useRunWorkholding(): RunWorkholding | undefined {
             : g.short.checked
           : g.short.notChecked
     return { ...head, ...(line === undefined ? {} : { line, short }) }
-  }, [base, trust, tool, off, zUnset, staleZero])
+  }, [base, holding, trust, tool, off, zUnset, staleZero])
 }

@@ -14,11 +14,13 @@
 // docs/modes/run.md#tool-and-setup-change-dialogs-df206,
 // docs/modes/run-machine.md#run-status-and-the-zero-to-set-m7,
 // docs/modes/run-workholding.md#implementation-rw6 (the guard's line until the new zero is set),
-// docs/modes/run-simulation.md#implementation-sm6 (in a simulation: the stock turned, its zero)
+// docs/modes/run-simulation.md#implementation-sm6 (in a simulation: the stock turned, its zero),
+// docs/modes/bed-hole-pattern.md#implementation-notes-bh5 (the bed bolts by hole)
 import { useId } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { SetupOrientation } from '../../../../core/toolpath/wcs'
+import { sortHoleLabels } from '../../../../core/run/run-bed-bolts'
 import { formatHeight } from '../../messages/plan'
 import { planPartName } from '../plan/model'
 import { runMessages } from '../../messages/run'
@@ -89,6 +91,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         )
   // tiling (DF184): a pushed tile's step instead of the turn
   const tile = plan.setups.find((s) => s.id === info.setup.id)?.tile
+  // DF198 BH5: the bolts to put in the bed's holes, by hole
+  const bolts = sortHoleLabels(
+    (plan.setups.find((s) => s.id === info.setup.id)?.workholding ?? []).flatMap((i) =>
+      i.kind === 'screw' && i.hole !== undefined ? [i.hole] : [],
+    ),
+  )
   const push =
     tile === undefined || tile.index === 0
       ? undefined
@@ -204,6 +212,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               </dd>
             </>
           ) : null}
+          {bolts.length === 0 ? null : (
+            <>
+              <dt>{m.bedBolts}</dt>
+              <dd data-bed-bolts="">{bolts.join(', ')}</dd>
+            </>
+          )}
           {/* DF208: the tools, named before Start */}
           <dt>{m.firstTool}</dt>
           {/* DF216: the tool names in bold */}

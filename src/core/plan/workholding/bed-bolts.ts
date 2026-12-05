@@ -1,13 +1,14 @@
 /**
  * Hardening DF198 BH4: bed bolts (a `screw` with `hole`) beyond their resolution in `items.ts`:
- * the hole Add › Bolt in a bed hole picks, and the labels following a machine copy update.
+ * the hole Add › Bolt in a bed hole picks, and the labels following a machine copy update. BH5:
+ * the holes carrying a bolt (the scenes fill them).
  * Doc: docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles
  *
  * Pure and headless.
  */
 import { BED_LABEL_TOLERANCE, type BedHole } from '../../library/bed'
 import type { PlanDTO } from '../plan.dto'
-import type { SetupStock } from './items'
+import type { ResolvedItem, SetupStock } from './items'
 
 /**
  * The hole a new bed bolt goes in (bed-hole-pattern.md § 4): the free hole (no bolt of the setup
@@ -64,4 +65,15 @@ export function followBedHoles(
       }
     }
   return changed
+}
+
+/**
+ * The holes that carry a bolt of `items` (placement frame, mm; from the machine copy's labels),
+ * for the scenes' filled holes (bed-hole-pattern.md § 2); a bolt naming no hole of the copy has
+ * none.
+ */
+export function boltHoles(items: readonly ResolvedItem[]): (readonly [number, number])[] {
+  const out: (readonly [number, number])[] = []
+  for (const i of items) if (i.kind === 'screw' && i.bed?.at !== undefined) out.push(i.bed.at)
+  return out
 }

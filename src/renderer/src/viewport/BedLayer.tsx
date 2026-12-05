@@ -4,10 +4,11 @@
 // rows as faint lines. Drawn twice: once depth-tested, once through the stock at a low opacity, so
 // a hole under the stock can be lined up (not in Run over a simulated stock, `through: false`).
 // Never picked, no depth write. DF198 BH3: the holes a placement matches (`marked`, the bolts'
-// holes) as a double ring in the alignment-aid colour, drawn through the stock. Props only.
+// holes) as a double ring in the alignment-aid colour, drawn through the stock. DF198 BH5: a hole
+// carrying a bed bolt (`filled`) as a disc in the grid colour under the bolt. Props only.
 // Doc: docs/modes/bed-hole-pattern.md#2-see-the-bed
 import { useEffect, useMemo } from 'react'
-import { BufferAttribute, BufferGeometry, Color, SRGBColorSpace } from 'three'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, SRGBColorSpace } from 'three'
 import type { Palette } from './colours'
 import type { ReachSegment } from './ReachLayer'
 
@@ -28,6 +29,43 @@ export interface BedOverlay {
   readonly through?: false | undefined
   /** BH3: centres of the holes the placement matches (Plan), drawn marked; absent: none. */
   readonly marked?: readonly (readonly [number, number])[] | undefined
+  /** BH5: centres of the holes that carry a bed bolt, drawn filled; absent: none. */
+  readonly filled?: readonly (readonly [number, number])[] | undefined
+}
+
+/** Opacity of a filled hole (a hole carrying a bolt). */
+export const FILLED_OPACITY = 0.7
+
+/** The filled holes as triangle-fan triangles (`RING_SEGMENTS` × 3 × xyz per hole). Pure. */
+export function discVertices(
+  bed: Pick<BedOverlay, 'radius' | 'z'>,
+  holes: BedOverlay['holes'],
+): Float32Array {
+  const n = RING_SEGMENTS
+  const out = new Float32Array(holes.length * n * 9)
+  const z = bed.z + LIFT
+  let k = 0
+  for (const [x, y] of holes)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2
+      const b = ((i + 1) / n) * Math.PI * 2
+      out.set(
+        [
+          x,
+          y,
+          z,
+          x + Math.cos(a) * bed.radius,
+          y + Math.sin(a) * bed.radius,
+          z,
+          x + Math.cos(b) * bed.radius,
+          y + Math.sin(b) * bed.radius,
+          z,
+        ],
+        k,
+      )
+      k += 9
+    }
+  return out
 }
 
 /** The marked holes' outer ring, as a multiple of the hole radius. */
@@ -102,6 +140,9 @@ export function BedLayer({
     return geometryOf(both)
   }, [bed])
   useEffect(() => () => marks?.dispose(), [marks])
+  // BH5: the holes that carry a bolt, filled
+  const discs = useMemo(() => geometryOf(discVertices(bed, bed.filled ?? [])), [bed])
+  useEffect(() => () => discs?.dispose(), [discs])
   const lines = useMemo(() => geometryOf(lineVertices(bed)), [bed])
   useEffect(() => () => rings?.dispose(), [rings])
   useEffect(() => () => lines?.dispose(), [lines])
@@ -124,6 +165,17 @@ export function BedLayer({
             </lineSegments>
           )}
         </>
+      ) : null}
+      {discs ? (
+        <mesh geometry={discs} raycast={noRaycast} renderOrder={4}>
+          <meshBasicMaterial
+            color={colour}
+            transparent
+            opacity={FILLED_OPACITY}
+            depthWrite={false}
+            side={DoubleSide}
+          />
+        </mesh>
       ) : null}
       {marks ? (
         <lineSegments geometry={marks} raycast={noRaycast} renderOrder={7}>

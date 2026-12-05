@@ -4,7 +4,8 @@
 // one axis, the hole columns (X) or rows (Y) as lines across the stock and a little beyond (the
 // other coordinate is not known); unplaced, nothing. DF198 BH3: with both axes placed, the holes
 // the placement matches (`marked`, placement frame) marked. DF198 BH4: the holes as pick targets
-// while a field picks a bed hole (`bedHoleTargets`). Pure.
+// while a field picks a bed hole (`bedHoleTargets`). DF198 BH5: the holes carrying a bolt filled.
+// Pure.
 // Doc: docs/modes/bed-hole-pattern.md#2-see-the-bed
 import { bedLines } from '../../../../core/library/bed'
 import type { Machine } from '../../../../core/library/machine'
@@ -36,6 +37,8 @@ export function bedOverlay(
   thickness: number,
   zero: readonly [number, number],
   marked: readonly { readonly x: number; readonly y: number }[] = [],
+  /** BH5: the holes carrying a bolt of the setup (placement frame), drawn filled. */
+  filled: readonly (readonly [number, number])[] = [],
 ): BedOverlay | undefined {
   if (placement === undefined || machine.isNone()) return undefined
   const m = machine.unwrap()
@@ -59,6 +62,9 @@ export function bedOverlay(
       ...(marked.length === 0
         ? {}
         : { marked: marked.map((h) => [u(h.x - px), v(h.y - py)] as const) }),
+      ...(filled.length === 0
+        ? {}
+        : { filled: filled.map(([x, y]) => [u(x - px), v(y - py)] as const) }),
     }
   const { columns, rows } = bedLines(holes)
   const [L, W] = stock

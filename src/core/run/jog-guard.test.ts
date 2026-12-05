@@ -13,6 +13,25 @@ import { toolEnvelope, type HolderSizes } from '../plan/workholding/envelope'
 import type { ResolvedItem } from '../plan/workholding/items'
 import { itemPrisms, type Footprint, type Prism } from '../plan/workholding/obstacles'
 import { itemClearances, jogGuard, nearestClearance, STOCK_TOP } from './jog-guard'
+import { exampleBedValues, len, machineValues } from '../library/library.fixture'
+import { Machine } from '../library/machine'
+import type { SetupDTO } from '../plan/plan.dto'
+import {
+  setupWorkholding,
+  type SetupWorkholding,
+  type WorkholdingPlan,
+} from '../plan/workholding/setup'
+import { Quantity } from '../quantity/quantity'
+import { Some } from '../../shared/result'
+import { expectOk } from '../../shared/testing/result'
+import { guardedJog } from './guarded-jog'
+import {
+  driftBolts,
+  placedBedBolts,
+  runPlacement,
+  runWorkholding,
+  sortHoleLabels,
+} from './run-bed-bolts'
 
 const ER11: HolderSizes = { nutDiameter: 19, nutLength: 12, bodyDiameter: 52, name: 'ER11' }
 const FLAT6 = { diameter: 6 }
@@ -380,5 +399,145 @@ describe('jogGuard property (checkWorkholding as the oracle)', () => {
     // the seeds exercise both outcomes
     expect(checked).toBeGreaterThan(400)
     expect(contacts).toBeGreaterThan(60)
+  })
+})
+
+// Hardening DF198 BH5: bed bolts in Run. The bed-hole-pattern doc's worked example on a 3020
+// (300 × 200 travel, homing back-right: the travel's left/front ends at MPos −300, −200), a board
+// 288 × 160 × 12 planned at X 22.8, Y 17 with a bolt in B2 (36.8, 30) and a toe clamp; the
+// operator laid it 6 mm further right and zeroed on its corner. The bolt stays in its hole (the
+// machine frame); the clamp moves with the stock (G54).
+// Spec: docs/modes/bed-hole-pattern.md#run-bolts-at-the-hole-not-at-the-zero, #tests
+describe('bed bolts in Run (DF198 BH5): at the hole, not through the planned placement', () => {
+  const machine = expectOk(
+    Machine.fromDTO({
+      ...machineValues(),
+      travel: { x: len('300'), y: len('200'), z: len('80') },
+      bed: exampleBedValues(),
+    }),
+  )
+  const q = (s: string) => expectOk(Quantity.fromDTO(len(s)))
+  const plan: WorkholdingPlan = {
+    stock: { length: q('288'), width: q('160'), thickness: q('12') },
+    machine: Some(machine),
+  }
+  const setup: SetupDTO = {
+    id: 's1',
+    name: 'Top',
+    workOffset: 'G54',
+    clearanceHeight: len('10'),
+    retractHeight: len('2'),
+    operations: [],
+    placement: { x: 22.8, y: 17 },
+    workholding: [
+      { id: 'wh1', name: 'Screw 1', kind: 'screw', hole: 'B2' },
+      {
+        id: 'wh2',
+        name: 'Toe clamp 1',
+        kind: 'toeClamp',
+        edge: 'vMax',
+        at: len('150'),
+        width: len('30'),
+        grip: len('10'),
+        reach: len('50'),
+        top: len('22'),
+      },
+    ],
+  }
+  const env = { travel: [300, 200, 80] as Vec3, homingMask: 0 }
+  // G54 on the stock corner where it really lies: 6 mm right of the plan, top at Z −40
+  const g54: Vec3 = [-300 + 28.8, -200 + 17, -40]
+  const status = (mpos: Vec3) => ({
+    connection: { state: 'open' },
+    homed: true,
+    mpos,
+    wpos: [mpos[0] - g54[0], mpos[1] - g54[1], mpos[2] - g54[2]] as Vec3,
+    envelope: env,
+  })
+  const prismOf = (h: SetupWorkholding, id: string) => h.prisms.find((p) => p.itemId === id)!
+
+  it('runPlacement is (MPos − WPos) − zero − travelMin; undefined until homed with an envelope', () => {
+    expect(runPlacement(status([-250, -120, -20]), [0, 0])).toEqual({ x: 28.8, y: 17 })
+    // a work zero 10 mm in: the setup frame's origin 10 mm further left
+    expect(runPlacement(status([-250, -120, -20]), [10, 0])).toEqual({ x: 18.8, y: 17 })
+    expect(runPlacement({ ...status([0, 0, 0]), homed: false }, [0, 0])).toBeUndefined()
+    expect(runPlacement({ ...status([0, 0, 0]), envelope: undefined }, [0, 0])).toBeUndefined()
+    expect(
+      runPlacement({ ...status([0, 0, 0]), connection: { state: 'closed' } }, [0, 0]),
+    ).toBeUndefined()
+  })
+
+  it('the bolt at B2 − the machine placement (8, 13), the clamp as entered; unhomed as planned', () => {
+    const at = runPlacement(status([-250, -120, -20]), [0, 0])
+    const run = runWorkholding(setup, plan, at)
+    const planned = setupWorkholding(setup, plan)
+    const centre = (h: SetupWorkholding) =>
+      (prismOf(h, 'wh1').footprint as { readonly center: readonly [number, number] }).center
+    expect(centre(planned)[0]).toBeCloseTo(14, 9)
+    expect(centre(planned)[1]).toBeCloseTo(13, 9)
+    expect(centre(run)[0]).toBeCloseTo(8, 9)
+    expect(centre(run)[1]).toBeCloseTo(13, 9)
+    const clamp = (h: SetupWorkholding) => h.prisms.filter((p) => p.itemId === 'wh2')
+    expect(clamp(run)).toEqual(clamp(planned))
+    // memoised per placement; not homed: Plan's own
+    expect(runWorkholding(setup, plan, { x: 28.8, y: 17 })).toBe(run)
+    expect(runWorkholding(setup, plan, undefined)).toBe(planned)
+    // a setup without bed bolts is Plan's own at any placement
+    const plain = { ...setup, workholding: setup.workholding!.slice(1) }
+    expect(runWorkholding(plain, plan, at)).toBe(setupWorkholding(plain, plan))
+  })
+
+  it('an unplaced plan: Run still knows the bolt once homed', () => {
+    const { placement: _p, ...unplaced } = setup
+    const ids = (h: SetupWorkholding) => [...new Set(h.prisms.map((p) => p.itemId))]
+    expect(ids(setupWorkholding(unplaced, plan))).toEqual(['wh2'])
+    expect(ids(runWorkholding(unplaced, plan, { x: 28.8, y: 17 }))).toEqual(['wh1', 'wh2'])
+  })
+
+  it('the guard stops a jog at the bolt where it is, 6 mm before the planned bolt', () => {
+    const at = runPlacement(status([-250, -120, -20]), [0, 0])
+    const guard = (h: SetupWorkholding) => {
+      // the tool left of the stock at the bolt's Y, 4 mm above the stock top (under the head)
+      const from: Vec3 = [-20 + g54[0], 13 + g54[1], 4 + g54[2]]
+      return guardedJog({
+        request: { kind: 'step', axis: 0, mm: 30, feed: 1000 },
+        from,
+        wco: g54,
+        offset: [0, 0, 0],
+        setup: { envelope: tool, prisms: h.prisms, margin: h.margin },
+      })
+    }
+    // the bolt at setup X 8: the tool (r 3) stops at the 2 mm margin, X 8 − 5 − 3 − 2 = −2
+    const real = guard(runWorkholding(setup, plan, at))
+    expect(real).toMatchObject({ kind: 'send', contact: { itemId: 'wh1', part: 'tool' } })
+    const stopX = (real as { end: Vec3 }).end[0] - g54[0]
+    expect(stopX).toBeLessThanOrEqual(-2)
+    expect(stopX).toBeGreaterThan(-2.03)
+    // Plan's keep-out would have let it on to X 4: 6 mm closer to the real bolt than the margin
+    const plannedStop = (guard(setupWorkholding(setup, plan)) as { end: Vec3 }).end[0] - g54[0]
+    expect(plannedStop).toBeCloseTo(4, 1)
+  })
+
+  it("the drift notice's bolts: those past the stock's middle in the drift's direction", () => {
+    const bolts = [
+      { hole: 'B2', center: [14, 13] as const },
+      { hole: 'O2', center: [274, 13] as const },
+      { hole: 'O10', center: [274, 173] as const },
+      { hole: 'B10', center: [14, 173] as const },
+    ]
+    const stock = { length: 288, width: 160 }
+    expect(driftBolts({ axis: 'x', by: 6 }, bolts, stock)).toEqual(['O2', 'O10'])
+    expect(driftBolts({ axis: 'x', by: -6 }, bolts, stock)).toEqual(['B2', 'B10'])
+    expect(driftBolts({ axis: 'y', by: 2 }, bolts, stock)).toEqual(['O10', 'B10'])
+    expect(sortHoleLabels(['O10', 'B10', 'O2', 'B2', 'AA1', 'B2'])).toEqual([
+      'B2',
+      'B10',
+      'O2',
+      'O10',
+      'AA1',
+    ])
+    const placed = placedBedBolts(runWorkholding(setup, plan, { x: 28.8, y: 17 }).items)
+    expect(placed).toHaveLength(1)
+    expect(placed[0]!.hole).toBe('B2')
   })
 })
