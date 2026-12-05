@@ -7,11 +7,10 @@ import { ColumnMap, SIM_TILE } from '../../../core/run/sim/column-map'
 import { takeTiles, type SimTiles, type SimTilesHeader } from '../../../core/run/sim/tiles'
 import { toolProfile } from '../../../core/toolpath/simulate'
 import { endMill } from '../../../core/toolpath/testing/fixtures'
-import { toLinear } from './colours'
 import {
   applySimTiles,
   patchGeometry,
-  simColours,
+  simStockBox,
   simStockMatrix,
   takePending,
   tileOrigins,
@@ -110,15 +109,15 @@ describe('simulated stock surface data (DF227 SM4)', () => {
     expect([...normals].sort()).toEqual(['-1,0,0', '0,-1,0', '0,1,0', '1,0,0'])
   })
 
-  it('Material colours: machined lighter and less saturated, the sides darker', () => {
-    const stock = [0x86 / 255, 0x8f / 255, 0x8d / 255] as const
-    const c = simColours(stock)
-    expect(c.raw).toEqual(toLinear(stock))
-    const lum = (x: readonly number[]) => 0.2126 * x[0]! + 0.7152 * x[1]! + 0.0722 * x[2]!
-    const spread = (x: readonly number[]) => Math.max(...x) - Math.min(...x)
-    expect(lum(c.machined)).toBeGreaterThan(lum(c.raw))
-    expect(lum(c.side)).toBeLessThan(lum(c.raw))
-    expect(spread(c.machined) / lum(c.machined)).toBeLessThan(spread(c.raw) / lum(c.raw))
+  it('the stock box in work coordinates: the pose turned and moved by the offset (SM4b)', () => {
+    // a quarter turn: stock X along machine Y
+    const pose = [0, -1, 0, -100, 1, 0, 0, -200, 0, 0, 1, -50]
+    const box = simStockBox(
+      { pose, stock: { length: 40, width: 20, thickness: 10 } },
+      [300, 200, 49],
+    )
+    expect(box.min).toEqual([180, 0, -1])
+    expect(box.max).toEqual([200, 40, 9])
   })
 
   it('the pose moves into work coordinates by the offset (column-major for three.js)', () => {

@@ -10,8 +10,13 @@
 // and removed volume grow), the Simulation tab shows it; captures mid-run and after the run with
 // DFYOM_SHOTS=<dir> (sm4-{mid,done}-{top,iso}-{w}x{h}-{light,dark}.png) and the frame time
 // during the run (DFYOM_SIM_FRAMES=1 logs it).
-// Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4
-import { resolve } from 'node:path'
+// SM4b: the user's path in the UI: Simulate, Home, the pre-flight refuses (G54 off the stock) and
+// offers "Zero at stock corner", which fixes it; the run cuts the stock; the quality preset is
+// remembered across Restart simulation (and in the settings file); Fit frames the stock. With
+// DFYOM_SHOTS=<dir>: sm4b-{plywood,aluminium}-{mid,done}-{top,iso}-{w}x{h}-{light,dark}.png.
+// Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4, #implementation-sm4b
+import { readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -50,8 +55,14 @@ async function capture(page: Page, what: 'disconnected' | 'simulation'): Promise
   }
 }
 
+/** The stock's library Material (SM4b: its look in the 3D view). */
+type StockMaterialArg = { name: string; class: 'softwood' | 'sheetGood' | 'aluminum' }
+
 /** A pocket in a block, one flat end mill, a library machine, and the plan. */
-async function pocketPlan(page: Page): Promise<string> {
+async function pocketPlan(
+  page: Page,
+  material: StockMaterialArg = { name: 'Birch plywood', class: 'softwood' },
+): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -60,7 +71,7 @@ async function pocketPlan(page: Page): Promise<string> {
       length: '100',
       width: '60',
       thickness: '20',
-      material: { name: 'Birch plywood', class: 'softwood' },
+      material,
     },
   })
   await call('library.tool.add', {
@@ -81,6 +92,24 @@ async function pocketPlan(page: Page): Promise<string> {
           plungeRate: '400',
           stepdown: '2',
           stepover: '2.4',
+        },
+        {
+          name: 'Plywood',
+          materialClass: 'sheetGood',
+          spindleSpeed: '18000',
+          feedRate: '1500',
+          plungeRate: '400',
+          stepdown: '2',
+          stepover: '2.4',
+        },
+        {
+          name: 'Aluminium',
+          materialClass: 'aluminum',
+          spindleSpeed: '18000',
+          feedRate: '800',
+          plungeRate: '200',
+          stepdown: '1',
+          stepover: '1.8',
         },
       ],
     },
@@ -199,8 +228,11 @@ async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
   }, theme)
 }
 
-/** SM4 captures: top and iso views, both themes, at 1280×800 and 1920×1080. */
-async function captureStock(page: Page, when: 'mid' | 'done'): Promise<void> {
+/**
+ * Captures of the stock: top and iso views, both themes, at 1280×800 and 1920×1080, named
+ * `<name>-<when>-<view>-<w>x<h>-<theme>.png`. SM4b: Fit frames the simulated stock, not the travel.
+ */
+async function captureStock(page: Page, name: string, when: 'mid' | 'done'): Promise<void> {
   if (SHOTS === undefined) return
   const viewport = page.getByRole('region', { name: '3D viewport' })
   for (const size of [
@@ -214,17 +246,11 @@ async function captureStock(page: Page, when: 'mid' | 'done'): Promise<void> {
       await page.waitForTimeout(700)
       await page.keyboard.press('f')
       await page.waitForTimeout(700)
-      // the fit frames the travel; the stock is small in it
-      // (each step dollies by a fifth of the distance, animated: one at a time)
-      for (let i = 0; i < 8; i++) {
-        await page.keyboard.press('+')
-        await page.waitForTimeout(350)
-      }
       for (const theme of ['light', 'dark'] as const) {
         await setTheme(page, theme)
         await page.waitForTimeout(400)
         await page.screenshot({
-          path: `${SHOTS}/sm4-${when}-${view}-${size.width}x${size.height}-${theme}.png`,
+          path: `${SHOTS}/${name}-${when}-${view}-${size.width}x${size.height}-${theme}.png`,
         })
       }
     }
@@ -344,7 +370,7 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async (
   if (SHOTS !== undefined) {
     await page.getByRole('button', { name: 'Feed hold', exact: true }).click()
     await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
-    await captureStock(page, 'mid')
+    await captureStock(page, 'sm4', 'mid')
     await machine.getByRole('button', { name: 'Resume', exact: true }).click()
   }
 
@@ -364,7 +390,7 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async (
   expect(done.removedVolume).toBeGreaterThan(50 * 30 * 6 * 0.9)
   expect(done.removedVolume).toBeLessThan(50 * 30 * 6 * 1.1)
   await expect(stock.locator('[data-sim-removed]')).toHaveText(/^[89]\.\d cm³$/)
-  await captureStock(page, 'done')
+  await captureStock(page, 'sm4', 'done')
 
   // Reset stock: raw again
   await stock.getByRole('button', { name: 'Reset stock' }).click()
@@ -372,3 +398,109 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async (
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(tab).toHaveCount(0)
 })
+
+for (const look of [
+  { name: 'plywood', material: { name: 'Birch plywood 18', class: 'sheetGood' } },
+  { name: 'aluminium', material: { name: '6061', class: 'aluminum' } },
+] as const) {
+  test(`run: Simulate, Home, Zero at stock corner, run; ${look.name} (DF227 SM4b)`, async ({
+    dfyom,
+  }) => {
+    test.setTimeout(480_000)
+    const page = await dfyom.app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await pocketPlan(page, look.material)
+    await page.keyboard.press('ControlOrMeta+3')
+    await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    const inspector = page.getByRole('complementary', { name: 'Inspector' })
+    if (!(await inspector.isVisible()))
+      await page.getByRole('button', { name: 'Inspector' }).click()
+    const machine = page.getByRole('group', { name: 'Machine' })
+    const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+
+    // the user's own path: Simulate at 10×, Home
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
+    await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+    await page.getByRole('option', { name: '10×' }).click()
+    await navigator.getByRole('button', { name: 'Simulate' }).click()
+    await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+    await navigator.getByRole('button', { name: 'Home' }).click()
+    await expect(machine.getByText('Idle')).toBeVisible()
+
+    // Start run: refused (G54 is not on the stock), the refusal offers Zero at stock corner
+    await inspector.getByRole('button', { name: 'Start run' }).click()
+    const preflight = page.getByRole('dialog', { name: 'Start run?' })
+    const start = preflight.getByRole('button', { name: 'Start simulation' })
+    const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
+    await expect(offer).toBeVisible({ timeout: 30_000 })
+    await expect(start).toBeDisabled()
+    await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
+    // the check runs again at the new G54: inside the travel, the offer gone
+    await expect(start).toBeEnabled({ timeout: 30_000 })
+    await expect(offer).toHaveCount(0)
+    await start.click()
+
+    const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+    const continueWait = async (): Promise<void> => {
+      if (!(await waits().isVisible())) return
+      await waits().getByRole('button', { name: 'Continue' }).click()
+    }
+    await expect
+      .poll(
+        async () => {
+          await continueWait()
+          return (await status()).simulation?.removedVolume ?? 0
+        },
+        { timeout: 120_000 },
+      )
+      .toBeGreaterThan(500)
+    // no finding: the zero lies where the plan expects the stock
+    expect((await status()).simulation?.findings).toEqual([])
+    const frames = await frameTimes(page, 3000)
+    if (process.env['DFYOM_SIM_FRAMES'] === '1')
+      console.log(`SM4b frames (${look.name}, 10×, 1280×800):`, frames)
+    if (SHOTS !== undefined) {
+      await page.getByRole('button', { name: 'Feed hold', exact: true }).click()
+      await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
+      await captureStock(page, `sm4b-${look.name}`, 'mid')
+      await machine.getByRole('button', { name: 'Resume', exact: true }).click()
+    }
+    await expect
+      .poll(
+        async () => {
+          await continueWait()
+          const s = await status()
+          return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+        },
+        { timeout: 300_000 },
+      )
+      .toBe('Idle')
+    const done = (await status()).simulation!
+    expect(done.removedVolume).toBeGreaterThan(50 * 30 * 6 * 0.9)
+    expect(done.findings).toEqual([])
+    await captureStock(page, `sm4b-${look.name}`, 'done')
+
+    if (look.name !== 'plywood') return
+    // the quality is remembered: Fast survives Restart simulation and is in the settings file
+    await navigator.getByRole('tab', { name: 'Simulation' }).click()
+    const quality = navigator.getByRole('combobox', { name: 'Quality' })
+    await quality.click()
+    await page.getByRole('option', { name: /Fast/ }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Change the simulation quality?' })
+      .getByRole('button', { name: 'Change quality' })
+      .click()
+    await expect(quality).toHaveText(/Fast/)
+    await navigator.getByRole('button', { name: 'Restart simulation' }).click()
+    await expect(machine.getByText('Needs homing')).toBeVisible({ timeout: 30_000 })
+    await expect(navigator.getByRole('combobox', { name: 'Quality' })).toHaveText(/Fast/)
+    await expect
+      .poll(async () => {
+        const text = await readFile(join(dfyom.dataDir, 'settings.json'), 'utf8').catch(() => '{}')
+        return (JSON.parse(text) as { simQuality?: string }).simQuality
+      })
+      .toBe('fast')
+  })
+}

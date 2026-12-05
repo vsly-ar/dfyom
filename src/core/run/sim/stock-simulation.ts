@@ -22,6 +22,7 @@ import {
   ColumnMap,
   MARK_RAPID,
   MARK_SPINDLE_OFF,
+  SIM_PRESETS,
   simulationCell,
   type SimPreset,
 } from './column-map'
@@ -73,6 +74,16 @@ export const SimulationSetupSchema = z
       .max(255),
     /** The `T` in the spindle at the start (the setup's first tool); absent: none known. */
     spindle: z.number().int().min(1).max(255).exactOptional(),
+    /**
+     * DF227 SM4b: the quality preset `cell` came from (the app's remembered one, laid by the
+     * client); absent: Balanced.
+     */
+    preset: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]).exactOptional(),
+    /**
+     * DF227 SM4b: the setup's work zero on the laid stock (MPos, mm): `corner` plus the setup's
+     * zero, as `prepareWorkZero` gives it; "Zero at stock corner" sets G54 there. Absent: unknown.
+     */
+    workZero: Vec3Schema.exactOptional(),
   })
   .refine((s) => {
     const [nu, nv] = cutGridSize(s.stock.length, s.stock.width, s.cell)
@@ -140,6 +151,7 @@ export class StockSimulation {
   private open = new Map<FindingKind, OpenFinding>()
 
   constructor(readonly setup: SimulationSetup) {
+    this.quality = setup.preset ?? 'balanced'
     this.grid = new ColumnMap(setup.stock, setup.cell)
     const f = setupFrame(setup.direction, setup.rotation, setup.stock)
     this.fromBelow = f.n[2] < 0

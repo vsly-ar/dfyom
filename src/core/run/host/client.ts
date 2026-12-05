@@ -75,6 +75,7 @@ import {
 } from '../operation-record'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
+import { simulationCell, type SimPreset } from '../sim/column-map'
 import {
   ControllerInfoSchema,
   HostMessage,
@@ -163,6 +164,11 @@ export interface MachineClientOptions {
    * nothing kept (docs/modes/run.md#work-area-calibration-df221).
    */
   readonly settingsRestore?: SettingsRestorePort
+  /**
+   * DF227 SM4b: the simulated stock's quality preset a new simulation lays (the app setting
+   * `simQuality`, docs/modes/run-simulation.md#implementation-sm4b); absent: Balanced.
+   */
+  readonly simPreset?: () => SimPreset
 }
 
 type ConnectProfile = {
@@ -1085,7 +1091,20 @@ export class MachineClient implements MachineService {
       withScatter.prepare === undefined
         ? { ...withScatter, workZero: kept }
         : withScatter
-    const r = await this.request({ type: 'connect', requestId: '', target: sent })
+    // DF227 SM4b: the remembered quality preset, laid from the start (no re-grid after connect)
+    const preset = this.opts.simPreset?.()
+    const laid: ConnectTarget =
+      sent.kind === 'virtual' && sent.simulation !== undefined && preset !== undefined
+        ? {
+            ...sent,
+            simulation: {
+              ...sent.simulation,
+              preset,
+              cell: simulationCell(sent.simulation.stock, preset),
+            },
+          }
+        : sent
+    const r = await this.request({ type: 'connect', requestId: '', target: laid })
     const info = r.andThen((v) => parseWith(ControllerInfoSchema, v, `${WHERE}.connect`))
     if (info.isErr()) return this.connectFailed(info.unwrapErr())
     const connected = info.unwrap()

@@ -48,6 +48,11 @@ export const SimTilesHeaderSchema = z.object({
   pose: z.array(Num).length(12),
   /** The tool cuts from below in the stock frame (a bottom setup). */
   fromBelow: z.boolean(),
+  /**
+   * DF227 SM4b: the setup's work zero on the laid stock (MPos, mm; `SimulationSetup.workZero`),
+   * for "Zero at stock corner"; absent: unknown.
+   */
+  workZero: z.tuple([Num, Num, Num]).exactOptional(),
 })
 export type SimTilesHeader = z.output<typeof SimTilesHeaderSchema>
 

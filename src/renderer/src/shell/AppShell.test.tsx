@@ -265,6 +265,7 @@ describe('AppShell', () => {
         bedMapMaxAge: 30,
         quickSlots: {},
         dockLayouts: {},
+        simQuality: 'balanced',
       }),
     )
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('light'))

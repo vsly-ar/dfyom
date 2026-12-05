@@ -57,6 +57,8 @@ import { FilePreflightDialog } from './RunFile'
 import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { withToolName } from './ToolName'
+import { useZeroAtStockCorner } from './sim-zero'
+import { simulationMessages } from '../../messages/simulation'
 import styles from './Run.module.css'
 
 export function RunDialogs(): React.JSX.Element {
@@ -106,6 +108,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const resumeId = useId()
   const resumeFrom = useRun((s) => s.resumeFrom)
   const m = runMessages.preflight
+  const zero = useZeroAtStockCorner()
   const plan = planId === undefined ? undefined : doc.plans[planId]
   const info = plan ? planRunInfo(plan, setupId) : undefined
   // resume mode (M5): the setup's operation starts, the stopped one preselected
@@ -450,6 +453,25 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           {shownGate}
         </p>
       )}
+      {/* DF227 SM4b: in a simulation the work zero is still where the user left it (often 0):
+          the quick way out of the soft-limit refusal, beside jogging and zeroing by hand */}
+      {zero.offered && !zero.done && shownGate === m.softLimitsFix ? (
+        <div className={styles['notice']} role="group" aria-label={simulationMessages.zeroAtCorner}>
+          <Icon name="work-zero" />
+          <div>
+            <p className={styles['why']}>{simulationMessages.zeroAtCornerPreflight}</p>
+            <Button
+              icon={<Icon name="work-zero" />}
+              disabled={zero.busy || zero.gate !== null}
+              onClick={() => void zero.run()}
+              data-preflight-sim-zero=""
+            >
+              {simulationMessages.zeroAtCorner}
+            </Button>
+            {zero.error === undefined ? null : <ErrorMessage error={zero.error} />}
+          </div>
+        </div>
+      ) : null}
       {finalize.error === undefined ? null : (
         <ErrorMessage error={finalize.error} message={m.finalizeFailed} />
       )}

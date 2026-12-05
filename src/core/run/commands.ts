@@ -370,7 +370,16 @@ export const runConnectionOpen = defineCommand({
     const t = machine.travel
     // DF227 SM3: a plan's stock is laid on the virtual bed and cut (docs/modes/run-simulation.md)
     const plan = args.planId === undefined ? undefined : loadPlan(doc, args.planId, where)
-    const simulation = plan?.isOk() === true ? simulationSetupOf(plan.unwrap(), machine) : undefined
+    const laid = plan?.isOk() === true ? simulationSetupOf(plan.unwrap(), machine) : undefined
+    // DF227 SM4b: where the setup's work zero lies on the laid stock ("Zero at stock corner")
+    const zero =
+      laid === undefined || args.planId === undefined
+        ? undefined
+        : prepareWorkZero(doc, args.planId, where, ctx.services.region2d)
+    const simulation =
+      laid === undefined || zero === undefined || zero.isErr()
+        ? laid
+        : { ...laid, workZero: zero.unwrap() }
     // powers up at the centre of its travel, above a laid stock's top (no tool inside the stock)
     const position: Vec3 = [
       -t.x.canonical / 2,

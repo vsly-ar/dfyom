@@ -81,6 +81,18 @@ const SEMANTIC = [
     (s) => `--vp-${s}`,
   ),
   '--vp-outdated',
+  // DF227 SM4b: the simulated stock's raw and machined colour per material class
+  ...[
+    'softwood',
+    'hardwood',
+    'plywood',
+    'mdf',
+    'plastic',
+    'acrylic',
+    'aluminium',
+    'brass',
+    'steel',
+  ].flatMap((m) => [`--vp-mat-${m}`, `--vp-mat-${m}-cut`]),
   // alignment aids (alignment.md S13): their rows' edge and icon, the viewport's pick targets
   '--aid',
   '--shadow-1',

@@ -5,8 +5,10 @@
 // scrolls the gCode panel to its line). Labels and values only; explanations behind the (i).
 // A self-contained panel: the navigator's tab strip mounts it while simulating (DF215), the Run
 // dock takes it over in DF228 RL2/RL9 (docs/modes/run-layout.md). The findings are announced
-// politely, at most once a second (`SimFindingsAnnouncer`, mounted with the banner).
-// Doc: docs/modes/run-simulation.md#implementation-sm4
+// politely, at most once a second (`SimFindingsAnnouncer`, mounted with the banner). SM4b: the
+// preset chosen is remembered (app setting `simQuality`, laid by every new simulation), and
+// "Zero at stock corner" sets G54 on the simulated stock (`useZeroAtStockCorner`).
+// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b
 import { useEffect, useId, useRef, useState } from 'react'
 import { SIM_PRESETS, simulationCell, type SimPreset } from '../../../../core/run/sim/column-map'
 import { SIM_PRESET_NAMES } from '../../../../core/run/sim/tiles'
@@ -16,10 +18,11 @@ import type { UnitSystem } from '../../../../core/project/document'
 import { simulationMessages as m } from '../../messages/simulation'
 import { Button, ConfirmDialog, ErrorMessage, Icon, Select, Tooltip } from '../../ui'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { useReplica, useShell } from '../../shell/ShellContext'
+import { useReplica, useSettings, useShell } from '../../shell/ShellContext'
 import { formatHeight as formatLength } from '../../messages/plan'
 import { useRun } from './run-store'
 import { useSimStock } from './sim-stock-store'
+import { useZeroAtStockCorner } from './sim-zero'
 import styles from './SimulationPanel.module.css'
 
 /** Bytes per cell the simulated stock needs: 10 in the machine host, about as much in the window. */
@@ -94,6 +97,9 @@ export function SimulationPanel(): React.JSX.Element | null {
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [asked, setAsked] = useState<SimPreset | undefined>(undefined)
   const resetHint = useId()
+  const zeroHint = useId()
+  const remember = useSettings((s) => s.update)
+  const zero = useZeroAtStockCorner()
   if (sim === undefined) return null
 
   const act = async (args: { reset?: true; preset?: SimPreset }): Promise<void> => {
@@ -102,6 +108,8 @@ export function SimulationPanel(): React.JSX.Element | null {
     const r = await bridge.call('run.simulation.stock', args)
     setBusy(false)
     if (!r.ok) setError(r.error)
+    // SM4b: the next simulation (Restart, another day) lays the same quality
+    else if (args.preset !== undefined) remember({ simQuality: args.preset })
   }
   const pick = (p: SimPreset): void => {
     if (p === preset) return
@@ -146,7 +154,24 @@ export function SimulationPanel(): React.JSX.Element | null {
           <span id={resetHint} hidden>
             {m.resetHint}
           </span>
+          {zero.offered ? (
+            <Tooltip content={zero.gate ?? m.zeroAtCornerHint} side="top">
+              <Button
+                icon={<Icon name="work-zero" />}
+                onClick={() => void zero.run()}
+                disabled={zero.busy || zero.gate !== null}
+                aria-describedby={zeroHint}
+                data-sim-zero=""
+              >
+                {m.zeroAtCorner}
+              </Button>
+            </Tooltip>
+          ) : null}
+          <span id={zeroHint} hidden>
+            {zero.gate ?? m.zeroAtCornerHint}
+          </span>
         </div>
+        {zero.error ? <ErrorMessage error={zero.error} /> : null}
       </section>
 
       <section className={styles['section']} aria-label={m.quality}>

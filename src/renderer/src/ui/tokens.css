@@ -89,6 +89,25 @@
   --vp-axis-x: #d0605f;
   --vp-axis-y: #4f9d6c;
   --vp-axis-z: #4a7fc8;
+  /* simulated stock: Material colours, raw and -cut (DF227 SM4b, after the user's cnc-code Render view) */
+  --vp-mat-softwood: #9a7f5c;
+  --vp-mat-softwood-cut: #e6c58f;
+  --vp-mat-hardwood: #6a5039;
+  --vp-mat-hardwood-cut: #b98049;
+  --vp-mat-plywood: #c9ad83;
+  --vp-mat-plywood-cut: #e4cd9f;
+  --vp-mat-mdf: #9c7b55;
+  --vp-mat-mdf-cut: #c7a37a;
+  --vp-mat-plastic: #7b838a;
+  --vp-mat-plastic-cut: #98a1a9;
+  --vp-mat-acrylic: #c9dde3;
+  --vp-mat-acrylic-cut: #e9eff1;
+  --vp-mat-aluminium: #8a9097;
+  --vp-mat-aluminium-cut: #dde1e5;
+  --vp-mat-brass: #86703f;
+  --vp-mat-brass-cut: #e3b65e;
+  --vp-mat-steel: #4a5058;
+  --vp-mat-steel-cut: #c9cdd1;
   /* elevation */
   --shadow-1: 0 1px 2px rgb(20 25 40 / 0.08), 0 2px 8px rgb(20 25 40 / 0.06);
   --shadow-2: 0 2px 6px rgb(20 25 40 / 0.1), 0 8px 24px rgb(20 25 40 / 0.12);
@@ -166,6 +185,25 @@
     --vp-axis-x: #e07574;
     --vp-axis-y: #62b580;
     --vp-axis-z: #6c9ee0;
+    /* simulated stock: Material colours, raw and -cut (DF227 SM4b, after the user's cnc-code Render view) */
+    --vp-mat-softwood: #846d4f;
+    --vp-mat-softwood-cut: #dcaf64;
+    --vp-mat-hardwood: #5b4531;
+    --vp-mat-hardwood-cut: #a06e3e;
+    --vp-mat-plywood: #bb9863;
+    --vp-mat-plywood-cut: #d8b775;
+    --vp-mat-mdf: #866a49;
+    --vp-mat-mdf-cut: #ba8d5a;
+    --vp-mat-plastic: #697177;
+    --vp-mat-plastic-cut: #808b95;
+    --vp-mat-acrylic: #a2c4cf;
+    --vp-mat-acrylic-cut: #c0d2d7;
+    --vp-mat-aluminium: #757c84;
+    --vp-mat-aluminium-cut: #b9c1ca;
+    --vp-mat-brass: #736036;
+    --vp-mat-brass-cut: #dca538;
+    --vp-mat-steel: #40454c;
+    --vp-mat-steel-cut: #aab0b7;
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-2: 0 4px 16px rgb(0 0 0 / 0.4);
     --shadow-3: 0 16px 48px rgb(0 0 0 / 0.55);
@@ -243,6 +281,25 @@
   --vp-axis-x: #e07574;
   --vp-axis-y: #62b580;
   --vp-axis-z: #6c9ee0;
+  /* simulated stock: Material colours, raw and -cut (DF227 SM4b, after the user's cnc-code Render view) */
+  --vp-mat-softwood: #846d4f;
+  --vp-mat-softwood-cut: #dcaf64;
+  --vp-mat-hardwood: #5b4531;
+  --vp-mat-hardwood-cut: #a06e3e;
+  --vp-mat-plywood: #bb9863;
+  --vp-mat-plywood-cut: #d8b775;
+  --vp-mat-mdf: #866a49;
+  --vp-mat-mdf-cut: #ba8d5a;
+  --vp-mat-plastic: #697177;
+  --vp-mat-plastic-cut: #808b95;
+  --vp-mat-acrylic: #a2c4cf;
+  --vp-mat-acrylic-cut: #c0d2d7;
+  --vp-mat-aluminium: #757c84;
+  --vp-mat-aluminium-cut: #b9c1ca;
+  --vp-mat-brass: #736036;
+  --vp-mat-brass-cut: #dca538;
+  --vp-mat-steel: #40454c;
+  --vp-mat-steel-cut: #aab0b7;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-2: 0 4px 16px rgb(0 0 0 / 0.4);
   --shadow-3: 0 16px 48px rgb(0 0 0 / 0.55);

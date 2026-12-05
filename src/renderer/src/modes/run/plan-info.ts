@@ -3,6 +3,7 @@
 // stock's orientation on the machine (setup-change prompt), with the setup's work zero (DF78, N7).
 // One program per setup (task E2). Pure.
 // Doc: docs/modes/run-v0.1.md#run-job (decision 5), docs/modes/plan-v0.2.md#setup-change-in-run
+import type { StockMaterial } from '../../../../core/library/stock'
 import type { Direction } from '../../../../core/geometry/face'
 import type { Placement, Vec2 } from '../../../../core/geometry/model'
 import { setupAlignment } from '../../../../core/plan/alignment'
@@ -198,6 +199,8 @@ export interface SetupPlacement {
   readonly zeroPoint?: string
   /** The part corner at the work zero, e.g. "back left" (M7). */
   readonly corner: string
+  /** DF227 SM4b: the stock's library Material (the simulated stock's look). */
+  readonly material: StockMaterial
   /**
    * DF78: the setup's alignment points in cycle order, at their expected position in the setup
    * frame (mm from the front-left corner of the top); a point whose source is missing is left out.
@@ -235,6 +238,7 @@ export function setupPlacement(
     zero: a.zero,
     ...(point === undefined ? {} : { zeroPoint: point.name }),
     corner: setupZeroCorner(direction, rotation, stock),
+    material: s.material,
     points: a.points.flatMap((p, i) =>
       p.frame === undefined
         ? []
