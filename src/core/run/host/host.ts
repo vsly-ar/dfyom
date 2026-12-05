@@ -1366,7 +1366,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (state !== 'Idle') return stateError(`cannot probe in state ${state}`, state)
     const s = c.sender.status
     if (s === undefined) return stateError('no status report yet', state)
-    if (c.emulator !== undefined) {
+    if (c.emulator !== undefined && c.sim !== undefined) {
+      // DF227 SM5: the plate lies on the simulated stock as cut, on the highest material under
+      // the tool (a pocket floor reads the floor); nothing under it (beside the stock, over a
+      // through hole): no plate, the seek misses (ALARM:5); the tool below the plate's top: the
+      // plate touches at once (ALARM:4), as GRBL would
+      const off = c.emulator.physicalTipOffset
+      const tip: Vec3 = [s.mpos[0] + off[0], s.mpos[1] + off[1], s.mpos[2] + off[2]]
+      const under = c.sim.surfaceUnder(tip, c.sim.spindleProfile?.radius ?? 0)
+      c.emulator.setProbePlate(under === undefined ? undefined : under + a.plateThickness)
+    } else if (c.emulator !== undefined) {
       // the virtual plate lies on the surface to zero on (the run's Z reference, DF69; else the
       // stock top) below the work zero's stock top, else just below the tool
       const top = c.workZero[2] - c.zeroLevel + (c.job?.level ?? 0) + a.plateThickness
@@ -1562,12 +1571,30 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return Ok({ contact, height: ref.height, workZero: wz.unwrap() })
   }
 
-  /** v0.5 RV5: the virtual scene outside a cycle: the stock while the touch-off is open. */
+  /**
+   * DF227 SM5: the simulated stock as cut as a probe target (docs/modes/run-simulation.md#implementation-sm5):
+   * touched by the bit in the virtual spindle with its real shape (`bit`), else by the scene's
+   * tip (a 3D probe's ball; no tool known).
+   */
+  function stockTarget(sim: StockSimulation, bit: boolean): ProbeTarget {
+    const tool = bit ? sim.spindleProfile : undefined
+    return { kind: 'stockMap', map: sim, ...(tool === undefined ? {} : { tool }) }
+  }
+
+  /** The stock the virtual operator laid (MPos): the simulated one's raw box, else RV5's box. */
+  function laidStock(c: Connection): VirtualStock | undefined {
+    return c.sim?.box() ?? c.virtualStock?.stock
+  }
+
+  /**
+   * v0.5 RV5: the virtual scene outside a cycle: the stock while the touch-off is open (DF227
+   * SM5: the simulated stock as cut, replacing `run.virtual.stock`'s box).
+   */
   function touchScene(c: Connection): { targets: ProbeTarget[] } {
     const v = c.virtualStock
-    return v?.touch === true && v.stock !== undefined
-      ? { targets: [{ kind: 'box', ...v.stock }] }
-      : { targets: [] }
+    if (v?.touch !== true) return { targets: [] }
+    if (c.sim !== undefined) return { targets: [stockTarget(c.sim, true)] }
+    return v.stock !== undefined ? { targets: [{ kind: 'box', ...v.stock }] } : { targets: [] }
   }
 
   /**
@@ -1577,9 +1604,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    * (docs/modes/run-probing.md#implementation-rv4).
    */
   function routineScene(c: Connection, a: ProbeRoutineAction, at: Vec3): ProbeTarget[] {
-    const stock = c.virtualStock?.stock
+    const stock = laidStock(c)
     if (stock === undefined) return []
-    if (a.probe.kind !== 'xyzPlate') return [{ kind: 'box', ...stock }]
+    if (a.probe.kind !== 'xyzPlate')
+      return [
+        c.sim !== undefined
+          ? stockTarget(c.sim, a.probe.kind === 'tool')
+          : { kind: 'box', ...stock },
+      ]
     const size = a.plateSize ?? 50
     const r = a.routine
     const [sx, sy]: readonly [-1 | 1, -1 | 1] =
@@ -1994,10 +2026,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (emu !== undefined && a.bed === true) {
       // RV11: the virtual bed, laid once per connection under the virtual stock (or the start)
       const travel = c.envelope?.travel ?? [800, 600, 100]
-      if (c.virtualBed === undefined) c.virtualBed = c.virtualStock?.stock?.min[2] ?? s.mpos[2] - 20
+      if (c.virtualBed === undefined) c.virtualBed = laidStock(c)?.min[2] ?? s.mpos[2] - 20
       emu.setProbeScene({
         targets: [{ kind: 'heightField', ...virtualBed(travel, c.virtualBed) }],
       })
+      emu.setProbeTip({ shape: 'cylinder', radius: 0 })
+    } else if (emu !== undefined && c.sim !== undefined) {
+      // DF227 SM5: the map probes the simulated stock as cut, with the bit in the spindle
+      emu.setProbeScene({ targets: [stockTarget(c.sim, true)] })
       emu.setProbeTip({ shape: 'cylinder', radius: 0 })
     } else if (emu !== undefined) {
       const wz = c.workZero

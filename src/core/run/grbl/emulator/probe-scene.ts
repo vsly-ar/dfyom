@@ -2,7 +2,8 @@
  * The virtual machine's probe scene (v0.5 RV3): what closes the probe input. Targets in machine
  * coordinates (MPos, mm): an infinite plane (the M4 touch plate), boxes (stock, rotated about Z),
  * an XYZ corner plate, a bored hole and a bed height field; the probe is the tool (a cylinder, flat
- * end) or a 3D probe's ball, its tip at the controlled point.
+ * end) or a 3D probe's ball, its tip at the controlled point. DF227 SM5: the simulated stock as cut
+ * (`stockMap`, asked through `ProbeSurface`).
  * Doc: docs/architecture/grbl.md#probe-scene-rv3
  *
  * Pure geometry: `probeClosed()` says whether the probe touches anything at a tip position,
@@ -10,6 +11,7 @@
  * (away). Every target in the scene closes the input (a conductive surface with the clip on the
  * bit, or any surface for a 3D probe); a non-conductive stock is simply left out.
  */
+import type { ToolProfile } from '../../../toolpath/simulate'
 import type { Vec3 } from './planner'
 
 /** The probing end of the tool: a flat-end cylinder (the bit) or a ball (a 3D probe's stylus). */
@@ -27,6 +29,15 @@ export interface HeightBump {
   readonly height: number
   /** Standard deviation, mm. */
   readonly radius: number
+}
+
+/**
+ * A surface the scene asks rather than describes (DF227 SM5: the simulated stock's column map,
+ * docs/modes/run-simulation.md#implementation-sm5), in the physical machine frame.
+ */
+export interface ProbeSurface {
+  /** Whether a tool of `profile` (its body above its tip) with its tip at `p` touches material. */
+  touches(profile: ToolProfile, p: Vec3): boolean
 }
 
 export type ProbeTarget =
@@ -76,6 +87,11 @@ export type ProbeTarget =
       readonly origin?: readonly [number, number]
       readonly bumps?: readonly HeightBump[]
     }
+  /**
+   * DF227 SM5: the simulated stock as cut (its column map behind the pose). `tool`: the physical
+   * tool that touches (the bit in the virtual spindle, its real shape); absent: the scene's tip.
+   */
+  | { readonly kind: 'stockMap'; readonly map: ProbeSurface; readonly tool?: ToolProfile }
 
 export interface ProbeScene {
   readonly targets: readonly ProbeTarget[]
@@ -210,6 +226,13 @@ function fieldClosed(
   return false
 }
 
+/** The tip as a tool profile (a flat-end cylinder, or a ball's lower half under a cylinder). */
+export function tipProfile(tip: ProbeTip): ToolProfile {
+  const r = tip.radius
+  if (tip.shape === 'cylinder' || r <= 0) return { radius: r, flat: true, surface: () => 0 }
+  return { radius: r, flat: false, surface: (rho) => r - Math.sqrt(Math.max(0, r * r - rho * rho)) }
+}
+
 /** Whether the probe with its tip at `p` touches any target of the scene. */
 export function probeClosed(scene: ProbeScene, tip: ProbeTip, p: Vec3): boolean {
   return scene.targets.some((t) => {
@@ -226,6 +249,8 @@ export function probeClosed(scene: ProbeScene, tip: ProbeTip, p: Vec3): boolean 
         return holeClosed(tip, p, t)
       case 'heightField':
         return fieldClosed(tip, p, t)
+      case 'stockMap':
+        return t.map.touches(t.tool ?? tipProfile(tip), p)
     }
   })
 }

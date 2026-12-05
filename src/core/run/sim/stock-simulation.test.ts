@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '../../toolpath/model'
-import { drill, endMill } from '../../toolpath/testing/fixtures'
+import { toolProfile } from '../../toolpath/simulate'
+import { bullNose, chamferMill, drill, endMill } from '../../toolpath/testing/fixtures'
+import { firstChange } from '../grbl/emulator/probe-scene'
 import type { MotionKind, MotionSegment } from '../grbl/emulator/motion-tap'
 import { MARK_RAPID, MARK_SPINDLE_OFF } from './column-map'
 import {
@@ -232,5 +234,132 @@ describe('StockSimulation (DF227 SM3, run-simulation.md#model)', () => {
     expect(s.summary().more).toBeUndefined()
     expect(s.summary().revision).toBeGreaterThan(rev)
     expect(s.map.top.every((t) => t === 12)).toBe(true)
+  })
+})
+
+describe('StockSimulation: probing the cut stock (DF227 SM5, run-simulation.md#implementation-sm5)', () => {
+  /** A physical point from setup coordinates (relative to the corner, Z 0 on the up face). */
+  const P = (x: number, y: number, z: number): Vec3 => [CORNER[0] + x, CORNER[1] + y, CORNER[2] + z]
+  const flat6 = toolProfile(endMill(6))
+  /** Sweeps a feed path (setup coordinates) with tool 1. */
+  const cut = (s: StockSimulation, path: Vec3[]) => {
+    for (let k = 1; k < path.length; k++) s.segment(seg(path[k - 1]!, path[k]!), WCO)
+  }
+  /** A 46 × 26 × 4 mm pocket, X 17…63, Y 17…43 (rows 5 mm apart with the 6 mm tool). */
+  const pocket = (s: StockSimulation) => {
+    const path: Vec3[] = [[20, 20, 5]]
+    for (const y of [20, 25, 30, 35, 40]) path.push([20, y, -4], [60, y, -4])
+    cut(s, path)
+  }
+
+  it('raw stock: the top and the edges are exact; the box and the surface under a tool', () => {
+    const s = new StockSimulation(setup())
+    expect(s.touches(flat6, P(50, 30, 0.001))).toBe(false)
+    expect(s.touches(flat6, P(50, 30, 0))).toBe(true)
+    // the tool's side at each edge
+    expect(s.touches(flat6, P(-3.001, 30, -5))).toBe(false)
+    expect(s.touches(flat6, P(-2.999, 30, -5))).toBe(true)
+    expect(s.touches(flat6, P(103.001, 30, -5))).toBe(false)
+    expect(s.touches(flat6, P(102.999, 30, -5))).toBe(true)
+    expect(s.touches(flat6, P(50, -3.001, -5))).toBe(false)
+    expect(s.touches(flat6, P(50, 63.001, -5))).toBe(false)
+    expect(s.touches(flat6, P(50, 62.999, -5))).toBe(true)
+    // the body stands above the tip: beside the stock below its bottom still touches its side
+    expect(s.touches(flat6, P(-2.999, 30, -20))).toBe(true)
+    // a corner: the distance to the corner point
+    const d = 3 / Math.SQRT2
+    expect(s.touches(flat6, P(-d - 0.001, -d - 0.001, -5))).toBe(false)
+    expect(s.touches(flat6, P(-d + 0.001, -d + 0.001, -5))).toBe(true)
+    expect(s.box()).toEqual({ min: [-250, -200, -42], max: [-150, -140, -30] })
+    expect(s.surfaceUnder(P(50, 30, 5), 3)).toBe(-30)
+    expect(s.surfaceUnder(P(-1, 30, 5), 3)).toBe(-30)
+    expect(s.surfaceUnder(P(-10, 30, 5), 3)).toBeUndefined()
+  })
+
+  it('a pocket: the floor reads the floor, the wall within a cell, nothing cut away touches', () => {
+    const s = new StockSimulation(setup())
+    pocket(s)
+    expect(s.surfaceUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
+    expect(s.touches(flat6, P(40, 30, -3.99))).toBe(false)
+    expect(s.touches(flat6, P(40, 30, -4))).toBe(true)
+    // where the tool cut it does not touch the walls it left (the sweep's own reach)
+    expect(s.touches(flat6, P(60, 40, -3.5))).toBe(false)
+    expect(s.touches(flat6, P(20, 20, -3.5))).toBe(false)
+    // probing the X+ wall (at 63) from inside: within one cell beyond it
+    const scene = { targets: [{ kind: 'stockMap' as const, map: s, tool: flat6 }] }
+    const tip = { shape: 'cylinder' as const, radius: 0 }
+    const hit = firstChange(scene, tip, P(40, 30, -2), P(70, 30, -2), true)!
+    const wall = hit[0] - CORNER[0] + 3
+    expect(wall).toBeGreaterThanOrEqual(63 - 1e-6)
+    expect(wall).toBeLessThanOrEqual(63 + 0.5)
+    // above the rim the same move touches nothing
+    expect(firstChange(scene, tip, P(40, 30, 0.5), P(70, 30, 0.5), true)).toBeUndefined()
+  })
+
+  it('a through hole: nothing under it and nothing to touch, as on the machine', () => {
+    const s = new StockSimulation(setup())
+    cut(s, [
+      [50, 30, 5],
+      [50, 30, -13],
+    ])
+    expect(s.surfaceUnder(P(50, 30, 5), 2)).toBeUndefined()
+    expect(s.touches(toolProfile(endMill(4)), P(50, 30, -20))).toBe(false)
+    expect(s.touches(flat6, P(50, 30, -20))).toBe(false)
+    expect(s.touches(flat6, P(50, 30.5, -6))).toBe(true)
+    // a seek down through it misses
+    const scene = { targets: [{ kind: 'stockMap' as const, map: s }] }
+    const point = { shape: 'cylinder' as const, radius: 0 }
+    expect(firstChange(scene, point, P(50, 30, 5), P(50, 30, -30), true)).toBeUndefined()
+  })
+
+  it("a probe's overtravel and the way back out along it are not cut; a drag out of it is", () => {
+    const s = new StockSimulation(setup())
+    const probe = { kind: 'probe' as const, spindleOn: false }
+    s.segment(seg([50, 30, 3], [50, 30, 0], probe), WCO)
+    s.segment(seg([50, 30, 0], [50, 30, -0.1], { ...probe, overtravel: true }), WCO)
+    s.segment(seg([50, 30, -0.1], [50, 30, -0.15], { ...probe, overtravel: true }), WCO)
+    // backing off in two pieces, the first still inside the dent
+    s.segment(seg([50, 30, -0.15], [50, 30, -0.05], probe), WCO)
+    s.segment(seg([50, 30, -0.05], [50, 30, 1], probe), WCO)
+    expect(s.map.removedVolume).toBe(0)
+    expect(s.touches(flat6, P(50, 30, 0))).toBe(true)
+    expect(s.touches(flat6, P(50, 30, 0.001))).toBe(false)
+    // pressed in again, then moved sideways: that cuts
+    s.segment(seg([50, 30, 1], [50, 30, 0], probe), WCO)
+    s.segment(seg([50, 30, 0], [50, 30, -0.2], { ...probe, overtravel: true }), WCO)
+    s.segment(seg([50, 30, -0.2], [60, 30, -0.2], { kind: 'jog', spindleOn: false }), WCO)
+    expect(s.map.removedVolume).toBeGreaterThan(0)
+  })
+
+  it("the tool's shape: a ball and a V-bit touch with their surface", () => {
+    const s = new StockSimulation(setup())
+    const ball = toolProfile({ ...bullNose(6, 3), type: 'ballEndMill' })
+    const vee = toolProfile(chamferMill(6, 90))
+    // the axis 1 mm beside the X− edge: a ball's surface there is 3 − √8 above its tip
+    const rise = 3 - Math.sqrt(8)
+    expect(s.touches(ball, P(-1, 30, -rise + 0.001))).toBe(false)
+    expect(s.touches(ball, P(-1, 30, -rise - 0.001))).toBe(true)
+    expect(s.touches(flat6, P(-1, 30, -rise + 0.001))).toBe(true)
+    // a 90° V-bit: its cone rises 1 mm at 1 mm
+    expect(s.touches(vee, P(-1, 30, -0.999))).toBe(false)
+    expect(s.touches(vee, P(-1, 30, -1.001))).toBe(true)
+    // its point over a cell centre touches the top; between centres it reads by the centres (as
+    // the sweep cuts), here 0.25 mm away: the cone 0.25 mm up
+    expect(s.touches(vee, P(50.25, 30.25, 0))).toBe(true)
+    expect(s.touches(vee, P(50, 30.25, -0.249))).toBe(false)
+    expect(s.touches(vee, P(50, 30.25, -0.251))).toBe(true)
+  })
+
+  it('a bottom setup: the same physical surfaces, swept from below in the stock frame', () => {
+    const s = new StockSimulation(setup({ direction: '-z' }))
+    expect(s.touches(flat6, P(50, 30, 0.001))).toBe(false)
+    expect(s.touches(flat6, P(50, 30, 0))).toBe(true)
+    expect(s.touches(flat6, P(-3.001, 30, -5))).toBe(false)
+    expect(s.touches(flat6, P(-2.999, 30, -5))).toBe(true)
+    expect(s.box()).toEqual({ min: [-250, -200, -42], max: [-150, -140, -30] })
+    pocket(s)
+    expect(s.surfaceUnder(P(40, 30, 5), 3)).toBeCloseTo(-34, 4)
+    expect(s.touches(flat6, P(40, 30, -3.99))).toBe(false)
+    expect(s.touches(flat6, P(40, 30, -4))).toBe(true)
   })
 })

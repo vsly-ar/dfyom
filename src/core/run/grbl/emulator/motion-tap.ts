@@ -38,6 +38,11 @@ export interface MotionSegment {
    * a reset, an alarm), or a live flush (`flushMotion`) while the block still runs.
    */
   readonly partial: boolean
+  /**
+   * DF227 SM5: a probe's travel past its contact (the deceleration after the latch); the stock
+   * simulation does not cut it (the plate's spring, the clip's give absorb it).
+   */
+  readonly overtravel?: true
 }
 
 /** Called synchronously, in the emulator's clock order, once per executed segment. */
