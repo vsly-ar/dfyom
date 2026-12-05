@@ -31,6 +31,18 @@ export type SimPreset = keyof typeof SIM_PRESETS
 /** Shortest piece a long move is swept in (mm; `ColumnMap.sweep`). */
 const PIECE_MIN = 2
 
+/**
+ * A probe's contact tolerance against the column heights (mm, DF227 SM5): above `Float32Array`'s
+ * rounding of a height (≈ 1e-5 mm at 150 mm), so a tool resting where it cut still touches.
+ */
+export const PROBE_EPS = 2e-5
+
+/** The sweep's reach tolerance (`CutGrid`'s, mm): a probe reaches the cells the sweep would cut. */
+const REACH_EPS = 1e-9
+
+/** Distance from `v` to the interval [lo, hi] (0 inside). */
+const outside = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? v - hi : 0)
+
 /** Cell finding bits (`ColumnMap.flags`). */
 export const MARK_RAPID = 1
 export const MARK_SPINDLE_OFF = 2
@@ -199,6 +211,87 @@ export class ColumnMap {
       this.markTiles(s.i0, s.i1, s.j0, s.j1)
     }
     return { removed: s.removed, depth: s.depth, volume, overlap, pastFar, tipLow: low }
+  }
+
+  /**
+   * DF227 SM5: calls `visit(k, d2)` for each non-empty column within `r` of the axis at (x, y),
+   * `d2` the squared distance to the column; stops when `visit` returns true. A column is its
+   * cell's centre, as the sweep cuts by centres (a tool never touches what it just cut away, and a
+   * cut wall reads up to one cell further), stretched to the footprint's edge in the border cells
+   * (a raw stock edge is exact).
+   */
+  private columnsNear(
+    x: number,
+    y: number,
+    r: number,
+    visit: (k: number, d2: number) => boolean,
+  ): boolean {
+    const { cell: c, nu, nv } = this
+    const { length: L, width: W } = this.stock
+    if (x + r < 0 || x - r > L || y + r < 0 || y - r > W) return false
+    const reach2 = (r + REACH_EPS) * (r + REACH_EPS)
+    const i0 = Math.max(0, Math.floor((x - r) / c))
+    const i1 = Math.min(nu - 1, Math.floor((x + r) / c))
+    const j0 = Math.max(0, Math.floor((y - r) / c))
+    const j1 = Math.min(nv - 1, Math.floor((y + r) / c))
+    /**
+     * A column's extent along one axis: its centre; in a border cell of this axis from the centre
+     * to the edge; in a border cell of the other axis the whole cell (the edge runs unbroken).
+     */
+    const extent = (v: number, k: number, n: number, edge: number, across: boolean) => {
+      const lo = k * c
+      const hi = Math.min(lo + c, edge)
+      if (across) return outside(v, lo, hi)
+      const mid = lo + c / 2
+      return outside(v, k === 0 ? 0 : mid, k === n - 1 ? edge : mid)
+    }
+    for (let j = j0; j <= j1; j++) {
+      const borderY = j === 0 || j === nv - 1
+      for (let i = i0; i <= i1; i++) {
+        const borderX = i === 0 || i === nu - 1
+        const dx = extent(x, i, nu, L, borderY)
+        const dy = extent(y, j, nv, W, borderX)
+        const d2 = dx * dx + dy * dy
+        if (d2 > reach2) continue
+        const k = j * nu + i
+        // an emptied column (a through cut) has nothing to touch
+        if (this.top[k]! + this.under[k]! <= 0) continue
+        if (visit(k, d2)) return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * DF227 SM5: whether a tool of `profile` with its tip at `s` (stock frame) touches material: from
+   * above, a column within its radius reaches up to the tool's surface over it (`tip + surface(d)`,
+   * d the distance to the column); from below (a bottom setup) mirrored, as the sweep.
+   */
+  touches(s: Vec3, profile: ToolProfile, fromBelow: boolean): boolean {
+    const z = fromBelow ? -s[2] : s[2]
+    // the material never rises above the up face
+    if (z > (fromBelow ? 0 : this.stock.thickness) + PROBE_EPS) return false
+    const h = fromBelow ? this.under : this.top
+    const { flat, surface, radius } = profile
+    return this.columnsNear(s[0], s[1], radius, (k, d2) => {
+      const bottom = flat ? z : z + surface(Math.min(radius, Math.sqrt(d2)))
+      return bottom <= h[k]! + PROBE_EPS
+    })
+  }
+
+  /**
+   * DF227 SM5: the highest material under a disc of radius `r` at (x, y) in the sweep's own frame
+   * (from below: z′ = −z, the bottom mirrored), mm; undefined when none lies under it (beside the
+   * stock, over a through hole).
+   */
+  highestUnder(x: number, y: number, r: number, fromBelow: boolean): number | undefined {
+    const h = fromBelow ? this.under : this.top
+    let best = Number.NEGATIVE_INFINITY
+    this.columnsNear(x, y, r, (k) => {
+      if (h[k]! > best) best = h[k]!
+      return false
+    })
+    return best === Number.NEGATIVE_INFINITY ? undefined : best
   }
 
   /** The tiles changed since the last call (row-major tile indices), and forgets them. */

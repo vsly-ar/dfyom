@@ -18,6 +18,7 @@ import {
 import type { Vec3 } from '../../toolpath/model'
 import { setupFrame } from '../../toolpath/wcs'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
+import type { ProbeSurface } from '../grbl/emulator/probe-scene'
 import {
   ColumnMap,
   MARK_RAPID,
@@ -134,7 +135,7 @@ interface OpenFinding {
   readonly entry: number | undefined
 }
 
-export class StockSimulation {
+export class StockSimulation implements ProbeSurface {
   private grid: ColumnMap
   /** The quality preset the cell came from (SM4: the Simulation tab's select; the setup's is Balanced). */
   private quality: SimPreset = 'balanced'
@@ -149,6 +150,11 @@ export class StockSimulation {
   private total = 0
   /** The findings the previous segment made, by kind: the next one's of the same run merge in. */
   private open = new Map<FindingKind, OpenFinding>()
+  /**
+   * DF227 SM5: the last probe's contact and where its overtravel ended (reported MPos): the move
+   * back out along it is not cut either.
+   */
+  private dent: { readonly contact: Vec3; end: Vec3 } | undefined
 
   constructor(readonly setup: SimulationSetup) {
     this.quality = setup.preset ?? 'balanced'
@@ -220,6 +226,7 @@ export class StockSimulation {
     if (!this.profiles.has(n)) return false
     this.installed = n
     this.open.clear()
+    this.dent = undefined
     return true
   }
 
@@ -234,6 +241,75 @@ export class StockSimulation {
     return [at(0), at(1), at(2)]
   }
 
+  /** A stock-frame point in the physical machine frame (`toStock`'s inverse). */
+  fromStock(s: Vec3): Vec3 {
+    const p = this.pose()
+    const at = (i: number) =>
+      p[4 * i]! * s[0] + p[4 * i + 1]! * s[1] + p[4 * i + 2]! * s[2] + p[4 * i + 3]!
+    return [at(0), at(1), at(2)]
+  }
+
+  /** DF227 SM5: the shape of the tool in the virtual spindle; undefined: none known. */
+  get spindleProfile(): ToolProfile | undefined {
+    return this.installed === undefined ? undefined : this.profiles.get(this.installed)
+  }
+
+  /**
+   * DF227 SM5 (`ProbeSurface`): whether a tool of `profile` with its tip at the physical point `p`
+   * touches the stock as cut (docs/modes/run-simulation.md#implementation-sm5).
+   */
+  touches(profile: ToolProfile, p: Vec3): boolean {
+    return this.map.touches(this.toStock(p), profile, this.fromBelow)
+  }
+
+  /**
+   * DF227 SM5: the physical Z of the highest material under a disc of radius `r` about the
+   * physical point `p` (where a touch plate laid under the tool rests); undefined when none lies
+   * under it (beside the stock, over a through hole).
+   */
+  surfaceUnder(p: Vec3, r: number): number | undefined {
+    const s = this.toStock(p)
+    const h = this.map.highestUnder(s[0], s[1], r, this.fromBelow)
+    if (h === undefined) return undefined
+    return this.fromStock([s[0], s[1], this.fromBelow ? -h : h])[2]
+  }
+
+  /**
+   * DF227 SM5b: the bed's (spoilboard's) top, physical Z: the virtual operator laid the stock on
+   * it, so it is the stock's bottom (`box().min[2]`); a flat plane over the whole travel, its holes
+   * ignored (docs/modes/run-simulation.md#implementation-sm5b).
+   */
+  get bed(): number {
+    return this.box().min[2]
+  }
+
+  /**
+   * DF227 SM5b: where a touch plate laid under the tool at the physical point `p` rests: on the
+   * highest material under a disc of radius `r` (`surfaceUnder`), else on the bed (beside the
+   * stock, over a through hole). Physical Z.
+   */
+  restUnder(p: Vec3, r: number): number {
+    return this.surfaceUnder(p, r) ?? this.bed
+  }
+
+  /** DF227 SM5: the raw stock's box in the physical machine frame (quarter turns: exact), MPos. */
+  box(): { readonly min: Vec3; readonly max: Vec3 } {
+    const { length: L, width: W, thickness: T } = this.setup.stock
+    const min: [number, number, number] = [Infinity, Infinity, Infinity]
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+    for (const x of [0, L])
+      for (const y of [0, W])
+        for (const z of [0, T]) {
+          const q = this.fromStock([x, y, z])
+          for (let i = 0; i < 3; i++) {
+            min[i] = Math.min(min[i]!, q[i]!)
+            max[i] = Math.max(max[i]!, q[i]!)
+          }
+        }
+    const r = (v: number) => Math.round(v * 1e9) / 1e9 || 0
+    return { min: [r(min[0]), r(min[1]), r(min[2])], max: [r(max[0]), r(max[1]), r(max[2])] }
+  }
+
   /**
    * Sweeps one executed segment and records its findings. `wco` turns its end into work
    * coordinates; `lineOf` estimates the program line a run's segment belongs to (called only for
@@ -242,9 +318,16 @@ export class StockSimulation {
   segment(seg: MotionSegment, wco: Vec3, lineOf?: () => number | undefined): void {
     const n = this.installed
     const profile = n === undefined ? undefined : this.profiles.get(n)
-    if (n === undefined || profile === undefined) return
+    // DF227 SM5: a probe's overtravel past its contact is absorbed, not cut (else the slow
+    // re-probe would read the seek's dent), and so is the way back out along it
+    if (seg.overtravel === true) {
+      this.dent = { contact: this.dent?.contact ?? seg.from, end: seg.to }
+      return
+    }
+    const from = this.outOfDent(seg)
+    if (n === undefined || profile === undefined || from === undefined) return
     const off = seg.tipOffset
-    const a = this.toStock([seg.from[0] + off[0], seg.from[1] + off[1], seg.from[2] + off[2]])
+    const a = this.toStock([from[0] + off[0], from[1] + off[1], from[2] + off[2]])
     const b = this.toStock([seg.to[0] + off[0], seg.to[1] + off[1], seg.to[2] + off[2]])
     // a probe touches by design: no spindle-off finding for its overtravel
     const spindleOff = !seg.spindleOn && seg.kind !== 'probe'
@@ -298,9 +381,38 @@ export class StockSimulation {
     }
   }
 
+  /**
+   * DF227 SM5: where `seg` starts cutting after a probe's overtravel: a move from the overtravel's
+   * end back through the contact cuts from the contact on (undefined: it never leaves the dent);
+   * any other move cuts all of it.
+   */
+  private outOfDent(seg: MotionSegment): Vec3 | undefined {
+    const d = this.dent
+    this.dent = undefined
+    const a = seg.from
+    if (d === undefined || Math.hypot(a[0] - d.end[0], a[1] - d.end[1], a[2] - d.end[2]) > 1e-9)
+      return a
+    const b = seg.to
+    const u: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const w: Vec3 = [d.contact[0] - a[0], d.contact[1] - a[1], d.contact[2] - a[2]]
+    const l2 = u[0] * u[0] + u[1] * u[1] + u[2] * u[2]
+    if (l2 <= 0) return undefined
+    const t = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / l2
+    const off = Math.hypot(w[0] - t * u[0], w[1] - t * u[1], w[2] - t * u[2])
+    // not back along the probe's line: it drags the tool through the material
+    if (t <= 0 || off > 1e-6) return a
+    if (t >= 1) {
+      // still inside the dent: the rest of the way out comes next
+      this.dent = { contact: d.contact, end: b }
+      return undefined
+    }
+    return [a[0] + t * u[0], a[1] + t * u[1], a[2] + t * u[2]]
+  }
+
   /** Raw stock again, findings cleared; the pose and the tool in the spindle stay. */
   reset(): void {
     this.grid.reset()
+    this.dent = undefined
     this.clearFindings()
   }
 

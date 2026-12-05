@@ -504,6 +504,14 @@ export class GrblEmulator {
     return [this.slip[0], this.slip[1], this.slip[2] - this.toolExtension]
   }
 
+  /**
+   * DF227 SM5: the tip's physical offset from the reported position now (mm): the slip and the
+   * tool's length (where the virtual operator lays a plate under the tip).
+   */
+  get physicalTipOffset(): Vec3 {
+    return this.tipOffset()
+  }
+
   /** v0.5 RV8 test hook: physical − reported position now (mm): the scatter and lost steps. */
   get physicalOffset(): Vec3 {
     return this.slip
@@ -1026,6 +1034,8 @@ export class GrblEmulator {
   private probeContact(): void {
     const p = this.probing
     if (p === undefined) return
+    // DF227 SM5: the tap splits at the contact, so the deceleration past it is marked overtravel
+    this.tapNow(true)
     p.contact = p.change ?? this.position()
     this.beginStop('probe')
   }
@@ -1633,7 +1643,8 @@ export class GrblEmulator {
             : b.rapid
               ? 'rapid'
               : 'feed'
-    this.emitSegment(to, this.now, kind, b?.tool ?? this.parser.tool, partial)
+    const overtravel = kind === 'probe' && this.probing?.contact !== undefined
+    this.emitSegment(to, this.now, kind, b?.tool ?? this.parser.tool, partial, overtravel)
   }
 
   /**
@@ -1656,6 +1667,7 @@ export class GrblEmulator {
     kind: MotionKind,
     tool: number,
     partial: boolean,
+    overtravel = false,
   ): void {
     const tap = this.motionTap
     if (tap === undefined) return
@@ -1676,6 +1688,7 @@ export class GrblEmulator {
       tool,
       tipOffset: this.tipOffset(),
       partial,
+      ...(overtravel ? { overtravel: true as const } : {}),
     })
   }
 

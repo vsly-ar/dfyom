@@ -9,12 +9,13 @@
 // SM4: the run part: the plan runs at 10× and cuts the simulated stock (the column map's revision
 // and removed volume grow), the Simulation tab shows it; captures mid-run and after the run with
 // DFYOM_SHOTS=<dir> (sm4-{mid,done}-{top,iso}-{w}x{h}-{light,dark}.png) and the frame time
-// during the run (DFYOM_SIM_FRAMES=1 logs it).
+// during the run (DFYOM_SIM_FRAMES=1 logs it). SM5: Probe Z over the cut pocket reads its floor.
 // SM4b: the user's path in the UI: Simulate, Home, the pre-flight refuses (G54 off the stock) and
 // offers "Zero at stock corner", which fixes it; the run cuts the stock; the quality preset is
 // remembered across Restart simulation (and in the settings file); Fit frames the stock. With
 // DFYOM_SHOTS=<dir>: sm4b-{plywood,aluminium}-{mid,done}-{top,iso}-{w}x{h}-{light,dark}.png.
-// Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4, #implementation-sm4b
+// Doc: docs/modes/run-simulation.md#implementation-sm1, #implementation-sm4, #implementation-sm4b,
+// #implementation-sm5
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -393,6 +394,28 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async (
   expect(done.removedVolume).toBeLessThan(50 * 30 * 6 * 1.1)
   await expect(stock.locator('[data-sim-removed]')).toHaveText(/^[89]\.\d cm³$/)
   await captureStock(page, 'sm4', 'done')
+
+  // SM5: Probe Z over the pocket (work X 50 Y 30, the default zero on the front-left corner)
+  // reads its floor, 6 mm below the top: the plate lies on the stock as cut
+  const before = (await status()).workZero
+  const over = [before[0] + 50, before[1] + 30, before[2] + 10]
+  await bridgeCall(page, 'run.machine.jog', { to: over, feed: 3000 })
+  await expect
+    .poll(async () => {
+      const s = await status()
+      return s.state === 'Idle' && Math.hypot(...s.mpos.map((v, i) => v - over[i]!)) < 1e-3
+    })
+    .toBe(true)
+  const { jobId } = await bridgeCall<{ jobId: string }>(page, 'run.machine.probeZ', {
+    plateThickness: 5,
+    feed: 500,
+  })
+  const probed = await bridgeCall<{ state: string; outcome?: { ok: boolean } }>(page, 'job.wait', {
+    jobId,
+    timeoutSeconds: 60,
+  })
+  expect(probed).toMatchObject({ state: 'finished', outcome: { ok: true } })
+  expect((await status()).workZero[2]).toBeCloseTo(before[2] - 6, 2)
 
   // Reset stock: raw again
   await stock.getByRole('button', { name: 'Reset stock' }).click()

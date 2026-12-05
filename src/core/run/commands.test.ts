@@ -1315,9 +1315,25 @@ describe('run commands', { timeout: 60_000 }, () => {
 
   it('an agent probes Z on the virtual machine and sets overrides (M4, M6)', async () => {
     const t = await setup()
+    const headers: SimTilesHeader[] = []
+    t.client.onSimTiles((m) => headers.push(m.header))
     expectOk(await t.open({ prepare: true }))
     const before = t.status().workZero
-    // the virtual plate lies on the stock top: the work zero comes back where prepare put it
+    // DF227 SM5: the virtual plate lies on the simulated stock under the tool: over its centre
+    await waitFor(() => headers.length > 0)
+    const { pose, stock } = headers.at(-1)!
+    const centre = [0, 1].map(
+      (i) =>
+        pose[4 * i]! * (stock.length / 2) + pose[4 * i + 1]! * (stock.width / 2) + pose[4 * i + 3]!,
+    )
+    const z = t.status().mpos[2]
+    expectOk(await t.run('run.machine.jog', { to: [centre[0]!, centre[1]!, z], feed: 3000 }))
+    expect(
+      await waitFor(
+        () => t.status().state === 'Idle' && Math.abs(t.status().mpos[0] - centre[0]!) < 1e-3,
+      ),
+    ).toBe(true)
+    // the raw top: the work zero comes back where prepare put it
     const r = expectOk(
       await (
         await t.job('run.machine.probeZ', { plateThickness: 10, feed: 500 })
@@ -2196,10 +2212,11 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(t.status().lastRun).toBeUndefined()
     expect(t.status().job?.planOperationId).toBe(stoppedIn)
     const before = t.status().workZero
-    // the virtual plate on the stock top, under the tool at the clearance height
+    // the virtual plate under the tool at the clearance height, on the simulated stock as cut
+    // (DF227 SM5): the top the test part's facing lowered by 0.5 mm
     const probe = await t.job('run.machine.probeZ', { plateThickness: 5, feed: 500 })
     const probed = expectOk(await probe.result) as { workZero: number[] }
-    expect(probed.workZero[2]).toBeCloseTo(before[2], 3)
+    expect(probed.workZero[2]).toBeCloseTo(before[2] - 0.5, 3)
     for (;;) {
       const job = t.status().job
       if (finished) break
