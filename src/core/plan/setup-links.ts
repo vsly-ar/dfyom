@@ -212,6 +212,19 @@ export interface LoweredLinkDTO {
   tail: [number, number, number][]
   head: [number, number, number][]
   savedSeconds: number
+  /** Rapid length it saves (mm; DF225 U2). */
+  savedLength: number
+}
+
+/**
+ * A run of rapids the travel pass raised (DF225 T2) as `plan.warning.list` returns it for the
+ * class totals (DF225 U2): its operation's position in the setup, the time (s; 0 without a
+ * machine) and the length (mm) it adds.
+ */
+export interface RaisedRunDTO {
+  index: number
+  seconds: number
+  length: number
 }
 
 /** The summary as `plan.warning.list` returns it; times null without a machine. */
@@ -224,7 +237,10 @@ export function linksSummaryDTO(
   atClearance: number
   seconds: number | null
   savedSeconds: number | null
+  raised: number
+  raisedSeconds: number | null
   lowered: LoweredLinkDTO[]
+  raisedRuns: RaisedRunDTO[]
 } {
   const s: LinksSummary = links.summary
   const r = (v: number) => Math.round(v * 10) / 10
@@ -235,6 +251,8 @@ export function linksSummaryDTO(
     atClearance: s.atClearance,
     seconds: timed ? r(s.seconds) : null,
     savedSeconds: timed ? r(s.savedSeconds) : null,
+    raised: s.raised,
+    raisedSeconds: timed ? r(s.raisedSeconds) : null,
     lowered: links.links.flatMap((l) =>
       l.edit === undefined
         ? []
@@ -245,9 +263,15 @@ export function linksSummaryDTO(
               tail: l.edit.tail.map(p),
               head: l.edit.head.map(p),
               savedSeconds: timed ? l.fullSeconds - l.seconds : 0,
+              savedLength: l.fullLength - l.length,
             },
           ],
     ),
+    raisedRuns: links.raised.map((t) => ({
+      index: t.index,
+      seconds: timed ? t.seconds : 0,
+      length: t.length,
+    })),
   }
 }
 

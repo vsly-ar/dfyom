@@ -2140,6 +2140,8 @@ const SetupLinksSchema = z.object({
       atClearance: z.number().int(),
       seconds: z.number().nullable().describe('Their rapid time (s); null without a machine'),
       savedSeconds: z.number().nullable().describe('Saved against the clearance height (s)'),
+      raised: z.number().int().describe('Runs of rapids raised to keep 1 mm over material'),
+      raisedSeconds: z.number().nullable().describe('Time they add (s)'),
       lowered: z
         .array(
           z.object({
@@ -2148,9 +2150,13 @@ const SetupLinksSchema = z.object({
             tail: z.array(z.tuple([z.number(), z.number(), z.number()])),
             head: z.array(z.tuple([z.number(), z.number(), z.number()])),
             savedSeconds: z.number(),
+            savedLength: z.number(),
           }),
         )
         .describe('Lowered links as rapids for the plan and run scenes (not in plan_get)'),
+      raisedRuns: z
+        .array(z.object({ index: z.number().int(), seconds: z.number(), length: z.number() }))
+        .describe('Raised runs per operation for the class totals (not in plan_get)'),
     })
     .nullable(),
 })

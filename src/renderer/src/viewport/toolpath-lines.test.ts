@@ -1,3 +1,4 @@
+import { NO_CLASS_STATS } from '../../../core/toolpath/stats'
 import { describe, expect, it } from 'vitest'
 import type { Toolpath } from '../../../core/toolpath/model'
 import { mix, toLinear, type Rgb } from './colours'
@@ -22,7 +23,7 @@ const tp = (moves: Toolpath['passes'][number]['moves']): Toolpath => ({
   tool: 't1',
   spindleSpeed: 10000,
   passes: [{ kind: 'rough', moves }],
-  stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+  stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
 })
 
 const seg = (l: ReturnType<typeof toolpathLines>, i: number) =>

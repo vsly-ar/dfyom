@@ -73,10 +73,17 @@ const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
   }),
 ])
 
+const ClassAmountSchema = z.object({ length: z.number(), seconds: z.number() })
+
 export const ToolpathStatsSchema = z.object({
   cutLength: z.number(),
   rapidLength: z.number(),
   estimatedSeconds: z.number(),
+  byClass: z.object({
+    cutting: ClassAmountSchema,
+    entry: ClassAmountSchema,
+    nonCutting: ClassAmountSchema,
+  }),
 })
 
 const PassSchema = z.object({

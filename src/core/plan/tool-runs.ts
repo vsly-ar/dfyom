@@ -4,6 +4,8 @@
  * stays in the spindle from the setup before (DF65).
  * Doc: docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
  */
+import type { ClassStats } from '../toolpath/model'
+import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
 import type { PlanOperationDTO } from './plan.dto'
 
 /** What a run needs of an operation: its tool copy (plan DTOs, or the agent summary's rows). */
@@ -84,6 +86,67 @@ export function runLinkSavings(
   let saved = 0
   for (const l of lowered) if (own.has(l.index) && l.index !== first) saved += l.savedSeconds
   return saved
+}
+
+/**
+ * The time a tool run's raised runs add (s, DF225 T2): the travel pass's raised runs inside its
+ * operations (`indices`: the run's positions in the setup). Added to the run's time as its links'
+ * savings are subtracted; the setup's adds the summary's `raisedSeconds`.
+ */
+export function runRaisedSeconds(
+  raised: readonly { readonly index: number; readonly seconds: number }[],
+  indices: readonly number[],
+): number {
+  const own = new Set(indices)
+  let added = 0
+  for (const r of raised) if (own.has(r.index)) added += r.seconds
+  return added
+}
+
+/** The links summary's per-operation rows the class totals need (`plan.warning.list`). */
+export interface RunLinkRows {
+  readonly lowered: readonly {
+    readonly index: number
+    readonly savedSeconds: number
+    readonly savedLength: number
+  }[]
+  readonly raisedRuns: readonly {
+    readonly index: number
+    readonly seconds: number
+    readonly length: number
+  }[]
+}
+
+/**
+ * A tool run's time and length per role class (DF225 U2, docs/modes/plan-v0.1.md#time-and-length-by-class):
+ * its toolpaths' `stats.byClass`, the non-cutting class less what its lowered links save and plus
+ * what its raised runs add (the links and the raised runs are rapids: `approach`, `retract`,
+ * `traverse`), as the run's time. `indices`: the run's positions in the setup; `links`: the setup's
+ * rows, absent while its links are unknown (the toolpaths as generated). A setup's totals are the
+ * sum of its runs' (links never cross a tool change).
+ */
+export function runClassStats(
+  stats: readonly ClassStats[],
+  links: RunLinkRows | undefined,
+  indices: readonly number[],
+): ClassStats {
+  const sum = stats.reduce(addClassStats, NO_CLASS_STATS)
+  if (links === undefined || indices.length === 0) return sum
+  const own = new Set(indices)
+  const first = Math.min(...indices)
+  let seconds = sum.nonCutting.seconds
+  let length = sum.nonCutting.length
+  for (const l of links.lowered)
+    if (own.has(l.index) && l.index !== first) {
+      seconds -= l.savedSeconds
+      length -= l.savedLength
+    }
+  for (const r of links.raisedRuns)
+    if (own.has(r.index)) {
+      seconds += r.seconds
+      length += r.length
+    }
+  return { ...sum, nonCutting: { seconds: Math.max(0, seconds), length: Math.max(0, length) } }
 }
 
 /**

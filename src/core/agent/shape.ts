@@ -14,9 +14,14 @@ import { planOperationLabel, withoutOperationName } from '../plan/labels'
 import type { PlanDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
 import type { TileDTO } from '../plan/tiling.dto'
+import type { ClassStats } from '../toolpath/model'
+import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
 import {
+  runClassStats,
   runLinkSavings,
+  runRaisedSeconds,
   runStickoutNeeded,
+  type RunLinkRows,
   setupToolChanges,
   shownStickout,
   toolRuns,
@@ -339,17 +344,30 @@ export class ResultShaper {
     }
     // DF64: the links summary per setup (null until its toolpaths are current)
     const linksOf = new Map<string, Obj | null>()
-    // DF64 L3: the lowered links' moves are for the scenes; their savings time the tool runs
-    const loweredOf = new Map<string, { index: number; savedSeconds: number }[]>()
+    // DF64 L3: the lowered links' moves are for the scenes; their savings time the tool runs,
+    // as the travel pass's raised runs add to them (DF225 U2)
+    const rowsOf = new Map<string, RunLinkRows>()
     for (const r of (warningList?.['links'] as Obj[] | undefined) ?? []) {
       const l = isObj(r['links']) ? r['links'] : null
       linksOf.set(r['setupId'] as string, l === null ? null : withoutLowered(l))
       if (l !== null && Array.isArray(l['lowered']))
-        loweredOf.set(
-          r['setupId'] as string,
-          l['lowered'] as { index: number; savedSeconds: number }[],
-        )
+        rowsOf.set(r['setupId'] as string, {
+          lowered: l['lowered'] as RunLinkRows['lowered'],
+          raisedRuns: Array.isArray(l['raisedRuns'])
+            ? (l['raisedRuns'] as RunLinkRows['raisedRuns'])
+            : [],
+        })
     }
+    // DF225 U2: time (s, 0.1) and length (project units) per role class
+    const classesOut = (c: ClassStats | null) =>
+      c === null
+        ? null
+        : Object.fromEntries(
+            (['cutting', 'entry', 'nonCutting'] as const).map((k) => [
+              k,
+              { seconds: Math.round(c[k].seconds * 10) / 10, length: length(c[k].length) },
+            ]),
+          )
     // DF78: the work zero and alignment points of each setup that has either
     const alignmentOf = new Map<string, Obj>()
     for (const a of (warningList?.['alignment'] as Obj[] | undefined) ?? [])
@@ -417,14 +435,20 @@ export class ResultShaper {
     }
     const setups = ((plan['setups'] as Obj[]) ?? []).map((s, si) => {
       let setupSeconds: number | null = 0
+      // DF225 U2: each current toolpath's class totals, by operation
+      const classesOfOp = new Map<string, ClassStats>()
       // DF59: the per-side maximum of the current toolpaths' reach past the stock (mm)
       let reach: Record<Side, number> | null = { xMin: 0, xMax: 0, yMin: 0, yMax: 0 }
       const operations = ((s['operations'] as Obj[]) ?? []).map((o) => {
         const id = o['id'] as string
         const listed = ops.get(id)
         const tp = peek('plan.toolpath.get', { planId, planOperationId: id })
-        const path = tp?.['toolpath'] as { stats?: { estimatedSeconds?: number } } | null
+        const path = tp?.['toolpath'] as {
+          stats?: { estimatedSeconds?: number; byClass?: ClassStats }
+        } | null
         const seconds = path?.stats?.estimatedSeconds ?? null
+        if (tp?.['stale'] !== true && path?.stats?.byClass !== undefined)
+          classesOfOp.set(id, path.stats.byClass)
         if (cut.has(id)) {
           // not in the program, nor in its time
         } else if (seconds === null || tp?.['stale'] === true) setupSeconds = null
@@ -487,28 +511,37 @@ export class ResultShaper {
       const saved = linksOf.get(s['id'] as string)?.['savedSeconds']
       if (setupSeconds !== null && typeof saved === 'number')
         setupSeconds = Math.max(0, setupSeconds - saved)
+      // DF225 U2: plus what the travel pass's raised runs add (safe-links.md#travel-pass-df225-t2)
+      const raisedSeconds = linksOf.get(s['id'] as string)?.['raisedSeconds']
+      if (setupSeconds !== null && typeof raisedSeconds === 'number') setupSeconds += raisedSeconds
       if (setupSeconds === null) planSeconds = null
       else if (planSeconds !== null) planSeconds += setupSeconds
       // DF66: the tool runs and the tool changes the operator makes (setup start included)
       const secondsOf = new Map(operations.map((o) => [o.id, o.seconds]))
       const indexOf = new Map(operations.map((o, i) => [o.id, i]))
-      const lowered = loweredOf.get(s['id'] as string) ?? []
+      const linkRows = rowsOf.get(s['id'] as string)
+      const lowered = linkRows?.lowered ?? []
+      let setupClasses: ClassStats | null = NO_CLASS_STATS
       const toolRunList = toolRuns(rawSetups[si]?.operations ?? [], isCut).map((r) => {
         let seconds: number | null = 0
         for (const o of r.operations) {
           const t = secondsOf.get(o.id) ?? null
           seconds = t === null || seconds === null ? null : seconds + t
         }
-        // DF64: as the setup's time, minus what its links save (safe-links.md#where-it-runs)
+        // DF64: as the setup's time, minus what its links save (safe-links.md#where-it-runs),
+        // plus what its raised runs add (DF225 U2)
+        const indices = r.operations.map((o) => indexOf.get(o.id) ?? -1)
         if (seconds !== null)
-          seconds = Math.max(
-            0,
-            seconds -
-              runLinkSavings(
-                lowered,
-                r.operations.map((o) => indexOf.get(o.id) ?? -1),
-              ),
-          )
+          seconds =
+            Math.max(0, seconds - runLinkSavings(lowered, indices)) +
+            runRaisedSeconds(linkRows?.raisedRuns ?? [], indices)
+        // DF225 U2: the same per role class (null while a toolpath is missing or outdated)
+        const own = r.operations.map((o) => classesOfOp.get(o.id))
+        const classes = own.every((c) => c !== undefined)
+          ? runClassStats(own, linkRows, indices)
+          : null
+        setupClasses =
+          classes === null || setupClasses === null ? null : addClassStats(setupClasses, classes)
         const z = zRefOf.get(r.operations[0]!.id)
         const at = z?.['at'] as [number, number] | undefined
         // DF130: the run's minimum stickout (plan-v0.1.md#minimum-stickout-hardening-df130)
@@ -525,6 +558,7 @@ export class ResultShaper {
           tool: nameOf(r.tool),
           operations: r.operations.map((o) => o.id),
           seconds,
+          byClass: classesOut(classes),
           stickoutNeeded: needed === undefined ? null : shownStickout(needed, inch),
           ...(reason === undefined ? {} : { stickoutReason: reason }),
           ...(z === undefined
@@ -576,6 +610,7 @@ export class ResultShaper {
         overreach: reach === null ? null : overreachIn(reach, inch),
         operations,
         seconds: setupSeconds,
+        byClass: classesOut(setupSeconds === null ? null : setupClasses),
         toolChanges: setupToolChanges(rawSetups, si, isCut),
         toolRuns: toolRunList,
       }
@@ -826,9 +861,12 @@ function findingNext(f: Obj): string | undefined {
  * Z references without their viewport outline (DF69, docs/modes/z-reference.md#implementation-notes-df69),
  * without the inspector's alignment sources (DF78).
  */
-/** A setup's links summary without the lowered links' moves (DF64 L3: for the scenes only). */
+/**
+ * A setup's links summary without the lowered links' moves (DF64 L3: for the scenes) and the
+ * raised runs (DF225 U2: for the class totals).
+ */
 function withoutLowered(links: Obj): Obj {
-  const { lowered: _lowered, ...rest } = links
+  const { lowered: _lowered, raisedRuns: _raised, ...rest } = links
   return rest
 }
 

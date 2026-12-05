@@ -43,7 +43,17 @@ const toolpath = {
   tool: 't',
   spindleSpeed: 1000,
   passes: [{ kind: 'rough', moves: [{ kind: 'rapid', to: [0, 0, 5] }] }],
-  stats: { cutLength: 1, rapidLength: 0, estimatedSeconds: 65 },
+  stats: {
+    cutLength: 1,
+    rapidLength: 0,
+    estimatedSeconds: 65,
+    // DF225 U2: 50 + 5 + 10 s
+    byClass: {
+      cutting: { seconds: 50, length: 1200 },
+      entry: { seconds: 5, length: 30 },
+      nonCutting: { seconds: 10, length: 450 },
+    },
+  },
 }
 
 async function renderTop(
@@ -118,6 +128,16 @@ describe('Tool changes (DF66)', () => {
     )
     // every toolpath is current: 2 × 65 s for the drill run
     await waitFor(() => expect(runs[1]).toHaveTextContent('2 min 10 s'))
+    // DF225 U2: the run's time and length by move class
+    const classes = runs[1]!.querySelector('dl')!
+    expect(classes).toHaveTextContent('Cutting1 min 40 s2.4 m')
+    expect(classes).toHaveTextContent('Entry10 s60 mm')
+    expect(classes).toHaveTextContent('Non-cutting20 s900 mm')
+    // the setup's time in the Overview: six operations of 65 s, by class below it
+    const overview = within(t.inspector()).getByRole('region', { name: 'Overview' })
+    expect(overview).toHaveTextContent('TimeAbout 6 min 30 s without tool changes')
+    expect(overview).toHaveTextContent('Cutting5 min7.2 m')
+    expect(overview).toHaveTextContent('Non-cutting1 min2.7 m')
     await expectNoAxeViolations(t.inspector())
   })
 

@@ -4,6 +4,7 @@
 // rebuild, read-only statuses, toolpath generation and the export (job, toolpaths and the export
 // itself are scripted: the fixture runtime has no toolpath cache or file port). The viewport
 // canvas is stubbed. Doc: docs/conventions/ui.md#plan-mode-task-37, #testing
+import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -397,7 +398,7 @@ describe('Plan mode', () => {
                   ],
                 },
               ],
-              stats: { cutLength: 1, rapidLength: 0, estimatedSeconds: 1 },
+              stats: { cutLength: 1, rapidLength: 0, estimatedSeconds: 1, byClass: NO_CLASS_STATS },
             }
           : null,
         stale: false,

@@ -1,4 +1,5 @@
 // Spec: docs/architecture/workers.md#toolpath-cache
+import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { createToolpathCache, MOVE_BYTES, toolpathBytes } from './cache'
 import type { Toolpath } from './model'
@@ -17,7 +18,7 @@ const tp = (id: string, moves: number): Toolpath => ({
       })),
     },
   ],
-  stats: { cutLength: 0, rapidLength: moves, estimatedSeconds: 0 },
+  stats: { cutLength: 0, rapidLength: moves, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
 })
 
 describe('ToolpathCache', () => {

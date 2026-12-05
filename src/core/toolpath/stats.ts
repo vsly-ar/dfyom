@@ -1,16 +1,21 @@
 /**
- * Toolpath statistics (cut length, rapid length, estimated time) and drill-cycle expansion.
- * Doc: docs/modes/plan-v0.1.md#toolpath-data-model, expansion: docs/architecture/grbl.md#input-boundary
+ * Toolpath statistics (cut length, rapid length, estimated time, per role class) and drill-cycle
+ * expansion.
+ * Doc: docs/modes/plan-v0.1.md#toolpath-data-model, expansion: docs/architecture/grbl.md#input-boundary,
+ * classes: docs/modes/plan-v0.1.md#time-and-length-by-class
  */
-import type {
-  ArcMove,
-  DrillMove,
-  LineMove,
-  Move,
-  Pass,
-  RapidMove,
-  ToolpathStats,
-  Vec3,
+import {
+  ROLE_CLASS,
+  type ArcMove,
+  type ClassStats,
+  type DrillMove,
+  type LineMove,
+  type Move,
+  type MoveRoleClass,
+  type Pass,
+  type RapidMove,
+  type ToolpathStats,
+  type Vec3,
 } from './model'
 
 /** Rapid back down to this far above the last peck depth (mm; grbl.md: 0.5 mm / 0.02″). */
@@ -78,14 +83,48 @@ export function feedLength(from: Vec3, m: LineMove | Extract<Move, { kind: 'arc'
   return Math.hypot(r * Math.abs(arcSweep(from, m)), m.to[2] - from[2])
 }
 
+/** No length and no time in any class (DF225 U2). */
+export const NO_CLASS_STATS: ClassStats = {
+  cutting: { length: 0, seconds: 0 },
+  entry: { length: 0, seconds: 0 },
+  nonCutting: { length: 0, seconds: 0 },
+}
+
+/** `a + b` per class. */
+export function addClassStats(a: ClassStats, b: ClassStats): ClassStats {
+  const add = (k: MoveRoleClass) => ({
+    length: a[k].length + b[k].length,
+    seconds: a[k].seconds + b[k].seconds,
+  })
+  return { cutting: add('cutting'), entry: add('entry'), nonCutting: add('nonCutting') }
+}
+
 /**
- * Stats over all passes. The position before the first move is unknown, so the first move
- * (the horizontal rapid at clearance height) is not counted.
+ * The time model of the estimate (s): a fed move at its feed, a rapid at the slowest axis's
+ * maximum rate (untimed without rates), no acceleration (plan-v0.1.md#toolpath-data-model).
+ * The one place DF220 A7's planner model replaces (proposal-arcs.md A7): the stats and their
+ * classes (DF225 U2) both take their seconds from here.
+ */
+function moveSeconds(from: Vec3, m: RapidMove | LineMove | ArcMove, maxFeedRate?: Vec3): number {
+  if (m.kind !== 'rapid') return (feedLength(from, m) / m.feed) * 60
+  if (maxFeedRate === undefined) return 0
+  return Math.max(...[0, 1, 2].map((i) => Math.abs(m.to[i]! - from[i]!) / maxFeedRate[i]!)) * 60
+}
+
+/**
+ * Stats over all passes, in total and per role class (DF225 U2: an expanded drill cycle's
+ * rapids are `drill`, so cutting). The position before the first move is unknown, so the first
+ * move (the horizontal rapid at clearance height) is not counted.
  */
 export function toolpathStats(passes: readonly Pass[], maxFeedRate?: Vec3): ToolpathStats {
   let cut = 0
   let rapid = 0
   let seconds = 0
+  const byClass: Record<MoveRoleClass, { length: number; seconds: number }> = {
+    cutting: { length: 0, seconds: 0 },
+    entry: { length: 0, seconds: 0 },
+    nonCutting: { length: 0, seconds: 0 },
+  }
   let pos: Vec3 | undefined
   const visit = (m: Move): void => {
     if (m.kind === 'drill') {
@@ -93,20 +132,17 @@ export function toolpathStats(passes: readonly Pass[], maxFeedRate?: Vec3): Tool
       return
     }
     if (pos !== undefined) {
-      if (m.kind === 'rapid') {
-        rapid += dist(pos, m.to)
-        if (maxFeedRate !== undefined) {
-          const t = [0, 1, 2].map((i) => Math.abs(m.to[i]! - pos![i]!) / maxFeedRate[i]!)
-          seconds += Math.max(...t) * 60
-        }
-      } else {
-        const len = feedLength(pos, m)
-        cut += len
-        seconds += (len / m.feed) * 60
-      }
+      const len = m.kind === 'rapid' ? dist(pos, m.to) : feedLength(pos, m)
+      const t = moveSeconds(pos, m, maxFeedRate)
+      if (m.kind === 'rapid') rapid += len
+      else cut += len
+      seconds += t
+      const c = byClass[ROLE_CLASS[m.role]]
+      c.length += len
+      c.seconds += t
     }
     pos = m.to
   }
   for (const p of passes) for (const m of p.moves) visit(m)
-  return { cutLength: cut, rapidLength: rapid, estimatedSeconds: seconds }
+  return { cutLength: cut, rapidLength: rapid, estimatedSeconds: seconds, byClass }
 }

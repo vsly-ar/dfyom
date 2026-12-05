@@ -244,6 +244,9 @@ describe('lowered links for the scenes', () => {
     expect(runLinkSavings(row.lowered, [0, 1, 2])).toBeCloseTo(saved, 9)
     expect(runLinkSavings(row.lowered, [2])).toBe(0)
     expect(runLinkSavings(row.lowered, [1, 2])).toBeCloseTo(row.lowered[1]!.savedSeconds, 9)
+    // DF225 U2: each lowered link's length saved, and the travel pass's rows (none raised here)
+    for (const l of row.lowered) expect(l.savedLength).toBeGreaterThan(0)
+    expect(row).toMatchObject({ raised: 0, raisedSeconds: 0, raisedRuns: [] })
   })
 })
 

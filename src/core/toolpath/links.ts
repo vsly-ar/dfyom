@@ -10,6 +10,7 @@ import type { Move, MoveRole, Pass, Toolpath, ToolpathTool, Vec3 } from './model
 import { STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
 import { moveEnd } from './stats'
 import {
+  polylineLength,
   raiseTravel,
   rapidSeconds,
   type RaisedTravel,
@@ -186,6 +187,9 @@ export interface Link {
   /** Rapid time at the clearance height and as linked (s, no acceleration; 0 untimed). */
   readonly fullSeconds: number
   readonly seconds: number
+  /** Rapid length at the clearance height and as linked (mm; DF225 U2). */
+  readonly fullLength: number
+  readonly length: number
   /**
    * At the clearance height only because the corridor leaves the cleared footprint with no clamp
    * height: the time with a clamp height of 0 (s).
@@ -231,9 +235,13 @@ export interface LinksSummary {
   readonly seconds: number
   /** Time saved against the clearance height (s). */
   readonly savedSeconds: number
+  /** Rapid length saved against the clearance height (mm; DF225 U2). */
+  readonly savedLength: number
   /** DF225 T2: runs of rapids the travel pass raised, and the rapid time they add (s). */
   readonly raised: number
   readonly raisedSeconds: number
+  /** DF225 U2: the rapid length they add (mm). */
+  readonly raisedLength: number
 }
 
 export interface SetupLinks {
@@ -447,10 +455,14 @@ export function planLinks(
         const descent = flat(op.toolpath)
           .slice(1, trim)
           .map((m) => moveEnd(m))
-        const fullSeconds = rapidSeconds(
-          [exit, [exit[0], exit[1], clearance], [entry[0], entry[1], clearance], ...descent],
-          s.rates,
-        )
+        const fullPath: Vec3[] = [
+          exit,
+          [exit[0], exit[1], clearance],
+          [entry[0], entry[1], clearance],
+          ...descent,
+        ]
+        const fullSeconds = rapidSeconds(fullPath, s.rates)
+        const fullLength = polylineLength(fullPath)
         const full: Link = {
           index: i,
           exit,
@@ -460,6 +472,8 @@ export function planLinks(
           low: false,
           fullSeconds,
           seconds: fullSeconds,
+          fullLength,
+          length: fullLength,
         }
         let link = full
         if (field !== undefined && entry[2] < clearance - EPS) {
@@ -477,8 +491,13 @@ export function planLinks(
             Math.max(exit[2], entry[2], need === -Infinity ? -Infinity : roundUp(need))
           const floor = needFor(clampOf(s))
           const level = levelFor(floor)
-          const seconds = (z: number) =>
-            rapidSeconds([exit, [exit[0], exit[1], z], [entry[0], entry[1], z], entry], s.rates)
+          const path = (z: number): Vec3[] => [
+            exit,
+            [exit[0], exit[1], z],
+            [entry[0], entry[1], z],
+            entry,
+          ]
+          const seconds = (z: number) => rapidSeconds(path(z), s.rates)
           if (level < clearance - EPS) {
             const legs = linkMoves(exit, entry, level)
             const edit: LinkEdit = {
@@ -486,7 +505,15 @@ export function planLinks(
               tail: legs.tail.map(moveEnd),
               head: legs.head.map(moveEnd),
             }
-            link = { ...full, level, floor, low: true, seconds: seconds(level), edit }
+            link = {
+              ...full,
+              level,
+              floor,
+              low: true,
+              seconds: seconds(level),
+              length: polylineLength(path(level)),
+              edit,
+            }
             collisions.push(...guard(field, i, exit, [...legs.tail, ...legs.head], tool, s))
           } else if (s.clampHeight !== undefined || s.obstacles !== undefined)
             link = { ...full, floor }
@@ -528,8 +555,10 @@ export function planLinks(
       atClearance: links.length - low,
       seconds: links.reduce((t, l) => t + l.seconds, 0),
       savedSeconds: links.reduce((t, l) => t + l.fullSeconds - l.seconds, 0),
+      savedLength: links.reduce((t, l) => t + l.fullLength - l.length, 0),
       raised: travel.raised.length,
       raisedSeconds: travel.raised.reduce((t, r) => t + r.seconds, 0),
+      raisedLength: travel.raised.reduce((t, r) => t + r.length, 0),
     },
     ...(unknownLinks > 0
       ? { clampHeightUnknown: { links: unknownLinks, savedSeconds: unknownSaved } }

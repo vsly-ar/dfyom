@@ -2,6 +2,7 @@
 // engraving that follows the map, stream it, and check along the traced tool path that the tip
 // stays at the programmed depth below the real surface within 0.02 mm (without the map it does
 // not). Spec: docs/modes/run-surface.md#following-the-map, docs/plans/v0.5-run.md (RV10)
+import { NO_CLASS_STATS } from '../toolpath/stats'
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { exportProgram } from '../post/export'
@@ -48,7 +49,7 @@ function engraving() {
     tool: tool.id,
     spindleSpeed: 12000,
     passes: [{ kind: 'finish', moves }],
-    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+    stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
   }
   return {
     ...operation(tp, tool, 'Engraving 1'),
