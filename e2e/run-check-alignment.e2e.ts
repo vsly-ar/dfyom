@@ -1,5 +1,5 @@
 // Check alignment in the real app (v0.5 RV6) on the virtual machine (the GRBL emulator, no
-// hardware): the virtual operator's stock lies turned 0.5° about its front-left corner, where the
+// hardware, no simulation): the virtual operator's stock lies turned 0.5° about its front-left corner, where the
 // X/Y zero is set. The perimeter trace stops at the four corners of the outline 2 mm outside the
 // plan's stock, 2 mm above the top; Measure with the bit probes the front edge at two points and
 // reports the turn within 0.02°; with a toe clamp over the back-right corner the move there is
@@ -112,10 +112,15 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
 
   await page.getByRole('radio', { name: 'Run' }).click()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  await navigator.getByRole('radio', { name: 'Simulation' }).click()
-  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
-  await page.getByRole('option', { name: '10×' }).click()
-  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  // DF227 SM5: Connect with a plan is a simulation, whose stock lies square (a twist is a practice
+  // error, SM8) and every probe sees it, not the operator's box. A turned stock needs the virtual
+  // machine without a simulation: connected with the library machine, the plan staying chosen
+  // (docs/modes/run-simulation.md#implementation-sm5)
+  await call(page, 'run.connection.open', {
+    target: 'virtual',
+    machineId: machine.id,
+    timeScale: 10,
+  })
   await navigator.getByRole('button', { name: 'Home' }).click()
   await idle()
   // before the X/Y zero the check waits for it
