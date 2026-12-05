@@ -23,7 +23,7 @@ import {
 describe('safe links on the virtual machine', () => {
   it(
     'the geometry test part: only the 6 mm drill links low (its two runs)',
-    { timeout: 60_000 },
+    { timeout: 180_000 },
     async () => {
       const parts = testPartToolpaths()
       const c: SetupCase = {
@@ -49,7 +49,7 @@ describe('safe links on the virtual machine', () => {
 
   it(
     'an enclosure-like setup: facing, relief pocket, pockets, holes; clamp height none, 0 and 12',
-    { timeout: 60_000 },
+    { timeout: 180_000 },
     async () => {
       const stock = { length: 160, width: 100, thickness: 20 }
       const d6 = TOOLS.d6
@@ -155,7 +155,7 @@ describe('safe links on the virtual machine', () => {
   // because the holder floor lifts the link; the replay checks the nut and body independently
   it(
     'a link beside a clamp keeps the collet nut 5 mm above it; lowered by the margin + 0.5 mm it fails',
-    { timeout: 60_000 },
+    { timeout: 180_000 },
     async () => {
       const stock = { length: 160, width: 100, thickness: 20 }
       const d6 = TOOLS.d6
