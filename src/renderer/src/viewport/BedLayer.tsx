@@ -2,7 +2,8 @@
 // setup's WCS on the spoilboard top: each hole as a thin ring of its Ø in the grid colour (the
 // machine's own lines, as the travel box), and with one placed axis in Plan the hole columns or
 // rows as faint lines. Drawn twice: once depth-tested, once through the stock at a low opacity, so
-// a hole under the stock can be lined up. Never picked, no depth write. Props only.
+// a hole under the stock can be lined up (not in Run over a simulated stock, `through: false`).
+// Never picked, no depth write. Props only.
 // Doc: docs/modes/bed-hole-pattern.md#2-see-the-bed
 import { useEffect, useMemo } from 'react'
 import { BufferAttribute, BufferGeometry, Color, SRGBColorSpace } from 'three'
@@ -19,6 +20,11 @@ export interface BedOverlay {
   readonly z: number
   /** Hole columns (X placed) or rows (Y placed) when only one axis is known (Plan); else none. */
   readonly lines: readonly ReachSegment[]
+  /**
+   * False: the rings depth-tested only, no pass through the stock (Run with a simulated stock,
+   * where rings on its top would read as drilled holes). Absent: drawn through too.
+   */
+  readonly through?: false | undefined
 }
 
 /** Segments per ring. */
@@ -85,15 +91,17 @@ export function BedLayer({
           <lineSegments geometry={rings} raycast={noRaycast} renderOrder={3}>
             <lineBasicMaterial color={colour} />
           </lineSegments>
-          <lineSegments geometry={rings} raycast={noRaycast} renderOrder={6}>
-            <lineBasicMaterial
-              color={colour}
-              transparent
-              opacity={BED_THROUGH_OPACITY}
-              depthTest={false}
-              depthWrite={false}
-            />
-          </lineSegments>
+          {bed.through === false ? null : (
+            <lineSegments geometry={rings} raycast={noRaycast} renderOrder={6}>
+              <lineBasicMaterial
+                color={colour}
+                transparent
+                opacity={BED_THROUGH_OPACITY}
+                depthTest={false}
+                depthWrite={false}
+              />
+            </lineSegments>
+          )}
         </>
       ) : null}
       {lines ? (

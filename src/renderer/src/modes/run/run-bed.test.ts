@@ -62,6 +62,11 @@ describe('runBedOverlay', () => {
     expect(at(o, B2)).toEqual([14, 13])
   })
 
+  it('a simulated stock drawn: no pass through it (`through: false`); else absent', () => {
+    expect(runBedOverlay(bed, { travel }, [0, 0, 0], 0, false)!.through).toBe(false)
+    expect(runBedOverlay(bed, { travel }, [0, 0, 0], 0)!.through).toBeUndefined()
+  })
+
   it('holes past the travel are left out; none inside, or no pattern or envelope: nothing', () => {
     const short = runBedOverlay(bed, { travel: [200, 200, 80] }, [0, 0, 0], 0)!
     // columns A…J (X 16.8 … 196.8) remain

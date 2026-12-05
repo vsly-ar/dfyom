@@ -3,7 +3,7 @@
 // worked example (BQ1 open: a fixture), the plan's setup unplaced (nothing), placed on X (the
 // columns as lines), on both axes (the holes through the placement); in Run, connected with the
 // travel reported, the holes in the machine frame at the work zero, on both homing corners and a
-// forced origin.
+// forced origin; with a simulated stock no pass through it.
 // Doc: docs/modes/bed-hole-pattern.md#2-see-the-bed
 import { act, waitFor } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
@@ -155,5 +155,12 @@ describe('the bed in the scenes (DF198 BH2)', () => {
     })
     await waitFor(() => expect(r3(probe.run?.bed?.holes[B2])).toEqual([14, 13]))
     expect(probe.run!.bed!.radius).toBe(3.25)
+    // drawn through the stock while no simulated stock is drawn
+    expect(probe.run!.bed!.through).toBeUndefined()
+
+    // a simulated stock: the rings depth-tested only, no pass through it
+    t.push({ simulation: { cell: 0.5, removedVolume: 0, findings: [], revision: 1 } })
+    await waitFor(() => expect(probe.run?.bed?.through).toBe(false))
+    expect(probe.run!.bed!.holes).toHaveLength(150)
   })
 })

@@ -405,22 +405,6 @@ export function useRunScene(mode: AppMode): RunScene | null {
     () => machineBedHoles(plan, machines, machineId),
     [plan, machines, machineId],
   )
-  const bedZ = thickness === undefined ? envelope?.min[2] : -thickness
-  const bed = useMemo(
-    () =>
-      env === undefined || bedZ === undefined ? undefined : runBedOverlay(bedHoles, env, wz, bedZ),
-    // the work zero by value (a new status each report)
-    [
-      bedHoles,
-      env?.travel[0],
-      env?.travel[1],
-      env?.homingMask,
-      env?.forcedOrigin,
-      wz[0],
-      wz[1],
-      bedZ,
-    ],
-  )
   // DF228 RL5: the Homing and Tool setter (i)'s `show` highlights
   const highlight = useMemo((): InfoHighlightOverlay | undefined => {
     if (infoShow === 'homing' && envelope !== undefined)
@@ -508,6 +492,30 @@ export function useRunScene(mode: AppMode): RunScene | null {
         : simStockBox(simHeader, simStock.offset),
     // the header by value (`simPlaced`)
     [simStock, simPlaced],
+  )
+  // DF198 BH2: the bed's Z: under a simulated stock its laid bottom (the virtual bed, whatever
+  // G54 Z is); else the stock's bottom with Z zero on its top; without a plan the travel's bottom.
+  // A simulated stock is drawn: no pass through it (rings on its top would read as drilled holes)
+  const bedZ =
+    simBox !== undefined ? simBox.min[2] : thickness === undefined ? envelope?.min[2] : -thickness
+  const bedThrough = status.simulation === undefined
+  const bed = useMemo(
+    () =>
+      env === undefined || bedZ === undefined
+        ? undefined
+        : runBedOverlay(bedHoles, env, wz, bedZ, bedThrough),
+    // the work zero by value (a new status each report)
+    [
+      bedHoles,
+      env?.travel[0],
+      env?.travel[1],
+      env?.homingMask,
+      env?.forcedOrigin,
+      wz[0],
+      wz[1],
+      bedZ,
+      bedThrough,
+    ],
   )
   const simTarget = simHeader?.workZero
   const simFrame =
