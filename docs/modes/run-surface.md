@@ -89,7 +89,7 @@ A **bed map** is the same grid probed on the bed (the spoilboard, or a fixture p
 
 ### Taking it
 
-Run inspector › **Machine settings** › **Bed map** shows the saved map (grid, range, date, and why it is stale or old) with **Map bed…** and **Clear**. Map bed… opens the [stock map's dialog](#probing-a-map) in bed mode (title "Map bed"); it needs a library machine, a connection and a **homed** machine (positions before homing mean nothing). What differs from a stock map:
+Run's **Machine settings** (a dock tab since [DF228 RL8](run-layout.md#implementation-rl8)) › **Bed map** shows the saved map (grid, range, date, and why it is stale or old) with **Map bed…** and **Clear**. Map bed… opens the [stock map's dialog](#probing-a-map) in bed mode (title "Map bed"); it needs a library machine, a connection and a **homed** machine (positions before homing mean nothing). What differs from a stock map:
 
 - **Area:** the marked [work area](run.md#work-area-rv7) (its margin in) as the controller reports it while homed, else the travel; inset by the dialog's margin; in machine X/Y.
 - **No skipped points:** the bed has no setup to guard; the dialog asks for a clear bed ("Take clamps and fixtures off the bed"). The move across is still `G38.3`, so a forgotten clamp stops the map ([§ Probing a map](#probing-a-map)).

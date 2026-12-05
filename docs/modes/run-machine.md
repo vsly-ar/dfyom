@@ -80,7 +80,7 @@ settingsCheck: {
 - **A run on a real connection needs `matches`** (`run.job.start` → `run.state`, rule `settingsMismatch`, `data.differences`). The fix is the user's: import the controller's `$$` into the library machine ([library.md](../architecture/library.md#grbl--import), "Import $$…") and update the plan's copy (`plan.libraryItem.update`), or change the controller with another tool. DFYOM never writes `$x=`.
 - **Checked again (DF87):** `run.settings.check { planId | machineId }` (a query; `{}` without a serial connection) compares the open connection's `$$` with the machine as it is now. The window asks it again after every library change, so a machine fixed in the Library window clears the warning without reconnecting; the plan's copy changes only with `plan.libraryItem.update`.
 - The run store keeps the check of the open connection; the navigator shows a hard warning under the connection: "The controller's settings differ from the plan's machine: $130 travel X is 400 mm on the controller, 300 mm in the plan. Runs are refused until they match." with a "Review" link that opens the Library window on the machine (M3 adds the inline diff view). It names the first three differences and counts the rest ("; and 4 more").
-- **All settings (v0.5 RV2):** the result also carries `settings` (the controller's `$$` by number) on any open connection, the virtual machine included, with or without `planId`/`machineId`; the Run inspector's "Machine settings" group shows them as the read-only controller settings table ([ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)). Query outputs are not in `tools/list`.
+- **All settings (v0.5 RV2):** the result also carries `settings` (the controller's `$$` by number) on any open connection, the virtual machine included, with or without `planId`/`machineId`; Run's "Machine settings" (the dock's last tab since [DF228 RL8](run-layout.md#implementation-rl8)) shows them as the read-only controller settings table ([ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)). Query outputs are not in `tools/list`.
 - With homing disabled (`$22=0`) the check fails with "Homing is off on the controller ($22=0): DFYOM runs only on a homed machine."
 
 ## Real-machine run rules
@@ -362,7 +362,7 @@ Per [testing.md](../conventions/testing.md); no hardware in CI.
 | `src/renderer/src/modes/run/RunDialogs.tsx`               | Pre-flight resume mode, failure dialog "Resume from…" (M5)                               |
 | `src/renderer/src/modes/run/SetupChangeDialog.tsx`        | Zero to set, part corner, stock on the machine (M7)                                      |
 | `src/renderer/src/modes/run/SpindleControl.tsx`           | The spindle under the jog pad: state, speed, Start (confirmed), Stop (RV1)               |
-| `src/renderer/src/modes/run/MachineSettingsGroup.tsx`     | Run inspector "Machine settings": library machine fields, `$$` table (RV2)               |
+| `src/renderer/src/modes/run/MachineSettingsGroup.tsx`     | Run's "Machine settings" dock tab (RL8): library machine fields, `$$` table (RV2)        |
 | `src/core/run/grbl/settings-catalog.ts`                   | GRBL 1.1 setting names and units, `controllerSettingsTable` (RV2)                        |
 
 ## Implementation (M1)

@@ -69,7 +69,7 @@ Hardening DF170 (follow-up of [DF169](../architecture/grbl.md#tool-change-positi
 
 ## Probe settings (RV4)
 
-The probe is one optional object field `probe` on the library machine ([library.md](../architecture/library.md#machine)), edited in the Run inspector's Machine settings › Probe and the Library window's Machine tab; unset is a Z touch plate with the defaults. No `schemaVersion` change: every part is optional.
+The probe is one optional object field `probe` on the library machine ([library.md](../architecture/library.md#machine)), edited in Run's Machine settings › Probe (a dock tab since [DF228 RL8](run-layout.md#implementation-rl8)) and the Library window's Machine tab; unset is a Z touch plate with the defaults. No `schemaVersion` change: every part is optional.
 
 | Field                        | Meaning                                                                                                                                                                                                                                 | Default                                     |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |

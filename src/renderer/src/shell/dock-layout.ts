@@ -125,12 +125,15 @@ export function defaultLayout(
 }
 
 /**
- * A remembered layout made to fit today's tabs: unknown tabs dropped, missing ones added to the
- * first pane at their place in the registry's order (RL2: the tool tabs join RL1's gCode before
- * it), empty panes removed, each pane's selection one of its tabs (else its default), the
+ * A remembered layout made to fit today's tabs: unknown tabs dropped, missing ones added at their
+ * place in the registry's order (RL2: the tool tabs join RL1's gCode before it) to the pane their
+ * `defaultPane` names for the class, the last pane when the layout has fewer (RL8: Machine
+ * settings joins the extra-wide third pane, the wide first one, or a user's own arrangement's
+ * last pane), empty panes removed, each pane's selection one of its tabs (else its default), the
  * fractions summing to 1. A pane that held only `notDefault` tabs (RL1's gCode alone) and gains
  * others selects the default (or `seed`): gCode is never the selection of a default pane.
- * Undefined (none or unreadable) gives the class default.
+ * Undefined (none or unreadable) gives the class default. Not a migration: the setting's shape
+ * is unchanged.
  */
 export function normalizeLayout(
   stored: DockLayoutSetting | null | undefined,
@@ -159,21 +162,29 @@ export function normalizeLayout(
   }
   const missing = tabs.filter((t) => !seen.has(t.id)).map((t) => t.id)
   if (missing.length > 0) {
-    const first = panes[0]
-    if (first === undefined) return { ...defaultLayout(tabs, cls, seed), ...pick(stored) }
+    if (panes.length === 0) return { ...defaultLayout(tabs, cls, seed), ...pick(stored) }
     const order = (id: string): number => tabs.findIndex((t) => t.id === id)
-    const onlyNotDefault = first.tabs.every((id) => tabs[order(id)]?.notDefault === true)
+    // the panes that gain tabs, each with whether it held only `notDefault` tabs before
+    const gaining = new Map<(typeof panes)[number], boolean>()
     for (const id of missing) {
-      const at = first.tabs.findIndex((x) => order(x) > order(id))
-      if (at < 0) first.tabs.push(id)
-      else first.tabs.splice(at, 0, id)
+      const wanted = Math.floor(tabs[order(id)]?.defaultPane?.[cls] ?? 0)
+      const pane = panes[Math.min(panes.length - 1, Math.max(0, wanted))]!
+      if (!gaining.has(pane))
+        gaining.set(
+          pane,
+          pane.tabs.every((x) => tabs[order(x)]?.notDefault === true),
+        )
+      const at = pane.tabs.findIndex((x) => order(x) > order(id))
+      if (at < 0) pane.tabs.push(id)
+      else pane.tabs.splice(at, 0, id)
     }
-    if (onlyNotDefault) {
+    for (const [pane, onlyNotDefault] of gaining) {
+      if (!onlyNotDefault) continue
       const sel = seeded(
-        tabs.filter((t) => first.tabs.includes(t.id)),
+        tabs.filter((t) => pane.tabs.includes(t.id)),
         seed,
       )
-      if (sel !== undefined) first.selected = sel
+      if (sel !== undefined) pane.selected = sel
     }
   }
   const total = panes.reduce((a, p) => a + p.fraction, 0)

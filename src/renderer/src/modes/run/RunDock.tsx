@@ -5,9 +5,10 @@
 // a window; gCode is never a default tab (the user's "not default"); its strip summary is the run's
 // place while the tab is hidden. The run store's `dockReveal` shows a tab on a user's action only
 // (an operation row's click, Start at, a loaded file, a stop's resume, the recovery start, the
-// first Simulate). DF215's remembered tab (`run.tools`) seeds a first layout's selection.
+// first Simulate). DF215's remembered tab (`run.tools`) seeds a first layout's selection. RL8: the
+// Machine settings group of the inspector is the last tab (configuration, not run-time state).
 // Doc: docs/modes/run-layout.md#32-what-goes-into-the-dock, #38-auto-reveal-and-run-time-behaviour,
-// docs/modes/run-layout.md#implementation-rl2
+// docs/modes/run-layout.md#implementation-rl2, #implementation-rl8
 import { useEffect } from 'react'
 import { runMessages } from '../../messages/run'
 import { simulationMessages } from '../../messages/simulation'
@@ -15,6 +16,7 @@ import type { DockTabSpec } from '../../shell/dock-layout'
 import { useReplica, useSettings } from '../../shell/ShellContext'
 import { ViewportDock, type DockTab } from '../../shell/ViewportDock'
 import { GcodePanel, GcodeSummary } from './GcodePanel'
+import { MachineSettingsTab } from './MachineSettingsGroup'
 import { RunInfoScope } from './RunInfoScope'
 import { useRun, useRunStore } from './run-store'
 import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
@@ -25,12 +27,13 @@ import styles from './Run.module.css'
 const m = runMessages.navigator
 
 /**
- * The dock's tabs in their default order (Machine settings joins in RL8), each with its least pane
- * width (rem, measured in RL6 against the built app; the dock folds panes below it) and its pane
- * in the wide and extra-wide default arrangements (OQ2): wide [Simulation, Probing, Calibration,
- * Quick cuts] · [Spindle, gCode]; extra wide [Simulation, Probing, Calibration] · [Spindle] ·
- * [Quick cuts, gCode] (RL8 adds Machine settings to the third, as the doc's arrangement). Simulation
- * leads while it shows; it and gCode are never a default pane's selection.
+ * The dock's tabs in their default order, each with its least pane width (rem, measured in RL6
+ * against the built app; the dock folds panes below it) and its pane in the wide and extra-wide
+ * default arrangements (OQ2): wide [Simulation, Probing, Calibration, Quick cuts, Machine settings]
+ * · [Spindle, gCode]; extra wide [Simulation, Probing, Calibration] · [Spindle] · [Quick cuts,
+ * gCode, Machine settings] (RL8). Simulation leads while it shows; it and gCode are never a
+ * default pane's selection. A remembered layout without a tab gets it in that pane (the last pane
+ * when it has fewer; `normalizeLayout`).
  */
 export const RUN_DOCK_TABS = [
   { id: 'simulation', minWidthRem: 18, notDefault: true },
@@ -39,6 +42,7 @@ export const RUN_DOCK_TABS = [
   { id: 'spindle', minWidthRem: 18, defaultPane: { wide: 1, xwide: 1 } },
   { id: 'quickCuts', minWidthRem: 24, defaultPane: { xwide: 2 } },
   { id: 'gcode', minWidthRem: 28, notDefault: true, defaultPane: { wide: 1, xwide: 2 } },
+  { id: 'machineSettings', minWidthRem: 22, defaultPane: { xwide: 2 } },
 ] as const satisfies readonly DockTabSpec[]
 
 export type RunDockTab = (typeof RUN_DOCK_TABS)[number]['id']
@@ -70,6 +74,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     spindle: <SpindlePanel doc={doc} />,
     quickCuts: <QuickCutsTab />,
     gcode: <GcodePanel />,
+    machineSettings: <MachineSettingsTab doc={doc} />,
   }
   const label: Record<RunDockTab, string> = {
     simulation: simulationMessages.tab,
@@ -78,6 +83,7 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     spindle: m.spindleTab,
     quickCuts: m.quickCutsTab,
     gcode: runMessages.gcode.title,
+    machineSettings: runMessages.machineSettings.title,
   }
   const tabs: DockTab[] = RUN_DOCK_TABS.map((spec) => ({
     ...spec,

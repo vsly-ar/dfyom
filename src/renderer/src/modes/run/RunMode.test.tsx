@@ -315,6 +315,21 @@ function infoText(info: HTMLElement): string {
  */
 const selectTab = (tab: HTMLElement) => fireEvent.mouseDown(tab, { button: 0 })
 
+/** DF228 RL8: selects the dock's Machine settings tab; its panel. */
+function openSettings(t: Awaited<ReturnType<typeof renderRun>>) {
+  selectTab(within(t.dock()).getByRole('tab', { name: 'Machine settings' }))
+  return within(within(t.dock()).getByRole('tabpanel', { name: 'Machine settings' }))
+}
+
+/**
+ * Types into a field in the dock. As for `selectTab`, the hit test prevents user-event's
+ * `pointerdown` there, so its click would not move the focus: focus first, then type.
+ */
+async function typeIn(t: Awaited<ReturnType<typeof renderRun>>, el: HTMLElement, text: string) {
+  act(() => el.focus())
+  await t.user.type(el, text, { skipClick: true })
+}
+
 /** Presses Tab until `target` has the focus (the dialog traps it, so Tab wraps); fails if never. */
 async function tabTo(t: Awaited<ReturnType<typeof renderRun>>, target: HTMLElement) {
   // DF228 RL3: the navigator now starts with the plan's operations (more Tab stops before the dialog)
@@ -411,7 +426,7 @@ describe('Run mode', () => {
       within(list)
         .getAllByRole('tab')
         .map((x) => x.textContent),
-    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode'])
+    ).toEqual(['Probing', 'Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Machine settings'])
     // Probing: everything probing; the spindle hidden
     const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     expect(within(probing).getByRole('button', { name: 'Set X/Y zero…' })).toBeInTheDocument()
@@ -642,16 +657,14 @@ describe('Run mode', () => {
 
   it('DF169: Machine settings › Tool change sets the tool-change Z (machine) and saves it', async () => {
     const t = await renderRun({ plate: '10' })
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    const inspector = openSettings(t)
     expect(inspector.getByText('Tool change')).toBeInTheDocument()
     const group = inspector
     const z = group.getByRole('combobox', { name: 'Tool-change Z (machine)' })
     expect(z).toHaveValue('')
     expect(group.getByRole('combobox', { name: 'Tool-change X (machine)' })).toBeInTheDocument()
     expect(group.getByRole('combobox', { name: 'Tool-change Y (machine)' })).toBeInTheDocument()
-    await t.user.type(z, '-5{Enter}')
+    await typeIn(t, z, '-5{Enter}')
     await t.user.click(inspector.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(t.callsOf('library.machine.update')).toHaveLength(1))
     const update = t.callsOf('library.machine.update')[0] as { values: { toolChange?: object } }
@@ -661,12 +674,32 @@ describe('Run mode', () => {
 
   it('v0.5 RV2: Machine settings edits the library machine (Save, Revert) and shows the controller $$', async () => {
     const t = await renderRun({ plate: '10' })
+    // DF228 RL8: the dock's last tab, not a group in the inspector
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    // collapsed by default
-    const toggle = inspector.getByRole('button', { name: 'Machine settings' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await t.user.click(toggle)
+    const side = within(screen.getByRole('complementary', { name: 'Inspector' }))
+    expect(side.queryByRole('region', { name: 'Machine settings' })).toBeNull()
+    expect(side.queryByRole('button', { name: 'Machine settings' })).toBeNull()
+    expect(within(t.dock()).getAllByRole('tab').at(-1)).toHaveTextContent('Machine settings')
+    const inspector = openSettings(t)
+    // the bar: the library machine, Revert and Save (disabled without a draft)
+    const bar = within(
+      screen
+        .getByRole('tabpanel', { name: 'Machine settings' })
+        .querySelector('[data-settings-bar]')!,
+    )
+    expect(bar.getByText('Library machine')).toBeInTheDocument()
+    expect(bar.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(bar.getByRole('button', { name: 'Revert' })).toBeDisabled()
+    // the sub-groups are the tab's own groups (h3), in the doc's order
+    expect(inspector.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Probe',
+      'Travel',
+      'Homing and limits',
+      'Tool change',
+      'Tool setter',
+      'Max feed rate',
+      'Spindle',
+    ])
     const plate = inspector.getByRole('combobox', { name: 'Touch plate thickness' })
     expect(plate).toHaveValue('10')
     // DF228: the label on screen, the plan-copy sentence behind its (i)
@@ -675,15 +708,15 @@ describe('Run mode', () => {
     ).toHaveAccessibleDescription(/plan uses its own copy/)
     // a draft: Unsaved, Revert drops it
     await t.user.clear(plate)
-    await t.user.type(plate, '12{Enter}')
-    expect(inspector.getByText('Unsaved')).toBeInTheDocument()
+    await typeIn(t, plate, '12{Enter}')
+    expect(bar.getByText('Unsaved')).toBeInTheDocument()
     await t.user.click(inspector.getByRole('button', { name: 'Revert' }))
     expect(inspector.getByRole('combobox', { name: 'Touch plate thickness' })).toHaveValue('10')
     expect(inspector.queryByText('Unsaved')).toBeNull()
     // Save: one library.machine.update; Probe Z then uses the library machine's plate
     const again = inspector.getByRole('combobox', { name: 'Touch plate thickness' })
     await t.user.clear(again)
-    await t.user.type(again, '12{Enter}')
+    await typeIn(t, again, '12{Enter}')
     await t.user.click(inspector.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(inspector.queryByText('Unsaved')).toBeNull())
     const update = t.callsOf('library.machine.update').at(-1) as {
@@ -2383,12 +2416,11 @@ describe('Run mode', () => {
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
     const section = within(inspector.getByRole('region', { name: 'Overrides' }))
-    // Run, Overrides and Machine settings (v0.5 RV2) take the inspectors' group header style
-    // (DF110 S6): h3 titles, Reset none
+    // Run and Overrides take the inspectors' group header style (DF110 S6): h3 titles, Reset none;
+    // DF228 RL8: Machine settings is a dock tab
     expect(inspector.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Run',
       'Overrides',
-      'Machine settings',
     ])
     expect(inspector.getByRole('region', { name: 'Reset (immediate)' })).toBeInTheDocument()
     // DF228 RL4: how long an override lasts is the group's (i), never a line under the sliders
@@ -3714,9 +3746,7 @@ describe('tool setter (DF172 TS2)', () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
     t.machine.push({ mpos: [-512.5, -18.25, -1] })
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    const inspector = openSettings(t)
     expect(inspector.getByText(/Where the touch plate lies as a tool setter/)).toBeInTheDocument()
     const x = inspector.getByRole('combobox', { name: 'Setter X (machine)' })
     expect(x).toHaveValue('')
@@ -3745,9 +3775,7 @@ describe('tool setter (DF172 TS2)', () => {
     const t = await renderRun({ plate: '10' })
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     await screen.findByRole('group', { name: 'Machine' })
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    const inspector = openSettings(t)
     expect(inspector.getByRole('button', { name: 'Use current position' })).toBeDisabled()
     expect(
       inspector.getByText('Home the machine first: the tool setter is a machine position.'),

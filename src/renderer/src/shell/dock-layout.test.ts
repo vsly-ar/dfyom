@@ -4,8 +4,9 @@
 // gaining the default, the seed, and a tab shown only at times; RL6: the size classes' default
 // arrangements, a layout from before panes, show beside, move, merge, the pane widths, fold and
 // unfold with the hysteresis; RL7: drops into a strip, a pane and an edge, their refusals, the edge
-// zones and the drop under the pointer. Doc: docs/modes/run-layout.md#33-states, #36-persistence,
-// #implementation-rl7
+// zones and the drop under the pointer; RL8: Machine settings in the defaults and a remembered
+// layout gaining it in its default pane. Doc: docs/modes/run-layout.md#33-states, #36-persistence,
+// #implementation-rl7, #implementation-rl8
 import { describe, expect, it } from 'vitest'
 import { AppSettingsSchema, DEFAULT_SETTINGS, mergeSettings } from '../../../shared/settings'
 import {
@@ -407,6 +408,86 @@ describe('dock panes (DF228 RL6)', () => {
     expect(both.layout.panes[0]!.selected).toBe('probing')
     // the layout itself is untouched
     expect(xwide.panes).toHaveLength(3)
+  })
+
+  // RL8: Machine settings, the last tab (Run's registry as RUN_DOCK_TABS has it)
+  const SETTINGS: DockTabSpec = {
+    id: 'machineSettings',
+    minWidthRem: 22,
+    defaultPane: { xwide: 2 },
+  }
+  const RUN8 = [...RUN, SETTINGS]
+
+  it('RL8: puts Machine settings last in each default, never selected, the pane minimums unchanged', () => {
+    const narrow = defaultLayout(RUN8, 'narrow')
+    expect(tabsOf(narrow)).toEqual([RUN8.map((t) => t.id)])
+    expect(selOf(narrow)).toEqual(['probing'])
+    const wide = defaultLayout(RUN8, 'wide')
+    expect(tabsOf(wide)).toEqual([
+      ['simulation', 'probing', 'calibration', 'quickCuts', 'machineSettings'],
+      ['spindle', 'gcode'],
+    ])
+    expect(selOf(wide)).toEqual(['probing', 'spindle'])
+    const xwide = defaultLayout(RUN8, 'xwide')
+    expect(tabsOf(xwide)).toEqual([
+      ['simulation', 'probing', 'calibration'],
+      ['spindle'],
+      ['quickCuts', 'gcode', 'machineSettings'],
+    ])
+    expect(selOf(xwide)).toEqual(['probing', 'spindle', 'quickCuts'])
+    // its 22 rem is under each pane's minimum, so no default folds sooner
+    for (const cls of ['wide', 'xwide'] as const)
+      expect(layoutNeedRem(defaultLayout(RUN8, cls).panes, RUN8)).toBe(
+        layoutNeedRem(defaultLayout(RUN, cls).panes, RUN),
+      )
+  })
+
+  it('RL8: gives a remembered layout without Machine settings the tab in its default pane, else the last', () => {
+    const keep = { state: 'collapsed' as const, height: 19, arranged: true as const }
+    const store = (l: DockLayout) => ({ ...keep, panes: layoutSetting(l).panes })
+    // the class defaults as RL7 wrote them: the tab joins the wide first and the extra-wide third
+    const wide = normalizeLayout(store(defaultLayout(RUN, 'wide')), RUN8, 'wide')
+    expect(tabsOf(wide)).toEqual(tabsOf(defaultLayout(RUN8, 'wide')))
+    expect(selOf(wide)).toEqual(['probing', 'spindle'])
+    expect([wide.state, wide.height]).toEqual(['collapsed', 19])
+    const xwide = normalizeLayout(store(defaultLayout(RUN, 'xwide')), RUN8, 'xwide')
+    expect(tabsOf(xwide)).toEqual(tabsOf(defaultLayout(RUN8, 'xwide')))
+    expect(selOf(xwide)).toEqual(['probing', 'spindle', 'quickCuts'])
+    // a user's own two panes in extra wide: the last pane, after its tabs; the selection kept
+    const own = normalizeLayout(
+      {
+        ...keep,
+        panes: [
+          { tabs: ['probing', 'quickCuts', 'gcode'], selected: 'gcode', fraction: 0.6 },
+          { tabs: ['simulation', 'calibration', 'spindle'], selected: 'spindle', fraction: 0.4 },
+        ],
+      },
+      RUN8,
+      'xwide',
+    )
+    expect(tabsOf(own)).toEqual([
+      ['probing', 'quickCuts', 'gcode'],
+      ['simulation', 'calibration', 'spindle', 'machineSettings'],
+    ])
+    expect(selOf(own)).toEqual(['gcode', 'spindle'])
+    // a layout that already has it anywhere keeps it there
+    const moved = normalizeLayout(
+      {
+        ...keep,
+        panes: [
+          { tabs: ['machineSettings', 'probing'], selected: 'machineSettings', fraction: 0.5 },
+          {
+            tabs: ['simulation', 'calibration', 'spindle', 'quickCuts', 'gcode'],
+            selected: 'spindle',
+            fraction: 0.5,
+          },
+        ],
+      },
+      RUN8,
+      'wide',
+    )
+    expect(tabsOf(moved)[0]).toEqual(['machineSettings', 'probing'])
+    expect(selOf(moved)).toEqual(['machineSettings', 'spindle'])
   })
 })
 

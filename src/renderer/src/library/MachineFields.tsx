@@ -157,8 +157,6 @@ export function MachineFields({
   readonly currentPosition?: CurrentPosition | undefined
 }): React.JSX.Element {
   const full = variant === 'full'
-  // v0.5 RV2: inside Run's "Machine settings" group, the groups are its subgroups
-  const sub = variant === 'run' ? { level: 4 as const } : {}
   const set = (patch: Partial<MachineDraft>) => onChange({ ...values, ...patch })
   const spindle = (patch: Partial<MachineDraft['spindle']>) =>
     set({ spindle: { ...values.spindle, ...patch } })
@@ -238,12 +236,10 @@ export function MachineFields({
     <NameField value={values.name} messages={messages('name')} onChange={(name) => set({ name })} />
   )
   const travel = (
-    <InspectorGroup title={m.travel} {...sub}>
-      {axes('travel', 'length', m.travelAxis)}
-    </InspectorGroup>
+    <InspectorGroup title={m.travel}>{axes('travel', 'length', m.travelAxis)}</InspectorGroup>
   )
   const maxFeed = (
-    <InspectorGroup title={m.maxFeed} {...sub}>
+    <InspectorGroup title={m.maxFeed}>
       {axes('maxFeedRate', 'feedRate', m.maxFeedAxis)}
     </InspectorGroup>
   )
@@ -391,7 +387,7 @@ export function MachineFields({
     </Field>,
   ]
   const spindleGroup = (
-    <InspectorGroup title={m.spindle} {...sub}>
+    <InspectorGroup title={m.spindle}>
       <Choice caption={m.control}>
         <SegmentedControl<'manual' | 'gcode'>
           label={m.control}
@@ -487,7 +483,6 @@ export function MachineFields({
     <InspectorGroup
       // in Run the navigator already has a "Homing" region (a landmark's name is unique)
       title={variant === 'run' ? m.homingLimits : m.homing}
-      {...sub}
     >
       <Field label={m.homingCorner} messages={messages('homingCorner')} info={m.homingCornerNote}>
         <Select
@@ -521,7 +516,7 @@ export function MachineFields({
     set({ toolChange: Object.keys(kept).length === 0 ? undefined : (kept as ToolChangeDTO) })
   }
   const toolChangeGroup = (
-    <InspectorGroup title={m.toolChange} {...sub}>
+    <InspectorGroup title={m.toolChange}>
       {q(
         'toolChange.z',
         'depth',
@@ -579,7 +574,7 @@ export function MachineFields({
     (values as { workArea?: { z?: { min?: unknown } } }).workArea?.z?.min !== undefined
   const toolChangeXYUnset = values.toolChange?.x === undefined && values.toolChange?.y === undefined
   const toolSetterGroup = (
-    <InspectorGroup title={m.toolSetter} {...sub}>
+    <InspectorGroup title={m.toolSetter}>
       <p className={styles['groupNote']}>{m.toolSetterHint}</p>
       {q(
         'toolSetter.x',
@@ -648,12 +643,13 @@ export function MachineFields({
     </InspectorGroup>
   )
 
-  // v0.5 RV2: the Run inspector's "Machine settings": what Run uses, no name, no tabs
+  // v0.5 RV2: Run's "Machine settings" (DF228 RL8: a dock tab, these its top-level groups flowing
+  // into columns): what Run uses, no name, no tabs
   // (docs/conventions/ui.md#run-settings-v05-rv2)
   if (variant === 'run')
     return (
       <>
-        <InspectorGroup title={m.probe} {...sub}>
+        <InspectorGroup title={m.probe}>
           {q(
             'probePlateThickness',
             'depth',

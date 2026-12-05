@@ -7,7 +7,7 @@
 // settings (machine X/Y over the travel, saved per library machine with its homing, stale when the
 // homing changes) and the pre-flight's "Compensate with the bed map".
 // Spec: docs/modes/run-surface.md
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
@@ -232,9 +232,11 @@ describe('Map bed (v0.5 RV11)', () => {
   const bedDialog = () => screen.getByRole('dialog', { name: 'Map bed' })
 
   async function mapBed(t: Awaited<ReturnType<typeof renderRun>>) {
-    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
-    const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
-    await t.user.click(inspector.getByRole('button', { name: 'Machine settings' }))
+    // DF228 RL8: the dock's Machine settings tab (Radix selects on mousedown)
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Machine settings' }), {
+      button: 0,
+    })
+    const inspector = within(screen.getByRole('tabpanel', { name: 'Machine settings' }))
     expect(inspector.getByText(/^Bed map/).closest('p')?.textContent).toMatch(/none/)
     await t.user.click(inspector.getByRole('button', { name: 'Map bed…' }))
     expect(within(bedDialog()).getByText(/^5 × 4 points/)).toBeVisible()
@@ -287,6 +289,8 @@ describe('Map bed (v0.5 RV11)', () => {
     const t = await renderRun()
     await mapBed(t)
     await t.user.click(within(bedDialog()).getByRole('button', { name: 'Close' }))
+    // DF228 RL8: Map bed… is in the dock now; the inspector opens for Start run
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })

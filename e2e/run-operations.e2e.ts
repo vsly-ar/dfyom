@@ -598,6 +598,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
         'Probing',
         'Calibration',
         'Quick cuts',
+        'Machine settings',
         'Spindle',
         'gCode',
       ])
@@ -617,7 +618,14 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
           return JSON.stringify(at) === JSON.stringify(was)
         })
         .toBe(true)
-      for (const name of ['Calibration', 'Spindle', 'Quick cuts', 'gCode', 'Probing']) {
+      for (const name of [
+        'Calibration',
+        'Spindle',
+        'Quick cuts',
+        'gCode',
+        'Machine settings',
+        'Probing',
+      ]) {
         await dock.getByRole('tab', { name }).click()
         await isSelected(name)
         expect(await jog.boundingBox()).toEqual(at)
