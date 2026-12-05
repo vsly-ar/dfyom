@@ -146,8 +146,8 @@ describe('Quick cuts panel (DF219)', () => {
     await waitFor(() => expect(t.callsOf('run.quickCut.start')).toHaveLength(1))
     expect(t.callsOf('run.quickCut.start')[0]).toMatchObject({ cut: { kind: 'surface' } })
     expect(await within(t.panel()).findByText('Done.')).toBeVisible()
-    // the run's end clears the preview
-    expect(t.store().getState().quickCutPreview).toBeUndefined()
+    // the run's end clears the preview (may land a tick after 'Done.' renders)
+    await waitFor(() => expect(t.store().getState().quickCutPreview).toBeUndefined())
   })
 
   it('a library tool fills Ø and its preset; the helix fields; a non-number refused', async () => {
