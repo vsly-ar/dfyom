@@ -54,6 +54,15 @@ import { RunRecorder, type RunJournal, type RunJournalPort, type UsbIdentity } f
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
+import {
+  currentOperation,
+  programOperations,
+  ProgramTimer,
+  runPace,
+  timingOf,
+  wholeProgram,
+  type RunOperation,
+} from '../operations'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import {
   ControllerInfoSchema,
@@ -197,6 +206,19 @@ interface Job {
   readonly real: boolean
   /** DF135 C2: the finished operations of the run this one resumes (`carriedFinished`). */
   readonly carried: readonly string[]
+  /**
+   * Hardening DF226 RO1: the program's timeline, traced in slices with `tracer`; undefined without
+   * the controller's rates (docs/modes/run-operations.md#progress-and-time-left).
+   */
+  readonly timer: ProgramTimer | undefined
+  /** DF226 RO1: the program's operations, once `timer` has finished. */
+  ops?: readonly RunOperation[]
+  /** DF226 RO1: makes `ops` once the timeline is done (the program and its line map). */
+  readonly makeOps: (timeline: Float64Array) => readonly RunOperation[]
+  /** DF226 RO1: controller seconds spent streaming (waits and holds excluded), for the pace. */
+  streamingSeconds: number
+  /** DF226 RO1: the last host status's `phase` and `elapsedSeconds` of this job. */
+  clock?: { readonly phase: string; readonly elapsed: number }
 }
 
 /** Lines traced per slice (DF84): ~25 ms of main's time each. */
@@ -404,6 +426,7 @@ export class MachineClient implements MachineService {
               ...this.aboutJob(this.job, job.line),
               ...programmedAt(this.job, job.line),
               ...(executing === undefined ? {} : { executing }),
+              ...this.operationNow(this.job),
             },
           }),
       ...last,
@@ -737,10 +760,86 @@ export class MachineClient implements MachineService {
     return jobId !== undefined && this.record?.jobId === jobId ? this.record.recorder : undefined
   }
 
-  /** DF84: traces the job's program in slices, a macrotask each, while it is the current job. */
+  /**
+   * DF84: traces the job's program in slices, a macrotask each, while it is the current job; DF226
+   * RO1: its timeline too, then its operations.
+   */
   private traceSlices(job: Job): void {
-    if (this.job !== job || job.tracer.step(TRACE_SLICE)) return
+    if (this.job !== job) return
+    const traced = job.tracer.step(TRACE_SLICE)
+    const timed = job.timer === undefined || job.timer.step(TRACE_SLICE)
+    if (timed && job.ops === undefined && job.timer?.timeline !== undefined)
+      job.ops = job.makeOps(job.timer.timeline)
+    if (traced && timed) return
     setTimeout(() => this.traceSlices(job), 0)
+  }
+
+  /**
+   * DF226 RO1: a new job's timeline (timed with the controller's `$$`, from the machine position
+   * and G54 at its start) and how its operations are made: a plan's from the line map, a file's
+   * from its text, a run without either (quick and calibration cuts) one operation.
+   */
+  private jobOperations(
+    program: SenderProgram,
+    about: JobAbout | FileJobAbout | undefined,
+  ): Pick<Job, 'timer' | 'makeOps' | 'streamingSeconds'> {
+    const timing = timingOf(this.conn?.settings)
+    const h = this.hostStatus
+    const frame = h === undefined ? {} : { frame: { mpos: h.mpos, workZero: h.workZero } }
+    return {
+      timer:
+        timing === undefined ? undefined : new ProgramTimer(program.lines, { ...timing, ...frame }),
+      streamingSeconds: 0,
+      makeOps: (timeline) =>
+        about === undefined
+          ? wholeProgram(program.lines, timeline)
+          : programOperations(
+              program.lines,
+              'file' in about
+                ? null
+                : {
+                    lineOps: program.lineOps,
+                    toolChanges: program.toolChanges,
+                    sections: program.sections,
+                    operations: about.operations,
+                  },
+              timeline,
+            ),
+    }
+  }
+
+  /**
+   * DF226 RO1: the current operation and the time left for the status, once the operations are
+   * known (docs/modes/run-operations.md#agent-api).
+   */
+  private operationNow(job: Job): Pick<NonNullable<RunStatus['job']>, 'operation' | 'secondsLeft'> {
+    const timeline = job.timer?.timeline
+    if (job.ops === undefined || timeline === undefined) return {}
+    const line = job.executing?.line
+    const done = line === undefined ? 0 : (timeline[line - 1] ?? 0)
+    const now = currentOperation(job.ops, timeline, line, runPace(job.streamingSeconds, done))
+    return {
+      secondsLeft: Math.round(now.secondsLeft),
+      ...(now.operation === undefined
+        ? {}
+        : {
+            operation: {
+              ...now.operation,
+              progress: Math.round(now.operation.progress * 1000) / 1000,
+              secondsLeft: Math.round(now.operation.secondsLeft),
+            },
+          }),
+    }
+  }
+
+  /** DF226 RO1: adds the controller time since the last status to the job's streaming seconds. */
+  private clockStreaming(job: Job, h: HostStatus): void {
+    const j = h.job
+    if (j?.jobId !== job.jobId) return
+    const last = job.clock
+    if (last?.phase === 'streaming' && j.phase === 'streaming')
+      job.streamingSeconds += Math.max(0, j.elapsedSeconds - last.elapsed)
+    job.clock = { phase: j.phase, elapsed: j.elapsedSeconds }
   }
 
   /** DF84: the executing line from a host status of the job (docs/modes/run.md#gcode-panel-df84). */
@@ -1079,6 +1178,7 @@ export class MachineClient implements MachineService {
               about.operations,
             )
           : [],
+      ...this.jobOperations(program, about),
     }
     this.job = job
     // a new run: "Reconnected" has done its job (DF129 RC4)
@@ -1269,6 +1369,7 @@ export class MachineClient implements MachineService {
           this.plannerCapacity = Math.max(this.plannerCapacity, m.status.buffer.blocks)
         if (this.job !== undefined) {
           this.estimate(this.job, m.status)
+          this.clockStreaming(this.job, m.status)
           const rec = this.recorder(this.job.jobId)
           if (rec !== undefined && m.status.job?.jobId === this.job.jobId)
             this.journal(rec.status(m.status, this.job.executing?.line, this.now()))

@@ -325,6 +325,94 @@ describe('run commands', { timeout: 60_000 }, () => {
     expect(last).toBeGreaterThan(summary.lines / 2)
   })
 
+  it('names the current operation, its tool, progress and the time left in the status (DF226 RO1)', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    const seen: NonNullable<RunStatus['job']>[] = []
+    const off = t.client.onStatus((s) => void (s.job === undefined || seen.push(s.job)))
+    const { jobId, result } = await t.job('run.job.start', { planId: t.planId })
+    let finished = false
+    void result.then(() => (finished = true))
+    for (;;) {
+      expect(
+        await waitFor(() => {
+          const p = t.status().job?.phase
+          return finished || p === 'toolChange' || p === 'programPause'
+        }),
+      ).toBe(true)
+      if (finished) break
+      const job = t.status().job!
+      // run.status.get carries it too, at a tool-change wait the operation of that tool
+      if (job.phase === 'toolChange' && job.operation !== undefined)
+        expect(job.operation.tool?.n).toBe(job.toolChange!.n)
+      const which =
+        job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
+      expectOk(await t.run('run.job.continue', { jobId, ...which }))
+      await waitFor(() => finished || t.status().job?.phase === 'streaming')
+    }
+    off()
+    expectOk(await result)
+    expect(t.client.program(jobId)!.operations.length).toBeGreaterThan(1)
+    const ids = t.client.program(jobId)!.operations.map((o) => o.planOperationId)
+    const timed = seen.filter((j) => j.operation !== undefined)
+    expect(timed.length).toBeGreaterThan(3)
+    // the plan operations are named in machining order (at 'max' a short one can pass between
+    // two status pushes)
+    const running = timed.filter((j) => j.operation!.phase === 'running')
+    const order = [...new Set(running.map((j) => ids.indexOf(j.operation!.id!)))]
+    expect(order.length).toBeGreaterThan(1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(order[0]).toBe(0)
+    let last = { index: -1, progress: 0 }
+    for (const j of timed) {
+      const o = j.operation!
+      expect(o.label).not.toBe('')
+      expect(o.tool).toMatchObject({ n: expect.any(Number) })
+      expect(o.progress).toBeGreaterThanOrEqual(0)
+      expect(o.progress).toBeLessThanOrEqual(1)
+      expect(o.secondsLeft).toBeGreaterThanOrEqual(0)
+      expect(j.secondsLeft).toBeGreaterThanOrEqual(o.secondsLeft - 1)
+      // the executing line never goes back: nor the operation, nor its progress within it
+      expect(o.index).toBeGreaterThanOrEqual(last.index)
+      if (o.index === last.index && o.phase === 'running')
+        expect(o.progress).toBeGreaterThanOrEqual(last.progress)
+      last = { index: o.index, progress: o.phase === 'running' ? o.progress : 0 }
+    }
+    expect(timed.some((j) => j.operation!.progress > 0 && j.operation!.progress < 1)).toBe(true)
+  })
+
+  it("a file's operations come from its tool changes and operation comments (DF226 RO1)", async () => {
+    const file = '/files/fusion-grbl.nc'
+    const text = fs.readFileSync(new URL('./__fixtures__/fusion-grbl.nc', import.meta.url), 'utf8')
+    const t = await setup({ files: new Map([[file, text]]) })
+    expectOk(await t.open({ prepare: true }))
+    const { jobId, result } = await t.job('run.job.start', { file })
+    let finished = false
+    void result.then(() => (finished = true))
+    const waits: NonNullable<RunStatus['job']>[] = []
+    for (;;) {
+      expect(
+        await waitFor(() => {
+          const p = t.status().job?.phase
+          return finished || p === 'toolChange' || p === 'programPause'
+        }),
+      ).toBe(true)
+      if (finished) break
+      const job = t.status().job!
+      waits.push(job)
+      const which =
+        job.phase === 'toolChange' ? { toolChange: job.toolChange!.n } : { pause: job.pause! }
+      expectOk(await t.run('run.job.continue', { jobId, ...which }))
+      await waitFor(() => finished || t.status().job?.phase === 'streaming')
+    }
+    expectOk(await result)
+    // the wait for tool 2 is inside Contour2: its operation runs, no plan id
+    const tool2 = waits.find((j) => j.toolChange?.n === 2)!
+    expect(tool2.operation).toMatchObject({ label: 'Contour2', tool: { n: 2 }, phase: 'running' })
+    expect(tool2.operation).not.toHaveProperty('id')
+    expect(tool2.secondsLeft).toBeGreaterThan(0)
+  })
+
   it('an already-cut pocket: Run streams exactly the export, no pocket moves (DF137, TG #454)', async () => {
     const t = await setup({ region2d: true })
     const { s } = t

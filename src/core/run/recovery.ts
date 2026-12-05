@@ -329,6 +329,37 @@ function passStartsByMotion(scan: readonly ScannedLine[]): number[] {
 const toolLines = (scan: readonly ScannedLine[]): number[] =>
   scan.filter((l) => l.tool?.line === l.line).map((l) => l.line)
 
+/** An operation boundary of a program without a plan's operation lines (`operationBounds`). */
+export interface OperationBound {
+  readonly line: number
+  /** The comment's text, or `tool n: name` for a tool-change marker. */
+  readonly label: string
+  /** A tool-change marker (any, also a first, loaded tool's), else a whole-line comment. */
+  readonly tool: boolean
+}
+
+/**
+ * The operation boundaries of a file (or a program without a line map): the tool-change markers
+ * and the whole-line comments between passes (a file's operation comments, e.g. Fusion's
+ * `(Pocket2)`), DFYOM's own instruction comments left out. Shared by `resumePoints` and the run's
+ * operations (hardening DF226, `programOperations` in operations.ts).
+ */
+export function operationBounds(scan: readonly ScannedLine[]): OperationBound[] {
+  const bounds: OperationBound[] = []
+  let between = true
+  for (const l of scan) {
+    // any marker, also a first, loaded tool's (no M0)
+    if (l.tool?.line === l.line)
+      bounds.push({ line: l.line, label: `tool ${l.tool.n}: ${l.tool.name}`, tool: true })
+    else if (l.comment !== undefined && between && !INSTRUCTION.test(l.comment))
+      bounds.push({ line: l.line, label: l.comment, tool: false })
+    if (l.motion === 'feed') between = false
+    else if (l.motion === 'rapid' && (movesXY(l) || (l.end[2] ?? -Infinity) > (l.start[2] ?? 0)))
+      between = true
+  }
+  return bounds
+}
+
 /**
  * The resume points of a program (docs/modes/run-recovery.md#choosing-where-to-resume):
  * **pass starts** – with a line map's roles (a DFYOM program, DF225 U3) the first `approach`
@@ -346,28 +377,19 @@ export function resumePoints(
     ? passStartsByRole(scan, new Set([...(opts.operationStarts ?? []), ...toolLines(scan)]))
     : passStartsByMotion(scan)
   // operation boundaries: a plan's operation lines, else tool changes and comments between passes
-  const bounds: { line: number; label: string; tool: boolean }[] = []
-  if (opts.operationStarts !== undefined) {
-    for (const b of opts.operationStarts)
-      bounds.push({ line: b, label: scan[b - 1]?.comment ?? `line ${b}`, tool: false })
-  } else {
-    let between = true
-    for (const l of scan) {
-      // any marker, also a first, loaded tool's (no M0)
-      if (l.tool?.line === l.line)
-        bounds.push({ line: l.line, label: `tool ${l.tool.n}: ${l.tool.name}`, tool: true })
-      else if (l.comment !== undefined && between && !INSTRUCTION.test(l.comment))
-        bounds.push({ line: l.line, label: l.comment, tool: false })
-      if (l.motion === 'feed') between = false
-      else if (l.motion === 'rapid' && (movesXY(l) || (l.end[2] ?? -Infinity) > (l.start[2] ?? 0)))
-        between = true
-    }
-  }
+  const bounds: readonly OperationBound[] =
+    opts.operationStarts === undefined
+      ? operationBounds(scan)
+      : opts.operationStarts.map((b) => ({
+          line: b,
+          label: scan[b - 1]?.comment ?? `line ${b}`,
+          tool: false,
+        }))
   // each pass start takes the boundaries since the pass before: the last comment and tool name it
   const out: ResumePoint[] = []
   let b = 0
   for (const line of passes) {
-    const mine: typeof bounds = []
+    const mine: OperationBound[] = []
     while (b < bounds.length && (bounds[b]?.line ?? Infinity) <= line) mine.push(bounds[b++]!)
     if (mine.length === 0) {
       out.push({ line, kind: 'pass' })
