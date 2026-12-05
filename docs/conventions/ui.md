@@ -1526,7 +1526,19 @@ Target: **WCAG 2.2 AA** for all non-3D UI, except that colour contrast (1.4.3, 1
 - An empty optional field whose absence has a meaning shows that meaning as its placeholder in `--text-faint` (general tolerance: "None: lengths are exact"); emptying it clears the value.
 - A list that is empty says how to create the first item; the editor beside it then stays empty instead of asking to select one (Library window).
 - Values always with units in the project unit system; operations by name (`Pocket 2`). Ids (`pocket2`) are for agents: lists and rows never show them; an inspector header carries its item's id as a tooltip.
-- Empty states teach the next step in one sentence plus one action.
+- Empty states teach the next step in one sentence plus one action (proposed change below: a short label plus one action, the sentence in an (i)).
+
+### Labels, not sentences (DF228, draft)
+
+Status: draft (user TG #672 and #673, 2026-12-05; proposed with [run-layout.md § 4](../modes/run-layout.md#4-labels-not-sentences); applies to Run from RL4 and app-wide from RL10 once accepted). When accepted, it amends the "Messages" and "Empty states" rules above for everything but dialogs.
+
+- **On screen: labels, values and short status words only.** Panels, the navigator, inspectors, the dock, banners, chips, empty states, status text and toasts carry no sentences. A status is a word or two ("Not homed", "Run in progress", "Stopped · line 1234").
+- **Explanations go behind an (i)** ([info-tips.md](info-tips.md)): plain (i) for text; an **active (i)** where a drawing, chart, animation, calculator, presets or a 3D highlight explains better (adopted from cnc-code, TG #677).
+- **Dialogs keep sentences:** confirmations, the pre-flight, tool and setup changes and every other dialog explain in full ("what happened, why, what to do").
+- **Tooltips** of buttons and icon buttons may hold a sentence (hidden text, like an (i)).
+- **Blocking reasons and errors stay visible, short:** a reason chip ("Not connected") or an error title, with the full sentence in its (i) and in the disabled control's `aria-describedby`.
+- **Safety exception:** lost connection, alarms, an open door and an unverified position keep a visible headline and, where an action is urgent, a short imperative ("Use the emergency stop"). Assertive live regions announce the full sentence ([accessibility](#accessibility)).
+- **Checked:** explanation strings live under `info` keys of the `messages/` catalogues; `messages/copy.test.ts` refuses a full stop at the end of other panel strings, with a reviewed allow-list ([run-layout.md § 4.4](../modes/run-layout.md#44-copy-catalogue)).
 
 ## Internationalization
 

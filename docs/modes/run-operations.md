@@ -110,6 +110,8 @@ Each stopped or completed (stopped) row in the list has **"Resume from where it 
 
 ## UI sketch
 
+Proposed to move to the top of the navigator: [run-layout.md § 1](run-layout.md#1-operations-at-the-top-of-the-navigator) (DF228, draft, the user's request; supersedes OQ6 once accepted).
+
 Where: the **Run inspector's Run group**, under the progress bar it already has ([ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)), so the run's state, Stop and the operations sit together ([OQ6](#questions-for-the-user) has the alternatives).
 
 - **Current operation card** (`--bg-chrome`, 1 px border, the running accent's left edge while it cuts): "Operation 3 of 7" small; the label "Pocket 2"; "Tool 2: **Flat 6**" (DF216 bold); a `Progress` bar "Operation progress" with "62 %" and "About 3 min left"; the phase from the executing line's role (DF225 U1's phrase, e.g. "Ramping"). Under it the button **"Stop and start next"** (secondary, `skip-forward` icon; tooltip "Stop Pocket 2 and start Profile 1"), with a reserved reason line (DF34: messages never move controls).
