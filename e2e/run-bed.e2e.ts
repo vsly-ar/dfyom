@@ -1,7 +1,8 @@
 // The bed map in the built app (v0.5 RV11) on the virtual machine (the GRBL emulator, no
 // hardware): Run's Machine settings (DF228 RL8: a dock tab) › "Map bed…" probes the default
-// 5 × 4 grid over the travel on the virtual operator's warped bed (VIRTUAL_BED) and keeps it with
-// the library machine;
+// 5 × 4 grid over the travel on the virtual operator's warped bed (VIRTUAL_BED; in a simulation
+// only with practice errors on, DF227 SM8's one bed, flat without them) and keeps it with the
+// library machine;
 // the app is closed and relaunched, a new project's plan for a thin sheet on the same machine
 // shows the saved map, and the pre-flight's "Compensate with the bed map" (off by default) streams
 // the compensated program (more lines than the plain export: the split moves) to its end.
@@ -134,6 +135,15 @@ test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async
   const lib = await library(page)
   await sheetPlan(page, lib)
   const first = await connectAndHome(page)
+  // DF227 SM8: the simulation's one bed is flat without practice errors, RV11's warp with them
+  // (docs/modes/run-simulation.md#implementation-sm8); remembered for the relaunch
+  const dock = page.getByRole('region', { name: 'Dock' })
+  await dock.getByRole('tab', { name: 'Simulation' }).click()
+  const errors = dock
+    .getByRole('region', { name: 'Practice' })
+    .getByRole('switch', { name: 'Practice errors' })
+  await errors.click()
+  await expect(errors).toBeChecked()
   const settings = await settingsTab(page)
   await settings.getByRole('button', { name: 'Map bed…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Map bed' })
