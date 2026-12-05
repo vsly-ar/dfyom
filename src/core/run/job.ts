@@ -46,6 +46,7 @@ import {
 } from './recovery'
 import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
+import { recordKey } from './operation-record'
 import type { RunOrigin } from './interruption'
 import type {
   JobAbout,
@@ -141,6 +142,11 @@ interface StartAt {
   readonly surfaceMap?: unknown
   /** DF208: another tool is in the spindle: the run waits at the first tool's change too. */
   readonly toolChangeFirst?: boolean | undefined
+  /**
+   * DF226 RO4: with `from`, the stopped operation's tool is still in the spindle: the re-entry's
+   * tool change does not pause; refused (`toolDiffers`) unless the record says so.
+   */
+  readonly keepTool?: boolean | undefined
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -320,15 +326,67 @@ function planSpindleControl(plan: PlanDTO): 'gcode' | 'manual' {
   return (snap?.values as MachineValuesDTO | undefined)?.spindle.control ?? 'gcode'
 }
 
-/** Refuses `from` (an operation) together with `fromLine` (one of the two, docs/modes/run-recovery.md). */
+/**
+ * Refuses `from` (an operation) together with `fromLine` (one of the two, docs/modes/run-recovery.md),
+ * and DF226 RO4's `keepTool` without `from` or with `toolChangeFirst`.
+ */
 function oneStart(
-  args: { from?: string | undefined; fromLine?: number | undefined },
+  args: {
+    from?: string | undefined
+    fromLine?: number | undefined
+    keepTool?: boolean | undefined
+    toolChangeFirst?: boolean | undefined
+  },
   where: string,
 ): AppResult<void> {
+  if (args.keepTool === true && (args.from === undefined || args.toolChangeFirst === true)) {
+    const message = 'keepTool goes with from (an operation of a plan), not with toolChangeFirst'
+    return fail('input.malformed', message, {
+      where,
+      issues: [{ path: ['keepTool'], rule: 'fromOnly', message }],
+    })
+  }
   if (args.from === undefined || args.fromLine === undefined) return Ok(undefined)
   return fail('input.malformed', 'give from or fromLine, not both', {
     where,
     issues: [{ path: ['fromLine'], rule: 'oneOf', message: 'give from or fromLine' }],
+  })
+}
+
+/**
+ * DF226 RO4: `keepTool` only when the operation record of this setup program says the tool in
+ * the spindle is the next operation's: the furthest operation the last job reached stopped (or
+ * finished) with that tool. Anything else (another tool, a stop at a tool change, no record)
+ * refuses with `run.state`, rule `toolDiffers`: the run must wait at the tool.
+ */
+export function keptToolCheck(
+  record: RunStatus['operationRecord'],
+  key: string,
+  next: { readonly n: number; readonly name: string } | undefined,
+  where: string,
+): AppResult<void> {
+  const reached =
+    record === undefined || record.key !== key
+      ? []
+      : record.operations.filter((e) => e.jobId === record.jobId && e.status !== 'pending')
+  const last = reached.reduce<(typeof reached)[number] | undefined>(
+    (a, e) => (a === undefined || e.index > a.index ? e : a),
+    undefined,
+  )
+  const held =
+    last !== undefined &&
+    (last.status === 'stopped' || last.status === 'completedStopped' || last.status === 'done')
+      ? last.tool
+      : undefined
+  if (held !== undefined && next !== undefined && held.n === next.n && held.name === next.name)
+    return Ok(undefined)
+  const message =
+    held === undefined
+      ? 'the tool in the spindle is not known: the run waits at the tool'
+      : `the spindle holds tool ${held.n}, the operation needs another: the run waits at the tool`
+  return fail('run.state', message, {
+    where,
+    issues: [{ path: ['keepTool'], rule: 'toolDiffers', message }],
   })
 }
 
@@ -624,6 +682,11 @@ export function startChecks(
   setupId: string | undefined,
   services: Services,
   where: string,
+  /**
+   * DF226 RO4: `run.job.check`'s preview of the next operation while this plan's setup runs
+   * ("Stop and start next"): the busy, Idle and homed gates are left to the start.
+   */
+  preview = false,
 ): AppResult<{
   m: MachineService
   workZero: readonly [number, number, number]
@@ -641,7 +704,12 @@ export function startChecks(
   if (machine.isErr()) return machine
   const m = machine.unwrap()
   const status = m.status()
-  if (status.job !== undefined || status.connection.state !== 'open')
+  const ofThisRun =
+    preview &&
+    setupId !== undefined &&
+    status.job?.plan?.planId === planId &&
+    status.job.plan.setupId === setupId
+  if ((status.job !== undefined && !ofThisRun) || status.connection.state !== 'open')
     return fail(
       'run.busy',
       status.job ? `job ${status.job.jobId} is running` : 'still connecting',
@@ -690,7 +758,7 @@ export function startChecks(
     const real = realMachineChecks(plan.unwrap(), m, planId, status.state, where)
     if (real.isErr()) return real
   }
-  if (status.state !== 'Idle' || !status.homed)
+  if (!ofThisRun && (status.state !== 'Idle' || !status.homed))
     return fail(
       'run.state',
       `the machine must be Idle and homed (is ${status.state}${status.homed ? '' : ', not homed'})`,
@@ -699,7 +767,7 @@ export function startChecks(
         data: { state: status.state, homed: status.homed },
       },
     )
-  const verified = positionVerified(status, where)
+  const verified = ofThisRun ? Ok(undefined) : positionVerified(status, where)
   if (verified.isErr()) return verified
   return Ok({
     m,
@@ -842,11 +910,24 @@ async function checkAndStart(
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
     ...(run.at.toolChangeFirst === true ? { firstToolLoaded: false } : {}),
+    ...(run.at.keepTool === true ? { keepTool: true } : {}),
     signal: ctx.signal,
     progress: (p) => ctx.progress({ done: 0, label: `Export: ${p.label ?? ''}`.trim() }),
   })
   if (exported.isErr()) return exported
   const e = exported.unwrap()
+  // DF226 RO4: no wait at the tool only when the record says it is still in the spindle
+  const plan = doc.plans[planId]
+  const planHash = plan === undefined ? undefined : runPlanHash(plan, setupId)
+  if (run.at.keepTool === true) {
+    const kept = keptToolCheck(
+      m.status().operationRecord,
+      recordKey({ plan: { planId, setupId }, planHash }) ?? '',
+      programToolChanges(e)[0],
+      where,
+    )
+    if (kept.isErr()) return Err(kept.unwrapErr().withContext(where, { planId }))
+  }
   let program: SenderProgram = senderProgram(e)
   let operations = e.operationLines
   let soft = [...e.warnings.filter(blocksRun), ...areaFindings(m, e.lines, workZero)]
@@ -911,14 +992,13 @@ async function checkAndStart(
   // and this tick must not overwrite them (done never goes back)
   ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })
   // the host refuses if the G54, the machine copy or the target changed since the check
-  const plan = doc.plans[planId]
   const about: JobAbout = {
     plan: run.runPlan,
     operations,
-    ...(plan === undefined
+    ...(plan === undefined || planHash === undefined
       ? {}
       : {
-          planHash: runPlanHash(plan, setupId),
+          planHash,
           order: (plan.setups.find((s) => s.id === setupId)?.operations ?? []).map((o) => o.id),
         }),
     origin,
@@ -988,6 +1068,10 @@ export const runJobStart = defineCommand({
     // DF208: another tool is in the spindle: the run waits at tool 1 too. Undescribed (tools/list
     // budget; "from" and the summary were shortened for it): docs/modes/run.md#tool-and-setup-change-dialogs-df206
     toolChangeFirst: z.boolean().optional(),
+    // DF226 RO4: with from, the stopped operation's tool is still in the spindle: no wait at it
+    // (refused, rule toolDiffers, when the record says otherwise). Undescribed (tools/list budget):
+    // docs/modes/run-operations.md#agent-api
+    keepTool: z.boolean().optional(),
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -1000,6 +1084,7 @@ export const runJobStart = defineCommand({
       programHash: args.programHash,
       surfaceMap: args.surfaceMap,
       toolChangeFirst: args.toolChangeFirst,
+      keepTool: args.keepTool,
     }
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
@@ -1027,6 +1112,9 @@ export const runJobCheck = defineCommand({
   args: z.object({
     planId: PlanIdSchema.optional(),
     setupId: PlanRecordIdSchema.optional().describe('Required when the plan has several setups'),
+    // DF226 RO4: the program run.job.start { from } exports (M5's re-entry); allowed while this
+    // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
+    from: PlanRecordIdSchema.optional(),
     fromLine: FromLineArg,
     // undescribed (tools/list budget): the pre-flight's "Start at" reads the program (DF129 RC3)
     program: z.boolean().optional(),
@@ -1058,10 +1146,18 @@ export const runJobCheck = defineCommand({
     const where = 'run.job.check'
     const one = oneOfPlanOrFile(args, where)
     if (one.isErr()) return one
+    const start = oneStart(args, where)
+    if (start.isErr()) return start
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, where)
       if (plain.isErr()) return plain
-      const file = await fileChecks(args.file, ctx.services, where, { fromLine: args.fromLine })
+      const file = await fileChecks(
+        args.file,
+        ctx.services,
+        where,
+        { fromLine: args.fromLine },
+        args.fromLine !== undefined,
+      )
       return file.map((f) => ({
         findings: f.findings,
         outline: outlineOf(f.resume?.resumed.program.lines ?? f.file.lines, f.m, f.workZero),
@@ -1072,7 +1168,14 @@ export const runJobCheck = defineCommand({
       }))
     }
     const planId = args.planId ?? ''
-    const checked = startChecks(doc, planId, args.setupId, ctx.services, where)
+    const checked = startChecks(
+      doc,
+      planId,
+      args.setupId,
+      ctx.services,
+      where,
+      args.from !== undefined,
+    )
     if (checked.isErr()) return checked
     const { setup, workZero, m, plan, machineDiffers: differs } = checked.unwrap()
     const adopted = differs === undefined ? {} : { machineDiffers: [...differs] }
@@ -1082,6 +1185,7 @@ export const runJobCheck = defineCommand({
       setupId: setup.id,
       workZero,
       ...follow.unwrap(),
+      ...(args.from === undefined ? {} : { resumeFrom: args.from }),
     })
     if (exported.isErr()) return Err(exported.unwrapErr().withContext(where, { planId }))
     const e = exported.unwrap()
@@ -1174,6 +1278,8 @@ async function fileChecks(
   services: Services,
   where: string,
   at: StartAt = {},
+  /** DF226 RO4: `run.job.check`'s preview while this file runs (`machineReady`'s `previewOf`). */
+  preview = false,
 ): AsyncAppResult<{
   m: MachineService
   file: PreparedGcodeFile
@@ -1195,7 +1301,7 @@ async function fileChecks(
         },
       ],
     })
-  const ready = machineReady(services, where)
+  const ready = machineReady(services, where, preview ? path : undefined)
   if (ready.isErr()) return ready
   const { m, status } = ready.unwrap()
   const reader = services.gcodeFiles
@@ -1257,11 +1363,18 @@ async function fileChecks(
 export function machineReady(
   services: Services,
   where: string,
+  /**
+   * DF226 RO4: a check's preview while the file at this path runs ("Stop and start next"): the
+   * busy, Idle and homed gates are left to the start.
+   */
+  previewOf?: string,
 ): AppResult<{ m: MachineService; status: RunStatus }> {
   const machine = machineOf(services, where)
   if (machine.isErr()) return machine
   const m = machine.unwrap()
   const status = m.status()
+  const ofThisRun = previewOf !== undefined && status.job?.file?.path === previewOf
+  if (ofThisRun && status.connection.state === 'open') return Ok({ m, status })
   if (status.job !== undefined || status.connection.state !== 'open')
     return fail(
       'run.busy',

@@ -2869,6 +2869,43 @@
   text-underline-offset: 3px;
 }
 
+/* DF226 RO4: "Stop and start next" under the card; the reason line is reserved (DF34) */
+.opSkip {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.opSkipReason {
+  min-height: var(--lh-sm);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+}
+
+.skipSteps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.skipSteps strong {
+  font-weight: var(--weight-bold);
+}
+
+.skipWait {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
 .opCardTool {
   margin: 0;
   color: var(--text-muted);
