@@ -1,0 +1,57 @@
+/* The CNC views' own shapes (explain/): stock, bed, plate, bit, travel. Neutral like the 3D view's
+   stock and edges; the amber highlight comes from ui/explain's tones.
+   Doc: docs/conventions/info-tips.md#adoption */
+.stock {
+  fill: color-mix(in srgb, var(--vp-stock) 35%, transparent);
+  stroke: var(--vp-stock);
+}
+
+.bed {
+  fill: color-mix(in srgb, var(--vp-grid-major) 70%, transparent);
+  stroke: var(--text-faint);
+}
+
+.plate {
+  fill: color-mix(in srgb, var(--info) 22%, transparent);
+  stroke: var(--info);
+}
+
+.plate[data-dashed] {
+  stroke-dasharray: 3 2;
+}
+
+.bit {
+  fill: color-mix(in srgb, var(--vp-tool) 18%, transparent);
+  stroke: var(--vp-tool);
+}
+
+.travel {
+  fill: none;
+  stroke: var(--text-muted);
+}
+
+.zero {
+  fill: none;
+  stroke: var(--accent-icon);
+  stroke-dasharray: 4 3;
+}
+
+.switch {
+  stroke: var(--text-faint);
+  stroke-linecap: round;
+}
+
+.switch[data-on] {
+  stroke: var(--accent-icon);
+}
+
+.tool {
+  fill: var(--vp-tool);
+  stroke: none;
+}
+
+.trail {
+  fill: none;
+  stroke: var(--accent-icon);
+  stroke-dasharray: 3 2;
+}

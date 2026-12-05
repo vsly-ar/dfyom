@@ -290,6 +290,12 @@ const fields = {
   /** Selected tab per inspector kind (`plan.op` → `feeds`), as `inspectorGroups` (DF110). */
   inspectorTabs: z.record(z.string().min(1).max(100), z.string().min(1).max(100)),
   /**
+   * Hardening DF228 RL5: the view each active (i) opens on a click, by the (i)'s id (`run.homing`
+   * → `show`); an (i) not listed opens its first view. Replaced whole by each pick (`chooseView`
+   * drops the entry of a first view), docs/conventions/info-tips.md#active-i. Not in the dialog.
+   */
+  infoChoices: z.record(z.string().min(1).max(100), z.string().min(1).max(100)),
+  /**
    * v0.5 RV8: the last homing repeatability test per library machine id (app state, not copied
    * into plans; docs/modes/run-machine.md#homing-repeatability-rv8).
    */
@@ -355,6 +361,7 @@ export const AppSettingsSchema = z.object({
   jogStep: fields.jogStep.default({}),
   inspectorGroups: fields.inspectorGroups.default({}),
   inspectorTabs: fields.inspectorTabs.default({}),
+  infoChoices: fields.infoChoices.catch({}).default({}),
   homingRepeatability: fields.homingRepeatability.default({}),
   calibration: fields.calibration.default({}),
   surfaceMaps: fields.surfaceMaps.default({}),
@@ -406,6 +413,7 @@ export function mergeSettings(
     jogStep: { ...current.jogStep, ...(patch.jogStep ?? {}) },
     inspectorGroups: { ...current.inspectorGroups, ...(patch.inspectorGroups ?? {}) },
     inspectorTabs: { ...current.inspectorTabs, ...(patch.inspectorTabs ?? {}) },
+    infoChoices: patch.infoChoices ?? current.infoChoices,
     homingRepeatability: {
       ...current.homingRepeatability,
       ...(patch.homingRepeatability ?? {}),

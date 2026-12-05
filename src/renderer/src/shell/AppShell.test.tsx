@@ -257,6 +257,7 @@ describe('AppShell', () => {
         jogStep: {},
         inspectorGroups: {},
         inspectorTabs: {},
+        infoChoices: {},
         homingRepeatability: {},
         calibration: {},
         surfaceMaps: {},

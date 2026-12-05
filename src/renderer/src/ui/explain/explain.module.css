@@ -1,0 +1,217 @@
+/* The views of an active (i) (ui/explain): drawings, charts, animations, comparisons. Adopted
+   from cnc-code's global `ex-*` rules, rewritten on DFYOM's tokens.
+   Doc: docs/conventions/info-tips.md#view-kinds */
+.fit {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.diagram,
+.chart {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.diagram {
+  fill: none;
+  stroke: var(--text);
+  stroke-linejoin: round;
+}
+
+/* No font-size here: a label sets its own in drawing units, so it stays 11 px at any scale. */
+.label,
+.chart text {
+  fill: var(--text);
+  stroke: none;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart text {
+  font-size: var(--text-xs);
+}
+
+/* a halo behind a label over material or lines: the view's own background */
+.label.halo {
+  stroke: var(--bg-raised);
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.dim line,
+.dim .ext {
+  stroke: currentColor;
+  fill: none;
+}
+
+.dim .head {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* tones: the highlight is the active (i)'s amber (lines --accent-icon, text --text-accent) */
+.normal {
+  color: var(--text);
+}
+
+.highlight {
+  color: var(--accent-icon);
+}
+
+.label.highlight,
+.chart .highlight text {
+  fill: var(--text-accent);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.label.muted {
+  fill: var(--text-muted);
+}
+
+.warn {
+  color: var(--warning);
+}
+
+.label.warn {
+  fill: var(--warning);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+.label.danger,
+.chart .danger text {
+  fill: var(--danger-text);
+}
+
+.accent {
+  color: var(--info);
+}
+
+.label.accent {
+  fill: var(--info);
+}
+
+.plot {
+  fill: var(--bg-field);
+  stroke: var(--border);
+}
+
+.band rect {
+  fill: color-mix(in srgb, currentColor 18%, transparent);
+  stroke: none;
+}
+
+.band text {
+  fill: currentColor;
+}
+
+.bars rect {
+  fill: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.columns {
+  fill: color-mix(in srgb, currentColor 40%, transparent);
+  stroke: none;
+}
+
+.marker line {
+  stroke: currentColor;
+  stroke-width: 2px;
+}
+
+.marker text {
+  font-weight: var(--weight-bold);
+}
+
+.marker.muted text {
+  fill: var(--text-muted);
+}
+
+.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+}
+
+.axis line {
+  stroke: var(--text-faint);
+}
+
+.axis text {
+  fill: var(--text-muted);
+}
+
+.anim {
+  position: relative;
+  min-width: 0;
+}
+
+.animPlay {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+
+.compare {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+}
+
+.compare button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-control);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast),
+    background var(--motion-fast);
+}
+
+.compare button:hover {
+  background: var(--bg-hover);
+}
+
+.compare button[aria-checked='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+  color: var(--text);
+}
+
+.compare button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.compare[data-rows] {
+  grid-auto-flow: row;
+  gap: var(--space-1);
+}
+
+.compare[data-rows] button {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.compare svg {
+  width: 100%;
+  height: auto;
+  max-height: 72px;
+}

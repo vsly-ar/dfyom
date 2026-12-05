@@ -13,13 +13,23 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, ConfirmDialog, Icon, Info, StatusChip } from '../../ui'
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Icon,
+  Info,
+  InfoSlot,
+  StatusChip,
+  useInfoSlotHost,
+} from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { formatLength } from './machine-state'
 import { plateThickness } from './plan-info'
 import { NO_PLAN, useRun, useRunStore } from './run-store'
 import { ProbeInput, useProbeCheck, useRetractAsk, useVirtualTouch } from './ProbeInput'
 import { probeTouching } from './probe-check'
+import { probeViews, RUN_INFO } from './runInfoViews'
 import styles from './Run.module.css'
 
 const m = runMessages.probe
@@ -72,6 +82,7 @@ export function ProbeZButton({
   const checked = useProbeCheck(doc)
   const retractAsk = useRetractAsk(doc)
   const inputId = useId()
+  const slot = useInfoSlotHost()
   if (thickness === undefined) return null
   if (inline)
     return (
@@ -105,12 +116,24 @@ export function ProbeZButton({
         </Button>
       </div>
       {hint ? (
-        <p className={styles['labelInfo']}>
-          <span>{m.plate(plate)}</span>
-          <Info label={runMessages.aboutButton.probeZ} align="start" testId="probe-z-info">
-            {m.plateHint}
-          </Info>
-        </p>
+        <>
+          <p className={styles['labelInfo']}>
+            <span>{m.plate(plate)}</span>
+            {/* DF228 RL5: an active (i): the plate and Z0, the probe cycle (inline, under it) */}
+            <InfoSlot value={slot.el}>
+              <Info
+                label={runMessages.aboutButton.probeZ}
+                align="start"
+                testId="probe-z-info"
+                active={probeViews(thickness, units)}
+                infoId={RUN_INFO.probeZ}
+              >
+                {m.plateHint}
+              </Info>
+            </InfoSlot>
+          </p>
+          {slot.slot}
+        </>
       ) : null}
       {input === undefined ? <ProbeInput doc={doc} id={inputId} /> : null}
       {open ? (

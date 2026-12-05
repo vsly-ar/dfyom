@@ -1161,6 +1161,8 @@ export const runMessages = {
   toolSetter: {
     title: 'Tool setter',
     region: 'Tool setter',
+    /** DF228 RL5: the row's active (i). */
+    info: 'A plate fixed on the bed. Measure it once with a bit zeroed on the stock; after a tool change the new bit touches it and gets the same Z0 back (setter 8 mm below the stock top: Z0 is 8 mm above that touch).',
     /** The reference line. */
     reference: (below: string, unit: string, setup: string | undefined, time: string) =>
       `Setter: ${below} ${unit} below the stock top${setup === undefined ? '' : ` · ${setup}`} · ${time}`,
@@ -1407,6 +1409,11 @@ export const runMessages = {
     percent: (v: number) => `${Math.round(v)} %`,
     unknown: '–',
     infoHint: 'Overrides apply until reset or the program ends.',
+    /** DF228 RL5: the Feed and Spindle rows' active (i). */
+    feedInfoHint:
+      'Scales the running program’s feed until reset or the program ends; the machine’s max feed caps it.',
+    spindleInfoHint:
+      'Scales the running program’s spindle speed until reset or the program ends; the spindle’s max and min speeds bound it.',
     /** DF228 RL4: the cap and floor as labels; the sentences below are their (i). */
     maxShort: (max: number) => `Max ${max} %`,
     minShort: (min: number) => `Min ${min} %`,

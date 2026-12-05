@@ -209,4 +209,21 @@ describe('OverridesSection (DF85)', () => {
       vi.useRealTimers()
     }
   })
+
+  it('DF228 RL5: the Feed (i) opens programmed vs actual, capped at the machine max', async () => {
+    const { user } = renderUi(
+      <OverridesSection
+        status={statusWith()}
+        onChange={async () => {}}
+        units="mm"
+        machine={{ maxFeed: 4500, maxSpindle: 24000, spindleControl: 'gcode' }}
+      />,
+    )
+    const info = group('Feed').getByRole('button', { name: 'About Feed' })
+    await user.click(info)
+    const view = screen.getByRole('group', { name: 'Programmed vs actual' })
+    expect(within(view).getByRole('img').getAttribute('aria-label')).toMatch(/3000/)
+    expect(within(view).getByRole('img').getAttribute('aria-label')).toMatch(/150/)
+    await expectNoAxeViolations()
+  })
 })

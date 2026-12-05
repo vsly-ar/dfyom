@@ -1,4 +1,4 @@
-/* The plain (i) and InfoSlot. Doc: docs/conventions/info-tips.md#plain-i; look:
+/* The plain and active (i), InfoSlot and the open view. Doc: docs/conventions/info-tips.md#plain-i; look:
    ui-design-system.html (icon buttons: grey at rest, --text on hover, no box) */
 .trigger {
   display: inline-flex;
@@ -52,12 +52,173 @@
   min-width: 0;
 }
 
-/* where an active (i) opens its inline view (RL5): full width, empty takes no space */
+/* where an active (i) opens its inline views (RL5): full width, empty takes no space */
 .slot {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
 }
 
 .slot:empty {
   display: none;
+}
+
+/* Hardening DF228 RL5: the active (i) (info-tips.md#active-i): a real button, no box; its "i"
+   (the stem and the dot) in --accent-icon at rest (OQ3 (a)), the whole glyph amber while a view
+   is open or its highlight is on */
+.active {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.active svg > :not(:first-child) {
+  stroke: var(--accent-icon);
+  filter: var(--accent-icon-edge);
+  transition:
+    stroke var(--motion-base),
+    fill var(--motion-base);
+}
+
+.active svg > [data-fill] {
+  fill: var(--accent-icon);
+}
+
+.active:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.active[data-open] {
+  color: var(--accent-icon);
+  background: color-mix(in srgb, var(--accent-icon) 18%, transparent);
+}
+
+.active[data-open] svg > :first-child {
+  filter: var(--accent-icon-edge);
+}
+
+.active:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* several views: a tiny amber mark in the corner */
+.active[data-several]::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border: 2px solid transparent;
+  border-right-color: var(--accent-icon);
+  border-bottom-color: var(--accent-icon);
+}
+
+/* the open view: a raised card in the slot, its header the view's label, … and Close */
+.view {
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--accent-border) 45%, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  transform-origin: top center;
+  animation: unfold var(--motion-base) var(--ease-emphasized);
+}
+
+.view[data-anim='closing'] {
+  animation: fold var(--motion-fast) var(--ease-exit) forwards;
+  pointer-events: none;
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scaleY(0.96);
+    clip-path: inset(0 0 100% 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes fold {
+  from {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+
+  to {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+}
+
+.viewHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  margin-bottom: var(--space-1);
+}
+
+.viewTitle {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-accent);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewMore {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.viewMore:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.viewMore:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.viewClose {
+  flex: none;
+}
+
+.viewBody {
+  min-width: 0;
+}
+
+/* an (i) without a slot: the view in a card under the icon */
+.card {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 22rem;
+  max-width: calc(100vw - 16px);
+}
+
+.card .view {
+  box-shadow: var(--shadow-2);
 }

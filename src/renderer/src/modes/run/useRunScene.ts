@@ -42,6 +42,7 @@ import {
   toolpathLines,
   type RunEnvelope,
   type GoToOverlay,
+  type InfoHighlightOverlay,
   type OutlineOverlay,
   type HoverTargetOverlay,
   type RunScene,
@@ -53,8 +54,10 @@ import {
 import type { LoweredLinkView, SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
-import { planRunInfo, setupPlacement } from './plan-info'
-import { PREVIEW_JOB, useRun } from './run-store'
+import { planRunInfo, setupClearance, setupPlacement } from './plan-info'
+import { PREVIEW_JOB, useRun, useRunStore } from './run-store'
+import { workZeroPath } from './work-zero-path'
+import { explainMessages } from '../../messages/explain'
 import { skippedSegments } from './start-at'
 import { useStartPreview } from './StartAt'
 import {
@@ -298,13 +301,34 @@ export function useRunScene(mode: AppMode): RunScene | null {
         status.mpos[2] - status.wpos[2],
       ]
     : undefined
+  // DF228 RL5: the Go to work zero (i)'s `show`: the path the button's move would take (the open
+  // dialog's own preview wins)
+  const infoShow = useRun((s) => s.infoShow)
+  const runStore = useRunStore()
+  useEffect(() => {
+    if (!active) runStore.getState().clearInfoShow()
+  }, [active, runStore])
+  const liftTop = useRun((s) => s.goToLiftTop)
+  const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
+  const zeroPathKey =
+    infoShow === 'workZero' && preview === undefined && isConnected(status)
+      ? JSON.stringify(workZeroPath(status, { clearance, liftTop }) ?? null)
+      : 'null'
+  const zeroPath = useMemo(
+    () => JSON.parse(zeroPathKey) as [number, number, number][] | null,
+    [zeroPathKey],
+  )
   const goTo = useMemo((): GoToOverlay | undefined => {
-    if (preview === undefined || wco === undefined) return undefined
+    if (wco === undefined) return undefined
     const w = (p: readonly [number, number, number]): [number, number, number] => [
       p[0] - wco[0]!,
       p[1] - wco[1]!,
       p[2] - wco[2]! + level,
     ]
+    if (preview === undefined)
+      return zeroPath === null || zeroPath.length < 2
+        ? undefined
+        : { points: zeroPath.map(w), label: explainMessages.views.workZeroPath }
     return {
       points: [w(preview.from), ...preview.points.map(w)],
       label: preview.label ?? runMessages.goTo.target,
@@ -314,7 +338,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
         : { hit: { step: preview.hit.step, at: w(preview.hit.at) } }),
     }
     // the offset by value (a new status each report)
-  }, [preview, wco?.[0], wco?.[1], wco?.[2], level])
+  }, [preview, zeroPath, wco?.[0], wco?.[1], wco?.[2], level])
   // DF172 OT2: the program's outline at the trace height (capped at the machine top, as the trace
   // runs) and on the stock top (scene Z 0), while the pre-flight or the trace dialog is open
   const outlinePreview = useRun((s) => s.outlinePreview)
@@ -368,6 +392,29 @@ export function useRunScene(mode: AppMode): RunScene | null {
     setterZ,
     ref !== undefined,
   ])
+  // DF228 RL5: the Homing and Tool setter (i)'s `show` highlights
+  const highlight = useMemo((): InfoHighlightOverlay | undefined => {
+    if (infoShow === 'homing' && envelope !== undefined)
+      return {
+        kind: 'homing',
+        at: envelope.home,
+        // seen with the whole travel framed: 3 % of its larger side
+        radius: Math.max(
+          9,
+          0.03 * Math.max(envelope.max[0] - envelope.min[0], envelope.max[1] - envelope.min[1]),
+        ),
+        label: explainMessages.views.homingCorner,
+        box: { min: envelope.min, max: envelope.max },
+      }
+    if (infoShow === 'setter' && toolSetter !== undefined)
+      return {
+        kind: 'setter',
+        at: toolSetter.at,
+        radius: toolSetter.radius + 4,
+        label: explainMessages.views.setterSpot,
+      }
+    return undefined
+  }, [infoShow, envelope, toolSetter])
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
   const inProcessStock = useInProcessStock(plan, units, active)
   // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
@@ -440,6 +487,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(goTo === undefined ? {} : { goTo }),
             ...(hoverTarget === undefined ? {} : { hoverTarget }),
             ...(toolSetter === undefined ? {} : { toolSetter }),
+            ...(highlight === undefined ? {} : { highlight }),
             ...(outline === undefined ? {} : { outline }),
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
@@ -462,6 +510,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       goTo,
       hoverTarget,
       toolSetter,
+      highlight,
       outline,
       ghost,
       workholding,
@@ -610,9 +659,44 @@ function fileToolpathLines(lines: readonly string[]): ToolpathLines {
 /** Half the side of the box a chosen finding is framed with (mm). */
 export const FINDING_FOCUS_MM = 8
 
+/** The work-frame box `min`–`max` as a part-frame box through the setup's frame. */
+function partBox(
+  frame: RunScene['frame'],
+  min: readonly [number, number, number],
+  max: readonly [number, number, number],
+): Box {
+  const p = (x: number, y: number, z: number): [number, number, number] =>
+    frame === undefined
+      ? [x, y, z]
+      : ([0, 1, 2].map(
+          (i) => frame.origin[i]! + frame.u[i]! * x + frame.v[i]! * y + frame.n[i]! * z,
+        ) as [number, number, number])
+  const a = p(min[0], min[1], min[2])
+  const b = p(max[0], max[1], max[2])
+  return {
+    min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+    max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+  }
+}
+
+/** DF228 RL5: what a `show` highlight is framed with: the travel box, or the ring and work zero. */
+function highlightBox(run: RunScene): Box | undefined {
+  const h = run.highlight
+  if (h === undefined) return undefined
+  if (h.box !== undefined) return partBox(run.frame, h.box.min, h.box.max)
+  const r = h.radius * 2
+  return partBox(
+    run.frame,
+    [Math.min(h.at[0] - r, 0), Math.min(h.at[1] - r, 0), Math.min(h.at[2], 0)],
+    [Math.max(h.at[0] + r, 0), Math.max(h.at[1] + r, 0), Math.max(h.at[2], 0)],
+  )
+}
+
 /**
  * DF227 SM4: the finding chosen in the Simulation tab framed in the 3D view (the viewport's
  * `focus`, part frame): a box around its marker through the setup's frame; again on every choice.
+ * DF228 RL5: an active (i)'s `show` highlight is framed once when it turns on (the homing corner
+ * and the setter are often outside the stock's view); the camera is the user's after that.
  */
 export function useRunFocus(
   run: RunScene | null,
@@ -621,26 +705,25 @@ export function useRunFocus(
   const at = chosen === undefined ? undefined : run?.simFindings?.points[chosen.index]
   const frame = run?.frame
   const seq = chosen?.seq
-  return useMemo(() => {
-    if (at === undefined || seq === undefined) return {}
-    const p = (x: number, y: number, z: number): [number, number, number] =>
-      frame === undefined
-        ? [x, y, z]
-        : ([0, 1, 2].map(
-            (i) => frame.origin[i]! + frame.u[i]! * x + frame.v[i]! * y + frame.n[i]! * z,
-          ) as [number, number, number])
+  // the highlight's framing, taken when its kind changes (not on every status report)
+  const kind = run?.highlight?.kind
+  const [shown, setShown] = useState<{
+    kind: string | undefined
+    focus: { readonly box: Box; readonly seq: number } | undefined
+  }>({ kind: undefined, focus: undefined })
+  if (shown.kind !== kind) {
+    const box = run === null ? undefined : highlightBox(run)
+    setShown({ kind, focus: box === undefined ? undefined : { box, seq: -1 } })
+  }
+  const finding = useMemo(() => {
+    if (at === undefined || seq === undefined) return undefined
     const r = FINDING_FOCUS_MM
-    const a = p(at[0] - r, at[1] - r, at[2] - r)
-    const b = p(at[0] + r, at[1] + r, at[2] + r)
     return {
-      focus: {
-        box: {
-          min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
-          max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
-        },
-        seq,
-      },
+      box: partBox(frame, [at[0] - r, at[1] - r, at[2] - r], [at[0] + r, at[1] + r, at[2] + r]),
+      seq,
     }
     // the point by value
   }, [at?.[0], at?.[1], at?.[2], frame, seq])
+  const focus = finding ?? shown.focus
+  return focus === undefined ? {} : { focus }
 }

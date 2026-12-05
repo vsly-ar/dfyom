@@ -4050,3 +4050,74 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     expect(within(section).getAllByRole('button', { name: /, Pending/ }).length).toBeGreaterThan(1)
   })
 })
+
+// Hardening DF228 RL5: the first active (i) of Run (docs/conventions/info-tips.md#adoption):
+// Homing, Go to work zero, Probe Z, the tool setter; each opens its views inline under its row,
+// a `show` toggles the run scene's highlight through the run store.
+describe('Run mode: active (i) (DF228 RL5)', () => {
+  const ENVELOPE = { travel: [800, 800, 100], homingMask: 0, pullOff: 1, softLimits: true } as const
+
+  it('Homing: the cycle inline; the corner in the 3D view from the views menu, remembered', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    t.machine.push({ envelope: ENVELOPE })
+    const section = within(t.nav()).getByRole('region', { name: 'Homing' })
+    const info = within(section).getByRole('button', { name: 'About Homing' })
+    expect(info).toHaveAttribute('data-info-id', 'run.homing')
+    expect(info).toHaveAttribute('aria-haspopup', 'menu')
+    await t.user.click(info)
+    const view = within(section).getByRole('group', { name: 'Homing cycle' })
+    expect(within(view).getAllByRole('img')[0]!.getAttribute('aria-label')).toMatch(/back right/i)
+    await expectNoAxeViolations(t.nav())
+    await t.user.keyboard('{Escape}')
+    info.focus()
+    await t.user.keyboard('{Shift>}{F10}{/Shift}')
+    await t.user.click(await screen.findByRole('menuitemradio', { name: 'Homing corner' }))
+    expect(runStoreOf(t.bridge).getState().infoShow).toBe('homing')
+    expect(info).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() =>
+      expect(t.bridge.settingsPatches).toContainEqual({
+        infoChoices: { 'run.homing': 'show' },
+      }),
+    )
+    await t.user.click(info)
+    expect(runStoreOf(t.bridge).getState().infoShow).toBeUndefined()
+  })
+
+  it('Go to work zero: an (i) that shows the path while the move can go', async () => {
+    const t = await renderRun({ plate: '10' })
+    const section = () => within(t.nav()).getByRole('region', { name: 'Homing' })
+    expect(within(section()).queryByTestId('go-zero-info')).toBeNull()
+    await connectAndHome(t)
+    t.machine.push({ envelope: ENVELOPE, workZero: [-400, -300, -50], wpos: [399, 299, 49] })
+    const info = await within(section()).findByTestId('go-zero-info')
+    expect(info).toHaveAttribute('aria-pressed', 'false')
+    await t.user.click(info)
+    expect(runStoreOf(t.bridge).getState().infoShow).toBe('workZero')
+    expect(info).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('Probe Z and the tool setter: the plate sketch, the cycle and the setter height inline', async () => {
+    const t = await renderRun({ plate: '10', toolSetter: { x: '-700', y: '-20' } })
+    await connectAndHome(t)
+    const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
+    await t.user.click(probing.getByTestId('probe-z-info'))
+    const plate = probing.getByRole('group', { name: 'Plate and Z0' })
+    expect(within(plate).getByRole('img').getAttribute('aria-label')).toMatch(/10/)
+    await expectNoAxeViolations()
+    within(plate).getByRole('button', { name: 'Other views' }).focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('menuitemradio', { name: 'Probe cycle' }))
+    expect(probing.getByRole('group', { name: 'Probe cycle' })).toBeInTheDocument()
+
+    t.machine.push({ toolSetter: { height: -8, measuredAt: Date.now() } })
+    const setter = probing.getByTestId('setter-info')
+    await t.user.click(setter)
+    const sketch = probing.getByRole('group', { name: 'Setter height' })
+    expect(within(sketch).getByRole('img').getAttribute('aria-label')).toMatch(/8/)
+    await expectNoAxeViolations()
+    fireEvent.contextMenu(setter)
+    await t.user.click(await screen.findByRole('menuitemradio', { name: 'Setter spot' }))
+    expect(runStoreOf(t.bridge).getState().infoShow).toBe('setter')
+  })
+})

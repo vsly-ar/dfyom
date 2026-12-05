@@ -16,7 +16,16 @@ import { SETTER_SEEK_BELOW_MM } from '../../../../core/run/tool-setter'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages } from '../../messages/run'
-import { Button, Checkbox, ConfirmDialog, Icon, Info, StatusChip } from '../../ui'
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Icon,
+  Info,
+  InfoSlot,
+  StatusChip,
+  useInfoSlotHost,
+} from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { follow } from './CheckAlignmentDialog'
 import { JOG_FEED } from './JogPad'
@@ -26,6 +35,7 @@ import { setupPlacement, setupStock } from './plan-info'
 import { useProbeCheck, useRetractAsk } from './ProbeInput'
 import { FreshTouch, useProbeTouch, type ProbeTouch } from './ProbeZButton'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type SetterResult } from './run-store'
+import { RUN_INFO, useSetterViews } from './runInfoViews'
 import {
   machineToolSetter,
   plateOnStock,
@@ -646,9 +656,26 @@ function SetterRowBody({
   const whyId = useId()
   const why = useSetterGate(gate, seq) ?? (checked ? null : runMessages.probe.check.prompt)
   const clearing = useRun((s) => s.pending.includes('run.machine.probeSetter'))
+  const slot = useInfoSlotHost()
+  const views = useSetterViews(doc, true)
   return (
     <div className={styles['setterRow']} data-tool-setter-row="">
-      <p className={styles['sectionLabel']}>{m.title}</p>
+      {/* DF228 RL5: an active (i): the setter's height against Z0, its spot in the 3D view */}
+      <p className={styles['setterHead']}>
+        <span>{m.title}</span>
+        <InfoSlot value={slot.el}>
+          <Info
+            label={runMessages.about(m.title)}
+            align="start"
+            testId="setter-info"
+            active={views}
+            infoId={RUN_INFO.setter}
+          >
+            {m.info}
+          </Info>
+        </InfoSlot>
+      </p>
+      {slot.slot}
       <ReferenceLine doc={doc} />
       <div className={styles['buttons']}>
         <Button
