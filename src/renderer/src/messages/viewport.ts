@@ -1,5 +1,7 @@
 // User-facing strings of the 3D viewport. Doc: docs/conventions/ui.md#internationalization
+import type { MoveRole } from '../../../core/toolpath/model'
 import type { ViewPreset } from '../viewport/camera'
+import type { RoleGroup } from '../viewport/toolpath-lines'
 import type { RegionKind, RegionWord } from '../viewport/view-cube'
 
 const WORDS: Record<RegionWord, string> = {
@@ -51,6 +53,42 @@ export const viewportMessages = {
     if (p.status === 'pending') return `${part}, updating.`
     if (p.status === 'failed') return `${part}, evaluation failed: showing the last result.`
     return `${part}.`
+  },
+  /**
+   * Hardening DF225 U1: the toolpath legend (four groups, each can be hidden) and the hover label
+   * of a move (its exact role; an external file's moves only by kind).
+   * Doc: docs/conventions/ui.md#toolpath-roles-df225-u1
+   */
+  toolpath: {
+    legend: 'Toolpath moves',
+    group: {
+      cut: 'Cut',
+      entry: 'Entry',
+      leadLink: 'Lead and link',
+      nonCutting: 'Non-cutting',
+    } satisfies Record<RoleGroup, string>,
+    groupHint: {
+      cut: 'Moves that cut material as planned, and drilling.',
+      entry: 'Plunges and ramps into the material.',
+      leadLink: 'Leads onto and off the wall, links between passes through cleared material.',
+      nonCutting: 'Approaches, retracts and traverses: the tool should be in air. Dashed.',
+    } satisfies Record<RoleGroup, string>,
+    role: {
+      cut: 'Cut',
+      plunge: 'Plunge',
+      ramp: 'Ramp',
+      leadIn: 'Lead-in',
+      leadOut: 'Lead-out',
+      link: 'Link',
+      approach: 'Approach',
+      retract: 'Retract',
+      traverse: 'Traverse',
+      drill: 'Drill',
+    } satisfies Record<MoveRole, string>,
+    /** An external file's moves have no role: their kind. */
+    kind: { feed: 'Feed move', rapid: 'Rapid move', plunge: 'Plunge' },
+    /** The hover label: the role (or kind) and its group. */
+    hover: (name: string, group: string): string => `${name} · ${group.toLowerCase()}`,
   },
   pickPrompt: (field: string): string => `Pick a surface for ${field}`,
   /** Pick mode with no eligible surface facing the camera (design review R18). */

@@ -77,6 +77,7 @@
   --vp-feed: #5b6462;
   --vp-rapid: #868f8d;
   --vp-plunge: #835bae;
+  --vp-lead-link: #767e7f;
   --vp-tool: #1c2121;
   /* alignment aids (witness marks, registration holes): alignment.md, ui.md */
   --aid: #237a75;
@@ -151,6 +152,7 @@
     --vp-feed: #b8c1c0;
     --vp-rapid: #7a8482;
     --vp-plunge: #a886cf;
+    --vp-lead-link: #929a99;
     --vp-tool: #e9edf3;
     --aid: #5fc2b9;
     --vp-axis-x: #e07574;
@@ -224,6 +226,7 @@
   --vp-feed: #b8c1c0;
   --vp-rapid: #7a8482;
   --vp-plunge: #a886cf;
+  --vp-lead-link: #929a99;
   --vp-tool: #e9edf3;
   --aid: #5fc2b9;
   --vp-axis-x: #e07574;

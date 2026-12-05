@@ -2,9 +2,13 @@
 // bridge runs on the virtual machine; the panel under the 3D view opens, shows the streamed
 // program, highlights the executing line as it advances and scrolls to follow it; the user's
 // wheel turns Follow off, the Follow button brings it back; the panel collapses again.
-// With DFYOM_RENDERS=1 light and dark renders go to design/features/renders/df84-gcode-panel-*.png.
+// Hardening DF225 U1: Plan draws the toolpath in four role groups with a legend that hides one;
+// the panel marks each line's role and its header names the executing line's.
+// With DFYOM_RENDERS=1 light and dark renders go to design/features/renders/df84-gcode-panel-*.png;
+// with DFYOM_SHOTS=<dir> the U1 captures go to <dir>/u1-plan-legend.png and u1-gcode-panel.png.
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
-// Docs: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui
+// Docs: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui,
+// docs/conventions/ui.md#toolpath-roles-df225-u1
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -21,6 +25,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
 }
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
+const SHOTS = process.env['DFYOM_SHOTS']
 const rendersDir = resolve(__dirname, '../design/features/renders')
 
 async function render(page: Page, name: string): Promise<void> {
@@ -126,8 +131,29 @@ test('run: the gCode panel follows the executing line and stops following on a s
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  if (RENDERS) await page.setViewportSize({ width: 1280, height: 800 })
+  if (RENDERS || SHOTS !== undefined) await page.setViewportSize({ width: 1280, height: 800 })
   await pocketPlan(page)
+
+  // DF225 U1: Plan draws the toolpath with the role legend; a group switches off and on
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const planNavigator = page.getByRole('navigation', { name: 'Navigator' })
+  await planNavigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(planNavigator.getByText('All toolpaths up to date.')).toBeVisible({
+    timeout: 30_000,
+  })
+  const legend = page.getByRole('group', { name: 'Toolpath moves' })
+  await expect(legend).toBeVisible()
+  const nonCutting = legend.getByRole('button', { name: 'Non-cutting' })
+  await expect(nonCutting).toHaveAttribute('aria-pressed', 'true')
+  await nonCutting.click()
+  await expect(nonCutting).toHaveAttribute('aria-pressed', 'false')
+  await nonCutting.click()
+  await expect(nonCutting).toHaveAttribute('aria-pressed', 'true')
+  if (SHOTS !== undefined) {
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS}/u1-plan-legend.png` })
+  }
 
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
@@ -204,6 +230,16 @@ test('run: the gCode panel follows the executing line and stops following on a s
   const rowBox = (await current.boundingBox())!
   expect(rowBox.y).toBeGreaterThanOrEqual(listBox.y)
   expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 1)
+  // DF225 U1: each moving line's role after its number; the header names the executing line's
+  await expect(list.locator('[data-group]').first()).toBeVisible()
+  await expect(list.getByText('cut', { exact: true }).first()).toBeVisible()
+  await expect
+    .poll(async () => (await panel.locator('[data-role]').count()) > 0, { timeout: 15_000 })
+    .toBe(true)
+  await expect(panel.locator('[data-role]')).toHaveText(
+    /^(Cutting|Plunging|Ramping|Leading|Linking|Approaching|Retracting|Traversing|Drilling)/,
+  )
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/u1-gcode-panel.png` })
   await render(page, 'df84-gcode-panel')
 
   // the user's wheel turns Follow off: the list no longer moves with the run. The wheel's scroll

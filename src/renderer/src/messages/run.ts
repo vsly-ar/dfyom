@@ -1,6 +1,7 @@
 // User-facing strings of run mode (task 3.12; English only in v0.1, whole sentences as functions).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #internationalization
 import type { UnitSystem } from '../../../core/project/document'
+import type { MoveRole } from '../../../core/toolpath/model'
 
 /** Short alarm names for the badge ("Alarm 2: soft limit"); GRBL's full text goes in the panel. */
 const ALARM_NAMES: Readonly<Record<number, string>> = {
@@ -25,6 +26,20 @@ const pad = (n: number) => String(n).padStart(2, '0')
 export interface StepCard {
   readonly bold: string
   readonly rest: string
+}
+
+/** DF225 U1: the executing line's role as the gCode panel's header says it, alone and with its operation. */
+const DOING: Record<MoveRole, readonly [string, string]> = {
+  cut: ['Cutting', 'Cutting'],
+  plunge: ['Plunging', 'Plunging into'],
+  ramp: ['Ramping', 'Ramping into'],
+  leadIn: ['Leading in', 'Leading into'],
+  leadOut: ['Leading out', 'Leading out of'],
+  link: ['Linking', 'Linking in'],
+  approach: ['Approaching', 'Approaching'],
+  retract: ['Retracting', 'Retracting from'],
+  traverse: ['Traversing', 'Traversing in'],
+  drill: ['Drilling', 'Drilling'],
 }
 
 export const runMessages = {
@@ -1009,6 +1024,28 @@ export const runMessages = {
       from === to
         ? `Interrupted at line ${from.toLocaleString('en-GB')}`
         : `Interrupted at lines ${from.toLocaleString('en-GB')}–${to.toLocaleString('en-GB')}`,
+    /**
+     * Hardening DF225 U1 (docs/modes/run.md#gcode-panel-df84): each moving line's role, after the
+     * line number, and the executing line's in the header ("Ramping into pocket1").
+     */
+    roleLegend:
+      'The word after a line number is what the move is for: cut, plunge, ramp, lead-in, lead-out, link, approach, retract, traverse or drill.',
+    role: {
+      cut: 'cut',
+      plunge: 'plunge',
+      ramp: 'ramp',
+      leadIn: 'lead-in',
+      leadOut: 'lead-out',
+      link: 'link',
+      approach: 'approach',
+      retract: 'retract',
+      traverse: 'traverse',
+      drill: 'drill',
+    } satisfies Record<MoveRole, string>,
+    doing: (role: MoveRole, op: string | undefined): string => {
+      const [alone, into] = DOING[role]
+      return op === undefined || op === '' ? alone : `${into} ${op}`
+    },
   },
 
   /**

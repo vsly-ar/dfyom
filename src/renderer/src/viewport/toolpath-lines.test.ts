@@ -3,7 +3,19 @@ import type { Toolpath } from '../../../core/toolpath/model'
 import { mix, toLinear, type Rgb } from './colours'
 import { setupFrame } from '../../../core/toolpath/wcs'
 import { DONE_DIM, frameMatrix, segmentColours } from './RunLayer'
-import { advancePlayback, linesBounds, placeBox, SEGMENT, toolpathLines } from './toolpath-lines'
+import {
+  advancePlayback,
+  linesBounds,
+  nearestSegment,
+  placeBox,
+  ROLE_GROUPS,
+  SEGMENT,
+  segmentGroup,
+  segmentGroups,
+  segmentRole,
+  toolpathLines,
+  type ToolpathLines,
+} from './toolpath-lines'
 
 const tp = (moves: Toolpath['passes'][number]['moves']): Toolpath => ({
   planOperationId: 'op1',
@@ -91,6 +103,7 @@ describe('segmentColours', () => {
     feed: [0.2, 0.2, 0.2] as Rgb,
     rapid: [0.5, 0.5, 0.5] as Rgb,
     plunge: [0.1, 0.3, 0.6] as Rgb,
+    leadLink: [0.35, 0.35, 0.35] as Rgb,
     background: [1, 1, 1] as Rgb,
   }
   it('dims done segments towards the background; rapids, plunges and feeds apart', () => {
@@ -111,6 +124,118 @@ describe('segmentColours', () => {
     close(at(1), toLinear(mix(palette.plunge, palette.background, DONE_DIM)))
     close(at(2), toLinear(palette.feed))
     close(at(3), toLinear(palette.plunge))
+  })
+
+  it('DF225 U1: leads and links take their own colour, ramps the entry colour', () => {
+    const l = toolpathLines([
+      tp([
+        { kind: 'rapid', to: [0, 0, 1], role: 'approach' },
+        { kind: 'line', to: [2, 0, 0], feed: 100, role: 'ramp' },
+        { kind: 'line', to: [3, 0, 0], feed: 100, role: 'leadIn' },
+        { kind: 'line', to: [4, 0, 0], feed: 100, role: 'link' },
+      ]),
+    ])
+    const c = segmentColours(l, 0, palette)
+    const at = (i: number) => Array.from(c.subarray(6 * i, 6 * i + 3))
+    const close = (a: number[], b: readonly number[]) =>
+      a.forEach((v, k) => expect(v).toBeCloseTo(b[k]!, 5))
+    close(at(0), toLinear(palette.plunge))
+    close(at(1), toLinear(palette.leadLink))
+    close(at(2), toLinear(palette.leadLink))
+  })
+})
+
+describe('role groups (DF225 U1)', () => {
+  it('each segment keeps its move role; the groups follow MQ9', () => {
+    const l = toolpathLines([
+      tp([
+        { kind: 'rapid', to: [0, 0, 5], role: 'traverse' },
+        { kind: 'rapid', to: [0, 0, 1], role: 'approach' },
+        { kind: 'line', to: [0, 0, -1], feed: 100, role: 'plunge' },
+        { kind: 'line', to: [1, 0, -1.5], feed: 100, role: 'ramp' },
+        { kind: 'line', to: [2, 0, -1.5], feed: 100, role: 'leadIn' },
+        { kind: 'arc', to: [4, 0, -1.5], center: [3, 0], cw: true, feed: 100, role: 'cut' },
+        { kind: 'line', to: [5, 0, -1.5], feed: 100, role: 'leadOut' },
+        { kind: 'line', to: [5, 1, -1.5], feed: 100, role: 'link' },
+        { kind: 'line', to: [5, 1, 5], feed: 100, role: 'retract' },
+      ]),
+    ])
+    const roles = Array.from({ length: l.segments }, (_, i) => segmentRole(l, i))
+    const groups = Array.from({ length: l.segments }, (_, i) => segmentGroup(l, i))
+    // the arc's chords all keep `cut`
+    const arc = roles.indexOf('cut')
+    expect(roles.lastIndexOf('cut') - arc).toBe(59)
+    expect(roles.filter((r) => r !== 'cut')).toEqual([
+      'approach',
+      'plunge',
+      'ramp',
+      'leadIn',
+      'leadOut',
+      'link',
+      'retract',
+    ])
+    expect(groups.filter((_, i) => roles[i] !== 'cut')).toEqual([
+      'nonCutting',
+      'entry',
+      'entry',
+      'leadLink',
+      'leadLink',
+      'leadLink',
+      'nonCutting',
+    ])
+    expect(groups[arc]).toBe('cut')
+    expect(Array.from(segmentGroups(l)).map((g) => ROLE_GROUPS[g])).toEqual(groups)
+  })
+
+  it('a drill cycle is drill throughout: its feed cuts, its rapids are non-cutting', () => {
+    const l = toolpathLines([
+      tp([
+        { kind: 'rapid', to: [5, 5, 2], role: 'retract' },
+        { kind: 'drill', at: [5, 5], top: 0, bottom: -8, cycle: 'simple', retract: 2, feed: 150 },
+      ]),
+    ])
+    expect([0, 1, 2].map((i) => segmentRole(l, i))).toEqual(['drill', 'drill', 'drill'])
+    expect([0, 1, 2].map((i) => segmentGroup(l, i))).toEqual(['nonCutting', 'cut', 'nonCutting'])
+  })
+
+  it('without roles (an external file) the group follows the kind', () => {
+    const l: ToolpathLines = {
+      positions: new Float32Array(18),
+      kind: Uint8Array.from([SEGMENT.rapid, SEGMENT.plunge, SEGMENT.feed]),
+      segments: 3,
+      starts: new Uint32Array([0]),
+    }
+    expect([0, 1, 2].map((i) => segmentRole(l, i))).toEqual([undefined, undefined, undefined])
+    expect([0, 1, 2].map((i) => segmentGroup(l, i))).toEqual(['nonCutting', 'entry', 'cut'])
+  })
+})
+
+describe('nearestSegment (DF225 U1 hover)', () => {
+  // two horizontal segments at y = 0 and y = 20 (mm); an identity "camera" maps x, y ∈ [−1, 1]
+  // to the screen, so the scale below maps mm to the 200 px screen
+  const l: ToolpathLines = {
+    positions: Float32Array.from([-50, 0, 0, 50, 0, 0, -50, 20, 0, 50, 20, 0]),
+    kind: Uint8Array.from([SEGMENT.feed, SEGMENT.rapid]),
+    segments: 2,
+    starts: new Uint32Array([0]),
+  }
+  const groups = segmentGroups(l)
+  // column-major scale by 1/100 (mm → NDC): 100 mm = the whole 200 px screen
+  const mvp = [0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  const size = { width: 200, height: 200 }
+  const all = () => true
+
+  it('finds the segment within the radius, none beyond it', () => {
+    // NDC y = 0 is the screen middle (100 px); y = 20 mm is 20 px above it
+    expect(nearestSegment(l, groups, mvp, size, 120, 103, 6, all)).toBe(0)
+    expect(nearestSegment(l, groups, mvp, size, 120, 82, 6, all)).toBe(1)
+    expect(nearestSegment(l, groups, mvp, size, 120, 90, 6, all)).toBeUndefined()
+  })
+
+  it('skips groups the legend hides', () => {
+    const cutOnly = (g: number) => ROLE_GROUPS[g] === 'cut'
+    expect(nearestSegment(l, groups, mvp, size, 120, 82, 6, cutOnly)).toBeUndefined()
+    expect(nearestSegment(l, groups, mvp, size, 120, 101, 6, cutOnly)).toBe(0)
   })
 })
 

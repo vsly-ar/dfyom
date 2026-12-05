@@ -43,7 +43,7 @@ import { DeviationLayer, RegionMarker, useFadeIn, type RegionMarkerView } from '
 import { SlotDimension, type SlotDimensionView } from './SlotDimension'
 import { EdgeSideArrow, type EdgeSideArrowView } from './EdgeSideArrow'
 import { deviationColours, type DeviationView } from './deviation'
-import { RunLayer, type RunScene } from './RunLayer'
+import { RunLayer, type RunScene, type ToolpathView } from './RunLayer'
 import { SplitLayer, type SplitOverlay } from './SplitLayer'
 import { ConstructionLayer, type ConstructionOverlay } from './ConstructionLayer'
 
@@ -90,6 +90,8 @@ export interface SceneProps {
   controlsRef: Ref<CameraControlsImpl>
   /** Run mode layer (task 3.12). */
   run?: RunScene | null
+  /** The toolpath legend's hidden groups and the segment hover (DF225 U1). */
+  toolpathView?: ToolpathView | undefined
   /** The exploded split preview, drawn in place of the part (split parts 4a polish). */
   split?: SplitOverlay | null
   onHover: (target: SurfaceTarget | undefined) => void
@@ -208,7 +210,12 @@ export function Scene(props: SceneProps): React.JSX.Element {
       {bounds ? <Floor bounds={bounds} palette={palette} /> : null}
       <Axes bounds={bounds} palette={palette} />
       {props.run ? (
-        <RunLayer run={props.run} palette={palette} reducedMotion={props.reducedMotion ?? false} />
+        <RunLayer
+          run={props.run}
+          palette={palette}
+          reducedMotion={props.reducedMotion ?? false}
+          view={props.toolpathView}
+        />
       ) : null}
     </>
   )

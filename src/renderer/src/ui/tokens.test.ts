@@ -73,9 +73,10 @@ const SEMANTIC = [
   ...['grid', 'grid-major', 'stock', 'part', 'edge', 'removal', 'selected', 'selected-halo'].map(
     (s) => `--vp-${s}`,
   ),
-  ...['feed', 'rapid', 'plunge', 'tool', 'axis-x', 'axis-y', 'axis-z', 'hover', 'outdated'].map(
+  ...['feed', 'rapid', 'plunge', 'lead-link', 'tool', 'axis-x', 'axis-y', 'axis-z', 'hover'].map(
     (s) => `--vp-${s}`,
   ),
+  '--vp-outdated',
   // alignment aids (alignment.md S13): their rows' edge and icon, the viewport's pick targets
   '--aid',
   '--shadow-1',
@@ -206,6 +207,8 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--vp-rapid', '--bg-viewport', 'mark', 'rapid moves'],
   ['--vp-plunge', '--bg-viewport', 'mark', 'plunges'],
   ['--vp-plunge', '--vp-part', 'mark', 'plunges over the part'],
+  ['--vp-lead-link', '--bg-viewport', 'mark', 'leads and links (DF225 U1)'],
+  ['--vp-lead-link', '--vp-part', 'mark', 'leads and links over the part'],
   ['--vp-tool', '--bg-viewport', 'mark', 'tool marker'],
   ['--aid', '--bg-viewport', 'mark', 'alignment pick target'],
   ['--aid', '--bg-chrome', 'mark', 'alignment aid row icon'],
@@ -266,6 +269,9 @@ describe('tokens.css', () => {
     const v = (name: string): string | undefined => themes[t].get(name)
     expect(v('--vp-plunge')).not.toBe(v('--vp-feed'))
     expect(v('--vp-plunge')).not.toBe(v('--vp-rapid'))
+    // DF225 U1: leads and links are a fourth group, between feeds and rapids
+    for (const other of ['--vp-feed', '--vp-rapid', '--vp-plunge'])
+      expect(v('--vp-lead-link')).not.toBe(v(other))
   })
 
   describe('APCA contrast (Lc), ui.md#colour', () => {

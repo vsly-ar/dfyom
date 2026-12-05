@@ -1,6 +1,8 @@
-// Run scene layer (task 3.12; plan mode's toolpaths too, 3.7): the toolpath played back (feeds
-// `--vp-feed`, rapids `--vp-rapid`, plunges `--vp-plunge`, the done part and outdated toolpaths
-// dimmed towards the background), the tool marker at the work position (`wpos`)
+// Run scene layer (task 3.12; plan mode's toolpaths too, 3.7): the toolpath played back in four
+// role groups (hardening DF225 U1: cuts `--vp-feed`, entries `--vp-plunge`, leads and links
+// `--vp-lead-link`, non-cutting moves `--vp-rapid` dashed; a group the legend hides is not drawn;
+// the segment under the pointer reported for the hover label; the done part and outdated
+// toolpaths dimmed towards the background), the tool marker at the work position (`wpos`)
 // and the work zero marker at the WCS origin, all in the setup's WCS, placed on the part by the
 // setup's frame (identity for an unrotated top setup; task E2); in the plan scene a tool run's Z
 // reference and touch-off spot (DF69, ZRefLayer.tsx) and the setup's workholding
@@ -13,11 +15,17 @@
 // Doc: docs/conventions/ui.md#viewport-task-35 (run scene), #run-mode-safety-ui
 import { useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
-import { useEffect, useLayoutEffect, useMemo } from 'react'
-import { BufferAttribute, BufferGeometry, Color, Matrix4, SRGBColorSpace } from 'three'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { BufferAttribute, BufferGeometry, Color, Matrix4, SRGBColorSpace, type Group } from 'three'
 import type { Placement } from '../../../core/geometry/model'
 import { MIX, mix, toLinear, type Palette, type Rgb } from './colours'
-import { SEGMENT, type ToolpathLines } from './toolpath-lines'
+import {
+  nearestSegment,
+  ROLE_GROUPS,
+  segmentGroups,
+  type RoleGroup,
+  type ToolpathLines,
+} from './toolpath-lines'
 import {
   AlignmentLayer,
   AlignmentTargets,
@@ -185,15 +193,39 @@ const noRaycast = (): void => {}
 
 const colour = (c: Rgb) => new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace)
 
-/** Linear vertex colours of the segments (2 vertices each), done and outdated ones dimmed. Pure. */
+/** Dash and gap of non-cutting moves (mm along the move; DF225 U1). */
+export const DASH_MM = 1.5
+export const GAP_MM = 1
+
+/** The hover search radius around the pointer (CSS px). */
+export const HOVER_PX = 6
+
+/** What the legend and hover of the toolpath view need (Viewport → Scene → RunLayer; DF225 U1). */
+export interface ToolpathView {
+  /** Groups the legend switched off: not drawn, not hovered. */
+  readonly hidden: ReadonlySet<RoleGroup>
+  /**
+   * The segment under the pointer (index into `RunScene.lines`) and the pointer (CSS px in the
+   * canvas), or null; absent: no hover (picking).
+   */
+  readonly onHover?: (
+    hover: { readonly segment: number; readonly x: number; readonly y: number } | null,
+  ) => void
+}
+
+/**
+ * Linear vertex colours of the segments (2 vertices each) by role group (`ROLE_GROUPS` order:
+ * cut, entry, lead and link, non-cutting), done and outdated ones dimmed. Pure.
+ */
 export function segmentColours(
   lines: ToolpathLines,
   done: number,
-  palette: Pick<Palette, 'feed' | 'rapid' | 'plunge' | 'background'>,
+  palette: Pick<Palette, 'feed' | 'rapid' | 'plunge' | 'leadLink' | 'background'>,
   out: Float32Array = new Float32Array(lines.segments * 6),
   outdated?: readonly boolean[],
+  groups: Uint8Array = segmentGroups(lines),
 ): Float32Array {
-  const base = [palette.feed, palette.rapid, palette.plunge] as const
+  const base = [palette.feed, palette.plunge, palette.leadLink, palette.rapid] as const
   const live = base.map(toLinear)
   const dim = base.map((c) => toLinear(mix(c, palette.background, DONE_DIM)))
   const old = base.map((c) => toLinear(mix(c, palette.background, OUTDATED_DIM)))
@@ -204,43 +236,99 @@ export function segmentColours(
       path = next
       next++
     }
-    const k = lines.kind[i] ?? SEGMENT.feed
+    const k = groups[i] ?? 0
     const set = i < done ? dim : outdated?.[path] === true ? old : live
-    const v = set[k] ?? live[SEGMENT.feed]!
+    const v = set[k] ?? live[0]!
     out.set(v, 6 * i)
     out.set(v, 6 * i + 3)
   }
   return out
 }
 
+/** The segments of `groups` whose group `pick` accepts, as an index over their 2 vertices each. */
+function segmentIndex(groups: Uint8Array, pick: (group: number) => boolean): Uint32Array {
+  let n = 0
+  for (let i = 0; i < groups.length; i++) if (pick(groups[i]!)) n++
+  const out = new Uint32Array(2 * n)
+  let k = 0
+  for (let i = 0; i < groups.length; i++)
+    if (pick(groups[i]!)) {
+      out[k++] = 2 * i
+      out[k++] = 2 * i + 1
+    }
+  return out
+}
+
+/** Per vertex its distance along its own segment (0 at the start): each move starts a dash. */
+function lineDistances(lines: ToolpathLines): Float32Array {
+  const out = new Float32Array(2 * lines.segments)
+  const p = lines.positions
+  for (let i = 0; i < lines.segments; i++) {
+    const o = 6 * i
+    out[2 * i + 1] = Math.hypot(p[o + 3]! - p[o]!, p[o + 4]! - p[o + 1]!, p[o + 5]! - p[o + 2]!)
+  }
+  return out
+}
+
+const NON_CUTTING = ROLE_GROUPS.indexOf('nonCutting')
+
 export function RunLayer({
   run,
   palette,
   reducedMotion = false,
+  view,
 }: {
   run: RunScene
   palette: Palette
   reducedMotion?: boolean
+  /** The legend's hidden groups and the hover report (DF225 U1); absent: all drawn, no hover. */
+  view?: ToolpathView | undefined
 }): React.JSX.Element {
   const invalidate = useThree((s) => s.invalidate)
   const { lines, done, tool, frame, outdated, envelope } = run
   const matrix = useMemo(() => (frame === undefined ? undefined : frameMatrix(frame)), [frame])
-  const geometry = useMemo(() => {
+  const hidden = view?.hidden
+  // the arrays the solid and the dashed geometry share: colours, distances along each move (each
+  // geometry has its own attributes over them, so disposing one never frees the other's buffers)
+  const attrs = useMemo(() => {
     if (lines === null || lines.segments === 0) return null
-    const g = new BufferGeometry()
-    g.setAttribute('position', new BufferAttribute(lines.positions, 3))
-    g.setAttribute('color', new BufferAttribute(new Float32Array(lines.segments * 6), 3))
-    g.computeBoundingSphere()
-    return g
+    return {
+      groups: segmentGroups(lines),
+      colours: new Float32Array(lines.segments * 6),
+      distances: lineDistances(lines),
+    }
   }, [lines])
-  useEffect(() => () => geometry?.dispose(), [geometry])
+  const geometries = useMemo(() => {
+    if (attrs === null || lines === null) return null
+    const shown = (g: number) => hidden?.has(ROLE_GROUPS[g]!) !== true
+    const make = (pick: (g: number) => boolean): BufferGeometry | null => {
+      const index = segmentIndex(attrs.groups, (g) => shown(g) && pick(g))
+      if (index.length === 0) return null
+      const g = new BufferGeometry()
+      g.setAttribute('position', new BufferAttribute(lines.positions, 3))
+      g.setAttribute('color', new BufferAttribute(attrs.colours, 3))
+      g.setAttribute('lineDistance', new BufferAttribute(attrs.distances, 1))
+      g.setIndex(new BufferAttribute(index, 1))
+      g.computeBoundingSphere()
+      return g
+    }
+    return { solid: make((g) => g !== NON_CUTTING), dashed: make((g) => g === NON_CUTTING) }
+  }, [attrs, lines, hidden])
+  useEffect(
+    () => () => {
+      geometries?.solid?.dispose()
+      geometries?.dashed?.dispose()
+    },
+    [geometries],
+  )
   useLayoutEffect(() => {
-    if (geometry === null || lines === null) return
-    const attr = geometry.getAttribute('color') as BufferAttribute
-    segmentColours(lines, done, palette, attr.array as Float32Array, outdated)
-    attr.needsUpdate = true
+    if (attrs === null || lines === null) return
+    segmentColours(lines, done, palette, attrs.colours, outdated, attrs.groups)
+    for (const g of [geometries?.solid, geometries?.dashed])
+      if (g) (g.getAttribute('color') as BufferAttribute).needsUpdate = true
     invalidate()
-  }, [geometry, lines, done, outdated, palette, invalidate])
+  }, [attrs, geometries, lines, done, outdated, palette, invalidate])
+  const groupRef = useRef<Group>(null)
   useEffect(() => invalidate(), [tool, run.ghost, run.ghostColliding, invalidate])
   const travel = useMemo(() => {
     if (envelope === undefined) return null
@@ -270,11 +358,25 @@ export function RunLayer({
       {run.inProcessStock ? (
         <InProcessStockLayer stock={run.inProcessStock} palette={palette} />
       ) : null}
-      <group {...(matrix === undefined ? {} : { matrix, matrixAutoUpdate: false })}>
-        {geometry ? (
-          <lineSegments geometry={geometry} raycast={noRaycast} renderOrder={2}>
+      <group ref={groupRef} {...(matrix === undefined ? {} : { matrix, matrixAutoUpdate: false })}>
+        {geometries?.solid ? (
+          <lineSegments geometry={geometries.solid} raycast={noRaycast} renderOrder={2}>
             <lineBasicMaterial vertexColors />
           </lineSegments>
+        ) : null}
+        {geometries?.dashed ? (
+          <lineSegments geometry={geometries.dashed} raycast={noRaycast} renderOrder={2}>
+            <lineDashedMaterial vertexColors dashSize={DASH_MM} gapSize={GAP_MM} />
+          </lineSegments>
+        ) : null}
+        {view?.onHover && attrs && lines ? (
+          <SegmentHover
+            lines={lines}
+            groups={attrs.groups}
+            target={groupRef}
+            hidden={view.hidden}
+            onHover={view.onHover}
+          />
         ) : null}
         {travel && envelope ? (
           // machine travel (box outline) and the home position (a small ring), DF33
@@ -390,4 +492,75 @@ export function RunLayer({
       </group>
     </>
   )
+}
+
+/**
+ * Reports the drawn segment under the pointer (DF225 U1): on pointer moves over the canvas with
+ * no button pressed, at most once per frame, the nearest shown segment within `HOVER_PX`.
+ */
+function SegmentHover({
+  lines,
+  groups,
+  target,
+  hidden,
+  onHover,
+}: {
+  lines: ToolpathLines
+  groups: Uint8Array
+  target: React.RefObject<Group | null>
+  hidden: ReadonlySet<RoleGroup>
+  onHover: NonNullable<ToolpathView['onHover']>
+}): null {
+  const gl = useThree((s) => s.gl)
+  const camera = useThree((s) => s.camera)
+  useEffect(() => {
+    const el = gl.domElement
+    let frame = 0
+    let last: number | undefined
+    const report = (segment: number | undefined, x: number, y: number): void => {
+      if (segment === undefined) {
+        if (last !== undefined) onHover(null)
+      } else onHover({ segment, x, y })
+      last = segment
+    }
+    const move = (e: PointerEvent): void => {
+      cancelAnimationFrame(frame)
+      if (e.buttons !== 0) return report(undefined, 0, 0)
+      const rect = el.getBoundingClientRect()
+      const x = e.clientX - rect.left
+      const y = e.clientY - rect.top
+      frame = requestAnimationFrame(() => {
+        const g = target.current
+        if (g === null) return
+        g.updateWorldMatrix(true, false)
+        const mvp = new Matrix4()
+          .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+          .multiply(g.matrixWorld)
+        const i = nearestSegment(
+          lines,
+          groups,
+          mvp.elements,
+          { width: rect.width, height: rect.height },
+          x,
+          y,
+          HOVER_PX,
+          (k) => !hidden.has(ROLE_GROUPS[k]!),
+        )
+        report(i, x, y)
+      })
+    }
+    const leave = (): void => {
+      cancelAnimationFrame(frame)
+      report(undefined, 0, 0)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerleave', leave)
+    return () => {
+      cancelAnimationFrame(frame)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerleave', leave)
+      if (last !== undefined) onHover(null)
+    }
+  }, [gl, camera, lines, groups, hidden, onHover, target])
+  return null
 }

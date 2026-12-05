@@ -1546,6 +1546,46 @@
   text-overflow: ellipsis;
 }
 
+/* hardening DF225 U1: the move's role after the line number, muted, with its colour group's line
+   sample as the 3D view draws it (non-cutting dashed) */
+.gcodeRole {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 10ch;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+
+.gcodeRole[data-group]::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  border-top: 2px solid var(--vp-feed);
+}
+
+.gcodeRole[data-group='entry']::before {
+  border-top-color: var(--vp-plunge);
+}
+
+.gcodeRole[data-group='leadLink']::before {
+  border-top-color: var(--vp-lead-link);
+}
+
+.gcodeRole[data-group='nonCutting']::before {
+  border-top: 2px dashed var(--vp-rapid);
+}
+
+.gcodeRow[data-state='done'] .gcodeRole {
+  color: var(--text-faint);
+}
+
+.gcodeSection[data-role] {
+  color: var(--text);
+}
+
 .gcodeRow[data-state='done'] {
   color: var(--text-faint);
 }

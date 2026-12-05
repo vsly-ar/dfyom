@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { sampleMesh, SAMPLE_PICK_ELIGIBLE, SAMPLE_STOCK } from './sample-mesh'
 import { Viewport } from './Viewport'
+import { toolpathLines } from './toolpath-lines'
+import type { ToolpathView } from './RunLayer'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -382,5 +384,56 @@ describe('Viewport', () => {
     act(() => setPick(pick))
     expect(sceneProps.last['slotDimension']).toBeNull()
     expect(sceneProps.last['edgeSide']).toBeNull()
+  })
+
+  it('DF225 U1: the toolpath legend hides a group; hovering a move names its role', async () => {
+    const lines = toolpathLines([
+      {
+        planOperationId: 'op1',
+        tool: 't1',
+        spindleSpeed: 10000,
+        passes: [
+          {
+            kind: 'rough',
+            moves: [
+              { kind: 'rapid', to: [0, 0, 5], role: 'traverse' },
+              { kind: 'rapid', to: [0, 0, 1], role: 'approach' },
+              { kind: 'line', to: [2, 0, -1], feed: 100, role: 'ramp' },
+              { kind: 'line', to: [9, 0, -1], feed: 100, role: 'cut' },
+            ],
+          },
+        ],
+        stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0 },
+      },
+    ])
+    const { user } = renderUi(<Viewport mesh={mesh} run={{ lines, done: 0, tool: null }} />)
+    const legend = screen.getByRole('group', { name: 'Toolpath moves' })
+    const buttons = within(legend).getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Cut',
+      'Entry',
+      'Lead and link',
+      'Non-cutting',
+    ])
+    buttons.forEach((b) => expect(b).toHaveAttribute('aria-pressed', 'true'))
+    const view = () => sceneProps.last['toolpathView'] as ToolpathView
+    expect(view().hidden.size).toBe(0)
+    await user.click(within(legend).getByRole('button', { name: 'Non-cutting' }))
+    expect(within(legend).getByRole('button', { name: 'Non-cutting' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    expect([...view().hidden]).toEqual(['nonCutting'])
+    // the scene reports the move under the pointer: segment 1 is the ramp
+    act(() => view().onHover?.({ segment: 1, x: 40, y: 30 }))
+    expect(screen.getByTestId('toolpath-hover')).toHaveTextContent('Ramp · entry')
+    act(() => view().onHover?.(null))
+    expect(screen.queryByTestId('toolpath-hover')).toBeNull()
+    await expectNoAxeViolations(legend)
+  })
+
+  it('DF225 U1: no legend without toolpaths', () => {
+    renderUi(<Viewport mesh={mesh} run={{ lines: null, done: 0, tool: null }} />)
+    expect(screen.queryByRole('group', { name: 'Toolpath moves' })).toBeNull()
   })
 })
