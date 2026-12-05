@@ -11,6 +11,8 @@ import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
 import { SETTER_STALE_REASONS } from '../tool-setter'
 import { SimulationSetupSchema, SimulationSummarySchema } from '../sim/stock-simulation'
+import { SIM_PRESET_NAMES, SimTilesSchema } from '../sim/tiles'
+import type { SimPreset } from '../sim/column-map'
 
 export const PROTOCOL_VERSION = 1
 
@@ -610,6 +612,17 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     toolDiameter: z.number().nonnegative().exactOptional(),
   }),
   /**
+   * Hardening DF227 SM4 (a simulation only): the Simulation tab's Reset stock (`reset`: raw,
+   * findings cleared), its quality preset (`preset`: a new grid, raw), or a window's full snapshot
+   * of the tiles (`snapshot`, docs/modes/run-simulation.md#implementation-sm4). Moves nothing.
+   */
+  z.object({
+    kind: z.literal('simStock'),
+    reset: z.literal(true).exactOptional(),
+    preset: z.enum(SIM_PRESET_NAMES as [SimPreset, ...SimPreset[]]).exactOptional(),
+    snapshot: z.literal(true).exactOptional(),
+  }),
+  /**
    * RV1: the spindle from Run (docs/modes/run-machine.md#spindle-while-jogging-rv1): on at `rpm`
    * (Idle only; in a jog a speed change through the spindle override), or off (a jog is
    * cancelled first: `M5` is never sent in Jog). `dwellSeconds`: the spin-up dwell from off.
@@ -739,6 +752,8 @@ export const HostMessage = z.discriminatedUnion('type', [
     message: z.string().max(500).exactOptional(),
   }),
   z.object({ type: z.literal('jobEnd'), jobId: Id, result: ResultWireSchema }),
+  /** Hardening DF227 SM4: the simulated stock's changed tiles (docs/modes/run-simulation.md#where-it-runs). */
+  z.object({ type: z.literal('simTiles'), tiles: SimTilesSchema }),
   z.object({
     type: z.literal('event'),
     kind: z.enum(EVENT_KINDS),

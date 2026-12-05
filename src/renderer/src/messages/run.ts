@@ -145,7 +145,7 @@ export const runMessages = {
      */
     sim: {
       simulate: 'Simulate',
-      hint: 'Practise on a simulated machine. Nothing is sent to a machine; no machine needs to be connected.',
+      hint: 'Practise on a simulated machine and stock. Nothing is sent to a machine; no machine needs to be connected.',
       realOpen: 'Disconnect from the machine to simulate.',
       state: 'Simulation',
       stateHint: 'Nothing is sent to a machine.',

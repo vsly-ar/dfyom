@@ -12,6 +12,7 @@ import { createMemoryLibraryStorage } from '../../../core/library/memory-storage
 import { fakeIds } from '../../../core/commands/testing'
 import { newProjectDoc, type UnitSystem } from '../../../core/project/document'
 import type { RunProgram, RunStatus } from '../../../core/run/service'
+import type { SimTiles } from '../../../core/run/sim/tiles'
 import { agentError } from '../../../core/agent/results'
 import type { AppErrorData } from '../../../shared/errors/app-error'
 import type {
@@ -116,6 +117,10 @@ export interface FakeBridge extends PreloadApi {
   emitShowRunFile(path: string): void
   /** DF129 RC6: main asks the first window at launch to show the recovery panel. */
   emitShowRecovery(): void
+  /** DF227 SM4: main pushes the simulated stock's tiles. */
+  emitSimTiles(tiles: SimTiles): void
+  /** DF227 SM4: how many full snapshots the window asked for (`run.simSnapshot`). */
+  readonly simSnapshots: { count: number }
   setLocalHttp(state: LocalHttpState): void
   /** Push a part evaluation (main's mesh push); `get` / `getPlan` answer the last one per subject. */
   emitEvaluation(view: PartEvaluationView): void
@@ -244,6 +249,8 @@ export function createFakeBridge(
   const recoveries: RunRecoveryAction[] = []
   const runFileShows = channel<string>()
   const recoveryShows = channel<undefined>()
+  const simTiles = channel<SimTiles>()
+  const simSnapshots = { count: 0 }
   let runFileChoice: string | null = null
   let recentRunFiles: string[] = []
   let recentProjects: readonly RecentProjectView[] = []
@@ -354,6 +361,15 @@ export function createFakeBridge(
       },
       simulateInput: () => Promise.resolve(null),
       onShowRecovery: (listener) => recoveryShows.on(() => listener()),
+      onSimTiles: simTiles.on,
+      simSnapshot() {
+        simSnapshots.count++
+        return Promise.resolve()
+      },
+    },
+    simSnapshots,
+    emitSimTiles(tiles) {
+      simTiles.emit(tiles)
     },
     runFileOpens,
     reconnects,

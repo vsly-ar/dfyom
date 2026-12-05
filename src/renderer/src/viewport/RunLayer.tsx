@@ -48,6 +48,12 @@ import { OutlinePath, type OutlineOverlay } from './OutlinePath'
 import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
 import { InProcessStockLayer, type InProcessStockView } from './InProcessStockLayer'
+import {
+  SimFindingMarkers,
+  SimStockLayer,
+  type SimFindingsView,
+  type SimStockView,
+} from './SimStockLayer'
 
 /** What the run scene shows (`Viewport` prop `run`). */
 export interface RunScene {
@@ -149,6 +155,14 @@ export interface RunScene {
    * (docs/modes/cut-state.md#in-process-stock-display-c5); absent: none.
    */
   readonly inProcessStock?: InProcessStockView | undefined
+  /**
+   * Hardening DF227 SM4: the simulated stock as cut, laid at its pose (work coordinates through
+   * the offset), drawn instead of the part (docs/modes/run-simulation.md#implementation-sm4);
+   * absent: not simulating, or no stock.
+   */
+  readonly simStock?: SimStockView | undefined
+  /** DF227 SM4: the simulation's findings as markers, in work coordinates; absent: none. */
+  readonly simFindings?: SimFindingsView | undefined
 }
 
 /** The travel box and home position in work coordinates (mm). */
@@ -387,7 +401,7 @@ export function RunLayer({
   )
   return (
     <>
-      {run.inProcessStock ? (
+      {run.inProcessStock && !run.simStock ? (
         <InProcessStockLayer stock={run.inProcessStock} palette={palette} />
       ) : null}
       <group ref={groupRef} {...(matrix === undefined ? {} : { matrix, matrixAutoUpdate: false })}>
@@ -436,6 +450,10 @@ export function RunLayer({
               />
             ) : null}
           </group>
+        ) : null}
+        {run.simStock ? <SimStockLayer stock={run.simStock} palette={palette} /> : null}
+        {run.simFindings && run.simFindings.points.length > 0 ? (
+          <SimFindingMarkers findings={run.simFindings} palette={palette} />
         ) : null}
         {run.workholding ? (
           <WorkholdingLayer

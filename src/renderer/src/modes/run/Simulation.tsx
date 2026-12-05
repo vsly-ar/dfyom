@@ -8,6 +8,7 @@ import type { RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
 import { DialogTagProvider, Icon } from '../../ui'
 import { useRun } from './run-store'
+import { SimFindingsAnnouncer } from './SimulationPanel'
 import styles from './Run.module.css'
 
 const m = runMessages.navigator.sim
@@ -72,6 +73,8 @@ export function SimulationBanner({ insetRight = 0 }: { insetRight?: number }): R
             </span>
           </div>
           <div className={styles['simFrame']} aria-hidden="true" data-sim-frame="" />
+          {/* DF227 SM4: findings announced politely, whatever tab is open */}
+          <SimFindingsAnnouncer />
         </>
       ) : null}
     </div>

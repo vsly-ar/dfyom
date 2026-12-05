@@ -74,6 +74,7 @@ import {
   type StoppedBy,
 } from '../operation-record'
 import { Reconnector, type ReconnectProgress } from './reconnect'
+import type { SimTiles } from '../sim/tiles'
 import {
   ControllerInfoSchema,
   HostMessage,
@@ -389,6 +390,8 @@ export class MachineClient implements MachineService {
   private step: AlignmentStep | undefined
   private timeScale: TimeScale = 1
   private readonly listeners = new Set<(s: RunStatus) => void>()
+  /** DF227 SM4: the simulated stock's tile messages' listeners (the windows' push). */
+  private readonly simTileListeners = new Set<(t: SimTiles) => void>()
   private readonly log: Logger
   private readonly now: () => number
 
@@ -606,6 +609,30 @@ export class MachineClient implements MachineService {
    * released, for practising the alarm flow. Renderer only (no command, no agent tool).
    * Doc: docs/modes/run-machine.md#after-a-hard-limit-df134
    */
+  /**
+   * DF227 SM4: the simulated stock's tile messages (docs/modes/run-simulation.md#where-it-runs);
+   * returns the unsubscribe.
+   */
+  onSimTiles(listener: (tiles: SimTiles) => void): () => void {
+    this.simTileListeners.add(listener)
+    return () => this.simTileListeners.delete(listener)
+  }
+
+  /**
+   * DF227 SM4: asks the host for a full snapshot of the simulated stock's tiles (a window that
+   * starts listening); nothing without a simulated stock.
+   */
+  async simSnapshot(): AsyncAppResult<void> {
+    if (this.conn?.state !== 'open' || this.conn.target !== 'virtual') return Ok(undefined)
+    if (this.hostStatus?.simulation === undefined) return Ok(undefined)
+    const r = await this.request({
+      type: 'machine',
+      requestId: '',
+      action: { kind: 'simStock', snapshot: true },
+    })
+    return r.map(() => undefined)
+  }
+
   async simulateInput(input: SimulatedInput, pressed: boolean): AsyncAppResult<void> {
     if (this.conn?.state !== 'open') return this.notConnected()
     if (this.conn.target !== 'virtual')
@@ -1554,6 +1581,9 @@ export class MachineClient implements MachineService {
         this.notify()
         return
       }
+      case 'simTiles':
+        for (const l of [...this.simTileListeners]) l(m.tiles)
+        return
       case 'event':
         if (m.kind === 'connectionLost') {
           // the host has dropped the connection: closed here too, and a fresh host next time
