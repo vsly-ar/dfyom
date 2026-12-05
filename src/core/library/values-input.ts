@@ -56,6 +56,17 @@ export function valuesInputSchema(s: z.ZodType): z.ZodType {
     )
   if (s instanceof z.ZodArray)
     return described(z.array(valuesInputSchema(s.element as z.ZodType)), s)
+  // a point `[x, y]` (the bed hole pattern, DF198 BH1); no rest items in value schemas
+  if (s instanceof z.ZodTuple)
+    return described(
+      z.tuple(
+        (s.def.items as z.ZodType[]).map(valuesInputSchema) as unknown as [
+          z.ZodType,
+          ...z.ZodType[],
+        ],
+      ),
+      s,
+    )
   if (quantityKindOf(s) !== undefined) return described(z.string().min(1).max(MAX_SOURCE_LENGTH), s)
   if (s instanceof z.ZodObject) {
     const shape = s.shape as Record<string, z.ZodType>
@@ -87,6 +98,14 @@ export function valuesFromInput(
     return collect(
       value.map((v, i) => valuesFromInput(s.element as z.ZodType, v, units, [...path, i])),
     )
+  if (s instanceof z.ZodTuple && Array.isArray(value)) {
+    const items = s.def.items as z.ZodType[]
+    return collect(
+      value.map((v, i) =>
+        items[i] === undefined ? Ok(v) : valuesFromInput(items[i], v, units, [...path, i]),
+      ),
+    )
+  }
   const kind = quantityKindOf(s)
   if (kind !== undefined && typeof value === 'string')
     return Quantity.parse(value, { kind, defaultUnit: libraryUnit(kind, units) })

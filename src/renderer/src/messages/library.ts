@@ -546,6 +546,64 @@ export const libraryMessages = {
       drawing: (focused: string | undefined) =>
         focused === undefined ? 'Holder drawing' : `Holder drawing: ${focused} highlighted`,
     },
+    /** The Machine tab's "Bed holes" accordion (bed-hole-pattern.md § UI sketch, DF198 BH1). */
+    bed: {
+      title: 'Bed holes',
+      info: "The bolt holes in your bed or spoilboard, measured from the travel's left and front ends to each hole's centre. Plan will pick the stock's placement from them, place bolts in them and push tiles by whole holes.",
+      none: 'No hole pattern: the stock is placed by its numbers only.',
+      add: 'Add a hole pattern',
+      remove: 'Remove the hole pattern',
+      summaryNone: 'None',
+      summary: (n: number) => (n === 1 ? '1 hole' : `${n} holes`),
+      grid: (n: number) => `Grid ${n}`,
+      removeGrid: (n: number) => `Remove grid ${n}`,
+      addGrid: 'Add a grid',
+      maxGrids: 'At most 4 grids',
+      firstX: 'First hole X',
+      firstY: 'First hole Y',
+      firstNote:
+        "The grid's front-left hole centre, from the X travel's left end and the Y travel's front end.",
+      pitchX: 'Pitch X',
+      pitchY: 'Pitch Y',
+      pitchNote:
+        'Centre to centre between neighbouring holes. A staggered or mixed pattern is a second grid.',
+      columns: 'Columns',
+      rows: 'Rows',
+      countError: 'Enter a whole number from 1 to 100.',
+      extra: 'Extra holes',
+      extraNone: 'None',
+      extraCount: (n: number) => (n === 1 ? '1 hole' : `${n} holes`),
+      paste: 'Paste…',
+      pasteTitle: 'Extra holes',
+      pasteDescription: (unit: string) =>
+        `One hole centre per line as X, Y (or X; Y) in ${unit}, from the travel's left and front ends. A CSV file reads the same way. Replaces the extra holes.`,
+      pasteLabel: 'Hole centres',
+      pastePlaceholder: '12.5, 40\n292.5, 40',
+      pasteFile: 'Read a CSV file…',
+      pasteApply: (n: number) =>
+        n === 0 ? 'Clear extra holes' : n === 1 ? 'Use 1 hole' : `Use ${n} holes`,
+      pasteBadLines: (lines: readonly number[]) =>
+        `${lines.length === 1 ? 'Line' : 'Lines'} ${lines.slice(0, 8).join(', ')}${lines.length > 8 ? ', …' : ''}: not two lengths (X, Y).`,
+      pasteTooMany: (max: number) => `At most ${max} extra holes.`,
+      cancel: 'Cancel',
+      omit: 'Left out',
+      omitNote:
+        'Grid holes that do not exist (under a clamp rail, a broken insert): their labels, or click a hole in the preview.',
+      omitPlaceholder: 'None',
+      holeDiameter: 'Hole diameter',
+      thread: 'Thread',
+      threadNote: 'Display only.',
+      threadPlaceholder: 'M6',
+      boltHead: 'Bolt head Ø',
+      boltHeight: 'Bolt head height',
+      boltNote:
+        'The bolt you use in the holes, washer included: a bed bolt becomes an obstacle of this size.',
+      previewLabel: (n: number, x: string, y: string) =>
+        `Bed preview: ${n === 1 ? '1 hole' : `${n} holes`} on the ${x} × ${y} travel`,
+      previewHint: 'Point at a hole for its label; click a grid hole to leave it out.',
+      previewHole: (label: string, x: string, y: string, omitted: boolean) =>
+        `${label} · X ${x} · Y ${y}${omitted ? ' · left out' : ''}`,
+    },
     rigidity: 'Rigidity',
     rigidities: {
       extrusion: 'Aluminium extrusion',
