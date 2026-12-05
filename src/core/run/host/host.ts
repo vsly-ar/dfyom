@@ -85,6 +85,7 @@ import { runTargetProbe } from '../homing-repeatability'
 import { probeSurfacePoint, VIRTUAL_TILT } from '../surface-probe'
 import { floorFunction, virtualBed, type FloorSetting } from '../bed-map'
 import type { ProbeTarget } from '../grbl/emulator/probe-scene'
+import type { MotionTap } from '../grbl/emulator/motion-tap'
 import { VirtualGrblTransport } from '../grbl/virtual-transport'
 import { sortPorts, type SerialPorts } from '../serial'
 import type { ControllerTransport } from '../transport'
@@ -128,6 +129,14 @@ export interface MachineHost {
   log(): Logger
   /** Headless exit: stops a running job (controlled stop) and disconnects. */
   shutdown(): Promise<void>
+  /**
+   * Hardening DF227 SM2, the motion tap: `listener` gets every segment the virtual machine executes
+   * from now on (this connection and the next ones), synchronously in the emulator's clock order,
+   * plus the running part of a long block at each status report. A serial connection has none.
+   * With no listener the emulator taps nothing (no cost). Returns the unsubscribe
+   * (docs/modes/run-simulation.md#implementation-sm2).
+   */
+  onMotion(listener: MotionTap): () => void
 }
 
 interface Job {
@@ -329,6 +338,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   let forwarder: LogForwarder | undefined
   let conn: Connection | undefined
   let connecting = false
+  /** DF227 SM2: the motion tap's listeners; the emulator taps only while there is one. */
+  const motionListeners = new Set<MotionTap>()
+  const dispatchMotion: MotionTap = (segment) => {
+    for (const l of [...motionListeners]) l(segment)
+  }
+  /** Attaches the tap to the virtual machine's emulator while anyone listens, else detaches it. */
+  function syncMotionTap(): void {
+    conn?.emulator?.setMotionTap(motionListeners.size > 0 ? dispatchMotion : undefined)
+  }
   /** DF227 SM1: a virtual connection (a simulation) is being made. */
   let connectingVirtual = false
   /**
@@ -617,7 +635,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
     conn = c
     lastPosted = undefined
+    syncMotionTap()
     sender.onStatus((s) => {
+      // DF227 SM2: the running part of a long block, so the simulated stock follows it live
+      if (motionListeners.size > 0) c.emulator?.flushMotion()
       // DF84: the report's `Bf` and position belong to the lines acknowledged so far
       c.ackedAtReport = sender.acknowledged
       noteSwitchEnds(c, s)
@@ -2644,6 +2665,14 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   return {
     log: () => log,
+    onMotion(listener) {
+      motionListeners.add(listener)
+      syncMotionTap()
+      return () => {
+        motionListeners.delete(listener)
+        syncMotionTap()
+      }
+    },
     async shutdown() {
       await disconnect()
       forwarder?.flush()
