@@ -227,6 +227,7 @@ Inside an open group, rarely used fields go last behind a quiet text button "Mor
 - A tab with an error or warning in it shows a severity dot; selecting a message's target switches the tab first.
 - Outside the inspectors the same `Tabs` group the Run navigator's tool panels (Probing, Calibration, Spindle; DF215, [run.md](../modes/run.md#tool-panels-in-tabs-df215)): under the always-visible jog section, not at the panel's top; remembered the same way (`run.tools`). A tab may show a small accent dot for a live state (the spindle turning), separate from the severity dot.
 - Inactive tab panels stay **mounted but hidden** (`forceMount` + `hidden`), so field state and in-flight edits survive and tests can address them after selecting the tab.
+- **Overflow (hardening DF172):** when the tabs do not fit the strip's width, those that do not fit (from the end) move into a **More tabs** menu (`…` icon button) at the strip's end; the selected tab always stays in the strip, choosing a menu entry selects that tab, and a severity or live-state dot behind a hidden tab shows on the `…` button. The strip never scrolls sideways or clips a label (`overflowTabs` in `ui/Tabs`).
 
 ### Field order rules
 

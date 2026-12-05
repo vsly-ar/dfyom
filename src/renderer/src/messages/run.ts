@@ -445,6 +445,15 @@ export const runMessages = {
       release: 'Touching: now let go and put the plate under the bit.',
       ok: 'Touch seen: the probe works.',
     },
+    /**
+     * Hardening DF172: an offset 3D probe on the Z carriage (machine field `probe.carriage3d`)
+     * may hang below the bit and touch first (docs/modes/run-tool-setter-outline.md#safety).
+     */
+    retract: {
+      label: '3D probe retracted or removed',
+      needed:
+        'The 3D probe on the Z carriage may hang below the bit and touch first: retract or remove it, then tick the box.',
+    },
   },
 
   /** v0.5 RV5: Set X/Y zero (docs/modes/run-probing.md#set-xy-zero-rv5). */
@@ -908,6 +917,12 @@ export const runMessages = {
       `Stopped at X ${x} Y ${y} Z ${z} (work). Go starts again from the nearest corner.`,
     noZero: 'Set the work zero first: the outline is placed from it.',
     noCuts: 'The program has no cutting moves.',
+    /** DF172 OT2: the 3D view's chip at the trace's first corner. */
+    startMarker: 'Trace start',
+    /** DF172 OT2: the navigator's Probing tab entry (RQ9). */
+    checking: 'Checking the program…',
+    noProgram: 'Choose a plan setup or load a file first.',
+    checkFailed: (message: string) => `The program check failed: ${message}`,
   },
 
   checkAlign: {

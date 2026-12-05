@@ -59,6 +59,7 @@ import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-stor
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { ToolSetterRow } from './ToolSetter'
+import { useTraceOutline } from './OutlineTraceDialog'
 import { ProbeInput } from './ProbeInput'
 import { SpindleControl } from './SpindleControl'
 import { useRunWorkholding } from './useRunWorkholding'
@@ -318,8 +319,17 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     zero: reasonId(gates.workZero),
     connect: reasonId(gates.disconnect),
     check: `${whyBase}-check`,
+    trace: `${whyBase}-trace`,
     probe: `${whyBase}-probe`,
   }
+  // DF172 OT2: "Trace outline…" beside Check alignment (RQ9); a reason the notice already says is
+  // not repeated under the buttons
+  const trace = useTraceOutline(doc)
+  const traceSaid = trace.why !== null && reasons.some((r) => r.text === trace.why)
+  const checkShown = xyZeroGate === null && checkGate !== null
+  const traceShared = traceSaid || (checkShown && trace.why === checkGate)
+  const traceWhy =
+    trace.why === null ? '' : traceSaid ? reasonId(trace.why) : traceShared ? ids.check : ids.trace
 
   // DF215: the tool panels' tabs (docs/modes/run.md#tool-panels-in-tabs-df215)
   const expected = useRunWorkholding()?.tool
@@ -365,6 +375,14 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           >
             {runMessages.checkAlign.button}
           </Button>
+          {/* DF172 OT2: Trace outline (run-tool-setter-outline.md#ui-sketch-1) */}
+          <Button
+            disabled={trace.disabled}
+            {...(traceWhy === '' ? {} : { 'aria-describedby': traceWhy })}
+            onClick={trace.press}
+          >
+            {runMessages.outlineTrace.button}
+          </Button>
           {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
           {!manual ? (
             <Button disabled={xyZeroGate !== null} onClick={() => a.setSurfaceMapOpen(true)}>
@@ -387,9 +405,14 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </Button>
           )}
         </div>
-        {xyZeroGate === null && checkGate !== null ? (
+        {checkShown ? (
           <p id={ids.check} className={styles['hint']}>
             {checkGate}
+          </p>
+        ) : null}
+        {trace.why !== null && !traceShared ? (
+          <p id={ids.trace} className={styles['hint']} role="status">
+            {trace.why}
           </p>
         ) : null}
         {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}

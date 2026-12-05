@@ -7,6 +7,10 @@
 // counter-clockwise), the facts and Go. The steps go through the workholding guard (Go to's finding
 // and "Go anyway") and are sent as guarded jogs (`moveTo`); the footer's Stop, Escape and Close
 // cancel them. "Back to Start run?" reopens the pre-flight, whose checks run again.
+// OT2: both publish the outline for the 3D view (`outlinePreview`: the polygon at the trace height
+// and its projection on the stock top), the trace's first corner is marked "Trace start", and the
+// navigator's Probing tab offers "Trace outline…" too (`TraceOutlineButton`, RQ9), which runs a
+// `run.job.check` of its own.
 // Doc: docs/modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -34,11 +38,14 @@ import { useJogControls, useMachineJog } from './JogPad'
 import { formatFeed, formatLength, isConnected, runGates } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { guardActive, moveGuard } from './run-guard'
+import { setupClearance, setupLargestToolDiameter } from './plan-info'
 import {
+  NO_PLAN,
   useRun,
   useRunStore,
   useRunUnits,
   type OutlineTraceRequest,
+  type OutlinePreview,
   type OutlineView,
   type PreflightCheck,
 } from './run-store'
@@ -89,6 +96,14 @@ export function OutlineRow({
   const p = runMessages.preflight
   const outline: OutlineView | undefined = check?.state === 'done' ? check.outline : undefined
   const empty = outline !== undefined && outline.hull.length === 0
+  // OT2: the hull at the default height in the 3D view while the pre-flight shows it
+  const height = defaultTraceHeight(clearance)
+  const previewKey = outline === undefined || empty ? '' : JSON.stringify([outline.hull, height])
+  useEffect(() => {
+    if (previewKey === '') return
+    const [points, h] = JSON.parse(previewKey) as [[number, number][], number]
+    return publishOutline(store, { points, height: h })
+  }, [previewKey, store])
   // the pre-flight says its own gate once, under its facts; the row waits for the check
   const why =
     check?.state === 'failed'
@@ -105,10 +120,7 @@ export function OutlineRow({
         <p className={styles['why']}>
           {empty
             ? p.outlineNone
-            : p.outlineHint(
-                formatLength(defaultTraceHeight(clearance), units),
-                runMessages.dro.units[units],
-              )}
+            : p.outlineHint(formatLength(height, units), runMessages.dro.units[units])}
         </p>
         <Button
           size="sm"
@@ -135,6 +147,66 @@ export function OutlineRow({
       </dd>
     </>
   )
+}
+
+/**
+ * OT2: "Trace outline…" in the navigator's Probing tab (RQ9): enabled with a plan setup or a loaded
+ * file and the trace gate (a work zero among it); the press checks the program and opens the
+ * dialog (no "Back to Start run?"). `why`: the reason it is disabled, the check under way or the
+ * last press's refusal (the navigator shows it under the tab's buttons).
+ */
+export function useTraceOutline(doc: ProjectDoc | undefined): {
+  disabled: boolean
+  why: string | null
+  press: () => void
+} {
+  const store = useRunStore()
+  const status = useRun((s) => s.status)
+  const planId = useRun((s) => s.planId)
+  const setupId = useRun((s) => s.setupId)
+  const fileReady = useRun((s) => s.file?.state === 'ready')
+  const open = useRun((s) => s.outlineTrace !== undefined)
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<string | undefined>(undefined)
+  const plan = planId === undefined || planId === NO_PLAN ? undefined : doc?.plans[planId]
+  const gate = plan === undefined && !fileReady ? m.noProgram : traceGate(status)
+  // a refusal is about the last press: forgotten when the program or the gate changes
+  const key = `${planId ?? ''}|${setupId ?? ''}|${fileReady}|${gate ?? ''}`
+  const [refusedKey, setRefusedKey] = useState(key)
+  const shownRefusal = refusedKey === key ? refused : undefined
+  const why = busy ? m.checking : (gate ?? shownRefusal ?? null)
+  const press = async () => {
+    setBusy(true)
+    setRefused(undefined)
+    const r = await store.getState().traceOutline(
+      plan === undefined
+        ? {}
+        : {
+            clearance: setupClearance(plan, setupId),
+            toolDiameter: setupLargestToolDiameter(plan, setupId),
+          },
+    )
+    setBusy(false)
+    setRefusedKey(key)
+    setRefused(
+      r === undefined ? undefined : r.refused === 'noCuts' ? m.noCuts : m.checkFailed(r.message),
+    )
+  }
+  return { disabled: gate !== null || busy || open, why, press: () => void press() }
+}
+
+/**
+ * OT2: shows `preview` in the 3D view; the returned cleanup clears it only while it is still this
+ * one (the pre-flight's content may unmount after the trace dialog published its own).
+ */
+function publishOutline(
+  store: ReturnType<typeof useRunStore>,
+  preview: OutlinePreview,
+): () => void {
+  store.getState().setOutlinePreview(preview)
+  return () => {
+    if (store.getState().outlinePreview === preview) store.getState().setOutlinePreview(undefined)
+  }
 }
 
 /** Mounted with the run dialogs; open while the run store's `outlineTrace` is set. */
@@ -331,15 +403,26 @@ function TraceOpen({
       previewKey === ''
         ? [[], null]
         : (JSON.parse(previewKey) as [Vec3[], { step: number; at: Vec3 } | null])
-    store
-      .getState()
-      .setGoToPreview(
-        pts.length < 2
-          ? undefined
-          : { from: pts[0]!, points: pts.slice(1), ...(h === null ? {} : { hit: h }) },
-      )
+    store.getState().setGoToPreview(
+      pts.length < 2
+        ? undefined
+        : {
+            from: pts[0]!,
+            points: pts.slice(1),
+            label: m.startMarker,
+            ...(h === null ? {} : { hit: h }),
+          },
+    )
   }, [previewKey, store])
   useEffect(() => () => store.getState().setGoToPreview(undefined), [store])
+  // OT2: the chosen shape at the chosen height (the default while the field is invalid)
+  const shownHeight =
+    height === undefined || tooLow ? defaultTraceHeight(request.clearance) : height
+  const outlineKey = JSON.stringify([outline, shownHeight])
+  useEffect(() => {
+    const [points, h] = JSON.parse(outlineKey) as [[number, number][], number]
+    return points.length < 3 ? undefined : publishOutline(store, { points, height: h })
+  }, [outlineKey, store])
 
   // the steps: each approach jog, then the outline as one row
   const shownX = (mm: number) => f(mm - wco[0])

@@ -31,6 +31,7 @@ import { useRun, useRunStore, waitKey, type PreflightCheck } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { ProbeZButton, usePlateThickness, useProbeTouch } from './ProbeZButton'
+import { useRetractAsk } from './ProbeInput'
 import { ToolSetterBlock, useToolSetter } from './ToolSetter'
 import { referenceStale } from './tool-setter-ui'
 import type { ToolChangeInfo } from '../../../../core/run/grbl/sender'
@@ -707,7 +708,8 @@ function ChangeZero({
   onProbe: (thickness: number) => void
 }): React.JSX.Element {
   const setter = useToolSetter(doc)
-  const touch = useProbeTouch()
+  // hardening DF172: with a 3D probe on the carriage the shared touch asks it retracted
+  const touch = useProbeTouch(useRetractAsk(doc))
   const surface = tc.surface === undefined ? undefined : surfaceName(tc.surface)
   return (
     <div className={styles['changeZero']}>

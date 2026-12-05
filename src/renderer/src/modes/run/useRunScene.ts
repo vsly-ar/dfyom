@@ -29,6 +29,7 @@ import type { Toolpath } from '../../../../core/toolpath/model'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
 import { fileMoves } from '../../../../core/run/gcode-file'
+import { goToLimits, machineTopZ } from '../../../../core/run/goto'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
 import { runMessages } from '../../messages/run'
@@ -38,6 +39,7 @@ import {
   toolpathLines,
   type RunEnvelope,
   type GoToOverlay,
+  type OutlineOverlay,
   type HoverTargetOverlay,
   type RunScene,
   type ToolpathLines,
@@ -286,7 +288,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
     ]
     return {
       points: [w(preview.from), ...preview.points.map(w)],
-      label: runMessages.goTo.target,
+      label: preview.label ?? runMessages.goTo.target,
       // DF133 RW4: red from the workholding guard's first contact on
       ...(preview.hit === undefined
         ? {}
@@ -294,6 +296,22 @@ export function useRunScene(mode: AppMode): RunScene | null {
     }
     // the offset by value (a new status each report)
   }, [preview, wco?.[0], wco?.[1], wco?.[2], level])
+  // DF172 OT2: the program's outline at the trace height (capped at the machine top, as the trace
+  // runs) and on the stock top (scene Z 0), while the pre-flight or the trace dialog is open
+  const outlinePreview = useRun((s) => s.outlinePreview)
+  const topZ =
+    wco === undefined || !isConnected(status)
+      ? undefined
+      : machineTopZ(goToLimits(status)) - wco[2]! + level
+  const outline = useMemo((): OutlineOverlay | undefined => {
+    if (outlinePreview === undefined || outlinePreview.points.length < 3) return undefined
+    const h = outlinePreview.height
+    return {
+      points: outlinePreview.points,
+      z: topZ === undefined ? h : Math.min(h, topZ),
+      top: 0,
+    }
+  }, [outlinePreview, topZ])
   // DF218: a hovered quick slot's or "→0"'s target, machine → work coordinates (as the Go to path)
   const hovered = useRun((s) => s.hoverTarget)
   const hoverTarget = useMemo((): HoverTargetOverlay | undefined => {
@@ -348,6 +366,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(goTo === undefined ? {} : { goTo }),
             ...(hoverTarget === undefined ? {} : { hoverTarget }),
             ...(toolSetter === undefined ? {} : { toolSetter }),
+            ...(outline === undefined ? {} : { outline }),
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
@@ -364,6 +383,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       goTo,
       hoverTarget,
       toolSetter,
+      outline,
       ghost,
       workholding,
       inProcessStock,

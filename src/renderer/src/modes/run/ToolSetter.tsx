@@ -23,7 +23,7 @@ import { JOG_FEED } from './JogPad'
 import { formatLength } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { setupPlacement, setupStock } from './plan-info'
-import { useProbeCheck } from './ProbeInput'
+import { useProbeCheck, useRetractAsk } from './ProbeInput'
 import { FreshTouch, useProbeTouch, type ProbeTouch } from './ProbeZButton'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type SetterResult } from './run-store'
 import {
@@ -525,7 +525,12 @@ function SetterBlockBody({
     <section className={styles['setterBlock']} aria-label={m.region} data-tool-setter="">
       <p className={styles['sectionLabel']}>{m.title}</p>
       <ReferenceLine doc={doc} />
-      <FreshTouch fresh={touch.fresh} touching={touch.touching} id={ids.touch} />
+      <FreshTouch
+        fresh={touch.fresh}
+        touching={touch.touching}
+        id={ids.touch}
+        retract={touch.retract}
+      />
       <div className={styles['buttons']}>
         {valid ? (
           <Button
@@ -630,6 +635,7 @@ function SetterRowBody({
   const store = useRunStore()
   const status = useRun((s) => s.status)
   const checked = useProbeCheck(doc)
+  const retractAsk = useRetractAsk(doc)
   const seq = useSetterSequence(doc, setter)
   const [open, setOpen] = useState(false)
   const whyId = useId()
@@ -670,6 +676,7 @@ function SetterRowBody({
       <PhaseLine phase={seq.phase} setter={setter} units={seq.units} />
       {open ? (
         <MeasureConfirm
+          retractAsk={retractAsk}
           seq={seq}
           setter={setter}
           onClose={() => setOpen(false)}
@@ -684,15 +691,18 @@ function SetterRowBody({
 function MeasureConfirm({
   seq,
   setter,
+  retractAsk,
   onClose,
   onGo,
 }: {
   seq: ReturnType<typeof useSetterSequence>
   setter: MachineToolSetter
+  /** Hardening DF172: the machine has a 3D probe on the carriage: ask it retracted. */
+  retractAsk: boolean
   onClose: () => void
   onGo: () => void
 }): React.JSX.Element {
-  const touch = useProbeTouch()
+  const touch = useProbeTouch(retractAsk)
   const ids = { steps: useId(), finding: useId(), stock: useId() }
   const clear = mayGo(seq.guard, seq.anyway) && (!seq.onStock || seq.stockAnyway)
   return (
@@ -715,7 +725,7 @@ function MeasureConfirm({
             </>
           )}
           <SetterFindings seq={seq} findingId={ids.finding} stockId={ids.stock} />
-          <FreshTouch fresh={touch.fresh} touching={touch.touching} />
+          <FreshTouch fresh={touch.fresh} touching={touch.touching} retract={touch.retract} />
         </div>
       }
     />

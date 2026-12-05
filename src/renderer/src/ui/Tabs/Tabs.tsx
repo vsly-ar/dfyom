@@ -5,12 +5,18 @@
 // problem shows a severity dot, the selected tab is remembered per inspector kind (`rememberKey`),
 // the strip can stick to the top of a scrolling body, and a revealed field selects its tab.
 // DF215: a tab may show a live state (`active`, an accent dot), as the Run navigator's Spindle tab.
+// Hardening DF172 (Run navigator overflow): tabs that do not fit the strip's width move into a
+// "More tabs" menu (…) at its end, the selected tab always stays in the strip; the strip never
+// scrolls or clips a label.
 // Docs: docs/conventions/ui.md#inventory-v01, docs/conventions/inspector-layout.md#tabs
 import { Tabs as RadixTabs } from 'radix-ui'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { inspectorMessages } from '../../messages/inspector'
+import { IconButton } from '../IconButton/IconButton'
+import { Icon } from '../icons/Icon'
 import { REVEAL_EVENT, useInspectorMemory, useRememberedTab } from '../InspectorGroup/memory'
+import { Menu } from '../Menu/Menu'
 import { useSlidingIndicator } from '../useSlidingIndicator'
 import styles from './Tabs.module.css'
 
@@ -47,6 +53,31 @@ export interface TabsProps<V extends string> {
   className?: string | undefined
 }
 
+/** The "More tabs" button's width (rem: `--control-md`, IconButton's size). */
+const MORE_REM = 1.75
+
+/**
+ * Which tabs (indices) go into the overflow menu: none when all `widths` fit `available`; else,
+ * in order, those that do not fit beside the menu button, the `selected` one always kept.
+ */
+export function overflowTabs(
+  widths: readonly number[],
+  available: number,
+  selected: number,
+  more: number = MORE_REM * 16,
+): number[] {
+  const total = widths.reduce((a, w) => a + w, 0)
+  if (total <= available + 0.5) return []
+  let room = available - more - (widths[selected] ?? 0)
+  const out: number[] = []
+  widths.forEach((w, i) => {
+    if (i === selected) return
+    if (out.length === 0 && w <= room + 0.5) room -= w
+    else out.push(i)
+  })
+  return out
+}
+
 export function Tabs<V extends string>({
   label,
   items,
@@ -63,7 +94,43 @@ export function Tabs<V extends string>({
   const rememberedItem = items.find((i) => i.value === remembered && i.disabled !== true)?.value
   const current = value ?? (rememberKey !== undefined ? (rememberedItem ?? inner) : inner)
   const list = useRef<HTMLDivElement>(null)
-  const indicator = useSlidingIndicator(list, '[data-state="active"]', current)
+  // the tabs that do not fit (their values), measured from every trigger's natural width (an
+  // overflowed trigger stays rendered, out of flow and invisible, so it can be measured)
+  const [overflow, setOverflow] = useState<readonly string[]>([])
+  const labelsKey = items.map((i) => `${i.value}:${i.label}:${i.severity ?? ''}:${i.active ?? ''}`)
+  const labels = labelsKey.join('|')
+  useLayoutEffect(() => {
+    const el = list.current
+    const strip = el?.parentElement
+    if (!el || !strip) return
+    const measure = () => {
+      const tabs = [...el.querySelectorAll<HTMLElement>('[role="tab"]')]
+      const widths = tabs.map((t) => t.offsetWidth)
+      const sel = Math.max(
+        0,
+        tabs.findIndex((t) => t.dataset['state'] === 'active'),
+      )
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const out = overflowTabs(
+        widths.map((w) => w + gap),
+        strip.clientWidth + gap,
+        sel,
+        MORE_REM * rem,
+      ).map((i) => items[i]?.value ?? '')
+      setOverflow((now) => (now.join('|') === out.join('|') ? now : out))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(strip)
+    return () => ro.disconnect()
+    // the labels by value (a new items array each render)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labels, current])
+  const indicator = useSlidingIndicator(list, '[data-state="active"]', `${current}|${overflow}`)
+  const hidden = items.filter((i) => overflow.includes(i.value))
+  const hiddenDot = hidden.find((i) => i.severity !== undefined)?.severity
+  const hiddenActive = hidden.some((i) => i.active !== undefined)
   const select = (v: string) => {
     const item = items.find((i) => i.value === v)
     if (!item) return
@@ -96,37 +163,71 @@ export function Tabs<V extends string>({
       onValueChange={select}
       className={[styles['root'], className].filter(Boolean).join(' ')}
     >
-      <RadixTabs.List
-        ref={list}
-        aria-label={label}
-        className={styles['list']}
-        data-sticky={sticky || undefined}
-      >
-        {items.map((i) => (
-          <RadixTabs.Trigger
-            key={i.value}
-            value={i.value}
-            disabled={i.disabled ?? false}
-            className={styles['tab']}
+      <div className={styles['strip']} data-sticky={sticky || undefined}>
+        <RadixTabs.List ref={list} aria-label={label} className={styles['list']}>
+          {items.map((i) => (
+            <RadixTabs.Trigger
+              key={i.value}
+              value={i.value}
+              // in the overflow menu: out of the roving focus and the accessibility tree
+              disabled={(i.disabled ?? false) || overflow.includes(i.value)}
+              data-overflow={overflow.includes(i.value) || undefined}
+              className={styles['tab']}
+            >
+              {i.label}
+              {i.severity !== undefined ? (
+                <>
+                  <span className={styles['dot']} data-severity={i.severity} aria-hidden="true" />
+                  <span className={styles['srOnly']}>
+                    {`, ${inspectorMessages.severity[i.severity]}`}
+                  </span>
+                </>
+              ) : i.active !== undefined ? (
+                <>
+                  <span className={styles['dot']} data-active="" aria-hidden="true" />
+                  <span className={styles['srOnly']}>{`, ${i.active}`}</span>
+                </>
+              ) : null}
+            </RadixTabs.Trigger>
+          ))}
+          <span className={styles['indicator']} style={indicator} aria-hidden="true" />
+        </RadixTabs.List>
+        {hidden.length === 0 ? null : (
+          <Menu
+            label={inspectorMessages.moreTabs}
+            align="end"
+            items={hidden.map((i) => ({
+              label: [
+                i.label,
+                i.severity !== undefined
+                  ? inspectorMessages.severity[i.severity]
+                  : i.active !== undefined
+                    ? i.active
+                    : '',
+              ]
+                .filter(Boolean)
+                .join(', '),
+              disabled: i.disabled ?? false,
+              onSelect: () => select(i.value),
+            }))}
           >
-            {i.label}
-            {i.severity !== undefined ? (
-              <>
-                <span className={styles['dot']} data-severity={i.severity} aria-hidden="true" />
-                <span className={styles['srOnly']}>
-                  {`, ${inspectorMessages.severity[i.severity]}`}
-                </span>
-              </>
-            ) : i.active !== undefined ? (
-              <>
-                <span className={styles['dot']} data-active="" aria-hidden="true" />
-                <span className={styles['srOnly']}>{`, ${i.active}`}</span>
-              </>
-            ) : null}
-          </RadixTabs.Trigger>
-        ))}
-        <span className={styles['indicator']} style={indicator} aria-hidden="true" />
-      </RadixTabs.List>
+            <IconButton
+              label={inspectorMessages.moreTabs}
+              className={styles['more']}
+              icon={
+                <>
+                  <Icon name="more" />
+                  {hiddenDot !== undefined ? (
+                    <span className={styles['moreDot']} data-severity={hiddenDot} />
+                  ) : hiddenActive ? (
+                    <span className={styles['moreDot']} data-active="" />
+                  ) : null}
+                </>
+              }
+            />
+          </Menu>
+        )}
+      </div>
       {items.map((i) => (
         <RadixTabs.Content
           key={i.value}

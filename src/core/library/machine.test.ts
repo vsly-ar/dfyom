@@ -158,6 +158,16 @@ describe('Machine', () => {
     expectErrCode(load({ ...machineValues(), probe: { kind: 'laser' } }), 'input.malformed')
   })
 
+  it('hardening DF172: a 3D probe on the Z carriage round-trips; off is left out', () => {
+    const on = { ...machineValues(), probe: { kind: 'zPlate' as const, carriage3d: true } }
+    const m = expectOk(load(on))
+    expect(m.probe.unwrap().carriage3d).toBe(true)
+    expect(m.toDTO()).toEqual(on)
+    const off = expectOk(load({ ...machineValues(), probe: { kind: 'zPlate', carriage3d: false } }))
+    expect(off.probe.unwrap().carriage3d).toBe(false)
+    expect(off.toDTO()).toEqual({ ...machineValues(), probe: { kind: 'zPlate' } })
+  })
+
   it('round-trips the work area and margin (v0.5 RV7); usableTravel less marks and margin', () => {
     const workArea = { x: { min: len('-790'), max: len('-5') }, z: { min: len('-95') } }
     const full = { ...machineValues(), workArea, workAreaMargin: len('3') }

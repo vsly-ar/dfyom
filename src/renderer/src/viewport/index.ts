@@ -21,6 +21,7 @@ export type { AlignmentMarker, AlignmentTarget, FlipAxisLine } from './Alignment
 export type { AidDragPhase, AidHandle, AidOverlay } from './AidHandles'
 export type { ClampDrag, ClampDragPhase, ClampHandle, WorkholdingOverlay } from './WorkholdingLayer'
 export type { GoToOverlay } from './GoToPath'
+export type { OutlineOverlay } from './OutlinePath'
 export type { HoverTargetOverlay } from './HoverTarget'
 export type { ToolSetterOverlay } from './ToolSetterDisc'
 export { RunLayer, boxEdges, segmentColours, type RunEnvelope, type RunScene } from './RunLayer'
