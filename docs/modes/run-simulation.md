@@ -1,0 +1,287 @@
+# Run: simulation mode (practice on a simulated machine and stock)
+
+Status: draft (proposed 2026-12-05 for hardening [DF227](../plans/hardening.md#intake-user-feedback-goes-here); [SMQ1–SMQ12](#questions-for-the-user) await the user; nothing is built) · Base: [grbl.md § Virtual machine](../architecture/grbl.md#virtual-machine-task-38) (the GRBL emulator, probe scene, homing scatter), [run-v0.1.md](run-v0.1.md) (machine host, clocks, virtual-machine rules), [run-probing.md](run-probing.md) (the virtual operator's stock and plate), [deviation.md](deviation.md) (the cut map `CutGrid`, `toolProfile`), [cut-state.md](cut-state.md) (already-cut operations), [stock-placement.md](stock-placement.md) (DF198), [run-operations.md](run-operations.md) (DF226) · Safety: [run.md § Safety](run.md#safety) · Terms: [glossary.md](../glossary.md)
+
+The user (Telegram 2026-12-05): "I think we're missing simulation mode in the Run mode for the user. So the user can jog, zero, home, run the plan, setup/tool changes, but without sending anything to the real machine and even without connecting to it. With something like the Render view from the cnc-code project to see how the real stock is shaped".
+
+## Summary
+
+- **One click to simulate.** Run gets a **Simulate** button beside Connect. It starts the virtual machine (the GRBL emulator DFYOM already has) with no port, no cable and no controller. Every Run control then works as on the real machine: home, jog, Go to, zero, Probe Z, X/Y probing, quick cuts, plans and files, tool and setup changes, holds, Stop, recovery. Nothing ever goes to a serial port ([§ Safety](#safety)).
+- **A simulated stock that gets cut.** A **virtual operator** lays the setup's stock on the virtual bed. The machine's **executed motion** (every program line, jog, probe and Go to, including holds and stops part-way) removes material through the tool in the spindle. The Run viewport draws the stock as it is shaped, live, like cnc-code's Render view ([§ Prior art](#prior-art-cnc-codes-render-view)).
+- **The model is a column map in the stock frame.** Each grid column of the stock has a material top and a material bottom. Top setups lower the top, bottom setups raise the bottom, and a through cut empties the column. This reuses the exact sweep of the deviation cut map ([`CutGrid`](../../src/core/toolpath/simulate.ts)) incrementally. Side setups and undercuts wait for a tri-dexel model ([SMQ2](#questions-for-the-user)).
+- **Mistakes show the way they would.** The stock lies where the operator put it, not where G54 says. A wrong work zero, a forgotten touch-off after a tool change, or a rapid through material therefore cuts the simulated stock wrongly, and each produces a finding.
+- **Setup changes carry the stock.** At a plan's setup change the operator turns the same cut stock the way the next setup says (top, bottom, or a tile push) and lays it again.
+- **Compare with the design.** The stock can be coloured by deviation from the designed part, using deviation.md's sign convention and threshold (over-cut / under-cut).
+- **Agents:** no new tool. The simulated stock is output in `run.status.get`, and a later slice adds one enum value to `design.reference.compare` ([§ Agent API](#agent-api)).
+
+## What exists and what is missing
+
+| Area              | Today (virtual machine)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Missing for a simulation mode                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Getting there     | The navigator's "Connect to" select has Serial port (the default since DF101, not remembered) and Virtual machine; a time scale (1×/10×/100×/Max) for virtual only; then "Connect" ([ui.md § Run-mode safety UI](../conventions/ui.md#run-mode-safety-ui)).                                                                                                                                                                                                                                                                                                               | A visible entry: "Virtual machine" is the second option of a select that defaults to serial, and the name is a developer's word.                                   |
+| Machine behaviour | GRBL 1.1 protocol, planner timing, homing in time, soft and hard limits, holds, door, alarms, probing, `$J=` jogs, overrides, check mode ([grbl.md](../architecture/grbl.md#virtual-machine-task-38)); homing scatter and lost steps (RV8); fault hooks; "Simulate a lost connection" ([run-recovery.md](run-recovery.md)).                                                                                                                                                                                                                                               | Nothing for the controller itself.                                                                                                                                 |
+| Stock             | **None that persists.** The virtual operator lays the plan's stock only while Set X/Y zero or a probe routine runs (`run.virtual.stock`, 3.2/−1.7 mm off G54, [run-probing.md](run-probing.md#set-xy-zero-rv5)) and the M4 plate only during Probe Z. The run scene draws the toolpaths, dimmed behind the tool (`advancePlayback`), the travel box, the work zero, workholding (DF133) and the holder ghost ([ui.md](../conventions/ui.md)).                                                                                                                             | A stock that stays on the bed, is cut by the motion, and is drawn as cut. A wrong zero or a crash is invisible today.                                              |
+| Tools             | The emulator ignores `T`. One tool length; `setToolLength` (DF172) is a test hook. Touch-off on the virtual machine is a "Touch probe" button, not geometry.                                                                                                                                                                                                                                                                                                                                                                                                              | A tool in the virtual spindle with its shape and a length, so a touch-off matters.                                                                                 |
+| Spindle           | State only (`M3`/`M5`, `S`, `A:S`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | A finding when the tool enters material with the spindle off.                                                                                                      |
+| Setup changes     | A pause between two run jobs; the prompt shows the stock's new orientation as a picture ([plan-v0.2.md § Setup change in Run](plan-v0.2.md#setup-change-in-run)); nothing physical happens.                                                                                                                                                                                                                                                                                                                                                                               | The cut stock turned and laid again.                                                                                                                               |
+| Plans             | The virtual machine emulates the machine copy it connected with, so the plan select is locked while it is connected ([run.md § DF178](run.md#a-plan-on-the-open-serial-connection-df178)).                                                                                                                                                                                                                                                                                                                                                                                | Changing the plan restarts the simulation instead of being refused.                                                                                                |
+| Material removal  | Offline only: the deviation cut map `simulateHeightmap` (exact per-move sweeps, flat/ball/bull nose/V-bit and chamfer/drill/tapered ball, [deviation.md § S9](deviation.md#implementation-s9-v2)), with the test oracle `Heightmap.sweep` (`src/core/toolpath/testing/oracles.ts`, [plan-v0.3.md § Tests](plan-v0.3.md#tests)) and DF64's `StockHeights` upper bound ([safe-links.md](safe-links.md)). Opposite faces share through columns (V3). `CutGrid.cut` sweeps feed moves only. A surface map heat map exists in Run ([run-surface.md](run-surface.md#heat-map)). | Driven by live motion, rapids included; kept across setups; drawn in 3D.                                                                                           |
+| Plan              | No visual stock simulation; [plan.md § Simulation](plan.md#simulation--prediction) is a goal. The deviation viewport colour map is "later" ([deviation.md § Display](deviation.md#display-later)).                                                                                                                                                                                                                                                                                                                                                                        | Out of scope here; Plan can reuse the kernel and the view later ([SMQ11](#questions-for-the-user)).                                                                |
+| Safety            | The "Virtual machine · 10×" chip next to the state badge. Virtual connections are open to every source (Q50). The pre-flight runs on virtual too.                                                                                                                                                                                                                                                                                                                                                                                                                         | A presence that cannot be missed (a banner and a frame, not only a chip), wording that differs from the real machine's, and a tested rule that never opens a port. |
+
+## Prior art: cnc-code's Render view
+
+The sibling project `cnc-code` (a hobby G-code generator for a GRBL router, Electron + React + three.js) has a **Render** tab (its `docs/stock-sim.md` and `docs/render-preview.md`; code in `src/core/sim/` and `src/renderer/src/render/`). It shows the finished stock of the whole program, photo-like.
+
+- **Licence:** it declares none (no LICENSE file, no `license` field, `"private": true`). It is therefore not reusable as code under DFYOM's GPL-3.0-or-later. **Ideas only**, written anew; no file, shader or constant is copied.
+- **Model:** a 2.5D heightmap (float32 height plus a machined flag per point) starting at the stock top. Undercuts are impossible, and a steep wall becomes a one-cell slope.
+- **Grid:** the cell grows from a **point budget**, `max(cell, √(area / maxPoints))`. There are three presets: Fast (0.5 mm, 200 k points), Balanced (0.25 mm, 800 k) and Quality (0.05 mm, 2 M, 2× supersampled and tent-filtered back, so walls land between cells). A memory estimate is shown in its settings.
+- **Tools:** flat, ball, V-bit (with an optional flat tip) and drill, each a radial profile lookup table. A straight piece is an exact capsule sweep (point-to-segment distance). Arcs become chords with a sagitta ≤ cell/4, and ramps become pieces changing Z by ≤ half a cell. **Rapids cut too.**
+- **Driven by:** the parsed G-code text of the whole program. There is no playhead, animation or scrubbing, and each change re-simulates everything (debounced 250 ms) in a Web Worker with transferable buffers.
+- **Drawing:** one vertex per point, each quad split along the diagonal whose heights are closer (smooth rims), and normals by Sobel or central differences. Colours are per material: raw vs machined, e.g. wood raw `#8f7656` / machined `#e6c58f`, with procedural grain in the shader. It uses a shadowed key light, a hemisphere fill and environment reflections. The reference model is a see-through ghost, with **no deviation colouring**.
+- **Taken as ideas here:** the point budget with a memory estimate ([SMQ4](#questions-for-the-user)), raw vs machined colours, the flatter-diagonal triangulation, rapids that cut, and the worker with transferable buffers. **Done differently:** DFYOM drives the model from the emulator's executed motion live and incrementally, not from the whole text. It keeps top and bottom in one column map across setups, and colours by deviation from the design.
+
+## Model
+
+### Frames and the stock's pose
+
+- **Stock frame:** the plan's stock box with its origin at the stock's lower-left-bottom corner, axes as the part frame (deviation.md's face frames are derived from it). The simulated stock lives here, so it survives setup changes.
+- **Pose:** where the virtual operator laid the stock on the bed, as a rigid transform from the stock frame to the **physical** machine frame. It has the setup's orientation (`setupOrientation`, top or bottom up, quarter turns), a translation, and with practice errors a small misplacement and twist ([SMQ5](#questions-for-the-user)). G54 is not the pose. G54 is what the user set; the stock does not care. That is how a wrong zero shows.
+- **Physical tool tip** = the emulator's MPos + its slip (homing scatter and lost steps, RV8) − the installed tool's **length offset** (the virtual spindle's `setToolLength`, already in the emulator). Each segment is turned into the stock frame through the inverse pose.
+
+### The column map
+
+The stock is a grid over its footprint (the stock frame's X/Y). Each cell holds:
+
+| Field   | Type    | Meaning                                                                                                                                                     |
+| ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `top`   | float32 | Material top, starts at the stock thickness; lowered by tools from above.                                                                                   |
+| `bot`   | float32 | Material bottom, starts at 0; raised by tools from below (a bottom setup's tool comes from below in the stock frame). The column is empty when `top ≤ bot`. |
+| `tool`  | uint8   | The index of the tool that last cut the cell (the Tool colours, [§ UI sketch](#ui-sketch)), 0 = raw.                                                        |
+| `flags` | uint8   | Finding bits: cut by a rapid, cut with the spindle off.                                                                                                     |
+
+This is a Z-**dexel** with one material interval per column. It represents every top and bottom setup exactly, through cuts included (deviation V3's "through columns" as one model). It cannot represent a pocket cut from the side, a side setup's work, or anything that leaves material over air. Side setups (±X/±Y faces) are cut into their own face map, drawn on that side of the stock and not merged, until a **tri-dexel** slice (columns along X and Y too, [SMQ2](#questions-for-the-user)) if the user needs side work simulated.
+
+### The sweep
+
+- **Kernel:** `CutGrid`'s exact per-segment sweep (`segment`, `toolProfile`) from [deviation.md § S9](deviation.md#implementation-s9-v2), generalised in place (one code path, no second kernel) by:
+  - an incremental entry, **one executed segment at a time**;
+  - **rapids too**, since a rapid into material cuts and is a finding;
+  - a **direction**: lower `top` from above, or raise `bot` from below;
+  - a **dirty rectangle** per call for the view.
+
+  The oracle `Heightmap.sweep` stays the independent check.
+
+- **Tool shapes:** whatever `toolProfile` knows: flat, ball and bull nose (`cornerRadius`), chamfer mill / V-bit (angle, tip Ø), drill (point angle), and the tapered ball end mill (DF124). The shank and holder are not swept (a collision with them is [later](#not-in-this-design)).
+- **Arcs:** the emulator already splits `G2`/`G3` into chords within `$12` (0.002 mm default), as GRBL does, so the tap sees short straight segments with an error far below any cell. A helix is a run of chords. No arc code is needed in the tap.
+- **Ramps and shaped tools:** as S9: a sloped segment of a shaped tool in pieces of ≤ 0.01 mm height, never too deep.
+- **Which segments:** every motion the emulator executes, from its planner's executed blocks: program lines, `$J=` jogs (and their cancel point), probe moves up to the latched stop, homing, Go to. A block cut short (feed hold, Stop, reset, alarm, a probe contact) is swept only to the position where it stopped. This is the **motion tap**, a hook in the emulator beside its `trace` (which the host runs with `trace: false`). It emits `{ from, to, rapid, spindleOn }` in machine coordinates.
+- **Why motion and not the program text** ([SMQ3](#questions-for-the-user)): the text does not contain the jogs, the probes, a hold's stop point, a resume's lead-in, a quick cut, an external file's own moves, or the overrides. The user asked to "jog, zero, home, run the plan" as on the machine, and only the executed motion covers all of them with one source. It is also the same stream a real controller's status would give, if a real-machine "shadow" view is ever wanted.
+
+### The tool in the virtual spindle
+
+- At the start the spindle holds the **chosen setup's first tool** (the plan) or the tool chosen in the Spindle tab's new "Tool in the spindle" select (library tools; no plan, or a file).
+- **At a tool change** the virtual operator installs the tool the program asks for: the plan's tool copy for that operation (the line map, DF225), or a file's `T` matched to a library tool by number. If nothing matches, the tool-change dialog asks "Which tool did you put in?" once per `T`. Continuing records it.
+- **Length:** with practice errors on ([SMQ5](#questions-for-the-user)), each installed tool gets a different length offset (seeded, up to ±10 mm). A Z zero kept from the previous tool then cuts too deep or in the air, as on the machine, until the user touches off or probes. With practice errors off every tool has the same length.
+
+### Findings
+
+Recorded on the simulated stock, listed in the simulation panel and marked in the 3D view ([SMQ8](#questions-for-the-user)):
+
+| Finding           | When                                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `rapidInMaterial` | A rapid segment lowered a cell (DF224/DF225's rule seen from the other side: the rapid already ran).                                   |
+| `spindleOff`      | A segment cut material with the spindle stopped.                                                                                       |
+| `outsideStock`    | A feed move below the stock top ran entirely beside the stock (air cut where the program expected material: usually a wrong X/Y zero). |
+| `throughBottom`   | The tool reached below the stock bottom (into the virtual spoilboard).                                                                 |
+
+Each finding has the line or the jog, the position, the tool, and the depth into material. The run is **not** stopped: practice goes on, and the findings tell the story afterwards. A finding never becomes an alarm of the emulator; the controller would not know either.
+
+### Resolution and limits
+
+- **Cell from a budget** ([SMQ4](#questions-for-the-user)): the cell is the larger of the preset's cell and √(stock footprint / budget). Presets are **Fast** (0.5 mm, 250 k cells), **Balanced** (0.25 mm, 1 M, the default) and **Fine** (0.1 mm, 4 M = `SIMULATE_CELLS_MAX`). A 300 × 200 mm stock is 0.25 mm in Balanced; an 800 × 400 mm board is 0.57 mm. The settings show the cell and memory.
+- **Memory:** 10 bytes per cell in the host (two float32, two uint8), the same again in the renderer for the mesh heights. That is ≈ 20 MB at 1 M cells and ≈ 80 MB at Fine's 4 M.
+- **Accuracy:** a cell's height is exact at its centre (S9's sampling); walls alias by up to one cell, as in every Z-map. The deviation colours use deviation.md's edge band to avoid painting that aliasing red.
+
+## Where it runs
+
+- **The model lives in the machine host** (utility process, or the headless worker), beside the emulator: `src/core/run/sim/` (headless, pure, no DOM or Node imports). Reasons:
+  - the tap is synchronous with the emulator's clock, so nothing is lost at `Max`;
+  - the probe scene can read the cut stock directly, so probing a pocket floor finds the floor;
+  - agents and the CLI get it without a window.
+- **The host sends dirty tiles** to the windows. The map is split into 64 × 64-cell tiles. A changed tile's `top`/`bot`/`tool` go as transferable buffers in a `simStock` message: at most 10 Hz, coalesced, at most 1 MB/s, with a full snapshot when a window subscribes or reconnects. `RunStatus` carries only the summary (cell, removed volume, findings count, revision).
+- **The probe scene** gains a target `stockMap` (the column map behind the pose), replacing the box that `run.virtual.stock` lays today. Probe Z, Set X/Y zero, edge, corner and hole routines, the touch-off readout and surface maps all see the stock as cut. The M4 plate, corner plates and bed height field stay as they are.
+
+## Flows
+
+### Enter simulation
+
+1. In Run, with no connection open, the navigator's connection section shows **Connect** (with the "Connect to" select, unchanged) and beside it **Simulate** (icon `simulate`, secondary). Without any serial port found, Simulate is the primary button ([SMQ1](#questions-for-the-user)).
+2. Simulate opens the virtual machine with the chosen plan's machine copy (or the "Machine" select's library machine without a plan), at the last chosen time scale (default 1×). It needs no port listing, so it is instant.
+3. The virtual operator lays the stock of the chosen setup ([SMQ6](#questions-for-the-user)):
+   - at the setup's **stock placement** on the travel (DF198) when the plan sets one;
+   - else centred on the travel in X/Y, on the bed (Z at the machine's bed height from the travel, as the bed map does).
+
+   The 3D view draws it at once, raw.
+
+4. The machine starts as the real one does: "Needs homing" (or homed, for a machine without homing). The work zero is the one the virtual controller stored last time in this app run (DF167 behaviour); the first time it is 0, at the home corner.
+5. Everything then works as on the machine. **Home** moves in time. **Jog** moves the tool, and a jog into the stock cuts it (a finding if the spindle is off). **Zero X/Y/Z, Probe Z, Set X/Y zero, Go to and quick cuts** work, and **Start run** opens the pre-flight. Tool changes and setup changes run their dialogs and wait for Continue. Holds, Stop, overrides and recovery practice all work.
+
+### Watch the stock being cut
+
+- The tool marker moves along the toolpaths as today, and the stock surface follows it. The toolpath lines can be hidden (the existing layer switch) to see only the stock.
+- The time scale can change while running (as today). `Max` cuts a program in seconds; the view refreshes at ≤ 10 Hz.
+- There is no rewind: this is a machine, not a player. To try again, **Reset stock** or **Restart simulation**.
+
+### Reset
+
+- **Reset stock** (simulation panel): the stock goes back to raw (or to the start state below), laid again where it lies now. Findings are cleared. The machine, homing and G54 are kept.
+- **Start state** ([SMQ7](#questions-for-the-user)): **Raw stock**, or **As cut so far** when the part has already-cut operations ([cut-state.md](cut-state.md)). The latter is swept offline from those operations' toolpaths with the same kernel and frames as `simulateHeightmap`, then laid.
+- **Restart simulation**: reconnects the virtual machine (as Disconnect then Simulate): not homed, stock raw.
+- **Choosing another plan** while simulating asks "Restart the simulation with Plan 2? The simulated stock is reset." and does so. The emulator emulates one machine copy, so a restart is the honest path. It is never a refusal as on the virtual machine today.
+
+### Tool changes
+
+The tool-change dialog is the real one. "Change to _tool_" happens when the user presses Continue (the operator installed it; [§ Tool in the spindle](#the-tool-in-the-virtual-spindle)). "Touch probe" stays for the plate. With the stock map in the probe scene, the touch-off readout and Probe Z work on the real geometry. With practice errors on, a skipped touch-off shows as a too-deep or air cut and an `outsideStock` or depth finding.
+
+### Setup changes carry the stock
+
+- When a setup's run ends and the setup-change prompt opens, the virtual operator **takes the stock off and lays it again for the next setup**:
+  - **Turned:** the pose's orientation becomes the next setup's `setupOrientation` (top ↔ bottom, quarter turns). In the column map a bottom setup's tool comes from below in the stock frame, so the work of setup 1 is seen from the other side, through cuts open.
+  - **Placed** at the next setup's stock placement (DF198) when set, else at the same corner of the travel as before (a flip about the stock's centre, as an operator turns a board in place).
+  - **Tiles** (DF184): a push moves the pose along the tile axis by the setup's push, without turning.
+- The prompt's picture is unchanged; the 3D view shows the turned stock with the cut faces where they now are. The user sets the work zero again; nothing about it is automatic.
+- **When the turn is not known** (an external file, a plan setup without a direction, a side setup until tri-dexel), the prompt's simulation note asks: "How did you turn the stock?" with **Keep as it is**, **Turn over (left–right)**, **Turn over (front–back)** and **Reset to raw**.
+- Side setups: the stock is shown with the side work in its own face map ([§ The column map](#the-column-map)), with a note "Side work is shown on its face, not cut into the top and bottom" until tri-dexel.
+
+### Compare with the design
+
+- The simulation panel's colour select: **Material** (raw stock top vs machined surfaces, the default), **Deviation** (vs the designed part), **Tool** (the tool that last cut each cell).
+- **Deviation** reuses deviation.md as is:
+  - the part's map per direction (`reference.heightmap` over the evaluated part's mesh placed in the stock frame, the same grid);
+  - per cell, simulated minus designed, positive = material left;
+  - the threshold (default 0.1 mm) and edge band;
+  - over-cut in `--danger`, under-cut in `--info`, neutral within the threshold. This is deviation.md's "Display (later)", built here for Run first.
+- Below the select, the summary is deviation's `stats` (95 %, max over-cut, max under-cut, area over) for the live stock, recomputed on demand ("Compare now") and not on every tile, as deviation's own rule is to run on demand.
+
+## UI sketch
+
+- **Navigator, connection section:** "Connect to" select and Connect as today; **Simulate** beside Connect. While simulating, the section reads "Simulation" with the time scale, **Restart simulation** and **Stop simulation** (it disconnects). The Machine and Plan selects stay.
+- **Simulation banner:** a full-width strip at the top of the Run viewport (above the 3D view, never overlaying it): "**Simulation** · nothing is sent to a machine · 10×", in the simulation colour (a proposed `--sim` token, a violet chosen so it differs from every safety colour, defined in ui.md with SM1) with a fine diagonal hatch. The viewport gets a 2 px `--sim` frame. In other modes, the toolbar's chip reads "Simulation · 10×" in `--sim` (it reads "Virtual machine" today).
+- **Wording:**
+  - the pre-flight's primary is "**Start simulation**" (real: "Start on the machine");
+  - the run dialogs' titles get a "Simulated" tag;
+  - the confirmations that guard real motion stay (they are practice too), with "(simulated)" in their primary;
+  - the hint under Simulate: "Practise on a simulated machine and stock. Nothing is sent to a machine; no machine needs to be connected."
+- **Simulation panel:** a fifth tool tab, **Simulation**, in the navigator's tab strip (DF215; it goes to the More menu when narrow). It shows only while simulating. It contains:
+  - the start state (Raw / As cut so far);
+  - **Reset stock**;
+  - colour select (Material / Deviation / Tool) with its legend;
+  - quality preset (Fast / Balanced / Fine, with the cell and memory);
+  - practice errors (on/off, [SMQ5](#questions-for-the-user));
+  - "Lay stock at work zero" (the operator moves the stock so G54's corner is exact: a shortcut when practising something else);
+  - the findings list (a row selects and frames its marker, as deviation's region rows do).
+- **3D view:** the stock as a lit surface.
+  - Material colours: the raw top `--vp-stock`; machined surfaces a lighter, less saturated mix of it; sides and the bottom as `--vp-stock` darker. These tokens follow the light and dark themes.
+  - The stock box outline stays.
+  - Finding markers are small red rings at the position, like the deviation region marker.
+  - **Toolpaths** keep their DF225 role colours above the surface, dimmed behind the tool as today.
+- **Accessibility:** the banner is a labelled `status` region ("Simulation: nothing is sent to a machine"), announced once on entry. Findings are announced politely, at most one per second. Reduced motion changes nothing in the stock (it is state, not an animation).
+
+## Performance budget
+
+Measured on the enclosure top program (26 185 lines, Ø6 flat, 250 × 200 mm stock), in the [S9 harness](deviation.md#implementation-s9-v2) extended for the tap.
+
+| What              | Budget                                                                                                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sweep in the host | The whole program at `Max` takes ≤ 1.2× the emulator alone at Balanced (S9's offline sweep was 175 ms at 0.25 mm). At 1× it is < 2 % of one core.                                                        |
+| Tile messages     | ≤ 10 Hz, ≤ 1 MB/s; a full snapshot of 1 M cells (≈ 10 MB) once per subscription.                                                                                                                         |
+| Renderer update   | ≤ 4 ms per refresh on the main thread for the changed tiles (height upload plus normals of the touched tiles), so orbiting stays at the display rate.                                                    |
+| Frame             | 60 fps orbit at 1 M cells on an M-series Mac. The surface is one height texture per tile, displaced in the vertex shader on a fixed grid mesh, so a tile update is a texture sub-upload, not a new mesh. |
+| Idle              | Zero work when no tile changed: no timer, no re-render ([research/2026-11-23-idle-cost.md](../research/2026-11-23-idle-cost.md)).                                                                        |
+| Deviation compare | As deviation.md: < 0.5 s for the part's map; the subtraction < 50 ms.                                                                                                                                    |
+
+## Agent API
+
+`tools/list` is at 118,232 of 120,000 chars ([llm-api.md](../architecture/llm-api.md)). Target: **≤ +0.15 K over all slices** ([SMQ10](#questions-for-the-user)).
+
+- **Enter:** no new tool. `run.connection.open { target: 'virtual' }` is the simulation; it lays and cuts the stock whenever a stock is known (a plan, or a library stock via the machine scope's existing arguments). Agents already may command virtual connections (Q50).
+- **Read (output only, +0 K):** `run.status.get` → `simulation { cell, removedVolume, findings: [{ kind, line?, at, tool, depth }] (≤ 20, then `more`), revision }`. The map is never in a result (deviation's rule DV-C).
+- **Reset:** close and open the connection (restart), or `run.virtual.stock` gains `reset` (internal today, not an agent tool; it stays internal).
+- **Compare** (SM7): `design.reference.compare { source: { kind: 'simulation' } }`, one enum value (≈ +0.06 K). Same result shape as `kind: 'plan'`; refused with `run.notSimulating` when no simulation runs.
+- Code mode lists the same `run` tools in its own budget; nothing new there.
+
+## Safety
+
+The simulation is the virtual machine under its existing rules ([run-v0.1.md § Safety](run-v0.1.md#safety-v01)); [run.md § Safety](run.md#safety) is not loosened anywhere.
+
+- **Never a serial port.** Simulate constructs only `VirtualGrblTransport`. It does not list ports and never calls the serial port factory. A host invariant (`target: 'virtual'` ⇒ no `SerialTransport`) is enforced and tested: a spy on the factory records zero opens across a whole simulated plan run, tool and setup changes included.
+- **One connection per app instance** (unchanged). Simulate is disabled while a real connection is open ("Disconnect from the machine to simulate."), and Connect to a serial port stops the simulation first, after a confirmation that names it. A simulation never becomes a real connection. The simulated stock, G54 and the findings never transfer.
+- **Cannot be mistaken:** the banner, the frame, the toolbar chip in every mode, "Start simulation" wording, and the run dialogs' tag. The real machine's wording ("Start on the machine", the port name) never appears while simulating, and the simulation's never appears on a real connection. The e2e checks both ways.
+- **Not a promise:** the panel's footer says what is not simulated: cutting forces, deflection, chatter, workholding strength, the holder and shank, chips, and a real spindle's speed. A clean simulation does not prove a real cut ([§ Not in this design](#not-in-this-design)).
+- **Agents:** unchanged. The permission policy already allows every source on a connection the host reported as virtual; nothing here applies to a real connection.
+
+## Tests
+
+- **Core, pure (`src/core/run/sim/*.test.ts`):**
+  - column-map sweeps against `simulateHeightmap` and the oracle `Heightmap.sweep` within one cell, for each tool shape, top and bottom, arcs as `$12` chords, ramps, through columns;
+  - the pose (turns, placement, misplacement), the physical tip with slip and tool length;
+  - the dirty rectangles and tiles;
+  - each finding kind and its negative.
+- **Emulator:** the motion tap:
+  - its segments joined equal the trace's executed positions for a program with arcs, holds and a reset mid-block (the stop point, not the block end);
+  - jogs and their cancel;
+  - probes to the latch;
+  - no segment at all in check mode (`$C`).
+- **Host on the virtual machine:**
+  - a plan's setup run cuts the column map equal (within a cell) to `simulateHeightmap` of the same toolpaths at the same pose and an exact zero;
+  - a G54 off by 2 mm moves the cut by 2 mm and gives `outsideStock`;
+  - a rapid through the stock gives `rapidInMaterial`;
+  - a jog into the stock with the spindle off gives `spindleOff`;
+  - a two-setup plan cuts the bottom through and the column empties;
+  - Probe Z on a pocket floor reads the floor.
+- **Safety:** the serial factory spy (zero opens) on the host and in the e2e; the wording both ways; Simulate disabled with a real connection open (loopback port).
+- **Renderer:** `RunMode.test.tsx` (Simulate and its primary rule without ports, the banner, the tab, the findings rows, Reset stock; axe), `sim-surface.test.ts` (tile texture uploads, triangulation, colours by mode).
+- **E2E (hidden, `DFYOM_HIDE_WINDOWS=1`):** `run-simulation.e2e.ts` runs the test part's two-setup plan through Simulate: home, zero, Probe Z, run, tool change, setup change, deviation colours, Reset stock. It asserts no serial open and renders `df227-run-simulation-{light,dark}.png`.
+- **Performance:** `simulate.perf.ts` extended with the tap budget ([§ Performance budget](#performance-budget)).
+
+## Slices
+
+Priority order. Each slice keeps `npm run check` green, updates this doc and the hardening DF227 row, and can merge on its own.
+
+| Slice | What                                                                                                                                                                                                                                                   | Done when                                                                  | Status |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------ |
+| SM1   | **Entry and presence:** the Simulate button (primary without ports), the banner, frame and `--sim` token, the wording, Restart and Stop simulation, the plan change restarting the simulation, the never-serial invariant and its tests. No stock yet. | Renderer tests with axe; the serial spy at zero; ui.md amended.            | todo   |
+| SM2   | **Motion tap:** executed segments from the emulator (partial blocks, jogs, probes, homing) with the rapid and spindle flags, in the host.                                                                                                              | Emulator tests against the trace.                                          | todo   |
+| SM3   | **Column map in the host:** the generalised `CutGrid` sweep (incremental, rapids, from below, dirty tiles), the pose and physical tip, the tool in the virtual spindle and the tool-change pick, findings, `run.status.get` → `simulation`.            | Core and host tests above; `tools/list` measured (+0).                     | todo   |
+| SM4   | **The stock in the 3D view:** tile messages, the height-texture surface, Material colours, the Simulation tab with Reset stock, presets and findings.                                                                                                  | Renderer tests; the e2e's run part; the performance budget met.            | todo   |
+| SM5   | **Probing the cut stock:** the `stockMap` probe target replaces `run.virtual.stock`'s box; Probe Z, X/Y routines and touch-off on the real geometry.                                                                                                   | Probe tests on a cut stock; the e2e's Probe Z on a floor.                  | todo   |
+| SM6   | **Setup changes carry the stock:** re-laying turned per setup, placements, tile pushes, the "How did you turn the stock?" note.                                                                                                                        | Two-setup through-cut test; the e2e's setup change.                        | todo   |
+| SM7   | **Compare with the design:** Deviation and Tool colours, the stats on demand, `design.reference.compare` `source: simulation`.                                                                                                                         | Deviation tests on the simulated stock; `tools/list` measured (≤ +0.15 K). | todo   |
+| SM8   | **Practice errors and start state:** misplacement and tool lengths (seeded), "Lay stock at work zero", "As cut so far" from already-cut operations.                                                                                                    | Tests per error; the e2e with errors on.                                   | todo   |
+| SM9   | **Later:** tri-dexel for side setups and undercuts, holder and shank collisions (DF133's holder), Plan mode reuse (program-text driven, [SMQ11](#questions-for-the-user)).                                                                             | Only if the user wants them.                                               | todo   |
+
+## Not in this design
+
+- Cutting physics (forces, deflection, chatter, burn), chips, sound.
+- Holder, shank, collet and clamp collisions (DF133's guard already keeps jogs off clamps; a swept-holder check is SM9).
+- Rewind and scrubbing (a live machine has none; Plan's later reuse could have them).
+- Keeping a simulated stock across app restarts ([SMQ12](#questions-for-the-user)).
+- A "shadow" stock for a real connection driven by its status reports (possible from the same tap shape, not asked for).
+
+## Questions for the user
+
+Numbered SMQ for this doc (MQ, SQ, OQ and the others are taken). "SMQ1 ok" takes the recommendation; "all ok" takes every one.
+
+1. **SMQ1 – How you get in.** (a) **A Simulate button beside Connect (the primary one when no serial port is found); "Virtual machine" is renamed "Simulation" everywhere in the UI.** (b) Only rename the select's option. (c) A fourth mode in the mode switcher (Design / Plan / Simulate / Run). _Recommendation: (a)._ One click without a port is what "without connecting" asks for. A separate mode would duplicate every Run panel, and the point is that everything works as in Run.
+2. **SMQ2 – Stock model.** (a) **Column map in the stock frame (material top and bottom per cell): exact for top and bottom setups and through cuts; side setups shown on their own face until tri-dexel.** (b) Tri-dexel (columns along X, Y and Z) from the start. (c) A height map per setup, starting raw each setup. _Recommendation: (a)._ Your work is top and bottom setups and tiles. (a) reuses the deviation sweep as is, and (b) can follow without changing the flows. (c) cannot carry a cut stock through a flip.
+3. **SMQ3 – What drives the cut.** (a) **The virtual machine's executed motion (programs, jogs, probes, Go to, holds and stops part-way).** (b) The program text up to the executing line. _Recommendation: (a)._ Only (a) cuts a jog into the stock, stops where a Stop stopped, and shows a wrong zero.
+4. **SMQ4 – Resolution.** (a) **A cell from a budget: presets Fast 0.5 mm / Balanced 0.25 mm, 1 M cells (default) / Fine 0.1 mm, 4 M; coarser on big stock; cell and memory shown.** (b) Fixed 0.5 mm, as the deviation check. _Recommendation: (a)._ A V-bit engraving or a 1/8″ slot needs 0.25 mm to read well. The budget keeps a 1 m board responsive.
+5. **SMQ5 – How honest the virtual operator is.** (a) Exact: the stock lies exactly where it is laid, and every tool has the same length. (b) Realistic: a few mm of misplacement and a small twist, and a different length per tool, so probing and touch-off matter. (c) **A "Practice errors" switch, off by default.** _Recommendation: (c)._ Off for checking a plan's result, on for practising the machine routine.
+6. **SMQ6 – Where the stock lies at the start.** (a) **At the setup's stock placement (DF198) when set, else centred on the travel; "Lay stock at work zero" moves it under G54 on request.** (b) Always under the current work zero. _Recommendation: (a)._ With (b) zeroing could never be wrong, which hides the mistakes the simulation is for.
+7. **SMQ7 – Start state.** (a) **Raw stock, with "As cut so far" offered when the part has already-cut operations.** (b) Always raw. _Recommendation: (a)._ It matches cut-state: adding a pocket to a finished part is simulated on the finished part.
+8. **SMQ8 – A rapid or a spindle-off cut through material.** (a) **Cut it, record a finding with a marker, keep running.** (b) Stop the simulation like a crash (an alarm). (c) Ignore. _Recommendation: (a)._ The controller would not stop either; the findings list says what would have broken. A "stop at the first finding" switch can follow.
+9. **SMQ9 – Colours.** (a) **Material (raw vs machined, default), Deviation from the design (over-cut / under-cut, deviation.md's threshold), Tool (last tool per cell).** (b) Material only. _Recommendation: (a)._ Deviation is the "how is the real stock shaped" check against the design; Tool shows which bit left a step.
+10. **SMQ10 – Agent API.** (a) **No new tool: the virtual connection simulates, `run.status.get` returns the summary, `design.reference.compare` gets `source: simulation` (≈ +0.06 K).** (b) New `run.sim.*` tools (≈ +1 K). _Recommendation: (a)._ The list is 1.8 K under its budget, and agents already drive the virtual machine fully.
+11. **SMQ11 – Plan mode.** (a) **Later: Plan reuses the kernel and the view, driven by the program text (with a scrubber).** (b) Now, with Run. _Recommendation: (a)._ Run is what you asked for. Plan's version needs no machine and can follow once the view exists.
+12. **SMQ12 – Keeping the simulated stock.** (a) **In memory per simulation; lost on Restart or quit.** (b) Saved with the project. _Recommendation: (a)._ No document change from a simulation, and "As cut so far" rebuilds the real state from the cut marks.
