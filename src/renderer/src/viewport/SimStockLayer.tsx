@@ -12,7 +12,12 @@
 // in the fragment shader from the stock-frame position, noise functions as cnc-code's), Sobel
 // normals, reflections of a neutral room (`RoomEnvironment`), and, added here, a cavity term in
 // the vertex shader (the material around a point of the up face shades it) so depth reads at a
-// glance. Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b
+// glance. SM7: the colour modes (`sim-colours.ts`): Deviation from the design (a second RG32F
+// texture of the design's top and under per cell, or its sentinels, compared per vertex with the
+// heights: neutral within the threshold, over-cut and material left ramps, the Material look
+// outside the part) and Tool (an R8 texture of the map's plan-wide tool byte, uploaded with the
+// heights; the tool colours in turn, the Material look on raw cells).
+// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b, #implementation-sm7
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -30,8 +35,10 @@ import {
   MeshStandardMaterial,
   NearestFilter,
   PMREMGenerator,
+  RedFormat,
   RGFormat,
   SRGBColorSpace,
+  UnsignedByteType,
   type Texture,
   Vector2,
   Vector4,
@@ -50,6 +57,13 @@ import {
   type SimSurfaceData,
 } from './sim-surface'
 import type { SimTilesHeader } from '../../../core/run/sim/tiles'
+import {
+  SIM_DEVIATION_FULL,
+  SIM_DEVIATION_THRESHOLD,
+  SIM_MODE_ID,
+  toolColours,
+  type SimColourMode,
+} from './sim-colours'
 
 /** What the run layer draws for the simulated stock (`RunScene.simStock`). */
 export interface SimStockView {
@@ -59,6 +73,12 @@ export interface SimStockView {
   readonly offset: readonly [number, number, number]
   /** DF227 SM4b: the stock's library Material (its look); absent: the neutral look. */
   readonly material?: SimMaterialRef | undefined
+  /**
+   * DF227 SM7: the colour mode and, for Deviation, the design texture on this grid
+   * (`simDesignTexture`); Deviation without one draws the Material look. Absent: Material.
+   */
+  readonly colours?:
+    { readonly mode: SimColourMode; readonly design?: Float32Array | undefined } | undefined
 }
 
 /** The simulation's findings in the run scene (`RunScene.simFindings`), work coordinates. */
@@ -74,11 +94,17 @@ type Variant = 'top' | 'bottom' | 'wall'
 
 const VERTEX_HEAD = /* glsl */ `
 uniform sampler2D simMap;
+uniform sampler2D simDesign;
+uniform sampler2D simTools;
+uniform float simMode;
 uniform vec4 simGrid;
 uniform vec2 simSize;
 #ifndef SIM_WALL
 attribute vec2 simTile;
 #endif
+varying float vSimDev;
+varying float vSimDevMask;
+flat varying float vSimTool;
 varying float vSimMachined;
 varying float vSimEmpty;
 varying vec3 vSimPos;
@@ -116,6 +142,15 @@ float simY(int j) {
   return j <= 0 ? 0.0 : j >= int(simGrid.y) - 1 ? simSize.y : (float(j) + 0.5) * simGrid.z;
 }
 float simZAt(ivec2 c, bool bottom) { return simZ(simTopBot(c), bottom); }
+// SM7: the plan-wide tool that last cut a cell (0 = raw)
+float simToolOf(ivec2 c) { return floor(texelFetch(simTools, simClamp(c), 0).r * 255.0 + 0.5); }
+// raw, a neighbour's: the rim and wall of a cut read as cut, as the machined widening
+float simToolNear(ivec2 c) {
+  float t = simToolOf(c);
+  if (t > 0.5) return t;
+  return max(max(simToolOf(c - ivec2(1, 0)), simToolOf(c + ivec2(1, 0))),
+    max(simToolOf(c - ivec2(0, 1)), simToolOf(c + ivec2(0, 1))));
+}
 #ifndef SIM_WALL
 // SM4b: how much the material around shades a point of the up face (a pocket floor by its walls,
 // a groove's bottom): the steepest rise to the four sides at two distances, 0 (open) .. 1
@@ -144,6 +179,10 @@ const VERTEX_MAIN = /* glsl */ `
   vSimEmpty = 0.0;
   vSimUp = 0.0;
   vSimAo = 1.0;
+  // SM7: the outer walls are not compared (Material); in Tool colours the border cell's tool
+  vSimDev = 0.0;
+  vSimDevMask = 1.0;
+  vSimTool = simMode > 1.5 ? simToolNear(simC) : 0.0;
 #else
 #ifdef SIM_BOTTOM
   const bool simBottom = true;
@@ -189,6 +228,20 @@ const VERTEX_MAIN = /* glsl */ `
   vSimAo = (1.0 - 0.55 * simCavity(simC, simPos.z)) * (1.0 - 0.18 * smoothstep(0.0, 12.0, simDepth));
 #endif
 #endif
+#ifndef SIM_WALL
+  // SM7: deviation from the design per vertex (simulated − designed: + material left); the
+  // design texture holds sentinels where the compare leaves a cell out (outside, edge band)
+  vSimDev = 0.0;
+  vSimDevMask = 1.0;
+  if (simMode > 0.5 && simMode < 1.5) {
+    vec2 simD = texelFetch(simDesign, simC, 0).rg;
+    float simRef = simBottom ? simD.g : simD.r;
+    vSimDevMask = simRef < -1.5e6 ? 2.0 : simRef < -5.0e5 ? 1.0 : 0.0;
+    if (vSimDevMask < 0.5 && !simEmpty(simTB))
+      vSimDev = (simBottom ? -simTB.y : simTB.x) - simRef;
+  }
+  vSimTool = simMode > 1.5 ? simToolNear(simC) : 0.0;
+#endif
   vSimPos = simPos;
 `
 
@@ -199,6 +252,15 @@ uniform vec3 simGrain;
 uniform vec4 simSurface;
 uniform float simPattern;
 uniform float simThickness;
+uniform float simMode;
+uniform float simThreshold;
+uniform vec3 simNeutral;
+uniform vec3 simOver;
+uniform vec3 simUnder;
+uniform vec3 simToolColours[8];
+varying float vSimDev;
+varying float vSimDevMask;
+flat varying float vSimTool;
 varying float vSimMachined;
 varying float vSimEmpty;
 varying vec3 vSimPos;
@@ -223,6 +285,14 @@ float pNoise(vec3 x) {
     mix(mix(pHash(i + vec3(0, 0, 1)), pHash(i + vec3(1, 0, 1)), f.x),
         mix(pHash(i + vec3(0, 1, 1)), pHash(i + vec3(1, 1, 1)), f.x), f.y),
     f.z);
+}
+// SM7, as sim-colours.ts deviationColour: neutral within the threshold, then part-way to full
+vec3 simDevColour(float dev) {
+  float a = abs(dev);
+  if (a < simThreshold) return simNeutral;
+  vec3 full = dev < 0.0 ? simOver : simUnder;
+  float t = clamp((a - simThreshold) / max(1e-6, ${SIM_DEVIATION_FULL.toFixed(3)} - simThreshold), 0.0, 1.0);
+  return mix(mix(simNeutral, full, 0.45), full, t);
 }
 float pFbm(vec3 p) {
   float amp = 0.5, sum = 0.0, norm = 0.0;
@@ -302,10 +372,35 @@ const FRAGMENT_COLOUR = /* glsl */ `
   diffuseColor.rgb = mix(pRawC, pCutC, pM) * vSimAo;
   simRough = clamp(mix(pRawR, pCutR, pM), 0.04, 1.0);
   simMetal = mix(simSurface.z, simSurface.w, pM);
+  // SM7: Deviation and Tool colours over the look (matte, so the colours read under any light)
+  if (simMode > 0.5) {
+    vec3 pC = vec3(-1.0);
+    if (simMode < 1.5) {
+      if (vSimDevMask < 0.5) pC = simDevColour(vSimDev);
+      else if (vSimDevMask > 1.5) pC = simNeutral;
+    } else {
+      int k = int(vSimTool + 0.5);
+      if (k > 0) pC = simToolColours[(k - 1) % 8];
+    }
+    if (pC.r >= 0.0) {
+      diffuseColor.rgb = pC * vSimAo;
+      simRough = 0.7;
+      simMetal = 0.0;
+    }
+  }
 `
 
 interface SimUniforms {
   simMap: { value: DataTexture | null }
+  /** SM7: the design texture (Deviation), the tool texture (Tool) and the mode (`SIM_MODE_ID`). */
+  simDesign: { value: DataTexture | null }
+  simTools: { value: DataTexture | null }
+  simMode: { value: number }
+  simThreshold: { value: number }
+  simNeutral: { value: Color }
+  simOver: { value: Color }
+  simUnder: { value: Color }
+  simToolColours: { value: Color[] }
   simGrid: { value: [number, number, number, number] }
   simSize: { value: Vector2 }
   simRaw: { value: Color }
@@ -352,11 +447,13 @@ function simMaterial(
         '#include <metalnessmap_fragment>\nmetalnessFactor = simMetal;',
       )
   }
-  m.customProgramCacheKey = () => `dfyom-sim-stock-${variant}`
+  m.customProgramCacheKey = () => `dfyom-sim-stock-sm7-${variant}`
   return m
 }
 
 const linear = (c: Rgb): Color => new Color(c[0], c[1], c[2])
+/** SM7: a token colour (sRGB) as the shader's working colour, so it reads as its swatch. */
+const fromToken = (c: Rgb): Color => new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace)
 
 /** The whole height texture goes to the GPU with the next draw. */
 function uploadWhole(t: DataTexture): void {
@@ -403,12 +500,42 @@ export function SimStockLayer({
     if (heights === undefined || nu === undefined || nv === undefined) return undefined
     return new DataTexture(heights, nu, nv, RGFormat, FloatType)
   }, [heights, nu, nv])
+  // SM7: the tool byte per cell (Tool colours), drawn and uploaded as the heights are
+  const toolBytes = data?.tool
+  const tools = useMemo(() => {
+    if (toolBytes === undefined || nu === undefined || nv === undefined) return undefined
+    const make = () => {
+      const t = new DataTexture(toolBytes, nu, nv, RedFormat, UnsignedByteType)
+      t.magFilter = NearestFilter
+      t.minFilter = NearestFilter
+      t.generateMipmaps = false
+      t.unpackAlignment = 1
+      t.needsUpdate = true
+      return t
+    }
+    return { texture: make(), upload: make() }
+  }, [toolBytes, nu, nv])
+  // SM7: the design (Deviation), on this grid
+  const designData = stock.colours?.design
+  const design = useMemo(() => {
+    if (designData === undefined || nu === undefined || nv === undefined) return undefined
+    if (designData.length !== 2 * nu * nv) return undefined
+    const t = new DataTexture(designData, nu, nv, RGFormat, FloatType)
+    t.magFilter = NearestFilter
+    t.minFilter = NearestFilter
+    t.generateMipmaps = false
+    t.needsUpdate = true
+    return t
+  }, [designData, nu, nv])
   useEffect(
     () => () => {
       texture?.dispose()
       upload?.dispose()
+      tools?.texture.dispose()
+      tools?.upload.dispose()
+      design?.dispose()
     },
-    [texture, upload],
+    [texture, upload, tools, design],
   )
 
   // SM4b: the stock's Material look (`sim-looks.ts`) and a neutral room to reflect
@@ -441,9 +568,17 @@ export function SimStockLayer({
       },
       simPattern: { value: look.pattern },
       simThickness: { value: 1 },
+      simDesign: { value: null },
+      simTools: { value: null },
+      simMode: { value: 0 },
+      simThreshold: { value: SIM_DEVIATION_THRESHOLD },
+      simNeutral: { value: fromToken(palette.devNeutral) },
+      simOver: { value: fromToken(palette.danger) },
+      simUnder: { value: fromToken(palette.info) },
+      simToolColours: { value: toolColours(palette).map(fromToken) },
     })
     return { top: u(), bottom: u(), wall: u() }
-  }, [look])
+  }, [look, palette])
   const materials = useMemo(
     () => ({
       top: simMaterial('top', uniforms.top, env, look.reflect),
@@ -473,6 +608,18 @@ export function SimStockLayer({
     }
     invalidate()
   }, [texture, uniforms, nu, nv, cell, stockBox, invalidate])
+  // SM7: the colour mode and its textures (Deviation without a design: the Material look)
+  const asked = stock.colours?.mode ?? 'material'
+  const mode = asked === 'deviation' && design === undefined ? 'material' : asked
+  useEffect(() => {
+    for (const u of [uniforms.top, uniforms.bottom, uniforms.wall]) {
+      u.simMode.value = SIM_MODE_ID[mode]
+      u.simTools.value = tools?.texture ?? null
+      // the samplers must stay bound to a texture: the design falls back to the heights
+      u.simDesign.value = design ?? texture ?? null
+    }
+    invalidate()
+  }, [mode, tools, design, texture, uniforms, invalidate])
 
   const patch = useMemo(() => {
     if (nu === undefined || nv === undefined) return undefined
@@ -510,15 +657,15 @@ export function SimStockLayer({
     const owed = takePending(d)
     if (owed.whole) {
       uploadWhole(texture)
+      if (tools !== undefined) uploadWhole(tools.texture)
       return
     }
-    for (const r of owed.rects)
-      gl.copyTextureToTexture(
-        upload,
-        texture,
-        new Box2(new Vector2(r.x, r.y), new Vector2(r.x + r.width, r.y + r.height)),
-        new Vector2(r.x, r.y),
-      )
+    for (const r of owed.rects) {
+      const box = new Box2(new Vector2(r.x, r.y), new Vector2(r.x + r.width, r.y + r.height))
+      const at = new Vector2(r.x, r.y)
+      gl.copyTextureToTexture(upload, texture, box, at)
+      if (tools !== undefined) gl.copyTextureToTexture(tools.upload, tools.texture, box, at)
+    }
   })
 
   const pose = header?.pose

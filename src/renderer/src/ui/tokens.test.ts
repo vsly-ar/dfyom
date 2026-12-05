@@ -93,6 +93,9 @@ const SEMANTIC = [
     'brass',
     'steel',
   ].flatMap((m) => [`--vp-mat-${m}`, `--vp-mat-${m}-cut`]),
+  // DF227 SM7: the simulated stock's Deviation neutral and its Tool colours in turn
+  '--vp-dev-neutral',
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `--vp-cut-tool-${i}`),
   // alignment aids (alignment.md S13): their rows' edge and icon, the viewport's pick targets
   '--aid',
   '--shadow-1',

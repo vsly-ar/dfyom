@@ -57,6 +57,7 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'run.notConnected': EXIT.other,
   'run.busy': EXIT.other,
   'run.state': EXIT.other,
+  'run.notSimulating': EXIT.other,
   'run.program': EXIT.other,
   'run.softLimit': EXIT.other,
   'run.surfaceMap': EXIT.other,

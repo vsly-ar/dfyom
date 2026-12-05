@@ -85,6 +85,10 @@ import {
   type CutOwner,
 } from './reference-compare-plan'
 import { planOperationInputs } from '../plan/inputs'
+import { designOperations, loadPlan } from '../plan/plan'
+import { setupDirection } from '../plan/setups'
+import { SimStockMapSchema } from '../run/sim/tiles'
+import { designColumns, simulationCompareMaps } from './reference-compare-sim'
 import { cacheOf, ensureToolpath } from '../toolpath/generate'
 import { toGeneratorInputs, toolpathTool } from '../toolpath/inputs'
 import { simulateHeightmapTask } from '../workers/tasks'
@@ -1779,9 +1783,12 @@ const PlanStatsSchema = z.object({
   areaOver: z.number(),
 })
 
-/** `source: plan` (V3, docs/modes/deviation.md#result): the simulated cut against the reference. */
+/**
+ * `source: plan` (V3, docs/modes/deviation.md#result): the simulated cut against the reference;
+ * `source: simulation` (DF227 SM7): the simulated stock against the plan's part.
+ */
 const PlanCompareResultSchema = z.object({
-  source: z.literal('plan'),
+  source: z.enum(['plan', 'simulation']),
   method: z.literal('heightmap'),
   cell: z.number(),
   threshold: z.number(),
@@ -1823,8 +1830,10 @@ const referenceCompare = defineCommand({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
     source: z
-      .object({ kind: z.enum(['part', 'plan']), planId: z.string().optional() })
-      .describe('part: the evaluated design; plan: needs planId'),
+      .object({ kind: z.enum(['part', 'plan', 'simulation']), planId: z.string().optional() })
+      .describe(
+        "part: the evaluated design; plan: needs planId; simulation: the running simulation's stock vs its plan's part",
+      ),
     threshold: z.number().min(0.001).max(10).optional().describe('mm, default 0.1'),
     limit: z.number().int().min(1).max(COMPARE_PIECES_MAX).optional().describe('default 10'),
   }),
@@ -1852,6 +1861,7 @@ const referenceCompare = defineCommand({
   async run(doc, args, ctx) {
     const where = 'design.reference.compare'
     if (args.source.kind === 'plan') return comparePlan(doc, args, ctx, where)
+    if (args.source.kind === 'simulation') return compareSimulation(doc, args, ctx, where)
     const evaluations = ctx.services.evaluations
     if (evaluations === undefined)
       return fail('internal.unexpected', 'no evaluation service configured', { where })
@@ -2069,6 +2079,101 @@ async function comparePlan(
       keepOut,
       limit: Math.min(args.limit ?? PLAN_REGIONS_MAX, PLAN_REGIONS_MAX),
     }),
+    planId,
+  })
+}
+
+/**
+ * `source: simulation` (hardening DF227 SM7, docs/modes/run-simulation.md#implementation-sm7):
+ * the running simulation's column map (the machine host's `simStock { map }`, a copy) against the
+ * plan's part evaluated on the same grid (`designColumns`), from the plan's `±z` setup faces;
+ * regions name no operation (the map knows the tool, not the operation) but get the tool radius
+ * and tab causes from the tool that last cut them.
+ */
+async function compareSimulation(
+  doc: ProjectDoc,
+  args: { partId: string; threshold?: number | undefined; limit?: number | undefined },
+  ctx: JobContext,
+  where: string,
+) {
+  const machine = ctx.services.machine
+  const notSimulating = () =>
+    fail('run.notSimulating', 'no simulation with a plan runs', {
+      where,
+      issues: [
+        { path: ['source', 'kind'], rule: 'notSimulating', message: 'Simulate a plan first' },
+      ],
+    })
+  if (machine?.target !== 'virtual' || machine.status().simulation === undefined)
+    return notSimulating()
+  const answered = await machine.machine({ kind: 'simStock', map: true })
+  if (answered.isErr()) return Err(answered.unwrapErr().withContext(where))
+  const parsed = SimStockMapSchema.safeParse(answered.unwrap())
+  if (!parsed.success)
+    return fail('internal.unexpected', 'the machine host sent no stock map', { where })
+  const map = parsed.data
+  const planId = map.planId
+  if (planId === undefined) return notSimulating()
+  const loaded = loadPlan(doc, planId, where)
+  if (loaded.isErr()) return loaded
+  const plan = loaded.unwrap()
+  if (plan.dto.design.partId !== args.partId)
+    return fail('input.malformed', `the simulation machines another part (${planId})`, {
+      where,
+      data: { planId, partId: args.partId },
+      issues: [
+        {
+          path: ['partId'],
+          rule: 'otherPart',
+          message: `the simulated plan's part is ${plan.dto.design.partId}`,
+        },
+      ],
+    })
+  const evaluations = ctx.services.evaluations
+  if (evaluations === undefined)
+    return fail('internal.unexpected', 'no evaluation service configured', { where })
+  // the plan's part (the design it machines, with plan-only edits), else the design's
+  const state = await (evaluations.evaluatePlan?.(planId, ctx.signal) ??
+    evaluations.evaluate(args.partId, ctx.signal))
+  if (state.isErr()) return state
+  const { status, evaluation, error } = state.unwrap()
+  if (status !== 'done' || evaluation === undefined)
+    return error !== undefined
+      ? Err(error.withContext(where, { planId }))
+      : fail('geometry.evaluation', `${planId}: the plan's part has no evaluation`, { where })
+  ctx.progress({ done: 0, total: 1, label: 'Mapping the design' })
+  const design = designColumns(evaluation.positions, evaluation.indices, map.stock, map.cell)
+  const directions = [
+    ...new Set(plan.setups.map(setupDirection).filter((d) => d === '+z' || d === '-z')),
+  ]
+  const maps = simulationCompareMaps(map, design, directions.length > 0 ? directions : ['+z'])
+  // the map's tool byte names a plan tool (plan-wide, by first use): its radius and its tabs
+  const tabbed = new Set<string>()
+  for (const op of plan.operations)
+    if (
+      op.tool !== undefined &&
+      designOperations(plan, op).some(
+        (o) =>
+          o.kind === 'profile' &&
+          o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0,
+      )
+    )
+      tabbed.add(op.tool)
+  const owners: CutOwner[] = map.tools.map((id) => ({
+    toolRadius: (plan.tools.get(id)?.diameter.canonical ?? 0) / 2,
+    tabs: tabbed.has(id),
+  }))
+  return Ok({
+    ...comparePlanMaps({
+      stock: map.stock,
+      threshold: args.threshold ?? COMPARE_THRESHOLD_MM,
+      reference: maps.reference,
+      cut: maps.cut,
+      owners,
+      through: false,
+      limit: Math.min(args.limit ?? PLAN_REGIONS_MAX, PLAN_REGIONS_MAX),
+    }),
+    source: 'simulation' as const,
     planId,
   })
 }

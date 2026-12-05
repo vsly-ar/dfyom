@@ -34,8 +34,8 @@ export const EXPLAIN_OVER_MM = 0.5
 
 /** What the plan knows about the operation of each toolpath (index = `CutMap.by` − 1). */
 export interface CutOwner {
-  /** The plan operation id. */
-  readonly operationId: string
+  /** The plan operation id (absent: the simulated stock's tools name no operation, DF227 SM7). */
+  readonly operationId?: string | undefined
   /** The tool radius (mm). */
   readonly toolRadius: number
   /** A profile that leaves tabs. */
@@ -67,6 +67,11 @@ export interface PlanCompareInput {
   readonly keepOut?: readonly CutKeepOut[] | undefined
   /** Regions listed at most (≤ `PLAN_REGIONS_MAX`). */
   readonly limit?: number | undefined
+  /**
+   * Empty the columns cut through from the opposite face (default). DF227 SM7: the simulated
+   * stock's column map holds one material interval per column, so its maps already agree.
+   */
+  readonly through?: boolean | undefined
 }
 
 export type PlanCause = 'toolRadius' | 'workholding' | 'holeMouth' | 'drillPoint' | 'tab'
@@ -247,7 +252,10 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
   let edgeBand = 0
   const raw: RawRegion[] = []
   const maps: Maps[] = []
-  const through = throughColumns(input.cut, input.stock)
+  const through =
+    input.through === false
+      ? new Map(input.cut.map((m) => [m.direction, m.h]))
+      : throughColumns(input.cut, input.stock)
   for (const map of input.cut) {
     const cut = { ...map, h: through.get(map.direction)! }
     const back = input.cut.find((q) => q.direction === oppositeDirection(map.direction))
@@ -393,7 +401,7 @@ export function comparePlanMaps(input: PlanCompareInput): PlanCompareResult {
       sign: x.sign > 0 ? 'undercut' : 'overcut',
       depthRange: [r3(-x.w1), r3(-x.w0)],
       ...(cause === undefined ? {} : { cause }),
-      ...(owner === undefined ? {} : { operationId: owner.operationId }),
+      ...(owner?.operationId === undefined ? {} : { operationId: owner.operationId }),
     })
   }
   const limit = Math.min(PLAN_REGIONS_MAX, input.limit ?? PLAN_REGIONS_MAX)

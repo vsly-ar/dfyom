@@ -22,6 +22,7 @@ import { useReplica, useSettings, useShell } from '../../shell/ShellContext'
 import { formatHeight as formatLength } from '../../messages/plan'
 import { useRun } from './run-store'
 import { useSimStock } from './sim-stock-store'
+import { SimColours } from './SimColours'
 import { useZeroAtStockCorner } from './sim-zero'
 import styles from './SimulationPanel.module.css'
 
@@ -191,6 +192,8 @@ export function SimulationPanel(): React.JSX.Element | null {
           )}
         </div>
       </section>
+
+      <SimColours head={<Head title={m.colours.title} info={m.colours.info} />} />
 
       <section className={styles['section']} aria-label={m.findings}>
         <Head title={m.findings} info={m.findingsInfo} />

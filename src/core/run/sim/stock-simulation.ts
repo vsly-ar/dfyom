@@ -112,6 +112,8 @@ export const SimulationSetupSchema = SimulationLayoutSchema.extend({
    * client); absent: Balanced.
    */
   preset: z.enum(Object.keys(SIM_PRESETS) as [SimPreset, ...SimPreset[]]).exactOptional(),
+  /** DF227 SM7: the plan simulated (its part is the design the stock is compared with). */
+  planId: z.string().max(200).exactOptional(),
 }).refine((s) => {
   const [nu, nv] = cutGridSize(s.stock.length, s.stock.width, s.cell)
   return nu * nv <= SIMULATE_CELLS_MAX
@@ -200,7 +202,11 @@ export class StockSimulation implements ProbeSurface {
    */
   private dent: { readonly contact: Vec3; end: Vec3 } | undefined
 
+  /** DF227 SM7: the plan simulated (absent: none known). */
+  readonly planId: string | undefined
+
   constructor(setup: SimulationSetup) {
+    this.planId = setup.planId
     this.laid = setup
     this.quality = setup.preset ?? 'balanced'
     this.grid = new ColumnMap(setup.stock, setup.cell)
@@ -240,6 +246,16 @@ export class StockSimulation implements ProbeSurface {
   private fromTable(n: number): Installed | undefined {
     const t = this.table.get(n)
     return t === undefined ? undefined : { n, ...t, mark: this.marks.get(t.key)! }
+  }
+
+  /**
+   * DF227 SM7: the tool ids by the map's plan-wide `tool` byte (index 0 is byte 1), so the Tool
+   * colours and the compare name each index's tool.
+   */
+  toolMarks(): string[] {
+    const out: string[] = []
+    for (const [key, mark] of this.marks) if (out[mark - 1] === undefined) out[mark - 1] = key
+    return out
   }
 
   /** The column map (a new one after `setPreset`). */
