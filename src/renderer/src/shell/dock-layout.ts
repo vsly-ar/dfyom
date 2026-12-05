@@ -1,10 +1,15 @@
 // The dock under the 3D view, as a pure model (hardening DF228 RL1): its state (collapsed to the
 // tab strip, expanded at a height, maximised), its panes of tabs, the default per window size
 // class, the default tab rule (gCode is never a default), the height bounds and the reveal of a
-// tab; RL2: tabs shown only at times (Simulation while simulating) and the seed of a first layout.
+// tab; RL2: tabs shown only at times (Simulation while simulating) and the seed of a first layout;
+// RL6: panes side by side (the size classes' default arrangements, a tab shown beside, moved to a
+// pane, a pane merged into its left neighbour, the pane widths and their splitters, the fold of the
+// rightmost panes when the dock is too narrow and their unfold with a hysteresis).
 // No DOM: `ViewportDock` renders it; the app settings keep it per mode and size class
-// (`dockLayouts`). RL1 keeps one pane; RL6 adds the split, move, merge and fold operations here.
-// Doc: docs/modes/run-layout.md#33-states, #36-persistence, #311-implementation-notes
+// (`dockLayouts`). Every operation names tabs, not pane indices, so a pane the view leaves out
+// (only hidden tabs) never shifts what an operation acts on.
+// Doc: docs/modes/run-layout.md#33-states, #35-panes-two-or-more-tabs-side-by-side, #36-persistence,
+// #311-implementation-notes
 import type { DockLayoutSetting, DockState } from '../../../shared/settings'
 
 export type { DockState }
@@ -63,6 +68,11 @@ export interface DockTabSpec {
   /** The least width (rem) of a pane showing it (RL6 folds panes below their minimums). */
   readonly minWidthRem: number
   /**
+   * RL6: the pane (0-based) of a size class's default arrangement the tab starts in; the first
+   * pane where a class is not named. Within a pane the tabs keep the registry's order.
+   */
+  readonly defaultPane?: Partial<Record<DockSizeClass, number>>
+  /**
    * Never a default pane's selected tab (gCode, the user's request: "not default"; RL2: the
    * Simulation tab, which shows only while simulating).
    */
@@ -84,21 +94,33 @@ function seeded(tabs: readonly DockTabSpec[], seed: string | undefined): string 
 }
 
 /**
- * A size class's default layout: expanded at the default height, one pane of every tab with the
- * default tab selected (RL2: or `seed`, the tab DF215's navigator strip remembered, `run.tools`,
- * when it may be a default). RL6 gives `wide` and `xwide` their two and three panes (OQ2).
+ * A size class's default layout: expanded at the default height; RL6: the tabs in the panes their
+ * `defaultPane` names for the class (OQ2: one pane in `narrow`, two in `wide`, three in `xwide`;
+ * at most `DOCK_MAX_PANES`, empty panes left out), each pane's default tab selected (RL2: or
+ * `seed`, the tab DF215's navigator strip remembered, `run.tools`, in its pane when it may be a
+ * default), the widths in proportion to the panes' minimums.
  */
 export function defaultLayout(
   tabs: readonly DockTabSpec[],
   cls: DockSizeClass,
   seed?: string,
 ): DockLayout {
-  void cls // RL6: two panes in `wide`, three in `xwide` (docs/modes/run-layout.md#36-persistence)
-  const selected = seeded(tabs, seed)
+  const groups: DockTabSpec[][] = []
+  for (const t of tabs) {
+    const at = Math.min(DOCK_MAX_PANES - 1, Math.max(0, Math.floor(t.defaultPane?.[cls] ?? 0)))
+    ;(groups[at] ??= []).push(t)
+  }
+  const filled = groups.filter((g) => g !== undefined && g.length > 0)
+  const mins = filled.map((g) => Math.max(...g.map((t) => t.minWidthRem)))
+  const sum = mins.reduce((a, b) => a + b, 0)
   return {
     state: 'expanded',
     height: DOCK_DEFAULT_REM,
-    panes: selected === undefined ? [] : [{ tabs: tabs.map((t) => t.id), selected, fraction: 1 }],
+    panes: filled.map((g, i) => ({
+      tabs: g.map((t) => t.id),
+      selected: seeded(g, seed)!,
+      fraction: sum > 0 ? mins[i]! / sum : 1 / filled.length,
+    })),
   }
 }
 
@@ -117,6 +139,16 @@ export function normalizeLayout(
   seed?: string,
 ): DockLayout {
   if (stored === null || stored === undefined) return defaultLayout(tabs, cls, seed)
+  // RL6: a layout written before panes existed (one pane, no `arranged` mark) takes the class's
+  // default arrangement once, keeping its state, its height and its selected tab
+  if (stored.arranged !== true && stored.panes.length === 1) {
+    const arranged = defaultLayout(tabs, cls, seed)
+    if (arranged.panes.length > 1) {
+      const kept = stored.panes[0]!.selected
+      const own = tabs.some((t) => t.id === kept) ? selectTab(arranged, kept) : arranged
+      return { ...own, ...pick(stored) }
+    }
+  }
   const known = new Set(tabs.map((t) => t.id))
   const seen = new Set<string>()
   const panes: { tabs: string[]; selected: string; fraction: number }[] = []
@@ -161,9 +193,10 @@ function pick(stored: DockLayoutSetting): Pick<DockLayout, 'state' | 'height'> {
   return { state: stored.state, height: Math.max(DOCK_MIN_REM, stored.height) }
 }
 
-/** The settings form of a layout. */
+/** The settings form of a layout (RL6: marked `arranged`, written by a dock with panes). */
 export function layoutSetting(layout: DockLayout): DockLayoutSetting {
   return {
+    arranged: true,
     state: layout.state,
     height: Math.round(layout.height * 100) / 100,
     panes: layout.panes.map((p) => ({
@@ -249,4 +282,310 @@ export function toggleCollapsed(layout: DockLayout): DockLayout {
 /** `Ctrl/Cmd+Shift+J`, the maximise button: maximised ↔ expanded. */
 export function toggleMaximised(layout: DockLayout): DockLayout {
   return { ...layout, state: layout.state === 'maximised' ? 'expanded' : 'maximised' }
+}
+
+// ── RL6: panes side by side (docs/modes/run-layout.md#35-panes-two-or-more-tabs-side-by-side) ──
+
+/** At most this many panes. */
+export const DOCK_MAX_PANES = 4
+/** The space between two panes (rem): their 1 px border; the splitter's 6 px zone overlays it. */
+export const DOCK_PANE_GAP_REM = 0.1
+/** Folded panes unfold when the dock is this much (rem) wider than they need (no flapping). */
+export const DOCK_UNFOLD_REM = 2
+/** Keyboard steps of a pane splitter (rem): arrows, Shift+arrows. */
+export const PANE_STEP_REM = 1
+export const PANE_BIG_STEP_REM = 4
+
+/** The least width (rem) of a pane: the largest least width of its tabs (switching never reflows). */
+export function paneMinRem(pane: Pick<DockPane, 'tabs'>, tabs: readonly DockTabSpec[]): number {
+  let min = 0
+  for (const id of pane.tabs) min = Math.max(min, tabs.find((t) => t.id === id)?.minWidthRem ?? 0)
+  return min
+}
+
+/** The width (rem) the panes need side by side: their minimums and the gaps between them. */
+export function layoutNeedRem(
+  panes: readonly Pick<DockPane, 'tabs'>[],
+  tabs: readonly DockTabSpec[],
+): number {
+  if (panes.length === 0) return 0
+  const sum = panes.reduce((a, p) => a + paneMinRem(p, tabs), 0)
+  return sum + DOCK_PANE_GAP_REM * (panes.length - 1)
+}
+
+/** Whether the panes fit a dock `widthRem` wide (an unmeasured dock, 0: always). */
+export function layoutFits(
+  layout: Pick<DockLayout, 'panes'>,
+  tabs: readonly DockTabSpec[],
+  widthRem: number,
+): boolean {
+  return !(widthRem > 0) || layoutNeedRem(layout.panes, tabs) <= widthRem + 1e-6
+}
+
+/** The index of the pane holding `tab` (-1: none). */
+export function paneOf(layout: Pick<DockLayout, 'panes'>, tab: string): number {
+  return layout.panes.findIndex((p) => p.tabs.includes(tab))
+}
+
+/**
+ * How many of the rightmost panes fold (0 to panes − 1) in a dock `widthRem` wide, `current`
+ * folded now: more fold while the rest need more than the width (the last kept pane takes the
+ * folded ones, needing the largest of their minimums); folded panes unfold one by one only when
+ * the width exceeds what they need by `DOCK_UNFOLD_REM` (hysteresis). An unmeasured dock (0)
+ * folds nothing.
+ */
+export function foldCount(mins: readonly number[], widthRem: number, current: number): number {
+  const n = mins.length
+  if (n <= 1 || !(widthRem > 0)) return 0
+  const need = (f: number): number => {
+    const keep = n - f
+    let sum = 0
+    for (let i = 0; i < keep - 1; i++) sum += mins[i]!
+    let last = 0
+    for (let i = keep - 1; i < n; i++) last = Math.max(last, mins[i]!)
+    return sum + last + DOCK_PANE_GAP_REM * (keep - 1)
+  }
+  let f = Math.min(Math.max(0, Math.floor(current)), n - 1)
+  while (f < n - 1 && need(f) > widthRem + 1e-6) f++
+  while (f > 0 && need(f - 1) + DOCK_UNFOLD_REM <= widthRem + 1e-6) f--
+  return f
+}
+
+/** A layout as shown with its rightmost panes folded: the panes, the folded tabs. */
+export interface FoldedLayout {
+  readonly layout: DockLayout
+  /** The tabs shown in their left neighbour's strip (marked with the fold glyph). */
+  readonly folded: ReadonlySet<string>
+}
+
+/**
+ * The view of `layout` with its `count` rightmost panes folded into the last kept one: their tabs
+ * join its strip after its own; it shows its own selected tab, unless `front` names a tab of the
+ * group (the tab last selected there, or the folded pane that held the focus), whose pane's
+ * selection then shows. Folding never changes the layout itself: it is a view of it.
+ */
+export function foldLayout(layout: DockLayout, count: number, front?: string): FoldedLayout {
+  const n = layout.panes.length
+  const f = Math.min(Math.max(0, Math.floor(count)), Math.max(0, n - 1))
+  if (f === 0) return { layout, folded: new Set() }
+  const keep = n - f
+  const group = layout.panes.slice(keep - 1)
+  const frontPane = group.find((p) => front !== undefined && p.tabs.includes(front)) ?? group[0]!
+  const merged: DockPane = {
+    tabs: group.flatMap((p) => p.tabs),
+    selected: frontPane.selected,
+    fraction: group.reduce((a, p) => a + p.fraction, 0),
+  }
+  return {
+    layout: { ...layout, panes: [...layout.panes.slice(0, keep - 1), merged] },
+    folded: new Set(group.slice(1).flatMap((p) => p.tabs)),
+  }
+}
+
+/**
+ * Fractions (summing to 1) that give each pane at least its minimum of `availRem` (the dock's
+ * width less the gaps): a pane below its minimum takes the shortfall from the others in proportion
+ * to what they have above theirs. When the minimums alone exceed the width, in proportion to
+ * them; unmeasured (0): only normalised.
+ */
+export function fitFractions(
+  fractions: readonly number[],
+  mins: readonly number[],
+  availRem: number,
+): number[] {
+  const n = fractions.length
+  if (n === 0) return []
+  const total = fractions.reduce((a, b) => a + Math.max(0, b), 0)
+  const norm = fractions.map((f) => (total > 0 ? Math.max(0, f) / total : 1 / n))
+  if (!(availRem > 0)) return norm
+  const minSum = mins.reduce((a, b) => a + b, 0)
+  if (minSum >= availRem) return mins.map((m) => (minSum > 0 ? m / minSum : 1 / n))
+  const widths = norm.map((f) => f * availRem)
+  const short = widths.reduce((a, w, i) => a + Math.max(0, mins[i]! - w), 0)
+  if (short <= 1e-9) return norm
+  const slack = widths.map((w, i) => Math.max(0, w - mins[i]!))
+  const slackSum = slack.reduce((a, b) => a + b, 0)
+  return widths.map((w, i) =>
+    w < mins[i]! ? mins[i]! / availRem : (w - (short * slack[i]!) / slackSum) / availRem,
+  )
+}
+
+/** The pane without `tab`: its selection moved to its default when the tab was it. */
+function without(pane: DockPane, tab: string, tabs: readonly DockTabSpec[]): DockPane {
+  const ids = pane.tabs.filter((id) => id !== tab)
+  const selected =
+    pane.selected !== tab
+      ? pane.selected
+      : (defaultTab(tabs.filter((t) => ids.includes(t.id))) ?? ids[0] ?? pane.selected)
+  return { ...pane, tabs: ids, selected }
+}
+
+/** Panes left empty removed, each giving its width to its left neighbour (the first: its right). */
+function dropEmpty(panes: readonly DockPane[]): DockPane[] {
+  const out: DockPane[] = []
+  let carry = 0
+  for (const p of panes) {
+    if (p.tabs.length === 0) {
+      const prev = out.at(-1)
+      if (prev !== undefined)
+        out[out.length - 1] = { ...prev, fraction: prev.fraction + p.fraction }
+      else carry += p.fraction
+      continue
+    }
+    out.push(carry > 0 ? { ...p, fraction: p.fraction + carry } : p)
+    carry = 0
+  }
+  return out
+}
+
+/** The panes with their widths fitted to the minimums in a dock `widthRem` wide. */
+function fitted(
+  panes: readonly DockPane[],
+  tabs: readonly DockTabSpec[],
+  widthRem: number,
+): DockPane[] {
+  const avail = widthRem > 0 ? widthRem - DOCK_PANE_GAP_REM * (panes.length - 1) : 0
+  const fr = fitFractions(
+    panes.map((p) => p.fraction),
+    panes.map((p) => paneMinRem(p, tabs)),
+    avail,
+  )
+  return panes.map((p, i) => ({ ...p, fraction: fr[i]! }))
+}
+
+/**
+ * The split menu ("Show beside") and "Move to new pane on the right": `tab` leaves its pane for a
+ * new pane right after the pane holding `beside`, selected there; the new pane takes half of that
+ * pane's width (as an editor split), then the widths fit the minimums. Unchanged (the same
+ * object) at `DOCK_MAX_PANES`, for an unknown tab, or a tab alone in its pane put beside itself.
+ */
+export function showBeside(
+  layout: DockLayout,
+  tab: string,
+  beside: string,
+  tabs: readonly DockTabSpec[],
+  widthRem = 0,
+): DockLayout {
+  const from = paneOf(layout, tab)
+  const at = paneOf(layout, beside)
+  if (from < 0 || at < 0 || layout.panes.length >= DOCK_MAX_PANES) return layout
+  if (from === at && layout.panes[from]!.tabs.length === 1) return layout
+  const half = layout.panes[at]!.fraction / 2
+  const panes: DockPane[] = []
+  layout.panes.forEach((p, i) => {
+    const q = i === from ? without(p, tab, tabs) : p
+    panes.push(i === at ? { ...q, fraction: half } : q)
+    if (i === at) panes.push({ tabs: [tab], selected: tab, fraction: half })
+  })
+  return { ...layout, panes: fitted(dropEmpty(panes), tabs, widthRem) }
+}
+
+/** Whether `showBeside(layout, tab, beside)` makes a layout that fits a dock `widthRem` wide. */
+export function canShowBeside(
+  layout: DockLayout,
+  tab: string,
+  beside: string,
+  tabs: readonly DockTabSpec[],
+  widthRem: number,
+): boolean {
+  const next = showBeside(layout, tab, beside, tabs)
+  return next !== layout && layoutFits(next, tabs, widthRem)
+}
+
+/**
+ * "Move to the pane on the left / right": `tab` joins the pane holding `to` (after its tabs) and
+ * is selected there; a pane it leaves empty goes, giving its width to its neighbour.
+ */
+export function moveToPane(
+  layout: DockLayout,
+  tab: string,
+  to: string,
+  tabs: readonly DockTabSpec[],
+  widthRem = 0,
+): DockLayout {
+  const from = paneOf(layout, tab)
+  const at = paneOf(layout, to)
+  if (from < 0 || at < 0 || from === at) return layout
+  const panes = layout.panes.map((p, i) =>
+    i === from
+      ? without(p, tab, tabs)
+      : i === at
+        ? { ...p, tabs: [...p.tabs, tab], selected: tab }
+        : p,
+  )
+  return { ...layout, panes: fitted(dropEmpty(panes), tabs, widthRem) }
+}
+
+/**
+ * "Merge pane into the left one", "Close pane": the pane holding `tab` joins its left neighbour
+ * (its tabs after the neighbour's, the neighbour's selection kept, the widths summed). The first
+ * pane has no left neighbour: unchanged.
+ */
+export function mergeLeft(layout: DockLayout, tab: string): DockLayout {
+  const i = paneOf(layout, tab)
+  if (i <= 0) return layout
+  const left = layout.panes[i - 1]!
+  const right = layout.panes[i]!
+  const merged: DockPane = {
+    tabs: [...left.tabs, ...right.tabs],
+    selected: left.selected,
+    fraction: left.fraction + right.fraction,
+  }
+  return {
+    ...layout,
+    panes: [...layout.panes.slice(0, i - 1), merged, ...layout.panes.slice(i + 1)],
+  }
+}
+
+/**
+ * A pane splitter moved: the pane holding `left` grows by `deltaRem` and the pane holding `right`
+ * shrinks by as much, neither below its minimum (`availRem`: the dock's width less the gaps).
+ */
+export function resizePanes(
+  layout: DockLayout,
+  left: string,
+  right: string,
+  deltaRem: number,
+  tabs: readonly DockTabSpec[],
+  availRem: number,
+): DockLayout {
+  const a = paneOf(layout, left)
+  const b = paneOf(layout, right)
+  if (a < 0 || b < 0 || a === b || !(availRem > 0)) return layout
+  const pa = layout.panes[a]!
+  const pb = layout.panes[b]!
+  const wa = pa.fraction * availRem
+  const wb = pb.fraction * availRem
+  const ma = Math.min(paneMinRem(pa, tabs), wa)
+  const mb = Math.min(paneMinRem(pb, tabs), wb)
+  const d = Math.min(Math.max(deltaRem, ma - wa), wb - mb)
+  if (Math.abs(d) < 1e-9) return layout
+  return {
+    ...layout,
+    panes: layout.panes.map((p, i) =>
+      i === a
+        ? { ...p, fraction: (wa + d) / availRem }
+        : i === b
+          ? { ...p, fraction: (wb - d) / availRem }
+          : p,
+    ),
+  }
+}
+
+/** A pane splitter's double-click: every pane the same width, then fitted to the minimums. */
+export function evenPanes(
+  layout: DockLayout,
+  tabs: readonly DockTabSpec[],
+  widthRem: number,
+): DockLayout {
+  const n = layout.panes.length
+  if (n <= 1) return layout
+  return {
+    ...layout,
+    panes: fitted(
+      layout.panes.map((p) => ({ ...p, fraction: 1 / n })),
+      tabs,
+      widthRem,
+    ),
+  }
 }

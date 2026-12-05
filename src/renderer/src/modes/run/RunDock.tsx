@@ -15,6 +15,7 @@ import type { DockTabSpec } from '../../shell/dock-layout'
 import { useReplica, useSettings } from '../../shell/ShellContext'
 import { ViewportDock, type DockTab } from '../../shell/ViewportDock'
 import { GcodePanel, GcodeSummary } from './GcodePanel'
+import { RunInfoScope } from './RunInfoScope'
 import { useRun, useRunStore } from './run-store'
 import { CalibrationPanel, ProbingPanel, QuickCutsTab, SpindlePanel } from './RunToolPanels'
 import { isSimulating, SimDialogTag } from './Simulation'
@@ -25,16 +26,19 @@ const m = runMessages.navigator
 
 /**
  * The dock's tabs in their default order (Machine settings joins in RL8), each with its least pane
- * width (rem, RL6 folds panes below it). Simulation leads while it shows; it and gCode are never a
- * default pane's selection.
+ * width (rem, measured in RL6 against the built app; the dock folds panes below it) and its pane
+ * in the wide and extra-wide default arrangements (OQ2): wide [Simulation, Probing, Calibration,
+ * Quick cuts] · [Spindle, gCode]; extra wide [Simulation, Probing, Calibration] · [Spindle] ·
+ * [Quick cuts, gCode] (RL8 adds Machine settings to the third, as the doc's arrangement). Simulation
+ * leads while it shows; it and gCode are never a default pane's selection.
  */
 export const RUN_DOCK_TABS = [
   { id: 'simulation', minWidthRem: 18, notDefault: true },
   { id: 'probing', minWidthRem: 18 },
   { id: 'calibration', minWidthRem: 16 },
-  { id: 'spindle', minWidthRem: 18 },
-  { id: 'quickCuts', minWidthRem: 24 },
-  { id: 'gcode', minWidthRem: 28, notDefault: true },
+  { id: 'spindle', minWidthRem: 18, defaultPane: { wide: 1, xwide: 1 } },
+  { id: 'quickCuts', minWidthRem: 24, defaultPane: { xwide: 2 } },
+  { id: 'gcode', minWidthRem: 28, notDefault: true, defaultPane: { wide: 1, xwide: 2 } },
 ] as const satisfies readonly DockTabSpec[]
 
 export type RunDockTab = (typeof RUN_DOCK_TABS)[number]['id']
@@ -85,5 +89,10 @@ export function RunDock({ insetRight = 0 }: { insetRight?: number }): React.JSX.
     ...(spec.id === 'spindle' && spindleOn ? { active: m.spindleOn } : {}),
     ...(spec.id === 'simulation' && !simShown ? { hidden: true } : {}),
   }))
-  return <ViewportDock mode="run" tabs={tabs} reveal={reveal} insetRight={insetRight} seed={seed} />
+  return (
+    // DF228 RL6: another plan or setup closes the open (i) views in the dock's tabs
+    <RunInfoScope>
+      <ViewportDock mode="run" tabs={tabs} reveal={reveal} insetRight={insetRight} seed={seed} />
+    </RunInfoScope>
+  )
 }

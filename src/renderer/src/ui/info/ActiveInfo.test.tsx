@@ -1,4 +1,5 @@
-// The active (i) (hardening DF228 RL5, docs/conventions/info-tips.md#active-i).
+// The active (i) (hardening DF228 RL5, docs/conventions/info-tips.md#active-i). RL6: an open view
+// closes when its scope (the mode's selection) changes.
 import { screen, waitFor, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -6,7 +7,7 @@ import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { UiProvider } from '../UiProvider/UiProvider'
 import type { ActiveView } from './ActiveInfo'
 import { Info } from './Info'
-import { InfoChoicesProvider, InfoSlot, useInfoSlotHost } from './infoSlot'
+import { InfoChoicesProvider, InfoScope, InfoSlot, useInfoSlotHost } from './infoSlot'
 
 const TEXT = 'Home moves each axis to its limit switch.'
 
@@ -152,5 +153,31 @@ describe('ActiveInfo', () => {
     const info = screen.getByRole('button', { name: 'About Homing' })
     expect(info).not.toHaveAttribute('aria-expanded')
     expect(info).not.toHaveAttribute('data-info-id')
+  })
+
+  it('closes an open view when its scope (the selection) changes, not on a re-render', async () => {
+    function Scoped(): React.JSX.Element {
+      const [scope, set] = useState('plan-1|setup-1')
+      return (
+        <InfoScope value={scope}>
+          <Section views={[cycle]} />
+          <button type="button" onClick={() => set('plan-1|setup-1')}>
+            Same setup
+          </button>
+          <button type="button" onClick={() => set('plan-1|setup-2')}>
+            Setup 2
+          </button>
+        </InfoScope>
+      )
+    }
+    const { user } = renderUi(<Scoped />)
+    const info = screen.getByRole('button', { name: 'About Homing' })
+    await user.click(info)
+    expect(screen.getByText('cycle body')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Same setup' }))
+    expect(screen.getByText('cycle body')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Setup 2' }))
+    expect(info).toHaveAttribute('aria-expanded', 'false')
+    await waitFor(() => expect(screen.queryByText('cycle body')).toBeNull())
   })
 })

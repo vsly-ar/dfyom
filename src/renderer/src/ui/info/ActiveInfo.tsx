@@ -1,8 +1,9 @@
 // The active (i) (docs/conventions/info-tips.md#active-i). Adopted from cnc-code `src/ui/Info.tsx`
 // (`ActiveInfo`, `ActiveView`, `Card`), rewritten on DFYOM's parts: the hover text is the shared
 // `Tooltip`, the views menu `ContextMenu` (right-click, Shift+F10, the Menu key) and `Menu` (the
-// open view's `…`), Close an `IconButton`, the glyph DFYOM's `info` icon with its "i" in
-// `--accent-icon` at rest (OQ3 (a)). The behaviour and the `ActiveView` type are cnc-code's.
+// open view's `…`), Close an `IconButton`, the glyph DFYOM's `info` icon, neutral, with a short
+// accent underline (DF228 RL6; RL5's amber "i" read as a "!" beside a chip). The behaviour and the
+// `ActiveView` type are cnc-code's.
 //
 // A click, Enter or Space opens the default view (the remembered pick, `useInfoChoice`); again
 // closes it. An inline view opens in the nearest `InfoSlot` (a card under the icon without one); a
@@ -10,6 +11,10 @@
 // `aria-pressed`. Escape with the focus on the (i) or in the view closes it and the focus returns
 // to the (i). The run's feed hold listens on `document` in the capture phase (MachineToolbar,
 // ui.md decision 11), so it acts before this handler whatever it does.
+// Hardening DF228 RL6: an inline view in a short scrolling panel (a dock pane) fits it: its
+// drawing is drawn at most as tall as the panel leaves (`DrawingFit`), so the whole view shows
+// once it has scrolled into sight; and an open view closes when its `InfoScope` changes (the
+// mode's selection: Run's plan or setup), as info-tips.md says.
 import {
   useEffect,
   useId,
@@ -26,7 +31,8 @@ import { IconButton } from '../IconButton/IconButton'
 import { ContextMenu, isContextMenuKey, Menu, openContextMenu, type MenuItem } from '../Menu/Menu'
 import { motionMs, useReducedMotion } from '../motion'
 import { Tooltip } from '../Tooltip/Tooltip'
-import { useInfoChoice, useInfoSlot, viewKey } from './infoSlot'
+import { DrawingFit, FIT_MIN_HEIGHT } from '../explain/fit'
+import { useInfoChoice, useInfoScope, useInfoSlot, viewKey } from './infoSlot'
 import styles from './Info.module.css'
 
 /** What an active (i) can open; the kinds and when to use each: info-tips.md#view-kinds. */
@@ -100,6 +106,42 @@ export function ActiveInfo({
   const several = views.length > 1
   const pressed = main.open !== undefined && main.on !== undefined ? main.on : undefined
   const lit = shown !== undefined || views.some((v) => v.on === true)
+
+  // DF228 RL6: the view fits its scrolling panel: its drawing at most as tall as the panel's
+  // height less the view's own chrome (header, padding, the drawing's neighbours), re-measured as
+  // the panel resizes; a panel too short for FIT_MIN_HEIGHT scrolls instead
+  const [fit, setFit] = useState<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    const view = viewEl.current
+    if (openKey === null || view === null || slot === null) return
+    const scroller = scrollParent(view)
+    if (scroller === null) return
+    const measure = (): void => {
+      const drawn = [...view.querySelectorAll<SVGSVGElement>('svg[role="img"], [role="img"] > svg')]
+        .map((svg) => svg.height?.baseVal?.value ?? 0)
+        .reduce((a, h) => Math.max(a, h), 0)
+      if (!(drawn > 0) || !(scroller.clientHeight > 0)) return
+      const cs = getComputedStyle(scroller)
+      const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      const room = scroller.clientHeight - pad - (view.offsetHeight - drawn)
+      const next = Math.max(FIT_MIN_HEIGHT, Math.floor(room))
+      setFit((f) => (f === next ? f : next))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(scroller)
+    return () => ro.disconnect()
+  }, [openKey, slot])
+
+  // DF228 RL6: a change of scope (Run's plan or setup) closes the open view at once
+  const scope = useInfoScope()
+  const [openScope, setOpenScope] = useState(scope)
+  if (openScope !== scope) {
+    setOpenScope(scope)
+    if (openKey !== null) setOpenKey(null)
+    if (closing !== null) setClosing(null)
+  }
 
   // an opened view below the fold of a scrolling panel (the dock, the inspector) comes into sight
   useEffect(() => {
@@ -183,7 +225,9 @@ export function ActiveInfo({
             onClick={close}
           />
         </div>
-        <div className={styles['viewBody']}>{drawn.render()}</div>
+        <div className={styles['viewBody']}>
+          <DrawingFit.Provider value={fit}>{drawn.render()}</DrawingFit.Provider>
+        </div>
       </div>
     )
 
@@ -327,4 +371,13 @@ function Card({
     </div>,
     document.body,
   )
+}
+
+/** The nearest ancestor of `el` that scrolls vertically (a dock pane's tab, a side panel). */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p !== null; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY
+    if (o === 'auto' || o === 'scroll') return p
+  }
+  return null
 }
