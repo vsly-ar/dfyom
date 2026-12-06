@@ -16,7 +16,15 @@ export class FakeTimers implements TimerHost {
   private seq = 0
   private timers: WallTimer[] = []
 
+  /**
+   * A loaded machine (`step` only): each read of the time inside a timer costs this many ms, so a
+   * `ScaledClock` slice ends after one of its timers and the next waits for a new wall timer.
+   */
+  loadMs = 0
+  private firing = false
+
   now(): number {
+    if (this.firing) this.t += this.loadMs
     return this.t
   }
 
@@ -47,5 +55,31 @@ export class FakeTimers implements TimerHost {
       due.fn()
     }
     this.t = Math.max(this.t, end)
+  }
+
+  /**
+   * Runs only the next wall timer due by `now + ms` (true), or moves to `now + ms` (false). A
+   * caller that settles promises between steps sees what a real event loop does: the microtasks a
+   * timer starts run before the next timer, even one due at the same time (with `loadMs`).
+   */
+  step(ms: number): boolean {
+    const end = this.t + ms
+    let next: WallTimer | undefined
+    for (const x of this.timers)
+      if (!next || x.at < next.at || (x.at === next.at && x.seq < next.seq)) next = x
+    if (next === undefined || next.at > end) {
+      this.t = Math.max(this.t, end)
+      return false
+    }
+    const due = next
+    this.timers = this.timers.filter((x) => x !== due)
+    this.t = Math.max(this.t, due.at)
+    this.firing = true
+    try {
+      due.fn()
+    } finally {
+      this.firing = false
+    }
+    return true
   }
 }

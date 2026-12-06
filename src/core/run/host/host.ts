@@ -878,6 +878,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     log.info({ axis, axes: [...axes] }, 'homed one axis')
     if (axes.size < 3 || (c.homed && c.positionUnverified !== true)) {
       c.homedAxes = c.homed && c.positionUnverified !== true ? undefined : [...axes].sort()
+      // the last report is from the cycle (Home, mid pull-off): the reply and the next action
+      // (`$HY` right after `$HX`) see the report asked for after the `ok`, as after `$H`
+      // (readWorkZero), not a stale Home that refuses it (flaky DF173 G6 test under load)
+      await c.sender.freshStatus()
       status.now()
       return Ok(undefined)
     }

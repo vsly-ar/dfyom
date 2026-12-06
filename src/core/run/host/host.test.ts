@@ -17,8 +17,14 @@ import { HostMessage, MainMessage, PROTOCOL_VERSION, type ConnectedInfo } from '
 const KEY = 'machine-key-1'
 const SETTINGS = Object.fromEntries(Object.entries(FAST).map(([k, v]) => [k, v]))
 
-function harness(throttleMs = 100, serial?: SerialPorts) {
+/**
+ * `loaded`: a loaded machine: promises settle after each wall timer (as in a real event loop), not
+ * only after each 10 ms of them, and a clock slice ends after each of its timers
+ * (`FakeTimers.loadMs`): a reply that runs ahead of a report already due is seen.
+ */
+function harness(throttleMs = 100, serial?: SerialPorts, opts: { loaded?: boolean } = {}) {
   const w = new FakeTimers()
+  if (opts.loaded === true) w.loadMs = 10
   const out: HostMessage[] = []
   let toHost: (m: unknown) => void = () => {}
   let disconnected = 0
@@ -42,7 +48,12 @@ function harness(throttleMs = 100, serial?: SerialPorts) {
     for (let t = 0; t <= maxMs; t += 10) {
       await new Promise((r) => setImmediate(r))
       if (done()) return true
-      w.advance(10)
+      if (opts.loaded !== true) w.advance(10)
+      else
+        for (const end = w.now() + 10; w.step(end - w.now());) {
+          await new Promise((r) => setImmediate(r))
+          if (done()) return true
+        }
     }
     return false
   }
@@ -511,6 +522,28 @@ describe('machine host', () => {
       'run.travel',
     )
     expect(out.toJSON().frames[0]?.data).toMatchObject({ axis: 'x', min: 0, max: 1000 })
+  })
+
+  // the emulator reports during homing: the last report before `$HX`'s `ok` is mid-cycle (Home);
+  // on a loaded machine the reply ran ahead of the report asked for after it (flaky commands test)
+  it('DF173 G6: after one axis homes, the reply and the next action see Idle at the homed position', async () => {
+    const h = harness(100, undefined, { loaded: true })
+    await connectedHost(h, { timeScale: 1, build: { letters: 'VMZHL', blocks: 35, rx: 254 } })
+    const homed: string[] = []
+    for (const [axis, i] of [
+      ['Z', 2],
+      ['X', 0],
+      ['Y', 1],
+    ] as const) {
+      // each at once after the last reply, with no poll in between
+      expectOk(await h.request({ type: 'machine', action: { kind: 'home', axis } }))
+      homed.push(axis)
+      const status = lastStatus(h)
+      expect(status?.state).toBe('Idle')
+      expect(status?.mpos[i]).toBeCloseTo(0, 3)
+      if (homed.length < 3) expect(status?.homedAxes).toEqual([...homed].sort())
+    }
+    expect(lastStatus(h)).toMatchObject({ homed: true })
   })
 
   it('prepare: homes at max speed and places G54', async () => {
