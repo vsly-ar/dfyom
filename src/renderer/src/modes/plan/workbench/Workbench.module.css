@@ -273,3 +273,27 @@
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+/* PW8: a shared pass's targets with Separate; Share with ▾ on a pass of one operation */
+.shareBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.shareTitle {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.shareTargets {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

@@ -20,7 +20,8 @@ import type {
   StrategyDTO,
 } from '../plan.dto'
 import { mmLength } from '../aids'
-import { isCutType } from './fields'
+import { isCutType, SHAREABLE } from './fields'
+import { joinTarget, sameCutOf, separateUnlike } from './share'
 import type { PassType } from './model'
 
 /**
@@ -53,8 +54,8 @@ export function operationKindOf(
 
 /**
  * The pass types an operation gets by default, in cutting order (proposal § Passes belong to
- * the setup, PW2's derivation): a pocket `rough` + `walls`, a profile `profile` + `walls` (an
- * owned roughing profile `rough` + `walls`), a facing `rough`, a drilling and a registration hole
+ * the setup, PW2's derivation): a pocket `clear` + `walls`, a profile `profile` + `walls` (an
+ * owned roughing profile `clear` + `walls`), a facing `clear`, a drilling and a registration hole
  * `drill`, a chamfer `chamfer`, a Line `engrave`, a witness mark `mark`. None when its design
  * operation is missing.
  */
@@ -68,11 +69,11 @@ export function defaultPassTypes(
     case undefined:
       return []
     case 'facing':
-      return ['rough']
+      return ['clear']
     case 'pocket':
-      return ['rough', 'walls']
+      return ['clear', 'walls']
     case 'profile':
-      return d.roughing === true ? ['rough', 'walls'] : ['profile', 'walls']
+      return d.roughing === true ? ['clear', 'walls'] : ['profile', 'walls']
     case 'drilling':
       return ['drill']
     case 'chamfer':
@@ -216,8 +217,9 @@ export function tidyFeeds(pass: PassDTO): void {
   if (Object.keys(f).length === 0) delete pass.feeds
 }
 
-const TYPE_RANK: Readonly<Record<PassType, number>> = {
-  rough: 0,
+export const TYPE_RANK: Readonly<Record<PassType, number>> = {
+  rough: -1,
+  clear: 0,
   profile: 0,
   drill: 0,
   chamfer: 0,
@@ -372,18 +374,48 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
     const entry = parked.get(id)!
     entry.passes ??= passes
   }
+  const sameCut = sameCutOf(plan)
   for (const s of plan.setups) {
-    for (const o of s.operations) {
+    // PW8: a shared pass is one tool run (a target whose tool changed leaves it)
+    separateUnlike(s, sameCut)
+    for (const [i, o] of s.operations.entries()) {
       if (o.tileOf !== undefined) continue
       if (s.passes.some((p) => targetOf(p, o.id) !== undefined)) continue
       const found = moved.get(o.id) ?? earlierPasses(before, o.id)
       if (found !== undefined) addPasses(s, found)
-      else if (!knownIn(before, o.id))
-        s.passes.push(...defaultPasses(plan, o, new Set(s.passes.map((p) => p.id))))
+      else if (!knownIn(before, o.id)) {
+        const own = defaultPasses(plan, o, new Set(s.passes.map((p) => p.id)))
+        if (!shareDefault(s, own, s.operations[i - 1], o, sameCut)) s.passes.push(...own)
+      }
     }
     const ordered = orderedPasses(s)
     if (ordered.some((p, i) => p !== s.passes[i])) s.passes = ordered
   }
+}
+
+/**
+ * PW8's default sharing (proposal § Implementation (PW8)): a new operation whose only pass is
+ * shareable joins the last pass of the operation right before it when they cut alike and the
+ * pass is that operation's last (sharing then moves no cut: the program stays the same). Returns
+ * whether it joined. Mutates `setup`.
+ */
+function shareDefault(
+  setup: SetupDTO,
+  own: readonly PassDTO[],
+  prev: PlanOperationDTO | undefined,
+  op: PlanOperationDTO,
+  sameCut: (a: string, b: string) => boolean,
+): boolean {
+  const pass = own.length === 1 ? own[0]! : undefined
+  if (pass === undefined || prev === undefined || op.aid !== undefined) return false
+  if (!SHAREABLE[pass.type] || pass.type === 'rough' || !sameCut(prev.id, op.id)) return false
+  const last = setup.passes.findLast((p) => targetOf(p, prev.id) !== undefined)
+  if (last === undefined || last.type !== pass.type || !last.enabled) return false
+  if (!last.targets.every((t) => sameCut(t.op, op.id))) return false
+  const target = joinTarget(pass, last, op.id)
+  if (target === undefined) return false
+  last.targets.push(target)
+  return true
 }
 
 /** A plan operation with its passes' values read flat (the inspector's view, PW0–PW4). */

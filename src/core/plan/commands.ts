@@ -56,7 +56,9 @@ import {
   settingsOf,
   targetOf,
   tidyFeeds,
+  TYPE_RANK,
 } from './passes/persisted'
+import { sameCutOf, shareWhereSafe } from './passes/share'
 import { feedModeIssues, type LockState, type ResolvedFeed } from './feeds'
 import { planThroughDepth } from './through'
 import {
@@ -140,7 +142,6 @@ import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { cutIds, cutLocked, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
-import { isCutType } from './passes/fields'
 import { toolRuns } from './tool-runs'
 import { strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
@@ -794,7 +795,7 @@ function applyPassOrder(
   draft: Draft<ProjectDoc>,
   planId: string,
   setupId: string,
-  order: readonly string[] | 'byTool' | 'byOperation',
+  order: readonly string[] | 'byTool' | 'byOperation' | 'share',
   ctx: CommandContext,
   where: string,
 ): AppResult<void> {
@@ -815,6 +816,14 @@ function applyPassOrder(
   if (order === 'byOperation') {
     operations = setup.operations
     passes = byOperationOrder(setup)
+  } else if (order === 'share') {
+    // PW8: "Share where safe": each pass joins the first earlier pass it may share
+    operations = setup.operations
+    const sameCut = sameCutOf(plan.dto)
+    passes = shareWhereSafe(setup.passes, {
+      sameCut,
+      deps: operationDependencies(setup.operations, plan.part),
+    })
   } else if (order === 'byTool') {
     operations = defaultOrder(setup.operations, plan.part, ctx.services.region2d)
     passes = byOperationOrder({ ...setup, operations })
@@ -925,7 +934,7 @@ function byOperationOrder(setup: SetupDTO): PassDTO[] {
   const at = new Map(setup.operations.map((o, i) => [o.id, i]))
   const first = (p: PassDTO) =>
     Math.min(...p.targets.map((t) => at.get(t.op) ?? Number.MAX_SAFE_INTEGER))
-  const rank = (p: PassDTO) => (isCutType(p.type) ? 0 : p.type === 'walls' ? 1 : 2)
+  const rank = (p: PassDTO) => TYPE_RANK[p.type]
   return setup.passes
     .map((p, i) => ({ p, i }))
     .sort((a, b) => first(a.p) - first(b.p) || rank(a.p) - rank(b.p) || a.i - b.i)
@@ -978,9 +987,14 @@ const setupUpdate = defineCommand({
       'Stock corner from the travel left/front ends; null = anywhere',
     ),
     passOrder: z
-      .union([z.array(z.string().min(1).max(200)).min(1), z.enum(['byTool', 'byOperation'])])
+      .union([
+        z.array(z.string().min(1).max(200)).min(1),
+        z.enum(['byTool', 'byOperation', 'share']),
+      ])
       .optional()
-      .describe("Every pass id of the setup in the new order, or 'byTool' / 'byOperation'"),
+      .describe(
+        "Every pass id of the setup in the new order, or 'byTool' / 'byOperation'; 'share' joins passes where safe",
+      ),
   }),
   result: z.object({ setupIds: z.array(PlanRecordIdSchema).optional() }),
   run(draft, args, ctx) {
@@ -1291,6 +1305,7 @@ const operationUpdate = defineCommand({
         )
       },
       where,
+      passSetup === undefined ? undefined : operationDependencies(passSetup.operations, plan.part),
     )
     if (edits.isErr()) return edits
     const { passes: work, feeds: feedEdits, keys } = edits.unwrap()

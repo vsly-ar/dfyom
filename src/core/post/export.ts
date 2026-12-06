@@ -43,6 +43,8 @@ import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-ma
 export interface ExportPass {
   readonly id: string
   readonly label: string
+  /** PW8: the plan operation it cuts here (a shared pass's id names its first target only). */
+  readonly planOperationId?: string
 }
 
 /**

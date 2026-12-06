@@ -70,9 +70,9 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
   switch (s.kind) {
     case 'facing': {
       if (s.floorAllowance === undefined)
-        return [{ ...common, id: 'rough', type: 'rough', params: s }]
+        return [{ ...common, id: 'clear', type: 'clear', params: s }]
       const { floorAllowance, ...main } = s
-      return [{ ...common, id: 'rough', type: 'rough', params: main }, ...floorOf(floorAllowance)]
+      return [{ ...common, id: 'clear', type: 'clear', params: main }, ...floorOf(floorAllowance)]
     }
     case 'pocket':
     case 'profile': {
@@ -96,7 +96,7 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
       if (main.kind === 'profile' && !roughing)
         return [{ ...common, id: 'profile', type: 'profile', params: main }, walls]
       return [
-        { ...common, id: 'rough', type: 'rough', params: main },
+        { ...common, id: 'clear', type: 'clear', params: main },
         walls,
         ...floorOf(floorAllowance),
       ]

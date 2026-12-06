@@ -19,7 +19,7 @@ const lines = [
   'M30', // 8 footer
 ]
 const passes = [
-  { id: 'p1.rough', planOperationId: 'p1', label: 'Pocket 1 · Roughing' },
+  { id: 'p1.clear', planOperationId: 'p1', label: 'Pocket 1 · Clearing' },
   { id: 'p1.walls', planOperationId: 'p1', label: 'Pocket 1 · Walls' },
   { id: 'd1.drill', planOperationId: 'd1', label: 'Drilling 1' },
 ]
@@ -39,7 +39,7 @@ describe("Run's Passes (PW7)", () => {
   it('one row per pass in program order, indexed by the pass', () => {
     const rows = programOperations(lines, map, timeline)
     expect(rows.map((r) => [r.index, r.id, r.passId, r.label, r.first, r.last])).toEqual([
-      [0, 'p1', 'p1.rough', 'Pocket 1 · Roughing', 2, 3],
+      [0, 'p1', 'p1.clear', 'Pocket 1 · Clearing', 2, 3],
       [2, 'd1', 'd1.drill', 'Drilling 1', 4, 5],
       [1, 'p1', 'p1.walls', 'Pocket 1 · Walls', 6, 7],
     ])
@@ -76,13 +76,13 @@ describe("Run's Passes (PW7)", () => {
     expect(
       completedStoppedOperations(
         lastRun,
-        record([entry('p1.rough', 'done', 1), entry('p1.walls', 'completedStopped', 0.95)]),
+        record([entry('p1.clear', 'done', 1), entry('p1.walls', 'completedStopped', 0.95)]),
       ),
     ).toEqual(new Map([['p1', 0.95]]))
     expect(
       completedStoppedOperations(
         lastRun,
-        record([entry('p1.rough', 'completedStopped', 0.93), entry('p1.walls', 'pending', 0)]),
+        record([entry('p1.clear', 'completedStopped', 0.93), entry('p1.walls', 'pending', 0)]),
       ).size,
     ).toBe(0)
   })

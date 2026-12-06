@@ -77,6 +77,8 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   floorAllowance: 'allowance',
   peckDecrement: 'depth',
   minPeck: 'depth',
+  stockRadial: 'allowance',
+  stockAxial: 'allowance',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */
@@ -100,6 +102,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   floorAllowance: 'fit',
   peckDecrement: 'fit',
   minPeck: 'fit',
+  stockRadial: 'fit',
+  stockAxial: 'fit',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 

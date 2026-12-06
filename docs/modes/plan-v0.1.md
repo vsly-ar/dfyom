@@ -156,7 +156,7 @@ The user answered the six open questions of the draft with the recommended optio
 
 ## Pass strategies (v0.1)
 
-**Planned (v0.7):** these strategy keys become the params of [pass types](../plans/proposal-plan-workbench.md#pass-types) (`rough`, `walls`, `floor`, `profile`, `drill`, `chamfer`, `engrave`), each with its own params, feeds and presets; PW6 splits wall and floor finishing and the drilling peck schedule into their own passes. The defaults below stay the pass types' defaults.
+**Planned (v0.7):** these strategy keys become the params of [pass types](../plans/proposal-plan-workbench.md#pass-types) (`rough`, `clear`, `walls`, `floor`, `profile`, `drill`, `chamfer`, `engrave`), each with its own params, feeds and presets; PW6 splits wall and floor finishing and the drilling peck schedule into their own passes. The defaults below stay the pass types' defaults.
 
 Quantities as in [quantities.md](../architecture/quantities.md); defaults metric / inch; `D` = tool diameter. Constraint violations are `model.invariant`. Common to all milling strategies: `direction` `climb` (default) or `conventional`.
 

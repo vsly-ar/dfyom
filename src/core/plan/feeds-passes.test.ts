@@ -128,9 +128,9 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
     const i = input()
     const { feeds, passes } = resolvePassFeeds(i, shapesOf(pocket(0.2)))
     const op = resolveFeeds(i)
-    const rough = byId(passes, 'rough')
+    const rough = byId(passes, 'clear')
     const walls = byId(passes, 'walls')
-    expect(passes.map((p) => p.pass)).toEqual(['rough', 'walls'])
+    expect(passes.map((p) => p.pass)).toEqual(['clear', 'walls'])
     // rough: the operation's resolution, no finishing feed of its own
     expect(values(rough)).toEqual(values(op))
     expect(rough.finish.isNone()).toBe(true)
@@ -166,7 +166,7 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
   it('a walls pass without a finishing allowance runs at the rough feed rate', () => {
     const { feeds, passes } = resolvePassFeeds(input(), shapesOf(pocket(0)))
     const walls = byId(passes, 'walls')
-    expect(values(walls)).toEqual(values(byId(passes, 'rough')))
+    expect(values(walls)).toEqual(values(byId(passes, 'clear')))
     expect(walls.finish.isNone()).toBe(true)
     expect(walls.why.at(-1)).toEqual({ factor: 'Finishing pass', effect: 'off' })
     expect(feeds.finish.isNone()).toBe(true)
@@ -212,7 +212,7 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
       },
     })
     const { feeds, passes } = resolvePassFeeds(i, shapesOf(pocket(0.2, 12.66)))
-    const rough = byId(passes, 'rough')
+    const rough = byId(passes, 'clear')
     const walls = byId(passes, 'walls')
     expect(rough.warnings.map((w) => w.rule ?? w.code)).not.toContain('finishRubbing')
     expect(walls.warnings.map((w) => w.rule)).toEqual(['finishRubbing'])
@@ -231,7 +231,7 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
       overrides: { feedRate: mmMin('1000') },
     })
     const { passes } = resolvePassFeeds(i, shapesOf(pocket(0.2)))
-    const rough = byId(passes, 'rough')
+    const rough = byId(passes, 'clear')
     const walls = byId(passes, 'walls')
     expect(rough.fields.feedRate.unwrap()).toMatchObject({ value: 1000, source: 'override' })
     expect(rough.locked).toEqual(['feedRate'])
@@ -258,7 +258,7 @@ describe('resolvePassFeeds: a pocket’s rough and walls passes (PW3)', () => {
     const i = input({ overrides: { stepdown: mm('1.5') } })
     const { passes } = resolvePassFeeds(i, shapesOf(pocket(0.2, 4)))
     const walls = byId(passes, 'walls')
-    expect(byId(passes, 'rough').why).toContainEqual({ factor: 'Entered', effect: 'Stepdown' })
+    expect(byId(passes, 'clear').why).toContainEqual({ factor: 'Entered', effect: 'Stepdown' })
     expect(walls.fields.stepdown.unwrap()).toMatchObject({ value: 1.5, source: 'override' })
     expect(walls.finish.unwrap().allowance).toBe(0.2)
   })
@@ -287,7 +287,7 @@ describe('resolvePassFeeds: presets adapted to the machine and followed at the d
     const t = flat6Long()
     const i = input({ tool: t, preset: Some(t.presets[0]!), auto: false, machine: Some(x3) })
     const { passes } = resolvePassFeeds(i, shapesOf(pocket(0.2)))
-    const rough = byId(passes, 'rough')
+    const rough = byId(passes, 'clear')
     const walls = byId(passes, 'walls')
     expect(rough.fields.stepdown.unwrap()).toEqual({
       value: 1.6,

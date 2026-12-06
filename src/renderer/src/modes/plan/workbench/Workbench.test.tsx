@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import { planOpLabel } from '../../../../../core/plan/labels'
 import { operationPasses } from '../../../../../core/plan/passes/persisted'
 import { App } from '../../../App'
 import { createShell, ShellProvider } from '../../../shell/ShellContext'
@@ -100,11 +101,11 @@ describe('Plan workbench (v0.7 PW5)', () => {
     const list = t.passList()
     const buttons = within(list).getAllByRole('button')
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      expect.stringMatching(/^Roughing, /),
+      expect.stringMatching(/^Clearing, /),
       expect.stringMatching(/^Walls, /),
     ])
     expect(buttons[0]).toHaveAttribute('aria-current', 'true')
-    expect(within(list).getByRole('checkbox', { name: 'Roughing on' })).toBeDisabled()
+    expect(within(list).getByRole('checkbox', { name: 'Clearing on' })).toBeDisabled()
     const walls = within(list).getByRole('checkbox', { name: 'Walls on' })
     expect(walls).toBeChecked()
 
@@ -155,7 +156,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
         within(t.passList())
           .getAllByRole('button')
           .map((b) => b.getAttribute('aria-label')?.split(',')[0]),
-      ).toEqual(['Roughing', 'Walls', 'Floor']),
+      ).toEqual(['Clearing', 'Walls', 'Floor']),
     )
     // its params: the floor allowance, resolved
     const floorGroup = await showPass(t.user, 'Floor')
@@ -215,7 +216,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
         .getAllByRole('button')
         .find((b) => b.getAttribute('aria-current') === 'true')
         ?.getAttribute('aria-label')
-    expect(current()).toMatch(/^Roughing/)
+    expect(current()).toMatch(/^Clearing/)
     fireEvent.keyDown(document.body, { key: ']' })
     await waitFor(() => expect(current()).toMatch(/^Walls/))
     expect(await screen.findByRole('region', { name: 'Walls' })).toBeInTheDocument()
@@ -223,10 +224,10 @@ describe('Plan workbench (v0.7 PW5)', () => {
     fireEvent.keyDown(document.body, { key: ']' })
     expect(current()).toMatch(/^Walls/)
     fireEvent.keyDown(document.body, { key: '[' })
-    await waitFor(() => expect(current()).toMatch(/^Roughing/))
+    await waitFor(() => expect(current()).toMatch(/^Clearing/))
     // with a modifier: not a workbench key
     fireEvent.keyDown(document.body, { key: ']', ctrlKey: true })
-    expect(current()).toMatch(/^Roughing/)
+    expect(current()).toMatch(/^Clearing/)
 
     // W: the Drawing placeholder with its title block, and back
     fireEvent.keyDown(document.body, { key: 'w' })
@@ -234,7 +235,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
     expect(within(t.canvas()!).getByRole('radio', { name: 'Drawing' })).toBeChecked()
     expect(within(sheet).getByText('Not drawn yet')).toBeInTheDocument()
     expect(within(sheet).getByText('Pocket 1')).toBeInTheDocument()
-    expect(within(sheet).getByText('Roughing')).toBeInTheDocument()
+    expect(within(sheet).getByText('Clearing')).toBeInTheDocument()
     await expectNoAxeViolations()
     fireEvent.keyDown(document.body, { key: 'W' })
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Drawing sheet' })).toBeNull())
@@ -244,10 +245,40 @@ describe('Plan workbench (v0.7 PW5)', () => {
     fireEvent.keyDown(field, { key: 'w' })
     fireEvent.keyDown(field, { key: ']' })
     expect(screen.queryByRole('region', { name: 'Drawing sheet' })).toBeNull()
-    expect(current()).toMatch(/^Roughing/)
+    expect(current()).toMatch(/^Clearing/)
 
     // the control does the same as W
     await t.user.click(within(t.canvas()!).getByRole('radio', { name: 'Drawing' }))
     expect(await screen.findByRole('region', { name: 'Drawing sheet' })).toBeInTheDocument()
+  })
+
+  it('PW8: a shared pass names its targets and separates; a pass of one operation shares again', async () => {
+    const t = await renderWorkbench()
+    const plan = () => t.s.plan(t.planId)
+    const shared = plan()
+      .setups.flatMap((x) => x.passes)
+      .find((p) => p.targets.length > 1)!
+    const second = opsOf(plan()).find((o) => o.id === shared.targets[1]!.op)!
+    const name = planOpLabel(plan().design.part, second)
+    await t.select(name)
+    const passes = await openDockTab('Passes')
+    const bar = within(passes).getByRole('group', { name: 'Shared by 2 operations' })
+    expect(within(bar).getAllByRole('listitem')).toHaveLength(2)
+    await expectNoAxeViolations()
+    await t.user.click(within(bar).getByRole('button', { name: 'Separate' }))
+    await waitFor(() =>
+      expect(operationPasses(plan(), second).every((p) => p.targets.length === 1)).toBe(true),
+    )
+    const first = planOpLabel(
+      plan().design.part,
+      opsOf(plan()).find((o) => o.id === shared.targets[0]!.op)!,
+    )
+    ;(await within(passes).findByRole('button', { name: 'Share with ▾' })).focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('menuitem', { name: first }))
+    await waitFor(() =>
+      expect(operationPasses(plan(), second).map((p) => p.id)).toEqual([shared.id]),
+    )
+    await expectNoAxeViolations()
   })
 })
