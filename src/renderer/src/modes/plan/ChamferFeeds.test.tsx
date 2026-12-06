@@ -11,7 +11,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { renderUi } from '../../test/render'
-import { openInspectorTab } from '../../test/inspector'
+import { openDockTab, typeInDock } from '../../test/inspector'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 
 vi.mock('@react-three/fiber', () => ({
@@ -82,9 +82,9 @@ describe('Plan inspector: a chamfer’s feeds fields', () => {
       return b as HTMLElement
     })
     await r.user.click(row)
-    const insp = screen.getByRole('complementary', { name: 'Inspector' })
-    await openInspectorTab(r.user, insp, 'Feeds')
-    const region = await within(insp).findByRole('region', { name: 'Feeds and speeds' })
+    // v0.7 PW5: feeds live in the Plan dock's Feeds tab
+    const feeds = await openDockTab('Feeds')
+    const region = await within(feeds).findByRole('region', { name: 'Feeds and speeds' })
     const g = within(region)
     expect(g.queryByLabelText('Stepdown', { selector: 'input' })).toBeNull()
     expect(g.queryByLabelText('Stepover', { selector: 'input' })).toBeNull()
@@ -94,7 +94,7 @@ describe('Plan inspector: a chamfer’s feeds fields', () => {
     expect(shown).toEqual(['Spindle speed', 'Feed rate', 'Plunge rate'])
     for (const label of shown) {
       const [key, value] = VALUES[label]!
-      await r.user.type(g.getByLabelText(label, { selector: 'input' }), `${value}{Enter}`)
+      await typeInDock(r.user, g.getByLabelText(label, { selector: 'input' }), `${value}{Enter}`)
       await waitFor(() => expect(op().overrides).toHaveProperty(key))
     }
   })

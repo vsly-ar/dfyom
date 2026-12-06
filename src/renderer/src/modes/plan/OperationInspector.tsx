@@ -1,39 +1,36 @@
-// The Plan inspector for a selected plan operation (task 3.7): header, read-only note, the Checks
-// block with all of the operation's findings (DF67; a navigator row's error or warning count
-// focuses it), alignment-aid fields (AidFields.tsx) and the remembered tabs Cut / Feeds / Design
-// (S5): Cut holds the Tool group (ToolGroup.tsx), the strategy (StrategyGroup.tsx) and the Tool
-// setup accordion (ToolSetupGroup.tsx); Feeds the feeds-and-speeds card (FeedsGroup.tsx); Design
-// the plan copy of the part (PlanCopyGroup.tsx). Commits are one command each.
-// Docs: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/inspector-layout.md#per-inspector-target-layout
-import { useEffect, useRef, useState } from 'react'
+// The Plan inspector for a selected plan operation (task 3.7), at the operation level since v0.7
+// PW5: header, read-only note, the Checks block with all of the operation's findings (DF67; a
+// navigator row's error or warning count focuses it), alignment-aid fields (AidFields.tsx), the
+// Tool group (ToolGroup.tsx), the Tool setup accordion (ToolSetupGroup.tsx) and the Design
+// accordion (the plan copy of the part, PlanCopyGroup.tsx). The pass level (the passes' params,
+// feeds, the cutting preset) is the Plan dock's (workbench/PlanDock.tsx); a finding about one of
+// those fields is revealed there. Commits are one command each.
+// Docs: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/inspector-layout.md#per-inspector-target-layout,
+// docs/plans/proposal-plan-workbench.md#inspector-versus-dock
+import { useEffect, useRef } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
-import { passArgsFor, type FlatEdit } from '../../../../core/plan/passes/edit'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { planMessages } from '../../messages/plan'
 import { useCancelGesture } from '../../shell/hooks'
-import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, Tabs, WarningList } from '../../ui'
+import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, WarningList } from '../../ui'
 import { AidFields } from './AidFields'
-import { FeedsGroup } from './FeedsGroup'
-import { revealPlanField, severityOf } from './field-slot'
-import { editable, feedFields, planOperationName, type PlanOperationView } from './model'
-import { FEED_FIELDS, fieldLabel } from './operation-fields'
+import { revealPlanField } from './field-slot'
+import { editable, planOperationName, type PlanOperationView } from './model'
+import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
 import { planWarningLabels, planWarningView } from './plan-warnings'
-import { StrategyGroup } from './StrategyGroup'
 import { ToolGroup, useSuggestions } from './ToolGroup'
 import { ToolSetupGroup } from './ToolSetupGroup'
+import { useOperationUpdate } from './useOperationUpdate'
 
 const m = planMessages
 const t = m.inspector
 
 const SEVERITY_ORDER: Record<PlanWarning['severity'], number> = { error: 0, warning: 1, info: 2 }
-
-type OperationTab = 'cut' | 'feeds' | 'design'
 
 export function OperationInspector({
   doc,
@@ -55,12 +52,11 @@ export function OperationInspector({
 }): React.JSX.Element {
   const call = usePlanCommand()
   const cancelGesture = useCancelGesture()
-  const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
   const suggestions = useSuggestions(plan.id, op.id)
   const readOnly = !editable(plan)
   const name = planOperationName(plan, op)
   const kind = view?.kind
-  const fields = kind === undefined ? [] : feedFields(kind)
+  const { failed, send, update } = useOperationUpdate(plan, op, kind)
 
   // a navigator row's error or warning count was clicked (DF67): focus the Checks block, once
   const store = usePlanStore()
@@ -73,41 +69,20 @@ export function OperationInspector({
     block?.scrollIntoView?.({ block: 'nearest' })
     store.getState().findingsShown()
   }, [request, op.id, store])
-  // a plan finding with a field was chosen (S5): reveal and focus it once it is there
+  // a plan finding with a field was chosen (S5): reveal and focus it once it is there; a pass
+  // field (params, feeds, the preset) is the Plan dock's to reveal (PW5, PlanDock.tsx)
   const rootRef = useRef<HTMLDivElement>(null)
   const fieldRequest = usePlanState((s) => s.fieldRequest)
   useEffect(() => {
     if (fieldRequest?.planOperationId !== op.id) return
     if (revealPlanField(rootRef.current, fieldRequest.field)) store.getState().fieldShown()
   }, [fieldRequest, op.id, store, view])
+  /** A finding's field: here when the inspector has it, else in the dock. */
+  const reveal = (field: string) => {
+    if (!revealPlanField(rootRef.current, field)) store.getState().revealField(op.id, field)
+  }
 
-  const send = async (cmd: string, args: object, gesture?: string) => {
-    const r = await call(
-      cmd,
-      { planId: plan.id, planOperationId: op.id, ...args },
-      gesture === undefined ? undefined : { gesture },
-    )
-    setFailed(r.ok ? undefined : r.error)
-  }
-  // PW4: the values live in the setup's passes; the groups read them flat and their flat edits
-  // become pass edits (proposal-plan-workbench.md § Implementation (PW4))
   const flat = flatOperation(plan, op)
-  /** `gesture` for a live adjust-panel step (one undo step per panel session). */
-  const update = (args: object, gesture?: string) => {
-    const { strategy, presetName, auto, overrides, locks, ...rest } = args as FlatEdit &
-      Record<string, unknown>
-    const passes =
-      kind === undefined
-        ? []
-        : passArgsFor(plan, op, kind, {
-            ...(strategy === undefined ? {} : { strategy }),
-            ...(presetName === undefined ? {} : { presetName }),
-            ...(auto === undefined ? {} : { auto }),
-            ...(overrides === undefined ? {} : { overrides }),
-            ...(locks === undefined ? {} : { locks }),
-          })
-    void send('plan.operation.update', passes.length > 0 ? { ...rest, passes } : rest, gesture)
-  }
 
   const current = view?.tool ?? null
 
@@ -127,7 +102,7 @@ export function OperationInspector({
           : {
               ...view,
               subject: label,
-              onSelect: () => void revealPlanField(rootRef.current, field),
+              onSelect: () => reveal(field),
             }
       return w.code === 'feeds.lockInactive' && field !== undefined && !readOnly
         ? {
@@ -137,81 +112,7 @@ export function OperationInspector({
         : item
     })
 
-  // S5 (inspector-layout.md § Per-inspector target layout): tabs Cut / Feeds / Design; a tab or
-  // closed accordion with a problem inside says so, and a finding's field is revealed on demand
-  const withField = (keep: (field: string) => boolean) =>
-    findings.filter((w) => w.field !== undefined && keep(w.field))
-  const feedsSeverity = severityOf(withField((f) => FEED_FIELDS.has(f)))
-  const cutSeverity = severityOf(withField((f) => !FEED_FIELDS.has(f) && f !== 'machine'))
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0
-
-  const cut = (
-    <>
-      <ToolGroup
-        plan={plan}
-        op={flat}
-        view={view}
-        units={units}
-        readOnly={readOnly}
-        findings={findings}
-        suggestions={suggestions}
-        designToolChanged={designToolChanged}
-        onAssign={(id) => void send('plan.tool.assign', { toolLibraryItemId: id })}
-        onAdded={async (id) => {
-          const r = await call('plan.tool.assign', {
-            planId: plan.id,
-            planOperationId: op.id,
-            toolLibraryItemId: id,
-          })
-          return r.ok ? undefined : r.error
-        }}
-        onUpdate={update}
-      />
-
-      {/* a witness mark's strategy is fixed (one plunge or line at its depth, S14) */}
-      {current !== null && view !== undefined && op.aid?.kind !== 'witnessMark' ? (
-        <StrategyGroup
-          plan={plan}
-          op={flat}
-          view={view}
-          units={units}
-          readOnly={readOnly}
-          findings={findings}
-          onUpdate={update}
-          onCancelGesture={cancelGesture}
-        />
-      ) : null}
-
-      {current !== null ? (
-        <ToolSetupGroup
-          plan={plan}
-          op={flat}
-          view={view}
-          tool={current.name}
-          units={units}
-          readOnly={readOnly}
-          findings={findings}
-          onUpdate={update}
-          onCancelGesture={cancelGesture}
-        />
-      ) : null}
-    </>
-  )
-
-  const feeds = (
-    <FeedsGroup
-      plan={plan}
-      op={flat}
-      view={view}
-      fields={fields}
-      hasTool={current !== null}
-      units={units}
-      readOnly={readOnly}
-      findings={findings}
-      onUpdate={update}
-      onCancelGesture={cancelGesture}
-    />
-  )
 
   return (
     <div className={styles['inspector']} ref={rootRef}>
@@ -251,25 +152,41 @@ export function OperationInspector({
           />
         )}
 
-        <Tabs<OperationTab>
-          label={t.tabs.label}
-          rememberKey="plan.op"
-          sticky
-          className={styles['opTabs']}
-          items={[
-            { value: 'cut', label: t.tabs.cut, content: cut, severity: cutSeverity },
-            { value: 'feeds', label: t.tabs.feeds, content: feeds, severity: feedsSeverity },
-            ...(hasDesign
-              ? [
-                  {
-                    value: 'design' as const,
-                    label: t.tabs.design,
-                    content: <PlanCopyGroup doc={doc} plan={plan} op={op} />,
-                  },
-                ]
-              : []),
-          ]}
+        <ToolGroup
+          plan={plan}
+          op={flat}
+          view={view}
+          units={units}
+          readOnly={readOnly}
+          findings={findings}
+          suggestions={suggestions}
+          designToolChanged={designToolChanged}
+          onAssign={(id) => void send('plan.tool.assign', { toolLibraryItemId: id })}
+          onAdded={async (id) => {
+            const r = await call('plan.tool.assign', {
+              planId: plan.id,
+              planOperationId: op.id,
+              toolLibraryItemId: id,
+            })
+            return r.ok ? undefined : r.error
+          }}
         />
+
+        {current !== null ? (
+          <ToolSetupGroup
+            plan={plan}
+            op={flat}
+            view={view}
+            tool={current.name}
+            units={units}
+            readOnly={readOnly}
+            findings={findings}
+            onUpdate={update}
+            onCancelGesture={cancelGesture}
+          />
+        ) : null}
+
+        {hasDesign ? <PlanCopyGroup doc={doc} plan={plan} op={op} /> : null}
       </div>
     </div>
   )

@@ -1,0 +1,266 @@
+/* The Plan operation workbench (v0.7 PW5, docs/plans/proposal-plan-workbench.md#layout): the
+   canvas control, the Drawing placeholder sheet and the Plan dock's tab content. Neutral chrome;
+   the accent only marks the shown pass (its rail) and the control's chosen view. */
+
+/* the canvas control: top left over the canvas, below the simulation banner's inset */
+.canvasControl {
+  position: absolute;
+  top: calc(var(--viewport-inset-top, 0px) + var(--space-2));
+  left: var(--space-2);
+  z-index: calc(var(--z-toolbar) + 1);
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
+  box-shadow: var(--shadow-1);
+}
+
+/* the Drawing placeholder: a drawing sheet over the 3D view, between the banner and the dock */
+.sheet {
+  position: absolute;
+  left: 0;
+  top: var(--viewport-inset-top, 0px);
+  bottom: var(--viewport-inset-bottom, 0px);
+  /* over the 3D view's own chrome (legend, view tools): the drawing replaces the view */
+  z-index: var(--z-toolbar);
+  display: flex;
+  padding: calc(var(--space-8) + var(--space-2)) var(--space-4) var(--space-4);
+  background-color: var(--bg-viewport);
+  background-image:
+    linear-gradient(var(--vp-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--vp-grid) 1px, transparent 1px);
+  background-size: 10mm 10mm;
+  background-position: -1px -1px;
+  animation: sheetIn var(--motion-base) var(--ease-standard);
+}
+
+.sheetFrame {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-control);
+  outline: 1px solid var(--border);
+  outline-offset: 4px;
+}
+
+.sheetStatus {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  letter-spacing: 0.02em;
+}
+
+.titleBlock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  min-width: 16rem;
+  margin: 0;
+  border-top: 1px solid var(--border-control);
+  border-left: 1px solid var(--border-control);
+  background: var(--bg-chrome);
+  font-size: var(--text-xs);
+}
+
+.titleRow {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+}
+
+.titleRow + .titleRow {
+  border-top: 1px solid var(--border);
+}
+
+.titleRow dt {
+  padding: var(--space-1) var(--space-2);
+  border-right: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.titleRow dd {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* a dock tab's content: one scrolling column, as Run's tabs */
+.dockTab {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  display: grid;
+  grid-template-columns: minmax(0, 36rem);
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+/* Passes: the pass list (14 rem) beside the shown pass's params */
+.dockTab[data-plan-tab='passes'] {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+
+.passes {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+}
+
+.passColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-height: 0;
+  overflow: hidden auto;
+  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-2);
+  border-right: 1px solid var(--border);
+}
+
+.passList {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.passRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-md);
+  padding-left: var(--space-2);
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.passRow:hover {
+  background: var(--bg-hover);
+}
+
+.passRow[data-selected] {
+  background: var(--bg-active);
+}
+
+/* the shown pass's accent rail */
+.passRow::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-base) var(--ease-emphasized);
+}
+
+.passRow[data-selected]::before {
+  opacity: 1;
+  transform: none;
+}
+
+.passButton {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--control-md);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.passButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.passIcon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.passRow[data-selected] .passIcon {
+  color: var(--accent-icon);
+}
+
+.passName {
+  flex: none;
+}
+
+.toolChip,
+.sharedChip,
+.offChip {
+  flex: none;
+  max-width: 6rem;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolChip {
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+
+.offChip {
+  border-style: dashed;
+}
+
+.passParams {
+  display: grid;
+  grid-template-columns: minmax(0, 32rem);
+  align-content: start;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow: hidden auto;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  animation: paramsIn var(--motion-fast) var(--ease-standard);
+}
+
+@keyframes paramsIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}

@@ -1,0 +1,182 @@
+// The Plan operation workbench shell (v0.7 PW5) against the fake bridge bound to a real project
+// runtime (core plan fixture): the Plan dock and the canvas control show only with a plan
+// operation selected; the pass list (machining order, the cutting pass's box locked, a finishing
+// pass switched off and on), `[`/`]` stepping the shown pass, `W` and the control toggling the
+// Drawing placeholder (never from a text field), the inspector at the operation level; axe on
+// each state. The viewport canvas is stubbed.
+// Doc: docs/plans/proposal-plan-workbench.md#layout, #keyboard, #implementation-pw5
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import { operationPasses } from '../../../../../core/plan/passes/persisted'
+import { App } from '../../../App'
+import { createShell, ShellProvider } from '../../../shell/ShellContext'
+import { createFakeBridge } from '../../../test/bridge'
+import { openDockTab, showPass } from '../../../test/inspector'
+import { expectNoAxeViolations, renderUi } from '../../../test/render'
+
+vi.mock('@react-three/fiber', () => ({
+  Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
+    <div data-testid={rest['data-testid']} />
+  ),
+}))
+vi.mock('../../../viewport/Scene', () => ({
+  Scene: () => null,
+  CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
+}))
+
+async function renderWorkbench() {
+  const s = await planSetup()
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const bridge = createFakeBridge()
+  bridge.bind(s.d)
+  const shell = createShell(bridge)
+  shell.ui.getState().setMode('plan')
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <App />
+    </ShellProvider>,
+  )
+  await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const inspector = () => screen.getByRole('complementary', { name: 'Inspector' })
+  const rows = () =>
+    within(nav())
+      .getByRole('list', { name: 'Plan operations in machining order' })
+      .querySelectorAll(':scope > li > button')
+  const select = async (name: string) => {
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+    await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith(name))!)
+    await within(inspector()).findByRole('heading', { name })
+  }
+  const passList = () => screen.getByRole('list', { name: 'Passes of the operation' })
+  const canvas = () => screen.queryByRole('radiogroup', { name: 'Canvas view' })
+  const pocket = () => opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'pocket1')!
+  return { ...r, s, planId, bridge, inspector, select, passList, canvas, pocket }
+}
+
+describe('Plan workbench (v0.7 PW5)', () => {
+  it('shows the dock and the canvas control only with an operation; the inspector keeps the operation level', async () => {
+    const t = await renderWorkbench()
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('navigation', { name: 'Navigator' })).getByRole('list', {
+          name: 'Plan operations in machining order',
+        }),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('region', { name: 'Dock' })).toBeNull()
+    expect(t.canvas()).toBeNull()
+
+    await t.select('Pocket 1')
+    const dock = await screen.findByRole('region', { name: 'Dock' })
+    expect(
+      within(dock)
+        .getAllByRole('tab')
+        .map((e) => e.textContent),
+    ).toEqual(['Passes', 'Feeds', 'Presets'])
+    expect(within(t.canvas()!).getByRole('radio', { name: '3D' })).toBeChecked()
+    // the inspector: the operation, its tool and tool setup; no tabs, no strategy, no feeds
+    const insp = t.inspector()
+    expect(within(insp).queryByRole('tablist')).toBeNull()
+    expect(within(insp).getByRole('region', { name: 'Tool' })).toBeInTheDocument()
+    expect(within(insp).queryByRole('region', { name: 'Feeds and speeds' })).toBeNull()
+    expect(within(insp).queryByRole('combobox', { name: 'Cutting preset' })).toBeNull()
+    await expectNoAxeViolations()
+
+    // the Feeds and Presets tabs hold today's feeds card and the cutting preset
+    const feeds = await openDockTab('Feeds')
+    expect(within(feeds).getByRole('region', { name: 'Feeds and speeds' })).toBeInTheDocument()
+    const presets = await openDockTab('Presets')
+    expect(within(presets).getByRole('combobox', { name: 'Cutting preset' })).toBeInTheDocument()
+    await expectNoAxeViolations()
+  })
+
+  it('lists the passes in machining order; a finishing pass switches off and on, the cutting pass not', async () => {
+    const t = await renderWorkbench()
+    await t.select('Pocket 1')
+    await openDockTab('Passes')
+    const list = t.passList()
+    const buttons = within(list).getAllByRole('button')
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^Roughing, /),
+      expect.stringMatching(/^Walls, /),
+    ])
+    expect(buttons[0]).toHaveAttribute('aria-current', 'true')
+    expect(within(list).getByRole('checkbox', { name: 'Roughing on' })).toBeDisabled()
+    const walls = within(list).getByRole('checkbox', { name: 'Walls on' })
+    expect(walls).toBeChecked()
+
+    // Walls off: one `passes` command by its id; the row says Off
+    await t.user.click(walls)
+    const wallsId = operationPasses(t.s.plan(t.planId), t.pocket()).find(
+      (p) => p.type === 'walls',
+    )!.id
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({ passes: [{ id: wallsId, enabled: false }] }),
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(within(list).getByRole('button', { name: /^Walls, .*Off$/ })).toBeInTheDocument(),
+    )
+    // its params stay readable but read-only
+    const group = await showPass(t.user, 'Walls')
+    expect(
+      within(group).getByLabelText('Finishing allowance', { selector: 'input' }),
+    ).toHaveAttribute('readonly')
+    await expectNoAxeViolations()
+    await t.user.click(within(list).getByRole('checkbox', { name: 'Walls on' }))
+    await waitFor(() =>
+      expect(within(list).getByRole('checkbox', { name: 'Walls on' })).toBeChecked(),
+    )
+  })
+
+  it('[ and ] step the shown pass, W toggles the Drawing placeholder; not from a text field', async () => {
+    const t = await renderWorkbench()
+    await t.select('Pocket 1')
+    await openDockTab('Passes')
+    const current = () =>
+      within(t.passList())
+        .getAllByRole('button')
+        .find((b) => b.getAttribute('aria-current') === 'true')
+        ?.getAttribute('aria-label')
+    expect(current()).toMatch(/^Roughing/)
+    fireEvent.keyDown(document.body, { key: ']' })
+    await waitFor(() => expect(current()).toMatch(/^Walls/))
+    expect(await screen.findByRole('region', { name: 'Walls' })).toBeInTheDocument()
+    // the end of the list stops
+    fireEvent.keyDown(document.body, { key: ']' })
+    expect(current()).toMatch(/^Walls/)
+    fireEvent.keyDown(document.body, { key: '[' })
+    await waitFor(() => expect(current()).toMatch(/^Roughing/))
+    // with a modifier: not a workbench key
+    fireEvent.keyDown(document.body, { key: ']', ctrlKey: true })
+    expect(current()).toMatch(/^Roughing/)
+
+    // W: the Drawing placeholder with its title block, and back
+    fireEvent.keyDown(document.body, { key: 'w' })
+    const sheet = await screen.findByRole('region', { name: 'Drawing sheet' })
+    expect(within(t.canvas()!).getByRole('radio', { name: 'Drawing' })).toBeChecked()
+    expect(within(sheet).getByText('Not drawn yet')).toBeInTheDocument()
+    expect(within(sheet).getByText('Pocket 1')).toBeInTheDocument()
+    expect(within(sheet).getByText('Roughing')).toBeInTheDocument()
+    await expectNoAxeViolations()
+    fireEvent.keyDown(document.body, { key: 'W' })
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Drawing sheet' })).toBeNull())
+
+    // from a text field: typed, not a key
+    const field = t.inspector().querySelector('input')!
+    fireEvent.keyDown(field, { key: 'w' })
+    fireEvent.keyDown(field, { key: ']' })
+    expect(screen.queryByRole('region', { name: 'Drawing sheet' })).toBeNull()
+    expect(current()).toMatch(/^Roughing/)
+
+    // the control does the same as W
+    await t.user.click(within(t.canvas()!).getByRole('radio', { name: 'Drawing' }))
+    expect(await screen.findByRole('region', { name: 'Drawing sheet' })).toBeInTheDocument()
+  })
+})

@@ -15,6 +15,8 @@ export interface SceneToolpaths {
   readonly toolpaths: Toolpath[]
   /** Per drawn toolpath: outdated (dimmed). */
   readonly outdated: boolean[]
+  /** Per drawn toolpath: its plan operation's id (v0.7 PW5: focus and click-to-select). */
+  readonly ids: string[]
 }
 
 export function sceneToolpaths(
@@ -48,5 +50,9 @@ export function sceneToolpaths(
   const cut = cutIds(plan)
   const drawnIds = setup.operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
   const shown = (_: unknown, i: number) => showCut || !cut.has(drawnIds[i]!)
-  return { toolpaths: linked.filter(shown), outdated: outdated.filter(shown) }
+  return {
+    toolpaths: linked.filter(shown),
+    outdated: outdated.filter(shown),
+    ids: drawnIds.filter(shown),
+  }
 }

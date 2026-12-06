@@ -113,6 +113,8 @@ export const projectMessages = {
       viewport: 'Viewport (while it has focus)',
       fields: 'Fields',
       design: 'Design navigator',
+      /** v0.7 PW5: the operation workbench (a plan operation selected). */
+      plan: 'Plan: selected operation',
       library: 'Library window',
       runJog: 'Run: jog (connected, no run going)',
     },
@@ -136,9 +138,12 @@ export const projectMessages = {
       escape: 'Clear the selection, cancel pick mode',
       modes: 'Design, Plan, Run',
       regions: 'Next region (Shift+F6: previous)',
-      /** DF228 RL1: the dock under the 3D view (Run). */
-      dock: 'Collapse or expand the dock (Run)',
-      dockMaximise: 'Maximise the dock or restore it (Run)',
+      /** DF228 RL1: the dock under the 3D view (Run; Plan with an operation selected, PW5). */
+      dock: 'Collapse or expand the dock (Run, Plan)',
+      dockMaximise: 'Maximise the dock or restore it (Run, Plan)',
+      /** v0.7 PW5 (docs/plans/proposal-plan-workbench.md#keyboard). */
+      canvasView: 'Drawing or 3D view',
+      stepPass: 'Previous or next pass',
       list: 'This list',
       views: 'Top, Front, Right, Isometric view',
       oppositeViews: 'Bottom, Back, Left view',

@@ -13,7 +13,7 @@ import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, type FakeBridge } from '../../test/bridge'
-import { openInspectorTab } from '../../test/inspector'
+import { openDockTab, planDock, typeInDock } from '../../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 
@@ -182,7 +182,9 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
-    const feed = await within(insp).findByLabelText('Feed rate', { selector: 'input' })
+    // v0.7 PW5: feeds and speeds are on the Plan dock's Feeds tab
+    const feeds = await openDockTab('Feeds')
+    const feed = await within(feeds).findByLabelText('Feed rate', { selector: 'input' })
     expect(feed).toHaveValue('800 mm/min')
     // provenance is a tag on the title row, its sentence the field's description (DF105)
     expect(feed).toHaveAccessibleDescription(/From preset “Alu finish”\./)
@@ -190,12 +192,10 @@ describe('Plan mode', () => {
     expect(within(insp).getByRole('combobox', { name: 'Tool' })).toHaveTextContent('Flat 6')
     expect(within(insp).getByRole('list', { name: 'Why this tool' })).toBeInTheDocument()
     // a preset means fixed values: no locks (stickout has none either)
-    expect(within(insp).queryByRole('button', { name: /^Lock / })).toBeNull()
+    expect(within(feeds).queryByRole('button', { name: /^Lock / })).toBeNull()
 
-    // S5: feeds and speeds are on the operation's Feeds tab
-    await openInspectorTab(t.user, insp, 'Feeds')
     await t.user.clear(feed)
-    await t.user.type(feed, '600{Enter}')
+    await typeInDock(t.user, feed, '600{Enter}')
     await waitFor(() =>
       expect(t.callsOf('plan.operation.update')).toContainEqual(
         expect.objectContaining({ overrides: { feedRate: '600' } }),
@@ -207,10 +207,10 @@ describe('Plan mode', () => {
         passes: [expect.objectContaining({ feeds: { overrides: { feedRate: '600' } } })],
       }),
     )
-    await within(insp).findByText('Entered')
+    await within(feeds).findByText('Entered')
     const op = flatOperation(t.s.plan(t.planId()), t.s.plan(t.planId()).setups[0]!.operations[0]!)
     expect(op.overrides.feedRate?.source).toBe('600')
-    await t.user.click(within(insp).getByRole('button', { name: 'Reset' }))
+    await t.user.click(within(feeds).getByRole('button', { name: 'Reset' }))
     await waitFor(() => expect(first().overrides.feedRate).toBeUndefined())
     await expectNoAxeViolations()
   })
@@ -223,22 +223,26 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
-    await t.user.click(within(insp).getByRole('combobox', { name: 'Cutting preset' }))
+    // v0.7 PW5: the cutting preset is on the Plan dock's Presets tab
+    const presets = await openDockTab('Presets')
+    // (opened from the keyboard: jsdom's 0 × 0 layout gives a click there to the shell's splitter)
+    within(presets).getByRole('combobox', { name: 'Cutting preset' }).focus()
+    await t.user.keyboard('{Enter}')
     await t.user.click(await screen.findByRole('option', { name: 'Auto (calculator)' }))
     await waitFor(() =>
       expect(t.callsOf('plan.operation.update')).toContainEqual(
         expect.objectContaining({ auto: true }),
       ),
     )
-    await openInspectorTab(t.user, insp, 'Feeds')
-    const spindleLock = await within(insp).findByRole('button', { name: 'Lock Spindle speed' })
+    const feeds = await openDockTab('Feeds')
+    const spindleLock = await within(feeds).findByRole('button', { name: 'Lock Spindle speed' })
     expect(spindleLock).toHaveAttribute('aria-pressed', 'false')
     // facing: speed, feed, stepdown and stepover can be locked; plunge rate can't
     for (const name of ['Lock Feed rate', 'Lock Stepdown', 'Lock Stepover'])
-      expect(within(insp).getByRole('button', { name })).toBeInTheDocument()
-    expect(within(insp).queryByRole('button', { name: 'Lock Plunge rate' })).toBeNull()
+      expect(within(feeds).getByRole('button', { name })).toBeInTheDocument()
+    expect(within(feeds).queryByRole('button', { name: 'Lock Plunge rate' })).toBeNull()
     expect(
-      within(insp).getByLabelText('Feed rate', { selector: 'input' }),
+      within(feeds).getByLabelText('Feed rate', { selector: 'input' }),
     ).toHaveAccessibleDescription(/Recommended by the calculator\./)
 
     // locking pins the shown value
@@ -249,28 +253,28 @@ describe('Plan mode', () => {
       ),
     )
     await waitFor(() =>
-      expect(within(insp).getByRole('button', { name: 'Lock Spindle speed' })).toHaveAttribute(
+      expect(within(feeds).getByRole('button', { name: 'Lock Spindle speed' })).toHaveAttribute(
         'aria-pressed',
         'true',
       ),
     )
-    await within(insp).findByText('Locked')
-    expect(within(insp).getByText('Locked: the other values follow it.')).not.toBeVisible()
+    await within(feeds).findByText('Locked')
+    expect(within(feeds).getByText('Locked: the other values follow it.')).not.toBeVisible()
     expect(first().locked).toEqual(['spindleSpeed'])
 
     // unlocking keeps the value as entered, with the way back to the recommendation
-    await t.user.click(within(insp).getByRole('button', { name: 'Lock Spindle speed' }))
-    await within(insp).findByText(/^Entered · recommended \d+ rpm$/)
-    await t.user.click(within(insp).getByRole('button', { name: /^Use \d+ rpm$/ }))
+    await t.user.click(within(feeds).getByRole('button', { name: 'Lock Spindle speed' }))
+    await within(feeds).findByText(/^Entered · recommended \d+ rpm$/)
+    await t.user.click(within(feeds).getByRole('button', { name: /^Use \d+ rpm$/ }))
     await waitFor(() => expect(first().overrides.spindleSpeed).toBeUndefined())
 
     // a value above the machine's spindle: the lock is disabled with the reason shown
-    const speed = within(insp).getByLabelText('Spindle speed', { selector: 'input' })
+    const speed = within(feeds).getByLabelText('Spindle speed', { selector: 'input' })
     await t.user.clear(speed)
-    await t.user.type(speed, '40000{Enter}')
+    await typeInDock(t.user, speed, '40000{Enter}')
     const reason = "40000 rpm is above this machine's 30000 rpm."
-    await within(insp).findByText(reason)
-    const disabled = within(insp).getByRole('button', { name: 'Lock Spindle speed' })
+    await within(feeds).findByText(reason)
+    const disabled = within(feeds).getByRole('button', { name: 'Lock Spindle speed' })
     expect(disabled).toHaveAttribute('aria-disabled', 'true')
     expect(disabled).toHaveAccessibleDescription(reason)
     await expectNoAxeViolations()
@@ -297,21 +301,25 @@ describe('Plan mode', () => {
       expect(within(insp).getByRole('combobox', { name: 'Tool' })).toHaveTextContent(/^Flat 4/),
     )
     await assign(/^Drill 6/, t.s.tools.drill6)
-    // no preset and no calculator data: the fields say so; Generate is blocked
-    await within(insp).findAllByText(/No value: enter one/)
-    // auto mode is unavailable, with the reason; no locks
-    await within(insp).findByText('Auto (calculator) unavailable')
-    await within(insp).findByText(/^Auto \(calculator\) is unavailable\. No feeds-and-speeds data/)
-    expect(within(insp).queryByRole('button', { name: /^Lock / })).toBeNull()
+    // no preset and no calculator data: the fields say so (Plan dock, PW5); Generate is blocked
+    const feeds = await openDockTab('Feeds')
+    await within(feeds).findAllByText(/No value: enter one/)
+    expect(within(feeds).queryByRole('button', { name: /^Lock / })).toBeNull()
+    // auto mode is unavailable, with the reason
+    const presets = await openDockTab('Presets')
+    await within(presets).findByText('Auto (calculator) unavailable')
+    await within(presets).findByText(
+      /^Auto \(calculator\) is unavailable\. No feeds-and-speeds data/,
+    )
     expect(within(t.nav()).getByRole('button', { name: 'Generate toolpaths' })).toBeDisabled()
-    await openInspectorTab(t.user, insp, 'Feeds')
+    await openDockTab('Feeds')
     for (const [label, value] of [
       ['Spindle speed', '3000'],
       ['Feed rate', '150'],
       ['Plunge rate', '150'],
     ] as const) {
-      const input = within(insp).getByLabelText(label, { selector: 'input' })
-      await t.user.type(input, `${value}{Enter}`)
+      const input = within(feeds).getByLabelText(label, { selector: 'input' })
+      await typeInDock(t.user, input, `${value}{Enter}`)
       await waitFor(() =>
         expect(t.callsOf('plan.operation.update')).toContainEqual(
           expect.objectContaining({
@@ -328,7 +336,7 @@ describe('Plan mode', () => {
     }
   })
 
-  it('S5: a finding about a field reveals it – the Feeds tab from Checks and from the plan list', async () => {
+  it('S5: a finding about a field reveals it – the dock’s Feeds tab from Checks and from the plan list', async () => {
     const t = await renderPlan({
       setup: async (s) => {
         const planId = Object.keys(s.d.doc.plans)[0]!
@@ -344,7 +352,9 @@ describe('Plan mode', () => {
     })
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
     const insp = t.inspector()
-    const tab = (name: string) => within(insp).getByRole('tab', { name: new RegExp(`^${name}`) })
+    // v0.7 PW5: the feeds are on the Plan dock's Feeds tab
+    const tab = (name: string) =>
+      within(planDock()).getByRole('tab', { name: new RegExp(`^${name}`) })
 
     // no selection: the plan's checks; the drill's missing spindle speed names its operation
     const subject = await within(insp).findAllByRole('button', { name: /^Drilling 1/ })
@@ -360,15 +370,17 @@ describe('Plan mode', () => {
     // the Feeds tab says it has errors
     expect(tab('Feeds')).toHaveAccessibleName(/has errors/)
 
-    // from the operation's own Checks: back on Cut, the finding's field name reveals it again
-    await t.user.click(tab('Cut'))
-    expect(within(insp).getByLabelText('Spindle speed', { selector: 'input' })).not.toBeVisible()
+    // from the operation's own Checks: back on Passes, the finding's field name reveals it again
+    await openDockTab('Passes')
+    expect(
+      within(planDock()).getByLabelText('Spindle speed', { selector: 'input' }),
+    ).not.toBeVisible()
     const checks = within(insp).getByRole('region', { name: 'Checks' })
     await t.user.click(within(checks).getAllByRole('button', { name: 'Spindle speed' })[0]!)
-    expect(tab('Feeds')).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(tab('Feeds')).toHaveAttribute('aria-selected', 'true'))
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        within(insp).getByLabelText('Spindle speed', { selector: 'input' }),
+        within(planDock()).getByLabelText('Spindle speed', { selector: 'input' }),
       ),
     )
   })

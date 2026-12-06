@@ -23,7 +23,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { openInspectorGroup, openInspectorTab } from '../../test/inspector'
+import { openDockTab, openInspectorGroup } from '../../test/inspector'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
 import type { PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import { SEGMENT, type RunScene } from '../../viewport'
@@ -998,8 +998,9 @@ describe('Aid parameters (DF83)', () => {
     await waitFor(() =>
       expect(ops().find((o) => o.id === mark)?.aid).toMatchObject({ to: [10, -4] }),
     )
-    // its cut is fixed: no Strategy group
-    expect(within(t.inspector()).queryByRole('region', { name: 'Strategy' })).toBeNull()
+    // its cut is fixed: its pass has no params (Plan dock, v0.7 PW5)
+    const markPasses = await openDockTab('Passes')
+    expect(within(markPasses).getByText('No parameters')).toBeInTheDocument()
     await expectNoAxeViolations()
 
     // the hole: depth into the spoilboard, and the drilling's tool, strategy and feeds groups
@@ -1016,11 +1017,11 @@ describe('Aid parameters (DF83)', () => {
       expect(ops().find((o) => o.id === hole)?.aid).toMatchObject({ spoilboardDepth: 3 }),
     )
     expect(within(t.inspector()).getByRole('region', { name: 'Tool' })).toBeInTheDocument()
-    expect(within(t.inspector()).getByRole('region', { name: 'Strategy' })).toBeInTheDocument()
-    await openInspectorTab(t.user, t.inspector(), 'Feeds')
-    expect(
-      within(t.inspector()).getByRole('region', { name: 'Feeds and speeds' }),
-    ).toBeInTheDocument()
+    // its pass params and feeds in the Plan dock (v0.7 PW5)
+    const holePasses = await openDockTab('Passes')
+    await waitFor(() => expect(within(holePasses).getAllByRole('region').length).toBeGreaterThan(0))
+    const holeFeeds = await openDockTab('Feeds')
+    expect(within(holeFeeds).getByRole('region', { name: 'Feeds and speeds' })).toBeInTheDocument()
     await expectNoAxeViolations()
   })
 

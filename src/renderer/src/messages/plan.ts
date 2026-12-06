@@ -914,20 +914,13 @@ export const planMessages = {
       /** S5: the rarely changed tool fields (inspector-layout.md § Per-inspector target layout). */
       toolSetup: 'Tool setup',
     },
-    /** S5: the plan operation's tabs (inspector-layout.md § Tabs). */
-    tabs: {
-      label: 'Operation sections',
-      cut: 'Cut',
-      feeds: 'Feeds',
-      design: 'Design',
-    },
     /** The closed Tool setup accordion's summary. */
     toolSetupSummary: (stickout: string | undefined) =>
       stickout === undefined ? 'Stickout, touch-off' : `Stickout ${stickout}`,
-    /** The Feeds tab before a tool is chosen. */
     /** RL10: the Feeds tab without a tool; `feedsNoToolHint` is its (i). */
     feedsNoTool: 'No tool',
-    feedsNoToolHint: 'Choose a tool on the Cut tab first: feeds and speeds come from its presets.',
+    feedsNoToolHint:
+      'Choose a tool in the inspector first: feeds and speeds come from its presets.',
     // plan-only edits (task E3b): docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
     planCopy: {
       title: 'Part (plan copy)',
@@ -1118,6 +1111,60 @@ export const planMessages = {
       finishChipThinning: 'Finishing chip thinning',
       noData: (reason: string) => `No calculator data: ${reason}`,
     },
+  },
+
+  /**
+   * v0.7 PW5: the operation workbench (proposal-plan-workbench.md § Layout): the Plan dock's tabs,
+   * the canvas control, the Drawing placeholder and the Passes tab. Labels only; sentences are in
+   * `…Hint` and `…Tip` keys (an (i) or a tooltip).
+   */
+  workbench: {
+    tabs: { passes: 'Passes', feeds: 'Feeds', presets: 'Presets' },
+    /** The canvas control (a segmented control at the canvas's top left). */
+    canvas: 'Canvas view',
+    views: { drawing: 'Drawing', '3d': '3D' },
+    /** The Drawing placeholder's sheet (PW9 draws the operation here). */
+    sheet: 'Drawing sheet',
+    notDrawn: 'Not drawn yet',
+    notDrawnHint:
+      'The drawing of the operation and its passes, with dimensions you can place, is planned (v0.7 PW9). Press W for the 3D view.',
+    titleBlock: {
+      operation: 'Operation',
+      pass: 'Pass',
+      setup: 'Setup',
+      tool: 'Tool',
+    },
+    /** The Passes tab: the pass list and the shown pass's params. */
+    passList: 'Passes of the operation',
+    passTypes: {
+      rough: 'Roughing',
+      walls: 'Walls',
+      profile: 'Profile',
+      drill: 'Drilling',
+      chamfer: 'Chamfer',
+      engrave: 'Engraving',
+      mark: 'Witness mark',
+    },
+    /** A facing operation's clearing pass. */
+    facing: 'Facing',
+    /** The enable box's accessible name. */
+    passOn: (pass: string) => `${pass} on`,
+    lastCutTip:
+      'An operation keeps its cutting pass: switch the operation off in the plan instead.',
+    off: 'Off',
+    offHint: 'The pass is switched off: it cuts nothing. Tick it to edit its parameters.',
+    /** A shared pass's chip and its tooltip (`⧉ n`). */
+    shared: (n: number) => `⧉ ${n}`,
+    sharedTip: (n: number) => `Shared by ${n} operations`,
+    addPass: 'Add pass',
+    addPassTip: 'Add a pass the operation had by default',
+    noParams: 'No parameters',
+    noParamsHint: 'A witness mark plunges or cuts its line at its depth: nothing to set here.',
+    noPass: 'No pass',
+    noPassHint: 'No pass targets this operation: add one, or check the plan.',
+    presets: 'Cutting preset',
+    noTool: 'No tool',
+    noToolHint: 'Choose a tool in the inspector first: its presets show here.',
   },
 
   warnings: {

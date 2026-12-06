@@ -283,6 +283,16 @@ export interface PlanState {
    */
   readonly fieldRequest: { readonly planOperationId: string; readonly field: string } | undefined
   /**
+   * v0.7 PW5: per plan operation, the pass shown in the Plan dock's Passes tab (its id); an
+   * operation without an entry shows its first pass (`shownPass`, workbench-model.ts).
+   */
+  readonly passChoice: Readonly<Record<string, string>>
+  /**
+   * PW5: the plan operation last selected by a click on its toolpath in the 3D view: the view
+   * does not frame it (the user is looking at it); undefined: none.
+   */
+  readonly viewPick: string | undefined
+  /**
    * DF69: the tool run (its first plan operation) whose tool-change row is hovered or focused, or
    * whose "Z from" is hovered: the viewport shows its Z reference instead of the selection's.
    */
@@ -353,6 +363,10 @@ export interface PlanState {
   revealField(planOperationId: string, field: string): void
   /** The inspector focused it. */
   fieldShown(): void
+  /** PW5: shows pass `passId` of plan operation `planOperationId` in the Passes tab. */
+  choosePass(planOperationId: string, passId: string): void
+  /** PW5: plan operation `id` is being selected by a click in the 3D view. */
+  pickedInView(id: string): void
   /** Shows run `planOperationId`'s Z reference in the viewport; undefined: the selection's. */
   previewZRef(planOperationId: string | undefined): void
   /** Marks an alignment point in the viewport; undefined: none. */
@@ -464,6 +478,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     exporting: false,
     findingsRequest: undefined,
     fieldRequest: undefined,
+    passChoice: {},
+    viewPick: undefined,
     zRefPreview: undefined,
     alignmentPoint: undefined,
     instanceHover: undefined,
@@ -493,6 +509,13 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     findingsShown: () => set({ findingsRequest: undefined }),
     revealField: (planOperationId, field) => set({ fieldRequest: { planOperationId, field } }),
     fieldShown: () => set({ fieldRequest: undefined }),
+    pickedInView: (viewPick) => set({ viewPick }),
+    choosePass: (planOperationId, passId) =>
+      set((s) =>
+        s.passChoice[planOperationId] === passId
+          ? s
+          : { passChoice: { ...s.passChoice, [planOperationId]: passId } },
+      ),
     setShowCutToolpaths: (showCutToolpaths) => set({ showCutToolpaths }),
     setShowInProcessStock: (showInProcessStock) => set({ showInProcessStock }),
     focusAlignmentPoint: (alignmentPoint) => {
