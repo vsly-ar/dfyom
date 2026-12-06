@@ -1,6 +1,7 @@
-// The operation inspector's Tool group (Cut tab): the tool picker (library tools that pass the
-// checks, ranked, with their reasons: `plan.tool.suggest`), a Library link, the new-tool dialog,
-// "Why this tool" and the cutting preset (Default, Auto, then the tool copy's presets).
+// The operation inspector's Tool group: the tool picker (library tools that pass the checks,
+// ranked, with their reasons: `plan.tool.suggest`), a Library link, the new-tool dialog and "Why
+// this tool"; `PresetField`, the cutting preset (Default, Auto, then the tool copy's presets), is
+// the Plan dock's Presets tab since v0.7 PW5 (workbench/PlanDock.tsx).
 // Docs: docs/modes/plan-v0.1.md#tool-assignment-and-checks, docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field,
 // docs/architecture/library.md#recommended-presets
 import { useEffect, useState } from 'react'
@@ -61,7 +62,6 @@ export function ToolGroup({
   designToolChanged,
   onAssign,
   onAdded,
-  onUpdate,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -77,8 +77,6 @@ export function ToolGroup({
   onAssign: (toolLibraryItemId: string) => void
   /** The new-tool dialog added a tool: assign it, or say why not. */
   onAdded: (toolLibraryItemId: string) => Promise<AppErrorData | undefined>
-  /** One `plan.operation.update`. */
-  onUpdate: (args: object) => void
 }): React.JSX.Element {
   const kind = view?.kind
   // tool picker: the ranked suggestions, plus the current tool when it is not among them
@@ -108,18 +106,6 @@ export function ToolGroup({
   ]
     .filter((x) => x !== undefined)
     .join(' ')
-
-  // presets of the tool copy
-  const presets = toolValues(plan, op.tool)?.presets ?? []
-  const defaultPreset = defaultPresetName(plan, op.tool)
-  const autoUnavailable =
-    view !== undefined && typeof view.auto === 'object' ? view.auto.unavailable : undefined
-  const presetMessages: FieldMessage[] = [
-    ...fieldMessages(findings, 'presetName'),
-    ...(autoUnavailable !== undefined
-      ? [{ id: 'autoUnavailable', severity: 'note' as const, text: t.autoUnavailable }]
-      : []),
-  ]
 
   return (
     <InspectorGroup title={t.groups.tool}>
@@ -155,45 +141,78 @@ export function ToolGroup({
           ))}
         </ul>
       ) : null}
-      {current !== null ? (
-        <Slot field="presetName">
-          <Field
-            label={t.preset}
-            messages={presetMessages}
-            readOnly={readOnly}
-            {...(autoUnavailable === undefined
-              ? {}
-              : { info: t.autoUnavailableHint(autoUnavailable) })}
-          >
-            <Select
-              options={[
-                {
-                  value: DEFAULT_PRESET,
-                  label: t.presetDefault(defaultPreset, autoUnavailable === undefined),
-                },
-                { value: AUTO, label: t.presetAuto, disabled: autoUnavailable !== undefined },
-                ...presets.map((p) => ({
-                  value: p.name,
-                  label: p.name,
-                  // library.md#recommended-presets
-                  ...(p.recommended === true ? { description: t.presetFollows } : {}),
-                })),
-              ]}
-              value={op.auto === true ? AUTO : (op.presetName ?? DEFAULT_PRESET)}
-              disabled={readOnly}
-              onValueChange={(v) =>
-                onUpdate(
-                  v === AUTO
-                    ? { auto: true }
-                    : v === DEFAULT_PRESET
-                      ? { presetName: null, auto: false }
-                      : { presetName: v },
-                )
-              }
-            />
-          </Field>
-        </Slot>
-      ) : null}
     </InspectorGroup>
+  )
+}
+
+/**
+ * The cutting preset of the operation (its cutting pass's feeds, PW4): Default, Auto (calculator)
+ * or a preset of the tool copy; one `plan.operation.update` per choice. The Plan dock's Presets
+ * tab (v0.7 PW5) until ranked presets (PW12).
+ */
+export function PresetField({
+  plan,
+  op,
+  view,
+  readOnly,
+  findings,
+  onUpdate,
+}: {
+  plan: PlanDTO
+  op: FlatOperation
+  view: PlanOperationView | undefined
+  readOnly: boolean
+  findings: readonly PlanWarning[]
+  /** One `plan.operation.update`. */
+  onUpdate: (args: object) => void
+}): React.JSX.Element {
+  // presets of the tool copy
+  const presets = toolValues(plan, op.tool)?.presets ?? []
+  const defaultPreset = defaultPresetName(plan, op.tool)
+  const autoUnavailable =
+    view !== undefined && typeof view.auto === 'object' ? view.auto.unavailable : undefined
+  const presetMessages: FieldMessage[] = [
+    ...fieldMessages(findings, 'presetName'),
+    ...(autoUnavailable !== undefined
+      ? [{ id: 'autoUnavailable', severity: 'note' as const, text: t.autoUnavailable }]
+      : []),
+  ]
+
+  return (
+    <Slot field="presetName">
+      <Field
+        label={t.preset}
+        messages={presetMessages}
+        readOnly={readOnly}
+        {...(autoUnavailable === undefined ? {} : { info: t.autoUnavailableHint(autoUnavailable) })}
+      >
+        <Select
+          options={[
+            {
+              value: DEFAULT_PRESET,
+              label: t.presetDefault(defaultPreset, autoUnavailable === undefined),
+            },
+            { value: AUTO, label: t.presetAuto, disabled: autoUnavailable !== undefined },
+            ...presets.map((p) => ({
+              value: p.name,
+              label: p.name,
+              // library.md#recommended-presets
+              ...(p.recommended === true ? { description: t.presetFollows } : {}),
+            })),
+          ]}
+          value={op.auto === true ? AUTO : (op.presetName ?? DEFAULT_PRESET)}
+          disabled={readOnly}
+          onValueChange={(v) =>
+            onUpdate(
+              v === AUTO
+                ? { auto: true }
+                : v === DEFAULT_PRESET
+                  ? { presetName: null, auto: false }
+                  : { presetName: v },
+            )
+          }
+        />
+      </Field>
+    </Slot>
   )
 }

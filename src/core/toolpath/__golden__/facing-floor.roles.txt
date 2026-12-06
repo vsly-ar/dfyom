@@ -1,0 +1,14 @@
+roles op-facing
+pass floor
+  rapid traverse
+  rapid approach
+  line approach
+  line ramp
+  line cut
+  line cut
+  arc link
+  line cut
+  arc link
+  line cut
+  rapid retract
+  rapid retract

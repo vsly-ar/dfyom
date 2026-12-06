@@ -2,7 +2,9 @@
 // pass-strategy parameters, only those that apply. Choices are segmented controls (the drilling
 // cycle a Select, its options by tool type); lengths and angles are QuantityInputs showing the
 // entered value or the resolved default, with "Use default" on an entered one. Every edit is one
-// `plan.operation.update { strategy }` command. Doc: docs/conventions/ui.md#plan-mode-task-37
+// `plan.operation.update { strategy }` command (sent as pass edits, PW4). v0.7 PW5: the Plan
+// dock's Passes tab shows one group per pass, its keys only (`passKeys`, the pass type's
+// `fieldsOf`), titled by the pass. Doc: docs/conventions/ui.md#plan-mode-task-37
 // (Strategy), docs/modes/plan-v0.1.md#pass-strategies-v01
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -49,6 +51,8 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
       return ['zigzag', 'oneWay']
     case 'axis':
       return ['x', 'y']
+    case 'springPass':
+      return ['off', 'on']
     case 'entry':
       return kind === 'profile'
         ? ['ramp', 'plunge']
@@ -70,12 +74,15 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   chipBreakBack: 'chipBreak',
   helixPitch: 'stepdown',
   breakthrough: 'breakthrough',
+  floorAllowance: 'allowance',
+  peckDecrement: 'depth',
+  minPeck: 'depth',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */
 type QuantityStrategyKey = Exclude<
   StrategyKey,
-  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle'
+  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass'
 >
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
@@ -90,6 +97,9 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   chipBreakBack: 'fit',
   helixPitch: 'stepdown',
   breakthrough: 'depth',
+  floorAllowance: 'fit',
+  peckDecrement: 'fit',
+  minPeck: 'fit',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
@@ -113,6 +123,8 @@ export function StrategyGroup({
   findings,
   onUpdate,
   onCancelGesture,
+  passKeys,
+  title = t.groups.strategy,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -120,6 +132,10 @@ export function StrategyGroup({
   units: UnitSystem
   readOnly: boolean
   findings: readonly PlanWarning[]
+  /** PW5: only these keys (a pass's own, `fieldsOf`); absent: every key of the kind. */
+  passKeys?: readonly StrategyKey[] | undefined
+  /** The group's title (PW5: the pass's name). */
+  title?: string
   /** One `plan.operation.update`; `gesture` for a live adjust-panel step. */
   onUpdate: (args: object, gesture?: string) => void
   /** Escape in a field's adjust popover (QuantityInput `onCancelGesture`). */
@@ -127,12 +143,16 @@ export function StrategyGroup({
 }): React.JSX.Element {
   const set = (key: StrategyKey, value: string | null, gesture?: string) =>
     onUpdate({ strategy: { [key]: value } }, gesture)
-  const keys = shownStrategyKeys(view.kind, view.strategy, isThrough(plan, view))
+  const keys = shownStrategyKeys(view.kind, view.strategy, isThrough(plan, view)).filter(
+    (k) => passKeys === undefined || passKeys.includes(k),
+  )
   const toolType = toolValues(plan, op.tool)?.type
 
   // S5: entry details, allowance, finish stepdown and overshoot are rarely changed: a More row
   // (inspector-layout.md § Per-inspector target layout), open while a problem is in it
-  const rare = keys.filter((k) => RARE_KEYS.has(k))
+  // (a pass whose keys are all rare, the walls pass, shows them in the open group)
+  const rareKeys = keys.every((k) => RARE_KEYS.has(k)) ? new Set<StrategyKey>() : RARE_KEYS
+  const rare = keys.filter((k) => rareKeys.has(k))
   // DF136 H2 (Q208): the thin-wall hint opens it too (its fix is the point)
   const rareProblem = findings.some(
     (w) =>
@@ -182,7 +202,7 @@ export function StrategyGroup({
               value: v,
               label: s.choices[key]?.[v] ?? v,
             }))}
-            value={String(resolved ?? '')}
+            value={String(resolved ?? (key === 'springPass' ? 'off' : ''))}
             disabled={readOnly}
             onValueChange={(v) => {
               if (v !== resolved || op.strategy[key] === undefined) set(key, v)
@@ -224,8 +244,8 @@ export function StrategyGroup({
   }
 
   return (
-    <InspectorGroup title={t.groups.strategy}>
-      {keys.filter((k) => !RARE_KEYS.has(k)).map(field)}
+    <InspectorGroup title={title}>
+      {keys.filter((k) => !rareKeys.has(k)).map(field)}
       {rare.length > 0 ? (
         <InspectorGroup.More
           fields={rare.map((k) => s.labels[k])}
@@ -247,6 +267,9 @@ const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
   'finishStepdown',
   'cornerRadius',
   'overshoot',
+  'springPass',
+  'peckDecrement',
+  'minPeck',
 ])
 
 /**

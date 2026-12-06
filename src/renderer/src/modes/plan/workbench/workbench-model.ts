@@ -1,0 +1,177 @@
+// The Plan operation workbench as a pure model (v0.7 PW5): the Plan dock's tab registry and its
+// default arrangements per window size class, the canvas views and their remembered choice, the
+// pass list of the selected operation (from the setup's persisted passes, PW4) with which pass is
+// shown and `[`/`]` stepping, the pass types an operation may get back, and the 3D view's focus on
+// the selected operation (its toolpath index and the box framed). No DOM, no React.
+// Doc: docs/plans/proposal-plan-workbench.md#layout, #implementation-pw5
+import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
+import { fieldsOf, isCutType, type StrategyKey } from '../../../../../core/plan/passes/fields'
+import type { PassType } from '../../../../../core/plan/passes/model'
+import { operationPasses, passTypesOf } from '../../../../../core/plan/passes/persisted'
+import type { OperationKind } from '../../../../../core/design/part.dto'
+import type { DockSizeClass, DockTabSpec } from '../../../shell/dock-layout'
+import type { Placement } from '../../../../../core/geometry/model'
+import type { Box } from '../../../viewport/mesh'
+import { placeBox, toolpathBounds, type ToolpathLines } from '../../../viewport/toolpath-lines'
+
+/**
+ * The Plan dock's tabs (proposal § The dock in Plan): the pass is a selection inside them, not a
+ * tab. Least pane widths in rem (Passes: the 14 rem pass list beside 22 rem of params, the least
+ * where a field's note keeps its way back beside a 124 px label, measured at 1280 × 800); default
+ * arrangements: narrow one pane [Passes, Feeds, Presets]; wide [Passes, Presets] · [Feeds]; extra
+ * wide [Passes] · [Feeds] · [Presets].
+ */
+export const PLAN_DOCK_TABS = [
+  { id: 'passes', minWidthRem: 36 },
+  { id: 'feeds', minWidthRem: 22, defaultPane: { wide: 1, xwide: 1 } },
+  { id: 'presets', minWidthRem: 22, defaultPane: { xwide: 2 } },
+] as const satisfies readonly DockTabSpec[]
+
+export type PlanDockTab = (typeof PLAN_DOCK_TABS)[number]['id']
+
+/**
+ * The canvas views of the workbench (proposal § What the centre shows). PW5 has the Drawing as a
+ * placeholder and the 3D view; Simulation (PW10) and the split (PW9) join later.
+ */
+export const CANVAS_VIEWS = ['drawing', '3d'] as const
+export type CanvasView = (typeof CANVAS_VIEWS)[number]
+
+/**
+ * The view an operation opens on until the user chooses: 3D while the Drawing is a placeholder
+ * (PW9 makes the Drawing the default, PQ1 (3)).
+ */
+export const DEFAULT_CANVAS_VIEW: CanvasView = '3d'
+
+/** The remembered canvas view's key per window size class (app settings, `inspectorTabs`). */
+export const canvasKey = (cls: DockSizeClass): string => `plan.canvas.${cls}`
+
+/** A remembered value as a canvas view, else the default. */
+export function canvasViewOf(value: string | undefined): CanvasView {
+  return (CANVAS_VIEWS as readonly string[]).includes(value ?? '')
+    ? (value as CanvasView)
+    : DEFAULT_CANVAS_VIEW
+}
+
+/** `W`: Drawing ⇄ 3D. */
+export const otherCanvasView = (v: CanvasView): CanvasView => (v === 'drawing' ? '3d' : 'drawing')
+
+/** One row of the Passes tab's pass list. */
+export interface PassRow {
+  readonly id: string
+  readonly type: PassType
+  readonly enabled: boolean
+  /** The operations it targets (> 1: shared, `⧉ n`). */
+  readonly targets: number
+  /**
+   * Its enable box may be toggled: a finishing (`walls`) pass may be switched off, an operation's
+   * only cutting pass not (`plan.pass` `lastCut`: switch the operation off instead).
+   */
+  readonly toggles: boolean
+}
+
+/** The passes targeting `op`, in machining order (the setup's `passes`, PW4). */
+export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): PassRow[] {
+  const passes = operationPasses(plan, op)
+  const cuts = passes.filter((p) => isCutType(p.type) && p.enabled).length
+  return passes.map((p) => ({
+    id: p.id,
+    type: p.type,
+    enabled: p.enabled,
+    targets: p.targets.length,
+    toggles: !isCutType(p.type) || (p.enabled ? cuts > 1 : true),
+  }))
+}
+
+/** The pass shown: the one chosen for the operation while it targets it, else the first. */
+export function shownPass(
+  rows: readonly PassRow[],
+  chosen: string | undefined,
+): PassRow | undefined {
+  return rows.find((r) => r.id === chosen) ?? rows[0]
+}
+
+/** `[` (−1) / `]` (+1): the previous or next pass of the list, stopping at its ends. */
+export function stepPass(
+  rows: readonly PassRow[],
+  current: string | undefined,
+  step: -1 | 1,
+): string | undefined {
+  if (rows.length === 0) return undefined
+  const at = rows.findIndex((r) => r.id === current)
+  const next = at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + step))
+  return rows[next]!.id
+}
+
+/**
+ * The default pass types `op` no longer has (a pocket whose walls pass was removed) and the
+ * optional ones it has not got (PW6: a pocket's or facing's floor pass): what the list's add
+ * menu offers (`plan.operation.update { passes: [{ type }] }`).
+ */
+export function addablePassTypes(
+  plan: Pick<PlanDTO, 'setups' | 'design'>,
+  op: PlanOperationDTO,
+): PassType[] {
+  const have = new Set(operationPasses(plan, op).map((p) => p.type))
+  return passTypesOf(plan, op).filter((t) => !have.has(t))
+}
+
+/** The strategy keys a pass shows in an operation of `kind` (`fieldsOf`, PW2). */
+export const passKeys = (type: PassType, kind: OperationKind): readonly StrategyKey[] =>
+  fieldsOf(type, kind)
+
+/**
+ * The pass that owns a finding's field (`strategy.<key>`) among `rows`, for its reveal in the
+ * dock; undefined for other fields or when no listed pass owns it.
+ */
+export function passOfField(
+  rows: readonly PassRow[],
+  kind: OperationKind,
+  field: string,
+): string | undefined {
+  if (!field.startsWith('strategy.')) return undefined
+  const key = field.slice('strategy.'.length) as StrategyKey
+  return rows.find((r) => fieldsOf(r.type, kind).includes(key))?.id
+}
+
+/**
+ * The dock tab holding a finding's field: the pass params on Passes, feeds fields on Feeds, the
+ * cutting preset on Presets; undefined for the inspector's own fields (tool, stickout, Z from).
+ */
+export function dockTabOfField(
+  field: string,
+  feedFields: ReadonlySet<string>,
+): PlanDockTab | undefined {
+  if (field.startsWith('strategy.')) return 'passes'
+  if (feedFields.has(field)) return 'feeds'
+  if (field === 'presetName') return 'presets'
+  return undefined
+}
+
+/**
+ * The drawn toolpath (index as `ToolpathLines.starts`) of the plan operation `id`, given the
+ * operation ids of the drawn toolpaths in order; −1 when it has none drawn.
+ */
+export const focusedToolpath = (drawnIds: readonly string[], id: string | null): number =>
+  id === null ? -1 : drawnIds.indexOf(id)
+
+/** Least side (mm) of a framed toolpath box, so a single hole is not filled edge to edge. */
+export const TOOLPATH_FOCUS_MIN_MM = 30
+
+/**
+ * The part-frame box of toolpath `index` (its segments' WCS box placed by the setup's frame),
+ * grown about its centre to `TOOLPATH_FOCUS_MIN_MM`: what the 3D view frames for the selected
+ * operation. Undefined without segments.
+ */
+export function toolpathBox(
+  lines: ToolpathLines,
+  index: number,
+  frame?: Placement,
+): Box | undefined {
+  const box = placeBox(toolpathBounds(lines, index), frame)
+  if (box === undefined) return undefined
+  const grow = (i: number) => Math.max(0, TOOLPATH_FOCUS_MIN_MM - (box.max[i]! - box.min[i]!)) / 2
+  return {
+    min: [box.min[0] - grow(0), box.min[1] - grow(1), box.min[2] - grow(2)],
+    max: [box.max[0] + grow(0), box.max[1] + grow(1), box.max[2] + grow(2)],
+  }
+}

@@ -82,6 +82,7 @@ export function profileRequest(
         finishStepdown: w.finishStepdown,
         direction: s.direction,
         cornerRadius: s.cornerRadius,
+        ...(w.springPass === 'on' ? { springPass: true as const } : {}),
       }
       // DF122 R4: a roughing profile and its owner's rest machining take the general
       // generator (clipping); profiles without roughing keep theirs (goldens byte-equal)

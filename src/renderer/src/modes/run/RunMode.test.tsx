@@ -4171,14 +4171,14 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
   it('opens with Operations: the plan select, the setup’s operations from the plan, no card', async () => {
     const t = await renderRun()
     const nav = within(t.nav())
-    expect(nav.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Operations')
-    const section = nav.getByRole('region', { name: 'Operations' })
+    expect(nav.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Passes')
+    const section = nav.getByRole('region', { name: 'Passes' })
     // the setup hint behind the section's (i), the section's description
     expect(section).toHaveAccessibleDescription('One program per setup, run in this order.')
     expect(within(section).getByTestId('section-info')).toBeInTheDocument()
     expect(within(section).getByRole('combobox', { name: 'Plan' })).toBeInTheDocument()
-    // before a run: the plan's operations in machining order, all pending, no card
-    const list = within(section).getByRole('list', { name: 'Operations' })
+    // before a run: the plan's passes (PW7) in machining order, all pending, no card
+    const list = within(section).getByRole('list', { name: 'Passes' })
     const expected = planResumePoints(t.plan(), undefined)
     const rows = within(list).getAllByRole('button')
     expect(rows).toHaveLength(expected.length)
@@ -4212,7 +4212,7 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
 
   it('the setup select joins the plan select; no plan: the machine select and no list', async () => {
     const t = await renderRun({ bottom: true })
-    const section = within(t.nav()).getByRole('region', { name: 'Operations' })
+    const section = within(t.nav()).getByRole('region', { name: 'Passes' })
     expect(within(section).getByRole('combobox', { name: 'Setup' })).toHaveTextContent('1. Bottom')
     within(section).getByRole('combobox', { name: 'Plan' }).focus()
     await t.user.keyboard('{Enter}')
@@ -4241,7 +4241,7 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
         },
       }),
     })
-    const section = within(t.nav()).getByRole('region', { name: 'Operations' })
+    const section = within(t.nav()).getByRole('region', { name: 'Passes' })
     const card = await within(section).findByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Up next')
     expect(card).toHaveTextContent(planResumePoints(plan, undefined)[0]!.label)

@@ -186,6 +186,9 @@ export function generateDrilling(
       bottom: full - tipLength(tool.diameter, tool.pointAngle!),
       cycle: st.cycle,
       ...(st.cycle === 'simple' ? {} : { peck: st.peckDepth }),
+      ...(st.cycle !== 'simple' && st.peckDecrement !== undefined
+        ? { decrement: st.peckDecrement, minPeck: st.minPeck ?? st.peckDepth }
+        : {}),
       ...(st.cycle === 'chipBreak' ? { back: st.chipBreakBack } : {}),
       retract,
       feed: cutting.plungeRate,

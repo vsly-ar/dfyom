@@ -9,6 +9,7 @@ import { derivePasses } from './derive'
 import { PASS_TYPES } from './model'
 import { fieldsOf, generatorOf, kindsOf, PASS_REGISTRY } from './registry'
 import { tagPasses } from './tag'
+import { Some } from '../../../shared/result'
 
 const KINDS = Object.keys(STRATEGY_KEYS) as OperationKind[]
 
@@ -50,13 +51,17 @@ const SAMPLES: Readonly<Record<OperationKind, ResolvedStrategy>> = {
   line: { kind: 'line', entry: 'ramp', rampAngle: 10, cutDepth: 1.5, breakthrough: 0.5 },
 }
 
-const derived = (kind: OperationKind) =>
+/** Feeds with only a spindle speed (tagPasses reads a finishing pass's). */
+const rpmFeeds = (rpm: number) =>
+  ({ fields: { spindleSpeed: Some({ value: rpm }) } }) as unknown as ResolvedFeeds
+
+const derived = (kind: OperationKind, feeds: ResolvedFeeds = rpmFeeds(1)) =>
   derivePasses({
     planOperationId: 'pop1',
     operations: [{ id: 'op1', kind } as unknown as Operation],
     strategy: SAMPLES[kind],
     toolSnapshotId: 't1',
-    feeds: {} as ResolvedFeeds,
+    feeds,
     passFeeds: [],
   })
 
@@ -85,15 +90,33 @@ describe('pass registry', () => {
       feeds: {} as ResolvedFeeds,
       passFeeds: [],
     })
+    // PW6: a pocket's and a facing's floor allowance belongs to their optional floor pass
+    const withFloor = (kind: 'pocket' | 'facing') =>
+      derivePasses({
+        planOperationId: 'pop1',
+        operations: [{ id: 'op1', kind } as unknown as Operation],
+        strategy: { ...SAMPLES[kind], floorAllowance: 0.2 } as ResolvedStrategy,
+        toolSnapshotId: 't1',
+        feeds: {} as ResolvedFeeds,
+        passFeeds: [],
+      })
     const cases = [
-      ...KINDS.map((kind) => ({ kind, passes: derived(kind) })),
+      ...KINDS.filter((k) => k !== 'pocket' && k !== 'facing').map((kind) => ({
+        kind,
+        passes: derived(kind),
+      })),
       { kind: 'profile' as const, passes: roughingProfile },
+      { kind: 'pocket' as const, passes: withFloor('pocket') },
+      { kind: 'facing' as const, passes: withFloor('facing') },
     ]
     for (const { kind, passes } of cases) {
       const owned = passes.flatMap((p) => fieldsOf(p.type, kind))
       expect(new Set(owned).size, kind).toBe(owned.length)
       expect([...owned].sort(), kind).toEqual([...STRATEGY_KEYS[kind]].sort())
     }
+    expect(withFloor('pocket').map((p) => p.type)).toEqual(['rough', 'walls', 'floor'])
+    expect(withFloor('facing').map((p) => p.type)).toEqual(['rough', 'floor'])
+    expect(derived('facing').map((p) => p.type)).toEqual(['rough'])
   })
 
   it('puts each derived value into the pass that owns its field', () => {
@@ -121,6 +144,16 @@ describe('tagPasses', () => {
     expect(t.passes.map((p) => p.passId)).toEqual(['rough', 'rough', 'walls'])
     const profile = tagPasses(tp(['rough', 'finish']), derived('profile'), 'profile')
     expect(profile.passes.map((p) => p.passId)).toEqual(['profile', 'walls'])
+    // the walls pass at the toolpath's speed: no speed of its own
+    expect(t.passes.every((p) => p.spindleSpeed === undefined)).toBe(true)
+  })
+
+  it('gives a finishing pass at another speed its own (PW6)', () => {
+    const passes = derived('pocket').map((p) =>
+      p.type === 'walls' ? { ...p, feeds: { ...p.feeds, ...rpmFeeds(24000) } } : p,
+    )
+    const t = tagPasses(tp(['rough', 'finish']), passes, 'pocket')
+    expect(t.passes.map((p) => p.spindleSpeed)).toEqual([undefined, 24000])
   })
 
   it('tags a chamfer’s ring and a drilling’s holes with their only pass', () => {

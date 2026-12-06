@@ -126,7 +126,8 @@ export function skipOffer(input: {
       target: {
         jobId: job.jobId,
         current,
-        next: { label: next.label, tool: next.tool, id: next.id },
+        // PW7: a pass's row resumes at that pass
+        next: { label: next.label, tool: next.tool, id: next.passId ?? next.id },
         sameTool: sameTool(current.tool, next.tool),
         run: { kind: 'plan', planId: job.plan.planId, setupId: job.plan.setupId },
       },

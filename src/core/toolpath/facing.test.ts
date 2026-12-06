@@ -21,6 +21,27 @@ describe('generateFacing', () => {
     await expectToolpathGolden(generateFacing(input).unwrap(), '__golden__/facing-oneway.txt')
   })
 
+  it('golden (PW6): a floor pass, its one level below the material left by the facing', async () => {
+    const input = facingInput(stock, endMill(10), {
+      strategy: {
+        pattern: 'zigzag',
+        axis: 'x',
+        overshoot: 1,
+        direction: 'climb',
+        floorPass: true,
+      },
+      cutting: { spindleSpeed: 18000, feedRate: 800, plungeRate: 300, stepdown: 0.2, stepover: 6 },
+      material: { top: -0.3 },
+    })
+    const tp = generateFacing(input).unwrap()
+    await expectToolpathGolden(tp, '__golden__/facing-floor.txt')
+    expect(tp.passes.every((p) => p.kind === 'floor')).toBe(true)
+    const zs = tp.passes.flatMap((p) =>
+      p.moves.flatMap((m) => (m.kind === 'drill' ? [] : [m.to[2]])),
+    )
+    expect(Math.min(...zs)).toBe(-0.5)
+  })
+
   for (const pattern of ['zigzag', 'oneWay'] as const)
     for (const axis of ['x', 'y'] as const)
       it(`${pattern} along ${axis}: levels, stepover, coverage and safety`, () => {

@@ -50,6 +50,34 @@ const hole = (cycle: 'simple' | 'peck' | 'chipBreak'): Toolpath =>
   ])
 
 describe('toMachiningProgram', () => {
+  it('PW6: writes a finishing pass’s own spindle speed before it, and the next speed after', () => {
+    const m = testMachine()
+    const a = square('a')
+    const finishing: Toolpath = {
+      ...a,
+      passes: [...a.passes, { ...a.passes[0]!, kind: 'finish', spindleSpeed: 15000 }],
+    }
+    const p = expectOk(
+      toMachiningProgram(
+        exportInput([
+          operation(finishing, endMill(6), 'Op A'),
+          operation(square('b'), endMill(6), 'Op B'),
+        ]),
+        m,
+      ),
+    )
+    expect(p.blocks.filter((b) => b.kind === 'spindle')).toEqual([
+      { kind: 'spindle', rpm: 12000, op: 0 },
+      { kind: 'spindle', rpm: 15000, op: 0 },
+      { kind: 'spindle', rpm: 12000, op: 1 },
+    ])
+    // the speed changes where the finishing pass starts (above the material)
+    const at = p.blocks.findIndex((b) => b.kind === 'spindle' && b.rpm === 15000)
+    expect(p.blocks.slice(at + 1).find((b) => b.kind !== 'comment')).toMatchObject({
+      kind: 'rapid',
+    })
+  })
+
   it('numbers tools by first use, changes tools and speeds only when they change', () => {
     const m = testMachine()
     const p = expectOk(

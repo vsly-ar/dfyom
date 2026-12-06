@@ -12,7 +12,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, WINDOW_SOURCE, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { openInspectorMore, openInspectorTab } from '../../test/inspector'
+import { openDockTab, showPass, typeInDock } from '../../test/inspector'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 
 vi.mock('@react-three/fiber', () => ({
@@ -58,13 +58,18 @@ async function renderPlan(
     within(nav())
       .getByRole('list', { name: 'Plan operations in machining order' })
       .querySelectorAll(':scope > li > button')
-  /** Select the row of a design operation name; returns the Strategy group. */
-  const open = async (name: string) => {
+  /**
+   * Select the row of a design operation name; returns the params of its pass `pass` (default:
+   * the first) in the Plan dock's Passes tab (v0.7 PW5).
+   */
+  const open = async (name: string, pass?: string) => {
     await waitFor(() => expect(rows().length).toBeGreaterThan(0))
     const row = [...rows()].find((b) => (b.textContent ?? '').startsWith(name))!
     await r.user.click(row)
     await within(inspector()).findByRole('heading', { name })
-    return within(inspector()).findByRole('region', { name: 'Strategy' })
+    if (pass !== undefined) return showPass(r.user, pass)
+    const tab = await openDockTab('Passes')
+    return within(tab).findByRole('region', { name: /./ })
   }
   const strategyOf = (design: string) =>
     flatOperation(s.plan(planId), planOp(s, planId, design)).strategy
@@ -74,7 +79,7 @@ async function renderPlan(
 const radio = (group: HTMLElement, label: string, name: string) =>
   within(within(group).getByRole('radiogroup', { name: label })).getByRole('radio', { name })
 
-describe('Plan inspector: strategy', () => {
+describe('Plan dock: pass params', () => {
   it('pocket: choices commit one command each; only parameters that apply show', async () => {
     const t = await renderPlan()
     const group = await t.open('Pocket 1')
@@ -103,10 +108,9 @@ describe('Plan inspector: strategy', () => {
 
   it('lengths show their default; an entered value says so and returns with "Use default"', async () => {
     const t = await renderPlan()
-    const group = await t.open('Pocket 1')
+    // v0.7 PW5: the finishing parameters are the Walls pass's (open, no More row)
+    const group = await t.open('Pocket 1', 'Walls')
     const g = within(group)
-    // S5: the finishing parameters are behind the Strategy group's More row
-    await openInspectorMore(t.user, group, 'Finishing allowance')
     const allowance = g.getByLabelText('Finishing allowance', { selector: 'input' })
     expect(allowance).toHaveValue('0.2 mm')
     // a default is a tag on the title row, its sentence the field's description (DF105)
@@ -115,7 +119,7 @@ describe('Plan inspector: strategy', () => {
 
     // no finishing pass: the finish stepdown goes
     await t.user.clear(allowance)
-    await t.user.type(allowance, '0{Enter}')
+    await typeInDock(t.user, allowance, '0{Enter}')
     await waitFor(() =>
       expect(t.callsOf('plan.operation.update')).toContainEqual(
         expect.objectContaining({ strategy: { finishAllowance: '0' } }),
@@ -130,7 +134,7 @@ describe('Plan inspector: strategy', () => {
     await g.findByLabelText('Finish stepdown', { selector: 'input' })
   })
 
-  it('DF136 H2 (Q208): the thin-wall hint at Finish stepdown opens More; its fix sets 3 mm', async () => {
+  it('DF136 H2 (Q208): the thin-wall hint at the Walls pass’s Finish stepdown; its fix sets 3 mm', async () => {
     // the hint needs a pattern and the 2D port: injected into the real warning list here (its
     // core rule is tested in plan/heatsink-pins-toolpaths.test.ts)
     const t = await renderPlan(undefined, (bridge, s, planId) => {
@@ -165,7 +169,7 @@ describe('Plan inspector: strategy', () => {
         }
       })
     })
-    const group = await t.open('Pocket 1')
+    const group = await t.open('Pocket 1', 'Walls')
     const g = within(group)
     // DF228 RL10: the finding's title at the field, its sentence behind the (i) and hidden text
     expect(
@@ -210,8 +214,10 @@ describe('Plan inspector: strategy', () => {
       expect(g.getByRole('combobox', { name: 'Cycle' })).toHaveTextContent(/^Peck$/),
     )
 
-    // a drill offers simple, peck and chip break
-    await t.user.click(g.getByRole('combobox', { name: 'Cycle' }))
+    // a drill offers simple, peck and chip break (opened from the keyboard: jsdom's 0 × 0 layout
+    // gives a click in the dock to the shell's splitter)
+    g.getByRole('combobox', { name: 'Cycle' }).focus()
+    await t.user.keyboard('{Enter}')
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent)
     expect(options).toEqual(['Simple', 'Peck', 'Chip break'])
     await t.user.click(screen.getByRole('option', { name: 'Chip break' }))
@@ -234,7 +240,7 @@ describe('Plan inspector: strategy', () => {
     expect(material - extra).toBeGreaterThan(0)
     // entering the depth stores the breakthrough below the material
     await t.user.clear(depth)
-    await t.user.type(depth, `${material - extra + 2}{Enter}`)
+    await typeInDock(t.user, depth, `${material - extra + 2}{Enter}`)
     await waitFor(() =>
       expect(t.callsOf('plan.operation.update')).toContainEqual(
         expect.objectContaining({ strategy: { breakthrough: '2 mm' } }),
@@ -243,7 +249,7 @@ describe('Plan inspector: strategy', () => {
     await waitFor(() => expect(breakthrough).toHaveValue('2 mm'))
     // shallower than the material is refused at the field
     await t.user.clear(depth)
-    await t.user.type(depth, '1{Enter}')
+    await typeInDock(t.user, depth, '1{Enter}')
     await waitFor(() => expect(depth).toHaveAttribute('aria-invalid', 'true'))
     expect(t.callsOf('plan.operation.update')).toHaveLength(1)
     await expectNoAxeViolations()
@@ -260,7 +266,7 @@ describe('Plan inspector: strategy', () => {
   })
 })
 
-describe('Plan inspector: calculation', () => {
+describe('Plan dock: calculation', () => {
   it('shows the calculator inputs, the derivation of each value and the values at use', async () => {
     const t = await renderPlan(async (s, planId) => {
       await s.run('plan.operation.update', {
@@ -270,8 +276,7 @@ describe('Plan inspector: calculation', () => {
       })
     })
     await t.open('Pocket 1')
-    await openInspectorTab(t.user, t.inspector(), 'Feeds')
-    const insp = within(t.inspector())
+    const insp = within(await openDockTab('Feeds'))
     const toggle = insp.getByRole('button', { name: 'Show calculation' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(t.callsOf('plan.operation.feeds.get')).toEqual([])
@@ -312,8 +317,7 @@ describe('Plan inspector: calculation', () => {
       })
     })
     await t.open('Drilling 1')
-    await openInspectorTab(t.user, t.inspector(), 'Feeds')
-    const insp = within(t.inspector())
+    const insp = within(await openDockTab('Feeds'))
     await t.user.click(insp.getByRole('button', { name: 'Show calculation' }))
     const region = await insp.findByRole('region', { name: 'Calculation' })
     await within(region).findByText(/^No calculator data: /)

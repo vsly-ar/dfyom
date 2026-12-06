@@ -28,6 +28,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import { orderedPasses } from '../../../../core/plan/passes/persisted'
+import { passSeconds } from '../../../../core/plan/passes/sections'
 import { roleOfCode } from '../../../../core/post/program'
 import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
@@ -46,7 +48,7 @@ import {
   useReducedMotion,
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
-import { resumePoints } from './plan-info'
+import { resumePoints, runSetup } from './plan-info'
 import { PREVIEW_JOB, useRun, useRunProgram, useRunStore, type RunEnd } from './run-store'
 import { withToolName } from './ToolName'
 import { SkipButton } from './RunSkip'
@@ -65,6 +67,11 @@ interface Row {
   /** The program's operation (lines, seconds); absent for a record's operation not streamed. */
   readonly op?: RunOperation
   readonly label: string
+  /**
+   * PW7: a pass of an operation of several passes: the row shows the operation's name on its
+   * first line and the pass's name (muted, with the stop line) on its second.
+   */
+  readonly split?: { readonly name: string; readonly pass: string } | undefined
   readonly tool?: Tool | undefined
   readonly status: RowStatus
   readonly progress: number
@@ -76,6 +83,10 @@ interface Row {
   /** RL3: before a run, the plan operation (3D focus) or the file's first line (gCode panel). */
   readonly preview?: { readonly id?: string; readonly first?: number }
 }
+
+/** PW7: a plan's rows are its passes (a file's are operations). */
+const isPassRow = (r: Row): boolean =>
+  r.op?.passId !== undefined || r.entry?.passId !== undefined || r.key.startsWith('plan:')
 
 /** RL3: rows shown before the list scrolls inside itself (docs/modes/run-layout.md#stable-height-df34). */
 export const VIEWPORT_ROWS = 5
@@ -191,7 +202,7 @@ function usePreviewRows(
   // the estimates of one list of points (another plan or setup shows none until its own arrive)
   const [read, setRead] = useState<{
     readonly of: readonly unknown[]
-    readonly seconds: ReadonlyMap<string, number>
+    readonly seconds: ReadonlyMap<string, { total: number; byPass: ReadonlyMap<string, number> }>
   }>({ of: [], seconds: new Map() })
   // toolpaths generated meanwhile (Plan mode, a run, another window)
   const [generated, setGenerated] = useState(0)
@@ -212,12 +223,15 @@ function usePreviewRows(
       ),
     ).then((replies) => {
       if (!live) return
-      const got = new Map<string, number>()
+      const got = new Map<string, { total: number; byPass: ReadonlyMap<string, number> }>()
       replies.forEach((r, i) => {
         if (!r.ok) return
         const v = r.value as { toolpath: Toolpath | null; stale: boolean }
         if (v.toolpath !== null && !v.stale)
-          got.set(points[i]!.planOperationId, v.toolpath.stats.estimatedSeconds)
+          got.set(points[i]!.planOperationId, {
+            total: v.toolpath.stats.estimatedSeconds,
+            byPass: passSeconds(v.toolpath),
+          })
       })
       setRead({ of: points, seconds: got })
     })
@@ -228,16 +242,33 @@ function usePreviewRows(
   const fileOps = fileOperations ?? NO_OPERATIONS
   const seconds = read.of === points ? read.seconds : undefined
   return useMemo((): Row[] => {
-    if (plan !== undefined)
-      return points.map((p) => ({
-        key: `plan:${p.planOperationId}`,
-        label: p.label,
-        tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
-        status: 'pending',
-        progress: 0,
-        seconds: seconds?.get(p.planOperationId),
-        preview: { id: p.planOperationId },
-      }))
+    if (plan !== undefined) {
+      // PW7: in the pass order, as the program machines them (passes may be apart)
+      const order = orderedPasses(runSetup(plan, setupId)).map((x) => x.id)
+      const at = (id: string | undefined) => (id === undefined ? -1 : order.indexOf(id))
+      const sorted = points.every((p) => at(p.passId) >= 0)
+        ? [...points].sort((a, b) => at(a.passId) - at(b.passId))
+        : points
+      return sorted.map((p) => {
+        // an operation of several passes has a row per pass, with the pass's share of its time
+        const time = seconds?.get(p.planOperationId)
+        const own = p.pass !== undefined && p.passType !== undefined
+        const name =
+          own && p.label.endsWith(` · ${p.pass!}`)
+            ? p.label.slice(0, -` · ${p.pass!}`.length)
+            : p.label
+        return {
+          key: `plan:${p.from}`,
+          label: own ? `${name} · ${p.pass!}` : p.label,
+          ...(own ? { split: { name, pass: p.pass! } } : {}),
+          tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
+          status: 'pending',
+          progress: 0,
+          seconds: own ? time?.byPass.get(p.passType!) : time?.total,
+          preview: { id: p.planOperationId },
+        }
+      })
+    }
     return fileOps.map((o) => ({
       key: `file:${o.index}:${o.first}`,
       label: o.label,
@@ -246,7 +277,7 @@ function usePreviewRows(
       progress: 0,
       preview: { first: o.first },
     }))
-  }, [plan, points, seconds, fileOps])
+  }, [plan, setupId, points, seconds, fileOps])
 }
 
 export interface RunOperationsViewProps {
@@ -260,6 +291,28 @@ export interface RunOperationsViewProps {
   ended: RunEnd | undefined
   /** The last executing line seen of this job (after it: where it ended). */
   lastLine: number | undefined
+}
+
+/**
+ * PW7: the rows that are passes of an operation with several rows get their label split at its
+ * last " · " ("Pocket 1 · Walls": the operation, then the pass's name, as the export labels them).
+ */
+function splitPasses(rows: readonly Row[]): Row[] {
+  const opOf = (r: Row) =>
+    r.op?.passId !== undefined || r.entry?.passId !== undefined
+      ? (r.op?.id ?? r.entry?.id)
+      : undefined
+  const counts = new Map<string, number>()
+  for (const r of rows) {
+    const id = opOf(r)
+    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return rows.map((r) => {
+    const id = opOf(r)
+    const k = r.label.lastIndexOf(' · ')
+    if (id === undefined || (counts.get(id) ?? 0) < 2 || k <= 0) return r
+    return { ...r, split: { name: r.label.slice(0, k), pass: r.label.slice(k + 3) } }
+  })
 }
 
 /** The rows: the record's when there is one (RO3), else the program's by the executing line. */
@@ -348,7 +401,7 @@ export function RunOperationsView({
   const hintId = useId()
   const executing = job?.executing ?? (job === undefined ? lastLine : undefined)
   const finished = job === undefined && ended?.kind === 'done'
-  const rows = rowsOf(ops, record, job, executing, finished)
+  const rows = splitPasses(rowsOf(ops, record, job, executing, finished))
   const now = job?.operation
   const current = now === undefined ? -1 : rows.findIndex((r) => r.op?.index === now.index)
   const focusedIndex = focus?.jobId === program.jobId ? focus.index : undefined
@@ -368,7 +421,10 @@ export function RunOperationsView({
           op: row.op,
           label: row.op?.label ?? row.label,
           tool: now.tool ?? row.op?.tool ?? row.tool,
-          head: now.phase === 'running' ? m.count(at + 1, rows.length) : m.upNext,
+          head:
+            now.phase === 'running'
+              ? (rows.some(isPassRow) ? m.passCount : m.count)(at + 1, rows.length)
+              : m.upNext,
           percent: now.phase === 'running' ? m.percent(now.progress) : undefined,
           progress: now.progress,
           live: { job, now },
@@ -553,7 +609,7 @@ function OperationList({
         ref={ref}
         id={listId}
         className={styles['opList']}
-        aria-label={m.list}
+        aria-label={rows.some(isPassRow) ? m.passList : m.list}
         // a scrolling viewport; its rows are buttons, so Tab reaches the ones past its fold
         data-viewport={viewport ? '' : undefined}
       >
@@ -594,11 +650,13 @@ function OperationRow({
     row.stopLine !== undefined && (status === 'stopped' || status === 'completedStopped')
       ? m.stopLine(row.stopLine)
       : undefined
+  const split = row.split
   return (
     <button
       type="button"
       className={styles['opRow']}
       data-status={status}
+      data-pass-row={split === undefined ? undefined : ''}
       data-op-index={o?.index}
       aria-pressed={pressed}
       aria-current={status === 'running' ? 'step' : undefined}
@@ -614,22 +672,44 @@ function OperationRow({
       onClick={onChoose}
     >
       <StatusIcon status={status} />
-      <span className={styles['opLabel']}>
-        {row.label}
-        {stop === undefined ? null : (
-          <span className={styles['opStopLine']} data-stop-line={row.stopLine} title={stop}>
-            {m.stopLineShort(row.stopLine!)}
-          </span>
-        )}
-      </span>
+      {split === undefined ? (
+        <span className={styles['opLabel']}>
+          {row.label}
+          {stop === undefined ? null : (
+            <span className={styles['opStopLine']} data-stop-line={row.stopLine} title={stop}>
+              {m.stopLineShort(row.stopLine!)}
+            </span>
+          )}
+        </span>
+      ) : (
+        // PW7: the operation and its tool on the first line; the pass (and the stop line) muted
+        // and the status on the second (the status wraps under them when the row is narrow)
+        <span className={styles['opLabel']} title={row.label}>
+          {split.name}
+        </span>
+      )}
       {tool === undefined ? (
-        <span />
+        <span className={styles['opToolSlot']} />
       ) : (
         <span className={styles['opTool']} title={m.tool(tool.n, tool.name)}>
           {m.toolShort(tool.n)}
         </span>
       )}
-      <span className={styles['opStatus']}>{text}</span>
+      {split === undefined ? (
+        <span className={styles['opStatus']}>{text}</span>
+      ) : (
+        <span className={styles['opSub']}>
+          <span className={styles['opPass']}>
+            <span data-op-pass="">{split.pass}</span>
+            {stop === undefined ? null : (
+              <span data-stop-line={row.stopLine} title={stop}>
+                {` · ${m.stopLineShort(row.stopLine!)}`}
+              </span>
+            )}
+          </span>
+          <span className={styles['opStatus']}>{text}</span>
+        </span>
+      )}
     </button>
   )
 }

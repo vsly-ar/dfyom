@@ -10,6 +10,7 @@
  * Doc: docs/modes/run-operations.md#model, #implementation-ro2
  */
 import type { ProgramToolChange } from '../post/export'
+import type { ProgramPass } from './grbl/sender'
 import type { PlannerSettings } from '../toolpath/motion-time'
 import { PlannerTimer } from '../toolpath/motion-time'
 import { DEFAULT_ARC_TOLERANCE, normalize } from './executing'
@@ -189,6 +190,12 @@ export interface RunOperation {
   readonly index: number
   /** The plan operation (`JobAbout.operations`); absent for files. */
   readonly id?: string
+  /**
+   * Plan workbench PW7: the setup's pass this row is (Run's Passes list); its `index` is then the
+   * pass's index in the program's passes. Absent: the row is a whole operation (files, programs
+   * without passes).
+   */
+  readonly passId?: string
   readonly label: string
   /** The operation's tool (the last tool change at or before its last line). */
   readonly tool?: { readonly n: number; readonly name: string }
@@ -213,6 +220,9 @@ export interface OperationMap {
   readonly sections?: readonly { readonly fromLine: number; readonly label: string }[] | undefined
   /** The plan operation of each export operation's first line (`JobAbout.operations`). */
   readonly operations?: readonly { readonly planOperationId: string; readonly fromLine: number }[]
+  /** PW7 (`SenderProgram.linePasses`, `passes`): rows per pass when every operation line has one. */
+  readonly linePasses?: Int32Array | undefined
+  readonly passes?: readonly ProgramPass[] | undefined
 }
 
 /** The label of the whole program when a file has no tool change and no operation comment. */
@@ -243,6 +253,8 @@ export function programOperations(
 ): RunOperation[] {
   const ops = map?.lineOps
   if (ops === undefined || ops.length !== lines.length) return fileOperations(lines, timeline)
+  const byPass = passOperations(lines, map!, timeline)
+  if (byPass !== undefined) return byPass
   const ranges = new Map<number, { first: number; last: number }>()
   ops.forEach((k, i) => {
     if (k < 0) return
@@ -266,6 +278,56 @@ export function programOperations(
         last,
         seconds: secondsOf(timeline, first, last),
       }
+    })
+}
+
+/**
+ * Plan workbench PW7: the program's rows per pass (docs/modes/run-operations.md#passes), when
+ * every line of an operation names a pass and each pass's lines are one run; undefined otherwise
+ * (operations as rows). A row's `index` is its pass's index in `passes`.
+ */
+function passOperations(
+  lines: readonly string[],
+  map: OperationMap,
+  timeline: Float64Array,
+): RunOperation[] | undefined {
+  const ops = map.lineOps!
+  const lp = map.linePasses
+  const passes = map.passes
+  if (lp === undefined || passes === undefined || lp.length !== lines.length) return undefined
+  const ranges = new Map<number, { first: number; last: number }>()
+  let previous = -1
+  for (let i = 0; i < lp.length; i++) {
+    const k = lp[i]!
+    if (k < 0) {
+      if (ops[i]! >= 0) return undefined
+      continue
+    }
+    const r = ranges.get(k)
+    if (r === undefined) ranges.set(k, { first: i + 1, last: i + 1 })
+    else if (previous !== k) return undefined
+    else r.last = i + 1
+    previous = k
+  }
+  const changes = map.toolChanges ?? []
+  return [...ranges.entries()]
+    .sort((a, b) => a[1].first - b[1].first)
+    .flatMap(([index, { first, last }]) => {
+      const p = passes[index]
+      if (p === undefined) return []
+      const change = changes.filter((c) => c.line <= last).at(-1)
+      return [
+        {
+          index,
+          id: p.planOperationId,
+          passId: p.id,
+          label: p.label,
+          ...(change === undefined ? {} : { tool: { n: change.n, name: change.name } }),
+          first,
+          last,
+          seconds: secondsOf(timeline, first, last),
+        },
+      ]
     })
 }
 
@@ -396,6 +458,8 @@ export function operationProgress(op: RunOperation, timeline: Float64Array, line
 export interface OperationNow {
   readonly index: number
   readonly id?: string
+  /** PW7: the pass the row is. */
+  readonly passId?: string
   readonly label: string
   readonly tool?: { readonly n: number; readonly name: string }
   /** `running`: the executing line is in it; `next`: between operations, the one to come. */
@@ -432,6 +496,7 @@ export function currentOperation(
     operation: {
       index: op.index,
       ...(op.id === undefined ? {} : { id: op.id }),
+      ...(op.passId === undefined ? {} : { passId: op.passId }),
       label: op.label,
       ...(op.tool === undefined ? {} : { tool: { ...op.tool } }),
       phase: running ? 'running' : 'next',

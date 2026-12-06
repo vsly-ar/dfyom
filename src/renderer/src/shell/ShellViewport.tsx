@@ -2,13 +2,13 @@
 // WebGL context churn); the mode decides the scene (`useModeScene`). Replaces the 3.3b
 // placeholder `ViewportSlot`. Shapes are edited in their own window (DF94), so the canvas keeps the
 // 3D view while they change; in plan mode without a plan, the "Plan the part" card (DF29); in run
-// mode the dock at the bottom (DF228 RL1, docs/modes/run-layout.md#3-the-dock-under-the-3d-view),
+// mode the dock at the bottom (DF228 RL1; in plan mode the workbench's, v0.7 PW5, docs/modes/run-layout.md#3-the-dock-under-the-3d-view),
 // the canvas shortened above it and paused while the dock is maximised, and while simulating
 // the simulation banner at the top with a frame around the viewport (DF227 SM1). Toasts
 // show here, bottom-centre over the view, never over the side panels (DF45). Doc: docs/conventions/ui.md#app-shell, #viewport-task-35, #shape-editor-window-df94
 import type { AppMode } from '../../../core/modes'
 import { CompareLegend } from '../modes/design/ReferenceCompare'
-import { PlanStartOverlay } from '../modes/plan'
+import { PlanStartOverlay, PlanWorkbench } from '../modes/plan'
 import { RunDock } from '../modes/run/RunDock'
 import { SimulationBanner } from '../modes/run/Simulation'
 import { useModeScene } from '../modes/ModePanels'
@@ -46,6 +46,10 @@ export function ShellViewport({
       {mode === 'design' ? <CompareLegend /> : null}
       {mode === 'plan' && doc !== undefined ? (
         <PlanStartOverlay doc={doc} insetRight={insetRight} />
+      ) : null}
+      {/* v0.7 PW5: a selected plan operation's workbench (canvas control, Plan dock) */}
+      {mode === 'plan' && doc !== undefined ? (
+        <PlanWorkbench doc={doc} insetRight={insetRight} />
       ) : null}
       {mode === 'run' ? <RunDock insetRight={insetRight} /> : null}
       {/* DF227 SM1: the simulation banner above the 3D view and the frame around it */}

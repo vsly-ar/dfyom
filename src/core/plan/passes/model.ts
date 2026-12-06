@@ -11,6 +11,7 @@ import type { ResolvedStrategy } from '../strategy'
 export const PASS_TYPES = [
   'rough',
   'walls',
+  'floor',
   'profile',
   'drill',
   'chamfer',
@@ -28,13 +29,24 @@ export type OperationRef =
   | { readonly kind: 'aid'; readonly id: string }
 
 type Resolved<K extends ResolvedStrategy['kind']> = Extract<ResolvedStrategy, { kind: K }>
-type FinishKeys = 'finishAllowance' | 'finishStepdown'
+type FinishKeys = 'finishAllowance' | 'finishStepdown' | 'springPass' | 'floorAllowance'
 
-/** Wall finishing: the stock the rough pass leaves on the walls and the finishing levels. */
-export type WallsParams = Pick<Resolved<'pocket'>, FinishKeys>
+/**
+ * Wall finishing: the stock the rough pass leaves on the walls, the finishing levels and (PW6)
+ * the spring pass.
+ */
+export type WallsParams = Pick<Resolved<'pocket'>, 'finishAllowance' | 'finishStepdown'> & {
+  readonly springPass?: 'on'
+}
+/** Floor finishing (PW6): the stock the cutting pass leaves on the floor for it (mm). */
+export interface FloorParams {
+  readonly floorAllowance: number
+}
 /** Roughing / clearing: a facing's, a pocket's or a roughing profile's cutting choices. */
 export type RoughParams =
-  Resolved<'facing'> | Omit<Resolved<'pocket'>, FinishKeys> | Omit<Resolved<'profile'>, FinishKeys>
+  | Omit<Resolved<'facing'>, FinishKeys>
+  | Omit<Resolved<'pocket'>, FinishKeys>
+  | Omit<Resolved<'profile'>, FinishKeys>
 export type ProfileParams = Omit<Resolved<'profile'>, FinishKeys>
 export type DrillParams = Resolved<'drilling'>
 export type ChamferParams = Resolved<'chamfer'>
@@ -62,6 +74,7 @@ interface PassOf<T extends PassType, P> {
 export type DerivedPass =
   | PassOf<'rough', RoughParams>
   | PassOf<'walls', WallsParams>
+  | PassOf<'floor', FloorParams>
   | PassOf<'profile', ProfileParams>
   | PassOf<'drill', DrillParams>
   | PassOf<'chamfer', ChamferParams>

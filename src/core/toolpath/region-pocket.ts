@@ -22,7 +22,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
+import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
 import type { GeneratorInput, PocketStrategy, Toolpath, ToolpathTool } from './model'
 import {
   flat,
@@ -464,7 +464,7 @@ export function generateRegionPocket(
   const slotFinishes = slots.flatMap((sl) => (sl.finish === undefined ? [] : [sl]))
   const finishZ =
     finishing || slotFinishes.length > 0
-      ? cutLevels(op.onZ, floor, st.finishStepdown, input.material)
+      ? springLevels(cutLevels(op.onZ, floor, st.finishStepdown, input.material), st.springPass)
       : []
   const pass = passSteps(steps, roughZ.length + finishZ.length)
 
@@ -803,7 +803,7 @@ export function generateRegionPocket(
     }
     const s = pass(k)
     if (s.isErr()) return Err(s.unwrapErr())
-    b.pass('rough')
+    b.pass(st.floorPass === true ? 'floor' : 'rough')
     levelTop = top
     if (clipped !== undefined && nodes === tree && nodes.length > 0) {
       if (clipped.components.length === 0) {

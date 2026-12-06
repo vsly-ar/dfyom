@@ -76,6 +76,11 @@ export interface RunScene {
    * inspector's list; every other toolpath is drawn faded (`FOCUS_DIM`). Absent: none.
    */
   readonly focused?: number | undefined
+  /**
+   * v0.7 PW5: a click on a drawn toolpath (index as `lines.starts`; the hovered move's, DF225 U1)
+   * selects its operation (plan scene). Absent: toolpaths are not clicked.
+   */
+  readonly onToolpathClick?: ((index: number) => void) | undefined
   /** Tool tip in work coordinates (mm), `null` without a connection. */
   readonly tool: readonly [number, number, number] | null
   /**

@@ -184,6 +184,22 @@ describe('generateProfile', () => {
     )
   })
 
+  it('golden (PW6): outside rectangle, finishing with a spring pass', async () => {
+    const op = profile(rect(20, 10, 2), 'outside', 4)
+    const base = profileInput(
+      { length: 40, width: 30, thickness: 3 },
+      { ...op, shape: { ...op.shape, center: [20, 15] } },
+      endMill(3),
+    )
+    const input = { ...base, strategy: { ...base.strategy, springPass: true as const } }
+    const tp = generateProfile(input).unwrap()
+    await expectToolpathGolden(tp, '__golden__/profile-outside-spring.txt')
+    const plain = generateProfile(base).unwrap()
+    const finish = (t: typeof tp) =>
+      t.passes.filter((p) => p.kind === 'finish').flatMap((p) => p.moves)
+    expect(finish(tp).length).toBeGreaterThan(finish(plain).length)
+  })
+
   it('golden: inside circle, plunge entry, no tabs', async () => {
     const op = profile({ kind: 'circle', radius: 8 }, 'inside', 3, {
       count: 0,

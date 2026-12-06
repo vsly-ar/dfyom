@@ -6,7 +6,8 @@
  */
 import type { ClassStats } from '../toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
-import type { PlanOperationDTO } from './plan.dto'
+import { machiningSections } from './passes/sections'
+import type { PassDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 
 /** What a run needs of an operation: its tool copy (plan DTOs, or the agent summary's rows). */
 type WithTool = { readonly tool?: string | undefined }
@@ -43,7 +44,26 @@ export function toolRuns<T extends WithTool>(
   return runs
 }
 
-type Setups<T extends WithTool = WithTool> = readonly { readonly operations: readonly T[] }[]
+type Setups<T extends WithTool = WithTool> = readonly {
+  readonly operations: readonly T[]
+  /** PW7: the setup's passes (a plan DTO's); their order is the machining order. */
+  readonly passes?: readonly PassDTO[]
+}[]
+
+/**
+ * A setup's operations in machining order, once per section (Plan workbench PW7,
+ * `machiningSections`): an operation whose passes are apart in the pass order is machined more
+ * than once. Without passes (the agent summary's rows), the operations' order.
+ */
+function machined<T extends WithTool>(setup: Setups<T>[number] | undefined): readonly T[] {
+  if (setup === undefined) return []
+  if (setup.passes === undefined || setup.passes.length === 0) return setup.operations
+  const byId = new Map(setup.operations.map((o) => [(o as { id?: string }).id, o]))
+  return machiningSections(setup as unknown as SetupDTO).flatMap((x) => {
+    const op = byId.get(x.planOperationId)
+    return op === undefined ? [] : [op]
+  })
+}
 
 /**
  * The tool that stays in the spindle into setup `index` from the setup before, if its first
@@ -66,7 +86,7 @@ export function setupToolChanges<T extends WithTool>(
   index: number,
   isCut: IsCut<T> = NONE_CUT,
 ): number {
-  const runs = toolRuns(setups[index]?.operations ?? [], isCut).length
+  const runs = toolRuns(machined(setups[index]), isCut).length
   return carriedTool(setups, index, isCut) === undefined ? runs : runs - 1
 }
 

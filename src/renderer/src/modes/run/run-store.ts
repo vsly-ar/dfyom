@@ -1468,7 +1468,12 @@ export function createRunStore(
           startHash: undefined,
           stopResume: undefined,
           stopAfter: false,
-          resumeFrom: from ?? (skipped ? hint.from : (get().status.lastRun?.planOperationId ?? '')),
+          // PW7: an operation cut in sections resumes at the section's first pass
+          resumeFrom:
+            from ??
+            (skipped
+              ? hint.from
+              : (get().status.lastRun?.passId ?? get().status.lastRun?.planOperationId ?? '')),
         })
       },
       openStopResume(entry) {

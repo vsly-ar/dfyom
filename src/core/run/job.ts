@@ -15,7 +15,13 @@ import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../shared
 import type { JobContext, Services } from '../commands/context'
 import { defineCommand } from '../commands/define'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
-import { PlanIdSchema, PlanRecordIdSchema, type PlanDTO, type SetupDTO } from '../plan/plan.dto'
+import {
+  OPERATION_OR_PASS_PATTERN,
+  PlanIdSchema,
+  PlanRecordIdSchema,
+  type PlanDTO,
+  type SetupDTO,
+} from '../plan/plan.dto'
 import { setupAlignment } from '../plan/alignment'
 import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
@@ -33,6 +39,7 @@ import { programToolChanges, type ProgramExport } from '../post/export'
 import { connectedTravelBox, exportPlan, type PlanExportOptions } from '../post/plan-export'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
+import { passOperation } from '../plan/passes/sections'
 import type { SenderProgram } from './grbl/sender'
 import { RunSummarySchema } from './host/protocol'
 import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
@@ -441,6 +448,12 @@ export function programSections(e: ProgramExport): SenderProgram['sections'] {
 }
 
 /**
+ * `from` of `run.job.start` / `run.job.check`: a plan operation, or (Plan workbench PW7) one of
+ * its passes (`<planOperationId>.<type>`), where a resume starts.
+ */
+const ResumeFromSchema = z.string().regex(OPERATION_OR_PASS_PATTERN)
+
+/**
  * The program a run streams from an export, with the line map (DF225 R2,
  * docs/architecture/grbl.md#line-map-hardening-df225-r2): roles, operations and tool changes.
  */
@@ -451,6 +464,17 @@ export function senderProgram(e: ProgramExport): SenderProgram {
     lineRoles: e.lineRoles,
     lineOps: e.lineOps,
     toolChanges: programToolChanges(e),
+    // PW7: Run's Passes list
+    ...(e.passes.length === 0
+      ? {}
+      : {
+          linePasses: e.linePasses,
+          passes: e.passes.map((p) => ({
+            id: p.id,
+            planOperationId: passOperation(p.id),
+            label: p.label,
+          })),
+        }),
   }
 }
 
@@ -1112,7 +1136,9 @@ export const runJobStart = defineCommand({
     setupId: PlanRecordIdSchema.optional().describe(
       'Setup to run; required when the plan has several',
     ),
-    from: PlanRecordIdSchema.optional().describe('Resume at this operation (waits at its tool)'),
+    from: ResumeFromSchema.optional().describe(
+      'Resume at this operation or pass (waits at its tool)',
+    ),
     fromLine: FromLineArg.describe('Or start at this line, after a lead-in'),
     // undescribed (tools/list budget): run.job.check's result says what it is
     programHash: z.string().optional(),
@@ -1171,7 +1197,7 @@ export const runJobCheck = defineCommand({
     setupId: PlanRecordIdSchema.optional().describe('Required when the plan has several setups'),
     // DF226 RO4: the program run.job.start { from } exports (M5's re-entry); allowed while this
     // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
-    from: PlanRecordIdSchema.optional(),
+    from: ResumeFromSchema.optional(),
     fromLine: FromLineArg,
     // undescribed (tools/list budget): the pre-flight's "Start at" reads the program (DF129 RC3)
     program: z.boolean().optional(),

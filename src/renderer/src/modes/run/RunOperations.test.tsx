@@ -632,6 +632,85 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     await expectNoAxeViolations(t.container)
   })
 
+  it('PW7: a plan program’s rows are its passes, completed (stopped) per pass', async () => {
+    const t = await renderOps()
+    // the pocket roughed, the drilling, then the pocket's walls (passes apart)
+    const passes: RunOperation[] = [
+      {
+        ...OPS[1]!,
+        index: 0,
+        passId: 'p1.rough',
+        label: 'Pocket 1 · Roughing',
+        first: 2,
+        last: 20,
+      },
+      { ...OPS[3]!, index: 2, passId: 'd1.drill', first: 21, last: 40 },
+      { ...OPS[1]!, index: 1, passId: 'p1.walls', label: 'Pocket 1 · Walls', first: 41, last: 60 },
+    ]
+    t.bridge.setRunProgram({ ...program(false), runOperations: passes })
+    const operation = {
+      index: 1,
+      id: 'p1',
+      passId: 'p1.walls',
+      label: 'Pocket 1 · Walls',
+      tool: { n: 1, name: 'Flat 6' },
+      phase: 'running' as const,
+      progress: 0.5,
+      secondsLeft: 60,
+    }
+    t.emit(job({ executing: 50, operation, secondsLeft: 60 }))
+    const list = await screen.findByRole('list', { name: 'Passes' })
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('data-status')),
+    ).toEqual(['done', 'done', 'running'])
+    // a pass of an operation of several passes: the operation, then the pass under it; the
+    // drilling (its operation's only pass) keeps one line
+    const rows = within(list).getAllByRole('button')
+    expect(rows.map((b) => b.hasAttribute('data-pass-row'))).toEqual([true, false, true])
+    expect(rows[2]!.querySelector('[data-op-pass]')).toHaveTextContent(/^Walls$/)
+    expect(rows[2]).toHaveTextContent(/^Pocket 1T1Walls/)
+    expect(rows[1]).toHaveTextContent(/^Drill 1/)
+    const card = screen.getByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Pass 3 of 3')
+    expect(card).toHaveTextContent('Pocket 1 · Walls')
+    // stopped above 90 % in the walls: that pass is completed (stopped), the roughing done
+    const entry = (o: RunOperation, over: object) => ({
+      index: o.index,
+      id: o.id!,
+      passId: o.passId!,
+      label: o.label,
+      tool: o.tool!,
+      status: 'done' as const,
+      progress: 1,
+      jobId: 'run-1',
+      ...over,
+    })
+    t.store.setState({ ended: { jobId: 'run-1', kind: 'stopped' } })
+    t.emit({
+      ...closedStatus(),
+      lastRun: { jobId: 'run-1', outcome: 'stopped' },
+      operationRecord: {
+        key: 'plan:p:s:h',
+        jobId: 'run-1',
+        operations: [
+          entry(passes[0]!, {}),
+          entry(passes[2]!, { status: 'completedStopped', progress: 0.95, stopLine: 59 }),
+          entry(passes[1]!, {}),
+        ],
+      },
+    } as RunStatus)
+    const walls = await screen.findByRole('button', { name: /^Pocket 1 · Walls, Completed/ })
+    // the stop line beside the pass's name, the status on the operation's line
+    expect(walls.querySelector('[data-stop-line="59"]')!.parentElement).toHaveTextContent(
+      'Walls · Line 59',
+    )
+    expect(walls).toHaveTextContent('Completed (stopped)')
+    expect(screen.getByRole('button', { name: /^Pocket 1 · Roughing, Done/ })).toBeVisible()
+    await expectNoAxeViolations(t.container)
+  })
+
   it('a program of one operation shows neither card nor list', async () => {
     const t = await renderOps()
     t.bridge.setRunProgram({ ...program(true), runOperations: [OPS[0]!] })

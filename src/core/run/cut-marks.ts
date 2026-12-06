@@ -14,7 +14,7 @@ import { alreadyCutOperations, recutUnits, roughingOwnerOf } from '../design/alr
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
 import type { PlanDTO } from '../plan/plan.dto'
-import type { OperationRecord } from './operation-record'
+import type { OperationRecord, RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
 import type { LastRun } from './service'
 
@@ -34,16 +34,28 @@ export function finishedOperations(
   operations: readonly OperationStart[],
   outcome: LastRun['outcome'],
   stoppedIn: string | undefined,
+  /**
+   * Plan workbench PW7: the first line of the section it stopped in (an operation cut in
+   * sections starts more than once); absent: `stoppedIn`'s first section.
+   */
+  stoppedFrom?: number,
 ): string[] {
   const ordered = [...operations].sort((a, b) => a.fromLine - b.fromLine)
-  if (outcome === 'done') return ordered.map((o) => o.planOperationId)
+  if (outcome === 'done') return [...new Set(ordered.map((o) => o.planOperationId))]
   if (stoppedIn === undefined) return []
-  const out: string[] = []
-  for (const o of ordered) {
-    if (o.planOperationId === stoppedIn) break
-    out.push(o.planOperationId)
-  }
-  return out
+  const stop =
+    stoppedFrom ??
+    ordered.find((o) => o.planOperationId === stoppedIn)?.fromLine ??
+    Number.POSITIVE_INFINITY
+  // an operation with a section at or after the stop is not finished
+  const late = new Set(ordered.filter((o) => o.fromLine >= stop).map((o) => o.planOperationId))
+  return [
+    ...new Set(
+      ordered
+        .filter((o) => o.fromLine < stop && !late.has(o.planOperationId))
+        .map((o) => o.planOperationId),
+    ),
+  ]
 }
 
 /**
@@ -127,8 +139,17 @@ export function completedStoppedOperations(
   const out = new Map<string, number>()
   const key = `plan:${lastRun.planId}:${lastRun.setupId}:${lastRun.planHash ?? ''}`
   if (record === undefined || record.key !== key) return out
+  // PW7: an operation of several passes is completed (stopped) when one of them is and the
+  // others are done or completed (stopped), at its lowest progress
+  const byOp = new Map<string, RecordEntry[]>()
   for (const e of record.operations)
-    if (e.status === 'completedStopped' && e.id !== undefined) out.set(e.id, e.progress)
+    if (e.id !== undefined) byOp.set(e.id, [...(byOp.get(e.id) ?? []), e])
+  for (const [id, entries] of byOp) {
+    const stopped = entries.filter((e) => e.status === 'completedStopped')
+    if (stopped.length === 0) continue
+    if (!entries.every((e) => e.status === 'completedStopped' || e.status === 'done')) continue
+    out.set(id, Math.min(...stopped.map((e) => e.progress)))
+  }
   return out
 }
 

@@ -1,0 +1,109 @@
+// The Plan workbench model (v0.7 PW5): canvas views, pass rows and stepping, the dock tab of a
+// finding's field, and the 3D focus (toolpath of a segment, its box grown to the least size).
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw5
+import { describe, expect, it } from 'vitest'
+import { translation } from '../../../../../core/geometry/model'
+import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import {
+  toolpathBounds,
+  toolpathOfSegment,
+  type ToolpathLines,
+} from '../../../viewport/toolpath-lines'
+import {
+  canvasKey,
+  canvasViewOf,
+  dockTabOfField,
+  focusedToolpath,
+  otherCanvasView,
+  passOfField,
+  passRows,
+  shownPass,
+  stepPass,
+  TOOLPATH_FOCUS_MIN_MM,
+  toolpathBox,
+  type PassRow,
+} from './workbench-model'
+
+const row = (id: string, type: PassRow['type'] = 'rough'): PassRow => ({
+  id,
+  type,
+  enabled: true,
+  targets: 1,
+  toggles: true,
+})
+
+/** Two toolpaths: segments 0–1 (a 10 mm line in X, then up) and 2 (a point-sized move). */
+const lines: ToolpathLines = {
+  positions: new Float32Array([0, 0, 0, 10, 0, 0, 10, 0, 0, 10, 0, 5, 50, 50, -2, 50, 50, -2]),
+  kind: new Uint8Array(3),
+  role: new Uint8Array(3),
+  segments: 3,
+  starts: Uint32Array.from([0, 2]),
+}
+
+describe('canvas views', () => {
+  it('defaults to 3D while the Drawing is a placeholder; W swaps; one key per size class', () => {
+    expect(canvasViewOf(undefined)).toBe('3d')
+    expect(canvasViewOf('drawing')).toBe('drawing')
+    expect(canvasViewOf('split')).toBe('3d')
+    expect(otherCanvasView('3d')).toBe('drawing')
+    expect(otherCanvasView('drawing')).toBe('3d')
+    expect(canvasKey('narrow')).toBe('plan.canvas.narrow')
+  })
+})
+
+describe('passes', () => {
+  it('a pocket lists Roughing then Walls; the only cutting pass is locked, Walls toggles', async () => {
+    const s = await planSetup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const plan = s.plan(planId)
+    const pocket = opsOf(plan).find((o) => o.designOperationIds[0] === 'pocket1')!
+    const rows = passRows(plan, pocket)
+    expect(rows.map((r) => [r.type, r.toggles])).toEqual([
+      ['rough', false],
+      ['walls', true],
+    ])
+    expect(passOfField(rows, 'pocket', 'strategy.finishAllowance')).toBe(rows[1]!.id)
+    expect(passOfField(rows, 'pocket', 'feedRate')).toBeUndefined()
+  })
+
+  it('shows the chosen pass while listed, else the first; [ and ] stop at the ends', () => {
+    const rows = [row('a'), row('b', 'walls'), row('c', 'chamfer')]
+    expect(shownPass(rows, 'b')?.id).toBe('b')
+    expect(shownPass(rows, 'gone')?.id).toBe('a')
+    expect(shownPass([], 'a')).toBeUndefined()
+    expect(stepPass(rows, 'a', 1)).toBe('b')
+    expect(stepPass(rows, 'c', 1)).toBe('c')
+    expect(stepPass(rows, 'a', -1)).toBe('a')
+    expect(stepPass(rows, undefined, 1)).toBe('a')
+    expect(stepPass([], 'a', 1)).toBeUndefined()
+  })
+
+  it('a finding field shows the Passes, Feeds or Presets tab; the inspector keeps the rest', () => {
+    const feeds = new Set(['feedRate', 'spindleSpeed'])
+    expect(dockTabOfField('strategy.stepover', feeds)).toBe('passes')
+    expect(dockTabOfField('feedRate', feeds)).toBe('feeds')
+    expect(dockTabOfField('presetName', feeds)).toBe('presets')
+    expect(dockTabOfField('tool', feeds)).toBeUndefined()
+  })
+})
+
+describe('3D focus', () => {
+  it('finds the toolpath of a segment and the selected operation’s index', () => {
+    expect([0, 1, 2].map((i) => toolpathOfSegment(lines, i))).toEqual([0, 0, 1])
+    expect(focusedToolpath(['a', 'b'], 'b')).toBe(1)
+    expect(focusedToolpath(['a', 'b'], 'c')).toBe(-1)
+    expect(focusedToolpath(['a', 'b'], null)).toBe(-1)
+  })
+
+  it('boxes a toolpath’s segments, grown to the least size about its centre', () => {
+    expect(toolpathBounds(lines, 0)).toEqual({ min: [0, 0, 0], max: [10, 0, 5] })
+    expect(toolpathBounds(lines, 2)).toBeUndefined()
+    const box = toolpathBox(lines, 1)!
+    for (let k = 0; k < 3; k++) expect(box.max[k]! - box.min[k]!).toBeCloseTo(TOOLPATH_FOCUS_MIN_MM)
+    expect(box.min[0]! + box.max[0]!).toBeCloseTo(100)
+    // a frame moves the box into the part frame
+    const moved = toolpathBox(lines, 0, translation([100, 0, 0]))!
+    expect(moved.min[0]).toBeGreaterThan(80)
+  })
+})

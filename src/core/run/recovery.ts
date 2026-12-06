@@ -23,7 +23,7 @@ import {
   type ParserState,
   type SpindleDir,
 } from './grbl/emulator/gcode'
-import type { SenderProgram } from './grbl/sender'
+import type { ProgramPass, SenderProgram } from './grbl/sender'
 
 /** Spin-up dwell of a file's lead-in (Q172), s. A plan's is the post's spin-up. */
 export const FILE_SPIN_UP_SECONDS = 5
@@ -647,12 +647,17 @@ function shiftLineMap(
   /** DF226 RO5: the last original line kept, and the lead-out's length after it. */
   end = program.lines.length,
   leadOut = 0,
-): Pick<SenderProgram, 'lineRoles' | 'lineOps' | 'toolChanges'> {
+): Pick<SenderProgram, 'lineRoles' | 'lineOps' | 'linePasses' | 'passes' | 'toolChanges'> {
   const n = leadIn.length
   const offset = n - (from - 1)
   const total = n + end - (from - 1) + leadOut
-  const out: { lineRoles?: Uint8Array; lineOps?: Int32Array; toolChanges?: ProgramToolChange[] } =
-    {}
+  const out: {
+    lineRoles?: Uint8Array
+    lineOps?: Int32Array
+    linePasses?: Int32Array
+    passes?: readonly ProgramPass[]
+    toolChanges?: ProgramToolChange[]
+  } = {}
   if (program.lineRoles !== undefined) {
     const roles = new Uint8Array(total).fill(NO_ROLE)
     roles.set(program.lineRoles.subarray(from - 1, end), n)
@@ -662,6 +667,13 @@ function shiftLineMap(
     const ops = new Int32Array(total).fill(-1)
     ops.set(program.lineOps.subarray(from - 1, end), n)
     out.lineOps = ops
+  }
+  // PW7: the passes keep their indices (the origin program's)
+  if (program.linePasses !== undefined && program.passes !== undefined) {
+    const passes = new Int32Array(total).fill(-1)
+    passes.set(program.linePasses.subarray(from - 1, end), n)
+    out.linePasses = passes
+    out.passes = program.passes
   }
   if (program.toolChanges !== undefined) {
     const wait: ProgramToolChange[] = []

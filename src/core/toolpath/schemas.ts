@@ -73,6 +73,8 @@ const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
     bottom: z.number(),
     cycle: z.enum(['simple', 'peck', 'chipBreak']),
     peck: z.number().exactOptional(),
+    decrement: z.number().exactOptional(),
+    minPeck: z.number().exactOptional(),
     back: z.number().exactOptional(),
     retract: z.number(),
     feed: z.number(),
@@ -93,10 +95,11 @@ export const ToolpathStatsSchema = z.object({
 })
 
 const PassSchema = z.object({
-  kind: z.enum(['rough', 'finish', 'drill']),
+  kind: z.enum(['rough', 'finish', 'floor', 'drill']),
   moves: z.array(MoveSchema).readonly(),
   operationId: z.string().exactOptional(),
   passId: z.string().exactOptional(),
+  spindleSpeed: z.number().exactOptional(),
 })
 
 /** Full check of every move. */
@@ -121,7 +124,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
   passes: z
     .array(
       z.object({
-        kind: z.enum(['rough', 'finish', 'drill']),
+        kind: z.enum(['rough', 'finish', 'floor', 'drill']),
         moves: z
           .array(z.unknown())
           .readonly()
@@ -133,6 +136,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
           }) as unknown as z.ZodType<readonly Move[]>,
         operationId: z.string().exactOptional(),
         passId: z.string().exactOptional(),
+        spindleSpeed: z.number().exactOptional(),
       }),
     )
     .readonly(),
@@ -197,6 +201,7 @@ export const FacingInputSchema: z.ZodType<FacingInput> = z.object({
     axis: z.enum(['x', 'y']),
     overshoot: z.number(),
     direction: Direction,
+    floorPass: z.literal(true).exactOptional(),
   }),
 })
 
@@ -208,6 +213,8 @@ const PocketStrategySchema = z.object({
   finishStepdown: z.number(),
   direction: Direction,
   cornerRadius: z.number().exactOptional(),
+  springPass: z.literal(true).exactOptional(),
+  floorPass: z.literal(true).exactOptional(),
 })
 
 export const PocketInputSchema: z.ZodType<PocketInput> = z.object({
@@ -259,12 +266,20 @@ export const DrillingInputSchema: z.ZodType<DrillingInput> = z.object({
   operation: DrillingGeometrySchema,
   strategy: z.discriminatedUnion('cycle', [
     z.object({ cycle: z.literal('simple'), breakthrough: z.number() }),
-    z.object({ cycle: z.literal('peck'), breakthrough: z.number(), peckDepth: z.number() }),
+    z.object({
+      cycle: z.literal('peck'),
+      breakthrough: z.number(),
+      peckDepth: z.number(),
+      peckDecrement: z.number().exactOptional(),
+      minPeck: z.number().exactOptional(),
+    }),
     z.object({
       cycle: z.literal('chipBreak'),
       breakthrough: z.number(),
       peckDepth: z.number(),
       chipBreakBack: z.number(),
+      peckDecrement: z.number().exactOptional(),
+      minPeck: z.number().exactOptional(),
     }),
     z.object({
       cycle: z.literal('helix'),
@@ -284,6 +299,7 @@ const ProfileStrategySchema = z.object({
   finishStepdown: z.number().exactOptional(),
   direction: Direction,
   cornerRadius: z.number().exactOptional(),
+  springPass: z.literal(true).exactOptional(),
 })
 
 export const ProfileInputSchema: z.ZodType<ProfileInput> = z.object({

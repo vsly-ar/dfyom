@@ -14,17 +14,21 @@
 //   plan-scene-placement.ts;
 // - DF122's rest region (`shownRest`), DF132 H5's holder ghost (plan-scene-holder.ts) and DF135
 //   C5's in-process stock (useInProcessStock.ts).
+// - v0.7 PW5: with a plan operation selected, its toolpath at full strength and the others faded
+//   (`focused`); a click on a drawn toolpath selects its operation (`onToolpathClick`); the
+//   framing is workbench/usePlanFocus.ts.
 // The snapshot scene's part is usePlanPartScene.ts, the deviation marker usePlanDeviationScene.ts.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/modes/z-reference.md#implementation-notes-df69, docs/modes/workholding.md#ui-summary,
 // docs/modes/roughing.md#plan-viewport-rest-shading, docs/modes/tool-holder.md#implementation-h5,
 // docs/modes/cut-state.md#in-process-stock-display-c5, docs/modes/stock-placement.md#ui-sketch,
 // docs/modes/bed-hole-pattern.md#2-see-the-bed, docs/modes/safe-links.md#where-it-runs
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { AppMode } from '../../../../core/modes'
 import { useReplica, useUi } from '../../shell/ShellContext'
 import { toolpathLines, type RunScene } from '../../viewport'
 import { currentSetup, setupZeroOf, shownRest } from './model'
+import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
 import { placementOverlays } from './plan-scene-placement'
@@ -42,6 +46,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const plan = useScenePlan(mode)
   const data = usePlanData(plan?.id)
   const selected = useUi((s) => s.selection.plan)
+  const [, select] = usePlanSelection()
   const last = usePlanState((s) => s.lastSelection)
   const preview = usePlanState((s) => s.zRefPreview)
   // DF198 BH3: the bed-hole pick panel's placement, drawn instead of the stored one while open
@@ -87,10 +92,21 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     [plan, data?.alignment],
   )
   const inProcessStock = useInProcessStock(plan, units, mode === 'plan' && showStock, zeros)
+  // PW5: a toolpath clicked in the view selects its operation (not framed: the user looks at it)
+  const pickToolpath = useCallback(
+    (id: string | undefined) => {
+      if (id === undefined || id === selected) return
+      planStore.getState().pickedInView(id)
+      select(id)
+    },
+    [planStore, select, selected],
+  )
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
-    const { toolpaths, outdated } = sceneToolpaths(plan, setup, data, showCut)
+    const { toolpaths, outdated, ids } = sceneToolpaths(plan, setup, data, showCut)
+    // PW5: the selected operation's toolpath stands out, the others fade
+    const focused = selected === null ? -1 : ids.indexOf(selected)
     const placement = placementOverlays({
       doc,
       plan,
@@ -121,6 +137,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       done: 0,
       tool: null,
       ...(outdated.some(Boolean) ? { outdated } : {}),
+      ...(focused < 0 ? {} : { focused }),
+      ...(ids.length === 0 ? {} : { onToolpathClick: (i: number) => pickToolpath(ids[i]) }),
       ...placement,
       ...(zRef === undefined ? {} : { zRef }),
       ...(alignment.length === 0 ? {} : { alignment }),
@@ -156,5 +174,6 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     heldClamp,
     clamps,
     showCut,
+    pickToolpath,
   ])
 }

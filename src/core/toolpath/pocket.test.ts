@@ -121,6 +121,21 @@ describe('generatePocket', () => {
     await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-rect-plunge.txt')
   })
 
+  it('golden (PW6): circle, finishing pass with a spring pass', async () => {
+    const base = pocketInput(stock, pocket({ kind: 'circle', radius: 8 }, 3), endMill(6))
+    const input = { ...base, strategy: { ...base.strategy, springPass: true as const } }
+    const tp = generatePocket(input).unwrap()
+    await expectToolpathGolden(tp, '__golden__/pocket-circle-spring.txt')
+    // the spring pass: the finishing ring once more at the last level, nothing else changed
+    const plain = generatePocket(base).unwrap()
+    const finish = (t: typeof tp) =>
+      t.passes.filter((p) => p.kind === 'finish').flatMap((p) => p.moves)
+    expect(finish(tp).length).toBeGreaterThan(finish(plain).length)
+    expect(tp.passes.filter((p) => p.kind === 'rough')).toEqual(
+      plain.passes.filter((p) => p.kind === 'rough'),
+    )
+  })
+
   // three pockets checked on a heightmap: ~1 s alone, several times that
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
   it('clears a circle and a rounded rectangle exactly (flat end mill)', { timeout: 60_000 }, () => {

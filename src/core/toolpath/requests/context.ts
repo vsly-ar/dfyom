@@ -101,8 +101,14 @@ export function milling(
   passes: readonly DerivedPass[],
   planOperationId: string,
 ): AppResult<CuttingParams> {
-  // the walls pass's feed only when it is the DF74 finishing feed (else it is the cutting feed)
-  const walls = passes.find((p) => p.type === 'walls' && p.feeds.finish.isSome())
+  // the walls pass's feed only when it is the DF74 finishing feed or entered for it (PW6; else
+  // it is the cutting feed)
+  const walls = passes.find(
+    (p) =>
+      p.type === 'walls' &&
+      (p.feeds.finish.isSome() ||
+        p.feeds.fields.feedRate.mapOr(false, (f) => f.source === 'override')),
+  )
   const finish: Option<number> =
     walls === undefined ? None : walls.feeds.fields.feedRate.map((f) => f.value)
   return cutting(
@@ -110,6 +116,21 @@ export function milling(
     ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown', 'stepover'],
     planOperationId,
   ).map((c) => finish.mapOr<CuttingParams>(c, (finishFeedRate) => ({ ...c, finishFeedRate })))
+}
+
+/**
+ * A floor pass's feeds (PW6): its own resolution (`resolvePassFeeds`: the cutting pass's values,
+ * its stepdown the floor allowance, its entered values on top).
+ */
+export function floorCutting(
+  floor: DerivedPass,
+  planOperationId: string,
+): AppResult<CuttingParams> {
+  return cutting(
+    floor.feeds,
+    ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown', 'stepover'],
+    planOperationId,
+  )
 }
 
 /** The pass's only target, of `kind`; else a mapper bug. */

@@ -421,6 +421,16 @@
   .item:has(> .actions > :not(.quick)) > .actions {
     grid-column: 2;
     justify-self: start;
+    max-width: 100%;
+  }
+  /* and a label longer than the area left ("Use 18000 rpm") wraps inside its button */
+  .item:has(> .actions > :not(.quick)) > .actions > button:not(.quick) {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-sm);
+    padding-block: 2px;
+    white-space: normal;
+    text-align: start;
   }
 }
 

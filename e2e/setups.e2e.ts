@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, openInspectorTab, test } from './app.fixture'
+import { expect, openDockTab, openInspectorGroup, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -197,8 +197,9 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   // operation's findings first in its inspector
   const pocketRow = navigator.getByRole('button', { name: /^Pocket 1/ })
   await pocketRow.click({ position: { x: 24, y: 12 } })
-  await openInspectorTab(inspector, 'Feeds')
-  const feed = inspector.getByLabel('Feed rate', { exact: true })
+  // v0.7 PW5: the feeds are in the Plan dock's Feeds tab
+  // PW6: the cutting pass's feeds come first (the walls pass's below)
+  const feed = (await openDockTab(page, 'Feeds')).getByLabel('Feed rate', { exact: true }).first()
   await feed.fill('9000')
   await feed.press('Enter')
   const count = pocketRow.locator('[title*="click to show them in the inspector"]').first()
@@ -229,8 +230,9 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   // still selected from before (a click would deselect it)
   if ((await back.getAttribute('aria-pressed')) !== 'true')
     await back.click({ position: { x: 24, y: 12 } })
-  await openInspectorTab(inspector, 'Feeds')
-  await expect(inspector.getByLabel('Feed rate', { exact: true })).toHaveValue(/^9000/)
+  await expect(
+    (await openDockTab(page, 'Feeds')).getByLabel('Feed rate', { exact: true }).first(),
+  ).toHaveValue(/^9000/)
   expect(dfyom.rendererErrors).toEqual([])
 })
 

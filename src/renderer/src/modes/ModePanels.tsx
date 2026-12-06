@@ -20,6 +20,7 @@ import {
   PlanNavigator,
   PlanStatus,
   usePlanDeviationScene,
+  usePlanFocus,
   usePlanPartScene,
   usePlanScene,
 } from './plan'
@@ -173,10 +174,18 @@ export function useModeScene(mode: AppMode): SceneProps {
   const plan = usePlanScene(mode)
   const planPart = usePlanPartScene(mode)
   const deviation = usePlanDeviationScene(mode)
+  // v0.7 PW5: the selected plan operation framed (the deviation region when it is newer)
+  const planFocus = usePlanFocus(plan, deviation.focus)
   if (mode === 'design') return design
   const base = { mesh: design.mesh, stock: design.stock ?? null, status: design.status ?? 'done' }
   if (mode === 'run') return { ...base, run, ...runFocus }
   // snapshot scene (E3b): the plan's own part on its stock copy, edited operations tinted; the
   // deviation panel's chosen region marked and framed (U4 follow-up)
-  return { ...(planPart ?? base), run: plan, ...deviation }
+  const { focus: _, ...marker } = deviation
+  return {
+    ...(planPart ?? base),
+    run: plan,
+    ...marker,
+    ...(planFocus === undefined ? {} : { focus: planFocus }),
+  }
 }

@@ -67,6 +67,14 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     ],
   },
   {
+    // v0.7 PW5 (docs/plans/proposal-plan-workbench.md#keyboard)
+    group: 'plan',
+    items: [
+      ['W', m.what.canvasView],
+      ['[ ]', m.what.stepPass],
+    ],
+  },
+  {
     group: 'library',
     items: [
       [shortcutLabel('L', { shift: true }), m.what.openLibrary],

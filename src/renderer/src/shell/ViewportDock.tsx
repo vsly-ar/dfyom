@@ -108,6 +108,8 @@ export interface DockTab extends DockTabSpec {
   readonly label: string
   /** A live state behind the tab (DF215: the spindle on): an accent dot and this text. */
   readonly active?: string | undefined
+  /** v0.7 PW5: a problem in the tab (Plan: a finding about one of its fields): a severity dot. */
+  readonly severity?: 'error' | 'warning' | undefined
   readonly content: ReactNode
   /**
    * Shown at the strip's end while the tab is not visible (gCode: "Line 27 / 537 · Cutting
@@ -1146,6 +1148,7 @@ export function ViewportDock({
                       value: id,
                       label: t.label,
                       active: t.active,
+                      severity: t.severity,
                       folded: shownView.folded.has(id),
                       content: <TabSlot host={hostOf(id)} />,
                     }

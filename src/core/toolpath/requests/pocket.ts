@@ -15,8 +15,8 @@ import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
 import { keepOutRegion } from '../keep-out'
 import type { GeneratorRequest } from '../request'
-import { milling, single, type RequestContext } from './context'
-import { paramsOf, wallsOf } from './params'
+import { floorCutting, milling, single, type RequestContext } from './context'
+import { floorOf, paramsOf, wallsOf } from './params'
 
 /** The least share of the work a split must save. */
 const SPLIT_GAIN = 0.05
@@ -53,8 +53,14 @@ export function pocketRequest(
   )
   if (params.isErr()) return Err(params.unwrapErr())
   const { s, w } = params.unwrap()
-  return single(ctx, 'pocket').andThen((op) =>
-    milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+  return single(ctx, 'pocket').andThen((op) => {
+    // PW6: a floor pass (a blind pocket's own, not a roughing pocket's): the cut stops its
+    // allowance above the floor, the floor pass clears the floor after it (`withFloor`)
+    const floor = floorOf(passes)
+    const floorCut =
+      floor !== undefined && op.roughing !== true && op.through !== true ? floor : undefined
+    const lift = floorCut?.params.floorAllowance ?? 0
+    const request = milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
       const strategy = {
         entry: s.entry,
         helixDiameter: s.helixDiameter,
@@ -63,6 +69,7 @@ export function pocketRequest(
         finishStepdown: w.finishStepdown,
         direction: s.direction,
         cornerRadius: s.cornerRadius,
+        ...(w.springPass === 'on' ? { springPass: true as const } : {}),
       }
       // a through pocket (patterns P4) goes `breakthrough` below the opposite face, or below
       // the material an earlier setup left under it (its `throughDepth`, DF50)
@@ -76,7 +83,9 @@ export function pocketRequest(
           ? { ...outline, depth: left - roughFloor }
           : op.through === true
             ? { ...outline, depth: left + (s.breakthrough ?? 0) }
-            : outline
+            : floorCut !== undefined
+              ? { ...outline, depth: outline.depth - lift }
+              : outline
       // H1 slot rule: slots as wide as the tool (DF164: or wider by at most 2 × the
       // allowance) are taken out of the region (before its open region is built) and cut
       // along their centre lines; not with workholding keep-outs or a partly cleared region
@@ -84,6 +93,7 @@ export function pocketRequest(
       const slotted =
         region2d !== undefined &&
         op.roughing !== true &&
+        floorCut === undefined &&
         input.keepOut === undefined &&
         input.material?.partial === undefined &&
         (!isAnalyticOperation(op) ||
@@ -187,9 +197,13 @@ export function pocketRequest(
           },
         )
       // v0.1 rectangles and circles keep the v0.1 generator (byte-identical v0.1/v0.2
-      // output); general shapes go to the region generator in the face frame (T1 wiring)
+      // output); general shapes (and a floor pass, PW6) go to the region generator in the face
+      // frame (T1 wiring)
       return Ok(
-        isAnalyticOperation(op) && op.through !== true && Object.keys(rest).length === 0
+        isAnalyticOperation(op) &&
+          op.through !== true &&
+          Object.keys(rest).length === 0 &&
+          floorCut === undefined
           ? {
               kind: 'pocket',
               ...turned,
@@ -203,6 +217,51 @@ export function pocketRequest(
               ],
             },
       )
-    }),
-  )
+    })
+    if (floorCut === undefined || request.isErr()) return request
+    return request.andThen((r) => withFloor(ctx, r, floorCut, pocketRegion(op), lift))
+  })
+}
+
+/**
+ * PW6: `request` with the floor pass after it: one more region-pocket input over the region of
+ * its last input, at the floor (one level: the material above it is gone down to `lift` above
+ * the floor), its rings out to the wall (no finishing allowance: its outer ring also takes the
+ * band the walls pass left above the floor), at the floor pass's feeds; its passes are `floor`.
+ */
+function withFloor(
+  ctx: RequestContext,
+  request: GeneratorRequest,
+  floor: PassOfType<'floor'>,
+  outline: { readonly onZ: number; readonly depth: number },
+  lift: number,
+): AppResult<GeneratorRequest> {
+  if (request.kind !== 'regionPocket') return Ok(request)
+  const last = request.inputs.at(-1)!
+  const floorZ = outline.onZ - outline.depth
+  const top = Math.min(ctx.band.top ?? Infinity, floorZ + lift)
+  return floorCutting(floor, ctx.id).map((c) => ({
+    ...request,
+    inputs: [
+      ...request.inputs,
+      {
+        ...ctx.base,
+        material: { ...ctx.band, top },
+        cutting: c,
+        operation: { region: last.operation.region, onZ: outline.onZ, depth: outline.depth },
+        strategy: {
+          entry: last.strategy.entry,
+          helixDiameter: last.strategy.helixDiameter,
+          rampAngle: last.strategy.rampAngle,
+          finishAllowance: 0,
+          finishStepdown: outline.depth,
+          direction: last.strategy.direction,
+          ...(last.strategy.cornerRadius === undefined
+            ? {}
+            : { cornerRadius: last.strategy.cornerRadius }),
+          floorPass: true as const,
+        },
+      },
+    ],
+  }))
 }

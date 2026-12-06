@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { expect, launchApp, openInspectorTab, revealField, test, zeroXyz } from './app.fixture'
+import { expect, launchApp, openDockTab, revealField, test, zeroXyz } from './app.fixture'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 
@@ -236,11 +236,12 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
     ],
   })
   await expect(planRows(page).nth(1)).toHaveText(/^Drilling 1Drill 6/)
-  await openInspectorTab(inspector, 'Feeds')
-  await setField(inspector, 'Spindle speed', '3000')
-  await setField(inspector, 'Feed rate', '150')
-  await setField(inspector, 'Plunge rate', '150')
-  await expect(inspector.getByLabel('Plunge rate', { exact: true })).toHaveValue('150')
+  // v0.7 PW5: the feeds are in the Plan dock's Feeds tab
+  const feeds = await openDockTab(page, 'Feeds')
+  await setField(feeds, 'Spindle speed', '3000')
+  await setField(feeds, 'Feed rate', '150')
+  await setField(feeds, 'Plunge rate', '150')
+  await expect(feeds.getByLabel('Plunge rate', { exact: true })).toHaveValue('150')
 
   // toolpaths (a job), then the export through the save dialog
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
@@ -363,8 +364,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
       /^Profile 1Flat 6/,
     ])
     await planRows(page2).nth(1).click()
-    await openInspectorTab(inspector2, 'Feeds')
-    await expect(inspector2.getByLabel('Feed rate', { exact: true })).toHaveValue('150')
+    await expect(
+      (await openDockTab(page2, 'Feeds')).getByLabel('Feed rate', { exact: true }),
+    ).toHaveValue('150')
     expect(second.rendererErrors).toEqual([])
   } finally {
     await second.app.close()

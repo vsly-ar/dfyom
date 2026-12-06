@@ -5,6 +5,7 @@
 // draft the group is read-only with the hint to settle the design; finalized and later read-only.
 // A construction surface's note ("Cut away by …", DF118 follow-up) comes from the evaluation of the
 // plan's own part (the snapshot scene's mesh push), so it matches the plan copy, not the design.
+// v0.7 PW5: a closed accordion of the operation inspector (it was the Design tab).
 // Doc: docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/conventions/ui.md#design-and-plan-controls-v02, docs/modes/construction-surfaces.md#plan
 import { useState } from 'react'
@@ -66,6 +67,8 @@ export function PlanCopyGroup({
   return (
     <InspectorGroup
       title={t.title}
+      collapsible
+      rememberKey="plan.planCopy"
       meta={edited ? <StatusChip icon={<Icon name="edit" />}>{t.edited}</StatusChip> : undefined}
     >
       {plan.status === 'draft' ? (

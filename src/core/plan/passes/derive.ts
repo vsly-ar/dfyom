@@ -62,24 +62,44 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
   const common = { enabled: true, targets, tool: input.toolSnapshotId }
   if (input.aid?.kind === 'mark')
     return [{ ...common, id: 'mark', type: 'mark', params: { kind: 'mark' } }]
+  // PW6: a floor pass where the strategy resolved its allowance (an enabled floor pass)
+  const floorOf = (floorAllowance: number | undefined): PassShape[] =>
+    floorAllowance === undefined
+      ? []
+      : [{ ...common, id: 'floor', type: 'floor', params: { floorAllowance } }]
   switch (s.kind) {
-    case 'facing':
-      return [{ ...common, id: 'rough', type: 'rough', params: s }]
+    case 'facing': {
+      if (s.floorAllowance === undefined)
+        return [{ ...common, id: 'rough', type: 'rough', params: s }]
+      const { floorAllowance, ...main } = s
+      return [{ ...common, id: 'rough', type: 'rough', params: main }, ...floorOf(floorAllowance)]
+    }
     case 'pocket':
     case 'profile': {
-      const { finishAllowance, finishStepdown, ...main } = s
+      const { finishAllowance, finishStepdown, ...rest } = s
+      const { springPass, ...noSpring } = rest
+      const { floorAllowance, ...main } =
+        noSpring.kind === 'pocket' ? noSpring : { ...noSpring, floorAllowance: undefined }
       const walls: PassShape = {
         ...common,
         id: 'walls',
         type: 'walls',
         enabled: finishAllowance !== 0,
-        params: { finishAllowance, finishStepdown },
+        params: {
+          finishAllowance,
+          finishStepdown,
+          ...(springPass === undefined ? {} : { springPass }),
+        },
       }
       const op = input.operations[0]
       const roughing = op?.kind === 'profile' && op.roughing === true
       if (main.kind === 'profile' && !roughing)
         return [{ ...common, id: 'profile', type: 'profile', params: main }, walls]
-      return [{ ...common, id: 'rough', type: 'rough', params: main }, walls]
+      return [
+        { ...common, id: 'rough', type: 'rough', params: main },
+        walls,
+        ...floorOf(floorAllowance),
+      ]
     }
     case 'drilling':
       return [{ ...common, id: 'drill', type: 'drill', params: s }]

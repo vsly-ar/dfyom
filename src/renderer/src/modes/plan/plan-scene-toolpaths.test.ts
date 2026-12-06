@@ -43,6 +43,8 @@ describe('sceneToolpaths (PW1)', () => {
     )
     expect(out.toolpaths).toEqual([a, c])
     expect(out.outdated).toEqual([false, true])
+    // PW5: each drawn toolpath's operation (focus and click-to-select)
+    expect(out.ids).toEqual(['a', 'c'])
   })
 
   it('flags every toolpath outdated while the plan waits for Apply', () => {

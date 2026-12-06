@@ -13,9 +13,23 @@ import type { OperationKind } from '../../design/part.dto'
 import type { UnitSystem } from '../../project/document'
 import { FEED_FIELDS, type FeedField, type PassDTO, type PlanOperationDTO } from '../plan.dto'
 import { applyStrategyArgs, StrategyArgSchema, type StrategyArgs } from '../strategy'
-import { fieldsOf, isCutType, OVERRIDABLE, SHAREABLE, type StrategyKey } from './fields'
+import {
+  fieldsOf,
+  FINISH_FEED_FIELDS,
+  isCutType,
+  OVERRIDABLE,
+  SHAREABLE,
+  type StrategyKey,
+} from './fields'
 import { PASS_TYPES, type PassType } from './model'
-import { defaultPass, defaultPassTypes, operationPasses, targetOf, uniquePassId } from './persisted'
+import {
+  defaultPass,
+  insertPass,
+  operationPasses,
+  passTypesOf,
+  targetOf,
+  uniquePassId,
+} from './persisted'
 import type { PlanDTO } from '../plan.dto'
 
 const Src = z.string().min(1).max(256)
@@ -57,7 +71,7 @@ export const PassFeedsArgSchema = z
         'Auto mode only: true locks (others recommended around it; pins the shown value if none entered), false unlocks',
       ),
   })
-  .describe('Cutting pass feeds')
+  .describe('Pass feeds (walls/floor: overrides only)')
 export type PassFeedsArgs = z.output<typeof PassFeedsArgSchema>
 
 export const PassArgSchema = z.object({
@@ -76,7 +90,7 @@ export const PassArgSchema = z.object({
   feeds: PassFeedsArgSchema.optional(),
   separate: z.literal(true).optional().describe('Own pass for this operation'),
   join: z.string().min(1).max(200).optional().describe('Share this pass id instead'),
-  remove: z.literal(true).optional().describe('Only walls (no finishing)'),
+  remove: z.literal(true).optional().describe('Only walls or floor'),
 })
 export type PassArg = z.output<typeof PassArgSchema>
 
@@ -125,7 +139,8 @@ export function editPasses(
   const taken = new Set(work.map((p) => p.id))
   const feeds: FeedsEdit[] = []
   const keys = new Map<string, number>()
-  const defaults = defaultPassTypes(plan, op)
+  // PW6: the defaults and the optional types (a pocket's or facing's floor pass)
+  const defaults = passTypesOf(plan, op)
   const own = (p: PassDTO) => targetOf(p, id) !== undefined
   const dropTarget = (p: PassDTO) => {
     p.targets = p.targets.filter((t) => t.op !== id)
@@ -152,7 +167,7 @@ export function editPasses(
             },
           ])
         pass = defaultPass({ ...op, id }, type, taken)
-        work.push(pass)
+        insertPass(work, pass, id)
       }
     } else {
       // neither: the operation's cutting pass
@@ -180,7 +195,7 @@ export function editPasses(
         targets: [{ op: id }],
         params: { ...p.params, ...t.overrides },
       }
-      work.push(at)
+      insertPass(work, at, id)
     }
     if (a.join !== undefined) {
       const other = work.find((q) => q.id === a.join)
@@ -289,14 +304,24 @@ export function editPasses(
     const all = collect(results)
     if (all.isErr()) return Err(all.unwrapErr())
     if (a.feeds !== undefined) {
-      if (!cut)
-        return refused(where, 'a walls pass takes its cutting pass feeds', [
-          {
-            path: ['passes', i, 'feeds'],
-            rule: 'noFeeds',
-            message: 'set the feeds on the cutting pass',
-          },
-        ])
+      // PW6: a finishing pass takes entered values for its own fields; its preset, auto mode
+      // and locks are its cutting pass's
+      if (!cut) {
+        const { overrides, ...rest } = a.feeds
+        const own = FINISH_FEED_FIELDS[at.type as 'walls' | 'floor']
+        const off = [
+          ...Object.keys(rest).filter((k) => rest[k as keyof typeof rest] !== undefined),
+          ...Object.keys(overrides ?? {}).filter((k) => !own.includes(k as FeedField)),
+        ]
+        if (off.length > 0)
+          return refused(where, `a ${at.type} pass takes its cutting pass's other feeds`, [
+            ...off.map((k) => ({
+              path: ['passes', i, 'feeds', ...(k in rest ? [k] : ['overrides', k])],
+              rule: 'noFeeds',
+              message: `set on the cutting pass; a ${at.type} pass enters ${own.join(', ')}`,
+            })),
+          ])
+      }
       feeds.push({ index: i, passId: at.id, feeds: a.feeds })
     }
   }
@@ -342,7 +367,7 @@ export function passArgsFor(
 ): PassArg[] {
   const id = op.tileOf ?? op.id
   const passes = operationPasses(plan, op)
-  const types = defaultPassTypes(plan, op)
+  const types = passTypesOf(plan, op)
   const out = new Map<string, Entry>()
   const entry = (p: PassDTO | PassType): Entry => {
     const key = typeof p === 'string' ? `type:${p}` : p.id

@@ -15,6 +15,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { Icon } from '../icons/Icon'
+import { Info } from '../info/Info'
 import { useReducedMotion } from '../motion'
 import { dropGap, dropIndex, edgeScrollSpeed, movedFrom } from './drop'
 import styles from './Reorder.module.css'
@@ -335,16 +336,27 @@ export function DragGrip({
 export function ReorderStatus({
   refusal,
   announcement,
+  info,
 }: {
   refusal: string | undefined
   announcement: string
+  /**
+   * Plan workbench PW7: the refusal as a short label (`refusal`) with its full reason under an
+   * (i) after it (docs/conventions/info-tips.md); absent: `refusal` is the reason itself.
+   */
+  info?: { readonly text: string; readonly label: string } | undefined
 }): React.JSX.Element {
   return (
     <>
       {refusal !== undefined ? (
-        <p className={styles['status']}>
+        <p className={styles['status']} data-refusal="">
           <Icon name="warning" />
           <span>{refusal}</span>
+          {info === undefined ? null : (
+            <Info label={info.label} testId="refusal-info">
+              {info.text}
+            </Info>
+          )}
         </p>
       ) : null}
       <p className={styles['srOnly']} aria-live="polite">

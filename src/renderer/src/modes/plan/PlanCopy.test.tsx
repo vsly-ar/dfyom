@@ -14,7 +14,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { openInspectorTab } from '../../test/inspector'
+import { openInspectorGroup } from '../../test/inspector'
 import { useModeScene } from '../ModePanels'
 
 vi.mock('@react-three/fiber', () => ({
@@ -55,9 +55,8 @@ async function renderPlan(setup?: (s: PlanSetup, planId: string) => Promise<void
     await waitFor(() => expect(rows().length).toBeGreaterThan(0))
     await r.user.click(rows()[0]!)
     await within(inspector()).findByRole('heading', { name: 'Facing 1' })
-    // S5: the plan copy is the operation's Design tab
-    await openInspectorTab(r.user, inspector(), 'Design')
-    return within(inspector()).getByRole('region', { name: 'Part (plan copy)' })
+    // v0.7 PW5: the plan copy is a closed accordion of the operation inspector
+    return openInspectorGroup(r.user, inspector(), 'Part (plan copy)')
   }
   return { ...r, s, planId, bridge, nav, inspector, callsOf, rows, facingCopy }
 }
@@ -169,8 +168,7 @@ describe('Construction surfaces in the plan copy (DF118 follow-up)', () => {
     const row = [...t.rows()].find((b) => b.textContent?.includes(pocket.name))!
     await t.user.click(row)
     await within(t.inspector()).findByRole('heading', { name: pocket.name })
-    await openInspectorTab(t.user, t.inspector(), 'Design')
-    const group = within(t.inspector()).getByRole('region', { name: 'Part (plan copy)' })
+    const group = await openInspectorGroup(t.user, t.inspector(), 'Part (plan copy)')
     expect(
       await within(group).findByText(
         `Cut away by ${drilling.name} · still measured from its level`,

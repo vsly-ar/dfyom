@@ -3022,6 +3022,66 @@ p.endNote {
   cursor: default;
 }
 
+/* Plan workbench PW7: a pass of an operation of several passes takes two lines: the operation and
+   its tool on the first (as a one-line row), the pass (and the stop line) muted and the status on
+   the second; where the row is too narrow for both (a stopped row beside its resume button) the
+   status wraps under the pass, right-aligned, so neither is cut short */
+.opList:has([data-pass-row]) {
+  --op-row: 2.25rem;
+}
+
+.opRow[data-pass-row] {
+  grid-template-columns: var(--icon-sm) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'icon label tool'
+    '. sub sub';
+  row-gap: 0;
+  padding-block: var(--space-1);
+}
+
+.opRow[data-pass-row] > .opIcon {
+  grid-area: icon;
+}
+
+.opRow[data-pass-row] > .opLabel {
+  grid-area: label;
+}
+
+.opRow[data-pass-row] > .opTool,
+.opRow[data-pass-row] > .opToolSlot {
+  grid-area: tool;
+  justify-self: end;
+}
+
+.opSub {
+  grid-area: sub;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-width: 0;
+}
+
+.opRow[data-pass-row] .opSub > .opStatus {
+  width: auto;
+  min-width: 0;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.opPass {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  white-space: nowrap;
+}
+
+.opPass > [data-stop-line] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 /* the current operation: a quiet card, the accent only on its left edge while it cuts */
 .opCard {
   position: relative;

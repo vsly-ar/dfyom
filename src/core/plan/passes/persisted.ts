@@ -36,6 +36,10 @@ export interface OperationSettings {
   readonly auto?: true
   /** A pocket or profile without an enabled `walls` pass: no finishing (allowance 0). */
   readonly wallsOff?: true
+  /** PW6: an enabled `floor` pass finishes its floor (a pocket's or facing's). */
+  readonly floor?: true
+  /** PW6: the values entered for its finishing passes' own feeds (absent: none entered). */
+  readonly finishFeeds?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
 }
 
 /** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
@@ -77,6 +81,25 @@ export function defaultPassTypes(
       return ['engrave']
   }
 }
+
+/**
+ * The pass types an operation may get beside its defaults (PW6): a floor pass for a pocket and
+ * a facing, added by the user (`plan.operation.update { passes: [{ type: 'floor' }] }`).
+ */
+export function optionalPassTypes(
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): readonly PassType[] {
+  if (op.aid !== undefined) return []
+  const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  return d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true) ? ['floor'] : []
+}
+
+/** Every pass type an operation may have: its defaults, then its optional ones (PW6). */
+export const passTypesOf = (
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): readonly PassType[] => [...defaultPassTypes(plan, op), ...optionalPassTypes(plan, op)]
 
 /** The id `base`, or `base-2`, `base-3`, … when taken; adds it to `taken`. */
 export function uniquePassId(taken: Set<string>, base: string): string {
@@ -149,10 +172,17 @@ export function settingsOf(
   const strategy: Record<string, unknown> = {}
   let cut: PassDTO | undefined
   let walls = false
+  let floor = false
+  const finishFeeds: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   for (const p of operationPasses(plan, op)) {
     Object.assign(strategy, p.params, targetOf(p, id)?.overrides)
     if (isCutType(p.type)) cut ??= p
-    else if (p.enabled) walls = true
+    else if (p.enabled && (p.type === 'walls' || p.type === 'floor')) {
+      if (p.type === 'walls') walls = true
+      else floor = true
+      const entered = p.feeds?.overrides
+      if (entered !== undefined && Object.keys(entered).length > 0) finishFeeds[p.type] = entered
+    }
   }
   const f: PassFeedsDTO | undefined = cut?.feeds
   const finishes = defaultPassTypes(plan, op).includes('walls')
@@ -163,6 +193,9 @@ export function settingsOf(
     ...(f?.presetName === undefined ? {} : { presetName: f.presetName }),
     ...(f?.auto === undefined ? {} : { auto: f.auto }),
     ...(finishes && !walls ? { wallsOff: true as const } : {}),
+    // PW6: absent unless set, so the operations without them keep their input hashes
+    ...(floor ? { floor: true as const } : {}),
+    ...(Object.keys(finishFeeds).length > 0 ? { finishFeeds } : {}),
   }
 }
 
@@ -191,14 +224,26 @@ const TYPE_RANK: Readonly<Record<PassType, number>> = {
   engrave: 0,
   mark: 0,
   walls: 1,
+  floor: 2,
 }
 
 /**
- * The passes in machining order: until passes are the unit of machining (PW7) a setup's passes
- * follow its operations' order, each operation's cutting pass before its `walls` (a shared pass
- * at its first target).
+ * Whether `passes` keep each operation's own order: its cutting pass before its `walls`, then its
+ * `floor` (PW6), by their first target.
  */
-export function orderedPasses(setup: SetupDTO): PassDTO[] {
+export function passTypesInOrder(passes: readonly PassDTO[]): boolean {
+  const rank = new Map<string, number>()
+  for (const p of passes)
+    for (const t of p.targets) {
+      const r = TYPE_RANK[p.type]
+      if ((rank.get(t.op) ?? -1) > r) return false
+      rank.set(t.op, r)
+    }
+  return true
+}
+
+/** The passes by their operations' order, each operation's passes together (PW4's order). */
+function byOperation(setup: SetupDTO): PassDTO[] {
   const at = new Map(setup.operations.map((o, i) => [o.id, i]))
   const first = (p: PassDTO) =>
     Math.min(...p.targets.map((t) => at.get(t.op) ?? Number.MAX_SAFE_INTEGER))
@@ -206,6 +251,49 @@ export function orderedPasses(setup: SetupDTO): PassDTO[] {
     .map((p, i) => ({ p, i, k: first(p), r: TYPE_RANK[p.type] }))
     .sort((a, b) => a.k - b.k || a.r - b.r || a.i - b.i)
     .map((x) => x.p)
+}
+
+/**
+ * The passes in machining order (PW7: the order of `setup.passes` is the machining order, an
+ * operation's passes may be apart). Each operation's first pass sits at the operation's place in
+ * the operations' order; every later pass keeps its place after the pass it follows, so a pass
+ * placed apart (`plan.setup.update { passOrder }`) stays apart while operations are added, moved
+ * or removed, and a new pass added after its operation's last (`plan.operation.update`) stays
+ * with it. When that would put a pass before its own operation's cutting pass (an operation moved
+ * past one of its passes), the passes are regrouped by operation, as before PW7.
+ */
+export function orderedPasses(setup: SetupDTO): PassDTO[] {
+  const at = new Map(setup.operations.map((o, i) => [o.id, i]))
+  const seen = new Set<string>()
+  const keys: number[] = []
+  setup.passes.forEach((p, i) => {
+    const op = p.targets[0]?.op
+    const first = op !== undefined && !seen.has(op)
+    if (op !== undefined) seen.add(op)
+    keys.push(
+      first || i === 0
+        ? (at.get(op ?? '') ?? Number.MAX_SAFE_INTEGER)
+        : (keys[i - 1] ?? Number.MAX_SAFE_INTEGER),
+    )
+  })
+  const sorted = setup.passes
+    .map((p, i) => ({ p, i, k: keys[i]! }))
+    .sort((a, b) => a.k - b.k || a.i - b.i)
+    .map((x) => x.p)
+  return passTypesInOrder(sorted) ? sorted : byOperation(setup)
+}
+
+/**
+ * Where a pass added to operation `op` goes in `passes` (PW7): right after the operation's last
+ * pass, else at the end.
+ */
+export function insertPass(passes: PassDTO[], pass: PassDTO, op: string): void {
+  let last = -1
+  passes.forEach((p, i) => {
+    if (targetOf(p, op) !== undefined) last = i
+  })
+  if (last < 0) passes.push(pass)
+  else passes.splice(last + 1, 0, pass)
 }
 
 /** A plain copy (works on Immer drafts, which `structuredClone` refuses). */

@@ -9,7 +9,7 @@ import { slotCoversOpening } from '../geometry/operations'
 import { analyticTabCentres } from '../geometry/tab-hold'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
+import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { FeedRole, ProfileInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, walkRing, type Seg, type Seg3 } from './path'
@@ -200,7 +200,10 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   const zs = cutLevels(0, bottom, cutting.stepdown, input.material)
   // DF76: finishing levels of `finishStepdown` (absent: one level at full depth)
   const finishZ = finishing
-    ? cutLevels(0, bottom, st.finishStepdown ?? Infinity, input.material)
+    ? springLevels(
+        cutLevels(0, bottom, st.finishStepdown ?? Infinity, input.material),
+        st.springPass,
+      )
     : []
   const pass = passSteps(steps, zs.length + finishZ.length)
   let previous = cutTop(0, bottom, input.material)

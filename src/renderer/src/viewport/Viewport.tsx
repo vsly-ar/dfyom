@@ -93,6 +93,7 @@ import { CameraControlsImpl, Scene } from './Scene'
 import {
   linesBounds,
   placeBox,
+  toolpathOfSegment,
   segmentGroup,
   segmentRole,
   SEGMENT,
@@ -880,6 +881,8 @@ export function Viewport({
       // the run scene for tests (DF129 RC6): segments drawn, how many dimmed as done, the ghost
       data-toolpath-segments={run?.lines?.segments}
       data-toolpath-done={run?.lines ? run.done : undefined}
+      // v0.7 PW5: the selected plan operation's toolpath (the others faded)
+      data-toolpath-focused={run?.focused}
       data-ghost={run?.ghost ? '' : undefined}
       // DF135 C5: the in-process stock drawn, by its already-cut operations
       data-in-process-stock={run?.inProcessStock?.operations}
@@ -891,6 +894,13 @@ export function Viewport({
         if (over !== overCube) setOverCube(over)
       }}
       onPointerLeave={() => setOverCube(false)}
+      // v0.7 PW5: a click on a hovered move selects its toolpath's operation (plan scene)
+      onClick={(e) => {
+        const click = run?.onToolpathClick
+        if (click === undefined || shownHover === null || hoverLines === null || pick) return
+        if (measureOn || !isClick(down.current, { x: e.clientX, y: e.clientY })) return
+        click(toolpathOfSegment(hoverLines, shownHover.segment))
+      }}
       onPointerDownCapture={(e) => {
         down.current = { x: e.clientX, y: e.clientY }
         const rect = e.currentTarget.getBoundingClientRect()

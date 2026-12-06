@@ -143,7 +143,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
 
   // ── Design: Pocket 1 is already cut; a pocket in it, below its floor ───────────────────────
   await page.keyboard.press('ControlOrMeta+1')
-  const pocket1 = navigator.getByRole('button', { name: /^Pocket 1/ })
+  const pocket1 = navigator.getByRole('button', { name: /^Pocket 1(?! ·)/ })
   await pocket1.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Actions for Pocket 1' })
   await menu.getByRole('menuitem', { name: 'Mark as already cut' }).click()
@@ -191,7 +191,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
 
   // ── Q199: everything cut; Clear cut marks in Design (and Undo) ─────────────────────────────
   await page.keyboard.press('ControlOrMeta+1')
-  const pocket2 = navigator.getByRole('button', { name: /^Pocket 2/ })
+  const pocket2 = navigator.getByRole('button', { name: /^Pocket 2(?! ·)/ })
   await pocket2.click({ button: 'right' })
   await page
     .getByRole('menu', { name: 'Actions for Pocket 2' })

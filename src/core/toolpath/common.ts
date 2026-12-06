@@ -117,6 +117,15 @@ export function cutTop(top: number, bottom: number, material?: MaterialBand): nu
  * skipped. The floor stays the operation's; at least one level is kept.
  * Doc: docs/modes/plan-v0.2.md#material-left-for-later-cuts-df61
  */
+/**
+ * PW6 spring pass: the finishing levels with the last one repeated (one more lap at full size,
+ * no stock left, to take out the tool's spring); `levels` unchanged without one.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw6
+ */
+export function springLevels(levels: readonly number[], spring: true | undefined): number[] {
+  return spring === true && levels.length > 0 ? [...levels, levels.at(-1)!] : [...levels]
+}
+
 export function cutLevels(
   top: number,
   bottom: number,

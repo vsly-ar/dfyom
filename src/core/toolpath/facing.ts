@@ -206,7 +206,7 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
     const step = pass(k)
     if (step.isErr()) return Err(step.unwrapErr())
     const top = k === 0 ? firstTop : zs[k - 1]!
-    b.pass('rough')
+    b.pass(st.floorPass === true ? 'floor' : 'rough')
     rows.forEach((v, i) => {
       if (i > 0 && turns) {
         const out = xy(rowForward(i - 1) ? 1 : -1, 0)

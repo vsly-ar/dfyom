@@ -75,3 +75,13 @@
   color: var(--text-faint);
   cursor: not-allowed;
 }
+
+/* `hideLabel`: the name for assistive tech only (v0.7 PW5's pass rows) */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
