@@ -1,6 +1,6 @@
 // Opening `.dfyom` files from Finder (hardening U5): the paths of macOS `open-file`, the first
 // launch's arguments and a second launch's arguments, and the project window that takes each.
-// Kept free of Electron so it is unit-tested; src/main/index.ts wires it to the app events, and
+// Kept free of Electron so it is unit-tested; src/main/app.ts wires it to the app events, and
 // the window runs File → Open's own path with the file (`files.openFile`).
 // Doc: docs/conventions/ui.md#project-files
 import { isAbsolute, resolve } from 'node:path'

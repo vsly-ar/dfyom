@@ -16,6 +16,7 @@
 // commit only. Doc: docs/conventions/ui.md#quantity-and-expression-input, #field,
 // #selection-and-picking; docs/architecture/apply.md#field-rule;
 // grammar and errors: docs/architecture/quantities.md
+import type { TipContent } from '../info/help-tip'
 import { Icon } from '../icons/Icon'
 import {
   useEffect,
@@ -136,8 +137,8 @@ export interface QuantityInputBaseProps {
    * `<stepKind>:<label>`.
    */
   stepKey?: string
-  /** Static explanation of the field: the (i) tip on the title row (DF105). */
-  info?: ReactNode
+  /** Static explanation of the field: the (i) tip on the title row (DF105); a `HelpTip` (DF229). */
+  info?: TipContent
   /** Provenance tag at the title row's end ("Preset", "Default"); `title` = the full sentence. */
   tag?: FieldProps['tag']
   /** General tolerance an untoleranced value inherits, shown in the echo. */

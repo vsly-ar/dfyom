@@ -1,0 +1,16 @@
+---
+title: $132 Z max travel
+section: GRBL settings
+aliases: $132
+grbl: 132
+sources:
+  - Grbl v1.1 Configuration, doc/markdown/settings.md | Sungeun K. Jeon, Gnea Research LLC | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
+---
+
+How far Z can move from end to end. Plans check that stock and toolpaths fit inside it.
+
+| Unit | GRBL default | Typical  |
+| ---- | ------------ | -------- |
+| mm   | 200          | 50–75 mm |
+
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[travel|Travel]]; all settings: [[grbl-settings|GRBL settings]].

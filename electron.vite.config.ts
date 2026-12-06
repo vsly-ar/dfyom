@@ -8,11 +8,21 @@ export default defineConfig({
     // dependency loaded only in unpackaged runs, so keep it out of the bundle too.
     // Logging: docs/conventions/logging.md#development
     build: {
-      externalizeDeps: { include: ['pino-pretty'] },
-      // Two entries: the Electron main process and the headless CLI/MCP entry (no Electron
+      // The help article parser (src/core/help, DF229) is ESM-only: bundled into main, not
+      // required from node_modules (which the package prunes to MAIN_EXTERNALS).
+      externalizeDeps: {
+        include: ['pino-pretty'],
+        exclude: [
+          'mdast-util-from-markdown',
+          'mdast-util-gfm-table',
+          'micromark-extension-gfm-table',
+        ],
+      },
+      // Entries: the Electron main process (index: the boot step, src/main/boot.ts, that loads app)
+      // and the headless CLI/MCP entry (no Electron
       // import; run with ELECTRON_RUN_AS_NODE when packaged). docs/architecture/llm-api.md#processes-and-hosting
       rolldownOptions: {
-        input: { index: 'src/main/index.ts', cli: 'src/main/cli/index.ts' },
+        input: { index: 'src/main/index.ts', app: 'src/main/app.ts', cli: 'src/main/cli/index.ts' },
       },
     },
   },

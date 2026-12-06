@@ -59,6 +59,37 @@ describe('menu actions', () => {
     expect(openLibrary).toHaveBeenCalledOnce()
   })
 
+  it('Help → DFYOM Help (F1) sends help.open, or opens the Help window without one (DF229)', () => {
+    const send = vi.fn()
+    const openHelp = vi.fn()
+    const win = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      isFocused: () => true,
+      focus: vi.fn(),
+      webContents: { send },
+    } as never
+    let target: never | undefined = win
+    const template = menuTemplate('darwin', false, {
+      noWindow: vi.fn(),
+      openLibrary: vi.fn(),
+      openHelp,
+      target: () => target,
+    })
+    const items = template.find((m) => m.role === 'help')?.submenu as {
+      label?: string
+      accelerator?: string
+      click?: () => void
+    }[]
+    const help = items[0]
+    expect(help).toMatchObject({ label: 'DFYOM Help', accelerator: 'F1' })
+    help?.click?.()
+    expect(send).toHaveBeenCalledWith('dfyom:menu.action', 'help.open')
+    target = undefined
+    help?.click?.()
+    expect(openHelp).toHaveBeenCalledOnce()
+  })
+
   it('Help → Open-source licences opens the notices window', () => {
     const openLicences = vi.fn()
     const template = menuTemplate('darwin', false, {

@@ -18,7 +18,7 @@ import {
   type ShapeEditorRequest,
 } from './shape-editor-context'
 
-/** Window creation, owned by src/main/index.ts (bounds, preload, hidden test runs). */
+/** Window creation, owned by src/main/app.ts (bounds, preload, hidden test runs). */
 export interface ShapeEditorWindowFactory {
   /** A Shape Editor window, not shown yet. */
   create(): BrowserWindow

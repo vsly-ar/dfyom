@@ -71,6 +71,7 @@ export const LIBRARY_MENU_ACTIONS: readonly MenuAction[] = [
   'edit.undo',
   'edit.redo',
   'help.shortcuts',
+  'help.open',
 ]
 
 export function libraryHandlesMenuAction(action: MenuAction): boolean {

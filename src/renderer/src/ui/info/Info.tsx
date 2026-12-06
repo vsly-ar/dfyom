@@ -13,11 +13,16 @@ import { useId, useState, type ReactNode } from 'react'
 import { Icon } from '../icons/Icon'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { ActiveInfo, type ActiveView } from './ActiveInfo'
+import type { TipContent } from './help-tip'
+import { tipParts } from './HelpTipView'
 import styles from './Info.module.css'
 
 export interface InfoProps {
-  /** The text: one to three sentences, an example with real numbers where it helps. */
-  children: ReactNode
+  /**
+   * The text: one to three sentences, an example with real numbers where it helps; or a
+   * `HelpTip` (DF229, docs/conventions/info-tips.md#help-tips-df229).
+   */
+  children: TipContent
   /** The accessible name: "About Homing" (`infoLabel`). */
   label: string
   /**
@@ -62,7 +67,7 @@ export function Info({
         className={className}
         {...(id === undefined ? {} : { id })}
       >
-        {children}
+        {tipParts(children, undefined).text}
       </ActiveInfo>
     )
   return (
@@ -89,13 +94,14 @@ function PlainInfo({
   className,
 }: Required<Pick<InfoProps, 'children' | 'label' | 'side' | 'align' | 'testId'>> &
   Pick<InfoProps, 'id' | 'className'>): React.JSX.Element {
+  const tip = tipParts(children, styles['tip'])
   const own = useId()
   const descId = id ?? own
   const [open, setOpen] = useState(false)
   return (
     <>
       <Tooltip
-        content={<span className={styles['tip']}>{children}</span>}
+        content={tip.content}
         side={side}
         align={align}
         open={open}
@@ -131,7 +137,7 @@ function PlainInfo({
         </span>
       </Tooltip>
       <span id={descId} hidden>
-        {children}
+        {tip.text}
       </span>
     </>
   )
@@ -148,7 +154,8 @@ export function LabelInfo({
   as = 'p',
 }: {
   children: ReactNode
-  info: ReactNode
+  /** Text, or a `HelpTip` (DF229). */
+  info: TipContent
   /** The (i)'s name ("About Workholding"). */
   label: string
   id?: string

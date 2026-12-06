@@ -206,15 +206,33 @@ export const IPC = {
   shapeEditorLastImport: 'dfyom:shapeEditor.lastImport',
   /** Main → the project's other window: a new last import (`SharedImport`). */
   shapeEditorImportChanged: 'dfyom:shapeEditor.importChanged',
+  /**
+   * Any window → main (invoke): open (or focus) the one Help window on an article id or alias, with
+   * an optional `#anchor`; none shows the index (docs/conventions/ui.md#help-window-df229).
+   */
+  helpOpen: 'dfyom:help.open',
+  /** Help window → main (invoke): the article it was opened on (`HelpTarget`). */
+  helpTarget: 'dfyom:help.target',
+  /** Main → Help window: it was opened again on an article (`HelpTarget`). */
+  helpTargetChanged: 'dfyom:help.targetChanged',
 } as const
 
 /** Window argument (`webPreferences.additionalArguments`): which window this is. */
 export const WINDOW_KIND_ARG = '--dfyom-window'
 /**
- * A project window (the app shell), the one Library window, or a project's Shape Editor window
- * (docs/conventions/ui.md#shape-editor-window-df94).
+ * A project window (the app shell), the one Library window, a project's Shape Editor window
+ * (docs/conventions/ui.md#shape-editor-window-df94) or the one Help window (DF229).
  */
-export type WindowKind = 'project' | 'library' | 'shapes'
+export type WindowKind = 'project' | 'library' | 'shapes' | 'help'
+
+/**
+ * What the Help window shows: an article id or alias with an optional `#anchor`, or null for the
+ * index; `seq` grows with every open, so opening the same article again still navigates.
+ */
+export interface HelpTarget {
+  readonly target: string | null
+  readonly seq: number
+}
 
 /**
  * What the Shape Editor window shows: a part and, optionally, one of its shapes; `seq` grows with
@@ -412,6 +430,7 @@ export const MENU_ACTIONS = [
   'view.inspector',
   'view.dock',
   'view.dockMaximise',
+  'help.open',
   'help.shortcuts',
   'help.connectAgent',
   'app.settings',
@@ -694,6 +713,15 @@ export interface PreloadApi {
     lastImport(): Promise<SharedImport | null>
     /** A new last import from the project's other window. */
     onImport(listener: (last: SharedImport) => void): () => void
+  }
+  /** The Help window (docs/conventions/ui.md#help-window-df229). */
+  readonly help: {
+    /** Any window: opens or focuses the Help window on an article (id or alias, `#anchor`). */
+    open(target?: string): Promise<void>
+    /** Help window: the article it was opened on. */
+    target(): Promise<HelpTarget | null>
+    /** Help window: opened again on an article. */
+    onTarget(listener: (target: HelpTarget) => void): () => void
   }
   /** The native application menu's items for this window. */
   readonly menu: {

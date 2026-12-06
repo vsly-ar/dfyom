@@ -49,7 +49,7 @@ import { isOpeningCommand, openTarget } from './window-open'
  * A project window (the app shell), the Library window or a Shape Editor window. Only project
  * windows keep a project open, show it for New / Open and close it with themselves.
  */
-type SessionKind = 'project' | 'library' | 'shapes'
+type SessionKind = 'project' | 'library' | 'shapes' | 'help'
 
 interface WindowSession {
   readonly win: BrowserWindow
@@ -143,6 +143,11 @@ export interface WindowSessions {
    * commands; docs/conventions/ui-library-window.md), ended when it closes.
    */
   attachLibrary(win: BrowserWindow): void
+  /**
+   * Makes the Help window a session without a project, like the Library window (DF229): its
+   * toolbar's machine controls work through it; it opens no projects.
+   */
+  attachHelp(win: BrowserWindow): void
   /**
    * Makes a Shape Editor window a session bound to `key` (docs/conventions/ui.md#shape-editor-window-df94):
    * it edits the project like its project window but never keeps the project open or closes it.
@@ -523,7 +528,8 @@ export function registerProjectIpc(
     IPC.windowOpenProject,
     async (event, name: unknown, args: unknown): Promise<CallReply> => {
       const ws = sessionOf(event)
-      if (ws === undefined || ws.kind === 'shapes' || !isOpeningCommand(name)) return NOT_A_WINDOW
+      if (ws === undefined || ws.kind === 'shapes' || ws.kind === 'help' || !isOpeningCommand(name))
+        return NOT_A_WINDOW
       const a = isPlainObject(args) ? args : {}
       const file = name === 'project.open' && typeof a['file'] === 'string' ? a['file'] : undefined
       const target = openTarget({
@@ -604,6 +610,9 @@ export function registerProjectIpc(
     },
     attachLibrary(win) {
       attach(win, undefined, 'library')
+    },
+    attachHelp(win) {
+      attach(win, undefined, 'help')
     },
     attachShapeEditor(win, key) {
       attach(win, key, 'shapes')

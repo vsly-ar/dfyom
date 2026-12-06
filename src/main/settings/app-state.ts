@@ -62,6 +62,8 @@ export const AppStateSchema = z.object({
   libraryWindow: WindowStateSchema.optional().catch(undefined),
   /** The Shape Editor window's bounds, one record for every project's (ui.md § DF94). */
   shapeEditorWindow: WindowStateSchema.optional().catch(undefined),
+  /** The Help window's bounds (ui.md § DF229). */
+  helpWindow: WindowStateSchema.optional().catch(undefined),
   dialogFolders: z.record(z.string(), z.string().min(1)).default({}).catch({}),
   /** External gCode files run lately, newest first (DF93, docs/modes/run.md#run-an-external-g-code-file-df93). */
   recentRunFiles: z.array(z.string().min(1)).max(RECENT_RUN_FILES).default([]).catch([]),
@@ -83,6 +85,8 @@ export interface AppStateStore {
   setLibraryWindow(state: WindowState): void
   /** The Shape Editor window's state (moved, resized or closed). */
   setShapeEditorWindow(state: WindowState): void
+  /** The Help window's state (moved, resized or closed). */
+  setHelpWindow(state: WindowState): void
   dialogFolder(kind: DialogKind): string | undefined
   rememberDialogFolder(kind: DialogKind, folder: string): void
   /** DF93: puts `path` first in the recent gCode files (at most `RECENT_RUN_FILES`). */
@@ -165,6 +169,9 @@ export function createAppStateStore(o: {
     },
     setShapeEditorWindow(state) {
       change({ ...current, shapeEditorWindow: state })
+    },
+    setHelpWindow(state) {
+      change({ ...current, helpWindow: state })
     },
     dialogFolder: (kind) => current.dialogFolders[kind],
     rememberDialogFolder(kind, folder) {

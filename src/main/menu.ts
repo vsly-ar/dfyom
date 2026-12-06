@@ -1,6 +1,6 @@
 // The native application menu (ui.md decision 12): the macOS app menu (with Settings… Cmd+,), File
 // (Import… Cmd/Ctrl+I, v0.6 IM9; Settings… Ctrl+, on Windows and Linux), Edit, View, Window (with Library and Shape Editor), Help (with
-// Connect an agent…, Open-source licences) with accelerators. File → Open Recent lists the recent
+// DFYOM Help F1, Connect an agent…, Open-source licences) with accelerators. File → Open Recent lists the recent
 // projects (DF114) and opens one like a file from Finder. Items that act on a project or the shell are sent to the focused window (`IPC.menuAction`), which
 // runs them like the matching button or key, so menu, toolbar and shortcuts dispatch the same
 // commands. Text editing (cut, copy, paste, select all) and window items use Electron's roles.
@@ -9,8 +9,8 @@
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import { IPC, type MenuAction } from '../shared/preload-api'
 
-/** Menu actions that open an empty window when there is none (its start panel offers both). */
-const WITHOUT_WINDOW: readonly MenuAction[] = ['project.new', 'project.open']
+/** Menu actions that act without a window: New / Open open an empty one (its start panel offers both), DFYOM Help the Help window. */
+const WITHOUT_WINDOW: readonly MenuAction[] = ['project.new', 'project.open', 'help.open']
 /** Menu actions that open a dialog: their window comes to the front (it may not be the focused one). */
 const TO_FRONT: readonly MenuAction[] = ['app.settings', 'help.connectAgent', 'file.import']
 
@@ -20,6 +20,8 @@ export interface MenuHooks {
   readonly noWindow: () => void
   /** Window → Library (docs/conventions/ui-library-window.md, L2). */
   readonly openLibrary: () => void
+  /** Help → DFYOM Help without any window: the Help window on its index (DF229). */
+  readonly openHelp?: () => void
   /** Help → Open-source licences: the notices window (src/main/licences-window.ts, PK1). */
   readonly openLicences?: () => void
   /**
@@ -196,6 +198,13 @@ export function menuTemplate(
     {
       role: 'help',
       submenu: [
+        // F1: the focused window opens the Help window on its focused field's article
+        // (docs/conventions/ui.md#help-window-df229); without a window, on the index
+        {
+          label: 'DFYOM Help',
+          accelerator: 'F1',
+          click: () => sendMenuAction('help.open', () => hooks.openHelp?.(), hooks.target),
+        },
         item('Keyboard shortcuts', 'help.shortcuts'),
         // the `claude mcp add` lines with this installation's launcher (ui.md#connect-an-agent-hardening-a4)
         item('Connect an agent…', 'help.connectAgent'),
