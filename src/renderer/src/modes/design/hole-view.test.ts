@@ -258,9 +258,7 @@ describe('hole view', () => {
     })
     expect(blindDepth(hex)).toBe(9)
     const stored = { id: 'hole1', kind: 'hole', name: 'Hole 1', on: 'stock.top' } as const
-    expect(holeRecord({ ...stored, type: 'hexRecess', hexRoughing: false } as never)).toMatchObject(
-      { type: 'hexRecess', hexRoughing: false },
-    )
-    expect(holeRecord({ ...stored, type: 'hexRecess' } as never).hexRoughing).toBe(true)
+    // PW8: the main tool pass is a Plan rough pass; the record keeps no hexRoughing
+    expect(holeRecord({ ...stored, type: 'hexRecess' } as never)).not.toHaveProperty('hexRoughing')
   })
 })

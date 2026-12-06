@@ -33,7 +33,6 @@ import {
   StatusChip,
   WarningList,
   type WarningView,
-  type FieldMessage,
   StepScaleProvider,
   stockStepScale,
   InspectorGroup,
@@ -58,13 +57,6 @@ import { ReferencePanel } from './ReferencePanel'
 import { useOpenShape } from './useOpenShape'
 import { PieceInspector, PieceOperationNote, SplitSection } from './SplitSection'
 import { ToolField } from './ToolField'
-import { RoughingGroup, RoughingInspector, roughingOwnerOf } from './RoughingGroup'
-import {
-  pocketRoughing,
-  profileRoughing,
-  roughingOperationOf,
-  takesRoughing,
-} from './roughing-view'
 import {
   defaultUnit,
   pendingApply,
@@ -260,19 +252,6 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
       <PieceOperationNote key={op.id} part={part} operationId={op.id} />
     )
   if (op === undefined) return <PartInspector part={part} warnings={warnings} />
-  // DF122: a roughing pocket's short inspector (its own or a pattern's; roughing.md § UI)
-  const rough = roughingOwnerOf(part, op)
-  if (rough !== undefined)
-    return (
-      <RoughingInspector
-        key={op.id}
-        part={part}
-        op={op}
-        owner={rough.owner}
-        margins={rough.margins}
-        warnings={warnings}
-      />
-    )
   const owner = ownerFeature(part.dto, op)
   return owner !== undefined ? (
     <OwnedOperationInspector key={op.id} part={part} op={op} feature={owner} warnings={warnings} />
@@ -742,33 +721,7 @@ function OperationInspector({
         <CutField part={part} id={op.id} />
         {/* edge chamfers E3: the chamfers breaking this operation's edge, each selects it */}
         <ChamferedByLine part={part} op={op} />
-        <OperationFields
-          ctx={ctx}
-          tool={<ToolField part={part} op={op} warnings={opWarnings} />}
-          roughing={
-            takesRoughing(op) ? (
-              <RoughingGroup
-                part={part}
-                owner={op}
-                margins={op.kind === 'pocket' ? pocketRoughing(op) : profileRoughing(op)}
-                roughingOp={roughingOperationOf(part, op)}
-                warnings={warnings.warnings}
-                messagesAt={(path) =>
-                  errors
-                    .filter((e) => e.path === path)
-                    .map((e, i): FieldMessage => ({
-                      id: `error-${i}`,
-                      severity: 'error',
-                      text: e.text,
-                    }))
-                }
-                send={(roughing, path, gesture) => void send({ roughing }, path, gesture)}
-                rememberKey={op.kind}
-                info={designMessages.roughing.groupInfo}
-              />
-            ) : undefined
-          }
-        />
+        <OperationFields ctx={ctx} tool={<ToolField part={part} op={op} warnings={opWarnings} />} />
         {unplaced.length > 0 ? (
           <WarningList
             labels={warningLabels}

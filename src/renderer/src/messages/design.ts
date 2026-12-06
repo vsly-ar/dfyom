@@ -693,12 +693,10 @@ export const designMessages = {
       hexCornerRadius: 'Corner radius',
       hexCornerRadiusInfo:
         "The corner tool's radius: a tool of at most this radius cuts the hexagon's corners.",
-      hexRoughing: 'Main tool first',
-      hexRoughingInfo:
-        'A larger end mill clears the hexagon; the corner tool cuts only the six corners it leaves. Off: the corner tool cuts it all.',
       /** Under the hex recess's corner tool field (RL10: a label, the sentence its (i)). */
       hexCorner: 'Corners only',
-      hexCornerHint: 'Cuts only the corners the main tool cannot reach.',
+      hexCornerHint:
+        "Cuts only the corners the main tool cannot reach (Plan's roughing pass; remove it there to cut it all).",
       /** Under the countersink's tool field when stepped (ui.md § Hole inspector); RL10: labels. */
       sharedTool: {
         same: 'One tool',

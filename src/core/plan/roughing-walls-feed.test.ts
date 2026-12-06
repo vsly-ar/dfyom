@@ -1,11 +1,11 @@
 // Spec: docs/plans/proposal-plan-workbench.md#implementation-pw7 (the PW3 known issue): a roughing
 // pocket's walls pass is fed for the roughing wall margin it cuts (`roughingLeave`), not for the
-// default finishing allowance.
+// default finishing allowance (PW8: the rough pass's stock to leave).
 import { describe, expect, it } from 'vitest'
 import { len, libraryInput } from '../library/library.fixture'
 import { evaluateOperation } from './evaluate'
 import { loadPlan } from './plan'
-import { flat6, planSetup } from './plan.fixture'
+import { addRoughPass, flat6, opsOf, planSetup } from './plan.fixture'
 
 const LID = {
   name: 'Lid',
@@ -16,7 +16,7 @@ const LID = {
   material: { name: 'Walnut', class: 'hardwood' as const },
 }
 
-async function wallsAllowances(roughing: object) {
+async function wallsAllowances(roughing: { wall?: string; floor?: string }) {
   const s = await planSetup({ part: false, stock: LID })
   await s.run('library.tool.add', {
     values: libraryInput({ ...flat6(), name: 'Flat 8', diameter: len('8') }),
@@ -31,10 +31,11 @@ async function wallsAllowances(roughing: object) {
       cornerRadius: '1.5',
     },
     depth: '8',
-    roughing,
   })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  // PW8: the pocket's rough pass, its stock to leave as the margins
+  await addRoughPass(s, planId, [opsOf(s.plan(planId))[0]!.id], roughing)
   const plan = loadPlan(s.d.doc, planId, 'test').unwrap()
   return Object.fromEntries(
     plan.operations.map((op) => {

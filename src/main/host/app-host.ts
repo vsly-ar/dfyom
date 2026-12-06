@@ -432,7 +432,17 @@ class Host implements AppHost {
         'incompatible plans reset',
       )
     }
-    return Ok({ ...this.start(project, source), alreadyOpen: false })
+    const dropped = project.roughingDropped ?? []
+    if (dropped.length > 0)
+      this.o.log.warn(
+        { file, key: project.session.key, parts: dropped },
+        'design roughing dropped (roughing is a Plan pass now)',
+      )
+    return Ok({
+      ...this.start(project, source),
+      alreadyOpen: false,
+      ...(dropped.length > 0 ? { roughingDropped: dropped } : {}),
+    })
   }
 
   /**

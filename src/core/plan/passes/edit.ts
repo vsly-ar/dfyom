@@ -91,7 +91,14 @@ export const PassArgSchema = z.object({
   feeds: PassFeedsArgSchema.optional(),
   separate: z.literal(true).optional().describe('Own pass for this operation'),
   join: z.string().min(1).max(200).optional().describe('Share this pass id instead'),
-  remove: z.literal(true).optional().describe('Only walls or floor'),
+  remove: z.literal(true).optional().describe('Only walls, floor or rough'),
+  tool: z
+    .string()
+    .min(1)
+    .max(200)
+    .nullable()
+    .optional()
+    .describe('Rough only: library tool id; null = auto (a new rough pass takes it)'),
 })
 export type PassArg = z.output<typeof PassArgSchema>
 

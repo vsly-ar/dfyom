@@ -1,7 +1,8 @@
 // Clones mirror through the plan (hardening DF126, slice M1): a mirrored pocket and inside profile
 // of an asymmetric named shape keep the source's climb sense on the toolpath (the generators
 // derive the ring direction from the cut side, not from how the mirrored loop was drawn); a
-// mirrored roughed pocket plans every roughing in one tool run before the owners (R5 order).
+// mirrored roughed pocket plans every roughing in one tool run before the owners (R5 order; PW8:
+// the pocket's Plan `rough` pass).
 // Spec: docs/modes/clones-mirror.md#slices (M1)
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -14,7 +15,8 @@ import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Pass, Toolpath } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
-import { flat6, opsOf, planSetup, type PlanSetup } from './plan.fixture'
+import { machiningDTO } from './passes/roughing'
+import { addRoughPass, flat6, opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -59,12 +61,16 @@ async function lid() {
  * The part planned and generated: design ids in plan order, toolpaths by design id (a clone
  * group's instance: the passes it names, DF146), program.
  */
-async function planned(s: PlanSetup, svc: object) {
+async function planned(s: PlanSetup, svc: object, rough = false) {
   const planId = await s.create({ partId: s.partId, machineLibraryItemId: s.machineId })
+  if (rough) {
+    const owner = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('pocket1'))!
+    await addRoughPass(s, planId, [owner.id])
+  }
   const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
     .value as { jobId: string }
   expectOk(await s.d.job(jobId).unwrap().result)
-  const ops = opsOf(s.plan(planId))
+  const ops = machiningDTO(s.plan(planId)).setups.flatMap((x) => x.operations)
   const paths = new Map<string, Toolpath>()
   for (const o of ops) {
     const tp = (
@@ -148,7 +154,6 @@ describe('Clones mirror through the plan (DF126 M1)', () => {
       },
       anchor: { u: 'min', v: 'min' },
       depth: '5',
-      roughing: true,
     })
     await s.run('design.clones.add', {
       partId: s.partId,
@@ -156,7 +161,7 @@ describe('Clones mirror through the plan (DF126 M1)', () => {
       rows: [{ kind: 'mirror', flip: 'u' }],
     })
     await s.run('project.apply', {})
-    const r = await planned(s, svc)
+    const r = await planned(s, svc, true)
     // one plan operation per clone source operation (DF146)
     expect(r.ids).toEqual([
       'pocket1_roughing+clones1_2_pocket1_roughing',

@@ -74,8 +74,6 @@ import {
 } from './PatternPresetsDialog'
 import { adjustedNote, RoundField } from './RoundField'
 import { ToolField } from './ToolField'
-import { RoughingGroup } from './RoughingGroup'
-import { patternRoughing } from './roughing-view'
 import { defaultUnit, dfmNames, onChoices, quantityOf, type DesignPart } from './model'
 import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
 import { CutField } from './CutField'
@@ -371,7 +369,6 @@ export function PatternInspector({
     'invert',
     'depth',
     'through',
-    'roughing',
     'chamfer',
     'tool',
   ])
@@ -413,16 +410,6 @@ export function PatternInspector({
         text: dfmMessages.text(w, units, dfmNames(part.dto)),
       })),
   ]
-
-  /** Messages of exactly this field (the Roughing switch must not repeat its margins' errors). */
-  const exactMessagesAt = (path: string): FieldMessage[] =>
-    messagesAt(path)
-      .filter((m) => !m.id.startsWith('error-'))
-      .concat(
-        errors
-          .filter((e) => e.path === path)
-          .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text })),
-      )
 
   /**
    * A field's standing note (design review U9): hardening DF228 RL10 makes it the field's (i)
@@ -532,9 +519,6 @@ export function PatternInspector({
   const chamfer = feature['chamfer'] as
     { width: QuantityDTO; angle: QuantityDTO; side?: 'bottom' | 'both' } | undefined
   const pocketOp = owned.find((o) => o.id === `${feature.id}_pocket`)
-  // DF108: the bigger tool's pass before the pocket
-  const roughing = patternRoughing(feature)
-  const roughingOp = owned.find((o) => o.id === `${feature.id}_roughing`)
   const chamferOp = owned.find((o) => o.id === `${feature.id}_chamfer`)
   // P5: the through cells' bottom edges, from a flipped setup
   const bottomChamferOp = owned.find((o) => o.id === `${feature.id}_bottomChamfer`)
@@ -1039,18 +1023,6 @@ export function PatternInspector({
             </div>
           )}
         </InspectorGroup>
-
-        {/* DF122 R2: the same Roughing accordion as the Pocket inspector (roughing.md § UI) */}
-        <RoughingGroup
-          part={part}
-          margins={roughing}
-          roughingOp={roughingOp}
-          warnings={warnings.warnings}
-          messagesAt={exactMessagesAt}
-          send={(arg, path, gesture) => void update({ roughing: arg }, path, gesture)}
-          rememberKey="pattern"
-          info={designMessages.roughing.patternGroupInfo}
-        />
 
         {/* closed unless on: its open state is remembered apart for on and off (DF110) */}
         <InspectorGroup

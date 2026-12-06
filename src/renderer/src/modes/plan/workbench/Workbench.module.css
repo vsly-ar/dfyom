@@ -142,6 +142,8 @@
 
 .passList {
   display: grid;
+  /* a row never grows past the column: its name and tool chip shorten instead (PW8) */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   width: 100%;
   margin: 0;
@@ -152,6 +154,7 @@
 .passRow {
   position: relative;
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
   min-height: var(--control-md);
@@ -222,8 +225,13 @@
   color: var(--accent-icon);
 }
 
+/* a narrow pass list shortens the name and the tool chip first: the share count and Off stay whole */
 .passName {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .toolChip,
@@ -243,8 +251,15 @@
 }
 
 .toolChip {
+  flex: 0 1 auto;
+  min-width: 1.5rem;
   margin-left: auto;
   font-family: var(--font-mono);
+}
+
+/* the shared bar's chips show whole names and wrap; past three a +n chip holds the rest */
+.shareTargets .sharedChip {
+  max-width: 100%;
 }
 
 .offChip {
@@ -296,4 +311,10 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* PW8: the roughing pass's tool and stock to leave */
+.roughPass {
+  display: grid;
+  gap: var(--space-2);
 }

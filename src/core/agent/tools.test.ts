@@ -467,7 +467,6 @@ describe('agent tools', () => {
       'design.line.update',
       'design.part.add',
       'design.part.update',
-      'design.pattern.add',
       'design.pattern.update',
       'design.pocket.add',
       'design.pocket.update',

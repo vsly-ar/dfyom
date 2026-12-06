@@ -7,7 +7,7 @@
  * gets its defaults, a parked one keeps them for its return).
  * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
  */
-import type { OperationKind } from '../../design/part.dto'
+import type { OperationDTO, OperationKind } from '../../design/part.dto'
 import type {
   FeedField,
   OverridesDTO,
@@ -71,7 +71,8 @@ export function defaultPassTypes(
     case 'facing':
       return ['clear']
     case 'pocket':
-      return ['clear', 'walls']
+      // PW8 (HX-C): a hex recess is roughed by its main tool first, to size (stock 0 / 0)
+      return d.featureRole === 'hex' ? ['rough', 'clear', 'walls'] : ['clear', 'walls']
     case 'profile':
       return d.roughing === true ? ['clear', 'walls'] : ['profile', 'walls']
     case 'drilling':
@@ -93,7 +94,13 @@ export function optionalPassTypes(
 ): readonly PassType[] {
   if (op.aid !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
-  return d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true) ? ['floor'] : []
+  return [
+    // PW8: a roughing pass with its own tool (pockets, inside/outside profiles)
+    ...(roughable(d) && d.featureRole !== 'hex' ? (['rough'] as const) : []),
+    ...(d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
+      ? (['floor'] as const)
+      : []),
+  ]
 }
 
 /** Every pass type an operation may have: its defaults, then its optional ones (PW6). */
@@ -128,7 +135,39 @@ export function defaultPasses(
   op: PlanOperationDTO,
   taken: Set<string>,
 ): PassDTO[] {
-  return defaultPassTypes(plan, op).map((t) => defaultPass(op, t, taken))
+  return defaultPassTypes(plan, op).map((t) => {
+    const pass = defaultPass(op, t, taken)
+    return t === 'rough' ? { ...pass, params: roughDefaults(plan, op) } : pass
+  })
+}
+
+/**
+ * Whether design operation `d` takes a `rough` pass (PW8): a pocket (plain, a pattern's cells, a
+ * hex recess) or an `inside`/`outside` profile of its own (R4), not itself a roughing operation.
+ */
+export function roughable(
+  d: OperationDTO | undefined,
+): d is Extract<OperationDTO, { kind: 'pocket' | 'profile' }> {
+  if (d === undefined || (d.kind !== 'pocket' && d.kind !== 'profile') || d.roughing === true)
+    return false
+  // a Clones instance (role `<n>_<source id>`, DF122 R5) roughs as its source
+  const instance = /^\d+_/.test(d.featureRole ?? '')
+  if (d.kind === 'pocket')
+    return (
+      d.featureId === undefined || instance || d.featureRole === 'pocket' || d.featureRole === 'hex'
+    )
+  return d.kind === 'profile' && d.side !== 'on' && (d.featureId === undefined || instance)
+}
+
+/** A new `rough` pass's params: a hex recess's leaves nothing (HX-C, HX-D); else the defaults. */
+export function roughDefaults(
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): PassDTO['params'] {
+  const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  return d?.kind === 'pocket' && d.featureRole === 'hex'
+    ? { stockRadial: mmLength(0), stockAxial: mmLength(0) }
+    : {}
 }
 
 /**
@@ -176,6 +215,8 @@ export function settingsOf(
   let floor = false
   const finishFeeds: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   for (const p of operationPasses(plan, op)) {
+    // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
+    if (p.type === 'rough') continue
     Object.assign(strategy, p.params, targetOf(p, id)?.overrides)
     if (isCutType(p.type)) cut ??= p
     else if (p.enabled && (p.type === 'walls' || p.type === 'floor')) {
@@ -374,6 +415,21 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
     const entry = parked.get(id)!
     entry.passes ??= passes
   }
+  // PW8: an operation that no longer takes roughing (a profile turned `on`) leaves its rough pass
+  for (const s of plan.setups) {
+    const byId = new Map(s.operations.map((o) => [o.id, o]))
+    const keep = s.passes.flatMap((p) => {
+      if (p.type !== 'rough') return [p]
+      const targets = p.targets.filter((t) => {
+        const o = byId.get(t.op)
+        return o !== undefined && passTypesOf(plan, o).includes('rough')
+      })
+      return targets.length === 0
+        ? []
+        : [targets.length === p.targets.length ? p : { ...p, targets }]
+    })
+    if (keep.length !== s.passes.length || keep.some((p, i) => p !== s.passes[i])) s.passes = keep
+  }
   const sameCut = sameCutOf(plan)
   for (const s of plan.setups) {
     // PW8: a shared pass is one tool run (a target whose tool changed leaves it)
@@ -384,7 +440,22 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
       const found = moved.get(o.id) ?? earlierPasses(before, o.id)
       if (found !== undefined) addPasses(s, found)
       else if (!knownIn(before, o.id)) {
-        const own = defaultPasses(plan, o, new Set(s.passes.map((p) => p.id)))
+        let own = defaultPasses(plan, o, new Set(s.passes.map((p) => p.id)))
+        // PW8 (HX-C): a hex recess's roughing joins the setup's roughing of hex recesses, so
+        // the main tool roughs them all in one tool run before the corner tool
+        const rough = own.find((p) => p.type === 'rough')
+        const into = s.passes.find(
+          (p) =>
+            p.type === 'rough' &&
+            p.enabled &&
+            p.targets.every((t) => sameCut(t.op, o.id)) &&
+            rough !== undefined &&
+            joinTarget(rough, p, o.id) !== undefined,
+        )
+        if (rough !== undefined && into !== undefined) {
+          into.targets.push(joinTarget(rough, into, o.id)!)
+          own = own.filter((p) => p !== rough)
+        }
         if (!shareDefault(s, own, s.operations[i - 1], o, sameCut)) s.passes.push(...own)
       }
     }

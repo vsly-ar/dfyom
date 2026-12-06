@@ -142,7 +142,7 @@ Follows [ui.md § Features (v0.4)](../conventions/ui.md#features-v04). The L-rev
 ## Agent API
 
 - **Two new tools:**
-  - `design.pattern.add { partId, on?, cell, lattice?, spacing?, alternate?, boundary?, margin?, fit?, invert?, depth, chamfer?, roughing?, name? }` (DF108: `roughing`), ≈ 1.2 K with shared `$ref`s to the shape primitives.
+  - `design.pattern.add { partId, on?, cell, lattice?, spacing?, alternate?, boundary?, margin?, fit?, invert?, depth, chamfer?, name? }` (DF108's `roughing` removed in v0.7 PW8), ≈ 1.2 K with shared `$ref`s to the shape primitives.
   - `design.pattern.update { featureId, …same fields }`, as a listed sketch ([llm-api.md § Schemas](../architecture/llm-api.md#schemas), `listedArgs`), ≈ 0.4 K.
 - **Shared tools:** `design.feature.remove`, `.move`, `.list` and `.get` are shared. The owned pocket and chamfer show in `design.operation.list` and take `design.tool.*` as other owned operations do.
 - **Results** carry `{ featureId, operationIds, cells, dropped, narrowestWeb, warnings }`, so an agent sees the count and the web without a preview tool. A `dryRun: true` on add/update returns the same without changing the part, for agents trying a gap. This costs one boolean, not a third tool.
@@ -300,7 +300,7 @@ Built 2026-11-25 (provisional, on a branch). User TG #349: a Presets dialog with
 
 ### Roughing (DF108)
 
-**To be retired in v0.7 PW8:** the pattern's `roughing` flag and its `<id>_roughing` pocket leave Design; roughing becomes a Plan pass that may be shared across operations ([roughing.md § Roughing as a Plan pass](roughing.md#roughing-as-a-plan-pass-v07-planned)). Built today: the model below.
+**Retired in v0.7 PW8:** the pattern's `roughing` flag and its `<id>_roughing` pocket left Design; roughing is the pattern pocket's Plan `rough` pass, which may be shared across operations ([roughing.md § Roughing as a Plan pass](roughing.md#roughing-as-a-plan-pass-v07-planned), [notes](../plans/proposal-plan-workbench.md#implementation-pw8)). The model below is what its machining view builds.
 
 - **Model.** `roughing: boolean` on the feature (stored only when true; off by default). On, the feature also owns **`<id>_roughing`**, before `<id>_pocket`: a pocket with the same `on`, shape, depth and Through as the pattern's pocket and `roughing: true` (set only by a pattern, like `through`). It has its own tool field (A4), shown as **Roughing tool** in the Cut group.
 - **What the roughing pocket cuts:** offset clearing of every cell its tool fits, down to the floor, leaving the pocket strategy's `finishAllowance` on the walls, with **no finishing ring**. Cells too small for its tool are skipped (a piece whose tool-centre region is empty has no rings). It removes no material of its own in the part's geometry (its region is the pattern pocket's, which removes the cells), its floor is no face target, and material bands and through depths ignore it.

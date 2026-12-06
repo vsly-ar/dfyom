@@ -75,15 +75,6 @@ import {
   type Part,
   type Shape,
 } from './operation'
-import {
-  isOwnedRoughing,
-  type Roughable,
-  ROUGHING_DESCRIPTION,
-  RoughingArg,
-  roughingFromArg,
-  roughingOwnedError,
-  syncRoughing,
-} from './roughing'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
 import { cutMarksFor } from './already-cut'
 import { baseOf } from './frozen-memo'
@@ -211,8 +202,6 @@ const pocketParams = {
   floorRadius: Src.optional().describe('Floor fillet radius; default 0'),
   // DF116: user-settable through (docs/modes/design.md#pocket)
   through: z.boolean().optional().describe('Cut through; depth kept, unused'),
-  // DF122: a roughing pass with a bigger tool (docs/modes/roughing.md#agent-api)
-  roughing: RoughingArg.optional().describe(ROUGHING_DESCRIPTION),
 }
 const drillingParams = {
   on: OnArg.optional(),
@@ -236,8 +225,6 @@ const profileParams = {
       'Blind depth below on: a groove (side on) or a step/rebate (outside/inside); null = through',
     ),
   tabs: TabsArg.optional(),
-  // DF122 R4: inside/outside only (docs/modes/roughing.md#agent-api)
-  roughing: RoughingArg.optional().describe('As design.pocket.add roughing; not side on'),
 }
 
 /** A Line's paths and depth (engraved-patterns.md § Agent API, budget ≈ 1.4 K with update). */
@@ -791,7 +778,7 @@ export function settle(
 function writeOperations(draft: Draft<ProjectDoc>, partId: string, ops: readonly Operation[]) {
   const list = draft.parts[partId]!.operations
   writeOperationList(list, ops)
-  // DF122: turning roughing off drops the roughing pocket (the list gets shorter)
+  // a removed operation shortens the list
   if (list.length > ops.length) list.splice(ops.length)
 }
 
@@ -945,13 +932,6 @@ export function refuseOwned(
         },
       )
   }
-  // DF122: a roughing pocket or profile (R4) is edited through its owner
-  if (isOwnedRoughing(op)) {
-    const p = op as Roughable
-    const ownerName =
-      loaded.part.operations.find((o) => o.id === p.roughingOf)?.name ?? p.roughingOf!
-    return roughingOwnedError(p, ownerName, where)
-  }
   if (op.owner.isNone()) return Ok(undefined)
   const owner = op.owner.unwrap()
   const name = loaded.dto.features?.find((f) => f.id === owner.featureId)?.name ?? owner.featureId
@@ -1064,13 +1044,8 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
   updateListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
     anchor: ANCHOR_LISTED,
-    roughing: z.unknown().describe('As design.pocket.add roughing'),
   },
   build: (a, prev, { f, id, name, ops }) => {
-    // DF122: the roughing setting (a roughing pocket itself keeps its owner and margins)
-    const pass = roughingFromArg(a.roughing, prev?.roughingPass, (path, src) =>
-      f.q(path, 'length', src),
-    )
     return {
       kind: 'pocket',
       id,
@@ -1082,10 +1057,6 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
       floorRadius: f.pick('floorRadius', 'length', a.floorRadius, prev?.floorRadius, 'floorRadius'),
       // DF116: through (P4's through pocket, settable on any pocket)
       ...((a.through ?? prev?.through) === true ? { through: true } : {}),
-      ...(prev?.roughing === true ? { roughing: true } : {}),
-      ...(pass === undefined || prev?.roughing === true ? {} : { roughingPass: pass }),
-      ...(prev?.roughingOf === undefined ? {} : { roughingOf: prev.roughingOf }),
-      ...(prev?.leave === undefined ? {} : { leave: prev.leave }),
     }
   },
 }
@@ -1135,25 +1106,17 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
   kind: 'profile',
   params: profileParams,
   required: ['shape'],
-  // the same shape union as the pocket's (≈ 0.8 K of tools/list) and its roughing: sketched
+  // the same shape union as the pocket's (≈ 0.8 K of tools/list): sketched
   addListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
-    roughing: z.unknown().describe('As design.pocket.add roughing; not side on'),
   },
   updateListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
     anchor: ANCHOR_LISTED,
-    roughing: z.unknown().describe('As design.pocket.add roughing'),
   },
   build: (a, prev, { f, id, name }) => {
     const shape = f.placedShape(a.shape, a.anchor, prev?.shape)
-    // DF122 R4: the roughing setting (a roughing profile itself keeps its owner and margins); a
-    // switch to `on` without a roughing arg turns it off (a groove takes none)
     const side = a.side ?? prev?.side ?? 'outside'
-    const pass =
-      side === 'on' && a.roughing === undefined
-        ? undefined
-        : roughingFromArg(a.roughing, prev?.roughingPass, (path, src) => f.q(path, 'length', src))
     return {
       kind: 'profile',
       id,
@@ -1181,10 +1144,6 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
               ? None
               : Some(a.tabs.positions.map((p, i) => f.q(`tabs.positions.${i}`, 'length', p))),
       },
-      ...(pass === undefined || prev?.roughing === true ? {} : { roughingPass: pass }),
-      ...(prev?.roughing === true ? { roughing: true as const } : {}),
-      ...(prev?.roughingOf === undefined ? {} : { roughingOf: prev.roughingOf }),
-      ...(prev?.leave === undefined ? {} : { leave: prev.leave }),
     }
   },
 }
@@ -1513,8 +1472,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
           if (again.isOk()) settled = again
         }
       }
-      // DF122: a pocket with roughing owns `<id>_roughing`, right before it
-      const synced = syncRoughing(settled.unwrap())
+      const synced = settled.unwrap()
       writeOperations(draft, args.partId, synced)
       const result = {
         operationId: id,
@@ -1582,8 +1540,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       const synced = settleFeatures(settled.unwrap(), l.features, l.stock, l.units, where, env)
       if (synced.isErr()) return synced
       const { features, changed } = synced.unwrap()
-      // DF122: the roughing pocket follows its owner (on, off, geometry, margins)
-      const ops = syncRoughing(synced.unwrap().ops)
+      const ops = synced.unwrap().ops
       writeOperations(draft, args.partId, ops)
       writeFeatures(draft, args.partId, features, changed)
       return withPlaced(
@@ -2082,8 +2039,7 @@ const operationRemove = defineCommand({
     if (index.isErr()) return index
     const owned = refuseOwned(loaded.unwrap(), index.unwrap(), where, true)
     if (owned.isErr()) return owned
-    // DF122: removing a pocket removes its roughing pocket (one undo step)
-    const next = syncRoughing(part.operations.filter((_, k) => k !== index.unwrap()))
+    const next = part.operations.filter((_, k) => k !== index.unwrap())
     const refs = checkReferences(next, stock)
     if (refs.isErr())
       return Err(refs.unwrapErr().withContext(where, { operationId: args.operationId }))
@@ -2131,8 +2087,7 @@ const operationMove = defineCommand({
     const moving = [...part.operations]
     const [moved] = moving.splice(from, 1)
     moving.splice(args.toIndex, 0, moved!)
-    // DF122: a roughing pocket stays right before its owner (it moves with it)
-    const next = syncRoughing(moving)
+    const next = moving
     const resynced = next.some((o, k) => o !== moving[k])
     const split = splitFeature(
       next,
@@ -2427,10 +2382,7 @@ export const OPERATION_UPDATE_ARGS = {
       // a Line's `paths` and `{ start, end }` are not edited from a plan (its `depth` string is)
       .filter((spec) => spec.kind !== 'chamfer' && spec.kind !== 'line')
       .flatMap((spec) =>
-        Object.entries(spec.params)
-          // DF122: roughing changes the design's operation list, not a plan copy's
-          .filter(([k]) => k !== 'roughing')
-          .map(([k, schema]) => [k, (schema as z.ZodType).optional()]),
+        Object.entries(spec.params).map(([k, schema]) => [k, (schema as z.ZodType).optional()]),
       ),
   ),
   angle: chamferParams.angle.optional(),

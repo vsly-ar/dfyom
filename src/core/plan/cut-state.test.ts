@@ -19,7 +19,8 @@ import { heightDifference } from '../toolpath/testing/region-coverage'
 import { cuttingLevels } from '../toolpath/testing/rules'
 import type { PlanWarning } from './checks'
 import type { PlanDTO } from './plan.dto'
-import { flat6, planSetup, type PlanSetup } from './plan.fixture'
+import { addRoughPass, flat6, planSetup, type PlanSetup } from './plan.fixture'
+import { machiningDTO } from './passes/roughing'
 
 const region2d = nodeRegion2d()
 
@@ -300,28 +301,16 @@ describe('cut state C1: marks', () => {
       on: 'facing1.floor',
       shape: { kind: 'circle', center: ['70', '40'], diameter: '14' },
       depth: '3',
-      roughing: true,
     })
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: s.machineId })
-    const rough = opOf(s.plan(planId), 'pocket2_roughing')
+    // PW8: roughing is the pocket's rough pass in Plan
+    await addRoughPass(s, planId, [opOf(s.plan(planId), 'pocket2').id])
+    const rough = machiningDTO(s.plan(planId))
+      .setups.flatMap((x) => x.operations)
+      .find((o) => o.designOperationIds.includes('pocket2_roughing'))!
     expect(rough).toBeDefined()
     await alreadyCut(s, ['pocket2'])
-    await s.run('plan.operation.update', {
-      planId,
-      planOperationId: opOf(s.plan(planId), 'pocket1').id,
-      passes: [{ feeds: { overrides: { feedRate: '600' } } }],
-    })
-    const e = await s.failWith(
-      'plan.operation.update',
-      {
-        planId,
-        planOperationId: rough.id,
-        passes: [{ feeds: { overrides: { feedRate: '600' } } }],
-      },
-      'plan.status',
-    )
-    expect(e.issues[0]).toMatchObject({ rule: 'cut' })
     const out = expectOk(await exportPlan(s.d.doc, planId, svc as never))
     expect(out.operationLines.map((l) => l.planOperationId)).not.toContain(rough.id)
   })

@@ -7,6 +7,7 @@
  * adapter (IPC, MCP, CLI) through the same pipeline. The host (src/main/host) owns storage and
  * the project runtimes.
  */
+import type { RoughingDropped } from './roughing-drop'
 import { z } from 'zod'
 import { fail, Ok, type AsyncAppResult } from '../../shared/result'
 import type { CommandContext, Source } from '../commands/context'
@@ -35,6 +36,8 @@ export interface OpenProjectInfo {
 export interface OpenedResult {
   readonly key: string
   readonly revision: number
+  /** PW8: parts whose design roughing was dropped on open (the project is modified, unsaved). */
+  readonly roughingDropped?: readonly RoughingDropped[]
 }
 
 /** The app host as the lifecycle commands see it. Implemented in src/main/host. */
@@ -82,6 +85,12 @@ const KeySchema = z.string().regex(PROJECT_KEY, 'not a project key').describe('P
 const OpenedSchema = z.object({
   key: z.string().describe('Project key: bind sessions with it, pass it to project.close'),
   revision: z.number().int().describe('Current revision of the project'),
+  // PW8: docs/plans/proposal-plan-workbench.md#implementation-pw8
+  roughingDropped: z
+    .array(z.object({ partId: z.string(), name: z.string() }))
+    .readonly()
+    .optional()
+    .describe('Parts whose old Design roughing was dropped (unsaved): re-add as Plan rough passes'),
 })
 
 export const projectCreate = defineCommand({

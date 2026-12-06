@@ -241,7 +241,6 @@ export function HoleInspector({
     ...(hole.slot !== undefined ? ['slotLength', 'rotation'] : []),
     ...(hole.type === 'countersink' ? ['csMethod'] : []),
     ...(hole.type === 'countersink' && hole.csMethod === 'stepped' ? ['csStepdown'] : []),
-    ...(hole.type === 'hexRecess' ? ['hexRoughing'] : []),
   ])
   const unplaced = findings.filter((w) => {
     const f = fieldOf(w)
@@ -541,26 +540,6 @@ export function HoleInspector({
       </div>
     ) : null
 
-  // ── hex recess main tool pass (DF180) ──
-  const hexRoughingField =
-    hole.type === 'hexRecess' ? (
-      <div {...track('hexRoughing')}>
-        <Field
-          label={h.hexRoughing}
-          kind="toggle"
-          info={h.hexRoughingInfo}
-          messages={messagesAt('hexRoughing')}
-        >
-          <Switch
-            label={h.hexRoughing}
-            hideLabel
-            checked={hole.hexRoughing !== false}
-            onCheckedChange={(on) => void update({ hexRoughing: on }, 'hexRoughing')}
-          />
-        </Field>
-      </div>
-    ) : null
-
   const stepped = hole.type === 'countersink' && hole.csMethod === 'stepped'
   const defaultsMessages = [...messagesAt('headSink'), ...(stepped ? messagesAt('csStepdown') : [])]
   const defaultsProblem: GroupSeverity | undefined = defaultsMessages.some(
@@ -727,7 +706,6 @@ export function HoleInspector({
           </div>
           {sizeFields(hole).slice(1).map(sizeField)}
           {methodField}
-          {hexRoughingField}
         </InspectorGroup>
 
         {owned.length > 0 ? (
@@ -746,9 +724,7 @@ export function HoleInspector({
                         : (op.featureRole ?? op.kind),
                   )}
                 />
-                {hole.type === 'hexRecess' &&
-                op.featureRole === 'hex' &&
-                hole.hexRoughing !== false ? (
+                {hole.type === 'hexRecess' && op.featureRole === 'hex' ? (
                   <LabelInfo
                     className={styles['muted']}
                     label={infoMessages.about(h.hexCorner)}

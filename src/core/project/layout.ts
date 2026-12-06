@@ -6,6 +6,7 @@
  * generic over record kinds: a top-level `ProjectDoc` key listed in `collections` holds records
  * keyed by id and becomes `<key>/<id>.json`; every other top-level field goes to `project.json`.
  */
+import { dropDesignRoughing, type RoughingDropped } from './roughing-drop'
 import { freeze, type Patch } from 'immer'
 import { z } from 'zod'
 import { migrate, type MigrationPlan } from '../../shared/migrate'
@@ -203,12 +204,19 @@ export function loadProjectFiles(
   return loadProjectFilesReset(files, layout, opts).map((r) => r.doc)
 }
 
-/** `loadProjectFiles` that also says which plans it reset (`resetPlans`). */
+/**
+ * `loadProjectFiles` that also says which plans it reset (`resetPlans`) and which parts lost
+ * their design roughing (PW8, roughing-drop.ts: the caller marks the project modified).
+ */
 export function loadProjectFilesReset(
   files: FileMap,
   layout: ProjectLayout = PROJECT_LAYOUT,
   opts: PlanResetOptions = {},
-): AppResult<{ doc: ProjectDoc; reset: readonly PlanReset[] }> {
+): AppResult<{
+  doc: ProjectDoc
+  reset: readonly PlanReset[]
+  roughingDropped: readonly RoughingDropped[]
+}> {
   const where = 'layout.load'
   let project: unknown
   const raw: Record<string, Record<string, unknown>> = {}
@@ -230,7 +238,10 @@ export function loadProjectFilesReset(
     return fail('input.malformed', 'project.json is missing or not an object', { where })
   const p = project as Record<string, unknown>
   // the plans load on their own (PW4): one that doesn't fit blocks only itself
-  const { plans: rawPlans = {}, ...rest } = raw
+  const { plans: rawPlans = {}, ...others } = raw
+  // PW8: Design's former roughing is dropped (roughing is a Plan pass now)
+  const roughing = dropDesignRoughing(others['parts'] ?? {})
+  const rest = { ...others, parts: roughing.parts }
   const base = parseProjectDoc({ ...p, ...rest, plans: {} }, where).mapErr((e) =>
     e.withContext(INCOMPATIBLE_PROJECT, {
       ...(typeof p['name'] === 'string' ? { name: p['name'] } : {}),
@@ -243,7 +254,11 @@ export function loadProjectFilesReset(
   const plans = loadPlans(rawPlans, base.unwrap(), opts)
   if (plans.isErr()) return Err(plans.unwrapErr().withContext(where))
   const { plans: loaded, reset } = plans.unwrap()
-  return Ok({ doc: freeze({ ...base.unwrap(), plans: loaded }, true), reset })
+  return Ok({
+    doc: freeze({ ...base.unwrap(), plans: loaded }, true),
+    reset,
+    roughingDropped: roughing.dropped,
+  })
 }
 
 /**

@@ -33,6 +33,7 @@ import { planOpLabel } from '../../../../../core/plan/labels'
 import type { PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
+import { RoughPass } from './RoughPass'
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
@@ -98,7 +99,7 @@ export function PassesTab({
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
   const kind = view?.kind
-  const tool = view?.tool?.name
+  const opTool = view?.tool?.name
   const keys = shown === undefined || kind === undefined ? [] : passKeys(shown.type, kind)
   return (
     <div className={styles['passes']}>
@@ -107,6 +108,8 @@ export function PassesTab({
           {rows.map((r) => {
             const name = passName(r.type, kind)
             const selected = r.id === shown?.id
+            // PW8: a roughing pass shows its own tool
+            const tool = r.type === 'rough' ? roughToolName(plan, r.id) : opTool
             return (
               <li
                 key={r.id}
@@ -139,7 +142,9 @@ export function PassesTab({
                 >
                   <Icon name={passIcon(r.type, kind)} className={styles['passIcon']} />
                   <span className={styles['passName']}>{name}</span>
-                  {tool === undefined ? null : (
+                  {/* PW8: the chip only for a pass with a tool of its own (the operation's is the
+                      inspector's), so a narrow list keeps the name and share count legible */}
+                  {tool === undefined || tool === opTool ? null : (
                     <span className={styles['toolChip']} title={tool}>
                       {tool}
                     </span>
@@ -197,18 +202,28 @@ export function PassesTab({
               </LabelInfo>
             )}
             <ShareBar plan={plan} op={op} row={shown} readOnly={readOnly} onPasses={onPasses} />
-            <StrategyGroup
-              plan={plan}
-              op={op}
-              view={view}
-              units={units}
-              readOnly={readOnly || !shown.enabled}
-              findings={findings}
-              passKeys={keys}
-              title={passName(shown.type, kind)}
-              onUpdate={onUpdate}
-              onCancelGesture={onCancelGesture}
-            />
+            {shown.type === 'rough' ? (
+              <RoughPass
+                plan={plan}
+                pass={passOf(plan, shown.id)!}
+                units={units}
+                readOnly={readOnly || !shown.enabled}
+                onPasses={onPasses}
+              />
+            ) : (
+              <StrategyGroup
+                plan={plan}
+                op={op}
+                view={view}
+                units={units}
+                readOnly={readOnly || !shown.enabled}
+                findings={findings}
+                passKeys={keys}
+                title={passName(shown.type, kind)}
+                onUpdate={onUpdate}
+                onCancelGesture={onCancelGesture}
+              />
+            )}
           </>
         )}
       </div>
@@ -216,10 +231,25 @@ export function PassesTab({
   )
 }
 
+/** A roughing pass's tool name (its plan copy); undefined without one. */
+function roughToolName(plan: PlanDTO, id: string): string | undefined {
+  const tool = passOf(plan, id)?.tool
+  const copy = plan.snapshots.find((x) => x.id === tool)
+  const name = (copy?.values as { name?: unknown } | undefined)?.name
+  return typeof name === 'string' ? name : undefined
+}
+
+/** The setup pass `id` of the plan. */
+const passOf = (plan: PlanDTO, id: string) =>
+  plan.setups.flatMap((s) => s.passes).find((p) => p.id === id)
+
 /**
  * PW8: a shared pass's targets ("Shared · Drilling 1, Drilling 2") with Separate and the
  * operation's own values with their reset; a pass of one operation: Share with ▾.
  */
+/** Target chips a shared bar shows by name; the rest are one +n chip with all names on hover. */
+const SHOWN_TARGETS = 3
+
 function ShareBar({
   plan,
   op,
@@ -245,11 +275,16 @@ function ShareBar({
           <span className={styles['shareTitle']}>{w.sharedBy}</span>
         </LabelInfo>
         <ul className={styles['shareTargets']}>
-          {names.map((n, i) => (
+          {names.slice(0, SHOWN_TARGETS).map((n, i) => (
             <li key={row.targetIds[i]} className={styles['sharedChip']} title={n}>
               {n}
             </li>
           ))}
+          {names.length > SHOWN_TARGETS ? (
+            <li className={styles['sharedChip']} title={names.join('\n')}>
+              {w.moreTargets(names.length - SHOWN_TARGETS)}
+            </li>
+          ) : null}
         </ul>
         {row.overridden.length > 0 ? (
           <Button

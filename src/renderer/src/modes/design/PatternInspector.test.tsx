@@ -1,7 +1,7 @@
 // The pattern inspector's layout (DF110 S4) against the fake bridge bound to a real design
 // runtime: the rarely used fields behind their group's More row (cell Rotation; Origin and Flip;
 // Boundary cells and Invert), a More row shown open while a field in it holds a non-default
-// value, the Roughing (DF122 R2) and Chamfer accordions closed unless on, with their summaries;
+// value, the Chamfer accordion closed unless on (PW8: no Roughing accordion), with their summaries;
 // axe. The canvas is stubbed.
 // Doc: docs/conventions/inspector-layout.md#s4-implementation-notes
 import { screen, waitFor, within } from '@testing-library/react'
@@ -95,10 +95,8 @@ describe('pattern inspector layout (DF110 S4)', () => {
     ])
       expect(more(name)).toHaveAttribute('aria-expanded', 'false')
     expect(within(insp()).getByLabelText('Origin U', { selector: 'input' })).not.toBeVisible()
-    // Roughing (DF122 R2) and Chamfer: closed accordions, their summary "Off"
-    const roughing = within(insp()).getByRole('button', { name: /^Roughing/ })
-    expect(roughing).toHaveAttribute('aria-expanded', 'false')
-    expect(roughing).toHaveTextContent('Off')
+    // Chamfer: a closed accordion, its summary "Off" (PW8: no Roughing; it is a Plan pass)
+    expect(within(insp()).queryByRole('button', { name: /^Roughing/ })).toBeNull()
     const chamfer = within(insp()).getByRole('button', { name: /^Chamfer/ })
     expect(chamfer).toHaveAttribute('aria-expanded', 'false')
     expect(chamfer).toHaveTextContent('Off')

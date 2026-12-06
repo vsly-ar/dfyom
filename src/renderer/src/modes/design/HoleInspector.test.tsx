@@ -274,7 +274,7 @@ describe('hole inspector (U2)', () => {
     await expectNoAxeViolations()
   })
 
-  it('hex nut recess: nut sizes, rotation, corner radius, main tool switch, two tools (DF180)', async () => {
+  it('hex nut recess: nut sizes, rotation, corner radius, the corner tool (DF180, PW8)', async () => {
     const { user, radio, hole1, setField } = await renderHole({ fastener: 'M5' }, '20', {
       region2d: nodeRegion2d(),
     })
@@ -292,28 +292,22 @@ describe('hole inspector (U2)', () => {
       ),
     )
     expect(within(insp()).getByText('ISO 4032')).toBeInTheDocument()
-    // the main tool pass: on by default, a tool field each, the corner tool's note
-    const main = within(sizes).getByRole('switch', { name: 'Main tool first' })
-    expect(main).toBeChecked()
+    // PW8: the main tool pass is the hex's rough pass in Plan; Design keeps the corner tool
     const tools = within(insp()).getByRole('region', { name: 'Tools' })
     await waitFor(() =>
-      expect(within(tools).getByRole('combobox', { name: 'Hex main tool' })).toBeInTheDocument(),
+      expect(within(tools).getByRole('combobox', { name: 'Hex corners' })).toBeInTheDocument(),
     )
-    expect(within(tools).getByRole('combobox', { name: 'Hex corners' })).toBeInTheDocument()
+    expect(within(tools).queryByRole('combobox', { name: 'Hex main tool' })).toBeNull()
     // RL10: a label, its sentence the (i)
     expect(within(tools).getByText('Corners only')).toBeVisible()
     expect(
       within(tools).getByRole('button', { name: 'About Corners only' }),
-    ).toHaveAccessibleDescription('Cuts only the corners the main tool cannot reach.')
+    ).toHaveAccessibleDescription(
+      "Cuts only the corners the main tool cannot reach (Plan's roughing pass; remove it there to cut it all).",
+    )
     await expectNoAxeViolations()
     await setField('Hex rotation', '30')
     await waitFor(() => expect(src(hole1()['hexRotation'])).toBe('30'))
-    await user.click(main)
-    await waitFor(() => expect(hole1()['hexRoughing']).toBe(false))
-    await waitFor(() =>
-      expect(within(tools).queryByRole('combobox', { name: 'Hex main tool' })).toBeNull(),
-    )
-    expect(within(tools).queryByText('Corners only')).toBeNull()
   })
 
   it('slotted: the clamps hole from the inspector (M5, Recessed, Slotted 19.5), Overall, section (H3)', async () => {

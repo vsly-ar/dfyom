@@ -41,7 +41,10 @@ import {
   nextSnapshotId,
   rebuildPlan,
   type BuildContext,
+  toolCopyOf,
 } from './build'
+import { roughingTool } from './passes/rough-tool'
+import { ownerFindings, roughPassFindings } from './passes/roughing'
 import { PlanWarningSchema, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
@@ -70,7 +73,14 @@ import {
   type ZRefCandidate,
   type ZRefOutline,
 } from './z-reference'
-import { findPlanDTO, findPlanOperation, loadPlan, loadPlanDTO, type LoadedPlan } from './plan'
+import {
+  findPlanDTO,
+  findPlanOperation,
+  loadMachiningPlan,
+  loadPlan,
+  loadPlanDTO,
+  type LoadedPlan,
+} from './plan'
 import {
   checkNoNewOrderViolation,
   directionMismatch,
@@ -1535,6 +1545,50 @@ const operationUpdate = defineCommand({
     }
     const { setup, index: i } = index.unwrap()
     const draftPlan = draft.plans[args.planId]!
+    // PW8: a roughing pass's tool: the library tool named, else (a new pass, or null) the auto
+    // choice; its copy joins the plan (docs/plans/proposal-plan-workbench.md#implementation-pw8)
+    for (const [ai, a] of argPasses.entries()) {
+      const p =
+        a.id !== undefined
+          ? work.find((x) => x.id === a.id)
+          : a.type !== undefined
+            ? work.find((x) => x.type === a.type && targetOf(x, op.id) !== undefined)
+            : undefined
+      if (p?.type !== 'rough') {
+        if (a.tool !== undefined)
+          return fail('plan.pass', 'only a roughing pass has a tool of its own', {
+            issues: [
+              { path: ['passes', ai, 'tool'], rule: 'notForPass', message: 'not a rough pass' },
+            ],
+            where,
+          })
+        continue
+      }
+      if (a.tool === undefined && p.tool !== undefined) continue
+      const c = buildContext(ctx, units)
+      if (typeof a.tool === 'string') {
+        const item = libraryItem(ctx, 'tool', a.tool, `passes.${ai}.tool`, where)
+        if (item.isErr()) return item
+        const id = toolCopyOf(draftPlan as PlanDTO, item.unwrap(), c)
+        if (id.isErr()) return Err(id.unwrapErr().withContext(where))
+        p.tool = id.unwrap()
+        continue
+      }
+      const choice = roughingTool(
+        draftPlan as PlanDTO,
+        p.targets.map((t) => t.op),
+        c,
+      )
+      if (choice.isErr()) return Err(choice.unwrapErr().withContext(where))
+      const found = choice.unwrap()
+      if (found === undefined) delete p.tool
+      else if (found.kind === 'copy') p.tool = found.snapshotId
+      else {
+        const id = toolCopyOf(draftPlan as PlanDTO, found.item, c)
+        if (id.isErr()) return Err(id.unwrapErr().withContext(where))
+        p.tool = id.unwrap()
+      }
+    }
     const target = draftPlan.setups[setup]!.operations
     if (!deepEqual(target[i], op)) target[i] = op
     if (passSetup !== undefined) {
@@ -2531,7 +2585,8 @@ const warningList = defineQuery({
     const where = 'plan.warning.list'
     const dto = findPlanDTO(doc, args.planId, where)
     if (dto.isErr()) return dto
-    const loaded = loadPlanDTO(dto.unwrap(), doc.unitSystem, where)
+    // PW8: the machining view (a roughing pass's operations), findings on their owners
+    const loaded = loadMachiningPlan(dto.unwrap(), doc.unitSystem, where)
     // DF198: the current toolpaths decide the placement findings of their setups
     const reach = loaded.isOk() ? planReach(doc, loaded.unwrap(), ctx.services) : undefined
     const findings: PlanWarning[] = loaded.isOk()
@@ -2640,8 +2695,9 @@ const warningList = defineQuery({
         links.push({ setupId: s.id, links: own === undefined ? null : linksSummaryDTO(own, timed) })
       }
     }
+    if (loaded.isOk()) findings.push(...roughPassFindings(dto.unwrap(), loaded.unwrap().tools))
     return Ok({
-      warnings: namedPlanMessages(dto.unwrap(), findings).map((w) => ({
+      warnings: namedPlanMessages(dto.unwrap(), ownerFindings(findings)).map((w) => ({
         ...w,
         params: { ...w.params },
       })),

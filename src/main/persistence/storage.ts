@@ -220,7 +220,8 @@ class MainProjectStorage implements ProjectStorage {
       schemaVersion: PROJECT_SCHEMA_VERSION,
       projectId: manifest.projectId,
       filePath,
-      dirty: false,
+      // PW8: a project whose design roughing was dropped opens modified (saved by the user)
+      dirty: archive.roughingDropped !== undefined,
       workingRevision: revision,
       savedRevision: manifest.revision,
       savedSha256: sha,
@@ -234,7 +235,12 @@ class MainProjectStorage implements ProjectStorage {
         'project opened',
       )
     const reset = archive.resetPlans
-    return reset === undefined ? opened : opened.map((p) => ({ ...p, resetPlans: reset }))
+    const dropped = archive.roughingDropped
+    return opened.map((p) => ({
+      ...p,
+      ...(reset === undefined ? {} : { resetPlans: reset }),
+      ...(dropped === undefined ? {} : { roughingDropped: dropped }),
+    }))
   }
 
   /**

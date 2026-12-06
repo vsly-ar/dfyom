@@ -9,6 +9,7 @@
  * built or read in memory: files go through in `CHUNK_BYTES` pieces. Documents (small JSON) are collected for the load
  * pipeline; assets are only hashed (verify) or written to a folder (unpack) while streaming.
  */
+import type { RoughingDropped } from '../../core/project/roughing-drop'
 import { createHash, type Hash } from 'node:crypto'
 import { join } from 'node:path'
 import { Inflate, Zip, ZipDeflate } from 'fflate'
@@ -620,6 +621,8 @@ export interface LoadedArchive extends ReadArchive {
    * not, when removed), so the unpacked working folder matches `doc`.
    */
   readonly resetPlans?: readonly PlanReset[]
+  /** PW8: parts whose design roughing was dropped on load (the project opens modified). */
+  readonly roughingDropped?: readonly RoughingDropped[]
 }
 
 /**
@@ -636,19 +639,29 @@ export async function loadArchive(
   const r = await readArchive(fs, path, read)
   return r.andThen((a) =>
     loadProjectFilesReset(a.files, undefined, resetPlans === true ? { resetPlans } : {})
-      .andThen(({ doc, reset }): AppResult<LoadedArchive> => {
+      .andThen(({ doc, reset, roughingDropped }): AppResult<LoadedArchive> => {
         const listed = new Set(a.manifest.files.map((f) => f.path))
         for (const asset of referencedAssets(doc))
           if (!listed.has(asset))
             return Err(malformed('a referenced asset is missing from the archive', { path: asset }))
-        if (reset.length === 0) return Ok({ ...a, doc })
+        if (reset.length === 0 && roughingDropped.length === 0) return Ok({ ...a, doc })
         const files = new Map(a.files)
+        // PW8: the parts without their design roughing (the working folder holds the doc)
+        for (const { partId } of roughingDropped)
+          files.set(`parts/${partId}.json`, stableJson(doc.parts[partId]))
+        if (reset.length === 0) return Ok({ ...a, files, doc, roughingDropped })
         for (const { planId } of reset) {
           const plan = Object.hasOwn(doc.plans, planId) ? doc.plans[planId] : undefined
           if (plan === undefined) files.delete(`plans/${planId}.json`)
           else files.set(`plans/${planId}.json`, stableJson(plan))
         }
-        return Ok({ ...a, files, doc, resetPlans: reset })
+        return Ok({
+          ...a,
+          files,
+          doc,
+          resetPlans: reset,
+          ...(roughingDropped.length > 0 ? { roughingDropped } : {}),
+        })
       })
       .mapErr((e) => e.withContext('archive.read', { path })),
   )

@@ -52,6 +52,21 @@ export function ProjectDialogs(): React.JSX.Element | null {
           onConfirm={() => void files.getState().resetFile(dialog.file)}
         />
       )
+    case 'roughingDropped':
+      return (
+        <Dialog
+          open
+          onOpenChange={onOpenChange}
+          title={m.roughingDropped.title}
+          footer={
+            <DialogClose>
+              <Button>{m.roughingDropped.close}</Button>
+            </DialogClose>
+          }
+        >
+          <p>{m.roughingDropped.description(dialog.parts)}</p>
+        </Dialog>
+      )
     case 'error':
       return (
         <Dialog

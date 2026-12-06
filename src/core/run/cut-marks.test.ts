@@ -4,7 +4,8 @@
 // offer a stopped one, nothing on the virtual machine, a changed plan or while a resume waits.
 // The runs themselves (loopback and virtual machine) are in commands.test.ts.
 import { describe, expect, it } from 'vitest'
-import { planSetup } from '../plan/plan.fixture'
+import { machiningDTO } from '../plan/passes/roughing'
+import { addRoughPass, planSetup } from '../plan/plan.fixture'
 import type { PlanDTO } from '../plan/plan.dto'
 import {
   carriedFinished,
@@ -73,11 +74,15 @@ describe('finishedUnits and runCutMarks', () => {
       on: 'facing1.floor',
       shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '24' },
       depth: '4',
-      roughing: true,
     })
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: s.machineId })
-    const p = s.plan(planId)
+    // PW8: the pocket's roughing pass, run as its own plan operation (the machining view)
+    await addRoughPass(s, planId, [
+      s.plan(planId).setups[0]!.operations.find((o) => o.designOperationIds.includes('pocket1'))!
+        .id,
+    ])
+    const p = machiningDTO(s.plan(planId))
     const opOf = (d: string) =>
       p.setups[0]!.operations.find((o) => o.designOperationIds.includes(d))!.id
     return { p, part: s.d.doc.parts[s.partId]!, opOf }
@@ -150,11 +155,15 @@ describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
       on: 'facing1.floor',
       shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '24' },
       depth: '4',
-      roughing: true,
     })
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: s.machineId })
-    const p = s.plan(planId)
+    // PW8: the pocket's roughing pass, run as its own plan operation (the machining view)
+    await addRoughPass(s, planId, [
+      s.plan(planId).setups[0]!.operations.find((o) => o.designOperationIds.includes('pocket1'))!
+        .id,
+    ])
+    const p = machiningDTO(s.plan(planId))
     const ops = p.setups[0]!.operations
     const opOf = (d: string) => ops.find((o) => o.designOperationIds.includes(d))!.id
     return { p, part: s.d.doc.parts[s.partId]!, opOf }
