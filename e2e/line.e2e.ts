@@ -327,7 +327,8 @@ test('line: Depth → Through cuts the part off in Plan, with the cut-off warnin
   await setField(inspector, 'Start v', '22')
   await setField(inspector, 'End v', '22')
   await inspector.getByRole('radio', { name: 'Through' }).click()
-  await expect(inspector.getByText(/^Cuts through the stock/)).toBeVisible()
+  // the Through note is the field's (i) since the DF228 RL10 Design sweep: present, not on screen
+  await expect(inspector.getByText(/^Cuts through the stock/)).toBeAttached()
   await shootPanel(page, inspector, 'line-through')
 
   // ── SL4: Chamfer from the Line's row menu; Side that stays: Right ──────────────────────────
