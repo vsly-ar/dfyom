@@ -144,6 +144,38 @@ function unitResolver(features: readonly FeatureDTO[]): (id: string) => string {
 }
 
 /**
+ * The items an operation or feature id belongs to, innermost first: itself, the feature owning it
+ * (an owned operation), then every Clones nesting those, outward; the last is its top-level unit.
+ * A Clones' copies are owned by the Clones, its source items are nested in it (Clones v2).
+ * Already cut uses it for marks on nested items (cut-state.md#marks-on-clones).
+ */
+export function itemChainResolver(part: PartDTO): (id: string) => string[] {
+  const nestedIn = new Map<string, string>()
+  for (const f of part.features ?? []) {
+    const m = cloneMembers(f)
+    if (m === undefined) continue
+    for (const id of [...m.features, ...m.operations])
+      if (id !== f.id && !nestedIn.has(id)) nestedIn.set(id, f.id)
+  }
+  const ownerOf = new Map(
+    part.operations.flatMap((o) =>
+      o.featureId === undefined ? [] : [[o.id, o.featureId] as const],
+    ),
+  )
+  return (id) => {
+    const out = [id]
+    const owner = ownerOf.get(id)
+    if (owner !== undefined) out.push(owner)
+    for (let i = 0; i < 4; i++) {
+      const outer = nestedIn.get(out[out.length - 1]!)
+      if (outer === undefined || out.includes(outer)) break
+      out.push(outer)
+    }
+    return out
+  }
+}
+
+/**
  * The top-level unit (the row a disable list names) of operation `id`: the operation itself, or
  * the outermost feature owning or nesting it (a plan's "Disable in this plan", DF106).
  */

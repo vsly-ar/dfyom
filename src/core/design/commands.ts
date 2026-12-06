@@ -76,7 +76,7 @@ import {
   type Shape,
 } from './operation'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
-import { cutMarksFor } from './already-cut'
+import { checkCutList, cutMarksFor } from './already-cut'
 import { baseOf } from './frozen-memo'
 import {
   AnchorDtoSchema,
@@ -1820,7 +1820,8 @@ const partUpdate = defineCommand({
     }
     if (args.alreadyCut !== undefined) {
       // DF135 (cut-state.md#marking): material already gone from the stock, one undo step
-      const { list, issues } = checkDisabledList(baseOf(target), args.alreadyCut, 'alreadyCut')
+      // a nested id listed before its item went into a Clones stays (cut-state.md#marks-on-clones)
+      const { list, issues } = checkCutList(baseOf(target), args.alreadyCut, 'alreadyCut')
       const unknown = issues.filter((i) => i.rule === 'unknownItem')
       if (unknown.length > 0) return malformed(unknown, where)
       if (issues.length > 0)

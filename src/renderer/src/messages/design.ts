@@ -1097,6 +1097,15 @@ export const designMessages = {
     cutFieldInfo:
       'The stock no longer has this material (cut by a program, by hand, or there when the stock arrived). Plans keep it as removed and export nothing for it.',
     cutChanged: 'Changed',
+    /** A Clones whose source kept its mark from before Make Clones (cut-state.md#marks-on-clones). */
+    cutPartly: 'Partly cut',
+    cutPartlyTip:
+      'Its source was marked already cut before it went into this Clones; the copies are not. Switch on to mark every instance.',
+    /** A refused toggle, never silent: the label, the reason behind the (i). */
+    cutRefused: 'Not marked',
+    cutInsideFeatureTip: (item: string, feature: string) =>
+      `${item} is part of ${feature}: mark ${feature} instead.`,
+    cutRefusedWhy: (why: string) => `Not marked: ${why}`,
     /** RL10: the Already cut field's notes as labels; the `…Title` sentences join its (i). */
     cutByRun: (date: string) => `Cut by a run · ${date}`,
     cutChangedShort: (date: string) => `Changed since the run · ${date}`,

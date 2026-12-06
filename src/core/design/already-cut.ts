@@ -1,13 +1,54 @@
 /**
  * Already cut (hardening DF135, docs/modes/cut-state.md): the operations and features of a part
  * whose material is already gone from the stock (`PartDTO.alreadyCut`, top-level ids as the
- * disabled list), whoever cut it. Every plan keeps them in the machining order as removed material
+ * disabled list, plus nested ids marked before Make Clones, DF236), whoever cut it. Every plan keeps them in the machining order as removed material
  * but generates no program for them. Works on DTOs only, the same in core and renderer.
  * Doc: docs/modes/cut-state.md#what-is-stored
  */
+import type { Issue } from '../../shared/errors/app-error'
 import { hashJson } from '../plan/snapshot'
-import { unitOfOperation } from './disabled'
+import { checkDisabledList, itemChainResolver } from './disabled'
 import type { CutMarkDTO, OperationDTO, PartDTO } from './part.dto'
+
+/**
+ * Whether item `x` (an operation or feature id) of `part` is part of listed id `id`: the unit
+ * itself or anything it owns or nests, or – for a nested id kept in the list (a mark set before
+ * its item went into a Clones, cut-state.md#marks-on-clones) – that item and what it owns.
+ */
+function memberTest(part: PartDTO): (x: string, id: string) => boolean {
+  const chain = itemChainResolver(part)
+  return (x, id) => chain(x).includes(id)
+}
+
+/**
+ * The checked already-cut list of `ids` for `part` (DF135, cut-state.md#marks-on-clones): top-level
+ * ids as the disabled list, plus nested ids `part` lists already (marked before their item went
+ * into a Clones) unless a listed id holds them – listing the Clones takes them in. A nested id
+ * newly added is `insideFeature` (mark its Clones), an unknown one `unknownItem`.
+ */
+export function checkCutList(
+  part: PartDTO,
+  ids: readonly string[],
+  path: string,
+): { list: string[]; issues: Issue[] } {
+  const { list, issues } = checkDisabledList(part, ids, path)
+  const before = new Set(part.alreadyCut ?? [])
+  const chain = itemChainResolver(part)
+  const kept: string[] = []
+  const left = issues.filter((i) => {
+    const id = String(i.params?.['id'])
+    if (i.rule !== 'insideFeature' || !before.has(id)) return true
+    // held by a listed id further out (its Clones listed): dropped, not refused
+    const outer = chain(id).slice(1)
+    if (
+      !outer.some((o) => list.includes(o) || (before.has(o) && ids.includes(o))) &&
+      !kept.includes(id)
+    )
+      kept.push(id)
+    return false
+  })
+  return { list: [...list, ...kept], issues: left }
+}
 
 /** The roughing pass's owner id of a DTO (DF122: `roughingOf`, or the `<owner>_roughing` id). */
 function roughingOwner(op: OperationDTO): string | undefined {
@@ -29,7 +70,9 @@ export function alreadyCutOperations(part: PartDTO): ReadonlySet<string> {
   // C4: an edited run-marked unit is cut again for the difference
   for (const id of recutUnits(part)) listed.delete(id)
   if (listed.size === 0) return out
-  for (const op of part.operations) if (listed.has(unitOfOperation(part, op.id))) out.add(op.id)
+  // a nested id (marked before its item went into a Clones) cuts that item only, not its copies
+  const chain = itemChainResolver(part)
+  for (const op of part.operations) if (chain(op.id).some((x) => listed.has(x))) out.add(op.id)
   for (const op of part.operations) {
     const owner = roughingOwner(op)
     if (owner !== undefined && out.has(owner)) out.add(op.id)
@@ -55,8 +98,9 @@ function geometryOf<T extends object>(item: T): Omit<T, 'name'> {
  * Doc: docs/modes/cut-state.md#editing-an-already-cut-operation
  */
 export function unitFingerprint(part: PartDTO, id: string): string {
-  const features = (part.features ?? []).filter((f) => unitOfOperation(part, f.id) === id)
-  const operations = part.operations.filter((o) => unitOfOperation(part, o.id) === id)
+  const member = memberTest(part)
+  const features = (part.features ?? []).filter((f) => member(f.id, id))
+  const operations = part.operations.filter((o) => member(o.id, id))
   return hashJson({ features: features.map(geometryOf), operations: operations.map(geometryOf) })
 }
 
@@ -91,9 +135,8 @@ export function cutMarksFor(
       continue // listed before marks were kept: when is unknown
     else if (runPart === undefined) out[id] = { by: 'hand', at }
     else {
-      const source = runPart.operations.some((o) => unitOfOperation(runPart, o.id) === id)
-        ? runPart
-        : part
+      const inRun = memberTest(runPart)
+      const source = runPart.operations.some((o) => inRun(o.id, id)) ? runPart : part
       out[id] = {
         by: 'run',
         at,
@@ -107,9 +150,8 @@ export function cutMarksFor(
 
 /** The operations of unit `id` of `part` as a run mark keeps them (C4): roughing passes left out. */
 function asCutOperations(part: PartDTO, id: string): OperationDTO[] {
-  return part.operations.filter(
-    (o) => unitOfOperation(part, o.id) === id && roughingOwner(o) === undefined,
-  )
+  const member = memberTest(part)
+  return part.operations.filter((o) => member(o.id, id) && roughingOwner(o) === undefined)
 }
 
 /**
