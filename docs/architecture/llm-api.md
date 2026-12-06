@@ -193,11 +193,15 @@ Agent, CLI and automation calls **auto-apply** by default: a document command is
 
 ### Resources
 
-| URI                         | Content                                                  | Subscribable                   |
-| --------------------------- | -------------------------------------------------------- | ------------------------------ |
-| `dfyom://project/{key}/log` | Action-log events after `?after=`                        | yes                            |
-| `dfyom://run/status`        | `RunStatus` ([run-v0.1.md](../modes/run-v0.1.md#status)) | yes, updates throttled to 1 Hz |
-| `dfyom://schema/{name}`     | Full descriptor incl. `outputSchema`                     | no                             |
+| URI                         | Content                                                                | Subscribable                   |
+| --------------------------- | ---------------------------------------------------------------------- | ------------------------------ |
+| `dfyom://project/{key}/log` | Action-log events after `?after=`                                      | yes                            |
+| `dfyom://run/status`        | `RunStatus` ([run-v0.1.md](../modes/run-v0.1.md#status))               | yes, updates throttled to 1 Hz |
+| `dfyom://schema/{name}`     | Full descriptor incl. `outputSchema`                                   | no                             |
+| `dfyom://help/index`        | Help articles: id, title, section, aliases, GRBL numbers (JSON; DF229) | no                             |
+| `dfyom://help/{id}`         | One help article as Markdown (header and body; an alias also finds it) | no                             |
+
+**Help articles (DF229, HLQ12):** the [Help window's](../conventions/ui.md#help-window-df229) articles, bundled in `src/core/help/articles/`, are resources rather than a tool, so agents read the same plain explanations the user does ("what is `$27`?") at **0 characters** of `tools/list`; one primer line names them. Opening the Help window is window plumbing (IPC `help.open`), not a capability.
 
 ## Sessions and sources
 
@@ -268,6 +272,7 @@ The CLI reuses the session core: same names (dotted registry names), same descri
 | `dfyom mcp [--tools code\|all] [--areas …] [--connect [instance]]` | Stdio MCP server, or bridge to a running instance. `--tools` picks the listing and primer (default `code`, [Listings](#listings-tools-code-all)).                                                                                                                                                                                                                                                                             |
 | `dfyom exec <file.js \| -> [--project …] [--read] [--timeout s]`   | Runs one code-mode script ([CLI exec](#cli-exec)).                                                                                                                                                                                                                                                                                                                                                                            |
 | `dfyom tools [--json] [<name>]`                                    | Lists names and summaries, or one descriptor with input and output schema.                                                                                                                                                                                                                                                                                                                                                    |
+| `dfyom help [<id>]`                                                | Lists the help articles (id, section, title), or prints one as Markdown (an id or alias; DF229).                                                                                                                                                                                                                                                                                                                              |
 
 - Options: `--data-dir` ([persistence.md](persistence.md#files-and-folders)), `--log-level` ([logging.md](../conventions/logging.md#levels)), `--json` (print the `ResultWire` instead of the value), `--expected-revision`, `--connect`, `--confirm` (sets `confirm: true` only if the args schema has it).
 - Output: value as pretty JSON on stdout; errors as `code: message` plus issues on stderr; logs `warn`+ on stderr only.
