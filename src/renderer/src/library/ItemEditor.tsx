@@ -3,7 +3,8 @@
 // "Unsaved" state, a variant's parent (DF13), a conflict note with Reload / Overwrite, and the
 // actions Duplicate, New variant (stock), Remove…; a built-in workholding device (WL3) is
 // read-only with the "Built-in" chip and its (i), and offers only Duplicate and its Default switch;
-// Import $$… (machines), Revert and Save. Hardening DF228 RL10: labels, not sentences (the empty
+// Import $$… (machines), Revert and Save; a saved machine's Controller tab shows the `$$` it keeps
+// (DF231). Hardening DF228 RL10: labels, not sentences (the empty
 // editor's label, the chip's (i), the conflict's title with its sentence behind an (i)).
 // Doc: docs/conventions/ui-library-window.md#layout, #behaviour-with-projects,
 // docs/conventions/ui.md#labels-not-sentences-df228
@@ -34,6 +35,7 @@ import {
   type WorkholdingDraft,
 } from './form'
 import { GrblImportDialog } from './GrblImportDialog'
+import { KeptControllerSettings } from './KeptControllerSettings'
 import { issueMessages } from './LibraryForm'
 import type { LibraryStore } from './library-store'
 import { MACHINE_FIELDS, MachineFields } from './MachineFields'
@@ -255,7 +257,13 @@ export function ItemEditor({
               }
             />
           ) : d.values.kind === 'machine' ? (
-            <MachineFields {...form} values={d.values} onChange={(v: MachineDraft) => s.edit(v)} />
+            <MachineFields
+              {...form}
+              values={d.values}
+              onChange={(v: MachineDraft) => s.edit(v)}
+              // DF231: the controller's $$ the saved machine keeps, read-only
+              controllerTab={d.id === null ? undefined : <KeptControllerSettings item={listed} />}
+            />
           ) : (
             <StockFields {...form} values={d.values} onChange={(v: StockDraft) => s.edit(v)} />
           )}

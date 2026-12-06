@@ -191,6 +191,22 @@ export const libraryMessages = {
       machine: 'Machine',
       motion: 'Motion',
       spindle: 'Spindle',
+      /** Hardening DF231: the `$$` the machine keeps (read-only). */
+      controller: 'Controller',
+    },
+    /**
+     * Hardening DF231: the Controller tab, the `$$` the machine keeps
+     * (docs/conventions/ui-library-window.md#controller-settings-df229). Labels on screen, the
+     * sentences behind the (i).
+     */
+    keptSettings: {
+      none: 'Not captured',
+      noneHint:
+        'Saved when DFYOM connects to this machine over a serial port, or when you import $$ into it (Import $$…).',
+      hint: 'The controller’s $$ as last read, viewable offline. Saved on a serial connect when it changed, and on Import $$…. Marked rows differ from this machine’s saved values. DFYOM never changes the controller: copy a line into your sender’s console.',
+      read: (date: string, port: string | undefined) =>
+        port === undefined ? `Read ${date}` : `Read ${date} · ${port}`,
+      imported: (date: string) => `Imported ${date}`,
     },
     /** A closed Notes accordion's summary: the first line, shortened. */
     notesSummary: (notes: string | undefined): string | undefined => {
@@ -406,6 +422,8 @@ export const libraryMessages = {
       compare: 'Compare',
       back: 'Back',
       apply: (n: number) => (n === 1 ? 'Apply 1 change' : `Apply ${n} changes`),
+      /** DF231: nothing accepted: the pasted $$ is kept as the machine's controller settings. */
+      keepOnly: 'Save $$ only',
       changes: 'Changes',
       notSet: 'not set',
       noChanges: 'This machine already matches these settings.',

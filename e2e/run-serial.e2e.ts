@@ -3,7 +3,8 @@
 // Connect to → Serial port, the port and baud selects, connect, the "Serial · path" chip, the
 // settings check warning (the emulator's defaults differ from the library machine), and the
 // confirmation before the first Home; then (M2, M3) the alarm panel, hold to jog and the real-machine
-// pre-flight. Windows stay hidden (fixture). With DFYOM_RENDERS=1 it also
+// pre-flight; DF231: the $$ kept on the library machine, shown offline in the Library window.
+// Windows stay hidden (fixture). With DFYOM_RENDERS=1 it also
 // writes the light and dark review renders to design/features/renders/.
 // Docs: docs/modes/run-machine.md, docs/modes/run.md#safety
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -404,6 +405,87 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
 
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
+    expect(rendererErrors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+// Hardening DF231: a serial connect keeps the controller's $$ on the library machine; the Library
+// window's Controller tab shows it after disconnecting (offline). With DFYOM_RENDERS=1 it renders
+// df231-controller-{empty,settings}-{light,dark}.png at 1280 × 800.
+test('DF231: the $$ read on a serial connect is kept and shown in the Library offline', async () => {
+  test.setTimeout(90_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
+  const { app, rendererErrors } = await launchApp(dataDir).finally(() => {
+    delete process.env['DFYOM_LOOPBACK_SERIAL']
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    const machine = await bridgeCall<{ id: string }>(page, 'library.machine.add', {
+      values: MACHINE,
+    })
+    const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
+      values: {
+        name: 'Block',
+        shape: 'block',
+        length: '100',
+        width: '60',
+        thickness: '20',
+        material: { name: '6061-T6', class: 'aluminum' },
+      },
+    })
+    await bridgeCall(page, 'project.create', { name: 'Serial', unitSystem: 'mm' })
+    await bridgeCall(page, 'design.part.add', { name: 'Part', stockLibraryItemId: stock.id })
+    await expect(page.getByRole('dialog', { name: 'Stock' })).toBeHidden()
+
+    // the Library window first: nothing captured yet
+    const opened = app.waitForEvent('window')
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
+    const lib = await opened
+    await lib.waitForLoadState('domcontentloaded')
+    if (RENDERS) await lib.setViewportSize({ width: 1280, height: 800 })
+    await lib.getByRole('tab', { name: 'Machines' }).click()
+    await lib
+      .getByRole('grid', { name: 'Machines' })
+      .getByRole('row', { name: /Router/ })
+      .click()
+    const editor = lib.getByRole('region', { name: 'Item editor' })
+    await editor.getByRole('tab', { name: 'Controller' }).click()
+    await expect(editor.getByText('Not captured')).toBeVisible()
+    await render(lib, 'df231-controller-empty')
+
+    // connect over the loopback port: the library machine keeps the $$
+    await page.getByRole('radio', { name: 'Run' }).click()
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    await navigator.getByRole('radio', { name: 'Serial port' }).click()
+    await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(
+      page.getByRole('group', { name: 'Machine' }).getByText(`Serial · ${PORT}`),
+    ).toBeVisible()
+    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
+    const stored = await bridgeCall<{ controllerSettings?: { source: string; port: string } }>(
+      page,
+      'library.machine.get',
+      { id: machine.id },
+    )
+    expect(stored.controllerSettings).toMatchObject({ source: 'connect', port: PORT })
+
+    // offline: the Library shows the kept $$, the rows that differ from the machine marked
+    const table = editor.getByRole('table', { name: 'Controller settings' })
+    await expect(table).toBeVisible()
+    await expect(editor.getByText(new RegExp(`^Read .* · ${PORT}$`))).toBeVisible()
+    await expect(editor.getByText(/^Grbl 1\.1/)).toBeVisible()
+    const differs = table.getByRole('row', { name: /\$110/ })
+    await expect(differs).toHaveAttribute('data-differs', '')
+    await expect(differs.getByRole('button', { name: 'Copy $110=5000' })).toBeVisible()
+    // the capture shows the marked rows ($110…, the emulator's defaults)
+    await table.getByRole('row', { name: /\$100/ }).scrollIntoViewIfNeeded()
+    await render(lib, 'df231-controller-settings')
     expect(rendererErrors).toEqual([])
   } finally {
     await app.close()

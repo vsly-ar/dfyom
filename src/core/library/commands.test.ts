@@ -538,6 +538,55 @@ describe('library.machine.settings (GRBL $$ import)', () => {
     })
   })
 
+  it('DF231: the import keeps the pasted $$ as the controller snapshot; accept [] keeps it only', async () => {
+    const { d, library } = await setup()
+    const { id } = await add(d, 'machine', libraryInput(machineValues()))
+    const out = expectOk(
+      await d.dispatch(
+        'library.machine.settings.import',
+        { id, revision: 1, text: DUMP, accept: ['$110'] },
+        agent,
+      ),
+    ).value as { item: { controllerSettings?: unknown } }
+    const snapshot = {
+      settings: { '11': 0.02, '20': 1, '110': 6000, '111': 5000, '130': 750, '999': 1 },
+      capturedAt: '2026-11-17T10:00:00.000Z',
+      source: 'import',
+    }
+    expect(out.item.controllerSettings).toEqual(snapshot)
+    // get and list return it; the snapshot is not one of the values a plan copies
+    const got = expectOk(d.query('library.machine.get', { id }, agent)).value as {
+      controllerSettings?: unknown
+    }
+    expect(got.controllerSettings).toEqual(snapshot)
+    const listed = expectOk(d.query('library.machine.list', {}, agent)).value as {
+      items: { controllerSettings?: unknown }[]
+    }
+    expect(listed.items[0]?.controllerSettings).toEqual(snapshot)
+    const item = library.lookup('machine', id)
+    if (item.state !== 'found') throw new Error('not found')
+    expect(item.item.values.toDTO()).not.toHaveProperty('controllerSettings')
+    // nothing to change: [] stores the $$ alone
+    const only = expectOk(
+      await d.dispatch(
+        'library.machine.settings.import',
+        { id, revision: 2, text: '$110=6000\n$1=25', accept: [] },
+        agent,
+      ),
+    ).value as { item: { revision: number; controllerSettings?: { settings: object } } }
+    expect(only.item.revision).toBe(3)
+    expect(only.item.controllerSettings?.settings).toEqual({ '1': 25, '110': 6000 })
+    // a values update keeps the snapshot
+    const updated = expectOk(
+      await d.dispatch(
+        'library.machine.update',
+        { id, revision: 3, values: { ...libraryInput(machineValues()), name: 'Renamed' } },
+        agent,
+      ),
+    ).value as { controllerSettings?: { settings: object } }
+    expect(updated.controllerSettings?.settings).toEqual({ '1': 25, '110': 6000 })
+  })
+
   it('writes GRBL units out in an inch machine', async () => {
     const { d } = await setup()
     const added = expectOk(

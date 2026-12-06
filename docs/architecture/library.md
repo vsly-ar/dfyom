@@ -146,7 +146,7 @@ v0.1: a 3-axis router or mill on a GRBL-family controller ([ADR 0013](../decisio
 
 `acceleration` and `stepsPerMm` are set for all three axes or for none. Axes are fixed X/Y/Z in v0.1; 4th/5th axis, Z homing down, tool length sensor and tool table come later. Machine coordinates follow GRBL: the travel is `[−travel, 0]` on every axis whatever the homing corner ([grbl.md](grbl.md#homing-and-machine-coordinates)).
 
-Run edits a subset of these fields in its "Machine settings" (v0.5 RV2; the dock's last tab since [DF228 RL8](../modes/run-layout.md#implementation-rl8); [ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)) through the same `library.machine.update`; the controller's `$$` is shown there read-only with the import's mapping, and differences offer a `$n=value` line to copy (DFYOM never writes `$` settings).
+Run edits a subset of these fields in its "Machine settings" (v0.5 RV2; the dock's last tab since [DF228 RL8](../modes/run-layout.md#implementation-rl8); [ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)) through the same `library.machine.update`; the controller's `$$` is shown there read-only with the import's mapping, and differences offer a `$n=value` line to copy (DFYOM never writes `$` settings). The Library window keeps the last `$$` read for viewing offline ([Controller settings snapshot](#controller-settings-snapshot-df229)).
 
 ## GRBL `$$` import
 
@@ -185,10 +185,25 @@ The user pastes GRBL's `$$` answer (from any sender or terminal); DFYOM shows wh
 **Commands** (app scope, like the other library commands):
 
 - Query `library.machine.settings.preview { id, text }` → `{ read, changes, unchanged, skipped, ignored }`.
-- Command `library.machine.settings.import { id, revision, text, accept }` (`effect`, not undoable): re-parses `text`, applies the accepted changes (`accept`: setting names from `changes`, at least one) and stores the machine; result `{ item, applied }`. An `accept` entry that is not a change is `input.malformed` (`notAChange`, path `accept.<i>`); accepting part of a `together` group is `input.malformed` (`allAxes`); the new machine is checked by the model like any update; a stale `revision` is `command.conflict`.
+- Command `library.machine.settings.import { id, revision, text, accept }` (`effect`, not undoable): re-parses `text`, applies the accepted changes (`accept`: setting names from `changes`; since DF231 it may be `[]`) and stores the machine with the pasted `$$` as its [controller settings snapshot](#controller-settings-snapshot-df229), in one write; result `{ item, applied }`. An `accept` entry that is not a change is `input.malformed` (`notAChange`, path `accept.<i>`); accepting part of a `together` group is `input.malformed` (`allAxes`); the new machine is checked by the model like any update; a stale `revision` is `command.conflict`.
 - **UI:** "Import $$…" in the Library window's machine editor ([ui-library-window.md](../conventions/ui-library-window.md#implementation-task-l1)).
 
-**Diff on connect** (hardening M1, [run-machine.md § Settings check](../modes/run-machine.md#settings-check)): `run.connection.open` against a real controller compares the handshake's `$$` (`ControllerInfo.settings`) with the connection's machine copy (the plan's, or the library machine) through `machineSettingsDiff`; a difference does not refuse the connection but refuses real runs until the copy matches. The plan's machine snapshot is never changed silently, and nothing is written to GRBL.
+**Diff on connect** (hardening M1, [run-machine.md § Settings check](../modes/run-machine.md#settings-check)): `run.connection.open` against a real controller compares the handshake's `$$` (`ControllerInfo.settings`) with the connection's machine copy (the plan's, or the library machine) through `machineSettingsDiff`; a difference does not refuse the connection but refuses real runs until the copy matches. The plan's machine snapshot is never changed silently, and nothing is written to GRBL. Since DF231 the connect also keeps the `$$` on the library machine ([below](#controller-settings-snapshot-df229)); that changes no machine value.
+
+## Controller settings snapshot (DF231)
+
+Status: implemented · Request: [hardening.md](../plans/hardening.md) DF231
+
+The user's request (Telegram 2026-12-06): "btw do we save $$ dump for a machine? I'd like to be able to view it for the machine in the lib even when it's offline". Before, the controller's full `$$`was shown only while connected (Run's Machine settings, v0.5 RV2), and the library machine kept only the values the`$$` import maps.
+
+- **Field:** a machine item may carry `controllerSettings` `{ settings, version?, label?, build?, capturedAt, source, port? }` (`src/core/library/controller-settings.ts`): `settings` is the `$$` by setting number (`{ "110": 5000 }`, numbers as GRBL printed them, every setting, unknown ones too); `version`/`label`/`build` are `$I`'s firmware version, user string and `[OPT:]` when the handshake had them; `capturedAt` the ISO time; `source` `connect` or `import`; `port` the serial port path (`connect` only).
+- **Bookkeeping, not a value** (like a variant's `parentId`): stored after the values in the item file, returned by `library.machine.get`/`.list` and the import's result (output schemas only, so `tools/list` does not grow), but not part of `values`: plan snapshots never copy it, the "library changed" compare and the machine key ignore it, and `library.machine.update` neither takes nor drops it (an update keeps the stored snapshot). Only machines have it (`LibraryItem` invariant `notMachine`).
+- **Optional, no migration:** files without it load unchanged ([pre-alpha rule](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)); no `schemaVersion` change.
+- **Captured (a) on Import `$$`…:** `library.machine.settings.import` always stores the pasted `$$` as the snapshot (`source: 'import'`, no port or firmware: a paste has no handshake), in the same write as the accepted changes; `accept: []` stores the snapshot alone ("Save $$ only" in the dialog).
+- **Captured (b) on a serial connect:** `run.connection.open { target: 'serial' }` with a library machine (`machineId`, or the library machine the plan's copy was taken from) stores the handshake's `$$` and `$I` (`source: 'connect'`, the port path) through `Library.captureControllerSettings` when they differ from the stored snapshot (settings or firmware; the time and port do not count): one write at the file's current revision (+1), values unchanged, the usual library change event. Never for the virtual machine. The result says `controllerSettings: 'saved' | 'unchanged' | 'notSaved'`; a failed write (`notSaved`, e.g. the file no longer loads) does not fail the connect. [run-machine.md § Settings check](../modes/run-machine.md#settings-check).
+- **Not undoable:** an effect like every library edit ([Storage](#storage)); logged with the command (the import, the connect). A newer capture replaces the older one; there is no history of snapshots.
+- **Revision:** a capture bumps the revision, so a Library window draft opened before it meets the usual stale-revision conflict (Reload / Overwrite); Run's Machine settings saves with the item's current revision.
+- **UI:** the Library window machine's **Controller** tab ([ui-library-window.md § Controller settings (DF231)](../conventions/ui-library-window.md#controller-settings-df229)).
 
 ## Snapshots
 
@@ -260,5 +275,6 @@ Where this doc was silent, the implementation chose conservatively:
 | `src/core/library/commands.ts`                          | Library commands and queries                                                                                                     |
 | `src/core/library/values-input.ts`                      | Command input of values: string schema, parsing into DTOs, `libraryUnit`                                                         |
 | `src/core/library/grbl-import.ts`                       | `$$` settings → machine diff and apply ([GRBL `$$` import](#grbl--import))                                                       |
+| `src/core/library/controller-settings.ts`               | The machine's controller `$$` snapshot: schema, compare, connect snapshot ([DF231](#controller-settings-snapshot-df229))         |
 | `src/core/library/used.ts`                              | `usedLibraryItemIds`: the items a project uses (Library window chips)                                                            |
 | `src/main/library/fs-storage.ts`                        | Filesystem implementation of the port                                                                                            |

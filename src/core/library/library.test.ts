@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../../shared/errors/app-error'
-import { Err, Ok } from '../../shared/result'
+import { Err, Ok, Some } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { Library, type LibraryChange } from './library'
-import { parseValues } from './library-item'
-import { flatEndMillValues, stockValues } from './library.fixture'
+import { LibraryItem, parseValues } from './library-item'
+import { flatEndMillValues, machineValues, stockValues } from './library.fixture'
 import { createMemoryLibraryStorage, type SeedFile } from './memory-storage'
 import type { LibraryStorage } from './storage'
 
@@ -132,5 +132,78 @@ describe('Library', () => {
       throw new Error('listener bug')
     })
     expectOk(await lib.add(values(stockValues()), { id: 'x', updatedAt: T1 }))
+  })
+})
+
+describe('Library controller settings (DF231)', () => {
+  const snap = (settings: Record<string, number>, over: object = {}) => ({
+    settings,
+    version: '1.1h.20190830',
+    capturedAt: T1,
+    source: 'connect' as const,
+    port: '/dev/cu.usbmodem1101',
+    ...over,
+  })
+
+  it('an old machine file without the field loads; capture writes once, then only on a change', async () => {
+    const { lib, storage } = await open([
+      { kind: 'machine', id: 'm', content: stored('m', 1, machineValues()) },
+    ])
+    const changes: LibraryChange[] = []
+    lib.subscribe((c) => changes.push(c))
+    const found = lib.lookup('machine', 'm')
+    if (found.state !== 'found') throw new Error('not found')
+    expect(found.item.controllerSettings.isNone()).toBe(true)
+
+    const first = expectOk(await lib.captureControllerSettings('m', snap({ '110': 5000 })))
+    expect(first.written).toBe(true)
+    expect(first.item.revision).toBe(2)
+    expect(first.item.updatedAt).toBe(T1)
+    // the same settings read later on another port: nothing written
+    const same = expectOk(
+      await lib.captureControllerSettings(
+        'm',
+        snap({ '110': 5000 }, { capturedAt: T0, port: '/dev/x' }),
+      ),
+    )
+    expect(same.written).toBe(false)
+    // a changed setting or firmware writes again
+    expect(expectOk(await lib.captureControllerSettings('m', snap({ '110': 6000 }))).written).toBe(
+      true,
+    )
+    expect(
+      expectOk(await lib.captureControllerSettings('m', snap({ '110': 6000 }, { version: '1.1f' })))
+        .written,
+    ).toBe(true)
+    expect(changes.map((c) => c.change)).toEqual(['updated', 'updated', 'updated'])
+
+    // persistence round trip: a fresh library over the same storage reads the snapshot back
+    const reopened = expectOk(await Library.open(storage))
+    const again = reopened.lookup('machine', 'm')
+    if (again.state !== 'found') throw new Error('not found')
+    expect(again.item.revision).toBe(4)
+    expect(again.item.controllerSettings.unwrap()).toEqual(
+      snap({ '110': 6000 }, { version: '1.1f' }),
+    )
+    expect(again.item.values.toDTO()).toEqual(found.item.values.toDTO())
+  })
+
+  it('refuses an unknown machine; only machines keep controller settings', async () => {
+    const { lib } = await open([{ kind: 'stock', id: 's', content: stored('s') }])
+    const unknown = expectErrCode(
+      await lib.captureControllerSettings('nope', snap({})),
+      'input.malformed',
+    )
+    expect(unknown.issues[0]?.rule).toBe('unknownItem')
+    // a stock (not a machine) of that id is not a machine either
+    expectErrCode(await lib.captureControllerSettings('s', snap({})), 'input.malformed')
+    // the model refuses a snapshot on another kind (a stock file's extra key is not read)
+    const stock = lib.lookup('stock', 's')
+    if (stock.state !== 'found') throw new Error('not found')
+    const bad = expectErrCode(
+      LibraryItem.create({ ...stock.item, controllerSettings: Some(snap({ '1': 25 })) }),
+      'model.invariant',
+    )
+    expect(bad.issues[0]).toMatchObject({ path: ['controllerSettings'], rule: 'notMachine' })
   })
 })

@@ -83,7 +83,8 @@ export type DraftValues = ToolDraft | MachineDraft | StockDraft | WorkholdingDra
 /** The values of a stored item (its meta dropped). */
 export function itemValues(item: LibraryItemDTO): ItemValuesDTO {
   // a stock variant's parentId is library bookkeeping, not a value (DF13); a workholding
-  // listing's `builtIn` and `isDefault` flags are output only (WL1)
+  // listing's `builtIn` and `isDefault` flags are output only (WL1); a machine's controller `$$`
+  // snapshot too (DF231)
   const {
     id: _id,
     revision: _revision,
@@ -91,8 +92,9 @@ export function itemValues(item: LibraryItemDTO): ItemValuesDTO {
     parentId: _parent,
     builtIn: _builtIn,
     isDefault: _isDefault,
+    controllerSettings: _controller,
     ...values
-  } = item as LibraryItemDTO & { builtIn?: true; isDefault?: true }
+  } = item as LibraryItemDTO & { builtIn?: true; isDefault?: true; controllerSettings?: unknown }
   return values as ItemValuesDTO
 }
 
