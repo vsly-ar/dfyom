@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -100,5 +101,77 @@ describe('Tooltip', () => {
     await screen.findByRole('tooltip')
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  describe("a control's tooltip never takes a click (user report 2026-12-06)", () => {
+    function Pad({ onMinus }: { onMinus: () => void }): React.JSX.Element {
+      return (
+        <>
+          <Tooltip content="Jog Y+">
+            <button type="button">Y+</button>
+          </Tooltip>
+          <button type="button" onClick={onMinus}>
+            Y−
+          </button>
+        </>
+      )
+    }
+    const content = () => document.querySelector<HTMLElement>('[data-state][data-side]')
+
+    it('takes no pointer events and has no exit animation', async () => {
+      const { user } = renderUi(<Pad onMinus={() => undefined} />)
+      await user.tab()
+      await screen.findByRole('tooltip')
+      expect(content()).toHaveAttribute('data-control')
+      const css = readFileSync(
+        `${process.cwd()}/src/renderer/src/ui/Tooltip/Tooltip.module.css`,
+        'utf8',
+      )
+      const rules = css.replace(/\s+/g, ' ')
+      expect(rules).toMatch(/\.content\[data-control\] \{ pointer-events: none; \}/)
+      expect(rules).toMatch(
+        /\.content\[data-control\]\[data-state='closed'\] \{ animation: none; \}/,
+      )
+    })
+
+    it('goes at once when the pointer leaves for the neighbour, whose click lands', async () => {
+      const minus = vi.fn()
+      const { user } = renderUi(<Pad onMinus={minus} />)
+      await user.hover(screen.getByRole('button', { name: 'Y+' }))
+      await screen.findByRole('tooltip', {}, { timeout: 1000 })
+      // the pointer moving onto the tooltip does not keep it (not hoverable)
+      await user.hover(content() as HTMLElement)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'Y−' }))
+      expect(minus).toHaveBeenCalledOnce()
+    })
+
+    it('goes at once on a press and on any key', async () => {
+      const { user } = renderUi(<Pad onMinus={() => undefined} />)
+      const plus = screen.getByRole('button', { name: 'Y+' })
+      await user.hover(plus)
+      await screen.findByRole('tooltip', {}, { timeout: 1000 })
+      await user.pointer({ keys: '[MouseLeft>]', target: plus })
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      await user.pointer({ keys: '[/MouseLeft]', target: plus })
+      await user.unhover(plus)
+      await user.hover(plus)
+      await screen.findByRole('tooltip', {}, { timeout: 1000 })
+      await user.keyboard('{ArrowUp}')
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    })
+
+    it('a hoverable tooltip (the (i), a term) keeps Radix hoverable content', async () => {
+      const { user } = renderUi(
+        <Tooltip content="Stepdown: 1.5 mm per pass" hoverable>
+          <span tabIndex={0}>Stepdown</span>
+        </Tooltip>,
+      )
+      await user.hover(screen.getByText('Stepdown'))
+      await screen.findByRole('tooltip', {}, { timeout: 1000 })
+      expect(content()).not.toHaveAttribute('data-control')
+      await user.hover(content() as HTMLElement)
+      expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    })
   })
 })

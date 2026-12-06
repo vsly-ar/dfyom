@@ -23,7 +23,7 @@ export function Term({
   className,
 }: TermProps): React.JSX.Element {
   return (
-    <Tooltip content={definition} side={side}>
+    <Tooltip content={definition} side={side} hoverable>
       {/* focusable so keyboard users reach the definition; Radix wires aria-describedby */}
       <span tabIndex={0} className={[styles['term'], className].filter(Boolean).join(' ')}>
         {children}

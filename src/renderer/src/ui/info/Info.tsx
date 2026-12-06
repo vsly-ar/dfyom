@@ -101,6 +101,7 @@ function PlainInfo({
         open={open}
         onOpenChange={setOpen}
         keepOnPress
+        hoverable
       >
         {/* the trigger is a wrapper: Radix's own aria-describedby (the open tooltip, whose text
             it holds twice) lands there, and the (i) keeps its one description */}
