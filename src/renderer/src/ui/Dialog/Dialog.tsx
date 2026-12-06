@@ -16,6 +16,7 @@ import {
 import { ApplyScope, MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
+import { useFocusMoveGuard } from './focus-guard'
 import { InDialogContext } from './in-dialog'
 import { DIALOG_FOOTER_ATTR, useModalStack } from './modal-stack'
 
@@ -115,6 +116,8 @@ export function Dialog({
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
   const content = useRef<HTMLDivElement>(null)
   useModalStack(isOpen && modal, content, () => setOpen(false))
+  // Tab from a field whose blur removes nodes (an adjust panel) still reaches the next one (DF235)
+  const focusGuard = useFocusMoveGuard()
   return (
     <RadixDialog.Root modal={modal} open={isOpen} onOpenChange={setOpen}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -126,6 +129,7 @@ export function Dialog({
         <RadixDialog.Content
           ref={content}
           className={styles['content']}
+          {...(modal ? focusGuard : {})}
           {...(size !== undefined && size !== 'md' ? { 'data-size': size } : {})}
           {...(placement === 'end' ? { 'data-placement': 'end' } : {})}
           {...(description === undefined ? { 'aria-describedby': undefined } : {})}

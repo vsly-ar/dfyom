@@ -271,6 +271,12 @@ The `Field` component (3.3, quantity behaviour in 3.4) is a grid: label column (
 - **Switch fields** (design review U9 Q130, provisional): a toggle `Field` whose control is a `Switch` keeps its label and the switch on one row, the switch at the row's end, in every width (the narrow layout otherwise puts a field's control under its label); its support area (the note) sits under both. Every switch in the inspectors is in such a field (Corner lift, Invert, Through, Chamfer every cell, Use library stocks, Closed, and since Q130 Mirror and Soft jaws, which were bare switches). Pure CSS in `Field.module.css` (`:has(> .control [role='switch'])`), so reverting it is one rule set.
 - Narrow panels: the input column narrows before the label column; below 260 px a fix button wraps under the text (a lone dismiss icon stays at the text's end). Field lists in a container (`container-type: inline-size`) narrower than 20 rem put the label above the input, the lock and input on the next row; without a lock the input and its support area start at the label's edge, not indented by an empty lock column (UX audit, 2026-11-22) (decided in 3.6: in the 16 rem navigator and the 20 rem inspector the 124 px label column left the input no room; approved by the user 2026-11-21, on the [design system](ui-design-system.html) page).
 
+### Keyboard and focus
+
+- **Tab order is the visual order** ([accessibility](#accessibility)): in a form or dialog, Tab goes field to field top to bottom, then the footer's actions; Shift+Tab walks back; a modal dialog wraps inside its focus trap. A field's plain (i) is no Tab stop ([info-tips.md](info-tips.md)), a disabled control is skipped, a roving group (radio, segmented control) is one stop.
+- **Blur may change the DOM, Tab still lands** (hardening DF235, user report: Tab from Length in the Stock dialog never reached Width): a field's blur may remove nodes (the adjust panel closes, the echo goes). Inside a modal `Dialog` or `ConfirmDialog`, Radix's focus trap focuses the dialog itself when nodes go away while focus is on the body, which is the moment between the browser's blur of the old field and its focus of the next one, and the browser then drops its own move. `useFocusMoveGuard` (`ui/Dialog/focus-guard.ts`) on the dialog content remembers where the blur was going (`relatedTarget`) and passes a focus of the container in that same task on to it. New trapped surfaces use it too.
+- **Tests:** `expectTabOrder(scope, stops)` and `expectTabReachesAll(scope)` (`src/renderer/src/test/tab-order.ts`) Tab browser-like through a form or dialog (blur with the next stop as `relatedTarget`, microtasks settle, then focus unless something took it: user-event's `tab()` cannot show the bug above) and check every stop is reached in order, and back with Shift+Tab. The create dialogs (Stock, New machine, New tool) and the Library's tool, machine, stock and workholding editors run them; `e2e/stock-dialog-tab.e2e.ts` runs the Stock dialog in Chromium.
+
 ## Layout
 
 ### App shell
@@ -1538,7 +1544,7 @@ The style is the app setting **Jog keys** (`jogKeys`):
 
 Target: **WCAG 2.2 AA** for all non-3D UI, except that colour contrast (1.4.3, 1.4.6, 1.4.11) is measured with APCA ([colour](#colour)); the 3D viewport has a non-visual equivalent for every task.
 
-- **Keyboard:** every action is reachable by keyboard; tab order follows the visual order; `F6`/`Shift+F6` cycle shell regions (main toolbar, navigator, viewport, Run's dock (DF228), inspector, status bar); `?` opens the shortcut list. Shortcuts never fire while typing in a field, except feed hold.
+- **Keyboard:** every action is reachable by keyboard; tab order follows the visual order ([keyboard and focus](#keyboard-and-focus)); `F6`/`Shift+F6` cycle shell regions (main toolbar, navigator, viewport, Run's dock (DF228), inspector, status bar); `?` opens the shortcut list. Shortcuts never fire while typing in a field, except feed hold.
 - **Focus:** visible `:focus-visible` ring (2 px `--focus`, 2 px offset, Lc ≥ 30 against both neighbours); focus returns to the trigger when a popover or dialog closes; never `outline: none` without a replacement.
 - **Contrast:** as in [colour](#colour); checked by the token unit test and axe in component tests.
 - **Reduced motion:** as in [motion](#motion); also an app setting independent of the OS.

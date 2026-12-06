@@ -15,6 +15,7 @@ import { createFakeBridge, designDispatcher, errorReply, type FakeBridge } from 
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 import { revealInInspector } from '../../ui'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
+import { expectTabOrder } from '../../test/tab-order'
 import { ADD_EXCEPTIONS, ADD_ITEMS, addItemLabel, addItemsFor, type AddSurface } from './add-items'
 
 vi.mock('@react-three/fiber', () => ({
@@ -184,6 +185,25 @@ describe('design mode', () => {
     expect(screen.queryByRole('dialog', { name: 'Stock' })).not.toBeInTheDocument()
     await user.click(within(navigator()).getByRole('button', { name: 'Set up stock…' }))
     expect(await screen.findByRole('dialog', { name: 'Stock' })).toBeInTheDocument()
+  })
+
+  it('DF235: Tab goes through every field of the Stock dialog in order, Length to Width included', async () => {
+    await renderDesign(false)
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    const w = within(dialog)
+    // the empty library's From library is disabled: no Tab stop; a field's (i) is none (DF105)
+    await expectTabOrder(dialog, [
+      w.getByRole('textbox', { name: 'Part name' }),
+      w.getByRole('combobox', { name: 'Length (X)' }),
+      w.getByRole('combobox', { name: 'Width (Y)' }),
+      w.getByRole('combobox', { name: 'Thickness (Z)' }),
+      w.getByRole('textbox', { name: 'Material name' }),
+      w.getByRole('combobox', { name: 'Material class' }),
+      w.getByRole('button', { name: 'Open library' }),
+      w.getByRole('button', { name: 'Save to library' }),
+      w.getByRole('button', { name: 'Cancel' }),
+      w.getByRole('button', { name: 'Create part' }),
+    ])
   })
 
   it('fills the block from a library stock; changed sizes save as a variant or update (DF13)', async () => {

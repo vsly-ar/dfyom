@@ -16,6 +16,7 @@ import { createShell, ShellProvider } from '../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../test/bridge'
 import { openInspectorGroup, openInspectorTab } from '../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../test/render'
+import { expectTabReachesAll } from '../test/tab-order'
 
 const UI = { kind: 'ui', id: 'test' } as const
 
@@ -1087,6 +1088,44 @@ describe('Library window', () => {
       /Vendor, product number/,
     )
     await expectNoAxeViolations()
+  })
+
+  it('DF235: Tab reaches every field of the stock, tool and machine editors in order', async () => {
+    const { user, editor, add, row } = await renderLibrary()
+    const field = (label: string) => within(editor()).getByLabelText(label, { selector: 'input' })
+    // a tool: every field in order, Diameter among them
+    await user.click(row(/Flat 6/))
+    expect(await expectTabReachesAll(editor())).toContain(field('Diameter'))
+    // the stock form: Length, then Width, then Thickness (the user's report)
+    await add('stock', {
+      name: 'Birch ply',
+      shape: 'block',
+      length: '600',
+      width: '400',
+      thickness: '18',
+      material: { name: 'Birch plywood', class: 'sheetGood' },
+    })
+    await user.click(screen.getByRole('tab', { name: 'Stock' }))
+    const stockGrid = await screen.findByRole('grid', { name: 'Stock' })
+    await user.click(await within(stockGrid).findByRole('row', { name: /Birch ply/ }))
+    const stock = await expectTabReachesAll(editor())
+    const sizes = ['Length (X)', 'Width (Y)', 'Thickness (Z)'].map((l) => stock.indexOf(field(l)))
+    expect(sizes[0]).toBeGreaterThan(-1)
+    expect(sizes).toEqual([sizes[0], sizes[0]! + 1, sizes[0]! + 2])
+    // a machine: the Machine tab's fields
+    await add('machine', {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '800', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '30000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const machines = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(machines).findByRole('row', { name: /Router/ }))
+    expect(await expectTabReachesAll(editor())).toContain(field('Travel Y'))
   })
 
   it('DF132 H1: the Spindle tab’s Holder: a preset fills the sizes, an edit says so, saved; None removes it', async () => {

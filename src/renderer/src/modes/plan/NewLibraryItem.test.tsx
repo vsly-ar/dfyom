@@ -10,6 +10,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { expectTabReachesAll } from '../../test/tab-order'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -70,6 +71,9 @@ describe('New machine', () => {
     await t.user.click(within(t.start()).getByRole('button', { name: 'New machine…' }))
     const dialog = await screen.findByRole('dialog', { name: 'New machine' })
     await expectNoAxeViolations()
+    // DF235: Tab reaches every field in order (the quantity fields' adjust panels close on blur)
+    const machineStops = await expectTabReachesAll(dialog)
+    expect(machineStops).toContain(within(dialog).getByLabelText('Travel Y', { selector: 'input' }))
     const name = within(dialog).getByRole('textbox', { name: 'Name' })
     await t.user.clear(name)
     await t.user.type(name, 'Router')
@@ -184,6 +188,9 @@ describe('New tool', () => {
     await t.user.click(within(insp).getByRole('button', { name: 'New tool…' }))
     const dialog = await screen.findByRole('dialog', { name: 'New tool' })
     expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveTextContent('Drill')
+    // DF235: Tab reaches every field in order
+    const toolStops = await expectTabReachesAll(dialog)
+    expect(toolStops).toContain(within(dialog).getByLabelText('Diameter', { selector: 'input' }))
     expect(within(dialog).getByLabelText('Point angle', { selector: 'input' })).toHaveValue('118')
     expect(within(dialog).queryByLabelText('Corner radius', { selector: 'input' })).toBeNull()
     await fill(t, dialog, 'Diameter', '5')
