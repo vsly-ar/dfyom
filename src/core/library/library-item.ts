@@ -50,7 +50,7 @@ export const LibraryItemDtoSchema = z.discriminatedUnion('kind', [
   StockValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   ToolValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
-    /** DF231: the controller's `$$` snapshot (library.md#controller-settings-snapshot-df229). */
+    /** DF231: the controller's `$$` snapshot (library.md#controller-settings-snapshot-df231). */
     controllerSettings: ControllerSettingsDtoSchema.optional(),
   }),
   WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
@@ -84,7 +84,7 @@ export interface LibraryItemProps {
   /** A stock variant's parent stock (library.md#stock-variants-df13); None for every other item. */
   readonly parentId?: Option<string>
   /**
-   * DF231: a machine's controller `$$` snapshot (library.md#controller-settings-snapshot-df229);
+   * DF231: a machine's controller `$$` snapshot (library.md#controller-settings-snapshot-df231);
    * None for every other item.
    */
   readonly controllerSettings?: Option<ControllerSettingsDTO>

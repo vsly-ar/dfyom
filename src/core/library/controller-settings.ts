@@ -3,7 +3,7 @@
  * number, the `$I` firmware info when the handshake had it, when and from where it was captured.
  * Library bookkeeping like a variant's `parentId`: not part of the machine's values, so plan copies
  * and the "library changed" compare never see it. Pure.
- * Doc: docs/architecture/library.md#controller-settings-snapshot-df229
+ * Doc: docs/architecture/library.md#controller-settings-snapshot-df231
  */
 import { z } from 'zod'
 

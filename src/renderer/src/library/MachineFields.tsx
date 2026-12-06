@@ -164,7 +164,7 @@ export function MachineFields({
   readonly currentPosition?: CurrentPosition | undefined
   /**
    * Hardening DF231: the full form's Controller tab, the `$$` the machine keeps, read-only
-   * (docs/conventions/ui-library-window.md#controller-settings-df229); no tab without it.
+   * (docs/conventions/ui-library-window.md#controller-settings-df231); no tab without it.
    */
   readonly controllerTab?: React.ReactNode
 }): React.JSX.Element {

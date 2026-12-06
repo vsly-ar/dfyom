@@ -3,7 +3,7 @@
 // offline: the capture's date and port, the `$I` block when the handshake had it, and Run's
 // controller settings table with the rows that differ from the machine's saved values marked.
 // Empty state "Not captured" with its (i).
-// Doc: docs/conventions/ui-library-window.md#controller-settings-df229
+// Doc: docs/conventions/ui-library-window.md#controller-settings-df231
 import { useMemo } from 'react'
 import type { LibraryItemDTO } from '../../../core/library/library-item'
 import type { MachineValuesDTO } from '../../../core/library/machine.dto'

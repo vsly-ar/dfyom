@@ -271,7 +271,7 @@ function connectionMachine(
  * library machine when it differs from the stored snapshot: one library write, an effect like every
  * library edit. Never for the virtual machine. A failed write does not fail the connect (the
  * controller is connected; the snapshot is a record, not a check).
- * Doc: docs/modes/run-machine.md#settings-check, docs/architecture/library.md#controller-settings-snapshot-df229
+ * Doc: docs/modes/run-machine.md#settings-check, docs/architecture/library.md#controller-settings-snapshot-df231
  */
 async function captureControllerSettings(
   services: Services,

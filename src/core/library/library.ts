@@ -143,7 +143,7 @@ export class Library {
    * DF231: stores the controller's `$$` snapshot on machine `id` when it differs from the stored one
    * (settings or firmware; not the time or port): one write at the file's current revision, values
    * unchanged; `written: false` when equal. Called on a serial connect
-   * (docs/architecture/library.md#controller-settings-snapshot-df229).
+   * (docs/architecture/library.md#controller-settings-snapshot-df231).
    */
   captureControllerSettings(
     id: string,

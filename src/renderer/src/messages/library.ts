@@ -196,7 +196,7 @@ export const libraryMessages = {
     },
     /**
      * Hardening DF231: the Controller tab, the `$$` the machine keeps
-     * (docs/conventions/ui-library-window.md#controller-settings-df229). Labels on screen, the
+     * (docs/conventions/ui-library-window.md#controller-settings-df231). Labels on screen, the
      * sentences behind the (i).
      */
     keptSettings: {

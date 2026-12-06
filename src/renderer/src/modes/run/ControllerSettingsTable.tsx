@@ -5,7 +5,7 @@
 // machine page (the `$$` the machine keeps, viewable offline). Also the `$I` "Controller" block
 // (DF174). DFYOM never writes `$` settings.
 // Doc: docs/conventions/ui.md#run-settings-v05-rv2,
-// docs/conventions/ui-library-window.md#controller-settings-df229
+// docs/conventions/ui-library-window.md#controller-settings-df231
 import { useState } from 'react'
 import type { HomingCorner } from '../../../../core/library/machine.dto'
 import type { ControllerSettingRow } from '../../../../core/run/grbl/settings-catalog'
