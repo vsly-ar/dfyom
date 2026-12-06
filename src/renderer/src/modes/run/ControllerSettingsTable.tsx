@@ -1,4 +1,5 @@
-// The controller's `$$` as a read-only table (v0.5 RV2): setting, GRBL's name and description, the
+// The controller's `$$` as a read-only table (v0.5 RV2): setting, GRBL's name and its help tip (an
+// (i) per row since DF229 HL2; it was the visible description), the
 // controller's value with its unit, the machine field it maps to with the machine's value; a row
 // whose value differs is marked and offers its `$n=value` copy line. Shared by Run's Machine
 // settings tab (the open connection's `$$`) and, since hardening DF231, the Library window's
@@ -14,6 +15,7 @@ import type { ControllerSettingRow } from '../../../../core/run/grbl/settings-ca
 import type { SettingWriteResult } from '../../../../core/run/grbl/settings-write'
 import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status'
 import { libraryMessages } from '../../messages/library'
+import { grblHelp } from '../../messages/grbl'
 import { runMessages } from '../../messages/run'
 import { Button, Info, StatusChip, type StatusTone } from '../../ui'
 import type { TipContent } from '../../ui/info/help-tip'
@@ -151,14 +153,21 @@ export function ControllerSettingsTable({
                   data-invalid={issue === undefined ? undefined : ''}
                 >
                   <th scope="row">
-                    <span className={styles['mono']}>{r.setting}</span>{' '}
+                    <span className={styles['mono']}>{r.setting}</span>
+                    {/* DF229 HL2: the setting's help tip behind an (i) beside its code, not a
+                        sentence on screen; the name on the line below */}
+                    {r.name === undefined ? null : (
+                      <Info
+                        label={runMessages.about(`${r.setting} ${r.name}`)}
+                        align="start"
+                        testId="setting-info"
+                        className={styles['settingInfo']}
+                      >
+                        {grblHelp[r.n] ?? r.description}
+                      </Info>
+                    )}{' '}
                     {r.name === undefined ? null : (
                       <span className={styles['settingName']}>{r.name}</span>
-                    )}
-                    {r.description === undefined ? null : (
-                      <span className={styles['settingDescription']} data-setting-description="">
-                        {r.description}
-                      </span>
                     )}
                   </th>
                   {editable ? (

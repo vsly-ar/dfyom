@@ -699,7 +699,7 @@ describe('Run mode', () => {
       'Homing and limits',
       'Tool change',
       'Tool setter',
-      'Max feed rate',
+      'Max rate',
       'Spindle',
     ])
     const plate = inspector.getByRole('combobox', { name: 'Touch plate thickness' })
@@ -753,10 +753,16 @@ describe('Run mode', () => {
     await connectAndHome(t)
     const table = within(await inspector.findByRole('table', { name: 'Controller settings' }))
     expect(table.getByRole('rowheader', { name: /\$110 X max rate/ })).toBeInTheDocument()
-    // DF175: each GRBL setting with its description; a fork's own without
-    expect(table.getByRole('rowheader', { name: /\$110/ })).toHaveTextContent(
-      'X maximum rate, also the G0 rapid rate.',
-    )
+    // DF229 HL2: each GRBL setting with its name and an (i) holding its help tip (no sentence on
+    // screen); a fork's own without
+    const row110 = table.getByRole('rowheader', { name: /\$110/ })
+    expect(row110).toHaveTextContent(/^\$110.*X max rate$/)
+    expect(row110.querySelector('[data-setting-description]')).toBeNull()
+    expect(
+      within(row110).getByRole('button', { name: 'About $110 X max rate' }),
+    ).toHaveAccessibleDescription(/Max X rate, also for G0 rapids\..*GRBL setting 110\./)
+    for (const r of table.getAllByRole('rowheader').filter((h) => /\$\d+ \S/.test(h.textContent)))
+      expect(within(r).getByRole('button', { name: /^About \$\d+ / })).toBeInTheDocument()
     expect(table.getByRole('rowheader', { name: /\$999/ }).textContent).toBe('$999 ')
     // DF174: the controller info: firmware, build options by name, buffers, the forced origin
     const info = within(inspector.getByRole('region', { name: 'Controller' }))
@@ -3890,9 +3896,9 @@ describe('tool setter (DF172 TS2)', () => {
     // DF228 copy sweep: the group's explanation is its (i), not a sentence under the title
     const setter = within(inspector.getByRole('region', { name: 'Tool setter' }))
     expect(infoText(setter.getByRole('button', { name: 'About Tool setter' }))).toMatch(
-      /^Where the touch plate lies as a tool setter/,
+      /^Where the plate lies as a tool setter/,
     )
-    expect(setter.queryByText(/Where the touch plate lies/, { ignore: '[hidden]' })).toBeNull()
+    expect(setter.queryByText(/Where the plate lies/, { ignore: '[hidden]' })).toBeNull()
     const x = inspector.getByRole('combobox', { name: 'Setter X (machine)' })
     expect(x).toHaveValue('')
     const use = inspector.getByRole('button', { name: 'Use current position' })

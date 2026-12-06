@@ -5,12 +5,48 @@
 // Doc: docs/conventions/info-tips.md#help-tips-df229, docs/plans/proposal-help-tips.md#27-tests
 import { describe, expect, it } from 'vitest'
 import { mappedSetting } from '../../../core/library/grbl-import'
-import { machineValues } from '../../../core/library/library.fixture'
+import { machineValues, rpm } from '../../../core/library/library.fixture'
 import { GRBL_SETTINGS } from '../../../core/run/grbl/settings-catalog'
 import { helpLibrary } from '../../../core/help/bundled'
 import { wikiLinks, wikiPlainText } from '../../../shared/wiki-link'
 import { grblNumbers, helpTipSpeech, tipSentence, type HelpTip } from '../ui/info/help-tip'
 import { grblHelp } from './grbl'
+import { libraryMessages } from './library'
+
+const machineTips = libraryMessages.machine.tips
+/** Choice and switch fields: their Typical names a choice, not a number with a unit. */
+const CHOICE_TIPS = new Set([
+  'rigidity',
+  'probe.kind',
+  'probe.carriage3d',
+  'homingCorner',
+  'softLimits',
+  'controller',
+  'toolChanger',
+  'programUnits',
+  'spindle.control',
+])
+
+/** Term links and More › of `tips` that reach no article or heading. */
+function unresolved(tips: Readonly<Record<string, HelpTip>>): string[] {
+  const lib = helpLibrary()
+  const hasAnchor = (id: string, anchor: string | undefined) =>
+    anchor === undefined || lib.get(id)?.headings.some((h) => h.slug === anchor) === true
+  const missing: string[] = []
+  for (const [n, tip] of Object.entries(tips)) {
+    for (const part of [tip.what, tip.why, tip.typical, tip.unset])
+      for (const l of wikiLinks(part ?? '')) {
+        const ref = lib.resolve(l.target)
+        if (ref === undefined) missing.push(`${n}: [[${l.target}]]`)
+        else if (!hasAnchor(ref.id, l.anchor)) missing.push(`${n}: [[${l.target}#${l.anchor}]]`)
+      }
+    if (tip.more !== undefined && lib.get(tip.more.article) === undefined)
+      missing.push(`${n}: more ${tip.more.article}`)
+    else if (tip.more !== undefined && !hasAnchor(tip.more.article, tip.more.anchor))
+      missing.push(`${n}: more ${tip.more.article}#${tip.more.anchor}`)
+  }
+  return missing
+}
 
 /** A number with a unit ("1500 mm/min", "0.010 mm", "25 ms", "320 steps/mm", "12,000 rpm"). */
 const WITH_UNIT = /\d\s*(mm\/min|mm\/s²|mm|µs|ms|rpm|steps\/mm|%|kW|W|°)/
@@ -69,23 +105,42 @@ describe('help tips (DF229)', () => {
   })
 
   it('every term link and More › of a tip reaches an article (HL1b)', () => {
-    const lib = helpLibrary()
-    const missing: string[] = []
-    for (const [n, tip] of Object.entries(grblHelp)) {
-      for (const part of [tip.what, tip.why, tip.typical, tip.unset])
-        for (const l of wikiLinks(part ?? '')) {
-          const ref = lib.resolve(l.target)
-          if (ref === undefined) missing.push(`${n}: [[${l.target}]]`)
-          else if (
-            l.anchor !== undefined &&
-            !lib.get(ref.id)?.headings.some((h) => h.slug === l.anchor)
-          )
-            missing.push(`${n}: [[${l.target}#${l.anchor}]]`)
-        }
-      if (tip.more !== undefined && lib.get(tip.more.article) === undefined)
-        missing.push(`${n}: more ${tip.more.article}`)
-    }
-    expect(missing).toEqual([])
+    expect(unresolved(grblHelp)).toEqual([])
+  })
+
+  it('HL2: every machine field tip keeps the copy rules and reaches its article', () => {
+    const labels = libraryMessages.machine as unknown as Record<string, unknown>
+    const problems = Object.entries(machineTips).flatMap(([field, tip]) => {
+      const key = field.split('.').at(-1)!
+      const label = typeof labels[key] === 'string' ? (labels[key] as string) : key
+      return helpTipProblems(tip, label, CHOICE_TIPS.has(field)).map((p) => `${field}: ${p}`)
+    })
+    expect(problems).toEqual([])
+    expect(unresolved(machineTips)).toEqual([])
+    for (const [field, tip] of Object.entries(machineTips))
+      expect(tip.more?.article, `${field} has More ›`).toBeDefined()
+  })
+
+  it('HL2: every GRBL-mapped machine field has a tip naming its $N', () => {
+    const plain = machineValues()
+    // $30/$31 map to the controller range when the machine sets one
+    const ranged = {
+      ...plain,
+      spindle: {
+        ...plain.spindle,
+        controllerMinSpeed: rpm('1000'),
+        controllerMaxSpeed: rpm('24000'),
+      },
+    } as typeof plain
+    const fields: [number, string][] = []
+    for (const machine of [plain, ranged])
+      for (const n of GRBL_SETTINGS.keys()) {
+        const field = mappedSetting(machine, n)?.field
+        if (field !== undefined) fields.push([n, field])
+      }
+    expect(fields.length).toBeGreaterThanOrEqual(21)
+    for (const [n, field] of fields)
+      expect(grblNumbers(machineTips[field] ?? { what: '' }), `${field} names $${n}`).toContain(n)
   })
 
   it('the rules catch a bad tip', () => {

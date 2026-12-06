@@ -168,10 +168,12 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   await expect(x).toHaveAttribute('data-differs', '')
   await expect(x.getByRole('button', { name: 'Copy $130=790' })).toBeAttached()
   await expect(table.getByRole('row', { name: /\$110/ })).not.toHaveAttribute('data-differs', '')
-  // DF175: each setting with its description
-  await expect(table.getByRole('rowheader', { name: /\$27/ })).toContainText(
-    'How far homing backs off after the switch triggers',
-  )
+  // DF229 HL2: each setting with its name and an (i) holding its help tip (it was the visible
+  // description, DF175)
+  await expect(
+    table.getByRole('button', { name: 'About $27 Homing switch pull-off distance' }),
+  ).toBeVisible()
+  await expect(table.locator('[data-setting-description]')).toHaveCount(0)
   // DF174: the controller's $I (the virtual machine's default build)
   const info = group.getByRole('region', { name: 'Controller' })
   await expect(info.getByText(/^Grbl 1\.1h\./)).toBeAttached()

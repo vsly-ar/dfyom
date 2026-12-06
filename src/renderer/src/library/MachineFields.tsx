@@ -38,6 +38,14 @@ import { draftWorkArea } from './bed-form'
 import styles from './LibraryForm.module.css'
 
 const m = libraryMessages.machine
+/** DF229 HL2: every field's help tip, by field path. */
+const tips = m.tips
+
+/** The `$N` chip of a field that mirrors a GRBL setting (its tip's first setting). */
+function codeOf(field: string): number | undefined {
+  const g = tips[field]?.grbl
+  return typeof g === 'number' ? g : g?.[0]
+}
 
 const g = libraryMessages.window.groups
 const tabs = libraryMessages.window.machineTabs
@@ -128,17 +136,6 @@ function tabSeverity(
   return undefined
 }
 
-function Choice({ caption, children }: { caption: string; children: React.ReactNode }) {
-  return (
-    <div className={styles['choice']}>
-      <span className={styles['caption']} aria-hidden="true">
-        {caption}
-      </span>
-      {children}
-    </div>
-  )
-}
-
 /**
  * DF172 TS2: "Use current position" for the tool setter spot (Run only): the live machine X/Y
  * while homed and Idle, else why not (`reason`, a sentence for the chip's (i) and the button's
@@ -180,7 +177,7 @@ export function MachineFields({
     value: QuantityDTO | undefined,
     icon: FieldIconName,
     onValue: (v: QDto<K> | undefined) => void,
-    opts: { optional?: boolean; info?: string } = {},
+    opts: { optional?: boolean } = {},
   ) => (
     <QuantityField
       key={field}
@@ -192,7 +189,8 @@ export function MachineFields({
       units={units}
       icon={icon}
       messages={messages}
-      info={opts.info}
+      info={tips[field]}
+      code={codeOf(field)}
       optional={opts.optional ?? false}
       onChange={onValue}
     />
@@ -221,10 +219,9 @@ export function MachineFields({
     field: 'acceleration' | 'stepsPerMm',
     title: string,
     label: (axis: string) => string,
-    note: string,
   ) => (
     <InspectorGroup title={title}>
-      {AXES.map((a, i) =>
+      {AXES.map((a) =>
         q(
           `${field}.${a}`,
           'machine',
@@ -233,7 +230,7 @@ export function MachineFields({
           values[field]?.[a],
           AXIS_ICON[a],
           (v) => set({ [field]: { ...values[field], [a]: v } }),
-          i === 0 ? { optional: true, info: note } : { optional: true },
+          { optional: true },
         ),
       )}
       {messages(field).map((e) => (
@@ -266,7 +263,7 @@ export function MachineFields({
         values.noseToTable,
         'clearance',
         (noseToTable) => set({ noseToTable }),
-        { optional: true, info: m.noseToTableNote },
+        { optional: true },
       )}
       {q(
         'spoilboardThickness',
@@ -276,7 +273,7 @@ export function MachineFields({
         values.spoilboardThickness,
         'depth',
         (spoilboardThickness) => set({ spoilboardThickness }),
-        { optional: true, info: m.spoilboardThicknessNote },
+        { optional: true },
       )}
       {/* DF69: room for the touch plate at the Z touch-off spot */}
       {q(
@@ -287,7 +284,7 @@ export function MachineFields({
         values.probePlateSize,
         'width',
         (probePlateSize) => set({ probePlateSize }),
-        { optional: true, info: m.probePlateSizeNote },
+        { optional: true },
       )}
       {/* M4: Run's "Probe Z" sets Z0 at the contact minus the plate thickness */}
       {q(
@@ -298,7 +295,7 @@ export function MachineFields({
         values.probePlateThickness,
         'depth',
         (probePlateThickness) => set({ probePlateThickness }),
-        { optional: true, info: m.probePlateThicknessNote },
+        { optional: true },
       )}
     </InspectorGroup>
   )
@@ -307,7 +304,12 @@ export function MachineFields({
     set({ probe: { ...(values.probe ?? { kind: 'zPlate' }), ...patch } })
   const kind = values.probe?.kind ?? 'zPlate'
   const probeSettings = [
-    <Field key="probe.kind" label={m.probeKind} messages={messages('probe.kind')}>
+    <Field
+      key="probe.kind"
+      label={m.probeKind}
+      info={tips['probe.kind']}
+      messages={messages('probe.kind')}
+    >
       <Select
         options={PROBE_KINDS.map((k) => ({ value: k, label: m.probeKinds[k] }))}
         value={kind}
@@ -324,7 +326,7 @@ export function MachineFields({
             values.probe?.wallOffsetX,
             'positionX',
             (wallOffsetX) => probe({ wallOffsetX }),
-            { optional: true, info: m.probeWallOffsetNote },
+            { optional: true },
           ),
           q(
             'probe.wallOffsetY',
@@ -348,7 +350,7 @@ export function MachineFields({
             values.probe?.tipDiameter,
             'ballTip',
             (tipDiameter) => probe({ tipDiameter }),
-            { optional: true, info: m.probeTipDiameterNote },
+            { optional: true },
           ),
         ]
       : []),
@@ -360,7 +362,7 @@ export function MachineFields({
       values.probe?.fastFeed,
       'plunge',
       (fastFeed) => probe({ fastFeed }),
-      { optional: true, info: m.probeFastFeedNote },
+      { optional: true },
     ),
     q(
       'probe.slowFeed',
@@ -370,7 +372,7 @@ export function MachineFields({
       values.probe?.slowFeed,
       'plunge',
       (slowFeed) => probe({ slowFeed }),
-      { optional: true, info: m.probeSlowFeedNote },
+      { optional: true },
     ),
     q(
       'probe.retract',
@@ -380,14 +382,14 @@ export function MachineFields({
       values.probe?.retract,
       'retract',
       (retract) => probe({ retract }),
-      { optional: true, info: m.probeRetractNote },
+      { optional: true },
     ),
     // hardening DF172: an offset 3D probe beside the spindle (run-tool-setter-outline.md#safety)
     <Field
       key="probe.carriage3d"
       label={m.probeCarriage3d}
       kind="toggle"
-      info={m.probeCarriage3dNote}
+      info={tips['probe.carriage3d']}
       messages={messages('probe.carriage3d')}
     >
       <Switch
@@ -400,7 +402,7 @@ export function MachineFields({
   ]
   const spindleGroup = (
     <InspectorGroup title={m.spindle}>
-      <Choice caption={m.control}>
+      <Field label={m.control} kind="toggle" info={tips['spindle.control']}>
         <SegmentedControl<'manual' | 'gcode'>
           label={m.control}
           options={[
@@ -410,7 +412,7 @@ export function MachineFields({
           value={values.spindle.control}
           onValueChange={(control) => spindle({ control })}
         />
-      </Choice>
+      </Field>
       {q(
         'spindle.maxSpeed',
         'rpm',
@@ -430,7 +432,7 @@ export function MachineFields({
         values.spindle.minSpeed,
         'spindle',
         (minSpeed) => spindle({ minSpeed }),
-        { optional: true, info: m.minSpeedNote },
+        { optional: true },
       )}
       {values.spindle.control === 'gcode' ? (
         <>
@@ -442,7 +444,7 @@ export function MachineFields({
             values.spindle.controllerMinSpeed,
             'spindle',
             (controllerMinSpeed) => spindle({ controllerMinSpeed }),
-            { optional: true, info: m.controllerRangeNote },
+            { optional: true },
           )}
           {q(
             'spindle.controllerMaxSpeed',
@@ -464,12 +466,12 @@ export function MachineFields({
         values.spindle.power,
         'tool',
         (power) => spindle({ power }),
-        { optional: true, info: m.powerNote },
+        { optional: true },
       )}
     </InspectorGroup>
   )
   const rigidity = (
-    <Field label={m.rigidity} messages={messages('rigidity')}>
+    <Field label={m.rigidity} info={tips['rigidity']} messages={messages('rigidity')}>
       <Select
         options={RIGIDITY_PRESETS.map((r) => ({ value: r, label: m.rigidities[r] }))}
         value={values.rigidity ?? 'extrusion'}
@@ -478,7 +480,7 @@ export function MachineFields({
     </Field>
   )
   const programUnits = (
-    <Choice caption={m.programUnits}>
+    <Field label={m.programUnits} kind="toggle" info={tips['programUnits']}>
       <SegmentedControl<'mm' | 'in'>
         label={m.programUnits}
         options={[
@@ -488,7 +490,7 @@ export function MachineFields({
         value={values.programUnits}
         onValueChange={(programUnits) => set({ programUnits })}
       />
-    </Choice>
+    </Field>
   )
 
   const homing = (
@@ -496,7 +498,12 @@ export function MachineFields({
       // in Run the navigator already has a "Homing" region (a landmark's name is unique)
       title={variant === 'run' ? m.homingLimits : m.homing}
     >
-      <Field label={m.homingCorner} messages={messages('homingCorner')} info={m.homingCornerNote}>
+      <Field
+        label={m.homingCorner}
+        messages={messages('homingCorner')}
+        info={tips['homingCorner']}
+        code={23}
+      >
         <Select
           options={HOMING_CORNERS.map((c) => ({ value: c, label: m.homingCorners[c] }))}
           value={values.homingCorner ?? 'backRight'}
@@ -511,13 +518,22 @@ export function MachineFields({
         values.pullOff,
         'depth',
         (pullOff) => set({ pullOff }),
-        { optional: true, info: m.pullOffNote },
+        { optional: true },
       )}
-      <Switch
+      <Field
         label={m.softLimits}
-        checked={values.softLimits ?? true}
-        onCheckedChange={(softLimits) => set({ softLimits })}
-      />
+        kind="toggle"
+        info={tips['softLimits']}
+        code={20}
+        messages={messages('softLimits')}
+      >
+        <Switch
+          label={m.softLimits}
+          hideLabel
+          checked={values.softLimits ?? true}
+          onCheckedChange={(softLimits) => set({ softLimits })}
+        />
+      </Field>
     </InspectorGroup>
   )
 
@@ -537,7 +553,7 @@ export function MachineFields({
         values.toolChange?.z,
         'clearance',
         (z) => toolChange({ z }),
-        { optional: true, info: m.toolChangeZNote },
+        { optional: true },
       )}
       {q(
         'toolChange.x',
@@ -547,7 +563,7 @@ export function MachineFields({
         values.toolChange?.x,
         'positionX',
         (x) => toolChange({ x }),
-        { optional: true, info: m.toolChangeXNote },
+        { optional: true },
       )}
       {q(
         'toolChange.y',
@@ -589,7 +605,7 @@ export function MachineFields({
   const toolSetterGroup = (
     <InspectorGroup
       title={m.toolSetter}
-      info={m.toolSetterHint}
+      info={tips['toolSetter']}
       // DF228 copy sweep: the sentence behind the group's (i), a Tab stop in Run
       {...(variant === 'run' ? { infoLabel: m.about(m.toolSetter) } : {})}
     >
@@ -683,7 +699,7 @@ export function MachineFields({
             values.probePlateThickness,
             'depth',
             (probePlateThickness) => set({ probePlateThickness }),
-            { optional: true, info: m.probePlateThicknessNote },
+            { optional: true },
           )}
           {q(
             'probePlateSize',
@@ -693,7 +709,7 @@ export function MachineFields({
             values.probePlateSize,
             'width',
             (probePlateSize) => set({ probePlateSize }),
-            { optional: true, info: m.probePlateSizeNote },
+            { optional: true },
           )}
           {probeSettings}
         </InspectorGroup>
@@ -751,8 +767,8 @@ export function MachineFields({
       {toolChangeGroup}
       {toolSetterGroup}
       <InspectorGroup title={g.controller}>
-        <FixedField label={m.controller} value={m.controllerValue} />
-        <FixedField label={m.toolChanger} value={m.toolChangerValue} info={m.toolChangerHint} />
+        <FixedField label={m.controller} value={m.controllerValue} info={tips['controller']} />
+        <FixedField label={m.toolChanger} value={m.toolChangerValue} info={tips['toolChanger']} />
         {programUnits}
       </InspectorGroup>
       <NotesGroup
@@ -766,7 +782,7 @@ export function MachineFields({
   const motionTab = (
     <div className={styles['tabBody']}>
       {maxFeed}
-      {scalarAxes('acceleration', m.acceleration, m.accelerationAxis, m.accelerationNote)}
+      {scalarAxes('acceleration', m.acceleration, m.accelerationAxis)}
       <InspectorGroup title={m.motion}>
         {q(
           'junctionDeviation',
@@ -776,7 +792,7 @@ export function MachineFields({
           values.junctionDeviation,
           'corner',
           (junctionDeviation) => set({ junctionDeviation }),
-          { optional: true, info: m.junctionDeviationNote },
+          { optional: true },
         )}
         {q(
           'arcTolerance',
@@ -786,10 +802,10 @@ export function MachineFields({
           values.arcTolerance,
           'arcTolerance',
           (arcTolerance) => set({ arcTolerance }),
-          { optional: true, info: m.arcToleranceNote },
+          { optional: true },
         )}
       </InspectorGroup>
-      {scalarAxes('stepsPerMm', m.stepsPerMm, m.stepsPerMmAxis, m.stepsPerMmNote)}
+      {scalarAxes('stepsPerMm', m.stepsPerMm, m.stepsPerMmAxis)}
     </div>
   )
   return (

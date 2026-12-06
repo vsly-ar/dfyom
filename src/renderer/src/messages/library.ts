@@ -8,6 +8,7 @@ import type { HolderSize } from '../../../core/library/holder'
 import type { HolderPresetId } from '../../../core/library/holder.dto'
 import type { HomingCorner, ProbeKind, Rigidity } from '../../../core/library/machine.dto'
 import type { ToolMaterial, ToolType } from '../../../core/library/tool.dto'
+import type { HelpTip } from '../ui/info/help-tip'
 import type { BaseType, SurfaceType, WorkholdingType } from '../../../core/library/workholding.dto'
 
 const classes = {
@@ -20,6 +21,264 @@ const classes = {
   steel: 'Steel',
   other: 'Other',
 } satisfies Record<MaterialClass, string>
+
+const AXES = ['x', 'y', 'z'] as const
+
+/** One tip per axis field (`travel.x` … `travel.z`), its GRBL setting `first + axis`. */
+const axisTips = (
+  field: string,
+  first: number,
+  article: string,
+  t: (axis: 'X' | 'Y' | 'Z') => Omit<HelpTip, 'grbl' | 'more'>,
+): Record<string, HelpTip> =>
+  Object.fromEntries(
+    AXES.map((a, i) => [
+      `${field}.${a}`,
+      { ...t(a.toUpperCase() as 'X' | 'Y' | 'Z'), grbl: first + i, more: { article } },
+    ]),
+  )
+
+const probeTip = (anchor: string, t: Omit<HelpTip, 'more'>): HelpTip => ({
+  ...t,
+  more: { article: 'probe-settings', anchor },
+})
+
+/**
+ * DF229 HL2: the machine form's help tips by field path (`travel.x`, `probe.kind`); the plain
+ * explanation is each `more` article (src/core/help/articles). Typical values: a 3020-class
+ * router (screws, 300 × 200 mm) and a Shapeoko-class router (belts, trim router), orientation
+ * only (docs/plans/proposal-help-tips.md#3-library-machine-page-every-field).
+ */
+const machineTips: Readonly<Record<string, HelpTip>> = {
+  rigidity: {
+    what: 'How stiff frame and drives are; the [[feed-rate|feeds]] calculator cuts shallower and slower on a lighter class.',
+    why: 'If unsure, pick one class lower.',
+    typical: 'Hobby router (3020 with ball screws, Shapeoko) · Aluminium extrusion (2020 builds)',
+    more: { article: 'machine-rigidity' },
+  },
+  ...axisTips('travel', 130, 'travel', (a) => ({
+    what: `How far ${a} moves end to end; plans check that stock and toolpaths fit inside it.`,
+    why: 'GRBL’s value is real only with [[soft-limits|soft limits]]; else jog and measure.',
+    typical:
+      a === 'X'
+        ? '300 mm (3020) · 400–425 mm (Shapeoko 3)'
+        : a === 'Y'
+          ? '200 mm (3020) · 400–425 mm (Shapeoko 3)'
+          : '50–60 mm (3020) · ≈ 75 mm (Shapeoko 3)',
+  })),
+  noseToTable: {
+    what: 'With Z homed, from the collet nut face down to the table: checks that tool and stock fit under the spindle.',
+    why: 'Measure it with a ruler.',
+    typical: 'A little more than the Z travel',
+    unset: 'no Z headroom check',
+    more: { article: 'spindle-nose' },
+  },
+  spoilboardThickness: {
+    what: 'The sacrificial [[spoilboard]] the stock sits on; it counts in the Z headroom check.',
+    typical: '6–19 mm MDF · 0 mm when the stock sits on the table',
+    unset: 'checked as 0 mm',
+    more: { article: 'spoilboard' },
+  },
+  probePlateSize: {
+    what: 'The widest side of the [[touch-plate|touch plate]]; touch-off spots keep this much room on the stock.',
+    typical: '20–60 mm',
+    unset: 'no room kept',
+    more: { article: 'touch-plate', anchor: 'size' },
+  },
+  probePlateThickness: {
+    what: 'The plate’s thickness, printed on it or measured; Probe Z subtracts it to put Z0 on the stock top.',
+    why: 'Without it, Run offers no Probe Z.',
+    typical: '1.6 mm (circuit-board plate) · 10–20 mm (aluminium block)',
+    more: { article: 'touch-plate', anchor: 'thickness' },
+  },
+  'probe.kind': probeTip('probe-kind', {
+    what: 'What touches off: a Z plate, a corner plate for X, Y and Z, the bit on the stock, or a 3D [[probe]].',
+    why: 'Run offers the probing steps that fit it.',
+    typical: 'Z touch plate on most hobby kits',
+  }),
+  'probe.wallOffsetX': probeTip('plate-wall-x-and-y', {
+    what: 'Corner plate: how far the wall the bit touches sits out from the stock edge, usually its thickness.',
+    why: 'Run needs it to find X and Y with the plate.',
+    typical: '5–15 mm, from the plate’s manual',
+  }),
+  'probe.wallOffsetY': probeTip('plate-wall-x-and-y', {
+    what: 'Corner plate: the same distance for the wall the bit touches along Y.',
+    typical: '5–15 mm, from the plate’s manual',
+  }),
+  'probe.tipDiameter': probeTip('ball-diameter', {
+    what: 'The 3D probe’s stylus ball; edge results are corrected by its radius.',
+    typical: '1–4 mm, often 2 mm',
+  }),
+  'probe.fastFeed': probeTip('seek-feed', {
+    what: 'Speed of the first, searching move toward the plate or stock.',
+    why: 'Fast enough not to wait, slow enough to stop before pressing hard.',
+    typical: '100–200 mm/min',
+    unset: '100 mm/min',
+  }),
+  'probe.slowFeed': probeTip('slow-feed', {
+    what: 'Speed of the second, measuring touch; slower gives a more repeatable zero.',
+    typical: '10–25 mm/min',
+    unset: '20 mm/min',
+  }),
+  'probe.retract': probeTip('back-off', {
+    what: 'How far the bit backs off after a touch, before the slow touch and between moves.',
+    typical: '1–3 mm',
+    unset: '2 mm',
+  }),
+  'probe.carriage3d': probeTip('3d-probe-on-the-z-carriage', {
+    what: 'A 3D probe beside the spindle that shares the probe input; its tip may hang below the bit.',
+    why: 'Run asks you to lift or remove it before probing with the plate.',
+    typical: 'Off',
+  }),
+  homingCorner: {
+    what: 'The corner X and Y drive to when [[homing]], where the [[limit-switch|switches]] sit; Z always homes up.',
+    why: 'Must match GRBL, or the 3D view and travel checks are mirrored.',
+    typical: 'Back right on most GRBL machines (GRBL default)',
+    grbl: 23,
+    more: { article: 'homing-corner' },
+  },
+  pullOff: {
+    what: '[[homing|Homing]] backs off this far to release the [[limit-switch|limit switch]]; machine zero ends there.',
+    why: 'Too small: homing fails.',
+    typical: '1–3 mm',
+    unset: '1 mm (GRBL default)',
+    grbl: 27,
+    more: { article: 'pull-off' },
+  },
+  softLimits: {
+    what: 'GRBL alarms before a move past the [[travel]]; needs [[homing]] ($22).',
+    why: 'DFYOM also refuses jogs and programs outside the travel.',
+    typical: 'On with homing switches',
+    unset: 'assumed on',
+    grbl: 20,
+    more: { article: 'soft-limits' },
+  },
+  'toolChange.z': {
+    what: '[[machine-coordinates|Machine]] Z (G53) the spindle rises to at each tool change; 0 is the Z switch, lower is negative.',
+    why: 'Never below the clearance height.',
+    unset: 'top of Z less the pull-off',
+    more: { article: 'tool-change', anchor: 'tool-change-position' },
+  },
+  'toolChange.x': {
+    what: 'Machine X (G53) where the spindle waits at a tool change, set with Y.',
+    typical: 'Front centre of the table, where you reach the collet',
+    unset: 'above the touch-off spot',
+    more: { article: 'tool-change', anchor: 'tool-change-position' },
+  },
+  'toolChange.y': {
+    what: 'Machine Y (G53) where the spindle waits at a tool change, set with X.',
+    typical: 'Front of the table',
+    unset: 'above the touch-off spot',
+    more: { article: 'tool-change', anchor: 'tool-change-position' },
+  },
+  toolSetter: {
+    what: 'Where the plate lies as a [[tool-setter|tool setter]], off the stock; tool changes re-zero Z on it.',
+    why: 'Fix it there (a shallow pocket, tape): it must not move during a setup.',
+    typical: 'A table corner outside the stock',
+    more: { article: 'tool-setter' },
+  },
+  'toolSetter.x': {
+    what: 'Machine X (G53) of the tool setter’s centre, set with Y.',
+    why: 'In Run, Use current position fills both.',
+    unset: 'no tool setter',
+    more: { article: 'tool-setter' },
+  },
+  'toolSetter.y': {
+    what: 'Machine Y (G53) of the tool setter’s centre, set with X.',
+    unset: 'no tool setter',
+    more: { article: 'tool-setter' },
+  },
+  controller: {
+    what: 'GRBL 1.1 and compatible firmware: how DFYOM writes gCode and talks to the machine.',
+    more: { article: 'grbl' },
+  },
+  toolChanger: {
+    what: 'The program stops (M0) at each tool change; you swap the bit, re-zero Z and continue.',
+    more: { article: 'tool-change' },
+  },
+  programUnits: {
+    what: 'Units of the exported program: mm (G21) or inch (G20); GRBL’s settings are always mm.',
+    typical: 'mm, unless your sender needs inch',
+    more: { article: 'gcode-units' },
+  },
+  ...axisTips('maxFeedRate', 110, 'max-rate', (a) => ({
+    what: `Fastest ${a} move, also for [[g0|G0]] rapids.`,
+    why: 'Plans flag a [[feed-rate|feed]] above it; run-time estimates follow it.',
+    typical:
+      a === 'Z'
+        ? '500–1000 mm/min (3020) · lower than X and Y'
+        : '1500–3000 mm/min (3020) · ≈ 5000 mm/min (Shapeoko)',
+  })),
+  ...axisTips('acceleration', 120, 'acceleration', (a) => ({
+    what: `How quickly ${a} speeds up and slows down.`,
+    why: 'Run-time estimates follow it the way GRBL plans moves. All three axes or none.',
+    typical: '100–500 mm/s², Z often lower · GRBL’s 10 mm/s² is a placeholder',
+    unset: 'rough run-time estimates',
+  })),
+  junctionDeviation: {
+    what: 'How far GRBL may round the corner between two moves to keep its speed.',
+    why: 'Larger: faster, softer corners. Run-time estimates use it.',
+    typical: '0.005–0.02 mm',
+    unset: '0.010 mm (GRBL default)',
+    grbl: 11,
+    more: { article: 'junction-deviation' },
+  },
+  arcTolerance: {
+    what: 'How far the straight pieces GRBL cuts [[g2-g3|arcs]] with may stray from the true arc.',
+    why: 'The default suits wood, plastics and aluminium.',
+    typical: '0.002 mm, rarely changed',
+    unset: '0.002 mm (GRBL default)',
+    grbl: 12,
+    more: { article: 'arc-tolerance' },
+  },
+  ...axisTips('stepsPerMm', 100, 'steps-per-mm', (a) => ({
+    what: `Motor steps that move ${a} 1 mm, from the motor, [[microstepping]] and the screw or belt.`,
+    why: 'Not used for cutting: kept so a [[settings-dump|$$]] import notices a reset controller.',
+    typical: '320 steps/mm (5 mm screw, 8 microsteps) · 40 steps/mm (GT2 belt)',
+    unset: 'not compared',
+  })),
+  'spindle.control': {
+    what: 'Manual dial: you set the speed on the router. By gCode: the controller sets it from the program (M3 S…).',
+    typical: 'Manual dial (trim router) · By gCode (DC or VFD spindle)',
+    more: { article: 'spindle-control' },
+  },
+  'spindle.maxSpeed': {
+    what: 'The fastest the spindle turns; feeds and speeds stay below it.',
+    why: 'By gCode, GRBL clips a higher S, so plans flag one.',
+    typical: '12,000 rpm (500 W DC) · 24,000 rpm (VFD) · 30,000 rpm (trim router)',
+    grbl: 30,
+    more: { article: 'spindle-speed', anchor: 'max-spindle-speed' },
+  },
+  'spindle.minSpeed': {
+    what: 'The slowest speed the spindle runs reliably; DFYOM never writes a lower S and flags presets below it.',
+    typical: '6000–8000 rpm (VFD) · 10,000–16,000 rpm (trim router) · 2000–3000 rpm (DC)',
+    unset: 'not checked',
+    grbl: 31,
+    more: { article: 'spindle-speed', anchor: 'min-spindle-speed' },
+  },
+  'spindle.controllerMinSpeed': {
+    what: 'The S GRBL maps to the lowest [[pwm|PWM]] output, only when your speed controller uses another range.',
+    why: 'DFYOM then writes S for that range.',
+    typical: 'Empty in most cases',
+    unset: 'the min spindle speed',
+    grbl: 31,
+    more: { article: 'pwm', anchor: 'controller-range' },
+  },
+  'spindle.controllerMaxSpeed': {
+    what: 'The S GRBL maps to full [[pwm|PWM]] output, only when your speed controller uses another range.',
+    why: 'DFYOM then writes S for that range.',
+    typical: 'Empty in most cases',
+    unset: 'the max spindle speed',
+    grbl: 30,
+    more: { article: 'pwm', anchor: 'controller-range' },
+  },
+  'spindle.power': {
+    what: 'Rated spindle power; the feeds calculator lowers the depth, then the feed, when a cut needs more.',
+    typical: '300–500 W DC (3020) · 710 W trim router (Shapeoko) · 1.5–2.2 kW VFD',
+    unset: 'no power check',
+    more: { article: 'spindle-power' },
+  },
+}
 
 const kindWord: Record<LibraryTabKind, string> = {
   tool: 'tool',
@@ -398,20 +657,16 @@ export const libraryMessages = {
     defaultName: 'My machine',
     travel: 'Travel',
     travelAxis: (axis: string) => `Travel ${axis}`,
-    maxFeed: 'Max feed rate',
-    maxFeedAxis: (axis: string) => `Max feed rate ${axis}`,
+    maxFeed: 'Max rate',
+    maxFeedAxis: (axis: string) => `Max rate ${axis}`,
     acceleration: 'Acceleration (mm/s²)',
     accelerationAxis: (axis: string) => `Acceleration ${axis}`,
-    accelerationNote: 'Optional, all three axes or none: better run-time estimates ($120–$122).',
     accelerationAll: 'Set the acceleration of all three axes, or of none.',
     motion: 'Motion planning',
     junctionDeviation: 'Junction deviation',
-    junctionDeviationNote: 'Optional ($11): how fast GRBL takes corners. Unset: 0.010 mm.',
     arcTolerance: 'Arc tolerance',
-    arcToleranceNote: 'Optional ($12): how closely GRBL follows arcs. Unset: 0.002 mm.',
     stepsPerMm: 'Steps per mm',
     stepsPerMmAxis: (axis: string) => `Steps per mm ${axis}`,
-    stepsPerMmNote: 'Optional, all three axes or none ($100–$102): recorded, not used for cutting.',
     stepsPerMmAll: 'Set the steps per mm of all three axes, or of none.',
     /** "Import $$…": GRBL settings pasted into a machine (library.md#grbl--import). */
     grblImport: {
@@ -457,17 +712,12 @@ export const libraryMessages = {
     maxSpeed: 'Max spindle speed',
     minSpeed: 'Min spindle speed',
     power: 'Spindle power',
-    controllerMinSpeed: 'Controller $31 (PWM min)',
-    controllerMaxSpeed: 'Controller $30 (PWM max)',
-    controllerRangeNote:
-      'Only if your speed controller needs a $31/$30 different from the usable speed range.',
-    minSpeedNote: 'Optional: flags speeds below the spindle’s range.',
-    powerNote: 'Optional: enables the feeds-and-speeds power check.',
+    controllerMinSpeed: 'PWM min',
+    controllerMaxSpeed: 'PWM max',
     homing: 'Homing',
     /** v0.5 RV2: the homing group in Run's "Machine settings". */
     homingLimits: 'Homing and limits',
     homingCorner: 'Homing corner',
-    homingCornerNote: 'Where X and Y home ($23); Z always homes up.',
     homingCorners: {
       backRight: 'Back right (GRBL default)',
       backLeft: 'Back left',
@@ -475,23 +725,15 @@ export const libraryMessages = {
       frontLeft: 'Front left',
     } satisfies Record<HomingCorner, string>,
     pullOff: 'Pull-off',
-    pullOffNote: 'Optional ($27): unset = 1 mm.',
     /** Hardening DF169: where tool changes wait (docs/architecture/grbl.md#tool-change-position-hardening-df166). */
     toolChange: 'Tool change',
     toolChangeZ: 'Tool-change Z (machine)',
-    toolChangeZNote:
-      'Machine Z (G53) the spindle rises to at every tool change, whatever the work zero: 0 is the Z switch, lower is negative. Unset = the top of the travel (minus the pull-off), room for the touch plate and a long tool. Never below the clearance height.',
     toolChangeX: 'Tool-change X (machine)',
-    toolChangeXNote:
-      'Optional, with Y: machine X and Y (G53) to move to after rising, e.g. the front of the table. Unset = the spindle stays over the touch-off spot.',
     toolChangeY: 'Tool-change Y (machine)',
     /** Hardening DF172 TS2: the tool setter spot (docs/modes/run-tool-setter-outline.md#ui-sketch). */
     toolSetter: 'Tool setter',
     toolSetterX: 'Setter X (machine)',
     toolSetterY: 'Setter Y (machine)',
-    /** DF228 copy sweep: the group's (i) (it was a sentence under the title). */
-    toolSetterHint:
-      'Where the touch plate lies as a tool setter, off the stock. Tool changes can then re-zero Z on it without touching the stock. Fix the plate there (a shallow pocket, tape): it must not move during a setup.',
     toolSetterUse: 'Use current position',
     toolSetterUseHint: 'Takes the machine X and Y of the spindle now (homed, Idle).',
     toolSetterClear: 'Clear',
@@ -506,22 +748,14 @@ export const libraryMessages = {
     about: (what: string) => `About ${what}`,
     /** A blocked action's chip when no shorter reason is known. */
     blocked: 'Blocked',
-    softLimits: 'Soft limits ($20)',
-    /** The `$$` import's row name; the row adds the setting itself (hardening DF33). */
-    softLimitsName: 'Soft limits',
+    softLimits: 'Soft limits',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */
     probe: 'Probe',
     noseToTable: 'Spindle nose to table',
-    noseToTableNote:
-      'Optional: with Z homed, from the collet nut (where stickout is measured) down to the table. Checks that retracts stay below the Z+ limit.',
     spoilboardThickness: 'Spoilboard thickness',
-    spoilboardThicknessNote: 'Optional: the board the stock sits on; 0 if none.',
     probePlateSize: 'Touch plate size',
-    probePlateSizeNote:
-      'Optional: the largest extent of your Z touch plate. Touch-off spots leave room for it.',
     probePlateThickness: 'Touch plate thickness',
-    probePlateThicknessNote: 'Optional: set it to probe Z with a touch plate in Run.',
     /** v0.5 RV4: the probe for X/Y probing (run-probing.md#probe-settings-rv4). */
     probeKind: 'Probe kind',
     probeKinds: {
@@ -532,20 +766,11 @@ export const libraryMessages = {
     } satisfies Record<ProbeKind, string>,
     probeWallOffsetX: 'Plate wall X',
     probeWallOffsetY: 'Plate wall Y',
-    probeWallOffsetNote:
-      'The corner plate: how far each wall the bit touches sits out from the stock edge the plate hooks on (often the wall thickness). Needed to probe X/Y with it.',
     probeTipDiameter: 'Ball diameter',
-    probeTipDiameterNote: 'The 3D probe stylus ball; X/Y results subtract its radius.',
     probeFastFeed: 'Probe seek feed',
-    probeFastFeedNote: 'Optional: unset = 100 mm/min. The first move toward the plate or stock.',
     probeSlowFeed: 'Probe slow feed',
-    probeSlowFeedNote: 'Optional: unset = 20 mm/min. The re-probes that measure.',
     probeRetract: 'Probe back-off',
-    probeRetractNote:
-      'Optional: unset = 2 mm. Off the contact before a re-probe and between moves.',
     probeCarriage3d: '3D probe on the Z carriage',
-    probeCarriage3dNote:
-      'An offset 3D probe mounted beside the spindle shares the probe input, and its tip may hang below the bit. Run then asks you to retract or remove it before each Probe Z and tool setter probe.',
     /** The Spindle tab's "Holder" group (tool-holder.md § Implementation (H1), DF132). */
     holder: {
       title: 'Holder',
@@ -712,9 +937,10 @@ export const libraryMessages = {
     controller: 'Controller',
     controllerValue: 'GRBL (also grblHAL, FluidNC)',
     toolChanger: 'Tool change',
-    /** RL10: a value; `toolChangerHint` is its (i). */
+    /** RL10: a value; its (i) is `tips.toolChanger`. */
     toolChangerValue: 'Manual (M0)',
-    toolChangerHint: 'The program stops (M0) for each tool change.',
+    /** DF229 HL2: the fields' help tips, by field path (`machineTips`). */
+    tips: machineTips,
   },
 
   stock: {

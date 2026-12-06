@@ -2271,13 +2271,10 @@ p.endNote {
   color: var(--text-muted);
 }
 
-/* DF175: the setting's one-sentence description under its name */
-.settingDescription {
-  display: block;
-  margin-top: var(--space-1);
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
-  color: var(--text-muted);
+/* DF229 HL2: the setting's (i) after its code (it replaced DF175's description line) */
+.settingInfo {
+  margin-left: var(--space-1);
+  vertical-align: middle;
 }
 
 .settingsTable tr[data-differs] td,
@@ -2288,7 +2285,9 @@ p.endNote {
 /* hardening DF233: editable controller settings (docs/modes/run-grbl-settings.md#ui) */
 .settingsTable tr[data-pending] td,
 .settingsTable tr[data-pending] th {
-  background: var(--accent-subtle);
+  /* DF229 HL2: info blue, apart from the warning tint of a differing row (the amber accent
+     subtle read as warning in the dark theme) */
+  background: var(--info-subtle);
 }
 
 .settingsTable tr[data-invalid] td,

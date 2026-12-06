@@ -4,13 +4,19 @@ section: GRBL settings
 aliases: $4
 grbl: 4
 sources:
-  - Grbl v1.1 Configuration, doc/markdown/settings.md | Sungeun K. Jeon, Gnea Research LLC | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
+  - Grbl v1.1 Configuration, doc/markdown/settings.md (facts checked against it; our own words) | © 2011–2016 Sungeun K. Jeon for Gnea Research LLC; © 2009–2011 Simen Svale Skogsrud | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
 ---
 
-Flips the drivers’ enable signal, for drivers that are on when the pin is low.
+`$4` flips the signal that switches the stepper drivers on. By default GRBL enables the drivers with a low signal and disables them with a high one.
 
-| Unit              | GRBL default | Typical |
-| ----------------- | ------------ | ------- |
-| on (1) or off (0) | 0            | 0 (off) |
+| Unit   | GRBL default | Typical |
+| ------ | ------------ | ------- |
+| on/off | 0            | 0 (off) |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[grbl|GRBL]]; all settings: [[grbl-settings|GRBL settings]].
+## When to change it
+
+When the motors never hold (you can turn them by hand while the machine should be powered), or hold only while GRBL thinks they are off, the drivers expect the opposite signal: set `$4=1`. Many boards wire the drivers enabled all the time; then this setting does nothing.
+
+## Reading and changing it
+
+Your controller's value is in its [[settings-dump|$$]] list, and Run › Machine settings shows it beside the library machine's. Change it there ([[grbl-settings-write|Writing GRBL settings]]); all settings: [[grbl-settings|GRBL settings]].

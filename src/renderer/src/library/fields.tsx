@@ -16,6 +16,7 @@ import {
   type FieldMessage,
   type StepKind,
 } from '../ui'
+import type { TipContent } from '../ui/info/help-tip'
 import { displayQuantity, libraryUnit, type QDto } from './form'
 import styles from './LibraryForm.module.css'
 
@@ -87,6 +88,7 @@ export function QuantityField<K extends QuantityKind>({
   icon,
   messages,
   info,
+  code,
   stepKind,
   stepMax,
   optional = false,
@@ -102,8 +104,10 @@ export function QuantityField<K extends QuantityKind>({
   units: UnitSystem
   icon: FieldIconName
   messages: (field: string) => FieldMessage[]
-  /** Static explanation: the (i) tip on the title row (inspector-layout.md § Info tips). */
-  info?: string | undefined
+  /** Static explanation: the (i) tip on the title row (inspector-layout.md § Info tips); a help tip (DF229). */
+  info?: TipContent | undefined
+  /** DF229 (HL2): the GRBL settings it mirrors, the label's `$N` chip. */
+  code?: number | undefined
   /** What the field measures, for its adjust steps (inspector-layout.md § Step kinds). */
   stepKind: StepKind
   /** The field's maximum (count fields): the step ladder stops at half of it. */
@@ -129,6 +133,7 @@ export function QuantityField<K extends QuantityKind>({
     stepKey: `library.${field}`,
     ...(stepMax !== undefined ? { stepMax } : {}),
     ...(info !== undefined ? { info } : {}),
+    ...(code !== undefined ? { code } : {}),
     ...(placeholder !== undefined ? { placeholder } : {}),
   }
   return (
@@ -240,8 +245,8 @@ export function FixedField({
 }: {
   label: string
   value: string
-  /** The field's (i) tip (RL10: the explanation of a short value). */
-  info?: string | undefined
+  /** The field's (i) tip (RL10: the explanation of a short value); a help tip (DF229). */
+  info?: TipContent | undefined
 }): React.JSX.Element {
   return (
     <Field label={label} readOnly {...(info === undefined ? {} : { info })}>

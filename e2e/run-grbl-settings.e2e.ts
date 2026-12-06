@@ -3,7 +3,8 @@
 // hardware): edit $110, the pending list, the confirmation (old → new), the write and its read-back,
 // the backup kept on the library machine, the prompt to update the library machine, then Restore…
 // of that backup. Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df233-{pending,confirm}-
-// {light,dark}.png there at 1280×800. Doc: docs/modes/run-grbl-settings.md
+// {light,dark}.png and hl2-run-controller-tip-{light,dark}.png (a row's (i) open, DF229 HL2) there
+// at 1280×800. Doc: docs/modes/run-grbl-settings.md
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,7 +37,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-async function capture(page: Page, name: string): Promise<void> {
+async function capture(page: Page, name: string, prefix = 'df233'): Promise<void> {
   if (SHOTS === undefined) return
   for (const theme of ['light', 'dark'] as const) {
     // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
@@ -48,7 +49,7 @@ async function capture(page: Page, name: string): Promise<void> {
       ).document.documentElement.setAttribute('data-theme', t)
     }, theme)
     await page.waitForTimeout(400)
-    await page.screenshot({ path: `${SHOTS}/df233-${name}-${theme}.png` })
+    await page.screenshot({ path: `${SHOTS}/${prefix}-${name}-${theme}.png` })
   }
   await page.evaluate(() => {
     ;(
@@ -103,6 +104,10 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore…'
       `$110 X max rate ${before} → 4321 mm/min`,
     )
     await expect(table.getByRole('row', { name: /\$110/ })).toHaveAttribute('data-pending', '')
+    // DF229 HL2: each setting's name with an (i), no description sentence on screen
+    const info110 = table.getByRole('button', { name: 'About $110 X max rate' })
+    await expect(info110).toBeVisible()
+    await expect(table.locator('[data-setting-description]')).toHaveCount(0)
     if (SHOTS !== undefined) {
       // the dock maximised, the tab from the controller settings' title (the bar, the pending list)
       const maximise = dock.getByRole('button', { name: 'Maximise dock' })
@@ -124,6 +129,11 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore…'
         for (let e = tab.parentElement; e !== null; e = e.parentElement) e.scrollTop = 0
       })
       await capture(page, 'pending')
+      // HL2: the row's (i) open over the pending (info) and differing (warning) rows
+      await info110.hover()
+      await expect(page.getByRole('tooltip')).toContainText('GRBL')
+      await capture(page, 'run-controller-tip', 'hl2')
+      await page.mouse.move(0, 0)
       await panel.getByRole('button', { name: 'Remove the change of $11', exact: true }).click()
       await expect(panel.getByText('1 pending')).toBeVisible()
       await maximise.click()

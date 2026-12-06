@@ -7,4 +7,24 @@ grbl: 30, 31
 
 Spindle speed is how fast the tool turns, in revolutions per minute (rpm; the `S` word in gCode).
 
-The max and min spindle speeds of the machine bound what Plan uses: [[grbl|GRBL]] clips a higher `S` to [[grbl-30|$30]], and DFYOM never writes one below the min. Typical maxima: 12,000 rpm for a 500 W DC spindle, 24,000 rpm for a [[vfd|VFD]] spindle, 30,000 rpm for a trim router.
+## Max spindle speed
+
+The fastest the spindle turns. Feeds and speeds stay below it. With a spindle set **By gCode**, [[grbl|GRBL]] silently clips a higher `S` to [[grbl-30|$30]], so plans flag one.
+
+| Spindle                 | Max               |
+| ----------------------- | ----------------- |
+| 300–500 W DC (3020)     | ≈ 12,000 rpm      |
+| 1.5–2.2 kW [[vfd\|VFD]] | 24,000 rpm        |
+| Trim router             | 27,000–30,000 rpm |
+
+## Min spindle speed
+
+The slowest speed the spindle runs reliably. DFYOM never writes a lower `S` and flags presets below it; GRBL's matching setting is [[grbl-31|$31]].
+
+| Spindle     | Min                 |
+| ----------- | ------------------- |
+| DC spindle  | ≈ 2000–3000 rpm     |
+| VFD spindle | 6000–8000 rpm       |
+| Trim router | ≈ 10,000–16,000 rpm |
+
+Check your spindle's or router's manual; a trim router's dial marks the range.
