@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { WarningList, type WarningListLabels } from './WarningList'
@@ -180,5 +180,67 @@ describe('WarningList', () => {
       />,
     )
     expect(screen.getAllByText('Same.')).toHaveLength(2)
+  })
+  // hardening DF228 RL10: a finding card is a label; its sentence sits behind the (i)
+  it('shows a titled finding as its title with the sentence behind an (i) and as its description', async () => {
+    const onSelect = vi.fn()
+    const onApply = vi.fn()
+    const text = 'Pocket 1 breaks through over bed hole C3: the bit cuts into the flush insert.'
+    const { user } = renderUi(
+      <WarningList
+        labels={{ ...labels, about: (t) => `About ${t}` }}
+        items={[
+          {
+            id: 'a',
+            tier: 'hard',
+            title: 'Breakthrough over C3',
+            subject: 'Pocket 1',
+            onSelect,
+            text,
+            fix: { label: 'Move the stock to X 12 mm', onApply },
+          },
+          { id: 'b', tier: 'soft', title: 'Spindle power not set', text: 'No power is set.' },
+        ]}
+      />,
+    )
+    const list = screen.getByRole('list', { name: 'Warnings' })
+    const card = within(list).getAllByRole('listitem')[0]!
+    expect(screen.getByText('Breakthrough over C3')).toBeVisible()
+    expect(screen.getByText(text)).not.toBeVisible()
+    expect(card).toHaveAccessibleDescription(text)
+    expect(
+      screen.getByRole('button', { name: 'About Breakthrough over C3' }),
+    ).toHaveAccessibleDescription(text)
+    // the link, the fix and the dismiss stay
+    await user.click(screen.getByRole('button', { name: 'Pocket 1' }))
+    expect(onSelect).toHaveBeenCalledOnce()
+    await user.click(screen.getByRole('button', { name: 'Move the stock to X 12 mm' }))
+    expect(onApply).toHaveBeenCalledOnce()
+    expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(1)
+    await expectNoAxeViolations()
+  })
+
+  it('keeps the sentence visible under the title in a dialog (sentence="visible")', async () => {
+    renderUi(
+      <WarningList
+        labels={labels}
+        sentence="visible"
+        items={[
+          {
+            id: 'a',
+            tier: 'hard',
+            title: 'Spindle speed out of range',
+            text: 'Spindle speed is outside the range.',
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('Spindle speed out of range')).toBeVisible()
+    expect(screen.getByText('Spindle speed is outside the range.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^About/ })).toBeNull()
+    expect(screen.getByRole('listitem')).toHaveAccessibleDescription(
+      'Spindle speed is outside the range.',
+    )
+    await expectNoAxeViolations()
   })
 })

@@ -15,7 +15,7 @@ import { fieldContext } from '../../../../core/design/operation'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { lengthSource } from '../../messages/dfm'
-import { findingText, planMessages, sentence } from '../../messages/plan'
+import { findingText, findingTitle, planMessages, sentence } from '../../messages/plan'
 import { useCancelGesture } from '../../shell/hooks'
 import {
   Button,
@@ -309,8 +309,15 @@ export function AlignmentFields({
                         data-severity={w.severity}
                         role={w.severity === 'error' ? 'alert' : undefined}
                       >
-                        <Icon name={w.severity === 'error' ? 'error' : 'warning'} size="sm" />{' '}
-                        {findingText(w, units)}
+                        <Icon name={w.severity === 'error' ? 'error' : 'warning'} size="sm" />
+                        {/* DF228 RL10: the title, the sentence behind its (i); an alert reads it */}
+                        <span>{findingTitle(w)}</span>
+                        <Info label={planMessages.about(findingTitle(w))} align="start">
+                          {findingText(w, units)}
+                        </Info>
+                        {w.severity === 'error' ? (
+                          <span className={styles['srOnly']}>{findingText(w, units)}</span>
+                        ) : null}
                       </p>
                     ))}
                   </div>

@@ -78,6 +78,29 @@ button.subject {
   overflow-wrap: anywhere;
 }
 
+/* DF228 RL10: a finding's title with its (i); the subject (the operation or field link) under it */
+.head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.item[data-titled] .subject {
+  font-weight: var(--weight-regular);
+  color: var(--text-muted);
+}
+
+.item[data-titled] button.subject:hover {
+  color: var(--text);
+}
+
 /* DF182: the positions of a collapsed repeat group */
 .instances {
   display: flex;

@@ -4,7 +4,7 @@
 // machine warnings – or the error. Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/architecture/grbl.md#plan-export-command
 import type { PlanWarning } from '../../../../core/plan/checks'
-import { planMessages, sentence, zHeadroomNote } from '../../messages/plan'
+import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messages/plan'
 import { useShell } from '../../shell/ShellContext'
 import { IS_MAC } from '../../shell/shortcuts'
 import { Button, Dialog, DialogClose, ErrorMessage, Icon, WarningList } from '../../ui'
@@ -74,9 +74,12 @@ export function ExportDialog(): React.JSX.Element | null {
       <section aria-label={m.warnings}>
         <WarningList
           labels={{ ...planWarningLabels, list: m.warnings }}
+          // DF228 RL10: a dialog keeps its sentences: each title with its sentence under it
+          sentence="visible"
           items={r.warnings.filter(notZNote).map((w, i) => ({
             id: `${w.code}:${w.rule}:${i}`,
             tier: w.severity === 'info' ? 'soft' : 'hard',
+            title: findingTitle(w),
             text: sentence(w.message),
           }))}
           empty={m.noWarnings}

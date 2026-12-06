@@ -305,6 +305,20 @@ describe('labels, not sentences (DF228 RL4)', () => {
     expect(found.filter((k) => planExempt(k) === undefined)).toEqual([])
   })
 
+  // DF228 RL10 (findings): a finding card shows its title; the sentence sits behind the (i)
+  it('finding titles are labels: no full stop, short', () => {
+    // read off the source (this node-side test does not import the renderer catalogue)
+    const planText = readFileSync(join(MESSAGES, 'plan.ts'), 'utf8')
+    const block = planText.slice(
+      planText.indexOf('export const FINDING_TITLES'),
+      planText.indexOf('export const UNKNOWN_FINDING_TITLE'),
+    )
+    const titles = [...block.matchAll(/:\s*'([^']*)'/g)].map((m) => m[1]!)
+    expect(titles.length).toBeGreaterThan(60)
+    expect(titles.filter((t) => /[.!?:;]$/.test(t))).toEqual([])
+    expect(titles.filter((t) => t.length > 40)).toEqual([])
+  })
+
   // DF228 copy sweep and DF198 BH7: the machine form's strings in Run's Machine settings tab
   it('Machine settings strings from the library catalogue end without a full stop', () => {
     const libraryText = readFileSync(join(MESSAGES, 'library.ts'), 'utf8')
