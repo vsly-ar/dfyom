@@ -390,3 +390,8 @@ circle.entry {
     opacity: 0;
   }
 }
+
+/* PW10: the split's left half; the 3D view beside it, a hairline between */
+.sheet[data-split] {
+  border-right: 1px solid var(--border);
+}

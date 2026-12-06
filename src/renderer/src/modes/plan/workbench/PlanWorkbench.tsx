@@ -1,14 +1,15 @@
 // The Plan operation workbench (v0.7 PW5, proposal § Layout): with a plan operation selected the
-// viewport region gains the canvas control at its top left (`Drawing` · `3D`, Drawing by default
-// since PW9; the choice is remembered per window size class), the operation drawing over the 3D
-// view while Drawing is chosen (drawing/OperationDrawing.tsx, PW9) and the Plan dock below
-// (PlanDock.tsx); nothing, a setup
-// or the summary selected: the 3D view as before, no dock. Keys while it shows, never in a text
-// field or under a dialog: `W` toggles Drawing and 3D, `[`/`]` show the previous / next pass.
-// Mounted by `ShellViewport` in plan mode.
+// viewport region gains the canvas control at its top left (`Drawing` · `Simulation` · `3D`, and
+// `Split` in an extra wide window; Drawing by default, Split where offered; the choice is
+// remembered per window size class), the operation drawing over the 3D view while Drawing is
+// chosen (drawing/OperationDrawing.tsx, PW9) or beside it in the split (PW10), the simulated stock
+// and its playback bar while Simulation is (sim/, PW10) and the Plan dock below (PlanDock.tsx);
+// nothing, a setup or the summary selected: the 3D view as before, no dock. Keys while it shows,
+// never in a text field or under a dialog: `W` to the 3D view and back, `[`/`]` show the previous
+// / next pass. Mounted by `ShellViewport` in plan mode.
 // Doc: docs/plans/proposal-plan-workbench.md#what-the-centre-shows, #keyboard, #implementation-pw5,
-// #implementation-pw9
-import { useEffect } from 'react'
+// #implementation-pw9, #implementation-pw10
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
@@ -26,10 +27,13 @@ import { allPlanOperations, planOperationName, type PlanOperationView } from '..
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { findingsOf, useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
+import type { PlanSimScope } from '../../../../../core/plan/sim/job'
 import { PlanDock } from './PlanDock'
+import { SimulationBar, type SimScopeKind } from './sim/SimulationBar'
+import { usePlanSimulation } from './sim/usePlanSimulation'
 import { passName } from './PassesTab'
 import {
-  CANVAS_VIEWS,
+  canvasViewsOf,
   canvasKey,
   canvasViewOf,
   otherCanvasView,
@@ -44,11 +48,15 @@ const w = planMessages.workbench
 
 /** The canvas view of this window's size class and its setter (app settings, `inspectorTabs`). */
 export function useCanvasView(): [CanvasView, (v: CanvasView) => void] {
-  const key = canvasKey(useDockSizeClass())
+  const cls = useDockSizeClass()
+  const key = canvasKey(cls)
   const memory = useInspectorMemory()
-  const view = canvasViewOf(useRememberedTab(key))
+  const view = canvasViewOf(useRememberedTab(key), cls)
   return [view, (v) => memory.setTab(key, v)]
 }
+
+/** PW10: the simulation's scope (remembered for the window, `inspectorTabs`). */
+const SIM_SCOPE_KEY = 'plan.sim.scope'
 
 export function PlanWorkbench({
   doc,
@@ -94,10 +102,33 @@ function Workbench({
   insetRight: number
 }): React.JSX.Element {
   const [canvas, setCanvas] = useCanvasView()
+  const cls = useDockSizeClass()
   const store = usePlanStore()
+  const memory = useInspectorMemory()
   const chosen = usePlanState((s) => s.passChoice[op.id])
   const rows = passRows(plan, op)
   const shown = shownPass(rows, chosen)
+
+  // PW10: the simulation of the operation or the shown pass while Simulation shows
+  const scopeKind: SimScopeKind =
+    useRememberedTab(SIM_SCOPE_KEY) === 'pass' && shown !== undefined ? 'pass' : 'operation'
+  const simScope: PlanSimScope =
+    scopeKind === 'pass' && shown !== undefined
+      ? { kind: 'pass', passId: shown.id }
+      : { kind: 'operation', planOperationId: op.id }
+  usePlanSimulation(plan, doc.unitSystem, simScope, canvas === 'simulation')
+
+  // PW10: the split's 3D view takes the right half (AppShell's `.viewportCanvas` reads the inset)
+  const controlRef = useRef<HTMLDivElement>(null)
+  const split = canvas === 'split'
+  useLayoutEffect(() => {
+    const parent = controlRef.current?.parentElement
+    if (!split || parent === null || parent === undefined) return
+    parent.style.setProperty('--viewport-inset-left', '50%')
+    return () => {
+      parent.style.removeProperty('--viewport-inset-left')
+    }
+  }, [split])
 
   // W, [ and ] (proposal § Keyboard): not while typing, not under a dialog, no modifiers
   const rowsKey = rows.map((r) => r.id).join('|')
@@ -109,7 +140,7 @@ function Workbench({
       if (e.key === 'w' || e.key === 'W') {
         if (e.shiftKey) return
         e.preventDefault()
-        setCanvas(otherCanvasView(canvas))
+        setCanvas(otherCanvasView(canvas, cls))
         return
       }
       if (e.key === '[' || e.key === ']') {
@@ -123,21 +154,29 @@ function Workbench({
     return () => document.removeEventListener('keydown', onKey)
     // the rows by their ids
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvas, rowsKey, shown?.id, op.id, store])
+  }, [canvas, cls, rowsKey, shown?.id, op.id, store])
 
   const setup = plan.setups.find((s) => s.operations.some((o) => o.id === (op.tileOf ?? op.id)))
   return (
     <>
-      <div className={styles['canvasControl']} data-canvas={canvas}>
+      <div ref={controlRef} className={styles['canvasControl']} data-canvas={canvas}>
         <SegmentedControl<CanvasView>
           label={w.canvas}
           size="sm"
-          options={CANVAS_VIEWS.map((v) => ({ value: v, label: w.views[v] }))}
+          options={canvasViewsOf(cls).map((v) => ({ value: v, label: w.views[v] }))}
           value={canvas}
           onValueChange={setCanvas}
         />
       </div>
-      {canvas === 'drawing' ? (
+      {canvas === 'simulation' ? (
+        <SimulationBar
+          scope={scopeKind}
+          onScope={(s) => memory.setTab(SIM_SCOPE_KEY, s)}
+          passDisabled={shown === undefined}
+          insetRight={insetRight}
+        />
+      ) : null}
+      {canvas === 'drawing' || split ? (
         <OperationDrawing
           doc={doc}
           plan={plan}
@@ -147,7 +186,8 @@ function Workbench({
           passName={shown === undefined ? undefined : passName(shown.type, view?.kind)}
           operationName={planOperationName(plan, op)}
           setupName={setup?.name}
-          insetRight={insetRight}
+          insetRight={split ? 0 : insetRight}
+          split={split}
         />
       ) : null}
       <PlanDock

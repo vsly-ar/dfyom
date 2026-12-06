@@ -1,0 +1,74 @@
+/* The Plan simulation's playback bar (v0.7 PW10, docs/plans/proposal-plan-workbench.md#implementation-pw10):
+   a chrome strip floating at the canvas's foot, above the Plan dock. Neutral chrome; the accent
+   only on the scrubber's range and the chosen scope. */
+
+.bar {
+  position: absolute;
+  left: var(--space-3);
+  bottom: calc(var(--viewport-inset-bottom, 0px) + var(--space-3));
+  z-index: calc(var(--z-toolbar) + 1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
+  box-shadow: var(--shadow-1);
+  animation: barIn var(--motion-base) var(--ease-standard);
+}
+
+.scrub {
+  flex: 1 1 12rem;
+  min-width: 8rem;
+}
+
+.time {
+  flex: none;
+  min-width: 7.5ch;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.total {
+  color: var(--text-muted);
+}
+
+.speed {
+  flex: none;
+  width: 4.75rem;
+}
+
+.divider {
+  flex: none;
+  width: 1px;
+  align-self: stretch;
+  margin-block: var(--space-1);
+  background: var(--border);
+}
+
+.state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  animation: barIn var(--motion-fast) var(--ease-standard);
+}
+
+@keyframes barIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .state {
+    animation: none;
+  }
+}

@@ -93,6 +93,8 @@ export interface OperationDrawingProps {
   readonly operationName: string
   readonly setupName: string | undefined
   readonly insetRight: number
+  /** PW10: the left half of the split (the 3D view beside it). */
+  readonly split?: boolean
 }
 
 export function OperationDrawing(props: OperationDrawingProps): React.JSX.Element {
@@ -361,7 +363,8 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     <section
       className={styles['sheet']}
       aria-label={m.sheet}
-      style={{ right: props.insetRight }}
+      style={{ right: props.split === true ? '50%' : props.insetRight }}
+      data-split={props.split === true ? '' : undefined}
       data-testid="operation-drawing"
       data-pass={pass?.id}
       data-reduced={reduced ? '' : undefined}

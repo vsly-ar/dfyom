@@ -1,0 +1,19 @@
+---
+title: Plan simulation
+section: Plan
+aliases: material removal, stock removal, scrub
+---
+
+With an operation selected in Plan, **Simulation** in the canvas control cuts a simulated stock along the operation's passes, so you see what the toolpath removes before any gCode leaves DFYOM.
+
+## What it cuts
+
+**Scope** chooses what is played: **Operation** plays every pass of the operation, **Pass** only the pass shown in the dock (a shared pass with all its operations). Everything machined before it is already cut when it starts: the earlier passes of the setup and the earlier setups, in the machining order the program has. The cut is the [[simulation|Run simulation]]'s: the same grid, the same sweep of the tool's shape, [[g0|rapids]] included. The tool changes, the links between operations and the program's start and end are not played.
+
+## Time and playback
+
+The time is the plan's estimate of the machine's time, with its [[acceleration]] when the machine has it. **Play** runs it at the **Speed** chosen; drag the time to see the stock at any point, or step it with the arrow keys. The ticks on the time mark where each pass starts.
+
+## Limits
+
+The simulated stock is cut from the top or from the bottom: a side setup cannot be simulated yet, and an earlier side setup's cut is not in the stock. A toolpath that is not current is simulated as last generated and marked **Outdated**.

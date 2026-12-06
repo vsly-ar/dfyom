@@ -151,7 +151,7 @@ export const projectMessages = {
       dock: 'Collapse or expand the dock (Run, Plan)',
       dockMaximise: 'Maximise the dock or restore it (Run, Plan)',
       /** v0.7 PW5 (docs/plans/proposal-plan-workbench.md#keyboard). */
-      canvasView: 'Drawing or 3D view',
+      canvasView: '3D view, or back to the drawing',
       stepPass: 'Previous or next pass',
       list: 'This list',
       views: 'Top, Front, Right, Isometric view',

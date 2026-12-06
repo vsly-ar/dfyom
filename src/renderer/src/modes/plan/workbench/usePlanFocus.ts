@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useUi } from '../../../shell/ShellContext'
 import type { Box, RunScene } from '../../../viewport'
 import { usePlanState } from '../plan-store'
+import { useCanvasView } from './PlanWorkbench'
 import { toolpathBox } from './workbench-model'
 
 type Focus = { readonly box: Box; readonly seq: number }
@@ -18,6 +19,9 @@ export function usePlanFocus(
 ): Focus | undefined {
   const selected = useUi((s) => s.selection.plan)
   const viewPick = usePlanState((s) => s.viewPick)
+  // PW10: the split halves the 3D view, its end widens it again: framed again then
+  const split = useCanvasView()[0] === 'split'
+  const key = selected === null ? null : `${selected}|${split ? 'split' : ''}`
   const focused = run?.focused
   const box =
     run?.lines == null || focused === undefined
@@ -28,9 +32,9 @@ export function usePlanFocus(
     id: null,
     focus: undefined,
   })
-  if (selected !== shown.id && (selected === null || box !== undefined || selected === viewPick))
+  if (key !== shown.id && (selected === null || box !== undefined || selected === viewPick))
     setShown({
-      id: selected,
+      id: key,
       focus:
         selected === null || selected === viewPick || box === undefined
           ? undefined

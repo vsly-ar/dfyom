@@ -17,6 +17,8 @@
 // - v0.7 PW5: with a plan operation selected, its toolpath at full strength and the others faded
 //   (`focused`); a click on a drawn toolpath selects its operation (`onToolpathClick`); the
 //   framing is workbench/usePlanFocus.ts.
+// - v0.7 PW10: the workbench's Simulation view: the simulated stock (Run's `SimStockLayer`, fed by
+//   workbench/sim/plan-sim-store.ts) instead of the part, and the tool marker at the playhead.
 // The snapshot scene's part is usePlanPartScene.ts, the deviation marker usePlanDeviationScene.ts.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/modes/z-reference.md#implementation-notes-df69, docs/modes/workholding.md#ui-summary,
@@ -27,6 +29,7 @@ import { useCallback, useMemo } from 'react'
 import type { AppMode } from '../../../../core/modes'
 import { useReplica, useUi } from '../../shell/ShellContext'
 import { toolpathLines, type RunScene } from '../../viewport'
+import { simStockBox } from '../../viewport/sim-surface'
 import { currentSetup, setupZeroOf, shownRest } from './model'
 import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
@@ -38,6 +41,7 @@ import { useAidOverlay } from './useAidOverlay'
 import { useAlignmentOverlays } from './useAlignmentOverlays'
 import { useClampDrag } from './useClampDrag'
 import { useInProcessStock } from './useInProcessStock'
+import { planSimStore, usePlanSim } from './workbench/sim/plan-sim-store'
 import { useScenePlan } from './useScenePlan'
 import { useZRefOverlay } from './useZRefOverlay'
 
@@ -101,6 +105,27 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     },
     [planStore, select, selected],
   )
+  // v0.7 PW10: the workbench's Simulation view: the simulated stock (Run's layer, the plan
+  // simulation's source; its pose is the setup's WCS) and the tool at the playhead
+  const sim = planSimStore()
+  const simActive = usePlanSim((s) => s.active)
+  const simStockId = usePlanSim((s) => s.stockId)
+  const simTip = usePlanSim((s) => s.tip)
+  const simMaterial = usePlanSim((s) => s.material)
+  const simLayer = useMemo(() => {
+    if (!simActive || simStockId === undefined) return undefined
+    const header = sim.source.get()?.header
+    const offset = [0, 0, 0] as const
+    return {
+      simStock: {
+        source: sim.source,
+        offset,
+        ...(simMaterial === undefined ? {} : { material: simMaterial }),
+      },
+      ...(header === undefined ? {} : { simBox: simStockBox(header, offset) }),
+    }
+  }, [sim, simActive, simStockId, simMaterial])
+  const simTool = simActive && simStockId !== undefined ? (simTip ?? null) : null
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
@@ -135,7 +160,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     return {
       lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
       done: 0,
-      tool: null,
+      tool: simTool,
       ...(outdated.some(Boolean) ? { outdated } : {}),
       ...(focused < 0 ? {} : { focused }),
       ...(ids.length === 0 ? {} : { onToolpathClick: (i: number) => pickToolpath(ids[i]) }),
@@ -149,9 +174,12 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
       ...(ghost === undefined ? {} : { holder: ghost }),
       ...(inProcessStock === undefined ? {} : { inProcessStock }),
+      ...simLayer,
     }
   }, [
     inProcessStock,
+    simLayer,
+    simTool,
     placementPreview,
     bedPicks,
     bedHolePick,

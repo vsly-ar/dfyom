@@ -45,26 +45,37 @@ export type PlanDockTab = (typeof PLAN_DOCK_TABS)[number]['id']
 
 /**
  * The canvas views of the workbench (proposal § What the centre shows): the operation drawing
- * (PW9) and the 3D view; Simulation and the split beside 3D join with PW10.
+ * (PW9), the simulated stock along the operation's passes (PW10), the 3D view and, where the
+ * window is extra wide (≥ 1680 px), the split: the drawing beside the 3D view (PW10).
  */
-export const CANVAS_VIEWS = ['drawing', '3d'] as const
+export const CANVAS_VIEWS = ['drawing', 'simulation', '3d', 'split'] as const
 export type CanvasView = (typeof CANVAS_VIEWS)[number]
 
 /** The view an operation opens on until the user chooses: the Drawing (PQ1, since PW9). */
 export const DEFAULT_CANVAS_VIEW: CanvasView = 'drawing'
 
+/** The views a size class offers: the split only where both halves keep their size (xwide). */
+export function canvasViewsOf(cls: DockSizeClass): readonly CanvasView[] {
+  return cls === 'xwide' ? CANVAS_VIEWS : CANVAS_VIEWS.filter((v) => v !== 'split')
+}
+
+/** The view a size class opens on: the split where it is offered (PW10), else the Drawing. */
+export const defaultCanvasView = (cls: DockSizeClass): CanvasView =>
+  cls === 'xwide' ? 'split' : DEFAULT_CANVAS_VIEW
+
 /** The remembered canvas view's key per window size class (app settings, `inspectorTabs`). */
 export const canvasKey = (cls: DockSizeClass): string => `plan.canvas.${cls}`
 
-/** A remembered value as a canvas view, else the default. */
-export function canvasViewOf(value: string | undefined): CanvasView {
-  return (CANVAS_VIEWS as readonly string[]).includes(value ?? '')
+/** A remembered value as a canvas view of the size class, else its default. */
+export function canvasViewOf(value: string | undefined, cls: DockSizeClass = 'wide'): CanvasView {
+  return (canvasViewsOf(cls) as readonly string[]).includes(value ?? '')
     ? (value as CanvasView)
-    : DEFAULT_CANVAS_VIEW
+    : defaultCanvasView(cls)
 }
 
-/** `W`: Drawing ⇄ 3D. */
-export const otherCanvasView = (v: CanvasView): CanvasView => (v === 'drawing' ? '3d' : 'drawing')
+/** `W`: to the 3D view; from it back to the drawing (the split where it is offered). */
+export const otherCanvasView = (v: CanvasView, cls: DockSizeClass = 'wide'): CanvasView =>
+  v !== '3d' ? '3d' : cls === 'xwide' ? 'split' : 'drawing'
 
 /** One row of the Passes tab's pass list. */
 export interface PassRow {

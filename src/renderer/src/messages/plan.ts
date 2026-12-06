@@ -1148,7 +1148,7 @@ export const planMessages = {
     tabs: { passes: 'Passes', feeds: 'Feeds', presets: 'Presets' },
     /** The canvas control (a segmented control at the canvas's top left). */
     canvas: 'Canvas view',
-    views: { drawing: 'Drawing', '3d': '3D' },
+    views: { drawing: 'Drawing', simulation: 'Simulation', '3d': '3D', split: 'Split' },
     // the operation drawing's strings (PW9) are messages/drawing.ts
     /** The Passes tab: the pass list and the shown pass's params. */
     passList: 'Passes of the operation',
