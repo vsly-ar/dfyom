@@ -1976,9 +1976,12 @@ describe('Run mode', () => {
       },
     }))
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Jog X+' }))
-    const alert = await within(t.nav()).findByText(
+    // DF228 RL10: the banner's title "Past the travel", the sentence in its (i) and alert text
+    const alert = await within(t.nav()).findByRole('alert', { name: '' })
+    expect(alert).toHaveTextContent(
       'X would leave the travel: max 0.000 mm, the jog would end at 1.000 mm.',
     )
+    expect(within(alert).getByText('Past the travel')).toBeVisible()
     // after every control: nothing above it moved
     const panelChildren = [...t.nav().querySelectorAll('section, [role="status"]')]
     for (const el of panelChildren)
@@ -3332,12 +3335,12 @@ describe('Recovery panel (DF129 RC5)', () => {
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     await interrupted(t)
     // the failure dialog is the short, calm sheet
-    const sheet = await screen.findByRole('dialog', { name: 'The run was interrupted' })
+    const sheet = await screen.findByRole('dialog', { name: 'Run interrupted' })
     expect(within(sheet).getByText(/23 min into the run/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /stopped with an error/ })).toBeNull()
     await t.user.click(within(sheet).getByRole('button', { name: 'Show the steps' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const panel = within(inspector).getByRole('region', { name: 'The run was interrupted' })
+    const panel = within(inspector).getByRole('region', { name: 'Run interrupted' })
     // no "Start run" while the panel shows, nor "No run yet…" (RC6 screenshots)
     expect(within(inspector).queryByRole('button', { name: 'Start run' })).toBeNull()
     expect(within(inspector).queryByText(/^No run yet/)).toBeNull()
@@ -3350,7 +3353,7 @@ describe('Recovery panel (DF129 RC5)', () => {
     expect(panel).toHaveTextContent('Tool 1: Flat 6')
     expect(panel).toHaveTextContent('X 12.000 Y 10.000 Z -1.500')
     expect(panel).toHaveTextContent('0.2 s before the run ended')
-    expect(panel).toHaveTextContent('It was cutting around lines 16–17')
+    expect(panel).toHaveTextContent('Around lines 16–17 · up to 19 sent')
     expect(panel).toHaveTextContent('may have continued up to line 19')
     expect(panel).toHaveTextContent('Estimated from the last status report.')
     // step 1: the safety line and the live reconnect state
@@ -3359,7 +3362,7 @@ describe('Recovery panel (DF129 RC5)', () => {
       'aria-expanded',
       'true',
     )
-    expect(panel).toHaveTextContent('The machine may still be moving')
+    expect(panel).toHaveTextContent('May still be moving · spindle may be on')
     expect(panel).toHaveTextContent(/Reconnecting… attempt 1 failed, next in [1-4] s/)
     await expectNoAxeViolations()
     await t.user.click(within(panel).getByRole('button', { name: 'Reconnect now' }))
@@ -3379,17 +3382,17 @@ describe('Recovery panel (DF129 RC5)', () => {
       'aria-expanded',
       'true',
     )
-    expect(panel).toHaveTextContent('Reconnected. The controller restarted')
-    await t.user.click(within(panel).getByRole('checkbox', { name: /The bit is intact/ }))
-    await t.user.click(within(panel).getByRole('checkbox', { name: /Chips are cleared/ }))
+    expect(panel).toHaveTextContent('Reconnected · spindle output off')
+    await t.user.click(within(panel).getByRole('checkbox', { name: 'Bit intact and tight' }))
+    await t.user.click(within(panel).getByRole('checkbox', { name: 'Chips cleared' }))
     await t.user.click(within(panel).getByRole('button', { name: 'Checked' }))
-    expect(panel).toHaveTextContent('2 of 3 checked.')
+    expect(panel).toHaveTextContent('2 of 3 checked')
     // step 3: home (the virtual machine: no confirmation)
     await t.user.click(await within(panel).findByRole('button', { name: 'Home the machine' }))
     expect(t.callsOf('run.machine.home').length).toBeGreaterThanOrEqual(2)
     // step 4: the work zero as during the run; the stock was not ticked: re-zero X/Y
-    expect(await within(panel).findByText(/The controller kept the work zero/)).toBeVisible()
-    expect(panel).toHaveTextContent('You did not tick “the stock has not moved”')
+    expect(await within(panel).findByText(/^Same as the run · X /)).toBeVisible()
+    expect(panel).toHaveTextContent('Stock moved · set X and Y zero')
     // Go to the last position: GoTo's safe order, confirmed first
     await t.user.click(within(panel).getByRole('button', { name: 'Go to the last position' }))
     const go = await screen.findByRole('dialog', { name: 'Go to the last position?' })
@@ -3432,7 +3435,7 @@ describe('Recovery panel (DF129 RC5)', () => {
     await interrupted(t, { programHash: 'another', reason: 'controllerReset' })
     await t.user.click(await screen.findByRole('button', { name: 'Later' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const panel = within(inspector).getByRole('region', { name: 'The run was interrupted' })
+    const panel = within(inspector).getByRole('region', { name: 'Run interrupted' })
     // a controller reset: no "Make it safe" step (the reset stopped it)
     expect(within(panel).queryByRole('button', { name: /Make it safe/ })).toBeNull()
     expect(panel).toHaveTextContent('The controller restarted by itself')
@@ -3471,7 +3474,7 @@ describe('Recovery panel (DF129 RC5)', () => {
     expect(t.bridge.recoveries).toEqual(['powerLost'])
     // main answers with the record: the panel takes the run section
     await interrupted(t, { reason: 'controllerReset' })
-    const panel = await within(inspector).findByRole('region', { name: 'The run was interrupted' })
+    const panel = await within(inspector).findByRole('region', { name: 'Run interrupted' })
     await t.user.click(within(panel).getByRole('button', { name: 'Dismiss…' }))
     expect(panel).toHaveTextContent('Forget where the job stopped?')
     await t.user.click(within(panel).getByRole('button', { name: 'Forget it' }))
@@ -3529,7 +3532,7 @@ describe('After a crash (DF129 RC6)', () => {
     await waitFor(() => expect(t.shell.ui.getState().mode).toBe('run'))
     await t.user.click(await screen.findByRole('button', { name: 'Inspector' }))
     const inspector = await screen.findByRole('complementary', { name: 'Inspector' })
-    const panel = await within(inspector).findByRole('region', { name: 'The run was interrupted' })
+    const panel = await within(inspector).findByRole('region', { name: 'Run interrupted' })
     expect(panel).toHaveTextContent('DFYOM was closed unexpectedly while the run was streaming')
     expect(panel).toHaveTextContent('File lid.nc')
     // the long coordinates: each axis one unbreakable piece
@@ -3545,9 +3548,11 @@ describe('After a crash (DF129 RC6)', () => {
     expect(within(inspector).queryByText(/^No run yet/)).toBeNull()
     // the checklist, then connect: never by itself after a restart (Q158)
     await t.user.click(within(panel).getByRole('button', { name: 'Checked' }))
-    expect(
-      await within(panel).findByText(/DFYOM does not connect by itself after a restart/),
-    ).toBeVisible()
+    // DF228 RL10: a label; the reason is its (i)
+    expect(await within(panel).findByText('Only on your click')).toBeVisible()
+    expect(within(panel).getByRole('button', { name: 'Why by hand' })).toHaveAccessibleDescription(
+      /DFYOM does not connect by itself after a restart/,
+    )
     expect(t.callsOf('run.connection.open')).toHaveLength(0)
     await t.user.click(within(panel).getByRole('button', { name: 'Start the simulation' }))
     await waitFor(() => expect(t.callsOf('run.connection.open')).toHaveLength(1))
@@ -3563,7 +3568,7 @@ describe('After a crash (DF129 RC6)', () => {
       'changed',
     )
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const panel = await within(inspector).findByRole('region', { name: 'The run was interrupted' })
+    const panel = await within(inspector).findByRole('region', { name: 'Run interrupted' })
     expect(within(panel).getByRole('button', { name: /Make it safe/ })).toHaveAttribute(
       'aria-expanded',
       'true',
@@ -3574,11 +3579,10 @@ describe('After a crash (DF129 RC6)', () => {
     await t.user.click(
       within(panel).getByRole('button', { name: 'Connect to /dev/cu.usbmodem1101' }),
     )
-    expect(
-      await within(panel).findByText(
-        '/dev/cu.usbmodem1101 is not listed: plug the machine in, then connect.',
-      ),
-    ).toBeVisible()
+    expect(await within(panel).findByText('/dev/cu.usbmodem1101 not listed')).toBeVisible()
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      '/dev/cu.usbmodem1101 is not listed: plug the machine in, then connect.',
+    )
     expect(t.callsOf('run.connection.open')).toHaveLength(0)
     await expectNoAxeViolations()
   })
@@ -3652,7 +3656,7 @@ describe('Saved at a change, reopened at launch (DF203, DF209)', () => {
       },
     })
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const panel = await within(inspector).findByRole('region', { name: 'The run was interrupted' })
+    const panel = await within(inspector).findByRole('region', { name: 'Run interrupted' })
     expect(panel).toHaveTextContent(
       /DFYOM was closed at \d\d:\d\d:\d\d while the run waited at the tool change to tool 2: 3 mm flat\./,
     )
@@ -3667,8 +3671,10 @@ describe('Saved at a change, reopened at launch (DF203, DF209)', () => {
     expect(within(panel).queryByRole('button', { name: /Make it safe/ })).toBeNull()
     await t.user.click(within(panel).getByRole('button', { name: /Choose how to continue/ }))
     const card = within(panel).getByRole('button', { name: /Resume at the change it waited at/ })
-    expect(card).toHaveTextContent(
-      'From line 4160: the run waits for tool 2 first, as it did. Nothing is cut again.',
+    expect(card).toHaveTextContent('From line 4160')
+    // the option's sentence (and the reason it waits) is the card's description
+    expect(card).toHaveAccessibleDescription(
+      /^From line 4160: the run waits for tool 2 first, as it did\. Nothing is cut again\./,
     )
     await expectNoAxeViolations()
   })

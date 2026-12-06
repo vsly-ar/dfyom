@@ -151,14 +151,15 @@ export function placeErrors(
 }
 
 /**
- * The top message of a refused change: "The change was not applied." and each issue no field
- * shows, its item by name ("Section 20 mm item 1 shape id: no such shape in the part", X2-7).
+ * The sentence of a refused change, behind its "Change not applied" title's (i) (DF228 RL10):
+ * each issue no field shows, its item by name ("Section 20 mm item 1 shape id: no such shape in
+ * the part.", X2-7); none: the code's own message (`undefined`).
  */
-export function refusalText(summary: AppErrorData, part: PartDTO): string {
+export function refusalText(summary: AppErrorData, part: PartDTO): string | undefined {
   const why = summary.issues
     .filter((i) => ITEM_PATHS.has(i.path[0]))
     .map((i) => sentence(partIssueText(part, i)).replace(/([^.])$/, '$1.'))
-  return [designMessages.inspector.commandFailed, ...why].join(' ')
+  return why.length === 0 ? undefined : why.join(' ')
 }
 
 /**
@@ -1075,6 +1076,7 @@ export function ParamField({
         return {
           id: `${w.code}:${w.parameter ?? ''}`,
           severity: dfmMessages.tier(w),
+          title: dfmMessages.title(w),
           text: dfmMessages.text(w, part.units, dfmNames(part.dto)),
           ...(source !== undefined && w.suggestion && w.parameter === path && !readOnly
             ? {
@@ -1192,6 +1194,7 @@ export function OnField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Ele
     ...onWarnings.map((w): FieldMessage => ({
       id: w.code,
       severity: dfmMessages.tier(w),
+      title: dfmMessages.title(w),
       text: dfmMessages.text(w, part.units, dfmNames(part.dto)),
     })),
     ...(cut !== undefined && !onWarnings.some((w) => w.code === 'dfm.surfaceCutAway')

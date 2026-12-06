@@ -148,7 +148,7 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   expect((await zeroOf()).workZero).toEqual(workZero)
   const record = await page.evaluate(() => (globalThis as unknown as Dfyom).dfyom.run.record())
   expect(record?.state ?? 'done').toBe('done')
-  await expect(page.getByRole('dialog', { name: 'The run was interrupted' })).toBeHidden()
+  await expect(page.getByRole('dialog', { name: 'Run interrupted' })).toBeHidden()
   await expect(page.getByRole('region', { name: /recover/i })).toHaveCount(0)
 
   // DF173 G2: hit again, then one click: Reset and unlock; homed stays, the position unverified
@@ -171,9 +171,10 @@ test('a hard limit after a completed run: reset, release the switch, home or unl
   await resetUnlock.click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
   await navigator.getByRole('button', { name: 'Jog X+' }).click()
+  // DF228 RL10: the refusal banner's title, the sentence in its (i) and the alert's text
   await expect(
-    navigator.getByText('The X limit switch is pressed at X+: jog X− to move off it.'),
-  ).toBeVisible()
+    navigator.getByRole('button', { name: 'About Limit switch' }),
+  ).toHaveAccessibleDescription('The X limit switch is pressed at X+: jog X− to move off it.')
   await expect(home).toBeEnabled()
   await home.click()
   await expect(navigator.getByText('Homed', { exact: true })).toBeVisible({ timeout: 30_000 })

@@ -986,6 +986,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
               {
                 id: 'quantity.adjustKept',
                 severity: 'info' as const,
+                title: quantityText.adjustKeptTitle(),
                 text: quantityText.adjustKept(),
               },
             ]

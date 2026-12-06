@@ -126,7 +126,7 @@ describe('tool field', () => {
     expect(lock()).toHaveAttribute('aria-pressed', 'false')
     expect(lock()).not.toHaveAttribute('aria-disabled')
     // no matching library tool: Plan needs one
-    expect(within(group()).getByText(/Plan needs a 6 mm flat end mill/)).toBeInTheDocument()
+    expect(within(group()).getAllByText(/Plan needs a 6 mm flat end mill/)[0]).toBeInTheDocument()
 
     // a commit without Apply (Tab): the tool is chosen again on Apply, its checks may change
     const corner = within(inspector()).getByLabelText('Corner radius', { selector: 'input' })
@@ -135,9 +135,14 @@ describe('tool field', () => {
     await user.tab()
     await waitFor(() => expect(within(group()).getByText('Chosen again on Apply')).toBeVisible())
     expect(combo()).toHaveAttribute('data-muted')
+    // DF228 RL10: the title says it may change; the sentence is behind the (i)
     expect(
-      within(group()).getByText(/Corner radius 2 mm is smaller than the radius of the 6 mm/),
-    ).toHaveTextContent(/May change on Apply/)
+      within(group()).getByRole('button', {
+        name: 'About Tool does not fit · may change on Apply',
+      }),
+    ).toHaveAccessibleDescription(
+      /Corner radius 2 mm is smaller than the radius of the 6 mm.*May change on Apply/,
+    )
 
     await apply()
     await waitFor(() => expect(combo()).toHaveTextContent('4 mm flat end mill'))
@@ -160,11 +165,7 @@ describe('tool field', () => {
     await waitFor(() => expect(within(group()).getByText('Chosen again on Apply')).toBeVisible())
     await apply()
     await waitFor(() => expect(combo()).toHaveTextContent('Flat 5'))
-    expect(
-      await screen.findByText(
-        'Tool of Pocket 1 changed: a library tool fits now instead of the 6 mm flat end mill.',
-      ),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Tool of Pocket 1 changed')).toBeInTheDocument()
     expect(
       within(group()).getByRole('button', { name: 'Why this tool' }),
     ).toHaveAccessibleDescription(
@@ -275,7 +276,7 @@ describe('tool field: library tools of the type (DF42)', () => {
     await apply()
     // the default 6 mm slot: the library's tools are wider, auto takes the generalized 6 mm
     await waitFor(() => expect(combo()).toHaveTextContent('6 mm flat end mill'))
-    expect(within(group()).getByText(/Plan needs a 6 mm flat end mill/)).toBeInTheDocument()
+    expect(within(group()).getAllByText(/Plan needs a 6 mm flat end mill/)[0]).toBeInTheDocument()
     const use = await within(group()).findByRole('button', { name: 'Use wexme 1/4" 1F (6.22 mm)' })
     expect(within(group()).getByRole('button', { name: 'Add to library' })).toBeInTheDocument()
     await expectNoAxeViolations()
@@ -302,7 +303,7 @@ describe('tool field: library tools of the type (DF42)', () => {
     expect(snap.libraryItemId).toBe(wexme)
 
     // wider than the slot: widening it is the user's explicit choice, the generalized tool the other
-    await within(group()).findByText(/is wider than the slot \(6 mm\)/)
+    await within(group()).findAllByText(/is wider than the slot \(6 mm\)/)
     expect(within(group()).getByRole('button', { name: 'Use 6 mm flat end mill' })).toBeVisible()
     await user.click(within(group()).getByRole('button', { name: 'Widen slot to 6.22 mm' }))
     await waitFor(() =>
@@ -326,9 +327,11 @@ describe('tool field: library tools of the type (DF42)', () => {
     expect(lock()).toHaveAttribute('aria-pressed', 'true')
     // a pocket has no single width to widen: the fix is the generalized tool that fits
     expect(
-      await within(group()).findByText(
-        /Corner radius 3 mm is smaller than the radius of the Flat 8/,
-      ),
+      (
+        await within(group()).findAllByText(
+          /Corner radius 3 mm is smaller than the radius of the Flat 8/,
+        )
+      )[0],
     ).toBeInTheDocument()
     expect(within(group()).getByRole('button', { name: 'Use 6 mm flat end mill' })).toBeVisible()
     expect(within(group()).queryByRole('button', { name: /^Widen/ })).toBeNull()

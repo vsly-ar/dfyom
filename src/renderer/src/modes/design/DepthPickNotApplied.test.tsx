@@ -120,7 +120,7 @@ describe('DF115 depth pick, DF116 Through, DF117 not applied (TG #369)', () => {
     const through = within(inspector()).getByRole('switch', { name: 'Through' })
     await waitFor(() => expect(through).toBeChecked())
     expect(within(inspector()).queryByLabelText('Depth', { selector: 'input' })).toBeNull()
-    expect(await screen.findByText('M5 long hole: cut through to Facing top floor.')).toBeVisible()
+    expect(await screen.findByText('M5 long hole · through to Facing top floor')).toBeVisible()
     await user.click(through)
     await waitFor(() => expect(op('M5 long hole')).not.toHaveProperty('through'))
     expect(field('Depth')).toHaveValue('7.8 mm')

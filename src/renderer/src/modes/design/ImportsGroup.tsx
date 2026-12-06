@@ -211,7 +211,7 @@ function UpdateDialog(props: {
       }
     >
       {state.kind === 'failed' ? (
-        <ErrorMessage error={state.error} message={t.failed} />
+        <ErrorMessage error={state.error} title={t.failed} />
       ) : (
         <>
           {diff !== undefined ? (

@@ -225,7 +225,7 @@ function PlanView({
             <Icon name="lock" size="sm" /> {m.readOnly(plan.status)}
           </LabelInfo>
         ) : null}
-        {error ? <ErrorMessage error={error} message={m.inspector.commandFailed} /> : null}
+        {error ? <ErrorMessage error={error} title={m.inspector.commandFailed} /> : null}
         <StaleNotices
           plan={plan}
           data={data}
@@ -564,7 +564,7 @@ function ToolpathSection({
           {...(progress?.total === undefined ? {} : { max: progress.total })}
         />
       ) : null}
-      {generateError ? <ErrorMessage error={generateError} message={m.toolpaths.failed} /> : null}
+      {generateError ? <ErrorMessage error={generateError} title={m.toolpaths.failed} /> : null}
       {failed > 0 && !busy ? (
         <p className={styles['why']}>
           <StatusChip tone="danger">{m.toolpaths.someFailed(failed)}</StatusChip>

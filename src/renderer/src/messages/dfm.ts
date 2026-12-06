@@ -470,6 +470,70 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
 /** Parameters whose value is a count, not a length (suggestions are plain numbers). */
 const COUNT_PARAMETERS = new Set(['tabs.count'])
 
+/**
+ * Hardening DF228 RL10 (labels, not sentences): a DFM warning's short title where it shows at its
+ * field (the support area under the field: the title, the sentence behind its (i)); one per code,
+ * typed as a `Record` so a new code fails the typecheck until it has one. No full stop, at most 40
+ * characters (messages/copy.test.ts).
+ */
+export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
+  'dfm.loosePiece': 'Piece comes loose',
+  'dfm.retainedRemoved': 'Tabs cut away',
+  'dfm.surfaceCutAway': 'Starts from a cut-away surface',
+  'dfm.facingDeep': 'Deep facing',
+  'dfm.pocketNoToolFits': 'No tool fits',
+  'dfm.pocketDeepNarrow': 'Deep, narrow pocket',
+  'dfm.cornerSharp': 'Sharp inside corner',
+  'dfm.cornerTooSmall': 'Corner tighter than any tool',
+  'dfm.floorRadiusNoTool': 'No tool for the floor radius',
+  'dfm.holeOutsideStock': 'Hole outside the stock',
+  'dfm.holeNoTool': 'No tool for the hole',
+  'dfm.holeDeep': 'Deep hole',
+  'dfm.slotLeavesStock': 'Tabs hold nothing',
+  'dfm.slotOpensStock': 'Slot runs out of the stock',
+  'dfm.slotNoTool': 'Slot narrower than any tool',
+  'dfm.tabsNone': 'No tabs',
+  'dfm.tabsUnused': 'Tabs not built',
+  'dfm.tabsThin': 'Tabs too thin',
+  'dfm.tabsThick': 'Tabs reach the stock face',
+  'dfm.tabsTall': 'Tabs too tall',
+  'dfm.reach': 'No tool reaches',
+  'dfm.setups': 'Several setups',
+  'dfm.toolUnfit': 'Tool does not fit',
+  'dfm.toolNotInLibrary': 'Tool not in the library',
+  'dfm.noFittingTool': 'No tool fits',
+  'dfm.stockLimit': 'Stock changed',
+  'dfm.restMaterial': 'Material left uncut',
+  'dfm.shapeOutsideFace': 'Shape outside the face',
+  'dfm.shapeHeavy': 'Heavy shape',
+  'dfm.roughingNoGain': 'Roughing gains nothing',
+  'dfm.holeCustomSize': 'Size differs from the table',
+  'dfm.countersinkStepped': 'Stepped countersink',
+  'dfm.chamferTooDeep': 'Chamfer too deep',
+  'dfm.chamferNoTool': 'No chamfer mill fits',
+  'dfm.chamferMeets': 'Bevels meet',
+  'dfm.chamferIncomplete': 'Chamfer incomplete',
+  'dfm.jointWallThin': 'Wall too thin',
+  'dfm.chamferTabs': 'Bevel stops at the tabs',
+  'dfm.cloneOutsideStock': 'Clones outside the stock',
+  'dfm.cloneDuplicate': 'Duplicate positions',
+  'dfm.cloneOverlap': 'Instances overlap',
+  'dfm.clonesHeavy': 'Many cloned operations',
+  'dfm.tabsRelocated': 'Tabs moved',
+  'dfm.tabsNoHold': 'Tabs hold nothing',
+  'dfm.lineTooDeep': 'Line deeper than the tool',
+  'dfm.lineShallow': 'Shallow line',
+  'dfm.lineMerge': 'Grooves merge',
+  'dfm.engravingEmpty': 'No line inside',
+  'dfm.engravingHeavy': 'Heavy engraving',
+  'dfm.patternEmpty': 'No cell fits',
+  'dfm.patternHeavy': 'Heavy pattern',
+  'dfm.patternThinWeb': 'Thin web',
+  'dfm.patternTallWeb': 'Tall web',
+  'design.split': 'Near a split',
+}
+export const UNKNOWN_DFM_TITLE = 'Check'
+
 /** DFM warnings are soft or hard; the error tier is for plan errors (task 3.7). */
 export type WarningTier = 'soft' | 'hard' | 'error'
 
@@ -483,6 +547,9 @@ export const dfmMessages = {
     }
     return render === undefined ? w.message : render(w.params, L, name)
   },
+  /** The warning's short title at its field (DF228 RL10; a newer core's code: "Check"). */
+  title: (w: DfmWarning): string =>
+    (DFM_TITLES as Readonly<Record<string, string | undefined>>)[w.code] ?? UNKNOWN_DFM_TITLE,
   tier: (w: DfmWarning): 'soft' | 'hard' => (w.severity === 'info' ? 'soft' : 'hard'),
   /**
    * The value a suggestion applies, as a source for the parameter, rounded so it satisfies the

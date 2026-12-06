@@ -165,7 +165,7 @@ function PlanStartCard({
               {newMachine}
             </div>
           )}
-          {error ? <ErrorMessage error={error} /> : null}
+          {error ? <ErrorMessage error={error} sentence="visible" /> : null}
         </div>
         <div className={styles['startFooter']}>
           <Button

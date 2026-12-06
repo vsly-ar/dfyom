@@ -334,7 +334,7 @@ function PlanSummary({
             )
           }
         />
-        {failed ? <ErrorMessage error={failed} message={t.commandFailed} /> : null}
+        {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
         {error ? <ErrorMessage error={error} /> : null}
         <p className={styles['muted']}>
           <StatusChip tone={plan.status === 'draft' ? 'neutral' : 'success'}>
@@ -858,7 +858,7 @@ function OperationInspector({
             {m.readOnly(plan.status)}
           </LabelInfo>
         ) : null}
-        {failed ? <ErrorMessage error={failed} message={t.commandFailed} /> : null}
+        {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
 
         {checks.length > 0 ? (
           <InspectorGroup

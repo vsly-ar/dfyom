@@ -196,7 +196,7 @@ export function AlignmentFields({
       {/* design review R11: the static hint is the group's (i); a zero on a point stays a note */}
       <InspectorGroup title={m.zeroTitle} info={m.zeroHint}>
         {failed ? (
-          <ErrorMessage error={failed} message={planMessages.inspector.commandFailed} />
+          <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} />
         ) : null}
         {([0, 1] as const).map((k) => (
           <QuantityInput
@@ -455,16 +455,20 @@ export function AlignmentFields({
                   ? undefined
                   : Quantity.parse(inset, fieldContext('length', units)).mapOr(undefined, (q) => q)
               }
-              messages={[
-                {
-                  id: 'insetHint',
-                  severity: 'note',
-                  text: m.aidInsetHint,
-                  ...(inset === undefined
-                    ? {}
-                    : { fix: { label: m.aidInsetDefault, onApply: () => setInset(undefined) } }),
-                },
-              ]}
+              // DF228 RL10: the explanation is the field's (i); an entered inset keeps its way back
+              info={m.aidInsetHint}
+              messages={
+                inset === undefined
+                  ? []
+                  : [
+                      {
+                        id: 'insetEntered',
+                        severity: 'note',
+                        text: planMessages.inspector.sourceTag.override,
+                        fix: { label: m.aidInsetDefault, onApply: () => setInset(undefined) },
+                      },
+                    ]
+              }
               onCommit={(q) => setInset(q.source)}
               onCancelGesture={cancelGesture}
             />

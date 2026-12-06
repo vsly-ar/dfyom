@@ -179,7 +179,7 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
     </p>
   ) : null
   const failure = error ? (
-    <ErrorMessage error={error.error} message={error.replace ? m.replaceFailed : m.importFailed} />
+    <ErrorMessage error={error.error} title={error.replace ? m.replaceFailed : m.importFailed} />
   ) : null
 
   if (current === undefined)
@@ -387,7 +387,7 @@ function ReferenceBody({
           {t.mesh.loading}
         </p>
       ) : mesh?.status === 'failed' ? (
-        <ErrorMessage error={mesh.error} message={t.mesh.failed} />
+        <ErrorMessage error={mesh.error} title={t.mesh.failed} />
       ) : null}
 
       {fitting ? (
@@ -432,7 +432,7 @@ function ReferenceBody({
               {importMessages.model.recreate}
             </Button>
           </div>
-          {summary ? <ErrorMessage error={summary} message={t.commandFailed} /> : null}
+          {summary ? <ErrorMessage error={summary} title={t.commandFailed} /> : null}
 
           <Field
             label={t.sourceUnit}
@@ -637,7 +637,7 @@ function ReferenceFit({
       }}
     >
       <h3 className={styles['groupTitle']}>{f.title}</h3>
-      {summary ? <ErrorMessage error={summary} message={t.commandFailed} /> : null}
+      {summary ? <ErrorMessage error={summary} title={t.commandFailed} /> : null}
       <div className={styles['group']}>
         <Checkbox
           ref={first}

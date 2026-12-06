@@ -69,9 +69,11 @@ test('tool field: auto choice on Apply with its reason, chosen again on Apply, l
   await corner.press('Tab')
   await expect(tool.getByText('Chosen again on Apply', { exact: true })).toBeVisible()
   await expect(combo).toHaveAttribute('data-muted', 'true')
+  // DF228 RL10: the check's title at the field, its sentence behind the (i)
+  await expect(tool.getByText(/· may change on Apply/).first()).toBeVisible()
   await expect(
-    tool.getByText(/^Corner radius 1.5 mm is smaller.*May change on Apply/),
-  ).toBeVisible()
+    tool.getByRole('button', { name: 'About Tool does not fit · may change on Apply' }),
+  ).toHaveAccessibleDescription(/^Corner radius 1.5 mm is smaller.*May change on Apply/)
   await page.getByRole('button', { name: /^Apply \d+ changes?$/ }).click()
   await expect(combo).toHaveText('3 mm flat end mill')
   await expect(tool.getByRole('button', { name: 'Why this tool' })).toHaveAccessibleDescription(

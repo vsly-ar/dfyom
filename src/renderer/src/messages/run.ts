@@ -1500,7 +1500,19 @@ export const runMessages = {
         `The spindle starts at ${rpm} rpm. Keep hands and loose clothing clear. Off stops it, also while jogging.`,
       confirm: 'Start spindle',
     },
-    /** Refusals by rule (`run.state`), in the navigator's banner. */
+    /**
+     * Refusals by rule (`run.state`), in the navigator's banner: the title on screen
+     * (`refusedTitle`, DF228 RL10), the sentence behind its (i) and in the alert text (`refused`).
+     */
+    refusedTitle: {
+      spindleNotIdle: 'Machine moving',
+      spindleStopping: 'Spindle stopping',
+      runSpindle: 'Run controls the spindle',
+      spindleOn: 'Spindle on',
+      manualSpindle: 'Speed set by hand',
+      laserMode: 'Laser mode',
+      spindleReset: 'Controller reset · home again',
+    } as Readonly<Record<string, string>>,
     refused: {
       spindleNotIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
       spindleStopping: 'The spindle is stopping: jog again once it is off.',
@@ -2472,14 +2484,30 @@ export const runMessages = {
    */
   recovery: {
     region: 'Interrupted run',
-    title: 'The run was interrupted',
-    subtitle: 'DFYOM kept where the job was. Follow the steps to continue.',
+    /** DF228 RL10: a label (the panel's heading and the short sheet's title). */
+    title: 'Run interrupted',
+    /** The title's (i). */
+    titleHint: 'DFYOM kept where the job was. Follow the steps to continue.',
     /** The short sheet that replaces the failure dialog. */
     sheetDescription:
       'DFYOM kept where the job was. The Run inspector takes you through continuing.',
     showSteps: 'Show the steps',
     later: 'Later',
+    /** DF228 RL10: what happened, as a label ("USB connection lost · 14:02:11 · 23 min in"). */
     happened: {
+      connectionLost: 'USB connection lost',
+      hostExit: 'Machine connection stopped',
+      controllerReset: 'Controller restarted',
+      machinePowerLost: 'Machine lost power',
+      appCrashed: 'DFYOM closed unexpectedly',
+      appClosed: 'DFYOM closed during the run',
+      appClosedWaiting: 'DFYOM closed at a wait',
+    },
+    happenedLine: (what: string, time: string, into: string | undefined) =>
+      into === undefined ? `${what} · ${time}` : `${what} · ${time} · ${into} in`,
+    happenedInfo: 'About the interruption',
+    /** The label's (i), and the short sheet's text (a dialog): what happened, in one sentence. */
+    happenedHint: {
       connectionLost: (time: string, into: string) =>
         `The USB connection dropped at ${time}, ${into} into the run.`,
       hostExit: (time: string, into: string) =>
@@ -2504,10 +2532,13 @@ export const runMessages = {
       programPause: (message: string) => `at the program pause “${message}”`,
       programPauseBare: 'at a program pause',
     },
-    waiting: (at: string, line: number) =>
+    /** The Lines value while the run waited at a change (DF228 RL10: a label). */
+    waiting: (at: string, line: number) => `Waiting ${at} · up to line ${line} done`,
+    waitingHint: (at: string, line: number) =>
       `It was waiting ${at}. Nothing was cutting: the lines before it (up to ${line}) were done.`,
     nextTool: (n: number, name: string, done: number) => `Tool ${n}: ${name} (tool ${done} done)`,
-    practice: 'A practice run in the simulation.',
+    practice: 'Simulation',
+    practiceHint: 'A practice run in the simulation.',
     factsLabel: 'Where the job was',
     operation: 'Operation',
     operationOf: (label: string, n: number, of: number) => `${label} (operation ${n} of ${of})`,
@@ -2521,30 +2552,43 @@ export const runMessages = {
     spindleOff: 'spindle off',
     spindleRpm: (rpm: string) => `spindle ${rpm} rpm`,
     lines: 'Lines',
+    /** DF228 RL10: the Lines value as labels; how the line is known is the row's (i). */
     range: (from: number, to: number) =>
-      from === to
-        ? `It was cutting around line ${from}`
-        : `It was cutting around lines ${from}–${to}`,
-    mayHaveContinued: (sent: number) => `; the controller may have continued up to line ${sent}.`,
-    percent: (p: number) => `About ${p} % into the program.`,
-    from: {
+      from === to ? `Around line ${from}` : `Around lines ${from}–${to}`,
+    mayHaveContinued: (sent: number) => ` · up to ${sent} sent`,
+    mayHaveContinuedHint: (sent: number) => `The controller may have continued up to line ${sent}.`,
+    percent: (p: number) => `About ${p} %`,
+    linesInfo: 'About the lines',
+    fromHint: {
       reported: 'The controller reported the line.',
       estimate: 'Estimated from the last status report.',
       planner: 'Counted back from the lines the controller confirmed.',
     },
-    notYet: 'No line had started yet.',
+    notYet: 'Not started yet',
     steps: 'Steps',
     done: 'Done',
     stepState: { done: 'done', current: 'next step', upcoming: 'later' },
+    /** DF228 RL10: a reason chip's (i) in a step (the gate's sentence). */
+    gateInfo: 'Why not yet',
     safe: {
       title: 'Make it safe',
-      moving:
+      /** Safety exception (ui.md): a visible headline and a short imperative; the sentence in the (i). */
+      moving: 'May still be moving · spindle may be on',
+      movingAction: 'If so, use the emergency stop',
+      movingHint:
         'The machine may still be moving, and the spindle may still be on. If it is, press the emergency stop.',
+      movingInfo: 'About the machine state',
       stopped: 'The machine is stopped',
-      reconnected:
+      reconnected: 'Reconnected · spindle output off',
+      /** Safety exception (ui.md): a router switched by hand keeps turning: a short imperative. */
+      handSpindle: 'Switch off a spindle switched by hand',
+      reconnectedHint:
         'Reconnected. The controller restarted, so it stopped moving and switched the spindle output off. A spindle switched by hand is still on: switch it off.',
-      confirmed: 'You confirmed the machine is stopped.',
-      reset: 'The controller restarted, so it stopped moving and switched the spindle output off.',
+      confirmed: 'Confirmed stopped',
+      reset: 'Controller restarted · spindle output off',
+      resetHint:
+        'The controller restarted, so it stopped moving and switched the spindle output off.',
+      resetInfo: 'About the restart',
     },
     reconnect: {
       waiting: (attempt: number, seconds: number) =>
@@ -2552,9 +2596,10 @@ export const runMessages = {
           ? `Reconnecting… next attempt in ${seconds} s`
           : `Reconnecting… attempt ${attempt} failed, next in ${seconds} s`,
       connecting: (attempt: number) => `Connecting… attempt ${Math.max(1, attempt)}`,
-      gaveUp: 'DFYOM stopped trying after 2 minutes.',
+      gaveUp: 'Stopped trying after 2 min',
       gaveUpHint: 'Check the cable, switch the controller off and on, then try again.',
-      closed: 'Not connected.',
+      gaveUpInfo: 'About reconnecting',
+      closed: 'Not connected',
       now: 'Reconnect now',
       again: 'Try again',
       connect: 'Connect',
@@ -2562,45 +2607,56 @@ export const runMessages = {
     },
     check: {
       title: 'Check the machine',
-      intro: 'Have a look before anything moves. Nothing here is enforced.',
+      intro: 'Before anything moves',
+      introHint:
+        'Have a look before anything moves. Nothing here is enforced. The bit is intact and tight in the collet; the stock has not moved (clamps, screws, tape); chips are cleared and nothing is in the way. Moving the gantry by hand does not matter now: homing finds the position again.',
+      introInfo: 'About the checks',
       items: {
-        bit: 'The bit is intact and tight in the collet.',
-        stock: 'The stock has not moved (clamps, screws, tape).',
-        chips: 'Chips are cleared and nothing is in the way.',
+        bit: 'Bit intact and tight',
+        stock: 'Stock not moved',
+        chips: 'Chips cleared',
       },
-      gantry: 'Moving the gantry by hand does not matter now: homing finds the position again.',
       done: 'Checked',
-      summary: (n: number, of: number) =>
-        n === of ? 'Everything checked.' : `${n} of ${of} checked.`,
+      summary: (n: number, of: number) => (n === of ? 'All checked' : `${n} of ${of} checked`),
     },
     home: {
       title: 'Connect and home',
-      why: 'The controller restarted, so it no longer knows where the spindle is. Homing finds it again.',
-      whyPower: 'The machine lost power, so its position is lost. Homing finds it again.',
+      lost: 'Position lost',
+      whyHint:
+        'The controller restarted, so it no longer knows where the spindle is. Homing finds it again.',
+      whyPowerHint: 'The machine lost power, so its position is lost. Homing finds it again.',
+      lostInfo: 'About the position',
       button: 'Home the machine',
-      homed: 'The machine is homed.',
-      alarmFirst: 'Clear the alarm first: see the steps in the navigator.',
+      homed: 'Homed',
     },
     zero: {
       title: 'Check the work zero',
-      same: (xyz: string) =>
-        `The controller kept the work zero: ${xyz} (G54), the same as during the run.`,
-      differs: (now: string, then: string) =>
-        `The work zero differs from the run’s: ${now} now, ${then} during the run.`,
+      same: (xyz: string) => `Same as the run · ${xyz} (G54)`,
+      sameHint: 'The controller kept the work zero (G54), the same as during the run.',
+      differs: 'Differs from the run',
+      differsValues: (now: string, then: string) => `Now ${now} · run ${then}`,
       restore: 'Restore the run’s work zero',
       restoreTitle: 'Restore the run’s work zero?',
       restoreDescription: (xyz: string) =>
         `G54 is set back to ${xyz} (machine), as it was during the run.`,
-      unknown: 'Home the machine to compare the work zero with the run’s.',
+      unknown: 'Unknown until homed',
+      unknownHint: 'Home the machine to compare the work zero with the run’s.',
+      info: 'About the work zero',
       goLast: 'Go to the last position',
       goLastHint: 'Above the stock: the bit should hang right over the cut it was making.',
       goZero: 'Go to the work zero',
       goZeroHint: 'Above the zero corner, to see that it lines up.',
-      moved:
+      moved: 'Stock moved · set X and Y zero',
+      movedHint:
         'You did not tick “the stock has not moved”: jog to the stock’s zero corner and set X and Y zero. Resuming after the stock moved may leave a visible step.',
-      zNote: 'If the bit was changed or slipped, Z zero is set again at the resume’s tool wait.',
+      movedInfo: 'About the moved stock',
+      z: 'Z zero: at the tool wait',
+      zNoteHint:
+        'If the bit was changed or slipped, Z zero is set again at the resume’s tool wait.',
+      zInfo: 'About Z zero',
       next: 'The work zero is right',
     },
+    /** The Go to confirmation (a dialog). */
     goTo: {
       title: (what: string) => `${what}?`,
       description: (xy: string, z: string) =>
@@ -2615,33 +2671,50 @@ export const runMessages = {
     choose: {
       title: 'Choose how to continue',
       recommended: 'Recommended',
+      /** DF228 RL10: each option a title and a short value; its sentence the option's (i). */
+      fromLine: (line: number) => `From line ${line}`,
       near: 'Resume near where it stopped',
-      nearText: (line: number, label: string | undefined, from: number) =>
+      nearInfo: 'About resuming near',
+      nearHint: (line: number, label: string | undefined, from: number) =>
         `From ${label === undefined ? 'the pass start' : label} at line ${line}, just before the interrupted lines. Lines ${line}–${from} are cut again, mostly in air.`,
       /** DF203: the suggestion is the change the run waited at. */
       nearWaiting: 'Resume at the change it waited at',
-      nearWaitingText: (line: number, n: number | undefined) =>
+      nearWaitingHint: (line: number, n: number | undefined) =>
         n === undefined
           ? `From line ${line}: the run waits at the change first, as it did. Nothing is cut again.`
           : `From line ${line}: the run waits for tool ${n} first, as it did. Nothing is cut again.`,
-      nearStart: (line: number) =>
+      nearStartHint: (line: number) =>
         `From line ${line}, where the cut it had reached starts. Whatever it already cut there is cut again, mostly in air.`,
       operation: 'Resume from the operation’s start',
-      operationText: (line: number, label: string | undefined) =>
+      operationInfo: 'About the operation’s start',
+      operationHint: (line: number, label: string | undefined) =>
         `From the start of ${label ?? 'the operation'} (line ${line}): the safest choice if you are unsure the stock stayed put.`,
       line: 'Choose a line…',
-      lineText: 'Pick another start line in the pre-flight.',
+      lineValue: 'In the pre-flight',
+      lineInfo: 'About choosing a line',
+      lineHint: 'Pick another start line in the pre-flight.',
       again: 'Start again from the beginning',
-      againText: 'Everything already cut is cut again in air.',
-      after: 'The pre-flight shows the lead-in and checks the travel before anything moves.',
-      noProgram: 'Open the project or the file the run was from to resume it.',
-      changed: 'The plan changed since the run: resume from an operation instead.',
-      fileChanged: 'The file changed since the run.',
+      againValue: 'Cut again in air',
+      againInfo: 'About starting again',
+      againHint: 'Everything already cut is cut again in air.',
+      resumeValue: 'Plan changed',
+      resumeInfo: 'About resuming from an operation',
+      after: 'Pre-flight first',
+      afterHint: 'The pre-flight shows the lead-in and checks the travel before anything moves.',
+      afterInfo: 'About the pre-flight',
+      noProgram: 'No program',
+      noProgramHint: 'Open the project or the file the run was from to resume it.',
+      changedHint: 'The plan changed since the run: resume from an operation instead.',
+      fileChanged: 'File changed since the run',
+      fileChangedHint: 'The file changed since the run.',
     },
     dismiss: 'Dismiss…',
-    dismissAsk: 'Forget where the job stopped? The suggested resume point is gone after this.',
+    dismissAsk: 'Forget where the job stopped?',
+    dismissAskHint: 'The suggested resume point is gone after this.',
+    dismissAskInfo: 'About forgetting',
     dismissConfirm: 'Forget it',
     keep: 'Keep',
+    /** A disclosure the user opens (an explanation asked for): its causes keep their sentences. */
     why: 'Why does this happen?',
     causes: [
       'The computer went to sleep (DFYOM keeps it and its display awake during real runs, also while a run waits at a tool change; closing a laptop’s lid still sleeps it).',
@@ -2649,8 +2722,7 @@ export const runMessages = {
       'An unpowered USB hub, or a loose connector.',
       'Electrical noise from the spindle through a shared ground.',
     ],
-    /** Q171: after a Stop, in the run section. */
-    powerLost: 'The machine lost power',
+    /** Q171 after a Stop: the option's tooltip and description. */
     powerLostHint:
       'If the machine’s power went while the controller stayed on USB: DFYOM marks the position lost and helps you resume.',
     /** Q171 while idle: the Position table's menu (RC6). */
@@ -2661,7 +2733,8 @@ export const runMessages = {
     powerLostDescription:
       'If the machine’s power went while the controller stayed on USB, the position shown is wrong. DFYOM marks it lost: home the machine before moving it.',
     powerLostConfirm: 'Mark the position lost',
-    powerLostNotNow: 'Only while the machine is connected, homed and idle.',
+    /** The menu entry's disabled reason (its tooltip). */
+    powerLostNotNowHint: 'Only while the machine is connected, homed and idle.',
     /** RC6: the run the last session left interrupted (the journal at launch). */
     launch: {
       source: 'From',
@@ -2670,27 +2743,42 @@ export const runMessages = {
           ? `${plan}, setup ${setup} of ${setups} (${setupName})`
           : `${plan} (${setupName})`,
       project: (name: string) => `Project ${name}`,
-      untitled: 'An unsaved project: restore it from the start panel’s unsaved changes.',
+      untitled: 'Unsaved project',
+      untitledHint: 'An unsaved project: restore it from the start panel’s unsaved changes.',
       openProject: 'Open project',
-      projectMissing: 'The project is no longer at its path.',
+      projectMissing: 'Project not found',
+      projectMissingHint: 'The project is no longer at its path.',
       locateProject: 'Locate project…',
       file: (name: string) => `File ${name}`,
       openFile: 'Open file',
-      fileMissing: 'The file is no longer at its path.',
-      fileChanged:
+      fileMissing: 'File not found',
+      fileMissingHint: 'The file is no longer at its path.',
+      fileChanged: 'File changed since the run',
+      fileChangedHint:
         'The file changed since the run, so it cannot resume by line. If you kept the original, locate it.',
+      sourceInfo: 'About the source',
       locateFile: 'Locate file…',
-      located: 'This window has the file with the run’s content.',
-      notKept:
+      located: 'Located · the run’s content',
+      locatedHint: 'This window has the file with the run’s content.',
+      notKept: 'No program copy · no suggestion',
+      notKeptHint:
         'DFYOM did not find its copy of the program, so it cannot suggest where to resume: choose an operation or a line.',
-      moving:
+      /** Safety exception (ui.md): a visible headline and a short imperative. */
+      moving: 'Spindle may still be on',
+      movingAction: 'Switch it off or use the emergency stop',
+      movingHint:
         'The machine ran out the lines it had and stopped, but the spindle may still be on. If it is, switch it off or press the emergency stop. Connecting restarts the controller, which switches the spindle output off.',
       connect: (port: string) => `Connect to ${port}`,
       connectVirtual: 'Start the simulation',
+      connectByHand: 'Only on your click',
+      connectInfo: 'Why by hand',
       connectHint:
         'DFYOM does not connect by itself after a restart: the machine may have been moved, or nobody is near it.',
-      portMissing: (port: string) => `${port} is not listed: plug the machine in, then connect.`,
-      virtualNote:
+      portMissing: (port: string) => `${port} not listed`,
+      portMissingHint: (port: string) =>
+        `${port} is not listed: plug the machine in, then connect.`,
+      virtualNote: 'Simulation forgets its work zero',
+      virtualNoteHint:
         'The simulation does not keep its work zero across a restart of DFYOM: restore the run’s work zero after homing.',
     },
   },

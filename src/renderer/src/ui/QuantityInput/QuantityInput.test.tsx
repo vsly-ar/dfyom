@@ -628,7 +628,11 @@ describe('QuantityInput: adjust panel (live gesture)', () => {
     await open()
     await user.click(screen.getByRole('button', { name: 'Increase' }))
     await user.keyboard('{Escape}')
-    expect(await screen.findByText(/Escape could not revert it/)).toBeInTheDocument()
+    // DF228 RL10: a title at the field, the sentence behind its (i)
+    expect(await screen.findByText('Adjusted value kept', { exact: true })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'About Adjusted value kept' }),
+    ).toHaveAccessibleDescription(/Escape could not revert it/)
     expect(input).toHaveValue('4.00')
   })
 

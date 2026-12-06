@@ -201,11 +201,13 @@ test('after a crash: the next launch offers the panel; open the project, connect
     await expect(p.getByRole('radio', { name: 'Run' })).toBeChecked({ timeout: 30_000 })
     const insp = p.getByRole('complementary', { name: 'Inspector' })
     if (!(await insp.isVisible())) await p.getByRole('button', { name: 'Inspector' }).click()
-    const panel = insp.getByRole('region', { name: 'The run was interrupted' })
+    const panel = insp.getByRole('region', { name: 'Run interrupted' })
     await expect(panel).toBeVisible()
+    // DF228 RL10: a label; the sentence is its (i)
+    await expect(panel.getByText(/^DFYOM closed unexpectedly · /)).toBeVisible()
     await expect(
-      panel.getByText(/^DFYOM was closed unexpectedly while the run was streaming/),
-    ).toBeVisible()
+      panel.getByRole('button', { name: 'About the interruption' }),
+    ).toHaveAccessibleDescription(/^DFYOM was closed unexpectedly while the run was streaming/)
     const status = await bridgeCall<RunStatus>(p, 'run.status.get')
     expect(status.connection.state).toBe('closed')
     const i = status.lastRun!.interruption!
@@ -230,7 +232,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
     await render(p, 'df129-launch')
 
     // the checklist, then connect (the user's click), home from the panel
-    for (const name of [/The bit is intact/, /The stock has not moved/, /Chips are cleared/])
+    for (const name of ['Bit intact and tight', 'Stock not moved', 'Chips cleared'])
       await panel.getByRole('checkbox', { name }).click()
     await panel.getByRole('button', { name: 'Checked' }).click()
     const mach = p.getByRole('group', { name: 'Machine' })
@@ -245,11 +247,11 @@ test('after a crash: the next launch offers the panel; open the project, connect
     await expect(mach.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 
     // the virtual machine forgot G54: restore the run's, then go on
-    await expect(panel.getByText(/^The work zero differs from the run’s/)).toBeVisible()
+    await expect(panel.getByText('Differs from the run', { exact: true })).toBeVisible()
     await panel.getByRole('button', { name: 'Restore the run’s work zero' }).click()
     const restore = p.getByRole('alertdialog', { name: 'Restore the run’s work zero?' })
     await restore.getByRole('button', { name: 'Restore the run’s work zero' }).click()
-    await expect(panel.getByText(/^The controller kept the work zero/)).toBeVisible({
+    await expect(panel.getByText(/^Same as the run · X /)).toBeVisible({
       timeout: 30_000,
     })
     await panel.getByRole('button', { name: 'The work zero is right' }).click()

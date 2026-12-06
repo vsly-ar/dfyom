@@ -289,6 +289,7 @@ export function ShapePicker({
         return {
           id: `${w.code}:${i}`,
           severity: dfmMessages.tier(w),
+          title: dfmMessages.title(w),
           text: noFix
             ? `${base} ${p.noRoundFix}`
             : corner?.note !== undefined

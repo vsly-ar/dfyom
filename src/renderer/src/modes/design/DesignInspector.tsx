@@ -638,7 +638,7 @@ function OperationInspector({
               if (failed(r)) return
               setErrors([])
               setSummary(undefined)
-              ui.getState().setRemovedToast(t.picker.sideSetOn)
+              ui.getState().setRemovedToast(t.picker.sideSetOnShort)
             })(),
         }
       : undefined
@@ -724,7 +724,13 @@ function OperationInspector({
     <div className={styles['inspector']}>
       <PanelHeader title={op.name} itemId={op.id} />
       <div className={styles['fields']}>
-        {summary ? <ErrorMessage error={summary} message={refusalText(summary, part.dto)} /> : null}
+        {summary ? (
+          <ErrorMessage
+            error={summary}
+            title={designMessages.inspector.commandFailed}
+            message={refusalText(summary, part.dto)}
+          />
+        ) : null}
         <NameField label={t.name} name={op.name} onCommit={(name) => void send({ name }, 'name')} />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={op.id} />

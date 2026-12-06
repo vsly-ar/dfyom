@@ -232,7 +232,7 @@ export function SetupInspector({
             onCommit={(name) => void update({ name })}
           />
           {failed ? (
-            <ErrorMessage error={failed} message={planMessages.inspector.commandFailed} />
+            <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} />
           ) : null}
           <div className={styles['setupFacts']}>
             <DirectionIcon direction={direction} className={styles['dirIconLg']} />

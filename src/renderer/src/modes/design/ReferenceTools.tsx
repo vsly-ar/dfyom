@@ -552,7 +552,7 @@ export function ReferenceTools({
             ) : null}
           </>
         ) : (
-          <ErrorMessage error={levels.answer.error} message={t.findFailed} />
+          <ErrorMessage error={levels.answer.error} title={t.findFailed} />
         )}
       </InspectorGroup>
 
@@ -583,7 +583,7 @@ export function ReferenceTools({
             {t.finding}
           </p>
         ) : !section.answer.ok ? (
-          <ErrorMessage error={section.answer.error} message={t.findFailed} />
+          <ErrorMessage error={section.answer.error} title={t.findFailed} />
         ) : sectionValue!.loops.length === 0 ? (
           <p className={styles['muted']}>{t.noLoops}</p>
         ) : (
@@ -617,7 +617,7 @@ export function ReferenceTools({
             {t.offsetMade(offsetMade.name)}
           </p>
         ) : (
-          <ErrorMessage error={offsetMade.error} message={t.offsetFailed} />
+          <ErrorMessage error={offsetMade.error} title={t.offsetFailed} />
         )}
         <Checkbox
           label={t.roundInside}
@@ -657,7 +657,7 @@ export function ReferenceTools({
             {t.created(created.n)}
           </p>
         ) : (
-          <ErrorMessage error={created.error} message={t.createFailed} />
+          <ErrorMessage error={created.error} title={t.createFailed} />
         )}
       </InspectorGroup>
 
@@ -667,7 +667,7 @@ export function ReferenceTools({
             {t.finding}
           </p>
         ) : !holes.answer.ok ? (
-          <ErrorMessage error={holes.answer.error} message={t.findFailed} />
+          <ErrorMessage error={holes.answer.error} title={t.findFailed} />
         ) : holes.answer.value.groups.length === 0 ? (
           <p className={styles['muted']}>{t.noHoles}</p>
         ) : (
@@ -695,7 +695,7 @@ export function ReferenceTools({
             {t.added(holesAdded.n, holesAdded.bolt)}
           </p>
         ) : (
-          <ErrorMessage error={holesAdded.error} message={t.addFailed} />
+          <ErrorMessage error={holesAdded.error} title={t.addFailed} />
         )}
       </InspectorGroup>
 

@@ -16,6 +16,7 @@ import {
 import { ApplyScope, MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
+import { InDialogContext } from './in-dialog'
 import { DIALOG_FOOTER_ATTR, useModalStack } from './modal-stack'
 
 /** Controlled or uncontrolled open state, so a toast's Escape can close the dialog (U1). */
@@ -131,32 +132,34 @@ export function Dialog({
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
         >
-          <DialogHead
-            title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
-          />
-          {description !== undefined ? (
-            hideDescription ? (
-              <VisuallyHidden.Root asChild>
-                <RadixDialog.Description>{description}</RadixDialog.Description>
-              </VisuallyHidden.Root>
-            ) : (
-              <RadixDialog.Description className={styles['body']}>
-                {description}
-              </RadixDialog.Description>
-            )
-          ) : null}
-          {/* dialogs hold local form state: Enter in their fields never applies (apply.md#keyboard) */}
-          {children ? (
-            <ApplyScope onApply={null}>
-              <div className={styles['body']}>{children}</div>
-            </ApplyScope>
-          ) : null}
-          {/* a context menu opened in the dialog keeps clear of it (Menu.tsx, design review R21) */}
-          {footer ? (
-            <div className={styles['footer']} {...{ [DIALOG_FOOTER_ATTR]: '' }}>
-              {footer}
-            </div>
-          ) : null}
+          <InDialogContext.Provider value={true}>
+            <DialogHead
+              title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
+            />
+            {description !== undefined ? (
+              hideDescription ? (
+                <VisuallyHidden.Root asChild>
+                  <RadixDialog.Description>{description}</RadixDialog.Description>
+                </VisuallyHidden.Root>
+              ) : (
+                <RadixDialog.Description className={styles['body']}>
+                  {description}
+                </RadixDialog.Description>
+              )
+            ) : null}
+            {/* dialogs hold local form state: Enter in their fields never applies (apply.md#keyboard) */}
+            {children ? (
+              <ApplyScope onApply={null}>
+                <div className={styles['body']}>{children}</div>
+              </ApplyScope>
+            ) : null}
+            {/* a context menu opened in the dialog keeps clear of it (Menu.tsx, design review R21) */}
+            {footer ? (
+              <div className={styles['footer']} {...{ [DIALOG_FOOTER_ATTR]: '' }}>
+                {footer}
+              </div>
+            ) : null}
+          </InDialogContext.Provider>
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>

@@ -201,14 +201,20 @@ async function renderPlan(opts: { reference?: boolean } = {}) {
 describe('deviation panel (U4)', () => {
   it('without a reference: a note and no Compare', async () => {
     const t = await renderPlan({ reference: false })
-    expect(within(t.panel()).getByText(/^Import a reference model in Design/)).toBeVisible()
+    // DF228 RL10: a label, the sentence behind its (i)
+    expect(within(t.panel()).getByText('No reference')).toBeVisible()
+    expect(
+      within(t.panel()).getByRole('button', { name: 'About No reference' }),
+    ).toHaveAccessibleDescription(/^Import a reference model in Design/)
     expect(within(t.panel()).queryByRole('button', { name: 'Compare' })).toBeNull()
   })
 
   it('runs the job with the threshold, shows progress, Cancel aborts it', async () => {
     const t = await renderPlan()
     const panel = within(t.panel())
-    expect(panel.getByText(/^Toolpaths are generated where missing/)).toBeVisible()
+    expect(panel.getByRole('button', { name: 'About comparing' })).toHaveAccessibleDescription(
+      /^Toolpaths are generated where missing/,
+    )
     const threshold = panel.getByLabelText('Threshold')
     await t.user.clear(threshold)
     await t.user.type(threshold, '0.2{Enter}')
@@ -292,7 +298,7 @@ describe('deviation panel (U4)', () => {
     expect(within(rows[2]!).getByRole('button')).toHaveAccessibleName(
       'Under-cut 0.2 mm, bottom, 19 mm², tab',
     )
-    expect(panel.getByText('2 more regions not shown.')).toBeVisible()
+    expect(panel.getByText('2 more regions not shown')).toBeVisible()
     await expectNoAxeViolations(t.inspector())
 
     // choosing a region selects its plan operation; back on the plan it stays chosen
@@ -316,7 +322,9 @@ describe('deviation panel (U4)', () => {
     // an edit makes the numbers outdated; they stay
     await t.s.run('plan.update', { planId: t.planId, name: 'Renamed' })
     await waitFor(() =>
-      expect(within(t.panel()).getByText(/^The plan changed since this comparison/)).toBeVisible(),
+      expect(
+        within(t.panel()).getByRole('button', { name: 'About Outdated' }),
+      ).toHaveAccessibleDescription(/^The plan changed since this comparison/),
     )
     expect(within(t.panel()).getByRole('button', { name: 'Compare again' })).toBeVisible()
   })
@@ -367,9 +375,7 @@ describe('deviation panel (U4)', () => {
     await t.user.click(within(t.panel()).getByRole('button', { name: 'Compare' }))
     const panel = within(t.panel())
     await waitFor(() =>
-      expect(panel.getByRole('status')).toHaveTextContent(
-        'The programs make the reference within 0.1 mm.',
-      ),
+      expect(panel.getByRole('status')).toHaveTextContent('Within 0.1 mm of the reference'),
     )
     expect(panel.queryByRole('list', { name: 'Regions' })).toBeNull()
     expect(panel.queryByText(/^Top:/)).toBeNull()
@@ -391,7 +397,7 @@ describe('deviation panel (U4)', () => {
     }
     await t.user.click(within(t.panel()).getByRole('button', { name: 'Compare' }))
     const panel = within(t.panel())
-    await waitFor(() => expect(panel.getByText('The plan could not be compared.')).toBeVisible())
+    await waitFor(() => expect(panel.getByText('Compare failed')).toBeVisible())
     expect(panel.getByRole('button', { name: 'Compare' })).toBeVisible()
   })
 })

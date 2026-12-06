@@ -10,18 +10,24 @@ export type DeviationSign = 'overcut' | 'undercut'
 export const deviationMessages = {
   title: 'Compare with reference',
   info: "Simulates the cut of every toolpath in machining order and measures it against the reference model, column by column from each setup's up face.",
-  noReference: 'Import a reference model in Design to compare the programs with it.',
+  /** Hardening DF228 RL10: labels; the sentences (`…Hint`) are their (i). */
+  noReference: 'No reference',
+  noReferenceHint: 'Import a reference model in Design to compare the programs with it.',
   reference: 'Reference',
   threshold: 'Threshold',
   compare: 'Compare',
   compareAgain: 'Compare again',
   cancel: 'Cancel',
-  hint: 'Toolpaths are generated where missing. Takes a few seconds.',
+  /** The (i) beside Compare, named "About comparing" (not the button's name). */
+  compareInfo: 'About comparing',
+  compareHint: 'Toolpaths are generated where missing. Takes a few seconds.',
   comparing: 'Comparing with the reference…',
   progress: 'Comparing',
-  failed: 'The plan could not be compared.',
-  outdated: 'The plan changed since this comparison. Compare again to update it.',
-  within: (threshold: string) => `The programs make the reference within ${threshold}.`,
+  /** The ErrorMessage's title; the code's sentence is its (i). */
+  failed: 'Compare failed',
+  outdated: 'Outdated',
+  outdatedHint: 'The plan changed since this comparison. Compare again to update it.',
+  within: (threshold: string) => `Within ${threshold} of the reference`,
   /** "3 regions over 0.1 mm · 1 without a known cause" (design review R5). */
   summary: (n: number, threshold: string, unexplained: number) =>
     `${n === 1 ? '1 region' : `${n} regions`} over ${threshold}${unexplained > 0 ? ` · ${unexplained} without a known cause` : ''}`,
@@ -60,7 +66,10 @@ export const deviationMessages = {
   /** The row's accessible name: "Over-cut 0.5 mm · Facing 1, top, 120 mm², no known cause". */
   regionName: (row: string, face: string, area: string, cause: string) =>
     `${row}, ${face}, ${area}, ${cause}`,
-  more: (n: number) => `${n} more regions not shown.`,
-  /** The Plan viewport's summary while a region is marked (U4 follow-up): "Marked: Over-cut 0.5 mm, top." */
+  more: (n: number) => `${n} more regions not shown`,
+  /**
+   * The Plan viewport's screen-reader summary while a region is marked (U4 follow-up): "Marked:
+   * Over-cut 0.5 mm, top." (hidden text).
+   */
   marked: (row: string, face: string) => `Marked: ${row}, ${face}.`,
 } as const

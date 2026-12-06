@@ -844,7 +844,7 @@ describe('reference model UI', () => {
     await openPanel()
     await user.click(within(inspector()).getByRole('button', { name: 'Import model…' }))
     expect(
-      await within(inspector()).findByText('The reference could not be imported.'),
+      await within(inspector()).findByText('Import failed', { exact: true }),
     ).toBeInTheDocument()
     expect(refs()).toHaveLength(0)
   })
@@ -883,7 +883,7 @@ describe('reference model UI', () => {
     }))
     await importBox()
     expect(
-      await within(inspector()).findByText('The mesh could not be read for the viewport.'),
+      await within(inspector()).findByText('Mesh not shown', { exact: true }),
     ).toBeInTheDocument()
     expect(viewport()).toHaveAccessibleDescription(/Reference box could not be shown\./)
   })

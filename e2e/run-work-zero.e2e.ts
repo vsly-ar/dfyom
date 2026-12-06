@@ -92,7 +92,7 @@ test('the work zero survives a reconnect, shows before homing, and Go to work ze
   await home()
   expect((await status(page)).workZero).toEqual([-121, -81, -41])
   // Go to work zero: up to the safe height, then over X 0 Y 0; never down to the zero
-  await navigator.getByRole('button', { name: 'Go to work zero' }).click()
+  await navigator.getByRole('button', { name: 'Go to work zero', exact: true }).click()
   await expect
     .poll(async () => (await status(page)).mpos.slice(0, 2), { timeout: 30_000 })
     .toEqual([-121, -81])

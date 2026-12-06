@@ -1,6 +1,7 @@
 // Plan findings shown at their field (the inspector's tool, feeds and strategy fields): a
-// finding's severity maps to the field's support-area tier, its text is the core's message,
-// sentence-cased (the design tool findings of E4 are worded from their params, `findingText`).
+// finding's severity maps to the field's support-area tier, its title (`findingTitle`, hardening
+// DF228 RL10) shows with the sentence behind its (i): the core's message, sentence-cased (the
+// design tool findings of E4 are worded from their params, `findingText`).
 // Hardening DF182: the same finding about several design operations of the plan operation (a clone
 // group) shows once, with the count.
 // Doc: docs/conventions/ui.md#plan-mode-task-37 (Checks)
@@ -9,7 +10,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import { withSourceIds } from '../../../../core/plan/labels'
 import { dfmMessages } from '../../messages/dfm'
 import type { UnitSystem } from '../../../../core/project/document'
-import { findingText, type FindingNames } from '../../messages/plan'
+import { findingText, findingTitle, type FindingNames } from '../../messages/plan'
 import type { FieldMessage, FieldSeverity } from '../../ui'
 
 const SEVERITY: Record<PlanWarning['severity'], FieldSeverity> = {
@@ -42,7 +43,12 @@ export const fieldMessages = (
       continue
     }
     rows.push({
-      message: { id: `${w.code}:${w.rule}:${i}`, severity: SEVERITY[w.severity], text },
+      message: {
+        id: `${w.code}:${w.rule}:${i}`,
+        severity: SEVERITY[w.severity],
+        title: findingTitle(w),
+        text,
+      },
       key,
       n: 1,
     })
@@ -50,7 +56,11 @@ export const fieldMessages = (
   return rows.map((r) =>
     r.n === 1
       ? r.message
-      : { ...r.message, text: dfmMessages.group.repeated(String(r.message.text), r.n) },
+      : {
+          ...r.message,
+          title: dfmMessages.group.repeated(r.message.title ?? '', r.n),
+          text: dfmMessages.group.repeated(String(r.message.text), r.n),
+        },
   )
 }
 

@@ -409,6 +409,7 @@ export function PatternInspector({
       .map((w): FieldMessage => ({
         id: `${w.code}:${w.operation}:${path}`,
         severity: dfmMessages.tier(w),
+        title: dfmMessages.title(w),
         text: dfmMessages.text(w, units, dfmNames(part.dto)),
       })),
   ]
@@ -611,7 +612,13 @@ export function PatternInspector({
     <div className={styles['inspector']}>
       <PanelHeader title={feature.name} itemId={feature.id} />
       <div className={styles['fields']}>
-        {summary ? <ErrorMessage error={summary} message={refusalText(summary, part.dto)} /> : null}
+        {summary ? (
+          <ErrorMessage
+            error={summary}
+            title={designMessages.inspector.commandFailed}
+            message={refusalText(summary, part.dto)}
+          />
+        ) : null}
         <NameField
           label={t.name}
           name={feature.name}

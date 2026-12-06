@@ -510,11 +510,13 @@ export function ToolField({
               id: w.code,
               severity: 'soft',
               icon: <Icon name="clock" />,
+              title: `${dfmMessages.title(w)} · ${applyMessages.pendingShort}`,
               text: `${text} ${applyMessages.warningPending}`,
             }
           : {
               id: w.code,
               severity: dfmMessages.tier(w),
+              title: dfmMessages.title(w),
               text,
               ...(w.code === 'dfm.toolUnfit'
                 ? (() => {

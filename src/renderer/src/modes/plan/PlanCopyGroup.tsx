@@ -83,7 +83,7 @@ export function PlanCopyGroup({
           {t.revert}
         </Button>
       ) : null}
-      {summary ? <ErrorMessage error={summary} message={m.inspector.commandFailed} /> : null}
+      {summary ? <ErrorMessage error={summary} title={m.inspector.commandFailed} /> : null}
       {ops.map((o) => {
         const ctx: OperationFieldsContext = {
           part,

@@ -264,7 +264,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               gate={
                 isConnected(status) && status.homed && job === undefined && status.state === 'Idle'
                   ? null
-                  : runMessages.recovery.powerLostNotNow
+                  : runMessages.recovery.powerLostNotNowHint
               }
               onPowerLost={() => void a.recovery('powerLost')}
             />
