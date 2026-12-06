@@ -95,6 +95,10 @@ Next after the v0.4 follow-up, in the direction's order (unscheduled; STEP impor
 
 **Accepted** (proposed 2026-12-01 from the developer's request TG #554 to replace the per-command MCP listing, at its 120 K budget; every recommendation of CQ1–CQ8 accepted the same day, TG #559). Agents discover a generated, typed `dfyom` API (`api_search`, `dfyom://api/…`) and run JavaScript against it (`execute`, `execute_read`) in a QuickJS-wasm sandbox in a worker; a small set of classic tools stays for session setup, stop and the runs. C0–C4 done 2026-12-01: code mode is the default listing (`dfyom mcp --tools code|all`, 17.9 K chars; the classic listing behind `--tools all`). C5 measured both in Claude Code: code mode halves the turns on the X3 task but saves only 20 % of tokens and costs more on small tasks, so the classic listing stays (CQ7); fixes and the default listing question (CQ9) are C7 ([note](research/2026-12-01-code-mode-measurements.md)); C7's fixes are done (2026-12-02), its re-measure waits on CQ9. Slices C0–C6, measurements and questions: [plans/proposal-code-execution-mcp.md](plans/proposal-code-execution-mcp.md).
 
+## v0.7 – Plan workbench (draft)
+
+**Draft** (proposed 2026-12-06 from the user's request of the same day). Selecting a plan operation puts its cutting at the centre: a drawing with movable dimensions, a simulation and the 3D view as canvas views, and a Passes/Feeds/Presets dock; a pass-centric model (roughing as a pass with its own tool, by-tool sequencing), feeds levels, ranked presets, decorative finishes and a learning layer. Design and questions PQ1–PQ8: [plans/proposal-plan-workbench.md](plans/proposal-plan-workbench.md); progress: [plans/v0.7-plan-workbench.md](plans/v0.7-plan-workbench.md).
+
 ## Later (unordered)
 
 Workholding library (items per setup arrive with the v0.4 follow-up) and in-process stock (air-cut avoidance across setups); walls and user planes as face targets; optimization; simulation and collision checks; vector carving and engraving; real-machine control with the safety spec; sensors and automation.
