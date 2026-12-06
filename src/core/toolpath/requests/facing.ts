@@ -4,7 +4,7 @@
  */
 import { Err, Ok, type AppResult } from '../../../shared/result'
 import type { Vec2 } from '../../geometry/model'
-import type { PassOfType } from '../../plan/passes/model'
+import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { milling, single, type RequestContext } from './context'
@@ -16,11 +16,12 @@ const FACING_RAMP_ANGLE = 3
 export function facingRequest(
   ctx: RequestContext,
   pass: PassOfType<'rough'>,
+  passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, material, machine } = ctx
   return paramsOf(pass, 'facing', ctx.id).andThen((s) =>
     single(ctx, 'facing').andThen((operation) =>
-      milling(pass.feeds, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+      milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
         // WH-D: around the workholding, a facing clears its region as a pocket does
         // DF145: a region facing's is its region within the face grown by the overshoot
         const area =

@@ -54,7 +54,7 @@ export function pocketRequest(
   if (params.isErr()) return Err(params.unwrapErr())
   const { s, w } = params.unwrap()
   return single(ctx, 'pocket').andThen((op) =>
-    milling(pass.feeds, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+    milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
       const strategy = {
         entry: s.entry,
         helixDiameter: s.helixDiameter,

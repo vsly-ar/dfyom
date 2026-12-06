@@ -4,7 +4,7 @@
  * common fields. Built by `requestOf` (toolpath/inputs.ts) once per generating pass.
  * Doc: docs/architecture/workers.md#plan-operation-to-generator-input
  */
-import { Ok, fail, type AppResult } from '../../../shared/result'
+import { None, Ok, fail, type AppResult, type Option } from '../../../shared/result'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, StockGeometry } from '../../geometry/model'
 import type { MaterialBand } from '../../geometry/through-depth'
@@ -91,16 +91,25 @@ export function cutting(
 /** Speed, feed and plunge rate: drillings, chamfers, marks. */
 export const SPF: readonly FeedField[] = ['spindleSpeed', 'feedRate', 'plungeRate']
 
-/** A milled cut's five feeds, with the finishing passes' own feed (DF74) when there is one. */
-export function milling(feeds: ResolvedFeeds, planOperationId: string): AppResult<CuttingParams> {
+/**
+ * A milled cut's five feeds (`pass`, the cutting pass's), with the `walls` pass's own feed rate
+ * (DF74, PW3) as `finishFeedRate` when it has the finishing feed (pockets and profiles with an
+ * allowance and calculator data).
+ */
+export function milling(
+  pass: DerivedPass,
+  passes: readonly DerivedPass[],
+  planOperationId: string,
+): AppResult<CuttingParams> {
+  // the walls pass's feed only when it is the DF74 finishing feed (else it is the cutting feed)
+  const walls = passes.find((p) => p.type === 'walls' && p.feeds.finish.isSome())
+  const finish: Option<number> =
+    walls === undefined ? None : walls.feeds.fields.feedRate.map((f) => f.value)
   return cutting(
-    feeds,
+    pass.feeds,
     ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown', 'stepover'],
     planOperationId,
-  ).map((c) =>
-    // DF74: the finishing passes' own feed (pockets and profiles with an allowance)
-    feeds.finish.mapOr<CuttingParams>(c, (f) => ({ ...c, finishFeedRate: f.feedRate })),
-  )
+  ).map((c) => finish.mapOr<CuttingParams>(c, (finishFeedRate) => ({ ...c, finishFeedRate })))
 }
 
 /** The pass's only target, of `kind`; else a mapper bug. */

@@ -1,12 +1,14 @@
 // Spec: docs/plans/proposal-plan-workbench.md#pass-model-core-headless (PW2)
 import { describe, expect, it } from 'vitest'
 import type { Operation } from '../../design/operation'
-import type { ResolvedFeeds } from '../feeds'
+import type { PassFeeds, ResolvedFeeds } from '../feeds'
 import type { ResolvedStrategy } from '../strategy'
 import { derivePasses, type DeriveInput } from './derive'
-import type { DerivedPass } from './model'
+import { PASS_TYPES, type DerivedPass } from './model'
 
 const feeds = {} as ResolvedFeeds
+/** Per-pass feeds (PW3) by pass id: what the evaluation resolves for each pass. */
+const passFeeds = PASS_TYPES.map((t): PassFeeds => ({ ...feeds, pass: t, why: [] }))
 const op = (id: string, kind: string, extra: object = {}) =>
   ({ id, kind, ...extra }) as unknown as Operation
 
@@ -20,6 +22,7 @@ const input = (
   strategy,
   toolSnapshotId: 'tool-1',
   feeds,
+  passFeeds,
   ...extra,
 })
 
@@ -67,8 +70,14 @@ describe('derivePasses', () => {
     for (const p of passes) {
       expect(p.targets).toEqual([{ kind: 'operation', id: 'pocket1' }])
       expect(p.tool).toBe('tool-1')
-      expect(p.feeds).toBe(feeds)
+      // PW3: each pass carries its own resolved feeds
+      expect(p.feeds).toBe(passFeeds.find((f) => f.pass === p.id))
     }
+  })
+
+  it('a pass without resolved feeds of its own keeps the operation’s (PW3)', () => {
+    const passes = derivePasses(input(pocket(0.2), [op('pocket1', 'pocket')], { passFeeds: [] }))
+    for (const p of passes) expect(p.feeds).toEqual({ ...feeds, pass: p.id, why: [] })
   })
 
   it('a pocket without a finishing allowance: walls disabled, its finish stepdown kept', () => {

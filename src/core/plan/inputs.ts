@@ -29,7 +29,7 @@ import { recutAsCut } from './as-cut'
 import { cutTest } from './cut'
 import { evaluateOperation, planFindings } from './evaluate'
 import { namedPlanMessages } from './labels'
-import type { ResolvedFeeds } from './feeds'
+import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
@@ -78,6 +78,11 @@ export interface PlanOperationInput {
   readonly stickoutNeeded?: number
   /** Every applicable field resolved (unresolved ones fail with `plan.check` first). */
   readonly feeds: ResolvedFeeds
+  /**
+   * Each derived pass's own feeds (PW3, `OperationEvaluation.passFeeds`): what the passes'
+   * generators read. Doc: docs/plans/proposal-plan-workbench.md#per-pass-feeds
+   */
+  readonly passFeeds: readonly PassFeeds[]
   readonly strategy: ResolvedStrategy
   readonly machine: Option<Machine>
   /**
@@ -382,6 +387,7 @@ export function planOperationInputs(
         stickoutNeeded,
       })),
       feeds: e.feeds.unwrap(),
+      passFeeds: e.passFeeds,
       strategy,
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
