@@ -187,7 +187,7 @@ Limits: a toolpath generated before the clamps may change once they are there (a
 
 ## Toe clamp drag (X2-6)
 
-Built in v0.4-llm-first X2-6 (2026-11-26; D70: decisions taken by the implementing agent). Code: `WorkholdingLayer.tsx` (pointer handling, as the alignment aids' handles, DF83), `workholding-scene.ts` (`snapClampAt`, `moveClamp`, the collision colouring; pure, tested), `usePlanScene.ts` (the held position and the commit). E2E: `e2e/workholding.e2e.ts` ("toe clamp dragged in the viewport …").
+Built in v0.4-llm-first X2-6 (2026-11-26; D70: decisions taken by the implementing agent). Code: `WorkholdingLayer.tsx` (pointer handling, as the alignment aids' handles, DF83), `workholding-scene.ts` (`snapClampAt`, `moveClamp`, the collision colouring; pure, tested), `useClampDrag.ts` (the held position and the commit) and `plan-scene-workholding.ts` (the overlay with the held clamp), composed by `usePlanScene.ts`. E2E: `e2e/workholding.e2e.ts` ("toe clamp dragged in the viewport …").
 
 - **What drags:** a toe clamp's solids (both prisms) in the Plan viewport, when the plan allows `plan.workholding.set`. Hover shows a grab cursor and a chip with the clamp's name and position ("Toe clamp 1 front X125"); other kinds stay unpickable (a screw or block has two coordinates: later, with the inspector's fields meanwhile).
 - **Along its edge only:** the pointer ray meets the horizontal plane at the height it pressed (the clamp's top); the clamp moves by the pointer's travel along the edge's axis (X for front and back, Y for left and right), its edge and every other param stay. A press without moving opens the item in the inspector (and its keep-out halo); Escape cancels; camera controls are off while held.

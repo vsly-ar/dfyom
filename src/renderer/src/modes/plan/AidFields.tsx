@@ -8,7 +8,6 @@
 import type { AidDTO } from '../../../../core/plan/alignment.dto'
 import { AID } from '../../../../core/plan/alignment.dto'
 import { markDepth } from '../../../../core/plan/aids'
-import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -29,7 +28,8 @@ import {
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
 import styles from './Plan.module.css'
-import { NameField } from './PlanInspector'
+import { toolValues } from './snapshot-values'
+import { NameField } from '../design/NameField'
 
 const m = planMessages.aid
 
@@ -48,8 +48,7 @@ type XY = readonly [number, number]
 
 /** The included angle (deg) of the op's tool when it is a pointed V-bit (tip Ø 0), else undefined. */
 function vBitAngle(plan: PlanDTO, op: PlanOperationDTO): number | undefined {
-  const values = plan.snapshots.find((s) => s.id === op.tool)?.values as
-    { type?: string; angle?: QuantityDTO; tipDiameter?: QuantityDTO } | undefined
+  const values = toolValues(plan, op.tool)
   if (values?.type !== 'chamferMill' || values.angle === undefined) return undefined
   const tip =
     values.tipDiameter === undefined ? 0 : (quantityOf(values.tipDiameter)?.canonical ?? 0)

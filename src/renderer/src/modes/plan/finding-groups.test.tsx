@@ -10,7 +10,7 @@ import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { WarningList } from '../../ui'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { fieldMessages } from './fieldMessages'
-import { planWarningLabels, planWarningView } from './PlanInspector'
+import { planWarningLabels, planWarningView } from './plan-warnings'
 import { findingNames } from './model'
 
 const op = (id: string, name: string, featureId: string, featureRole: string) => ({

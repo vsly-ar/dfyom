@@ -1,0 +1,46 @@
+// The toolpaths the plan scene draws for the window's setup (pure): its operations' toolpaths in
+// machining order, outdated ones (stale or waiting for Apply, task P3) flagged to be dimmed;
+// DF64 L3: with every toolpath of the setup current, the exported moves (the lowered links
+// between operations as rapids, docs/modes/safe-links.md#where-it-runs); DF135: an already-cut
+// operation's toolpath is left out unless "Show cut toolpaths" is on (docs/modes/cut-state.md).
+import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import { cutIds } from '../../../../core/plan/cut'
+import { linkedToolpaths } from '../../../../core/toolpath/links'
+import type { Toolpath } from '../../../../core/toolpath/model'
+import type { PlanData } from './plan-store'
+
+export interface SceneToolpaths {
+  /** The drawn toolpaths, in machining order. */
+  readonly toolpaths: Toolpath[]
+  /** Per drawn toolpath: outdated (dimmed). */
+  readonly outdated: boolean[]
+}
+
+export function sceneToolpaths(
+  plan: PlanDTO,
+  setup: SetupDTO,
+  data: Pick<PlanData, 'toolpaths' | 'links' | 'pendingApply'>,
+  /** "Show cut toolpaths" (DF135). */
+  showCut: boolean,
+): SceneToolpaths {
+  // per-setup preview (task F6): only the window's setup, placed on the part by its WCS
+  const drawn = setup.operations.flatMap((o) => {
+    const entry = data.toolpaths[o.id]
+    return entry?.toolpath ? [entry] : []
+  })
+  // outdated (stale, or the plan waits for Apply): dimmed until regenerated (P3)
+  const outdated = drawn.map((e) => e.stale || e.pendingApply === true || data.pendingApply)
+  // DF64 L3: the exported moves, the lowered links between operations as rapids, once every
+  // toolpath of the setup is current (the links are computed from exactly those)
+  const lowered = data.links.find((l) => l.setupId === setup.id)?.links?.lowered ?? []
+  const generated = drawn.map((e) => e.toolpath as Toolpath)
+  const linked =
+    lowered.length > 0 && drawn.length === setup.operations.length && !outdated.some(Boolean)
+      ? linkedToolpaths(generated, lowered)
+      : generated
+  // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
+  const cut = cutIds(plan)
+  const drawnIds = setup.operations.flatMap((o) => (data.toolpaths[o.id]?.toolpath ? [o.id] : []))
+  const shown = (_: unknown, i: number) => showCut || !cut.has(drawnIds[i]!)
+  return { toolpaths: linked.filter(shown), outdated: outdated.filter(shown) }
+}

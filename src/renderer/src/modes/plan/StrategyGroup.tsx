@@ -34,6 +34,7 @@ import {
   type PlanOperationView,
 } from './model'
 import styles from './Plan.module.css'
+import { toolValues } from './snapshot-values'
 
 const t = planMessages.inspector
 const s = t.strategy
@@ -126,9 +127,7 @@ export function StrategyGroup({
   const set = (key: StrategyKey, value: string | null, gesture?: string) =>
     onUpdate({ strategy: { [key]: value } }, gesture)
   const keys = shownStrategyKeys(view.kind, view.strategy, isThrough(plan, view))
-  const toolType = (
-    plan.snapshots.find((x) => x.id === op.tool)?.values as { type?: string } | undefined
-  )?.type
+  const toolType = toolValues(plan, op.tool)?.type
 
   // S5: entry details, allowance, finish stepdown and overshoot are rarely changed: a More row
   // (inspector-layout.md § Per-inspector target layout), open while a problem is in it

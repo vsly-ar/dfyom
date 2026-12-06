@@ -1,5 +1,6 @@
 // A text field committing on Enter (and applying, task P3) or blur (Escape reverts), for names (part, operation,
-// reference). Doc: docs/conventions/ui.md#panels-and-inspectors
+// reference; in Plan: the plan, a setup, an aid, an alignment point, read-only in a settled plan).
+// Doc: docs/conventions/ui.md#panels-and-inspectors
 import { useState } from 'react'
 import { Field, FieldInput, useApplyOnEnter } from '../../ui'
 
@@ -7,10 +8,13 @@ import { Field, FieldInput, useApplyOnEnter } from '../../ui'
 export function NameField({
   label,
   name,
+  readOnly = false,
   onCommit,
 }: {
   label: string
   name: string
+  /** Desaturated with the reason (a finalized, in-use or archived plan). */
+  readOnly?: boolean
   onCommit: (name: string) => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState(name)
@@ -27,7 +31,7 @@ export function NameField({
     else setDraft(name)
   }
   return (
-    <Field label={label}>
+    <Field label={label} readOnly={readOnly}>
       <FieldInput
         value={draft}
         onChange={(e) => setDraft(e.target.value)}

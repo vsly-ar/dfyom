@@ -41,7 +41,7 @@ import {
   type SetupAlignmentView,
 } from './plan-store'
 import styles from './Plan.module.css'
-import { NameField } from './PlanInspector'
+import { NameField } from '../design/NameField'
 
 const m = planMessages.setup
 

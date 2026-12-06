@@ -8,7 +8,7 @@ import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messa
 import { useShell } from '../../shell/ShellContext'
 import { IS_MAC } from '../../shell/shortcuts'
 import { Button, Dialog, DialogClose, ErrorMessage, Icon, WarningList } from '../../ui'
-import { planWarningLabels } from './PlanInspector'
+import { planWarningLabels } from './plan-warnings'
 import { usePlanState, usePlanStore } from './plan-store'
 import styles from './Plan.module.css'
 

@@ -29,7 +29,6 @@ import {
   Select,
   StatusChip,
   Switch,
-  type IconName,
 } from '../../ui'
 import { ExportDialog } from './ExportDialog'
 import { LibraryLink } from '../../library/LibraryLink'
@@ -56,32 +55,11 @@ import {
   type PlanData,
 } from './plan-store'
 import styles from './Plan.module.css'
+import { NavigatorSection } from './NavigatorSection'
 import { SetupList } from './SetupList'
 import { useChosenPlan, useCurrentSetup, useLibraryItems } from './usePlan'
 
 const m = planMessages
-
-function Section({
-  title,
-  icon,
-  children,
-}: {
-  title: string
-  /** The section's concept icon (B22), decorative. */
-  icon?: IconName
-  children: React.ReactNode
-}) {
-  const id = useId()
-  return (
-    <section className={styles['section']} aria-labelledby={id}>
-      <h3 id={id} className={styles['sectionTitle']}>
-        {icon !== undefined ? <Icon name={icon} size="sm" /> : null}
-        {title}
-      </h3>
-      {children}
-    </section>
-  )
-}
 
 export function PlanNavigator({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const [plan, choose] = useChosenPlan(doc)
@@ -145,7 +123,7 @@ function PlanView({
 
   return (
     <div className={styles['navigator']}>
-      <Section title={m.picker.label}>
+      <NavigatorSection title={m.picker.label}>
         <div className={styles['pickerRow']}>
           <Select
             aria-label={m.picker.label}
@@ -232,12 +210,12 @@ function PlanView({
           send={send}
           onRebuild={() => (edits > 0 ? setDiscard('rebuild') : void send('plan.rebuild', {}))}
         />
-      </Section>
+      </NavigatorSection>
 
       <MachineSection plan={plan} send={send} units={doc.unitSystem} />
-      <Section title={m.setup.title} icon="setups">
+      <NavigatorSection title={m.setup.title} icon="setups">
         <SetupList doc={doc} plan={plan} data={data} />
-      </Section>
+      </NavigatorSection>
       <ToolpathSection doc={doc} plan={plan} data={data} />
 
       <ConfirmDialog
@@ -414,7 +392,7 @@ function MachineSection({
       label: snapshotName(plan, copy.id) ?? m.machine.unnamed,
     })
   return (
-    <Section title={m.machine.title} icon="machine">
+    <NavigatorSection title={m.machine.title} icon="machine">
       {options.length === 0 && machines !== undefined ? (
         <LabelInfo
           className={styles['why']}
@@ -454,7 +432,7 @@ function MachineSection({
           />
         ) : null}
       </div>
-    </Section>
+    </NavigatorSection>
   )
 }
 
@@ -551,7 +529,7 @@ function ToolpathSection({
       : m.export.action
 
   return (
-    <Section title={m.toolpaths.title} icon="toolpath">
+    <NavigatorSection title={m.toolpaths.title} icon="toolpath">
       {data !== undefined ? (
         <p className={styles['why']} aria-live="polite">
           {busy ? m.toolpaths.generating : m.toolpaths.summary(ready, ops.length)}
@@ -628,6 +606,6 @@ function ToolpathSection({
           <ReasonLine reason={exportNote} id={ids.export} about={m.export.aboutExport} />
         ) : null}
       </div>
-    </Section>
+    </NavigatorSection>
   )
 }

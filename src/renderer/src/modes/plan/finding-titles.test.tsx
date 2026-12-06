@@ -8,7 +8,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { Popover, WarningList } from '../../ui'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { planWarningLabels, planWarningView } from './PlanInspector'
+import { planWarningLabels, planWarningView } from './plan-warnings'
 
 const plan = {
   id: 'plan1',
