@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import {
   closedProjects,
   parseShapeEditorRequest,
+  parseShapeEditorShown,
+  parseSharedImport,
   shapeEditorHandlesMenuAction,
   shapeEditorTarget,
 } from './shape-editor-context'
@@ -73,5 +75,57 @@ describe('shapeEditorHandlesMenuAction', () => {
     expect(shapeEditorHandlesMenuAction('project.save')).toBe(false)
     expect(shapeEditorHandlesMenuAction('project.apply')).toBe(false)
     expect(shapeEditorHandlesMenuAction('mode.plan')).toBe(false)
+  })
+})
+
+describe('parseShapeEditorShown', () => {
+  it('takes the shown part and shape, or none; drops malformed ones', () => {
+    expect(parseShapeEditorShown({ partId: 'part1', shapeId: 'shape2' })).toEqual({
+      partId: 'part1',
+      shapeId: 'shape2',
+    })
+    expect(parseShapeEditorShown({ partId: 'part1', shapeId: null })).toEqual({
+      partId: 'part1',
+      shapeId: null,
+    })
+    expect(parseShapeEditorShown({ shapeId: 'shape1' })).toBeUndefined()
+    expect(parseShapeEditorShown('part1')).toBeUndefined()
+  })
+})
+
+describe('parseSharedImport', () => {
+  const report = {
+    unit: 'mm',
+    unitAssumed: false,
+    imported: { path: 2 },
+    skipped: {},
+    beziersFitted: 0,
+    ellipticalArcsFitted: 0,
+    maxDeviation: 0,
+    cornersAtCusps: 0,
+    microCornersMerged: 0,
+    tinySegmentsMerged: 0,
+    loopsRepaired: 0,
+    loopsDropped: 0,
+    gapsClosed: 0,
+    loops: 2,
+    openPaths: 0,
+    lines: 8,
+    arcs: 0,
+    warnings: [],
+  }
+
+  it("takes an import's shapes and report", () => {
+    expect(parseSharedImport({ shapeIds: ['shape1', 'shape2'], report })).toEqual({
+      shapeIds: ['shape1', 'shape2'],
+      report,
+    })
+  })
+
+  it('drops malformed ones', () => {
+    expect(parseSharedImport(null)).toBeUndefined()
+    expect(parseSharedImport({ shapeIds: ['shape1'] })).toBeUndefined()
+    expect(parseSharedImport({ shapeIds: [''], report })).toBeUndefined()
+    expect(parseSharedImport({ shapeIds: ['shape1'], report: { unit: 'mm' } })).toBeUndefined()
   })
 })

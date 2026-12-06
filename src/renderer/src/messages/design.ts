@@ -1521,6 +1521,9 @@ export const designMessages = {
 
   /** A selected slotted hole's travel dimension in the viewport's summary (DF119 H3 follow-up). */
   slotTravel: (travel: string) => `Slot travel ${travel}.`,
+  /** DF94: the operations tinted for the shape the Shape Editor window shows. */
+  editedShapeUsers: (shape: string, operations: readonly string[]) =>
+    `${shape} in the Shape Editor, used by ${operations.join(', ')}.`,
   /** A selected Line's `dfm.lineMerge` places ringed in the viewport (engraved patterns). */
   lineMergeRings: (n: number) =>
     `${n === 1 ? 'A thin wall between grooves is' : `${n} thin walls between grooves are`} ringed.`,

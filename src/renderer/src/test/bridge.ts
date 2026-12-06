@@ -35,7 +35,9 @@ import type {
   LibraryContext,
   LibraryTarget,
   LibraryWindowState,
+  ShapeEditorShown,
   ShapeEditorTarget,
+  SharedImport,
   WindowKind,
   RunRecoveryAction,
 } from '../../../shared/preload-api'
@@ -188,6 +190,14 @@ export interface FakeBridge extends PreloadApi {
   readonly shapeEditorOpens: { partId: string; shapeId: string | null }[]
   /** Sets (and pushes) the Shape Editor window's target; `seq` grows by itself. */
   emitShapeEditorTarget(target: { partId: string; shapeId: string | null }): void
+  /** What a Shape Editor window reported showing, in order (DF94). */
+  readonly shapeEditorShown: ShapeEditorShown[]
+  /** Pushes what the project's Shape Editor window shows (null: it closed) to a project window. */
+  emitShapeEditorShown(shown: ShapeEditorShown | null): void
+  /** Imports this window shared, in order (DF94). */
+  readonly sharedImports: SharedImport[]
+  /** Sets the project's last import (`lastImport()`) and pushes it as from the other window. */
+  emitSharedImport(last: SharedImport): void
 }
 
 export function errorReply(error: AppErrorData, retryable = false): CallReply {
@@ -236,6 +246,11 @@ export function createFakeBridge(
   const shapeEditorOpens: { partId: string; shapeId: string | null }[] = []
   const shapeEditorTargets = channel<ShapeEditorTarget>()
   let shapeEditorTarget: ShapeEditorTarget | null = null
+  const shapeEditorShown: ShapeEditorShown[] = []
+  const shownChannel = channel<ShapeEditorShown | null>()
+  const sharedImports: SharedImport[] = []
+  const importChannel = channel<SharedImport>()
+  let lastImport: SharedImport | null = null
   const events = channel<ActionEvent>()
   const bound = channel<string | null>()
   const sessions = channel<readonly AgentSessionInfo[]>()
@@ -538,8 +553,23 @@ export function createFakeBridge(
       },
       target: () => Promise.resolve(shapeEditorTarget),
       onTarget: shapeEditorTargets.on,
+      shown: (shown) => void shapeEditorShown.push(shown),
+      onShown: shownChannel.on,
+      shareImport(last) {
+        sharedImports.push(last)
+        lastImport = last
+      },
+      lastImport: () => Promise.resolve(lastImport),
+      onImport: importChannel.on,
     },
     shapeEditorOpens,
+    shapeEditorShown,
+    emitShapeEditorShown: shownChannel.emit,
+    sharedImports,
+    emitSharedImport(last) {
+      lastImport = last
+      importChannel.emit(last)
+    },
     emitShapeEditorTarget(t) {
       shapeEditorTarget = { ...t, seq: (shapeEditorTarget?.seq ?? 0) + 1 }
       shapeEditorTargets.emit(shapeEditorTarget)

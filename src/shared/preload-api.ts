@@ -14,6 +14,8 @@ import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
 import type { SimulatedInput } from '../core/run/host/protocol'
 import type { SimTiles } from '../core/run/sim/tiles'
+import type { DxfImportReport } from '../core/import/dxf'
+import type { SvgImportReport } from '../core/import/svg'
 import type { LibraryTabKind } from '../core/library/item'
 import type { LibraryChange } from '../core/library/library'
 import type { UnitSystem } from '../core/project/document'
@@ -191,6 +193,19 @@ export const IPC = {
   shapeEditorTarget: 'dfyom:shapeEditor.target',
   /** Main → Shape Editor window: it was opened again on a shape (`ShapeEditorTarget`). */
   shapeEditorTargetChanged: 'dfyom:shapeEditor.targetChanged',
+  /** Shape Editor window → main (send): the shape it shows now (`ShapeEditorShown`). */
+  shapeEditorShown: 'dfyom:shapeEditor.shown',
+  /**
+   * Main → project window: the shape its Shape Editor window shows (`ShapeEditorShown`), null once
+   * that window closed; the 3D view tints the operations using it.
+   */
+  shapeEditorShownChanged: 'dfyom:shapeEditor.shownChanged',
+  /** Project or Shape Editor window → main (send): its project's last import (`SharedImport`). */
+  shapeEditorImport: 'dfyom:shapeEditor.import',
+  /** Project or Shape Editor window → main (invoke): its project's last import, or null. */
+  shapeEditorLastImport: 'dfyom:shapeEditor.lastImport',
+  /** Main → the project's other window: a new last import (`SharedImport`). */
+  shapeEditorImportChanged: 'dfyom:shapeEditor.importChanged',
 } as const
 
 /** Window argument (`webPreferences.additionalArguments`): which window this is. */
@@ -209,6 +224,21 @@ export interface ShapeEditorTarget {
   readonly partId: string
   readonly shapeId: string | null
   readonly seq: number
+}
+
+/** The part and shape a Shape Editor window shows now (its project window tints their users). */
+export interface ShapeEditorShown {
+  readonly partId: string
+  readonly shapeId: string | null
+}
+
+/**
+ * A project's last import, kept by main while the project is open so either of its windows can
+ * reopen the report (ui.md#shape-editor-window-df94); never saved.
+ */
+export interface SharedImport {
+  readonly shapeIds: readonly string[]
+  readonly report: SvgImportReport | DxfImportReport
 }
 
 /** Which tab and item the Library window shows when it is opened. */
@@ -654,6 +684,16 @@ export interface PreloadApi {
     target(): Promise<ShapeEditorTarget | null>
     /** Shape Editor window: opened again on a shape. */
     onTarget(listener: (target: ShapeEditorTarget) => void): () => void
+    /** Shape Editor window: reports the shape it shows now. */
+    shown(shown: ShapeEditorShown): void
+    /** Project window: the shape its Shape Editor window shows; null once that window closed. */
+    onShown(listener: (shown: ShapeEditorShown | null) => void): () => void
+    /** Project or Shape Editor window: shares an import's report with the project's other window. */
+    shareImport(last: SharedImport): void
+    /** The project's last import, or null. */
+    lastImport(): Promise<SharedImport | null>
+    /** A new last import from the project's other window. */
+    onImport(listener: (last: SharedImport) => void): () => void
   }
   /** The native application menu's items for this window. */
   readonly menu: {

@@ -26,6 +26,7 @@ import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
 import { useRegion2d, useShell } from '../../shell/ShellContext'
 import { useOpenShape } from './useOpenShape'
+import { keepLastImport } from './useShapeEditorLink'
 import {
   Button,
   ContextMenu,
@@ -163,7 +164,7 @@ export function useSvgImport(
       parts?: { partId: string; name: string }[]
       partsHint?: 'layer' | 'outline'
     }
-    ui.getState().setLastImport({ shapeIds, report })
+    keepLastImport(bridge, ui, { shapeIds, report })
     const note = onImported === undefined ? undefined : await onImported(shapeIds, gesture)
     setState({
       kind: 'report',
