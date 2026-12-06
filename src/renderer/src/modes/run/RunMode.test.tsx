@@ -3239,7 +3239,14 @@ describe('an external gCode file without a project (DF93)', () => {
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
     const inspector = within(screen.getByRole('complementary', { name: 'Inspector' }))
     expect(await inspector.findByText('Cannot read gone.nc')).toBeInTheDocument()
+    // DF228: one banner titled by the file, its reason behind the (i); no box inside a box
+    expect(inspector.getAllByRole('alert')).toHaveLength(1)
+    expect(inspector.getByRole('alert')).toHaveTextContent(/^Cannot read gone\.nc/)
+    expect(inspector.getByRole('button', { name: 'About Cannot read gone.nc' })).toBeInTheDocument()
+    expect(inspector.getByRole('button', { name: 'Details' })).toBeInTheDocument()
+    expect(inspector.queryByText('File gone.nc')).toBeNull()
     expect(inspector.getByRole('button', { name: 'Close file' })).toBeEnabled()
+    await expectNoAxeViolations(t.container)
   })
 })
 

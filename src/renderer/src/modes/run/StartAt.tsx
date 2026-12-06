@@ -416,15 +416,8 @@ function StartPreview({
       </p>
     )
   if (current.state === 'failed')
-    return (
-      <div className={styles['notice']} data-tone="danger" role="note">
-        <Icon name="warning" />
-        <div>
-          <p className={styles['why']}>{m.failed}</p>
-          <ErrorMessage error={current.error} />
-        </div>
-      </div>
-    )
+    // DF228: one banner titled by the refusal, no frame around it (a dialog: its sentence shows)
+    return <ErrorMessage error={current.error} title={m.failed} />
   const preview = current.resume
   if (preview === undefined) return <></>
   const { steps, unit } = leadInSteps(preview.leadIn)

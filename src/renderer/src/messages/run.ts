@@ -1360,7 +1360,7 @@ export const runMessages = {
     usePoint: (n: number, where: 'before' | 'after') =>
       `Use line ${n.toLocaleString('en-GB')} (resume point ${where})`,
     checking: 'Checking the start…',
-    failed: 'The run cannot start at this line:',
+    failed: 'Cannot start at this line',
     leadIn: 'Lead-in',
     leadInIntro: 'Before the program, the machine runs these steps:',
     leadInCode: 'Show the lead-in gCode',

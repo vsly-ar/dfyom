@@ -73,19 +73,16 @@ function FileCard({ file, idle }: { file: RunFileView; idle: boolean }): React.J
   const a = store.getState()
   return (
     <div className={styles['fileCard']} data-state={file.state}>
-      <p className={styles['runOf']} title={file.path}>
-        {m.runOf(file.name)}
-      </p>
-      {file.state === 'loading' ? <p className={styles['hint']}>{m.loading(file.name)}</p> : null}
+      {/* DF228: a file that cannot be read is one banner, its title naming the file (no
+          "File …" line above it and no frame around it); the reason is behind its (i) */}
       {file.state === 'failed' ? (
-        <div className={styles['notice']} data-tone="danger" role="alert">
-          <Icon name="warning" />
-          <div>
-            <p className={styles['why']}>{m.failed(file.name)}</p>
-            <ErrorMessage error={file.error} />
-          </div>
-        </div>
-      ) : null}
+        <ErrorMessage error={file.error} title={m.failed(file.name)} />
+      ) : (
+        <p className={styles['runOf']} title={file.path}>
+          {m.runOf(file.name)}
+        </p>
+      )}
+      {file.state === 'loading' ? <p className={styles['hint']}>{m.loading(file.name)}</p> : null}
       {file.state === 'ready' ? <FileFacts prepared={file.prepared} units={units} /> : null}
       {idle ? (
         <Button
