@@ -4,13 +4,24 @@ section: GRBL settings
 aliases: $5
 grbl: 5
 sources:
-  - Grbl v1.1 Configuration, doc/markdown/settings.md | Sungeun K. Jeon, Gnea Research LLC | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
+  - Grbl v1.1 Configuration, doc/markdown/settings.md (facts checked against it; our own words) | © 2011–2016 Sungeun K. Jeon for Gnea Research LLC; © 2009–2011 Simen Svale Skogsrud | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
 ---
 
-Flips the [[limit switch]] inputs. Normally-closed switches need it.
+`$5` flips all [[limit-switch|limit switch]] inputs. GRBL holds each input high and reads it as **pressed when it goes low**, which suits normally-open switches wired to ground.
 
-| Unit              | GRBL default | Typical                                              |
-| ----------------- | ------------ | ---------------------------------------------------- |
-| on (1) or off (0) | 0            | 0 for normally-open · 1 for normally-closed switches |
+| Unit   | GRBL default | Typical                                     |
+| ------ | ------------ | ------------------------------------------- |
+| on/off | 0            | 0 for normally-open · 1 for normally-closed |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[limit-switch|Limit switch]]; all settings: [[grbl-settings|GRBL settings]].
+## Normally open or normally closed
+
+- **Normally open** (NO): the switch closes when pressed. Use `$5=0`.
+- **Normally closed** (NC): the switch opens when pressed. Use `$5=1`. NC switches are safer: a broken wire looks like a pressed switch, so the machine stops instead of running on.
+
+## How to check
+
+With the machine idle, press each switch by hand and watch the controller's status (the `Pn:` field lists the inputs it sees as active). If a switch reads active while untouched and inactive while pressed, flip `$5`. A wrong value stops [[homing]] at once, or worse, lets it drive into the frame.
+
+## Reading and changing it
+
+Your controller's value is in its [[settings-dump|$$]] list, and Run › Machine settings shows it beside the library machine's. Change it there ([[grbl-settings-write|Writing GRBL settings]]); all settings: [[grbl-settings|GRBL settings]].

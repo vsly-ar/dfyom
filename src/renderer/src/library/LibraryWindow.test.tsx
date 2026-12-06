@@ -673,7 +673,7 @@ describe('Library window', () => {
       name: 'Junction deviation ($11): not set → 0.02 mm',
     })
     const rate = within(dialog).getByRole('checkbox', {
-      name: 'Max feed rate X ($110): 5000 mm/min → 6000 mm/min',
+      name: 'Max rate X ($110): 5000 mm/min → 6000 mm/min',
     })
     expect(jd).toBeChecked()
     expect(within(dialog).getByText(/Soft limits are off/)).toBeInTheDocument()
@@ -769,20 +769,18 @@ describe('Library window', () => {
     await user.click(await within(grid).findByRole('row', { name: /Trim router/ }))
     await openInspectorTab(user, editor(), 'Spindle')
     await waitFor(() =>
-      expect(
-        within(editor()).getByLabelText('Controller $31 (PWM min)', { selector: 'input' }),
-      ).toHaveValue('2930'),
+      expect(within(editor()).getByLabelText('PWM min', { selector: 'input' })).toHaveValue('2930'),
     )
+    expect(within(editor()).getByLabelText('PWM max', { selector: 'input' })).toHaveValue('')
     expect(
-      within(editor()).getByLabelText('Controller $30 (PWM max)', { selector: 'input' }),
-    ).toHaveValue('')
-    expect(within(editor()).getByText(/Only if your speed controller needs/)).toBeInTheDocument()
+      within(editor()).getByLabelText('PWM min', { selector: 'input' }),
+    ).toHaveAccessibleDescription(/only when your speed controller uses another range/)
     await expectNoAxeViolations()
     await user.click(within(grid).getByRole('row', { name: /Dial router/ }))
     await waitFor(() =>
       expect(within(editor()).getByRole('heading', { name: 'Dial router' })).toBeInTheDocument(),
     )
-    expect(within(editor()).queryByLabelText('Controller $31 (PWM min)')).toBeNull()
+    expect(within(editor()).queryByLabelText('PWM min')).toBeNull()
   })
 
   it('S6: the machine form in tabs Machine / Motion / Spindle; a problem marks and reveals its tab; Notes closed', async () => {
@@ -814,7 +812,7 @@ describe('Library window', () => {
     const ed = editor()
     expect(within(ed).getByRole('region', { name: 'Travel' })).toBeVisible()
     expect(within(ed).getByRole('region', { name: 'Controller' })).toBeVisible()
-    expect(within(ed).queryByRole('region', { name: 'Max feed rate' })).toBeNull()
+    expect(within(ed).queryByRole('region', { name: 'Max rate' })).toBeNull()
     const notes = within(ed).getByRole('region', { name: 'Notes' })
     expect(within(notes).getByRole('button', { name: /Notes/ })).toHaveAttribute(
       'aria-expanded',
@@ -830,7 +828,7 @@ describe('Library window', () => {
     // an invalid max feed rate on Motion: the tab carries a dot while another tab is shown, and
     // Save shows the field (selects its tab) and focuses it
     await openInspectorTab(user, ed, 'Motion')
-    const feedX = within(ed).getByLabelText('Max feed rate X', { selector: 'input' })
+    const feedX = within(ed).getByLabelText('Max rate X', { selector: 'input' })
     await user.clear(feedX)
     await user.type(feedX, '-5{Enter}')
     await openInspectorTab(user, ed, 'Spindle')
@@ -842,6 +840,70 @@ describe('Library window', () => {
       'aria-selected',
       'true',
     )
+  })
+
+  it('HL2: every machine control has its help tip; a tip shows Typical, its $N and More ›', async () => {
+    const { user, editor, add } = await renderLibrary()
+    await add('machine', {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '60' },
+      maxFeedRate: { x: '2000', y: '2000', z: '800' },
+      spindle: { control: 'gcode', maxSpeed: '24000' },
+      probe: { kind: 'xyzPlate' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const grid = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(grid).findByRole('row', { name: /Router/ }))
+    const ed = editor()
+    // Name and Notes are exempt (HLQ7); Bed holes and Holder convert in HL3
+    const exempt = (el: HTMLElement) =>
+      ['Bed holes', 'Holder', 'Notes'].some((t) =>
+        within(ed)
+          .queryAllByRole('region', { name: new RegExp(`^${t}`) })
+          .some((r) => r.contains(el)),
+      )
+    const missing: string[] = []
+    let checked = 0
+    for (const tab of ['Machine', 'Motion', 'Spindle']) {
+      await openInspectorTab(user, ed, tab)
+      const panel = within(ed).getByRole('tabpanel', { name: tab })
+      const controls = [
+        ...within(panel).queryAllByRole('combobox'),
+        ...within(panel).queryAllByRole('textbox'),
+        ...within(panel).queryAllByRole('switch'),
+        ...within(panel).queryAllByRole('group'),
+      ].filter((c) => !exempt(c))
+      for (const c of controls) {
+        const name = c.getAttribute('aria-label') ?? c.id
+        checked += 1
+        if (c.closest('[data-help-article]') === null) missing.push(`${tab}: ${name} has no More ›`)
+        const ids = (c.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+        const text = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+        if (text.trim() === '') missing.push(`${tab}: ${name} has no description`)
+      }
+    }
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(30)
+    // a mirrored field: the $N chip after its label (not part of its name), the tip names it too
+    await openInspectorTab(user, ed, 'Machine')
+    const pullOff = within(ed).getByRole('combobox', { name: 'Pull-off' })
+    expect(pullOff).toHaveAccessibleDescription(/Homing backs off .*GRBL setting 27\./)
+    const field = pullOff.closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'pull-off')
+    expect(field.querySelector('[data-help-target="grbl-27"] code')).toHaveAttribute(
+      'data-text',
+      '$27',
+    )
+    // the tip open: Typical, GRBL $27 and More ›; axe with it open
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical1–3 mm')
+    expect(tip).toHaveTextContent('GRBL$27')
+    expect(within(tip).getByRole('button', { name: /More/ })).toBeInTheDocument()
+    await expectNoAxeViolations()
   })
 
   it('S6: the stock form: Size, Material, Notes closed with its first line', async () => {
@@ -1154,9 +1216,7 @@ describe('Library window', () => {
     await user.click(within(dialog).getByLabelText('GRBL $$ output'))
     await user.paste('$20=1\n$110=6000.000\n$111=5000\n$0=10')
     await user.click(within(dialog).getByRole('button', { name: 'Compare' }))
-    await user.click(
-      await within(dialog).findByRole('checkbox', { name: /Max feed rate X \(\$110\)/ }),
-    )
+    await user.click(await within(dialog).findByRole('checkbox', { name: /Max rate X \(\$110\)/ }))
     await user.click(within(dialog).getByRole('button', { name: 'Save $$ only' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const stored = get('machine', id) as unknown as {

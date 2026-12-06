@@ -20,6 +20,27 @@ import {
 } from './app.fixture'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
+/** DF229 HL2: with DFYOM_HL2_SHOTS=<dir>, hl2-* captures at 1280 × 800 there (light and dark). */
+const HL2_SHOTS = process.env['DFYOM_HL2_SHOTS']
+
+/** `win` in light and dark, the theme set through `main`'s bridge (a hover in `win` stays). */
+async function shootHl2(main: Page, win: Page, name: string): Promise<void> {
+  if (HL2_SHOTS === undefined) return
+  for (const theme of ['light', 'dark'] as const) {
+    await main.evaluate(
+      (t) =>
+        (
+          globalThis as unknown as {
+            dfyom: { settings: { update(p: { theme: string }): Promise<unknown> } }
+          }
+        ).dfyom.settings.update({ theme: t }),
+      theme,
+    )
+    await expect(win.locator('html')).toHaveAttribute('data-theme', theme)
+    await win.waitForTimeout(450)
+    await win.screenshot({ path: `${HL2_SHOTS}/${name}-${theme}.png` })
+  }
+}
 // DFYOM_RENDERS_DIR: another folder for review renders that are not kept in the repo
 const rendersDir =
   process.env['DFYOM_RENDERS_DIR'] ?? resolve(__dirname, '../design/features/renders')
@@ -292,9 +313,9 @@ test('library window: a new machine in the tabs Machine / Motion / Spindle (DF11
     'true',
   )
   await setField(editor, 'Travel X', '750')
-  await expect(input(editor, 'Max feed rate X')).toBeHidden()
+  await expect(input(editor, 'Max rate X')).toBeHidden()
   await openInspectorTab(editor, 'Motion')
-  await setField(editor, 'Max feed rate X', '6000')
+  await setField(editor, 'Max rate X', '6000')
   await openInspectorTab(editor, 'Spindle')
   await setField(editor, 'Max spindle speed', '24000')
   // a field on another tab is revealed like a message's target (its tab selected)
@@ -311,6 +332,43 @@ test('library window: a new machine in the tabs Machine / Motion / Spindle (DF11
   await expect(row).toHaveAttribute('aria-selected', 'true')
   await expect(row).toContainText('750')
   await expect(row).toContainText('24000')
+
+  // DF229 HL2: a field's (i) shows its help tip with the $N; More › opens its article in the
+  // one Help window
+  await lib.setViewportSize({ width: 1280, height: 800 })
+  const pullOff = editor.locator('[data-help-article="pull-off"]')
+  await expect(pullOff.locator('[data-help-target="grbl-27"]')).toBeVisible()
+  await pullOff.getByTestId('field-info').hover()
+  const tip = lib.getByRole('tooltip')
+  await expect(tip).toContainText('Homing backs off')
+  await expect(tip).toContainText('$27')
+  await shootHl2(page, lib, 'hl2-lib-machine-machine')
+  const helpOpened = dfyom.app.waitForEvent('window')
+  await tip.getByRole('button', { name: 'More in Help' }).click()
+  const help = await helpOpened
+  await help.waitForLoadState('domcontentloaded')
+  await help.setViewportSize({ width: 1280, height: 800 })
+  await expect(help.getByRole('heading', { level: 1 })).toHaveText('Pull-off')
+  await shootHl2(page, help, 'hl2-help-pull-off')
+  // the other tabs' tips (captures only)
+  if (HL2_SHOTS !== undefined)
+    for (const [tab, field] of [
+      ['Motion', 'max-rate'],
+      ['Spindle', 'spindle-speed#max-spindle-speed'],
+    ] as const) {
+      // two moves: a hoverable tip closes once the pointer leaves its grace area
+      await lib.mouse.move(0, 0)
+      await lib.mouse.move(2, 400)
+      await expect(tip).toHaveCount(0)
+      await openInspectorTab(editor, tab)
+      await editor
+        .locator(`[data-help-article="${field}"]`)
+        .first()
+        .getByTestId('field-info')
+        .hover()
+      await expect(tip.last()).toBeVisible()
+      await shootHl2(page, lib, `hl2-lib-machine-${tab.toLowerCase()}`)
+    }
   expect(dfyom.rendererErrors).toEqual([])
 })
 

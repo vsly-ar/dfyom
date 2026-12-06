@@ -233,9 +233,9 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
     ['Travel Z', '200'],
     ['Spindle nose to table', '215'],
     ['Spoilboard thickness', '15'],
-    ['Max feed rate X', '5000'],
-    ['Max feed rate Y', '5000'],
-    ['Max feed rate Z', '1000'],
+    ['Max rate X', '5000'],
+    ['Max rate Y', '5000'],
+    ['Max rate Z', '1000'],
     ['Max spindle speed', '24000'],
   ] as const) {
     await revealField(editor, label)

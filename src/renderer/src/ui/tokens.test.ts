@@ -213,6 +213,9 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--danger', '--bg-chrome', 'icon', 'error icon in the status bar'],
   ['--danger', '--danger-subtle', 'icon', 'error banner and error-tier list icon'],
   ['--info', '--info-subtle', 'label', 'agent tag (10 px / 500)'],
+  // DF229 HL2: a pending controller setting row (Run's editable $$ table), apart from warning
+  ['--text', '--info-subtle', 'read', 'pending setting row'],
+  ['--text-muted', '--info-subtle', 'secondary', 'pending row: the old value, struck through'],
   // DF227 SM1: the simulation banner, its tag in run dialogs and the toolbar chip
   ['--sim-text', '--sim-subtle', 'label', 'simulation banner title, "Simulated" tag'],
   ['--text', '--sim-subtle', 'read', 'simulation banner text'],

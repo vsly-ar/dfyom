@@ -200,15 +200,23 @@ export function tipParts(info: TipContent, className: string | undefined): TipPa
 /**
  * A label's `$N` chip (inspector-layout.md rule 9): "Pull-off $27". The chip is a term link to the
  * setting's article (a click does not focus the field); hidden from speech, the label reads
- * "Pull-off, GRBL setting 27" through a visually hidden text.
+ * "Pull-off, GRBL setting 27" through a visually hidden text. `spoken` false (HL2): the field's help
+ * tip names the same setting in its description, so the label's name stays the plain label.
  */
-export function GrblCode({ n }: { n: number | readonly number[] }): React.JSX.Element {
+export function GrblCode({
+  n,
+  spoken = true,
+}: {
+  n: number | readonly number[]
+  spoken?: boolean
+}): React.JSX.Element {
   const links = useHelpLinks()
   const numbers = typeof n === 'number' ? [n] : n
   const first = numbers[0]
   const target = first === undefined ? undefined : grblArticle(first)
   const live = links !== null && target !== undefined && links.resolves(target)
-  const chip = <code className={styles['code']}>{grblCodes(numbers)}</code>
+  // the code is drawn by CSS (as Field's tag): the label's text stays the control's name
+  const chip = <code className={styles['code']} data-text={grblCodes(numbers)} />
   const definition = live ? links.definition(target) : undefined
   return (
     <>
@@ -236,7 +244,7 @@ export function GrblCode({ n }: { n: number | readonly number[] }): React.JSX.El
           {chip}
         </span>
       )}
-      <span className={styles['srOnly']}>{`, ${t.grblSpeech(numbers)}`}</span>
+      {spoken ? <span className={styles['srOnly']}>{`, ${t.grblSpeech(numbers)}`}</span> : null}
     </>
   )
 }

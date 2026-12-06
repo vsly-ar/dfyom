@@ -331,9 +331,9 @@ test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hol
     ['Travel X', '800'],
     ['Travel Y', '800'],
     ['Travel Z', '100'],
-    ['Max feed rate X', '5000'],
-    ['Max feed rate Y', '5000'],
-    ['Max feed rate Z', '1000'],
+    ['Max rate X', '5000'],
+    ['Max rate Y', '5000'],
+    ['Max rate Z', '1000'],
     ['Max spindle speed', '30000'],
   ] as const)
     await setField(newMachine, label, value)

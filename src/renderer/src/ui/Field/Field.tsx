@@ -22,8 +22,8 @@ import {
 } from 'react'
 import { Button } from '../Button/Button'
 import { Info } from '../info/Info'
-import type { TipContent } from '../info/help-tip'
-import { tipParts } from '../info/HelpTipView'
+import { grblNumbers, isHelpTip, type TipContent } from '../info/help-tip'
+import { GrblCode, tipParts } from '../info/HelpTipView'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { infoMessages } from '../../messages/info'
 import styles from './Field.module.css'
@@ -90,6 +90,13 @@ const ICON: Record<FieldSeverity, ReactNode> = {
   note: <Icon name="info" />,
 }
 
+/** Whether `info` is a help tip whose GRBL line names every setting of `code`. */
+function tipNames(info: TipContent | undefined, code: number | readonly number[]): boolean {
+  if (!isHelpTip(info)) return false
+  const named = grblNumbers(info)
+  return (typeof code === 'number' ? [code] : code).every((n) => named.includes(n))
+}
+
 /** Props the Field adds to its control (any element that spreads them onto its focusable node). */
 export interface FieldControlProps {
   id?: string
@@ -140,6 +147,12 @@ export interface FieldProps {
    * A `HelpTip` (DF229) lays out what, why, Typical, Unset, GRBL and More › and is hoverable.
    */
   info?: TipContent
+  /**
+   * DF229 (HL2): the GRBL settings the field mirrors, as a `$N` chip after the label text
+   * (inspector-layout.md rule 9). When `info` is a help tip naming the same settings, the chip is
+   * not spoken: the description already says "GRBL setting 27" and the name stays the label.
+   */
+  code?: number | readonly number[] | undefined
   /** Provenance at the title row's end: a short muted tag ("Preset"), its tooltip the sentence. */
   tag?: { text: string; title: string } | undefined
   /**
@@ -174,6 +187,7 @@ export function Field({
   children,
   popup,
   info,
+  code,
   tag,
   onLabelPress,
   pending,
@@ -341,6 +355,7 @@ export function Field({
       >
         {illustration ? <span className={styles['illustration']}>{illustration}</span> : null}
         {label}
+        {code === undefined ? null : <GrblCode n={code} spoken={!tipNames(info, code)} />}
         {tip !== undefined ? (
           <Tooltip
             content={tip.content}

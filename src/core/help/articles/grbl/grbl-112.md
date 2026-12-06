@@ -4,13 +4,27 @@ section: GRBL settings
 aliases: $112
 grbl: 112
 sources:
-  - Grbl v1.1 Configuration, doc/markdown/settings.md | Sungeun K. Jeon, Gnea Research LLC | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
+  - Grbl v1.1 Configuration, doc/markdown/settings.md (facts checked against it; our own words) | © 2011–2016 Sungeun K. Jeon for Gnea Research LLC; © 2009–2011 Simen Svale Skogsrud | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
 ---
 
-Max Z rate, also for [[g0|G0]] rapids. Plans flag a [[feed rate|feed]] above it; run-time estimates follow it.
+`$112` is the fastest Z may move, in mm/min ([[max-rate|max rate]]). [[grbl-110|$110]] is X, [[grbl-111|$111]] Y.
 
-| Unit   | GRBL default | Typical                                 |
-| ------ | ------------ | --------------------------------------- |
-| mm/min | 500          | 500–1000 mm/min (3020) · lower than X/Y |
+| Unit   | GRBL default | Typical                                     |
+| ------ | ------------ | ------------------------------------------- |
+| mm/min | 500          | 500–1000 mm/min (3020) · lower than X and Y |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[max-rate|Max rate]]; all settings: [[grbl-settings|GRBL settings]].
+## What it does
+
+GRBL never moves this axis faster, whatever the program asks. It is also the speed of [[g0|rapid]] moves between cuts, so it sets how long a job spends in the air.
+
+## Finding yours
+
+Raise it step by step while jogging long moves, until the motors stall or skip, then go back by 20 % or more. A belt machine usually runs faster than a screw machine; Z is slower on both. Too high a value loses steps silently: the job continues in the wrong place.
+
+## In DFYOM
+
+The library machine's [[max-rate|Max rate]] mirrors it. Plans flag a [[feed-rate|feed]] above it, and run-time estimates use it for the rapids.
+
+## Reading and changing it
+
+Your controller's value is in its [[settings-dump|$$]] list, and Run › Machine settings shows it beside the library machine's. Change it there ([[grbl-settings-write|Writing GRBL settings]]); all settings: [[grbl-settings|GRBL settings]].

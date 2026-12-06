@@ -193,9 +193,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
     ['Travel X', '800'],
     ['Travel Y', '800'],
     ['Travel Z', '100'],
-    ['Max feed rate X', '5000'],
-    ['Max feed rate Y', '5000'],
-    ['Max feed rate Z', '1000'],
+    ['Max rate X', '5000'],
+    ['Max rate Y', '5000'],
+    ['Max rate Z', '1000'],
     ['Max spindle speed', '30000'],
   ] as const)
     await setField(newMachine, label, value)

@@ -79,7 +79,7 @@ After a write on a connection with a library machine, the tab compares the read-
 
 In Run's Machine settings tab, the controller settings table ([ui.md § Run settings](../conventions/ui.md#run-settings-v05-rv2)):
 
-- **Editable while connected:** the Controller column of every GRBL 1.1 setting is a text field with the unit after it; unknown settings stay text. A value that differs from the controller is **pending** (the row tinted, `data-pending`); an invalid one shows a short label ("3–255 µs", "Whole number", "MPos needed") under the field and is not pending.
+- **Editable while connected:** the Controller column of every GRBL 1.1 setting is a text field with the unit after it; unknown settings stay text. A value that differs from the controller is **pending** (the row tinted `--info-subtle`, `data-pending`, the old value struck through; distinct from the `--warning-subtle` of a row that differs from the library machine, DF229 HL2); an invalid one shows a short label ("3–255 µs", "Whole number", "MPos needed") under the field and is not pending.
 - **Bar above the table:** the pending count chip ("2 pending"), **Write 2 settings** (primary), **Discard**, **Restore…**, **Import…**, **Export…**. When writing is refused, Write is disabled and a short chip says why ("Machine busy", "No library machine", "Invalid values") with its (i) holding the sentence.
 - **Pending list** under the bar: one line per change "$110 X max rate 5000 → 4000 mm/min" with a remove button.
 - **Confirm dialog** "Write 2 settings to the controller?": the old → new rows, the warnings, and on a real machine "The current settings are saved as a backup on <machine> first." Confirm **Write 2 settings** (danger), Cancel focused.

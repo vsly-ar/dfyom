@@ -4,13 +4,29 @@ section: GRBL settings
 aliases: $121
 grbl: 121
 sources:
-  - Grbl v1.1 Configuration, doc/markdown/settings.md | Sungeun K. Jeon, Gnea Research LLC | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
+  - Grbl v1.1 Configuration, doc/markdown/settings.md (facts checked against it; our own words) | © 2011–2016 Sungeun K. Jeon for Gnea Research LLC; © 2009–2011 Simen Svale Skogsrud | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
 ---
 
-How quickly Y speeds up and slows down. Run-time estimates follow it the way GRBL plans its moves.
+`$121` is how quickly Y speeds up and slows down, in mm/s² ([[acceleration]]). [[grbl-120|$120]] is X, [[grbl-122|$122]] Z.
 
-| Unit  | GRBL default | Typical                                         |
-| ----- | ------------ | ----------------------------------------------- |
-| mm/s² | 10           | 100–500 mm/s²; GRBL’s 10 mm/s² is a placeholder |
+| Unit  | GRBL default | Typical       |
+| ----- | ------------ | ------------- |
+| mm/s² | 10           | 100–500 mm/s² |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[acceleration|Acceleration]]; all settings: [[grbl-settings|GRBL settings]].
+## What it does
+
+A machine rarely moves at full speed: short moves and corners spend most of their time speeding up and slowing down. Higher acceleration makes jobs with many short moves much faster; too high, and the motors skip at the start of a move.
+
+GRBL's default of 10 mm/s² is a placeholder, far too low for a router.
+
+## Finding yours
+
+Raise it while jogging short moves back and forth until the motors skip or the machine shakes, then go back by 20 % or more. Heavy gantries and Z axes carrying a spindle need lower values.
+
+## In DFYOM
+
+The library machine's [[acceleration|Acceleration]] mirrors it (all three axes or none). With it, run-time estimates follow the way GRBL plans its moves; without it, they are rough.
+
+## Reading and changing it
+
+Your controller's value is in its [[settings-dump|$$]] list, and Run › Machine settings shows it beside the library machine's. Change it there ([[grbl-settings-write|Writing GRBL settings]]); all settings: [[grbl-settings|GRBL settings]].

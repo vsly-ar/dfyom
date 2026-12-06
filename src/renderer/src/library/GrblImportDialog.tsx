@@ -34,7 +34,7 @@ export interface SettingsDiffView {
   readonly ignored: readonly number[]
 }
 
-/** The machine form's label of a field path (`maxFeedRate.x` → "Max feed rate X"). */
+/** The machine form's label of a field path (`maxFeedRate.x` → "Max rate X"). */
 export function settingFieldLabel(field: string): string {
   const [head, axis = ''] = field.split('.')
   const a = axis.toUpperCase()
@@ -61,7 +61,7 @@ export function settingFieldLabel(field: string): string {
     case 'pullOff':
       return m.pullOff
     case 'softLimits':
-      return m.softLimitsName
+      return m.softLimits
     case 'homingCorner':
       return m.homingCorner
     default:

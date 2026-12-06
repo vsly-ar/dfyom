@@ -103,6 +103,11 @@ button.term:hover {
   line-height: 1.35;
 }
 
+/* the label chip's code comes from data-text, so the label's text stays the control's name */
+.labelChip .code::before {
+  content: attr(data-text);
+}
+
 .labelChip:not([data-inert]):hover .code {
   color: var(--text);
   border-color: var(--border-control);
