@@ -6,7 +6,8 @@
 // are in the setup frame: a work zero set on a tool run's Z reference surface (DF69, the host's
 // `zeroLevel`) is added back, and a tool-change wait onto such a surface shows the surface and
 // its touch-off spot (docs/modes/z-reference.md#dfyom-run). DF64 L3: the lowered links between
-// operations (`plan.warning.list`) drawn as the program moves, so playback follows the tool.
+// operations and (DF225) the travel pass's raised runs (`plan.warning.list`) drawn as the program
+// moves, so playback follows the tool.
 // An external gCode file (DF93) draws its own moves instead (`fileMoves`, work coordinates, no
 // setup frame). DF137: an already-cut operation (DF135) is not in the program, so its toolpath is
 // not drawn (docs/modes/cut-state.md#run-df137). DF128 GT2: the open Go to dialog's planned steps as a dashed path to a target
@@ -30,7 +31,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppMode } from '../../../../core/modes'
 import type { UnitSystem } from '../../../../core/project/document'
-import { linkedToolpaths } from '../../../../core/toolpath/links'
+import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { usePlanEvaluation, useReplica, useShell } from '../../shell/ShellContext'
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
@@ -54,7 +55,7 @@ import {
   type ZRefOverlay,
   type Box,
 } from '../../viewport'
-import type { LoweredLinkView, SetupLinksView, ZRefRunView } from '../plan/plan-store'
+import type { SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
@@ -118,7 +119,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
   } | null>(null)
   // toolpaths generated meanwhile (the recovery's generation below, Plan mode, another window)
   const [generated, setGenerated] = useState(0)
-  const [lowered, setLowered] = useState<readonly LoweredLinkView[]>([])
+  // DF64 L3 / DF225: the setup's lowered links and raised runs (their edits)
+  const [edits, setEdits] = useState<NonNullable<SetupLinksView['links']> | null>(null)
   const active = mode === 'run'
 
   // the toolpaths, in machining order
@@ -172,16 +174,17 @@ export function useRunScene(mode: AppMode): RunScene | null {
     void bridge.call('plan.toolpath.generate', { planId })
   }, [active, recoveringPlan, missing, planId, bridge])
 
-  // DF64 L3: the lowered links between operations (`plan.warning.list`), read when the setup is
-  // shown, not again when a run starts: the checks are not recomputed while the run streams
+  // DF64 L3: the lowered links between operations and (DF225) the travel pass's raised runs
+  // (`plan.warning.list`), read when the setup is shown, not again when a run starts: the checks
+  // are not recomputed while the run streams
   useEffect(() => {
-    setLowered([])
+    setEdits(null)
     if (!active || planId === undefined || runSetupId === undefined) return
     let live = true
     void bridge.call('plan.warning.list', { planId }).then((r) => {
       if (!live || !r.ok) return
       const links = (r.value as { links?: SetupLinksView[] }).links
-      setLowered(links?.find((l) => l.setupId === runSetupId)?.links?.lowered ?? [])
+      setEdits(links?.find((l) => l.setupId === runSetupId)?.links ?? null)
     })
     return () => {
       live = false
@@ -199,10 +202,12 @@ export function useRunScene(mode: AppMode): RunScene | null {
     if (calibration !== undefined) return movesToolpathLines(fileMoves(calibration))
     if (read === null) return null
     const linked =
-      read.current && lowered.length > 0 ? linkedToolpaths(read.toolpaths, lowered) : read.toolpaths
+      read.current && edits !== null
+        ? programToolpaths(read.toolpaths, edits.lowered ?? [], edits.raisedRuns ?? [])
+        : read.toolpaths
     const program = linked.filter((_, i) => cut?.has(read.ids[i]!) !== true)
     return program.length === 0 ? null : toolpathLines(program)
-  }, [read, lowered, fileMovesReady, calibration, quickCut, cut])
+  }, [read, edits, fileMovesReady, calibration, quickCut, cut])
   // DF226 RO2: the list's chosen operation, by its plan operation, in the program's toolpaths
   const focus = useRun((s) => s.focusedOperation)
   const shownJob = status.job?.jobId ?? status.lastRun?.jobId

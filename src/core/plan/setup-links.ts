@@ -21,7 +21,7 @@ import {
   type Retraction,
   type SetupLinks,
 } from '../toolpath/links'
-import type { Toolpath, Vec3 } from '../toolpath/model'
+import type { RapidMove, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, type PlannerSettings } from '../toolpath/motion-time'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
@@ -224,12 +224,14 @@ export interface LoweredLinkDTO {
 /**
  * A run of rapids the travel pass raised (DF225 T2) as `plan.warning.list` returns it for the
  * class totals (DF225 U2): its operation's position in the setup, the time (s; 0 without a
- * machine) and the length (mm) it adds.
+ * machine) and the length (mm) it adds; and for the scenes its edit of the linked toolpath
+ * (`programToolpaths`, DF225: they draw the raised moves the post gets).
  */
 export interface RaisedRunDTO {
   index: number
   seconds: number
   length: number
+  edit: { start: number; count: number; moves: RapidMove[] }
 }
 
 /** The summary as `plan.warning.list` returns it; times null without a machine. */
@@ -276,6 +278,11 @@ export function linksSummaryDTO(
       index: t.index,
       seconds: timed ? t.seconds : 0,
       length: t.length,
+      edit: {
+        start: t.edit.start,
+        count: t.edit.count,
+        moves: t.edit.moves.map((m) => ({ kind: 'rapid', to: p(m.to), role: m.role })),
+      },
     })),
   }
 }

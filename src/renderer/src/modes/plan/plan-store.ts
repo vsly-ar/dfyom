@@ -12,6 +12,7 @@ import type { AlignmentSourceDTO } from '../../../../core/plan/alignment.dto'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlacementDTO } from '../../../../core/plan/plan.dto'
 import type { LinkEdit } from '../../../../core/toolpath/links'
+import type { TravelEdit } from '../../../../core/toolpath/travel'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply, PreloadApi } from '../../../../shared/preload-api'
 import { useCall } from '../../shell/hooks'
@@ -77,7 +78,10 @@ export interface SetupLinksView {
     readonly raisedSeconds?: number | null
     /** DF64 L3: the lowered links as moves (`linkedToolpaths`) and what each saves (s). */
     readonly lowered?: readonly LoweredLinkView[]
-    /** DF225 U2: the raised runs per operation (core `RaisedRunDTO`), for the class totals. */
+    /**
+     * DF225 U2: the raised runs per operation (core `RaisedRunDTO`), for the class totals; DF225:
+     * their edits, for the scenes (`programToolpaths`).
+     */
     readonly raisedRuns?: readonly RaisedRunView[]
   } | null
 }
@@ -95,6 +99,8 @@ export interface RaisedRunView {
   readonly index: number
   readonly seconds: number
   readonly length: number
+  /** Its edit of the linked toolpath: the scenes draw the raised moves (DF225). */
+  readonly edit: TravelEdit
 }
 
 /** DF78: a setup's work zero and alignment points (`plan.warning.list` `alignment`). */

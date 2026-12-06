@@ -103,6 +103,7 @@ import {
 } from './setup-links'
 import { currentSetupMaterial, currentSetupTravel, materialFindings } from './material-check'
 import { RETRACTIONS } from '../toolpath/links'
+import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale } from './snapshot'
 import { shapeFindings } from './shape-findings'
 import { checkPart, sameValue } from './validity'
@@ -2350,8 +2351,19 @@ const SetupLinksSchema = z.object({
         )
         .describe('Lowered links as rapids for the plan and run scenes (not in plan_get)'),
       raisedRuns: z
-        .array(z.object({ index: z.number().int(), seconds: z.number(), length: z.number() }))
-        .describe('Raised runs per operation for the class totals (not in plan_get)'),
+        .array(
+          z.object({
+            index: z.number().int(),
+            seconds: z.number(),
+            length: z.number(),
+            edit: z.object({
+              start: z.number().int(),
+              count: z.number().int(),
+              moves: z.array(RapidMoveSchema),
+            }),
+          }),
+        )
+        .describe('Raised runs per operation for the class totals and scenes (not in plan_get)'),
     })
     .nullable(),
 })

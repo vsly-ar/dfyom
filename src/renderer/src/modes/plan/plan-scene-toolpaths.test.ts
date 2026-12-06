@@ -1,12 +1,19 @@
 // The plan scene's toolpaths (PW1 split of usePlanScene): the window's setup's toolpaths in
 // machining order, operations without one left out, outdated ones (stale, or waiting for Apply)
-// flagged. Cut operations hidden: run-scene-cut.test.tsx; linked moves: safe-links tests.
+// flagged. Cut operations hidden: run-scene-cut.test.tsx; linked moves: safe-links tests; the
+// travel pass's raised runs (hardening DF225): below.
 // Doc: docs/conventions/ui.md#plan-mode-task-37
 import { describe, expect, it } from 'vitest'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
-import type { Toolpath } from '../../../../core/toolpath/model'
+import { linksSummaryDTO } from '../../../../core/plan/setup-links'
+import { planLinks, type LinkOperation, type LinkSettings } from '../../../../core/toolpath/links'
+import type { FeedRole, Move, RapidRole, Toolpath, Vec3 } from '../../../../core/toolpath/model'
+import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
+import { endMill } from '../../../../core/toolpath/testing/fixtures'
+import { segmentGroup, toolpathLines } from '../../viewport/toolpath-lines'
 import type { ToolpathEntry } from './model'
 import { sceneToolpaths } from './plan-scene-toolpaths'
+import type { SetupLinksView } from './plan-store'
 
 const path = (x: number): Toolpath =>
   ({ passes: [{ kind: 'rough', moves: [{ kind: 'line', to: [x, 0, -1], feed: 100 }] }] }) as never
@@ -46,5 +53,99 @@ describe('sceneToolpaths (PW1)', () => {
       false,
     )
     expect(out.outdated).toEqual([true, true])
+  })
+})
+
+// ── DF225: the raised travel the machine makes ────────────────────────────────────────────────
+
+const D6 = endMill(6)
+const rapid = (to: Vec3, role: RapidRole = 'traverse'): Move => ({ kind: 'rapid', to, role })
+const line = (to: Vec3, role: FeedRole = 'cut'): Move => ({ kind: 'line', to, feed: 1000, role })
+const twoPasses = (id: string, first: Move[], second: Move[]): Toolpath => ({
+  planOperationId: id,
+  tool: D6.id,
+  spindleSpeed: 18000,
+  passes: [
+    { kind: 'rough', moves: first },
+    { kind: 'rough', moves: second },
+  ],
+  stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
+})
+const LINK_SETTINGS: LinkSettings = {
+  retraction: 'minimum',
+  clearance: 10,
+  margin: 2,
+  stock: [100, 60, 20],
+  rates: [5000, 5000, 1000],
+  // nothing above the stock top: the link between the two operations is lowered
+  clampHeight: 0,
+}
+
+describe('sceneToolpaths: raised travel (hardening DF225)', () => {
+  it('draws the travel pass’s raised run over an island, the moves the post gets', () => {
+    // a slot at Z −2, then the generator's traverse 0.5 mm over the uncut island between X 30
+    // and 60 (its run spans the two passes) into a second slot; the next operation (same tool,
+    // no pause) is linked to it
+    const a = twoPasses(
+      'a',
+      [
+        rapid([20, 30, 10]),
+        rapid([20, 30, 1], 'approach'),
+        line([20, 30, -2], 'plunge'),
+        line([30, 30, -2]),
+        rapid([30, 30, 0.5], 'retract'),
+      ],
+      [
+        rapid([60, 30, 0.5]),
+        line([60, 30, -2], 'plunge'),
+        line([70, 30, -2]),
+        rapid([70, 30, 10], 'retract'),
+      ],
+    )
+    const b = twoPasses(
+      'b',
+      [rapid([65, 30, 10]), rapid([65, 30, 1], 'approach'), line([65, 30, -2], 'plunge')],
+      [line([68, 30, -2]), rapid([68, 30, 10], 'retract')],
+    )
+    const ops: LinkOperation[] = [
+      { toolpath: a, tool: D6, pauseBefore: true },
+      { toolpath: b, tool: D6, pauseBefore: false },
+    ]
+    const program = planLinks(ops, LINK_SETTINGS)
+    expect(program.collisions).toEqual([])
+    expect(program.raised.map((r) => r.level)).toEqual([1])
+    expect(program.summary.low).toBe(1)
+    // as `plan.warning.list` returns it (over IPC)
+    const view = JSON.parse(
+      JSON.stringify(linksSummaryDTO(program, true)),
+    ) as SetupLinksView['links']
+    const two = {
+      id: 's1',
+      operations: ['a', 'b'].map((id) => ({ id, designOperationIds: [id] })),
+    } as unknown as SetupDTO
+    const out = sceneToolpaths(
+      { design: { part: { operations: [] } }, setups: [two] } as unknown as PlanDTO,
+      two,
+      {
+        toolpaths: { a: entry(a), b: entry(b) },
+        links: [{ setupId: 's1', links: view }],
+        pendingApply: false,
+      },
+      false,
+    )
+    // exactly the post's input: the lowered link and the raised run
+    expect(out.toolpaths).toEqual(program.toolpaths)
+    const lines = toolpathLines(out.toolpaths)
+    const segment = (from: Vec3, to: Vec3) =>
+      Array.from({ length: lines.segments }, (_, i) => i).find((i) =>
+        [...from, ...to].every((v, k) => Math.abs(lines.positions[6 * i + k]! - v) < 1e-9),
+      )
+    // across the island at Z 1, not at Z 0.5, in the non-cutting group
+    const across = segment([30, 30, 1], [60, 30, 1])
+    expect(across).toBeDefined()
+    expect(segmentGroup(lines, across!)).toBe('nonCutting')
+    expect(segment([30, 30, 0.5], [60, 30, 0.5])).toBeUndefined()
+    expect(segmentGroup(lines, segment([30, 30, -2], [30, 30, 1])!)).toBe('nonCutting')
+    expect(segmentGroup(lines, segment([60, 30, 1], [60, 30, 0.5])!)).toBe('nonCutting')
   })
 })

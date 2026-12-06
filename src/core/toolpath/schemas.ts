@@ -49,8 +49,14 @@ const FeedRoleSchema = z.enum([
   'drill',
 ])
 
+export const RapidMoveSchema = z.object({
+  kind: z.literal('rapid'),
+  to: Vec3Schema,
+  role: RapidRoleSchema,
+})
+
 const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('rapid'), to: Vec3Schema, role: RapidRoleSchema }),
+  RapidMoveSchema,
   z.object({ kind: z.literal('line'), to: Vec3Schema, feed: z.number(), role: FeedRoleSchema }),
   z.object({
     kind: z.literal('arc'),

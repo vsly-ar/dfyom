@@ -5,6 +5,7 @@ import { NO_CLASS_STATS } from './stats'
 import { describe, expect, it } from 'vitest'
 import { planLinks, type LinkOperation, type LinkSettings } from './links'
 import { materialCheck, materialField, type MaterialOperation } from './material-check'
+import { raisedToolpaths } from './travel'
 import type { FeedRole, Move, Toolpath, Vec3 } from './model'
 import { endMill } from './testing/fixtures'
 
@@ -90,6 +91,9 @@ describe('travel pass (DF225 T2)', () => {
       { kind: 'rapid', to: [60, 30, 1], role: 'traverse' },
       { kind: 'rapid', to: [60, 30, 0.5], role: 'approach' },
     ])
+    // DF225: the run as an edit of the toolpath the pass got (the scenes apply it)
+    expect(out.raised[0]!.edit).toEqual({ start: 4, count: 2, moves: moves.slice(4, 7) })
+    expect(raisedToolpaths([tp], out.raised)).toEqual(out.toolpaths)
     // the cut is unchanged, and the check finds nothing now
     const feeds = (t: Toolpath) => t.passes[0]!.moves.filter((m) => m.kind !== 'rapid')
     expect(feeds(out.toolpaths[0]!)).toEqual(feeds(tp))
