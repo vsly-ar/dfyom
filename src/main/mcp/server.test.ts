@@ -121,6 +121,17 @@ describe('MCP server', () => {
     await expect(client.readResource({ uri: 'dfyom://api/nope.d.ts' })).rejects.toThrow(
       /no API function/,
     )
+    // help articles (DF229): the index, an article by id or alias, as Markdown
+    expect(templates).toContain('dfyom://help/{id}')
+    const help = await client.readResource({ uri: 'dfyom://help/index' })
+    const entries = JSON.parse((help.contents[0] as { text: string }).text) as { id: string }[]
+    expect(entries.map((e) => e.id)).toContain('pull-off')
+    const article = await client.readResource({ uri: `dfyom://help/${encodeURIComponent('$27')}` })
+    expect(article.contents[0]).toMatchObject({ mimeType: 'text/markdown' })
+    expect((article.contents[0] as { text: string }).text).toContain('title: $27 ')
+    await expect(client.readResource({ uri: 'dfyom://help/nope' })).rejects.toThrow(
+      /no help article/,
+    )
   })
 
   it('--tools all --areas restricts the list; every tool stays callable', async () => {
@@ -223,6 +234,7 @@ describe('MCP server', () => {
     const uri = `dfyom://project/${key}/log`
     expect((await client.listResources()).resources.map((r) => r.uri)).toEqual([
       'dfyom://run/status',
+      'dfyom://help/index',
       uri,
     ])
     const updated: string[] = []

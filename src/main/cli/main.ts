@@ -12,6 +12,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { EXIT, exitCodeOf } from '../../core/agent/exit-codes'
 import { buildApi } from '../../core/agent/api'
+import { helpLibrary } from '../../core/help/bundled'
 import { isToolsMode, scriptToolResult, type ToolsMode } from '../../core/agent/code-tools'
 import { agentError, errorText } from '../../core/agent/results'
 import { SESSION_TOOLS, type AgentSession } from '../../core/agent/session'
@@ -77,6 +78,7 @@ export const USAGE = `Usage:
   dfyom mcp [--tools code|all] [--areas a,b] [--connect [<instance>]] [--mcp-http[=<port>]]
   dfyom tools [--json] [<name>]
   dfyom api [<name>]
+  dfyom help [<id>]
 Common: --data-dir <dir>, --log-level <level>. Names: dfyom tools.
 With --project, a changed project is saved to its file at the end (no project.save needed);
 --no-save discards the changes and leaves the file as it was.`
@@ -144,6 +146,7 @@ export async function runCli(
   const ctx: Ctx = { p, io, entries, dataDir, out, printError }
   if (command === 'tools') return toolsCommand(ctx, rest)
   if (command === 'api') return apiCommand(ctx, rest)
+  if (command === 'help') return helpCommand(ctx, rest)
   if (command === 'mcp') return mcpCommand(ctx)
   if (command === 'batch') return batchCommand(ctx)
   if (command === 'exec') return execCommand(ctx, rest)
@@ -212,6 +215,32 @@ function apiCommand(c: Ctx, rest: readonly string[]): number {
     return EXIT.input
   }
   c.io.stdout.write(text)
+  return EXIT.ok
+}
+
+// --- help ---------------------------------------------------------------------------------
+
+/**
+ * `dfyom help [<id>]` (DF229, HLQ12): the help articles' index, or one article's Markdown by id
+ * or alias (`dfyom help '$27'`), as `dfyom://help/…` gives agents (docs/architecture/llm-api.md).
+ */
+function helpCommand(c: Ctx, rest: readonly string[]): number {
+  const lib = helpLibrary()
+  const name = rest[0]
+  if (name === undefined) {
+    if (c.p.opts.has('--json')) c.out(lib.entries())
+    else
+      for (const e of lib.entries())
+        c.io.stdout.write(`${e.id.padEnd(24)} ${e.title}  (${e.section})\n`)
+    return EXIT.ok
+  }
+  const ref = lib.resolve(name)
+  const article = ref === undefined ? undefined : lib.get(ref.id)
+  if (article === undefined) {
+    c.printError(fail('command.unknown', `no help article ${name}`).unwrapErr())
+    return EXIT.input
+  }
+  c.io.stdout.write(article.markdown)
   return EXIT.ok
 }
 

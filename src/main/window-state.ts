@@ -1,5 +1,5 @@
 // Where a new window starts and what its native title says (docs/conventions/ui.md#remembered-window-state-and-dialog-folders,
-// #app-shell): kept free of Electron so it is unit-tested; src/main/index.ts wires it to
+// #app-shell): kept free of Electron so it is unit-tested; src/main/app.ts wires it to
 // window creation with the displays' work areas and the remembered state (settings/app-state.ts).
 import type { WindowState } from './settings/app-state'
 import { cascadeBounds, type Rect } from './window-open'
@@ -95,6 +95,9 @@ export function windowStart(i: WindowStartInput): WindowStart {
 
 /** The Library window's default size, centred (docs/conventions/ui-library-window.md, L1). */
 export const LIBRARY_WINDOW_SIZE = { width: 1180, height: 760 } as const
+
+/** The Help window's default size, centred (docs/conventions/ui.md#help-window-df229). */
+export const HELP_WINDOW_SIZE = { width: 1100, height: 760 } as const
 
 /** The Shape Editor window's default size, centred (docs/conventions/ui.md#shape-editor-window-df94). */
 export const SHAPE_EDITOR_WINDOW_SIZE = { width: 1180, height: 760 } as const

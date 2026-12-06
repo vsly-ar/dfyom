@@ -22,6 +22,8 @@ import {
 } from 'react'
 import { Button } from '../Button/Button'
 import { Info } from '../info/Info'
+import type { TipContent } from '../info/help-tip'
+import { tipParts } from '../info/HelpTipView'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { infoMessages } from '../../messages/info'
 import styles from './Field.module.css'
@@ -135,8 +137,9 @@ export interface FieldProps {
    * Static explanation of the field (what it means, how it is measured, what empty means): an
    * (i) icon after the label with a hover tip, opened too when the control gets keyboard focus,
    * and always in the control's accessible description. Value-dependent text stays a message.
+   * A `HelpTip` (DF229) lays out what, why, Typical, Unset, GRBL and More › and is hoverable.
    */
-  info?: ReactNode
+  info?: TipContent
   /** Provenance at the title row's end: a short muted tag ("Preset"), its tooltip the sentence. */
   tag?: { text: string; title: string } | undefined
   /**
@@ -286,6 +289,7 @@ export function Field({
           },
         }
 
+  const tip = info === undefined ? undefined : tipParts(info, styles['tip'])
   const describedBy = [
     children.props['aria-describedby'],
     info !== undefined ? infoId : undefined,
@@ -317,6 +321,8 @@ export function Field({
       data-readonly={readOnly || undefined}
       data-invalid={invalid || undefined}
       data-pending={pending !== undefined || undefined}
+      // F1 on the field opens its help article (DF229, inspector-layout.md rule 10)
+      data-help-article={tip?.article}
       ref={fieldRef}
       className={[styles['field'], className].filter(Boolean).join(' ')}
       {...focusHandlers}
@@ -335,13 +341,14 @@ export function Field({
       >
         {illustration ? <span className={styles['illustration']}>{illustration}</span> : null}
         {label}
-        {info !== undefined ? (
+        {tip !== undefined ? (
           <Tooltip
-            content={<span className={styles['tip']}>{info}</span>}
+            content={tip.content}
             side="top"
             align="start"
             open={infoHover || infoFocus}
             onOpenChange={setInfoHover}
+            hoverable={tip.help}
           >
             <span
               className={styles['info']}
@@ -365,9 +372,9 @@ export function Field({
           </Tooltip>
         ) : null}
       </label>
-      {info !== undefined ? (
+      {tip !== undefined ? (
         <span id={infoId} hidden>
-          {info}
+          {tip.text}
         </span>
       ) : null}
       {tag !== undefined ? (

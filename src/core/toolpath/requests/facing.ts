@@ -16,7 +16,7 @@ const FACING_RAMP_ANGLE = 3
 
 export function facingRequest(
   ctx: RequestContext,
-  pass: PassOfType<'rough'>,
+  pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
   const floor = floorOf(passes)
@@ -75,7 +75,7 @@ export function facingRequest(
 /** The facing's own request (its rough pass) over `operation`. */
 function facingOf(
   ctx: RequestContext,
-  pass: PassOfType<'rough'>,
+  pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],
   operation: FacingOperation,
 ): AppResult<GeneratorRequest> {

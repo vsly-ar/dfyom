@@ -26,6 +26,7 @@ import {
   type LibraryContext,
   type ShapeEditorShown,
   type ShapeEditorTarget,
+  type HelpTarget,
   type SharedImport,
   type WindowKind,
 } from '../shared/preload-api'
@@ -85,7 +86,7 @@ ipcRenderer.on(IPC.runShowRecovery, () => {
 
 /** The window argument as a kind; a project window when absent or unknown. */
 function windowKind(raw: string | undefined): WindowKind {
-  return raw === 'library' || raw === 'shapes' ? raw : 'project'
+  return raw === 'library' || raw === 'shapes' || raw === 'help' ? raw : 'project'
 }
 
 const api: PreloadApi = {
@@ -197,6 +198,11 @@ const api: PreloadApi = {
     shareImport: (last) => ipcRenderer.send(IPC.shapeEditorImport, last),
     lastImport: () => ipcRenderer.invoke(IPC.shapeEditorLastImport) as Promise<SharedImport | null>,
     onImport: (listener) => on<SharedImport>(IPC.shapeEditorImportChanged, listener),
+  },
+  help: {
+    open: (target) => ipcRenderer.invoke(IPC.helpOpen, target ?? null) as Promise<void>,
+    target: () => ipcRenderer.invoke(IPC.helpTarget) as Promise<HelpTarget | null>,
+    onTarget: (listener) => on<HelpTarget>(IPC.helpTargetChanged, listener),
   },
   menu: {
     onAction: (listener) => on<MenuAction>(IPC.menuAction, listener),

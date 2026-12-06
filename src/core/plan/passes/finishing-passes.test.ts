@@ -71,7 +71,7 @@ describe('floor pass (PW6)', () => {
     await update(facing.id, { passes: [{ type: 'floor' }] })
     const plan = s.plan(planId)
     const op = plan.setups[0]!.operations.find((o) => o.id === facing.id)!
-    expect(operationPasses(plan, op).map((p) => p.type)).toEqual(['rough', 'floor'])
+    expect(operationPasses(plan, op).map((p) => p.type)).toEqual(['clear', 'floor'])
     const after = ofKind('facing')
     expect(after.strategy['floorAllowance']).toBe(0.2)
     // its own feeds: the cutting pass's, its stepdown the floor allowance
@@ -113,7 +113,7 @@ describe('floor pass (PW6)', () => {
     const pocket = ofKind('pocket')
     await update(pocket.id, { passes: [{ type: 'floor' }] })
     expect(ofKind('pocket').passes.map((p) => p.split('.').at(-1))).toEqual([
-      'rough',
+      'clear',
       'walls',
       'floor',
     ])

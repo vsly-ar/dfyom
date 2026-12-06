@@ -2,6 +2,7 @@
 // Doc: docs/conventions/ui.md#run-mode-safety-ui, #internationalization
 import type { UnitSystem } from '../../../core/project/document'
 import type { MoveRole } from '../../../core/toolpath/model'
+import type { HelpTip } from '../ui/info/help-tip'
 
 /** Short alarm names for the badge ("Alarm 2: soft limit"); GRBL's full text goes in the panel. */
 const ALARM_NAMES: Readonly<Record<number, string>> = {
@@ -1560,6 +1561,11 @@ export const runMessages = {
       'Read from the controller ($$). Edit values and Write them to the controller (hardening DF233); on a real machine the current settings are kept as a backup on the library machine first. Or copy a line into your sender’s console.',
     /** Hardening DF233: writing settings (docs/modes/run-grbl-settings.md#ui). */
     write: {
+      /** The table's (i) while editable: the help article on writing settings. */
+      hint: {
+        what: 'The controller’s $$: edit values and Write them; each is read back, and on a real machine the current settings are kept as a backup on the library machine first.',
+        more: { article: 'grbl-settings-write' },
+      } satisfies HelpTip,
       pending: (n: number) => `${n} pending`,
       write: (n: number) => (n === 1 ? 'Write 1 setting' : `Write ${n} settings`),
       discard: 'Discard',

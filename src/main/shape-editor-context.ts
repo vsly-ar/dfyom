@@ -80,6 +80,7 @@ export const SHAPE_EDITOR_MENU_ACTIONS: readonly MenuAction[] = [
   'edit.undo',
   'edit.redo',
   'window.shapeEditor',
+  'help.open',
 ]
 
 export function shapeEditorHandlesMenuAction(action: MenuAction): boolean {

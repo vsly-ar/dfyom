@@ -1,7 +1,7 @@
 // The Plan operation workbench shell (v0.7 PW5) in the built app, hidden like every window: a
 // selected plan operation opens the Plan dock (Passes · Feeds · Presets) under the 3D view and the
 // canvas control at its top left; the inspector keeps the operation level (no Cut / Feeds / Design
-// tabs); the pass list shows the pocket's Roughing and Walls passes, `[`/`]` step them and Walls
+// tabs); the pass list shows the pocket's Clearing and Walls passes, `[`/`]` step them and Walls
 // shows its own params; `W` toggles the Drawing placeholder and the 3D view; Ctrl/Cmd+J collapses
 // the dock; a setup selected hides it; a click on a toolpath in the 3D view selects its operation,
 // whose toolpath then stands out. With DFYOM_PW5_SHOTS=<dir> it writes the review captures
@@ -209,12 +209,12 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
 
-  // ── Add pass → Floor: Roughing, Walls, Floor; its allowance ────────────────────────────────
+  // ── Add pass → Floor: Clearing, Walls, Floor; its allowance ────────────────────────────────
   await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
   await page.getByRole('menuitem', { name: 'Floor' }).click()
-  await expect(passes.getByRole('button')).toHaveText([/Roughing/, /Walls/, /Floor/])
+  await expect(passes.getByRole('button')).toHaveText([/Clearing/, /Walls/, /Floor/])
   await passes.getByRole('button', { name: /^Floor/ }).click()
   const floorParams = dock.getByRole('region', { name: 'Floor' })
   await expect(floorParams.getByLabel('Floor allowance', { exact: true })).toHaveValue('0.2 mm')
@@ -367,14 +367,14 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
     await expect(dock.getByRole('tab', { name, exact: true })).toBeVisible()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
-  await expect(passes.getByRole('button')).toHaveText([/Roughing/, /Walls/])
-  await expect(passes.getByRole('button', { name: /Roughing/ })).toHaveAttribute(
+  await expect(passes.getByRole('button')).toHaveText([/Clearing/, /Walls/])
+  await expect(passes.getByRole('button', { name: /Clearing/ })).toHaveAttribute(
     'aria-current',
     'true',
   )
-  await expect(dock.getByRole('region', { name: 'Roughing' })).toBeVisible()
+  await expect(dock.getByRole('region', { name: 'Clearing' })).toBeVisible()
   // the cutting pass keeps its box ticked; Walls may be switched off
-  await expect(passes.getByRole('checkbox', { name: 'Roughing on' })).toBeDisabled()
+  await expect(passes.getByRole('checkbox', { name: 'Clearing on' })).toBeDisabled()
   await expect(passes.getByRole('checkbox', { name: 'Walls on' })).toBeEnabled()
   await shoot(page, 'op-passes')
   // ] and [ step the shown pass
@@ -388,7 +388,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   await expect(dock.getByLabel('Finishing allowance', { exact: true })).toBeVisible()
   await shoot(page, 'op-passes-walls')
   await page.locator('body').press('[')
-  await expect(passes.getByRole('button', { name: /Roughing/ })).toHaveAttribute(
+  await expect(passes.getByRole('button', { name: /Clearing/ })).toHaveAttribute(
     'aria-current',
     'true',
   )
@@ -447,4 +447,75 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
     .first()
     .click()
   await expect(dock).toHaveCount(0)
+})
+
+/** PW8: the shared pass's captures (1280 × 800, light and dark). */
+const SHOTS8 = process.env['DFYOM_PW8_SHOTS']
+
+test('PW8: two drillings share a pass; one keeps its own breakthrough; Separate and Share with', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await workbenchPlan(page, true)
+  type Plan = { setups: { passes: { id: string; type: string; targets: { op: string }[] }[] }[] }
+  const shared = async () =>
+    (await bridgeCall<{ plan: Plan }>(page, 'plan.get', { planId })).plan.setups
+      .flatMap((s) => s.passes)
+      .filter((p) => p.targets.length > 1)
+  // the hole's drilling and the drilled hole: the same drill, one after the other
+  await expect.poll(async () => (await shared()).map((p) => p.type)).toEqual(['drill'])
+  await page.keyboard.press('ControlOrMeta+2')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
+  const rows = list.locator(':scope > li > button')
+  await rows
+    .filter({ hasText: /Drilling|Hole/ })
+    .last()
+    .click()
+  const dock = dockOf(page)
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const bar = dock.getByRole('group', { name: 'Shared by 2 operations' })
+  await expect(bar.getByRole('listitem')).toHaveCount(2)
+  // an overridable value of this operation only (its own breakthrough, as an agent sets it)
+  const [pass] = await shared()
+  await bridgeCall(page, 'plan.operation.update', {
+    planId,
+    planOperationId: pass!.targets[1]!.op,
+    passes: [{ id: pass!.id, override: { breakthrough: '1' } }],
+  })
+  await expect(bar.getByRole('button', { name: '1 own ↺' })).toBeVisible()
+  if (SHOTS8 !== undefined) {
+    await page.mouse.move(1, 1)
+    for (const t of ['light', 'dark'] as const) {
+      await page.evaluate((v) => {
+        const doc = (
+          globalThis as unknown as {
+            document: { documentElement: { setAttribute(n: string, v: string): void } }
+          }
+        ).document
+        doc.documentElement.setAttribute('data-theme', v)
+      }, t)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${SHOTS8}/pw8-shared-override-${t}.png` })
+    }
+    await page.evaluate(() =>
+      (
+        globalThis as unknown as {
+          document: { documentElement: { removeAttribute(n: string): void } }
+        }
+      ).document.documentElement.removeAttribute('data-theme'),
+    )
+  }
+  // Separate: its own pass; Share with joins the other again, its breakthrough kept as its own
+  await bar.getByRole('button', { name: 'Separate' }).click()
+  await expect.poll(async () => (await shared()).length).toBe(0)
+  await dock.getByRole('button', { name: 'Share with ▾' }).click()
+  await page.getByRole('menuitem').first().click()
+  await expect.poll(async () => (await shared()).length).toBe(1)
+  await expect(dock.getByRole('button', { name: '1 own ↺' })).toBeVisible()
 })

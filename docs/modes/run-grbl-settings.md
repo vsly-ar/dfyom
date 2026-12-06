@@ -84,6 +84,7 @@ In Run's Machine settings tab, the controller settings table ([ui.md § Run sett
 - **Pending list** under the bar: one line per change "$110 X max rate 5000 → 4000 mm/min" with a remove button.
 - **Confirm dialog** "Write 2 settings to the controller?": the old → new rows, the warnings, and on a real machine "The current settings are saved as a backup on <machine> first." Confirm **Write 2 settings** (danger), Cancel focused.
 - **Results:** after the write each row shows a chip (Written · Differs 4000.5 · error:3 · Not sent) until the next edit; a status line "2 written · 1 failed".
+- **Help:** the table's (i) is a help tip whose More › opens the article `grbl-settings-write` ("Writing GRBL settings": the write, guard rails, backups and restore, the library prompt; `src/core/help/articles/grbl/`); every `grbl-<N>` article and `grbl-settings` link to it instead of saying DFYOM never writes settings.
 - The read-only use of the table (the Library window's Controller tab, DF231) is unchanged.
 
 ## Core API

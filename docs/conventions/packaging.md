@@ -73,7 +73,7 @@ The script **fails** when a package has no licence text or a licence expression 
 
 `DFYOM_E2E_APP=<executable>` makes the e2e fixture launch that executable instead of `out/main/index.js`. `DFYOM_HIDE_WINDOWS=1` is honoured by packaged builds too, so the packaged run shows no window. On a packaged app the first smoke test also checks `app.isPackaged`, the name `DFYOM`, the asar app path and the licence texts (`LICENSE.txt`, `THIRD_PARTY_NOTICES.txt`), and runs the [launcher](#launcher) (`bin/dfyom tools`, which must list `project.open`) and reads the `.dfyom` document type from `Info.plist`. A smoke test opens Help → Open-source licences (on a packaged app it must show the generated notices).
 
-A dependency missing from the asar makes the packaged app stop at start with Electron's main-process error box (hidden in a test run, so the test just times out). To find it, require the externals inside the app with `ELECTRON_RUN_AS_NODE=1 DFYOM.app/Contents/MacOS/DFYOM -e "require('module').createRequire('<app.asar>/out/main/index.js')('<pkg>')"`.
+A dependency missing from the asar makes the packaged app stop at start with Electron's main-process error box; in a hidden run the boot step ([testing.md](testing.md#end-to-end)) prints the error and exits with code 70 instead. ESM-only packages that main imports (the help parser's `mdast-util-from-markdown`, `mdast-util-gfm-table`, `micromark-extension-gfm-table`) are bundled into main (`externalizeDeps.exclude` in `electron.vite.config.ts`), not added to `MAIN_EXTERNALS`. To find it, require the externals inside the app with `ELECTRON_RUN_AS_NODE=1 DFYOM.app/Contents/MacOS/DFYOM -e "require('module').createRequire('<app.asar>/out/main/index.js')('<pkg>')"`.
 
 ## Dependency
 

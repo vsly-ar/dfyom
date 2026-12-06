@@ -30,28 +30,44 @@ async function setup() {
 const passesOf = (p: PlanDTO) => p.setups.flatMap((x) => x.passes)
 
 describe('default passes', () => {
-  it('a new plan gives every operation its default passes, one-for-one, in machining order', async () => {
+  it('a new plan gives every operation its default passes in machining order; a single pass joins the one before it (PW8)', async () => {
     const { s, planId } = await setup()
     const plan = s.plan(planId)
     expect(PlanDtoSchema.safeParse(plan).success).toBe(true)
+    let shared = 0
     for (const setup of plan.setups) {
+      // each operation's passes, in order, at its place: a shared pass at its first target
       const order = setup.operations.flatMap((o) =>
-        defaultPassTypes(plan, o).map((t) => `${o.id}.${t}`),
+        operationPasses(plan, o)
+          .filter((p) => p.targets[0]!.op === o.id)
+          .map((p) => p.id),
       )
       expect(setup.passes.map((p) => p.id)).toEqual(order)
       for (const p of setup.passes) {
-        expect(p.targets).toHaveLength(1)
         expect(p.enabled).toBe(true)
         expect(p.params).toEqual({})
+        if (p.targets.length === 1) continue
+        shared++
+        // only a single pass of the operations right after one another, the same tool
+        expect(['drill', 'chamfer', 'engrave', 'clear']).toContain(p.type)
+        const at = p.targets.map((t) => setup.operations.findIndex((o) => o.id === t.op))
+        expect(at.every((k, i) => i === 0 || k === at[i - 1]! + 1)).toBe(true)
+        const tools = new Set(
+          p.targets.map((t) => setup.operations[at[p.targets.indexOf(t)]!]!.tool),
+        )
+        expect(tools.size).toBe(1)
       }
+      for (const o of setup.operations)
+        expect(operationPasses(plan, o).map((p) => p.type)).toEqual(defaultPassTypes(plan, o))
     }
+    expect(shared).toBeGreaterThan(0)
     const kinds = new Map(
       opsOf(plan).map((o) => [o.id, operationPasses(plan, o).map((p) => p.type)]),
     )
-    expect([...kinds.values()]).toContainEqual(['rough', 'walls'])
+    expect([...kinds.values()]).toContainEqual(['clear', 'walls'])
     expect([...kinds.values()]).toContainEqual(['profile', 'walls'])
     expect([...kinds.values()]).toContainEqual(['drill'])
-    expect([...kinds.values()]).toContainEqual(['rough'])
+    expect([...kinds.values()]).toContainEqual(['clear'])
   })
 
   it('plan.operation.list names the passes of each operation', async () => {
@@ -75,7 +91,7 @@ describe('plan.operation.update { passes }', () => {
       planId,
       planOperationId: pocket.id,
       passes: [
-        { type: 'rough', params: { entry: 'ramp' }, feeds: { overrides: { feedRate: '600' } } },
+        { type: 'clear', params: { entry: 'ramp' }, feeds: { overrides: { feedRate: '600' } } },
         { type: 'walls', params: { finishAllowance: '0.3' } },
       ],
     })
@@ -112,7 +128,7 @@ describe('plan.operation.update { passes }', () => {
       {
         planId,
         planOperationId: byKind('pocket')[0]!.id,
-        passes: [{ type: 'rough', params: { finishAllowance: '0.3' } }],
+        passes: [{ type: 'clear', params: { finishAllowance: '0.3' } }],
       },
       'input.malformed',
     )
@@ -127,7 +143,7 @@ describe('plan.operation.update { passes }', () => {
     const pocket = byKind('pocket')[0]!
     await update(pocket.id, { passes: [{ type: 'walls', remove: true }] })
     expect(byKind('pocket')[0]!.strategy['finishAllowance']).toBe(0)
-    expect(byKind('pocket')[0]!.passes).toEqual([`${pocket.id}.rough`])
+    expect(byKind('pocket')[0]!.passes).toEqual([`${pocket.id}.clear`])
     await update(pocket.id, { passes: [{ type: 'walls', params: { finishAllowance: '0.4' } }] })
     expect(byKind('pocket')[0]!.strategy['finishAllowance']).toBe(0.4)
     const plan = s.plan(planId)
@@ -138,8 +154,8 @@ describe('plan.operation.update { passes }', () => {
     const { s, planId, byKind } = await setup()
     const id = byKind('pocket')[0]!.id
     for (const entry of [
-      { type: 'rough', remove: true },
-      { type: 'rough', enabled: false },
+      { type: 'clear', remove: true },
+      { type: 'clear', enabled: false },
     ]) {
       const e = await s.failWith(
         'plan.operation.update',
@@ -214,6 +230,52 @@ describe('plan.operation.update { passes }', () => {
     expect(own[0]!.params.cycle).toBe('peck')
     expect(own[0]!.params.rampAngle?.source).toBe('5')
     expect(passesOf(plan).find((p) => p.id === shared.id)!.targets).toEqual([{ op: a.id }])
+    // PW8: a pass-wide difference refuses the join; its own overridable values become overrides
+    await update(b.id, { passes: [{ id: own[0]!.id, params: { cycle: 'simple' } }] })
+    const refused = await s.failWith(
+      'plan.operation.update',
+      { planId, planOperationId: b.id, passes: [{ id: own[0]!.id, join: shared.id }] },
+      'plan.pass',
+    )
+    expect(refused.issues[0]!.rule).toBe('otherParams')
+    await update(b.id, { passes: [{ id: own[0]!.id, params: { cycle: 'peck' } }] })
+    // "Share where safe" joins it again, its ramp angle kept as its own
+    const si = plan.setups.findIndex((x) => x.operations.some((o) => o.id === b.id))
+    await s.run('plan.setup.update', { planId, setupId: plan.setups[si]!.id, passOrder: 'share' })
+    plan = s.plan(planId)
+    const back = passesOf(plan).find((p) => p.id === shared.id)!
+    expect(back.targets.map((t) => t.op)).toEqual([a.id, b.id])
+    expect(back.targets[1]!.overrides?.rampAngle?.source).toBe('5')
+  })
+
+  it('PW8: a join that puts a cut after its own walls is refused (wallsBeforeCut)', async () => {
+    const { s, planId, byKind } = await setup()
+    const plan = s.plan(planId)
+    const pockets = byKind('pocket').filter((o) => o.tool !== null)
+    const setupOf = (id: string) =>
+      plan.setups.findIndex((x) => x.operations.some((o) => o.id === id))
+    const pair = pockets.flatMap((x) =>
+      pockets
+        .filter((y) => y.id !== x.id && setupOf(x.id) === setupOf(y.id))
+        .filter((y) => y.tool!.snapshotId === x.tool!.snapshotId)
+        .map((y) => [x, y] as const),
+    )
+    if (pair.length === 0) return
+    const [x, y] = pair[0]!
+    const passes = plan.setups[setupOf(x.id)]!.passes.map((p) => p.id)
+    // the earlier pocket's clearing joining the later one's, past its own walls
+    const [early, late] =
+      passes.indexOf(`${x.id}.clear`) < passes.indexOf(`${y.id}.clear`) ? [x, y] : [y, x]
+    const e = await s.failWith(
+      'plan.operation.update',
+      {
+        planId,
+        planOperationId: early.id,
+        passes: [{ type: 'clear', join: `${late.id}.clear` }],
+      },
+      'plan.pass',
+    )
+    expect(e.issues[0]!.rule).toBe('wallsBeforeCut')
   })
 
   it('a profile pass is its operation’s own (notShareable)', async () => {
@@ -271,7 +333,7 @@ describe('plan.setup.update { passOrder }', () => {
     expect((await fail([...ids, 'nope'])).issues[0]!.rule).toBe('unknownPass')
     // PW7: passes may be apart (sections.test.ts), but walls never before its cut
     const pocket = setup0.passes.find((p) => p.type === 'walls')!
-    const rough = pocket.id.replace('.walls', '.rough')
+    const rough = pocket.id.replace('.walls', '.clear')
     const swapped = ids.map((id) => (id === rough ? pocket.id : id === pocket.id ? rough : id))
     const e = await t.s.failWith(
       'plan.setup.update',
@@ -308,6 +370,7 @@ describe('plan.pass.types', () => {
     }
     expect(r.types.map((t) => t.type).sort()).toEqual([
       'chamfer',
+      'clear',
       'drill',
       'engrave',
       'floor',

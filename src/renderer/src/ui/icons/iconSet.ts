@@ -1080,6 +1080,12 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ d: 'M3 8h10M9 4l4 4-4 4' }],
   },
+  'arrow-left': {
+    label: 'Back',
+    group: 'action',
+    src: 'redraw',
+    parts: [{ d: 'M13 8H3M7 4L3 8l4 4' }],
+  },
   'chevron-down': {
     label: 'Open list',
     group: 'action',

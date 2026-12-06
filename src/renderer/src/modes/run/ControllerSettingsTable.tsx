@@ -16,6 +16,7 @@ import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status
 import { libraryMessages } from '../../messages/library'
 import { runMessages } from '../../messages/run'
 import { Button, Info, StatusChip, type StatusTone } from '../../ui'
+import type { TipContent } from '../../ui/info/help-tip'
 import styles from './Run.module.css'
 
 const m = runMessages.machineSettings
@@ -99,8 +100,8 @@ export function ControllerSettingsTable({
   rows: readonly ControllerSettingRow[]
   /** DF231: under the title, e.g. the capture's date and port (the Library's kept `$$`). */
   caption?: React.ReactNode
-  /** The title's (i). */
-  hint?: string
+  /** The title's (i): a sentence or a help tip (DF233: Run's links the settings-write article). */
+  hint?: TipContent
   /** DF233: editable values (Run, connected); read-only without. */
   edit?: SettingsEdit
 }): React.JSX.Element {

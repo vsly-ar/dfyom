@@ -13,13 +13,14 @@ import type { Machine } from '../../library/machine'
 import type { Move, Pass, Toolpath } from '../../toolpath/model'
 import { machinePlanner } from '../../toolpath/motion-time'
 import { moveEnd, toolpathStats } from '../../toolpath/stats'
-import type { PassDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PassType } from './model'
 import { orderedPasses } from './persisted'
 
 /** A pass's name as programs and Run's Passes list read it (the dock's names, PW5). */
 export const PASS_NAMES: Readonly<Record<PassType, string>> = {
   rough: 'Roughing',
+  clear: 'Clearing',
   walls: 'Walls',
   floor: 'Floor',
   profile: 'Profile',
@@ -31,7 +32,7 @@ export const PASS_NAMES: Readonly<Record<PassType, string>> = {
 
 /** `type`'s name for an operation of `kind` (a facing's clearing pass reads "Facing"). */
 export const passName = (type: PassType, kind: OperationKind | undefined): string =>
-  type === 'rough' && kind === 'facing' ? 'Facing' : PASS_NAMES[type]
+  type === 'clear' && kind === 'facing' ? 'Facing' : PASS_NAMES[type]
 
 /** One pass of a section: the setup's pass id and its type. */
 export interface SectionPass {
@@ -48,36 +49,28 @@ export interface MachiningSection {
   readonly whole: boolean
 }
 
-/** The operation a pass's position in the order belongs to: its first target. */
-const ownerOf = (p: PassDTO): string | undefined => p.targets[0]?.op
-
 /**
  * The sections of `setup` in machining order: its passes' order, consecutive passes of one
  * operation together. An operation with no pass in the setup (a tile copy: its passes are tile
  * 1's; or none at all) is one whole section at its place in the operations' order. A shared pass
- * (PW4 `join`) stands at its first target; for the other targets it joins their first section.
+ * (PW8) cuts its targets one after the other at its place, each target's part in that target's
+ * section (one tool run: the targets share the pass's tool), so it continues the section of the
+ * operation cut just before it and starts the next target's.
  * `splitAt` (a pass id): that pass starts a section of its own (a resume at a pass, PW7).
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
  */
 export function machiningSections(setup: SetupDTO, splitAt?: string): MachiningSection[] {
   const ops = setup.operations.map((o) => o.id)
   const known = new Set(ops)
   const groups: { op: string; passes: SectionPass[] }[] = []
-  const joined = new Map<string, SectionPass[]>()
-  for (const p of orderedPasses(setup)) {
-    const op = ownerOf(p)
-    if (op === undefined || !known.has(op)) continue
-    for (const t of p.targets.slice(1))
-      joined.set(t.op, [...(joined.get(t.op) ?? []), { id: p.id, type: p.type }])
-    const last = groups.at(-1)
-    if (last !== undefined && last.op === op && p.id !== splitAt)
-      last.passes.push({ id: p.id, type: p.type })
-    else groups.push({ op, passes: [{ id: p.id, type: p.type }] })
-  }
-  for (const [op, passes] of joined) {
-    const first = groups.find((g) => g.op === op)
-    if (first !== undefined) first.passes.push(...passes)
-    else if (known.has(op)) groups.push({ op, passes })
-  }
+  for (const p of orderedPasses(setup))
+    for (const t of p.targets) {
+      if (!known.has(t.op)) continue
+      const last = groups.at(-1)
+      if (last !== undefined && last.op === t.op && p.id !== splitAt)
+        last.passes.push({ id: p.id, type: p.type })
+      else groups.push({ op: t.op, passes: [{ id: p.id, type: p.type }] })
+    }
   // operations without passes here: whole, before the first group of a later operation
   const rank = new Map(ops.map((id, i) => [id, i]))
   const grouped = new Set(groups.map((g) => g.op))

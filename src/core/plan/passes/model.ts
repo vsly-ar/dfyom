@@ -7,9 +7,14 @@
 import type { PassFeeds } from '../feeds'
 import type { ResolvedStrategy } from '../strategy'
 
-/** The pass types of today's operation kinds (proposal § Pass types; `mark` for witness marks). */
+/**
+ * The pass types of today's operation kinds (proposal § Pass types; `mark` for witness marks).
+ * PW8: `clear` is an operation's own clearing (a pocket's, a facing's); `rough` clears the bulk
+ * before it with a larger tool of its own (roughing, docs/modes/roughing.md).
+ */
 export const PASS_TYPES = [
   'rough',
+  'clear',
   'walls',
   'floor',
   'profile',
@@ -42,11 +47,19 @@ export type WallsParams = Pick<Resolved<'pocket'>, 'finishAllowance' | 'finishSt
 export interface FloorParams {
   readonly floorAllowance: number
 }
-/** Roughing / clearing: a facing's, a pocket's or a roughing profile's cutting choices. */
-export type RoughParams =
+/** Clearing: a facing's, a pocket's or (in a plan's machining view) a roughing profile's choices. */
+export type ClearParams =
   | Omit<Resolved<'facing'>, FinishKeys>
   | Omit<Resolved<'pocket'>, FinishKeys>
   | Omit<Resolved<'profile'>, FinishKeys>
+/**
+ * Roughing (PW8): its own tool clears the bulk of each target, leaving the stock to leave; the
+ * target's clearing then cuts only the rest. It is machined through the target's roughing
+ * operation in the plan's machining view (`machiningPlan`), so it never generates by itself.
+ */
+export interface RoughParams {
+  readonly kind: 'rough'
+}
 export type ProfileParams = Omit<Resolved<'profile'>, FinishKeys>
 export type DrillParams = Resolved<'drilling'>
 export type ChamferParams = Resolved<'chamfer'>
@@ -73,6 +86,7 @@ interface PassOf<T extends PassType, P> {
 
 export type DerivedPass =
   | PassOf<'rough', RoughParams>
+  | PassOf<'clear', ClearParams>
   | PassOf<'walls', WallsParams>
   | PassOf<'floor', FloorParams>
   | PassOf<'profile', ProfileParams>

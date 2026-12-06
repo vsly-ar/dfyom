@@ -24,11 +24,13 @@ import {
   type PassRow,
 } from './workbench-model'
 
-const row = (id: string, type: PassRow['type'] = 'rough'): PassRow => ({
+const row = (id: string, type: PassRow['type'] = 'clear'): PassRow => ({
   id,
   type,
   enabled: true,
   targets: 1,
+  targetIds: [id],
+  overridden: [],
   toggles: true,
 })
 
@@ -53,14 +55,14 @@ describe('canvas views', () => {
 })
 
 describe('passes', () => {
-  it('a pocket lists Roughing then Walls; the only cutting pass is locked, Walls toggles', async () => {
+  it('a pocket lists Clearing then Walls; the only cutting pass is locked, Walls toggles', async () => {
     const s = await planSetup()
     const planId = await s.create({ machineLibraryItemId: s.machineId })
     const plan = s.plan(planId)
     const pocket = opsOf(plan).find((o) => o.designOperationIds[0] === 'pocket1')!
     const rows = passRows(plan, pocket)
     expect(rows.map((r) => [r.type, r.toggles])).toEqual([
-      ['rough', false],
+      ['clear', false],
       ['walls', true],
     ])
     expect(passOfField(rows, 'pocket', 'strategy.finishAllowance')).toBe(rows[1]!.id)

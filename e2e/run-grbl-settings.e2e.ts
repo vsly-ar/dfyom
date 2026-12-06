@@ -124,7 +124,7 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore…'
         for (let e = tab.parentElement; e !== null; e = e.parentElement) e.scrollTop = 0
       })
       await capture(page, 'pending')
-      await panel.getByRole('button', { name: 'Remove the change of $11' }).click()
+      await panel.getByRole('button', { name: 'Remove the change of $11', exact: true }).click()
       await expect(panel.getByText('1 pending')).toBeVisible()
       await maximise.click()
     }

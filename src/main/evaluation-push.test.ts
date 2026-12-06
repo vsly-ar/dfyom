@@ -126,6 +126,7 @@ describe('evaluation push', () => {
       'CmdOrCtrl+Shift+J',
       'CmdOrCtrl+Shift+L',
       'CmdOrCtrl+Shift+E',
+      'F1',
     ])
     expect(menuTemplate('darwin', true)[0]).toMatchObject({ role: 'appMenu' })
   })

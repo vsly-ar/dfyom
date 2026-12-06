@@ -390,6 +390,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
  */
 const APP_CATALOGUES: Readonly<Record<string, string>> = {
   'deviation.ts': 'deviationMessages',
+  'help.ts': 'helpMessages',
 }
 const APP_EXEMPT: Readonly<Record<string, string>> = {
   'deviationMessages.marked': SR_SUMMARY,
@@ -517,7 +518,7 @@ function planExempt(path: string): string | undefined {
 }
 
 /** Keys whose strings are hidden text (an (i), a tooltip, a description, an announcement). */
-const HIDDEN_KEY = /^(info|hint)$|Hint|Tip$|[dD]escription$|Region$|^announce/
+const HIDDEN_KEY = /^(info|hint|tips)$|Hint|Tip$|[dD]escription$|Region$|^announce/
 
 /** The `RUN_EXEMPT` entry covering a key path, if any. */
 function exempt(path: string): string | undefined {

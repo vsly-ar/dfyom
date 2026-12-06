@@ -41,8 +41,8 @@ const setupOf = (operations: PlanOperationDTO[], passes: PassDTO[]): SetupDTO =>
 const ids = (ps: readonly { id: string }[]) => ps.map((p) => p.id)
 
 describe('orderedPasses (PW7: the pass order is the machining order)', () => {
-  const a = [pass('a.rough', 'rough', 'a'), pass('a.walls', 'walls', 'a')]
-  const b = [pass('b.rough', 'rough', 'b'), pass('b.walls', 'walls', 'b')]
+  const a = [pass('a.clear', 'clear', 'a'), pass('a.walls', 'walls', 'a')]
+  const b = [pass('b.clear', 'clear', 'b'), pass('b.walls', 'walls', 'b')]
 
   it('keeps passes apart, and each operation’s passes in their own order', () => {
     const apart = [a[0]!, b[0]!, a[1]!, b[1]!]
@@ -50,13 +50,13 @@ describe('orderedPasses (PW7: the pass order is the machining order)', () => {
   })
 
   it('a new operation’s passes go to its place; the passes apart stay apart', () => {
-    const n = [pass('n.rough', 'rough', 'n'), pass('n.walls', 'walls', 'n')]
+    const n = [pass('n.clear', 'clear', 'n'), pass('n.walls', 'walls', 'n')]
     const s = setupOf([op('n'), op('a'), op('b')], [a[0]!, b[0]!, a[1]!, b[1]!, ...n])
     expect(ids(orderedPasses(s))).toEqual([
-      'n.rough',
+      'n.clear',
       'n.walls',
-      'a.rough',
-      'b.rough',
+      'a.clear',
+      'b.clear',
       'a.walls',
       'b.walls',
     ])
@@ -64,7 +64,7 @@ describe('orderedPasses (PW7: the pass order is the machining order)', () => {
 
   it('an operation moved past one of its own passes regroups the passes by operation', () => {
     const s = setupOf([op('b'), op('a')], [a[0]!, b[0]!, a[1]!, b[1]!])
-    expect(ids(orderedPasses(s))).toEqual(['b.rough', 'b.walls', 'a.rough', 'a.walls'])
+    expect(ids(orderedPasses(s))).toEqual(['b.clear', 'b.walls', 'a.clear', 'a.walls'])
   })
 })
 
@@ -72,11 +72,11 @@ describe('machiningSections', () => {
   it('one whole section per operation in the default order', () => {
     const s = setupOf(
       [op('a'), op('b')],
-      [pass('a.rough', 'rough', 'a'), pass('a.walls', 'walls', 'a'), pass('b.drill', 'drill', 'b')],
+      [pass('a.clear', 'clear', 'a'), pass('a.walls', 'walls', 'a'), pass('b.drill', 'drill', 'b')],
     )
     const sections = machiningSections(s)
     expect(sections.map((x) => [x.planOperationId, x.whole, ids(x.passes)])).toEqual([
-      ['a', true, ['a.rough', 'a.walls']],
+      ['a', true, ['a.clear', 'a.walls']],
       ['b', true, ['b.drill']],
     ])
     expect(wholeOperations(s, sections)).toBe(true)
@@ -85,11 +85,11 @@ describe('machiningSections', () => {
   it('passes apart cut their operation in sections; tool runs follow the sections', () => {
     const s = setupOf(
       [op('a', 't1'), op('b', 't2')],
-      [pass('a.rough', 'rough', 'a'), pass('b.drill', 'drill', 'b'), pass('a.walls', 'walls', 'a')],
+      [pass('a.clear', 'clear', 'a'), pass('b.drill', 'drill', 'b'), pass('a.walls', 'walls', 'a')],
     )
     const sections = machiningSections(s)
     expect(sections.map((x) => [x.planOperationId, x.whole, ids(x.passes)])).toEqual([
-      ['a', false, ['a.rough']],
+      ['a', false, ['a.clear']],
       ['b', true, ['b.drill']],
       ['a', false, ['a.walls']],
     ])
@@ -101,31 +101,47 @@ describe('machiningSections', () => {
   it('a resume at a pass starts a section there; operations without passes stay whole', () => {
     const s = setupOf(
       [op('a'), op('copy'), op('b')],
-      [pass('a.rough', 'rough', 'a'), pass('a.walls', 'walls', 'a'), pass('b.drill', 'drill', 'b')],
+      [pass('a.clear', 'clear', 'a'), pass('a.walls', 'walls', 'a'), pass('b.drill', 'drill', 'b')],
     )
     expect(
       machiningSections(s, 'a.walls').map((x) => [x.planOperationId, x.whole, ids(x.passes)]),
     ).toEqual([
-      ['a', false, ['a.rough']],
+      ['a', false, ['a.clear']],
       ['a', false, ['a.walls']],
       ['copy', true, []],
       ['b', true, ['b.drill']],
     ])
   })
 
-  it('a shared pass stands at its first target and joins the others’ first section', () => {
+  it('a shared pass cuts its targets one after the other at its place (PW8)', () => {
     const s = setupOf(
       [op('a'), op('b')],
       [
-        pass('a.rough', 'rough', 'a', 'b'),
+        pass('a.clear', 'clear', 'a', 'b'),
         pass('a.walls', 'walls', 'a'),
         pass('b.walls', 'walls', 'b'),
       ],
     )
-    expect(machiningSections(s).map((x) => [x.planOperationId, ids(x.passes)])).toEqual([
-      ['a', ['a.rough', 'a.walls']],
-      ['b', ['b.walls', 'a.rough']],
+    expect(machiningSections(s).map((x) => [x.planOperationId, x.whole, ids(x.passes)])).toEqual([
+      ['a', false, ['a.clear']],
+      ['b', false, ['a.clear']],
+      ['a', false, ['a.walls']],
+      ['b', false, ['b.walls']],
     ])
+  })
+
+  it('a shared single pass of adjacent operations keeps each operation whole', () => {
+    const s = setupOf(
+      [op('a'), op('b'), op('c')],
+      [pass('a.drill', 'drill', 'a', 'b'), pass('c.drill', 'drill', 'c')],
+    )
+    const sections = machiningSections(s)
+    expect(sections.map((x) => [x.planOperationId, x.whole, ids(x.passes)])).toEqual([
+      ['a', true, ['a.drill']],
+      ['b', true, ['a.drill']],
+      ['c', true, ['c.drill']],
+    ])
+    expect(wholeOperations(s, sections)).toBe(true)
   })
 })
 
@@ -161,7 +177,7 @@ describe('sectionToolpath', () => {
     passes: [
       {
         kind: 'rough',
-        passId: 'rough',
+        passId: 'clear',
         moves: [
           rapid([0, 0, 20], 'traverse'),
           rapid([0, 0, 2], 'approach'),
@@ -192,7 +208,7 @@ describe('sectionToolpath', () => {
   })
 
   it('cuts the section’s passes, left and entered straight up and down at clearance', () => {
-    const rough = sectionToolpath(tp, { whole: false, passes: [{ id: 'a.rough', type: 'rough' }] })
+    const rough = sectionToolpath(tp, { whole: false, passes: [{ id: 'a.clear', type: 'clear' }] })
     // the untagged pass follows the rough pass before it
     expect(rough.passes).toHaveLength(2)
     expect(rough.passes[1]!.moves.at(-1)).toEqual(rapid([12, 0, 20], 'retract'))
@@ -211,7 +227,7 @@ describe('sectionToolpath', () => {
     const timed = { ...tp, stats: { ...tp.stats, estimatedSeconds: 60 } }
     const s = passSeconds(timed)
     // rough: 5 + 10 + 5 mm (the untagged pass follows it), walls: 5 + 1 mm, at the same feed
-    expect(s.get('rough')).toBeCloseTo((60 * 20) / 26)
+    expect(s.get('clear')).toBeCloseTo((60 * 20) / 26)
     expect(s.get('walls')).toBeCloseTo((60 * 6) / 26)
     expect(passSeconds({ ...timed, passes: [] }).size).toBe(0)
   })
@@ -264,22 +280,22 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     const swap = (x: string, y: string) => order.map((id) => (id === x ? y : id === y ? x : id))
     const walls = await s.failWith(
       'plan.setup.update',
-      { planId, setupId: setup.id, passOrder: swap(`${pocket}.rough`, `${pocket}.walls`) },
+      { planId, setupId: setup.id, passOrder: swap(`${pocket}.clear`, `${pocket}.walls`) },
       'plan.pass',
     )
     expect(walls.issues[0]!.rule).toBe('wallsBeforeCut')
     // the refusal names the passes (agents read it); `first` is what must come first
-    expect(walls.message).toBe('Pocket 1 · Walls comes after Pocket 1 · Roughing')
-    expect(walls.issues[0]!.params).toEqual({ first: 'Pocket 1 · Roughing' })
+    expect(walls.message).toBe('Pocket 1 · Walls comes after Pocket 1 · Clearing')
+    expect(walls.issues[0]!.params).toEqual({ first: 'Pocket 1 · Clearing' })
     // the pocket starts from the facing's floor
     const facing = setup.passes[0]!.id
     const dep = await s.failWith(
       'plan.setup.update',
-      { planId, setupId: setup.id, passOrder: swap(facing, `${pocket}.rough`) },
+      { planId, setupId: setup.id, passOrder: swap(facing, `${pocket}.clear`) },
       'plan.pass',
     )
     expect(dep.issues[0]!.rule).toBe('dependency')
-    expect(dep.message).toMatch(/^Pocket 1 · Roughing comes after every pass of Facing 1$/)
+    expect(dep.message).toMatch(/^Pocket 1 · Clearing comes after every pass of Facing 1$/)
     expect(dep.issues[0]!.params).toEqual({ first: 'Facing 1' })
   })
 
@@ -290,8 +306,8 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     const second = first === pocket ? other : pocket
     const order = [
       setup.passes[0]!.id,
-      `${first}.rough`,
-      `${second}.rough`,
+      `${first}.clear`,
+      `${second}.clear`,
       `${first}.walls`,
       `${second}.walls`,
     ]
@@ -302,7 +318,7 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     await s.run('plan.setup.update', { planId, setupId: setup.id, name: 'Top' })
     expect(ids(s.plan(planId).setups[0]!.passes)).toEqual(order)
     const e = expectOk(await exportPlan(s.d.doc, planId, svc as never))
-    expect(e.lines).toContain('(Pocket 1 - Roughing)')
+    expect(e.lines).toContain('(Pocket 1 - Clearing)')
     expect(e.lines).toContain('(Pocket 2 - Walls)')
     // two tools taken twice each: two tool changes more
     expect(e.stats.toolChanges).toBe(before.stats.toolChanges + 2)
@@ -334,7 +350,7 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     expect(r.linePasses[first]).toBe(walls)
     expect(r.passes.map((p) => [p.id, p.label])).toEqual(full.passes.map((p) => [p.id, p.label]))
     // the resumed program cuts no roughing level of the pocket
-    const rough = full.passes.findIndex((p) => p.id === `${pocket}.rough`)
+    const rough = full.passes.findIndex((p) => p.id === `${pocket}.clear`)
     expect([...r.linePasses].includes(rough)).toBe(false)
   })
 })
@@ -343,12 +359,12 @@ describe('setupToolChanges over sections (PW7)', () => {
   it('counts a tool taken again for passes apart', () => {
     const ops = [op('a', 't1'), op('b', 't2')]
     const together = setupOf(ops, [
-      pass('a.rough', 'rough', 'a'),
+      pass('a.clear', 'clear', 'a'),
       pass('a.walls', 'walls', 'a'),
       pass('b.drill', 'drill', 'b'),
     ])
     const apart = setupOf(ops, [
-      pass('a.rough', 'rough', 'a'),
+      pass('a.clear', 'clear', 'a'),
       pass('b.drill', 'drill', 'b'),
       pass('a.walls', 'walls', 'a'),
     ])

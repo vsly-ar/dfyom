@@ -6,9 +6,12 @@
 // its box ticked and disabled: `lastCut`); "Add pass" offers the default pass types the operation
 // no longer has and (PW6) an optional floor pass (`passes: [{ type }]`). `[`/`]` step the shown
 // pass (PlanWorkbench.tsx).
-// Sections (Basics · Entry · Depths · Linking) are not built yet; Separate and Share with… come
-// with PW8.
-// Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5
+// PW8: a shared pass shows its targets with Separate (its own pass again) and the operation's own
+// values (overrides) with a reset; a pass of one operation offers Share with ▾ (`passes: [{ id,
+// join }]`, the passes it may join: `shareChoices`).
+// Sections (Basics · Entry · Depths · Linking) are not built yet.
+// Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
+// #implementation-pw8
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import type { PassType } from '../../../../../core/plan/passes/model'
@@ -16,10 +19,20 @@ import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
-import { Checkbox, Icon, IconButton, LabelInfo, Menu, StatusChip, type IconName } from '../../../ui'
+import {
+  Button,
+  Checkbox,
+  Icon,
+  IconButton,
+  LabelInfo,
+  Menu,
+  StatusChip,
+  type IconName,
+} from '../../../ui'
+import { planOpLabel } from '../../../../../core/plan/labels'
 import type { PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
-import { passKeys, type PassRow } from './workbench-model'
+import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
@@ -28,6 +41,8 @@ const w = planMessages.workbench
 function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): IconName {
   switch (type) {
     case 'rough':
+      return 'pocket'
+    case 'clear':
       return kind === 'facing' ? 'facing' : 'pocket'
     case 'walls':
     case 'profile':
@@ -44,9 +59,9 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
   }
 }
 
-/** A pass type's name in an operation of `kind` (a facing operation's `rough` is "Facing"). */
+/** A pass type's name in an operation of `kind` (a facing operation's `clear` is "Facing"). */
 export function passName(type: PassType, kind: PlanOperationView['kind'] | undefined): string {
-  return type === 'rough' && kind === 'facing' ? w.facing : w.passTypes[type]
+  return type === 'clear' && kind === 'facing' ? w.facing : w.passTypes[type]
 }
 
 export function PassesTab({
@@ -181,6 +196,7 @@ export function PassesTab({
                 <StatusChip>{w.off}</StatusChip>
               </LabelInfo>
             )}
+            <ShareBar plan={plan} op={op} row={shown} readOnly={readOnly} onPasses={onPasses} />
             <StrategyGroup
               plan={plan}
               op={op}
@@ -196,6 +212,82 @@ export function PassesTab({
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * PW8: a shared pass's targets ("Shared · Drilling 1, Drilling 2") with Separate and the
+ * operation's own values with their reset; a pass of one operation: Share with ▾.
+ */
+function ShareBar({
+  plan,
+  op,
+  row,
+  readOnly,
+  onPasses,
+}: {
+  plan: PlanDTO
+  op: FlatOperation
+  row: PassRow
+  readOnly: boolean
+  onPasses: (passes: readonly PassArg[]) => void
+}): React.JSX.Element | null {
+  if (row.targets > 1) {
+    const setup = plan.setups.find((s) => s.passes.some((p) => p.id === row.id))
+    const names = row.targetIds.map((id) => {
+      const o = setup?.operations.find((x) => x.id === id)
+      return o === undefined ? id : planOpLabel(plan.design.part, o)
+    })
+    return (
+      <div className={styles['shareBar']} aria-label={w.sharedTip(row.targets)} role="group">
+        <LabelInfo label={planMessages.about(w.sharedBy)} info={w.sharedHint}>
+          <span className={styles['shareTitle']}>{w.sharedBy}</span>
+        </LabelInfo>
+        <ul className={styles['shareTargets']}>
+          {names.map((n, i) => (
+            <li key={row.targetIds[i]} className={styles['sharedChip']} title={n}>
+              {n}
+            </li>
+          ))}
+        </ul>
+        {row.overridden.length > 0 ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={readOnly}
+            title={w.ownValuesTip}
+            onClick={() => onPasses([{ id: row.id, override: null }])}
+          >
+            {w.ownValues(row.overridden.length)}
+          </Button>
+        ) : null}
+        <Button
+          size="sm"
+          disabled={readOnly}
+          title={w.separateTip}
+          onClick={() => onPasses([{ id: row.id, separate: true }])}
+        >
+          {w.separate}
+        </Button>
+      </div>
+    )
+  }
+  const choices = readOnly ? [] : shareChoices(plan, op, row)
+  if (choices.length === 0) return null
+  return (
+    <div className={styles['shareBar']}>
+      <Menu
+        label={w.shareWith}
+        items={choices.map((c) => ({
+          label: c.label,
+          onSelect: () => onPasses([{ id: row.id, join: c.passId }]),
+        }))}
+      >
+        <Button size="sm" title={w.shareWithTip}>
+          {w.shareWith} ▾
+        </Button>
+      </Menu>
     </div>
   )
 }

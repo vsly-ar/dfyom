@@ -19,6 +19,8 @@ import { flushSync } from 'react-dom'
 import { inspectorMessages as m } from '../../messages/inspector'
 import { Icon } from '../icons/Icon'
 import { motionMs } from '../motion'
+import type { TipContent } from '../info/help-tip'
+import { tipParts } from '../info/HelpTipView'
 import { Info } from '../info/Info'
 import { Tooltip } from '../Tooltip/Tooltip'
 import styles from './InspectorGroup.module.css'
@@ -68,8 +70,8 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
   meta?: ReactNode
   /** Actions at the header's end (small buttons). */
   actions?: ReactNode
-  /** The group's static explanation as an (i) tip in the header (DF105 rule 7). */
-  info?: ReactNode
+  /** The group's static explanation as an (i) tip in the header (DF105 rule 7); a `HelpTip` (DF229). */
+  info?: TipContent
   /**
    * Hardening DF228 RL4: the (i) is a section's plain (i), a Tab stop with this name ("About
    * Overrides"), instead of DF105's group tip (docs/conventions/info-tips.md#plain-i); Run only.
@@ -143,19 +145,21 @@ export function InfoTip({
   testId = 'group-info',
 }: {
   id: string
-  children: ReactNode
+  /** Text, or a `HelpTip` (DF229). */
+  children: TipContent
   align?: 'start' | 'center' | 'end'
   testId?: string
 }): React.JSX.Element {
+  const tip = tipParts(children, styles['tip'])
   return (
     <>
-      <Tooltip content={<span className={styles['tip']}>{children}</span>} side="top" align={align}>
+      <Tooltip content={tip.content} side="top" align={align} hoverable={tip.help}>
         <span className={styles['info']} aria-hidden="true" data-testid={testId}>
           <Icon name="info" />
         </span>
       </Tooltip>
       <span id={id} hidden>
-        {children}
+        {tip.text}
       </span>
     </>
   )

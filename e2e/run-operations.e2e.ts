@@ -725,7 +725,7 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
   await expect(list.getByRole('button')).toHaveCount(3)
   await expect(list.getByRole('button').nth(0)).toHaveAttribute(
     'aria-label',
-    /^Pocket 1 · Roughing,/,
+    /^Pocket 1 · Clearing,/,
   )
   await expect(list.getByRole('button').nth(1)).toHaveAttribute('aria-label', /^Pocket 1 · Walls,/)
   await expect(list.getByRole('button').nth(2)).toHaveAttribute('aria-label', /^Chamfer 1,/)
@@ -747,7 +747,7 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
       { timeout: 180_000, intervals: [100] },
     )
     .toContain('Pass 2 of 3')
-  await expect(list.getByRole('button', { name: /^Pocket 1 · Roughing, Done/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Pocket 1 · Clearing, Done/ })).toBeVisible()
   await capture(page, 'pw7-passes-running', false)
   await machine.getByRole('button', { name: 'Stop' }).click()
   await expect(

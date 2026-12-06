@@ -140,6 +140,9 @@ export const StrategyDtoSchema = z
     minPeck: length().optional(),
     helixPitch: length().optional(),
     breakthrough: length().optional(),
+    // PW8: a roughing pass's stock to leave (docs/plans/proposal-plan-workbench.md#implementation-pw8)
+    stockRadial: length().optional(),
+    stockAxial: length().optional(),
   })
   .describe('Pass strategy parameters set for this operation; omitted ones take defaults')
 export type StrategyDTO = z.output<typeof StrategyDtoSchema>
@@ -263,8 +266,17 @@ export const PassDtoSchema = z
     enabled: z.boolean(),
     params: StrategyDtoSchema,
     feeds: PassFeedsDtoSchema.optional(),
+    // PW8: a roughing pass's own tool (a tool copy in the plan's snapshots); absent = not chosen
+    // yet (no library tool fits: the pass cuts nothing until one is assigned)
+    tool: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Roughing: id of its tool copy in the plan's snapshots"),
   })
   .superRefine((p, ctx) => {
+    if (p.tool !== undefined && p.type !== 'rough')
+      ctx.addIssue({ code: 'custom', path: ['tool'], message: 'only a roughing pass has a tool' })
     // the params a type owns, the overridable ones per target (passes/fields.ts)
     const own = typeKeys(p.type)
     for (const k of Object.keys(p.params))

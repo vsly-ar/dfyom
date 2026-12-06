@@ -5,11 +5,14 @@
 // cut and a pass before an operation it starts from (under the list a short label, "Needs
 // Pocket 1 first", from the refusal's `params.first`, with the core's sentence under its (i)). "By
 // operation" puts each operation's passes back together. Shown for a setup of two operations or
-// more. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw7
+// more. PW8: a shared pass's row names its targets; "Share where safe" (`passOrder: 'share'`)
+// joins the passes that may share. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw7,
+// #implementation-pw8
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
+import { sameCutOf, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { planMessages, sentence } from '../../messages/plan'
 import { Button, Icon, IconButton, InspectorGroup, ReorderStatus } from '../../ui'
 import { allows, planOperationName } from './model'
@@ -34,15 +37,23 @@ export function PassOrder({
   const passes = orderedPasses(setup)
   const canMove = allows(plan, 'plan.setup.update')
   const together = wholeOperations(setup, machiningSections(setup))
+  const shareable =
+    shareWhereSafe(setup.passes, { sameCut: sameCutOf(plan) }).length < setup.passes.length
   const label = (i: number): string => {
     const p = passes[i]!
     const op = setup.operations.find((o) => o.id === p.targets[0]?.op)
     const kind = plan.design.part.operations.find((o) => o.id === op?.designOperationIds[0])?.kind
-    const name = op === undefined ? p.id : planOperationName(plan, op)
+    const name = p.targets
+      .map((t) => {
+        const o = setup.operations.find((x) => x.id === t.op)
+        return o === undefined ? t.op : planOperationName(plan, o)
+      })
+      .join(', ')
+    if (op === undefined) return p.id
     const own = passes.filter((x) => x.targets[0]?.op === p.targets[0]?.op).length
     return own > 1 && kind !== undefined ? `${name} · ${passName(p.type, kind)}` : name
   }
-  const send = async (passOrder: string[] | 'byOperation'): Promise<boolean> => {
+  const send = async (passOrder: string[] | 'byOperation' | 'share'): Promise<boolean> => {
     const r = await call('plan.setup.update', { planId: plan.id, setupId: setup.id, passOrder })
     if (!r.ok) {
       const first = r.error.issues[0]?.params?.['first']
@@ -81,10 +92,24 @@ export function PassOrder({
       info={m.info}
       infoLabel={m.infoLabel}
       actions={
-        canMove && !together ? (
-          <Button size="sm" variant="ghost" onClick={() => void send('byOperation')}>
-            {m.byOperation}
-          </Button>
+        canMove && (!together || shareable) ? (
+          <>
+            {shareable ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                title={m.shareTip}
+                onClick={() => void send('share')}
+              >
+                {m.share}
+              </Button>
+            ) : null}
+            {together ? null : (
+              <Button size="sm" variant="ghost" onClick={() => void send('byOperation')}>
+                {m.byOperation}
+              </Button>
+            )}
+          </>
         ) : undefined
       }
     >

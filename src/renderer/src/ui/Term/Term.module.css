@@ -5,3 +5,13 @@
   cursor: help;
   border-radius: var(--radius-xs);
 }
+
+/* DF229: a term link opens its help article */
+.term[data-link] {
+  cursor: pointer;
+}
+
+.term[data-link]:hover {
+  text-decoration-style: solid;
+  text-decoration-color: var(--text-muted);
+}

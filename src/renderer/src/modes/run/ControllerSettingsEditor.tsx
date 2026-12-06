@@ -370,6 +370,7 @@ export function ControllerSettingsEditor({
     <>
       <ControllerSettingsTable
         rows={rows}
+        hint={w.hint}
         edit={{
           texts,
           onChange: edit,

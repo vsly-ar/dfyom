@@ -53,6 +53,9 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'floorAllowance',
     'cornerRadius',
     'breakthrough',
+    // PW8: the roughing pass's (passes/fields.ts)
+    'stockRadial',
+    'stockAxial',
   ],
   drilling: [
     'cycle',
@@ -73,6 +76,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'finishStepdown',
     'springPass',
     'cornerRadius',
+    'stockRadial',
+    'stockAxial',
   ],
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1)
   chamfer: ['entry', 'rampAngle'],
@@ -93,6 +98,8 @@ const LENGTH_KEYS = [
   'chipBreakBack',
   'helixPitch',
   'breakthrough',
+  'stockRadial',
+  'stockAxial',
 ] as const
 type LengthKey = (typeof LENGTH_KEYS)[number]
 
@@ -135,6 +142,12 @@ export const StrategyArgSchema = z
       'Drilling (helix): default preset stepdown, else 0.25 DC (auto, metal: ≤ 2 × slot stepdown)',
     ),
     breakthrough: clear(Src).describe('Through cuts: default 0.5 mm / 0.02"'),
+    stockRadial: clear(Src).describe(
+      'Roughing: stock to leave on the walls; default the finishing allowance',
+    ),
+    stockAxial: clear(Src).describe(
+      'Roughing: stock to leave on the floor; default 0 (a through profile: a 0.5 mm skin)',
+    ),
   })
   .describe('Pass strategy parameters; omitted keys stay, null resets to the default')
 export type StrategyArgs = z.output<typeof StrategyArgSchema>

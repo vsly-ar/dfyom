@@ -5,9 +5,21 @@
 // the selected operation (its toolpath index and the box framed). No DOM, no React.
 // Doc: docs/plans/proposal-plan-workbench.md#layout, #implementation-pw5
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
-import { fieldsOf, isCutType, type StrategyKey } from '../../../../../core/plan/passes/fields'
+import {
+  fieldsOf,
+  isCutType,
+  SHAREABLE,
+  type StrategyKey,
+} from '../../../../../core/plan/passes/fields'
+import { planOpLabel } from '../../../../../core/plan/labels'
+import { joinTarget, sameCutOf } from '../../../../../core/plan/passes/share'
 import type { PassType } from '../../../../../core/plan/passes/model'
-import { operationPasses, passTypesOf } from '../../../../../core/plan/passes/persisted'
+import {
+  operationPasses,
+  passSetupOf,
+  passTypesOf,
+  targetOf,
+} from '../../../../../core/plan/passes/persisted'
 import type { OperationKind } from '../../../../../core/design/part.dto'
 import type { DockSizeClass, DockTabSpec } from '../../../shell/dock-layout'
 import type { Placement } from '../../../../../core/geometry/model'
@@ -62,6 +74,10 @@ export interface PassRow {
   readonly enabled: boolean
   /** The operations it targets (> 1: shared, `⧉ n`). */
   readonly targets: number
+  /** PW8: their plan operation ids, in the order they are cut. */
+  readonly targetIds: readonly string[]
+  /** PW8: the keys this operation overrides on a shared pass (its own values). */
+  readonly overridden: readonly string[]
   /**
    * Its enable box may be toggled: a finishing (`walls`) pass may be switched off, an operation's
    * only cutting pass not (`plan.pass` `lastCut`: switch the operation off instead).
@@ -73,11 +89,14 @@ export interface PassRow {
 export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): PassRow[] {
   const passes = operationPasses(plan, op)
   const cuts = passes.filter((p) => isCutType(p.type) && p.enabled).length
+  const id = op.tileOf ?? op.id
   return passes.map((p) => ({
     id: p.id,
     type: p.type,
     enabled: p.enabled,
     targets: p.targets.length,
+    targetIds: p.targets.map((t) => t.op),
+    overridden: Object.keys(targetOf(p, id)?.overrides ?? {}),
     toggles: !isCutType(p.type) || (p.enabled ? cuts > 1 : true),
   }))
 }
@@ -174,4 +193,42 @@ export function toolpathBox(
     min: [box.min[0] - grow(0), box.min[1] - grow(1), box.min[2] - grow(2)],
     max: [box.max[0] + grow(0), box.max[1] + grow(1), box.max[2] + grow(2)],
   }
+}
+
+/** A pass the shown pass may join (`Share with ▾`): its id and the operations it cuts. */
+export interface ShareChoice {
+  readonly passId: string
+  readonly label: string
+}
+
+/**
+ * PW8: the passes of `op`'s setup its pass `row` may join (`plan.operation.update { passes: [{ id,
+ * join }] }`): of the same type, shareable, cutting operations of the same kind with the same tool,
+ * the operation's own values fitting as overrides. The command checks the order rules.
+ */
+export function shareChoices(
+  plan: Pick<PlanDTO, 'setups' | 'design'>,
+  op: PlanOperationDTO,
+  row: PassRow,
+): ShareChoice[] {
+  const id = op.tileOf ?? op.id
+  const setup = passSetupOf(plan, op)
+  const own = setup?.passes.find((p) => p.id === row.id)
+  if (setup === undefined || own === undefined || !SHAREABLE[own.type] || op.aid !== undefined)
+    return []
+  const sameCut = sameCutOf(plan)
+  const name = (o: string) => {
+    const x = setup.operations.find((q) => q.id === o)
+    return x === undefined ? o : planOpLabel(plan.design.part, x)
+  }
+  return setup.passes
+    .filter(
+      (p) =>
+        p.id !== own.id &&
+        p.type === own.type &&
+        targetOf(p, id) === undefined &&
+        p.targets.every((t) => sameCut(t.op, id)) &&
+        joinTarget(own, p, id) !== undefined,
+    )
+    .map((p) => ({ passId: p.id, label: p.targets.map((t) => name(t.op)).join(', ') }))
 }

@@ -30,6 +30,7 @@ describe('app state store', () => {
     store.setWindow(WINDOW)
     store.setLibraryWindow({ ...WINDOW, maximized: false })
     store.setShapeEditorWindow({ ...WINDOW, fullScreen: true })
+    store.setHelpWindow({ ...WINDOW, maximized: false })
     store.rememberDialogFolder('project', '/work/parts')
     store.rememberDialogFolder('reference-import', '/work/models')
     expect(store.dialogFolder('project')).toBe('/work/parts')
@@ -39,6 +40,7 @@ describe('app state store', () => {
       window: WINDOW,
       libraryWindow: { ...WINDOW, maximized: false },
       shapeEditorWindow: { ...WINDOW, fullScreen: true },
+      helpWindow: { ...WINDOW, maximized: false },
       dialogFolders: { project: '/work/parts', 'reference-import': '/work/models' },
       recentRunFiles: [],
       recentProjects: [],
