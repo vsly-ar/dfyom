@@ -542,7 +542,7 @@ export const referenceCompareView: WorkerTask<CompareViewInput, CompareViewOutpu
     const { key, reference } = prepared.unwrap()
     const step = ctl.steps.step({ done: 0, total: 1, label: 'Measuring the part' })
     if (step.isErr()) return step
-    const distances = signedDistances(reference.bvh, input.positions)
+    const distances = signedDistances(reference.bvh, input.positions, !reference.closed)
     const missingKey = `${key}|${positionsHash(input.positions)}|${input.threshold}`
     // a copy: the kept soup must survive the transfer
     const missing = keptMissing?.key === missingKey ? keptMissing.soup.slice() : undefined

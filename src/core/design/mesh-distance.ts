@@ -2,8 +2,9 @@
  * Closest-point distances to a triangle mesh (DF60 P4): a bounding volume hierarchy over the
  * triangles and the distance from a point to the nearest one, for compare's `maxDev` (the largest
  * distance of a missing or extra piece's vertices to the other surface), and the signed distance
- * of each part vertex to the reference for the compare overlay (P5). Pure and headless.
- * Doc: docs/modes/reference-tools.md#method-rt-f
+ * of each part vertex to the reference for the compare overlay (P5): by the pseudo-normal for a
+ * closed mesh, by the generalized winding number for an open one (holes in the mesh). Pure and
+ * headless. Doc: docs/modes/reference-tools.md#method-rt-f
  */
 
 /** Triangles per leaf. */
@@ -24,6 +25,8 @@ export class MeshBvh {
   private readonly order: Int32Array
   /** Corner coordinates per triangle (9 float64 each), in triangle order. */
   private readonly corners: Float64Array
+  /** Nodes in use; a child's index is always above its parent's. */
+  private readonly nodes: number
   readonly triangles: number
 
   constructor(positions: ArrayLike<number>, indices?: ArrayLike<number>) {
@@ -112,6 +115,7 @@ export class MeshBvh {
     this.first = first
     this.count = count
     this.order = order
+    this.nodes = nodes
   }
 
   /**
@@ -187,10 +191,19 @@ export class MeshBvh {
    * The sign is that of `p − q` along the angle-weighted pseudo-normal at the closest point `q`
    * (Bærentzen and Aanæs 2005): the face normal inside a face, the mean of the faces' normals
    * on an edge, their angle-weighted mean at a vertex, so concave and convex edges are right.
-   * Triangles within a hair of the nearest distance all count (they share that edge or vertex).
+   * Triangles within a hair of the nearest distance count when their closest point is the same
+   * (they share that edge or vertex); one equally near elsewhere (on the medial axis) does not.
+   *
+   * An `open` mesh (holes in it, DF60) is taken in the orientation of its signed volume (an
+   * inside-out export reads the same). Its pseudo-normal is still exact where the closest point's
+   * faces are all there; at a hole's rim (the closest point on a boundary edge or vertex) half of
+   * them are missing, and the sign comes from the generalized winding number (`windingNumber`):
+   * inside from ½.
    */
-  signedDistance(px: number, py: number, pz: number): number {
+  signedDistance(px: number, py: number, pz: number, open = false): number {
     if (this.triangles === 0) return Infinity
+    const rims = open ? this.rims() : undefined
+    let rim = false
     let best = Infinity
     let nx = 0,
       ny = 0,
@@ -219,6 +232,13 @@ export class MeshBvh {
           if (d2 > best * (1 + TIE) + TIE_ABS) continue
           if (d2 < best * (1 - TIE) - TIE_ABS) {
             nx = ny = nz = 0
+            rim = false
+          } else {
+            // tied: only a triangle through the same closest point shares its pseudo-normal
+            const ex = q[0]! - qx,
+              ey = q[1]! - qy,
+              ez = q[2]! - qz
+            if (ex * ex + ey * ey + ez * ez > (best + 1) * SAME_POINT2) continue
           }
           if (d2 < best) {
             best = d2
@@ -226,6 +246,7 @@ export class MeshBvh {
             qy = q[1]!
             qz = q[2]!
           }
+          if (rims !== undefined && region > 0 && (rims[t]! & RIM_BIT[region]!) !== 0) rim = true
           const w = this.weight(t, region)
           const n = this.normal(t)
           nx += w * n[0]
@@ -239,13 +260,198 @@ export class MeshBvh {
       stack[top++] = a + 1
     }
     const d = Math.sqrt(best)
+    if (rims !== undefined) {
+      const sense = this.orientation()
+      if (rim) return sense * this.windingNumber(px, py, pz) >= 0.5 ? -d : d
+      const side = (px - qx) * nx + (py - qy) * ny + (pz - qz) * nz
+      return sense * side < 0 ? -d : d
+    }
     const side = (px - qx) * nx + (py - qy) * ny + (pz - qz) * nz
     return side < 0 ? -d : d
+  }
+
+  /**
+   * Per triangle (lazily, open meshes only): which of its features lie on the mesh's boundary,
+   * as `RIM_BIT` gives them per `closestOnTriangle` region. Corners are joined where their
+   * coordinates are equal (a welded or an STL mesh repeats them exactly).
+   */
+  private rims(): Uint8Array {
+    if (this.rim !== undefined) return this.rim
+    const n = this.triangles
+    const c = this.corners
+    const ids = new Int32Array(3 * n)
+    const byKey = new Map<string, number>()
+    for (let i = 0; i < 3 * n; i++) {
+      const key = `${c[3 * i]},${c[3 * i + 1]},${c[3 * i + 2]}`
+      let id = byKey.get(key)
+      if (id === undefined) {
+        id = byKey.size
+        byKey.set(key, id)
+      }
+      ids[i] = id
+    }
+    const vertices = byKey.size
+    // undirected edges: how many triangles use each
+    const uses = new Map<number, number>()
+    const edgeKey = (a: number, b: number) => (a < b ? a * vertices + b : b * vertices + a)
+    for (let t = 0; t < n; t++)
+      for (const [a, b] of EDGES) {
+        const k = edgeKey(ids[3 * t + a]!, ids[3 * t + b]!)
+        uses.set(k, (uses.get(k) ?? 0) + 1)
+      }
+    const onRim = new Uint8Array(vertices)
+    const out = new Uint8Array(n)
+    for (let t = 0; t < n; t++)
+      EDGES.forEach(([a, b], e) => {
+        if (uses.get(edgeKey(ids[3 * t + a]!, ids[3 * t + b]!)) !== 1) return
+        out[t]! |= 8 << e
+        onRim[ids[3 * t + a]!] = 1
+        onRim[ids[3 * t + b]!] = 1
+      })
+    for (let t = 0; t < n; t++)
+      for (let k = 0; k < 3; k++) if (onRim[ids[3 * t + k]!] === 1) out[t]! |= 1 << k
+    this.rim = out
+    return out
+  }
+
+  /** +1 when the mesh's signed volume (about its box centre) is positive (outward), else −1. */
+  private orientation(): number {
+    if (this.sense !== undefined) return this.sense
+    const c = this.corners
+    const o = [0, 1, 2].map((a) => (this.boxes[a]! + this.boxes[3 + a]!) / 2)
+    let v = 0
+    for (let t = 0; t < this.triangles; t++) {
+      const i = 9 * t
+      const ax = c[i]! - o[0]!,
+        ay = c[i + 1]! - o[1]!,
+        az = c[i + 2]! - o[2]!
+      const bx = c[i + 3]! - o[0]!,
+        by = c[i + 4]! - o[1]!,
+        bz = c[i + 5]! - o[2]!
+      const cx = c[i + 6]! - o[0]!,
+        cy = c[i + 7]! - o[1]!,
+        cz = c[i + 8]! - o[2]!
+      v += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+    }
+    this.sense = v < 0 ? -1 : 1
+    return this.sense
+  }
+
+  /**
+   * The generalized winding number of the mesh at `p` (Jacobson, Kavan and Sorkine-Hornung 2013):
+   * the triangles' signed solid angles over 4π, 1 inside a closed outward mesh and 0 outside; an
+   * open mesh's holes are filled smoothly, so it is ½ in a hole and goes to 1 or 0 away from it.
+   * Nodes far from `p` (beyond `WINDING_BETA` times their radius) count as their dipole, the
+   * area vector at the area centroid (Barill et al. 2018, first order); the rest exactly.
+   */
+  windingNumber(px: number, py: number, pz: number): number {
+    if (this.triangles === 0) return 0
+    const dip = this.dipoles()
+    const c = this.corners
+    const stack = this.stack
+    let sum = 0
+    let top = 0
+    stack[top++] = 0
+    while (top > 0) {
+      const node = stack[--top]!
+      const o = 7 * node
+      const dx = dip[o + 3]! - px,
+        dy = dip[o + 4]! - py,
+        dz = dip[o + 5]! - pz
+      const r2 = dx * dx + dy * dy + dz * dz
+      const far = dip[o + 6]! * WINDING_BETA
+      if (r2 > far * far) {
+        sum += (dip[o]! * dx + dip[o + 1]! * dy + dip[o + 2]! * dz) / (r2 * Math.sqrt(r2))
+        continue
+      }
+      const n = this.count[node]!
+      if (n === 0) {
+        stack[top++] = this.first[node]!
+        stack[top++] = this.first[node]! + 1
+        continue
+      }
+      const s = this.first[node]!
+      for (let i = s; i < s + n; i++) sum += solidAngle(c, this.order[i]!, px, py, pz)
+    }
+    return sum / (4 * Math.PI)
+  }
+
+  /**
+   * Per node (lazily, open meshes only): area vector (x, y, z), area centroid (x, y, z) and the
+   * radius of its box around that centroid.
+   */
+  private dipoles(): Float64Array {
+    if (this.dipole !== undefined) return this.dipole
+    const c = this.corners
+    const out = new Float64Array(this.nodes * 7)
+    const area = new Float64Array(this.nodes)
+    // area vector and area-weighted centre sum of the node, before dividing by the area
+    const acc = [0, 0, 0, 0, 0, 0]
+    for (let node = this.nodes - 1; node >= 0; node--) {
+      const o = 7 * node
+      const n = this.count[node]!
+      acc.fill(0)
+      let sum = 0
+      if (n === 0) {
+        for (const ch of [this.first[node]!, this.first[node]! + 1]) {
+          const oc = 7 * ch
+          for (let a = 0; a < 3; a++) {
+            acc[a] = acc[a]! + out[oc + a]!
+            acc[3 + a] = acc[3 + a]! + out[oc + 3 + a]! * area[ch]!
+          }
+          sum += area[ch]!
+        }
+      } else {
+        const s = this.first[node]!
+        for (let i = s; i < s + n; i++) {
+          const t = 9 * this.order[i]!
+          const ux = c[t + 3]! - c[t]!,
+            uy = c[t + 4]! - c[t + 1]!,
+            uz = c[t + 5]! - c[t + 2]!
+          const vx = c[t + 6]! - c[t]!,
+            vy = c[t + 7]! - c[t + 1]!,
+            vz = c[t + 8]! - c[t + 2]!
+          const ax = (uy * vz - uz * vy) / 2,
+            ay = (uz * vx - ux * vz) / 2,
+            az = (ux * vy - uy * vx) / 2
+          acc[0] = acc[0]! + ax
+          acc[1] = acc[1]! + ay
+          acc[2] = acc[2]! + az
+          const w = Math.hypot(ax, ay, az)
+          sum += w
+          for (let a = 0; a < 3; a++)
+            acc[3 + a] = acc[3 + a]! + (w * (c[t + a]! + c[t + 3 + a]! + c[t + 6 + a]!)) / 3
+        }
+      }
+      area[node] = sum
+      for (let a = 0; a < 6; a++) out[o + a] = acc[a]!
+      const b = 6 * node
+      if (sum > 0) for (let a = 0; a < 3; a++) out[o + 3 + a] = out[o + 3 + a]! / sum
+      else
+        for (let a = 0; a < 3; a++)
+          out[o + 3 + a] = (this.boxes[b + a]! + this.boxes[b + 3 + a]!) / 2
+      // the farthest box corner from the centroid bounds every triangle of the node
+      let r2 = 0
+      for (let k = 0; k < 8; k++) {
+        let d2 = 0
+        for (let a = 0; a < 3; a++) {
+          const e = this.boxes[b + a + (k & (1 << a) ? 3 : 0)]! - out[o + 3 + a]!
+          d2 += e * e
+        }
+        r2 = Math.max(r2, d2)
+      }
+      out[o + 6] = Math.sqrt(r2)
+    }
+    this.dipole = out
+    return out
   }
 
   private readonly stack = new Int32Array(256)
   private readonly q = new Float64Array(3)
   private normals: Float64Array | undefined
+  private dipole: Float64Array | undefined
+  private rim: Uint8Array | undefined
+  private sense: number | undefined
 
   /** Unit normal of triangle `t` (right-handed corner order). */
   private normal(t: number): [number, number, number] {
@@ -299,17 +505,71 @@ export class MeshBvh {
  * The signed distance of every vertex of `positions` (x, y, z each, part frame) to the mesh of
  * `bvh` (DF60 P5): positive outside it (extra material), negative inside (missing material).
  */
-export function signedDistances(bvh: MeshBvh, positions: ArrayLike<number>): Float32Array {
+export function signedDistances(
+  bvh: MeshBvh,
+  positions: ArrayLike<number>,
+  open = false,
+): Float32Array {
   const n = Math.floor(positions.length / 3)
   const out = new Float32Array(n)
   for (let v = 0; v < n; v++)
-    out[v] = bvh.signedDistance(positions[3 * v]!, positions[3 * v + 1]!, positions[3 * v + 2]!)
+    out[v] = bvh.signedDistance(
+      positions[3 * v]!,
+      positions[3 * v + 1]!,
+      positions[3 * v + 2]!,
+      open,
+    )
   return out
 }
 
 /** Relative and absolute slack (squared mm) for triangles tied at the nearest distance. */
 const TIE = 1e-9
 const TIE_ABS = 1e-18
+/** Tied triangles' closest points within this (squared, relative to the distance² + 1) are one. */
+const SAME_POINT2 = 1e-16
+/** A triangle's edges ab, ac, bc (regions 4–6 of `closestOnTriangle`) as corner pairs. */
+const EDGES = [
+  [0, 1],
+  [0, 2],
+  [1, 2],
+] as const
+/**
+ * The `rims` bit of a `closestOnTriangle` region: corners a, b, c (regions 1–3) bits 0–2, edges
+ * ab, ac, bc (regions 4–6) bits 3–5; a face's interior (0) is never on the boundary.
+ */
+const RIM_BIT = [0, 1, 2, 4, 8, 16, 32] as const
+/**
+ * A node counts as its dipole beyond this many times its radius (Barill et al. use 2 with second
+ * order terms; first order at 4 is within 0.005 of the exact sum on the enclosure).
+ */
+const WINDING_BETA = 4
+
+/**
+ * The signed solid angle of triangle `t` seen from p (Van Oosterom and Strackee 1983): positive
+ * when p is behind it (on the side its right-handed normal points away from).
+ */
+function solidAngle(c: Float64Array, t: number, px: number, py: number, pz: number): number {
+  const o = 9 * t
+  const ax = c[o]! - px,
+    ay = c[o + 1]! - py,
+    az = c[o + 2]! - pz
+  const bx = c[o + 3]! - px,
+    by = c[o + 4]! - py,
+    bz = c[o + 5]! - pz
+  const cx = c[o + 6]! - px,
+    cy = c[o + 7]! - py,
+    cz = c[o + 8]! - pz
+  const la = Math.hypot(ax, ay, az),
+    lb = Math.hypot(bx, by, bz),
+    lc = Math.hypot(cx, cy, cz)
+  const det = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+  const den =
+    la * lb * lc +
+    (ax * bx + ay * by + az * bz) * lc +
+    (ax * cx + ay * cy + az * cz) * lb +
+    (bx * cx + by * cy + bz * cz) * la
+  return 2 * Math.atan2(det, den)
+}
 
 function boxDistance2(b: Float64Array, node: number, x: number, y: number, z: number): number {
   const o = node * 6

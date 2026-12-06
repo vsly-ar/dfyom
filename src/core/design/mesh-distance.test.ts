@@ -1,8 +1,13 @@
-// Signed distance to a closed mesh (DF60 P5, docs/modes/reference-tools.md#overlay-ui): the sign
-// from the angle-weighted pseudo-normal is right on faces, convex and concave edges and corners.
+// Signed distance to a mesh (DF60 P5, docs/modes/reference-tools.md#overlay-ui): for a closed
+// mesh the sign from the angle-weighted pseudo-normal is right on faces, convex and concave edges
+// and corners (and on the medial axis); for an open one the generalized winding number gives it,
+// also in front of and behind the mesh's holes.
 import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
 import { MeshBvh, signedDistances } from './mesh-distance'
-import { boxSoup } from './stl.testing'
+import { isClosed, weldSoup } from './reference-compare'
+import { createStlParser, STL_LIMITS, StlPositions } from './stl'
+import { boxSoup, ENCLOSURE_FULL_TRIANGLES, enclosureFullStl } from './stl.testing'
 
 /** The L-shaped prism 0..20 × 0..10 ∪ 0..10 × 10..20, `h` high: one concave edge at (10, 10). */
 function lPrism(h: number): number[] {
@@ -65,9 +70,115 @@ describe('MeshBvh.signedDistance', () => {
     expect(l.signedDistance(15, 15, 2.5)).toBeCloseTo(5)
   })
 
+  it('on the medial axis (equally near two faces) the sign is still inside', () => {
+    expect(box.signedDistance(10, 5, 2.5)).toBeCloseTo(-2.5)
+    expect(box.signedDistance(5, 5, 2.5)).toBeCloseTo(-2.5)
+  })
+
   it('signedDistances: one per vertex', () => {
     expect([...signedDistances(box, [10, 5, 2, 10, 5, 6])].map((d) => +d.toFixed(5))).toEqual([
       -2, 1,
     ])
+  })
+})
+
+/** The enclosure's triangles (soup, as the STL lies: bottom at z 0, centred in x/y). */
+function enclosureSoup(): Float32Array {
+  const bytes = enclosureFullStl()
+  const keep = new StlPositions(ENCLOSURE_FULL_TRIANGLES)
+  const p = expectOk(createStlParser(bytes.length, STL_LIMITS, keep.add))
+  expectOk(p.push(bytes))
+  expectOk(p.finish())
+  return keep.positions()
+}
+
+/**
+ * `soup` with a hole: without the triangles wholly within `r` of `c` (`all`) or with any corner
+ * there (`any`).
+ */
+function holed(
+  soup: ArrayLike<number>,
+  c: readonly number[],
+  r: number,
+  mode: 'all' | 'any',
+): Float64Array {
+  const out: number[] = []
+  for (let t = 0; t < soup.length / 9; t++) {
+    let inside = 0
+    for (let k = 0; k < 3; k++) {
+      const o = 9 * t + 3 * k
+      if (Math.hypot(soup[o]! - c[0]!, soup[o + 1]! - c[1]!, soup[o + 2]! - c[2]!) < r) inside++
+    }
+    const gone = mode === 'all' ? inside === 3 : inside > 0
+    if (!gone) for (let i = 0; i < 9; i++) out.push(soup[9 * t + i]!)
+  }
+  return Float64Array.from(out)
+}
+
+describe('MeshBvh.signedDistance on an open mesh (DF60: the sign near holes)', () => {
+  // the box without its +x wall: an opening at x = 20
+  const soup = boxSoup(20, 10, 5).slice(0, 9 * 10)
+  const open = new MeshBvh(soup)
+  const reversed = soup.slice()
+  for (let t = 0; t < reversed.length / 9; t++)
+    for (let a = 0; a < 3; a++) {
+      const i = 9 * t + 3 + a
+      const j = 9 * t + 6 + a
+      ;[reversed[i], reversed[j]] = [reversed[j]!, reversed[i]!]
+    }
+
+  it('the winding number: 1 inside, 0 far outside, ½ in the opening', () => {
+    expect(open.windingNumber(5, 5, 2.5)).toBeGreaterThan(0.9)
+    expect(Math.abs(open.windingNumber(-30, 5, 2.5))).toBeLessThan(0.01)
+    expect(open.windingNumber(20, 5, 2.5)).toBeCloseTo(0.5, 2)
+    // far away the root's dipole stands for its triangles: still about 0 for a closed box
+    expect(new MeshBvh(boxSoup(20, 10, 5)).windingNumber(300, 200, 100)).toBeCloseTo(0, 6)
+  })
+
+  it('in front of the opening is outside, just behind it inside', () => {
+    expect(open.signedDistance(21, 5, 2.5, true)).toBeCloseTo(Math.hypot(1, 2.5))
+    expect(open.signedDistance(19, 5, 2.5, true)).toBeCloseTo(-2.5)
+    expect(open.signedDistance(19.5, 0.5, 0.5, true)).toBeCloseTo(-0.5)
+    expect(open.signedDistance(10, 5, 1, true)).toBeCloseTo(-1)
+    expect(open.signedDistance(10, 5, 6, true)).toBeCloseTo(1)
+    expect([...signedDistances(open, [21, 5, 2.5, 19, 5, 2.5], true)].map(Math.sign)).toEqual([
+      1, -1,
+    ])
+  })
+
+  it('an inside-out open mesh gives the same signs', () => {
+    const inv = new MeshBvh(reversed)
+    expect(inv.signedDistance(21, 5, 2.5, true)).toBeGreaterThan(0)
+    expect(inv.signedDistance(19, 5, 2.5, true)).toBeLessThan(0)
+  })
+
+  it('the enclosure with holes at a foot hole: signs as the closed mesh gives them', () => {
+    const soup = enclosureSoup()
+    const closed = weldSoup(Float64Array.from(soup))
+    expect(isClosed(closed)).toBe(true)
+    const truth = new MeshBvh(closed.positions, closed.triangles)
+    // the countersink's mouth (bottom face and cone; the pseudo-normal got 5 points wrong) and
+    // the bore wall (1 wrong); the foot hole at (88.53, 44.27), Ø 2.447, mouth Ø 4.861
+    for (const [c, r, mode] of [
+      [[88.53 + 2.43, 44.27, 0], 1.5, 'all'],
+      [[88.53 + 1.22, 44.27, 1.5], 0.5, 'any'],
+    ] as const) {
+      const m = weldSoup(holed(soup, c, r, mode))
+      expect(isClosed(m)).toBe(false)
+      const open = new MeshBvh(m.positions, m.triangles)
+      let wrong = 0
+      let n = 0
+      for (let i = -8; i <= 8; i++)
+        for (let j = -8; j <= 8; j++)
+          for (let k = -8; k <= 8; k++) {
+            const [x, y, z] = [c[0] + i * 0.25, c[1] + j * 0.25, c[2] + k * 0.25]
+            const d = truth.signedDistance(x, y, z)
+            if (Math.abs(d) < 0.1) continue
+            n++
+            if (Math.sign(open.signedDistance(x, y, z, true)) !== Math.sign(d)) wrong++
+          }
+      expect(n).toBeGreaterThan(4000)
+      expect(wrong).toBe(0)
+    }
   })
 })
