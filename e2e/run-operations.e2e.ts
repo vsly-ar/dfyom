@@ -427,6 +427,16 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   )
   await capture(page, 'ro3-list-after-stop', false)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  // DF85: the plan's duplicate (how an inUse plan is changed), chosen in Run, offers the resume
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await expect(inspector.getByRole('button', { name: 'Resume from…' })).toBeVisible()
+  const { lastRun } = await bridgeCall<{ lastRun?: { planId?: string } }>(page, 'run.status.get')
+  await bridgeCall(page, 'plan.duplicate', { planId: lastRun?.planId })
+  const choose = navigator.getByRole('combobox', { name: 'Plan' })
+  await choose.click()
+  await page.getByRole('option', { name: /\(copy\)$/ }).click()
+  await expect(choose).toHaveText(/\(copy\)$/)
+  await expect(inspector.getByRole('button', { name: 'Resume from…' })).toBeVisible()
   expect(dfyom.rendererErrors).toEqual([])
 })
 

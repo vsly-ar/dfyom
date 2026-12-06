@@ -612,7 +612,14 @@ describe('plan.duplicate, plan.update, plan.remove', () => {
     }
     const a = s.plan(planId)
     const b = s.plan(copy)
-    expect(b).toEqual({ ...a, id: copy, name: 'Plan 1 (copy)', status: 'settledDesign' })
+    // DF85: the copy names the plan it came from (a run stopped on it resumes on the copy)
+    expect(b).toEqual({
+      ...a,
+      id: copy,
+      name: 'Plan 1 (copy)',
+      status: 'settledDesign',
+      duplicateOf: [planId],
+    })
     await s.run('plan.operation.update', {
       planId: copy,
       planOperationId: opsOf(b)[0]!.id,

@@ -38,7 +38,7 @@ A project has **several plans**. Each plan is a self-contained, runnable "versio
 
 ## Plan record
 
-- Record `plans/<id>.json` ([persistence.md](../architecture/persistence.md#working-folder-layout)): `{ id, name, status, statusBeforeArchive?, design, snapshots[], machine?, setups[] }`; `machine` and tool references are ids into the plan's own `snapshots`. Assigning a library item whose values equal an existing copy reuses it.
+- Record `plans/<id>.json` ([persistence.md](../architecture/persistence.md#working-folder-layout)): `{ id, name, status, statusBeforeArchive?, duplicateOf?, design, snapshots[], machine?, setups[] }`; `duplicateOf` (hardening DF85) lists the plans a copy was duplicated from, oldest first, so a run stopped on them resumes on the copy ([run-machine.md § Section resume](run-machine.md#section-resume-m5)); `machine` and tool references are ids into the plan's own `snapshots`. Assigning a library item whose values equal an existing copy reuses it.
 - **Machine checks** (warnings, re-run on every change): stock length/width/thickness + `clearanceHeight` fit `travel` (the work-zero position on the table is unknown, so only sizes); every feed rate ≤ `maxFeedRate` of the axes it moves; every spindle speed within `spindle.minSpeed..maxSpeed` (GRBL clamps silently). Without a machine, toolpaths are still generated; the export requires one.
 - One **setup** per plan in v0.1: `{ id, name, workOffset, clearanceHeight, retractHeight, operations[] }`.
 
@@ -337,22 +337,22 @@ Implemented in [`src/core/toolpath/`](../../src/core/toolpath/): pure, headless 
 
 Names follow [commands.md](../architecture/commands.md#naming); `document` unless noted. Quantities are passed as entered. Every command except `plan.create` checks the [status](#plan-status).
 
-| Command                        | Args                                                                                                                        | Result                |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `plan.create`                  | `{ partId, name?, machineLibraryItemId? }` – design snapshot, one setup, all operations                                     | `{ planId, setupId }` |
-| `plan.duplicate`               | `{ planId, name? }` – deep copy incl. snapshots, status `settledDesign`                                                     | `{ planId }`          |
-| `plan.update`                  | `{ planId, name }`                                                                                                          | `{}`                  |
-| `plan.remove`                  | `{ planId, confirm: true }`                                                                                                 | `{}`                  |
-| `plan.status.set`              | `{ planId, status?, discardPlanEdits? }` – transitions above; no `status` = un-archive                                      | `{}`                  |
-| `plan.rebuild`                 | `{ planId, discardPlanEdits? }` – snapshot from the current design                                                          | `{}`                  |
-| `plan.libraryItem.update`      | `{ planId, snapshotId }` – one copy from the library (v0.1 also `followOnly?`, removed by v0.2 P2)                          | `{ updated }`         |
-| `plan.design.operation.update` | `{ planId, operationId, …parameters }` – `settledDesign` only                                                               | `{}`                  |
-| `plan.machine.set`             | `{ planId, machineLibraryItemId }`                                                                                          | `{}`                  |
-| `plan.setup.update`            | `{ planId, setupId, clearanceHeight?, retractHeight? }`                                                                     | `{}`                  |
-| `plan.operation.update`        | `{ planId, planOperationId, presetName?, auto?, stickout?, overrides?, locks?, strategy? }` ([locks](#locks-and-auto-mode)) | `{}`                  |
-| `plan.operation.move`          | `{ planId, planOperationId, toIndex }`                                                                                      | `{}`                  |
-| `plan.tool.assign`             | `{ planId, planOperationId, toolLibraryItemId }` – plan copy; resets `presetName`                                           | `{}`                  |
-| `plan.toolpath.generate`       | `{ planId, planOperationIds? }` – `job`                                                                                     | `{ jobId }`           |
+| Command                        | Args                                                                                                                           | Result                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| `plan.create`                  | `{ partId, name?, machineLibraryItemId? }` – design snapshot, one setup, all operations                                        | `{ planId, setupId }` |
+| `plan.duplicate`               | `{ planId, name? }` – deep copy incl. snapshots (ids of setups and operations kept, `duplicateOf` set), status `settledDesign` | `{ planId }`          |
+| `plan.update`                  | `{ planId, name }`                                                                                                             | `{}`                  |
+| `plan.remove`                  | `{ planId, confirm: true }`                                                                                                    | `{}`                  |
+| `plan.status.set`              | `{ planId, status?, discardPlanEdits? }` – transitions above; no `status` = un-archive                                         | `{}`                  |
+| `plan.rebuild`                 | `{ planId, discardPlanEdits? }` – snapshot from the current design                                                             | `{}`                  |
+| `plan.libraryItem.update`      | `{ planId, snapshotId }` – one copy from the library (v0.1 also `followOnly?`, removed by v0.2 P2)                             | `{ updated }`         |
+| `plan.design.operation.update` | `{ planId, operationId, …parameters }` – `settledDesign` only                                                                  | `{}`                  |
+| `plan.machine.set`             | `{ planId, machineLibraryItemId }`                                                                                             | `{}`                  |
+| `plan.setup.update`            | `{ planId, setupId, clearanceHeight?, retractHeight? }`                                                                        | `{}`                  |
+| `plan.operation.update`        | `{ planId, planOperationId, presetName?, auto?, stickout?, overrides?, locks?, strategy? }` ([locks](#locks-and-auto-mode))    | `{}`                  |
+| `plan.operation.move`          | `{ planId, planOperationId, toIndex }`                                                                                         | `{}`                  |
+| `plan.tool.assign`             | `{ planId, planOperationId, toolLibraryItemId }` – plan copy; resets `presetName`                                              | `{}`                  |
+| `plan.toolpath.generate`       | `{ planId, planOperationIds? }` – `job`                                                                                        | `{ jobId }`           |
 
 - Design commands of the part rebuild every `draft` plan of that part in the same command (one undo step), through a [document hook](../architecture/commands.md#document-hooks).
 - Queries: `plan.list { includeArchived? }`, `plan.get`, `plan.operation.list`, `plan.operation.feeds.get { planId, planOperationId }` ([explanation](#feeds-explanation-v02)), `plan.stale.list { planId }` (stale operations and library copies), `plan.tool.suggest { planId, planOperationId }` (ranked tools with reasons), `plan.toolpath.get { planId, planOperationId }` (moves for preview; stale flag), `plan.warning.list`.

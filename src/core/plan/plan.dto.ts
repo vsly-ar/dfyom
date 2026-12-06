@@ -315,6 +315,12 @@ export const PlanDtoSchema = z.object({
   statusBeforeArchive: PlanStatusSchema.exclude(['archived'])
     .optional()
     .describe('Set while archived; un-archiving restores it'),
+  /**
+   * The plans this one was duplicated from, oldest first (`plan.duplicate`; hardening DF85): a run
+   * stopped on any of them resumes on this copy, whose setups and operations keep their ids
+   * (docs/modes/run-machine.md#section-resume-m5). Absent = not a copy.
+   */
+  duplicateOf: z.array(PlanIdSchema).optional().describe('Plans this copy was duplicated from'),
   design: DesignSnapshotDtoSchema,
   snapshots: z
     .array(SnapshotDtoSchema)
