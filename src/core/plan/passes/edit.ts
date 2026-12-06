@@ -22,7 +22,14 @@ import {
   type StrategyKey,
 } from './fields'
 import { PASS_TYPES, type PassType } from './model'
-import { defaultPass, operationPasses, passTypesOf, targetOf, uniquePassId } from './persisted'
+import {
+  defaultPass,
+  insertPass,
+  operationPasses,
+  passTypesOf,
+  targetOf,
+  uniquePassId,
+} from './persisted'
 import type { PlanDTO } from '../plan.dto'
 
 const Src = z.string().min(1).max(256)
@@ -160,7 +167,7 @@ export function editPasses(
             },
           ])
         pass = defaultPass({ ...op, id }, type, taken)
-        work.push(pass)
+        insertPass(work, pass, id)
       }
     } else {
       // neither: the operation's cutting pass
@@ -188,7 +195,7 @@ export function editPasses(
         targets: [{ op: id }],
         params: { ...p.params, ...t.overrides },
       }
-      work.push(at)
+      insertPass(work, at, id)
     }
     if (a.join !== undefined) {
       const other = work.find((q) => q.id === a.join)

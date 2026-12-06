@@ -159,6 +159,20 @@ function infos(planOps: readonly PlanOperationDTO[], part: Part): Info[] {
   })
 }
 
+/**
+ * The plan operations each plan operation must come after (its `on` surface's and its chamfered
+ * edge's operations; not a pattern's rest dependency, which is no order error): PW7's pass order
+ * keeps every pass of these before any pass of the operation.
+ */
+export function operationDependencies(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+): Map<string, ReadonlySet<string>> {
+  return new Map(
+    infos(planOps, part).map((x) => [x.op.id, new Set([...x.deps].filter((d) => !x.rest.has(d)))]),
+  )
+}
+
 /** The tool run of a plan operation: its tool copy; without a tool, a run of its own. */
 const runKey = (p: PlanOperationDTO): string => p.tool ?? `none:${p.id}`
 

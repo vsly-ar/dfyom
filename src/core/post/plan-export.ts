@@ -29,9 +29,17 @@ import type { FacingRows } from '../toolpath/facing'
 import { toolpathTool } from '../toolpath/inputs'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
+  machiningSections,
+  passName,
+  sectionToolpath,
+  wholeOperations,
+  type MachiningSection,
+} from '../plan/passes/sections'
+import {
   exportProgram,
   type ExportInput,
   type ExportOperation,
+  type ExportPass,
   type ProgramExport,
   type TravelFit,
 } from './export'
@@ -201,12 +209,13 @@ export async function exportPlan(
     services.region2d,
   )
   if (inputs.isErr()) return inputs
-  const all = inputs.unwrap()
-  const resumeFrom =
-    opts.resumeFrom === undefined
-      ? undefined
-      : all.findIndex((x) => x.planOperationId === opts.resumeFrom)
-  if (resumeFrom === -1 || (resumeFrom !== undefined && all[resumeFrom]!.cut === true))
+  const ops = inputs.unwrap()
+  // PW7: a resume at an operation, or at one of its passes (that pass then starts a section)
+  const resumePass = setup.passes.find((p) => p.id === opts.resumeFrom)
+  const resumeOp = resumePass?.targets[0]?.op ?? opts.resumeFrom
+  const resumeAt =
+    opts.resumeFrom === undefined ? undefined : ops.findIndex((x) => x.planOperationId === resumeOp)
+  if (resumeAt === -1 || (resumeAt !== undefined && ops[resumeAt]!.cut === true))
     return fail('input.malformed', `operation ${opts.resumeFrom} is not in this setup`, {
       where,
       data: { planId, setupId: setup.id },
@@ -214,7 +223,7 @@ export async function exportPlan(
         { path: ['from'], rule: 'unknownOperation', message: 'not an operation of the setup' },
       ],
     })
-  if (all.length === 0)
+  if (ops.length === 0)
     return fail('plan.check', 'the plan has no operations to export', {
       where,
       data: { planId },
@@ -222,8 +231,7 @@ export async function exportPlan(
     })
   // DF135: already-cut operations are generated (their removal counts for the links) but never
   // exported; a setup with only cut ones has no program (docs/modes/cut-state.md)
-  const kept = all.flatMap((x, i) => (x.cut === true ? [] : [i]))
-  if (kept.length === 0)
+  if (ops.every((x) => x.cut === true))
     return fail('plan.check', `${setup.name} is cut: every operation is already cut`, {
       where,
       data: { planId, setupId: setup.id },
@@ -267,12 +275,12 @@ export async function exportPlan(
         params: f.params,
       })),
     })
-  const total = all.length
-  const generated: { toolpath: Toolpath; ids: string[]; label: string }[] = []
-  const reaches: Overreach[] = []
+  const total = ops.length
+  const generatedOps: { toolpath: Toolpath; ids: string[]; label: string }[] = []
+  const reachesOps: Overreach[] = []
   const regenerated: string[] = []
   const part = plan.dto.design.part
-  for (const [i, input] of all.entries()) {
+  for (const [i, input] of ops.entries()) {
     const id = input.planOperationId
     const ids = input.operations.map((o) => o.id)
     // progress names the operation, never its id (DF43: "Export: Pocket 1: pass 2/4")
@@ -296,9 +304,20 @@ export async function exportPlan(
     if (tp.isErr()) return Err(tp.unwrapErr().withContext(where, { planId, planOperationId: id }))
     if (tp.unwrap().status === 'generated') regenerated.push(id)
     const toolpath = tp.unwrap().toolpath
-    reaches.push(inputOverreach(input, toolpath))
-    generated.push({ toolpath, ids, label })
+    reachesOps.push(inputOverreach(input, toolpath))
+    generatedOps.push({ toolpath, ids, label })
   }
+  // PW7: the program is cut in sections, consecutive passes of one operation in the setup's pass
+  // order; an operation whose passes are together is one section, its whole toolpath
+  const units = machiningUnits(setup, ops, generatedOps, reachesOps, plan, resumePass?.id)
+  const { all, generated, reaches } = units
+  const kept = all.flatMap((x, i) => (x.cut === true ? [] : [i]))
+  const resumeFrom =
+    resumeAt === undefined
+      ? undefined
+      : resumePass !== undefined
+        ? units.sections.findIndex((x) => x.passes[0]?.id === resumePass.id)
+        : units.sections.findIndex((x) => x.planOperationId === resumeOp)
   // tiling (DF184): an operation with nothing in this tile is left out of its program
   const program = kept.filter(
     (i) => all[i]!.tileClip === undefined || generated[i]!.toolpath.passes.length > 0,
@@ -460,14 +479,23 @@ export async function exportPlan(
     }
     // a plan operation of one design operation: its passes name it (joined ones already do)
     const only = ids.length === 1 ? ids[0]! : undefined
+    // PW7: each toolpath pass names the setup's pass that cut it (Run's Passes list)
+    const section = units.sections[program[i]!]!
+    const byType = new Map(section.passes.map((p) => [p.type as string, p.id]))
     return {
-      toolpath:
-        only === undefined
-          ? toolpath
-          : {
-              ...toolpath,
-              passes: toolpath.passes.map((p) => ({ ...p, operationId: p.operationId ?? only })),
-            },
+      toolpath: {
+        ...toolpath,
+        passes: toolpath.passes.map((p) => {
+          const passId = p.passId === undefined ? undefined : byType.get(p.passId)
+          const operationId = p.operationId ?? only
+          return {
+            ...p,
+            ...(operationId === undefined ? {} : { operationId }),
+            ...(passId === undefined ? {} : { passId }),
+          }
+        }),
+      },
+      passes: units.passLabels(program[i]!),
       tool: {
         name: input.tool.name,
         diameter: input.tool.diameter.canonical,
@@ -600,6 +628,84 @@ export async function exportPlan(
       ),
     }))
     .mapErr((e) => e.withContext(where, { planId }))
+}
+
+/** A setup's export units (PW7): its sections with their inputs, toolpaths and reach. */
+interface MachiningUnits {
+  readonly sections: readonly MachiningSection[]
+  /** One input per section: the operation's, with its own hash when it is cut in sections. */
+  readonly all: readonly PlanOperationInput[]
+  readonly generated: readonly { toolpath: Toolpath; ids: string[]; label: string }[]
+  readonly reaches: readonly Overreach[]
+  /** The section's enabled passes with their labels (`ExportOperation.passes`). */
+  passLabels(k: number): ExportPass[]
+}
+
+/**
+ * The export units of `setup` (PW7, docs/plans/proposal-plan-workbench.md#ripple-passes-as-the-unit-of-machining):
+ * one per section of its pass order (`machiningSections`). An operation whose passes are together
+ * is one section with its own input, toolpath and label, so a setup in the default order exports
+ * as before; an operation cut in sections gives each its passes' toolpath (`sectionToolpath`), an
+ * input of its own hash (the links' cache) and the label "Pocket 1 · Walls". A pass's label is
+ * its operation's, with the pass's name when the operation has several enabled passes.
+ */
+function machiningUnits(
+  setup: SetupDTO,
+  ops: readonly PlanOperationInput[],
+  generated: readonly { toolpath: Toolpath; ids: string[]; label: string }[],
+  reaches: readonly Overreach[],
+  plan: LoadedPlan,
+  splitAt: string | undefined,
+): MachiningUnits {
+  const sections = machiningSections(setup, splitAt)
+  const index = new Map(ops.map((x, i) => [x.planOperationId, i]))
+  const enabled = new Map(setup.passes.map((p) => [p.id, p.enabled]))
+  const named = (k: number) => {
+    const section = sections[k]!
+    const i = index.get(section.planOperationId)!
+    const own = setup.passes.filter(
+      (p) => p.enabled && p.targets.some((t) => t.op === section.planOperationId),
+    ).length
+    return section.passes
+      .filter((p) => enabled.get(p.id) === true)
+      .map((p) => ({
+        id: p.id,
+        label:
+          own > 1
+            ? `${generated[i]!.label} · ${passName(p.type, ops[i]!.kind)}`
+            : generated[i]!.label,
+      }))
+  }
+  if (splitAt === undefined && wholeOperations(setup, sections))
+    return { sections, all: ops, generated, reaches, passLabels: named }
+  const machine = plan.machine.isSome() ? plan.machine.unwrap() : undefined
+  const all: PlanOperationInput[] = []
+  const out: { toolpath: Toolpath; ids: string[]; label: string }[] = []
+  const reach: Overreach[] = []
+  for (const section of sections) {
+    const i = index.get(section.planOperationId)
+    if (i === undefined) continue
+    const input = ops[i]!
+    const g = generated[i]!
+    reach.push(reaches[i]!)
+    if (section.whole) {
+      all.push(input)
+      out.push(g)
+      continue
+    }
+    const ids = section.passes.map((p) => p.id)
+    all.push({ ...input, inputHash: `${input.inputHash}#${ids.join(',')}` })
+    const names = section.passes
+      .filter((p) => enabled.get(p.id) === true)
+      .map((p) => passName(p.type, input.kind))
+    out.push({
+      toolpath: sectionToolpath(g.toolpath, section, machine),
+      ids: g.ids,
+      label: names.length === 0 ? g.label : `${g.label} · ${names.join(', ')}`,
+    })
+  }
+  const kept = sections.filter((x) => index.has(x.planOperationId))
+  return { sections: kept, all, generated: out, reaches: reach, passLabels: named }
 }
 
 /** A facing's rows for the travel hint (DF176, `ExportOperation.facing`); none for other kinds. */

@@ -88,7 +88,7 @@ export interface ProgramZRef {
  * expands it with `drillBlocks`; stats, checks and the surface map read it through the same
  * function.
  */
-export type Block =
+export type Block = (
   | {
       readonly kind: 'toolChange'
       readonly number: number
@@ -118,6 +118,10 @@ export type Block =
     }
   | DrillBlock
   | { readonly kind: 'comment'; readonly text: string; readonly op?: number }
+) & {
+  /** Plan workbench PW7: the index of its pass in the export's passes (`ProgramExport.passes`). */
+  readonly pass?: number
+}
 
 /** A drill cycle in the program (DF225 P1): the toolpath's `DrillMove` and its operation. */
 export type DrillBlock = DrillMove & { readonly op: number }

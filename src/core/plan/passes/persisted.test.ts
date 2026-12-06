@@ -258,7 +258,7 @@ describe('plan.setup.update { passOrder }', () => {
     return { setup0, ids: setup0.passes.map((p) => p.id) }
   }
 
-  it('names every pass once, keeps each operation’s passes together', async () => {
+  it('names every pass once, keeps each operation’s own passes in order', async () => {
     const t = await setup()
     const { setup0, ids } = await twoOps(t)
     const fail = (passOrder: string[]) =>
@@ -269,15 +269,16 @@ describe('plan.setup.update { passOrder }', () => {
       )
     expect((await fail(ids.slice(1))).issues[0]!.rule).toBe('missingPass')
     expect((await fail([...ids, 'nope'])).issues[0]!.rule).toBe('unknownPass')
+    // PW7: passes may be apart (sections.test.ts), but walls never before its cut
     const pocket = setup0.passes.find((p) => p.type === 'walls')!
-    const rough = setup0.passes.find((p) => p.id === pocket.id.replace('.walls', '.rough'))!
-    const apart = [rough.id, ...ids.filter((id) => id !== rough.id && id !== pocket.id), pocket.id]
+    const rough = pocket.id.replace('.walls', '.rough')
+    const swapped = ids.map((id) => (id === rough ? pocket.id : id === pocket.id ? rough : id))
     const e = await t.s.failWith(
       'plan.setup.update',
-      { planId: t.planId, setupId: setup0.id, passOrder: apart },
+      { planId: t.planId, setupId: setup0.id, passOrder: swapped },
       'plan.pass',
     )
-    expect(e.issues[0]!.rule).toBe('passesApart')
+    expect(e.issues[0]!.rule).toBe('wallsBeforeCut')
   })
 
   it('byOperation keeps the order; the same order is a no-op', async () => {

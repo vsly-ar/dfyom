@@ -21,7 +21,7 @@ import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
-import type { Move, Toolpath, Vec3 } from '../toolpath/model'
+import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
@@ -36,7 +36,19 @@ import {
 } from './program'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 
-/** One plan operation's toolpath with its tool copy, in machining order. */
+/**
+ * A pass of an export operation (Plan workbench PW7): the setup's pass id (`Pass.passId` of the
+ * toolpath passes it cut) and its label in Run's Passes list ("Pocket 1 · Walls").
+ */
+export interface ExportPass {
+  readonly id: string
+  readonly label: string
+}
+
+/**
+ * One plan operation's toolpath with its tool copy, in machining order; PW7: or one section of it
+ * (consecutive passes of the operation in the setup's pass order).
+ */
 export interface ExportOperation {
   readonly toolpath: Toolpath
   /** The tool copy named by `toolpath.tool` (snapshot id). */
@@ -54,6 +66,11 @@ export interface ExportOperation {
   readonly zRef?: ProgramZRef
   /** A facing's rows, for what to change when it alone spans more than the travel (DF176). */
   readonly facing?: FacingRows
+  /**
+   * PW7: its passes in order; a toolpath pass whose `passId` names none (or untagged) belongs to
+   * the pass before it. Absent: the operation is one unit in the line map.
+   */
+  readonly passes?: readonly ExportPass[]
 }
 
 export interface ExportInput {
@@ -150,6 +167,16 @@ export interface ProgramExport {
   readonly lineRoles: Uint8Array
   /** Per line the index of its export operation (`ExportInput.operations`), −1 for none. */
   readonly lineOps: Int32Array
+  /**
+   * Plan workbench PW7: per line the index of its pass in `passes`, −1 for none (the header,
+   * the footer, the post's lines before a tool-change marker, an operation without passes).
+   */
+  readonly linePasses: Int32Array
+  /**
+   * PW7: the passes of every export operation in order (those a resume leaves out included, so
+   * an index means the same pass in every program of the setup), with their export operation.
+   */
+  readonly passes: readonly (ExportPass & { readonly op: number })[]
 }
 
 /** One axis of `ProgramExport.travelFit`. */
@@ -194,6 +221,8 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
     lineBlocks: block,
     lineRoles: role,
     lineOps: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.op ?? -1))),
+    linePasses: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.pass ?? -1))),
+    passes: exportPasses(input.operations),
     stats: programStats(program, machine, opts, toolChangeLift(input, program, machine)),
     warnings: machineChecks(input, program, machine, opts.firstToolLoaded !== false),
     travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
@@ -240,17 +269,20 @@ export function toMachiningProgram(
   let tool: string | undefined
   let rpm: number | undefined
   let pos: Vec3 | undefined
-  // DF225 R2: every block carries the index of its operation, motion blocks the move's role
+  // DF225 R2: every block carries the index of its operation, motion blocks the move's role;
+  // PW7: and its pass (`ExportOperation.passes`), when the operation names them
   let op = 0
+  let pass: number | undefined
+  const tag = (): { pass?: number } => (pass === undefined ? {} : { pass })
   const push = (m: Move) => {
     if (m.kind === 'drill') {
-      blocks.push({ ...m, op })
+      blocks.push({ ...m, op, ...tag() })
       pos = [m.at[0], m.at[1], m.retract]
       return
     }
-    if (m.kind === 'rapid') blocks.push({ kind: 'rapid', to: m.to, role: m.role, op })
+    if (m.kind === 'rapid') blocks.push({ kind: 'rapid', to: m.to, role: m.role, op, ...tag() })
     else if (m.kind === 'line')
-      blocks.push({ kind: 'feed', to: m.to, feed: m.feed, role: m.role, op })
+      blocks.push({ kind: 'feed', to: m.to, feed: m.feed, role: m.role, op, ...tag() })
     else {
       // The post rejects an arc from an unknown position; toolpaths start with a rapid.
       const [x, y] = pos ?? [Number.NaN, Number.NaN]
@@ -264,10 +296,12 @@ export function toMachiningProgram(
         feed: m.feed,
         role: m.role,
         op,
+        ...tag(),
       })
     }
     pos = m.to
   }
+  const passBase = passBases(input.operations)
   const resumeFrom = input.resumeFrom ?? 0
   if (!Number.isInteger(resumeFrom) || resumeFrom < 0 || resumeFrom >= input.operations.length)
     return fail('model.invariant', 'no operation to resume at', {
@@ -288,9 +322,16 @@ export function toMachiningProgram(
     // left out before the resume point: only the tool numbers count
     if (k < resumeFrom) continue
     op = k
+    const own = operation.passes ?? []
+    const passOf = (p: Pass, before: number | undefined): number | undefined => {
+      const j = p.passId === undefined ? -1 : own.findIndex((x) => x.id === p.passId)
+      return j >= 0 ? passBase[k]! + j : (before ?? (own.length > 0 ? passBase[k]! : undefined))
+    }
+    // the operation's own lines (label, tool change, spindle) belong to its first pass
+    pass = tp.passes[0] === undefined ? undefined : passOf(tp.passes[0], undefined)
     const resume = k === resumeFrom && resumeFrom > 0
-    blocks.push({ kind: 'comment', text: operation.label, op })
-    if (resume) blocks.push({ kind: 'spindle', rpm: 'off', op })
+    blocks.push({ kind: 'comment', text: operation.label, op, ...tag() })
+    if (resume) blocks.push({ kind: 'spindle', rpm: 'off', op, ...tag() })
     if (tp.tool !== tool || resume) {
       tool = tp.tool
       blocks.push({
@@ -299,6 +340,7 @@ export function toMachiningProgram(
         tool: operation.tool,
         ...(runZRef === undefined ? {} : { zRef: runZRef }),
         op,
+        ...tag(),
       })
       rpm = undefined
     }
@@ -307,23 +349,25 @@ export function toMachiningProgram(
     const s = clampRpm(tp.spindleSpeed, machine)
     if (s !== rpm) {
       rpm = s
-      blocks.push({ kind: 'spindle', rpm, op })
+      blocks.push({ kind: 'spindle', rpm, op, ...tag() })
     }
     const opStart = blocks.length
     let position: string | undefined
-    for (const pass of tp.passes) {
+    for (const tpPass of tp.passes) {
+      pass = passOf(tpPass, pass)
       const text =
-        pass.operationId === undefined ? undefined : operation.positions?.[pass.operationId]
-      if (text !== undefined && text !== position) blocks.push({ kind: 'comment', text, op })
+        tpPass.operationId === undefined ? undefined : operation.positions?.[tpPass.operationId]
+      if (text !== undefined && text !== position)
+        blocks.push({ kind: 'comment', text, op, ...tag() })
       position = text
       // PW6: a finishing pass's own spindle speed (it starts above the material)
       const ps: number | undefined =
-        pass.spindleSpeed === undefined ? rpm : clampRpm(pass.spindleSpeed, machine)
+        tpPass.spindleSpeed === undefined ? rpm : clampRpm(tpPass.spindleSpeed, machine)
       if (ps !== undefined && ps !== rpm) {
         rpm = ps
-        blocks.push({ kind: 'spindle', rpm, op })
+        blocks.push({ kind: 'spindle', rpm, op, ...tag() })
       }
-      for (const m of pass.moves) push(m)
+      for (const m of tpPass.moves) push(m)
     }
     // re-entry: to the operation's first point at the clearance height, then its own moves
     const first = blocks.slice(opStart).find((b) => b.kind !== 'comment')
@@ -339,6 +383,9 @@ export function toMachiningProgram(
         to: [xy[0], xy[1], clearanceZ],
         role: 'traverse',
         op,
+        ...(first !== undefined && 'pass' in first && first.pass !== undefined
+          ? { pass: first.pass }
+          : {}),
       })
   }
   return Ok({
@@ -352,6 +399,23 @@ export function toMachiningProgram(
     toolChangeAt: machine.toolChangeAt(),
     blocks,
   })
+}
+
+/** The index in `ProgramExport.passes` of each export operation's first pass (PW7). */
+function passBases(operations: readonly ExportOperation[]): number[] {
+  let n = 0
+  return operations.map((o) => {
+    const base = n
+    n += o.passes?.length ?? 0
+    return base
+  })
+}
+
+/** `ProgramExport.passes`: every export operation's passes in order, with their operation. */
+function exportPasses(
+  operations: readonly ExportOperation[],
+): (ExportPass & { readonly op: number })[] {
+  return operations.flatMap((o, op) => (o.passes ?? []).map((p) => ({ ...p, op })))
 }
 
 /** A tool change of a program as Run reads it: its marker line, the tool and whether it pauses. */

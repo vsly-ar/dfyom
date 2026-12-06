@@ -228,11 +228,22 @@ const TYPE_RANK: Readonly<Record<PassType, number>> = {
 }
 
 /**
- * The passes in machining order: until passes are the unit of machining (PW7) a setup's passes
- * follow its operations' order, each operation's cutting pass before its `walls`, then its
- * `floor` (PW6; a shared pass at its first target).
+ * Whether `passes` keep each operation's own order: its cutting pass before its `walls`, then its
+ * `floor` (PW6), by their first target.
  */
-export function orderedPasses(setup: SetupDTO): PassDTO[] {
+export function passTypesInOrder(passes: readonly PassDTO[]): boolean {
+  const rank = new Map<string, number>()
+  for (const p of passes)
+    for (const t of p.targets) {
+      const r = TYPE_RANK[p.type]
+      if ((rank.get(t.op) ?? -1) > r) return false
+      rank.set(t.op, r)
+    }
+  return true
+}
+
+/** The passes by their operations' order, each operation's passes together (PW4's order). */
+function byOperation(setup: SetupDTO): PassDTO[] {
   const at = new Map(setup.operations.map((o, i) => [o.id, i]))
   const first = (p: PassDTO) =>
     Math.min(...p.targets.map((t) => at.get(t.op) ?? Number.MAX_SAFE_INTEGER))
@@ -240,6 +251,49 @@ export function orderedPasses(setup: SetupDTO): PassDTO[] {
     .map((p, i) => ({ p, i, k: first(p), r: TYPE_RANK[p.type] }))
     .sort((a, b) => a.k - b.k || a.r - b.r || a.i - b.i)
     .map((x) => x.p)
+}
+
+/**
+ * The passes in machining order (PW7: the order of `setup.passes` is the machining order, an
+ * operation's passes may be apart). Each operation's first pass sits at the operation's place in
+ * the operations' order; every later pass keeps its place after the pass it follows, so a pass
+ * placed apart (`plan.setup.update { passOrder }`) stays apart while operations are added, moved
+ * or removed, and a new pass added after its operation's last (`plan.operation.update`) stays
+ * with it. When that would put a pass before its own operation's cutting pass (an operation moved
+ * past one of its passes), the passes are regrouped by operation, as before PW7.
+ */
+export function orderedPasses(setup: SetupDTO): PassDTO[] {
+  const at = new Map(setup.operations.map((o, i) => [o.id, i]))
+  const seen = new Set<string>()
+  const keys: number[] = []
+  setup.passes.forEach((p, i) => {
+    const op = p.targets[0]?.op
+    const first = op !== undefined && !seen.has(op)
+    if (op !== undefined) seen.add(op)
+    keys.push(
+      first || i === 0
+        ? (at.get(op ?? '') ?? Number.MAX_SAFE_INTEGER)
+        : (keys[i - 1] ?? Number.MAX_SAFE_INTEGER),
+    )
+  })
+  const sorted = setup.passes
+    .map((p, i) => ({ p, i, k: keys[i]! }))
+    .sort((a, b) => a.k - b.k || a.i - b.i)
+    .map((x) => x.p)
+  return passTypesInOrder(sorted) ? sorted : byOperation(setup)
+}
+
+/**
+ * Where a pass added to operation `op` goes in `passes` (PW7): right after the operation's last
+ * pass, else at the end.
+ */
+export function insertPass(passes: PassDTO[], pass: PassDTO, op: string): void {
+  let last = -1
+  passes.forEach((p, i) => {
+    if (targetOf(p, op) !== undefined) last = i
+  })
+  if (last < 0) passes.push(pass)
+  else passes.splice(last + 1, 0, pass)
 }
 
 /** A plain copy (works on Immer drafts, which `structuredClone` refuses). */

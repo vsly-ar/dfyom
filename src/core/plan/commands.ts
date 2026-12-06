@@ -50,6 +50,7 @@ import { passTypes } from './passes/types-query'
 import {
   operationPasses,
   orderedPasses,
+  passTypesInOrder,
   passSetupOf,
   settingsOf,
   targetOf,
@@ -87,6 +88,7 @@ import {
   SETUP_ROTATIONS,
   type FeedField,
   type OverridesDTO,
+  type PassDTO,
   type PassFeedsDTO,
   type PlanDTO,
   type PlanOperationDTO,
@@ -136,7 +138,8 @@ import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { cutIds, cutLocked, firstCut } from './cut'
-import { defaultOrder } from './order'
+import { defaultOrder, operationDependencies } from './order'
+import { isCutType } from './passes/fields'
 import { toolRuns } from './tool-runs'
 import { strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
@@ -776,12 +779,15 @@ function writeSetups(
 }
 
 /**
- * `plan.setup.update { passOrder }` (PW4): until passes are the unit of machining (PW7) a setup's
- * passes follow its operations, so a pass order reorders the operations: each operation's passes
- * stay together (its cutting pass before its walls), the list names every pass of the setup once,
- * and the order rules hold (`plan.order`, as `plan.operation.move`). 'byTool' is the default
- * order (fewest tool changes); 'byOperation' keeps the operations' order with each one's passes
- * together (what PW4 stores anyway).
+ * `plan.setup.update { passOrder }` (PW4, PW7): the setup's passes in the given order, which is
+ * the machining order (PW7: an operation's passes may be apart, e.g. every pocket roughed before
+ * any wall is finished). The list names every pass of the setup once; each operation keeps its own
+ * passes' order (its cutting pass before its walls, then its floor: `wallsBeforeCut`); no pass
+ * comes before a pass of an operation it starts from or chamfers (`dependency`); the operations
+ * then follow the order of their first passes and the order rules hold (`plan.order`, as
+ * `plan.operation.move`). 'byTool' is the default order of the operations (fewest tool changes),
+ * each one's passes together; 'byOperation' puts each operation's passes together in the
+ * operations' order.
  */
 function applyPassOrder(
   draft: Draft<ProjectDoc>,
@@ -803,11 +809,15 @@ function applyPassOrder(
     setup.operations.map((o) => o.id),
   )
   if (cut !== undefined) return cutLocked(plan.dto, cut, where)
-  if (order === 'byOperation') return Ok(undefined)
   let operations: PlanOperationDTO[]
-  if (order === 'byTool')
+  let passes: PassDTO[]
+  if (order === 'byOperation') {
+    operations = setup.operations
+    passes = byOperationOrder(setup)
+  } else if (order === 'byTool') {
     operations = defaultOrder(setup.operations, plan.part, ctx.services.region2d)
-  else {
+    passes = byOperationOrder({ ...setup, operations })
+  } else {
     const ids = setup.passes.map((p) => p.id)
     const missing = ids.filter((id) => !order.includes(id))
     const unknown = order.filter((id) => !ids.includes(id))
@@ -834,27 +844,33 @@ function applyPassOrder(
         ],
         where,
       })
-    const passes = order.map((id) => setup.passes.find((p) => p.id === id)!)
-    // the operations in the order of their first pass; each one's passes must stay together
+    const list = order.map((id) => setup.passes.find((p) => p.id === id)!)
+    for (let i = 0; i < list.length; i++)
+      if (!passTypesInOrder(list.slice(0, i + 1)))
+        return refused(where, i, 'wallsBeforeCut', 'its walls pass comes after its cutting pass')
+    // PW7: no pass before every pass of an operation it starts from or chamfers
+    const deps = operationDependencies(setup.operations, plan.part)
+    for (const [i, p] of list.entries())
+      for (const t of p.targets)
+        for (const d of deps.get(t.op) ?? [])
+          if (list.slice(i + 1).some((q) => targetOf(q, d) !== undefined))
+            return refused(where, i, 'dependency', `it comes after every pass of ${d}`)
+    // the operations in the order of their first pass
     const seq: string[] = []
-    for (const [i, p] of passes.entries())
-      for (const t of p.targets) {
-        const at = seq.indexOf(t.op)
-        if (at < 0) seq.push(t.op)
-        else if (at !== seq.length - 1 || passes[i - 1]?.targets.every((x) => x.op !== t.op))
-          return refused(where, i, 'passesApart', "an operation's passes stay together (until PW7)")
-        const before = passes.slice(0, i).filter((q) => targetOf(q, t.op) !== undefined)
-        if (p.type !== 'walls' && before.some((q) => q.type === 'walls'))
-          return refused(where, i, 'wallsBeforeCut', 'its walls pass comes after its cutting pass')
-      }
+    for (const p of list) for (const t of p.targets) if (!seq.includes(t.op)) seq.push(t.op)
     const byId = new Map(setup.operations.map((o) => [o.id, o]))
     const moved = seq.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
     // operations without passes (none after a sync) keep their places
     let k = 0
     operations = setup.operations.map((o) => (seq.includes(o.id) ? moved[k++]! : o))
+    passes = list
   }
-  if (operations.every((o, i) => o.id === setup.operations[i]!.id)) return Ok(undefined)
-  const setups = plan.setups.map((x, i) => (i === si ? { ...x, operations } : x))
+  const sameOps = operations.every((o, i) => o.id === setup.operations[i]!.id)
+  const samePasses = passes.every((p, i) => p.id === setup.passes[i]?.id)
+  if (sameOps && samePasses) return Ok(undefined)
+  const setups = plan.setups.map((x, i) =>
+    i === si ? { ...x, operations, passes: plainCopy(passes) } : x,
+  )
   return writeSetups(draft, plan, setups, 'passOrder', where)
 
   function refused(where: string, i: number, rule: string, message: string): AppResult<never> {
@@ -863,6 +879,18 @@ function applyPassOrder(
       where,
     })
   }
+}
+
+/** A setup's passes by its operations' order, each operation's passes together. */
+function byOperationOrder(setup: SetupDTO): PassDTO[] {
+  const at = new Map(setup.operations.map((o, i) => [o.id, i]))
+  const first = (p: PassDTO) =>
+    Math.min(...p.targets.map((t) => at.get(t.op) ?? Number.MAX_SAFE_INTEGER))
+  const rank = (p: PassDTO) => (isCutType(p.type) ? 0 : p.type === 'walls' ? 1 : 2)
+  return setup.passes
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => first(a.p) - first(b.p) || rank(a.p) - rank(b.p) || a.i - b.i)
+    .map((x) => x.p)
 }
 
 function pastSetupEnd(setup: SetupDTO, index: number, where: string): AppResult<never> {
