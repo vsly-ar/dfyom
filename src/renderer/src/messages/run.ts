@@ -1966,6 +1966,9 @@ export const runMessages = {
       next: 'Moving to it',
     },
     list: 'Operations',
+    /** Plan workbench PW7: a plan's rows are its setup's passes. */
+    passList: 'Passes',
+    passCount: (n: number, total: number) => `Pass ${n} of ${total}`,
     status: {
       pending: (seconds: number) => duration(seconds),
       running: (share: number) => `${Math.floor(share * 100)} %`,

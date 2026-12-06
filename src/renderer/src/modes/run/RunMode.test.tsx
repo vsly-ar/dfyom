@@ -4177,8 +4177,8 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     expect(section).toHaveAccessibleDescription('One program per setup, run in this order.')
     expect(within(section).getByTestId('section-info')).toBeInTheDocument()
     expect(within(section).getByRole('combobox', { name: 'Plan' })).toBeInTheDocument()
-    // before a run: the plan's operations in machining order, all pending, no card
-    const list = within(section).getByRole('list', { name: 'Operations' })
+    // before a run: the plan's passes (PW7) in machining order, all pending, no card
+    const list = within(section).getByRole('list', { name: 'Passes' })
     const expected = planResumePoints(t.plan(), undefined)
     const rows = within(list).getAllByRole('button')
     expect(rows).toHaveLength(expected.length)

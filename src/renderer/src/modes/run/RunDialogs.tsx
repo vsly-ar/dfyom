@@ -114,8 +114,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // resume mode (M5): the setup's operation starts, the stopped one preselected
   const points = plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []
   const resume = points.length > 0
-  const stoppedIn = status.lastRun?.planOperationId
-  const from = points.find((x) => x.planOperationId === resumeFrom) ?? points[0]
+  const stoppedIn = status.lastRun?.passId ?? status.lastRun?.planOperationId
+  const from = points.find((x) => x.from === resumeFrom) ?? points[0]
   // DF85: the plan may have been edited (back to Settled design, fixed, finalized) since the stop
   const changes = useMemo(
     () => (resume && plan !== undefined ? resumeChanges(status.lastRun, plan, setupId) : undefined),
@@ -185,11 +185,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (current?.state === 'done' && current.findings.length > 0 ? m.softLimitsFix : null)
   const startable = gate === null && passed && start.ready
   const doStart = () =>
-    void a.startRun(
-      info?.setup.id,
-      resume ? from?.planOperationId : undefined,
-      resume ? undefined : start.at,
-    )
+    void a.startRun(info?.setup.id, resume ? from?.from : undefined, resume ? undefined : start.at)
   // DF143: a draft or settled plan on a real machine: "Finalize and start" instead of refusing
   const finalize = useFinalizeAndStart({
     open,
@@ -271,11 +267,11 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               options={points.map((x) => {
                 const label = m.resumePoint(x.label, x.tool, x.toolName)
                 return {
-                  value: x.planOperationId,
-                  label: x.planOperationId === stoppedIn ? m.stoppedHere(label) : label,
+                  value: x.from,
+                  label: x.from === stoppedIn ? m.stoppedHere(label) : label,
                 }
               })}
-              {...(from === undefined ? {} : { value: from.planOperationId })}
+              {...(from === undefined ? {} : { value: from.from })}
               onValueChange={(v) => a.setResumeFrom(v)}
             />
           </div>

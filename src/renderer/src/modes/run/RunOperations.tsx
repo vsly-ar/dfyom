@@ -77,6 +77,10 @@ interface Row {
   readonly preview?: { readonly id?: string; readonly first?: number }
 }
 
+/** PW7: a plan's rows are its passes (a file's are operations). */
+const isPassRow = (r: Row): boolean =>
+  r.op?.passId !== undefined || r.entry?.passId !== undefined || r.key.startsWith('plan:')
+
 /** RL3: rows shown before the list scrolls inside itself (docs/modes/run-layout.md#stable-height-df34). */
 export const VIEWPORT_ROWS = 5
 
@@ -229,15 +233,19 @@ function usePreviewRows(
   const seconds = read.of === points ? read.seconds : undefined
   return useMemo((): Row[] => {
     if (plan !== undefined)
-      return points.map((p) => ({
-        key: `plan:${p.planOperationId}`,
-        label: p.label,
-        tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
-        status: 'pending',
-        progress: 0,
-        seconds: seconds?.get(p.planOperationId),
-        preview: { id: p.planOperationId },
-      }))
+      return points.map((p) => {
+        // PW7: an operation of several passes has a row per pass; its time is the operation's
+        const one = points.filter((x) => x.planOperationId === p.planOperationId).length === 1
+        return {
+          key: `plan:${p.from}`,
+          label: p.label,
+          tool: p.toolName === '–' ? undefined : { n: p.tool, name: p.toolName },
+          status: 'pending',
+          progress: 0,
+          seconds: one ? seconds?.get(p.planOperationId) : undefined,
+          preview: { id: p.planOperationId },
+        }
+      })
     return fileOps.map((o) => ({
       key: `file:${o.index}:${o.first}`,
       label: o.label,
@@ -368,7 +376,10 @@ export function RunOperationsView({
           op: row.op,
           label: row.op?.label ?? row.label,
           tool: now.tool ?? row.op?.tool ?? row.tool,
-          head: now.phase === 'running' ? m.count(at + 1, rows.length) : m.upNext,
+          head:
+            now.phase === 'running'
+              ? (rows.some(isPassRow) ? m.passCount : m.count)(at + 1, rows.length)
+              : m.upNext,
           percent: now.phase === 'running' ? m.percent(now.progress) : undefined,
           progress: now.progress,
           live: { job, now },
@@ -553,7 +564,7 @@ function OperationList({
         ref={ref}
         id={listId}
         className={styles['opList']}
-        aria-label={m.list}
+        aria-label={rows.some(isPassRow) ? m.passList : m.list}
         // a scrolling viewport; its rows are buttons, so Tab reaches the ones past its fold
         data-viewport={viewport ? '' : undefined}
       >

@@ -9,6 +9,8 @@ import type { Placement, Vec2 } from '../../../../core/geometry/model'
 import { setupAlignment } from '../../../../core/plan/alignment'
 import { cutTest } from '../../../../core/plan/cut'
 import { planOpLabel } from '../../../../core/plan/labels'
+import { orderedPasses } from '../../../../core/plan/passes/persisted'
+import { passName } from '../../../../core/plan/passes/sections'
 import { loadPlanDTO } from '../../../../core/plan/plan'
 import {
   HomingCornerSchema,
@@ -151,7 +153,12 @@ export function setupChangeTools(
 /** An operation start a stopped run may resume at (M5): the program's label and tool. */
 export interface ResumePoint {
   readonly planOperationId: string
-  /** The operation's label comment in the program. */
+  /**
+   * What `run.job.start { from }` resumes at: the operation, or (Plan workbench PW7) one of its
+   * later passes ("Pocket 1 · Walls").
+   */
+  readonly from: string
+  /** The operation's label comment in the program; a later pass's: with the pass's name. */
   readonly label: string
   /** Tool number as in the program (by first use in the setup) and the tool's name. */
   readonly tool: number
@@ -166,18 +173,32 @@ export interface ResumePoint {
 export function resumePoints(plan: PlanDTO, setupId: string | undefined): ResumePoint[] {
   const numbers = new Map<string, number>()
   const isCut = cutTest(plan.design.part)
-  return runSetup(plan, setupId)
-    .operations.filter((op) => !isCut(op))
-    .map((op) => {
+  const setup = runSetup(plan, setupId)
+  const passes = orderedPasses(setup).filter((p) => p.enabled)
+  return setup.operations
+    .filter((op) => !isCut(op))
+    .flatMap((op) => {
       const key = op.tool ?? ''
       const n = numbers.get(key) ?? numbers.size + 1
       numbers.set(key, n)
-      return {
+      const label = planOpLabel(plan.design.part, op)
+      const point = {
         planOperationId: op.id,
-        label: planOpLabel(plan.design.part, op),
+        label,
         tool: n,
         toolName: snapshotName(plan, op.tool) ?? '–',
       }
+      // PW7: its later passes may be resumed at too
+      const own = passes.filter((p) => p.targets[0]?.op === op.id)
+      const kind = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
+      return [
+        { ...point, from: op.id },
+        ...own.slice(1).map((p) => ({
+          ...point,
+          from: p.id,
+          label: `${label} · ${kind === undefined ? p.type : passName(p.type, kind)}`,
+        })),
+      ]
     })
 }
 
