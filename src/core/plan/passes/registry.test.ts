@@ -57,6 +57,7 @@ const derived = (kind: OperationKind) =>
     strategy: SAMPLES[kind],
     toolSnapshotId: 't1',
     feeds: {} as ResolvedFeeds,
+    passFeeds: [],
   })
 
 describe('pass registry', () => {
@@ -82,6 +83,7 @@ describe('pass registry', () => {
       strategy: SAMPLES.profile,
       toolSnapshotId: 't1',
       feeds: {} as ResolvedFeeds,
+      passFeeds: [],
     })
     const cases = [
       ...KINDS.map((kind) => ({ kind, passes: derived(kind) })),
@@ -137,6 +139,7 @@ describe('tagPasses', () => {
       strategy: { ...SAMPLES.pocket, finishAllowance: 0 } as ResolvedStrategy,
       toolSnapshotId: 't1',
       feeds: {} as ResolvedFeeds,
+      passFeeds: [],
     })
     expect(tagPasses(tp(['finish']), passes, 'pocket').passes[0]!.passId).toBe('rough')
   })

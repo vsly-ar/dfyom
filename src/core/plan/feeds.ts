@@ -24,6 +24,7 @@ import {
   type CuttingDisplay,
   type CuttingInput,
   type CuttingSuggestion,
+  type CuttingValues,
   type CuttingWarning,
   type CuttingWarningCode,
   type DerivationStep,
@@ -45,6 +46,7 @@ import {
 } from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
 import type { FeedField, PlanOperationDTO } from './plan.dto'
+import type { PassShape, WallsParams } from './passes/model'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 
@@ -104,10 +106,6 @@ export interface FeedsInput {
    * mark): its power is F12 at the plunge rate (feeds-speeds.md § Plunged chamfers).
    */
   readonly chamferPlunge?: { readonly edgeDiameter: number }
-  /** Pocket/profile: the resolved finishing allowance (mm; 0 or absent = no finishing pass). */
-  readonly finishAllowance?: number
-  /** Pocket/profile: the resolved finish stepdown (mm), the finishing pass's axial engagement. */
-  readonly finishStepdown?: number
   /** The plan's unit system: the rounding of adapted recommended presets (DF139); default mm. */
   readonly units?: UnitSystem
 }
@@ -472,10 +470,12 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
   Object.fromEntries(MILLING.map((k) => [k, f(k)])) as Record<FeedField, T>
 
 /**
- * Resolves every field. Auto mode (requested and with data): entered value, else the
- * calculator's recommendation around the active locks (stepover: the strategy's; stepdown: the
- * strategy's when the calculator has none). Otherwise: entered value, else preset, else the
- * strategy fallback (stepdown/stepover). `data` is the material table (tests may pass a fixture).
+ * Resolves every field of the operation's cutting pass. Auto mode (requested and with data):
+ * entered value, else the calculator's recommendation around the active locks (stepover: the
+ * strategy's; stepdown: the strategy's when the calculator has none). Otherwise: entered value,
+ * else preset, else the strategy fallback (stepdown/stepover). `data` is the material table
+ * (tests may pass a fixture). `finish` is None: the finishing feed is the `walls` pass's
+ * (`resolvePassFeeds`).
  */
 export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
   const applicable =
@@ -591,19 +591,8 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
   // Final-value check on the values that will be used, entered ones included.
   const value = (f: FeedField) => fields[f].map((r) => r.value)
   let used: Option<CuttingDisplay> = None
-  let finish: Option<FinishingFeed> = None
-  if (noData.isNone() && value('spindleSpeed').isSome() && value('feedRate').isSome()) {
-    const ap = value('stepdown')
-    const ae = value('stepover')
-    const vp = value('plungeRate')
-    const values = {
-      n: value('spindleSpeed').unwrap(),
-      vf: value('feedRate').unwrap(),
-      ...(ap.isSome() ? { ap: ap.unwrap() } : {}),
-      ...(ae.isSome() ? { ae: ae.unwrap() } : {}),
-      // a plunged chamfer cuts at the plunge rate (F12, DF141)
-      ...(vp.isSome() ? { vp: vp.unwrap() } : {}),
-    }
+  const values = valuesUsed(noData.isNone(), fields)
+  if (values !== undefined) {
     const checked =
       data === undefined ? checkCutting(base, values) : checkCutting(base, values, data)
     // DF139: an adapted recommended preset's own values still above the budget at the chip-load
@@ -615,19 +604,6 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
       ...(presetPowerExceeded && ownValues ? checked.map(adaptedPowerWarning) : checked),
     )
     used = data === undefined ? cuttingAt(base, values) : cuttingAt(base, values, data)
-    // DF74: the finishing pass's own feed, and whether the feed limit makes it rub
-    const allowance = i.finishAllowance ?? 0
-    if (allowance > 0) {
-      const finishAp = i.finishStepdown ?? values.ap ?? i.tool.fluteLength.canonical
-      finish =
-        data === undefined
-          ? finishingAt(base, values, allowance, finishAp)
-          : finishingAt(base, values, allowance, finishAp, data)
-      finish.map((f) => {
-        if (f.clamped && f.fz < FINISH_RUBBING_FRACTION * f.minimum * (1 - 1e-9))
-          warnings.push(finishRubbing(f, values.n, i.tool, i.machine))
-      })
-    }
   }
 
   const flutes = i.tool.fluteCount.canonical
@@ -665,11 +641,223 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
     locks,
     chipLoad,
     used,
-    finish,
+    finish: None,
     arc,
     concaveArcs,
     warnings,
   }
+}
+
+/** The values the final-value check sees: speed and feed resolved, with calculator data. */
+function valuesUsed(
+  hasData: boolean,
+  fields: Readonly<Record<FeedField, Option<ResolvedFeed>>>,
+): CuttingValues | undefined {
+  const value = (f: FeedField) => fields[f].map((r) => r.value)
+  if (!hasData || value('spindleSpeed').isNone() || value('feedRate').isNone()) return undefined
+  const ap = value('stepdown')
+  const ae = value('stepover')
+  const vp = value('plungeRate')
+  return {
+    n: value('spindleSpeed').unwrap(),
+    vf: value('feedRate').unwrap(),
+    ...(ap.isSome() ? { ap: ap.unwrap() } : {}),
+    ...(ae.isSome() ? { ae: ae.unwrap() } : {}),
+    // a plunged chamfer cuts at the plunge rate (F12, DF141)
+    ...(vp.isSome() ? { vp: vp.unwrap() } : {}),
+  }
+}
+
+/**
+ * One factor behind a pass's feeds and its effect (proposal § Data and the "why"), e.g.
+ * `{ factor: 'Plan machine', effect: 'Feed rate 2286 → 1500 mm/min (X/Y max feed)' }`. Canonical
+ * units; shown under Why with the feeds level (PW11).
+ */
+export interface WhyFactor {
+  readonly factor: string
+  readonly effect: string
+}
+
+/**
+ * One pass's resolved feeds (PW3): `ResolvedFeeds` with the pass's id and the factors behind
+ * them. Doc: docs/plans/proposal-plan-workbench.md#per-pass-feeds
+ */
+export interface PassFeeds extends ResolvedFeeds {
+  /** The pass's id within its plan operation (a derived pass: its type). */
+  readonly pass: string
+  readonly why: readonly WhyFactor[]
+}
+
+/** An operation's feeds: as one (`plan.operation.feeds.get`, findings) and per pass. */
+export interface OperationFeeds {
+  /**
+   * The cutting pass's feeds with the `walls` pass's `finish` and warnings joined: the
+   * operation's view until passes are shown (PW5).
+   */
+  readonly feeds: ResolvedFeeds
+  /** One per pass, in the passes' order. */
+  readonly passes: readonly PassFeeds[]
+}
+
+/**
+ * Feeds per pass (PW3, proposal § Per-pass feeds), from the operation's inputs (per-pass inputs
+ * are PW4's): every cutting pass resolves as the operation (`resolveFeeds`, at the operation's
+ * engagement and with its preset, overrides and locks; spindle speed is shared until PW6); a
+ * `walls` pass takes the DF74 finishing feed as its feed rate, at the values the cutting pass
+ * uses and its own allowance and finish stepdown, with the `finishRubbing` check. A walls pass
+ * without data or allowance runs at the cutting pass's feed rate.
+ * Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
+ */
+export function resolvePassFeeds(
+  i: FeedsInput,
+  passes: readonly PassShape[],
+  data?: readonly MaterialRow[],
+): OperationFeeds {
+  const main = resolveFeeds(i, data)
+  const mainWhy = whyOf(i, main)
+  const out = passes.map((p): PassFeeds => {
+    if (p.type !== 'walls') return { ...main, pass: p.id, why: mainWhy }
+    return wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy)
+  })
+  const walls = out.find((f) => f.finish.isSome())
+  return {
+    feeds:
+      walls === undefined
+        ? main
+        : { ...main, finish: walls.finish, warnings: [...main.warnings, ...walls.warnings] },
+    passes: out,
+  }
+}
+
+/** A `walls` pass's feeds: the cutting pass's, its feed rate the DF74 finishing feed. */
+function wallsFeeds(
+  i: FeedsInput,
+  main: ResolvedFeeds,
+  pass: string,
+  params: WallsParams | undefined,
+  data: readonly MaterialRow[] | undefined,
+  mainWhy: readonly WhyFactor[],
+): PassFeeds {
+  const shared: PassFeeds = {
+    ...main,
+    // its own entries and locks come with per-pass overrides (PW4)
+    recommended: perField<Option<number>>(() => None),
+    locks: perField<LockState>(() => HIDDEN),
+    locked: [],
+    used: None,
+    arc: None,
+    warnings: [],
+    pass,
+    why: mainWhy,
+  }
+  if (params === undefined || !(params.finishAllowance > 0))
+    return { ...shared, why: [...mainWhy, { factor: 'Finishing pass', effect: 'off' }] }
+  const values = valuesUsed(typeof main.auto !== 'object', main.fields)
+  const base: CuttingInput = {
+    tool: i.tool,
+    materialClass: i.materialClass,
+    engagement: engagementOf(i),
+    machine: i.machine,
+  }
+  const finish: Option<FinishingFeed> =
+    values === undefined
+      ? None
+      : data === undefined
+        ? finishingAt(base, values, params.finishAllowance, params.finishStepdown)
+        : finishingAt(base, values, params.finishAllowance, params.finishStepdown, data)
+  if (finish.isNone() || values === undefined)
+    return {
+      ...shared,
+      why: [
+        ...mainWhy,
+        { factor: 'Finishing pass', effect: 'no calculator data: the cutting feed rate' },
+      ],
+    }
+  const f = finish.unwrap()
+  const flutes = i.tool.fluteCount.canonical
+  const why: WhyFactor[] = [
+    ...mainWhy,
+    {
+      factor: 'Finishing pass',
+      effect:
+        `Feed rate ${num(f.feedRate, 1)} mm/min: chip thinning ${num(f.chipThinning, 2)}× ` +
+        `at the ${num(f.allowance, 3)} mm allowance`,
+    },
+  ]
+  if (f.clamped)
+    why.push({ factor: 'Machine limit', effect: `feed capped at ${num(f.feedRate, 0)} mm/min` })
+  return {
+    ...shared,
+    fields: {
+      ...main.fields,
+      feedRate: Some({ value: f.feedRate, unit: 'mm/min', source: 'calculator' }),
+    },
+    chipLoad: flutes > 0 ? Some(f.feedRate / (values.n * flutes)) : None,
+    finish,
+    // DF74: whether the feed limit makes the finishing pass rub
+    warnings:
+      f.clamped && f.fz < FINISH_RUBBING_FRACTION * f.minimum * (1 - 1e-9)
+        ? [finishRubbing(f, values.n, i.tool, i.machine)]
+        : [],
+    why,
+  }
+}
+
+const REASON: Readonly<Record<AdaptedField['reason'], string>> = {
+  spindleRange: 'spindle range',
+  maxFeedRate: 'X/Y max feed',
+  maxFeedRateZ: 'Z max feed',
+  power: 'spindle power',
+}
+
+/** Derivation steps that limit a calculator value, as Why factors. */
+const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
+  rigidity: 'Machine rigidity',
+  fluteLength: 'Flute length',
+  power: 'Spindle power',
+  rpmClamp: 'Spindle range',
+  feedClamp: 'Machine limit',
+  cap: 'Cap',
+}
+
+/** The factors behind the cutting pass's feeds: their source, locks, adaptation and limits. */
+function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
+  const out: WhyFactor[] = []
+  const fields = r.applicable.flatMap((f) => r.fields[f].mapOr([], (v) => [{ f, v }]))
+  const has = (s: FeedSource) => fields.some(({ v }) => v.source === s)
+  if (has('calculator')) out.push({ factor: 'Calculator', effect: `${i.materialClass} data` })
+  if (has('preset'))
+    i.preset.map((p) =>
+      out.push({
+        factor: `Preset ${p.name}`,
+        effect:
+          p.recommended !== true
+            ? 'stored values'
+            : followsDepth(engagementOf(i))
+              ? 'recommended, at the cut depth'
+              : 'recommended',
+      }),
+    )
+  for (const { f, v } of fields) {
+    const label = FEED_FIELD_LABEL[f]
+    if (v.source === 'override')
+      out.push({ factor: r.locked.includes(f) ? 'Locked' : 'Entered', effect: label })
+    if (v.source === 'strategy')
+      out.push({ factor: 'Default', effect: `${label} ${num(v.value, 3)} ${v.unit}` })
+    if (v.adapted !== undefined)
+      out.push({
+        factor: 'Plan machine',
+        effect:
+          `${label} ${num(v.adapted.from, 1)} → ${num(v.value, 1)} ${v.unit} ` +
+          `(${REASON[v.adapted.reason]})`,
+      })
+    for (const step of v.derivation ?? []) {
+      const factor = LIMIT_STEP[step.step]
+      if (factor !== undefined)
+        out.push({ factor, effect: `${label} ${num(step.result, 3)} ${step.unit}` })
+    }
+  }
+  return out
 }
 
 /**

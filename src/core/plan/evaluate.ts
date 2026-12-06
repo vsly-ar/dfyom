@@ -27,10 +27,12 @@ import {
   calculatorNoData,
   FEED_FIELD_LABEL,
   pickPreset,
-  resolveFeeds,
+  resolvePassFeeds,
   type Overrides,
+  type PassFeeds,
   type ResolvedFeeds,
 } from './feeds'
+import { passShapes } from './passes/derive'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
 import { setupFindings, setupStockSize } from './setups'
@@ -77,6 +79,11 @@ export interface OperationEvaluation {
   readonly stickoutNeeded: Option<number>
   readonly strategy: ResolvedStrategy
   readonly feeds: Option<ResolvedFeeds>
+  /**
+   * Each derived pass's feeds (PW3, `resolvePassFeeds`); empty without a tool.
+   * Doc: docs/plans/proposal-plan-workbench.md#per-pass-feeds
+   */
+  readonly passFeeds: readonly PassFeeds[]
   readonly findings: readonly PlanWarning[]
 }
 
@@ -201,6 +208,7 @@ export function evaluateOperation(
       stickoutNeeded: None,
       strategy,
       feeds: None,
+      passFeeds: [],
       findings,
     }
   }
@@ -221,7 +229,15 @@ export function evaluateOperation(
     })
   const stickout = stickoutOf(op, t)
   const holes = ops.flatMap((o) => (o.kind === 'drilling' ? [o.diameter.canonical] : []))
-  const feeds = resolveFeeds(
+  // PW3: feeds per pass, from the passes the plan operation derives (plan/passes/derive.ts)
+  const shapes = passShapes({
+    planOperationId: op.id,
+    operations: ops,
+    strategy,
+    ...(aid === undefined ? {} : { aid: { kind: aid.kind === 'witnessMark' ? 'mark' : 'hole' } }),
+    toolSnapshotId: op.tool ?? '',
+  })
+  const { feeds, passes: passFeeds } = resolvePassFeeds(
     {
       kind,
       tool: t,
@@ -284,14 +300,8 @@ export function evaluateOperation(
             },
           }
         : {}),
-      // DF74: the finishing pass's engagement
-      ...(strategy.kind === 'pocket' || strategy.kind === 'profile'
-        ? {
-            finishAllowance: strategy.finishAllowance,
-            finishStepdown: strategy.finishStepdown,
-          }
-        : {}),
     },
+    shapes,
     data,
   )
   for (const field of feeds.applicable)
@@ -363,6 +373,7 @@ export function evaluateOperation(
     stickoutNeeded: Some(neededStickout(checkInput)),
     strategy,
     feeds: Some(feeds),
+    passFeeds,
     findings,
   }
 }

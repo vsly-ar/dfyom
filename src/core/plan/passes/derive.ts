@@ -3,29 +3,63 @@
  * computed on every evaluation and never stored. A pocket gives `rough` + `walls`, a profile
  * `profile` + `walls` (a roughing profile `rough` + `walls`), a facing `rough`, a drilling
  * `drill`, a chamfer `chamfer`, a Line `engrave`, a witness mark `mark`. The `walls` pass is
- * disabled when the finishing allowance is 0.
+ * disabled when the finishing allowance is 0. Each pass carries its own feeds (PW3), resolved
+ * per pass by the evaluation (`resolvePassFeeds`, plan/feeds.ts) from the same shapes.
  * Doc: docs/plans/proposal-plan-workbench.md#pass-model-core-headless
  */
+import type { Operation } from '../../design/operation'
+import type { AidGeometry } from '../aids'
+import type { PassFeeds } from '../feeds'
 import type { PlanOperationInput } from '../inputs'
-import type { DerivedPass, OperationRef } from './model'
+import type { ResolvedStrategy } from '../strategy'
+import type { DerivedPass, OperationRef, PassShape } from './model'
+
+/** What the passes' shapes are derived from (an aid: a witness `mark` or a registration hole). */
+export interface ShapeInput {
+  readonly planOperationId: string
+  readonly operations: readonly Operation[]
+  readonly strategy: ResolvedStrategy
+  readonly aid?: AidGeometry | { readonly kind: AidGeometry['kind'] }
+  readonly toolSnapshotId: string
+}
 
 /** What derivation reads of a plan operation's input. */
-export type DeriveInput = Pick<
-  PlanOperationInput,
-  'planOperationId' | 'operations' | 'strategy' | 'aid' | 'toolSnapshotId' | 'feeds'
->
+export type DeriveInput = ShapeInput &
+  Pick<PlanOperationInput, 'feeds' | 'passFeeds' | 'planOperationId'>
 
 /**
- * The passes of one plan operation, in cutting order. Each targets every design operation of
- * the plan operation (several for grouped drillings, chamfers and clone groups), or the aid.
+ * The passes of one plan operation, in cutting order, each with its own feeds (PW3). A pass the
+ * evaluation resolved no feeds for (none today: both derive from the same shapes) keeps the
+ * operation's.
  */
 export function derivePasses(input: DeriveInput): readonly DerivedPass[] {
+  return passShapes(input).map(
+    (p) =>
+      ({
+        ...p,
+        feeds: input.passFeeds.find((f) => f.pass === p.id) ?? asPass(input.feeds, p.id),
+      }) as DerivedPass,
+  )
+}
+
+const asPass = (feeds: PlanOperationInput['feeds'], pass: string): PassFeeds => ({
+  ...feeds,
+  pass,
+  why: [],
+})
+
+/**
+ * The passes' shapes of one plan operation, in cutting order. Each targets every design
+ * operation of the plan operation (several for grouped drillings, chamfers and clone groups), or
+ * the aid.
+ */
+export function passShapes(input: ShapeInput): readonly PassShape[] {
   const s = input.strategy
   const targets: readonly OperationRef[] =
     input.aid === undefined
       ? input.operations.map((o) => ({ kind: 'operation', id: o.id }))
       : [{ kind: 'aid', id: input.planOperationId }]
-  const common = { enabled: true, targets, tool: input.toolSnapshotId, feeds: input.feeds }
+  const common = { enabled: true, targets, tool: input.toolSnapshotId }
   if (input.aid?.kind === 'mark')
     return [{ ...common, id: 'mark', type: 'mark', params: { kind: 'mark' } }]
   switch (s.kind) {
@@ -34,7 +68,7 @@ export function derivePasses(input: DeriveInput): readonly DerivedPass[] {
     case 'pocket':
     case 'profile': {
       const { finishAllowance, finishStepdown, ...main } = s
-      const walls: DerivedPass = {
+      const walls: PassShape = {
         ...common,
         id: 'walls',
         type: 'walls',

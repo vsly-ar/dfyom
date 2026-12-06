@@ -4,7 +4,7 @@
  * every pass is derived from a plan operation's flat strategy on each evaluation (`derive.ts`).
  * Doc: docs/plans/proposal-plan-workbench.md#pass-model-core-headless
  */
-import type { ResolvedFeeds } from '../feeds'
+import type { PassFeeds } from '../feeds'
 import type { ResolvedStrategy } from '../strategy'
 
 /** The pass types of today's operation kinds (proposal § Pass types; `mark` for witness marks). */
@@ -52,8 +52,11 @@ interface PassOf<T extends PassType, P> {
   readonly tool: string
   /** Resolved values (defaults included), canonical mm and degrees. */
   readonly params: P
-  /** The plan operation's resolved feeds until per-pass feeds (PW3). */
-  readonly feeds: ResolvedFeeds
+  /**
+   * The pass's own resolved feeds (PW3, `resolvePassFeeds`): the operation's resolution for the
+   * pass that cuts it, the DF74 finishing feed for `walls`.
+   */
+  readonly feeds: PassFeeds
 }
 
 export type DerivedPass =
@@ -66,3 +69,10 @@ export type DerivedPass =
   | PassOf<'mark', MarkParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
+
+/** A pass without its feeds: what feeds resolution reads (PW3) and derivation starts from. */
+export type PassShape = DerivedPass extends infer P
+  ? P extends DerivedPass
+    ? Omit<P, 'feeds'>
+    : never
+  : never
