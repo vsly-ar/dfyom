@@ -486,6 +486,8 @@ export const libraryMessages = {
     /** A blocked action's chip when no shorter reason is known. */
     blocked: 'Blocked',
     softLimits: 'Soft limits ($20)',
+    /** The `$$` import's row name; the row adds the setting itself (hardening DF33). */
+    softLimitsName: 'Soft limits',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */
     probe: 'Probe',

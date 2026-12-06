@@ -60,7 +60,7 @@ export function settingFieldLabel(field: string): string {
     case 'pullOff':
       return m.pullOff
     case 'softLimits':
-      return m.softLimits
+      return m.softLimitsName
     case 'homingCorner':
       return m.homingCorner
     default:
