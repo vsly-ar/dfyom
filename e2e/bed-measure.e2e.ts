@@ -131,10 +131,10 @@ test('bed holes measured in Run (DF198 BH7): first hole, pitch fit, skew; refuse
   const measure = bed.getByRole('group', { name: 'Measure' })
   const use = measure.getByRole('button', { name: 'Use current position as the first hole' })
   const check = measure.getByRole('button', { name: 'Check a far hole' })
-  // refused unhomed: a chip, the sentence in its (i)
+  // refused unhomed: a neutral hint (DF238), the sentence in its (i)
   await expect(use).toBeDisabled()
   await expect(check).toBeDisabled()
-  await expect(measure.getByText('Not homed')).toBeVisible()
+  await expect(measure.getByText('Home first')).toBeVisible()
 
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(navigator.getByText('Homed', { exact: true })).toBeVisible({ timeout: 60_000 })

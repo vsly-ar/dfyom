@@ -206,14 +206,14 @@ function currentPosition(status: RunStatus): CurrentPosition {
       ? { at: spot.at }
       : {
           notConnected: { reason: runMessages.why.notConnected, short: chip(r.notConnected) },
-          notHomed: { reason: g.notHomed, short: chip(r.notHomed, 'warning') },
+          notHomed: { reason: g.notHomed, short: chip(r.homeFirst) },
           notIdle: { reason: g.notIdle, short: chip(r.moving, 'busy') },
           noTravel: { reason: g.noTravel, short: chip(g.noTravelShort) },
         }[spot.refused]
   if (!isConnected(status))
     return { reason: runMessages.why.notConnected, short: chip(r.notConnected), bed }
   if (!status.homed || status.positionUnverified === true)
-    return { reason: t.notHomed, short: chip(r.notHomed, 'warning'), bed }
+    return { reason: t.notHomed, short: chip(r.homeFirst), bed }
   if (status.state !== 'Idle') return { reason: t.notIdle, short: chip(r.moving, 'busy'), bed }
   return { xy: [status.mpos[0], status.mpos[1]], bed }
 }
@@ -333,7 +333,8 @@ function BedMapSummary({
       {/* DF228: a chip, the sentence behind its (i) */}
       {note === undefined || bed.state === undefined ? null : (
         <p className={styles['labelInfo']} data-bed-map-note="">
-          <StatusChip tone="warning">
+          {/* DF238: unusable only until homing: a neutral "After homing", not another "Not homed" */}
+          <StatusChip tone={bed.state.unusable === 'notHomed' ? 'neutral' : 'warning'}>
             {bed.state.unusable !== undefined
               ? (t.unusableShort[bed.state.unusable] ?? t.staleShort)
               : t.oldShort(bed.state.ageDays)}

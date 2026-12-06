@@ -549,6 +549,60 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
+  it('says "Not homed" once, in the Homing header; gated controls give the reason (DF238)', async () => {
+    const t = await renderRun({ plate: '10' })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    const homing = t.nav().querySelector<HTMLElement>('[data-run-homing]')!
+    const once = () => {
+      const all = screen.getAllByText('Not homed', { exact: true })
+      expect(all).toHaveLength(1)
+      expect(homing).toContainElement(all[0]!)
+    }
+    for (const state of ['Alarm', 'Idle'] as const) {
+      // GRBL's start-up lock, then after Unlock: idle, still not homed
+      if (state === 'Idle') t.machine.push({ state: 'Idle', homed: false })
+      await waitFor(() => once())
+      // the navigator's reason line: a neutral hint, not a second state
+      const reason = within(t.nav().querySelector<HTMLElement>('[data-run-reason]')!)
+      if (state === 'Alarm') expect(reason.getByText('Home first')).toBeInTheDocument()
+      // Position: no chip; its numbers' description says it
+      expect(within(inspector).queryByText('Not homed', { exact: true })).toBeNull()
+      expect(
+        within(inspector).getByRole('table', { name: 'Position' }),
+      ).toHaveAccessibleDescription('Not homed: positions count from power-up.')
+      // Start run: disabled with the reason as its description; the readiness chips say it
+      const start = within(inspector).getByRole('button', { name: 'Start run' })
+      expect(start).toBeDisabled()
+      expect(start).toHaveAccessibleDescription('Home the machine first.')
+      expect(within(inspector).queryByText('Home first')).toBeNull()
+    }
+    // in the lock, jog and work zero are disabled with the reason
+    t.machine.push({ state: 'Alarm', homed: false })
+    await waitFor(() =>
+      expect(within(t.nav()).getByRole('button', { name: 'Jog X+' })).toBeDisabled(),
+    )
+    expect(within(t.nav()).getByRole('button', { name: 'Jog X+' })).toHaveAccessibleDescription(
+      /Home the machine first\.$/,
+    )
+    const dro = within(inspector).getByRole('table', { name: 'Position' })
+    expect(within(dro).getByRole('button', { name: 'Set X zero' })).toHaveAccessibleDescription(
+      'Home the machine first.',
+    )
+    once()
+    // the Machine settings tab's position gates: a neutral hint, the sentence described
+    const settings = openSettings(t)
+    const use = settings.getByRole('button', { name: 'Use current position' })
+    expect(use).toBeDisabled()
+    expect(use).toHaveAccessibleDescription(
+      'Home the machine first: the tool setter is a machine position.',
+    )
+    once()
+    await expectNoAxeViolations()
+  })
+
   it('the position reads unknown until homed (DF46)', async () => {
     const t = await renderRun()
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
@@ -3934,8 +3988,8 @@ describe('tool setter (DF172 TS2)', () => {
     expect(use).toBeDisabled()
     // DF228 copy sweep: a chip, the sentence in its (i) and the button's description
     const setter = within(inspector.getByRole('region', { name: 'Tool setter' }))
-    expect(setter.getByText('Not homed')).toBeInTheDocument()
-    expect(infoText(setter.getByRole('button', { name: 'About Not homed' }))).toBe(
+    expect(setter.getByText('Home first')).toBeInTheDocument()
+    expect(infoText(setter.getByRole('button', { name: 'About Home first' }))).toBe(
       'Home the machine first: the tool setter is a machine position.',
     )
     expect(use).toHaveAccessibleDescription(
