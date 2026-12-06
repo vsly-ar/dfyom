@@ -158,7 +158,9 @@ PlanOperation
 PassDto
   id        unique in the setup; derived passes "<opId>.<type>" ("pocket1.rough"), new ones "<type>-<n>"
   type      PassType (table below)
-  targets   { op: OperationRef, overrides?: Partial<PassParams> }[] (≥ 1): operations of this setup only
+  targets   { op: OperationRef, overrides?: Partial<PassParams>, reach?: TargetReach }[] (≥ 1):
+            operations of this setup (a validation rule, not a type limit: see § Later: cross-setup targets);
+            reach absent = the whole operation (the only value before cross-setup targets)
   enabled
   tool?     tool snapshot id + stickout; absent = the main tool of its (first) target
   params    discriminated by type; absent keys = resolved defaults (never stored)
@@ -283,6 +285,15 @@ The pass, not the operation, becomes the unit of sequencing, tool runs and Run (
 | Navigator (Operations view)          | An operation row shows its pass tools as chips, `⧉` on shared ones; one row per operation                                                                                                                                   |
 
 With one-for-one default passes this is byte-equal for a freshly built plan: each pass is today's operation-or-roughing toolpath in today's order (goldens guard the change; old plan files are not a constraint).
+
+### Later: cross-setup targets
+
+Idea from the user (2026-12-06, terminal): a pass in one setup may (partly) rough an operation of **another** setup where it is reachable from this setup's tool axis – e.g. a 2 mm pocket from the top meets a side setup's bolt hole or pocket, and its top can be cleared from here. Most useful with arbitrary planes, when setups differ by a few degrees. Not automatic at first; automation (reachability analysis, then suggestions, then auto-sharing) much later. Not scheduled; the model keeps it open:
+
+- **A pass belongs to the setup it runs in** (work zero, tool axis, fixture); only its **targets** may name operations of other setups, as a **partial target**: `reach` limits the material removed to what this setup's tool axis reaches (a depth/region limit, later computed from the stock and the axis).
+- **"Targets of this setup only" is a validation rule** (`passes.targetOtherSetup` refused until this lands), not a limit of `PassDto`'s type, so relaxing it needs no reshape.
+- **Rest material across setups:** the other setup's passes cut only what is left. That needs Plan's simulated stock carried from setup to setup and generators that take the incoming stock (rest-material generation) – the same groundwork shared roughing's union clearing and finishing-after-roughing need (PW8, PW10), built there setup-aware.
+- **Order:** a cross-setup target makes the other setup depend on this one; the setups' order already runs in sequence, so a pass may only target operations of **later** setups.
 
 ## 2D drawing view
 
@@ -424,6 +435,7 @@ PW9, PW10 and PW11 can run in parallel after PW5; PW12 follows PW11.
 - **Overrides and separate passes, both** (the user, 2026-12-06: "how about overrides to a pass for operation? Instead of or in addition to having its own (copy of the) pass."; decided: both): per-target overrides for depths, stock to leave, entry, direction, tabs, feed scale; tool and a clearing's union params stay pass-wide; Separate for a different tool or many differences.
 - **Spindle speed overridable with gCode spindle control** (the user, 2026-12-06): own `S` word per overridden target when `planSpindleControl(plan) === 'gcode'`; pass-wide with a manual spindle (reason chip, Separate offered).
 - **Old plans may break; no backwards-compatibility effort** (the user, 2026-12-06, terminal: "pre-existing plans may break, no need to do much effort for backwards compatibility while still in alpha"): from PW4 persisted `setup.passes` is the only form; the flat strategy/feeds fields (PW4) and Design's `<id>_roughing` operations and roughing fields (PW8) are removed when their slice lands, with no derive-on-read, no fields kept alive and no drop-on-write. PW2's in-memory derivation stays as the refactor's step until PW4. The pre-alpha rule is unchanged: no `schemaVersion` bump, no migrations, incompatible data reset after confirmation ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)); PW4 adds the **scoped plan reset** (only the failing plan, design kept). PW2's byte-equal goldens stay: they guard the refactor, not compatibility. Supersedes the earlier "derive, don't convert on load; old roughing fields optional and dropped on write".
+- **Cross-setup targets kept open, not scheduled** (the user's idea, 2026-12-06: "passes are tied to a setup, theoretically we might want them to reference or be referenced from another setups … Not necessarily automatically"): a pass runs in its setup; targets may later name operations of later setups with a partial `reach`; same-setup is a validation rule; rest material flows between setups ([§ Later: cross-setup targets](#later-cross-setup-targets)).
 - **Auto-sharing only where safe;** one-for-one default passes until PW8.
 - **No persisted sequencing mode:** order is the passes' order; PQ2 only places new or unshared passes.
 - Dock reuse; per-pass presets as ratios; no "workbench off" setting (coordinator, veto-able).
