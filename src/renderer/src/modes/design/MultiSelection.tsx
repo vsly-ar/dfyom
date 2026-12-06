@@ -1,7 +1,7 @@
 // The Design navigator's multi-selection (hardening DF135): the current selection of top-level
 // rows, its bulk actions – Make Clones… of the rows as one group source (Clones v2, DF40), Mark N as already cut / not cut, Disable / Enable N (each one
 // `design.part.update` with the new list), Remove N items (one compound gesture, later rows
-// first; a refusal cancels it, nothing is removed) – for the row menu and the inspector, which
+// first; a refusal cancels it, nothing is removed; a refused mark or switch is said too) – for the row menu and the inspector, which
 // shows "N items selected", the names and the same actions as buttons. Each action is one undo
 // step. Doc: docs/conventions/ui.md#multi-select-in-the-design-navigator-df135
 import { useId, useState } from 'react'
@@ -27,6 +27,7 @@ import {
 import styles from './Design.module.css'
 import { draftSource, draftSourceOptions, firstRow, firstRowGap } from './clones-view'
 import { clonesGroupSource, featureRemoveBlocked, operationUnits } from './feature-view'
+import { listRefusal } from './list-refusal'
 import { disabledOf, itemName, surfaceLabel, type DesignPart } from './model'
 import { bulkPlan, inOrder } from './multi-select'
 import { useCommand } from './useDesign'
@@ -68,7 +69,7 @@ export function removeRefusal(part: Pick<DesignPart, 'dto'>, error: AppErrorData
 
 /**
  * The bulk actions on `ids` (top-level rows in design order), as menu entries: the marks, the
- * switches, a separator and Remove. `onRefused` gets a refused removal's reason.
+ * switches, a separator and Remove. `onRefused` gets a refused removal's, mark's or switch's reason.
  */
 export function useBulkActions(
   part: DesignPart,
@@ -83,7 +84,11 @@ export function useBulkActions(
   const setClonesRow = useUi((s) => s.setClonesRow)
   const partId = part.dto.id
   const plan = bulkPlan(ids, part.dto.alreadyCut ?? [], part.dto.disabled ?? [], disabledOf(part))
-  const update = (args: object) => void call('design.part.update', { partId, ...args })
+  // one design.part.update with the new list; a refusal is said, never dropped (DF236 follow-up)
+  const update = (key: 'alreadyCut' | 'disabled', list: readonly string[]) =>
+    void call('design.part.update', { partId, [key]: list }).then((r) => {
+      if (!r.ok) onRefused(listRefusal(part.dto, r.error, key))
+    })
 
   const remove = async () => {
     const gesture = newGestureId()
@@ -136,7 +141,7 @@ export function useBulkActions(
     items.push({
       label: t.markCut(count),
       icon: <Icon name="success" />,
-      onSelect: () => update({ alreadyCut: list }),
+      onSelect: () => update('alreadyCut', list),
     })
   }
   if (plan.unmarkCut !== undefined) {
@@ -144,7 +149,7 @@ export function useBulkActions(
     items.push({
       label: t.unmarkCut(count),
       icon: <Icon name="undo" />,
-      onSelect: () => update({ alreadyCut: list }),
+      onSelect: () => update('alreadyCut', list),
     })
   }
   if (plan.disable !== undefined) {
@@ -152,7 +157,7 @@ export function useBulkActions(
     items.push({
       label: t.disable(count),
       icon: <Icon name="eye-off" />,
-      onSelect: () => update({ disabled: list }),
+      onSelect: () => update('disabled', list),
     })
   }
   if (plan.enable !== undefined) {
@@ -160,7 +165,7 @@ export function useBulkActions(
     items.push({
       label: t.enable(count),
       icon: <Icon name="eye" />,
-      onSelect: () => update({ disabled: list }),
+      onSelect: () => update('disabled', list),
     })
   }
   const isFeature = featureIds(part)

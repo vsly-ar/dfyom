@@ -2,7 +2,7 @@
 // project runtime: Cmd/Ctrl-click toggles, Shift-click selects a range, Shift+↓ extends, Escape
 // clears; the inspector shows "N items selected" with the bulk actions; a selected row's menu acts
 // on all of them – Make Clones… (one group source, Clones v2 DF40), Mark as already cut, Disable,
-// Remove – each one undo step; a refused Remove removes nothing. Plus the pure helpers. The canvas is stubbed.
+// Remove – each one undo step; a refused Remove removes nothing; a refused mark says why. Plus the pure helpers. The canvas is stubbed.
 // Doc: docs/conventions/ui.md#multi-select-in-the-design-navigator-df135
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -71,7 +71,7 @@ async function renderDesign(setup: (d: Dispatcher) => Promise<void>) {
   )
   await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
   const part = (): PartDTO => Object.values(d.doc.parts)[0]!
-  return { ...r, d, part }
+  return { ...r, d, part, bridge }
 }
 
 const navigator = () => screen.getByRole('navigation', { name: 'Navigator' })
@@ -282,6 +282,49 @@ describe('Design navigator multi-select (DF135)', () => {
     ).toBeGreaterThan(0)
     expect(part().operations).toHaveLength(3)
     expect(d.history.undoable).toHaveLength(before)
+  })
+
+  // DF236 follow-up: the row menu's and the multi-selection's marks dropped a refusal silently
+  it('a refused mark from a row menu or the multi-selection says why', async () => {
+    const { user, part, bridge } = await renderDesign(threePockets)
+    bridge.handle('design.part.update', () => ({
+      ok: false,
+      retryable: false,
+      error: {
+        code: 'model.invariant',
+        message: 'the part changed meanwhile',
+        issues: [],
+        frames: [],
+      },
+    }))
+    // one row's menu
+    const [p1, p2] = [await row('Pocket 1'), await row('Pocket 2')]
+    p1.focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    let menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Mark as already cut' }))
+    expect(
+      (await within(navigator()).findAllByText(/^Mark not changed: the part changed meanwhile/))
+        .length,
+    ).toBeGreaterThan(0)
+    await expectNoAxeViolations()
+    // the multi-selection's menu and its inspector button
+    await user.click(p1)
+    p1.focus()
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}')
+    p2.focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    menu = await screen.findByRole('menu', { name: 'Actions for 2 items' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Disable 2' }))
+    expect(
+      (await within(navigator()).findAllByText(/^Not changed: the part changed meanwhile/)).length,
+    ).toBeGreaterThan(0)
+    await user.click(within(inspector()).getByRole('button', { name: 'Mark 2 as already cut' }))
+    expect(await within(inspector()).findByRole('alert')).toHaveTextContent(
+      /^Mark not changed: the part changed meanwhile/,
+    )
+    await expectNoAxeViolations()
+    expect(part()).not.toHaveProperty('alreadyCut')
   })
 })
 

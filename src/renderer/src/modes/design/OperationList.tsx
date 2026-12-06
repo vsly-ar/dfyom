@@ -18,7 +18,15 @@
 // Doc: docs/conventions/ui.md#feature-rows-and-add, #clones-in-the-navigator,
 // #reordering-lists-d45, #panels-and-inspectors, #confirmations, row menu in #feature-rows-and-add;
 // docs/modes/design.md#ordering-and-composition
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
 import { isDisabled, type DisabledState } from '../../../../core/design/disabled'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
@@ -159,7 +167,6 @@ export function OperationList({
 }): React.JSX.Element {
   const call = useCommand()
   const toggleSkip = useSkipToggle(part)
-  const rowActions = useRowActions(part)
   const expanded = useUi((s) => s.expandedFeatures)
   const setExpanded = useUi((s) => s.setFeatureExpanded)
   const port = useRegion2d()
@@ -185,10 +192,13 @@ export function OperationList({
 
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
   const [announcement, setAnnouncement] = useState('')
-  const bulk = useBulkActions(part, multi?.ids ?? [], (why) => {
+  const refused = useCallback((why: string) => {
     setRefusal(why)
     setAnnouncement(why)
-  })
+  }, [])
+  const bulk = useBulkActions(part, multi?.ids ?? [], refused)
+  // DF236 follow-up: a refused mark or switch from a row menu shows here too
+  const rowActions = useRowActions(part, refused)
   // DF135: every change of the multi-selection is announced ("3 items selected")
   const selectRows = (ids: readonly string[], from: string) => {
     selectMany(ids, from)

@@ -18,7 +18,8 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { Field, Switch, type FieldMessage } from '../../ui'
-import { disabledOf, itemName, type DesignPart } from './model'
+import { listRefusalReason } from './list-refusal'
+import { disabledOf, type DesignPart } from './model'
 import { markDay } from './OperationList'
 import { useCommand } from './useDesign'
 
@@ -26,13 +27,8 @@ const m = designMessages.navigator
 
 /** Why the core refused a new list, by name ("Pocket 1 is part of Clones 1: mark Clones 1."). */
 function cutRefusal(part: PartDTO, error: AppErrorData): string {
-  const inside = error.issues.find((i) => i.rule === 'insideFeature')
-  if (inside !== undefined)
-    return m.cutInsideFeatureTip(
-      itemName(part, String(inside.params?.['id'])),
-      itemName(part, String(inside.params?.['featureId'])),
-    )
-  return m.cutRefusedWhy(error.message)
+  const why = listRefusalReason(part, error)
+  return error.issues.some((i) => i.rule === 'insideFeature') ? why : m.cutRefusedWhy(why)
 }
 
 export function CutField({ part, id }: { part: DesignPart; id: string }): React.JSX.Element | null {
