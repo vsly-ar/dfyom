@@ -1,9 +1,11 @@
 // The third-party notices script (PK1): the vendored-asset list matches what is vendored, and the
 // licence check accepts GPL-3.0-compatible licences only. Doc: docs/conventions/packaging.md#third-party-notices
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  bundledPackageDirs,
   licenceAllowed,
   packageLicence,
   renderNotices,
@@ -111,5 +113,32 @@ describe('notices text', () => {
     const text = renderNotices(entries)
     expect(text).toContain('  MIT (2)')
     expect(text).toContain('b 2.0.0\nLicence: ISC\nUsed in: y\nSource: u\n\nB')
+  })
+})
+
+describe('bundled packages', () => {
+  it('reads module comments at the top level and indented inside a worker IIFE (DF93)', () => {
+    const out = mkdtempSync(join(tmpdir(), 'dfyom-notices-'))
+    try {
+      writeFileSync(join(out, 'index.js'), '// node_modules/react/index.js\nexport {}\n')
+      writeFileSync(
+        join(out, 'file-prepare.worker.js'),
+        '(function() {\n\t// node_modules/zod/v4/core/util.js\n\tvoid 0\n})();\n',
+      )
+      const dirs = [...bundledPackageDirs(out)].map((d) => relative(ROOT, d).replaceAll('\\', '/'))
+      expect(dirs).toEqual(expect.arrayContaining(['node_modules/react', 'node_modules/zod']))
+    } finally {
+      rmSync(out, { recursive: true, force: true })
+    }
+  })
+
+  it('still refuses a file without module comments (a minified build)', () => {
+    const out = mkdtempSync(join(tmpdir(), 'dfyom-notices-'))
+    try {
+      writeFileSync(join(out, 'index.js'), 'export const a=1\n')
+      expect(() => bundledPackageDirs(out)).toThrow(/no module comments/)
+    } finally {
+      rmSync(out, { recursive: true, force: true })
+    }
   })
 })

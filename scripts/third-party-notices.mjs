@@ -240,18 +240,19 @@ function jsFiles(dir) {
 
 /**
  * Package directories whose modules Rolldown bundled into out/**\/*.js, read from the
- * `// <module path>` comment it writes above each module. Throws when a file has none (a minified
+ * `// <module path>` comment it writes above each module (indented inside a worker's IIFE wrapper). Throws when a file has none (a minified
  * build drops them, which would silently drop the renderer's packages from the notices).
  */
 export function bundledPackageDirs(outDir = OUT_DIR) {
   if (!existsSync(outDir)) throw new Error(`${outDir} is missing: run electron-vite build first`)
   const dirs = new Set()
   for (const file of jsFiles(outDir)) {
-    const comments = readFileSync(file, 'utf8').match(/^\/\/ [^\s]+\.(?:[cm]?[jt]sx?)$/gm) ?? []
+    const comments =
+      readFileSync(file, 'utf8').match(/^[ \t]*\/\/ [^\s]+\.(?:[cm]?[jt]sx?)$/gm) ?? []
     if (comments.length === 0)
       throw new Error(`${relative(ROOT, file)} has no module comments (minified build?)`)
     for (const comment of comments) {
-      const dir = packageDirOf(resolve(ROOT, comment.slice(3)))
+      const dir = packageDirOf(resolve(ROOT, comment.trimStart().slice(3)))
       if (dir !== undefined) dirs.add(dir)
     }
   }
