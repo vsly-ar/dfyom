@@ -115,6 +115,24 @@ export function stickoutOf(op: PlanOperationDTO, tool: Tool): number {
 }
 
 /**
+ * PW7: the wall margin a roughing pocket or profile (R4) leaves, as `roughingLeave` (inputs.ts)
+ * resolves it: its own `leave.wall`, else its owner's resolved finishing allowance; undefined for
+ * any other operation and for a roughing operation without an owner in the plan (its own
+ * allowance then).
+ */
+function roughingWall(plan: LoadedPlan, op: Operation | undefined): number | undefined {
+  if ((op?.kind !== 'pocket' && op?.kind !== 'profile') || op.roughing !== true) return undefined
+  if (op.leave?.wall !== undefined) return op.leave.wall.canonical
+  const ownerId = roughingOwnerId(op)
+  const owner = plan.operations.find(
+    (p) => ownerId !== undefined && p.designOperationIds.includes(ownerId),
+  )
+  if (owner === undefined) return undefined
+  const s = evaluateOperation(plan, owner).strategy
+  return s.kind === 'pocket' || s.kind === 'profile' ? s.finishAllowance : 0
+}
+
+/**
  * Evaluates one plan operation with `tool` (its own, or a candidate for `plan.tool.suggest`).
  * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`).
  */
@@ -255,11 +273,17 @@ export function evaluateOperation(
     })
   const stickout = stickoutOf(op, t)
   const holes = ops.flatMap((o) => (o.kind === 'drilling' ? [o.diameter.canonical] : []))
-  // PW3: feeds per pass, from the passes the plan operation derives (plan/passes/derive.ts)
+  // PW3: feeds per pass, from the passes the plan operation derives (plan/passes/derive.ts);
+  // PW7: a roughing pocket's or profile's walls cut its roughing wall margin (`roughingLeave`,
+  // the allowance its toolpath is generated with), so their feed keeps the chip load at it
+  const wall = roughingWall(plan, ops[0])
   const shapes = passShapes({
     planOperationId: op.id,
     operations: ops,
-    strategy,
+    strategy:
+      wall !== undefined && (strategy.kind === 'pocket' || strategy.kind === 'profile')
+        ? { ...strategy, finishAllowance: wall }
+        : strategy,
     ...(aid === undefined ? {} : { aid: { kind: aid.kind === 'witnessMark' ? 'mark' : 'hole' } }),
     toolSnapshotId: op.tool ?? '',
   })
