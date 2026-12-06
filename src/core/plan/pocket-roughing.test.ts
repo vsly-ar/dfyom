@@ -4,7 +4,7 @@
 // precedes the pocket with a tool change; the pocket skips the rings the roughing cleared; the two
 // toolpaths together leave nothing the Ø 3 reaches and gouge nothing (heightmap oracle); the
 // program exports for GRBL and streams through the virtual machine to Idle; the plan takes less
-// time than the Ø 3 alone. Also: the roughing's strategy takes no finishing keys (notForRoughing),
+// time than the Ø 3 alone. Also (PW8): the roughing is the pocket's rough pass, not an operation of its own,
 // a thin wall margin warns (plan.roughingWallThin), a floor margin keeps the last level whole.
 // Spec: docs/modes/roughing.md#goldens-and-tests, docs/modes/roughing.md#implementation-r1
 import { describe, expect, it } from 'vitest'
@@ -59,13 +59,30 @@ async function lid(roughing: unknown) {
   const add = (values: object) => s.run('library.tool.add', { values: libraryInput(values) })
   await add({ ...flat6(), name: 'Flat 3', diameter: len('3'), fluteLength: len('12'), presets: [] })
   await add({ ...flat6(), name: 'Flat 8', diameter: len('8') })
-  await s.run('design.pocket.add', {
-    partId: s.partId,
-    ...POCKET,
-    ...(roughing === undefined ? {} : { roughing }),
-  })
+  await s.run('design.pocket.add', { partId: s.partId, ...POCKET })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  // PW8: roughing is the pocket's `rough` pass in Plan, its tool the auto choice
+  if (roughing !== undefined) {
+    const m = roughing as { wall?: string; floor?: string }
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: opsOf(s.plan(planId))[0]!.id,
+      passes: [
+        {
+          type: 'rough',
+          ...(roughing === true
+            ? {}
+            : {
+                params: {
+                  ...(m.wall === undefined ? {} : { stockRadial: m.wall }),
+                  ...(m.floor === undefined ? {} : { stockAxial: m.floor }),
+                },
+              }),
+        },
+      ],
+    })
+  }
   const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
     .warnings
   expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
@@ -75,7 +92,7 @@ async function lid(roughing: unknown) {
     operations: { status: string }[]
   }
   expect(gen.operations.every((o) => o.status === 'generated')).toBe(true)
-  const ops = opsOf(s.plan(planId))
+  const ops = loadPlan(s.d.doc, planId, 'test').unwrap().operations
   const paths = ops.map(
     (o) =>
       (s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as { toolpath: Toolpath })
@@ -152,9 +169,16 @@ describe('pocket roughing DF122 R1 exit', () => {
 
   it('margins: the roughing strategy takes no finishing keys; a thin wall warns; a floor margin', async () => {
     const r = await lid({ wall: '0.1', floor: '1' })
+    const pocket = r.ops.find((o) => o.designOperationIds.includes('pocket1'))!
     const roughOp = r.ops.find((o) => o.designOperationIds.includes('pocket1_roughing'))!
+    // PW8: the roughing operation is the machining view's: findings name the pocket, and it is
+    // not a plan operation of its own (its values are the rough pass's)
+    expect(roughOp.id).toBe(`${pocket.id}_rough`)
     const thin = r.warnings.filter((w) => w.code === 'plan.roughingWallThin')
-    expect(thin.map((w) => [w.planOperationId, w.params['wall']])).toEqual([[roughOp.id, 0.1]])
+    expect(thin.map((w) => [w.planOperationId, w.params['wall'], w.field])).toEqual([
+      [pocket.id, 0.1, 'passes.rough.stockRadial'],
+    ])
+    expect(r.warnings.filter((w) => w.code.startsWith('plan.roughingNo'))).toEqual([])
     const e = expectErrCode(
       await r.s.d.dispatch(
         'plan.operation.update',
@@ -167,7 +191,7 @@ describe('pocket roughing DF122 R1 exit', () => {
       ),
       'input.malformed',
     )
-    expect(e.issues[0]?.rule).toBe('notForRoughing')
+    expect(e.issues[0]?.rule).toBe('unknownPlanOperation')
     // the roughing stops 1 mm above the floor; the Ø 3 still finishes every level to -8
     const [roughTp, restTp] = r.paths as [Toolpath, Toolpath]
     const lowest = (tp: Toolpath) =>

@@ -5,6 +5,7 @@
  * Headless: src/main/persistence implements the port; adapters (UI, MCP, CLI) call the
  * operations here, so the confirmation rule for discarding lives in one place.
  */
+import type { RoughingDropped } from './roughing-drop'
 import type { Patch } from 'immer'
 import { z } from 'zod'
 import { parseWith } from '../../shared/parse'
@@ -86,6 +87,8 @@ export interface OpenedProject {
   readonly revision: number
   /** Plans reset on open (`resetPlans`, PW4): the caller saves the file right away. */
   readonly resetPlans?: readonly PlanReset[]
+  /** PW8: parts whose design roughing was dropped on open; the project opens modified. */
+  readonly roughingDropped?: readonly RoughingDropped[]
 }
 
 export interface RecoverableProject {

@@ -27,7 +27,8 @@ import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
-import { opsOf, planSetup } from './plan.fixture'
+import { addRoughPass, opsOf, planSetup } from './plan.fixture'
+import { machiningDTO } from './passes/roughing'
 import { flatOperation } from './passes/persisted'
 
 const region2d = nodeRegion2d()
@@ -47,8 +48,14 @@ const LID = {
 }
 
 /** Plans the part, generates, exports and streams; returns the program and the pocket's path. */
-async function planExportRun(s: Awaited<ReturnType<typeof planSetup>>, svc: object) {
+async function planExportRun(
+  s: Awaited<ReturnType<typeof planSetup>>,
+  svc: object,
+  /** PW8: plan edits before generating (a rough pass). */
+  edit?: (planId: string) => Promise<unknown>,
+) {
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  await edit?.(planId)
   const errors = (
     s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
   ).warnings.filter((w) => w.severity === 'error')
@@ -592,18 +599,21 @@ describe('patterns DF108 exit', () => {
       spacing: { gap: '2' },
       margin: '5',
       depth: '3',
-      roughing,
     })) as { cells: number; operationIds: string[]; warnings: { code: string }[] }
     await s.run('project.apply', {})
-    const { lines, planId } = await planExportRun(s, svc)
-    const ops = opsOf(s.plan(planId))
+    // PW8: roughing is the pattern pocket's rough pass in Plan
+    const { lines, planId } = await planExportRun(s, svc, (id) =>
+      roughing ? addRoughPass(s, id, [opsOf(s.plan(id))[0]!.id]) : Promise.resolve(),
+    )
+    const plan = machiningDTO(s.plan(planId))
+    const ops = plan.setups.flatMap((x) => x.operations)
     const paths = ops.map(
       (o) =>
         (s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as { toolpath: Toolpath })
           .toolpath,
     )
     const seconds = paths.reduce((a, t) => a + t.stats.estimatedSeconds, 0)
-    const snapshots = loadPlan(s.d.doc, planId, 'test').unwrap().dto.snapshots
+    const snapshots = plan.snapshots
     const diameters = ops.map(
       (o) =>
         (snapshots.find((x) => x.id === o.tool)?.values as { diameter?: { source?: string } })
@@ -615,7 +625,7 @@ describe('patterns DF108 exit', () => {
   it('a honeycomb with Ø 2 finishing and Ø 6 roughing: order, tools, rest, golden, machine, time', async () => {
     const plain = await honeycomb(false)
     const rough = await honeycomb(true)
-    expect(rough.out.operationIds).toEqual(['pattern1_roughing', 'pattern1_pocket'])
+    expect(rough.out.operationIds).toEqual(['pattern1_pocket'])
     expect(rough.out.cells).toBe(plain.out.cells)
     expect(rough.out.warnings).toEqual([])
     // the roughing first with the Ø 6, then the pocket with the Ø 2: a tool change between

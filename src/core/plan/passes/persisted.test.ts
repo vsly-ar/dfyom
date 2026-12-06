@@ -249,9 +249,26 @@ describe('plan.operation.update { passes }', () => {
   })
 
   it('PW8: a join that puts a cut after its own walls is refused (wallsBeforeCut)', async () => {
-    const { s, planId, byKind } = await setup()
+    const s = await planSetup()
+    // a second pocket of the first one's size: the same tool, one setup
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '30'],
+        length: '20',
+        width: '12',
+        cornerRadius: '4',
+      },
+      depth: '3',
+      floorRadius: '2',
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
     const plan = s.plan(planId)
-    const pockets = byKind('pocket').filter((o) => o.tool !== null)
+    const listed = (s.query('plan.operation.list', { planId }) as { operations: ListedOp[] })
+      .operations
+    const pockets = listed.filter((o) => o.kind === 'pocket' && o.tool !== null)
     const setupOf = (id: string) =>
       plan.setups.findIndex((x) => x.operations.some((o) => o.id === id))
     const pair = pockets.flatMap((x) =>
@@ -260,7 +277,7 @@ describe('plan.operation.update { passes }', () => {
         .filter((y) => y.tool!.snapshotId === x.tool!.snapshotId)
         .map((y) => [x, y] as const),
     )
-    if (pair.length === 0) return
+    expect(pair.length).toBeGreaterThan(0)
     const [x, y] = pair[0]!
     const passes = plan.setups[setupOf(x.id)]!.passes.map((p) => p.id)
     // the earlier pocket's clearing joining the later one's, past its own walls

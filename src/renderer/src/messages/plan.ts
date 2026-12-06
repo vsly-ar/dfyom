@@ -1190,6 +1190,19 @@ export const planMessages = {
     sharedBy: 'Shared',
     sharedHint:
       'One pass cuts these operations one after the other with one tool. A value set here sets it for all of them, except the ones each may keep as its own (direction, entry and the like).',
+    moreTargets: (n: number) => `+${n}`,
+    // PW8: a roughing pass's own tool and stock to leave (RoughPass.tsx)
+    roughTool: 'Roughing tool',
+    roughToolHint:
+      'A larger end mill clears the bulk first; the operation’s own tool then cuts only what it left. Auto: the largest library end mill that fits.',
+    roughAuto: 'Auto (largest that fits)',
+    roughDefault: 'Default',
+    stockRadial: 'Stock to leave, walls',
+    stockRadialHint:
+      'Left on the walls for the operation’s own tool. Default: its finishing allowance.',
+    stockAxial: 'Stock to leave, floor',
+    stockAxialHint:
+      'Left on the floor for the operation’s own tool. Default 0; a through profile keeps a thin skin.',
     separate: 'Separate',
     separateTip: 'Give this operation its own pass again, with its values',
     ownValues: (n: number) => `${n} own ↺`,
@@ -1374,7 +1387,15 @@ export function findingText(
       const [wall, allowance] = [p['wall'], p['finishAllowance']]
       if (owner === undefined || typeof wall !== 'number' || typeof allowance !== 'number')
         return sentence(message)
-      return `The roughing leaves ${lengthText(wall, units)} on the walls, less than the finishing allowance of ${names.design(owner)} (${lengthText(allowance, units)}): its finishing pass then takes less than its allowance. Raise Leave on walls.`
+      return `The roughing leaves ${lengthText(wall, units)} on the walls, less than the finishing allowance of ${names.design(owner)} (${lengthText(allowance, units)}): its finishing pass then takes less than its allowance. Raise Stock to leave, radial.`
+    }
+    // PW8: a roughing pass without a tool, or with one no larger than the operation's
+    case 'plan.roughingNoTool':
+      return 'No library tool fits the roughing: it cuts nothing. Choose its tool, or remove the roughing pass.'
+    case 'plan.roughingNoGain': {
+      const [d, own] = [p['diameter'], p['operationDiameter']]
+      if (typeof d !== 'number' || typeof own !== 'number') return sentence(message)
+      return `The roughing tool (Ø ${lengthText(d, units)}) is not larger than the operation's (Ø ${lengthText(own, units)}): it only adds a tool change. Choose a larger roughing tool, or remove the pass.`
     }
     case 'plan.restMaterial': {
       const op = str('operation')
@@ -1526,6 +1547,8 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.restMaterial': { default: 'Material left uncut' },
   'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
+  'plan.roughingNoTool': { default: 'No roughing tool fits' },
+  'plan.roughingNoGain': { default: 'Roughing tool not larger' },
   'plan.thinWallFinish': { default: 'Thin walls in deep levels' },
   'plan.stepoverClamped': { default: 'Stepover clamped' },
   'plan.designToolReplaced': { default: 'Design tool replaced' },

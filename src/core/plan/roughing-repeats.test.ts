@@ -1,7 +1,8 @@
 // Roughing repeats (hardening DF122, slice R5): a Clones of a pocket with roughing plans every
 // instance's roughing in one tool run before the owners, and each owner instance cuts only its
 // rest (the same as its source); a split part's pieces each rough their cell of a pocket crossing
-// the split line, the roughing right before the piece's pocket with its clipped shape.
+// the split line, the roughing right before the piece's pocket with its clipped shape. PW8: the
+// roughing is the pocket's Plan `rough` pass (its roughing operations in the machining view).
 // Spec: docs/modes/roughing.md#slices (R5), docs/modes/roughing.md#implementation-r5
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -15,7 +16,8 @@ import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
 import type { PlanWarning } from './checks'
-import { flat6, opsOf, planSetup, type PlanSetup } from './plan.fixture'
+import { machiningDTO } from './passes/roughing'
+import { addRoughPass, flat6, opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -43,16 +45,25 @@ async function lid() {
   return { s, svc }
 }
 
-/** A plan of `partId`, generated: its design ids, toolpaths and program. */
-async function planned(s: PlanSetup, svc: object, partId: string) {
+/** A plan of `partId`, generated: its design ids, toolpaths and program; `margins`: pocket1 roughed. */
+async function planned(
+  s: PlanSetup,
+  svc: object,
+  partId: string,
+  margins?: true | { wall?: string; floor?: string },
+) {
   const planId = await s.create({ partId, machineLibraryItemId: s.machineId })
+  if (margins !== undefined) {
+    const owner = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('pocket1'))!
+    await addRoughPass(s, planId, [owner.id], margins)
+  }
   const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
     .warnings
   expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
   const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
     .value as { jobId: string }
   expectOk(await s.d.job(jobId).unwrap().result)
-  const ops = opsOf(s.plan(planId))
+  const ops = machiningDTO(s.plan(planId)).setups.flatMap((x) => x.operations)
   const paths = new Map<string, Toolpath>()
   for (const o of ops) {
     const tp = (
@@ -76,7 +87,7 @@ const toolChanges = (lines: readonly string[]) =>
 describe('roughing repeats (DF122 R5)', () => {
   it('Clones of a roughed pocket: the roughings in one tool run, then the owners on their rest', async () => {
     const { s, svc } = await lid()
-    const pocket = (roughing: boolean) => ({
+    const pocket = () => ({
       partId: s.partId,
       shape: {
         kind: 'rectangle',
@@ -86,16 +97,15 @@ describe('roughing repeats (DF122 R5)', () => {
         cornerRadius: '1.5',
       },
       depth: '6',
-      ...(roughing ? { roughing: true } : {}),
     })
-    await s.run('design.pocket.add', pocket(true))
+    await s.run('design.pocket.add', pocket())
     await s.run('design.clones.add', {
       partId: s.partId,
       source: { operationIds: ['pocket1'] },
       rows: [{ kind: 'offset', count: 1, du: '40', dv: '0' }],
     })
     await s.run('project.apply', {})
-    const r = await planned(s, svc, s.partId)
+    const r = await planned(s, svc, s.partId, true)
     // one plan operation per clone source operation (DF146)
     expect(r.ids).toEqual([
       'pocket1_roughing+clones1_2_pocket1_roughing',
@@ -105,7 +115,7 @@ describe('roughing repeats (DF122 R5)', () => {
     expect(toolChanges(r.lines)).toBe(1)
     // the instance cuts the same rest as its source, far less than its whole pocket
     const plain = await lid()
-    await plain.s.run('design.pocket.add', { ...pocket(false), partId: plain.s.partId })
+    await plain.s.run('design.pocket.add', { ...pocket(), partId: plain.s.partId })
     await plain.s.run('project.apply', {})
     const alone = await planned(plain.s, plain.svc, plain.s.partId)
     expect(cut(r.paths.get('clones1_2_pocket1'))).toBeCloseTo(cut(r.paths.get('pocket1')), 3)
@@ -126,7 +136,6 @@ describe('roughing repeats (DF122 R5)', () => {
         cornerRadius: '1.5',
       },
       depth: '6',
-      roughing: { wall: '0.3' },
     })
     await s.run('design.split.set', {
       partId: s.partId,
@@ -138,20 +147,8 @@ describe('roughing repeats (DF122 R5)', () => {
       .sort((a, b) => a.derivedFrom!.index - b.derivedFrom!.index)
     expect(pieces).toHaveLength(2)
     for (const p of pieces) {
-      const ids = p.operations.map((o) => o.id)
-      const at = ids.indexOf('pocket1')
-      expect(ids[at - 1]).toBe('pocket1_roughing')
-      const [rough, owner] = [p.operations[at - 1]!, p.operations[at]!] as Record<string, unknown>[]
-      // the owner's clipped shape and depth, the roughing's own margins
-      expect(rough!).toMatchObject({
-        kind: 'pocket',
-        roughing: true,
-        roughingOf: 'pocket1',
-        shape: owner!['shape'],
-        depth: owner!['depth'],
-        leave: owner!['roughingPass'],
-      })
-      const r = await planned(s, svc, p.id)
+      const r = await planned(s, svc, p.id, { wall: '0.3' })
+      expect(r.ids).toContain('pocket1_roughing')
       expect(r.ids.indexOf('pocket1_roughing')).toBeLessThan(r.ids.indexOf('pocket1'))
       // the piece's pocket cuts its rest: far less than the roughing's clearing
       expect(cut(r.paths.get('pocket1'))).toBeLessThan(cut(r.paths.get('pocket1_roughing')))

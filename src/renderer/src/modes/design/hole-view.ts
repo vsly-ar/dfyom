@@ -54,8 +54,6 @@ export interface HoleRecord {
   readonly csMethod: CsMethod
   readonly center: readonly [QuantityDTO, QuantityDTO]
   readonly sizes: Partial<Record<HoleSizeField, QuantityDTO>>
-  /** DF180: a hex recess's main tool pass (stored `false` only); absent = on. */
-  readonly hexRoughing?: boolean
   /** H2/H3: a slotted hole's travel and direction; undefined = round. */
   readonly slot?: { readonly length: QuantityDTO; readonly rotation: QuantityDTO } | undefined
 }
@@ -89,7 +87,6 @@ export function holeRecord(feature: FeatureDTO): HoleRecord {
     fit: (d['fit'] as HoleFit | undefined) ?? 'normal',
     bottom: (d['bottom'] as HoleSectionBottom | undefined) ?? 'through',
     csMethod: d['csMethod'] === 'stepped' ? 'stepped' : 'chamfer',
-    hexRoughing: d['hexRoughing'] !== false,
     center: d['center'] as [QuantityDTO, QuantityDTO],
     sizes,
     slot:

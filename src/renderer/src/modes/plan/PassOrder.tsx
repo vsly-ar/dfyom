@@ -13,6 +13,8 @@ import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { orderedPasses } from '../../../../core/plan/passes/persisted'
 import { machiningSections, passName, wholeOperations } from '../../../../core/plan/passes/sections'
 import { sameCutOf, shareWhereSafe } from '../../../../core/plan/passes/share'
+import { operationDependencies } from '../../../../core/plan/order'
+import { partFromDTO } from '../../../../core/design/operation'
 import { planMessages, sentence } from '../../messages/plan'
 import { Button, Icon, IconButton, InspectorGroup, ReorderStatus } from '../../ui'
 import { allows, planOperationName } from './model'
@@ -37,8 +39,14 @@ export function PassOrder({
   const passes = orderedPasses(setup)
   const canMove = allows(plan, 'plan.setup.update')
   const together = wholeOperations(setup, machiningSections(setup))
+  // the core's own rule (its order checks included), so the button never offers a refusal
+  const part = partFromDTO(plan.design.part)
   const shareable =
-    shareWhereSafe(setup.passes, { sameCut: sameCutOf(plan) }).length < setup.passes.length
+    part.isOk() &&
+    shareWhereSafe(setup.passes, {
+      sameCut: sameCutOf(plan),
+      deps: operationDependencies(setup.operations, part.unwrap()),
+    }).length < setup.passes.length
   const label = (i: number): string => {
     const p = passes[i]!
     const op = setup.operations.find((o) => o.id === p.targets[0]?.op)

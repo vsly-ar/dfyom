@@ -15,6 +15,7 @@ import { Tool } from '../library/tool'
 import type { ProjectDoc, UnitSystem } from '../project/document'
 import { feedModeIssues } from './feeds'
 import { planOpLabel } from './labels'
+import { machiningDTO } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 
 export interface LoadedPlan {
@@ -142,6 +143,13 @@ export function loadPlanDTO(
           { planOperationId: op.id, snapshotId: op.tool },
         )
     }
+    // PW8: a roughing pass's tool copy
+    for (const pass of setup.passes)
+      if (pass.tool !== undefined && !tools.has(pass.tool))
+        return broken(plan, `the tool copy of the roughing pass ${pass.id} is missing`, where, {
+          passId: pass.id,
+          snapshotId: pass.tool,
+        })
     // PW4: a pass's feeds inputs (the cutting pass of its first operation's kind)
     for (const pass of setup.passes) {
       if (pass.feeds === undefined) continue
@@ -169,8 +177,24 @@ export function loadPlanDTO(
   return Ok({ dto: plan, part: part.unwrap(), stock, units, tools, machine, setups, operations })
 }
 
+/**
+ * The plan as it is machined (PW8): its `rough` passes expanded into their roughing operations
+ * (`machiningDTO`, passes/roughing.ts). For everything that machines or measures; commands edit
+ * the stored plan (`loadPlanDTO`). Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
+ */
+export function loadMachiningPlan(
+  plan: PlanDTO,
+  units: UnitSystem,
+  where: string,
+  cache?: PlanLoadCache,
+): AppResult<LoadedPlan> {
+  const machined = machiningDTO(plan)
+  return loadPlanDTO(machined, units, where, machined === plan ? cache : undefined)
+}
+
+/** The plan `planId` of `doc` as it is machined (`loadMachiningPlan`). */
 export function loadPlan(doc: ProjectDoc, planId: string, where: string): AppResult<LoadedPlan> {
-  return findPlanDTO(doc, planId, where).andThen((p) => loadPlanDTO(p, doc.unitSystem, where))
+  return findPlanDTO(doc, planId, where).andThen((p) => loadMachiningPlan(p, doc.unitSystem, where))
 }
 
 /** Operations by id per operations array (immutable models; hardening P4: no scan per lookup). */

@@ -274,14 +274,9 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.features.clones.selectedInstance': SR_SUMMARY,
   'designMessages.features.clones.draftSummary': SR_SUMMARY,
   ...why(
-    [
-      'slottedInfo',
-      'slotLengthInfo',
-      'overallInfo',
-      'hexCornerRadiusInfo',
-      'hexRoughingInfo',
-      'tapDrillSimple',
-    ].map((k) => `designMessages.features.hole.${k}`),
+    ['slottedInfo', 'slotLengthInfo', 'overallInfo', 'hexCornerRadiusInfo', 'tapDrillSimple'].map(
+      (k) => `designMessages.features.hole.${k}`,
+    ),
   ),
   'designMessages.stock.libraryEmpty': 'the Stock dialog',
   'designMessages.stock.materialLocked': 'the Stock dialog',

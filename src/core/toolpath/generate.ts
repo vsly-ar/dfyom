@@ -4,6 +4,7 @@
  * `ToolpathCache`. Docs: docs/architecture/workers.md#toolpath-cache,
  * docs/modes/plan-v0.1.md#toolpath-generation-job
  */
+import { machiningDTO } from '../plan/passes/roughing'
 import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { AppErrorDataSchema } from '../../shared/errors/schema'
@@ -183,8 +184,9 @@ export const toolpathGenerateJob = defineCommand({
     const completed: string[] = []
     const abortedJob = () =>
       fail('op.aborted', `${where} was aborted`, { where, data: { completed } })
+    // PW8: a roughing pass's operations are named after the machining view's part
     const part = Object.hasOwn(doc.plans, args.planId)
-      ? doc.plans[args.planId]?.design.part
+      ? machiningDTO(doc.plans[args.planId]!).design.part
       : undefined
     for (const [i, input] of all.entries()) {
       const id = input.planOperationId
@@ -257,7 +259,12 @@ export const toolpathGet = defineQuery({
         ],
         where,
       })
-    if (!plan.setups.some((s) => s.operations.some((o) => o.id === args.planOperationId)))
+    // PW8: a roughing pass's operations (`<op>_rough`) are the machining view's
+    if (
+      !machiningDTO(plan).setups.some((s) =>
+        s.operations.some((o) => o.id === args.planOperationId),
+      )
+    )
       return fail('input.malformed', `plan operation ${args.planOperationId} does not exist`, {
         issues: [
           {

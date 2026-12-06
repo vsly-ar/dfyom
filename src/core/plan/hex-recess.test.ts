@@ -5,7 +5,7 @@
 // small fraction of the main tool's; every small-tool cut lies near a hexagon corner; the two
 // toolpaths leave nothing the 1/16" reaches and gouge nothing (heightmap oracle); the program
 // exports for GRBL and streams through the virtual machine to Idle (golden). Four holes: one
-// change to the corner tool. `hexRoughing: false`: the 1/16" alone, for the comparison.
+// change to the corner tool. The rough pass removed: the 1/16" alone, for the comparison.
 // Spec: docs/modes/hex-recess.md#tests
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -43,7 +43,7 @@ const AF_CUT = AF + 2 * RC * (1 - Math.sqrt(3) / 2) // the corner relief on each
 const DEPTH = 4.9 // m 4.7 + headSink 0.2
 
 /** Bolt holes with a hex recess planned, generated, exported and streamed. */
-async function block(centers: readonly [number, number][], hole: object = {}) {
+async function block(centers: readonly [number, number][], roughing = true) {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
@@ -71,10 +71,19 @@ async function block(centers: readonly [number, number][], hole: object = {}) {
       center: [String(x), String(y)],
       fastener: 'M5',
       type: 'hexRecess',
-      ...hole,
     })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  // PW8: a hex recess's roughing is its default rough pass in Plan; removing it is the former
+  // `hexRoughing: false`
+  if (!roughing)
+    for (const o of opsOf(s.plan(planId)))
+      if (o.designOperationIds[0]!.endsWith('_hex'))
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: o.id,
+          passes: [{ type: 'rough', remove: true }],
+        })
   const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
     .warnings
   expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
@@ -84,7 +93,7 @@ async function block(centers: readonly [number, number][], hole: object = {}) {
     operations: { status: string }[]
   }
   expect(gen.operations.every((o) => o.status === 'generated')).toBe(true)
-  const ops = opsOf(s.plan(planId))
+  const ops = loadPlan(s.d.doc, planId, 'test').unwrap().operations
   const paths = ops.map(
     (o) =>
       (s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as { toolpath: Toolpath })
@@ -121,7 +130,7 @@ describe('hex recess DF180 exit', () => {
     const [, mainTp, cornerTp] = r.paths as [Toolpath, Toolpath, Toolpath]
     // no finishing ring: the 1/16" has nothing but the corner rest to cut (HX-D)
     expect(cornerTp.passes.every((p) => p.kind !== 'finish')).toBe(true)
-    const alone = await block([[40, 25]], { hexRoughing: false })
+    const alone = await block([[40, 25]], false)
     const aloneTp = alone.paths[1]!
     expect(alone.tools).toEqual(['Drill 5.5', 'Flat 1/16'])
     const ofAlone = cornerTp.stats.cutLength / aloneTp.stats.cutLength

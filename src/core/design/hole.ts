@@ -81,15 +81,14 @@ export type HoleHead =
       /**
        * DF180 (hex-recess.md): a hex nut recess `hexAcrossFlats` × `hexDepth` on the face, turned
        * by `hexRotation` (0 = two flats parallel to u), its corners rounded to `hexCornerRadius`
-       * and grown by the corner relief; with `hexRoughing` a main tool clears it first and the
-       * corner tool cuts only the rest.
+       * and grown by the corner relief. Its roughing by a main tool is Plan's (PW8: the hex
+       * pocket's default rough pass).
        */
       readonly type: 'hexRecess'
       readonly hexAcrossFlats: Quantity
       readonly hexDepth: Quantity
       readonly hexRotation: Quantity
       readonly hexCornerRadius: Quantity
-      readonly hexRoughing: boolean
     }
 
 export interface Hole extends FeatureBase {
@@ -248,12 +247,11 @@ const HoleDtoSchema = FeatureDtoSchema.extend({
   /** H2: stored only for a slotted hole, both together. */
   slotLength: length().optional(),
   rotation: quantityDto('angle').optional(),
-  /** DF180: a hex recess's sizes; `hexRoughing` stored only when off. */
+  /** DF180: a hex recess's sizes. */
   hexAcrossFlats: length().optional(),
   hexDepth: length().optional(),
   hexRotation: quantityDto('angle').optional(),
   hexCornerRadius: length().optional(),
-  hexRoughing: z.literal(false).optional(),
 })
 
 function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
@@ -358,7 +356,6 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
                     hexDepth: hexDepth!,
                     hexRotation: hexRot!,
                     hexCornerRadius: hexR!,
-                    hexRoughing: d.hexRoughing !== false,
                   }
                 : { type: 'simple' },
       slot: sl === undefined ? None : Some({ length: sl, rotation: rot! }),
@@ -408,7 +405,6 @@ function holeToDTO(h: Hole): FeatureDTO {
           hexDepth: h.head.hexDepth.toDTO(),
           hexRotation: h.head.hexRotation.toDTO(),
           hexCornerRadius: h.head.hexCornerRadius.toDTO(),
-          ...(h.head.hexRoughing ? {} : { hexRoughing: false }),
         }
       : {}),
   }
@@ -723,9 +719,9 @@ const RELIEF = Rational.create(
 export const hexRelief = (cornerRadius: Rational): Rational => cornerRadius.mul(RELIEF)
 
 /**
- * DF180: `hex_roughing` (the main tool, walls and floor to size, with `hexRoughing`), `hex` (the
- * corner tool's pocket of the owned shape, on the rest when roughed) and the drilling on the face
- * to its full depth, so no tool run waits for the corner tool (hex-recess.md HX-C, HX-G).
+ * DF180: `hex` (the corner tool's pocket of the owned shape; PW8: Plan roughs it with the main
+ * tool first, its default rough pass) and the drilling on the face to its full depth, so no tool
+ * run waits for the corner tool (hex-recess.md HX-C, HX-G).
  */
 function expandHexRecess(
   h: Hole,
@@ -733,7 +729,6 @@ function expandHexRecess(
   ctx: ExpansionContext,
   drill: ExpandedOperation,
 ): ExpandedOperation[] {
-  const zero = derivedLength(ZERO, ctx.units).unwrap()
   const shape: Shape = {
     kind: 'named',
     center: h.center,
@@ -742,21 +737,17 @@ function expandHexRecess(
     rotation: None,
     mirror: false,
   }
-  const pocket = (roughing: boolean): ExpandedOperation['operation'] => ({
-    kind: 'pocket',
-    on: h.on,
-    shape,
-    depth: hex.hexDepth,
-    floorRadius: zero,
-    ...(roughing
-      ? { roughing: true, roughingOf: ctx.ownedId('hex'), leave: { wall: zero, floor: zero } }
-      : hex.hexRoughing
-        ? { roughingPass: { wall: zero } }
-        : {}),
-  })
   return [
-    ...(hex.hexRoughing ? [{ role: 'hex_roughing', operation: pocket(true) }] : []),
-    { role: 'hex', operation: pocket(false) },
+    {
+      role: 'hex',
+      operation: {
+        kind: 'pocket',
+        on: h.on,
+        shape,
+        depth: hex.hexDepth,
+        floorRadius: derivedLength(ZERO, ctx.units).unwrap(),
+      },
+    },
     drill,
   ]
 }
@@ -900,7 +891,6 @@ const FIELD_OF: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   countersink: { width: 'csDiameter', angle: 'csAngle', stepdown: 'csStepdown', on: 'on' },
   // DF180: the hex recess's pockets (the corner tool's and the main tool's)
   hex: { depth: 'hexDepth', on: 'on', shape: 'hexAcrossFlats', 'shape.center': 'center' },
-  hex_roughing: { depth: 'hexDepth', on: 'on', shape: 'hexAcrossFlats', 'shape.center': 'center' },
 }
 
 function holeFieldOf(role: string, path: IssuePath): IssuePath | undefined {

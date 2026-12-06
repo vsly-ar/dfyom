@@ -1,6 +1,6 @@
 // The plan scene's rest shading (hardening DF122, R3's viewport item): a pocket cut after its
-// roughing shades what the roughing left while the pocket or its roughing is selected, at the
-// pocket's floor; nothing with no selection or the setup selected. The layer draws the rings
+// roughing (PW8: its Plan `rough` pass) shades what the roughing left while the pocket is
+// selected, at the pocket's floor; nothing with no selection or the setup selected. The layer draws the rings
 // closed at the level. Against the fake bridge bound to a real project runtime.
 // Doc: docs/modes/roughing.md#plan-viewport-rest-shading
 import { act, waitFor } from '@testing-library/react'
@@ -12,7 +12,7 @@ import { createInProcessWorkers } from '../../../../core/commands/jobs'
 import { uiSource } from '../../../../core/commands/testing'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 import { len, libraryInput } from '../../../../core/library/library.fixture'
-import { flat6, opsOf, planSetup } from '../../../../core/plan/plan.fixture'
+import { addRoughPass, flat6, opsOf, planSetup } from '../../../../core/plan/plan.fixture'
 import { createToolpathCache } from '../../../../core/toolpath/cache'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -53,7 +53,7 @@ function SceneProbe(): null {
 }
 
 describe('plan scene rest shading (DF122)', () => {
-  it('shades the rest while the pocket or its roughing is selected', async () => {
+  it('shades the rest while the roughed pocket is selected', async () => {
     const region2d = nodeRegion2d()
     const svc = {
       region2d,
@@ -89,15 +89,15 @@ describe('plan scene rest shading (DF122)', () => {
         cornerRadius: '1.5',
       },
       depth: '8',
-      roughing: true,
     })
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await addRoughPass(s, planId, [opsOf(s.plan(planId))[0]!.id])
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
       .value as { jobId: string }
     expectOk(await s.d.job(jobId).unwrap().result)
     const plan = s.plan(planId)
-    const [roughing, pocket] = opsOf(plan)
+    const [pocket] = opsOf(plan)
     expect(pocket!.designOperationIds).toEqual(['pocket1'])
 
     const bridge = createFakeBridge()
@@ -116,9 +116,6 @@ describe('plan scene rest shading (DF122)', () => {
     const rest = probe.scene!.rest!
     expect(rest.level).toBeCloseTo(-8, 6)
     expect(rest.patch.length).toBeGreaterThan(0)
-    // the roughing selected: the same rest
-    select(roughing!.id)
-    await waitFor(() => expect(probe.scene?.rest).toEqual(rest))
     // the setup selected, or nothing: no shading
     select(plan.setups[0]!.id)
     await waitFor(() => expect(probe.scene?.rest).toBeUndefined())

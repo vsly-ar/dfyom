@@ -226,3 +226,41 @@ export async function expectUndoRedo(s: PlanSetup, name: string, args: object): 
   expect(s.d.doc, `redo of ${name}`).toEqual(after)
   return value
 }
+
+/**
+ * PW8: roughing as a `rough` pass on plan operations `ops` (the first's pass, the others
+ * joining it), its tool the auto choice; `margins` as Design's former `roughing` arg (true, or
+ * `{ wall, floor }`: the pass's stock to leave). Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
+ */
+export async function addRoughPass(
+  s: Pick<PlanSetup, 'run' | 'plan'>,
+  planId: string,
+  ops: readonly string[],
+  margins: true | { wall?: string; floor?: string } = true,
+): Promise<string> {
+  const params =
+    margins === true
+      ? {}
+      : {
+          ...(margins.wall === undefined ? {} : { stockRadial: margins.wall }),
+          ...(margins.floor === undefined ? {} : { stockAxial: margins.floor }),
+        }
+  const entry = { type: 'rough', ...(Object.keys(params).length > 0 ? { params } : {}) }
+  const passOf = (op: string) =>
+    s
+      .plan(planId)
+      .setups.flatMap((x) => x.passes)
+      .find((p) => p.type === 'rough' && p.targets.some((t) => t.op === op))
+  for (const op of ops)
+    if (passOf(op) === undefined)
+      await s.run('plan.operation.update', { planId, planOperationId: op, passes: [entry] })
+  const id = passOf(ops[0]!)!.id
+  for (const op of ops.slice(1))
+    if (passOf(op)!.id !== id)
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: op,
+        passes: [{ id: passOf(op)!.id, join: id }],
+      })
+  return id
+}

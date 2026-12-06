@@ -59,9 +59,6 @@ const params = {
   hexDepth: Src.describe('hexRecess; default nut height + headSink'),
   hexRotation: Src.describe('hexRecess; 0° = flats along u'),
   hexCornerRadius: Src.describe('hexRecess; default 0.8 mm / 1/32" (corner tool)'),
-  hexRoughing: z
-    .boolean()
-    .describe('hexRecess; default true: main tool first, corner tool on the corners only'),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>
@@ -132,13 +129,7 @@ const spec: FeatureCommandSpec<typeof params, Hole> = {
     }
     const prevHead = prev?.head
     type HeadKey = 'cbDiameter' | 'cbDepth' | 'csDiameter' | 'csAngle' | 'csMethod' | 'csStepdown'
-    const HEX_KEYS = [
-      'hexAcrossFlats',
-      'hexDepth',
-      'hexRotation',
-      'hexCornerRadius',
-      'hexRoughing',
-    ] as const
+    const HEX_KEYS = ['hexAcrossFlats', 'hexDepth', 'hexRotation', 'hexCornerRadius'] as const
     const notFor = (keys: readonly (HeadKey | (typeof HEX_KEYS)[number])[]) => {
       for (const k of keys)
         if (a[k] !== undefined)
@@ -235,7 +226,6 @@ const spec: FeatureCommandSpec<typeof params, Hole> = {
             ? f.q('hexCornerRadius', 'length', a.hexCornerRadius)
             : (old?.hexCornerRadius ??
               f.q('hexCornerRadius', 'length', DEFAULTS.hexCornerRadius[units])),
-        hexRoughing: a.hexRoughing ?? old?.hexRoughing ?? true,
       }
     } else {
       notFor(['cbDiameter', 'cbDepth', 'csDiameter', 'csAngle', 'csMethod', 'csStepdown'])

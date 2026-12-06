@@ -3,6 +3,7 @@
  * reuse, duplicate. Pure functions over plain DTOs; the commands write the result.
  * Doc: docs/modes/plan-v0.1.md#plans-are-snapshots, docs/modes/plan-v0.1.md#plan-record
  */
+import { roughingTool } from './passes/rough-tool'
 import { syncTiles } from './tiling'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { IdGenerator } from '../commands/context'
@@ -245,6 +246,9 @@ function newPlanOperation(ids: IdGenerator, designOperationIds: string[]): PlanO
 export function pruneSnapshots(plan: PlanDTO): void {
   const used = new Set([
     ...plan.setups.flatMap((s) => s.operations.flatMap((o) => o.tool ?? [])),
+    // PW8: a roughing pass's own tool (a parked operation's too)
+    ...plan.setups.flatMap((s) => s.passes.flatMap((p) => p.tool ?? [])),
+    ...(plan.parked ?? []).flatMap((p) => (p.passes ?? []).flatMap((x) => x.tool ?? [])),
     // a parked plan operation keeps its tool copy for when it comes back (DF106)
     ...(plan.parked ?? []).flatMap((p) => p.operation.tool ?? []),
     ...plan.design.part.operations.flatMap((o) =>
@@ -295,6 +299,21 @@ export function assignTool(
   clearPreset(plan, op)
   pruneSnapshots(plan)
   return Ok(undefined)
+}
+
+/** PW8: the plan's tool copy of `item` (an equal one, else a new copy); its id. */
+export function toolCopyOf(
+  plan: PlanDTO,
+  item: LibraryItem,
+  c: Pick<BuildContext, 'ids' | 'now'>,
+): AppResult<string> {
+  const known = equalCopy(plan, item)
+  if (known !== undefined) return Ok(known.id)
+  const taken = takeSnapshot(item, nextSnapshotId(plan, c.ids), c.now)
+  if (taken.isErr()) return Err(taken.unwrapErr())
+  const snap = taken.unwrap().toDTO()
+  plan.snapshots.push(snap)
+  return Ok(snap.id)
 }
 
 /** The plan's tool copy of `item` with its current values, if any. */
@@ -407,7 +426,39 @@ export function createPlan(
   )
   // PW4: every operation's default passes (one-for-one)
   syncPasses(plan)
+  const rough = chooseRoughTools(plan, c)
+  if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
   return Ok(plan)
+}
+
+/**
+ * PW8: a tool for every `rough` pass without one (a hex recess's default roughing, a pass added
+ * without a tool): `roughingTool`'s choice, copied into the plan; none fits: it stays without
+ * (`plan.roughingNoTool`). Mutates `plan`.
+ */
+export function chooseRoughTools(
+  plan: PlanDTO,
+  c: Pick<BuildContext, 'ids' | 'now' | 'tools' | 'units' | 'region2d'>,
+): AppResult<void> {
+  for (const s of plan.setups)
+    for (const p of s.passes) {
+      if (p.type !== 'rough' || p.tool !== undefined) continue
+      const choice = roughingTool(
+        plan,
+        p.targets.map((t) => t.op),
+        c,
+      )
+      if (choice.isErr()) return Err(choice.unwrapErr())
+      const found = choice.unwrap()
+      if (found === undefined) continue
+      if (found.kind === 'copy') p.tool = found.snapshotId
+      else {
+        const id = toolCopyOf(plan, found.item, c)
+        if (id.isErr()) return Err(id.unwrapErr())
+        p.tool = id.unwrap()
+      }
+    }
+  return Ok(undefined)
 }
 
 /** The default clearance height (plan.setup.update's `auto` restores it, WH-C). */
@@ -684,6 +735,8 @@ export function rebuildPlan(
   const synced = syncTiles(plan, undefined, () => c.ids.next('planOp'))
   // PW4: kept operations keep their passes, new ones get their defaults
   syncPasses(synced, current)
+  const rough = chooseRoughTools(synced, c)
+  if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
   return Ok(synced)
 }
 

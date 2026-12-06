@@ -55,7 +55,10 @@ const flat = (name: string, diameter: string, stepdown: string) => ({
 })
 
 interface Plan {
-  setups: { operations: { id: string; designOperationIds: string[]; tool?: string }[] }[]
+  setups: {
+    operations: { id: string; designOperationIds: string[]; tool?: string }[]
+    passes: { type: string; targets: { op: string }[] }[]
+  }[]
 }
 type Move = { kind: string; to?: [number, number, number] }
 
@@ -121,24 +124,19 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
   await expect(input(sizes, 'Recess depth')).toHaveValue('4.9 mm')
   await expect(input(sizes, 'Hex rotation')).toHaveValue('0°')
   await expect(input(sizes, 'Corner radius')).toHaveValue('0.8 mm')
-  await expect(sizes.getByRole('switch', { name: 'Main tool first' })).toBeChecked()
   await expect(inspector.getByRole('img', { name: /^Section:/ })).toHaveAccessibleName(
     'Section: Ø 5.5 mm through; hex nut recess 8.2 mm across flats, 4.9 mm deep; M5 nut 0.2 mm below the face.',
   )
 
-  // Apply: the main tool and the corner tool
+  // Apply: the corner tool (PW8: the main tool is the Plan's roughing pass)
   await page.keyboard.press('ControlOrMeta+Enter')
   const tools = inspector.getByRole('region', { name: 'Tools' })
-  await expect(tools.getByRole('combobox', { name: 'Hex main tool' })).toHaveText(/Flat 1\/4/)
   await expect(tools.getByRole('combobox', { name: 'Hex corners' })).toHaveText(/Flat 1\/16/)
   await expect(tools.getByText('Corners only', { exact: true })).toBeVisible()
-  await expect(
-    tools.getByRole('button', { name: 'About Corners only' }),
-  ).toHaveAccessibleDescription('Cuts only the corners the main tool cannot reach.')
   await inspector.getByRole('region', { name: 'Type' }).scrollIntoViewIfNeeded()
   await render(page, 'hex-recess-inspector')
 
-  // the plan: the drill, the 1/4" roughing, the 1/16" corners
+  // the plan: the drill, the 1/16" corners after their 1/4" roughing pass (PW8)
   const { planId } = await bridgeCall<{ planId: string }>(page, 'plan.create', {
     partId,
     machineLibraryItemId: machine.id,
@@ -146,9 +144,6 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
   await page.getByRole('radio', { name: 'Plan' }).click()
   const ops = navigator.getByRole('list', { name: 'Plan operations in machining order' })
   await expect(ops.getByRole('button', { name: /^Bolt hole 1 · drill Drill 5\.5/ })).toBeVisible()
-  await expect(
-    ops.getByRole('button', { name: /^Bolt hole 1 · hex recess roughing Flat 1\/4/ }),
-  ).toBeVisible()
   await expect(
     ops.getByRole('button', { name: /^Bolt hole 1 · hex recess Flat 1\/16/ }),
   ).toBeVisible()
@@ -159,20 +154,23 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
   // two end mills; the 1/16" cuts only within 2 mm of a hexagon corner, and less than the 1/4"
   const { plan } = await bridgeCall<{ plan: Plan }>(page, 'plan.get', { planId })
   const planOps = plan.setups.flatMap((s) => s.operations)
-  const path = async (role: string) => {
-    const op = planOps.find((o) => o.designOperationIds.includes(`hole1_${role}`))!
+  const hex = planOps.find((o) => o.designOperationIds.includes('hole1_hex'))!
+  // PW8: the roughing pass is cut as `<op>_rough` (the machining view)
+  const rough = plan.setups.flatMap((s) => s.passes).find((p) => p.type === 'rough')!
+  expect(rough.targets.map((t) => t.op)).toEqual([hex.id])
+  const path = async (planOperationId: string) => {
     const r = await bridgeCall<{ toolpath: { passes: { moves: Move[] }[] } }>(
       page,
       'plan.toolpath.get',
-      { planId, planOperationId: op.id },
+      { planId, planOperationId },
     )
     return r.toolpath.passes
       .flatMap((p) => p.moves)
       .filter((m) => (m.kind === 'line' || m.kind === 'arc') && m.to![2] < -1e-6)
       .map((m) => m.to!)
   }
-  const corner = await path('hex')
-  const main = await path('hex_roughing')
+  const corner = await path(hex.id)
+  const main = await path(`${hex.id}_rough`)
   expect(corner.length).toBeGreaterThan(0)
   const R = (8.2 + 1.6 * (1 - Math.sqrt(3) / 2)) / Math.sqrt(3)
   const corners = [0, 1, 2, 3, 4, 5].map((k) => [

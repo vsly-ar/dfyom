@@ -6,11 +6,11 @@
 // Ø 6 left (R3 clipping) plus its finishing pass. Oracles: nothing left in the slot, no gouge, the
 // same heights as the Ø 3 alone, no plunge into material; the program exports for GRBL and streams
 // to Idle; the plan takes less time than the Ø 3 alone. Also: a profile without tabs keeps the
-// 0.5 mm skin, and `side: on` refuses roughing.
+// 0.5 mm skin, and an `on` profile takes no rough pass (PW8).
 // Spec: docs/modes/roughing.md#goldens-and-tests, docs/modes/roughing.md#implementation-r4
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
-import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
@@ -24,7 +24,7 @@ import { endMill } from '../toolpath/testing/fixtures'
 import { airCut, heightDifference, regionCoverage } from '../toolpath/testing/region-coverage'
 import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
-import { flat6, opsOf, planSetup } from './plan.fixture'
+import { addRoughPass, flat6, opsOf, planSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -76,7 +76,6 @@ async function lid(roughing: unknown, tabs: object = {}) {
     side: 'outside',
     slotWidth: '7',
     tabs,
-    ...(roughing === undefined ? {} : { roughing }),
   })
   // the owner's Ø 3 (its sharp inside corners want the smallest tool)
   await s.run('design.operation.tool.set', {
@@ -86,6 +85,9 @@ async function lid(roughing: unknown, tabs: object = {}) {
   })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  // PW8: roughing is the profile's rough pass in Plan
+  if (roughing !== undefined)
+    await addRoughPass(s, planId, [opsOf(s.plan(planId))[0]!.id], roughing as true)
   const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
     .warnings
   expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
@@ -95,7 +97,7 @@ async function lid(roughing: unknown, tabs: object = {}) {
     operations: { status: string }[]
   }
   expect(gen.operations.every((o) => o.status === 'generated')).toBe(true)
-  const ops = opsOf(s.plan(planId))
+  const ops = loadPlan(s.d.doc, planId, 'test').unwrap().operations
   const paths = ops.map(
     (o) =>
       (s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as { toolpath: Toolpath })
@@ -183,26 +185,27 @@ describe('profile roughing DF122 R4 exit', () => {
     )
   }, 90_000) // plans and simulates two profiles; slow under the check-under-load criterion
 
-  it('without tabs the roughing keeps a 0.5 mm skin; side on refuses roughing', async () => {
+  it('without tabs the roughing keeps a 0.5 mm skin; an on profile takes no rough pass', async () => {
     const r = await lid(true, { count: '0' })
     const [roughTp, restTp] = r.paths as [Toolpath, Toolpath]
     expect(lowest(roughTp)).toBeCloseTo(-11.5, 6)
     expect(lowest(restTp)).toBeCloseTo(-12.5, 6)
-    const e = expectErrCode(
-      await r.s.d.dispatch(
-        'design.profile.update',
-        { partId: r.s.partId, operationId: 'profile1', side: 'on', roughing: true },
-        ui,
-      ),
-      'model.invariant',
-    )
-    expect(e.issues.map((i) => i.rule)).toContain('notForGroove')
-    // a switch to `on` alone turns roughing off (one update, the roughing profile goes)
+    // PW8: an `on` profile takes no rough pass
     await r.s.run('design.profile.update', {
       partId: r.s.partId,
       operationId: 'profile1',
       side: 'on',
     })
-    expect(r.s.d.doc.parts[r.s.partId]!.operations.map((o) => o.id)).toEqual(['profile1'])
+    await r.s.run('project.apply', {})
+    const e = await r.s.failWith(
+      'plan.operation.update',
+      {
+        planId: r.planId,
+        planOperationId: opsOf(r.s.plan(r.planId))[0]!.id,
+        passes: [{ type: 'rough' }],
+      },
+      'plan.pass',
+    )
+    expect(e.issues[0]!.rule).toBe('notForOperation')
   }, 90_000) // plans and simulates a profile; slow under the check-under-load criterion
 })

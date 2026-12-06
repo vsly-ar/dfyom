@@ -30,6 +30,8 @@ export type FilesDialog =
   | { readonly kind: 'incompatible'; readonly file: string; readonly error: AppErrorData }
   /** Plans of an earlier version that no longer load (PW4): offer to reset only them. */
   | { readonly kind: 'incompatiblePlans'; readonly file: string; readonly plans: readonly string[] }
+  /** PW8: the parts whose Design roughing was dropped on open (the project is modified). */
+  | { readonly kind: 'roughingDropped'; readonly parts: readonly string[] }
   | {
       readonly kind: 'error'
       readonly title: 'open' | 'save' | 'create'
@@ -104,7 +106,14 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       const r = await call()
       set({ busy: false })
       if (r.ok) {
-        set({ dialog: null })
+        const dropped = (r.value as { roughingDropped?: readonly { name: string }[] } | undefined)
+          ?.roughingDropped
+        set({
+          dialog:
+            dropped === undefined || dropped.length === 0
+              ? null
+              : { kind: 'roughingDropped', parts: dropped.map((d) => d.name) },
+        })
         void get().refreshRecoverable()
         return
       }

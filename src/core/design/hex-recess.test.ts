@@ -1,7 +1,7 @@
-// The hex nut recess hole type (hardening DF180): the main tool's roughing pocket, the corner
-// tool's pocket on its rest and the drilling from the face; the owned hexagon (corner relief,
-// rotation); sizes from the ISO 4032 nut table; refusals; `hexRoughing: false`; the main tool
-// following the hole's end mill; a Clones of a hex recess hole. DF182: readable operation names;
+// The hex nut recess hole type (hardening DF180): the corner tool's pocket and the drilling from
+// the face (PW8: the main tool's roughing is the hex pocket's Plan pass, plan/hex-recess.test.ts);
+// the owned hexagon (corner relief, rotation); sizes from the ISO 4032 nut table; refusals; the
+// corner tool fitting the corners; a Clones of a hex recess hole. DF182: readable operation names;
 // cloned recesses (touching, at the stock edge) cut no piece free and a loose piece is never
 // blamed on a roughing; the corner tool's flute check.
 // Spec: docs/modes/hex-recess.md
@@ -52,24 +52,14 @@ const designSetup = (opts: { units?: 'mm' | 'inch' } = {}) =>
 const RELIEF = 1 - Math.sqrt(3) / 2
 
 describe('hex recess: expansion', () => {
-  it('M5: the main tool roughs the hexagon, the corner tool cuts its rest, then the hole', async () => {
+  it('M5: the hex pocket (PW8: its roughing a Plan pass), then the hole', async () => {
     const s = await designSetup()
     const out = await addHole(s)
-    expect(out.operationIds).toEqual(['hole1_hex_roughing', 'hole1_hex', 'hole1_drill'])
-    const rough = s.op('hole1_hex_roughing') as Record<string, unknown>
-    expect(rough).toMatchObject({
-      kind: 'pocket',
-      on: 'stock.top',
-      roughing: true,
-      roughingOf: 'hole1_hex',
-      shape: { kind: 'named', shapeId: 'hole1_hex' },
-    })
-    expect(exact((rough['leave'] as Record<string, unknown>)['wall'])).toBe(0)
-    expect(exact((rough['leave'] as Record<string, unknown>)['floor'])).toBe(0)
+    expect(out.operationIds).toEqual(['hole1_hex', 'hole1_drill'])
     const hex = s.op('hole1_hex') as Record<string, unknown>
     expect(hex).toMatchObject({ kind: 'pocket', on: 'stock.top', shape: { shapeId: 'hole1_hex' } })
     expect(hex['roughing']).toBeUndefined()
-    expect(exact((hex['roughingPass'] as Record<string, unknown>)['wall'])).toBe(0)
+    expect(hex['roughingPass']).toBeUndefined()
     // ISO 4032 M5: m 4.7 + headSink 0.2
     expect(exact(hex['depth'])).toBeCloseTo(4.9, 12)
     // the hole from the face, to its full depth (no wait for the corner tool, HX-G)
@@ -125,21 +115,6 @@ describe('hex recess: expansion', () => {
     expect(exact(f['hexAcrossFlats'])).toBeCloseTo(8 + 0.008 * 25.4, 9)
   })
 
-  it('hexRoughing false: one pocket cut by its own tool, stored as false', async () => {
-    const s = await designSetup()
-    const out = await addHole(s, { hexRoughing: false })
-    expect(out.operationIds).toEqual(['hole1_hex', 'hole1_drill'])
-    expect((s.op('hole1_hex') as Record<string, unknown>)['roughingPass']).toBeUndefined()
-    expect(feature(s)['hexRoughing']).toBe(false)
-    await update(s, { hexRoughing: true })
-    expect(s.part().operations.map((o) => o.id)).toEqual([
-      'hole1_hex_roughing',
-      'hole1_hex',
-      'hole1_drill',
-    ])
-    expect(feature(s)['hexRoughing']).toBeUndefined()
-  })
-
   it('a blind hole: the drilling still goes from the face to the hole depth', async () => {
     const s = await designSetup()
     await addHole(s, { bottom: 'flat', depth: '10' })
@@ -181,11 +156,7 @@ describe('hex recess: edits', () => {
     expect(s.part().shapes ?? []).toEqual([])
     await s.undo()
     expect(shape(s)).toBeDefined()
-    expect(s.part().operations.map((o) => o.id)).toEqual([
-      'hole1_hex_roughing',
-      'hole1_hex',
-      'hole1_drill',
-    ])
+    expect(s.part().operations.map((o) => o.id)).toEqual(['hole1_hex', 'hole1_drill'])
   })
 })
 
@@ -239,7 +210,7 @@ describe('hex recess: refusals', () => {
 })
 
 describe('hex recess: tools', () => {
-  it('the main tool follows the hole end mill when it fits; the corner tool fits the corners', async () => {
+  it('the hole bores with its end mill; the corner tool fits the corners (PW8: the main tool is Plan’s)', async () => {
     const s = await designSetup()
     const add = async (name: string, d: string) =>
       (
@@ -261,16 +232,15 @@ describe('hex recess: tools', () => {
       const t = s.op(id).tool
       return t?.kind === 'specific' ? s.d.doc.snapshots[t.snapshotId]!.libraryItemId : t
     }
-    // the Ø5.5 hole bores with the 1/8" (between 2.75 and 5.5); the hexagon's main tool takes it
+    // the Ø5.5 hole bores with the 1/8" (between 2.75 and 5.5)
     expect(item('hole1_drill')).toBe(eighth)
-    expect(item('hole1_hex_roughing')).toBe(eighth)
     // the corner radius 0.8 takes the 1/16" (r 0.794)
     expect(item('hole1_hex')).toBe(sixteenth)
   })
 })
 
 describe('hex recess: Clones', () => {
-  it('a Clones of a hex recess hole: instance roughings rough their own corner pockets', async () => {
+  it('a Clones of a hex recess hole: each instance has its corner pocket and drill', async () => {
     const s = await designSetup()
     await addHole(s, { center: ['20', '30'] })
     await s.run('design.clones.add', {
@@ -279,23 +249,16 @@ describe('hex recess: Clones', () => {
       rows: [{ kind: 'offset', count: 2, du: '20', dv: '0' }],
     })
     const ids = s.part().operations.map((o) => o.id)
-    // step-major instances (features.md § Plan and cut order): roughings, corner pockets, drills
+    // step-major instances (features.md § Plan and cut order): corner pockets, drills
     expect(ids).toEqual([
-      'hole1_hex_roughing',
       'hole1_hex',
       'hole1_drill',
-      'clones1_2_hole1_hex_roughing',
-      'clones1_3_hole1_hex_roughing',
       'clones1_2_hole1_hex',
       'clones1_3_hole1_hex',
       'clones1_2_hole1_drill',
       'clones1_3_hole1_drill',
     ])
-    expect(s.op('clones1_2_hole1_hex_roughing')).toMatchObject({
-      roughing: true,
-      roughingOf: 'clones1_2_hole1_hex',
-      shape: { shapeId: 'hole1_hex' },
-    })
+    expect(s.op('clones1_2_hole1_hex')).toMatchObject({ shape: { shapeId: 'hole1_hex' } })
   })
 })
 
@@ -310,19 +273,11 @@ describe('hex recess: names and clone geometry (DF182)', () => {
   }
   const loose = (s: DesignSetup) => evaluate(s).warnings.filter((w) => w.code === 'dfm.loosePiece')
 
-  it('the owned operations read "hex recess roughing" and "hex recess"; old default names follow', async () => {
+  it('the owned operation reads "hex recess"; it follows the hole name', async () => {
     const s = await designSetup()
     await addHole(s)
-    expect(s.op('hole1_hex_roughing').name).toBe('Bolt hole 1 · hex recess roughing')
     expect(s.op('hole1_hex').name).toBe('Bolt hole 1 · hex recess')
-    // a name stored before DF182 (the raw role key) is still a default name: it follows the hole
-    await s.run('design.pocket.update', {
-      partId: s.partId,
-      operationId: 'hole1_hex_roughing',
-      name: 'Bolt hole 1 · hex_roughing',
-    })
     await update(s, { name: 'Nut trap' })
-    expect(s.op('hole1_hex_roughing').name).toBe('Nut trap · hex recess roughing')
     expect(s.op('hole1_hex').name).toBe('Nut trap · hex recess')
   })
 
@@ -340,7 +295,7 @@ describe('hex recess: names and clone geometry (DF182)', () => {
         { kind: 'offset', count: 1, du: '0', dv: '9.5' },
       ],
     })
-    expect(s.part().operations.filter((o) => o.id.endsWith('_hex_roughing'))).toHaveLength(37)
+    expect(s.part().operations.filter((o) => o.id.endsWith('_hex'))).toHaveLength(37)
     expect(loose(s)).toEqual([])
   })
 

@@ -3,8 +3,8 @@
 // fields update the pattern (one `design.pattern.update` each). P2: a preset, the Polar lattice,
 // Clip and Invert. P3: the Chamfer switch and its width. P4: the Through switch. P5: the chamfer's
 // Edges (Both shows the bottom V-bit) and the Triangles preset's Flip. DF107: the Presets dialog
-// (preview cards, Current, arrow keys, Enter applies; P10: the polar rings and Close). DF108: the
-// Roughing switch and its tool.
+// (preview cards, Current, arrow keys, Enter applies; P10: the polar rings and Close). PW8: no
+// Roughing switch (roughing is a Plan pass).
 // Windows stay hidden (app.fixture.ts).
 // Docs: docs/modes/patterns.md#implementation-p1, #implementation-p2, #implementation-p3, #implementation-p4,
 // #implementation-p5, #implementation-df107df109,
@@ -112,23 +112,8 @@ test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) =
   await expect(presets).toBeHidden()
   await expect(readout).toHaveText(grilleCells!)
 
-  // ── DF108: Roughing adds the roughing tool's field; off removes it ─────────────────────────
-  // Boundary cells and Invert sit behind More rows, Chamfer in an accordion (DF110 S4), Roughing
-  // in its own accordion (DF122 R2, roughing.md#implementation-r2)
-  await revealField(inspector, 'Roughing')
-  const roughing = inspector.getByRole('switch', { name: 'Roughing' })
-  const roughingTool = inspector.locator('[data-feature-field="roughing.tool"]')
-  await expect(roughing).not.toBeChecked()
-  await expect(roughingTool).toBeHidden()
-  await roughing.click()
-  await expect(roughing).toBeChecked()
-  await expect(roughingTool).toBeVisible()
-  await expect(
-    inspector.getByLabel('Leave on walls', { exact: true }).and(inspector.locator('input')),
-  ).toBeVisible()
-  await roughing.click()
-  await expect(roughing).not.toBeChecked()
-  await expect(roughingTool).toBeHidden()
+  // ── PW8: roughing is a Plan pass; the pattern inspector has no Roughing switch ───────────
+  await expect(inspector.getByRole('switch', { name: 'Roughing' })).toHaveCount(0)
 
   // ── Polar rings, cells clipped at the border, then inverted (islands) ──────────────────────
   await inspector.getByRole('combobox', { name: 'Lattice' }).click()

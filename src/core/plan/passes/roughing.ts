@@ -1,0 +1,250 @@
+/**
+ * PW8: a `rough` pass is machined through internal roughing operations, never stored
+ * (proposal § Implementation (PW8)): `machiningDTO` expands each enabled `rough` pass with a
+ * tool, per target, into the R1–R5 roughing operation in the plan's part (`<design op>_roughing`,
+ * as Design's roughing pass made it before PW8) and a plan operation `<plan op>_rough` with the
+ * pass's tool, feeds and params at the pass's place. Everything that machines or measures reads
+ * the expanded plan (`loadPlan`); commands edit the stored one (`loadPlanDTO`), which never holds
+ * them. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8,
+ * docs/modes/roughing.md#model
+ */
+import type { OperationDTO, PartDTO } from '../../design/part.dto'
+import type { LengthDTO, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import type { PlanWarning } from '../checks'
+import { fieldsOf } from './fields'
+import { defaultPassTypes, roughable, targetOf } from './persisted'
+
+/** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
+export const roughPlanOperationId = (op: string): string => `${op}_rough`
+
+/** The plan operation a machining-view roughing operation roughs; undefined for others. */
+export const roughedPlanOperation = (id: string): string | undefined =>
+  id.endsWith('_rough') ? id.slice(0, -'_rough'.length) : undefined
+
+/** The stock a roughing pass leaves (absent = the defaults: R1's finishing allowance, 0 / skin). */
+export interface RoughingStock {
+  readonly wall?: LengthDTO | undefined
+  readonly floor?: LengthDTO | undefined
+}
+
+type Roughable = Extract<OperationDTO, { kind: 'pocket' | 'profile' }>
+
+/**
+ * The roughing operation of `owner` (as R1–R5 and DF108/DF180 built them in Design): its
+ * geometry, `roughing: true` and the stock to leave (`leave`, only when set: R1's defaults
+ * otherwise); and the owner with its `roughingPass` (rest machining, HX-D's wall at 0). A
+ * pattern's cells are roughed by the pattern's `roughing` role, a hex recess by `hex_roughing`.
+ */
+export function roughingFor(
+  owner: Roughable,
+  stock: RoughingStock,
+): { owner: Roughable; roughing: Roughable } {
+  const leave = {
+    ...(stock.wall === undefined ? {} : { wall: stock.wall }),
+    ...(stock.floor === undefined ? {} : { floor: stock.floor }),
+  }
+  const set = Object.keys(leave).length > 0
+  const {
+    tool: _tool,
+    toolLocked: _locked,
+    generalTolerance: _tol,
+    roughingPass: _pass,
+    ...geometry
+  } = owner
+  if (owner.kind === 'pocket' && owner.featureRole === 'pocket') {
+    // DF108: a pattern's cells, roughed by its `<pattern>_roughing`
+    return {
+      owner,
+      roughing: {
+        ...geometry,
+        id: `${owner.featureId}_roughing`,
+        name: owner.name.replace(/ · pocket$/, '') + ' · roughing',
+        featureRole: 'roughing',
+        roughing: true,
+        ...(set ? { leave } : {}),
+      } as Roughable,
+    }
+  }
+  const hex = owner.featureRole === 'hex'
+  return {
+    owner: { ...owner, roughingPass: leave },
+    roughing: {
+      ...geometry,
+      id: `${owner.id}_roughing`,
+      name: `${owner.name}${hex ? ' roughing' : ' · roughing'}`,
+      ...(hex ? { featureRole: 'hex_roughing' } : { featureId: undefined, featureRole: undefined }),
+      roughing: true,
+      roughingOf: owner.id,
+      ...(set ? { leave } : {}),
+    } as Roughable,
+  }
+}
+
+/** A `rough` pass's (and its target's) stock to leave. */
+function stockOf(pass: PassDTO, op: string): RoughingStock {
+  const own = targetOf(pass, op)?.overrides ?? {}
+  return {
+    wall: (own.stockRadial ?? pass.params.stockRadial) as LengthDTO | undefined,
+    floor: (own.stockAxial ?? pass.params.stockAxial) as LengthDTO | undefined,
+  }
+}
+
+const memo = new WeakMap<PlanDTO, PlanDTO>()
+
+/**
+ * The plan as it is machined: each enabled `rough` pass with a tool replaced, target by target,
+ * by its roughing operation's passes (clearing with the pass's clearing values and feeds, a
+ * roughing profile's walls) at the pass's place; the roughing operations in the part and in the
+ * setup's order (by their passes' places). The plan itself when it has no such pass. Memoized
+ * per plan object.
+ */
+export function machiningDTO(plan: PlanDTO): PlanDTO {
+  const known = memo.get(plan)
+  if (known !== undefined) return known
+  const rough = (p: PassDTO) => p.type === 'rough' && p.enabled && p.tool !== undefined
+  if (!plan.setups.some((s) => s.passes.some(rough))) {
+    memo.set(plan, plan)
+    return plan
+  }
+  const part: PartDTO = { ...plan.design.part, operations: [...plan.design.part.operations] }
+  const out: PlanDTO = { ...plan, design: { ...plan.design, part }, setups: [] }
+  const ops = part.operations
+  const index = (id: string) => ops.findIndex((o) => o.id === id)
+  for (const setup of plan.setups) {
+    const added: PlanOperationDTO[] = []
+    const passes: PassDTO[] = []
+    for (const pass of setup.passes) {
+      if (pass.type !== 'rough') {
+        passes.push(pass)
+        continue
+      }
+      if (!rough(pass)) continue
+      for (const t of pass.targets) {
+        const target = setup.operations.find((o) => o.id === t.op)
+        if (target === undefined || target.tileOf !== undefined) continue
+        const ids: string[] = []
+        for (const id of target.designOperationIds) {
+          const at = index(id)
+          const d = ops[at]
+          if (!roughable(d)) continue
+          const r = roughingFor(d, stockOf(pass, t.op))
+          ops[at] = r.owner
+          const old = index(r.roughing.id)
+          if (old >= 0) ops[old] = r.roughing
+          else ops.splice(at, 0, r.roughing)
+          ids.push(r.roughing.id)
+        }
+        if (ids.length === 0) continue
+        const op: PlanOperationDTO = {
+          id: roughPlanOperationId(target.id),
+          designOperationIds: ids,
+          tool: pass.tool!,
+          toolSource: 'plan',
+          ...(target.stickout === undefined ? {} : { stickout: target.stickout }),
+        }
+        added.push(op)
+        const values = { ...pass.params, ...t.overrides }
+        const kind = ops[index(ids[0]!)]!.kind
+        for (const type of defaultPassTypes({ design: out.design }, op)) {
+          const keys = fieldsOf(type, kind) as readonly string[]
+          passes.push({
+            id: `${op.id}.${type}`,
+            type,
+            targets: [{ op: op.id }],
+            enabled: true,
+            params: Object.fromEntries(
+              Object.entries(values).filter(([k]) => keys.includes(k)),
+            ) as PassDTO['params'],
+            ...(type === 'clear' && pass.feeds !== undefined ? { feeds: pass.feeds } : {}),
+          })
+        }
+      }
+    }
+    out.setups.push(added.length === 0 ? setup : withOperations(setup, added, passes))
+  }
+  memo.set(plan, out)
+  return out
+}
+
+/** The setup with the roughing operations `added`, each before its first cut's operation. */
+function withOperations(
+  setup: SetupDTO,
+  added: readonly PlanOperationDTO[],
+  passes: PassDTO[],
+): SetupDTO {
+  const first = new Map<string, number>()
+  passes.forEach((p, i) => {
+    for (const t of p.targets) if (!first.has(t.op)) first.set(t.op, i)
+  })
+  const all = [...setup.operations, ...added]
+  // stable: an operation without passes (a tile copy) keeps the place after its predecessor
+  let last = -1
+  const keyed = all.map((o, i) => {
+    const k = first.get(o.id) ?? last
+    if (i < setup.operations.length) last = k
+    return { o, k, i }
+  })
+  const operations = keyed.sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.o)
+  return { ...setup, operations, passes }
+}
+
+/**
+ * The findings of `rough` passes (PW8): `plan.roughingNoTool` (no library tool fits: the pass
+ * cuts nothing) and `plan.roughingNoGain` (its tool is not larger than a target's: it only adds
+ * a tool change), on each target.
+ */
+export function roughPassFindings(
+  plan: PlanDTO,
+  tools: ReadonlyMap<string, { readonly diameter: { readonly canonical: number } }>,
+): PlanWarning[] {
+  const out: PlanWarning[] = []
+  for (const s of plan.setups)
+    for (const p of s.passes) {
+      if (p.type !== 'rough' || !p.enabled) continue
+      const own = p.tool === undefined ? undefined : tools.get(p.tool)?.diameter.canonical
+      for (const t of p.targets) {
+        if (own === undefined) {
+          out.push({
+            code: 'plan.roughingNoTool',
+            severity: 'warning',
+            message: 'no library tool fits the roughing: it cuts nothing until one is chosen',
+            planOperationId: t.op,
+            field: 'passes.rough.tool',
+            rule: 'roughingNoTool',
+            params: { passId: p.id },
+          })
+          continue
+        }
+        const target = s.operations.find((o) => o.id === t.op)
+        const theirs = target?.tool === undefined ? undefined : tools.get(target.tool)
+        if (theirs === undefined || own > theirs.diameter.canonical + 1e-9) continue
+        out.push({
+          code: 'plan.roughingNoGain',
+          severity: 'warning',
+          message: `the roughing tool (Ø ${+own.toFixed(4)} mm) is not larger than the operation's (Ø ${+theirs.diameter.canonical.toFixed(4)} mm): it only adds a tool change`,
+          planOperationId: t.op,
+          field: 'passes.rough.tool',
+          rule: 'roughingNoGain',
+          params: { passId: p.id, diameter: own, operationDiameter: theirs.diameter.canonical },
+        })
+      }
+    }
+  return out
+}
+
+/**
+ * Findings of the machining view on the operation they belong to (PW8): a roughing operation's
+ * (`<op>_rough`) go to the operation it roughs, its stock field to the pass's.
+ */
+export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
+  return findings.map((f) => {
+    const owner =
+      f.planOperationId === undefined ? undefined : roughedPlanOperation(f.planOperationId)
+    if (owner === undefined) return f
+    return {
+      ...f,
+      planOperationId: owner,
+      ...(f.field === 'roughing.wall' ? { field: 'passes.rough.stockRadial' } : {}),
+    }
+  })
+}

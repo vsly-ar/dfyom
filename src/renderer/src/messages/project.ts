@@ -96,6 +96,13 @@ export const projectMessages = {
       `${plans.map((p) => `“${p}”`).join(', ')} ${plans.length === 1 ? 'was' : 'were'} saved by an earlier pre-alpha version. Resetting rebuilds ${plans.length === 1 ? 'it' : 'them'} with default passes; the design and the other plans stay.`,
     reset: 'Reset plans',
   },
+  // PW8: Design's former roughing dropped on open (roughing is a Plan pass now)
+  roughingDropped: {
+    title: 'Roughing moved to Plan',
+    description: (parts: readonly string[]) =>
+      `${parts.map((p) => `“${p}”`).join(', ')} had roughing set in Design. Roughing is now a pass in Plan, so it was removed from the design: add it again in Plan with Add pass › Roughing. The project is modified; nothing changes on disk until you save.`,
+    close: 'OK',
+  },
   failed: {
     open: 'The project could not be opened',
     save: 'The project could not be saved',

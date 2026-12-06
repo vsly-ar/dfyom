@@ -1,6 +1,6 @@
 // The rest region `plan.toolpath.get` returns for the Plan viewport's shading (hardening DF122,
 // R3's viewport item): a pocket and an outside profile cut after their roughing; none for the
-// roughing itself or without one.
+// roughing itself or without one. PW8: the roughing is the operation's Plan `rough` pass.
 // Spec: docs/modes/roughing.md#plan-viewport-rest-shading
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -9,7 +9,8 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { len, libraryInput } from '../library/library.fixture'
-import { flat6, opsOf, planSetup } from '../plan/plan.fixture'
+import { machiningDTO } from '../plan/passes/roughing'
+import { addRoughPass, flat6, opsOf, planSetup } from '../plan/plan.fixture'
 import { createToolpathCache } from './cache'
 
 const region2d = nodeRegion2d()
@@ -33,6 +34,7 @@ interface Rest {
 /** The lid with one operation added by `add`, planned and generated; `rest` per design op. */
 async function planned(
   add: (s: Awaited<ReturnType<typeof planSetup>>, flat3: string) => Promise<void>,
+  roughing = true,
 ) {
   const svc = {
     region2d,
@@ -49,13 +51,14 @@ async function planned(
   await add(s, flat3)
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  if (roughing) await addRoughPass(s, planId, [opsOf(s.plan(planId))[0]!.id])
   const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
     .value as { jobId: string }
   const gen = expectOk(await s.d.job(jobId).unwrap().result) as { operations: { status: string }[] }
   // DF122: an owner whose roughing left no rest at some level still generates (R4 fix)
   expect(gen.operations.map((o) => o.status)).not.toContain('failed')
   const rest = new Map<string, Rest | null>()
-  for (const o of opsOf(s.plan(planId)))
+  for (const o of machiningDTO(s.plan(planId)).setups.flatMap((x) => x.operations))
     rest.set(
       o.designOperationIds.join('+'),
       (s.query('plan.toolpath.get', { planId, planOperationId: o.id }) as { rest: Rest | null })
@@ -66,7 +69,7 @@ async function planned(
 
 const points = (r: Rest) => r.patch.flatMap((p) => [...p.outer, ...p.holes.flat()])
 
-const pocket = (roughing: boolean) => async (s: Awaited<ReturnType<typeof planSetup>>) => {
+const pocket = async (s: Awaited<ReturnType<typeof planSetup>>) => {
   await s.run('design.pocket.add', {
     partId: s.partId,
     shape: {
@@ -77,13 +80,12 @@ const pocket = (roughing: boolean) => async (s: Awaited<ReturnType<typeof planSe
       cornerRadius: '1.5',
     },
     depth: '8',
-    ...(roughing ? { roughing: true } : {}),
   })
 }
 
 describe('rest shading (DF122, R3 viewport item)', () => {
   it("a pocket after its roughing: the band and corners the Ø 8 left, at the pocket's floor", async () => {
-    const rest = await planned(pocket(true))
+    const rest = await planned(pocket)
     expect(rest.get('pocket1_roughing')).toBeNull()
     const r = rest.get('pocket1')!
     expect(r).not.toBeNull()
@@ -103,7 +105,7 @@ describe('rest shading (DF122, R3 viewport item)', () => {
   })
 
   it('no rest without a roughing', async () => {
-    const rest = await planned(pocket(false))
+    const rest = await planned(pocket, false)
     expect([...rest.values()]).toEqual([null])
   })
 
@@ -121,7 +123,6 @@ describe('rest shading (DF122, R3 viewport item)', () => {
         side: 'outside',
         slotWidth: '9',
         depth: '6',
-        roughing: true,
       })
       await s.run('design.operation.tool.set', {
         partId: s.partId,
