@@ -308,12 +308,18 @@ export interface ClonesDraftState {
   readonly partId: string
   /** What was selected when it opened (a selection change closes the draft). */
   readonly openedFor: string
-  /** The Source list: the selected item first (fixed), then what sits on its surfaces. */
+  /**
+   * Opened on a multi-selection (Clones v2, DF40): its rows (`openedFor` is the first); a change of
+   * the multi-selection closes the draft.
+   */
+  readonly group?: readonly string[]
+  /** The Source list: the selected item(s) first (fixed), then what sits on their surfaces. */
   readonly options: readonly {
     readonly id: string
     readonly label: string
     readonly fixed: boolean
     readonly host?: string
+    readonly feature?: boolean
   }[]
   /** A feature source (one feature, no options). */
   readonly feature: boolean

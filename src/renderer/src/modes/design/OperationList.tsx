@@ -42,8 +42,10 @@ import {
 import styles from './Design.module.css'
 import {
   cloneInstances,
+  disclosuresOf,
   featureReadout,
   featureRemoveBlocked,
+  instancesKey,
   operationUnits,
   moveRefusal,
   operationMoveIndex,
@@ -73,8 +75,7 @@ const f = m.features
 const r = m.reorder
 const c = f.clones
 
-/** The disclosure key of a Clones row's instance group (ui store `expandedFeatures`). */
-export const instancesKey = (featureId: string): string => `${featureId}#instances`
+export { instancesKey } from './feature-view'
 
 /** A row of the visible list: what ↑/↓ walk and what → / ← act on. */
 interface VisibleRow {
@@ -180,28 +181,8 @@ export function OperationList({
   const selectMany = useUi((s) => s.selectDesignMany)
 
   // a selected owned or nested operation (viewport click, breadcrumb, undo) shows inside its open
-  // feature(s)
-  const openFor = units
-    .flatMap((u) => {
-      // DF122: a selected roughing pocket shows inside its open pocket row
-      if (u.kind === 'operation') return u.roughing?.id === selected ? [u.id] : []
-      const inner = u.nested.find(
-        (n) =>
-          n.id === selected ||
-          (n.kind === 'feature' && n.ops.some((o) => o.id === selected)) ||
-          (n.kind === 'operation' && n.roughing?.id === selected),
-      )
-      if (inner !== undefined)
-        // DF122 R5: a Clones source's roughing row opens its owner's row too
-        return inner.id !== selected && (inner.kind === 'feature' || inner.roughing !== undefined)
-          ? [u.id, inner.id]
-          : [u.id]
-      // a selected clone instance (viewport click, breadcrumb) shows in the open Clones group
-      if (u.feature.kind === 'clones' && selected?.startsWith(`${u.id}_`) === true)
-        return [u.id, instancesKey(u.id)]
-      return u.ops.some((o) => o.id === selected) && u.feature.kind !== 'clones' ? [u.id] : []
-    })
-    .join(' ')
+  // feature(s), every level of a nested Clones (DF40)
+  const openFor = disclosuresOf(units, selected).join(' ')
   useEffect(() => {
     for (const id of openFor.split(' ')) if (id.length > 0) setExpanded(id, true)
   }, [openFor, setExpanded])

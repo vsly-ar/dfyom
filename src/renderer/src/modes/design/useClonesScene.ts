@@ -26,6 +26,7 @@ import {
   parseInstanceId,
   readoutOf,
   rowArgsOf,
+  draftOpenFor,
   sourceModels,
 } from './clones-view'
 import { positionText, useSkipToggle } from './ClonesInspector'
@@ -50,6 +51,8 @@ export function useClonesScene(
   part: DesignPart | undefined,
   selected: string | null,
   warnings: DesignWarnings['warnings'],
+  /** The multi-selection's rows (DF40: a draft opened on them stays live), or null. */
+  group: readonly string[] | null = null,
 ): ClonesScene {
   const draft = useUi((s) => s.clonesDraft)
   const focus = useUi((s) => s.clonesRow)
@@ -65,7 +68,7 @@ export function useClonesScene(
     const ctx = port === undefined ? undefined : { port, shapes: l.part.shapes }
     const feature = part.dto.features?.find((f) => f.id === selected && f.kind === 'clones')
     const instance = parseInstanceId(part, selected)
-    const live = draft !== null && draft.partId === part.dto.id && draft.openedFor === selected
+    const live = draft !== null && draftOpenFor(draft, part.dto.id, selected, group)
 
     const source = live
       ? draftSource(draft.options, draft.unchecked, draft.feature)
@@ -164,5 +167,5 @@ export function useClonesScene(
         ? c.draftSummary(r.instances)
         : c.summary(feature!.name, r.instances, r.skipped),
     }
-  }, [part, selected, draft, focus, toggle, port, warnings])
+  }, [part, selected, draft, focus, toggle, port, warnings, group])
 }

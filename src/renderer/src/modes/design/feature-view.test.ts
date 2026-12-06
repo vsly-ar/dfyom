@@ -5,9 +5,20 @@ import { describe, expect, it } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { designDispatcher } from '../../test/bridge'
-import { addableFeatures, sourceWith, sourceWithout } from './clones-view'
 import {
+  addableFeatures,
+  draftOpenFor,
+  draftSource,
+  draftSourceOptions,
+  sourceWith,
+  sourceWithout,
+} from './clones-view'
+import {
+  clonesGroupSource,
   clonesSource,
+  disclosuresOf,
+  findUnit,
+  instancesKey,
   countsAsWarning,
   cloneInstances,
   featureFieldOf,
@@ -287,5 +298,124 @@ describe('feature view', () => {
       operationIds: ['pocket1'],
     })
     expect(addableFeatures(p, outer.feature)).toEqual([])
+  })
+
+  /** A hole cloned by Clones 1, Clones 1 and Pocket 1 cloned by Clones 2 (two levels). */
+  const nestedClones = () =>
+    part(async (d, partId) => {
+      await ok(d, 'design.pocket.add', {
+        partId,
+        shape: { kind: 'circle', center: ['20', '30'], diameter: '12' },
+        depth: '2',
+      })
+      await ok(d, 'design.hole.add', {
+        partId,
+        center: ['30', '30'],
+        type: 'counterbore',
+        fastener: 'M3',
+      })
+      await ok(d, 'design.clones.add', {
+        partId,
+        source: { featureId: 'hole1' },
+        rows: [{ kind: 'arc', radius: '10', angle: '180', arc: '360', step: '120' }],
+      })
+      await ok(d, 'design.clones.add', {
+        partId,
+        source: { featureIds: ['clones1'], operationIds: ['pocket1'] },
+        rows: [{ kind: 'offset', count: 1, du: '45', dv: '0' }],
+      })
+      await ok(d, 'design.pocket.add', {
+        partId,
+        shape: { kind: 'circle', center: ['80', '45'], diameter: '6' },
+        depth: '1',
+      })
+      await ok(d, 'design.pocket.add', {
+        partId,
+        shape: { kind: 'circle', center: ['90', '45'], diameter: '6' },
+        depth: '1',
+      })
+    })
+
+  it('a selection inside a nested Clones opens every level above it (Clones v2, DF40)', async () => {
+    const p = await nestedClones()
+    const units = operationUnits(p)
+    const inner = (units[0] as FeatureUnit).nested.find((n) => n.id === 'clones1') as FeatureUnit
+    // the inner Clones' unit at its level (its inspector's Source list)
+    expect(findUnit(units, 'clones1')).toBe(inner)
+    expect(findUnit(units, 'hole1')?.id).toBe('hole1')
+    expect(findUnit(units, 'nothing')).toBeUndefined()
+    const drill = (inner.nested[0] as FeatureUnit).ops[0]!.id
+    expect(disclosuresOf(units, 'clones2')).toEqual([])
+    expect(disclosuresOf(units, 'pocket2')).toEqual([])
+    expect(disclosuresOf(units, null)).toEqual([])
+    expect(disclosuresOf(units, 'clones1')).toEqual(['clones2'])
+    expect(disclosuresOf(units, 'hole1')).toEqual(['clones2', 'clones1'])
+    expect(disclosuresOf(units, drill)).toEqual(['clones2', 'clones1', 'hole1'])
+    // an inner instance (row id or one of its operations) opens the inner instance group
+    expect(disclosuresOf(units, 'clones1_2')).toEqual([
+      'clones2',
+      'clones1',
+      instancesKey('clones1'),
+    ])
+    expect(disclosuresOf(units, inner.ops[0]!.id)).toEqual([
+      'clones2',
+      'clones1',
+      instancesKey('clones1'),
+    ])
+    // an outer instance opens the outer instance group only
+    expect(disclosuresOf(units, 'clones2_2')).toEqual(['clones2', instancesKey('clones2')])
+  })
+
+  it('Make Clones… of several top-level rows is one group source (Clones v2, DF40)', async () => {
+    const p = await nestedClones()
+    const choice = clonesGroupSource(p, ['clones2', 'pocket2'])
+    expect(choice).toMatchObject({
+      ok: true,
+      source: { featureIds: ['clones2'], operationIds: ['pocket2'] },
+    })
+    expect(choice.ok && choice.width).toBeGreaterThan(6)
+    expect(clonesGroupSource(p, ['pocket2'])).toMatchObject({
+      ok: true,
+      source: { operationIds: ['pocket2'] },
+    })
+    // operations only: every selected one is in the draft's source, fixed
+    const ops = clonesGroupSource(p, ['pocket2', 'pocket3'])
+    expect(ops).toMatchObject({ ok: true, source: { operationIds: ['pocket2', 'pocket3'] } })
+    const opOptions = draftSourceOptions(p, ops as Extract<typeof ops, { ok: true }>)
+    expect(opOptions.map((o) => [o.id, o.fixed])).toEqual([
+      ['pocket2', true],
+      ['pocket3', true],
+    ])
+    expect(draftSource(opOptions, new Set(), false)).toEqual({
+      operationIds: ['pocket2', 'pocket3'],
+    })
+    const options = draftSourceOptions(p, choice as Extract<typeof choice, { ok: true }>)
+    expect(options.map((o) => [o.id, o.fixed, o.feature === true])).toEqual([
+      ['clones2', true, true],
+      ['pocket2', true, false],
+    ])
+    expect(draftSource(options, new Set(), false)).toEqual({
+      featureIds: ['clones2'],
+      operationIds: ['pocket2'],
+    })
+  })
+
+  it('a multi-selection that holds a nested row refuses Make Clones… with its reason', async () => {
+    const p = await nestedClones()
+    expect(clonesGroupSource(p, ['clones1', 'pocket2'])).toEqual({
+      ok: false,
+      reason: 'Clones 1 is already cloned by Clones 2.',
+    })
+  })
+
+  it('the draft follows the selection it opened for: one row, or the same rows', () => {
+    const one = { partId: 'p', openedFor: 'pocket1' }
+    expect(draftOpenFor(one, 'p', 'pocket1', null)).toBe(true)
+    expect(draftOpenFor(one, 'p', 'pocket2', null)).toBe(false)
+    expect(draftOpenFor(one, 'q', 'pocket1', null)).toBe(false)
+    const group = { partId: 'p', openedFor: 'pocket1', group: ['pocket1', 'pocket2'] }
+    expect(draftOpenFor(group, 'p', null, ['pocket1', 'pocket2'])).toBe(true)
+    expect(draftOpenFor(group, 'p', null, ['pocket1', 'pocket3'])).toBe(false)
+    expect(draftOpenFor(group, 'p', 'pocket1', null)).toBe(false)
   })
 })

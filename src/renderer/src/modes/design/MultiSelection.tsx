@@ -1,10 +1,11 @@
 // The Design navigator's multi-selection (hardening DF135): the current selection of top-level
-// rows, its bulk actions – Mark N as already cut / not cut, Disable / Enable N (each one
+// rows, its bulk actions – Make Clones… of the rows as one group source (Clones v2, DF40), Mark N as already cut / not cut, Disable / Enable N (each one
 // `design.part.update` with the new list), Remove N items (one compound gesture, later rows
 // first; a refusal cancels it, nothing is removed) – for the row menu and the inspector, which
 // shows "N items selected", the names and the same actions as buttons. Each action is one undo
 // step. Doc: docs/conventions/ui.md#multi-select-in-the-design-navigator-df135
 import { useId, useState } from 'react'
+import { isDisabled } from '../../../../core/design/disabled'
 import { surfaceOfReference } from '../../../../core/design/surfaces'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
@@ -24,7 +25,8 @@ import {
   type MenuItem,
 } from '../../ui'
 import styles from './Design.module.css'
-import { featureRemoveBlocked, operationUnits } from './feature-view'
+import { draftSource, draftSourceOptions, firstRow, firstRowGap } from './clones-view'
+import { clonesGroupSource, featureRemoveBlocked, operationUnits } from './feature-view'
 import { disabledOf, itemName, surfaceLabel, type DesignPart } from './model'
 import { bulkPlan, inOrder } from './multi-select'
 import { useCommand } from './useDesign'
@@ -77,6 +79,8 @@ export function useBulkActions(
   const cancelGesture = useCancelGesture()
   const select = useUi((s) => s.select)
   const setRemovedToast = useUi((s) => s.setRemovedToast)
+  const setClonesDraft = useUi((s) => s.setClonesDraft)
+  const setClonesRow = useUi((s) => s.setClonesRow)
   const partId = part.dto.id
   const plan = bulkPlan(ids, part.dto.alreadyCut ?? [], part.dto.disabled ?? [], disabledOf(part))
   const update = (args: object) => void call('design.part.update', { partId, ...args })
@@ -102,6 +106,31 @@ export function useBulkActions(
   }
 
   const items: MenuItem[] = []
+  // Clones v2 (DF40): Make Clones… of the selection as one group source, the draft in the
+  // inspector (nothing written until "Make clones"); offered while every row can be a source
+  const off = disabledOf(part)
+  const clones = ids.some((id) => isDisabled(off, id)) ? undefined : clonesGroupSource(part, ids)
+  if (clones?.ok === true)
+    items.push({
+      label: m.features.makeClones,
+      icon: <Icon name="clones" />,
+      onSelect: () => {
+        const options = draftSourceOptions(part, clones)
+        const feature = 'featureId' in clones.source
+        const gap = firstRowGap(part, draftSource(options, new Set(), feature))
+        setClonesDraft({
+          partId,
+          openedFor: ids[0]!,
+          group: [...ids],
+          options,
+          feature,
+          unchecked: new Set(),
+          rows: [firstRow(clones.width, gap, part.units)],
+          preview: null,
+        })
+        setClonesRow({ owner: 'draft', row: 0 })
+      },
+    })
   if (plan.markCut !== undefined) {
     const { list, count } = plan.markCut
     items.push({

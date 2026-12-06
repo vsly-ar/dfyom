@@ -568,12 +568,15 @@ export interface SourceOption {
   readonly fixed: boolean
   /** The option it sits on (left out with it when that one is unchecked). */
   readonly host?: string
+  /** A feature member of a group source (Clones v2, DF40: several selected rows). */
+  readonly feature?: boolean
 }
 
 /**
- * The draft's Source list (ui.md § Clones): the selected item, plus every plain operation that sits
- * on its surfaces (a drilling on a pocket's floor), transitively, offered checked. A feature
- * source stands alone: a Clones source is either operations or one feature (F5).
+ * The draft's Source list (ui.md § Clones): the selected item (Clones v2, DF40: every selected
+ * row of a multi-selection), plus every plain operation that sits on the surfaces of a selected
+ * operation (a drilling on a pocket's floor), transitively, offered checked. One selected feature
+ * stands alone (F5).
  */
 export function draftSourceOptions(
   part: Pick<DesignPart, 'dto' | 'loaded'>,
@@ -585,14 +588,22 @@ export function draftSourceOptions(
     const feature = part.dto.features?.find((f) => f.id === id)
     return feature === undefined ? [] : [{ id: feature.id, label: feature.name, fixed: true }]
   }
-  const first = choice.source.operationIds[0]!
+  // every selected operation (one, or several of a multi-selection) is fixed
+  const fixed = choice.source.operationIds
   const taken = new Set<string>()
   for (const u of operationUnits(part))
     if (u.kind === 'feature') for (const n of u.nested) taken.add(n.id)
   const out: SourceOption[] = []
-  const inSource = new Set([first])
-  const firstOp = ops.find((o) => o.id === first)
-  if (firstOp !== undefined) out.push({ id: first, label: firstOp.name, fixed: true })
+  if ('featureIds' in choice.source)
+    for (const id of choice.source.featureIds) {
+      const feature = part.dto.features?.find((f) => f.id === id)
+      if (feature !== undefined) out.push({ id, label: feature.name, fixed: true, feature: true })
+    }
+  const inSource = new Set(fixed)
+  for (const id of fixed) {
+    const op = ops.find((o) => o.id === id)
+    if (op !== undefined) out.push({ id, label: op.name, fixed: true })
+  }
   const owner = (on: string) => on.slice(0, on.indexOf('.') < 0 ? on.length : on.indexOf('.'))
   for (const op of ops) {
     if (inSource.has(op.id) || op.featureId !== undefined || taken.has(op.id)) continue
@@ -618,5 +629,32 @@ export function draftSource(
   for (const o of options)
     if (o.fixed || (!unchecked.has(o.id) && o.host !== undefined && kept.has(o.host)))
       kept.add(o.id)
-  return { operationIds: options.filter((o) => kept.has(o.id)).map((o) => o.id) }
+  const operationIds = options.filter((o) => kept.has(o.id) && o.feature !== true).map((o) => o.id)
+  const featureIds = options.filter((o) => o.feature === true).map((o) => o.id)
+  // Clones v2 (DF40): a multi-selection with a feature is a group
+  if (featureIds.length === 0) return { operationIds }
+  return operationIds.length === 0 ? { featureIds } : { featureIds, operationIds }
+}
+
+/**
+ * Whether the Make Clones… draft still belongs to the selection: the row it opened for, or – opened
+ * on a multi-selection (Clones v2, DF40) – the same rows (`multi`: the multi-selection's ids).
+ */
+export function draftOpenFor(
+  draft: {
+    readonly partId: string
+    readonly openedFor: string
+    readonly group?: readonly string[]
+  },
+  partId: string | undefined,
+  selected: string | null,
+  multi: readonly string[] | null,
+): boolean {
+  if (draft.partId !== partId) return false
+  if (draft.group === undefined) return draft.openedFor === selected
+  return (
+    multi !== null &&
+    multi.length === draft.group.length &&
+    multi.every((x, i) => x === draft.group![i])
+  )
 }

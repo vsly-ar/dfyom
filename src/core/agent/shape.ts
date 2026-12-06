@@ -1010,10 +1010,21 @@ function unmoved(op: Obj): string {
 
 const mmRound = (x: number): number => Math.round(x * 1000) / 1000
 
+/** A Clones instance operation's feature, number and source operation id (from its id), or undefined. */
+function instanceOf(op: Obj): { featureId: string; n: number; sourceId: string } | undefined {
+  const featureId = op['featureId']
+  const role = typeof op['featureRole'] === 'string' ? /^(\d+)_(.+)$/.exec(op['featureRole']) : null
+  if (typeof featureId !== 'string' || role === null) return undefined
+  if (op['id'] !== `${featureId}_${role[1]}_${role[2]}`) return undefined
+  return { featureId, n: Number(role[1]), sourceId: role[2]! }
+}
+
 /**
  * `design.operation.list` summary: Clones instance operations that only move are listed per
  * Clones feature as `{ n, offset }` (id `<featureId>_<n>_<sourceOperationId>`); the others in
- * full (llm-api.md, DF38).
+ * full (llm-api.md, DF38). Clones v2 (DF40): an outer Clones lists its own source operations;
+ * the inner Clones whose instances it repeats are named in `nestedClonesIds` (those instances are
+ * summarised under their own Clones), not listed among its sources.
  */
 function operationSummary(value: unknown): unknown {
   if (!isObj(value) || !Array.isArray(value['operations'])) return value
@@ -1021,30 +1032,28 @@ function operationSummary(value: unknown): unknown {
   const byId = new Map(ops.map((o) => [o['id'], o]))
   const clones = new Map<
     string,
-    { sources: string[]; instances: Map<number, [number, number] | null> }
+    { sources: string[]; nested: string[]; instances: Map<number, [number, number] | null> }
   >()
   const operations: Obj[] = []
   for (const op of ops) {
-    const featureId = op['featureId']
-    const role =
-      typeof op['featureRole'] === 'string' ? /^(\d+)_(.+)$/.exec(op['featureRole']) : null
-    const sourceId = role?.[2]
-    const source = sourceId === undefined ? undefined : byId.get(sourceId)
-    if (
-      typeof featureId !== 'string' ||
-      role === null ||
-      sourceId === undefined ||
-      source === undefined ||
-      op['id'] !== `${featureId}_${role[1]}_${sourceId}` ||
-      unmoved(op) !== unmoved(source)
-    ) {
+    const instance = instanceOf(op)
+    const source = instance === undefined ? undefined : byId.get(instance.sourceId)
+    if (instance === undefined || source === undefined || unmoved(op) !== unmoved(source)) {
       operations.push(op)
       continue
     }
-    const entry = clones.get(featureId) ?? { sources: [] as string[], instances: new Map() }
+    const { featureId, n, sourceId } = instance
+    const entry = clones.get(featureId) ?? {
+      sources: [] as string[],
+      nested: [] as string[],
+      instances: new Map(),
+    }
     clones.set(featureId, entry)
-    if (!entry.sources.includes(sourceId)) entry.sources.push(sourceId)
-    const n = Number(role[1])
+    // DF40: a source that is itself an instance of a nested Clones names that Clones
+    const inner = instanceOf(source)?.featureId
+    if (inner !== undefined) {
+      if (!entry.nested.includes(inner)) entry.nested.push(inner)
+    } else if (!entry.sources.includes(sourceId)) entry.sources.push(sourceId)
     const at = positionOf(op)
     const from = positionOf(source)
     const offset: [number, number] | null =
@@ -1060,12 +1069,13 @@ function operationSummary(value: unknown): unknown {
     clones: [...clones].map(([featureId, e]) => ({
       featureId,
       sourceOperationIds: e.sources,
+      ...(e.nested.length === 0 ? {} : { nestedClonesIds: e.nested }),
       instances: [...e.instances]
         .sort(([a], [b]) => a - b)
         .map(([n, offset]) => ({ n, ...(offset === null ? {} : { offset }) })),
     })),
     detail:
-      'summary: Clones instances that only move are under clones as { n, offset } (id <featureId>_<n>_<sourceOperationId>); detail: "full" lists every operation',
+      'summary: Clones instances that only move are under clones as { n, offset } (id <featureId>_<n>_<sourceOperationId>; with nestedClonesIds also <featureId>_<n>_<an instance id of that Clones>); detail: "full" lists every operation',
   }
 }
 

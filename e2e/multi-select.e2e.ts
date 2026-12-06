@@ -134,6 +134,7 @@ test('multi-select: two pockets marked already cut at once, the plan skips both,
   await row(3).click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Actions for 2 items' })
   await expect(menu.getByRole('menuitem')).toHaveText([
+    'Make Clones…',
     'Mark 2 as already cut',
     'Disable 2',
     'Remove 2 items',
