@@ -1,8 +1,11 @@
 // DF183: edge chamfers whose bevel reaches the edge's floor, alone or meeting another bevel at a
 // ridge (the jewellery box V-ridge: a 4 mm band between two 2 mm steps, both edges 2 × 45°). The
 // part evaluates (the removal solid stops at the floor, its bottom cap is labelled), the walls
-// vanish exactly at the floor's depth and `dfm.chamferTooDeep` waits for a deeper bevel.
-// Doc: docs/modes/edge-chamfers.md#removal-solid, docs/plans/hardening.md (DF183)
+// vanish exactly at the floor's depth and `dfm.chamferTooDeep` waits for a deeper bevel. The two
+// chamfers see the wall between them: `dfm.chamferMeets` on each once their widths together pass
+// the wall (DF183's open part).
+// Doc: docs/modes/edge-chamfers.md#removal-solid, docs/modes/edge-chamfers.md#dfm-findings,
+// docs/plans/hardening.md (DF183)
 import { beforeAll, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
@@ -17,12 +20,13 @@ import { partGeometryInput } from './load'
 const region2d = nodeRegion2d()
 const ui = uiSource()
 
-const codes = (s: DesignSetup) =>
+const warnings = (s: DesignSetup) =>
   (
     expectOk(s.d.query('design.warning.list', { partId: s.partId }, ui)).value as {
       warnings: DfmWarning[]
     }
-  ).warnings.map((w) => `${w.operation}:${w.code}`)
+  ).warnings
+const codes = (s: DesignSetup) => warnings(s).map((w) => `${w.operation}:${w.code}`)
 
 type Chamfers = 'both' | 'outer' | 'inner'
 
@@ -31,7 +35,11 @@ type Chamfers = 'both' | 'outer' | 'inner'
  * (pocket2: 52 × 22), both 2 deep on the facing's floor: a 4 mm band between them. `outer`
  * chamfers the island's loop of pocket1, `inner` pocket2's rim.
  */
-async function ridge(width: string, chamfers: Chamfers) {
+async function ridge(
+  width: string,
+  chamfers: Chamfers,
+  inner: readonly [string, string] = ['52', '22'],
+) {
   const s = await designSetup({ services: { region2d } })
   await s.run('design.facing.add', { partId: s.partId, depth: '1' })
   const rect = (op: string, length: string, w: string) => ({
@@ -48,7 +56,7 @@ async function ridge(width: string, chamfers: Chamfers) {
   const step = (shape: object) =>
     s.run('design.pocket.add', { partId: s.partId, on: 'facing1.floor', depth: '2', shape })
   await step({ kind: 'named', shapeId: 'shape1', center: ['50', '30'] })
-  await step({ kind: 'rectangle', center: ['50', '30'], length: '52', width: '22' })
+  await step({ kind: 'rectangle', center: ['50', '30'], length: inner[0], width: inner[1] })
   const chamfer = (args: object) =>
     s.run('design.chamfer.add', { partId: s.partId, width, ...args })
   if (chamfers !== 'inner') await chamfer({ edgeOf: 'pocket1', loops: [1] })
@@ -119,5 +127,41 @@ describe('DF183: bevels that reach the edge floor', () => {
       expect(evaluate(s).surfaces).toContain('chamfer1.cone')
       expect(codes(s)).toContain('chamfer1:dfm.chamferTooDeep')
     }
+  })
+})
+
+describe('DF183: the wall between two chamfers', () => {
+  const meets = (s: DesignSetup) => warnings(s).filter((w) => w.code === 'dfm.chamferMeets')
+
+  it('the ridge: no finding while the bevels together stay within the 4 mm band', async () => {
+    for (const w of ['1.95', '2']) expect(meets(await ridge(w, 'both'))).toEqual([])
+    // one bevel alone keeps a top on the band at any width up to the band
+    expect(meets(await ridge('2.05', 'inner'))).toEqual([])
+  })
+
+  it('the ridge at 2.05: each chamfer meets the other on the 4 mm band', async () => {
+    const m = meets(await ridge('2.05', 'both'))
+    expect(m.map((w) => w.operation).sort()).toEqual(['chamfer1', 'chamfer2'])
+    for (const w of m) {
+      expect(w.params['wall']).toBeCloseTo(4, 1)
+      expect(w.params['with']).toBe(w.operation === 'chamfer1' ? 'chamfer2' : 'chamfer1')
+      expect(w.suggestion).toEqual({ relation: 'atMost', value: expect.closeTo(2, 1) })
+      // the marker lies on the band (between the inner step's rim and the island's edge)
+      const [u, v] = w.params['at'] as number[]
+      const dx = Math.abs(u! - 50)
+      const dy = Math.abs(v! - 30)
+      expect(Math.max(dx - 26, dy - 11)).toBeGreaterThan(-0.1)
+      expect(Math.min(30 - dx, 15 - dy)).toBeGreaterThan(-0.1)
+    }
+  })
+
+  it('a 3 mm band at 2 mm each: both meet, suggested 1.5 mm each', async () => {
+    const m = meets(await ridge('2', 'both', ['54', '24']))
+    expect(m).toHaveLength(2)
+    for (const w of m) {
+      expect(w.params['wall']).toBeCloseTo(3, 1)
+      expect(w.suggestion).toEqual({ relation: 'atMost', value: expect.closeTo(1.5, 1) })
+    }
+    expect(meets(await ridge('1.45', 'both', ['54', '24']))).toEqual([])
   })
 })

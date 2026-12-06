@@ -2,6 +2,8 @@
 // pocket's material teeth 6 / 2 / 1 mm at w 1.5; the dumbbell's 0.4 mm neck with a 0.6 mm tip), an
 // island narrower than 2w, outside edges (a thin tongue, a narrow notch), sharp corners left out,
 // a split piece's cell, and the wiring into `parameterChecks` with the operation's own tool.
+// DF183: the wall between two chamfers (two pockets side by side) and E4a's chosen loops (a wall to
+// an unchosen loop keeps its top until the one bevel crosses it).
 // Doc: docs/modes/edge-chamfers.md#dfm-findings, docs/modes/edge-chamfers.md#implementation-e3
 import { describe, expect, it } from 'vitest'
 import { chamferIncomplete, chamferMeets } from './chamfer-findings'
@@ -68,17 +70,24 @@ function dumbbell(neck: number): Region {
 function pocketChamfer(
   region: Region,
   width: number,
+  n = 1,
+  loops?: number[],
 ): { edge: OperationGeometry; chamfer: LoopChamferGeometry } {
-  const edge = regionPocket('pocket1', region, 8)
+  const edge = regionPocket(`pocket${n}`, region, 8)
   if (edge.kind !== 'pocket') throw new Error('test: a pocket')
   return {
     edge,
     chamfer: {
       kind: 'chamfer',
-      id: 'chamfer1',
+      id: `chamfer${n}`,
       onZ: 0,
-      edgeOf: 'pocket1',
-      edge: { shape: edge.shape, side: 'inside', depth: 8 },
+      edgeOf: `pocket${n}`,
+      edge: {
+        shape: edge.shape,
+        side: 'inside',
+        depth: 8,
+        ...(loops === undefined ? {} : { loops }),
+      },
       width,
       angle: 90,
     },
@@ -168,6 +177,85 @@ describe('dfm.chamferMeets (E3)', () => {
     expect(
       chamferMeets(outlineChamfer(tongue, 1.5, { min: [0, 0], max: [60, 120] }), port),
     ).toBeUndefined()
+  })
+})
+
+describe('dfm.chamferMeets between chamfers (DF183) and to unchosen loops (E4a)', () => {
+  const run = (ops: OperationGeometry[]) =>
+    parameterChecks(
+      { stock: STOCK, operations: ops },
+      { tools: [], unitSystem: 'metric', region2d: port, operationTools: {} },
+    ).filter((w) => w.code === 'dfm.chamferMeets')
+  // two pockets side by side with a 3 mm wall between them (x 60 … 63)
+  const left = () => regionOf(roundedRectLoop(20, 20, 60, 60, 0))
+  const right = () => regionOf(roundedRectLoop(63, 20, 100, 60, 0))
+  const pair = (wl: number, wr: number) => {
+    const a = pocketChamfer(left(), wl, 1)
+    const b = pocketChamfer(right(), wr, 2)
+    return [a.edge, b.edge, a.chamfer, b.chamfer]
+  }
+
+  it('two pockets 3 mm apart at 2 mm each: both chamfers meet, each with the other', () => {
+    const m = run(pair(2, 2))
+    expect(m.map((w) => [w.operation, w.params['with']])).toEqual([
+      ['chamfer1', 'chamfer2'],
+      ['chamfer2', 'chamfer1'],
+    ])
+    for (const w of m) {
+      expect(w.params['wall']).toBeCloseTo(3, 1)
+      expect(w.suggestion).toEqual({ relation: 'atMost', value: expect.closeTo(1.5, 1) })
+      const [u, v] = w.params['at'] as number[]
+      expect(u).toBeGreaterThan(59.9)
+      expect(u).toBeLessThan(63.1)
+      expect(v).toBeGreaterThan(19.9)
+      expect(v).toBeLessThan(60.1)
+    }
+  })
+
+  it('unequal widths: the suggestion keeps each share of the wall', () => {
+    const m = run(pair(1, 3))
+    expect(m).toHaveLength(2)
+    const by = Object.fromEntries(m.map((w) => [w.operation, w.suggestion?.value]))
+    expect(by['chamfer1']).toBeCloseTo(0.75, 1)
+    expect(by['chamfer2']).toBeCloseTo(2.25, 1)
+  })
+
+  it('no finding while the widths together stay within the wall, or on another face', () => {
+    expect(run(pair(1.45, 1.45))).toEqual([])
+    expect(run(pair(1, 2))).toEqual([])
+    const [ea, eb, ca, cb] = pair(2, 2)
+    expect(run([ea!, eb!, ca!, { ...(cb as LoopChamferGeometry), onZ: -2 }])).toEqual([])
+    expect(run([ea!, eb!, ca!, { ...(cb as LoopChamferGeometry), direction: '-z' }])).toEqual([])
+  })
+
+  it('E4a: a wall to an unchosen loop keeps its top until the bevel crosses it', () => {
+    // one pocket of three pieces: the two side by side and one far away
+    const three = numberRegion({
+      pieces: [
+        { outer: roundedRectLoop(20, 20, 60, 60, 0), holes: [] },
+        { outer: roundedRectLoop(63, 20, 100, 60, 0), holes: [] },
+        { outer: roundedRectLoop(130, 20, 160, 60, 0), holes: [] },
+      ],
+    })
+    const one = (w: number, loops: number[]) => {
+      const c = pocketChamfer(three, w, 1, loops)
+      return run([c.edge, c.chamfer])
+    }
+    // only the left piece chamfered: the 3 mm wall keeps a top at 2 mm (was reported at 2w)
+    expect(one(2, [0])).toEqual([])
+    expect(one(2, [0, 2])).toEqual([])
+    // at 3.5 mm the bevel crosses the wall to the unchosen piece
+    const cross = one(3.5, [0])
+    expect(cross).toHaveLength(1)
+    expect(cross[0]!.params['oneSided']).toBe(1)
+    expect(cross[0]!.params['wall']).toBeCloseTo(3, 1)
+    expect(cross[0]!.suggestion).toEqual({ relation: 'atMost', value: expect.closeTo(3, 1) })
+    // both pieces beside the wall chosen: their bevels meet within the chamfer
+    const both = one(2, [0, 1])
+    expect(both).toHaveLength(1)
+    expect(both[0]!.params['wall']).toBeCloseTo(3, 1)
+    expect(both[0]!.params['with']).toBeUndefined()
+    expect(both[0]!.suggestion).toEqual({ relation: 'atMost', value: expect.closeTo(1.5, 1) })
   })
 })
 

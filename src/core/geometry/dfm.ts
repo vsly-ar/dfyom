@@ -59,7 +59,13 @@ import { pocketRegion, profileChain, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
 import { resolveProfileTabs } from './tab-hold'
 import { FIT_SLACK, shapeMeasure, wallCorners, type ShapeMeasure } from './shape-measure'
-import { chamferIncomplete, chamferMeets } from './chamfer-findings'
+import {
+  chamferIncomplete,
+  chamferMeets,
+  chamferMeetsBetween,
+  narrowestMeet,
+  type MeetOp,
+} from './chamfer-findings'
 import {
   elementPoint,
   isLevelDepth,
@@ -947,7 +953,7 @@ function chamfer(
       ),
     )
   if (loop) out.push(...chamferTabFindings(op, own))
-  if (loop && port !== undefined) out.push(...loopChamferFindings(op, port, own))
+  if (loop && port !== undefined) out.push(...loopChamferFindings(op, all, port, own))
   if (!lib.empty && candidates(op, lib).length === 0 && loop) {
     const reason = chamferNoToolReason(op, lib)
     out.push(
@@ -1028,26 +1034,49 @@ function chamferTabFindings(op: LoopChamferGeometry, own: OperationTool | undefi
 
 /**
  * Edge chamfer findings (edge-chamfers.md § DFM findings, E3): `dfm.chamferMeets` (parameter
- * `width`, suggests the widest bevel that keeps the wall's top) and `dfm.chamferIncomplete` for the
- * operation's own chamfer mill with a tip (parameter `tool`), markers at `at` / `points`.
+ * `width`, suggests the widest bevel that keeps the wall's top; DF183: also against every other
+ * loop chamfer on the same face, `with` naming it; E4a: `oneSided` when the bevel crosses a wall
+ * to an unchosen loop) and `dfm.chamferIncomplete` for the operation's own chamfer mill with a tip
+ * (parameter `tool`), markers at `at` / `points`.
  */
 function loopChamferFindings(
   op: LoopChamferGeometry,
+  all: readonly OperationGeometry[],
   port: Region2dPort,
   own: OperationTool | undefined,
 ): DfmWarning[] {
   const out: DfmWarning[] = []
   // patterns P3: between a pattern's cells it is the pattern's finding (patternWeb)
-  const meet = op.edge.pattern === true ? undefined : chamferMeets(op, port)
+  const others = all.filter(
+    (o): o is LoopChamferGeometry & MeetOp =>
+      o.kind === 'chamfer' && isLoopChamfer(o) && o.id !== op.id,
+  )
+  const meet =
+    op.edge.pattern === true
+      ? undefined
+      : narrowestMeet([
+          chamferMeets(op, port),
+          ...others.map((o) => chamferMeetsBetween(op, o, port)),
+        ])
   if (meet !== undefined)
     out.push(
       warning(
         'dfm.chamferMeets',
         op,
         'width',
-        `the bevels meet at the ${mm(meet.wall)} wall near ${point(meet.at)}: its top becomes a ridge`,
-        { at: meet.at, points: meet.points, wall: meet.wall, width: op.width },
-        { suggestion: atMost(meet.wall / 2) },
+        meet.oneSided === true
+          ? `the bevel crosses the ${mm(meet.wall)} wall near ${point(meet.at)} to a loop it leaves sharp: the wall loses its top`
+          : `the bevels ${meet.with === undefined ? '' : `of ${op.id} and ${meet.with} `}meet at the ${mm(meet.wall)} wall near ${point(meet.at)}: its top becomes a ridge`,
+        {
+          at: meet.at,
+          points: meet.points,
+          wall: meet.wall,
+          width: op.width,
+          max: meet.max,
+          ...(meet.with !== undefined && { with: meet.with }),
+          ...(meet.oneSided === true && { oneSided: 1 }),
+        },
+        { suggestion: atMost(meet.max) },
       ),
     )
   const tip = own?.tool.type === 'chamferMill' ? (own.tool.tipDiameter ?? 0) : 0

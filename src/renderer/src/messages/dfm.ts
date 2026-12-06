@@ -246,9 +246,18 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       ? `The library has no ${angle}° chamfer mill with a cutting edge for a ${L(p['width'])} bevel.`
       : `The library has no ${angle}° chamfer mill that cuts Ø${L(p['edgeDiameter'])} to Ø${L(p['diameter'])}.`
   },
-  // edge chamfers E3 (edge-chamfers.md § DFM findings)
-  'dfm.chamferMeets': (p, L) =>
-    `The bevels meet on a ${L(p['wall'])} wall: its top becomes a ridge. Use a width of at most ${L(num(p['wall']) / 2)}.`,
+  // edge chamfers E3 (edge-chamfers.md § DFM findings); DF183: `with` another chamfer, E4a:
+  // `oneSided` to a loop left sharp; `max` this chamfer's widest width (absent: half the wall)
+  'dfm.chamferMeets': (p, L, name) => {
+    const max = L(p['max'] !== undefined ? num(p['max']) : num(p['wall']) / 2)
+    if (p['oneSided'] !== undefined)
+      return `The bevel crosses the ${L(p['wall'])} wall to an edge it leaves sharp: the wall loses its top. Use a width of at most ${max}.`
+    const bevels =
+      typeof p['with'] === 'string'
+        ? `This bevel and ${name.item(p['with'])}'s meet`
+        : 'The bevels meet'
+    return `${bevels} on a ${L(p['wall'])} wall: its top becomes a ridge. Use a width of at most ${max}.`
+  },
   'dfm.chamferIncomplete': (p, L, name) =>
     `The ${L(p['tipDiameter'])} tip of the ${String(p['tool'])} does not fit where the air beside ${name.item(String(p['edgeOf']))} is narrower: ${L(p['length'])} of its edge is not chamfered fully.`,
   // layer joints DF185 (layer-joints.md § DFM)

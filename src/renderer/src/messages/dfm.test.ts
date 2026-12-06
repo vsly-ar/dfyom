@@ -147,6 +147,24 @@ describe('dfm messages', () => {
     expect(lengthSource(25.4, 'inch')).toBe('1"')
   })
 
+  it('meeting bevels: within a chamfer, with another chamfer (DF183), over to a sharp edge (E4a)', () => {
+    const meets = (params: DfmWarning['params']) =>
+      dfmMessages.text(
+        w({ code: 'dfm.chamferMeets', operation: 'chamfer1', parameter: 'width', params }),
+        'mm',
+        { ...names, item: (id) => (id === 'chamfer2' ? 'Chamfer 2' : names.item(id)) },
+      )
+    expect(meets({ wall: 2 })).toBe(
+      'The bevels meet on a 2 mm wall: its top becomes a ridge. Use a width of at most 1 mm.',
+    )
+    expect(meets({ wall: 3, max: 0.75, with: 'chamfer2' })).toBe(
+      "This bevel and Chamfer 2's meet on a 3 mm wall: its top becomes a ridge. Use a width of at most 0.75 mm.",
+    )
+    expect(meets({ wall: 3, max: 3, oneSided: 1 })).toBe(
+      'The bevel crosses the 3 mm wall to an edge it leaves sharp: the wall loses its top. Use a width of at most 3 mm.',
+    )
+  })
+
   it('a chamfer through a thin floor names the cut under it (B4)', () => {
     const tooDeep = (params: DfmWarning['params']) =>
       dfmMessages.text(
