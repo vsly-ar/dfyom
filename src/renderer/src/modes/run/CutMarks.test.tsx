@@ -1,11 +1,14 @@
 // Already-cut marks from Run (hardening DF135 C2) in the run section, against the fake bridge with
 // a real design dispatcher: a real run to the end marks its operations in the window that started
-// it, with Undo; a stopped run offers its finished operations; a virtual run says nothing.
-// Doc: docs/modes/cut-state.md#marking, #implementation-c2
+// it, with Undo; a stopped run offers its finished operations (ticked) and, DF226 RO6 (OQ8), the
+// run record's completed (stopped) ones not ticked with their percentage; a virtual run says
+// nothing.
+// Doc: docs/modes/cut-state.md#marking, #implementation-c2, docs/modes/run-operations.md#implementation-ro6
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { runPlanHash } from '../../../../core/run/plan-hash'
+import type { OperationRecord } from '../../../../core/run/operation-record'
 import { closedStatus, type LastRun } from '../../../../core/run/service'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -31,10 +34,11 @@ async function renderRun() {
   const setup = plan().setups[0]!
   const ops = setup.operations.map((o) => o.id)
   /** main's status after run `jobId` ended so. */
-  const ended = (over: Partial<LastRun>, virtual = false) =>
+  const ended = (over: Partial<LastRun>, virtual = false, record?: OperationRecord) =>
     act(() =>
       bridge.emitRunStatus({
         ...closedStatus(),
+        ...(record === undefined ? {} : { operationRecord: record }),
         lastRun: {
           ...(virtual ? {} : { real: true as const }),
           jobId: 'job-1',
@@ -50,7 +54,19 @@ async function renderRun() {
     )
   const part = () => s.d.doc.parts[s.partId]!
   const updates = () => bridge.calls.filter((c) => c.name === 'design.part.update')
-  return { ...r, s, plan, bridge, ops, ended, part, updates, planId }
+  /** DF226 RO6: the run's record, `completed` completed (stopped) at `share`, the rest done. */
+  const record = (completed: string, share: number): OperationRecord => ({
+    key: `plan:${planId}:${setup.id}:${runPlanHash(plan(), setup.id)}`,
+    jobId: 'job-1',
+    operations: ops.map((id, index) => ({
+      index,
+      id,
+      label: id,
+      status: id === completed ? 'completedStopped' : 'done',
+      progress: id === completed ? share : 1,
+    })),
+  })
+  return { ...r, s, plan, bridge, ops, ended, part, updates, planId, record }
 }
 
 describe('Run: already-cut marks (DF135 C2)', () => {
@@ -118,6 +134,8 @@ describe('Run: already-cut marks (DF135 C2)', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['Facing 1'])
+    // RO6: the finished operation is ticked
+    expect(within(offer).getByRole('checkbox', { name: 'Facing 1' })).toBeChecked()
     expect(offer).toHaveTextContent('The one in progress stays not cut')
     await expectNoAxeViolations(offer)
     // nothing marked without the user
@@ -142,6 +160,63 @@ describe('Run: already-cut marks (DF135 C2)', () => {
     expect(await screen.findByRole('status', { name: 'Already cut' })).toHaveTextContent(
       'The plan changed since this program was exported',
     )
+    expect(t.updates()).toEqual([])
+  })
+
+  it('RO6 (OQ8): a completed (stopped) operation is offered not ticked, with its percentage', async () => {
+    const t = await renderRun()
+    const last = t.ops[t.ops.length - 1]!
+    t.ended(
+      { outcome: 'stopped', planOperationId: last, finished: t.ops.slice(0, -1) },
+      false,
+      t.record(last, 0.947),
+    )
+    const offer = await screen.findByRole('group', { name: 'Already cut' })
+    const boxes = within(offer).getAllByRole('checkbox')
+    const partial = boxes[boxes.length - 1]!
+    expect(partial).not.toBeChecked()
+    for (const box of boxes.slice(0, -1)) expect(box).toBeChecked()
+    expect(partial).toHaveAccessibleDescription('Completed (stopped) · 94 %')
+    expect(offer).toHaveTextContent('Their last part may be the finishing pass')
+    await expectNoAxeViolations(offer)
+    // Mark marks the ticked ones only
+    const markedBefore = boxes.length - 1
+    await t.user.click(within(offer).getByRole('button', { name: 'Mark as already cut' }))
+    const notice = await screen.findByRole('status', { name: 'Already cut' })
+    expect(notice).toHaveTextContent(
+      markedBefore === 1 ? 'Marked: 1 operation' : `Marked: ${markedBefore} operations`,
+    )
+    expect(t.updates()).toHaveLength(1)
+    expect(t.updates()[0]!.args).toMatchObject({ cutByRun: t.planId })
+  })
+
+  it('RO6: ticking the completed (stopped) one marks it too; nothing ticked, nothing to mark', async () => {
+    const t = await renderRun()
+    const last = t.ops[t.ops.length - 1]!
+    t.ended(
+      { outcome: 'stopped', planOperationId: last, finished: [] },
+      false,
+      t.record(last, 0.95),
+    )
+    const offer = await screen.findByRole('group', { name: 'Already cut' })
+    expect(offer).toHaveTextContent(/^Completed \(stopped\): 1 operation/)
+    const box = within(offer).getByRole('checkbox')
+    const mark = within(offer).getByRole('button', { name: 'Mark as already cut' })
+    expect(mark).toBeDisabled()
+    await t.user.click(box)
+    expect(box).toBeChecked()
+    await t.user.click(mark)
+    await waitFor(() => expect(t.part().alreadyCut?.length).toBe(1))
+    expect(t.part().alreadyCutMarks?.[t.part().alreadyCut![0]!]?.by).toBe('run')
+  })
+
+  it('RO6: a done job whose record holds a completed (stopped) one offers instead of marking', async () => {
+    const t = await renderRun()
+    runStoreOf(t.bridge).setState({ startedHere: 'job-1' })
+    const last = t.ops[t.ops.length - 1]!
+    t.ended({ finished: t.ops.slice(0, -1) }, false, t.record(last, 0.93))
+    const offer = await screen.findByRole('group', { name: 'Already cut' })
+    expect(within(offer).getAllByRole('checkbox').at(-1)).not.toBeChecked()
     expect(t.updates()).toEqual([])
   })
 })

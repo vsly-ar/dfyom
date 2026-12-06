@@ -2094,6 +2094,13 @@ export const runMessages = {
         : `Mark the ${n} finished operations as already cut?`,
     offerHint:
       'Only operations the machine finished. The one in progress stays not cut: resume it or run it again.',
+    /** DF226 RO6 (OQ8): a completed (stopped) unit, offered not ticked, with its percentage. */
+    offerPartial: (n: number) =>
+      n === 1 ? 'Completed (stopped): 1 operation' : `Completed (stopped): ${n} operations`,
+    partial: (share: number) => `Completed (stopped) · ${Math.floor(share * 100)} %`,
+    offerTickedHint: 'Mark the ticked operations as already cut?',
+    partialHint:
+      'Completed (stopped) operations stopped above 90 % of their time. Their last part may be the finishing pass or the last depth, so they are not ticked: tick one only if its cut is good.',
     mark: 'Mark as already cut',
     notNow: 'Not now',
     changed: 'Nothing marked: plan changed',

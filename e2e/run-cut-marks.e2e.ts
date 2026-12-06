@@ -3,8 +3,12 @@
 // DFYOM_TEST_VIRTUAL_CUT_MARKS=1 (the virtual machine counts as real for the marks; without it, it
 // marks nothing). The run section says "Marked 2 operations as already cut in Design." with Undo;
 // Design's rows show the run's Cut marker; an edit of the run-cut pocket turns it into "Changed".
+// DF226 RO6 (OQ8): a Stop above 90 % of the pocket leaves it completed (stopped); the offer lists
+// it not ticked with its percentage, the chamfer (never started) not at all; ticked, it is marked
+// by run. With DFYOM_SHOTS=<dir> to <dir>/ro6-offer-light.png (1280 × 800).
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
-// Docs: docs/modes/cut-state.md#marking, #implementation-c2
+// Docs: docs/modes/cut-state.md#marking, #implementation-c2,
+// docs/modes/run-operations.md#implementation-ro6
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,8 +37,12 @@ const ALU = {
   stepover: '2.4',
 }
 
-/** A block with a pocket and a chamfer on its rim. Returns the part and the plan. */
-async function pocketPlan(page: Page): Promise<{ partId: string; planId: string }> {
+/**
+ * A block with a pocket and a chamfer on its rim. Returns the part and the plan. `slow` (RO6):
+ * a larger pocket in half-millimetre steps, so its percentage moves slowly enough to stop above
+ * 90 %.
+ */
+async function pocketPlan(page: Page, slow = false): Promise<{ partId: string; planId: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -56,7 +64,7 @@ async function pocketPlan(page: Page): Promise<{ partId: string; planId: string 
         overallLength: '50',
         fluteCount: '2',
         toolMaterial: 'carbide',
-        presets: [ALU],
+        presets: [slow ? { ...ALU, feedRate: '600', stepdown: '0.5' } : ALU],
         ...tool,
       },
     })
@@ -81,8 +89,8 @@ async function pocketPlan(page: Page): Promise<{ partId: string; planId: string 
     shape: {
       kind: 'rectangle',
       center: ['50', '30'],
-      length: '40',
-      width: '24',
+      length: slow ? '50' : '40',
+      width: slow ? '30' : '24',
       cornerRadius: '4',
     },
     depth: '3',
@@ -176,6 +184,107 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
     await expect(page.locator('[data-cut-marker="run"][data-tone="warning"]')).toContainText(
       'Changed',
     )
+    expect(rendererErrors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (DF226 RO6)', async () => {
+  test.setTimeout(300_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] = '1'
+  const { app, rendererErrors } = await launchApp(dataDir).finally(() => {
+    delete process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS']
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const { partId } = await pocketPlan(page, true)
+    const part = async () =>
+      (await bridgeCall<{ part: PartDTO }>(page, 'design.part.get', { partId })).part
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    await page.keyboard.press('ControlOrMeta+3')
+    await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+    const inspector = page.getByRole('complementary', { name: 'Inspector' })
+    if (!(await inspector.isVisible()))
+      await page.getByRole('button', { name: 'Inspector' }).click()
+    const machine = page.getByRole('group', { name: 'Machine' })
+    await navigator.getByRole('radio', { name: 'Simulation' }).click()
+    await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+    await page.getByRole('option', { name: '10×' }).click()
+    await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+    await navigator.getByRole('button', { name: 'Home' }).click()
+    await expect(machine.getByText('Idle')).toBeVisible()
+    await navigator.getByRole('radio', { name: '100 mm' }).click()
+    for (const name of ['Jog X−', 'Jog Y−'])
+      for (let i = 0; i < 4; i++) {
+        await navigator.getByRole('button', { name }).click()
+        await expect(machine.getByText('Idle')).toBeVisible()
+      }
+    await navigator.getByRole('radio', { name: '10 mm' }).click()
+    for (let i = 0; i < 5; i++) {
+      await navigator.getByRole('button', { name: 'Jog Z−' }).click()
+      await expect(machine.getByText('Idle')).toBeVisible()
+    }
+    await zeroXyz(page)
+    await inspector.getByRole('button', { name: 'Start run' }).click()
+    await page
+      .getByRole('dialog', { name: 'Start run?' })
+      .getByRole('button', { name: 'Start simulation' })
+      .click()
+
+    // ── the pocket cuts past 92 %, then Stop ──────────────────────────────────────────────────
+    const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+    const card = navigator.getByRole('region', { name: 'Current operation' })
+    await expect
+      .poll(
+        async () => {
+          if (await waits().isVisible())
+            await waits().getByRole('button', { name: 'Continue' }).click()
+          if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
+            return 0
+          if (!((await card.textContent()) ?? '').includes('Pocket 1')) return 0
+          const text =
+            (await card
+              .getByText(/^\d+ %$/)
+              .first()
+              .textContent()) ?? '0'
+          return Number(text.split(' ')[0])
+        },
+        { timeout: 180_000, intervals: [50] },
+      )
+      .toBeGreaterThan(91)
+    await machine.getByRole('button', { name: 'Stop' }).click()
+    const list = navigator.getByRole('list', { name: 'Operations' })
+    await expect(
+      list.getByRole('button', { name: /^Pocket 1, Completed \(stopped\)/ }),
+    ).toBeVisible({ timeout: 30_000 })
+
+    // ── the offer: the pocket not ticked with its percentage, the chamfer not offered ──────────
+    const offer = inspector.getByRole('group', { name: 'Already cut' })
+    await offer.scrollIntoViewIfNeeded().catch(() => undefined)
+    await page.mouse.move(0, 0)
+    if (process.env['DFYOM_SHOTS'] !== undefined)
+      await page.screenshot({ path: join(process.env['DFYOM_SHOTS'], 'ro6-offer-light.png') })
+    const pocket = offer.getByRole('checkbox', { name: 'Pocket 1' })
+    await expect(pocket).not.toBeChecked()
+    await expect(offer).toContainText(/Completed \(stopped\) · 9\d %/)
+    await expect(offer.getByRole('checkbox')).toHaveCount(1)
+    const mark = offer.getByRole('button', { name: 'Mark as already cut' })
+    await expect(mark).toBeDisabled()
+    expect((await part()).alreadyCut).toBeUndefined()
+    await pocket.click()
+    await mark.click()
+    await expect(inspector.getByRole('status', { name: 'Already cut' })).toContainText(
+      'Marked 1 operation as already cut in Design.',
+    )
+    await expect.poll(async () => (await part()).alreadyCut).toEqual(['pocket1'])
+    expect((await part()).alreadyCutMarks?.['pocket1']).toMatchObject({ by: 'run' })
+    await navigator.getByRole('button', { name: 'Stop simulation' }).click()
     expect(rendererErrors).toEqual([])
   } finally {
     await app.close()

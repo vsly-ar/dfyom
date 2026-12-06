@@ -2185,12 +2185,29 @@ p.endNote {
   }
 }
 
-/* DF135 C2: the finished operations Run offers to mark already cut (docs/modes/cut-state.md#marking) */
-.cutList {
+/* DF135 C2: the operations Run offers to mark already cut (docs/modes/cut-state.md#marking), as
+   ticks (DF226 RO6, OQ8): a completed (stopped) one's percentage beside its name */
+.cutChecks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   margin: 0;
-  padding-left: var(--space-4);
+  padding: 0;
+  list-style: none;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
+}
+
+.cutChecks li {
+  display: flex;
+  flex-direction: column;
+}
+
+/* under the name, in line with it (the box's 14 px and the checkbox's 8 px gap) */
+.cutShare {
+  padding-left: 22px;
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
 }
 
 .cutActions {

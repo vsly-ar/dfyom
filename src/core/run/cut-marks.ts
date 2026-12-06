@@ -4,13 +4,17 @@
  * which design units that makes already cut. A real `done` run of an unchanged program marks
  * them; a stopped or interrupted run offers its finished operations once no resume is pending; the
  * virtual machine marks nothing (practising). Pure and headless: `MachineClient` records the
- * finished operations in `lastRun`, Run's UI decides with `runCutMarks`.
- * Doc: docs/modes/cut-state.md#marking, #implementation-c2
+ * finished operations in `lastRun`, Run's UI decides with `runCutMarks`. DF226 RO6 (OQ8): an
+ * operation of the run's record that stopped above 90 % (completed (stopped)) is offered too, not
+ * ticked, with its percentage: its last 10 % may be the finishing pass.
+ * Doc: docs/modes/cut-state.md#marking, #implementation-c2,
+ * docs/modes/run-operations.md#implementation-ro6
  */
 import { alreadyCutOperations, recutUnits, roughingOwnerOf } from '../design/already-cut'
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
 import type { PlanDTO } from '../plan/plan.dto'
+import type { OperationRecord } from './operation-record'
 import { runPlanHash } from './plan-hash'
 import type { LastRun } from './service'
 
@@ -67,6 +71,18 @@ export function carriedFinished(
  * machined only by finished plan operations, and at least one by this run.
  */
 export function finishedUnits(plan: PlanDTO, finished: readonly string[], live: PartDTO): string[] {
+  return cutUnits(plan, finished, live).map((u) => u.unit)
+}
+
+/**
+ * `finishedUnits` with, per unit, the plan operations of this run that machined it (for the
+ * completed (stopped) ones' percentage).
+ */
+function cutUnits(
+  plan: PlanDTO,
+  finished: readonly string[],
+  live: PartDTO,
+): { unit: string; by: string[] }[] {
   const part = plan.design.part
   const done = new Set(finished)
   const cut = alreadyCutOperations(part)
@@ -79,24 +95,69 @@ export function finishedUnits(plan: PlanDTO, finished: readonly string[], live: 
   // C4: a recut unit (edited since a run cut it) the run cut again is marked anew
   const recut = recutUnits(live)
   const known = new Set(topLevelUnits(live))
-  const out: string[] = []
+  const out: { unit: string; by: string[] }[] = []
   for (const unit of topLevelUnits(part)) {
     if ((listed.has(unit) && !recut.has(unit)) || !known.has(unit)) continue
     const ops = part.operations.filter(
       (o) => unitOfOperation(part, o.id) === unit && roughingOwnerOf(o) === undefined,
     )
     if (ops.length === 0) continue
-    let byRun = false
+    const byRun: string[] = []
     const all = ops.every((o) => {
       if (cut.has(o.id)) return true
       const by = machinedBy.get(o.id) ?? []
       if (by.length === 0 || !by.every((p) => done.has(p))) return false
-      byRun = true
+      byRun.push(...by)
       return true
     })
-    if (all && byRun) out.push(unit)
+    if (all && byRun.length > 0) out.push({ unit, by: byRun })
   }
   return out
+}
+
+/**
+ * DF226 RO6: the plan operations `record` (the run's operation record) holds as completed
+ * (stopped), with their progress (0–1), when the record is the one of `lastRun`'s program (its key:
+ * plan, setup and `planHash`). Doc: docs/modes/run-operations.md#implementation-ro6
+ */
+export function completedStoppedOperations(
+  lastRun: LastRun,
+  record: OperationRecord | undefined,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  const key = `plan:${lastRun.planId}:${lastRun.setupId}:${lastRun.planHash ?? ''}`
+  if (record === undefined || record.key !== key) return out
+  for (const e of record.operations)
+    if (e.status === 'completedStopped' && e.id !== undefined) out.set(e.id, e.progress)
+  return out
+}
+
+/** A unit offered unticked (DF226 RO6): cut in full only if its completed (stopped) work counts. */
+export interface PartialUnit {
+  readonly unit: string
+  /** The lowest progress (0–1) of its completed (stopped) operations. */
+  readonly progress: number
+}
+
+/**
+ * The units cut in full when the completed (stopped) operations `stopped` count as finished, that
+ * `finished` alone does not cut, in design order.
+ */
+function partialUnits(
+  plan: PlanDTO,
+  finished: readonly string[],
+  stopped: ReadonlyMap<string, number>,
+  live: PartDTO,
+): PartialUnit[] {
+  const extra = [...stopped.keys()].filter((id) => !finished.includes(id))
+  if (extra.length === 0) return []
+  const full = new Set(finishedUnits(plan, finished, live))
+  return cutUnits(plan, [...finished, ...extra], live)
+    .filter((u) => !full.has(u.unit))
+    .map((u) => ({
+      unit: u.unit,
+      progress: Math.min(...u.by.map((id) => stopped.get(id) ?? 1)),
+    }))
 }
 
 /** Why a run marks nothing (Run's notice says it where it helps). */
@@ -106,20 +167,32 @@ export type NoMarkReason = 'notReal' | 'notPlan' | 'changed' | 'nothing' | 'resu
 export type RunCutMarks =
   /** A real `done` run of an unchanged program: mark at once, with Undo. */
   | { readonly kind: 'mark'; readonly planId: string; readonly units: readonly string[] }
-  /** A stopped, failed or interrupted run, no resume pending: offer the finished operations. */
-  | { readonly kind: 'offer'; readonly planId: string; readonly units: readonly string[] }
+  /**
+   * A stopped, failed or interrupted run, no resume pending: offer the finished operations
+   * (`units`, ticked) and the completed (stopped) ones (`partial`, not ticked; DF226 RO6, OQ8).
+   */
+  | {
+      readonly kind: 'offer'
+      readonly planId: string
+      readonly units: readonly string[]
+      readonly partial?: readonly PartialUnit[]
+    }
   | { readonly kind: 'none'; readonly reason: NoMarkReason }
 
 /**
  * The marks of the last run on `plan` (as it is now, with the design `live`): `mark` after a real
  * `done` run, `offer` after a real run that ended otherwise once no interruption waits for a
  * resume, `none` on the virtual machine (`lastRun.real` absent), for a file run, a plan changed
- * since the export (`planHash` differs) or when nothing new finished.
+ * since the export (`planHash` differs) or when nothing new finished. DF226 RO6 (OQ8): the
+ * completed (stopped) operations of the run's `record` are offered too, not ticked; a `done` job
+ * whose record holds one (a skip left it, the job after ran to the end) offers instead of marking,
+ * so the user decides about it in the same place.
  */
 export function runCutMarks(
   lastRun: LastRun | undefined,
   plan: PlanDTO | undefined,
   live: PartDTO | undefined,
+  record?: OperationRecord,
 ): RunCutMarks {
   if (lastRun === undefined || lastRun.planId === undefined || lastRun.setupId === undefined)
     return { kind: 'none', reason: 'notPlan' }
@@ -130,9 +203,13 @@ export function runCutMarks(
     return { kind: 'none', reason: 'changed' }
   if (lastRun.outcome !== 'done' && lastRun.interruption !== undefined)
     return { kind: 'none', reason: 'resumePending' }
-  const units = finishedUnits(plan, lastRun.finished ?? [], live)
-  if (units.length === 0) return { kind: 'none', reason: 'nothing' }
-  return { kind: lastRun.outcome === 'done' ? 'mark' : 'offer', planId: plan.id, units }
+  const finished = lastRun.finished ?? []
+  const units = finishedUnits(plan, finished, live)
+  const partial = partialUnits(plan, finished, completedStoppedOperations(lastRun, record), live)
+  if (units.length === 0 && partial.length === 0) return { kind: 'none', reason: 'nothing' }
+  if (lastRun.outcome === 'done' && partial.length === 0)
+    return { kind: 'mark', planId: plan.id, units }
+  return { kind: 'offer', planId: plan.id, units, ...(partial.length === 0 ? {} : { partial }) }
 }
 
 /**
