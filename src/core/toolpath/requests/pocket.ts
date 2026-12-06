@@ -44,7 +44,7 @@ function splitSaves(
 
 export function pocketRequest(
   ctx: RequestContext,
-  pass: PassOfType<'rough'>,
+  pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, band, material } = ctx

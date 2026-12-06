@@ -639,8 +639,8 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       {
         ...OPS[1]!,
         index: 0,
-        passId: 'p1.rough',
-        label: 'Pocket 1 · Roughing',
+        passId: 'p1.clear',
+        label: 'Pocket 1 · Clearing',
         first: 2,
         last: 20,
       },
@@ -707,7 +707,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       'Walls · Line 59',
     )
     expect(walls).toHaveTextContent('Completed (stopped)')
-    expect(screen.getByRole('button', { name: /^Pocket 1 · Roughing, Done/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /^Pocket 1 · Clearing, Done/ })).toBeVisible()
     await expectNoAxeViolations(t.container)
   })
 

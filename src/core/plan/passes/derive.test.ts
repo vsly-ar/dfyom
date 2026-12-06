@@ -55,7 +55,7 @@ describe('derivePasses', () => {
   it('a pocket: rough + walls; the finishing values move to walls, the rest to rough', () => {
     const passes = derivePasses(input(pocket(0.2), [op('pocket1', 'pocket')]))
     expect(shape(passes)).toEqual([
-      { id: 'rough', type: 'rough', enabled: true },
+      { id: 'clear', type: 'clear', enabled: true },
       { id: 'walls', type: 'walls', enabled: true },
     ])
     expect(passes[0]!.params).toEqual({
@@ -93,7 +93,7 @@ describe('derivePasses', () => {
     ])
     const roughing = op('profile1_roughing', 'profile', { roughing: true })
     expect(shape(derivePasses(input(profile, [roughing])))).toEqual([
-      { id: 'rough', type: 'rough', enabled: true },
+      { id: 'clear', type: 'clear', enabled: true },
       { id: 'walls', type: 'walls', enabled: true },
     ])
   })
@@ -101,7 +101,7 @@ describe('derivePasses', () => {
   it('an owned roughing pocket is its own plan operation’s rough pass (folded into its owner in PW7)', () => {
     const roughing = op('pocket1_roughing', 'pocket', { roughing: true, roughingOf: 'pocket1' })
     const passes = derivePasses(input(pocket(0.5), [roughing]))
-    expect(passes.map((p) => p.type)).toEqual(['rough', 'walls'])
+    expect(passes.map((p) => p.type)).toEqual(['clear', 'walls'])
     expect(passes[0]!.targets).toEqual([{ kind: 'operation', id: 'pocket1_roughing' }])
   })
 
@@ -114,7 +114,7 @@ describe('derivePasses', () => {
       overshoot: 1,
     }
     const passes = derivePasses(input(s, [op('facing1', 'facing')]))
-    expect(shape(passes)).toEqual([{ id: 'rough', type: 'rough', enabled: true }])
+    expect(shape(passes)).toEqual([{ id: 'clear', type: 'clear', enabled: true }])
     expect(passes[0]!.params).toBe(s)
   })
 

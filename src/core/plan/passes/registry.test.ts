@@ -112,11 +112,13 @@ describe('pass registry', () => {
     for (const { kind, passes } of cases) {
       const owned = passes.flatMap((p) => fieldsOf(p.type, kind))
       expect(new Set(owned).size, kind).toBe(owned.length)
-      expect([...owned].sort(), kind).toEqual([...STRATEGY_KEYS[kind]].sort())
+      // PW8: a roughing pass's stock to leave belongs to the roughing pass (never derived)
+      const own = STRATEGY_KEYS[kind].filter((k) => k !== 'stockRadial' && k !== 'stockAxial')
+      expect([...owned].sort(), kind).toEqual([...own].sort())
     }
-    expect(withFloor('pocket').map((p) => p.type)).toEqual(['rough', 'walls', 'floor'])
-    expect(withFloor('facing').map((p) => p.type)).toEqual(['rough', 'floor'])
-    expect(derived('facing').map((p) => p.type)).toEqual(['rough'])
+    expect(withFloor('pocket').map((p) => p.type)).toEqual(['clear', 'walls', 'floor'])
+    expect(withFloor('facing').map((p) => p.type)).toEqual(['clear', 'floor'])
+    expect(derived('facing').map((p) => p.type)).toEqual(['clear'])
   })
 
   it('puts each derived value into the pass that owns its field', () => {
@@ -141,7 +143,7 @@ describe('tagPasses', () => {
 
   it('tags rough passes with the generating pass and finishing passes with walls', () => {
     const t = tagPasses(tp(['rough', 'rough', 'finish']), derived('pocket'), 'pocket')
-    expect(t.passes.map((p) => p.passId)).toEqual(['rough', 'rough', 'walls'])
+    expect(t.passes.map((p) => p.passId)).toEqual(['clear', 'clear', 'walls'])
     const profile = tagPasses(tp(['rough', 'finish']), derived('profile'), 'profile')
     expect(profile.passes.map((p) => p.passId)).toEqual(['profile', 'walls'])
     // the walls pass at the toolpath's speed: no speed of its own
@@ -174,6 +176,6 @@ describe('tagPasses', () => {
       feeds: {} as ResolvedFeeds,
       passFeeds: [],
     })
-    expect(tagPasses(tp(['finish']), passes, 'pocket').passes[0]!.passId).toBe('rough')
+    expect(tagPasses(tp(['finish']), passes, 'pocket').passes[0]!.passId).toBe('clear')
   })
 })

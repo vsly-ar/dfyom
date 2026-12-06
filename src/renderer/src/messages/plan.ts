@@ -683,6 +683,9 @@ export const planMessages = {
     earlier: 'Move earlier',
     later: 'Move later',
     byOperation: 'By operation',
+    /** PW8: `passOrder: 'share'` */
+    share: 'Share where safe',
+    shareTip: 'Join passes of the same type and tool, where the order allows: fewer tool runs',
     infoLabel: 'About the pass order',
     info: 'The passes run in this order. A pass may move past other operations’ passes, for example both pockets roughed before their walls are finished. Walls follow their cut, and an operation’s passes follow the operation it starts from.',
     /** PW7: a refused move's label on screen: what must come first; `refused` is its (i). */
@@ -1066,6 +1069,8 @@ export const planMessages = {
         floorAllowance: 'Floor allowance',
         peckDecrement: 'Peck decrement',
         minPeck: 'Minimum peck',
+        stockRadial: 'Stock to leave, walls',
+        stockAxial: 'Stock to leave, floor',
       } satisfies Record<StrategyKey, string>,
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
@@ -1159,6 +1164,7 @@ export const planMessages = {
     passList: 'Passes of the operation',
     passTypes: {
       rough: 'Roughing',
+      clear: 'Clearing',
       walls: 'Walls',
       floor: 'Floor',
       profile: 'Profile',
@@ -1180,6 +1186,16 @@ export const planMessages = {
     /** A shared pass's chip and its tooltip (`⧉ n`). */
     shared: (n: number) => `⧉ ${n}`,
     sharedTip: (n: number) => `Shared by ${n} operations`,
+    /** PW8: the shared pass's bar. */
+    sharedBy: 'Shared',
+    sharedHint:
+      'One pass cuts these operations one after the other with one tool. A value set here sets it for all of them, except the ones each may keep as its own (direction, entry and the like).',
+    separate: 'Separate',
+    separateTip: 'Give this operation its own pass again, with its values',
+    ownValues: (n: number) => `${n} own ↺`,
+    ownValuesTip: "This operation's own values on the shared pass: use the shared ones",
+    shareWith: 'Share with',
+    shareWithTip: 'Join a pass of the same type and tool: one tool run cuts both',
     addPass: 'Add pass',
     addPassTip: 'Add a pass the operation had by default, or a floor pass',
     noParams: 'No parameters',

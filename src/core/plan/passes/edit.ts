@@ -31,6 +31,7 @@ import {
   uniquePassId,
 } from './persisted'
 import type { PlanDTO } from '../plan.dto'
+import { joinTarget, orderIssue } from './share'
 
 const Src = z.string().min(1).max(256)
 const Values = z
@@ -133,12 +134,14 @@ export function editPasses(
   units: UnitSystem,
   sameCut: (other: string) => boolean,
   where: string,
+  deps?: ReadonlyMap<string, Iterable<string>>,
 ): AppResult<PassEdits> {
   const work: PassDTO[] = JSON.parse(JSON.stringify(passes)) as PassDTO[]
   const id = op.tileOf ?? op.id
   const taken = new Set(work.map((p) => p.id))
   const feeds: FeedsEdit[] = []
   const keys = new Map<string, number>()
+  let joinedAt: number | undefined
   // PW6: the defaults and the optional types (a pocket's or facing's floor pass)
   const defaults = passTypesOf(plan, op)
   const own = (p: PassDTO) => targetOf(p, id) !== undefined
@@ -212,7 +215,9 @@ export function editPasses(
                 ? 'aid'
                 : !other.targets.every((t) => t.op === id || sameCut(t.op))
                   ? 'otherCut'
-                  : undefined
+                  : other !== at && joinTarget(at, other, id) === undefined
+                    ? 'otherParams'
+                    : undefined
       if (why !== undefined)
         return refused(where, `can't join pass "${a.join}"`, [
           {
@@ -225,17 +230,22 @@ export function editPasses(
                   ? 'no such pass'
                   : why === 'otherCut'
                     ? 'only operations of the same kind with the same tool share a pass'
-                    : why === 'notShareable'
-                      ? `a ${at.type} pass is an operation's own`
-                      : why === 'aid'
-                        ? "an aid's pass is its own"
-                        : `not a ${at.type} pass`,
+                    : why === 'otherParams'
+                      ? 'a pass-wide value or the feeds differ: set them alike first'
+                      : why === 'notShareable'
+                        ? `a ${at.type} pass is an operation's own`
+                        : why === 'aid'
+                          ? "an aid's pass is its own"
+                          : `not a ${at.type} pass`,
           },
         ])
       if (other !== at) {
+        // PW8: the operation's own values where they differ, as its overrides
+        const target = joinTarget(at, other!, id)!
         dropTarget(at)
-        other!.targets.push({ op: id })
+        other!.targets.push(target)
         at = other!
+        joinedAt = i
       }
     }
     if (a.enabled !== undefined) at.enabled = a.enabled
@@ -324,6 +334,21 @@ export function editPasses(
       }
       feeds.push({ index: i, passId: at.id, feeds: a.feeds })
     }
+  }
+  // PW8: the join keeps the order rules (each operation's passes' order, its dependencies)
+  if (joinedAt !== undefined) {
+    const issue = orderIssue(work, deps)
+    if (issue !== undefined)
+      return refused(where, `can't join pass "${args[joinedAt]!.join}" there`, [
+        {
+          path: ['passes', joinedAt, 'join'],
+          rule: issue,
+          message:
+            issue === 'wallsBeforeCut'
+              ? "the shared pass comes after the operation's walls or floor"
+              : 'the shared pass comes before an operation it starts from is cut',
+        },
+      ])
   }
   return Ok({ passes: work, feeds, keys })
 }

@@ -63,7 +63,7 @@ export function regionProfileOperation(
 
 export function profileRequest(
   ctx: RequestContext,
-  pass: PassOfType<'profile' | 'rough'>,
+  pass: PassOfType<'profile' | 'clear'>,
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
   const { input, stock, turned, tool, base, material } = ctx

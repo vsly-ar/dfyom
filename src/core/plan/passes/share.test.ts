@@ -1,0 +1,156 @@
+// Spec: docs/plans/proposal-plan-workbench.md#implementation-pw8: shared passes – a join keeps the
+// operation's own values as overrides (pass-wide differences refuse), the order rules hold, "Share
+// where safe" joins what it may, a target whose tool changed leaves its shared pass.
+import { describe, expect, it } from 'vitest'
+import type { PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { syncPasses } from './persisted'
+import { joinTarget, orderIssue, separateUnlike, share, shareWhereSafe } from './share'
+
+const pass = (
+  id: string,
+  type: PassDTO['type'],
+  targets: string[],
+  params: PassDTO['params'] = {},
+): PassDTO => ({ id, type, targets: targets.map((op) => ({ op })), enabled: true, params })
+const alike = () => true
+const ids = (ps: readonly PassDTO[]) => ps.map((p) => [p.id, p.targets.map((t) => t.op)])
+const mm = (v: number) => ({ source: String(v), unit: 'mm', value: v }) as never
+
+describe('joinTarget', () => {
+  it('keeps the operation’s own overridable values as its overrides', () => {
+    const own = pass('b.clear', 'clear', ['b'], { direction: 'conventional' })
+    const into = pass('a.clear', 'clear', ['a'])
+    expect(joinTarget(own, into, 'b')).toEqual({
+      op: 'b',
+      overrides: { direction: 'conventional' },
+    })
+    expect(joinTarget(pass('b.clear', 'clear', ['b']), into, 'b')).toEqual({ op: 'b' })
+  })
+
+  it('refuses a pass-wide difference, a value the shared pass sets, other feeds', () => {
+    const into = pass('a.clear', 'clear', ['a'])
+    // corner radius is pass-wide on a clearing pass
+    expect(joinTarget(pass('b.clear', 'clear', ['b'], { cornerRadius: mm(1) }), into, 'b')).toBe(
+      undefined,
+    )
+    const set = pass('a.clear', 'clear', ['a'], { direction: 'conventional' })
+    expect(joinTarget(pass('b.clear', 'clear', ['b']), set, 'b')).toBe(undefined)
+    const fed = { ...pass('b.clear', 'clear', ['b']), feeds: { auto: true as const } }
+    expect(joinTarget(fed, into, 'b')).toBe(undefined)
+  })
+})
+
+describe('share', () => {
+  it('joins at the shared pass’s place; the operation is cut after its targets', () => {
+    const passes = [
+      pass('a.drill', 'drill', ['a']),
+      pass('c.engrave', 'engrave', ['c']),
+      pass('b.drill', 'drill', ['b']),
+    ]
+    const r = share(passes, passes[2]!, passes[0]!, 'b', { sameCut: alike })
+    expect('ok' in r && ids(r.ok)).toEqual([
+      ['a.drill', ['a', 'b']],
+      ['c.engrave', ['c']],
+    ])
+  })
+
+  it('refuses another type, another cut, and a join that breaks the order rules', () => {
+    const passes = [
+      pass('a.clear', 'clear', ['a']),
+      pass('a.walls', 'walls', ['a']),
+      pass('b.clear', 'clear', ['b']),
+      pass('b.walls', 'walls', ['b']),
+    ]
+    expect(share(passes, passes[2]!, passes[1]!, 'b', { sameCut: alike })).toEqual({
+      refused: 'otherType',
+    })
+    expect(share(passes, passes[2]!, passes[0]!, 'b', { sameCut: () => false })).toEqual({
+      refused: 'otherCut',
+    })
+    // b starts from a's floor: its clearing can't come before a's walls
+    const deps = new Map([['b', ['a']]])
+    expect(share(passes, passes[2]!, passes[0]!, 'b', { sameCut: alike, deps })).toEqual({
+      refused: 'dependency',
+    })
+    // a's clearing joining b's, after a's walls
+    expect(share(passes, passes[0]!, passes[2]!, 'a', { sameCut: alike })).toEqual({
+      refused: 'wallsBeforeCut',
+    })
+  })
+
+  it('orderIssue: each operation’s passes in order, no pass before what it starts from', () => {
+    expect(
+      orderIssue([pass('a.walls', 'walls', ['a']), pass('a.clear', 'clear', ['a'])], undefined),
+    ).toBe('wallsBeforeCut')
+    expect(
+      orderIssue(
+        [pass('b.drill', 'drill', ['b']), pass('a.drill', 'drill', ['a'])],
+        new Map([['b', ['a']]]),
+      ),
+    ).toBe('dependency')
+  })
+})
+
+describe('shareWhereSafe', () => {
+  it('joins each pass into the first earlier pass it may share; others stay', () => {
+    const passes = [
+      pass('a.clear', 'clear', ['a']),
+      pass('a.walls', 'walls', ['a']),
+      pass('b.clear', 'clear', ['b']),
+      pass('b.walls', 'walls', ['b']),
+      pass('c.drill', 'drill', ['c']),
+      pass('d.drill', 'drill', ['d']),
+    ]
+    expect(ids(shareWhereSafe(passes, { sameCut: alike }))).toEqual([
+      ['a.clear', ['a', 'b']],
+      ['a.walls', ['a', 'b']],
+      ['c.drill', ['c', 'd']],
+    ])
+  })
+})
+
+describe('the default sharing and a tool change (syncPasses)', () => {
+  const op = (id: string, tool: string, kind = 'drilling'): [PlanOperationDTO, string] => [
+    { id, designOperationIds: [`d${id}`], tool } as unknown as PlanOperationDTO,
+    kind,
+  ]
+  const planOf = (ops: [PlanOperationDTO, string][], passes: PassDTO[] = []): PlanDTO =>
+    ({
+      design: {
+        part: { operations: ops.map(([o, kind]) => ({ id: o.designOperationIds[0], kind })) },
+      },
+      setups: [{ id: 's1', operations: ops.map(([o]) => o), passes } as unknown as SetupDTO],
+    }) as unknown as PlanDTO
+
+  it('a new single-pass operation shares the pass of the operation before it, same tool', () => {
+    const plan = planOf([op('a', 't1'), op('b', 't1'), op('c', 't2'), op('e', 't2', 'chamfer')])
+    syncPasses(plan)
+    expect(ids(plan.setups[0]!.passes)).toEqual([
+      ['a.drill', ['a', 'b']],
+      ['c.drill', ['c']],
+      ['e.chamfer', ['e']],
+    ])
+  })
+
+  it('pockets keep their own passes by default', () => {
+    const plan = planOf([op('a', 't1', 'pocket'), op('b', 't1', 'pocket')])
+    syncPasses(plan)
+    expect(plan.setups[0]!.passes.map((p) => p.targets.length)).toEqual([1, 1, 1, 1])
+  })
+
+  it('a target whose tool changed leaves the shared pass with its own values', () => {
+    const shared = pass('a.drill', 'drill', ['a', 'b'])
+    shared.targets[1]!.overrides = { peckDepth: mm(2) }
+    const setup = {
+      operations: [],
+      passes: [shared, pass('c.drill', 'drill', ['c'])],
+    } as unknown as SetupDTO
+    separateUnlike(setup, (x, y) => !(x === 'a' && y === 'b'))
+    expect(ids(setup.passes)).toEqual([
+      ['a.drill', ['a']],
+      ['b.drill', ['b']],
+      ['c.drill', ['c']],
+    ])
+    expect(setup.passes[1]!.params).toEqual({ peckDepth: mm(2) })
+  })
+})

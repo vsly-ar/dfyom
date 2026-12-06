@@ -471,7 +471,7 @@ export function senderProgram(e: ProgramExport): SenderProgram {
           linePasses: e.linePasses,
           passes: e.passes.map((p) => ({
             id: p.id,
-            planOperationId: passOperation(p.id),
+            planOperationId: p.planOperationId ?? passOperation(p.id),
             label: p.label,
           })),
         }),

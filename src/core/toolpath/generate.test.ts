@@ -349,6 +349,14 @@ describe('toolpaths on Apply (plan.toolpaths apply job)', () => {
         ),
       )
     expectOk(await t.d.dispatch('project.apply', {}, ui))
+    // PW8: the two drillings share their pass by default (pass-wide feeds): each its own here
+    expectOk(
+      await t.d.dispatch(
+        'plan.operation.update',
+        { planId: t.planId, planOperationId: second, passes: [{ separate: true }] },
+        ui,
+      ),
+    )
     // edits on both operations, generated explicitly
     await update(first, { overrides: { feedRate: '900' } })
     await update(second, { overrides: { feedRate: '160' } })

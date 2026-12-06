@@ -26,9 +26,11 @@ export interface PassTypeDef<T extends PassType> {
 }
 
 export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
-  rough: {
-    type: 'rough',
-    fields: PASS_FIELDS.rough,
+  // PW8: machined through its targets' roughing operations (`machiningPlan`), not by itself
+  rough: { type: 'rough', fields: PASS_FIELDS.rough, generate: {} },
+  clear: {
+    type: 'clear',
+    fields: PASS_FIELDS.clear,
     generate: { facing: facingRequest, pocket: pocketRequest, profile: profileRequest },
   },
   walls: { type: 'walls', fields: PASS_FIELDS.walls, generate: {} },

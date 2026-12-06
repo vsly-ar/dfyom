@@ -670,6 +670,7 @@ function machiningUnits(
       .filter((p) => enabled.get(p.id) === true)
       .map((p) => ({
         id: p.id,
+        planOperationId: section.planOperationId,
         label:
           own > 1
             ? `${generated[i]!.label} · ${passName(p.type, ops[i]!.kind)}`

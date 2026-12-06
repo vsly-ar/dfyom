@@ -1,0 +1,191 @@
+/**
+ * Shared passes (Plan workbench PW8): when an operation's pass may join another pass of its
+ * setup, what joining it gives, and the "where safe" rule that shares passes by default and on
+ * `plan.setup.update { passOrder: 'share' }`. One pass targets several operations; each target
+ * keeps its own differences as overrides of the overridable keys (`OVERRIDABLE`).
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
+ */
+import { deepEqual } from '../../library/snapshot'
+import type { PassDTO, PassTargetDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
+import { OVERRIDABLE, SHAREABLE } from './fields'
+import { passTypesInOrder, targetOf, uniquePassId } from './persisted'
+
+export interface ShareContext {
+  /** Whether operations `a` and `b` cut alike: the same kind and tool, neither an aid. */
+  readonly sameCut: (a: string, b: string) => boolean
+  /** Each operation's operations it starts from or chamfers (`operationDependencies`). */
+  readonly deps?: ReadonlyMap<string, Iterable<string>>
+}
+
+/** Why a pass can't join another (a `plan.pass` refusal's rule). */
+export type ShareRefusal =
+  'otherType' | 'notShareable' | 'otherCut' | 'otherParams' | 'wallsBeforeCut' | 'dependency'
+
+/**
+ * The target operation `op` gets in pass `into` when its pass `own` joins it: its own params where
+ * they differ from `into`'s, as overrides; undefined when a difference is pass-wide (not
+ * overridable) or the feeds differ.
+ */
+export function joinTarget(own: PassDTO, into: PassDTO, op: string): PassTargetDTO | undefined {
+  const t = targetOf(own, op)
+  if (t === undefined) return undefined
+  const mine: Record<string, unknown> = { ...own.params, ...t.overrides }
+  const theirs = into.params as Record<string, unknown>
+  const keys = new Set([...Object.keys(mine), ...Object.keys(theirs)])
+  const overrides: Record<string, unknown> = {}
+  for (const k of keys) {
+    if (deepEqual(mine[k], theirs[k])) continue
+    // a key `into` sets and `op` leaves at its default can't be overridden back to the default
+    if (mine[k] === undefined || !(OVERRIDABLE[into.type] as readonly string[]).includes(k))
+      return undefined
+    overrides[k] = mine[k]
+  }
+  if (!deepEqual(own.feeds ?? null, into.feeds ?? null)) return undefined
+  if (own.type === 'rough' && own.tool !== into.tool) return undefined
+  return {
+    op,
+    ...(Object.keys(overrides).length === 0
+      ? {}
+      : { overrides: overrides as NonNullable<PassTargetDTO['overrides']> }),
+    ...(t.reach === undefined ? {} : { reach: t.reach }),
+  }
+}
+
+/** `passes` with operation `op`'s target moved from `own` into `into` (with `target`). */
+export function withJoin(
+  passes: readonly PassDTO[],
+  own: PassDTO,
+  into: PassDTO,
+  op: string,
+  target: PassTargetDTO,
+): PassDTO[] {
+  return passes.flatMap((p) => {
+    if (p.id === own.id) {
+      const rest = p.targets.filter((t) => t.op !== op)
+      return rest.length === 0 ? [] : [{ ...p, targets: rest }]
+    }
+    return p.id === into.id ? [{ ...p, targets: [...p.targets, target] }] : [p]
+  })
+}
+
+/**
+ * Whether `passes` (a setup's, in machining order) keep the order rules of `plan.setup.update
+ * { passOrder }`: each operation's own passes' order (`wallsBeforeCut`), no pass before every pass
+ * of an operation it starts from or chamfers (`dependency`).
+ */
+export function orderIssue(
+  passes: readonly PassDTO[],
+  deps: ReadonlyMap<string, Iterable<string>> | undefined,
+): 'wallsBeforeCut' | 'dependency' | undefined {
+  if (!passTypesInOrder(passes)) return 'wallsBeforeCut'
+  if (deps === undefined) return undefined
+  for (const [i, p] of passes.entries())
+    for (const t of p.targets)
+      for (const d of deps.get(t.op) ?? [])
+        if (passes.slice(i + 1).some((q) => targetOf(q, d) !== undefined)) return 'dependency'
+  return undefined
+}
+
+/**
+ * Operation `op`'s pass `own` joining `into` in `passes`: the passes after the join, or why it
+ * can't. The join keeps `into`'s place in the order: `op` is cut there, after `into`'s targets.
+ */
+export function share(
+  passes: readonly PassDTO[],
+  own: PassDTO,
+  into: PassDTO,
+  op: string,
+  ctx: ShareContext,
+): { ok: PassDTO[] } | { refused: ShareRefusal } {
+  if (own.type !== into.type) return { refused: 'otherType' }
+  if (!SHAREABLE[into.type]) return { refused: 'notShareable' }
+  if (!into.targets.every((t) => t.op === op || ctx.sameCut(t.op, op)))
+    return { refused: 'otherCut' }
+  const target = joinTarget(own, into, op)
+  if (target === undefined) return { refused: 'otherParams' }
+  const next = withJoin(passes, own, into, op, target)
+  const issue = orderIssue(next, ctx.deps)
+  return issue === undefined ? { ok: next } : { refused: issue }
+}
+
+/**
+ * "Share where safe" (`plan.setup.update { passOrder: 'share' }`): each pass of one target joins
+ * the first pass before it that it may share (`share`), in the setup's order; joins that would
+ * break the order rules are left out. Returns the setup's passes (unchanged when nothing joins).
+ */
+export function shareWhereSafe(passes: readonly PassDTO[], ctx: ShareContext): PassDTO[] {
+  let work = [...passes]
+  for (let i = 0; i < work.length; i++) {
+    const own = work[i]!
+    if (own.targets.length !== 1 || !SHAREABLE[own.type]) continue
+    const op = own.targets[0]!.op
+    for (const into of work.slice(0, i)) {
+      if (into.type !== own.type || targetOf(into, op) !== undefined) continue
+      const r = share(work, own, into, op, ctx)
+      if ('ok' in r) {
+        work = r.ok
+        i--
+        break
+      }
+    }
+  }
+  return work
+}
+
+/** Operations `a` and `b` of `plan` cut alike (a DTO-only `sameCut`: kind and tool, no aid). */
+export function sameCutOf(plan: Pick<PlanDTO, 'design' | 'setups'>): ShareContext['sameCut'] {
+  const ops = new Map<string, PlanOperationDTO>()
+  for (const s of plan.setups) for (const o of s.operations) ops.set(o.id, o)
+  const kind = (o: PlanOperationDTO) =>
+    plan.design.part.operations.find((d) => d.id === o.designOperationIds[0])?.kind
+  return (a, b) => {
+    const x = ops.get(a)
+    const y = ops.get(b)
+    return (
+      x !== undefined &&
+      y !== undefined &&
+      x.aid === undefined &&
+      y.aid === undefined &&
+      x.tileOf === undefined &&
+      y.tileOf === undefined &&
+      x.tool !== undefined &&
+      x.tool === y.tool &&
+      kind(x) !== undefined &&
+      kind(x) === kind(y)
+    )
+  }
+}
+
+/**
+ * A shared pass's targets that no longer cut alike (a tool changed) leave it, each with a pass of
+ * its own (the shared params with its overrides) right after it: a shared pass is one tool run.
+ * Mutates `setup`.
+ */
+export function separateUnlike(setup: SetupDTO, sameCut: ShareContext['sameCut']): void {
+  const taken = new Set(setup.passes.map((p) => p.id))
+  const out: PassDTO[] = []
+  let changed = false
+  for (const p of setup.passes) {
+    if (p.targets.length < 2 || p.type === 'rough') {
+      out.push(p)
+      continue
+    }
+    const first = p.targets[0]!.op
+    const keep = p.targets.filter((t) => t.op === first || sameCut(first, t.op))
+    const leave = p.targets.filter((t) => !keep.includes(t))
+    if (leave.length === 0) {
+      out.push(p)
+      continue
+    }
+    changed = true
+    out.push({ ...p, targets: keep })
+    for (const t of leave)
+      out.push({
+        ...JSON.parse(JSON.stringify(p)),
+        id: uniquePassId(taken, `${t.op}.${p.type}`),
+        targets: [{ op: t.op, ...(t.reach === undefined ? {} : { reach: t.reach }) }],
+        params: { ...p.params, ...t.overrides },
+      } as PassDTO)
+  }
+  if (changed) setup.passes = out
+}

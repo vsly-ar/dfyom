@@ -26,15 +26,19 @@ const CUT_PROFILE: readonly StrategyKey[] = [
   'cornerRadius',
 ]
 const WALLS: readonly StrategyKey[] = ['finishAllowance', 'finishStepdown', 'springPass']
+/** PW8: a roughing pass's stock to leave on the walls (radial) and the floor (axial). */
+const STOCK: readonly StrategyKey[] = ['stockRadial', 'stockAxial']
 
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
   readonly [T in PassType]: Readonly<Partial<Record<OperationKind, readonly StrategyKey[]>>>
 } = {
-  rough: {
+  // PW8: roughing with a tool of its own before the target's clearing (docs/modes/roughing.md)
+  rough: { pocket: [...STOCK, ...ROUGH_POCKET], profile: [...STOCK, ...CUT_PROFILE] },
+  clear: {
     facing: ['direction', 'pattern', 'axis', 'overshoot'],
     pocket: ROUGH_POCKET,
-    // DF122 R4: an owned roughing profile
+    // a roughing profile's clearing (DF122 R4), in a plan's machining view only (PW8)
     profile: CUT_PROFILE,
   },
   walls: { pocket: WALLS, profile: WALLS },
@@ -73,7 +77,8 @@ export function typeKeys(type: PassType): readonly StrategyKey[] {
  * stock to leave, entry, direction); the rest are pass-wide (a different value means Separate).
  */
 export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } = {
-  rough: ['direction', 'entry', 'helixDiameter', 'rampAngle', 'breakthrough'],
+  rough: [...STOCK, 'direction', 'entry', 'helixDiameter', 'rampAngle', 'breakthrough'],
+  clear: ['direction', 'entry', 'helixDiameter', 'rampAngle', 'breakthrough'],
   walls: ['finishAllowance', 'finishStepdown'],
   floor: ['floorAllowance'],
   profile: ['direction', 'entry', 'rampAngle', 'breakthrough'],
@@ -89,6 +94,7 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
  */
 export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   rough: true,
+  clear: true,
   walls: true,
   floor: true,
   profile: false,
@@ -105,9 +111,12 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
 export const FINISH_TYPES: readonly PassType[] = ['walls', 'floor']
 export const isFinishType = (t: PassType): boolean => t === 'walls' || t === 'floor'
 
-/** The types that cut an operation (every type but the finishing ones). */
-export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter((t) => !isFinishType(t))
-export const isCutType = (t: PassType): boolean => !isFinishType(t)
+/**
+ * The types that cut an operation with its own tool (every type but the finishing ones and, PW8,
+ * `rough`, whose tool is its own and which an operation may have or not).
+ */
+export const isCutType = (t: PassType): boolean => !isFinishType(t) && t !== 'rough'
+export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter(isCutType)
 
 /**
  * The feeds fields a finishing pass may enter its own value for (PW6, `feeds.overrides`): its
