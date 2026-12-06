@@ -15,6 +15,7 @@ import { App } from '../App'
 import { createShell, ShellProvider } from '../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../test/render'
+import { expectTabReachesAll } from '../test/tab-order'
 
 const UI = { kind: 'ui', id: 'test' } as const
 
@@ -205,6 +206,8 @@ describe('Library window: Workholding tab (WL3)', () => {
       'opening',
     )
     await user.type(opening, '100{Enter}')
+    // DF235: Tab reaches every field of the new vise in order
+    expect(await expectTabReachesAll(editor())).toContain(input(editor(), 'Jaw width'))
     await user.click(within(editor()).getByRole('checkbox', { name: 'Soft jaws' }))
     await user.click(within(editor()).getByRole('button', { name: 'Save' }))
     await waitFor(() =>
