@@ -8,6 +8,7 @@ import {
   markProblem,
   marksEmpty,
   seekAxisResult,
+  seekBackOffMm,
   seekFeeds,
   seekMarks,
   seekOrder,
@@ -162,6 +163,15 @@ describe('work area calibration (DF221)', () => {
     expect(seekFeeds({ '112': 5000 }, 2)).toEqual({ fast: 1000, slow: 60 })
     expect(seekFeeds({ '110': 5000, '25': 20 }, 0)).toEqual({ fast: 100, slow: 60 })
     expect(seekFeeds({ '111': 80 }, 1)).toEqual({ fast: 40, slow: 40 })
+  })
+
+  it('back-off: max(3 × pull-off, stopping distance v²/2a + latency + pull-off) (DF237)', () => {
+    // stock GRBL: 500 mm/min, 10 mm/s²: 3.47 mm to stop + 0.83 mm late = 4.3 mm past
+    expect(seekBackOffMm({ '120': 10 }, 0, 500, 1)).toBeCloseTo(1 + 3.472 + 0.833, 2)
+    expect(seekBackOffMm({ '120': 10 }, 0, 500, 3)).toBe(9)
+    // no $12n: the stock 10 mm/s²; a stiff machine: 3 × pull-off
+    expect(seekBackOffMm({}, 1, 500, 1)).toBeCloseTo(5.31, 2)
+    expect(seekBackOffMm({ '122': 500 }, 2, 500, 1)).toBe(3)
   })
 
   it('takes Z first, then X and Y', () => {

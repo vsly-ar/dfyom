@@ -328,6 +328,31 @@ export function seekFeeds(
   return { fast, slow: Math.min(SEEK_SLOW_FEED, fast) }
 }
 
+/** GRBL's stock acceleration (`$120–$122`, mm/s²) when the `$$` lacks it. */
+export const SEEK_DEFAULT_ACCEL = 10
+/** The seek sees a switch at most this late (ms): a poll interval plus the link and report latency. */
+export const SEEK_LATENCY_MS = 100
+
+/**
+ * Hardening DF237 follow-up: how far (mm) the seek may back off a switch it hit on axis `i` at
+ * `feed` (mm/min) before it calls the switch stuck: max(3 × pull-off, overshoot + pull-off). A jog
+ * cancel decelerates at the axis's acceleration (`$120–$122`), so the machine stops v²/2a past
+ * the point the report showed the pin, which itself comes up to `SEEK_LATENCY_MS` late (at stock
+ * GRBL `$25=500`, `$120=10`: ≈ 3.6 mm, more than 3 × a 1 mm pull-off).
+ */
+export function seekBackOffMm(
+  settings: Readonly<Record<string, number>>,
+  i: number,
+  feed: number,
+  pullOff: number,
+): number {
+  const a = settings[`12${i}`]
+  const accel = a !== undefined && a > 0 ? a : SEEK_DEFAULT_ACCEL
+  const v = feed / 60
+  const overshoot = (v * v) / (2 * accel) + (v * SEEK_LATENCY_MS) / 1000
+  return Math.max(3 * pullOff, overshoot + pullOff)
+}
+
 /** One calibrated axis (MPos, mm): where the switches closed. */
 export interface SeekAxisResult {
   readonly axis: WorkAreaAxis

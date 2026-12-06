@@ -209,6 +209,38 @@ describe('runWorkAreaSeek (DF221)', () => {
     expect(s.mpos[0]).toBeCloseTo(-1, 0)
   })
 
+  // DF237 follow-up: at stock GRBL acceleration ($120=10) the fast far seek ($25=500) stops
+  // ≈ 3.6 mm past the far switch's closing point; a 1 mm pull-off once allowed 3 mm of back-off
+  for (const pull of [1, 3]) {
+    it(`backs off the fast seek's stopping distance at stock acceleration ($27=${pull})`, async () => {
+      const stock = { ...SETTINGS, 27: pull, 120: 10, 121: 10, 122: 10 }
+      const emu = expectOk(
+        GrblEmulator.create({
+          settings: stock,
+          homing: true,
+          trace: false,
+          position: [-200, -150, -40],
+          limitSwitches: { x: { min: -403, max: 0 }, y: { min: -303, max: 0 }, z: { max: 0 } },
+        }),
+      )
+      outLines(emu)
+      emu.receive(bytes('$H\n'))
+      settle(emu)
+      outLines(emu)
+      const t = port(emu)
+      const r = expectOk(
+        await runWorkAreaSeek(t.port, {
+          axes: ['x'],
+          envelope: { ...envelope, pullOff: pull },
+          settings: Object.fromEntries(Object.entries(stock)),
+        }),
+      )
+      expect(r.positionUnverified).toBe(false)
+      expect(r.axes[0]!.travel).toBeCloseTo(403, 1)
+      expect(t.settings()).toEqual({ 20: 1, 21: 1 })
+    })
+  }
+
   it('refuses when the controller never reports Pn:, before any long move', async () => {
     const emu = homed()
     const t = port(emu)
