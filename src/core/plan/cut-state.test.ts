@@ -583,4 +583,56 @@ describe('cut state: marks on Clones', () => {
     await alreadyCut(s, [])
     expect(part().alreadyCut).toBeUndefined()
   })
+
+  // DF236 follow-up: a partly cut clone group (the source marked before Make Clones, its copies
+  // not) is two plan operations, so the program cuts the copies only, never the source again
+  for (const order of ['plan after', 'draft plan before'] as const) {
+    it(`a partly cut clone group: the export cuts the copies, not the source (${order})`, async () => {
+      const svc = {
+        region2d,
+        toolpaths: createToolpathCache(),
+        workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+      }
+      const s = await planSetup({ part: false, services: svc, stock: BLOCK })
+      await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
+      await s.run('design.pocket.add', {
+        partId: s.partId,
+        on: 'facing1.floor',
+        shape: {
+          kind: 'rectangle',
+          center: ['15', '25'],
+          length: '10',
+          width: '10',
+          cornerRadius: '3',
+        },
+        depth: '3',
+      })
+      const early =
+        order === 'draft plan before'
+          ? await s.create({ machineLibraryItemId: s.machineId })
+          : undefined
+      // the facing too, so the program holds the pockets only
+      await alreadyCut(s, ['facing1', 'pocket1'])
+      await s.run('design.clones.add', {
+        partId: s.partId,
+        source: { operationIds: ['pocket1'] },
+        rows: [{ kind: 'offset', count: 2, du: '25', dv: '0' }],
+      })
+      await s.run('project.apply', {})
+      const planId = early ?? (await s.create({ machineLibraryItemId: s.machineId }))
+      const plan = s.plan(planId)
+      const source = opOf(plan, 'pocket1')
+      const copies = opOf(plan, 'clones1_2_pocket1')
+      expect(source.designOperationIds).toEqual(['pocket1'])
+      expect(copies.designOperationIds).toEqual(['clones1_2_pocket1', 'clones1_3_pocket1'])
+      const out = expectOk(await exportPlan(s.d.doc, planId, svc as never))
+      expect(out.operationLines.map((l) => l.planOperationId)).toEqual([copies.id])
+      // no feed move at the source's position (X 10–20): the copies are at X 35–45 and 60–70
+      const fed = parseGcode(out.text).flatMap((p) =>
+        p.toolpath.passes.flatMap((x) => x.moves.filter((m) => m.kind !== 'rapid')),
+      )
+      expect(fed.length).toBeGreaterThan(0)
+      expect(fed.every((m) => !('to' in m) || m.to[0] > 30)).toBe(true)
+    })
+  }
 })

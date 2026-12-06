@@ -21,6 +21,7 @@ import {
   SEEK_HOME_EXTRA_MM,
   SEEK_POLL_MS,
   seekAxisResult,
+  seekBackOffMm,
   seekFeeds,
   seekOrder,
   WORK_AREA_AXES,
@@ -197,16 +198,21 @@ export async function runWorkAreaSeek(
     }
   }
 
-  /** Off a pressed switch: jogs of `distance` toward `sign` until the pin is clear (at most 3). */
+  /**
+   * Off a pressed switch: jogs of `step` toward `sign` until the pin is clear, `limit` in all
+   * (DF237 follow-up: `seekBackOffMm`, which covers the fast seek's stopping distance).
+   */
   async function release(
     i: number,
     sign: 1 | -1,
-    distance: number,
+    step: number,
+    limit: number,
     feed: number,
   ): Promise<AppResult<number>> {
     const letter = 'XYZ'[i] as 'X' | 'Y' | 'Z'
     let total = 0
-    for (let k = 0; k < 3; k++) {
+    while (total < limit - 1e-6) {
+      const distance = Math.min(step, limit - total)
       const s = await port.status()
       if (s.isErr()) return Err(s.unwrapErr())
       const moved = await move(i, s.unwrap().mpos[i]! + sign * distance, feed, false)
@@ -233,6 +239,8 @@ export async function runWorkAreaSeek(
     const { fast, slow } = seekFeeds(spec.settings, i)
     const backFeed = Math.min(BACK_OFF_FEED, fast)
     const pull = Math.max(env.pullOff, 1)
+    // every switch is met at the fast feed at most: back off its stopping distance too
+    const backOff = seekBackOffMm(spec.settings, i, fast, pull)
     const travel = env.travel[i]!
     const homed = homedPosition({ ...env, forcedOrigin: env.forcedOrigin === true })[i]!
 
@@ -252,7 +260,7 @@ export async function runWorkAreaSeek(
         'noLimitPins',
         { axis: a },
       )
-    const off1 = await release(i, -dir as 1 | -1, pull, backFeed)
+    const off1 = await release(i, -dir as 1 | -1, pull, backOff, backFeed)
     if (off1.isErr()) return Err(off1.unwrapErr())
 
     // 2. the far switch: fast, back off, slow
@@ -269,7 +277,7 @@ export async function runWorkAreaSeek(
         { axis: a },
       )
     }
-    const backed = await release(i, dir, pull, backFeed)
+    const backed = await release(i, dir, pull, backOff, backFeed)
     if (backed.isErr()) return Err(backed.unwrapErr())
     const here = await port.status()
     if (here.isErr()) return Err(here.unwrapErr())
@@ -288,7 +296,7 @@ export async function runWorkAreaSeek(
         { axis: a },
       )
     }
-    const off2 = await release(i, dir, pull, backFeed)
+    const off2 = await release(i, dir, pull, backOff, backFeed)
     if (off2.isErr()) return Err(off2.unwrapErr())
 
     // 3. back to the home switch: fast to short of it, slow onto it
@@ -304,7 +312,7 @@ export async function runWorkAreaSeek(
       homeAgain = onto.unwrap().hit
     }
     if (homeAgain !== undefined) {
-      const off3 = await release(i, -dir as 1 | -1, pull, backFeed)
+      const off3 = await release(i, -dir as 1 | -1, pull, backOff, backFeed)
       if (off3.isErr()) return Err(off3.unwrapErr())
     }
     const result = seekAxisResult(a, home, far, homeAgain, searched)

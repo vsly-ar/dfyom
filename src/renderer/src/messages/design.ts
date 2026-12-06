@@ -1106,6 +1106,10 @@ export const designMessages = {
     cutInsideFeatureTip: (item: string, feature: string) =>
       `${item} is part of ${feature}: mark ${feature} instead.`,
     cutRefusedWhy: (why: string) => `Not marked: ${why}`,
+    /** DF236 follow-up: the navigator's line for a refused mark (row menu, multi-selection). */
+    cutNotChanged: (why: string) => `Mark not changed: ${why}`,
+    /** The same for a refused Disable / Enable. */
+    offNotChanged: (why: string) => `Not changed: ${why}`,
     /** RL10: the Already cut field's notes as labels; the `…Title` sentences join its (i). */
     cutByRun: (date: string) => `Cut by a run · ${date}`,
     cutChangedShort: (date: string) => `Changed since the run · ${date}`,

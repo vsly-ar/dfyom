@@ -63,9 +63,11 @@ Decided 2026-12-06 (DF236, the user's "30x10 holes"). A Clones is one top-level 
 
 **A mark from before Make Clones stays.** A pocket marked already cut (by hand, or by the run that cut it) and then cloned keeps its id in the list although it is now nested: its material is gone, its copies are new work. `alreadyCutOperations` reads such an id as that item alone (`itemChainResolver`: an operation is cut when its own id, its owning feature or any Clones around them is listed); its fingerprint and as-cut operations are that item's. `design.part.update { alreadyCut }` keeps a nested id the list already holds (`checkCutList`) and drops it once its Clones is listed (the Clones takes it in). Before DF236 the command refused every new list holding it, so no mark at all could be set on that part, and the switch swallowed the refusal. The Clones' switch reads **Partly cut** (a note, its sentence behind the (i)) while some of its operations are cut and it is not marked.
 
-**A refused toggle is never silent:** the switch shows **Not marked** (a hard message) with the reason by name behind its (i).
+**A refused toggle is never silent:** the switch shows **Not marked** (a hard message) with the reason by name behind its (i). The row menu's **Mark as already cut / not cut** (and Disable / Enable) and the multi-selection's bulk marks say it where the user acted, as a refused move or Remove does: under the navigator's list ("Mark not changed: …", announced) or in the multi-selection's inspector (DF236 follow-up, `list-refusal.ts`).
 
-Not built: marking a single instance, and leaving the cut source out of a partly cut clone group's program (the group, one plan operation, still cuts the source's position again, in air, until the whole Clones is marked).
+**A partly cut clone group** (the source marked before Make Clones, the copies not) is not cut again at the source: a cut operation never shares a plan operation with an uncut one (`groupKeys`, DF135), so the plan has the source as its own, cut operation and the copies as one group, and the export cuts the copies only. A draft plan built before the mark or before Make Clones regroups the same way (checked 2026-12-06 for the DF236 follow-up; cut-state.test.ts "a partly cut clone group"). A plan that is not a draft keeps its copy ([§ Run](#run-df137)).
+
+Not built: marking a single instance.
 
 ## What a cut operation means in its plan
 

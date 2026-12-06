@@ -152,8 +152,9 @@ test('work area calibration (DF221, DF237): ends connected, settings back, nothi
       programUnits: 'mm',
       toolChanger: 'none',
       homingCorner: 'backRight',
-      // 3 mm as on the user's machine ($27=3): the seek backs off at most 3 × the pull-off
-      pullOff: '3',
+      // the default 1 mm (DF237 follow-up: the back-off covers the fast seek's stopping distance
+      // at the stock $120=10, more than 3 × a 1 mm pull-off)
+      pullOff: '1',
       softLimits: true,
     },
   })
@@ -172,7 +173,7 @@ test('work area calibration (DF221, DF237): ends connected, settings back, nothi
   const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
   await expect(
     dro.getByRole('cell', { name: 'Machine position X', includeHidden: true }),
-  ).toHaveText('-3.000')
+  ).toHaveText('-1.000')
 
   await dock.getByRole('tab', { name: 'Calibration' }).click()
   await dock.getByRole('button', { name: 'Work area…' }).click()

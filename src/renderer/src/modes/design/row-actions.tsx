@@ -3,7 +3,8 @@
 // a Clones source, Disable / Enable and Remove on top-level rows. On a pattern's pocket Chamfer
 // turns the pattern's chamfer on (patterns P3). A row that is off (DF106) offers nothing that
 // builds on it: no Chamfer, no Make Clones…. Mark as already cut / not cut on top-level rows
-// (DF135, docs/modes/cut-state.md#marking). The same entries open by right-click, Shift+F10 / the
+// (DF135, docs/modes/cut-state.md#marking); a refused mark or switch is said under the list (DF236
+// follow-up). The same entries open by right-click, Shift+F10 / the
 // Menu key and the row's actions (…) button; only applicable items are listed.
 // Doc: docs/conventions/ui.md#feature-rows-and-add (Row menu), #clones,
 // docs/modes/design.md#disabling-operations-and-features-df106
@@ -15,6 +16,7 @@ import { Icon, type MenuEntry, type MenuItem } from '../../ui'
 import { isChamferEdge, isWallEdge } from './chamfer-view'
 import { draftSource, draftSourceOptions, firstRow, firstRowGap } from './clones-view'
 import { clonesSource } from './feature-view'
+import { listRefusal } from './list-refusal'
 import { disabledOf, type DesignPart } from './model'
 import { useCommand } from './useDesign'
 
@@ -31,7 +33,11 @@ export interface RowRemove {
 /** The row menu's entries of row `id` (an operation or feature id); `remove` on top-level rows. */
 export type RowActions = (id: string, remove?: RowRemove) => MenuEntry[]
 
-export function useRowActions(part: DesignPart): RowActions {
+/**
+ * `onRefused` gets a refused mark's or switch's line (DF236 follow-up: never dropped; the navigator
+ * shows it under the list, as a refused move).
+ */
+export function useRowActions(part: DesignPart, onRefused?: (why: string) => void): RowActions {
   const call = useCommand()
   const select = useUi((s) => s.select)
   const setClonesDraft = useUi((s) => s.setClonesDraft)
@@ -66,16 +72,17 @@ export function useRowActions(part: DesignPart): RowActions {
     [call, partId, select],
   )
 
-  // DF106: one design.part.update with the new list (one undo step)
-  const setDisabled = useCallback(
-    (list: readonly string[]) => void call('design.part.update', { partId, disabled: list }),
-    [call, partId],
+  // DF106: one design.part.update with the new list (one undo step); DF135: the already-cut list,
+  // the same way (cut-state.md#marking). A refusal is said, never dropped (DF236 follow-up)
+  const setList = useCallback(
+    (key: 'disabled' | 'alreadyCut', list: readonly string[]) =>
+      void call('design.part.update', { partId, [key]: list }).then((r) => {
+        if (!r.ok) onRefused?.(listRefusal(part.dto, r.error, key))
+      }),
+    [call, onRefused, part.dto, partId],
   )
-  // DF135: the already-cut list, the same way (cut-state.md#marking)
-  const setCut = useCallback(
-    (list: readonly string[]) => void call('design.part.update', { partId, alreadyCut: list }),
-    [call, partId],
-  )
+  const setDisabled = useCallback((list: readonly string[]) => setList('disabled', list), [setList])
+  const setCut = useCallback((list: readonly string[]) => setList('alreadyCut', list), [setList])
 
   return (id, remove) => {
     const items: MenuItem[] = []
