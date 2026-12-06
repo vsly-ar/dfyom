@@ -35,7 +35,14 @@ import { lockIssue, powerLockIssue, type LockIssue, type LockLimits } from '../f
 import type { MaterialRow } from '../feeds-speeds/data'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { helixPlunges } from '../toolpath/drilling'
-import { adaptPreset, type AdaptedField, type PresetValues } from '../feeds-speeds/preset'
+import {
+  adaptPreset,
+  FOLLOWED_FIELDS,
+  followsDepth,
+  presetRecommendationAt,
+  type AdaptedField,
+  type PresetValues,
+} from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
 import type { FeedField, PlanOperationDTO } from './plan.dto'
 
@@ -344,8 +351,10 @@ interface PresetUse {
 
 /**
  * The preset's values: a recommended preset with a plan machine is adapted down to it (Q211,
- * Q212: only `recommended: true`); others give their stored values.
- * Doc: docs/architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139
+ * Q212: only `recommended: true`), a chamfer mill's or tapered ball's first re-followed at the
+ * operation's depth (DF189); others give their stored values.
+ * Docs: docs/architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139,
+ * docs/architecture/feeds-speeds.md#recommended-presets-at-the-operations-depth-hardening-df189
  */
 function presetUse(
   i: FeedsInput,
@@ -354,13 +363,28 @@ function presetUse(
 ): PresetUse {
   const stored = (field: FeedField) =>
     i.preset.andThen((p) => storedValue(p, field)).map((v) => given(v, 'preset', field))
-  if (i.preset.isNone() || i.machine.isNone() || i.preset.unwrap().recommended !== true)
+  if (i.preset.isNone() || i.preset.unwrap().recommended !== true)
     return { value: stored, powerExceeded: false }
   const p = i.preset.unwrap()
   const values: Record<string, number> = {}
-  for (const f of ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown'] as const)
-    storedValue(p, f).map((v) => (values[f] = v))
-  const stepdown: Option<number> = p.stepdown.isNone() ? fallback('stepdown', i) : None
+  for (const f of FOLLOWED_FIELDS) storedValue(p, f).map((v) => (values[f] = v))
+  // DF189: a cone's preset follows the calculator at this operation's depth, where the final-value
+  // check judges it (the stored values are for the full cone or 1 mm); the stored ones without data
+  if (followsDepth(engagement))
+    p.materialClass.map((c) => {
+      const at =
+        data === undefined
+          ? presetRecommendationAt(i.tool, c, engagement, i.units ?? 'mm')
+          : presetRecommendationAt(i.tool, c, engagement, i.units ?? 'mm', data)
+      at.map((r) => Object.assign(values, r))
+    })
+  const followed = (field: FeedField): Option<ResolvedFeed> => {
+    if (field === 'stepover') return stored(field)
+    const v = values[field]
+    return v === undefined ? None : Some(given(v, 'preset', field))
+  }
+  if (i.machine.isNone()) return { value: followed, powerExceeded: false }
+  const stepdown: Option<number> = values['stepdown'] === undefined ? fallback('stepdown', i) : None
   const stepover = storedValue(p, 'stepover').orElse(() => fallback('stepover', i))
   const a = adaptPreset(
     values as PresetValues,

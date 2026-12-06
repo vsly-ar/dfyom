@@ -214,4 +214,94 @@ describe('DF124 T2: an engraved pattern with a tapered ball end mill', { timeout
     ).operations.find((o) => o.id === op.id)!
     expect(view.feeds['feedRate']!.source).toBe('calculator')
   })
+
+  // DF189: a recommended preset is stored for one depth (a tapered ball's 1 mm, a V-bit's full
+  // cone); in a plan it follows the calculator at the Line's own depth, where the check judges it
+  const presetOnLine = async (tool: object, depth: string) => {
+    const svc = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const s = await planSetup({ part: false, services: svc, stock: { ...BOARD, thickness: '25' } })
+    const add = async (kind: string, values: object) =>
+      ((await s.run(`library.${kind}.add`, { values: libraryInput(values) })) as { id: string }).id
+    await add('tool', {
+      ...TAPER,
+      ...tool,
+      presets: [
+        {
+          name: 'Hardwood',
+          materialClass: 'hardwood',
+          recommended: true,
+          spindleSpeed: rpm('1'),
+          feedRate: feed('1'),
+          plungeRate: feed('1'),
+        },
+      ],
+    })
+    const { kind: _k, ...m } = libraryInput({
+      ...machineValues(),
+      name: '3020',
+      maxFeedRate: { x: feed('2000'), y: feed('2000'), z: feed('600') },
+      spindle: { control: 'manual', maxSpeed: rpm('12000') },
+    }) as { kind?: string }
+    const machine = await add('machine', m)
+    await s.run('design.line.add', {
+      partId: s.partId,
+      paths: [{ segment: { start: ['60', '5'], end: ['85', '5'] } }],
+      depth,
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: machine })
+    const op = opsOf(s.plan(planId)).find((o) => o.designOperationIds.includes('line1'))!
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op.id,
+      auto: false,
+      presetName: 'Hardwood',
+    })
+    const view = (
+      s.query('plan.operation.list', { planId }) as { operations: OpView[] }
+    ).operations.find((o) => o.id === op.id)!
+    const codes = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
+      .filter((w) => w.planOperationId === op.id)
+      .map((w) => w.code)
+    return { view, codes }
+  }
+
+  it('a recommended tapered ball preset (made at 1 mm) on a 3 mm Line does not rub (DF189)', async () => {
+    const { view, codes } = await presetOnLine(
+      {
+        name: 'Tapered ball R1 30°',
+        diameter: len('6'),
+        tipDiameter: len('2'),
+        taperAngle: deg('30'),
+        fluteLength: len('20'),
+        overallLength: len('50'),
+      },
+      '3',
+    )
+    expect(view.feeds['feedRate']!.source).toBe('preset')
+    expect(codes).not.toContain('feeds.rubbing')
+    expect(codes).not.toContain('feeds.chipLoadHigh')
+  })
+
+  it('a recommended V-bit preset (made at the full cone) on a 0.5 mm Line is not too thick (DF189)', async () => {
+    const { view, codes } = await presetOnLine(
+      {
+        name: 'V-bit 60°',
+        type: 'chamferMill',
+        diameter: len('6.35'),
+        tipDiameter: undefined,
+        taperAngle: undefined,
+        angle: deg('60'),
+        fluteLength: len('8'),
+      },
+      '0.5',
+    )
+    expect(view.feeds['feedRate']!.source).toBe('preset')
+    expect(codes).not.toContain('feeds.chipLoadHigh')
+    expect(codes).not.toContain('feeds.rubbing')
+  })
 })
