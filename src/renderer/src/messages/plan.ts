@@ -1319,6 +1319,24 @@ export function findingText(
     case 'plan.workholding.none':
       // the core's text names the agent tool; the app names the inspector section
       return `No workholding in ${names.setup(String(p['setupId']))}: rapids and cuts are not checked against clamps. Add what holds the stock under Workholding in the setup.`
+    case 'plan.workholding.bedInsert': {
+      // DF198 BH8: lengths in the project's units, the app's words for the placement
+      // at its field (no names) the operation is the one shown
+      const op =
+        w.planOperationId === undefined || names === NO_NAMES
+          ? 'The cut'
+          : capital(names.planOperation(w.planOperationId))
+      const num = (k: string) => (typeof p[k] === 'number' ? (p[k] as number) : 0)
+      if (w.rule === 'bedInsertUnplaced')
+        return `${op} breaks through, but the stock’s ${String(p['axes'] ?? '')
+          .toUpperCase()
+          .replace(
+            ',',
+            ' and ',
+          )} placement is not set: the bed’s flush inserts are not checked. Set the placement under On the machine in the setup.`
+      const holes = String(p['holes'] ?? '')
+      return `${op} breaks through to Z ${lengthText(num('lowestZ'), units)} over ${holes.includes(',') ? 'bed holes' : 'bed hole'} ${holes} near X ${lengthText(num('x'), units)} Y ${lengthText(num('y'), units)}: the bit cuts into the flush insert. Use less breakthrough, a sacrificial board under the stock, or move the stock off the holes.`
+    }
     case 'plan.holder.unknown':
       // DF132 Q181: the core's text names the machine field; the app names where it is entered
       return `The workholding of ${names.setup(String(p['setupId']))} is checked against the tool only: the machine has no collet nut size. Enter it under Holder in the machine’s Spindle tab (Library) to check the nut and spindle body against the clamps.`

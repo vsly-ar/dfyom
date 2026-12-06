@@ -68,6 +68,8 @@ export const PLAN_WARNING_CODES = [
   // DF198 BH4: docs/modes/bed-hole-pattern.md#bed-bolt-a-screw-on-a-hole
   'plan.workholding.bedUnplaced',
   'plan.workholding.noBedHole',
+  // DF198 BH8: docs/modes/bed-hole-pattern.md#implementation-notes-bh8
+  'plan.workholding.bedInsert',
   // DF132 H2: docs/modes/tool-holder.md#findings
   'plan.holder.unknown',
   'plan.holder.shankTooLarge',

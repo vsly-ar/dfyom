@@ -252,4 +252,34 @@ describe('plan status texts', () => {
       'Flat 1F at 29.70 mm stickout cannot reach Z-10.50 mm: the Z travel ends at Z8.20 mm. 2 other tools are short too (by at least 8.40 mm). Use a longer stickout or raise the stock on a thicker spoilboard. If this machine does cut there, the machine profile is off: with Z homed, measure from the collet nut face down to the bare table and enter it as Spindle nose to table under Z height in the machine (Library); check the Z travel and the spoilboard thickness too.',
     )
   })
+
+  it('DF198 BH8: bedInsert in the project units, the app naming where the placement is set', () => {
+    const names = {
+      design: () => 'profile 1',
+      planOperation: () => 'profile 1',
+      setup: () => 'Top',
+    }
+    const w = finding({
+      code: 'plan.workholding.bedInsert',
+      severity: 'warning',
+      rule: 'bedInsert',
+      field: 'strategy.breakthrough',
+      params: { setupId: 's', holes: 'C3, D3', x: 50.8, y: 25.4, lowestZ: -20.32 },
+    })
+    expect(findingText(w, 'inch', names)).toBe(
+      'Profile 1 breaks through to Z -0.800 in over bed holes C3, D3 near X 2.000 in Y 1.000 in: the bit cuts into the flush insert. Use less breakthrough, a sacrificial board under the stock, or move the stock off the holes.',
+    )
+    const unplaced = finding({
+      code: 'plan.workholding.bedInsert',
+      severity: 'info',
+      rule: 'bedInsertUnplaced',
+      field: 'setup.placement',
+      params: { setupId: 's', axes: 'x,y' },
+    })
+    expect(findingText(unplaced, 'mm', names)).toBe(
+      'Profile 1 breaks through, but the stock’s X and Y placement is not set: the bed’s flush inserts are not checked. Set the placement under On the machine in the setup.',
+    )
+    // at its field the operation is the one shown
+    expect(findingText(w)).toMatch(/^The cut breaks through to Z -20\.32 mm over bed holes C3, D3/)
+  })
 })

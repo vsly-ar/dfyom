@@ -29,6 +29,8 @@ export const BedDtoSchema = z
     omit: z.array(z.string()).optional(),
     holeDiameter: quantityDto('length'),
     thread: z.string().optional(),
+    // BH8: flush metal inserts at the spoilboard top (breakthrough over a hole warns)
+    inserts: z.boolean().optional(),
     bolt: z.object({ headDiameter: quantityDto('length'), headHeight: quantityDto('length') }),
   })
   .describe("Bed bolt holes from the travel's left/front ends")

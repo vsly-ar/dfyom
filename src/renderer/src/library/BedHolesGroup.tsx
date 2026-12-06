@@ -1,8 +1,8 @@
 // The machine editor's "Bed holes" accordion (Machine tab, Library window; hardening DF198 BH1):
 // the grids (first hole, pitch, columns and rows; up to 4), the extra holes (Paste… takes `x, y`
 // lines or a CSV file), the left-out holes (labels, or a click in the preview), the hole Ø and
-// thread, the bolt's head, and the 2D preview of the travel with the holes. Closed while the
-// machine has no pattern. Hardening DF198 BH7: also in Run's Machine settings (`measure`), where
+// thread, Flush inserts (BH8), the bolt's head, and the 2D preview of the travel with the holes.
+// Closed while the machine has no pattern. Hardening DF198 BH7: also in Run's Machine settings (`measure`), where
 // Grid 1 gains Measure: "Use current position" as its first hole and "Check a far hole" (the pitch
 // that fits, the skew; BedMeasure.tsx).
 // Doc: docs/modes/bed-hole-pattern.md#1-define-the-pattern-library-and-run
@@ -25,6 +25,7 @@ import {
   Info,
   InspectorGroup,
   QuantityInput,
+  Switch,
   type FieldIconName,
   type FieldMessage,
 } from '../ui'
@@ -61,6 +62,7 @@ export const BED_FIELDS: readonly string[] = [
   'bed.omit',
   'bed.holeDiameter',
   'bed.thread',
+  'bed.inserts',
   'bed.bolt.headDiameter',
   'bed.bolt.headHeight',
 ]
@@ -320,6 +322,23 @@ function BedFields({
           onChange={(e) => {
             const { thread: _thread, ...rest } = value
             onChange(e.target.value === '' ? rest : { ...rest, thread: e.target.value })
+          }}
+        />
+      </Field>
+      {/* BH8: flush metal inserts at the spoilboard top; a breakthrough over a hole warns */}
+      <Field
+        label={B.inserts}
+        kind="toggle"
+        info={B.insertsNote}
+        messages={messages('bed.inserts')}
+      >
+        <Switch
+          label={B.inserts}
+          hideLabel
+          checked={value.inserts === true}
+          onCheckedChange={(on) => {
+            const { inserts: _inserts, ...rest } = value
+            onChange(on ? { ...rest, inserts: true } : rest)
           }}
         />
       </Field>
