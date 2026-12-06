@@ -344,6 +344,11 @@ test('plan viewport: the run touches off on the faced floor; its spot drags, the
   const before = [await x.inputValue(), await y.inputValue()]
   await render(page, 'df69-z-inspector')
 
+  // PW9: Plan opens on the Drawing; this check is in the 3D view
+  await page
+    .getByRole('radiogroup', { name: 'Canvas view' })
+    .getByRole('radio', { name: '3D' })
+    .click()
   // the spot in the viewport: hover shows its coordinates, a drag moves it on the faced floor
   const spot = page.locator('[data-zref-spot]')
   await expect(spot).toBeAttached()

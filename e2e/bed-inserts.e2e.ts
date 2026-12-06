@@ -191,6 +191,11 @@ test('flush inserts (DF198 BH8): the machine switch; a through profile over a ho
     /^Profile 1 breaks through to Z -12\.\d+ mm over bed hole C3/,
   )
   await card.scrollIntoViewIfNeeded()
+  // PW9: Plan opens on the Drawing; this check is in the 3D view
+  await page
+    .getByRole('radiogroup', { name: 'Canvas view' })
+    .getByRole('radio', { name: '3D' })
+    .click()
   await page.getByRole('button', { name: 'Fit' }).click()
   await shots(page, 'bh8-warning')
 
