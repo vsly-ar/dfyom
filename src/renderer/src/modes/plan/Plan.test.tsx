@@ -5,7 +5,7 @@
 // itself are scripted: the fixture runtime has no toolpath cache or file port). The viewport
 // canvas is stubbed. Doc: docs/conventions/ui.md#plan-mode-task-37, #testing
 import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { flatPassArgs, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
@@ -208,6 +208,9 @@ describe('Plan mode', () => {
       }),
     )
     await within(feeds).findByText('Entered')
+    // the entry reads in its unit, formatted as the preset's values ("600" → "600 mm/min")
+    fireEvent.blur(feed)
+    await waitFor(() => expect(feed).toHaveValue('600 mm/min'))
     const op = flatOperation(t.s.plan(t.planId()), t.s.plan(t.planId()).setups[0]!.operations[0]!)
     expect(op.overrides.feedRate?.source).toBe('600')
     await t.user.click(within(feeds).getByRole('button', { name: 'Reset' }))

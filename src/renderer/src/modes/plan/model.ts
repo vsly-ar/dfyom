@@ -28,6 +28,7 @@ import { STRATEGY_KEYS, type StrategyKey } from '../../../../core/plan/strategy'
 import { ALLOWED, TRANSITIONS } from '../../../../core/plan/status'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
+import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind, UnitId } from '../../../../core/quantity/units'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { maxOverreach, type Overreach } from '../../../../core/toolpath/overreach'
@@ -726,6 +727,20 @@ export function feedQuantity(
     defaultUnit: unit,
   })
   return q.isOk() ? q.unwrap() : undefined
+}
+
+/**
+ * An entered value as the field shows it: in the field's unit, formatted like a preset's or the
+ * calculator's value ("400" reads "400 mm/min"), so entered and recommended values read alike.
+ */
+export function enteredQuantity(
+  field: FeedField,
+  dto: QuantityDTO,
+  units: UnitSystem,
+): Quantity | undefined {
+  const r = Quantity.fromDTO(dto)
+  const q = r.isOk() ? r.unwrap() : undefined
+  return q === undefined ? undefined : (feedQuantity(field, q.canonical, units) ?? q)
 }
 
 /** A length in mm as text in the project units ("6 mm", "0.236 in"). */

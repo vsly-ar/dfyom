@@ -177,6 +177,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
     await expectNoAxeViolations()
 
     // an entered floor feed: one passes command by the floor pass's id; the field shows the entry
+    // in its unit, as a preset's value
     const floorId = operationPasses(t.s.plan(t.planId), t.pocket()).find(
       (p) => p.type === 'floor',
     )!.id
@@ -201,7 +202,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
             selector: 'input',
           },
         ),
-      ).toHaveValue('400'),
+      ).toHaveValue('400 mm/min'),
     )
   })
 

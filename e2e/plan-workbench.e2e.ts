@@ -51,12 +51,44 @@ async function shoot(page: Page, name: string): Promise<void> {
   )
 }
 
-/** A light capture for PW6's review. */
-async function shoot6(page: Page, name: string): Promise<void> {
+/**
+ * PW6's review captures: light and dark at 1280 × 800, then light at 1024 × 700 (the narrow
+ * arrangement, where the params pane is narrowest), back to 1280 × 800. `before` re-reveals what
+ * the capture is about after the resize.
+ */
+async function shoot6(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
   if (SHOTS6 === undefined) return
+  const theme = (t: string | null) =>
+    page.evaluate((v) => {
+      const el = (
+        globalThis as unknown as {
+          document: {
+            documentElement: {
+              setAttribute(n: string, v: string): void
+              removeAttribute(n: string): void
+            }
+          }
+        }
+      ).document.documentElement
+      if (v === null) el.removeAttribute('data-theme')
+      else el.setAttribute('data-theme', v)
+    }, t)
+  await page.mouse.move(1, 1)
+  for (const t of ['light', 'dark'] as const) {
+    await theme(t)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS6}/pw6-${name}-${t}.png` })
+  }
+  await theme('light')
+  await page.setViewportSize({ width: 1024, height: 700 })
+  await page.waitForTimeout(300)
+  await before?.()
   await page.mouse.move(1, 1)
   await page.waitForTimeout(400)
-  await page.screenshot({ path: `${SHOTS6}/pw6-${name}-light.png` })
+  await page.screenshot({ path: `${SHOTS6}/pw6-${name}-1024-light.png` })
+  await theme(null)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForTimeout(300)
 }
 
 /**
@@ -143,6 +175,22 @@ async function workbenchPlan(page: Page, drilling = false): Promise<string> {
 
 const dockOf = (page: Page): Locator => page.getByRole('region', { name: 'Dock' })
 
+/** Every button in `region` ends inside the region's right edge (nothing clipped by the pane). */
+async function expectFits(region: Locator): Promise<void> {
+  // runs in the renderer; this tsconfig has no DOM lib, hence the structural type
+  type Box = { getBoundingClientRect(): { right: number; width: number }; textContent: string }
+  const edge = await region.evaluate((el) => (el as unknown as Box).getBoundingClientRect().right)
+  const rights = await region
+    .getByRole('button')
+    .evaluateAll((els) =>
+      (els as unknown as Box[])
+        .filter((e) => e.getBoundingClientRect().width > 0)
+        .map((e) => [e.textContent, e.getBoundingClientRect().right] as const),
+    )
+  for (const [label, right] of rights)
+    expect(right, `"${label}" ends inside the params pane`).toBeLessThanOrEqual(edge + 0.5)
+}
+
 test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck schedule', async ({
   dfyom,
 }) => {
@@ -185,8 +233,9 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await feed.fill('400')
   await feed.press('Enter')
   await page.mouse.click(1, 400)
-  await expect(walls.getByLabel('Spindle speed', { exact: true })).toHaveValue('20000')
-  await expect(floor.getByLabel('Feed rate', { exact: true })).toHaveValue('400')
+  // entered values read in their unit, as the preset's do
+  await expect(walls.getByLabel('Spindle speed', { exact: true })).toHaveValue('20000 rpm')
+  await expect(floor.getByLabel('Feed rate', { exact: true })).toHaveValue('400 mm/min')
   const row = (
     await bridgeCall<{
       operations: {
@@ -201,8 +250,17 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   })
   expect(row.finishFeeds['floor']!['feedRate']).toMatchObject({ value: 400, source: 'override' })
   await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
-  await walls.getByLabel('Spindle speed', { exact: true }).scrollIntoViewIfNeeded()
-  await shoot6(page, 'finish-feeds')
+  // an entered walls feed rate too, its note and way back in view
+  const wallsFeed = walls.getByLabel('Feed rate', { exact: true })
+  await wallsFeed.fill('900')
+  await wallsFeed.press('Enter')
+  await page.mouse.click(1, 400)
+  await expect(wallsFeed).toHaveValue('900 mm/min')
+  await wallsFeed.scrollIntoViewIfNeeded()
+  await shoot6(page, 'finish-feeds', async () => {
+    await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+    await wallsFeed.scrollIntoViewIfNeeded()
+  })
 
   // ── the drilling: a decreasing peck schedule ───────────────────────────────────────────────
   const drillingRow = list.getByRole('button', { name: /^Drilling 1/ }).first()
@@ -229,8 +287,14 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await revealField(drillParams, 'Peck decrement')
   await expect(drillParams.getByLabel('Peck decrement', { exact: true })).toHaveValue('0.5')
   await expect(drillParams.getByLabel('Minimum peck', { exact: true })).toHaveValue('1')
-  await drillParams.getByLabel('Minimum peck', { exact: true }).scrollIntoViewIfNeeded()
-  await shoot6(page, 'drill-pass')
+  await drillParams.getByLabel('Peck decrement', { exact: true }).scrollIntoViewIfNeeded()
+  // nothing in the params pane is cut off on the right: the entered note's way back fits
+  await expectFits(drillParams)
+  await shoot6(page, 'drill-pass', async () => {
+    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await drillParams.getByLabel('Peck decrement', { exact: true }).scrollIntoViewIfNeeded()
+    await expectFits(drillParams)
+  })
 
   // ── every toolpath generates ───────────────────────────────────────────────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()

@@ -13,9 +13,8 @@ import {
   type FieldMessage,
   type StepKind,
 } from '../../ui'
-import { quantityOf } from '../design/model'
 import { fieldMessages } from './fieldMessages'
-import { FEED_KIND, feedQuantity, feedUnit, type PlanOperationView } from './model'
+import { enteredQuantity, FEED_KIND, feedQuantity, feedUnit, type PlanOperationView } from './model'
 import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const t = planMessages.inspector
@@ -66,7 +65,7 @@ export function FeedField({
   const resolved = view.feeds[field]
   const value =
     override !== undefined
-      ? quantityOf(override)
+      ? enteredQuantity(field, override, units)
       : resolved !== null
         ? feedQuantity(field, resolved.value, units)
         : undefined

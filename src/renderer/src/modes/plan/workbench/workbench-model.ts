@@ -16,12 +16,13 @@ import { placeBox, toolpathBounds, type ToolpathLines } from '../../../viewport/
 
 /**
  * The Plan dock's tabs (proposal § The dock in Plan): the pass is a selection inside them, not a
- * tab. Least pane widths in rem (Passes holds the 14 rem pass list beside the params); default
+ * tab. Least pane widths in rem (Passes: the 14 rem pass list beside 22 rem of params, the least
+ * where a field's note keeps its way back beside a 124 px label, measured at 1280 × 800); default
  * arrangements: narrow one pane [Passes, Feeds, Presets]; wide [Passes, Presets] · [Feeds]; extra
  * wide [Passes] · [Feeds] · [Presets].
  */
 export const PLAN_DOCK_TABS = [
-  { id: 'passes', minWidthRem: 30 },
+  { id: 'passes', minWidthRem: 36 },
   { id: 'feeds', minWidthRem: 22, defaultPane: { wide: 1, xwide: 1 } },
   { id: 'presets', minWidthRem: 22, defaultPane: { xwide: 2 } },
 ] as const satisfies readonly DockTabSpec[]
