@@ -3,6 +3,7 @@
 // docs/glossary.md. Doc: docs/conventions/ui.md#shapes-v03, #internationalization
 import type { OffsetDirection, ShapeItemKind, ShapeOp } from '../../../core/design/shape.dto'
 import type { UnitSystem } from '../../../core/project/document'
+import type { HelpTip } from '../ui/info/help-tip'
 
 const fmt = (n: number, digits: number): string => n.toFixed(digits)
 const unitLabel = (units: UnitSystem): string => (units === 'mm' ? 'mm' : 'in')
@@ -146,7 +147,6 @@ export const shapeMessages = {
     startY: 'Start Y',
     closed: 'Closed',
     offsetSource: 'Source',
-    offsetSourceTip: 'The shape this item offsets; it follows edits of that shape.',
     distance: 'Distance',
     direction: 'Direction',
     outward: 'Outward',
@@ -174,6 +174,78 @@ export const shapeMessages = {
     invalidHint: 'This shape does not resolve: fix the value marked in red.',
     commandFailed: 'Edit not made',
     show: 'Show items',
+    /**
+     * DF229 HL6: the item fields' help tips (docs/conventions/info-tips.md#copy-rules), by field;
+     * the Offset dialog shares `offsetSource`, `distance` and `direction`.
+     */
+    tips: {
+      items: {
+        what: 'Combined from the top down: Add joins, Subtract cuts away, Intersect keeps the overlap; the first item always adds.',
+        more: { article: 'shapes', anchor: 'combining-items' },
+      },
+      center: {
+        what: 'Where the item’s centre sits in the [[shapes#shape-frame|shape frame]]; the operation’s anchor places the whole shape.',
+        more: { article: 'shapes', anchor: 'shape-frame' },
+      },
+      length: {
+        what: 'Size along the item’s own x before rotation; an [[obround]] counts its round ends.',
+        more: { article: 'shapes', anchor: 'kinds-of-items' },
+      },
+      width: {
+        what: 'Size along the item’s own y before rotation; an [[obround]]’s width is the diameter of its ends.',
+        more: { article: 'shapes', anchor: 'kinds-of-items' },
+      },
+      diameter: {
+        what: 'Size of a circle; a polygon’s is measured across its corners or its flats.',
+        more: { article: 'shapes', anchor: 'kinds-of-items' },
+      },
+      cornerRadius: {
+        what: '[[fillet|Rounds]] every corner of the item; 0 keeps the corners sharp.',
+        why: 'A pocket’s inside corners need at least the tool radius.',
+        typical: '1.6 mm (1/8″ end mill) to 3.2 mm (1/4″)',
+        more: { article: 'inside-corner-radius' },
+      },
+      rotation: {
+        what: 'Turns the item counter-clockwise about its centre.',
+        unset: '0°',
+        more: { article: 'shapes', anchor: 'kinds-of-items' },
+      },
+      sides: {
+        what: 'Number of equal sides of the regular polygon.',
+        typical: '6 for a hex nut, 8 for an octagon; 3 to 64',
+        more: { article: 'shapes', anchor: 'kinds-of-items' },
+      },
+      across: {
+        what: 'Measures the polygon’s diameter across its corners or across its flats; a hex nut is sized across flats.',
+        more: { article: 'shapes', anchor: 'kinds-of-items' },
+      },
+      start: {
+        what: 'First point of the path in the shape frame; each segment runs on from the end of the one before.',
+        more: { article: 'shapes', anchor: 'start-point-and-closed-paths' },
+      },
+      closed: {
+        what: 'Joins the path’s end to its start, so it bounds an area a pocket can clear; an open path is cut on the line.',
+        more: { article: 'shapes', anchor: 'start-point-and-closed-paths' },
+      },
+      startFillet: {
+        what: '[[fillet|Fillet]] where the closing line meets the first segment.',
+        unset: '0, a sharp corner',
+        more: { article: 'shape-editor', anchor: 'fillets' },
+      },
+      offsetSource: {
+        what: 'The shape this item offsets; the offset follows every edit of it.',
+        more: { article: 'shapes', anchor: 'offset' },
+      },
+      distance: {
+        what: 'How far the [[offset-curve|offset]] lies from the source’s outline.',
+        typical: '0.1–0.3 mm for a fit clearance, 3–10 mm for a border',
+        more: { article: 'shapes', anchor: 'offset' },
+      },
+      direction: {
+        what: 'Outward grows the source, inward shrinks it; an inward offset wider than half the narrowest part leaves nothing.',
+        more: { article: 'shapes', anchor: 'offset' },
+      },
+    } satisfies Record<string, HelpTip>,
   },
   segments: {
     title: 'Segments',
@@ -200,6 +272,34 @@ export const shapeMessages = {
     row: (k: number) => `Segment ${k}`,
     cell: (k: number, column: string) => `Segment ${k} ${column}`,
     keys: "Arrows move between cells, Enter edits, Alt+↑/↓ moves a row, Delete on # removes it. Right-click a row, or press Shift+F10 on a cell, for the row's actions.",
+    /** DF229 HL6: the columns' help tips (an (i) in each header; a cell's description). */
+    tips: {
+      type: {
+        what: 'Line runs straight; Arc takes a radius; [[tangent-arc|Tangent arc]] curves on from the segment before without a kink.',
+        more: { article: 'shape-editor', anchor: 'segments' },
+      },
+      end: {
+        what: 'Where the segment ends, in the [[shapes#shape-frame|shape frame]]; the next segment starts there.',
+        more: { article: 'shape-editor', anchor: 'segments' },
+      },
+      radius: {
+        what: 'How tightly the arc curves; at least half the distance between its two ends.',
+        more: { article: 'shape-editor', anchor: 'segments' },
+      },
+      direction: {
+        what: 'Which way the arc turns from its start to its end: clockwise (CW) or counter-clockwise (CCW).',
+        more: { article: 'shape-editor', anchor: 'segments' },
+      },
+      large: {
+        what: 'Takes the longer of the two arcs with this radius and these ends.',
+        more: { article: 'shape-editor', anchor: 'segments' },
+      },
+      fillet: {
+        what: '[[fillet|Rounds]] the corner at the segment’s end point into the next segment.',
+        unset: '0, a sharp corner',
+        more: { article: 'shape-editor', anchor: 'fillets' },
+      },
+    } satisfies Record<string, HelpTip>,
   },
   view: {
     region: 'Shape Editor',
@@ -251,6 +351,21 @@ export const shapeMessages = {
       ]
       return `${prefix} ${lengthText(mm, units)}`
     },
+  },
+  /** DF229 HL6: the operation inspector's Shape picker (ShapePicker). */
+  picker: {
+    tips: {
+      shape: {
+        what: 'The outline the operation cuts: an inline rectangle or circle, or a named shape of the part placed on the face.',
+        more: { article: 'shapes', anchor: 'placing-a-shape' },
+      },
+    } satisfies Record<string, HelpTip>,
+  },
+  /** DF229 HL6 (HLQ3 (a)): a control tooltip's one short line under its name; no full stop. */
+  controlTips: {
+    placeAsDrawn: 'At its own coordinates on this face',
+    placeAsDrawnOriented: 'Only unrotated, unmirrored, at scale 1',
+    placeAsDrawnAlready: 'Already where it was drawn',
   },
   /** "Offset…" (U3, docs/modes/design-llm-first.md#offset-item): a shape row's or "Add item". */
   offset: {
@@ -384,8 +499,6 @@ export const shapeMessages = {
       layer: 'One part per layer',
       outline: 'One part per outline',
     },
-    partsDescription:
-      'Automatic: a part per layer when the outlines’ layer names give different thicknesses.',
     partsHint: (choice: 'layer' | 'outline') =>
       `The drawing has several outlines; importing with “${choice === 'layer' ? 'One part per layer' : 'One part per outline'}” makes each a part with its own stock.`,
     newParts: (names: readonly string[]) =>

@@ -1137,6 +1137,29 @@
   min-width: 1.75rem;
 }
 
+/* DF229 HL6: a standalone checkbox and its (i) (TipCheckbox) */
+.tipCheck {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* DF229 HL6: a column header's name and its (i), on one line */
+.segHead {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+/* a narrow column cuts its name, never its (i) */
+.segHeadText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .segCell:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;

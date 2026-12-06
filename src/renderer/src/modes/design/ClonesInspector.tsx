@@ -19,6 +19,7 @@ import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { useCancelGesture } from '../../shell/hooks'
 import { useRegion2d, useShell, useUi, useReplica } from '../../shell/ShellContext'
 import { frameAxisLabel } from '../../viewport/frame-axis-label'
@@ -336,7 +337,7 @@ export function ClonesDraft({
             message={refusalText(summary, part.dto)}
           />
         ) : null}
-        <InspectorGroup title={c.source}>
+        <InspectorGroup title={c.source} info={c.tips.source}>
           <ul className={styles['cloneSources']}>
             {draft.options.map((o) =>
               o.fixed ? (
@@ -368,7 +369,7 @@ export function ClonesDraft({
               </p>
             ))}
         </InspectorGroup>
-        <InspectorGroup title={c.rows}>
+        <InspectorGroup title={c.rows} info={c.tips.rows}>
           <ReadoutLine readout={readout} />
           <CloneRowList
             owner="draft"
@@ -530,7 +531,7 @@ export function ClonesInspector({
         />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={feature.id} />
-        <InspectorGroup title={c.source}>
+        <InspectorGroup title={c.source} info={c.tips.source}>
           <ul className={styles['cloneSources']} aria-label={c.sourceList}>
             {nested.map((n) => {
               const label = n.kind === 'operation' ? n.op.name : n.feature.name
@@ -550,7 +551,7 @@ export function ClonesInspector({
                     icon={<Icon name="close" />}
                     {...(next !== undefined
                       ? {}
-                      : { 'aria-disabled': true, title: c.removeLastSource })}
+                      : { 'aria-disabled': true, tooltip: c.removeLastSource })}
                     onClick={() =>
                       next !== undefined ? void update({ source: next }, 'source') : undefined
                     }
@@ -583,7 +584,7 @@ export function ClonesInspector({
               </p>
             ))}
         </InspectorGroup>
-        <InspectorGroup title={c.rows} data-feature-field="rows">
+        <InspectorGroup title={c.rows} info={c.tips.rows} data-feature-field="rows">
           <ReadoutLine readout={readout} />
           {own.length > 0 ? (
             <WarningList
@@ -712,7 +713,7 @@ export function CloneInstanceInspector({
           <LabelInfo
             className={styles['muted']}
             label={infoMessages.about(c.skipped)}
-            info={c.skippedHint}
+            info={designTip('clones', c.skippedHint)}
           >
             {c.skipped}
           </LabelInfo>
@@ -721,7 +722,7 @@ export function CloneInstanceInspector({
           <LabelInfo
             className={styles['muted']}
             label={infoMessages.about(c.onLine)}
-            info={c.onLineHint}
+            info={designTip('clones', c.onLineHint)}
           >
             {c.onLine}
           </LabelInfo>
@@ -729,7 +730,7 @@ export function CloneInstanceInspector({
           <LabelInfo
             className={styles['muted']}
             label={infoMessages.about(c.duplicate)}
-            info={c.duplicateHint}
+            info={designTip('clones', c.duplicateHint)}
           >
             {c.duplicate}
           </LabelInfo>

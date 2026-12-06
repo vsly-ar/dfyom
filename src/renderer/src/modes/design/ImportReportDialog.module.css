@@ -55,6 +55,17 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
+  /* DF229 HL6: the (i) after a heading's text (Bodies, Operations from layers) */
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+/* DF229 HL6: a checkbox with its (i) after the label (the tip is its description) */
+.check {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
 }
 
 .facts {

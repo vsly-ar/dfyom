@@ -16,6 +16,7 @@ import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { untipped } from '../../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import type { Recognised } from './RecreateOperationsDialog'
 
@@ -136,6 +137,31 @@ describe('File › Import… and drops (IM9)', () => {
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
     await waitFor(() => expect(within(inspector).getByTitle('box')).toBeVisible())
     expect(importCalls(bridge)).toEqual([{ partId: expect.any(String), path: BOX }])
+  })
+
+  it('HL6: every drawing option has its help tip; More › opens Import', async () => {
+    const { bridge, user } = await renderWindow()
+    bridge.setFileChoice({ import: '/drawings/tray-top.dxf' })
+    act(() => bridge.emitMenu('file.import'))
+    const options = await screen.findByRole('dialog', { name: 'Import DXF' })
+    const r = untipped(options)
+    expect(r.missing).toEqual([])
+    // unit, shapes, fit arcs, face, seen from, placement, parts
+    expect(r.checked).toBeGreaterThanOrEqual(7)
+    const field = within(options)
+      .getByRole('combobox', { name: 'Drawn as seen from' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'import#placement-and-faces')
+    // the dialog focused its first field, whose tip shows on focus: hover another one
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await waitFor(() => {
+      const shown = screen.getAllByRole('tooltip').find((x) => /mirrored/.test(x.textContent))
+      expect(shown).toBeDefined()
+      return shown!
+    })
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('import#placement-and-faces')
   })
 
   it('a file dragged over the window shows the drop overlay; a drop imports it, a DWG is refused', async () => {
@@ -263,6 +289,13 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     await user.click(within(bodies).getByRole('checkbox', { name: 'Body 2' }))
     // several bodies: new parts by default, with the thickness field
     await user.type(within(dialog).getByLabelText('Stock thickness'), '9.5')
+    // HL6: every option has its help tip (the bodies' list rows share the heading's (i))
+    const covered = untipped(dialog, (el) => el.closest('ul') !== null)
+    expect(covered.missing).toEqual([])
+    expect(covered.checked).toBeGreaterThanOrEqual(4)
+    expect(
+      within(bodies).getByRole('button', { name: 'About Bodies' }).closest('[data-help-article]'),
+    ).toHaveAttribute('data-help-article', 'import#models')
     const stubbed: unknown[] = []
     bridge.handle('design.reference.import', (args) => {
       stubbed.push(args)

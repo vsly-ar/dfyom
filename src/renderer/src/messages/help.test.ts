@@ -10,9 +10,15 @@ import { GRBL_SETTINGS } from '../../../core/run/grbl/settings-catalog'
 import { helpLibrary } from '../../../core/help/bundled'
 import { wikiLinks, wikiPlainText } from '../../../shared/wiki-link'
 import { grblNumbers, helpTipSpeech, tipSentence, type HelpTip } from '../ui/info/help-tip'
+import { chamferMessages } from './chamfer'
+import { designMessages } from './design'
+import { DESIGN_ARTICLES } from './design-help'
 import { grblHelp } from './grbl'
 import { libraryMessages } from './library'
+import { lineMessages } from './line'
+import { referenceMessages } from './reference'
 import { RUN_ARTICLES, runMessages, runTips } from './run'
+import { shapeMessages } from './shape'
 
 const machineTips = libraryMessages.machine.tips
 /** Choice and switch fields: their Typical names a choice, not a number with a unit. */
@@ -71,6 +77,29 @@ function helpTipProblems(tip: HelpTip, label: string, unitless = false): string[
     out.push('typical without a unit')
   for (const n of grblNumbers(tip)) if (!GRBL_SETTINGS.has(n)) out.push(`$${n} is not GRBL 1.1`)
   return out
+}
+
+/** A form's tips, the label each is shown under, and its choice/text fields (no unit). */
+interface TipForm {
+  name: string
+  tips: Readonly<Record<string, HelpTip>>
+  label: (key: string) => string
+  unitless: readonly string[]
+}
+
+/** Every tip of `forms` keeps the copy rules, reaches its article and anchor and has More ›. */
+function checkForms(forms: readonly TipForm[]): void {
+  for (const form of forms) {
+    const problems = Object.entries(form.tips).flatMap(([key, tip]) =>
+      helpTipProblems(tip, form.label(key), form.unitless.includes(key)).map(
+        (p) => `${form.name}.${key}: ${p}`,
+      ),
+    )
+    expect(problems).toEqual([])
+    expect(unresolved(form.tips), form.name).toEqual([])
+    for (const [key, tip] of Object.entries(form.tips))
+      expect(tip.more?.article, `${form.name}.${key} has More ›`).toBeDefined()
+  }
 }
 
 describe('help tips (DF229)', () => {
@@ -150,13 +179,7 @@ describe('help tips (DF229)', () => {
     const wh = L.workholding as unknown as Record<string, string>
     const bed = L.machine.bed as unknown as Record<string, string>
     const stock = L.stock as unknown as Record<string, string>
-    /** Each form's tips, the label each is shown under, and its choice/text fields (no unit). */
-    const forms: {
-      name: string
-      tips: Readonly<Record<string, HelpTip>>
-      label: (key: string) => string
-      unitless: readonly string[]
-    }[] = [
+    const forms: TipForm[] = [
       {
         name: 'tool',
         tips: L.tool.tips,
@@ -206,17 +229,7 @@ describe('help tips (DF229)', () => {
         unitless: [],
       },
     ]
-    for (const form of forms) {
-      const problems = Object.entries(form.tips).flatMap(([key, tip]) =>
-        helpTipProblems(tip, form.label(key), form.unitless.includes(key)).map(
-          (p) => `${form.name}.${key}: ${p}`,
-        ),
-      )
-      expect(problems).toEqual([])
-      expect(unresolved(form.tips), form.name).toEqual([])
-      for (const [key, tip] of Object.entries(form.tips))
-        expect(tip.more?.article, `${form.name}.${key} has More ›`).toBeDefined()
-    }
+    checkForms(forms)
   })
 
   it('HL4: every Run section tip keeps the copy rules and reaches its article', () => {
@@ -260,6 +273,227 @@ describe('help tips (DF229)', () => {
     expect(lines.length).toBeGreaterThan(20)
     expect(lines.filter(([, t]) => /[.!?]$/.test(t)).map(([k]) => k)).toEqual([])
     expect(lines.filter(([, t]) => t.length > 60).map(([k, t]) => `${k}: ${t.length}`)).toEqual([])
+  })
+
+  it('HL6: every Design topic (the More › of a state or reason (i)) reaches its article', () => {
+    const tips = Object.fromEntries(
+      Object.entries(DESIGN_ARTICLES).map(([k, more]) => [k, { what: 'x.', more }]),
+    )
+    expect(unresolved(tips)).toEqual([])
+    // every Design article is reachable from a Design (i)
+    const used = new Set<string>(Object.values(DESIGN_ARTICLES).map((m) => m.article))
+    const designArticles = helpLibrary()
+      .index()
+      .find((s) => s.section === 'Design')!
+      .articles.map((a) => a.id)
+    expect(designArticles.filter((id) => !used.has(id))).toEqual([])
+  })
+
+  it('HL6 operations: stock, part, operation inspectors, tools and faces', () => {
+    const D = designMessages
+    const labelOf = (o: object, specials: Readonly<Record<string, string>> = {}) => {
+      const r = o as Record<string, unknown>
+      return (k: string) => specials[k] ?? (typeof r[k] === 'string' ? (r[k] as string) : k)
+    }
+    const forms: TipForm[] = [
+      {
+        name: 'operation',
+        tips: D.inspector.tips,
+        label: labelOf(D.inspector, {
+          facingDepth: D.inspector.depth,
+          drillDepth: D.inspector.depth,
+          profileThrough: D.inspector.through,
+          position: 'Position',
+          centre: 'Centre',
+          holeDiameter: D.inspector.diameter,
+          mirror: D.inspector.picker.mirror,
+          scale: D.inspector.picker.scale,
+          rotation: D.inspector.picker.rotation,
+          tabPosition: 'Tab',
+        }),
+        unitless: ['tabsCount', 'bottom', 'region', 'side'],
+      },
+      {
+        name: 'chamfer',
+        tips: chamferMessages.tips,
+        label: labelOf(chamferMessages),
+        unitless: [],
+      },
+      {
+        name: 'line',
+        tips: lineMessages.tips,
+        label: labelOf(lineMessages, {
+          point: 'Start',
+          arcThrough: 'Through',
+          path: 'Path',
+          pathPosition: 'Position',
+          through: lineMessages.modes.through,
+        }),
+        unitless: [],
+      },
+      {
+        name: 'stock',
+        tips: D.stock.tips,
+        label: labelOf(D.stock),
+        unitless: ['materialName', 'materialClass'],
+      },
+      { name: 'tool', tips: D.tool.tips, label: () => D.tool.label, unitless: [] },
+    ]
+    checkForms(forms)
+    // control tooltips: a name and one short line, no full stop (HLQ3)
+    const lines = Object.values(D.stock.controlTips)
+    expect(lines.filter((l) => /[.!?]$/.test(l) || l.length > 60)).toEqual([])
+  })
+
+  // (spacer: each HL6 area keeps its own block)
+
+  it('HL6 features: bolt holes, patterns, engraved patterns, layer joints, clones', async () => {
+    // imported here so each HL6 area's block stays its own
+    const { designMessages } = await import('./design')
+    const { engravingMessages: E } = await import('./engraving')
+    const F = designMessages.features
+    const labelOf =
+      (labels: object) =>
+      (key: string): string => {
+        const v = (labels as Record<string, unknown>)[key]
+        return typeof v === 'string' ? v : key
+      }
+    const forms: TipForm[] = [
+      { name: 'joint', tips: F.joint.tips, label: labelOf(F.joint), unitless: ['side'] },
+      {
+        name: 'pattern',
+        tips: F.pattern.tips,
+        label: labelOf(F.pattern),
+        unitless: ['sides', 'count', 'cell', 'lattice', 'spacing', 'fit'],
+      },
+      {
+        name: 'heatsink',
+        tips: F.heatsink.tips,
+        label: (k) =>
+          ({
+            fin: F.pattern.fin,
+            hubFin: F.pattern.hubFin,
+            slot: F.pattern.slot,
+            height: F.pattern.finHeight,
+            wall: F.pattern.wall,
+            pin: F.pattern.pinSize,
+            channel: F.pattern.channel,
+            hub: F.pattern.hub,
+            outer: F.pattern.outer,
+            count: F.pattern.radialCount,
+            tool: F.pattern.slotTool,
+          })[k] ?? k,
+        unitless: [],
+      },
+      {
+        name: 'hole',
+        tips: F.hole.tips,
+        label: (k) =>
+          k === 'center'
+            ? 'Centre'
+            : k === 'defaults'
+              ? F.hole.groups.defaults
+              : labelOf(F.hole)(k === 'size' ? 'size' : k),
+        unitless: ['size', 'type', 'purpose', 'bottom', 'csMethod'],
+      },
+      {
+        name: 'clones',
+        tips: F.clones.tips,
+        label: (k) =>
+          (({ ...F.clones.fields, rowCount: F.clones.fields.rows }) as Record<string, unknown>)[
+            k
+          ] === undefined
+            ? labelOf(F.clones.mirror)(k)
+            : labelOf({ ...F.clones.fields, rowCount: F.clones.fields.rows })(k),
+        unitless: ['cols', 'rowCount', 'count', 'by'],
+      },
+      { name: 'engraving', tips: E.tips, label: labelOf(E), unitless: [] },
+    ]
+    checkForms(forms)
+    expect(forms.reduce((n, f) => n + Object.keys(f.tips).length, 0)).toBeGreaterThan(120)
+  })
+
+  // (spacer: each HL6 area keeps its own block)
+
+  it('HL6 split and navigator: split parts, the operation list, import', async () => {
+    // imported here, so each HL6 area's block stays its own (no shared import lines)
+    const { designMessages: D } = await import('./design')
+    const { importMessages: I } = await import('./import')
+    const report = (await import('./shape')).shapeMessages.importReport as unknown as Record<
+      string,
+      unknown
+    >
+    const split = D.split as unknown as Record<string, unknown>
+    const text = (v: unknown, k: string): string => {
+      if (typeof v === 'string') return v
+      if (typeof v !== 'function') return k
+      try {
+        return String(v('x'))
+      } catch {
+        return String(v(1, 'x'))
+      }
+    }
+    const forms: TipForm[] = [
+      {
+        name: 'split',
+        tips: D.split.tips,
+        label: (k) => (k === 'group' ? D.split.title : text(split[k], k)),
+        unitless: ['group', 'lineAlong', 'lineJoint', 'levelJoint', 'useStocks', 'lineAt'],
+      },
+      {
+        name: 'import',
+        tips: I.tips,
+        label: (k) =>
+          text(report[k] ?? (I.model as unknown as Record<string, unknown>)[k] ?? undefined, k),
+        unitless: ['unit'],
+      },
+    ]
+    checkForms(forms)
+    // HLQ3: control tooltip lines are short, without a full stop
+    const lines = Object.entries({ ...D.split.controlTips, ...D.navigator.controlTips })
+    expect(lines.filter(([, t]) => /[.!?]$/.test(t)).map(([k]) => k)).toEqual([])
+    expect(lines.filter(([, t]) => t.length > 60).map(([k, t]) => `${k}: ${t.length}`)).toEqual([])
+  })
+
+  // (spacer: each HL6 area keeps its own block)
+
+  it('HL6 shapes and reference: shapes, the Shape Editor, reference model and tools', () => {
+    const S = shapeMessages
+    const R = referenceMessages
+    const of =
+      (labels: object) =>
+      (k: string): string => {
+        const v = (labels as Record<string, unknown>)[k]
+        return typeof v === 'string' ? v : k
+      }
+    const forms: TipForm[] = [
+      {
+        name: 'shape item',
+        tips: S.inspector.tips,
+        label: of(S.inspector),
+        unitless: ['sides', 'across', 'closed', 'direction'],
+      },
+      {
+        name: 'segment',
+        tips: S.segments.tips,
+        label: of(S.segments),
+        unitless: ['type', 'direction', 'large'],
+      },
+      { name: 'shape picker', tips: S.picker.tips, label: () => 'Shape', unitless: [] },
+      {
+        name: 'reference',
+        tips: R.tips,
+        label: (k) => of(R.inspector)(of(R.fit)(of(R.panel)(k))),
+        unitless: ['scale', 'sourceUnit', 'height', 'choose'],
+      },
+      { name: 'reference tools', tips: R.tools.tips, label: of(R.tools), unitless: ['loops'] },
+      { name: 'compare', tips: R.compare.tips, label: of(R.compare), unitless: [] },
+    ]
+    checkForms(forms)
+    // control tooltip lines: one short line under the name, no full stop
+    const lines = Object.entries(S.controlTips)
+    expect(lines.filter(([, t]) => /[.!?]$/.test(t)).map(([k]) => k)).toEqual([])
+    expect(lines.filter(([, t]) => t.length > 60).map(([k]) => k)).toEqual([])
   })
 
   it('the rules catch a bad tip', () => {

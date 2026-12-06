@@ -13,6 +13,7 @@ import { testStock } from '../../../../core/design/design.fixture'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
+import { untipped } from '../../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { useDesignPart } from './useDesign'
 import { COMMIT_MS, useSplitScene } from './useSplitScene'
@@ -577,6 +578,98 @@ describe('split part (split parts 4a)', () => {
       within(section).getByText(/cut from its bottom \(a flip\)|No half lap fits yet/),
     ).toBeVisible()
     expect(within(section).queryByRole('button', { name: 'Test fit…' })).toBeNull()
+    await expectNoAxeViolations()
+  })
+
+  it('HL6: every split control has its help tip; More › opens Split parts; control tooltips', async () => {
+    const t = await renderSplit(async (s) => {
+      await s.run('design.split.set', {
+        partId: s.partId,
+        split: {
+          lines: [{ axis: 'x', at: '50 mm' }],
+          levels: ['-10 mm'],
+          margin: '5 mm',
+          joint: 'puzzle',
+          dowels: {},
+        },
+      })
+    })
+    const section = t.editor()
+    // open every accordion: the joints' settings, the dowel positions, the blanks
+    await t.user.click(within(section).getByText('Key settings'))
+    await t.user.click(within(section).getByText('Dowel settings'))
+    await t.user.click(within(section).getByRole('button', { name: /^Dowel positions/ }))
+    await t.openBlanks()
+    const missing: string[] = []
+    let checked = 0
+    // groups of fields (the preview, the lines and levels, each joint's block), not controls
+    const containers = new Set(['Split preview', 'Lines', 'Lines joined by', 'Levels joined by'])
+    const container = (el: HTMLElement) =>
+      el.getAttribute('role') === 'group' && containers.has(el.getAttribute('aria-label') ?? '')
+    for (const name of ['Split', 'Joints', 'Blanks']) {
+      const region = within(section).getByRole('region', { name: new RegExp(`^${name}`) })
+      const r = untipped(region, container)
+      missing.push(...r.missing.map((x) => `${name}: ${x}`))
+      checked += r.checked
+    }
+    expect(missing).toEqual([])
+    // line, level, both joints, clearance, Ø, depth, 2 per hole, margin, library stocks
+    expect(checked).toBeGreaterThanOrEqual(11)
+    // the clearance's tip: Typical and More › to its heading; axe with it open
+    const field = within(section)
+      .getByLabelText('Key clearance', { selector: 'input' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'split-parts#clearance')
+    await t.user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical0.1–0.3 mm')
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('split-parts#clearance')
+    await t.user.unhover(field)
+    await t.user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    // § 2.1: no native title; the shared tooltip with its name and one line
+    const placeAgain = within(section).getByRole('button', { name: 'Place dowels again' })
+    expect(placeAgain).not.toHaveAttribute('title')
+    await t.user.hover(placeAgain)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Place dowels againNew holes over every glue face, clear of features',
+    )
+    await t.user.unhover(placeAgain)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    const testFit = within(section).getByRole('button', { name: 'Test fit…' })
+    expect(testFit).not.toHaveAttribute('title')
+    await t.user.hover(testFit)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'A two-piece coupon to cut on scrap and try',
+    )
+  })
+
+  it('HL6: the piece inspector and the navigator explain with help tips and tooltips', async () => {
+    const t = await renderSplit()
+    // the part row and the stock read-out: the shared tooltip, no native title
+    const name = within(t.partRow()).getByRole('button', { name: 'Bracket' })
+    expect(name).not.toHaveAttribute('title')
+    await t.user.hover(name)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'BracketShows the part · Shift+F10 for its menu',
+    )
+    await t.user.unhover(name)
+    await t.user.click(within(t.split()).getByRole('button', { name: 'Split part…' }))
+    await waitFor(() => expect(t.pieces()).toHaveLength(2))
+    await t.user.click(within(await t.openMenu()).getAllByRole('menuitemradio')[1]!)
+    expect(await screen.findByText('Piece 1 of 2 of Bracket')).toBeVisible()
+    // the read-only (i) reaches Split parts with F1 and More ›
+    const about = within(t.nav()).getByRole('button', { name: 'About Read-only piece' })
+    expect(about.closest('[data-help-article]')).toHaveAttribute('data-help-article', 'split-parts')
+    const detach = screen.getByRole('button', { name: 'Detach' })
+    expect(detach).not.toHaveAttribute('title')
+    expect(detach).toHaveAccessibleDescription(/Undo brings it back/)
+    await t.user.hover(detach)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'DetachA plain part · the split no longer changes it',
+    )
     await expectNoAxeViolations()
   })
 

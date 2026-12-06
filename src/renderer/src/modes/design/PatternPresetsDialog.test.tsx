@@ -2,6 +2,7 @@
 // preset marked and focused, arrows and Home/End move, Enter or a click applies once and closes,
 // Escape or the footer's Close (P10) closes without applying; the polar preview's ring guides (P10).
 // Doc: docs/modes/patterns.md#presets-dialog-and-more-presets-df107
+import { untipped } from '../../test/help-coverage'
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
@@ -176,6 +177,10 @@ describe('PatternPresetsDialog (DF107)', () => {
         'Flat 2 x 12',
       )
       await expectNoAxeViolations(dialog)
+      // DF229 HL6: every step field and the tool have their help tip
+      const tipped = untipped(dialog)
+      expect(tipped.missing).toEqual([])
+      expect(tipped.checked).toBeGreaterThanOrEqual(5)
       // H4: the step's heading takes the focus, Tab goes on to the first field; Back gives the
       // focus to the card it came from
       await waitFor(() =>
@@ -183,6 +188,9 @@ describe('PatternPresetsDialog (DF107)', () => {
       )
       await user.tab()
       expect(within(dialog).getByRole('combobox', { name: 'Fin thickness' })).toHaveFocus()
+      // DF229 HL6: the first Escape closes the field's help tip that the focus opened
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
       await user.keyboard('{Escape}')
       const back = screen.getByRole('radio', { name: 'Straight fins' })
       await waitFor(() => expect(back).toHaveFocus())

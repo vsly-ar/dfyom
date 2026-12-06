@@ -15,6 +15,7 @@ import { shapeMessages } from '../../messages/shape'
 import { useShell } from '../../shell/ShellContext'
 import {
   Icon,
+  InfoTip,
   InspectorGroup,
   Button,
   Checkbox,
@@ -42,6 +43,17 @@ const t = shapeMessages.segments
 const COLUMNS = ['number', 'type', 'x', 'y', 'radius', 'direction', 'large', 'fillet'] as const
 type Column = (typeof COLUMNS)[number]
 type Fillet = { vertex: number; radius: string }
+
+/** DF229 HL6: each column's help tip (X and Y share the end point's). */
+const TIP_OF: Record<Exclude<Column, 'number'>, keyof typeof t.tips> = {
+  type: 'type',
+  x: 'end',
+  y: 'end',
+  radius: 'radius',
+  direction: 'direction',
+  large: 'large',
+  fillet: 'fillet',
+}
 
 export function SegmentTable({
   ctx,
@@ -226,6 +238,20 @@ export function SegmentTable({
     }
   }
 
+  const tipBase = `${dto.kind}-${ctx.index}-tip`
+  const tipId = (col: Exclude<Column, 'number'>) => `${tipBase}-${col}`
+  /** A column header: its name and its help tip's (i), the tip's text a cell's description. */
+  const header = (col: Exclude<Column, 'number'>, text: string, label?: string) => (
+    <th role="columnheader" scope="col" data-column={col} aria-label={label}>
+      <span className={styles['segHead']}>
+        <span className={styles['segHeadText']}>{text}</span>
+        <InfoTip id={tipId(col)} align="start" testId="column-info">
+          {t.tips[TIP_OF[col]]}
+        </InfoTip>
+      </span>
+    </th>
+  )
+
   const cell = (row: number, col: Column, content: React.ReactNode, name: string) => {
     const c = COLUMNS.indexOf(col)
     const active = focus.row === row && focus.col === c
@@ -239,6 +265,7 @@ export function SegmentTable({
         role="gridcell"
         tabIndex={active ? 0 : -1}
         aria-label={content === null ? `${name}: –` : undefined}
+        aria-describedby={col === 'number' ? undefined : tipId(col)}
         className={styles['segCell']}
         data-column={col}
         onFocus={() => {
@@ -261,7 +288,7 @@ export function SegmentTable({
         </Button>
       }
     >
-      <div className={styles['segScroll']}>
+      <div className={styles['segScroll']} data-help-article="shape-editor#segments">
         <table
           role="grid"
           aria-label={t.label(label)}
@@ -273,27 +300,13 @@ export function SegmentTable({
               <th role="columnheader" scope="col" data-column="number">
                 {t.number}
               </th>
-              <th role="columnheader" scope="col" data-column="type">
-                {t.type}
-              </th>
-              <th role="columnheader" scope="col" data-column="x">
-                {t.x}
-              </th>
-              <th role="columnheader" scope="col" data-column="y">
-                {t.y}
-              </th>
-              <th role="columnheader" scope="col" data-column="radius">
-                {t.radius}
-              </th>
-              <th role="columnheader" scope="col" data-column="direction">
-                {t.direction}
-              </th>
-              <th role="columnheader" scope="col" data-column="large" aria-label={t.large}>
-                {t.largeShort}
-              </th>
-              <th role="columnheader" scope="col" data-column="fillet">
-                {t.fillet}
-              </th>
+              {header('type', t.type)}
+              {header('x', t.x)}
+              {header('y', t.y)}
+              {header('radius', t.radius)}
+              {header('direction', t.direction)}
+              {header('large', t.largeShort, t.large)}
+              {header('fillet', t.fillet)}
             </tr>
           </thead>
           <tbody>
@@ -343,6 +356,7 @@ export function SegmentTable({
                       'type',
                       <Select
                         aria-label={t.cell(num, t.type)}
+                        aria-describedby={tipId('type')}
                         className={styles['segSelect']}
                         options={(['line', 'arc', 'tangentArc'] as const).map((v) => ({
                           value: v,
@@ -402,6 +416,7 @@ export function SegmentTable({
                       s.kind === 'arc' ? (
                         <SegmentedControl
                           label={t.cell(num, t.direction)}
+                          aria-describedby={tipId('direction')}
                           size="sm"
                           options={[
                             { value: 'ccw', label: t.ccw },
@@ -421,6 +436,7 @@ export function SegmentTable({
                       s.kind === 'arc' ? (
                         <Checkbox
                           label={t.cell(num, t.large)}
+                          aria-describedby={tipId('large')}
                           className={styles['segCheck']}
                           checked={Boolean(s.large)}
                           onCheckedChange={(v) =>

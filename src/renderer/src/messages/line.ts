@@ -1,5 +1,10 @@
 // User-facing strings of the Line inspector (engraved-patterns.md E1, E2). Terms from docs/glossary.md
 // (line, V-groove). Doc: docs/modes/engraved-patterns.md#ui
+import type { HelpTip } from '../ui/info/help-tip'
+import { DESIGN_ARTICLES } from './design-help'
+
+const at = (anchor: string) => ({ ...DESIGN_ARTICLES.line, anchor })
+
 export const lineMessages = {
   groups: { paths: 'Paths', depth: 'Depth' },
   /** DF147 SL2: the geometry mode and the inline fields (engraved-patterns.md § Simple Line). */
@@ -11,8 +16,6 @@ export const lineMessages = {
   endV: 'End v',
   throughU: 'Through u',
   throughV: 'Through v',
-  pointsNote: 'Points on the face, from its front-left corner; a value may be a formula.',
-  throughNote: 'A point the arc passes through, between its start and its end.',
   lengthReadout: (length: string) => `Length ${length}`,
   arcReadout: (radius: string, sweep: string) => `Radius ${radius}, sweep ${sweep}°`,
   convert: 'Convert to shape',
@@ -20,7 +23,6 @@ export const lineMessages = {
   parallel: 'Parallel to',
   edges: { front: 'Front edge', back: 'Back edge', left: 'Left edge', right: 'Right edge' },
   distance: 'Distance from edge',
-  parallelNote: 'Places a straight line across the whole face, this far from the edge.',
   /** DF156: what the distance measures to, once a one-sided chamfer names the side that stays. */
   distanceTo: 'Distance to',
   distanceTos: { wall: 'Part wall', centreline: 'Centreline' },
@@ -30,7 +32,6 @@ export const lineMessages = {
   path: (n: number) => `Path ${n}`,
   pathU: 'Position u',
   pathV: 'Position v',
-  pathNote: 'The shape’s centre on the face. Every loop and open path of the shape is a line.',
   depthMode: 'Depth',
   modes: {
     constant: 'Constant',
@@ -38,21 +39,12 @@ export const lineMessages = {
     levels: 'From SVG levels',
     through: 'Through',
   },
-  /** DF147 SL3: a through Line (engraved-patterns.md § Cutting the part out along a line). */
-  /** RL10: the Depth mode field's (i) while Through is chosen. */
-  throughDepthTip:
-    'Cuts through the stock with a flat end mill: the slot is as wide as the tool, and an end on the stock edge is entered from outside. Hold both sides of the line: they come apart on the last pass.',
   depth: 'Depth',
   start: 'At start',
   end: 'At end',
-  rampNote: 'The depth changes evenly along each line, from its start to its end.',
   max: 'Deepest',
   min: 'Shallowest',
-  levelsNote:
-    'Depth from the shapes’ levels, set by an imported SVG: black or level 1 cuts deepest, white or level 0 shallowest. A path without levels cuts deepest.',
   blend: 'Blend',
-  blendNote:
-    'Where the level steps between two joined lines, the depth changes over this length on either side.',
   /** A shape the part no longer has (its name, never its id). */
   shapeMissing: 'Missing shape',
   /** DF147 SL1: the Path picker's Shape Editor entries and the button under it. */
@@ -67,4 +59,77 @@ export const lineMessages = {
     continuous: (deepest: string, shallowest: string, from: string, to: string) =>
       `Depth legend: dark is deep, ${deepest}; light is shallow, ${shallowest}. The depth fades from ${from} to ${to}.`,
   },
+  /** DF229 HL6: the Line inspector's help tips, by field. */
+  tips: {
+    geometry: {
+      what: 'A straight line, an arc through three points, or a named [[shapes|shape]] to follow.',
+      more: at('geometry'),
+    },
+    point: {
+      what: 'A point on the face, from its front-left corner; it may be a formula.',
+      more: at('geometry'),
+    },
+    arcThrough: {
+      what: 'A point the arc passes through, between its start and its end.',
+      more: at('geometry'),
+    },
+    parallel: {
+      what: 'The face edge a straight line across the whole face runs parallel to.',
+      more: at('parallel-to-an-edge'),
+    },
+    distanceTo: {
+      what: 'Whether the distance reaches the part’s wall or the line’s centre.',
+      more: at('parallel-to-an-edge'),
+    },
+    distance: {
+      what: 'Places a straight line across the whole face, this far from the edge.',
+      more: at('parallel-to-an-edge'),
+    },
+    path: {
+      what: 'The named shape this path follows; every loop and open path of it is a line.',
+      more: at('geometry'),
+    },
+    pathPosition: {
+      what: 'The shape’s centre on the face, from its front-left corner.',
+      more: at('geometry'),
+    },
+    depthMode: {
+      what: 'How deep the groove runs: one depth, a ramp from start to end, SVG levels or through.',
+      more: at('depth-modes'),
+    },
+    through: {
+      what: 'Cuts through with a flat end mill: a slot as wide as the tool.',
+      why: 'Hold both sides of the line: they come apart on the last pass.',
+      more: at('through'),
+    },
+    depth: {
+      what: 'How far the groove goes below On; a 90° [[v-angle|V-bit]] cuts it twice as wide.',
+      typical: '0.5–2 mm with a 60° or 90° V-bit',
+      more: at('depth-modes'),
+    },
+    start: {
+      what: 'Depth at each line’s start; it changes evenly to the depth at its end.',
+      typical: '0.5–2 mm',
+      more: at('depth-modes'),
+    },
+    end: {
+      what: 'Depth at each line’s end.',
+      typical: '0–2 mm',
+      more: at('depth-modes'),
+    },
+    max: {
+      what: 'Depth of black (level 1) in the SVG, and of paths without levels.',
+      typical: '1–3 mm',
+      more: at('depth-modes'),
+    },
+    min: {
+      what: 'Depth of white (level 0) in the SVG.',
+      typical: '0.2–0.5 mm',
+      more: at('depth-modes'),
+    },
+    blend: {
+      what: 'Length over which the depth changes where two joined lines step in level.',
+      more: at('depth-modes'),
+    },
+  } satisfies Record<string, HelpTip>,
 }

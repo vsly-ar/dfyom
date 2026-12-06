@@ -13,6 +13,7 @@ import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
 import { dfmMessages } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
@@ -269,7 +270,7 @@ export function FeatureInspector({
           <LabelInfo
             className={styles['muted']}
             label={infoMessages.about(f.placeholder)}
-            info={f.placeholderHint}
+            info={designTip('design', f.placeholderHint)}
           >
             {f.placeholder}
           </LabelInfo>

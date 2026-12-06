@@ -8,7 +8,7 @@ DFYOM designs a part, plans how your CNC router cuts it, and runs the program on
 
 ## How DFYOM is organised
 
-- **Design**: the part, its stock and the operations that shape it.
+- **Design**: the part, its stock and the operations that shape it ([[design-mode|Design mode]]).
 - **Plan**: tools, [[feed-rate|feeds]], [[spindle-speed|speeds]] and the order of the cuts.
 - **Run**: connect to the [[grbl|controller]], [[homing|home]], set zero with a [[probe]] and cut ([[run-mode|Run mode]]).
 - **Library**: your [[library-machine|machines]], [[library-tool|tools]], [[stock]] and [[library-workholding|workholding]], shared by every project.

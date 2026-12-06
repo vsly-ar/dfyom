@@ -19,6 +19,7 @@ import { SPLIT_CODE } from '../../../../core/design/split/pieces'
 import { cloneGroupOf, withSourceIds } from '../../../../core/plan/labels'
 import { applyMessages } from '../../messages/apply'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { dfmMessages } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
 import { useShell, useUi } from '../../shell/ShellContext'
@@ -203,7 +204,7 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
         <LabelInfo
           className={styles['note']}
           label={infoMessages.about(t.noPart)}
-          info={t.noPartHint}
+          info={designTip('stock', t.noPartHint)}
         >
           {t.noPart}
         </LabelInfo>
@@ -319,6 +320,7 @@ function PartInspector({
           value={tolerance === undefined ? undefined : quantityOf(tolerance)}
           placeholder={t.generalToleranceNone}
           optional
+          info={t.tips.generalTolerance}
           onCommit={(q, gesture) =>
             void updatePart({ generalTolerance: { length: q?.source ?? null } }, gesture)
           }
@@ -354,7 +356,7 @@ function PartInspector({
         <LabelInfo
           className={styles['muted']}
           label={infoMessages.about(m.face.empty)}
-          info={m.face.emptyHint}
+          info={designTip('face', m.face.emptyHint)}
         >
           {m.face.empty}
         </LabelInfo>

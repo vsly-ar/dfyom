@@ -3,6 +3,7 @@
 // Doc: docs/modes/reference-model.md#display, docs/conventions/ui.md#reference-panel-hardening-df2df8,
 // docs/conventions/ui.md#internationalization
 import type { FitAxis, FitZ, ReferenceWarning, SourceUnit } from '../../../core/design/reference'
+import type { HelpTip } from '../ui/info/help-tip'
 
 const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
 
@@ -25,6 +26,64 @@ export const referenceMessages = {
   remove: 'Remove reference',
   hidden: 'hidden',
   triangles: (n: number) => `${count(n)} triangles`,
+  /**
+   * DF229 HL6: the Reference panel's help tips (docs/conventions/info-tips.md#copy-rules), by field;
+   * the tools' and Compare's are under `tools.tips` and `compare.tips`.
+   */
+  tips: {
+    choose: {
+      what: 'Which of the part’s reference models the panel shows and edits.',
+      more: { article: 'reference-model' },
+    },
+    seeThrough: {
+      what: 'Draws the stock translucent, so a reference inside it shows.',
+      more: { article: 'reference-model', anchor: 'see-through-stock' },
+    },
+    sourceUnit: {
+      what: 'What one unit of the file means; [[stl|STL]] files carry none, so DFYOM guesses mm or inch from the stock size.',
+      more: { article: 'reference-model', anchor: 'source-unit' },
+    },
+    scale: {
+      what: 'Uniform factor on top of the source unit, about the anchor; 1 keeps the file’s size.',
+      typical: '1 as drawn · 0.5 for a half-size model',
+      more: { article: 'reference-model', anchor: 'scale-and-anchor' },
+    },
+    anchor: {
+      what: 'Point of the model that stays in place when the scale changes; Fit puts it on the same point of the stock.',
+      more: { article: 'reference-model', anchor: 'scale-and-anchor' },
+    },
+    rotation: {
+      what: 'Turns the model about the part’s X, Y and Z axes, in that order; the buttons beside it add ±90°.',
+      typical: '0°, 90° or 180°',
+      more: { article: 'reference-model', anchor: 'rotation' },
+    },
+    position: {
+      what: 'Where the corner of the model’s box with the smallest X, Y and Z sits in the part, after rotation and scale.',
+      more: { article: 'reference-model', anchor: 'position' },
+    },
+    scaleToFit: {
+      what: 'Scales the model to the largest size that fits the checked stock dimensions before placing it.',
+      more: { article: 'reference-model', anchor: 'fit-to-stock' },
+    },
+    within: {
+      what: 'The stock dimensions the model must fit; the tightest one sets the scale.',
+      more: { article: 'reference-model', anchor: 'fit-to-stock' },
+    },
+    margin: {
+      what: 'Kept free on each side of the stock in X and Y while fitting; Z is not reduced.',
+      typical: '0–5 mm',
+      unset: '0 mm',
+      more: { article: 'reference-model', anchor: 'fit-to-stock' },
+    },
+    height: {
+      what: 'Which of the model’s top, centre or bottom lines up with the same level of the stock.',
+      more: { article: 'reference-model', anchor: 'fit-to-stock' },
+    },
+    fitOnce: {
+      what: 'Fit places the model once; changing the stock later does not move it.',
+      more: { article: 'reference-model', anchor: 'fit-to-stock' },
+    },
+  } satisfies Record<string, HelpTip>,
 
   panel: {
     /** RL10: a label; `noPartHint` is its (i). */
@@ -43,8 +102,6 @@ export const referenceMessages = {
     region: 'Fit to stock',
     title: 'Fit to stock',
     scaleToFit: 'Scale to fit',
-    /** RL10: the Fit within legend's (i). */
-    scaleHint: 'Scales the model to the largest size that fits the checked stock dimensions.',
     aboutWithin: 'About Fit within',
     within: 'Fit within',
     axes: {
@@ -53,7 +110,6 @@ export const referenceMessages = {
       z: 'Thickness (Z)',
     } satisfies Record<FitAxis, string>,
     margin: 'Margin',
-    marginHint: 'Kept free on each side in X and Y.',
     result: (scale: string, size: string) => `Scale ${scale} · ${size}`,
     /** The fit's result line when it cannot fit (RL10: short status). */
     problems: {
@@ -81,15 +137,10 @@ export const referenceMessages = {
     position: 'Position (min corner)',
     positionAxis: (axis: string) => `Position ${axis.toUpperCase()}`,
     anchor: 'Anchor',
-    anchorHint:
-      'The point of the model that stays in place when the scale changes. Fit puts it on the same point of the stock.',
     height: 'Height',
-    heightHint:
-      "Which face of the model lines up with the same face of the stock. Top: the model's top at the stock's top.",
     heights: { top: 'Top', centre: 'Centre', bottom: 'Bottom' } satisfies Record<FitZ, string>,
-    /** RL10: the Fit panel's label before Apply; `fitHint` is its (i). */
+    /** RL10: the Fit panel's label before Apply; `tips.fitOnce` is its (i). */
     fitOnce: 'Placed once',
-    fitHint: 'Places the reference once; changing the stock later does not move it.',
     aboutFit: 'About fitting',
     warnings: 'Reference warnings',
     noWarnings: 'Fits inside the stock',
@@ -130,7 +181,6 @@ export const referenceMessages = {
     /** A setup in "Read from": "Bottom · Plan 1". */
     setupFace: (setup: string, plan: string) => `${setup} · ${plan}`,
     levels: 'Levels',
-    levelsHint: 'Flat floors of the model. Choose one to cut the section just inside it.',
     fromFace: (face: string) => `From ${face.toLowerCase()}`,
     finding: 'Reading the model…',
     findFailed: 'Model not read',
@@ -156,7 +206,6 @@ export const referenceMessages = {
     noInsideCorners: 'none',
     fit: (elements: number, dev: string) => `${elements} elements, within ${dev}`,
     roundInside: 'Round sharp inside corners to',
-    roundHint: 'Default: the smallest end mill in the library. Off: the section as the model is.',
     createShape: 'Create shape',
     createShapes: 'Create shapes',
     createHint: 'One shape with its holes, or one shape per outline.',
@@ -165,8 +214,6 @@ export const referenceMessages = {
     holes: 'Holes',
     noHoles: 'No round holes open towards this face',
     holesMore: (n: number) => `${n} more holes not shown`,
-    holesHint:
-      'Round holes along the face normal, grouped by size. Nothing is added until you add it.',
     /** "4 × Ø 2.447 mm countersunk Ø 4.861 mm 82°, 3.944 mm deep, grid 2 × 2". */
     holeGroup: (g: {
       count: number
@@ -196,8 +243,6 @@ export const referenceMessages = {
     /** X2-3: "Inset from" in the Section group (reference-tools.md § UI reach). */
     insetFrom: 'Inset from',
     insetChoose: 'Choose a shape',
-    insetHint:
-      'For a shape made from a section of this face: its coordinates are read on this face.',
     /** "4.821 mm inside Section 22.5 mm (sides 4.81–4.83 mm)"; `lo` without its unit. */
     inset: (d: string, inside: boolean, shape: string, lo: string, hi: string) =>
       `${d} ${inside ? 'inside' : 'outside'} ${shape} (sides ${lo}–${hi})`,
@@ -218,6 +263,40 @@ export const referenceMessages = {
           : 'Drilling added'
         : `${n} ${bolt ? 'Bolt holes' : 'drillings'} added`,
     addFailed: 'Holes not added',
+    /** DF229 HL6: the tools' help tips, by field or group. */
+    tips: {
+      face: {
+        what: 'Stock face, or a plan setup’s face, the levels, section and holes are read from; depths count from it.',
+        more: { article: 'reference-tools', anchor: 'read-from' },
+      },
+      levels: {
+        what: 'Flat floors of the model by depth; choosing one cuts the section just inside it.',
+        more: { article: 'reference-tools', anchor: 'levels' },
+      },
+      depth: {
+        what: 'Depth below the read-from face where the model is cut into loops.',
+        typical: 'a level’s depth + 0.01 mm, just inside its floor',
+        more: { article: 'reference-tools', anchor: 'section' },
+      },
+      loops: {
+        what: 'Which loops of the section are listed and made into shapes: all, the outlines or the cavities.',
+        more: { article: 'reference-tools', anchor: 'section' },
+      },
+      roundInside: {
+        what: 'Rounds every sharp inside corner of the new shapes, so an end mill fits; off keeps the section as the model is.',
+        typical: '0.8–1.6 mm (1/16″–1/8″ end mills)',
+        unset: 'the smallest end mill in the library',
+        more: { article: 'reference-tools', anchor: 'inside-corners' },
+      },
+      insetFrom: {
+        what: 'Reads how far the section’s outline lies inside or outside a shape made from a section of this face.',
+        more: { article: 'reference-tools', anchor: 'inset-from' },
+      },
+      holes: {
+        what: 'Round holes along the face normal, grouped by size; nothing is added until you add it.',
+        more: { article: 'reference-tools', anchor: 'holes' },
+      },
+    } satisfies Record<string, HelpTip>,
     /** The viewport's text summary while the hole rings are drawn. */
     viewportHoles: (n: number) => `${n === 1 ? '1 hole' : `${n} holes`} marked on the reference.`,
     /** The viewport's text summary while the section is drawn on the ghost. */
@@ -232,7 +311,6 @@ export const referenceMessages = {
   compare: {
     title: 'Compare',
     show: 'Show on the part',
-    hint: 'Colours the part where it differs from the reference: red where material is missing, blue where there is extra. Updates after each edit.',
     threshold: 'Threshold',
     comparing: 'Comparing with the reference…',
     failed: 'Compare failed',
@@ -240,6 +318,23 @@ export const referenceMessages = {
     /** "2 regions over 0.1 mm · worst 0.42 mm missing". */
     summary: (n: number, threshold: string, worst: string, kind: 'missing' | 'extra') =>
       `${n === 1 ? '1 region' : `${n} regions`} over ${threshold} · worst ${worst} ${kind}`,
+    /** DF229 HL6: Compare's help tips (the group's, the switch's and the threshold's). */
+    tips: {
+      compare: {
+        what: 'Colours the part where it differs from the reference: red where material is missing, blue where there is extra.',
+        why: 'Updates after each edit.',
+        more: { article: 'reference-tools', anchor: 'compare' },
+      },
+      show: {
+        what: 'Draws the comparison on the part in the 3D view and lists the regions while on.',
+        more: { article: 'reference-tools', anchor: 'compare' },
+      },
+      threshold: {
+        what: '[[geometric-deviation|Deviations]] smaller than this count as equal, so facets and rounding stay neutral.',
+        typical: '0.05–0.2 mm',
+        more: { article: 'reference-tools', anchor: 'compare' },
+      },
+    } satisfies Record<string, HelpTip>,
     /** RL10: a label; `heightmapHint` is its (i). */
     heightmap: 'Height maps only',
     heightmapHint: 'The reference mesh is open: walls and undercuts are not compared.',

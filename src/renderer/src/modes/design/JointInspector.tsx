@@ -143,7 +143,6 @@ export function JointInspector({
     path: 'width' | 'angle' | 'flat' | 'clearance',
     label: string,
     kind: 'length' | 'angle',
-    info?: string,
   ) => (
     <div key={path} data-feature-field={path}>
       <QuantityInput
@@ -153,7 +152,7 @@ export function JointInspector({
         value={q(path)}
         stepKind={STEP[path] ?? 'xy'}
         stepKey={`joint.${path}`}
-        {...(info === undefined ? {} : { info })}
+        info={j.tips[path]}
         onCommit={(v: Quantity, gesture?: string) =>
           void update({ [path]: v.source }, path, gesture)
         }
@@ -189,7 +188,7 @@ export function JointInspector({
 
         <InspectorGroup title={j.groups.joint}>
           <div data-feature-field="side">
-            <Field label={j.side} kind="toggle" messages={messagesAt('side')} info={j.sideNote}>
+            <Field label={j.side} kind="toggle" messages={messagesAt('side')} info={j.tips.side}>
               <SegmentedControl<string>
                 label={j.side}
                 options={(['ridge', 'groove'] as const).map((v) => ({
@@ -204,7 +203,7 @@ export function JointInspector({
             </Field>
           </div>
           <div data-feature-field="outline">
-            <Field label={j.outline} messages={messagesAt('outline')} info={j.outlineNote}>
+            <Field label={j.outline} messages={messagesAt('outline')} info={j.tips.outline}>
               <Select
                 options={walls.map(wallOption)}
                 value={outline}
@@ -215,7 +214,7 @@ export function JointInspector({
             </Field>
           </div>
           <div data-feature-field="inner">
-            <Field label={j.inner} messages={messagesAt('inner')} info={j.innerNote}>
+            <Field label={j.inner} messages={messagesAt('inner')} info={j.tips.inner}>
               <Select
                 options={[
                   { value: NONE, label: j.noInner },
@@ -231,12 +230,10 @@ export function JointInspector({
         </InspectorGroup>
 
         <InspectorGroup title={j.groups.profile}>
-          {quantityField('width', j.width, 'length', j.widthNote)}
-          {quantityField('angle', j.angle, 'angle', j.angleNote)}
-          {quantityField('flat', j.flat, 'length', j.flatNote)}
-          {side === 'groove'
-            ? quantityField('clearance', j.clearance, 'length', j.clearanceNote)
-            : null}
+          {quantityField('width', j.width, 'length')}
+          {quantityField('angle', j.angle, 'angle')}
+          {quantityField('flat', j.flat, 'length')}
+          {side === 'groove' ? quantityField('clearance', j.clearance, 'length') : null}
         </InspectorGroup>
 
         {owned.length === 0 ? null : (

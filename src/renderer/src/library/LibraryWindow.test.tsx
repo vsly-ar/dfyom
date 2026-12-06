@@ -17,42 +17,9 @@ import { createFakeBridge, designDispatcher } from '../test/bridge'
 import { openInspectorGroup, openInspectorTab } from '../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { expectTabReachesAll } from '../test/tab-order'
+import { untipped } from '../test/help-coverage'
 
 const UI = { kind: 'ui', id: 'test' } as const
-
-/**
- * DF229 (HL2, HL3): the labelled controls in `scope` without a help tip: no description, or not
- * inside a field with an article for F1 (`data-help-article`). Name, Notes and a preset's name are
- * exempt (HLQ7), as are the controls `exempt` names.
- */
-function untipped(
-  scope: HTMLElement,
-  exempt: (el: HTMLElement) => boolean = () => false,
-): { missing: string[]; checked: number } {
-  const controls = [
-    ...within(scope).queryAllByRole('combobox'),
-    ...within(scope).queryAllByRole('textbox'),
-    ...within(scope).queryAllByRole('switch'),
-    ...within(scope).queryAllByRole('checkbox'),
-    ...within(scope).queryAllByRole('group'),
-    ...scope.querySelectorAll<HTMLElement>('output'),
-  ].filter((c) => {
-    const name = c.getAttribute('aria-label') ?? (c as HTMLInputElement).labels?.[0]?.textContent
-    if (name === 'Name' || name === 'Notes' || /^Name of /.test(name ?? '')) return false
-    // a bed grid and the editor's action bar are groups of fields or buttons, not controls
-    if (/^Grid \d/.test(name ?? '') || name === 'Item actions') return false
-    return !exempt(c)
-  })
-  const missing: string[] = []
-  for (const c of controls) {
-    const name = c.getAttribute('aria-label') ?? c.id
-    if (c.closest('[data-help-article]') === null) missing.push(`${name} has no More ›`)
-    const ids = (c.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
-    const text = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
-    if (text.trim() === '') missing.push(`${name} has no description`)
-  }
-  return { missing, checked: controls.length }
-}
 
 const TOOL = {
   type: 'flatEndMill',

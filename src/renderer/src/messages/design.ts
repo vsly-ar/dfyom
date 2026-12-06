@@ -4,6 +4,172 @@ import type { EvaluationStatus } from '../../../core/design/evaluation'
 import type { AnchorDTO, OperationKind } from '../../../core/design/part.dto'
 import type { Direction } from '../../../core/geometry/face'
 import type { MaterialClass } from '../../../core/library/item'
+import type { HelpTip } from '../ui/info/help-tip'
+import { DESIGN_ARTICLES } from './design-help'
+import { libraryMessages } from './library'
+
+const libraryStockTips = libraryMessages.stock.tips
+const at = (topic: keyof typeof DESIGN_ARTICLES, anchor: string) => ({
+  ...DESIGN_ARTICLES[topic],
+  anchor,
+})
+
+/**
+ * DF229 HL6: the operation inspectors' help tips (facing, pocket, drilling, profile and their
+ * shapes, tabs and the part's general tolerance), by field; `paramTip` in OperationFields picks one
+ * by operation kind and parameter path. Compact, standard terms, typical values from hobby
+ * routers; the explanation is the article behind More ›.
+ */
+const operationTips = {
+  on: {
+    what: 'The [[face-target|face]] the operation starts from; depths are measured down from it.',
+    more: at('face', 'on'),
+  },
+  depth: {
+    what: 'Measured down from On to the pocket’s floor.',
+    why: 'A deep, narrow pocket needs a long tool and many passes.',
+    typical: '2–10 mm · up to 4 × the narrowest size',
+    more: at('pocket', 'depth-and-through'),
+  },
+  facingDepth: {
+    what: 'Material taken off the face, down from On, to clean up saw marks and warp.',
+    typical: '0.3–1 mm sheet and plastic · 1–3 mm rough board',
+    more: at('facing', 'depth'),
+  },
+  drillDepth: {
+    what: 'From On down to where the hole is still its full diameter.',
+    typical: '3–15 mm · over 5 × Ø needs pecking',
+    more: at('drilling', 'depth'),
+  },
+  through: {
+    what: 'Cuts to the opposite face with the [[breakthrough]], so no skin is left.',
+    why: 'Off: cuts to the depth below On.',
+    more: at('pocket', 'depth-and-through'),
+  },
+  profileThrough: {
+    what: 'Cuts to the opposite face with the [[breakthrough]].',
+    why: 'Off: a groove or step to the depth below On.',
+    more: at('profile', 'through-or-a-step'),
+  },
+  position: {
+    what: 'Where the shape’s [[face-target#anchor|anchor]] lies on the face, from its front-left corner.',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  length: {
+    what: 'Size along the face’s u axis (X on the top face).',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  width: {
+    what: 'Size along the face’s v axis (Y on the top face).',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  diameter: {
+    what: 'Size of the circle the operation cuts.',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  cornerRadius: {
+    what: 'Radius of the inside corners: at least the tool’s radius, so a larger one takes a larger tool.',
+    typical: '3 mm (6 mm end mill) · 1.6 mm (1/8″)',
+    more: at('pocket', 'corners'),
+  },
+  round: {
+    what: 'Makes the corner radius half the narrowest side, following size edits.',
+    why: 'Off: keeps the current radius.',
+    more: at('pocket', 'corners'),
+  },
+  floorRadius: {
+    what: 'Rounds the edge between floor and walls; needs a bull-nose or ball end mill.',
+    unset: '0: a sharp floor edge (flat end mill)',
+    typical: '0.5–3 mm',
+    more: { article: 'floor-fillet' },
+  },
+  mirror: {
+    what: 'Flips the named shape left to right before it is placed.',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  scale: {
+    what: 'Grows or shrinks the shape about its anchor point; 1 is its drawn size.',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  anchor: {
+    what: 'The point of the shape’s box the position fields give; changing it does not move the shape.',
+    more: at('face', 'anchor'),
+  },
+  rotation: {
+    what: 'Turns the shape about its anchor point on the face.',
+    more: at('pocket', 'shape-and-placement'),
+  },
+  holeDiameter: {
+    what: 'Finished size of the hole: a drill of that size, else a smaller end mill boring it.',
+    typical: '3.4 mm (M3) · 5.5 mm (M5) · 6.35 mm (1/4″)',
+    more: at('drilling', 'diameter'),
+  },
+  centre: {
+    what: 'The hole’s centre on the face, from its front-left corner.',
+    more: DESIGN_ARTICLES.drilling,
+  },
+  bottom: {
+    what: 'How the hole ends: past the opposite face, flat, or with a drill’s cone.',
+    more: at('drilling', 'bottom'),
+  },
+  pointAngle: {
+    what: 'The drill tip’s [[point-angle|angle]], for a Drill point bottom.',
+    typical: '118° HSS · 135° split point',
+    more: at('drilling', 'point-angle'),
+  },
+  side: {
+    what: 'Where the slot lies: outside the part’s outline, inside an opening or centred on the line.',
+    more: at('profile', 'side'),
+  },
+  grooveDepth: {
+    what: 'A groove or step this deep below On, instead of a through cut.',
+    typical: '1–6 mm',
+    more: at('profile', 'through-or-a-step'),
+  },
+  slotWidth: {
+    what: 'Width of the slot beside the outline: at least the tool’s diameter.',
+    typical: '6 mm (1/4″) on 12–18 mm sheet · 3.2 mm (1/8″) on thin stock',
+    more: at('profile', 'slot-width'),
+  },
+  tabsCount: {
+    what: 'How many [[tabs]] hold the part, spaced evenly round the outline.',
+    typical: '4–6 · 2–3 on small parts',
+    more: { article: 'tabs', anchor: 'count-width-and-thickness' },
+  },
+  tabsWidth: {
+    what: 'Each tab’s length along the outline.',
+    typical: '6–10 mm',
+    more: { article: 'tabs', anchor: 'count-width-and-thickness' },
+  },
+  tabsThickness: {
+    what: 'Each tab’s height above the slot’s bottom.',
+    why: 'Thicker holds better but takes longer to trim.',
+    typical: '1–3 mm on 6–18 mm sheet',
+    more: { article: 'tabs', anchor: 'count-width-and-thickness' },
+  },
+  tabPosition: {
+    what: 'This tab’s distance along the outline from its start; drag its marker in the view too.',
+    more: { article: 'tabs', anchor: 'entered-positions' },
+  },
+  region: {
+    what: 'What the facing covers: the whole face, a band from one edge or a shape.',
+    more: at('facing', 'region'),
+  },
+  bandEdge: {
+    what: 'The stock edge the band is measured in from.',
+    more: at('facing', 'region'),
+  },
+  bandWidth: {
+    what: 'How far the band reaches in from the edge; the open sides run off the stock.',
+    more: at('facing', 'region'),
+  },
+  generalTolerance: {
+    what: 'Applies to every length of the part without a [[tolerance]] of its own.',
+    unset: 'Lengths are exact as drawn',
+    typical: '±0.1 mm CNC work · ±0.2 mm wood and plastics',
+    more: { article: 'tolerance', anchor: 'general-tolerance' },
+  },
+} satisfies Record<string, HelpTip>
 
 /** "A", "A and B", "A, B and C". */
 /** H4 (pattern-presets.md): one key/value row of a heatsink read-out. */
@@ -71,23 +237,49 @@ export const designMessages = {
           .join(' · '),
       side: 'Side',
       sides: { ridge: 'Ridge', groove: 'Groove' },
-      sideNote:
-        'Ridge: a V on top of the wall, cut on the outline’s face. Groove: the V-bit groove that takes it, cut on the opposite face of the next layer.',
       outline: 'Outline',
-      outlineNote:
-        'The operation whose shape is the wall’s outer face (the cut-out). Every cut is an offset of it, so both layers line up.',
       inner: 'Inner wall',
-      innerNote:
-        'The operation whose shape is the wall’s inner face. Only the wall check reads it.',
       noInner: 'None',
       width: 'Width',
-      widthNote: 'The ridge’s width at its base.',
       angle: 'Angle',
-      angleNote: 'The V’s included angle: the V-bit that cuts the groove.',
       flat: 'Glue flat',
-      flatNote: 'The flat between the outline and the ridge.',
       clearance: 'Clearance',
-      clearanceNote: 'How much deeper the groove is than the ridge is tall, so the faces meet.',
+      /** DF229 HL6: the fields' help tips (docs/conventions/info-tips.md#copy-rules). */
+      tips: {
+        side: {
+          what: 'Ridge: a V on the wall top, cut on the outline’s face. Groove: the [[v-angle|V-bit]] groove under the next layer that takes it.',
+          more: { article: 'layer-joint', anchor: 'ridge-and-groove' },
+        },
+        outline: {
+          what: 'The pocket or profile whose shape is the wall’s outer face; every cut is an offset of it, so both layers line up.',
+          more: { article: 'layer-joint', anchor: 'outline-and-inner-wall' },
+        },
+        inner: {
+          what: 'The pocket or profile whose shape is the wall’s inner face; only the wall check reads it.',
+          unset: 'no wall check',
+          more: { article: 'layer-joint', anchor: 'outline-and-inner-wall' },
+        },
+        width: {
+          what: 'Base of the ridge; with the angle it sets the ridge height.',
+          typical: '4 mm (2 mm tall at 90°)',
+          more: { article: 'layer-joint', anchor: 'profile' },
+        },
+        angle: {
+          what: 'The V’s [[v-angle|included angle]]; the V-bit that cuts the groove must have it.',
+          typical: '90°',
+          more: { article: 'layer-joint', anchor: 'profile' },
+        },
+        flat: {
+          what: 'The flat glue face between the outline and the ridge.',
+          typical: '1 mm',
+          more: { article: 'layer-joint', anchor: 'profile' },
+        },
+        clearance: {
+          what: 'Extra groove depth over the ridge height, so the layers meet on their glue flats.',
+          typical: '0.1–0.3 mm',
+          more: { article: 'layer-joint', anchor: 'profile' },
+        },
+      },
       tool: (role: string): string =>
         (
           ({
@@ -129,7 +321,6 @@ export const designMessages = {
       /** H3: the radial lattice's fields. */
       count: 'Count',
       radius: 'Radius',
-      radialNote: 'Count cells on one circle about the origin, each turned to face out.',
       spacing: 'Spacing',
       spacings: { gap: 'Gap', pitch: 'Pitch' } as Record<string, string>,
       gap: 'Gap',
@@ -146,7 +337,6 @@ export const designMessages = {
       originCentre: 'Centre of the area',
       /** P5: `alternate: flip`. */
       alternate: 'Flip every other cell',
-      alternateNote: 'Turned 180° so triangles nest; the pitches keep the gap as the web.',
       on: 'On',
       boundary: 'Boundary',
       boundaryFace: 'Whole face',
@@ -159,7 +349,6 @@ export const designMessages = {
       margin: 'Margin',
       fit: 'Boundary cells',
       fits: { whole: 'Whole', clip: 'Clip' } as Record<string, string>,
-      fitDescription: 'Clip cuts the cells crossing the boundary; slivers under 1 mm are dropped.',
       invert: 'Invert (cells as islands)',
       /** The More rows' names (DF110): "More (Origin, Flip every other cell)". */
       originShort: 'Origin',
@@ -231,8 +420,6 @@ export const designMessages = {
       },
       depth: 'Depth',
       through: 'Through',
-      throughNote:
-        'Every cell is cut through the stock and cleared: nothing comes loose. The breakthrough is set in Plan.',
       tool: 'Tool',
       chamfer: 'Chamfer every cell',
       chamferWidth: 'Chamfer width',
@@ -245,10 +432,154 @@ export const designMessages = {
       /** P5: which cell edges (bottom: through cells, from a flipped setup). */
       chamferSide: 'Edges',
       chamferSides: { top: 'Top', bottom: 'Bottom', both: 'Both' } as Record<string, string>,
-      chamferSideNote: 'The bottom edges are cut from a flipped setup.',
       chamferBottomTool: 'V-bit (bottom)',
-      chamferNote:
-        'An edge chamfer round every cell (inverted: every island), cut after the pocket.',
+      /** DF229 HL6: the inspector fields' help tips, by field (cell sizes by their key). */
+      tips: {
+        cell: {
+          what: 'The outline every cell cuts: a circle, rectangle, obround, polygon or one of your closed [[shapes]].',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        shape: {
+          what: 'The closed shape cut as the cell, centred on each lattice point.',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        diameter: {
+          what: 'Size across a round cell, or across a polygon’s corners or flats.',
+          typical: '3–10 mm (vents) · 20–40 mm (lightening holes)',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        length: {
+          what: 'Cell size along the face’s first axis (X on the top face).',
+          typical: '5–20 mm',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        width: {
+          what: 'Cell size along the face’s second axis (Y on the top face).',
+          typical: '3–10 mm',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        cornerRadius: {
+          what: 'Rounds the cell’s corners; an end mill leaves at least its own radius.',
+          typical: '≥ 1.6 mm with a 1/8″ (3.175 mm) end mill',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        sides: {
+          what: 'Number of sides of a polygon cell.',
+          typical: '6 for a honeycomb · 3, 4 or 8',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        across: {
+          what: 'Whether the polygon’s size is measured across its corners or [[across-flats|across flats]].',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        rotation: {
+          what: 'Turns every cell about its own centre.',
+          unset: '0°',
+          more: { article: 'pattern', anchor: 'cell' },
+        },
+        lattice: {
+          what: 'How the cells are laid out: square or staggered rows, hex, polar rings, or radial (one ring, each cell facing out).',
+          more: { article: 'pattern', anchor: 'lattice' },
+        },
+        count: {
+          what: 'Number of cells on the radial ring, each turned to face out.',
+          typical: '6–24',
+          more: { article: 'pattern', anchor: 'lattice' },
+        },
+        radius: {
+          what: 'Distance from the origin to every cell’s centre on the radial ring.',
+          more: { article: 'pattern', anchor: 'lattice' },
+        },
+        spacing: {
+          what: 'Gap sets the [[web]] between cells; Pitch sets the distance from centre to centre.',
+          more: { article: 'pattern', anchor: 'spacing-and-web' },
+        },
+        gap: {
+          what: 'Width of the [[web]] left standing between neighbouring cells.',
+          typical: '1.5–3 mm in wood · 0.8–2 mm in aluminium',
+          more: { article: 'pattern', anchor: 'spacing-and-web' },
+        },
+        pitch: {
+          what: 'Distance from one cell’s centre to the next, along the rows or rings and between them.',
+          more: { article: 'pattern', anchor: 'spacing-and-web' },
+        },
+        angle: {
+          what: 'Turns the whole lattice about its origin.',
+          unset: '0°',
+          more: { article: 'pattern', anchor: 'lattice' },
+        },
+        origin: {
+          what: 'Where one cell is centred; the lattice grows from there.',
+          unset: 'the centre of the area',
+          more: { article: 'pattern', anchor: 'lattice' },
+        },
+        alternate: {
+          what: 'Turns every other cell 180°, so triangles nest; the pitches keep the gap as the web.',
+          more: { article: 'pattern', anchor: 'lattice' },
+        },
+        on: {
+          what: 'The [[face-target|face]] the cells are cut into: the stock top, a floor or a side.',
+          more: { article: 'face-target' },
+        },
+        boundary: {
+          what: 'A closed shape on the face that holds the cells; the whole face otherwise.',
+          more: { article: 'pattern', anchor: 'area-and-boundary' },
+        },
+        boundaryCenter: {
+          what: 'Where the boundary shape is centred on the face.',
+          more: { article: 'pattern', anchor: 'area-and-boundary' },
+        },
+        boundaryRotation: {
+          what: 'Turns the boundary shape about its centre.',
+          unset: '0°',
+          more: { article: 'pattern', anchor: 'area-and-boundary' },
+        },
+        margin: {
+          what: 'Keeps the cells this far inside the boundary or the face edge.',
+          typical: '3–10 mm',
+          more: { article: 'pattern', anchor: 'area-and-boundary' },
+        },
+        marginAxis: {
+          what: 'The margin across (U) or along (V) the face, when the two directions differ.',
+          typical: '3–10 mm',
+          more: { article: 'pattern', anchor: 'area-and-boundary' },
+        },
+        fit: {
+          what: 'Whole keeps only the cells inside; Clip cuts the cells crossing the boundary and drops slivers under 1 mm.',
+          more: { article: 'pattern', anchor: 'clip-and-invert' },
+        },
+        invert: {
+          what: 'Clears everything but the cells, so they stand as [[island|islands]]: pins and bosses.',
+          more: { article: 'pattern', anchor: 'clip-and-invert' },
+        },
+        through: {
+          what: 'Cuts every cell through the stock and clears it, so nothing comes loose; Plan sets the breakthrough.',
+          more: { article: 'pattern', anchor: 'through-cells' },
+        },
+        depth: {
+          what: 'How deep every cell is cut below the face.',
+          typical: '1–3 mm (decorative)',
+          more: { article: 'pattern', anchor: 'through-cells' },
+        },
+        chamfer: {
+          what: 'An edge [[chamfer]] round every cell (inverted: every island), cut after the pocket.',
+          more: { article: 'pattern', anchor: 'chamfer' },
+        },
+        chamferWidth: {
+          what: 'Width of the bevel at the face.',
+          typical: '0.5–1 mm',
+          more: { article: 'pattern', anchor: 'chamfer' },
+        },
+        chamferAngle: {
+          what: 'The bevel’s [[v-angle|included angle]]: the V-bit’s.',
+          typical: '90°',
+          more: { article: 'pattern', anchor: 'chamfer' },
+        },
+        chamferSide: {
+          what: 'Top, bottom or both cell edges; the bottom edges are cut from a flipped setup.',
+          more: { article: 'pattern', anchor: 'chamfer' },
+        },
+      },
       readout: (cells: number) => (cells === 1 ? '1 cell' : `${cells} cells`),
       /** "84 cells · web 1.2 mm · 6 slivers dropped" (the inspector's read-out, P2). */
       readoutFull: (cells: number, web: string | undefined, dropped: number) =>
@@ -405,6 +736,64 @@ export const designMessages = {
       tallHub: (ratio: number) =>
         `Fins taller than 8 × their thickness at the hub (1:${ratio}) chatter and bend.`,
     },
+    /** DF229 HL6: the heatsink steps' field tips (Pattern presets dialog, by field name). */
+    heatsink: {
+      tips: {
+        fin: {
+          what: 'Thickness of each fin left standing between the slots.',
+          typical: '1.5–3 mm in aluminium',
+          more: { article: 'pattern-presets', anchor: 'fins-and-slots' },
+        },
+        hubFin: {
+          what: 'Thickness of each fin at the hub, where radial fins are thinnest.',
+          typical: '1.5–3 mm in aluminium',
+          more: { article: 'pattern-presets', anchor: 'radial-fins' },
+        },
+        slot: {
+          what: 'Width of each slot; a little over the tool’s diameter lets a finishing pass run.',
+          typical: '2–6 mm',
+          more: { article: 'pattern-presets', anchor: 'fins-and-slots' },
+        },
+        height: {
+          what: 'Height of the fins or pins: the depth of the slots or channels.',
+          typical: '5–15 mm, at most 8 × the fin thickness',
+          more: { article: 'pattern-presets', anchor: 'fins-and-slots' },
+        },
+        wall: {
+          what: 'Solid border left round the fins at the face edge.',
+          typical: '2–5 mm',
+          more: { article: 'pattern-presets', anchor: 'fins-and-slots' },
+        },
+        pin: {
+          what: 'Side of each square pin, or the diameter of a round one.',
+          typical: '2–5 mm',
+          more: { article: 'pattern-presets', anchor: 'pin-fins' },
+        },
+        channel: {
+          what: 'Width of the channels between pins; a channel the tool’s size is cut twice.',
+          typical: 'tool diameter + 0.5 mm',
+          more: { article: 'pattern-presets', anchor: 'pin-fins' },
+        },
+        hub: {
+          what: 'Diameter of the solid hub the radial slots start from.',
+          typical: '10–30 mm',
+          more: { article: 'pattern-presets', anchor: 'radial-fins' },
+        },
+        outer: {
+          what: 'Diameter of the round part; the slots run one slot past its rim.',
+          more: { article: 'pattern-presets', anchor: 'radial-fins' },
+        },
+        count: {
+          what: 'Number of radial slots.',
+          unset: 'the most that keep the fin at the hub',
+          more: { article: 'pattern-presets', anchor: 'radial-fins' },
+        },
+        tool: {
+          what: 'The flat end mill for the slots or channels, from the Library tools that fit.',
+          more: { article: 'pattern-presets', anchor: 'tools' },
+        },
+      },
+    },
     /** The row menu's actions (dogfood DF16). */
     chamfer: 'Chamfer',
     makeClones: 'Make Clones…',
@@ -490,20 +879,14 @@ export const designMessages = {
       /** DF126 M2: the mirror row's card (clones-mirror.md § UI). */
       mirror: {
         flip: 'Mirror in',
-        flipInfo:
-          'Adds a mirror image of every instance above, across the line. The chosen axis is the coordinate that changes side.',
         flipOption: (axis: string) => `Flip ${axis}`,
         about: 'About',
-        aboutInfo:
-          'Where the mirror line is: the stock face’s centre, the centre of an operation or feature (it follows when that one changes), or a coordinate.',
         aboutOptions: { stock: 'Stock centre', feature: 'Feature centre', at: 'Coordinate' },
         reference: 'Mirror about',
-        referenceInfo: 'The line runs through the centre of this item’s footprint.',
         noReference: 'No operation or feature on this face to mirror about.',
         pick: 'Pick the item to mirror about in the viewport',
         pickField: 'Mirror about',
         at: (axis: string) => `Line at (${axis})`,
-        atInfo: (axis: string) => `The mirror line’s ${axis} coordinate, from the face’s origin.`,
         readout: (mirrors: number, onLine: number) =>
           `Mirrors ${mirrors}${onLine > 0 ? ` · ${onLine} on the line` : ''}`,
         stock: 'stock centre',
@@ -552,33 +935,118 @@ export const designMessages = {
         by: 'Place by',
         spacing: 'Spacing',
       },
-      hints: {
-        cols: (u: string) =>
-          `How many positions across, along ${u}, counting the one the row starts from.`,
-        rows: (v: string) =>
-          `How many positions up, along ${v}, counting the one the row starts from.`,
-        du: (u: string) =>
-          `Distance between neighbouring columns, along ${u}. Negative goes the other way.`,
-        dv: (v: string) =>
-          `Distance between neighbouring rows, along ${v}. Negative goes the other way.`,
-        count:
-          'How many clones, each one step further on (not counting the position the row starts from).',
-        stepU: (u: string) =>
-          `How far each clone sits from the one before, along ${u}. Negative goes the other way.`,
-        stepV: (v: string) =>
-          `How far each clone sits from the one before, along ${v}. Negative goes the other way.`,
-        angle: (u: string) => `Angle of the line the clones follow, from ${u}, counter-clockwise.`,
-        distance: 'How far each clone sits from the one before, along that line.',
-        radius: 'From the previous position to the arc’s centre.',
-        centreAngle: (u: string) =>
-          `Direction from the previous position to the arc’s centre, from ${u}, counter-clockwise.`,
-        arc: 'How far the arc turns, up to ±360°: positive is counter-clockwise.',
-        step: 'Angle between neighbouring positions, seen from the centre.',
-        point: 'Where this clone goes, from the face’s origin (a jump: no path between).',
-        shape: 'Positions follow this path from its start point.',
-        start: 'Distance along the path before the first position. Empty: 0.',
-        spacing: 'Distance between positions along the path.',
-        alongCount: 'How many positions, spread evenly along the path.',
+      /**
+       * DF229 HL6: the rows' and groups' help tips, by field (`rowCount` is a grid's Rows, `by`
+       * Place by; the mirror row's last four); the label names the face's axis.
+       */
+      tips: {
+        source: {
+          what: 'The holes, pockets and other cuts repeated at every position.',
+          more: { article: 'clones', anchor: 'source' },
+        },
+        rows: {
+          what: 'Each row places clones from where the one before ended, in order; mirror rows come last.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        cols: {
+          what: 'Positions across, counting the one the row starts from.',
+          typical: '2–10',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        rowCount: {
+          what: 'Positions up, counting the one the row starts from.',
+          typical: '2–10',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        du: {
+          what: 'Distance between neighbouring columns; negative goes the other way.',
+          typical: '10–50 mm',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        dv: {
+          what: 'Distance between neighbouring rows; negative goes the other way.',
+          typical: '10–50 mm',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        stepU: {
+          what: 'How far each clone sits from the one before, along this axis; negative goes the other way.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        stepV: {
+          what: 'How far each clone sits from the one before, along this axis; negative goes the other way.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        count: {
+          what: 'Number of clones, each one step further on; the position the row starts from is not counted.',
+          typical: '1–20',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        alongCount: {
+          what: 'Number of positions, spread evenly along the path.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        angle: {
+          what: 'The line the clones follow, counter-clockwise from the face’s first axis (X on the top face).',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        centreAngle: {
+          what: 'From the previous position towards the arc’s centre, counter-clockwise from the face’s first axis.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        distance: {
+          what: 'How far each clone sits from the one before, along the direction.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        radius: {
+          what: 'From the previous position to the arc’s centre.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        arc: {
+          what: 'How far the arc turns, up to ±360°; positive is counter-clockwise.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        step: {
+          what: 'Angle between neighbouring positions, seen from the centre.',
+          typical: '30°, 45°, 60° or 90°',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        point: {
+          what: 'Where this clone goes, from the face’s origin: a jump, no path between.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        shape: {
+          what: 'The path the positions follow, from its start point.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        start: {
+          what: 'Distance along the path before the first position.',
+          unset: '0',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        spacing: {
+          what: 'Distance between neighbouring positions along the path.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        by: {
+          what: 'Spacing fixes the distance between positions; Count spreads a number of them evenly.',
+          more: { article: 'clones', anchor: 'rows' },
+        },
+        flip: {
+          what: 'Adds a mirror image of every instance above, across the line; the axis is the coordinate that changes side.',
+          more: { article: 'clones', anchor: 'mirror' },
+        },
+        about: {
+          what: 'Where the mirror line is: the stock face’s centre, an item’s centre (it follows the item) or a coordinate.',
+          more: { article: 'clones', anchor: 'mirror' },
+        },
+        reference: {
+          what: 'The line runs through the centre of this item’s footprint.',
+          more: { article: 'clones', anchor: 'mirror' },
+        },
+        at: {
+          what: 'The mirror line’s coordinate, from the face’s origin.',
+          more: { article: 'clones', anchor: 'mirror' },
+        },
       },
       countError: 'Enter a whole number from 1 to 100.',
       skipped: 'Skipped',
@@ -670,13 +1138,9 @@ export const designMessages = {
       recessDepth: 'Recess depth',
       // a slotted (long) hole (H3, hole-slots-and-round-corners.md § Inspector layout)
       slotted: 'Slotted',
-      slottedInfo:
-        'A long hole for adjustment: cut as Round pockets, the countersink along its outline.',
       slotLength: 'Slot length',
-      slotLengthInfo: "Travel between the slot's end centres.",
       rotation: 'Rotation',
       overall: 'Overall',
-      overallInfo: 'Slot length + diameter: the slot end to end.',
       csDiameter: 'Countersink Ø',
       csAngle: 'Countersink angle',
       headSink: 'Head sink',
@@ -689,8 +1153,6 @@ export const designMessages = {
       hexDepth: 'Recess depth',
       hexRotation: 'Hex rotation',
       hexCornerRadius: 'Corner radius',
-      hexCornerRadiusInfo:
-        "The corner tool's radius: a tool of at most this radius cuts the hexagon's corners.",
       /** Under the hex recess's corner tool field (RL10: a label, the sentence its (i)). */
       hexCorner: 'Corners only',
       hexCornerHint:
@@ -723,7 +1185,132 @@ export const designMessages = {
       size: 'Size',
       bottom: 'Bottom',
       tapDrillSimple: 'A tap drill hole is a simple hole: change the type to Simple first.',
-      defaultsHint: 'How far the head sits below the face when sizes are filled from the table.',
+      /** DF229 HL6: the fields' help tips, by field (the size fields by their key). */
+      tips: {
+        on: {
+          what: 'The [[face-target|face]] the hole is drilled into: the stock top, a floor or a side.',
+          more: { article: 'face-target' },
+        },
+        center: {
+          what: 'Where the hole’s centre is, from the face’s origin.',
+          more: { article: 'bolt-hole' },
+        },
+        type: {
+          what: 'Simple, [[counterbore]], [[countersink]], recessed countersink (a countersink in a flat recess) or a hex nut recess.',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        size: {
+          what: 'The screw size; it fills the diameter and the head sizes from the fastener table. Custom keeps your sizes.',
+          typical: 'M3–M6 on hobby parts',
+          more: { article: 'bolt-hole', anchor: 'sizes-from-the-fastener-table' },
+        },
+        purpose: {
+          what: 'Clearance: the screw passes through. [[tap-drill|Tap drill]]: the hole is threaded afterwards with a tap.',
+          more: { article: 'bolt-hole', anchor: 'clearance-or-tap-drill' },
+        },
+        fit: {
+          what: 'How much larger than the screw the [[clearance-hole|clearance hole]] is ([[fit-class|fit class]]).',
+          typical: 'M4: close 4.3 · normal 4.5 · loose 4.8 mm',
+          more: { article: 'bolt-hole', anchor: 'clearance-or-tap-drill' },
+        },
+        slotted: {
+          what: 'Makes a long hole for adjustment, cut as round pockets; a countersink follows its outline.',
+          more: { article: 'bolt-hole', anchor: 'slotted-holes' },
+        },
+        diameter: {
+          what: 'Size of the hole the screw passes through or is threaded into.',
+          typical: 'M3 3.4 · M4 4.5 · M5 5.5 mm (normal fit)',
+          more: { article: 'bolt-hole', anchor: 'sizes-from-the-fastener-table' },
+        },
+        depth: {
+          what: 'How deep a blind hole goes below the face.',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        bottom: {
+          what: 'Through cuts past the stock bottom; Flat leaves a flat floor; Drill point leaves the drill’s cone.',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        cbDiameter: {
+          what: 'Size of the [[counterbore]]: a little over the screw head.',
+          typical: 'M3 6.5 · M4 8 · M5 10 mm',
+          more: { article: 'counterbore' },
+        },
+        cbDepth: {
+          what: 'How deep the counterbore goes: the head height plus the head sink.',
+          typical: 'M3 3 · M4 4 · M5 5 mm',
+          more: { article: 'counterbore' },
+        },
+        recessDiameter: {
+          what: 'Size of the flat recess the countersink sits in.',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        recessDepth: {
+          what: 'How deep the flat recess goes; the countersink starts at its floor.',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        csDiameter: {
+          what: 'Size of the [[countersink]] at the face: about the screw head’s.',
+          typical: 'M3 6.7 · M4 9 · M5 11.2 mm',
+          more: { article: 'countersink' },
+        },
+        csAngle: {
+          what: 'The cone’s [[v-angle|included angle]]: the screw head’s and the tool’s.',
+          typical: '90° (metric) · 82° (inch)',
+          more: { article: 'countersink' },
+        },
+        csMethod: {
+          what: 'Chamfer mill cuts the cone with a V-bit; Stepped cuts it in small steps with an end mill.',
+          more: { article: 'countersink', anchor: 'stepped' },
+        },
+        csStepdown: {
+          what: 'Height of each step of a stepped countersink; smaller is smoother and slower.',
+          typical: '0.1–0.3 mm',
+          more: { article: 'countersink', anchor: 'stepped' },
+        },
+        headSink: {
+          what: 'How far the head sits below the face when sizes are filled from the table.',
+          typical: '0–0.5 mm',
+          more: { article: 'bolt-hole', anchor: 'defaults' },
+        },
+        defaults: {
+          what: 'Values used when the sizes are filled from the fastener table.',
+          more: { article: 'bolt-hole', anchor: 'defaults' },
+        },
+        hexAcrossFlats: {
+          what: 'Width of the nut recess [[across-flats|across flats]]: the nut’s, plus a little clearance.',
+          typical: 'M3 5.5 · M4 7 · M5 8 mm',
+          more: { article: 'bolt-hole', anchor: 'hex-nut-recess' },
+        },
+        hexDepth: {
+          what: 'How deep the nut recess goes: the nut’s height.',
+          typical: 'M3 2.4 · M4 3.2 · M5 4.7 mm',
+          more: { article: 'bolt-hole', anchor: 'hex-nut-recess' },
+        },
+        hexRotation: {
+          what: 'Turns the hexagon about the hole’s centre.',
+          unset: '0°',
+          more: { article: 'bolt-hole', anchor: 'hex-nut-recess' },
+        },
+        hexCornerRadius: {
+          what: 'Radius of the tool that cuts the hexagon’s corners; a tool of at most this radius fits.',
+          typical: '0.5–1 mm',
+          more: { article: 'bolt-hole', anchor: 'hex-nut-recess' },
+        },
+        slotLength: {
+          what: 'Travel between the slot’s end centres.',
+          typical: '5–20 mm',
+          more: { article: 'bolt-hole', anchor: 'slotted-holes' },
+        },
+        rotation: {
+          what: 'Turns the slot about the hole’s centre.',
+          unset: '0°',
+          more: { article: 'bolt-hole', anchor: 'slotted-holes' },
+        },
+        overall: {
+          what: 'Slot length plus the diameter: the slot end to end.',
+          more: { article: 'bolt-hole', anchor: 'slotted-holes' },
+        },
+      },
       /** The closed Defaults accordion's summary (DF110): head sink, a stepped countersink's stepdown. */
       defaultsSummary: (headSink: string | undefined, stepdown: string | undefined) =>
         [
@@ -770,7 +1357,8 @@ export const designMessages = {
     variantOf: (parent: string) => `Variant of ${parent}`,
     materialLocked: 'From the library stock. Choose Not selected to change the material.',
     saveToLibrary: 'Save to library',
-    unchanged: 'Matches the library stock.',
+    /** DF229 HL6: the Save to library button's control line while it is unavailable (HLQ3). */
+    controlTips: { saveUnchanged: 'Matches the library stock · nothing to save' },
     saveTitle: 'Save to library',
     saveDescription: (name: string) =>
       `${name} is changed. Update it in the library, or keep it and save these sizes as a variant of it.`,
@@ -816,6 +1404,22 @@ export const designMessages = {
       'Operations keep their values: one that no longer fits the new stock shows a warning; nothing is moved or clamped.',
     summary: (l: string, w: string, t: string) => `${l} × ${w} × ${t}`,
     material_: (name: string) => `Material: ${name}`,
+    /**
+     * DF229 HL6: the Stock dialog's help tips; the size and material fields share the Library
+     * stock form's (libraryMessages.stock.tips).
+     */
+    tips: {
+      fromLibrary: {
+        what: 'Copies a Library [[stock]] block into the part; the part keeps its own copy.',
+        unset: 'Not selected: sizes and material typed for this part alone',
+        more: { ...DESIGN_ARTICLES.stock, anchor: 'from-the-library' },
+      },
+      length: libraryStockTips.length,
+      width: libraryStockTips.width,
+      thickness: libraryStockTips.thickness,
+      materialName: libraryStockTips.materialName,
+      materialClass: libraryStockTips.materialClass,
+    } satisfies Record<string, HelpTip>,
   },
 
   /** The part-setup toolbar group and its dialogs (D45, ui.md § Design sidebar and setup dialogs). */
@@ -885,8 +1489,6 @@ export const designMessages = {
     title: 'Split',
     action: 'Split part…',
     actionDescription: 'Cut this part from several blanks: pieces follow the part.',
-    intro:
-      'Pieces are parts of their own, each cut from its own blank. Edit this part; the pieces follow.',
     lines: 'Lines',
     levels: 'Levels',
     lineAt: (axis: 'x' | 'y') => `Line at ${axis.toUpperCase()}`,
@@ -897,10 +1499,7 @@ export const designMessages = {
     removeLevel: (at: string) => `Remove level at Z ${at}`,
     /** Split lines as shapes (split parts 4e). */
     addCurvedLine: 'Add curved line',
-    addCurvedLineDescription:
-      'A new open shape across the part and a line along it; edit its points in the Shape Editor',
     addLineAlong: 'Line along shape',
-    lineAlongDescription: 'A line along one of this part’s open shapes, edge to edge',
     lineAlong: 'Line along shape',
     editLineShape: 'Edit shape',
     removeShapeLine: (shape: string) => `Remove line along ${shape}`,
@@ -934,8 +1533,6 @@ export const designMessages = {
       `${n === 1 ? '1 half lap' : `${n} half laps`} · ${length} mm overlap · the upper piece is cut from its bottom (a flip)`,
     noLaps: 'No half lap fits yet',
     clearance: 'Key clearance',
-    clearanceHint:
-      'Goes on the socket only; the knob keeps its size. Try 0.1–0.3 mm on a scrap first.',
     keyCount: (n: number) => (n === 1 ? '1 key' : `${n} keys`),
     /** "2 keys · neck 18 mm · Ø6.3 mm tool or smaller" */
     keySummary: (n: number, neck: string, tool: string) =>
@@ -952,8 +1549,6 @@ export const designMessages = {
       `Ø${diameter} · ${depth} deep · ${holes === 1 ? '1 hole' : `${holes} holes`}`,
     /** Test fit coupon (split parts 4b-3). */
     testFit: 'Test fit…',
-    testFitDescription:
-      'Add a small two-piece part with this key: cut it on scrap, try the fit, then set the clearance here.',
     testFitOne: (c: string) => `One coupon at ${c}`,
     testFitSeveral: (cs: readonly string[]) => `${cs.length} coupons: ${cs.join(', ')}`,
     /** Dowels on levels (split parts 4b). */
@@ -961,8 +1556,6 @@ export const designMessages = {
     jointButt: 'Butt',
     jointDowels: 'Dowels',
     dowelDiameter: 'Dowel Ø',
-    dowelHint: (sizes: string) =>
-      `Dowels ${sizes} mm are common; the holes are 0.2 mm larger. Each piece is drilled from its glue face: the upper one from its bottom (a flip).`,
     dowelDepth: 'Hole depth',
     dowelCount: (n: number) => (n === 1 ? '1 dowel' : `${n} dowels`),
     positions: (n: number) => `Dowel positions (${n})`,
@@ -970,8 +1563,6 @@ export const designMessages = {
     dowelLevel: (k: number, level: string) => `Dowel ${k} · level at Z ${level}`,
     removeDowel: (k: number) => `Remove dowel ${k}`,
     placeAgain: 'Place dowels again',
-    placeAgainDescription:
-      'Spread new holes over every glue face, clear of features. A level whose last hole you remove is placed again.',
     remove: 'Remove split',
     /** DF110 S4: the Joints and Blanks accordions of the split editor and their summaries. */
     joints: 'Joints',
@@ -1006,11 +1597,7 @@ export const designMessages = {
     blankStock: (name: string, turned: boolean) => (turned ? `${name} (turned)` : name),
     noStockHolds: 'No library stock of this material class holds it',
     useStocks: 'Use library stocks',
-    useStocksHint:
-      'Cut each piece from the smallest library stock that holds it; a thicker board is faced down.',
     fit: 'Split to fit…',
-    fitDescription:
-      'Choose a library stock: the fewest levels and lines so every piece fits it and the machine.',
     fitNoStocks: 'No library stock of this material class yet',
     pieceTitle: 'Piece',
     pieceOf: (n: number, of: number, source: string) => `Piece ${n} of ${of} of ${source}`,
@@ -1038,6 +1625,90 @@ export const designMessages = {
     moreFindings: (n: number) => `${n} more in Warnings`,
     viewportSummary: (pieces: number, cut: string | undefined) =>
       `Split preview: ${pieces === 1 ? '1 piece' : `${pieces} pieces`} pulled apart.${cut === undefined ? '' : ` ${cut}.`} Drag a line or level to move it, or edit it in the Split section.`,
+    /**
+     * DF229 HL6: the split editor's help tips (docs/conventions/info-tips.md#copy-rules), by
+     * field; the explanation is the Split parts article behind More ›.
+     */
+    tips: {
+      group: {
+        what: 'Cuts the part from several blanks; each [[split-parts#pieces|piece]] is a part of its own.',
+        why: 'Edit this part: the pieces follow it.',
+        more: { article: 'split-parts' },
+      },
+      lineAt: {
+        what: 'Where a vertical split line crosses the part, in the part’s X or Y.',
+        why: 'Drag it in Top, or type the value.',
+        typical: 'Mid-span · just short of the stock or travel',
+        more: { article: 'split-parts', anchor: 'lines-and-levels' },
+      },
+      lineAlong: {
+        what: 'The open shape a curved split line follows, from edge to edge.',
+        why: 'Edit shape opens it in the [[shape-editor|Shape Editor]].',
+        more: { article: 'split-parts', anchor: 'lines-and-levels' },
+      },
+      levelAt: {
+        what: 'Z of a horizontal split level, below the stock top (0); the layers are cut from separate boards and glued.',
+        typical: '−40 mm for 80 mm in two 40 mm boards',
+        more: { article: 'split-parts', anchor: 'lines-and-levels' },
+      },
+      lineJoint: {
+        what: 'How the pieces meet at the lines: butt, a [[puzzle-joint|puzzle]] or dovetail key, [[finger-joint|fingers]] or a [[half-lap-joint|half lap]].',
+        more: { article: 'split-parts', anchor: 'joints-on-lines' },
+      },
+      clearance: {
+        what: 'Gap cut on the socket side only; the knob keeps its size.',
+        why: 'Tune it on a test fit before the real cut.',
+        typical: '0.1–0.3 mm · 0.15 mm unless set',
+        more: { article: 'split-parts', anchor: 'clearance' },
+      },
+      jointClearance: {
+        what: 'Gap cut on one side of each finger or lap; the other piece keeps its size.',
+        why: 'Tune it on a test fit before the real cut.',
+        typical: '0.1–0.3 mm · 0.15 mm unless set',
+        more: { article: 'split-parts', anchor: 'clearance' },
+      },
+      levelJoint: {
+        what: 'How the layers meet at the levels: a glued butt joint or a [[dowel-joint|dowel joint]].',
+        more: { article: 'split-parts', anchor: 'dowels-on-levels' },
+      },
+      dowelDiameter: {
+        what: 'Diameter of the dowels; each hole is drilled 0.2 mm larger.',
+        why: 'The upper piece is drilled from its bottom, a flip.',
+        typical: '6 or 8 mm · 3–10 mm common',
+        more: { article: 'split-parts', anchor: 'dowels-on-levels' },
+      },
+      dowelDepth: {
+        what: 'Depth of each dowel hole in each of the two pieces.',
+        typical: '16 mm for 6 mm dowels (2.5 × Ø + 1 mm)',
+        more: { article: 'split-parts', anchor: 'dowels-on-levels' },
+      },
+      dowelAt: {
+        what: 'Where one dowel hole sits on the glue face, in the part’s X or Y.',
+        why: 'A level whose last hole is removed gets new holes.',
+        more: { article: 'split-parts', anchor: 'dowels-on-levels' },
+      },
+      margin: {
+        what: 'Extra stock round each piece, per side, for holding it and for the outline cut.',
+        typical: '5 mm unless set · at least the tool Ø + 2 mm',
+        more: { article: 'split-parts', anchor: 'blanks' },
+      },
+      useStocks: {
+        what: 'Cuts each piece from the smallest Library [[stock]] of the material class that holds it.',
+        why: 'A thicker board is faced down; off, each piece gets its own block.',
+        more: { article: 'split-parts', anchor: 'blanks' },
+      },
+    },
+    /** DF229 HL6 (HLQ3 (a)): the split's control tooltip lines, no full stop. */
+    controlTips: {
+      split: 'Cuts it from several blanks · the pieces follow',
+      addCurvedLine: 'A new open shape across the part, edited in the Shape Editor',
+      lineAlong: 'Along an open shape of this part, edge to edge',
+      fit: 'Fewest lines and levels so each piece fits a stock',
+      testFit: 'A two-piece coupon to cut on scrap and try',
+      placeAgain: 'New holes over every glue face, clear of features',
+      detach: 'A plain part · the split no longer changes it',
+      chip: 'Choose its blank',
+    },
   },
 
   /** Drag to reorder and Alt+↑/↓ in the design lists (D45, ui.md § Reordering lists). */
@@ -1149,6 +1820,11 @@ export const designMessages = {
     },
     undo: 'Undo',
     undoAlt: 'Undo with Ctrl or Cmd+Z',
+    /** DF229 HL6 (HLQ3 (a)): the navigator's control tooltip lines, no full stop. */
+    controlTips: {
+      partRow: 'Shows the part · Shift+F10 for its menu',
+      stockReadout: 'Opens the stock setup',
+    },
   },
 
   inspector: {
@@ -1187,8 +1863,6 @@ export const designMessages = {
         right: `Right (${u} max)`,
       })[edge],
     bandWidth: 'Width',
-    bandWidthInfo:
-      'Faced from the stock edge inwards. The tool runs off the stock on the open sides and keeps inside the inner one.',
     /**
      * Closed accordions' summaries (inspector-layout.md § Accordions): the values that matter, so
      * nothing hides silently.
@@ -1237,8 +1911,6 @@ export const designMessages = {
     cornerRadius: 'Corner radius',
     /** DF120 R2: a rectangle's Round switch (hole-slots-and-round-corners.md#round-corners-df120). */
     round: 'Round',
-    roundInfo:
-      'Radius = half the narrowest side, follows size edits. Off: keeps the current radius.',
     depth: 'Depth',
     floorRadius: 'Floor fillet radius',
     /** A facing's recommended depth (DF4): "0.48 mm, down to the top of Enclosure". */
@@ -1285,10 +1957,6 @@ export const designMessages = {
       editShapeEntry: 'Edit shape…',
       /** v0.4-llm-first X2-2 (reference-tools.md#ui-reach-of-the-agents-values-x2). */
       placeAsDrawn: 'Place as drawn',
-      placeAsDrawnTip:
-        'Puts the shape at its own coordinates on this face: a section’s shape lands where the section lies.',
-      placeAsDrawnOriented: 'Only an unrotated, unmirrored shape at scale 1 has its own position.',
-      placeAsDrawnAlready: 'Already where it was drawn.',
       convert: 'Convert to shape',
       converted: (name: string) => `Converted to ${name}`,
       convertedUnnamed: 'Converted to a shape',
@@ -1296,7 +1964,6 @@ export const designMessages = {
       rotationNone: '0°',
       mirror: 'Mirror (flip x)',
       scale: 'Scale',
-      scaleTip: 'Grows or shrinks the shape about the anchor point; 1 is its drawn size.',
       roundCorners: (r: string) => `Round corners to ≥ ${r}`,
       roundCornersFit: (r: string) => `Round corners to ${r} (largest that fits)`,
       roundFitSmaller: (fit: string, tool: string) =>
@@ -1317,8 +1984,6 @@ export const designMessages = {
     grooveThrough: 'Through',
     /** DF116: the Depth / Cut group's Through switch (design.md#pocket). */
     through: 'Through',
-    throughInfo:
-      'Cut through to the opposite face (or what an earlier setup left there), with the breakthrough. Off: the depth below On.',
     /** DF115: a Depth pick takes the surface the cut goes down to (ui.md#depth-pick-df115). */
     depthPickField: (label: string) => `${label} (cut down to it)`,
     /** The depth pick's banner hint when no target faces the camera (R18): Through is the other way. */
@@ -1336,6 +2001,11 @@ export const designMessages = {
       /** The marker's and the field's accessible name. */
       at: (n: number, distance: string) => `Tab ${n}, ${distance} from the start`,
     },
+    /**
+     * DF229 HL6: the operation fields' help tips (docs/conventions/info-tips.md#copy-rules), by
+     * field; OperationFields maps an operation kind and parameter path to one (`paramTip`).
+     */
+    tips: operationTips,
   },
 
   /** Human names of surfaces (ui.md#selection-and-picking: operation name and role, never the id). */
@@ -1392,6 +2062,14 @@ export const designMessages = {
     },
     newTool: 'New tool…',
     newToolNote: 'Adds a tool to the library and locks it here.',
+    /** DF229 HL6: the Tool field's help tip. */
+    tips: {
+      tool: {
+        what: 'The Library tool, or a [[tool-type|type]] and size, that cuts this; fitting tools come first.',
+        why: 'Choosing one locks it: it is never swapped automatically.',
+        more: DESIGN_ARTICLES.tool,
+      },
+    } satisfies Record<string, HelpTip>,
     addToLibrary: 'Add to library',
     generalizedNote: 'Type and size only: Plan uses a matching library tool.',
     library: (name: string, diameter: string) => `${name} · Ø ${diameter}`,

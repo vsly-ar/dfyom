@@ -15,6 +15,7 @@ import { lineCutter } from '../../../../core/design/tool-choice'
 import type { Quantity } from '../../../../core/quantity/quantity'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import { SHAPE_ID_PATTERN } from '../../../../core/design/shape.dto'
+import { designTip } from '../../messages/design-help'
 import { lineMessages } from '../../messages/line'
 import { DEFAULTS } from '../../../../core/design/operation'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -87,7 +88,7 @@ export function LineInspector({
           label={t.depthMode}
           kind="toggle"
           readOnly={ctx.readOnly}
-          {...(mode === 'through' ? { info: t.throughDepthTip } : {})}
+          info={mode === 'through' ? t.tips.through : t.tips.depthMode}
         >
           <SegmentedControl<Mode>
             label={t.depthMode}
@@ -114,7 +115,6 @@ export function LineInspector({
               label={t.max}
               kind="length"
               icon="depth"
-              info={t.levelsNote}
             />
             <ParamField
               ctx={ctx}
@@ -134,7 +134,6 @@ export function LineInspector({
                 kind="length"
                 icon="length"
                 placeholder={DEFAULTS.lineBlend[ctx.units]}
-                info={t.blendNote}
               />
             </InspectorGroup.More>
           </>
@@ -147,7 +146,6 @@ export function LineInspector({
               label={t.start}
               kind="length"
               icon="depth"
-              info={t.rampNote}
             />
             <ParamField
               ctx={ctx}
@@ -199,7 +197,7 @@ function GeometryFields({
         </Button>
       </div>
     ) : null
-  const point = (key: string, u: string, v: string, info?: string) => (
+  const point = (key: string, u: string, v: string) => (
     <>
       <ParamField
         ctx={ctx}
@@ -208,7 +206,6 @@ function GeometryFields({
         label={u}
         kind="length"
         icon="positionX"
-        {...(info !== undefined ? { info } : {})}
       />
       <ParamField
         ctx={ctx}
@@ -225,7 +222,7 @@ function GeometryFields({
   const r = arc === undefined ? undefined : arcReadout(...arc)
   return (
     <>
-      <Field label={t.geometry} kind="toggle" readOnly={ctx.readOnly}>
+      <Field label={t.geometry} kind="toggle" info={t.tips.geometry} readOnly={ctx.readOnly}>
         <SegmentedControl<LineGeometryMode>
           label={t.geometry}
           options={(['straight', 'arc', 'shape'] as const).map((m) => ({
@@ -243,7 +240,7 @@ function GeometryFields({
       </Field>
       {mode === 'straight' ? (
         <>
-          {point('segment.start', t.startU, t.startV, t.pointsNote)}
+          {point('segment.start', t.startU, t.startV)}
           {point('segment.end', t.endU, t.endV)}
           {length === undefined ? null : (
             <p className={styles['muted']} data-line-readout>
@@ -255,8 +252,8 @@ function GeometryFields({
         </>
       ) : mode === 'arc' ? (
         <>
-          {point('arc.start', t.startU, t.startV, t.pointsNote)}
-          {point('arc.through', t.throughU, t.throughV, t.throughNote)}
+          {point('arc.start', t.startU, t.startV)}
+          {point('arc.through', t.throughU, t.throughV)}
           {point('arc.end', t.endU, t.endV)}
           {r === undefined ? null : (
             <p className={styles['muted']} data-line-readout>
@@ -321,7 +318,7 @@ function ParallelToEdge({
   }
   return (
     <InspectorGroup.More fields={[t.parallel]} rememberKey="line.parallel.more">
-      <Field label={t.parallel}>
+      <Field label={t.parallel} info={t.tips.parallel}>
         <Select
           options={FACE_EDGES.map((e) => ({ value: e, label: t.edges[e] }))}
           value={edge}
@@ -332,7 +329,7 @@ function ParallelToEdge({
         />
       </Field>
       {wall === undefined ? null : (
-        <Field label={t.distanceTo} kind="toggle">
+        <Field label={t.distanceTo} kind="toggle" info={t.tips.distanceTo}>
           <SegmentedControl<DistanceTo>
             label={t.distanceTo}
             options={(['wall', 'centreline'] as const).map((m) => ({
@@ -355,8 +352,8 @@ function ParallelToEdge({
         value={distance}
         info={
           wall !== undefined && measuredTo === 'wall'
-            ? t.wallNote(lengthSource(wall.slot, ctx.units))
-            : t.parallelNote
+            ? designTip('parallel', t.wallNote(lengthSource(wall.slot, ctx.units)))
+            : t.tips.distance
         }
         onCommit={(q) => {
           setDistance(q)
@@ -475,7 +472,7 @@ function PathFields({
   }
   return (
     <>
-      <Field label={t.path(index + 1)} readOnly={ctx.readOnly}>
+      <Field label={t.path(index + 1)} info={t.tips.path} readOnly={ctx.readOnly}>
         <Select options={options} value={id} disabled={ctx.readOnly} onValueChange={choose} />
       </Field>
       {actions !== undefined && known ? (
@@ -492,7 +489,6 @@ function PathFields({
         label={t.pathU}
         kind="length"
         icon="length"
-        info={t.pathNote}
       />
       <ParamField
         ctx={ctx}

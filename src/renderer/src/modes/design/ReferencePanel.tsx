@@ -9,7 +9,7 @@
 // `design.reference.update` (one undo step); visibility, see-through and the preview are per
 // window view state, never commands.
 // Doc: docs/conventions/ui.md#reference-panel-hardening-df2df8, docs/modes/reference-model.md#display
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   FIT_AXES,
   FIT_Z,
@@ -24,6 +24,7 @@ import { fieldContext } from '../../../../core/design/operation'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { dfmMessages } from '../../messages/dfm'
 import { importMessages } from '../../messages/import'
 import { referenceMessages } from '../../messages/reference'
@@ -44,6 +45,7 @@ import {
   LabelInfo,
   SegmentedControl,
   Select,
+  tipArticle,
   WarningList,
   type AnchorValue,
   type FieldMessage,
@@ -55,6 +57,7 @@ import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { placeErrors, type FieldError } from './OperationFields'
 import { isStepFile, useModelImport } from './ModelImportDialog'
 import { ReferenceTools } from './ReferenceTools'
+import { TipCheckbox } from './TipCheckbox'
 import {
   fitPreview,
   lengthSource,
@@ -116,7 +119,7 @@ export function ReferencePanel({ part }: { part: DesignPart | undefined }): Reac
           <LabelInfo
             className={styles['note']}
             label={infoMessages.about(m.panel.noPart)}
-            info={m.panel.noPartHint}
+            info={designTip('reference', m.panel.noPartHint)}
           >
             {m.panel.noPart}
           </LabelInfo>
@@ -192,7 +195,7 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
         <LabelInfo
           className={styles['note']}
           label={infoMessages.about(m.empty)}
-          info={m.emptyHint}
+          info={designTip('reference', m.emptyHint)}
         >
           {m.empty}
         </LabelInfo>
@@ -321,7 +324,7 @@ function ReferenceBody({
     ...(notes ?? []).filter((w) => w.code !== 'reference.unitGuessed'),
   ]
   const anchorField = (
-    <Field label={t.anchor} kind="toggle" info={t.anchorHint}>
+    <Field label={t.anchor} kind="toggle" info={m.tips.anchor}>
       <AnchorPicker
         label={t.anchor}
         value={anchor}
@@ -335,12 +338,13 @@ function ReferenceBody({
   return (
     <div className={styles['fields']}>
       {references.length > 1 ? (
-        <Select
-          aria-label={m.panel.choose}
-          options={references.map((r) => ({ value: r.ref.id, label: r.ref.name }))}
-          value={ref.id}
-          onValueChange={onChoose}
-        />
+        <Field label={m.panel.choose} kind="toggle" info={m.tips.choose}>
+          <Select
+            options={references.map((r) => ({ value: r.ref.id, label: r.ref.name }))}
+            value={ref.id}
+            onValueChange={onChoose}
+          />
+        </Field>
       ) : null}
       <div className={styles['refFile']} data-hidden={visible ? undefined : ''}>
         <Icon name="reference" />
@@ -379,7 +383,8 @@ function ReferenceBody({
       </div>
       {status}
       {failure}
-      <Checkbox
+      <TipCheckbox
+        tip={m.tips.seeThrough}
         label={m.panel.seeThrough}
         checked={seeThrough}
         onCheckedChange={(c) => setSeeThrough(c === true)}
@@ -441,6 +446,7 @@ function ReferenceBody({
           <Field
             label={t.sourceUnit}
             kind="toggle"
+            info={m.tips.sourceUnit}
             messages={[
               ...messagesAt('sourceUnit'),
               ...(guess ? [note('guess', t.guess(guess.reason))] : []),
@@ -458,6 +464,7 @@ function ReferenceBody({
           <InspectorGroup title={t.scaleGroup}>
             <QuantityInput
               label={t.scale}
+              info={m.tips.scale}
               stepKind="scale"
               kind="scalar"
               defaultUnit={defaultUnit('scalar', part.units)}
@@ -496,6 +503,7 @@ function ReferenceBody({
               <div key={axis} className={styles['turnRow']}>
                 <QuantityInput
                   label={t.rotationAxis(axis)}
+                  info={m.tips.rotation}
                   stepKind="rotation"
                   kind="angle"
                   defaultUnit={defaultUnit('angle', part.units)}
@@ -527,6 +535,7 @@ function ReferenceBody({
               <QuantityInput
                 key={axis}
                 label={t.positionAxis(axis)}
+                info={m.tips.position}
                 stepKind="xy"
                 kind="length"
                 defaultUnit={defaultUnit('length', part.units)}
@@ -590,6 +599,7 @@ function ReferenceFit({
   const [margin, setMargin] = useState(() => zeroLength(part.units))
   const [height, setHeight] = useState<FitZ>('top')
   const first = useRef<HTMLButtonElement>(null)
+  const withinId = useId()
   useEffect(() => first.current?.focus(), [])
 
   const stock = useMemo(() => stockSizeOf(part), [part])
@@ -643,18 +653,23 @@ function ReferenceFit({
       <h3 className={styles['groupTitle']}>{f.title}</h3>
       {summary ? <ErrorMessage error={summary} title={t.commandFailed} /> : null}
       <div className={styles['group']}>
-        <Checkbox
+        <TipCheckbox
           ref={first}
+          tip={m.tips.scaleToFit}
           label={f.scaleToFit}
           checked={scaleOn}
           onCheckedChange={(c) => setScaleOn(c === true)}
         />
         {scaleOn ? (
-          <fieldset className={styles['fitAxes']}>
+          <fieldset
+            className={styles['fitAxes']}
+            data-help-article={tipArticle(m.tips.within)}
+            aria-describedby={withinId}
+          >
             <legend className={styles['fitLegend']}>
               {f.within}{' '}
-              <Info label={f.aboutWithin} align="start">
-                {f.scaleHint}
+              <Info label={f.aboutWithin} id={withinId} align="start">
+                {m.tips.within}
               </Info>
             </legend>
             {FIT_AXES.map((a) => {
@@ -663,6 +678,7 @@ function ReferenceFit({
                 <Checkbox
                   key={a}
                   label={f.axes[a]}
+                  aria-describedby={withinId}
                   checked={on}
                   // at least one dimension governs
                   disabled={on && axes.length === 1}
@@ -676,7 +692,7 @@ function ReferenceFit({
       <QuantityInput
         label={f.margin}
         stepKind="xy"
-        info={f.marginHint}
+        info={m.tips.margin}
         kind="length"
         defaultUnit={defaultUnit('length', part.units)}
         value={margin}
@@ -684,7 +700,7 @@ function ReferenceFit({
         messages={messagesAt('fit.margin')}
       />
       {anchorField}
-      <Field label={t.height} kind="toggle" info={t.heightHint}>
+      <Field label={t.height} kind="toggle" info={m.tips.height}>
         <SegmentedControl
           label={t.height}
           size="sm"
@@ -708,7 +724,7 @@ function ReferenceFit({
           {e.text}
         </p>
       ))}
-      <LabelInfo className={styles['muted']} label={t.aboutFit} info={t.fitHint}>
+      <LabelInfo className={styles['muted']} label={t.aboutFit} info={m.tips.fitOnce}>
         {t.fitOnce}
       </LabelInfo>
       <div className={styles['fitActions']}>

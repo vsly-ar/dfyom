@@ -14,8 +14,6 @@ export const engravingMessages = {
   motif: 'Motif',
   preset: 'Preset',
   motifKinds: { preset: 'Preset', shapes: 'Shapes' } as Record<string, string>,
-  motifNote:
-    'Shapes: the part’s shapes drawn together as one motif; an imported SVG’s levels set the depth.',
   shapes: 'Shapes',
   shape: (n: number) => `Shape ${n}`,
   addShape: 'Add shape',
@@ -30,12 +28,8 @@ export const engravingMessages = {
   margin: 'Margin',
   fit: 'Fit',
   fits: { whole: 'Size', boundary: 'Fit to boundary', clip: 'Clip' } as Record<string, string>,
-  fitNote:
-    'Fit to boundary scales the motif to the boundary less the margin and centres it. Size keeps the width you give, at its centre. Clip cuts its lines at the boundary less the margin.',
   /** E4: the fits of a motif repeated as tiles. */
   tileFits: { clip: 'Clip', whole: 'Whole tiles' } as Record<string, string>,
-  tileFitNote:
-    'Clip cuts the tiles’ lines at the boundary less the margin. Whole tiles keeps only the tiles that fit inside it.',
   size: 'Width',
   tileSize: 'Tile width',
 
@@ -48,12 +42,9 @@ export const engravingMessages = {
     hex: 'Hex',
     polar: 'Polar',
   } as Record<string, string>,
-  layoutNote:
-    'Single places the motif once. The lattices repeat it as a tile across the area; lines meeting at the tiles’ seams are cut once.',
   spacing: 'Spacing',
   spacings: { gap: 'Gap', pitch: 'Pitch' } as Record<string, string>,
   gap: 'Gap',
-  gapNote: 'Space between the tiles. 0 joins them: the lines run on from tile to tile.',
   pitch: (i: number, polar: boolean) =>
     polar
       ? i === 0
@@ -64,7 +55,6 @@ export const engravingMessages = {
         : 'Pitch between rows',
   angle: 'Angle',
   radial: 'Face out',
-  radialNote: 'Each tile on a ring turns to face away from the centre.',
   origin: (i: 0 | 1) => (i === 0 ? 'Origin u' : 'Origin v'),
   originShort: 'Origin',
   originPlaceholder: 'Area centre',
@@ -80,8 +70,6 @@ export const engravingMessages = {
   max: 'Deepest',
   min: 'Shallowest',
   depth: 'Depth',
-  levelsNote:
-    'Darker lines of the motif cut deeper: black or level 1 at Deepest, the lightest at Shallowest.',
   tool: 'Tool',
   /** The read-out under the name: "14 lines · 60 mm wide · 2.1 m"; tiles: "209 tiles · 19 lines …". */
   readout: (
@@ -93,6 +81,121 @@ export const engravingMessages = {
     crossings?: number,
   ) =>
     `${tiles === undefined ? '' : `${tiles} ${tiles === 1 ? 'tile' : 'tiles'} · `}${lines} ${lines === 1 ? 'line' : 'lines'} · ${width} wide · ${length} of groove${groove === undefined ? '' : ` · grooves ≤ ${groove} wide`}${crossings === undefined || crossings === 0 ? '' : ` · ${crossings} ${crossings === 1 ? 'crossing' : 'crossings'}`}`,
+
+  /** DF229 HL6: the inspector fields' help tips, by field (docs/conventions/info-tips.md#copy-rules). */
+  tips: {
+    motif: {
+      what: 'Preset: a built-in motif. Shapes: the part’s shapes drawn together; an imported SVG’s levels set the depth.',
+      more: { article: 'engraved-pattern', anchor: 'motif' },
+    },
+    preset: {
+      what: 'The built-in motif; Presets… picks another.',
+      more: { article: 'engraved-pattern', anchor: 'motif' },
+    },
+    shape: {
+      what: 'One of the shapes drawn together as the motif.',
+      more: { article: 'engraved-pattern', anchor: 'motif' },
+    },
+    layout: {
+      what: 'Single places the motif once; the lattices repeat it as a tile, and lines meeting at the seams are cut once.',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    gap: {
+      what: 'Space between the tiles; 0 joins them, so the lines run on from tile to tile.',
+      typical: '0 mm (joined) · 1–5 mm',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    pitch: {
+      what: 'Distance from one tile’s centre to the next, along the rows or rings and between them.',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    angle: {
+      what: 'Turns the whole lattice about its origin.',
+      unset: '0°',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    radial: {
+      what: 'Turns each tile on a ring to face away from the centre.',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    spacing: {
+      what: 'Gap sets the space between tiles; Pitch sets the distance from centre to centre.',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    origin: {
+      what: 'Where one tile is centred; the lattice grows from there.',
+      unset: 'the centre of the area',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    alternate: {
+      what: 'Turns every other tile 180°.',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
+    },
+    on: {
+      what: 'The [[face-target|face]] the grooves are cut into: the stock top, a floor or a side.',
+      more: { article: 'face-target' },
+    },
+    boundary: {
+      what: 'A closed shape on the face that holds the motif; the whole face otherwise.',
+      more: { article: 'engraved-pattern', anchor: 'area' },
+    },
+    boundaryCenter: {
+      what: 'Where the boundary shape is centred on the face.',
+      more: { article: 'engraved-pattern', anchor: 'area' },
+    },
+    boundaryRotation: {
+      what: 'Turns the boundary shape about its centre.',
+      unset: '0°',
+      more: { article: 'engraved-pattern', anchor: 'area' },
+    },
+    margin: {
+      what: 'Keeps the motif this far inside the boundary or the face edge.',
+      typical: '2–10 mm',
+      more: { article: 'engraved-pattern', anchor: 'area' },
+    },
+    fit: {
+      what: 'Size keeps the width you give; Fit to boundary scales the motif to the boundary less the margin; Clip cuts its lines there.',
+      more: { article: 'engraved-pattern', anchor: 'placement' },
+    },
+    tileFit: {
+      what: 'Clip cuts the tiles’ lines at the boundary less the margin; Whole tiles keeps only the tiles that fit inside it.',
+      more: { article: 'engraved-pattern', anchor: 'placement' },
+    },
+    size: {
+      what: 'How wide the motif, or one tile, is drawn; its height follows.',
+      unset: 'the motif’s own width',
+      more: { article: 'engraved-pattern', anchor: 'placement' },
+    },
+    center: {
+      what: 'Where the motif is centred on the face.',
+      unset: 'the centre of the area',
+      more: { article: 'engraved-pattern', anchor: 'placement' },
+    },
+    rotation: {
+      what: 'Turns the motif about its centre.',
+      unset: '0°',
+      more: { article: 'engraved-pattern', anchor: 'placement' },
+    },
+    depthMode: {
+      what: 'From levels cuts darker lines deeper; Constant cuts every line at one depth.',
+      more: { article: 'engraved-pattern', anchor: 'depth' },
+    },
+    max: {
+      what: 'Depth of the darkest lines (black or level 1).',
+      typical: '0.5–1.5 mm with a 60° or 90° V-bit',
+      more: { article: 'engraved-pattern', anchor: 'depth' },
+    },
+    min: {
+      what: 'Depth of the lightest lines.',
+      typical: '0.1–0.3 mm',
+      more: { article: 'engraved-pattern', anchor: 'depth' },
+    },
+    depth: {
+      what: 'How deep every groove is cut; a [[v-angle|V-bit]] cuts wider the deeper it goes.',
+      typical: '0.3–1 mm',
+      more: { article: 'engraved-pattern', anchor: 'depth' },
+    },
+  },
 
   // the Presets dialog (engraved-patterns.md § Presets)
   presetsButton: 'Presets…',

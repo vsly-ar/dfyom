@@ -290,6 +290,9 @@ export function Field({
       ? {}
       : {
           onFocus: (e: React.FocusEvent<HTMLDivElement>) => {
+            // focus inside a portal the control opened (a Select's listbox) reaches here
+            // through React, not the DOM: no tip over the open list, so Escape closes the list
+            if (!e.currentTarget.contains(e.target)) return
             const from = e.relatedTarget
             const fromInside = from instanceof Node && e.currentTarget.contains(from)
             if (!fromInside && !pointerPressed() && isFocusVisible(e.target)) setInfoFocus(true)

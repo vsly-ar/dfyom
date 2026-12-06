@@ -12,13 +12,16 @@ import type { DxfImportReport } from '../../../../core/import/dxf'
 import type { SvgImportReport, SvgSplit, SvgUnit } from '../../../../core/import/svg'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { importMessages } from '../../messages/import'
 import { shapeMessages } from '../../messages/shape'
-import { Icon, Button, Checkbox, Dialog, ErrorMessage, Field, Select } from '../../ui'
+import { infoMessages } from '../../messages/info'
+import { Icon, Button, Checkbox, Dialog, ErrorMessage, Field, Info, Select } from '../../ui'
 import { chainPath, fitView } from '../../viewport/flat-view'
 import { DxfLayerTable, type LayerCall } from './DxfLayerTable'
 import styles from './ImportReportDialog.module.css'
 
 const t = shapeMessages.importReport
+const tips = importMessages.tips
 
 /** The outline of the imported shapes for the preview (shape frame, mm). */
 export interface ImportPreview {
@@ -304,7 +307,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
             <span className={styles['fileName']}>{baseName(path)}</span>
           </p>
         ) : null}
-        <Field label={t.unit}>
+        <Field label={t.unit} info={tips.unit}>
           <Select
             id="svg-import-unit"
             options={units.map((u) => ({ value: u, label: t.units[u] }))}
@@ -312,7 +315,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
             onValueChange={setUnit}
           />
         </Field>
-        <Field label={t.split}>
+        <Field label={t.split} info={tips.split}>
           <Select
             id="svg-import-split"
             options={splits.map((s) => ({ value: s, label: t.splits[s] }))}
@@ -320,15 +323,21 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
             onValueChange={setSplit}
           />
         </Field>
-        <Checkbox
-          id="dxf-import-fit"
-          label={t.fitPolylines}
-          checked={fit}
-          onCheckedChange={(c) => setFit(c === true)}
-        />
+        <div className={styles['check']} data-help-article={tips.fitPolylines.more.article}>
+          <Checkbox
+            id="dxf-import-fit"
+            label={t.fitPolylines}
+            checked={fit}
+            aria-describedby="dxf-import-fit-tip"
+            onCheckedChange={(c) => setFit(c === true)}
+          />
+          <Info id="dxf-import-fit-tip" label={infoMessages.about(t.fitPolylines)} align="start">
+            {tips.fitPolylines}
+          </Info>
+        </div>
         {dxf ? (
           <>
-            <Field label={t.face}>
+            <Field label={t.face} info={tips.face}>
               <Select
                 id="dxf-import-face"
                 options={(['stock.top', 'stock.bottom'] as const).map((f) => ({
@@ -339,7 +348,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
                 onValueChange={setFace}
               />
             </Field>
-            <Field label={t.seenFrom}>
+            <Field label={t.seenFrom} info={tips.seenFrom}>
               <Select
                 id="dxf-import-seen"
                 options={(['top', 'bottom'] as const).map((f) => ({
@@ -350,7 +359,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
                 onValueChange={setSeenFrom}
               />
             </Field>
-            <Field label={t.place}>
+            <Field label={t.place} info={tips.place}>
               <Select
                 id="dxf-import-place"
                 options={(['center', 'origin', 'corner'] as const).map((p) => ({
@@ -361,7 +370,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
                 onValueChange={setPlace}
               />
             </Field>
-            <Field label={t.parts} info={t.partsDescription}>
+            <Field label={t.parts} info={tips.parts}>
               <Select
                 id="dxf-import-parts"
                 options={(['auto', 'one', 'layer', 'outline'] as const).map((p) => ({

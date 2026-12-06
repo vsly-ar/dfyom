@@ -14,6 +14,7 @@ import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
+import { untipped } from '../../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
@@ -103,6 +104,47 @@ const field = (label: string) =>
   within(inspector()).getByLabelText(label, { selector: 'input' }) as HTMLInputElement
 
 describe('Line inspector: Straight / Arc / Shape (DF147 SL2)', () => {
+  it('HL6: every Line control has its help tip in each geometry and depth mode; More › opens its article', async () => {
+    const { user, bridge, part } = await renderLine()
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    const ops = within(await screen.findByRole('menu')).getByRole('group', { name: 'Operations' })
+    await user.click(within(ops).getByRole('menuitem', { name: 'Line' }))
+    await within(inspector()).findByRole('heading', { name: 'Line 1' })
+    await user.click(within(inspector()).getByRole('button', { name: /^More/ }))
+    const missing: string[] = []
+    let checked = 0
+    const check = (state: string) => {
+      const r = untipped(inspector())
+      missing.push(...r.missing.map((x) => `${state}: ${x}`))
+      checked += r.checked
+    }
+    check('Straight')
+    for (const mode of ['Start → end', 'From SVG levels', 'Through']) {
+      await user.click(within(inspector()).getByRole('radio', { name: mode }))
+      await waitFor(() => expect(part().operations[0]).toHaveProperty('depth'))
+      check(mode)
+    }
+    await user.click(within(inspector()).getByRole('radio', { name: 'Constant' }))
+    await user.click(within(inspector()).getByRole('radio', { name: 'Arc' }))
+    await waitFor(() => expect(pathsOf(part())[0]).toHaveProperty('arc'))
+    check('Arc')
+    await user.click(within(inspector()).getByRole('radio', { name: 'Shape' }))
+    await within(inspector()).findByRole('combobox', { name: 'Path 1' })
+    check('Shape')
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(30)
+    const field = within(inspector())
+      .getByRole('combobox', { name: 'Path 1' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'line-operation#geometry')
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('line-operation#geometry')
+  })
+
   it('Add → Line is Straight across the face; Arc, Parallel to an edge and Shape (converts)', async () => {
     const { user, part, d } = await renderLine()
     within(navigator()).getByRole('button', { name: 'Add' }).focus()
@@ -193,7 +235,7 @@ describe('Line inspector: Through (DF147 SL3)', () => {
     // RL10: the Through note is the Depth mode field's (i) tip
     expect(
       within(inspector()).getByRole('radiogroup', { name: 'Depth' }),
-    ).toHaveAccessibleDescription(/^Cuts through the stock/)
+    ).toHaveAccessibleDescription(/^Cuts through with a flat end mill/)
     expect(within(inspector()).queryByLabelText('Depth', { selector: 'input' })).toBeNull()
     await expectNoAxeViolations(inspector())
     // back to Constant: the default depth

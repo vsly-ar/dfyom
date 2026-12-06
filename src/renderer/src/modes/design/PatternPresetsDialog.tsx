@@ -60,6 +60,7 @@ import { PREVIEW, presetRings, presetThumb, type RingGuide } from './pattern-thu
 import { PresetsDialog } from './PresetsDialog'
 
 const p = designMessages.features.pattern
+const hs = designMessages.features.heatsink
 
 /** Cards per row (the grid's columns; Up/Down move by a row). */
 export const PRESET_COLUMNS = 4
@@ -412,7 +413,7 @@ function ToolSelect({
 }): React.JSX.Element {
   return (
     <div data-heatsink-field="tool">
-      <Field label={p.slotTool} messages={messages}>
+      <Field label={p.slotTool} messages={messages} info={hs.tips.tool}>
         <Select
           options={fitting.map((t) => ({
             value: t.id,
@@ -432,6 +433,7 @@ function ToolSelect({
 /** A step's length field (the user's units; `stepKey` remembers the adjust step). */
 function StepField({
   name,
+  tip,
   label,
   value,
   units,
@@ -440,6 +442,8 @@ function StepField({
   onCommit,
 }: {
   name: string
+  /** DF229 HL6: its help tip (`heatsink.tips`). */
+  tip: keyof typeof hs.tips
   label: string
   value: Quantity | undefined
   units: UnitSystem
@@ -456,6 +460,7 @@ function StepField({
         value={value}
         stepKind={depth ? 'depth' : 'small'}
         stepKey={`heatsink.${name}`}
+        info={hs.tips[tip]}
         onCommit={onCommit}
         messages={messages}
       />
@@ -593,6 +598,7 @@ function useStraightFinsStep(
   const field = (key: (typeof FIN_KEYS)[number], label: string, messages: FieldMessage[] = []) => (
     <StepField
       name={key}
+      tip={key}
       label={label}
       value={v[key]}
       units={units}
@@ -723,6 +729,7 @@ function usePinFinsStep(
     ) => (
       <StepField
         name={key}
+        tip={key}
         label={label}
         value={v[key]}
         units={units}
@@ -896,6 +903,7 @@ function useRadialFinsStep(
     ) => (
       <StepField
         name={key}
+        tip={key === 'fin' ? 'hubFin' : key}
         label={label}
         value={v[key]}
         units={units}
@@ -991,6 +999,7 @@ function useRadialFinsStep(
                   {...(most === undefined || most < 2 ? {} : { placeholder: String(most) })}
                   stepKind="count"
                   stepKey="heatsink.count"
+                  info={hs.tips.count}
                   onCommit={(q) => {
                     const n = q?.canonical
                     setV((x) => ({

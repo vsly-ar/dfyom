@@ -18,13 +18,25 @@ import type { ReferenceWarning } from '../../../../core/design/reference'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { importMessages } from '../../messages/import'
 import { useUi } from '../../shell/ShellContext'
-import { Button, Checkbox, Dialog, ErrorMessage, Field, FieldInput, Icon, Select } from '../../ui'
+import { infoMessages } from '../../messages/info'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorMessage,
+  Field,
+  FieldInput,
+  Icon,
+  Info,
+  Select,
+} from '../../ui'
 import styles from './ImportReportDialog.module.css'
 import type { DesignPart } from './model'
 import { RecreateOperationsDialog } from './RecreateOperationsDialog'
 import { useCommand } from './useDesign'
 
 const t = importMessages.model
+const tips = importMessages.tips
 
 /** A STEP path (by its extension): the model dialog; else an STL imports at once. */
 export const isStepFile = (path: string): boolean => /\.(step|stp)$/i.test(path)
@@ -364,7 +376,12 @@ function OptionsStep({
     >
       <div className={styles['options']}>
         <section aria-label={t.bodies}>
-          <h3 className={styles['heading']}>{t.bodies}</h3>
+          <h3 className={styles['heading']}>
+            {t.bodies}
+            <Info label={infoMessages.about(t.bodies)} align="start">
+              {tips.bodies}
+            </Info>
+          </h3>
           <ul className={styles['bodies']}>
             {step.bodies.map((b, i) => (
               <li key={b.name}>
@@ -380,7 +397,7 @@ function OptionsStep({
             ))}
           </ul>
         </section>
-        <Field label={t.orientation}>
+        <Field label={t.orientation} info={tips.orientation}>
           <Select
             id="model-orientation"
             options={ORIENTATIONS.map((o) => ({ value: o, label: t.orientations[o] }))}
@@ -388,7 +405,7 @@ function OptionsStep({
             onValueChange={setOrientation}
           />
         </Field>
-        <Field label={t.turnZ}>
+        <Field label={t.turnZ} info={tips.turnZ}>
           <Select
             id="model-turn"
             options={[
@@ -399,7 +416,7 @@ function OptionsStep({
             onValueChange={(v) => setTurnZ(v === 'auto' ? 'auto' : (Number(v) as ZTurn))}
           />
         </Field>
-        <Field label={t.into}>
+        <Field label={t.into} info={tips.into}>
           <Select
             id="model-into"
             options={(['part', 'parts'] as const).map((p) => ({ value: p, label: t.intos[p] }))}
@@ -408,7 +425,7 @@ function OptionsStep({
           />
         </Field>
         {into === 'parts' ? (
-          <Field label={t.thickness} info={t.thicknessHint}>
+          <Field label={t.thickness} info={tips.thickness}>
             <FieldInput
               id="model-thickness"
               value={thickness}

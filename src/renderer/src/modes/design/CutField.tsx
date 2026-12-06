@@ -17,6 +17,7 @@ import { isDisabled, topLevelUnits, unitOfOperation } from '../../../../core/des
 import type { PartDTO } from '../../../../core/design/part.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { Field, Switch, type FieldMessage } from '../../ui'
 import { listRefusalReason } from './list-refusal'
 import { disabledOf, type DesignPart } from './model'
@@ -66,7 +67,10 @@ export function CutField({ part, id }: { part: DesignPart; id: string }): React.
     <Field
       label={m.cutField}
       kind="toggle"
-      info={why === undefined ? m.cutFieldInfo : `${m.cutFieldInfo} ${why}`}
+      info={designTip(
+        'alreadyCut',
+        why === undefined ? m.cutFieldInfo : `${m.cutFieldInfo} ${why}`,
+      )}
       messages={messages}
     >
       <Switch

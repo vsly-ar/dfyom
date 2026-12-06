@@ -20,6 +20,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { untipped } from '../../test/help-coverage'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
 
 vi.mock('@react-three/fiber', () => ({
@@ -618,6 +619,56 @@ describe('shape editor', () => {
     expect(within(inspector()).getByLabelText('Source', { selector: 'input' })).toHaveValue(
       'Shape 1',
     )
+  })
+
+  it('HL6: every item field of each kind has its help tip; More › opens its article', async () => {
+    const { user, bridge, addShape, unmount } = await renderShapes()
+    // a segment cell's tip is its column header's: the cell (or its control) is described by it
+    // (the shared Round control, RoundField, is the operations area's and tested there)
+    const inCell = (el: HTMLElement) =>
+      el.closest('[role="gridcell"][aria-describedby]') !== null ||
+      el.getAttribute('aria-label') === 'Round' ||
+      (el as HTMLInputElement).labels?.[0]?.textContent === 'Round'
+    const missing: string[] = []
+    let checked = 0
+    for (const kind of ['Rectangle', 'Circle', 'Obround', 'Polygon', 'Path']) {
+      await addShape(kind)
+      await within(inspector()).findByRole('region', { name: 'Items' })
+      const r = untipped(inspector(), inCell)
+      missing.push(...r.missing.map((x) => `${kind}: ${x}`))
+      checked += r.checked
+    }
+    // the segment columns' (i): a cell is described by its header's tip
+    const table = within(inspector()).getByRole('grid')
+    expect(within(table).getAllByTestId('column-info')).toHaveLength(7)
+    expect(within(table).getAllByRole('gridcell')[1]).toHaveAccessibleDescription(/^Line runs/)
+    // an offset item (of Shape 1, from "Add item" → "Offset…"), and the dialog's own fields
+    await user.click(within(inspector()).getByRole('button', { name: 'Add item' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Offset…' }))
+    const dialog = await screen.findByRole('dialog', { name: /^Add offset item to/ })
+    const d = untipped(dialog)
+    missing.push(...d.missing.map((x) => `Offset dialog: ${x}`))
+    checked += d.checked
+    await user.click(within(dialog).getByRole('button', { name: 'Add item' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const o = untipped(inspector(), inCell)
+    missing.push(...o.missing.map((x) => `Offset: ${x}`))
+    checked += o.checked
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(25)
+    // Corner radius's tip on a rectangle: Typical and More ›, which opens its article; axe open
+    unmount()
+    await user.click(within(shapesList()).getByRole('button', { name: /^Shape 1/ }))
+    const corner = (
+      await within(inspector()).findByLabelText('Corner radius', { selector: 'input' })
+    ).closest<HTMLElement>('[data-help-article]')!
+    expect(corner).toHaveAttribute('data-help-article', 'inside-corner-radius')
+    await user.hover(within(corner).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical1.6 mm (1/8″ end mill)')
+    await expectNoAxeViolations(editorWindow)
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('inside-corner-radius')
   })
 
   it('has no axe violations in the "Offset…" dialog (U3)', async () => {

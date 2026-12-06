@@ -7,7 +7,77 @@ const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
 const mm = (v: number) => `${Number(v.toFixed(2))}`
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
+const MORE = (anchor?: string) =>
+  anchor === undefined ? { article: 'import' } : { article: 'import', anchor }
+
+/**
+ * DF229 HL6: the import dialogs' help tips (docs/conventions/info-tips.md#copy-rules), by field;
+ * the explanation is the Import article behind More ›.
+ */
+const importTips = {
+  // the SVG and DXF options step (ImportReportDialog)
+  unit: {
+    what: 'Scale for a file that names no unit: [[dxf|DXF]] counts in mm or inches, SVG in px.',
+    typical: 'mm (DXF) · px at 96 dpi (Inkscape, browsers) · 72 dpi (Illustrator)',
+    more: MORE('svg-and-dxf-options'),
+  },
+  split: {
+    what: 'How the drawing is cut into shapes: one per layer, element, loop or the whole file.',
+    more: MORE('svg-and-dxf-options'),
+  },
+  fitPolylines: {
+    what: 'Replaces dense faceted curves with arcs within 0.01 mm, for smooth toolpaths.',
+    why: 'Off keeps every segment as drawn.',
+    more: MORE('svg-and-dxf-options'),
+  },
+  face: {
+    what: 'The stock face the drawing lands on; Bottom is cut from a flipped setup.',
+    more: MORE('placement-and-faces'),
+  },
+  seenFrom: {
+    what: 'Which side the drawing shows; drawn from the bottom it is mirrored onto the face.',
+    more: MORE('placement-and-faces'),
+  },
+  place: {
+    what: 'Where the drawing goes on the face: its outline centred, or its origin at the centre or the lower-left corner.',
+    more: MORE('placement-and-faces'),
+  },
+  parts: {
+    what: 'Makes one part of a drawing with several outlines, or a part per layer or outline.',
+    why: 'Automatic splits by layer when the layer names give different thicknesses.',
+    more: MORE('several-parts'),
+  },
+  layers: {
+    what: 'Operations suggested from the [[dxf|DXF]] layer names; check the rows to add, set the missing depths.',
+    more: MORE('operations-from-layers'),
+  },
+  // the model dialog (STEP, STL)
+  bodies: {
+    what: 'The solids in the [[step-file|STEP]] file; each checked one becomes a [[reference-model|reference model]].',
+    more: MORE('models'),
+  },
+  orientation: {
+    what: 'Which way the model lies on the stock; Lay flat puts its largest flat face down.',
+    more: MORE('models'),
+  },
+  turnZ: {
+    what: 'Turn of the model about Z on the stock; Automatic lays its longer side along X.',
+    more: MORE('models'),
+  },
+  into: {
+    what: 'Whether the bodies go into this part, or each into a new part with its own stock.',
+    more: MORE('models'),
+  },
+  thickness: {
+    what: 'Thickness of the new parts’ stock, as measured on the board.',
+    unset: 'the body’s height',
+    typical: '18 mm plywood is often 17.5–18.3 mm',
+    more: MORE('models'),
+  },
+}
+
 export const importMessages = {
+  tips: importTips,
   /** The drop overlay over the whole window. */
   drop: 'Drop SVG, DXF, STL or STEP',
   dropHint: 'Drawings become shapes, models a reference.',
@@ -62,7 +132,6 @@ export const importMessages = {
     into: 'Into',
     intos: { part: 'This part', parts: 'New parts, one per body' },
     thickness: 'Stock thickness',
-    thicknessHint: 'Empty: the body’s height. Enter the board’s measured thickness if you know it.',
     import: 'Import',
     cancel: 'Cancel',
     close: 'Close',

@@ -1,0 +1,33 @@
+---
+title: Chamfer
+section: Design
+aliases: edge chamfer, bevel, chamfering
+---
+
+A chamfer bevels an edge with a V-bit or chamfer mill.
+
+## In DFYOM
+
+A chamfer breaks the top edge of an earlier operation: a drilling, a round pocket, a pocket's rim, a profile's outline or a groove. It cuts with a [[v-angle|V-bit]] whose angle matches the chamfer. A chamfered edge looks finished, takes no splinters and lets a screw or a pin find its hole.
+
+## Edge
+
+The operation whose edge is bevelled. Pick it from the list or with the pick button in the view. An edge chamfer stands on its edge's face.
+
+## Width, depth and angle
+
+**Width** is how far the bevel reaches across the face from the edge. **Depth** is how far down the wall it goes: enter either one and the other follows through the **Angle**. The angle is measured from the wall, so 45° is the usual square bevel; a 90° V-bit cuts it. **Diameter** shows the chamfer's outer diameter on a round edge (the edge's diameter plus twice the width).
+
+Typical: 0.5–1 mm × 45° to break an edge · 1.5–3 mm as a visible bevel.
+
+## Which side
+
+A through profile's edge has a top and a bottom: **Side** chooses one. The bottom edge is cut from a flipped setup and the bevel stops at the [[tabs]]. A groove's chamfer bevels only one wall: **Side that stays** is left or right looking from the line's start to its end, inside or outside a closed loop.
+
+## Corner lift
+
+Sharp inside corners of a straight-sided edge stay round by the V-bit's tip. **Corner lift** raises the V-bit into each inside corner, so the bevels meet in a crisp mitre.
+
+## Loops
+
+An edge with several loops (an outline with openings, a rim with [[island|islands]]) lists them; the chamfer bevels the checked ones, at least one.

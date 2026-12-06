@@ -12,6 +12,8 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { expectOk } from '../../../../shared/testing/result'
 import { createFakeBridge, designDispatcher, errorReply, type FakeBridge } from '../../test/bridge'
+import { untipped } from '../../test/help-coverage'
+import { openInspectorGroup } from '../../test/inspector'
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 import { revealInInspector } from '../../ui'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
@@ -233,8 +235,17 @@ describe('design mode', () => {
     )
     expect(within(form).getByRole('textbox', { name: 'Material name' })).toHaveAttribute('readonly')
     expect(within(form).getByRole('combobox', { name: 'Material class' })).toBeDisabled()
-    // unchanged: nothing to save
-    expect(within(form).getByRole('button', { name: 'Save to library' })).toBeDisabled()
+    // unchanged: nothing to save; the button stays focusable and its tooltip says why (HL6)
+    const saveButton = within(form).getByRole('button', { name: 'Save to library' })
+    expect(saveButton).toHaveAttribute('aria-disabled', 'true')
+    await user.hover(saveButton)
+    await waitFor(() =>
+      expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toContain(
+        'Save to libraryMatches the library stock · nothing to save',
+      ),
+    )
+    await user.click(saveButton)
+    expect(screen.queryByRole('dialog', { name: 'Save to library' })).toBeNull()
     await expectNoAxeViolations()
     // a cut piece: Save asks update or variant; the variant goes under the stock
     await retype(user, within(form).getByRole('combobox', { name: 'Length (X)' }), '150{Enter}')
@@ -984,5 +995,64 @@ describe('facing row icons (DF99)', () => {
     expect(icon('Facing 3')).not.toHaveAttribute('data-rotate')
     expect(icon('Facing 4')).toHaveAttribute('data-rotate', '90')
     expect(icon('Facing 5')).toHaveAttribute('data-rotate', '270')
+  })
+})
+
+describe('Design operations: help tips (DF229 HL6)', () => {
+  it('every Stock dialog control has its help tip; More › opens its article', async () => {
+    const { user, bridge } = await renderDesign(false)
+    const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+    const form = within(dialog).getByRole('region', { name: 'Set up the part' })
+    await within(form).findByRole('combobox', { name: 'Length (X)' })
+    // Part name is a name (exempt, HLQ7)
+    const r = untipped(
+      form,
+      (el) => (el as HTMLInputElement).labels?.[0]?.textContent === 'Part name',
+    )
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(5)
+    const field = within(form)
+      .getByRole('combobox', { name: 'Thickness (Z)' })
+      .closest<HTMLElement>('[data-help-article]')!
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent(/Typical/)
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe(field.getAttribute('data-help-article'))
+  })
+
+  it('every operation inspector control has its help tip (facing, pocket, profile, drilling)', async () => {
+    const { user, addFromMenu, bridge } = await renderDesign()
+    const missing: string[] = []
+    let checked = 0
+    for (const kind of ['Facing', 'Pocket', 'Profile', 'Drilling']) {
+      await addFromMenu(kind)
+      await within(inspector()).findByRole('heading', { name: new RegExp(`^${kind} \\d`) })
+      for (const group of ['Tabs', 'Advanced'])
+        if (within(inspector()).queryByRole('button', { name: group, expanded: false }) !== null)
+          await openInspectorGroup(user, inspector(), group)
+      const r = untipped(inspector(), (el) => {
+        const name =
+          el.getAttribute('aria-label') ?? (el as HTMLInputElement).labels?.[0]?.textContent
+        // the Shape picker is the shape catalogue's (HL6 shapes)
+        return name === 'Shape' || el.closest('[data-shape-picker]') !== null
+      })
+      missing.push(...r.missing.map((x) => `${kind}: ${x}`))
+      checked += r.checked
+    }
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(20)
+    // the drilling's Diameter tip: Typical and More › to its anchor
+    const field = within(inspector())
+      .getByRole('combobox', { name: 'Diameter' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'drilling#diameter')
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical3.4 mm (M3)')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('drilling#diameter')
   })
 })

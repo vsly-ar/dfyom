@@ -20,12 +20,12 @@ import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import type { FittedLoop } from '../../../../core/design/reference-section'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { lengthSource as displayLength } from '../../messages/dfm'
+import { designTip } from '../../messages/design-help'
 import { referenceMessages } from '../../messages/reference'
 import { shapeMessages } from '../../messages/shape'
 import { useShell, useUi } from '../../shell/ShellContext'
 import {
   Button,
-  Checkbox,
   ErrorMessage,
   Field,
   Icon,
@@ -34,6 +34,7 @@ import {
   SegmentedControl,
   Select,
   StatusChip,
+  Tooltip,
   InspectorGroup,
 } from '../../ui'
 import styles from './Design.module.css'
@@ -51,6 +52,7 @@ import {
 } from './reference-view'
 import { useCommand } from './useDesign'
 import { ReferenceCompare } from './ReferenceCompare'
+import { TipCheckbox } from './TipCheckbox'
 import { useShapeList, type ShapeRow } from './useShapes'
 
 const t = referenceMessages.tools
@@ -480,32 +482,35 @@ export function ReferenceTools({
               )
               return (
                 <li key={`${l.facing}:${l.depth}`}>
-                  <button
-                    type="button"
-                    className={styles['levelRow']}
-                    data-undercut={undercut ? '' : undefined}
-                    aria-label={undercut ? `${text}. ${t.undercut}` : text}
-                    title={
-                      undercut
-                        ? `${t.exactDepth(exactLength(shown, units))}. ${t.undercut}`
-                        : t.exactDepth(exactLength(shown, units))
-                    }
-                    onPointerEnter={() => setHover({ depth: l.depth, facing: l.facing })}
-                    onPointerLeave={() => setHover(null)}
-                    onFocus={() => setHover({ depth: l.depth, facing: l.facing })}
-                    onBlur={() => setHover(null)}
-                    onClick={() =>
-                      setDepth(
-                        Math.max(
-                          0,
-                          l.depth + (facing === 'face' ? -LEVEL_INSET_MM : LEVEL_INSET_MM),
-                        ),
-                      )
-                    }
+                  <Tooltip
+                    content={t.exactDepth(exactLength(shown, units))}
+                    line={undercut ? t.undercut : undefined}
+                    side="left"
                   >
-                    <span className={styles['levelDepth']}>{displayLength(shown, units)}</span>
-                    <span className={styles['levelArea']}>{t.area(l.visibleArea)}</span>
-                  </button>
+                    <button
+                      type="button"
+                      className={styles['levelRow']}
+                      data-undercut={undercut ? '' : undefined}
+                      // the exact depth its tooltip shows, for agents and e2e reading the list
+                      data-exact-depth={t.exactDepth(exactLength(shown, units))}
+                      aria-label={undercut ? `${text}. ${t.undercut}` : text}
+                      onPointerEnter={() => setHover({ depth: l.depth, facing: l.facing })}
+                      onPointerLeave={() => setHover(null)}
+                      onFocus={() => setHover({ depth: l.depth, facing: l.facing })}
+                      onBlur={() => setHover(null)}
+                      onClick={() =>
+                        setDepth(
+                          Math.max(
+                            0,
+                            l.depth + (facing === 'face' ? -LEVEL_INSET_MM : LEVEL_INSET_MM),
+                          ),
+                        )
+                      }
+                    >
+                      <span className={styles['levelDepth']}>{displayLength(shown, units)}</span>
+                      <span className={styles['levelArea']}>{t.area(l.visibleArea)}</span>
+                    </button>
+                  </Tooltip>
                 </li>
               )
             })}
@@ -518,9 +523,8 @@ export function ReferenceTools({
   const sectionValue = section.answer?.ok === true ? section.answer.value : undefined
   return (
     <>
-      <Field label={t.face} kind="toggle">
+      <Field label={t.face} kind="toggle" info={t.tips.face}>
         <Select
-          aria-label={t.face}
           options={[
             ...FACES.map((d) => ({
               value: d as string,
@@ -538,7 +542,7 @@ export function ReferenceTools({
         />
       </Field>
 
-      <InspectorGroup title={t.levels} info={t.levelsHint} aria-busy={levels.busy}>
+      <InspectorGroup title={t.levels} info={t.tips.levels} aria-busy={levels.busy}>
         {levels.answer === null ? (
           <p className={styles['muted']} role="status">
             {t.finding}
@@ -559,6 +563,7 @@ export function ReferenceTools({
       <InspectorGroup title={t.section} aria-busy={section.busy}>
         <QuantityInput
           label={t.depth}
+          info={t.tips.depth}
           stepKind="depth"
           kind="length"
           defaultUnit={defaultUnit('length', units)}
@@ -566,7 +571,7 @@ export function ReferenceTools({
           onCommit={(q) => setDepth(q.canonical)}
           {...(part.table ? { resolver: part.table.resolver(0) } : {})}
         />
-        <Field label={t.loops} kind="toggle">
+        <Field label={t.loops} kind="toggle" info={t.tips.loops}>
           <SegmentedControl
             label={t.loops}
             size="sm"
@@ -619,7 +624,8 @@ export function ReferenceTools({
         ) : (
           <ErrorMessage error={offsetMade.error} title={t.offsetFailed} />
         )}
-        <Checkbox
+        <TipCheckbox
+          tip={t.tips.roundInside}
           label={t.roundInside}
           checked={round}
           onCheckedChange={(c) => setRound(c === true)}
@@ -632,7 +638,7 @@ export function ReferenceTools({
             defaultUnit={defaultUnit('length', units)}
             value={radius}
             onCommit={(q) => setRoundRadius(q)}
-            info={t.roundHint}
+            info={t.tips.roundInside}
           />
         ) : null}
         <div className={styles['setupActions']}>
@@ -661,7 +667,7 @@ export function ReferenceTools({
         )}
       </InspectorGroup>
 
-      <InspectorGroup title={t.holes} info={t.holesHint} aria-busy={holes.busy}>
+      <InspectorGroup title={t.holes} info={t.tips.holes} aria-busy={holes.busy}>
         {holes.answer === null ? (
           <p className={styles['muted']} role="status">
             {t.finding}
@@ -850,7 +856,6 @@ function HoleRow({
             />
           }
           disabled={blocked}
-          title={reason}
           {...(reason !== undefined ? { 'aria-describedby': reasonId } : {})}
           aria-label={`${label}: ${text}`}
           onClick={() => onAdd(below ? floor?.id : undefined)}
@@ -864,7 +869,7 @@ function HoleRow({
         <span className={styles['reasonLine']}>
           <StatusChip tone="warning">{t.belowFaceShort}</StatusChip>
           <Info label={t.aboutBelowFace} id={reasonId} align="start">
-            {reason}
+            {designTip('referenceTools', reason)}
           </Info>
         </span>
       ) : null}
@@ -904,9 +909,8 @@ function InsetFrom({
   const num = (v: number) => displayLength(v, units).replace(/ mm$|"$/, '')
   return (
     <>
-      <Field label={t.insetFrom} kind="toggle" info={t.insetHint}>
+      <Field label={t.insetFrom} kind="toggle" info={t.tips.insetFrom}>
         <Select
-          aria-label={t.insetFrom}
           placeholder={t.insetChoose}
           options={closed.map((r) => ({ value: r.id, label: r.name }))}
           {...(shape === undefined ? {} : { value: shape.id })}

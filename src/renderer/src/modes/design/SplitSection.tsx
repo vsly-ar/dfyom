@@ -15,7 +15,7 @@
 // Doc: docs/conventions/ui.md#split-part-split-parts-4a, docs/modes/split-parts.md#ui-summary-design,
 // docs/modes/split-parts.md#implementation-4c, docs/modes/split-parts.md#implementation-4e,
 // docs/conventions/inspector-layout.md#s4-implementation-notes
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
@@ -43,7 +43,10 @@ import {
   InspectorGroup,
   Info,
   LabelInfo,
+  Tooltip,
 } from '../../ui'
+import { designTip } from '../../messages/design-help'
+import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { NameField } from './NameField'
 import { defaultUnit, quantityOf, type DesignPart, dfmNames } from './model'
@@ -70,7 +73,6 @@ import {
 import { isShapeLine } from '../../../../core/design/part.dto'
 import { shapeLinePath } from '../../../../core/design/split/layout'
 import { useOpenShape } from './useOpenShape'
-import { DOWEL_SIZES } from '../../../../core/design/dowel'
 import {
   isKeyKind,
   keyClearance,
@@ -84,6 +86,8 @@ import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign
 
 const m = designMessages
 const t = m.split
+const tips = t.tips
+const lines = t.controlTips
 
 const mmOf = (q: { exact: { num: string; den: string } }): number =>
   Number(BigInt(q.exact.num)) / Number(BigInt(q.exact.den))
@@ -224,15 +228,16 @@ export function SplitSection({
       <InspectorGroup title={t.title} className={styles['splitSection']}>
         {/* full width, as Split to fit… under it and the editor's actions (design review U9) */}
         <div className={styles['addRow']}>
-          <Button
-            size="sm"
-            icon={<Icon name="split" />}
-            title={t.actionDescription}
-            disabled={stock === undefined}
-            onClick={() => void send(firstSplit(stock?.thickness.canonical ?? 0, units))}
-          >
-            {t.action}
-          </Button>
+          <Tooltip content={t.action} line={lines.split}>
+            <Button
+              size="sm"
+              icon={<Icon name="split" />}
+              disabled={stock === undefined}
+              onClick={() => void send(firstSplit(stock?.thickness.canonical ?? 0, units))}
+            >
+              {t.action}
+            </Button>
+          </Tooltip>
         </div>
         {stock === undefined ? null : (
           <SplitToFit part={part} stocks={stocks} send={(a) => void send(a)} />
@@ -306,7 +311,7 @@ export function SplitSection({
         title={t.title}
         heading={`${t.title} · ${t.pieces(pieces.length)}`}
         className={styles['splitSection']}
-        info={t.intro}
+        info={tips.group}
       >
         <SplitPreview
           part={part}
@@ -331,14 +336,18 @@ export function SplitSection({
                       stocks={stocks}
                       materialClass={stock.material.class}
                     >
-                      <button
-                        type="button"
-                        className={styles['splitChip']}
-                        aria-label={t.chip(p.n, blankText(p.blank, units), blankName(p))}
-                        title={t.chip(p.n, blankText(p.blank, units), blankName(p))}
+                      <TooltipSlot
+                        tip={t.chip(p.n, blankText(p.blank, units), blankName(p))}
+                        line={lines.chip}
                       >
-                        {p.n}
-                      </button>
+                        <button
+                          type="button"
+                          className={styles['splitChip']}
+                          aria-label={t.chip(p.n, blankText(p.blank, units), blankName(p))}
+                        >
+                          {p.n}
+                        </button>
+                      </TooltipSlot>
                     </BlankMenu>
                   ))}
                 </div>
@@ -354,7 +363,7 @@ export function SplitSection({
             <LabelInfo
               className={styles['muted']}
               label={infoMessages.about(t.noCuts)}
-              info={t.noCutsHint}
+              info={designTip('split', t.noCutsHint)}
             >
               {t.noCuts}
             </LabelInfo>
@@ -375,18 +384,19 @@ export function SplitSection({
                   shape: line.shape,
                 })}
               >
-                <Select
-                  aria-label={t.lineAlong}
-                  value={line.shape}
-                  options={openShapes.map((x) => ({
-                    value: x.id,
-                    label: x.name,
-                    disabled: x.id !== line.shape && used.has(x.id),
-                  }))}
-                  onValueChange={(v) =>
-                    void send(withLines(args.lines.map((l, k) => (k === i ? { shape: v } : l))))
-                  }
-                />
+                <Field label={t.lineAlong} info={tips.lineAlong}>
+                  <Select
+                    value={line.shape}
+                    options={openShapes.map((x) => ({
+                      value: x.id,
+                      label: x.name,
+                      disabled: x.id !== line.shape && used.has(x.id),
+                    }))}
+                    onValueChange={(v) =>
+                      void send(withLines(args.lines.map((l, k) => (k === i ? { shape: v } : l))))
+                    }
+                  />
+                </Field>
                 <IconButton
                   label={t.editLineShape}
                   icon={<Icon name="edit" />}
@@ -414,6 +424,7 @@ export function SplitSection({
               >
                 <QuantityInput
                   label={t.lineAt(line.axis)}
+                  info={tips.lineAt}
                   stepKind="xy"
                   kind="length"
                   defaultUnit={unit}
@@ -456,6 +467,7 @@ export function SplitSection({
             >
               <QuantityInput
                 label={t.levelAt}
+                info={tips.levelAt}
                 stepKind="depth"
                 kind="length"
                 defaultUnit={unit}
@@ -488,24 +500,26 @@ export function SplitSection({
           </div>
           {/* split lines as shapes (4e) */}
           <div className={styles['addRow']}>
-            <Button
-              size="sm"
-              icon={<Icon name="add" />}
-              title={t.addCurvedLineDescription}
-              disabled={port === undefined}
-              onClick={() => void addCurvedLine()}
-            >
-              {t.addCurvedLine}
-            </Button>
-            {freeShape === undefined ? null : (
+            <Tooltip content={t.addCurvedLine} line={lines.addCurvedLine}>
               <Button
                 size="sm"
                 icon={<Icon name="add" />}
-                title={t.lineAlongDescription}
-                onClick={() => void send(withLines([...args.lines, { shape: freeShape.id }]))}
+                disabled={port === undefined}
+                onClick={() => void addCurvedLine()}
               >
-                {t.addLineAlong}
+                {t.addCurvedLine}
               </Button>
+            </Tooltip>
+            {freeShape === undefined ? null : (
+              <Tooltip content={t.addLineAlong} line={lines.lineAlong}>
+                <Button
+                  size="sm"
+                  icon={<Icon name="add" />}
+                  onClick={() => void send(withLines([...args.lines, { shape: freeShape.id }]))}
+                >
+                  {t.addLineAlong}
+                </Button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -552,13 +566,14 @@ export function SplitSection({
       >
         <QuantityInput
           label={t.margin}
+          info={tips.margin}
           stepKind="small"
           kind="length"
           defaultUnit={unit}
           value={quantityOf(split.margin)}
           onCommit={(q, gesture) => void send({ ...args, margin: q.source }, false, gesture)}
         />
-        <Field label={t.useStocks} kind="toggle" info={t.useStocksHint}>
+        <Field label={t.useStocks} kind="toggle" info={tips.useStocks}>
           <Switch
             label={t.useStocks}
             hideLabel
@@ -624,7 +639,7 @@ function KeyFields({
     split.joint.clearance?.source ?? lengthDTO(keyClearance(split), part.units).source
   return (
     <div className={styles['splitGroup']} role="group" aria-label={t.lineJoint}>
-      <Field label={t.lineJoint}>
+      <Field label={t.lineJoint} info={tips.lineJoint}>
         <Select<LineJoint>
           options={[
             { value: 'butt', label: t.jointButt },
@@ -672,18 +687,26 @@ function KeyFields({
             }
             onCommit={(q, gesture) => send({ ...args, clearance: q.source }, gesture)}
             stepKind="fit"
-            info={t.clearanceHint}
+            info={kind === 'puzzle' || kind === 'dovetail' ? tips.clearance : tips.jointClearance}
           />
           {kind === 'halfLap' ? (
             laps[0] === undefined ? (
-              <LabelInfo className={styles['muted']} label={t.aboutJoints} info={t.noFitHint}>
+              <LabelInfo
+                className={styles['muted']}
+                label={t.aboutJoints}
+                info={designTip('split', t.noFitHint)}
+              >
                 {t.noLaps}
               </LabelInfo>
             ) : (
               <p className={styles['muted']}>{t.lapSummary(laps.length, fmt(laps[0].length))}</p>
             )
           ) : keys === undefined ? null : placed.length === 0 ? (
-            <LabelInfo className={styles['muted']} label={t.aboutJoints} info={t.noFitHint}>
+            <LabelInfo
+              className={styles['muted']}
+              label={t.aboutJoints}
+              info={designTip('split', t.noFitHint)}
+            >
               {kind === 'finger' ? t.noFingers : t.noKeys}
             </LabelInfo>
           ) : (
@@ -853,9 +876,11 @@ function SplitToFit({
     <>
       <div className={styles['addRow']}>
         <Menu label={t.fit} items={items}>
-          <Button size="sm" icon={<Icon name="split" />} title={t.fitDescription}>
-            {t.fit}
-          </Button>
+          <TooltipSlot tip={t.fit} line={lines.fit}>
+            <Button size="sm" icon={<Icon name="split" />}>
+              {t.fit}
+            </Button>
+          </TooltipSlot>
         </Menu>
       </div>
       {error ? <ErrorMessage error={error} /> : null}
@@ -900,9 +925,11 @@ function TestFit({ part }: { part: DesignPart }): React.JSX.Element {
               : []),
           ]}
         >
-          <Button size="sm" icon={<Icon name="add" />} title={t.testFitDescription}>
-            {t.testFit}
-          </Button>
+          <TooltipSlot tip={t.testFit} line={lines.testFit}>
+            <Button size="sm" icon={<Icon name="add" />}>
+              {t.testFit}
+            </Button>
+          </TooltipSlot>
         </Menu>
       </div>
       {error ? <ErrorMessage error={error} /> : null}
@@ -937,7 +964,7 @@ function DowelFields({
   const [chosen, setChosen] = useState(false)
   return (
     <div className={styles['splitGroup']} role="group" aria-label={t.levelJoint}>
-      <Field label={t.levelJoint} kind="toggle">
+      <Field label={t.levelJoint} kind="toggle" info={tips.levelJoint}>
         <SegmentedControl
           label={t.levelJoint}
           options={[
@@ -972,10 +999,11 @@ function DowelFields({
               send({ ...args, dowels: { ...rest, diameter: q.source } }, gesture)
             }}
             stepKind="small"
-            info={t.dowelHint(DOWEL_SIZES.join(', '))}
+            info={tips.dowelDiameter}
           />
           <QuantityInput
             label={t.dowelDepth}
+            info={tips.dowelDepth}
             stepKind="depth"
             kind="length"
             defaultUnit={unit}
@@ -996,6 +1024,7 @@ function DowelFields({
                     <QuantityInput
                       key={axis}
                       label={t.dowelAt(i + 1, axis)}
+                      info={tips.dowelAt}
                       stepKind="xy"
                       kind="length"
                       defaultUnit={unit}
@@ -1024,17 +1053,18 @@ function DowelFields({
             </ul>
           </InspectorGroup>
           <div className={styles['addRow']}>
-            <Button
-              size="sm"
-              icon={<Icon name="refresh" />}
-              title={t.placeAgainDescription}
-              onClick={() => {
-                const { holes: _, ...rest } = d
-                send({ ...args, dowels: rest })
-              }}
-            >
-              {t.placeAgain}
-            </Button>
+            <Tooltip content={t.placeAgain} line={lines.placeAgain}>
+              <Button
+                size="sm"
+                icon={<Icon name="refresh" />}
+                onClick={() => {
+                  const { holes: _, ...rest } = d
+                  send({ ...args, dowels: rest })
+                }}
+              >
+                {t.placeAgain}
+              </Button>
+            </Tooltip>
           </div>
         </JointSettings>
       )}
@@ -1096,7 +1126,7 @@ function CutRow({
                     <span className={styles['srOnly']}> · {text(f)}</span>
                   </span>
                   <Info label={infoMessages.about(title)} align="start" testId="finding-info">
-                    {text(f)}
+                    {designTip('split', text(f))}
                   </Info>
                 </span>
               </li>
@@ -1321,6 +1351,7 @@ export function PieceInspector({
   const total = piecesOf(part.doc, from.partId).length
   const view = pieceViews(part.doc, from.partId).find((p) => p.id === part.dto.id)
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
+  const detachWhy = useId()
   return (
     <div className={styles['inspector']}>
       <PanelHeader title={t.pieceTitle} meta={<span>{t.pieces(total)}</span>} />
@@ -1351,18 +1382,23 @@ export function PieceInspector({
           >
             {t.editSplit}
           </Button>
-          <Button
-            size="sm"
-            icon={<Icon name="edit" />}
-            title={t.detachDescription}
-            onClick={() =>
-              void call('design.part.update', { partId: part.dto.id, detach: true }).then((r) =>
-                setError(r.ok ? undefined : r.error),
-              )
-            }
-          >
-            {t.detach}
-          </Button>
+          <Tooltip content={t.detach} line={lines.detach}>
+            <Button
+              size="sm"
+              icon={<Icon name="edit" />}
+              aria-describedby={detachWhy}
+              onClick={() =>
+                void call('design.part.update', { partId: part.dto.id, detach: true }).then((r) =>
+                  setError(r.ok ? undefined : r.error),
+                )
+              }
+            >
+              {t.detach}
+            </Button>
+          </Tooltip>
+          <span id={detachWhy} hidden>
+            {t.detachDescription}
+          </span>
         </div>
         {error ? <ErrorMessage error={error} /> : null}
         <InspectorGroup title={dfmMessages.listTitle}>
@@ -1400,7 +1436,10 @@ export function PieceOperationNote({
         <LabelInfo
           className={styles['muted']}
           label={t.aboutPieceOperation}
-          info={inSource ? t.fromSourceHint(name, source?.name ?? '') : t.generatedHint(name)}
+          info={designTip(
+            'split',
+            inSource ? t.fromSourceHint(name, source?.name ?? '') : t.generatedHint(name),
+          )}
         >
           {inSource ? t.fromSource(source?.name ?? '') : t.generated}
         </LabelInfo>

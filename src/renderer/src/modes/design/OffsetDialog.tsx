@@ -26,6 +26,8 @@ import { defaultUnit, type DesignPart } from './model'
 import { useShapeList } from './useShapes'
 
 const t = shapeMessages.offset
+/** DF229 HL6: the fields share the Shape Editor's offset item tips. */
+const tips = shapeMessages.inspector.tips
 
 /** The offset item as `design.shape.add` / `update` take it (op: the default, add). */
 export interface OffsetItemArgs {
@@ -127,7 +129,7 @@ function OffsetForm({
           sources.length === 0 ? (
             <p className={styles['setupEmpty']}>{t.noSources}</p>
           ) : (
-            <Field label={t.source}>
+            <Field label={t.source} info={tips.offsetSource}>
               <Select
                 id="offset-source"
                 options={sources.map((r) => ({ value: r.id, label: r.name }))}
@@ -147,6 +149,7 @@ function OffsetForm({
           value={distance}
           stepKind="small"
           stepKey="shape.offset.distance"
+          info={tips.distance}
           illustration={<FieldIcon name="offsetDistance" />}
           onCommit={(q) => {
             latest.current = q
@@ -154,7 +157,7 @@ function OffsetForm({
             setError(undefined)
           }}
         />
-        <Field label={t.direction} kind="toggle">
+        <Field label={t.direction} kind="toggle" info={tips.direction}>
           <SegmentedControl
             label={t.direction}
             size="sm"
