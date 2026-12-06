@@ -21,19 +21,15 @@
 // accent) in a viewport of up to five rows that scrolls itself to keep the current row in view
 // (instant under reduced motion), with "Show all" to let it grow. Before a run the list shows the
 // chosen setup's operations from the plan (label, tool, the toolpath's estimated time), all
-// pending, without a card; a loaded gCode file shows its operations (`fileOperations`).
+// pending, without a card; a loaded gCode file shows its operations (`fileOperations`, computed
+// in the file worker when the file loads, DF93).
 // Doc: docs/modes/run-operations.md#ui-sketch, #implementation-ro2, #implementation-ro3,
 // #implementation-ro4, #implementation-ro5; docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { roleOfCode } from '../../../../core/post/program'
-import type { PreparedGcodeFile } from '../../../../core/run/gcode-file'
-import {
-  fileOperations,
-  operationStatuses,
-  type RunOperation,
-} from '../../../../core/run/operations'
+import { operationStatuses, type RunOperation } from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import type { OperationRecord, RecordEntry } from '../../../../core/run/operation-record'
 import type { Toolpath } from '../../../../core/toolpath/model'
@@ -130,7 +126,7 @@ export function RunOperations({
   const lastRun = useRun((s) => s.status.lastRun)
   const ended = useRun((s) => s.ended)
   const record = useRun((s) => s.status.operationRecord)
-  const prepared = useRun((s) => (s.file?.state === 'ready' ? s.file.prepared : undefined))
+  const fileOps = useRun((s) => (s.file?.state === 'ready' ? s.file.operations : undefined))
   const filePath = useRun((s) => (s.file?.state === 'ready' ? s.file.path : undefined))
   const program = load.state === 'ready' ? load.value : undefined
   const ops = program?.runOperations
@@ -140,7 +136,7 @@ export function RunOperations({
   if (job !== undefined && seen !== undefined && (last?.jobId !== job.jobId || last.line !== seen))
     setLast({ jobId: job.jobId, line: seen })
   const plan = planId === undefined ? undefined : doc?.plans[planId]
-  const preview = usePreviewRows(plan, setupId, plan === undefined ? prepared : undefined)
+  const preview = usePreviewRows(plan, setupId, plan === undefined ? fileOps : undefined)
   const own = program !== undefined && record?.jobId === program.jobId ? record : undefined
   const runShown =
     program !== undefined &&
@@ -177,6 +173,8 @@ export function RunOperations({
   return <PreviewView rows={preview} reserveCard={ownJob} plan={plan !== undefined} />
 }
 
+const NO_OPERATIONS: readonly RunOperation[] = []
+
 /**
  * RL3: the operations before a run: the plan's chosen setup (label, tool numbered as the program
  * numbers them, the toolpath's estimated time while it is current; already-cut ones left out,
@@ -185,7 +183,7 @@ export function RunOperations({
 function usePreviewRows(
   plan: PlanDTO | undefined,
   setupId: string | undefined,
-  prepared: PreparedGcodeFile | undefined,
+  fileOperations: readonly RunOperation[] | undefined,
 ): Row[] {
   const { bridge, replica: events } = useShell()
   const points = useMemo(() => (plan ? resumePoints(plan, setupId) : []), [plan, setupId])
@@ -227,13 +225,7 @@ function usePreviewRows(
       live = false
     }
   }, [bridge, planId, points, generated])
-  const fileOps = useMemo(
-    () =>
-      prepared === undefined
-        ? []
-        : fileOperations(prepared.lines, new Float64Array(prepared.lines.length)),
-    [prepared],
-  )
+  const fileOps = fileOperations ?? NO_OPERATIONS
   const seconds = read.of === points ? read.seconds : undefined
   return useMemo((): Row[] => {
     if (plan !== undefined)

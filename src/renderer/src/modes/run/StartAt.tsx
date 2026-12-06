@@ -13,7 +13,7 @@
 // docs/modes/run-operations.md#resume-a-stopped-operation
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
-import { resumePoints, scanProgram, type ResumePoint } from '../../../../core/run/recovery'
+import type { ResumePoint } from '../../../../core/run/recovery'
 import { runMessages } from '../../messages/run'
 import { Button, ErrorMessage, FieldInput, Icon, SegmentedControl, Select } from '../../ui'
 import { formatLength } from './machine-state'
@@ -41,16 +41,11 @@ export function useStartProgram():
   const file = useRun((s) => s.file)
   const planProgram = useRun((s) => s.startProgram)
   const open = useRun((s) => s.preflightOpen)
-  const prepared = file?.state === 'ready' ? file.prepared : undefined
-  // a file's resume points, found here (its lines are in the window already)
-  const filePoints = useMemo(
-    () => (prepared === undefined || !open ? undefined : resumePoints(scanProgram(prepared.lines))),
-    [prepared, open],
-  )
-  if (prepared !== undefined)
-    return filePoints === undefined
-      ? undefined
-      : { lines: prepared.lines, sections: prepared.sections, points: filePoints }
+  // a file's resume points come with its preparation (the file worker, DF93)
+  if (file?.state === 'ready')
+    return open
+      ? { lines: file.prepared.lines, sections: file.prepared.sections, points: file.points }
+      : undefined
   return planProgram
 }
 

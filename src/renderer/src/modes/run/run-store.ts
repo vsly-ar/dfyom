@@ -49,11 +49,9 @@ import {
   type GuardNotice,
   type JogGuardSetup,
 } from './run-guard'
-import {
-  fileNameOf,
-  prepareGcodeFile,
-  type PreparedGcodeFile,
-} from '../../../../core/run/gcode-file'
+import { fileNameOf } from '../../../../core/run/gcode-file'
+import type { GcodeFileAnalysis } from '../../../../core/run/gcode-file-analysis'
+import { defaultFilePreparer, type FilePreparer } from './file-preparer'
 import {
   NO_PROBE_CHECK,
   probeCheckForKind,
@@ -393,17 +391,16 @@ export interface FocusedOperation {
 
 /**
  * DF93: the external gCode file this window shows in Run mode
- * (docs/modes/run.md#run-an-external-g-code-file-df93): read and prepared here, run by
- * `run.job.start { file }`, which reads and checks it again.
+ * (docs/modes/run.md#run-an-external-g-code-file-df93): read by main, prepared in the window's
+ * file worker (`file-preparer.ts`), run by `run.job.start { file }`, which reads and checks it again.
  */
 export type RunFileView =
   | { readonly state: 'loading'; readonly path: string; readonly name: string }
-  | {
+  | ({
       readonly state: 'ready'
       readonly path: string
       readonly name: string
-      readonly prepared: PreparedGcodeFile
-    }
+    } & GcodeFileAnalysis)
   | {
       readonly state: 'failed'
       readonly path: string
@@ -954,7 +951,11 @@ interface JobInfo {
     | { readonly ok: false; readonly error: AppErrorData }
 }
 
-export function createRunStore(bridge: PreloadApi): RunStore {
+export function createRunStore(
+  bridge: PreloadApi,
+  /** DF93: prepares a loaded gCode file off the main thread (tests pass their own). */
+  preparer: FilePreparer = defaultFilePreparer(),
+): RunStore {
   let poll: ReturnType<typeof setTimeout> | undefined
   let polling: string | undefined
   let live = false
@@ -978,6 +979,8 @@ export function createRunStore(bridge: PreloadApi): RunStore {
   let checkedAgainst: { planId: string } | { machineId: string } | undefined
   /** DF84 / DF226 RO2: the program fetches asked (`jobId:first` and `jobId:timed`), once each. */
   const programAsked = new Set<string>()
+  /** DF93: the file load in progress; a close or another load moves it on (stale reads drop). */
+  let fileLoad = 0
 
   const store = createStore<RunState>()((set, get) => {
     /** One command; a refusal goes to the action banner (`op.aborted` is never a failure). */
@@ -1263,22 +1266,38 @@ export function createRunStore(bridge: PreloadApi): RunStore {
       setGoToLiftTop: (goToLiftTop) => set({ goToLiftTop }),
       async loadFile(path) {
         const name = fileNameOf(path)
+        const load = ++fileLoad
+        preparer.cancel()
         set({ file: { state: 'loading', path, name }, preflightCheck: { state: 'idle' } })
         const r = await bridge.run.readFile(path)
-        if (get().file?.path !== path) return // another file meanwhile
-        set({
-          file: r.ok
-            ? { state: 'ready', path, name, prepared: prepareGcodeFile(r.text) }
-            : { state: 'failed', path, name, error: r.error },
-          // the gCode tab shows the file's lines before a run (DF84)
-          ...(r.ok ? { dockReveal: nextReveal(get().dockReveal) } : {}),
-        })
+        if (load !== fileLoad) return // closed, or another file meanwhile
+        if (!r.ok) {
+          set({ file: { state: 'failed', path, name, error: r.error } })
+          void get().refreshRecentFiles()
+          return
+        }
+        // the preparation runs in the file worker; the window stays responsive meanwhile
+        const prepared = await preparer.prepare(r.text)
+        if (load !== fileLoad) return
+        set(
+          prepared.isOk()
+            ? {
+                file: { state: 'ready', path, name, ...prepared.unwrap() },
+                // the gCode tab shows the file's lines before a run (DF84)
+                dockReveal: nextReveal(get().dockReveal),
+              }
+            : { file: { state: 'failed', path, name, error: prepared.unwrapErr().toWireData() } },
+        )
         void get().refreshRecentFiles()
       },
       async openFile(path) {
         await bridge.run.openFile(path)
       },
-      closeFile: () => set({ file: undefined, preflightCheck: { state: 'idle' } }),
+      closeFile: () => {
+        fileLoad++
+        preparer.cancel()
+        set({ file: undefined, preflightCheck: { state: 'idle' } })
+      },
       async refreshRecentFiles() {
         const recentFiles = await bridge.run.recentFiles()
         set({ recentFiles })

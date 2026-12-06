@@ -11,6 +11,7 @@
 // docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { analyseGcodeFile } from '../../../../core/run/gcode-file-analysis'
 import type { RunOperation } from '../../../../core/run/operations'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
 import type { RecordEntry } from '../../../../core/run/operation-record'
@@ -546,8 +547,8 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
           state: 'ready',
           path: '/cam/a.nc',
           name: 'a.nc',
-          prepared: { lines: [], sections: [], refusalCount: 0, refusals: [], warnings: [] },
-        } as never,
+          ...analyseGcodeFile(''),
+        },
       }),
     )
     expect(
@@ -616,8 +617,8 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
           state: 'ready',
           path: '/cam/b.nc',
           name: 'b.nc',
-          prepared: { lines, sections: [], refusalCount: 0, refusals: [], warnings: [] },
-        } as never,
+          ...analyseGcodeFile(lines.join('\n')),
+        },
       }),
     )
     const list = await screen.findByRole('list', { name: 'Operations' })

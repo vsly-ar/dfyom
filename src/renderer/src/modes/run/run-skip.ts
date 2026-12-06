@@ -4,10 +4,9 @@
 // (run-store.ts `confirmSkip`), the dialog shows it (RunSkip.tsx).
 // Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
 import { COMPLETED_ABOVE, type OperationRecord } from '../../../../core/run/operation-record'
-import { fileOperations, type RunOperation } from '../../../../core/run/operations'
-import { resumePoints, scanProgram } from '../../../../core/run/recovery'
+import type { GcodeFileAnalysis } from '../../../../core/run/gcode-file-analysis'
+import type { RunOperation } from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
-import type { PreparedGcodeFile } from '../../../../core/run/gcode-file'
 import { runMessages } from '../../messages/run'
 
 const m = runMessages.skip
@@ -56,19 +55,21 @@ export function stopStatus(progress: number): SkipTarget['current']['status'] {
   return progress <= 0 ? 'skipped' : progress > COMPLETED_ABOVE ? 'completedStopped' : 'stopped'
 }
 
+/** What a file run's next operation is read from: the loaded file's operations and points (DF93). */
+export type SkipFile = Pick<GcodeFileAnalysis, 'operations' | 'points'>
+
 /**
  * The file's operation after the one `index` names, from the prepared file (the record's
  * numbering), and the line to start it at: its first operation resume point (as "Start at →
  * Operation…"), else its first line.
  */
 function fileNext(
-  file: PreparedGcodeFile,
+  file: SkipFile,
   index: number,
 ): { op: RunOperation; fromLine: number } | undefined {
-  const ops = fileOperations(file.lines, new Float64Array(file.lines.length))
-  const op = ops.find((o) => o.index === index + 1)
+  const op = file.operations.find((o) => o.index === index + 1)
   if (op === undefined) return undefined
-  const point = resumePoints(scanProgram(file.lines)).find(
+  const point = file.points.find(
     (p) => p.kind === 'operation' && p.line >= op.first && p.line <= op.last,
   )
   return { op, fromLine: point?.line ?? op.first }
@@ -83,7 +84,7 @@ export function skipOffer(input: {
   readonly job: RunStatus['job']
   readonly record: OperationRecord | undefined
   /** The file this window shows (a file run's next operation comes from it). */
-  readonly file: PreparedGcodeFile | undefined
+  readonly file: SkipFile | undefined
 }): SkipOffer {
   const { program, job, record, file } = input
   const ops = program?.runOperations
