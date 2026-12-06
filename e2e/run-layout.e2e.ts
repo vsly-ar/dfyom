@@ -230,6 +230,16 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
     // the strip's context menu closes the third pane into the second: two panes
     const third = dock.getByRole('tablist', { name: 'Dock tabs, pane 3 of 3' })
     const strip3 = dock.locator('[data-tab-strip]').nth(2)
+    // the panes settle after the resize: measure once the strip's width stops changing
+    let last = -1
+    await expect
+      .poll(async () => {
+        const w = (await strip3.boundingBox())?.width ?? 0
+        const settled = w > 0 && Math.abs(w - last) < 0.5
+        last = w
+        return settled
+      })
+      .toBe(true)
     const box = (await strip3.boundingBox())!
     await page.mouse.click(box.x + box.width - 160, box.y + box.height / 2, { button: 'right' })
     await page.getByRole('menuitem', { name: 'Close pane (merge into the left one)' }).click()
