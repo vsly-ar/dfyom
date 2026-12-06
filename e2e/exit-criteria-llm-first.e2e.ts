@@ -324,7 +324,9 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
       timeout: 30_000,
     })
     await section.getByRole('button', { name: 'Create shape', exact: true }).click()
-    await expect(section.getByText('Shape created.')).toBeVisible({ timeout: 30_000 })
+    await expect(section.getByText('Shape created', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    })
   }
   await createShape(topBand, 'Outlines')
   await createShape(topBand, 'Cavities')
@@ -419,7 +421,9 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
       await render(page, 'inset-from')
     }
     await stepSection.getByRole('button', { name: 'Create offset' }).click()
-    await expect(stepSection.getByText(`${bottomName} offset created.`)).toBeVisible()
+    await expect(
+      stepSection.getByText(`${bottomName} offset created`, { exact: true }),
+    ).toBeVisible()
 
     await addFromMenu('Profile')
     await expect(heading(`Profile ${k + 2}`)).toBeVisible()
@@ -459,7 +463,7 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   await holes.scrollIntoViewIfNeeded()
   await render(page, 'holes-row')
   await holes.getByRole('button', { name: /^Add as Bolt hole on Facing 1 floor: 4 ×/ }).click()
-  await expect(holes.getByText('4 Bolt holes added.')).toBeVisible()
+  await expect(holes.getByText('4 Bolt holes added')).toBeVisible()
   await expect(navigator.getByRole('button', { name: /^Clones 1, ×4/ })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+Enter')
   await expect(page.getByRole('button', { name: /^Apply \d+ change/ })).toHaveCount(0)

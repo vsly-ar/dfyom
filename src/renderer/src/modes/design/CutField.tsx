@@ -24,19 +24,26 @@ export function CutField({ part, id }: { part: DesignPart; id: string }): React.
   const mark = cut ? cutMarkOf(dto, id) : undefined
   const run = mark?.by === 'run' && mark.at !== ''
   const changed = run && cutChangedUnits(dto).has(id)
+  // RL10: short labels under the switch; their sentences follow the field's (i)
   const messages: FieldMessage[] = run
     ? [
         changed
-          ? {
-              id: 'cut',
-              severity: 'hard',
-              text: m.cutChangedTitle(markDay(mark.at), recutUnits(dto).has(id)),
-            }
-          : { id: 'cut', severity: 'note', text: m.cutByRunTitle(markDay(mark.at)) },
+          ? { id: 'cut', severity: 'hard', text: m.cutChangedShort(markDay(mark.at)) }
+          : { id: 'cut', severity: 'note', text: m.cutByRun(markDay(mark.at)) },
       ]
     : []
+  const why = !run
+    ? undefined
+    : changed
+      ? m.cutChangedTitle(markDay(mark.at), recutUnits(dto).has(id))
+      : m.cutByRunTitle(markDay(mark.at))
   return (
-    <Field label={m.cutField} kind="toggle" info={m.cutFieldInfo} messages={messages}>
+    <Field
+      label={m.cutField}
+      kind="toggle"
+      info={why === undefined ? m.cutFieldInfo : `${m.cutFieldInfo} ${why}`}
+      messages={messages}
+    >
       <Switch
         label={m.cutField}
         hideLabel

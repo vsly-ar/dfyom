@@ -17,6 +17,7 @@ import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { infoMessages } from '../../messages/info'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
 import { useShell, useUi } from '../../shell/ShellContext'
@@ -28,6 +29,7 @@ import {
   Icon,
   IconButton,
   InspectorGroup,
+  LabelInfo,
   revealInInspector,
   PanelHeader,
   QuantityInput,
@@ -740,14 +742,24 @@ export function HoleInspector({
                 {hole.type === 'hexRecess' &&
                 op.featureRole === 'hex' &&
                 hole.hexRoughing !== false ? (
-                  <p className={styles['muted']} data-hex-corner-note>
-                    {h.hexCornerNote}
-                  </p>
+                  <LabelInfo
+                    className={styles['muted']}
+                    label={infoMessages.about(h.hexCorner)}
+                    info={h.hexCornerHint}
+                    testId="hex-corner-info"
+                  >
+                    {h.hexCorner}
+                  </LabelInfo>
                 ) : null}
                 {toolNote !== undefined && op.featureRole === 'countersink' ? (
-                  <p className={styles['muted']} data-shared-tool={toolNote}>
+                  <LabelInfo
+                    className={styles['muted']}
+                    label={h.aboutCountersinkTool}
+                    info={h.sharedToolHint[toolNote]}
+                    testId={`shared-tool-${toolNote}`}
+                  >
                     {h.sharedTool[toolNote]}
-                  </p>
+                  </LabelInfo>
                 ) : null}
               </div>
             ))}

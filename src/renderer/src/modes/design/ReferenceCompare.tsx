@@ -8,7 +8,15 @@ import { useState } from 'react'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import { referenceMessages } from '../../messages/reference'
 import { useUi } from '../../shell/ShellContext'
-import { Button, ErrorMessage, Icon, InspectorGroup, QuantityInput, Switch } from '../../ui'
+import {
+  Button,
+  ErrorMessage,
+  Icon,
+  InspectorGroup,
+  LabelInfo,
+  QuantityInput,
+  Switch,
+} from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit, type DesignPart } from './model'
 import {
@@ -57,7 +65,8 @@ export function ReferenceCompare({
   }
 
   return (
-    <InspectorGroup title={c.title} aria-busy={on && state.busy}>
+    // RL10: what Compare does is the group's (i), not a line under the switch
+    <InspectorGroup title={c.title} info={c.hint} aria-busy={on && state.busy}>
       <Switch
         label={c.show}
         checked={on}
@@ -77,9 +86,7 @@ export function ReferenceCompare({
           if (on) setSettings({ ...settings, threshold: mm })
         }}
       />
-      {!on ? (
-        <p className={styles['muted']}>{c.hint}</p>
-      ) : result === undefined ? (
+      {!on ? null : result === undefined ? (
         state.error !== undefined ? (
           <ErrorMessage error={state.error} message={c.failed} />
         ) : (
@@ -99,7 +106,11 @@ export function ReferenceCompare({
                   worst.kind,
                 )}
           </p>
-          {result.method === 'heightmap' ? <p className={styles['muted']}>{c.heightmap}</p> : null}
+          {result.method === 'heightmap' ? (
+            <LabelInfo className={styles['muted']} label={c.aboutCompare} info={c.heightmapHint}>
+              {c.heightmap}
+            </LabelInfo>
+          ) : null}
           {state.error !== undefined ? (
             <ErrorMessage error={state.error} message={c.failed} />
           ) : null}

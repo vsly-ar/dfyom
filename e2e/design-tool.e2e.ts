@@ -1,6 +1,6 @@
 // v0.2 operation tool field in the built app (task F5), through roles and labels: a new pocket
-// has no tool until Apply; Apply chooses one ("Chosen automatically."); a corner edit committed
-// with Tab waits ("Chosen again on Apply.", its checks "May change on Apply"); the Apply button
+// has no tool until Apply; Apply chooses one ("Chosen automatically"); a corner edit committed
+// with Tab waits ("Chosen again on Apply", its checks "May change on Apply"); the Apply button
 // swaps the tool and says why; the lock pins it as one undo step. Windows stay hidden
 // (app.fixture.ts). Docs: docs/modes/design-v0.2.md#operation-tool,
 // docs/conventions/ui.md#design-and-plan-controls-v02
@@ -53,35 +53,35 @@ test('tool field: auto choice on Apply with its reason, chosen again on Apply, l
   // Cmd/Ctrl+Enter applies: the largest standard size that fits the 3 mm corner
   await page.keyboard.press('ControlOrMeta+Enter')
   await expect(combo).toHaveText('6 mm flat end mill')
-  await expect(tool.getByText('Chosen automatically.', { exact: true })).toBeVisible()
+  await expect(tool.getByText('Chosen automatically', { exact: true })).toBeVisible()
   await expect(lock).toHaveAttribute('aria-pressed', 'false')
 
   // Enter applies: the 2 mm corner needs a smaller tool, and the field says why
   await setField(inspector, 'Corner radius', '2')
   await expect(combo).toHaveText('4 mm flat end mill')
-  await expect(
-    tool.getByText('Chosen automatically: the 6 mm flat end mill didn’t fit the 2 mm corner.'),
-  ).toBeVisible()
+  await expect(tool.getByRole('button', { name: 'Why this tool' })).toHaveAccessibleDescription(
+    'Chosen automatically: the 6 mm flat end mill didn’t fit the 2 mm corner.',
+  )
 
   // Tab commits only: the tool is chosen again on Apply, its check may change
   const corner = input(inspector, 'Corner radius')
   await corner.fill('1.5')
   await corner.press('Tab')
-  await expect(tool.getByText('Chosen again on Apply.')).toBeVisible()
+  await expect(tool.getByText('Chosen again on Apply', { exact: true })).toBeVisible()
   await expect(combo).toHaveAttribute('data-muted', 'true')
   await expect(
     tool.getByText(/^Corner radius 1.5 mm is smaller.*May change on Apply/),
   ).toBeVisible()
   await page.getByRole('button', { name: /^Apply \d+ changes?$/ }).click()
   await expect(combo).toHaveText('3 mm flat end mill')
-  await expect(
-    tool.getByText('Chosen automatically: the 4 mm flat end mill didn’t fit the 1.5 mm corner.'),
-  ).toBeVisible()
+  await expect(tool.getByRole('button', { name: 'Why this tool' })).toHaveAccessibleDescription(
+    'Chosen automatically: the 4 mm flat end mill didn’t fit the 1.5 mm corner.',
+  )
 
   // the lock pins the tool (one undo step); the generalized option is listed with its note
   await lock.click()
   await expect(lock).toHaveAttribute('aria-pressed', 'true')
-  await expect(tool.getByText('Chosen by you.')).toBeVisible()
+  await expect(tool.getByText('Chosen by you', { exact: true })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(lock).toHaveAttribute('aria-pressed', 'false')
   await combo.click()

@@ -13,7 +13,9 @@ export const referenceMessages = {
   /** v0.6 IM9: STL or STEP (a STEP opens the model dialog). */
   importStl: 'Import model…',
   importing: 'Importing…',
-  empty:
+  /** RL10: the empty panel's label; `emptyHint` is its (i). */
+  empty: 'No reference',
+  emptyHint:
     'Import an STL or STEP model to show it on the stock as a ghost. It never changes the part.',
   importFailed: 'The reference could not be imported.',
   show: 'Show reference',
@@ -25,7 +27,9 @@ export const referenceMessages = {
   triangles: (n: number) => `${count(n)} triangles`,
 
   panel: {
-    noPart: 'Set up the stock first.',
+    /** RL10: a label; `noPartHint` is its (i). */
+    noPart: 'No part',
+    noPartHint: 'Set up the stock first.',
     setUpStock: 'Set up stock…',
     choose: 'Reference',
     seeThrough: 'See through stock',
@@ -39,7 +43,9 @@ export const referenceMessages = {
     region: 'Fit to stock',
     title: 'Fit to stock',
     scaleToFit: 'Scale to fit',
+    /** RL10: the Fit within legend's (i). */
     scaleHint: 'Scales the model to the largest size that fits the checked stock dimensions.',
+    aboutWithin: 'About Fit within',
     within: 'Fit within',
     axes: {
       x: 'Length (X)',
@@ -49,9 +55,10 @@ export const referenceMessages = {
     margin: 'Margin',
     marginHint: 'Kept free on each side in X and Y.',
     result: (scale: string, size: string) => `Scale ${scale} · ${size}`,
+    /** The fit's result line when it cannot fit (RL10: short status). */
     problems: {
-      marginTooLarge: 'The margin leaves no room on the stock.',
-      zeroExtent: 'The model has no size along the checked dimensions.',
+      marginTooLarge: 'No room inside the margin',
+      zeroExtent: 'No size along the checked dimensions',
     },
     apply: 'Apply',
     cancel: 'Cancel',
@@ -80,14 +87,17 @@ export const referenceMessages = {
     heightHint:
       "Which face of the model lines up with the same face of the stock. Top: the model's top at the stock's top.",
     heights: { top: 'Top', centre: 'Centre', bottom: 'Bottom' } satisfies Record<FitZ, string>,
+    /** RL10: the Fit panel's label before Apply; `fitHint` is its (i). */
+    fitOnce: 'Placed once',
     fitHint: 'Places the reference once; changing the stock later does not move it.',
+    aboutFit: 'About fitting',
     warnings: 'Reference warnings',
-    noWarnings: 'The reference fits inside the stock.',
+    noWarnings: 'Fits inside the stock',
     commandFailed: 'The change was not applied.',
     mesh: {
       loading: 'Loading the mesh…',
       failed: 'The mesh could not be read for the viewport.',
-      hidden: 'Hidden in this window.',
+      hidden: 'Hidden in this window',
     },
   },
 
@@ -111,8 +121,8 @@ export const referenceMessages = {
     fromFace: (face: string) => `From ${face.toLowerCase()}`,
     finding: 'Reading the model…',
     findFailed: 'The model could not be read.',
-    noLevels: 'No flat floors on this axis.',
-    more: (n: number) => `${n} smaller levels not shown.`,
+    noLevels: 'No flat floors on this axis',
+    more: (n: number) => `${n} smaller levels not shown`,
     level: (depth: string, area: string, visible: string) =>
       `Depth ${depth}, area ${area}, visible ${visible}`,
     undercut: 'Undercut: not reachable from this side',
@@ -123,7 +133,7 @@ export const referenceMessages = {
     depth: 'Section depth',
     loops: 'Loops',
     loopKinds: { all: 'All', outer: 'Outlines', holes: 'Cavities' } as Record<string, string>,
-    noLoops: 'The plane misses the model at this depth.',
+    noLoops: 'No loops at this depth',
     loop: (role: 'outer' | 'hole', size: string) =>
       `${role === 'outer' ? 'Outline' : 'Cavity'} ${size}`,
     circle: (d: string) => `Circle Ø ${d}`,
@@ -137,11 +147,11 @@ export const referenceMessages = {
     createShape: 'Create shape',
     createShapes: 'Create shapes',
     createHint: 'One shape with its holes, or one shape per outline.',
-    created: (n: number) => (n === 1 ? 'Shape created.' : `${n} shapes created.`),
+    created: (n: number) => (n === 1 ? 'Shape created' : `${n} shapes created`),
     createFailed: 'The shape could not be created.',
     holes: 'Holes',
-    noHoles: 'No round holes open towards this face.',
-    holesMore: (n: number) => `${n} more holes not shown.`,
+    noHoles: 'No round holes open towards this face',
+    holesMore: (n: number) => `${n} more holes not shown`,
     holesHint:
       'Round holes along the face normal, grouped by size. Nothing is added until you add it.',
     /** "4 × Ø 2.447 mm countersunk Ø 4.861 mm 82°, 3.944 mm deep, grid 2 × 2". */
@@ -178,19 +188,22 @@ export const referenceMessages = {
     /** "4.821 mm inside Section 22.5 mm (sides 4.81–4.83 mm)"; `lo` without its unit. */
     inset: (d: string, inside: boolean, shape: string, lo: string, hi: string) =>
       `${d} ${inside ? 'inside' : 'outside'} ${shape} (sides ${lo}–${hi})`,
-    noOutline: 'The section has no outline.',
+    noOutline: 'No outline in the section',
     createOffset: 'Create offset',
-    offsetMade: (name: string) => `${name} created.`,
+    offsetMade: (name: string) => `${name} created`,
     offsetFailed: 'The offset was not made.',
     addDrilling: 'Add as Drilling',
+    /** RL10: a blocked Add's reason chip; `belowFace` is its (i) and the button's description. */
+    belowFaceShort: 'No floor yet',
+    aboutBelowFace: 'Why not add',
     belowFace: (depth: string, face: string) =>
       `The mouth is ${depth} below ${face.toLowerCase()}: add the facing or pocket that makes that floor, then a Bolt hole on it.`,
     added: (n: number, bolt: boolean) =>
       n === 1
         ? bolt
-          ? 'Bolt hole added.'
-          : 'Drilling added.'
-        : `${n} ${bolt ? 'Bolt holes' : 'drillings'} added.`,
+          ? 'Bolt hole added'
+          : 'Drilling added'
+        : `${n} ${bolt ? 'Bolt holes' : 'drillings'} added`,
     addFailed: 'The holes could not be added.',
     /** The viewport's text summary while the hole rings are drawn. */
     viewportHoles: (n: number) => `${n === 1 ? '1 hole' : `${n} holes`} marked on the reference.`,
@@ -210,11 +223,14 @@ export const referenceMessages = {
     threshold: 'Threshold',
     comparing: 'Comparing with the reference…',
     failed: 'The design could not be compared.',
-    within: (threshold: string) => `The design matches the reference within ${threshold}.`,
+    within: (threshold: string) => `Within ${threshold} of the reference`,
     /** "2 regions over 0.1 mm · worst 0.42 mm missing". */
     summary: (n: number, threshold: string, worst: string, kind: 'missing' | 'extra') =>
       `${n === 1 ? '1 region' : `${n} regions`} over ${threshold} · worst ${worst} ${kind}`,
-    heightmap: 'Height maps: the reference mesh is open. Walls and undercuts are not compared.',
+    /** RL10: a label; `heightmapHint` is its (i). */
+    heightmap: 'Height maps only',
+    heightmapHint: 'The reference mesh is open: walls and undercuts are not compared.',
+    aboutCompare: 'About Compare',
     regions: 'Regions',
     kind: { missing: 'Missing', extra: 'Extra' } as Record<'missing' | 'extra', string>,
     noOperation: 'no operation',
@@ -224,9 +240,9 @@ export const referenceMessages = {
       `${kind === 'missing' ? 'Missing' : 'Extra'} ${dev}${op === undefined ? '' : ` · ${op}`}`,
     regionName: (row: string, volume: string) => `${row}, ${volume}`,
     volume: (mm3: number) => `${count(Math.round(mm3))} mm³`,
-    more: (n: number) => `${n} more regions not shown.`,
+    more: (n: number) => `${n} more regions not shown`,
     below: (n: number) =>
-      `${n === 1 ? '1 smaller deviation' : `${n} smaller deviations`} under the threshold.`,
+      `${n === 1 ? '1 smaller deviation' : `${n} smaller deviations`} under the threshold`,
     /** The viewport's legend (`role="img"`): its accessible name and the end labels. */
     legend: 'Compare legend',
     legendText: (missing: string, threshold: string, extra: string) =>

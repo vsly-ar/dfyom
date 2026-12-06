@@ -456,7 +456,9 @@ export const designMessages = {
     fixIn: (featureName: string) => `Fix in ${featureName}`,
     kindLabel: (kind: string) => ({ hole: 'Bolt hole', clones: 'Clones' })[kind] ?? kind,
     /** The minimal feature inspector until the kind's own (hole: U2). */
-    placeholder: 'Its values are shown here; editing them in this panel comes next.',
+    /** RL10: a label over the generic feature's facts; `placeholderHint` is its (i). */
+    placeholder: 'Read-only here',
+    placeholderHint: 'Its values are shown here; editing them in this panel comes next.',
     findings: 'Findings',
     ownedGroup: 'Operations',
     /** The Clones inspector, draft, instances and clone path (v0.4 task U3, ui.md § Clones). */
@@ -582,7 +584,9 @@ export const designMessages = {
       skipped: 'Skipped',
       restoreChip: (n: number) => `Restore clone ${n}`,
       addToSource: 'Add to source…',
-      noneToAdd: 'No other operation on this face can join the source.',
+      /** RL10: the menu's disabled entry; `noneToAddHint` is its reason. */
+      noneToAdd: 'Nothing to add',
+      noneToAddHint: 'No other operation on this face can join the source.',
       removeFromSource: (name: string) => `Remove ${name} from the source`,
       removeLastSource: 'Remove the Clones instead: a Clones needs a source.',
       sourceList: 'Source items',
@@ -594,10 +598,13 @@ export const designMessages = {
       at: (u: string, v: string) => `u ${u}, v ${v}`,
       skipThis: 'Skip this clone',
       restore: 'Restore',
-      skippedNote: 'This clone is skipped: nothing is cut here.',
-      duplicateNote: 'This position is on an earlier instance: nothing is cut here.',
+      /** RL10: the instance inspector's state labels (and `skipped`), each with its (i). */
+      skippedHint: 'This clone is skipped: nothing is cut here.',
+      duplicate: 'Duplicate position',
+      duplicateHint: 'This position is on an earlier instance: nothing is cut here.',
       cloneOf: 'Clone of',
-      followsTool: (name: string) => `Follows ${name}’s tool.`,
+      /** RL10: a label: value, no sentence. */
+      followsTool: (name: string) => `Tool: from ${name}`,
       /** DF122 R5: an instance's roughing, shown in its owner's group (roughing.md § Implementation (R5)). */
       instanceRoughing: (summary: string) => `Roughing: ${summary}`,
       instanceGroup: (op: string, n: number) => `${op} · ${n}`,
@@ -614,7 +621,8 @@ export const designMessages = {
             : state === 'onLine'
               ? `Clone ${n}, on the mirror line`
               : `Clone ${n}, same spot as an earlier clone`,
-      onLineNote: 'This mirror image is its own original, on the mirror line: nothing more is cut.',
+      onLine: 'On the mirror line',
+      onLineHint: 'This mirror image is its own original, on the mirror line: nothing more is cut.',
       skipLabel: 'Skip',
       restoreLabel: 'Restore',
       skipN: (n: number) => `Skip clone ${n}`,
@@ -688,15 +696,23 @@ export const designMessages = {
       hexRoughing: 'Main tool first',
       hexRoughingInfo:
         'A larger end mill clears the hexagon; the corner tool cuts only the six corners it leaves. Off: the corner tool cuts it all.',
-      /** Under the hex recess's corner tool field. */
-      hexCornerNote: 'Cuts only the corners the main tool cannot reach.',
-      /** Under the countersink's tool field when stepped (ui.md § Hole inspector). */
+      /** Under the hex recess's corner tool field (RL10: a label, the sentence its (i)). */
+      hexCorner: 'Corners only',
+      hexCornerHint: 'Cuts only the corners the main tool cannot reach.',
+      /** Under the countersink's tool field when stepped (ui.md § Hole inspector); RL10: labels. */
       sharedTool: {
+        same: 'One tool',
+        pending: 'One tool on Apply',
+        other: 'Own end mill',
+      },
+      /** The (i) of each `sharedTool` label. */
+      sharedToolHint: {
         same: 'Same end mill as the drill: one tool, no tool change.',
         pending: "Takes the drill's end mill on Apply: one tool, no tool change.",
         other:
           'Stepped with its own end mill: the plan changes tools between bore and countersink.',
       },
+      aboutCountersinkTool: 'About the countersink tool',
       center: 'Position',
       on: 'On',
       // the hole inspector (U2, ui.md § Hole inspector)
@@ -912,14 +928,15 @@ export const designMessages = {
     /** "10 fingers · 26.1 mm wide · T-bones for the Ø6 mm outline tool" */
     fingerSummary: (n: number, width: string, tool: string) =>
       `${n === 1 ? '1 finger' : `${n} fingers`} · ${width} mm wide · T-bones for the Ø${tool} mm outline tool`,
-    noFingers: 'No fingers fit yet: see the findings under each line.',
+    /** RL10: labels; `noFitHint` is their (i). */
+    noFingers: 'No fingers fit yet',
     lapSettings: 'Lap settings',
     lapSettingsSummary: (clearance: string, length: string | undefined) =>
       `clearance ${clearance}${length === undefined ? '' : ` · lap ${length} mm`}`,
     /** "1 half lap · 36 mm overlap · the upper piece is cut from its bottom (a flip)" */
     lapSummary: (n: number, length: string) =>
       `${n === 1 ? '1 half lap' : `${n} half laps`} · ${length} mm overlap · the upper piece is cut from its bottom (a flip)`,
-    noLaps: 'No half lap fits yet: see the findings under each line.',
+    noLaps: 'No half lap fits yet',
     clearance: 'Key clearance',
     clearanceHint:
       'Goes on the socket only; the knob keeps its size. Try 0.1–0.3 mm on a scrap first.',
@@ -927,7 +944,9 @@ export const designMessages = {
     /** "2 keys · neck 18 mm · Ø6.3 mm tool or smaller" */
     keySummary: (n: number, neck: string, tool: string) =>
       `${n === 1 ? '1 key' : `${n} keys`} · neck ${neck} mm · needs a tool of Ø${tool} mm or smaller (the outline's)`,
-    noKeys: 'No key fits yet: see the findings under each line.',
+    noKeys: 'No key fits yet',
+    noFitHint: 'See the findings under each line.',
+    aboutJoints: 'About the joints that fit',
     /** The joints' settings, collapsed once set (U9 Q131): their disclosure and summary. */
     keySettings: 'Key settings',
     keySettingsSummary: (clearance: string, keys: number | undefined) =>
@@ -968,7 +987,9 @@ export const designMessages = {
     blanks: 'Blanks',
     blanksSummary: (margin: string, useStocks: boolean) =>
       `Margin ${margin} · ${useStocks ? 'library stocks' : 'own blocks'}`,
-    noCuts: 'No lines or levels yet: the part is one piece.',
+    /** RL10: a label; `noCutsHint` is its (i). */
+    noCuts: 'No lines or levels yet',
+    noCutsHint: 'Without lines or levels the part is one piece.',
     pieces: (n: number) => (n === 1 ? '1 piece' : `${n} pieces`),
     preview: 'Split preview',
     top: 'Top',
@@ -987,14 +1008,14 @@ export const designMessages = {
     blankOwnDescription: 'A block of the piece’s size plus the margins.',
     blankStocks: 'Library stocks that hold it',
     blankStock: (name: string, turned: boolean) => (turned ? `${name} (turned)` : name),
-    noStockHolds: 'No library stock of this material class holds the piece.',
+    noStockHolds: 'No library stock of this material class holds it',
     useStocks: 'Use library stocks',
     useStocksHint:
       'Cut each piece from the smallest library stock that holds it; a thicker board is faced down.',
     fit: 'Split to fit…',
     fitDescription:
       'Choose a library stock: the fewest levels and lines so every piece fits it and the machine.',
-    fitNoStocks: 'No library stock of this material class yet.',
+    fitNoStocks: 'No library stock of this material class yet',
     pieceTitle: 'Piece',
     pieceOf: (n: number, of: number, source: string) => `Piece ${n} of ${of} of ${source}`,
     editSplit: 'Edit the split',
@@ -1002,9 +1023,15 @@ export const designMessages = {
     detach: 'Detach',
     detachDescription:
       'Make this piece a plain part you can edit; the split no longer makes or changes it. Undo brings it back.',
+    /** RL10: the piece navigator's label; `readOnly` is its (i) (and the menu's reason). */
+    readOnlyShort: 'Read-only piece',
     readOnly: (source: string) => `Read-only: this piece follows ${source}.`,
-    fromSource: (op: string, source: string) => `${op} comes from ${source}. Edit it there.`,
-    generated: (op: string) => `${op} is made by the split. Edit the split to change it.`,
+    /** RL10: a piece operation's label; the `…Hint` is its (i). */
+    fromSource: (source: string) => `From ${source}`,
+    fromSourceHint: (op: string, source: string) => `${op} comes from ${source}. Edit it there.`,
+    generated: 'Made by the split',
+    generatedHint: (op: string) => `${op} is made by the split. Edit the split to change it.`,
+    aboutPieceOperation: 'About this operation',
     showInSource: (source: string) => `Show in ${source}`,
     confirmTitle: 'Remove pieces with plans?',
     confirmDescription: (plans: number) =>
@@ -1076,6 +1103,9 @@ export const designMessages = {
     cutFieldInfo:
       'The stock no longer has this material (cut by a program, by hand, or there when the stock arrived). Plans keep it as removed and export nothing for it.',
     cutChanged: 'Changed',
+    /** RL10: the Already cut field's notes as labels; the `…Title` sentences join its (i). */
+    cutByRun: (date: string) => `Cut by a run · ${date}`,
+    cutChangedShort: (date: string) => `Changed since the run · ${date}`,
     /** C4: a recut unit (the run kept what it cut) is cut again for the difference only. */
     cutChangedTitle: (date: string, recut: boolean) =>
       recut
@@ -1100,6 +1130,12 @@ export const designMessages = {
       removed: (n: number) => `Removed ${n} items`,
       /** A refused removal cancels the whole gesture. */
       refused: (why: string) => `Nothing removed: ${why}`,
+      /** RL10: a blocked bulk action's reason chip; the reason is its (i) and description. */
+      inUse: 'In use',
+      aboutBlocked: (action: string) => `Why not ${action}`,
+      /** RL10: the selection keys as a label; `hint` is its (i). */
+      keys: 'Cmd-click · Shift-click · Esc',
+      aboutKeys: 'About selecting several',
       usedBy: (user: string, used: string) =>
         `${user} uses ${used}. Select it too, or change it first.`,
       hint: 'Cmd-click or Ctrl-click a row to add or remove it, Shift-click for a range. Esc clears.',
@@ -1111,7 +1147,9 @@ export const designMessages = {
   inspector: {
     part: 'Part',
     partSummary: (n: number) => (n === 1 ? '1 operation' : `${n} operations`),
-    noPart: 'Set up the stock to start.',
+    /** RL10: the inspector without a part, a label; `noPartHint` is its (i). */
+    noPart: 'No part',
+    noPartHint: 'Set up the stock to start.',
     operation: (kind: string) => kind,
     name: 'Name',
     groups: {
@@ -1277,15 +1315,13 @@ export const designMessages = {
     depthPickNoneFacing: 'none face you: turn the view, or use Through',
     depthPickedThrough: (op: string, surface: string) => `${op}: cut through to ${surface}.`,
     tabs: {
-      entered: 'Positions entered by you.',
+      entered: 'Positions entered',
       spaceEvenly: 'Space evenly',
       add: 'Add tab',
       remove: (n: number) => `Remove tab ${n}`,
       position: (n: number) => `Tab ${n}`,
       /** The marker's and the field's accessible name. */
       at: (n: number, distance: string) => `Tab ${n}, ${distance} from the start`,
-      notAllowed: 'Tabs hold a through cut of a closed loop only.',
-      unknownLength: 'The loop length is not known yet.',
     },
   },
 
@@ -1333,7 +1369,8 @@ export const designMessages = {
     lock: 'Lock tool',
     lockOf: (role: string) => `Lock ${role.toLowerCase()} tool`,
     placeholder: 'No tool yet',
-    noChoice: 'No tool can make this operation.',
+    /** The select's placeholder when no tool fits: a label (RL10). */
+    noChoice: 'No tool fits',
     groups: {
       generalized: 'Generalized tool',
       library: 'Library',
@@ -1380,10 +1417,12 @@ export const designMessages = {
     current: (label: string) => `${label} (current)`,
     currentUnfit: 'Doesn’t fit this operation.',
     /** The source note (ui.md § Design and plan controls (v0.2): tool field). */
-    chosenByYou: 'Chosen by you.',
-    chosenAuto: 'Chosen automatically.',
-    chosenAutoBecause: (why: string) => `Chosen automatically: ${why}.`,
-    chosenAgain: 'Chosen again on Apply.',
+    /** RL10: the source line under the tool field is a label; a reason is its (i). */
+    chosenByYou: 'Chosen by you',
+    chosenAuto: 'Chosen automatically',
+    chosenAutoBecauseHint: (why: string) => `Chosen automatically: ${why}.`,
+    aboutChosen: 'Why this tool',
+    chosenAgain: 'Chosen again on Apply',
     /**
      * Design's toast after an Apply re-chose tools because of the library (X2 F6,
      * design-v0.2.md § Library changes and opening): one with its reason, several counted.
@@ -1394,7 +1433,8 @@ export const designMessages = {
         : n === 1
           ? 'Tool of 1 operation changed: a library tool fits now.'
           : `Tools of ${n} operations changed: library tools fit now.`,
-    lockNoTool: 'No tool yet. Apply chooses one, or pick one from the list.',
+    /** The lock's reason (visible under the field and its tooltip; RL10: no sentence). */
+    lockNoTool: 'No tool yet · Apply or pick one',
     use: (label: string) => `Use ${label}`,
     unlock: 'Unlock',
     previousTool: 'previous tool',
@@ -1448,9 +1488,11 @@ export const designMessages = {
       })[direction],
     /** The face frame's axes in part-frame terms ("u → +X, v → +Y"). */
     axes: (u: string, v: string) => `u → ${u}, v → ${v}`,
+    /** RL10: the (i) of the direction line. */
     hint: 'Operations you add now start on this face.',
-    /** A facing or profile takes a stock face: the one of the same direction. */
-    stockFaceNote: (stockFace: string) => `Facings and profiles start on ${stockFace}.`,
+    aboutFace: 'About the selected face',
+    /** A facing or profile takes a stock face: the one of the same direction (a label: value). */
+    stockFaceNote: (stockFace: string) => `Facings and profiles: ${stockFace}`,
     addHere: (kind: OperationKind) =>
       ({
         facing: 'Add facing here',
@@ -1463,7 +1505,9 @@ export const designMessages = {
     addHole: 'Add bolt hole here',
     addPattern: 'Add pattern here',
     addEngraving: 'Add engraved pattern here',
-    /** The empty part inspector: how operations get onto a face. */
+    /** The empty part inspector: no face selected (RL10: a label; `emptyHint` is its (i)). */
+    empty: 'No face selected',
+    /** How operations get onto a face: the (i) of `empty`. */
     emptyHint: 'Select a face in the viewport (Alt+click for a floor) to add operations on it.',
     summary: (label: string) => `Selected face: ${label}; operations you add start on it.`,
   },

@@ -37,7 +37,9 @@ import {
   StepScaleProvider,
   stockStepScale,
   InspectorGroup,
+  LabelInfo,
 } from '../../ui'
+import { infoMessages } from '../../messages/info'
 import styles from './Design.module.css'
 import { featureOfWarning, operationUnits, ownerFeature } from './feature-view'
 import { FeatureInspector, OwnedOperationInspector, useFixIn, type FixIn } from './FeatureInspector'
@@ -200,7 +202,13 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
     return (
       <>
         <PanelHeader title={t.part} />
-        <p className={styles['note']}>{t.noPart}</p>
+        <LabelInfo
+          className={styles['note']}
+          label={infoMessages.about(t.noPart)}
+          info={t.noPartHint}
+        >
+          {t.noPart}
+        </LabelInfo>
       </>
     )
   if (draft !== null && !stale) return <ClonesDraft part={part} draft={draft} />
@@ -358,7 +366,13 @@ function PartInspector({
         {error ? <ErrorMessage error={error} /> : null}
         <EvaluationLine status={evaluation?.status} />
         {/* how operations get onto a face (DF22) */}
-        <p className={styles['muted']}>{m.face.emptyHint}</p>
+        <LabelInfo
+          className={styles['muted']}
+          label={infoMessages.about(m.face.empty)}
+          info={m.face.emptyHint}
+        >
+          {m.face.empty}
+        </LabelInfo>
         <SplitSection part={part} warnings={warnings.warnings} />
         <InspectorGroup title={dfmMessages.listTitle}>
           <WarningList

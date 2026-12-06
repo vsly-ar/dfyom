@@ -12,6 +12,7 @@ import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../../core/quantity/units'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { infoMessages } from '../../messages/info'
 import { shapeMessages } from '../../messages/shape'
 import { useCancelGesture } from '../../shell/hooks'
 import { useRegion2d, useShell, useUi } from '../../shell/ShellContext'
@@ -24,6 +25,7 @@ import {
   FieldIcon,
   FieldInput,
   IconButton,
+  Info,
   Menu,
   moveItem,
   PanelHeader,
@@ -241,8 +243,13 @@ export function ShapeInspector({
         ) : null}
         <InspectorGroup title={t.summary}>
           {info?.issues !== undefined && info.issues.length > 0 ? (
+            // RL10: a short error title; the sentence is its (i) and in the status text
             <p className={styles['shapeInvalid']} role="status">
-              {t.invalid}
+              <span>{t.invalid}</span>
+              <span className={styles['srOnly']}> {t.invalidHint}</span>
+              <Info label={infoMessages.about(t.invalid)} align="start">
+                {t.invalidHint}
+              </Info>
             </p>
           ) : null}
           {resolved !== undefined ? (

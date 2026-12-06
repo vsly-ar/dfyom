@@ -131,7 +131,10 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
   const tools = inspector.getByRole('region', { name: 'Tools' })
   await expect(tools.getByRole('combobox', { name: 'Hex main tool' })).toHaveText(/Flat 1\/4/)
   await expect(tools.getByRole('combobox', { name: 'Hex corners' })).toHaveText(/Flat 1\/16/)
-  await expect(tools.getByText('Cuts only the corners the main tool cannot reach.')).toBeVisible()
+  await expect(tools.getByText('Corners only', { exact: true })).toBeVisible()
+  await expect(
+    tools.getByRole('button', { name: 'About Corners only' }),
+  ).toHaveAccessibleDescription('Cuts only the corners the main tool cannot reach.')
   await inspector.getByRole('region', { name: 'Type' }).scrollIntoViewIfNeeded()
   await render(page, 'hex-recess-inspector')
 

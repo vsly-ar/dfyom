@@ -387,10 +387,11 @@ export function OperationFields({
                           },
                         }),
                   }
-                : { id: 'openNote', severity: 'note' as const, text: t.openNeedsOn },
-            ]
+                : undefined,
+            ].filter((x) => x !== undefined)
           : []),
       ]
+      // RL10: on the line already, the open path's rule is the field's (i), not a note
       return (
         <>
           <ShapeGroup ctx={ctx} level={level} />
@@ -398,7 +399,13 @@ export function OperationFields({
             t.groups.cut,
             <>
               <OnField ctx={ctx} />
-              <Field label={t.side} kind="toggle" messages={sideMessages} readOnly={ctx.readOnly}>
+              <Field
+                label={t.side}
+                kind="toggle"
+                messages={sideMessages}
+                readOnly={ctx.readOnly}
+                {...(open && op.side === 'on' ? { info: t.openNeedsOn } : {})}
+              >
                 <SegmentedControl<'outside' | 'inside' | 'on'>
                   label={t.side}
                   options={(['outside', 'inside', 'on'] as const).map((s) => ({
@@ -999,12 +1006,16 @@ function AnchorField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elemen
     ...ctx.errors
       .filter((e) => e.path === 'anchor')
       .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text })),
-    ...(formula && !ctx.readOnly
-      ? [{ id: 'formula', severity: 'note' as const, text: t.anchorFormula }]
-      : []),
   ]
+  // RL10: why the anchor is fixed is the field's (i), not a note
   return (
-    <Field label={t.anchor} kind="toggle" messages={messages} readOnly={ctx.readOnly}>
+    <Field
+      label={t.anchor}
+      kind="toggle"
+      messages={messages}
+      readOnly={ctx.readOnly}
+      {...(formula && !ctx.readOnly ? { info: t.anchorFormula } : {})}
+    >
       <AnchorPicker
         label={t.anchor}
         value={value}

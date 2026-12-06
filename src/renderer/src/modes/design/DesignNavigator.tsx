@@ -29,8 +29,10 @@ import {
   Toast,
   ToastRegion,
   Icon,
+  LabelInfo,
   type MenuEntry,
 } from '../../ui'
+import { infoMessages } from '../../messages/info'
 import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
@@ -298,7 +300,15 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
           ) : undefined
         }
       />
-      {piece !== undefined ? <p className={styles['note']}>{m.split.readOnly(piece)}</p> : null}
+      {piece !== undefined ? (
+        <LabelInfo
+          className={styles['note']}
+          label={infoMessages.about(m.split.readOnlyShort)}
+          info={m.split.readOnly(piece)}
+        >
+          {m.split.readOnlyShort}
+        </LabelInfo>
+      ) : null}
       {ops.length === 0 ? (
         <div className={styles['emptyOps']}>
           <EmptyState
@@ -323,7 +333,13 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
               {importMessages.importButton}
             </Button>
           </div>
-          <p className={styles['note']}>{importMessages.hint(shortcutLabel('I'))}</p>
+          <LabelInfo
+            className={styles['note']}
+            label={importMessages.hintAbout}
+            info={importMessages.hint(shortcutLabel('I'))}
+          >
+            {importMessages.hintShort(shortcutLabel('I'))}
+          </LabelInfo>
         </div>
       ) : (
         <OperationList

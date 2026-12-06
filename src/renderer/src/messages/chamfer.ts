@@ -67,7 +67,8 @@ export const chamferMessages = {
     (n: number): string =>
       `${{ rim: 'Rim', opening: 'Opening', outline: 'Outline' }[role]}${n > 1 ? ` ${n}` : ''}`,
   island: (n: number) => `Island ${n}`,
-  loopsNote: 'The loops this chamfer bevels; at least one.',
+  /** RL10: the Loops group's (i). */
+  loopsTip: 'The loops this chamfer bevels; at least one.',
   /** E4a: the corner lift switch. */
   cornerLift: 'Corner lift',
   cornerLiftNote: 'Lift the V-bit into sharp inside corners for a crisp mitre.',

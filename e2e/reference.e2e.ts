@@ -124,7 +124,7 @@ test('reference model: the Reference panel imports the enclosure STL, ghost, vis
   await expect(panel.getByText(/Unit guess: Read as mm/)).toBeVisible()
   // fitted centre + top: the model's top at the stock top
   await expect(input(panel, 'Position Z')).toHaveValue('-39 mm')
-  await expect(panel.getByText('The reference fits inside the stock.')).toBeVisible()
+  await expect(panel.getByText('Fits inside the stock', { exact: true })).toBeVisible()
   await expect(panel.getByRole('checkbox', { name: 'See through stock' })).toBeChecked()
   // the ghost is drawn once its triangles arrived from the worker
   await expect(viewport).toHaveAccessibleDescription(
@@ -270,7 +270,7 @@ test('reference tools (DF60): levels from both sides, a level sets the section, 
 
   // Create shape: one undoable import; the Shapes dialog lists it
   await section.getByRole('button', { name: 'Create shape', exact: true }).click()
-  await expect(section.getByText('Shape created.')).toBeVisible({ timeout: 30_000 })
+  await expect(section.getByText('Shape created', { exact: true })).toBeVisible({ timeout: 30_000 })
   const shapes = await openPartSetup(page, 'Shapes')
   await expect(shapes.getByText('Section 20 mm').first()).toBeVisible()
   expect(dfyom.rendererErrors).toEqual([])
@@ -316,7 +316,7 @@ test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hol
   await render(page, 'reference-holes')
 
   await holes.getByRole('button', { name: /^Add as Bolt hole: 4 ×/ }).click()
-  await expect(holes.getByText('4 Bolt holes added.')).toBeVisible({ timeout: 30_000 })
+  await expect(holes.getByText('4 Bolt holes added')).toBeVisible({ timeout: 30_000 })
 
   // a plan of the part: its setups join "Read from" (DF60 P5's change, P2 in the panel)
   await page.keyboard.press('ControlOrMeta+2')
@@ -397,7 +397,8 @@ test('reference compare (DF60 P5): the overlay on the part, regions, a region fr
   // everything the model leaves away is extra material)
   const compare = panel.getByRole('region', { name: 'Compare' })
   await compare.scrollIntoViewIfNeeded()
-  await expect(compare.getByText(/^Colours the part where it differs/)).toBeVisible()
+  // RL10: the hint is the group's (i), its accessible description
+  await expect(compare).toHaveAccessibleDescription(/^Colours the part where it differs/)
   await compare.getByRole('switch', { name: 'Show on the part' }).click()
   await expect(compare.getByText(/regions? over 0\.1 mm · worst .* extra$/)).toBeVisible({
     timeout: 60_000,

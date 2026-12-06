@@ -120,11 +120,11 @@ test('shapes on operations: import SVG, pick a named shape, drag a tab, undo', a
   await page.mouse.down()
   for (let i = 1; i <= 8; i++) await page.mouse.move(x + i * 6, y + i * 2)
   await page.mouse.up()
-  await expect(inspector.getByText('Positions entered by you.')).toBeVisible()
+  await expect(inspector.getByText('Positions entered')).toBeVisible()
   await expect(input(inspector, 'Tab 1')).toBeVisible()
   // one drag is one undo step: back to the count
   await page.keyboard.press('ControlOrMeta+z')
-  await expect(inspector.getByText('Positions entered by you.')).toHaveCount(0)
+  await expect(inspector.getByText('Positions entered')).toHaveCount(0)
   await expect(input(inspector, 'Tab count')).toHaveValue('2')
 })
 

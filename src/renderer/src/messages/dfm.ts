@@ -507,8 +507,8 @@ export const dfmMessages = {
   useValue: (relation: 'atLeast' | 'atMost', source: string): string =>
     `Use ${relation === 'atLeast' ? '≥' : '≤'} ${source}`,
   listTitle: 'Warnings',
-  none: 'No warnings.',
-  checksPending: 'Geometry checks pending.',
+  none: 'No warnings',
+  checksPending: 'Geometry checks pending',
   dismiss: 'Dismiss',
   dismissed: (n: number) => `${n} dismissed`,
   /** DF182: one row for a finding repeated on every position of a clone group. */

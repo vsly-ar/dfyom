@@ -1,7 +1,7 @@
 // The Tabs group of a profile (task U2): count, width and thickness as before; with entered
 // positions (`tabs.positions`, design-v0.3.md#tabs-on-shapes) one field per tab ("Tab 2" at its
 // distance from the start point) with a remove action, "Add tab" (the middle of the largest gap)
-// and the note "Positions entered by you." with "Space evenly", which clears them. The keyboard
+// and the label "Positions entered" with "Space evenly", which clears them. The keyboard
 // path of the viewport's tab markers. Every commit is one profile update; an arrow-key run of a
 // marker still being applied ends first and the edit builds on the positions it left
 // (`tab-key-run.ts`, X2 finding).

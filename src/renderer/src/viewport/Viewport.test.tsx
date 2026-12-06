@@ -211,7 +211,7 @@ describe('Viewport', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Click two points to measure')
     act(() => measure.pick?.([0, 0, 0]))
     expect(screen.getByRole('status')).toHaveTextContent('Click the second point')
-    expect(screen.getByRole('status')).toHaveTextContent('Hold Shift to lock to an axis')
+    expect(screen.getByRole('status')).toHaveTextContent('Shift locks an axis')
     // Shift locks the line to an axis (DF20): the banner names it
     act(() => measure.axis?.('y'))
     expect(screen.getByRole('status')).toHaveTextContent('Along Y')

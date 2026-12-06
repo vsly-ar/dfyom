@@ -449,6 +449,7 @@ function LoopsGroup({
       collapsible
       defaultOpen
       rememberKey="chamfer.loops"
+      info={t.loopsTip}
       summary={t.loopsSummary(chosen.size, labels.length)}
       severity={errors.length > 0 ? 'error' : undefined}
       forceOpen={errors.length > 0}
@@ -465,7 +466,6 @@ function LoopsGroup({
           </li>
         ))}
       </ul>
-      <p className={own['loopsNote']}>{t.loopsNote}</p>
       {errors.map((e, i) => (
         <p key={i} className={styles['fieldError']} role="alert">
           {e.text}
