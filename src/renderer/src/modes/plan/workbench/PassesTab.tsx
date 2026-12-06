@@ -4,8 +4,10 @@
 // fields of that pass type, StrategyGroup with `passKeys`). The enable box sends
 // `plan.operation.update { passes: [{ id, enabled }] }` (an operation's only cutting pass keeps
 // its box ticked and disabled: `lastCut`); "Add pass" offers the default pass types the operation
-// no longer has (`passes: [{ type }]`). `[`/`]` step the shown pass (PlanWorkbench.tsx).
-// Sections (Basics · Entry · Depths · Linking), Separate and Share with… come with PW6/PW8.
+// no longer has and (PW6) an optional floor pass (`passes: [{ type }]`). `[`/`]` step the shown
+// pass (PlanWorkbench.tsx).
+// Sections (Basics · Entry · Depths · Linking) are not built yet; Separate and Share with… come
+// with PW8.
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
@@ -30,6 +32,8 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
     case 'walls':
     case 'profile':
       return 'profile'
+    case 'floor':
+      return kind === 'facing' ? 'facing' : 'pocket'
     case 'drill':
       return 'drilling'
     case 'chamfer':
@@ -66,7 +70,7 @@ export function PassesTab({
   rows: readonly PassRow[]
   /** The pass whose params show. */
   shown: PassRow | undefined
-  /** Default pass types the operation no longer has. */
+  /** Default pass types the operation no longer has, and its optional ones (PW6: floor). */
   addable: readonly PassType[]
   units: UnitSystem
   readOnly: boolean

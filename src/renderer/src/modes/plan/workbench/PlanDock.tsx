@@ -23,6 +23,7 @@ import { FEED_FIELDS } from '../operation-fields'
 import { usePlanState, usePlanStore } from '../plan-store'
 import { PresetField } from '../ToolGroup'
 import { useOperationUpdate } from '../useOperationUpdate'
+import { FinishFeeds } from './FinishFeeds'
 import { PassesTab } from './PassesTab'
 import {
   addablePassTypes,
@@ -148,18 +149,33 @@ export function PlanDock({
     ),
     feeds: tab(
       'feeds',
-      <FeedsGroup
-        plan={plan}
-        op={flat}
-        view={view}
-        fields={kind === undefined ? [] : feedFields(kind)}
-        hasTool={hasTool}
-        units={units}
-        readOnly={readOnly}
-        findings={findings}
-        onUpdate={update}
-        onCancelGesture={cancelGesture}
-      />,
+      <>
+        <FeedsGroup
+          plan={plan}
+          op={flat}
+          view={view}
+          fields={kind === undefined ? [] : feedFields(kind)}
+          hasTool={hasTool}
+          units={units}
+          readOnly={readOnly}
+          findings={findings}
+          onUpdate={update}
+          onCancelGesture={cancelGesture}
+        />
+        {/* PW6: each finishing pass's own feeds */}
+        {hasTool && view !== undefined ? (
+          <FinishFeeds
+            plan={plan}
+            planOp={op}
+            op={flat}
+            view={view}
+            units={units}
+            readOnly={readOnly}
+            onPasses={passes}
+            onCancelGesture={cancelGesture}
+          />
+        ) : null}
+      </>,
     ),
     presets: tab(
       'presets',

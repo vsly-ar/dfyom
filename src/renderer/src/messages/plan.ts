@@ -1046,6 +1046,10 @@ export const planMessages = {
         chipBreakBack: 'Chip-break retract',
         helixPitch: 'Helix pitch',
         breakthrough: 'Breakthrough',
+        springPass: 'Spring pass',
+        floorAllowance: 'Floor allowance',
+        peckDecrement: 'Peck decrement',
+        minPeck: 'Minimum peck',
       } satisfies Record<StrategyKey, string>,
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
@@ -1053,6 +1057,7 @@ export const planMessages = {
         axis: { x: 'X', y: 'Y' },
         entry: { helix: 'Helix', ramp: 'Ramp', plunge: 'Plunge', contour: 'Contour' },
         cycle: { simple: 'Simple', peck: 'Peck', chipBreak: 'Chip break', helix: 'Helical boring' },
+        springPass: { off: 'Off', on: 'On' },
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
@@ -1139,6 +1144,7 @@ export const planMessages = {
     passTypes: {
       rough: 'Roughing',
       walls: 'Walls',
+      floor: 'Floor',
       profile: 'Profile',
       drill: 'Drilling',
       chamfer: 'Chamfer',
@@ -1149,6 +1155,8 @@ export const planMessages = {
     facing: 'Facing',
     /** The enable box's accessible name. */
     passOn: (pass: string) => `${pass} on`,
+    /** PW6: a finishing pass's own feeds group in the Feeds tab ("Walls feeds"). */
+    passFeeds: (pass: string) => `${pass} feeds`,
     lastCutTip:
       'An operation keeps its cutting pass: switch the operation off in the plan instead.',
     off: 'Off',
@@ -1157,7 +1165,7 @@ export const planMessages = {
     shared: (n: number) => `⧉ ${n}`,
     sharedTip: (n: number) => `Shared by ${n} operations`,
     addPass: 'Add pass',
-    addPassTip: 'Add a pass the operation had by default',
+    addPassTip: 'Add a pass the operation had by default, or a floor pass',
     noParams: 'No parameters',
     noParamsHint: 'A witness mark plunges or cuts its line at its depth: nothing to set here.',
     noPass: 'No pass',

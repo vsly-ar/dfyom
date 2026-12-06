@@ -7,7 +7,7 @@
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import { fieldsOf, isCutType, type StrategyKey } from '../../../../../core/plan/passes/fields'
 import type { PassType } from '../../../../../core/plan/passes/model'
-import { defaultPassTypes, operationPasses } from '../../../../../core/plan/passes/persisted'
+import { operationPasses, passTypesOf } from '../../../../../core/plan/passes/persisted'
 import type { OperationKind } from '../../../../../core/design/part.dto'
 import type { DockSizeClass, DockTabSpec } from '../../../shell/dock-layout'
 import type { Placement } from '../../../../../core/geometry/model'
@@ -102,15 +102,16 @@ export function stepPass(
 }
 
 /**
- * The default pass types `op` no longer has (a pocket whose walls pass was removed): what the
- * list's add menu offers (`plan.operation.update { passes: [{ type }] }`).
+ * The default pass types `op` no longer has (a pocket whose walls pass was removed) and the
+ * optional ones it has not got (PW6: a pocket's or facing's floor pass): what the list's add
+ * menu offers (`plan.operation.update { passes: [{ type }] }`).
  */
 export function addablePassTypes(
   plan: Pick<PlanDTO, 'setups' | 'design'>,
   op: PlanOperationDTO,
 ): PassType[] {
   const have = new Set(operationPasses(plan, op).map((p) => p.type))
-  return defaultPassTypes(plan, op).filter((t) => !have.has(t))
+  return passTypesOf(plan, op).filter((t) => !have.has(t))
 }
 
 /** The strategy keys a pass shows in an operation of `kind` (`fieldsOf`, PW2). */

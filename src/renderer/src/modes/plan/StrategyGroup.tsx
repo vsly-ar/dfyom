@@ -51,6 +51,8 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
       return ['zigzag', 'oneWay']
     case 'axis':
       return ['x', 'y']
+    case 'springPass':
+      return ['off', 'on']
     case 'entry':
       return kind === 'profile'
         ? ['ramp', 'plunge']
@@ -72,12 +74,15 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   chipBreakBack: 'chipBreak',
   helixPitch: 'stepdown',
   breakthrough: 'breakthrough',
+  floorAllowance: 'allowance',
+  peckDecrement: 'depth',
+  minPeck: 'depth',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */
 type QuantityStrategyKey = Exclude<
   StrategyKey,
-  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle'
+  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass'
 >
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
@@ -92,6 +97,9 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   chipBreakBack: 'fit',
   helixPitch: 'stepdown',
   breakthrough: 'depth',
+  floorAllowance: 'fit',
+  peckDecrement: 'fit',
+  minPeck: 'fit',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
@@ -194,7 +202,7 @@ export function StrategyGroup({
               value: v,
               label: s.choices[key]?.[v] ?? v,
             }))}
-            value={String(resolved ?? '')}
+            value={String(resolved ?? (key === 'springPass' ? 'off' : ''))}
             disabled={readOnly}
             onValueChange={(v) => {
               if (v !== resolved || op.strategy[key] === undefined) set(key, v)
@@ -259,6 +267,9 @@ const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
   'finishStepdown',
   'cornerRadius',
   'overshoot',
+  'springPass',
+  'peckDecrement',
+  'minPeck',
 ])
 
 /**

@@ -13,7 +13,7 @@ import { operationPasses } from '../../../../../core/plan/passes/persisted'
 import { App } from '../../../App'
 import { createShell, ShellProvider } from '../../../shell/ShellContext'
 import { createFakeBridge } from '../../../test/bridge'
-import { openDockTab, showPass } from '../../../test/inspector'
+import { openDockTab, showPass, typeInDock } from '../../../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
@@ -132,6 +132,76 @@ describe('Plan workbench (v0.7 PW5)', () => {
     await t.user.click(within(list).getByRole('checkbox', { name: 'Walls on' }))
     await waitFor(() =>
       expect(within(list).getByRole('checkbox', { name: 'Walls on' })).toBeChecked(),
+    )
+  })
+
+  it('PW6: adds a floor pass; the Feeds tab shows the walls and floor passes’ own feeds, entered per pass', async () => {
+    const t = await renderWorkbench()
+    await t.select('Pocket 1')
+    const passesTab = await openDockTab('Passes')
+    // Add pass offers the optional floor pass
+    within(passesTab).getByRole('button', { name: 'Add pass' }).focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Floor' }))
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({ passes: [{ type: 'floor' }] }),
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        within(t.passList())
+          .getAllByRole('button')
+          .map((b) => b.getAttribute('aria-label')?.split(',')[0]),
+      ).toEqual(['Roughing', 'Walls', 'Floor']),
+    )
+    // its params: the floor allowance, resolved
+    const floorGroup = await showPass(t.user, 'Floor')
+    expect(within(floorGroup).getByLabelText('Floor allowance', { selector: 'input' })).toHaveValue(
+      '0.2 mm',
+    )
+    await expectNoAxeViolations()
+
+    const feeds = await openDockTab('Feeds')
+    const walls = await within(feeds).findByRole('region', { name: 'Walls feeds' })
+    const floor = within(feeds).getByRole('region', { name: 'Floor feeds' })
+    // walls: spindle speed and feed rate; floor: also plunge rate and stepover
+    const labels = (g: HTMLElement) =>
+      [...g.querySelectorAll('input')].map((i) => i.getAttribute('aria-label') ?? '')
+    expect(within(walls).getByLabelText('Feed rate', { selector: 'input' })).toBeInTheDocument()
+    expect(within(walls).queryByLabelText('Stepover', { selector: 'input' })).toBeNull()
+    expect(within(floor).getByLabelText('Stepover', { selector: 'input' })).toBeInTheDocument()
+    expect(labels(floor).length).toBeGreaterThan(labels(walls).length)
+    await expectNoAxeViolations()
+
+    // an entered floor feed: one passes command by the floor pass's id; the field shows the entry
+    const floorId = operationPasses(t.s.plan(t.planId), t.pocket()).find(
+      (p) => p.type === 'floor',
+    )!.id
+    const rate = within(floor).getByLabelText('Feed rate', { selector: 'input' })
+    await t.user.clear(rate)
+    await typeInDock(t.user, rate, '400{Enter}')
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({
+            passes: [{ id: floorId, feeds: { overrides: { feedRate: '400' } } }],
+          }),
+        }),
+      ),
+    )
+    fireEvent.blur(rate)
+    await waitFor(() =>
+      expect(
+        within(within(feeds).getByRole('region', { name: 'Floor feeds' })).getByLabelText(
+          'Feed rate',
+          {
+            selector: 'input',
+          },
+        ),
+      ).toHaveValue('400'),
     )
   })
 

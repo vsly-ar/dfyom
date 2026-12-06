@@ -475,6 +475,23 @@ export interface PlanOperationView {
   readonly stickoutReason?: StickoutReasonView | null
   readonly feeds: Readonly<Record<FeedField, FeedView | null>>
   readonly chipLoad: number | null
+  /**
+   * PW6: the enabled walls and floor passes' own feeds (absent in rows read before it), each
+   * field's value, unit and source.
+   */
+  readonly finishFeeds?: Readonly<
+    Partial<
+      Record<
+        'walls' | 'floor',
+        Readonly<
+          Record<
+            string,
+            { readonly value: number; readonly unit: string; readonly source: FeedSource } | null
+          >
+        >
+      >
+    >
+  >
   /** Resolved strategy parameters (mm, °), defaults included. */
   readonly strategy: Readonly<Record<string, number | string>>
   /** A through profile: the material it cuts below the stock face (mm), else null (DF23). */
@@ -735,6 +752,7 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'axis',
   'entry',
   'cycle',
+  'springPass',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */
@@ -768,6 +786,9 @@ export function shownStrategyKeys(
   const applies = (key: StrategyKey): boolean => {
     switch (kind) {
       case 'pocket':
+        // PW6: a floor pass's allowance with the floor pass
+        if (key === 'floorAllowance') return resolved['floorAllowance'] !== undefined
+        if (key === 'springPass') return Number(resolved['finishAllowance'] ?? 0) > 0
         if (key === 'helixDiameter') return entry === 'helix'
         if (key === 'rampAngle') return entry !== 'plunge'
         if (key === 'finishStepdown') return Number(resolved['finishAllowance'] ?? 0) > 0
@@ -775,10 +796,14 @@ export function shownStrategyKeys(
         return true
       case 'profile':
         if (key === 'breakthrough') return through
-        if (key === 'finishStepdown') return Number(resolved['finishAllowance'] ?? 0) > 0
+        if (key === 'finishStepdown' || key === 'springPass')
+          return Number(resolved['finishAllowance'] ?? 0) > 0
         return key !== 'rampAngle' || entry === 'ramp'
       case 'drilling':
-        if (key === 'peckDepth') return cycle === 'peck' || cycle === 'chipBreak'
+        if (key === 'peckDepth' || key === 'peckDecrement')
+          return cycle === 'peck' || cycle === 'chipBreak'
+        // PW6: the smallest peck of a decreasing schedule
+        if (key === 'minPeck') return resolved['peckDecrement'] !== undefined
         if (key === 'chipBreakBack') return cycle === 'chipBreak'
         if (key === 'helixPitch' || key === 'rampAngle') return cycle === 'helix'
         if (key === 'breakthrough') return through
@@ -790,7 +815,7 @@ export function shownStrategyKeys(
         if (key === 'breakthrough') return through
         return key !== 'rampAngle' || entry !== 'plunge'
       case 'facing':
-        return true
+        return key !== 'floorAllowance' || resolved['floorAllowance'] !== undefined
     }
   }
   return STRATEGY_KEYS[kind].filter(applies)
