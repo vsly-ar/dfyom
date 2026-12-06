@@ -1,0 +1,143 @@
+// Spec: docs/plans/proposal-plan-workbench.md#generation-from-a-switch-to-a-registry (PW2)
+import { describe, expect, it } from 'vitest'
+import type { Operation } from '../../design/operation'
+import type { OperationKind } from '../../design/part.dto'
+import type { Toolpath } from '../../toolpath/model'
+import type { ResolvedFeeds } from '../feeds'
+import { STRATEGY_KEYS, type ResolvedStrategy } from '../strategy'
+import { derivePasses } from './derive'
+import { PASS_TYPES } from './model'
+import { fieldsOf, generatorOf, kindsOf, PASS_REGISTRY } from './registry'
+import { tagPasses } from './tag'
+
+const KINDS = Object.keys(STRATEGY_KEYS) as OperationKind[]
+
+/** One resolved strategy per operation kind (every `ResolvedStrategy` kind). */
+const SAMPLES: Readonly<Record<OperationKind, ResolvedStrategy>> = {
+  facing: { kind: 'facing', direction: 'climb', pattern: 'zigzag', axis: 'x', overshoot: 1 },
+  pocket: {
+    kind: 'pocket',
+    direction: 'climb',
+    entry: 'helix',
+    helixDiameter: 4.8,
+    rampAngle: 3,
+    finishAllowance: 0.2,
+    finishStepdown: 6,
+    cornerRadius: 1.5,
+    breakthrough: 0.5,
+  },
+  drilling: {
+    kind: 'drilling',
+    cycle: 'peck',
+    peckDepth: 3,
+    chipBreakBack: 0.5,
+    helixPitch: 1,
+    rampAngle: 3,
+    direction: 'climb',
+    breakthrough: 0.5,
+  },
+  profile: {
+    kind: 'profile',
+    direction: 'climb',
+    entry: 'ramp',
+    rampAngle: 3,
+    breakthrough: 0.5,
+    finishAllowance: 0.2,
+    finishStepdown: 12,
+    cornerRadius: 1.5,
+  },
+  chamfer: { kind: 'chamfer', entry: 'plunge', rampAngle: 3, cutDepth: 1, passDepth: 1 },
+  line: { kind: 'line', entry: 'ramp', rampAngle: 10, cutDepth: 1.5, breakthrough: 0.5 },
+}
+
+const derived = (kind: OperationKind) =>
+  derivePasses({
+    planOperationId: 'pop1',
+    operations: [{ id: 'op1', kind } as unknown as Operation],
+    strategy: SAMPLES[kind],
+    toolSnapshotId: 't1',
+    feeds: {} as ResolvedFeeds,
+  })
+
+describe('pass registry', () => {
+  it('has one entry per pass type', () => {
+    expect(Object.keys(PASS_REGISTRY).sort()).toEqual([...PASS_TYPES].sort())
+    for (const t of PASS_TYPES) expect(PASS_REGISTRY[t].type).toBe(t)
+  })
+
+  it('covers every operation kind: exactly one enabled pass generates it', () => {
+    expect(KINDS.sort()).toEqual(Object.keys(SAMPLES).sort())
+    for (const kind of KINDS) {
+      const passes = derived(kind)
+      const generating = passes.filter((p) => p.enabled && generatorOf(p, kind) !== undefined)
+      expect(generating, kind).toHaveLength(1)
+      for (const p of passes) expect(kindsOf(p.type), `${p.type} in ${kind}`).toContain(kind)
+    }
+  })
+
+  it('splits each kind’s strategy fields over its derived passes without loss or overlap', () => {
+    const roughingProfile = derivePasses({
+      planOperationId: 'pop1',
+      operations: [{ id: 'op1', kind: 'profile', roughing: true } as unknown as Operation],
+      strategy: SAMPLES.profile,
+      toolSnapshotId: 't1',
+      feeds: {} as ResolvedFeeds,
+    })
+    const cases = [
+      ...KINDS.map((kind) => ({ kind, passes: derived(kind) })),
+      { kind: 'profile' as const, passes: roughingProfile },
+    ]
+    for (const { kind, passes } of cases) {
+      const owned = passes.flatMap((p) => fieldsOf(p.type, kind))
+      expect(new Set(owned).size, kind).toBe(owned.length)
+      expect([...owned].sort(), kind).toEqual([...STRATEGY_KEYS[kind]].sort())
+    }
+  })
+
+  it('puts each derived value into the pass that owns its field', () => {
+    for (const kind of KINDS)
+      for (const p of derived(kind)) {
+        const keys = Object.keys(p.params).filter((k) =>
+          (STRATEGY_KEYS[kind] as readonly string[]).includes(k),
+        )
+        for (const k of keys) expect(fieldsOf(p.type, kind), `${kind}.${k}`).toContain(k)
+      }
+  })
+})
+
+describe('tagPasses', () => {
+  const tp = (kinds: readonly ('rough' | 'finish' | 'drill')[]): Toolpath =>
+    ({
+      planOperationId: 'pop1',
+      tool: 't1',
+      spindleSpeed: 1,
+      passes: kinds.map((kind) => ({ kind, moves: [] })),
+    }) as unknown as Toolpath
+
+  it('tags rough passes with the generating pass and finishing passes with walls', () => {
+    const t = tagPasses(tp(['rough', 'rough', 'finish']), derived('pocket'), 'pocket')
+    expect(t.passes.map((p) => p.passId)).toEqual(['rough', 'rough', 'walls'])
+    const profile = tagPasses(tp(['rough', 'finish']), derived('profile'), 'profile')
+    expect(profile.passes.map((p) => p.passId)).toEqual(['profile', 'walls'])
+  })
+
+  it('tags a chamfer’s ring and a drilling’s holes with their only pass', () => {
+    expect(tagPasses(tp(['finish']), derived('chamfer'), 'chamfer').passes[0]!.passId).toBe(
+      'chamfer',
+    )
+    expect(tagPasses(tp(['drill']), derived('drilling'), 'drilling').passes[0]!.passId).toBe(
+      'drill',
+    )
+  })
+
+  it('tags finishing as the generating pass when walls is disabled', () => {
+    const passes = derivePasses({
+      planOperationId: 'pop1',
+      operations: [{ id: 'op1', kind: 'pocket' } as unknown as Operation],
+      strategy: { ...SAMPLES.pocket, finishAllowance: 0 } as ResolvedStrategy,
+      toolSnapshotId: 't1',
+      feeds: {} as ResolvedFeeds,
+    })
+    expect(tagPasses(tp(['finish']), passes, 'pocket').passes[0]!.passId).toBe('rough')
+  })
+})

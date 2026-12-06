@@ -90,6 +90,7 @@ const PassSchema = z.object({
   kind: z.enum(['rough', 'finish', 'drill']),
   moves: z.array(MoveSchema).readonly(),
   operationId: z.string().exactOptional(),
+  passId: z.string().exactOptional(),
 })
 
 /** Full check of every move. */
@@ -125,6 +126,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
             }
           }) as unknown as z.ZodType<readonly Move[]>,
         operationId: z.string().exactOptional(),
+        passId: z.string().exactOptional(),
       }),
     )
     .readonly(),

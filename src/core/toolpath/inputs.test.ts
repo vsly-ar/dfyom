@@ -6,7 +6,8 @@ import type { Tool } from '../library/tool'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { planSetup } from '../plan/plan.fixture'
 import { generateDrilling } from './drilling'
-import { nearestNeighbourOrder, toGeneratorInputs, toolpathTool } from './inputs'
+import { toGeneratorInputs, toolpathTool } from './inputs'
+import { nearestNeighbourOrder } from './requests/context'
 import {
   generateRequest,
   GeneratorRequestSchema,
