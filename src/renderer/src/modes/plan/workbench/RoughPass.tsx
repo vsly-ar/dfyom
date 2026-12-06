@@ -1,16 +1,24 @@
 // PW8: the dock's roughing pass (Passes tab): its own tool (a library end mill; Auto chooses again
 // by the core's rule, the largest that fits) and the stock it leaves, radial and axial (absent =
-// the defaults: the operation's finishing allowance, 0 / a through profile's skin). Its clearing values (direction,
-// entry, …) keep their defaults here; plan.operation.update sets them.
+// the defaults: the operation's finishing allowance, 0 / a through profile's skin), then its
+// clearing values (direction, entry, helix Ø, ramp angle, corner radius, breakthrough) as the
+// Clearing pass's field group (StrategyGroup with the Clearing keys), each default resolved for
+// the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
 import type { PassArg } from '../../../../../core/plan/passes/edit'
-import type { PassDTO, PlanDTO } from '../../../../../core/plan/plan.dto'
+import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
+import { roughPlanOperationId } from '../../../../../core/plan/passes/roughing'
+import type { PassDTO, PlanDTO, StrategyDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { Quantity } from '../../../../../core/quantity/quantity'
 import { planMessages } from '../../../messages/plan'
 import { Field, FieldIcon, QuantityInput, Select } from '../../../ui'
 import { defaultUnit } from '../../design/model'
+import type { PlanOperationView } from '../model'
+import { usePlanData } from '../plan-store'
+import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
+import { roughClearingKeys, roughPassArgs, roughPassValues } from './workbench-model'
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
@@ -34,17 +42,43 @@ function stockValue(
 
 export function RoughPass({
   plan,
+  op,
+  view,
   pass,
   units,
   readOnly,
+  title,
   onPasses,
+  onCancelGesture,
 }: {
   plan: PlanDTO
+  /** The roughed operation (the selected one). */
+  op: FlatOperation
+  /** Its row of `plan.operation.list`. */
+  view: PlanOperationView
   pass: PassDTO
   units: UnitSystem
   readOnly: boolean
+  /** The clearing group's title (the Clearing pass's name). */
+  title: string
   onPasses: (passes: readonly PassArg[]) => void
+  onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
+  const target = op.tileOf ?? op.id
+  // the roughing operation's row (machining view): defaults resolved for the roughing tool; none
+  // while the pass is off or has no tool (stored values only, then)
+  const rough = usePlanData(plan.id)?.operations?.find((o) => o.id === roughPlanOperationId(target))
+  const roughView: PlanOperationView = {
+    ...(rough ?? { ...view, strategy: {}, throughDepth: null }),
+    // the target's design operation, so a through cut offers Breakthrough and Cut depth
+    kind: view.kind,
+    designOperationIds: view.designOperationIds,
+  }
+  const roughOp: FlatOperation = {
+    ...op,
+    ...(pass.tool === undefined ? {} : { tool: pass.tool }),
+    strategy: roughPassValues(pass, target) as StrategyDTO,
+  }
   const tools = useLibraryItems('tool')
   const copy = plan.snapshots.find((s) => s.id === pass.tool)
   const current = copy?.kind === 'tool' ? copy.libraryItemId : undefined
@@ -84,6 +118,25 @@ export function RoughPass({
       </Field>
       {stock('stockRadial', w.stockRadial, w.stockRadialHint)}
       {stock('stockAxial', w.stockAxial, w.stockAxialHint)}
+      <StrategyGroup
+        plan={plan}
+        op={roughOp}
+        view={roughView}
+        units={units}
+        readOnly={readOnly}
+        findings={[]}
+        passKeys={roughClearingKeys(view.kind)}
+        title={title}
+        onUpdate={(args) => {
+          const edits = roughPassArgs(
+            pass,
+            target,
+            (args as { strategy?: Record<string, string | null> }).strategy ?? {},
+          )
+          if (edits.length > 0) onPasses(edits)
+        }}
+        onCancelGesture={onCancelGesture}
+      />
     </div>
   )
 }

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { translation } from '../../../../../core/geometry/model'
 import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import type { PassDTO } from '../../../../../core/plan/plan.dto'
 import {
   toolpathBounds,
   toolpathOfSegment,
@@ -17,6 +18,9 @@ import {
   otherCanvasView,
   passOfField,
   passRows,
+  roughClearingKeys,
+  roughPassArgs,
+  roughPassValues,
   shownPass,
   stepPass,
   TOOLPATH_FOCUS_MIN_MM,
@@ -107,5 +111,53 @@ describe('3D focus', () => {
     // a frame moves the box into the part frame
     const moved = toolpathBox(lines, 0, translation([100, 0, 0]))!
     expect(moved.min[0]).toBeGreaterThan(80)
+  })
+})
+
+describe('Roughing pass clearing fields (PW8)', () => {
+  const pass = (targets: string[]): PassDTO =>
+    ({
+      id: 'r',
+      type: 'rough',
+      enabled: true,
+      targets: targets.map((op) =>
+        op === 'b' ? { op, overrides: { direction: 'conventional' } } : { op },
+      ),
+      params: { direction: 'climb', entry: 'ramp' },
+    }) as unknown as PassDTO
+
+  it('are the Clearing pass’s keys, the stock to leave apart', () => {
+    expect(roughClearingKeys('pocket')).toEqual([
+      'direction',
+      'entry',
+      'helixDiameter',
+      'rampAngle',
+      'cornerRadius',
+      'breakthrough',
+    ])
+    expect(roughClearingKeys('profile')).not.toContain('stockRadial')
+  })
+
+  it('read the pass’s values and the target’s own overrides', () => {
+    expect(roughPassValues(pass(['a', 'b']), 'b')).toEqual({
+      direction: 'conventional',
+      entry: 'ramp',
+    })
+    expect(roughPassValues(pass(['a', 'b']), 'a')).toEqual({ direction: 'climb', entry: 'ramp' })
+  })
+
+  it('edit the pass’s params, or the target’s override on a shared pass', () => {
+    expect(roughPassArgs(pass(['a']), 'a', { direction: 'conventional' })).toEqual([
+      { id: 'r', params: { direction: 'conventional' } },
+    ])
+    // shared: overridable keys are the target's own, the corner radius pass-wide
+    expect(roughPassArgs(pass(['a', 'b']), 'a', { entry: 'plunge', cornerRadius: '1' })).toEqual([
+      { id: 'r', params: { cornerRadius: '1' }, override: { entry: 'plunge' } },
+    ])
+    // resetting an override the target has, nothing for one it hasn't
+    expect(roughPassArgs(pass(['a', 'b']), 'b', { direction: null })).toEqual([
+      { id: 'r', override: { direction: null } },
+    ])
+    expect(roughPassArgs(pass(['a', 'b']), 'a', { direction: null })).toEqual([])
   })
 })

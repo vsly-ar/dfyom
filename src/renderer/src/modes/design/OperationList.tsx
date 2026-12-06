@@ -48,14 +48,12 @@ import {
   instancesKey,
   operationUnits,
   moveRefusal,
-  operationMoveIndex,
   rolledUpCount,
   roleLabel,
   unitDropIndex,
   unitDropRefusal,
   type CloneInstanceRow,
   type FeatureUnit,
-  type OperationRowUnit,
   type OperationUnit,
 } from './feature-view'
 import { axisNames, disabledOf, surfaceDirection, type DesignPart } from './model'
@@ -66,7 +64,6 @@ import { inOrder, rangeOf, toggled } from './multi-select'
 import { useSkipToggle } from './ClonesInspector'
 import { instanceId } from './clones-view'
 import { featureIcon, partOperationIconProps } from './operation-icon'
-import { roughingToolText } from './roughing-view'
 
 export { featureIcon, operationIcon } from './operation-icon'
 
@@ -96,13 +93,7 @@ function visibleRows(
   outer: string = unit.id,
   parent?: string,
 ): VisibleRow[] {
-  if (unit.kind === 'operation') {
-    // DF122: a pocket's roughing row nests under it (roughing.md § UI)
-    if (unit.roughing === undefined) return [{ id: unit.id, unit: outer, parent }]
-    const self: VisibleRow = { id: unit.id, unit: outer, parent, expands: unit.id }
-    if (!expanded.has(unit.id)) return [self]
-    return [self, { id: unit.roughing.id, unit: outer, parent: unit.id }]
-  }
+  if (unit.kind === 'operation') return [{ id: unit.id, unit: outer, parent }]
   const instanceNumbers = unit.feature.kind === 'clones' ? instancesOf(unit.id) : []
   const self: VisibleRow = { id: unit.id, unit: outer, parent, expands: unit.id }
   if (!expanded.has(unit.id)) return [self]
@@ -219,11 +210,7 @@ export function OperationList({
     const res =
       unit.kind === 'feature'
         ? await call('design.feature.move', { partId, featureId: unit.id, toIndex })
-        : await call('design.operation.move', {
-            partId,
-            operationId: unit.id,
-            toIndex: operationMoveIndex(unit, toIndex),
-          })
+        : await call('design.operation.move', { partId, operationId: unit.id, toIndex })
     if (!res.ok) {
       const why = moveRefusal(part, res.error)
       setRefusal(why)
@@ -396,13 +383,7 @@ export function OperationList({
                 ...(inMulti ? { label: m.navigator.multi.actions(multi!.ids.length) } : {}),
               }
           return unit.kind === 'operation' ? (
-            <OperationRow
-              key={unit.id}
-              ctx={ctx}
-              op={unit.op}
-              actions={actions}
-              roughing={unit.roughing}
-            />
+            <OperationRow key={unit.id} ctx={ctx} op={unit.op} actions={actions} />
           ) : (
             <FeatureRow key={unit.id} ctx={ctx} unit={unit} actions={actions} />
           )
@@ -578,16 +559,11 @@ function OperationRow({
   ctx,
   op,
   actions,
-  roughing,
 }: {
   ctx: ListContext
   op: OperationDTO
   actions?: RowActions
-  /** DF122: the pocket's roughing pocket, nested under the row. */
-  roughing?: OperationDTO | undefined
 }): React.JSX.Element {
-  if (roughing !== undefined)
-    return <RoughingOwnerRow ctx={ctx} op={op} roughing={roughing} actions={actions} />
   const n = rolledUpCount({ kind: 'operation', id: op.id, op, start: 0, end: 1 }, ctx.warnings)
   const menu = actions?.menu ?? ctx.rowMenu(op.id)
   return (
@@ -619,84 +595,6 @@ function OperationRow({
         </button>
       </li>
     </RowMenu>
-  )
-}
-
-/**
- * DF122: a pocket with a roughing pass, as a feature row (roughing.md § UI): chevron, its own icon
- * and name, the rolled-up badge (its own and its roughing pocket's findings); open, the roughing
- * row one indent step in ("roughing", the roughing mark and its tool). It moves and removes as one
- * operation (the roughing pocket follows it).
- */
-function RoughingOwnerRow({
-  ctx,
-  op,
-  roughing,
-  actions,
-}: {
-  ctx: ListContext
-  op: OperationDTO
-  roughing: OperationDTO
-  actions?: RowActions | undefined
-}): React.JSX.Element {
-  const unit: OperationRowUnit = { kind: 'operation', id: op.id, op, roughing, start: 0, end: 2 }
-  const count = rolledUpCount(unit, ctx.warnings)
-  const open = ctx.expanded.has(op.id)
-  const menu = actions?.menu ?? ctx.rowMenu(op.id)
-  const childrenId = `${op.id}-children`
-  const failed = ctx.failedAt === op.id || ctx.failedAt === roughing.id
-  const off = isDisabled(ctx.off, op.id)
-  return (
-    <li
-      {...actions?.item}
-      className={styles['featureItem']}
-      data-nested={actions === undefined ? '' : undefined}
-      data-open={open || undefined}
-    >
-      <RowMenu ctx={ctx} id={op.id} name={op.name} items={menu} label={actions?.label}>
-        <div
-          className={styles['op']}
-          data-off={off ? '' : undefined}
-          data-row-menu={menu.length > 0 ? '' : undefined}
-          data-selected={ctx.isSelected(op.id) ? '' : undefined}
-        >
-          <RowGrip actions={actions} />
-          <button
-            type="button"
-            ref={ctx.rowRef(op.id)}
-            className={`${styles['opSelect']} ${styles['featureSelect']}`}
-            aria-pressed={ctx.isSelected(op.id)}
-            aria-expanded={open}
-            aria-controls={childrenId}
-            {...rowKeys(
-              ctx,
-              'Alt+ArrowUp Alt+ArrowDown ArrowRight ArrowLeft',
-              menu,
-              actions !== undefined,
-            )}
-            aria-label={`${m.navigator.withRoughing(op.name)}${off ? `, ${m.navigator.off}` : ''}`}
-            onClick={(e) => ctx.click(e, op.id)}
-            onKeyDown={(e) => ctx.key(e, op.id)}
-          >
-            <Chevron open={open} name={op.name} onToggle={() => ctx.toggle(op.id)} />
-            <Icon {...partOperationIconProps(ctx.part.dto, op)} />
-            <span className={styles['opName']} title={op.name}>
-              {op.name}
-            </span>
-            <OffMarker ctx={ctx} id={op.id} />
-            <RowMarkers failed={failed} count={count} />
-          </button>
-        </div>
-      </RowMenu>
-      {/* closed: inert (out of the tab order and the accessibility tree) while it slides shut */}
-      <div className={styles['ownedWrap']} data-open={open || undefined} inert={!open}>
-        <div id={childrenId} className={styles['owned']}>
-          <ol className={styles['ownedList']} aria-label={op.name}>
-            <OwnedRow ctx={ctx} op={roughing} featureName={op.name} roughing />
-          </ol>
-        </div>
-      </div>
-    </li>
   )
 }
 
@@ -837,21 +735,13 @@ function OwnedRow({
   ctx,
   op,
   featureName,
-  roughing = false,
 }: {
   ctx: ListContext
   op: OperationDTO
   featureName: string
-  /** DF122: a pocket's roughing pocket (no row menu: it is edited through its pocket). */
-  roughing?: boolean
 }): React.JSX.Element {
   const n = rolledUpCount({ kind: 'operation', id: op.id, op, start: 0, end: 1 }, ctx.warnings)
-  const menu = roughing ? [] : ctx.rowMenu(op.id)
-  // DF122: a roughing row carries its tool ("Ø 8 mm", roughing.md § UI)
-  const tool =
-    (op.kind === 'pocket' || op.kind === 'profile') && op.roughing === true
-      ? roughingToolText(ctx.part, op)
-      : undefined
+  const menu = ctx.rowMenu(op.id)
   return (
     <RowMenu ctx={ctx} id={op.id} name={op.name} items={menu}>
       <li
@@ -872,18 +762,9 @@ function OwnedRow({
           onKeyDown={(e) => ctx.key(e, op.id)}
         >
           <Icon {...partOperationIconProps(ctx.part.dto, op)} />
-          {tool === undefined ? (
-            <span className={styles['opName']} title={roleLabel(featureName, op.name)}>
-              {roleLabel(featureName, op.name)}
-            </span>
-          ) : (
-            <span className={styles['featureText']}>
-              <span className={styles['opName']} title={roleLabel(featureName, op.name)}>
-                {roleLabel(featureName, op.name)}
-              </span>
-              <span className={styles['featureReadout']}>{tool}</span>
-            </span>
-          )}
+          <span className={styles['opName']} title={roleLabel(featureName, op.name)}>
+            {roleLabel(featureName, op.name)}
+          </span>
           <OffMarker ctx={ctx} id={op.id} />
           <RowMarkers failed={ctx.failedAt === op.id} count={n} />
         </button>
@@ -935,7 +816,7 @@ function ClonesChildren({
       <ol className={styles['ownedList']} aria-label={f.sourceOf(unit.feature.name)}>
         {unit.nested.map((n) =>
           n.kind === 'operation' ? (
-            <OperationRow key={n.id} ctx={ctx} op={n.op} roughing={n.roughing} />
+            <OperationRow key={n.id} ctx={ctx} op={n.op} />
           ) : (
             <FeatureRow key={n.id} ctx={ctx} unit={n} />
           ),

@@ -10,6 +10,7 @@ import { SurfaceTable } from '../../../../core/design/surfaces'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
+import { machiningDTO, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
 import { feedFieldsOf } from '../../../../core/plan/plan.dto'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { sameValue } from '../../../../core/plan/validity'
@@ -157,31 +158,25 @@ export const allPlanOperations = (plan: PlanDTO): PlanOperationDTO[] =>
   plan.setups.flatMap((s) => s.operations)
 
 /**
- * DF122: the roughing plan operation `op` cuts only the rest of (roughing.md § Rest by the
- * operation): the plan operation of its design pocket's roughing pocket (a plain pocket's
- * `<id>_roughing`, a pattern pocket's `<feature>_roughing`) when it comes earlier in the
- * machining order; undefined without one (off, or moved after its owner: the owner cuts all).
- * Doc: docs/modes/roughing.md#implementation-r2
+ * DF122, PW8: the roughing `op` cuts only the rest of (its machining-view id and name; roughing.md
+ * § Rest by the operation), for the Plan list's "rest" chip. The stored plan holds no roughing operation: its
+ * target's enabled `rough` pass with a tool is expanded in the machining view (`machiningDTO`) into
+ * `<op>_rough`, which roughs `op` when it comes earlier in the machining order there (as the
+ * toolpaths read it); undefined without one (no, an off or a toolless rough pass, or the pass
+ * placed after the operation's cut: the operation then cuts all).
+ * Doc: docs/modes/roughing.md#implementation-r2, docs/plans/proposal-plan-workbench.md#implementation-pw8
  */
-export function roughingBefore(plan: PlanDTO, op: PlanOperationDTO): PlanOperationDTO | undefined {
-  const ops = plan.design.part.operations
-  const d = ops.find((o) => o.id === op.designOperationIds[0])
-  // R4: a profile's roughing profile likewise
-  if ((d?.kind !== 'pocket' && d?.kind !== 'profile') || d.roughing === true) return undefined
-  const rough = ops.find(
-    (o) =>
-      o.kind === d.kind &&
-      o.roughing === true &&
-      (o.roughingOf === d.id ||
-        (o.roughingOf === undefined &&
-          d.featureRole === 'pocket' &&
-          o.featureRole === 'roughing' &&
-          o.featureId === d.featureId)),
-  )
-  if (rough === undefined) return undefined
-  const order = allPlanOperations(plan)
-  const at = order.findIndex((p) => p.designOperationIds.includes(rough.id))
-  return at >= 0 && at < order.indexOf(op) ? order[at] : undefined
+export function roughingBefore(
+  plan: PlanDTO,
+  op: PlanOperationDTO,
+): { readonly id: string; readonly name: string } | undefined {
+  const view = machiningDTO(plan)
+  if (view === plan) return undefined
+  const order = allPlanOperations(view)
+  const rough = order.findIndex((p) => p.id === roughPlanOperationId(op.id))
+  const at = order.findIndex((p) => p.id === op.id)
+  if (rough < 0 || rough >= at) return undefined
+  return { id: order[rough]!.id, name: planOperationName(view, order[rough]!) }
 }
 
 /** The setup a plan operation belongs to. */

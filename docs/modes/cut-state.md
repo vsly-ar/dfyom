@@ -53,6 +53,10 @@ DFYOM sits between: no 3D simulation for generation, but it already knows each o
 
 **Plans:** the mark is a design change like any other ([plans are snapshots](plan-v0.1.md#plans-are-snapshots)): a `draft` plan follows on Apply; a `settledDesign`, `finalized` or `inUse` plan keeps its copy (and shows the design as changed) until rebuilt. A new plan starts with it.
 
+### Roughing passes (PW8)
+
+A Plan Roughing pass is machined as its own section, the machining view's `<op>_rough` ([PW8 notes](../plans/proposal-plan-workbench.md#implementation-pw8)), so the program, Run's operation rows, the run's record and `lastRun.finished` hold that id; resume and Start at work on it as on any section. The marks fold it into the operation it roughs (`foldRoughing`, `run/cut-marks.ts`): the operation counts as finished only when its roughing is too (its clearing cuts only the rest the roughing left), and as completed (stopped) at the lower percentage of the two when one stopped above 90 % and the other finished. Decided 2026-12-06 (PW8 close): Run keeps the program's ids, since they are what was streamed and what a resume starts from; only the marks, which name design units, read them as the stored plan's operations.
+
 ## What a cut operation means in its plan
 
 - **Locked.** Tool, feeds, strategy and order are read-only (`plan.status` refusal, rule `cut`, "Pocket 2 is already cut; mark it not cut in Design to change it"); a setup holding one is not split, merged or moved. Design edits reach it as usual ([§ Editing](#editing-an-already-cut-operation)).

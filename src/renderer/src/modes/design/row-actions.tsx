@@ -109,8 +109,6 @@ export function useRowActions(part: DesignPart): RowActions {
     // Make Clones… opens the draft in the inspector for this row (ui.md § Clones): nothing is
     // written until "Make clones"; its first row puts one clone beside the source, a tool
     // diameter apart
-    // (DF122 R5: a pocket or profile with roughing is a source like any other; its roughing
-    // comes with it, and the roughing row offers its owner)
     const choice = clonesSource(part, id)
     if (choice.ok)
       items.push({

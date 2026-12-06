@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import { len, libraryInput } from '../../../../core/library/library.fixture'
+import { addRoughPass, flat6, opsOf, planSetup } from '../../../../core/plan/plan.fixture'
 import {
   currentSetup,
   isError,
@@ -98,33 +100,54 @@ describe('finding severity', () => {
   })
 })
 
-describe('roughingBefore (DF122 R2: the "rest" chip)', () => {
-  const part = {
-    operations: [
-      { id: 'pocket1_roughing', kind: 'pocket', roughing: true, roughingOf: 'pocket1' },
-      { id: 'pocket1', kind: 'pocket', roughingPass: {} },
-      { id: 'p_roughing', kind: 'pocket', roughing: true, featureId: 'p', featureRole: 'roughing' },
-      { id: 'p_pocket', kind: 'pocket', featureId: 'p', featureRole: 'pocket' },
-      { id: 'pocket2', kind: 'pocket' },
-    ],
+describe('roughingBefore (DF122 R2, PW8: the "rest" chip from the rough pass)', () => {
+  /** A lid with a 60 × 40 pocket, a Ø 3 and a Ø 8 in the library, and its plan. */
+  async function lid() {
+    const s = await planSetup({
+      part: false,
+      stock: {
+        name: 'Lid',
+        shape: 'block' as const,
+        length: '80',
+        width: '50',
+        thickness: '12',
+        material: { name: 'Walnut', class: 'hardwood' as const },
+      },
+    })
+    for (const [name, d] of [
+      ['Flat 3', '3'],
+      ['Flat 8', '8'],
+    ] as const)
+      await s.run('library.tool.add', {
+        values: libraryInput({ ...flat6(), name, diameter: len(d), fluteLength: len('15') }),
+      })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['40', '25'], length: '60', width: '40' },
+      depth: '8',
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    return { s, planId, pocket: opsOf(s.plan(planId))[0]! }
   }
-  const withPart = (setups: SetupDTO[]) => ({ setups, design: { part } }) as unknown as PlanDTO
-  const op = (p: PlanDTO, id: string) =>
-    p.setups.flatMap((x) => x.operations).find((o) => o.id === id)!
 
-  it('names the roughing that comes earlier in the machining order, a pocket’s or a pattern’s', () => {
-    const p = withPart([
-      setup('a', ['pocket1_roughing', 'p_roughing']),
-      setup('b', ['pocket1', 'p_pocket', 'pocket2']),
-    ])
-    expect(roughingBefore(p, op(p, 'pocket1'))?.id).toBe('pocket1_roughing')
-    expect(roughingBefore(p, op(p, 'p_pocket'))?.id).toBe('p_roughing')
-    expect(roughingBefore(p, op(p, 'pocket2'))).toBeUndefined()
-    expect(roughingBefore(p, op(p, 'pocket1_roughing'))).toBeUndefined()
-  })
-
-  it('none when the owner was moved before its roughing (it then cuts everything)', () => {
-    const p = withPart([setup('a', ['pocket1', 'pocket1_roughing'])])
-    expect(roughingBefore(p, op(p, 'pocket1'))).toBeUndefined()
+  it('names the roughing of the target’s enabled rough pass; none without one or while off', async () => {
+    const { s, planId, pocket } = await lid()
+    expect(roughingBefore(s.plan(planId), pocket)).toBeUndefined()
+    const passId = await addRoughPass(s, planId, [pocket.id])
+    const plan = s.plan(planId)
+    // the stored plan holds no roughing operation: the chip reads the machining view
+    expect(plan.setups[0]!.operations.map((o) => o.id)).toEqual([pocket.id])
+    expect(roughingBefore(plan, opsOf(plan)[0]!)).toEqual({
+      id: `${pocket.id}_rough`,
+      name: 'Pocket 1 · roughing',
+    })
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [{ id: passId, enabled: false }],
+    })
+    const off = s.plan(planId)
+    expect(roughingBefore(off, opsOf(off)[0]!)).toBeUndefined()
   })
 })

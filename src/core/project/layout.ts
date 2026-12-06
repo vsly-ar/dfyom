@@ -6,7 +6,7 @@
  * generic over record kinds: a top-level `ProjectDoc` key listed in `collections` holds records
  * keyed by id and becomes `<key>/<id>.json`; every other top-level field goes to `project.json`.
  */
-import { dropDesignRoughing, type RoughingDropped } from './roughing-drop'
+import { convertPlanRoughing, dropDesignRoughing, type RoughingDropped } from './roughing-drop'
 import { freeze, type Patch } from 'immer'
 import { z } from 'zod'
 import { migrate, type MigrationPlan } from '../../shared/migrate'
@@ -24,6 +24,7 @@ import {
 import { assetHashOf, isAssetPath } from './assets'
 import { parseProjectDoc, type ProjectDoc } from './document'
 import { loadPlans, type PlanReset, type PlanResetOptions } from './plan-reset'
+import { hashPart } from '../plan/snapshot'
 
 /** Pre-alpha: stays 1, no migrations (docs/conventions/error-handling/migrations.md). */
 export const PROJECT_SCHEMA_VERSION = 1
@@ -238,9 +239,26 @@ export function loadProjectFilesReset(
     return fail('input.malformed', 'project.json is missing or not an object', { where })
   const p = project as Record<string, unknown>
   // the plans load on their own (PW4): one that doesn't fit blocks only itself
-  const { plans: rawPlans = {}, ...others } = raw
-  // PW8: Design's former roughing is dropped (roughing is a Plan pass now)
+  const { plans: oldPlans = {}, ...others } = raw
+  // PW8: Design's former roughing is dropped (roughing is a Plan pass now); a plan's roughing
+  // operations become Roughing passes, so it cuts as before
   const roughing = dropDesignRoughing(others['parts'] ?? {})
+  const rawPlans: Record<string, unknown> = { ...oldPlans }
+  const dropped = new Map(roughing.dropped.map((d) => [d.partId, d]))
+  for (const [id, record] of Object.entries(oldPlans)) {
+    const converted = convertPlanRoughing(record)
+    if (converted === undefined) continue
+    rawPlans[id] = converted
+    const design = converted['design'] as Record<string, unknown>
+    const partId = typeof design['partId'] === 'string' ? design['partId'] : ''
+    const partName = (others['parts']?.[partId] as { name?: unknown } | undefined)?.name
+    const entry = dropped.get(partId) ?? {
+      partId,
+      name: typeof partName === 'string' ? partName : partId,
+    }
+    const name = typeof converted['name'] === 'string' ? converted['name'] : id
+    dropped.set(partId, { ...entry, plans: [...(entry.plans ?? []), { planId: id, name }] })
+  }
   const rest = { ...others, parts: roughing.parts }
   const base = parseProjectDoc({ ...p, ...rest, plans: {} }, where).mapErr((e) =>
     e.withContext(INCOMPATIBLE_PROJECT, {
@@ -254,10 +272,17 @@ export function loadProjectFilesReset(
   const plans = loadPlans(rawPlans, base.unwrap(), opts)
   if (plans.isErr()) return Err(plans.unwrapErr().withContext(where))
   const { plans: loaded, reset } = plans.unwrap()
+  // a converted plan's design copy lost its roughing: its hash follows `taken`
+  for (const d of dropped.values())
+    for (const { planId } of d.plans ?? []) {
+      const plan = Object.hasOwn(loaded, planId) ? loaded[planId] : undefined
+      if (plan !== undefined)
+        loaded[planId] = { ...plan, design: { ...plan.design, hash: hashPart(plan.design.taken) } }
+    }
   return Ok({
     doc: freeze({ ...base.unwrap(), plans: loaded }, true),
     reset,
-    roughingDropped: roughing.dropped,
+    roughingDropped: [...dropped.values()],
   })
 }
 

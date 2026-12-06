@@ -205,10 +205,14 @@ export function PassesTab({
             {shown.type === 'rough' ? (
               <RoughPass
                 plan={plan}
+                op={op}
+                view={view}
                 pass={passOf(plan, shown.id)!}
                 units={units}
                 readOnly={readOnly || !shown.enabled}
+                title={passName('clear', kind)}
                 onPasses={onPasses}
+                onCancelGesture={onCancelGesture}
               />
             ) : (
               <StrategyGroup

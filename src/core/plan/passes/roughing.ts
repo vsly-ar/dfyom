@@ -110,6 +110,9 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
   const out: PlanDTO = { ...plan, design: { ...plan.design, part }, setups: [] }
   const ops = part.operations
   const index = (id: string) => ops.findIndex((o) => o.id === id)
+  const machined = new Set(
+    plan.setups.flatMap((x) => x.operations.flatMap((o) => o.designOperationIds)),
+  )
   for (const setup of plan.setups) {
     const added: PlanOperationDTO[] = []
     const passes: PassDTO[] = []
@@ -128,6 +131,10 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
           const d = ops[at]
           if (!roughable(d)) continue
           const r = roughingFor(d, stockOf(pass, t.op))
+          // never two roughings of one operation: a stored plan operation that machines the
+          // roughing operation already (data saved before PW8 that skipped the load-time
+          // conversion, project/roughing-drop.ts) keeps it, the pass adds none
+          if (machined.has(r.roughing.id)) continue
           ops[at] = r.owner
           const old = index(r.roughing.id)
           if (old >= 0) ops[old] = r.roughing

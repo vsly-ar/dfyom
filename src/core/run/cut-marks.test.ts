@@ -12,6 +12,7 @@ import {
   completedStoppedOperations,
   finishedOperations,
   finishedUnits,
+  foldRoughing,
   runCutMarks,
 } from './cut-marks'
 import type { OperationRecord, RecordStatus } from './operation-record'
@@ -82,9 +83,10 @@ describe('finishedUnits and runCutMarks', () => {
       s.plan(planId).setups[0]!.operations.find((o) => o.designOperationIds.includes('pocket1'))!
         .id,
     ])
-    const p = machiningDTO(s.plan(planId))
+    // Run reads the stored plan (its hash, the marks); the program's ids are the machining view's
+    const p = s.plan(planId)
     const opOf = (d: string) =>
-      p.setups[0]!.operations.find((o) => o.designOperationIds.includes(d))!.id
+      machiningDTO(p).setups[0]!.operations.find((o) => o.designOperationIds.includes(d))!.id
     return { p, part: s.d.doc.parts[s.partId]!, opOf }
   }
   const lastRun = (p: PlanDTO, over: Partial<LastRun>): LastRun => ({
@@ -93,7 +95,7 @@ describe('finishedUnits and runCutMarks', () => {
     setupId: p.setups[0]!.id,
     outcome: 'done',
     planHash: runPlanHash(p, p.setups[0]!.id),
-    finished: p.setups[0]!.operations.map((o) => o.id),
+    finished: machiningDTO(p).setups[0]!.operations.map((o) => o.id),
     real: true,
     ...over,
   })
@@ -163,8 +165,8 @@ describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
       s.plan(planId).setups[0]!.operations.find((o) => o.designOperationIds.includes('pocket1'))!
         .id,
     ])
-    const p = machiningDTO(s.plan(planId))
-    const ops = p.setups[0]!.operations
+    const p = s.plan(planId)
+    const ops = machiningDTO(p).setups[0]!.operations
     const opOf = (d: string) => ops.find((o) => o.designOperationIds.includes(d))!.id
     return { p, part: s.d.doc.parts[s.partId]!, opOf }
   }
@@ -185,7 +187,7 @@ describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
   ): OperationRecord => ({
     key,
     jobId: 'j',
-    operations: p.setups[0]!.operations.map((o, index) => ({
+    operations: machiningDTO(p).setups[0]!.operations.map((o, index) => ({
       index,
       id: o.id,
       label: o.id,
@@ -280,5 +282,40 @@ describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
     })
     // without the record (or once it is done) the run marks as C2 did
     expect(runCutMarks(done, p, part)).toEqual({ kind: 'mark', planId: p.id, units: ['pocket1'] })
+  })
+
+  it('PW8: a rough pass counts toward its operation: finished with it, stopped at the lower progress', async () => {
+    const { p, part, opOf } = await plan()
+    const rough = opOf('pocket1_roughing')
+    const pocket = opOf('pocket1')
+    expect(rough).toBe(`${pocket}_rough`)
+    // the pocket finished but its roughing stopped above 90 %: offered at the roughing's percentage
+    const rec = record(p, {
+      [opOf('facing1')]: ['done', 1],
+      [rough]: ['completedStopped', 0.91],
+      [pocket]: ['done', 1],
+    })
+    const done = run(p, { outcome: 'done', finished: [opOf('facing1'), pocket] })
+    expect(runCutMarks(done, p, part, rec)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: ['facing1'],
+      partial: [{ unit: 'pocket1', progress: 0.91 }],
+    })
+    // the fold itself: the rough id is gone; the pocket finishes only with its roughing
+    expect(foldRoughing(p, [rough, pocket], new Map())).toEqual({
+      finished: [pocket],
+      stopped: new Map(),
+    })
+    expect(foldRoughing(p, [pocket], new Map())).toEqual({ finished: [], stopped: new Map() })
+    expect(foldRoughing(p, [rough], new Map([[pocket, 0.95]]))).toEqual({
+      finished: [],
+      stopped: new Map([[pocket, 0.95]]),
+    })
+    // the machining view as the plan reads the same
+    expect(foldRoughing(machiningDTO(p), [pocket], new Map([[rough, 0.93]]))).toEqual({
+      finished: [],
+      stopped: new Map([[pocket, 0.93]]),
+    })
   })
 })

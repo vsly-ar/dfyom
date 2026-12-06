@@ -8,7 +8,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import { addRoughPass, opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
 import { planOpLabel } from '../../../../../core/plan/labels'
 import { operationPasses } from '../../../../../core/plan/passes/persisted'
 import { App } from '../../../App'
@@ -280,5 +280,40 @@ describe('Plan workbench (v0.7 PW5)', () => {
       expect(operationPasses(plan(), second).map((p) => p.id)).toEqual([shared.id]),
     )
     await expectNoAxeViolations()
+  })
+
+  it('PW8: a Roughing pass shows the Clearing pass’s fields; an edit goes to the rough pass', async () => {
+    const t = await renderWorkbench()
+    const passId = await addRoughPass(t.s, t.planId, [t.pocket().id])
+    await t.select('Pocket 1')
+    const tab = await openDockTab('Passes')
+    const list = within(tab).getByRole('list', { name: 'Passes of the operation' })
+    await t.user.click(await within(list).findByRole('button', { name: /^Roughing\b/ }))
+    expect(within(tab).getByRole('combobox', { name: 'Roughing tool' })).toBeInTheDocument()
+    const group = await within(tab).findByRole('region', { name: 'Clearing' })
+    const direction = within(group).getByRole('radiogroup', { name: 'Cut direction' })
+    expect(within(group).getByRole('radiogroup', { name: 'Entry' })).toBeInTheDocument()
+    // the stock to leave stays the roughing pass's own field, not in the group
+    expect(within(group).queryByLabelText('Stock to leave, walls')).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(within(direction).getByRole('radio', { name: 'Conventional' }))
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({
+            passes: [{ id: passId, params: { direction: 'conventional' } }],
+          }),
+        }),
+      ),
+    )
+    const rough = () =>
+      t.s
+        .plan(t.planId)
+        .setups.flatMap((x) => x.passes)
+        .find((p) => p.id === passId)!
+    await waitFor(() => expect(rough().params).toMatchObject({ direction: 'conventional' }))
+    // the target's own clearing pass keeps its direction
+    const clear = operationPasses(t.s.plan(t.planId), t.pocket()).find((p) => p.type === 'clear')!
+    expect(clear.params['direction']).not.toBe('conventional')
   })
 })

@@ -6,13 +6,16 @@
  * virtual machine marks nothing (practising). Pure and headless: `MachineClient` records the
  * finished operations in `lastRun`, Run's UI decides with `runCutMarks`. DF226 RO6 (OQ8): an
  * operation of the run's record that stopped above 90 % (completed (stopped)) is offered too, not
- * ticked, with its percentage: its last 10 % may be the finishing pass.
+ * ticked, with its percentage: its last 10 % may be the finishing pass. Plan workbench PW8: the
+ * run's record and finished list hold the program's ids (the machining view's, a rough pass's
+ * `<op>_rough` among them); the marks fold each into the operation it roughs (`foldRoughing`).
  * Doc: docs/modes/cut-state.md#marking, #implementation-c2,
  * docs/modes/run-operations.md#implementation-ro6
  */
 import { alreadyCutOperations, recutUnits, roughingOwnerOf } from '../design/already-cut'
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
+import { machiningDTO, roughedPlanOperation } from '../plan/passes/roughing'
 import type { PlanDTO } from '../plan/plan.dto'
 import type { OperationRecord, RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
@@ -181,6 +184,47 @@ function partialUnits(
     }))
 }
 
+/**
+ * Plan workbench PW8: the run's finished and completed (stopped) operations as the stored plan's.
+ * A rough pass is machined as the machining view's `<op>_rough` (`machiningDTO`), its own entry
+ * in the program, the run's record and `lastRun.finished`; the operation it roughs counts as
+ * finished only when its roughing is too (its clearing cuts only the rest the roughing left), and
+ * as completed (stopped) at the lower progress of the two when either stopped above 90 % and the
+ * other finished. The `<op>_rough` ids themselves are dropped. `plan` is the stored plan (or its
+ * machining view: the same result).
+ * Doc: docs/modes/cut-state.md#roughing-passes-pw8
+ */
+export function foldRoughing(
+  plan: PlanDTO,
+  finished: readonly string[],
+  stopped: ReadonlyMap<string, number>,
+): { finished: string[]; stopped: Map<string, number> } {
+  const roughOf = new Map<string, string>()
+  for (const s of machiningDTO(plan).setups)
+    for (const o of s.operations) {
+      const owner = roughedPlanOperation(o.id)
+      if (owner !== undefined && s.operations.some((x) => x.id === owner)) roughOf.set(owner, o.id)
+    }
+  if (roughOf.size === 0) return { finished: [...finished], stopped: new Map(stopped) }
+  const roughs = new Set(roughOf.values())
+  const done = new Set(finished)
+  const progress = (id: string) => (done.has(id) ? 1 : stopped.get(id))
+  const outFinished = finished.filter((id) => {
+    if (roughs.has(id)) return false
+    const rough = roughOf.get(id)
+    return rough === undefined || done.has(rough)
+  })
+  const outStopped = new Map<string, number>()
+  for (const [id, p] of stopped) if (!roughs.has(id) && !roughOf.has(id)) outStopped.set(id, p)
+  for (const [owner, rough] of roughOf) {
+    if (done.has(owner) && done.has(rough)) continue
+    const own = progress(owner)
+    const theirs = progress(rough)
+    if (own !== undefined && theirs !== undefined) outStopped.set(owner, Math.min(own, theirs))
+  }
+  return { finished: outFinished, stopped: outStopped }
+}
+
 /** Why a run marks nothing (Run's notice says it where it helps). */
 export type NoMarkReason = 'notReal' | 'notPlan' | 'changed' | 'nothing' | 'resumePending'
 
@@ -224,9 +268,14 @@ export function runCutMarks(
     return { kind: 'none', reason: 'changed' }
   if (lastRun.outcome !== 'done' && lastRun.interruption !== undefined)
     return { kind: 'none', reason: 'resumePending' }
-  const finished = lastRun.finished ?? []
+  // PW8: a rough pass's `<op>_rough` counts toward the operation it roughs
+  const { finished, stopped } = foldRoughing(
+    plan,
+    lastRun.finished ?? [],
+    completedStoppedOperations(lastRun, record),
+  )
   const units = finishedUnits(plan, finished, live)
-  const partial = partialUnits(plan, finished, completedStoppedOperations(lastRun, record), live)
+  const partial = partialUnits(plan, finished, stopped, live)
   if (units.length === 0 && partial.length === 0) return { kind: 'none', reason: 'nothing' }
   if (lastRun.outcome === 'done' && partial.length === 0)
     return { kind: 'mark', planId: plan.id, units }
