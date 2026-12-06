@@ -322,13 +322,13 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await expect(profileRow).toHaveText(/Flat 12/)
   await profileRow.click()
   await expect(inspector.getByRole('heading', { name: 'Profile 1', level: 2 })).toBeVisible()
-  await expect(inspector.getByText('From the design’s tool field.')).toBeVisible()
+  await expect(inspector.getByText('From the design’s tool field.')).toBeAttached()
   // the cavity's generalized tool was re-chosen to the library's Flat 12 on that Apply (X2 F6)
   const cavityRow = setupOps(page, 'Top').nth(1)
   await expect(cavityRow).toHaveText(/Flat 12/)
   await cavityRow.click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1', level: 2 })).toBeVisible()
-  await expect(inspector.getByText('From the design’s tool field.')).toBeVisible()
+  await expect(inspector.getByText('From the design’s tool field.')).toBeAttached()
   // the holes: a drill (the form suggests one for a drilling)
   const drilling = setupOps(page, 'Right').nth(0)
   await drilling.click()
@@ -343,7 +343,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await expect(drilling).toHaveText(/Drill 6/)
   // the design's auto choice (a generalized drill, the library was empty) matches the new drill
   await expect(inspector.getByRole('list', { name: 'Why this tool' })).toContainText(
-    "Matches the design's 6 mm drill.",
+    "Matches the design's 6 mm drill",
   )
   // no calculator data for drills: the feeds by hand, on the operation's Feeds tab (S5)
   await openInspectorTab(inspector, 'Feeds')
@@ -374,7 +374,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
 
   // ── Toolpaths; one program per setup from the setup panel ────────────────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
   const exported = page.getByRole('dialog', { name: 'gCode exported' })
   const lineCounts: number[] = []
   const programs: string[] = []

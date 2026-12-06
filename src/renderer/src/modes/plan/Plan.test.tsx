@@ -73,7 +73,9 @@ describe('Plan mode', () => {
     const card = await screen.findByRole('dialog', { name: 'Plan the part' })
     expect(card).toHaveAttribute('aria-modal', 'false')
     expect(card).toHaveAccessibleDescription(/A plan turns the part into toolpaths/)
-    expect(within(t.nav()).getByText('No plan yet: create one in the view.')).toBeVisible()
+    // RL10: the label on screen, its sentence behind the (i)
+    expect(within(t.nav()).getByText('No plan yet')).toBeVisible()
+    expect(within(t.nav()).getByText(/^Create the plan in the view/)).not.toBeVisible()
     expect(within(t.nav()).queryByRole('button', { name: 'Create plan' })).toBeNull()
     await expectNoAxeViolations()
     await t.user.click(within(card).getByRole('button', { name: 'Create plan' }))
@@ -190,7 +192,7 @@ describe('Plan mode', () => {
         expect.objectContaining({ overrides: { feedRate: '600' } }),
       ),
     )
-    await within(insp).findByText('Entered by you.')
+    await within(insp).findByText('Entered')
     const op = t.s.plan(t.planId()).setups[0]!.operations[0]!
     expect(op.overrides.feedRate?.source).toBe('600')
     await t.user.click(within(insp).getByRole('button', { name: 'Reset' }))
@@ -237,12 +239,13 @@ describe('Plan mode', () => {
         'true',
       ),
     )
-    await within(insp).findByText('Locked: the other values follow it.')
+    await within(insp).findByText('Locked')
+    expect(within(insp).getByText('Locked: the other values follow it.')).not.toBeVisible()
     expect(t.s.plan(t.planId()).setups[0]!.operations[0]!.locked).toEqual(['spindleSpeed'])
 
     // unlocking keeps the value as entered, with the way back to the recommendation
     await t.user.click(within(insp).getByRole('button', { name: 'Lock Spindle speed' }))
-    await within(insp).findByText(/^Entered by you\. Recommended \d+ rpm\.$/)
+    await within(insp).findByText(/^Entered · recommended \d+ rpm$/)
     await t.user.click(within(insp).getByRole('button', { name: /^Use \d+ rpm$/ }))
     await waitFor(() =>
       expect(t.s.plan(t.planId()).setups[0]!.operations[0]!.overrides.spindleSpeed).toBeUndefined(),
@@ -284,6 +287,7 @@ describe('Plan mode', () => {
     // no preset and no calculator data: the fields say so; Generate is blocked
     await within(insp).findAllByText(/No value: enter one/)
     // auto mode is unavailable, with the reason; no locks
+    await within(insp).findByText('Auto (calculator) unavailable')
     await within(insp).findByText(/^Auto \(calculator\) is unavailable\. No feeds-and-speeds data/)
     expect(within(insp).queryByRole('button', { name: /^Lock / })).toBeNull()
     expect(within(t.nav()).getByRole('button', { name: 'Generate toolpaths' })).toBeDisabled()
@@ -415,7 +419,7 @@ describe('Plan mode', () => {
       /^Export generates the \d+ missing or outdated toolpaths first\.$/,
     )
     await t.user.click(generate)
-    await within(t.nav()).findByText('All toolpaths up to date.')
+    await within(t.nav()).findByText('All toolpaths up to date')
     expect(generate).toHaveAttribute('data-variant', 'default')
     expect(exportButton).toHaveAttribute('data-variant', 'primary')
     expect(exportButton).not.toHaveAccessibleDescription()
@@ -496,15 +500,11 @@ describe('Plan mode', () => {
         })
       },
     })
-    const banner = await within(t.nav()).findByText('The design changed since this plan was made.')
+    const banner = await within(t.nav()).findByText('Design changed')
     expect(banner).toBeInTheDocument()
     expect(within(t.nav()).getAllByText('Changed in design').length).toBeGreaterThan(0)
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Rebuild plan' }))
-    await waitFor(() =>
-      expect(
-        within(t.nav()).queryByText('The design changed since this plan was made.'),
-      ).toBeNull(),
-    )
+    await waitFor(() => expect(within(t.nav()).queryByText('Design changed')).toBeNull())
     expect(t.callsOf('plan.rebuild')).toEqual([{ planId: t.planId() }])
   })
 
@@ -525,17 +525,18 @@ describe('Plan mode', () => {
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
     await within(insp).findByRole('heading', { name: 'Facing 1' })
-    expect(await within(insp).findByText('From the design’s tool field.')).toBeInTheDocument()
+    // RL10: short notes; the sentences are the Tool field's (i)
+    expect(await within(insp).findByText('Design tool changed')).toBeVisible()
+    expect(await within(insp).findByText(/^From the design’s tool field\./)).toBeInTheDocument()
     expect(
-      await within(insp).findByText(/^The design’s tool field changed since this plan was made\./),
+      await within(insp).findByText(/The design’s tool field changed since this plan was made\./),
     ).toBeInTheDocument()
     // a tool chosen in the plan is kept
     await t.user.click(within(insp).getByRole('combobox', { name: 'Tool' }))
     await t.user.click(await screen.findByRole('option', { name: /^Flat 4/ }))
-    expect(await within(insp).findByText('Chosen in this plan.')).toBeInTheDocument()
     expect(
       await within(insp).findByText(
-        'The design’s tool field changed. This plan keeps the tool chosen here.',
+        'Chosen in this plan. The design’s tool field changed. This plan keeps the tool chosen here.',
       ),
     ).toBeInTheDocument()
   })

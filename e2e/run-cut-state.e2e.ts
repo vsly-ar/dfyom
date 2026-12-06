@@ -123,7 +123,7 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await expect(navigator.getByRole('switch', { name: 'Show cut toolpaths' })).not.toBeChecked()
   await expect(view).toHaveAttribute('data-toolpath-segments', /^[1-9]\d*$/, { timeout: 30_000 })
   const planned = Number(await view.getAttribute('data-toolpath-segments'))

@@ -137,7 +137,7 @@ export function SetupInspector({
     clearance === undefined
       ? undefined
       : from !== undefined
-        ? wm.clearanceFrom(from.name, formatHeight(holding!.margin, units))
+        ? wm.clearanceFromHint(from.name, formatHeight(holding!.margin, units))
         : (holding?.items.length ?? 0) > 0
           ? undefined
           : m.clampNoteHint(formatHeight(clearance.canonical, units))
@@ -357,9 +357,8 @@ export function SetupInspector({
                   kind="toggle"
                   illustration={<FieldIcon name="retract" />}
                   readOnly={readOnly}
-                  messages={[
-                    { id: 'retractionHint', severity: 'note', text: m.retractionHint[retraction] },
-                  ]}
+                  // RL10: what the choice does is the field's (i)
+                  info={m.retractionHint[retraction]}
                 >
                   <SegmentedControl<Retraction>
                     label={m.retraction}

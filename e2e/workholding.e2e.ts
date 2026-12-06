@@ -121,7 +121,7 @@ test('setup inspector: toe clamps added and edited, the facing clears around the
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
 
   const section = inspector.getByRole('region', { name: /^Workholding/ })
-  await expect(section).toContainText('Nothing holds the stock yet')
+  await expect(section).toContainText('Nothing holds the stock')
   await section.getByRole('button', { name: 'Add' }).click()
   await page.getByRole('menuitem', { name: /^Toe clamp/ }).click()
   const fields = section.getByRole('group', { name: 'Item Toe clamp 1' })
@@ -164,7 +164,7 @@ test('setup inspector: toe clamps added and edited, the facing clears around the
   await expect(inspector.getByText('From Toe clamp 1 + 2 mm.')).toBeAttached()
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   // generating keeps the setup selected; select it again only if it is not
   if (!(await inspector.getByRole('heading', { name: 'Setup', exact: true }).isVisible()))
     await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
@@ -298,14 +298,17 @@ test('arrange automatically (W6): four toe clamps in the waste, clear of the too
   const section = inspector.getByRole('region', { name: /^Workholding/ })
   const arrange = section.getByRole('button', { name: 'Arrange automatically' })
 
-  // without toolpaths the core says what to do first
+  // without toolpaths the core says what to do first (RL10: a chip, the sentence in its (i))
   await arrange.click()
-  await expect(section.getByRole('alert')).toContainText('Generate the toolpaths of Top first')
+  await expect(section.getByRole('alert')).toContainText('Toolpaths needed')
+  await expect(
+    section.getByRole('button', { name: 'About arranging' }),
+  ).toHaveAccessibleDescription(/^Generate the toolpaths of Top first/)
   await arrange.scrollIntoViewIfNeeded()
   await render(page, 'w6-arrange-refused')
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   await selectTop()
   await arrange.click()
   await expect(section).toContainText('4 items')
@@ -327,12 +330,16 @@ test('arrange automatically (W6): four toe clamps in the waste, clear of the too
   await expect(inspector.getByLabel('Clearance height', { exact: true })).toHaveValue('27 mm')
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   await selectTop()
   const checks = inspector.getByRole('region', { name: 'Setup checks' })
   await expect(checks).not.toContainText('hits Toe clamp')
   // the facing goes round the clamps in the waste: the line says so (R13)
-  await expect(result).toHaveText('4 toe clamps placed; Facing 1 leaves the area under them uncut.')
+  await expect(result).toContainText('4 toe clamps placed')
+  await expect(result).toContainText('Uncut under them')
+  await expect(
+    result.getByRole('button', { name: 'About Uncut under them' }),
+  ).toHaveAccessibleDescription('Facing 1 leaves the area under the clamps uncut.')
   await page.getByRole('button', { name: 'Fit' }).click()
   await result.scrollIntoViewIfNeeded()
   await render(page, 'w6-arrange')
@@ -432,7 +439,7 @@ test('toe clamp dragged in the viewport onto the profile: the collision in red, 
       await setups.getByRole('button', { name: /^Top G54/ }).click({ position: { x: 24, y: 12 } })
   }
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   await selectTop()
   const section = inspector.getByRole('region', { name: /^Workholding/ })
@@ -576,7 +583,8 @@ test('workholding library in the setup inspector (WL4): the default clamp, detac
   const width = fields.getByLabel('Width', { exact: true })
   await width.fill('40')
   await width.press('Enter')
-  await expect(fields.getByText('Edited here: no longer follows Strap clamp M8.')).toBeVisible()
+  await expect(fields.getByText('Edited here', { exact: true })).toBeVisible()
+  await expect(fields.getByText('Edited here: no longer follows Strap clamp M8.')).toBeAttached()
   await expect(fields.getByText('Strap clamp M8 · from library')).toBeHidden()
   await page.evaluate(() =>
     (

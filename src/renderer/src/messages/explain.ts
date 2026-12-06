@@ -24,6 +24,8 @@ export const explainMessages = {
     setterSpot: 'Setter spot',
     overrideChart: 'Programmed vs actual',
     workZeroPath: 'Path to work zero',
+    /** RL10 (Plan): the Tiling (i)'s sketch. */
+    tiles: 'Tiles over the stock',
   },
   homing: {
     /** Drawn labels. */
@@ -79,6 +81,25 @@ export const explainMessages = {
       p.height === undefined
         ? 'The tool setter on the bed, its height against the stock top not measured yet: measure it once with a bit zeroed on the stock.'
         : `The tool setter's top is ${p.height} ${p.unit} ${p.above ? 'above' : 'below'} Z0 on the stock top. A new bit touched on it gets Z0 back from this height.`,
+  },
+  /** RL10 (Plan): the Tiling sketch's drawn labels and its text alternative. */
+  tiles: {
+    stock: (axis: string) => `Stock along ${axis}`,
+    tile: (k: number) => `Tile ${k}`,
+    push: (d: string, unit: string) => `Push ${d} ${unit}`,
+    overlap: (d: string, unit: string) => `Overlap ${d} ${unit}`,
+    alt: (p: {
+      length: string
+      axis: string
+      count: number
+      window: string
+      push: string
+      overlap: string
+      unit: string
+    }): string =>
+      p.count < 2
+        ? `The stock is ${p.length} ${p.unit} along ${p.axis}; one window of ${p.window} ${p.unit} reaches it.`
+        : `The stock is ${p.length} ${p.unit} along ${p.axis}, cut in ${p.count} tiles of ${p.window} ${p.unit}: the stock is pushed ${p.push} ${p.unit} between tiles, and neighbouring tiles share ${p.overlap} ${p.unit}.`,
   },
   overrides: {
     feedAxis: 'Override',

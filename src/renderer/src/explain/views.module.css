@@ -55,3 +55,9 @@
   stroke: var(--accent-icon);
   stroke-dasharray: 3 2;
 }
+
+/* RL10 (Plan): the shown tile's window in the Tiling sketch */
+.window {
+  fill: color-mix(in srgb, var(--accent-icon) 18%, transparent);
+  stroke: var(--accent-icon);
+}

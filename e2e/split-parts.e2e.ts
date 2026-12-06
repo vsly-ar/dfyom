@@ -359,7 +359,7 @@ test('split parts: split the enclosure in the UI; every piece plans and runs', a
   await start.getByRole('button', { name: 'Create plan' }).click()
   await expect(start).toBeHidden()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
 
   // ── every piece of both splits plans, exports and runs on the virtual machine ─────────────
   const pieces = async () =>
@@ -441,7 +441,7 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
   const planned = navigator.getByRole('button', { name: /^Chamfer 1\s*Chamfer 6/ })
   await expect(planned).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
   // the chamfer's toolpath: its bevel's tip on the faced top (−9.738 − 1.5)
   const { plans } = await call<{ plans: { id: string }[] }>('plan.list')
   const ops = (

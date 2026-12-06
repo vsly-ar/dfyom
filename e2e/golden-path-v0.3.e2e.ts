@@ -664,7 +664,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
 
   // ── Toolpaths; one program per setup, byte for byte X1's goldens ─────────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   const exportSetup = async (p: Page, i: number) => {
     const name = SETUPS[i]!
     await p

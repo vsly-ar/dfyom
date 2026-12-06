@@ -165,7 +165,7 @@ test('line: a Straight line by two points cut in Plan; New shape… from the Pat
   // ── Plan: the Line's toolpath is generated ─────────────────────────────────────────────────
   await planWithMachine(page)
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
 
   // ── Design: Shape mode, then New shape… opens the Shape Editor with the new shape picked ──
   await page.keyboard.press('ControlOrMeta+1')
@@ -257,7 +257,7 @@ test('line: depth from SVG levels, varying depth in the Plan program (E2)', asyn
   // ── Plan: toolpaths and the program at many depths between 0.2 and 1 mm ──────────────────
   await planWithMachine(page)
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await navigator
     .getByRole('button', { name: /^Export (.* )?gCode…$/ })
     .first()
@@ -362,7 +362,7 @@ test('line: Depth → Through cuts the part off in Plan, with the cut-off warnin
   // ── Plan: generated; the cut-off warns that both sides come loose ──────────────────────────
   await planWithMachine(page)
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await expect(page.getByText(/cuts the stock in two/).first()).toBeVisible()
   await expect(page.getByText(/the part \(right of /).first()).toBeVisible()
   expect(dfyom.rendererErrors).toEqual([])

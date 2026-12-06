@@ -191,7 +191,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await page.getByRole('radio', { name: 'Plan' }).click()
   const planNavigator = page.getByRole('navigation', { name: 'Navigator' })
   await planNavigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(planNavigator.getByText('All toolpaths up to date.')).toBeVisible({
+  await expect(planNavigator.getByText('All toolpaths up to date')).toBeVisible({
     timeout: 30_000,
   })
   const legend = page.getByRole('group', { name: 'Toolpath moves' })

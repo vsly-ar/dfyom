@@ -47,6 +47,7 @@ import {
   useReorder,
   type MenuEntry,
   InspectorGroup,
+  LabelInfo,
 } from '../../ui'
 import { quantityOf } from '../design/model'
 import { allows, planOperationName, toolpathState, type ToolpathEntry } from './model'
@@ -441,10 +442,10 @@ export function ToolChanges({
                     className={styles['stickout']}
                     title={
                       clamp !== undefined
-                        ? m.stickoutClampTitle(clamp.part, clamp.item)
+                        ? m.stickoutClampTip(clamp.part, clamp.item)
                         : pending
-                          ? m.stickoutPendingTitle
-                          : m.stickoutTitle
+                          ? m.stickoutPendingTip
+                          : m.stickoutTip
                     }
                   >
                     {clamp !== undefined
@@ -469,7 +470,15 @@ export function ToolChanges({
                   />
                 )}
                 {isCarried ? (
-                  <span className={styles['carried']}>{m.carried(before.name)}</span>
+                  // RL10: the label, its sentence behind the (i)
+                  <LabelInfo
+                    as="span"
+                    className={styles['carried']}
+                    label={planMessages.about(m.carried(before.name))}
+                    info={m.carriedHint}
+                  >
+                    {m.carried(before.name)}
+                  </LabelInfo>
                 ) : null}
                 {totals === undefined ? null : (
                   <ClassBreakdown classes={totals.classes} units={units} layout="inline" />
@@ -477,13 +486,13 @@ export function ToolChanges({
               </span>
               <span
                 className={styles['time']}
-                title={seconds === undefined ? m.noTime : m.timeTitle}
+                title={seconds === undefined ? m.noTimeHint : m.timeTitle}
                 data-unknown={seconds === undefined ? '' : undefined}
               >
                 {seconds === undefined ? (
                   <>
                     <span aria-hidden="true">–</span>
-                    <span className={styles['srOnly']}>{m.noTime}</span>
+                    <span className={styles['srOnly']}>{m.noTimeHint}</span>
                   </>
                 ) : (
                   m.time(seconds)

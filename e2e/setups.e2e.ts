@@ -176,7 +176,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
 
   // generate, then export the selected setup, then the other one
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   const done = page.getByRole('dialog', { name: 'gCode exported' })
   for (const [i, name] of [
     [1, 'Bottom'],
@@ -294,7 +294,7 @@ test('setup work zero and alignment points: inspector, viewport marker, program 
   const workholding = inspector.getByRole('region', { name: 'Workholding' })
   await expect(workholding).toContainText('1 item')
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   if (!(await inspector.getByRole('heading', { name: 'Work zero' }).isVisible()))
     await top.click({ position: { x: 24, y: 12 } })
   await expect(inspector.getByText('Link time')).toBeVisible()

@@ -21,7 +21,9 @@ import {
   Button,
   Icon,
   IconButton,
+  Info,
   InspectorGroup,
+  LabelInfo,
   QuantityInput,
   type FieldMessage,
 } from '../../ui'
@@ -157,7 +159,7 @@ export function Placement({
       placeholder={m.anywhere}
       defaultUnit={defaultUnit('length', units)}
       value={lengthOf(placement?.[axis], units)}
-      info={axis === 'x' ? m.xInfo : m.yInfo}
+      info={axis === 'x' ? m.xHint : m.yHint}
       readOnly={locked}
       messages={messages[axis] ?? []}
       onCommit={(q) => onUpdate({ placement: { [axis]: q?.source ?? null } })}
@@ -196,9 +198,16 @@ export function Placement({
     <InspectorGroup title={m.group} info={m.info}>
       {stepped('x')}
       {stepped('y')}
-      <p className={styles['muted']} data-placement-reach="">
-        {hasMachine ? `${m.reachLabel}: ${reachLine(reach, stock, units)}` : m.noMachine}
-      </p>
+      {hasMachine ? (
+        <p className={styles['muted']} data-placement-reach="">
+          {`${m.reachLabel}: ${reachLine(reach, stock, units)}`}
+        </p>
+      ) : (
+        // RL10: the value, its sentence behind the (i)
+        <LabelInfo label={planMessages.about(m.reachLabel)} info={m.noMachineHint}>
+          <span data-placement-reach="">{`${m.reachLabel}: ${m.noMachine}`}</span>
+        </LabelInfo>
+      )}
       {bed !== undefined && placed ? (
         <p
           className={pick['match']}
@@ -209,7 +218,11 @@ export function Placement({
           <span>{matchText(match, bed.standOff, units)}</span>
         </p>
       ) : null}
-      {copy ? <p className={styles['muted']}>{m.tileCopy}</p> : null}
+      {copy ? (
+        <LabelInfo label={planMessages.about(m.tileCopy)} info={m.tileCopyHint}>
+          {m.tileCopy}
+        </LabelInfo>
+      ) : null}
       {picking && bed !== undefined && stock !== undefined && !locked ? (
         <BedPick
           bed={bed}
@@ -253,6 +266,12 @@ export function Placement({
           >
             {m.takeFromRun}
           </Button>
+          {/* RL10: why it waits is its (i) and the button's description */}
+          {run === undefined ? (
+            <Info label={planMessages.about(m.takeFromRunAbout)} id={runWhy} align="start">
+              {m.takeFromRunOffHint}
+            </Info>
+          ) : null}
           {placed ? (
             <Button
               size="sm"
@@ -264,11 +283,6 @@ export function Placement({
             </Button>
           ) : null}
         </div>
-      )}
-      {locked || run !== undefined ? null : (
-        <p id={runWhy} className={styles['muted']}>
-          {m.takeFromRunOff}
-        </p>
       )}
     </InspectorGroup>
   )

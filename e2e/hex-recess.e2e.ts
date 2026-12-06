@@ -150,7 +150,7 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
     ops.getByRole('button', { name: /^Bolt hole 1 · hex recess Flat 1\/16/ }),
   ).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   await render(page, 'hex-recess-plan')
 
   // two end mills; the 1/16" cuts only within 2 mm of a hexagon corner, and less than the 1/4"

@@ -290,7 +290,7 @@ function CutDepthField({
       illustration={<FieldIcon name="depth" />}
       readOnly={readOnly}
       validate={validate}
-      messages={[{ id: 'cutDepth.note', severity: 'note', text: s.cutDepthNote(material) }]}
+      info={s.cutDepthHint(material)}
       onCommit={(q, gesture) => {
         const b = strategyQuantity('breakthrough', Math.max(0, q.canonical - throughDepth), units)
         if (b !== undefined) onSet(b.source, gesture)
@@ -379,7 +379,7 @@ function StrategyQuantity({
   // a default is a tag on the title row; an entered value keeps its line with "Use default"
   // (docs/conventions/inspector-layout.md#info-tips-df105 rule 3)
   const note: FieldMessage = { id: 'strategy.source', severity: 'note', text: s.entered }
-  const tag = stored === undefined ? { text: s.defaultTag, title: s.default } : undefined
+  const tag = stored === undefined ? { text: s.defaultTag, title: s.defaultTip } : undefined
   // Only the top message shows its fix: a finding about the entered value carries "Use default".
   const host = fix === undefined ? -1 : findings.findIndex((m) => m.fix === undefined)
   const messages: FieldMessage[] =

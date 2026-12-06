@@ -154,7 +154,7 @@ test('clone groups: one plan row × 4, one tool change reaches every instance', 
 
   // and its toolpath bores all four positions as helices
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   const { toolpath } = await bridgeCall<{
     toolpath: { passes: { operationId?: string; moves: { kind: string }[] }[] }
   }>(page, 'plan.toolpath.get', { planId, planOperationId: op!.id })

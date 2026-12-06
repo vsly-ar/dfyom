@@ -299,7 +299,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await expect(targets).toHaveCount(0)
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
 
   // ── Run both setups on the virtual machine at Max ───────────────────────────────────────────
   await page.keyboard.press('ControlOrMeta+3')

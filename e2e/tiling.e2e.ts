@@ -138,7 +138,9 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const tiling = await openInspectorGroup(inspector, 'Tiling')
-  await expect(tiling.getByText(/longer than the 320 mm travel/)).toBeVisible()
+  // RL10: the lengths on screen, the sentence behind the (i)
+  await expect(tiling.getByText(/, travel 320 mm$/)).toBeVisible()
+  await expect(tiling.getByText(/longer than the 320 mm travel/)).toBeAttached()
   await tiling.getByRole('radio', { name: 'X' }).click()
   const overlap = tiling.getByLabel('Overlap', { exact: true })
   await overlap.fill('50')
@@ -146,7 +148,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   await expect(tiling.getByLabel('Margin', { exact: true })).toHaveValue(/^5/)
   await expect(tiling.getByLabel('Seam', { exact: true })).toHaveValue(/^0\.5/)
   await expect(
-    tiling.getByRole('checkbox', { name: 'Marks on the part where the next tile clears' }),
+    tiling.getByRole('checkbox', { name: 'Marks on the part', exact: true }),
   ).toBeChecked()
   await tiling.getByRole('button', { name: 'Tile this setup' }).click()
   await expect(setups.getByRole('button', { name: /^2\. Top, tile 2/ })).toBeVisible()
@@ -187,7 +189,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
   }
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
 
   // ── Run tile 1, the push, tile 2 on the virtual machine at Max ────────────────────────────────
   await page.keyboard.press('ControlOrMeta+3')

@@ -22,9 +22,12 @@ import {
   ConfirmDialog,
   ErrorMessage,
   IconButton,
+  Info,
+  LabelInfo,
   Menu,
   Progress,
   Select,
+  StatusChip,
   Switch,
   type IconName,
 } from '../../ui'
@@ -99,7 +102,14 @@ export function PlanNavigator({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   if (plan === undefined)
     return (
       <div className={styles['navigator']}>
-        <p className={styles['emptyNote']}>{m.empty.navigator}</p>
+        {/* RL10: the label, its sentence behind the (i) */}
+        <LabelInfo
+          className={styles['emptyNote']}
+          label={m.about(m.title)}
+          info={m.empty.navigatorHint}
+        >
+          {m.empty.navigator}
+        </LabelInfo>
       </div>
     )
   return <PlanView key={plan.id} doc={doc} plan={plan} choose={choose} onCreate={create} />
@@ -207,9 +217,13 @@ function PlanView({
           />
         </div>
         {!canEdit ? (
-          <p className={styles['why']}>
+          <LabelInfo
+            className={styles['why']}
+            label={m.about(m.readOnly(plan.status))}
+            info={m.readOnlyHint(plan.status)}
+          >
             <Icon name="lock" size="sm" /> {m.readOnly(plan.status)}
-          </p>
+          </LabelInfo>
         ) : null}
         {error ? <ErrorMessage error={error} message={m.inspector.commandFailed} /> : null}
         <StaleNotices
@@ -285,9 +299,15 @@ function StaleNotices({
     <div className={styles['banner']} role="status">
       {waits ? (
         <span className={styles['actions']}>
-          <span>
-            {plan.status === 'draft' ? applyMessages.planPending : applyMessages.planInputsPending}
-          </span>
+          <LabelInfo
+            as="span"
+            label={m.about(applyMessages.planPendingLabel)}
+            info={
+              plan.status === 'draft' ? applyMessages.planPending : applyMessages.planInputsPending
+            }
+          >
+            {applyMessages.planPendingLabel}
+          </LabelInfo>
           <Button
             size="sm"
             icon={<Icon name="check-all" />}
@@ -298,10 +318,25 @@ function StaleNotices({
           </Button>
         </span>
       ) : null}
-      {stale.rebuildBlocked !== null ? <span>{m.stale.blocked(stale.rebuildBlocked)}</span> : null}
+      {/* RL10: labels, the sentences behind their (i) */}
+      {stale.rebuildBlocked !== null ? (
+        <LabelInfo
+          as="span"
+          label={m.about(m.stale.blocked)}
+          info={m.stale.blockedHint(stale.rebuildBlocked)}
+        >
+          {m.stale.blocked}
+        </LabelInfo>
+      ) : null}
       {design ? (
         <>
-          <span>{stale.partRemoved ? m.stale.partRemoved : m.stale.design}</span>
+          <LabelInfo
+            as="span"
+            label={m.about(stale.partRemoved ? m.stale.partRemoved : m.stale.design)}
+            info={stale.partRemoved ? m.stale.partRemovedHint : m.stale.designHint}
+          >
+            {stale.partRemoved ? m.stale.partRemoved : m.stale.design}
+          </LabelInfo>
           {canRebuild && !stale.partRemoved ? (
             <Button size="sm" icon={<Icon name="refresh" />} onClick={onRebuild}>
               {m.stale.rebuild}
@@ -320,10 +355,17 @@ function StaleNotices({
               : m.stale.libraryUnreadable(kind, name)
         return (
           <span key={c.snapshotId} className={styles['actions']}>
-            <span>{text}</span>
-            {c.blocked !== null ? (
-              <span className={styles['why']}>{sentence(c.blocked)}</span>
-            ) : null}
+            {c.blocked === null && c.status === 'libraryChanged' ? (
+              <span>{text}</span>
+            ) : (
+              <LabelInfo
+                as="span"
+                label={m.about(text)}
+                info={c.blocked !== null ? sentence(c.blocked) : m.stale.libraryKeptHint}
+              >
+                {text}
+              </LabelInfo>
+            )}
             {c.status === 'libraryChanged' &&
             c.blocked === null &&
             allows(plan, 'plan.libraryItem.update') ? (
@@ -374,7 +416,13 @@ function MachineSection({
   return (
     <Section title={m.machine.title} icon="machine">
       {options.length === 0 && machines !== undefined ? (
-        <p className={styles['why']}>{m.machine.empty}</p>
+        <LabelInfo
+          className={styles['why']}
+          label={m.about(m.machine.title)}
+          info={m.machine.empty}
+        >
+          {m.machine.none}
+        </LabelInfo>
       ) : (
         <Select
           aria-label={m.machine.label}
@@ -412,6 +460,36 @@ function MachineSection({
 
 // ── toolpaths and export ──────────────────────────────────────────────────────────────────
 
+/** RL10: why a button waits (or what it does first): a chip, and its sentence. */
+interface Reason {
+  readonly label: string
+  readonly hint: string
+  readonly tone?: 'neutral' | 'warning' | 'danger'
+}
+
+/**
+ * A reason under a button (ui.md#labels-not-sentences-df228): the chip, and its sentence behind
+ * the (i) whose hidden text `id` is the button's `aria-describedby`.
+ */
+function ReasonLine({
+  reason,
+  id,
+  about,
+}: {
+  reason: Reason
+  id: string
+  about: string
+}): React.JSX.Element {
+  return (
+    <p className={styles['reason']}>
+      <StatusChip tone={reason.tone ?? 'danger'}>{reason.label}</StatusChip>
+      <Info label={m.about(about)} id={id} align="start">
+        {reason.hint}
+      </Info>
+    </p>
+  )
+}
+
 function ToolpathSection({
   doc,
   plan,
@@ -441,21 +519,31 @@ function ToolpathSection({
   const index = plan.setups.indexOf(setup)
   const failed = Object.keys(failures).length
   const busy = generating !== undefined
-  const generateWhy = blocked ? m.toolpaths.blocked : null
-  const exportWhy =
+  // RL10: a reason is a short chip with its sentence in the (i) and the button's description
+  const generateWhy: Reason | null = blocked
+    ? { label: m.toolpaths.blocked, hint: m.toolpaths.blockedHint }
+    : null
+  const exportWhy: Reason | null =
     plan.status === 'archived'
-      ? m.export.archived
+      ? { label: m.export.archived, hint: m.export.archivedHint }
       : plan.machine === undefined
-        ? m.export.noMachine
+        ? { label: m.export.noMachine, hint: m.export.noMachineHint }
         : (several ? setupExportBlocked(data?.warnings ?? [], setup) : blocked)
-          ? m.export.blocked
+          ? { label: m.export.blocked, hint: m.export.blockedHint }
           : null
   // DF45: the next step is the primary – Generate until every toolpath is up to date, then
   // Export. Export regenerates missing and outdated toolpaths itself, so it stays enabled and
   // its hint says so.
   const allReady = ready === ops.length
-  const exportNote =
-    exportWhy ?? (allReady || busy ? null : m.export.generatesFirst(ops.length - ready))
+  const exportNote: Reason | null =
+    exportWhy ??
+    (allReady || busy
+      ? null
+      : {
+          label: m.export.generatesFirst(ops.length - ready),
+          hint: m.export.generatesFirstHint(ops.length - ready),
+          tone: 'neutral',
+        })
   const exportLabel = exporting
     ? m.export.busy
     : several
@@ -478,7 +566,9 @@ function ToolpathSection({
       ) : null}
       {generateError ? <ErrorMessage error={generateError} message={m.toolpaths.failed} /> : null}
       {failed > 0 && !busy ? (
-        <p className={styles['why']}>{m.toolpaths.someFailed(failed)}</p>
+        <p className={styles['why']}>
+          <StatusChip tone="danger">{m.toolpaths.someFailed(failed)}</StatusChip>
+        </p>
       ) : null}
       {/* DF135: already-cut operations' toolpaths are hidden unless shown (cut-state.md) */}
       {cutIds(plan).size > 0 ? (
@@ -507,9 +597,7 @@ function ToolpathSection({
           {m.toolpaths.generate}
         </Button>
         {generateWhy !== null ? (
-          <p id={ids.generate} className={styles['why']}>
-            {generateWhy}
-          </p>
+          <ReasonLine reason={generateWhy} id={ids.generate} about={m.toolpaths.aboutGenerate} />
         ) : null}
         <Button
           variant={allReady ? 'primary' : 'default'}
@@ -537,9 +625,7 @@ function ToolpathSection({
           </span>
         </Button>
         {exportNote !== null ? (
-          <p id={ids.export} className={styles['why']}>
-            {exportNote}
-          </p>
+          <ReasonLine reason={exportNote} id={ids.export} about={m.export.aboutExport} />
         ) : null}
       </div>
     </Section>

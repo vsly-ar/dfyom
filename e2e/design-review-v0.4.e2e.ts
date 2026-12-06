@@ -155,7 +155,7 @@ async function topSetup(page: Page): Promise<{ inspector: Locator; navigator: Lo
 
 async function generate(navigator: Locator): Promise<void> {
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
 }
 
 test('U1, L1, W6: workholding Add menu, Arrange automatically, an open clamp', async ({

@@ -588,7 +588,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
 
   // ── Toolpaths; the program byte for byte X1's golden ─────────────────────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   const exportTop = async (p: Page) => {
     await p
       .getByRole('navigation', { name: 'Navigator' })

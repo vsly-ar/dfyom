@@ -86,6 +86,8 @@ export const applyMessages = {
   warningPending: 'May change on Apply: the tool is chosen again.',
   /** Plan checks of a plan with pending inputs. */
   checksOutdated: 'Outdated until Apply.',
+  /** Hardening DF228 RL10: the Plan notice's label; its sentence (below) is the (i). */
+  planPendingLabel: 'Not applied',
   /** Draft plan notice instead of the stale notice. */
   planPending: 'Design changes not applied yet. This draft plan updates on Apply.',
   /** Kept-current plan with pending plan inputs. */

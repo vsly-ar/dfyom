@@ -22,6 +22,7 @@ import {
   FieldIcon,
   Icon,
   InspectorGroup,
+  LabelInfo,
   QuantityInput,
   type FieldMessage,
   type StepKind,
@@ -130,7 +131,10 @@ export function AidFields({
   const width = aid.kind === 'witnessMark' ? (aid.markDiameter ?? AID.markDiameter) : 0
   const depthField =
     angle === undefined ? (
-      <p className={styles['muted']}>{m.markDepthNone}</p>
+      // RL10: the label, what to do behind the (i)
+      <LabelInfo label={planMessages.about(m.markDepth)} info={m.markDepthNoneHint}>
+        {m.markDepthNone}
+      </LabelInfo>
     ) : (
       size(
         'markDepth',
