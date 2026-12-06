@@ -433,3 +433,192 @@ describe('runWorkAreaSeek (DF221)', () => {
     expect(t.sent).toEqual([])
   })
 })
+
+// Hardening DF239: the developer's Grbl 1.1f.20250929 board (its `$$` and build as captured,
+// the switches 3 mm beyond the homed position and just past the travel's far end). It prints its
+// banner after `$H`, arms its hard limits at every start whatever `$21` reads, and restarts by
+// itself ≈ 0.6 s after `ALARM:1` (the logs of 2026-12-06).
+const BOARD = {
+  10: 1,
+  20: 0,
+  21: 0,
+  22: 1,
+  23: 0,
+  24: 25,
+  25: 500,
+  27: 3,
+  110: 3000,
+  111: 3000,
+  112: 1000,
+  120: 150,
+  121: 150,
+  122: 100,
+  130: 303.3,
+  131: 200,
+  132: 80,
+}
+
+function board(settings: Record<number, number>) {
+  const emu = expectOk(
+    GrblEmulator.create({
+      settings,
+      homing: true,
+      trace: false,
+      position: [-150, -100, -40],
+      build: { letters: 'VMZHL', blocks: 35, rx: 254 },
+      bannerAfterHoming: true,
+      hardLimitsArmedAtStart: true,
+      restartAfterHardLimit: 630,
+    }),
+  )
+  outLines(emu)
+  emu.receive(bytes('$H\n'))
+  settle(emu)
+  const afterHoming = outLines(emu)
+  const [x, y, z] = emu.status().mpos
+  emu.setLimitSwitches({
+    x: { min: x - 302, max: x + 3 },
+    y: { min: y - 199, max: y + 3 },
+    z: { max: z + 3 },
+  })
+  return { emu, afterHoming }
+}
+
+const boardSpec = (settings: Record<number, number>, axes: ('x' | 'y')[] = ['x', 'y']) => ({
+  axes,
+  envelope: { travel: [303.3, 200, 80] as Vec3, homingMask: 0, pullOff: 3, forcedOrigin: true },
+  settings: Object.fromEntries(Object.entries(settings)),
+})
+
+describe('runWorkAreaSeek on a board whose hard limits are armed at start (DF239)', () => {
+  it('the emulator option: ALARM:1 at a switch with $21=0, none after a live $21=0', () => {
+    const { emu, afterHoming } = board(BOARD)
+    expect(afterHoming.some((l) => l.startsWith('Grbl '))).toBe(true)
+    emu.receive(bytes('$J=G21 G91 X5 F300\n'))
+    settle(emu)
+    emu.receive(bytes('?'))
+    expect(outLines(emu)).toContain('ALARM:1')
+    // it restarts by itself: the banner, in Alarm
+    emu.advance(1000)
+    expect(outLines(emu).some((l) => l.startsWith('Grbl '))).toBe(true)
+    expect(emu.status().state).toBe('Alarm')
+
+    const b = board(BOARD).emu
+    b.receive(bytes('$21=0\n'))
+    b.receive(bytes('$J=G21 G91 X5 F300\n'))
+    settle(b)
+    b.receive(bytes('?'))
+    expect(outLines(b)).not.toContain('ALARM:1')
+  })
+
+  it("the user's log of 21:57Z: $$ reads $21=0, the switches alarm anyway: $21=0 written live first, the calibration ends, $20=0 $21=0 stay", async () => {
+    const { emu } = board(BOARD)
+    const t = port(emu)
+    const r = expectOk(await runWorkAreaSeek(t.port, boardSpec(BOARD)))
+    expect(r.positionUnverified).toBe(false)
+    expect(r.axes.map((a) => a.travel.toFixed(0))).toEqual(['305', '202'])
+    const writes = t.sent.filter((l) => /^\$\d+=/.test(l))
+    expect(writes).toEqual(['$20=0', '$21=0', '$20=0', '$21=0'])
+    expect(t.settings()).toEqual({ 20: 0, 21: 0 })
+    expect(emu.status().state).toBe('Idle')
+  })
+
+  it("the user's first calibration (18:58Z log, $21=1 before): ends and puts $21=1 back", async () => {
+    const settings = { ...BOARD, 21: 1 }
+    const { emu } = board(settings)
+    const t = port(emu)
+    expectOk(await runWorkAreaSeek(t.port, boardSpec(settings)))
+    expect(t.settings()).toEqual({ 20: 0, 21: 1 })
+    expect(emu.status().state).toBe('Idle')
+  })
+
+  it('an alarm mid-way: the board restarts by itself, the settings go back in Alarm', async () => {
+    const settings = { ...BOARD, 21: 1 }
+    const { emu } = board(settings)
+    const t = port(emu)
+    let fired = false
+    const e = expectErr(
+      await runWorkAreaSeek(t.port, {
+        ...boardSpec(settings, ['x']),
+        cancelled: () => {
+          if (!fired && emu.status().mpos[0] < -100) {
+            fired = true
+            emu.triggerHardLimit()
+          }
+          return false
+        },
+      }),
+    )
+    expect(e.code).toBe('machine.alarm')
+    expect(seekErrorFlags(e).restored).toBe(true)
+    expect(t.settings()).toEqual({ 20: 0, 21: 1 })
+  })
+
+  // through the GrblSender: its banner check (the board's own restart, "position lost") and
+  // timing; the reset the host sends after a critical alarm crosses the board's own restart
+  for (const ownReset of [false, true]) {
+    it(`an alarm mid-way through the sender: $21=1 back after the board's restart${ownReset ? ' and our reset' : ''}`, async () => {
+      const settings = { ...BOARD, 21: 1 }
+      const emu = expectOk(
+        GrblEmulator.create({
+          settings,
+          homing: true,
+          trace: false,
+          position: [-150, -100, -40],
+          build: { letters: 'VMZHL', blocks: 35, rx: 254 },
+          bannerAfterHoming: true,
+          hardLimitsArmedAtStart: true,
+          restartAfterHardLimit: 630,
+        }),
+      )
+      const r = await connected(emu)
+      expectOk(await drive(r.clock, r.sender.command('$H')))
+      await drive(r.clock, r.sender.bannerChecked())
+      const [x, y, z] = emu.status().mpos
+      emu.setLimitSwitches({
+        x: { min: x - 302, max: x + 3 },
+        y: { min: y - 199, max: y + 3 },
+        z: { max: z + 3 },
+      })
+      const sender = r.sender
+      let fired = false
+      const seekPort: SeekPort = {
+        status: async () => {
+          const st = await sender.freshStatus()
+          if (st === undefined) return fail('machine.connection', 'no status', { where: 'test' })
+          return Ok({
+            state: st.state,
+            mpos: st.mpos,
+            ...(st.pins === undefined ? {} : { pins: st.pins }),
+          })
+        },
+        command: (line) => sender.command(line),
+        jogCancel: () => sender.realtime(REALTIME.jogCancel),
+        resetCritical: async () => {
+          if (ownReset) sender.realtime(REALTIME.reset)
+          await new Promise<void>((res) => r.clock.schedule(r.clock.now() + 1000, res))
+          return Ok(undefined)
+        },
+        onAlarm: (f) => sender.onEvent((e) => e.kind === 'alarm' && f(e.code)),
+        pause: (ms) => new Promise((res) => r.clock.schedule(r.clock.now() + ms, res)),
+        now: () => r.clock.now(),
+      }
+      const run = runWorkAreaSeek(seekPort, {
+        ...boardSpec(settings, ['x']),
+        cancelled: () => {
+          if (!fired && emu.status().mpos[0] < x - 100) {
+            fired = true
+            emu.triggerHardLimit()
+          }
+          return false
+        },
+      })
+      const e = expectErr(await drive(r.clock, run))
+      expect(e.code).toBe('machine.alarm')
+      expect(seekErrorFlags(e).restored).toBe(true)
+      expect(sender.isConnected).toBe(true)
+      const now = expectOk(await drive(r.clock, sender.readSettings()))
+      expect([now['20'], now['21']]).toEqual([0, 1])
+    })
+  }
+})

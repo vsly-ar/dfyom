@@ -753,6 +753,47 @@ describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
     expect(m.saves).toEqual([{ ...pending, libraryMachineId: 'lib-1' }])
     expect(m.record()).toBeUndefined()
   })
+
+  it('calibrates on a serial board with $21=0 whose hard limits are armed anyway (DF239)', async () => {
+    // the user's report (2026-12-06 21:57Z): `$$` read `$20=0 $21=0`, the calibration wrote
+    // nothing and the first switch raised ALARM:1; the board prints its banner after `$H`, arms
+    // its hard limits at every start and restarts by itself after ALARM:1
+    const m = memoryStore()
+    const ports = loopbackSerialPorts(systemTimerHost, {
+      emulator: {
+        settings: settings({ 20: 0, 21: 0, 27: 3 }),
+        homing: true,
+        build: { letters: 'VMZHL', blocks: 35, rx: 254 },
+        bannerAfterHoming: true,
+        hardLimitsArmedAtStart: true,
+        restartAfterHardLimit: 630,
+        position: [-30, -30, -40],
+        limitSwitches: { x: { min: -63, max: 3 }, y: { min: -63, max: 3 }, z: { max: 3 } },
+      },
+      timeScale: 5,
+    })
+    const client = new MachineClient({
+      factory: inProcessHostFactory({ timers: systemTimerHost, serial: ports }),
+      logLevel: 'warn',
+      settingsRestore: m.store,
+    })
+    clients.push(client)
+    expectOk(
+      await client.connect({
+        kind: 'serial',
+        path: '/dev/cu.usbmodem1101',
+        baud: 115_200,
+        machineKey: 'k',
+      }),
+    )
+    expectOk(await client.machine({ kind: 'home' }))
+    const r = expectOk(await client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })) as {
+      axes: { travel: number }[]
+    }
+    expect(r.axes[0]!.travel).toBeGreaterThan(60)
+    expect(m.record()).toBeUndefined()
+    expect(client.status().pendingRestore).toBeUndefined()
+  })
 })
 
 // Hardening DF172 TS3 (RQ5 (a)): the setter reference kept across a lost connection, re-homing

@@ -33,7 +33,7 @@ interface Outcome {
   readonly positionUnverified: boolean
 }
 
-/** Whether an error's frames say the settings were not written back (a lost connection). */
+/** Whether an error's frames say the settings were not written back (a lost connection, a failed write). */
 const notRestored = (e: AppErrorData) => e.frames.some((f) => f.data?.['restored'] === false)
 
 export function WorkAreaCalibration(props: {
@@ -99,7 +99,9 @@ export function WorkAreaCalibration(props: {
       if (o?.ok === true) return setOutcome(o.value as Outcome)
       const e = o?.error
       if (e === undefined) return
+      // DF239: whether the settings are back is said after every error (an alarm too)
       if (notRestored(e)) setNote(c.notRestored)
+      else if (e.frames.some((f) => f.data?.['restored'] === true)) setNote(c.settingsBack)
       if (e.code === 'op.aborted' || e.code === 'machine.reset') {
         if (!notRestored(e)) setNote(c.stopped)
       } else setError(e)

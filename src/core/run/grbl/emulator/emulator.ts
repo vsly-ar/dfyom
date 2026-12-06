@@ -118,6 +118,18 @@ export interface EmulatorOptions {
    * absent: no tap, no cost (docs/architecture/grbl.md#motion-tap-df227-sm2).
    */
   readonly motionTap?: MotionTap
+  /**
+   * Hardening DF239, as the developer's Grbl 1.1f.20250929 board: its limit pin interrupt is armed
+   * at every start (power-up, a reset, the banner after `$H`) whatever `$21` reads, so a stop
+   * switch raises `ALARM:1` although `$$` says `$21=0`; a `$21=` write arms or disarms it at once,
+   * as GRBL's `limits_init()` does (docs/architecture/grbl.md#fault-injection).
+   */
+  readonly hardLimitsArmedAtStart?: boolean
+  /**
+   * Hardening DF239, as the same board: this many ms after `ALARM:1` the controller restarts on its
+   * own (its banner, still in Alarm, the alarm no longer critical), without a reset from the host.
+   */
+  readonly restartAfterHardLimit?: number
 }
 
 /**
@@ -243,6 +255,13 @@ export class GrblEmulator {
   private holdComplete = false
   /** Waiting for a reset after a critical alarm (GRBL prints nothing, not even status). */
   private critical = false
+  /** DF239: the limit pin interrupt as armed now; undefined: as `$21` says. */
+  private hardLimitsArmed: boolean | undefined
+  /** DF239 option `hardLimitsArmedAtStart`. */
+  private armedAtStart = false
+  /** DF239 option `restartAfterHardLimit` (ms) and when that restart is due. */
+  private restartAfterLimit: number | undefined
+  private restartAt: number | undefined
   private dwellEndsAt: number | undefined
   private dwellRemaining: number | undefined
   private homingEndsAt: number | undefined
@@ -362,6 +381,11 @@ export class GrblEmulator {
         e.seed = (options.homingSeed ?? 1) >>> 0 || 1
         if (options.limitSwitches !== undefined) e.setLimitSwitches(options.limitSwitches)
         if (options.motionTap !== undefined) e.setMotionTap(options.motionTap)
+        if (options.hardLimitsArmedAtStart === true) {
+          e.armedAtStart = true
+          e.hardLimitsArmed = true
+        }
+        e.restartAfterLimit = options.restartAfterHardLimit
         return e
       }),
     )
@@ -405,6 +429,7 @@ export class GrblEmulator {
     take(this.dwellEndsAt)
     take(this.homingEndsAt)
     take(this.restoreEndsAt)
+    take(this.restartAt)
     return t
   }
 
@@ -555,8 +580,14 @@ export class GrblEmulator {
     if (this.homingPath !== undefined) this.mpos = this.position()
     this.homingPath = undefined
     this.criticalAlarm(1)
+    if (this.restartAfterLimit !== undefined) this.restartAt = this.now + this.restartAfterLimit
     this.sample()
     this.noteState()
+  }
+
+  /** Whether a limit pin change raises the hard limit: `$21`, or DF239's armed interrupt. */
+  private hardLimitsOn(): boolean {
+    return this.hardLimitsArmed ?? this.settings.get(21) !== 0
   }
 
   /**
@@ -603,7 +634,7 @@ export class GrblEmulator {
     if (this.limitPins.has(pin) === pressed) return
     if (pressed) this.limitPins.add(pin)
     else this.limitPins.delete(pin)
-    if (this.settings.get(21) && this.state !== 'Alarm' && this.state !== 'Home')
+    if (this.hardLimitsOn() && this.state !== 'Alarm' && this.state !== 'Home')
       this.triggerHardLimit()
   }
 
@@ -1143,6 +1174,12 @@ export class GrblEmulator {
       }
       return
     }
+    if (this.restartAt !== undefined && this.restartAt <= t) {
+      // DF239: the board restarts on its own after a hard limit
+      this.restartAt = undefined
+      if (this.critical) this.reset()
+      return
+    }
     if (this.restoreEndsAt !== undefined && this.restoreEndsAt <= t) {
       this.restoreEndsAt = undefined
       this.resume()
@@ -1318,6 +1355,7 @@ export class GrblEmulator {
    */
   private reset(powerUp = false): void {
     this.tapNow(true)
+    this.restartAt = undefined
     const moving = this.exec !== undefined || this.state === 'Home'
     if (powerUp) {
       this.critical = false
@@ -1356,7 +1394,8 @@ export class GrblEmulator {
   private banner(): void {
     // GRBL 1.1 protocol_main_loop() with CHECK_LIMITS_AT_INIT (default): a limit pin still
     // pressed with hard limits on locks the controller (DF134)
-    const checkLimits = this.settings.get(21) !== 0 && this.limitPinText() !== ''
+    if (this.armedAtStart) this.hardLimitsArmed = true
+    const checkLimits = this.hardLimitsOn() && this.limitPinText() !== ''
     if (checkLimits) this.state = 'Alarm'
     if (this.silent) return
     this.output.push('\r\n')
@@ -1435,6 +1474,8 @@ export class GrblEmulator {
     if ((v[2] ?? '') !== '' || id > 255) return respond(STATUS.invalidStatement)
     const status = this.settings.store(Math.trunc(id), Number(v[1]))
     if (status === 0 && Math.trunc(id) === 10) this.reportWco = 0
+    // GRBL's `limits_init()` on a `$21` write: the interrupt as the setting says (DF239)
+    if (status === 0 && Math.trunc(id) === 21) this.hardLimitsArmed = undefined
     return respond(status)
   }
 
@@ -1568,7 +1609,7 @@ export class GrblEmulator {
     this.switchesClosed = closed
     if (
       newly &&
-      this.settings.get(21) &&
+      this.hardLimitsOn() &&
       this.state !== 'Alarm' &&
       this.state !== 'Home' &&
       !this.critical

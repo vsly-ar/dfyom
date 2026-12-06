@@ -183,6 +183,30 @@ describe('Work area calibration (DF221)', () => {
     ).toBeVisible()
   })
 
+  it('an alarm ends it: the error, and that the settings are back (DF239)', async () => {
+    const t = await renderRun(() => ({
+      ok: false,
+      error: {
+        code: 'machine.alarm',
+        message: 'alarm 1 during the calibration: Hard limit triggered.',
+        issues: [],
+        frames: [{ where: 'runWorkAreaSeek', data: { restored: true } }],
+      },
+    }))
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
+    t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
+    const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
+    await waitFor(() => expect(start()).toBeEnabled())
+    await t.user.click(start())
+    const confirm = await screen.findByRole('alertdialog', { name: 'Calibrate the work area?' })
+    await t.user.click(within(confirm).getByRole('button', { name: 'Calibrate' }))
+    await t.user.click(await within(dialog()).findByRole('button', { name: 'Stop calibration' }))
+    expect(
+      await within(dialog()).findByText('Hard and soft limits are back as before.'),
+    ).toBeVisible()
+  })
+
   it('a pending restore not written back by itself is offered and written on a click (DF237)', async () => {
     const t = await renderRun(() => ({ ok: true, value: { axes: [], positionUnverified: false } }))
     const writes: unknown[] = []
