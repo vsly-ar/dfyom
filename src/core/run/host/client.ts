@@ -1361,6 +1361,15 @@ export class MachineClient implements MachineService {
     const r = await this.request({ type: 'machine', requestId: '', action })
     const restored = r.isOk() || seekErrorFlags(r.unwrapErr()).restored
     if (restored) await store?.clear()
+    else if (this.conn?.state === 'open') {
+      // DF239: still connected (the write back failed after an alarm): offered in the Work area
+      // dialog now, not only at the next connect
+      this.restoreOffer = {
+        settings: { '20': settings['20'] ?? 0, '21': settings['21'] ?? 0 },
+        at: new Date(this.now()).toISOString(),
+      }
+      this.notify()
+    }
     return r
   }
 

@@ -1156,9 +1156,11 @@ export const runMessages = {
       } as Record<string, string>,
       progress: (step: string, axis: string | undefined) =>
         axis === undefined ? `${step}…` : `${axis}: ${step.toLowerCase()}…`,
-      stopped: 'Calibration stopped. Hard and soft limits are back on.',
+      stopped: 'Calibration stopped. Hard and soft limits are back as before.',
+      /** DF239: an alarm or error ended it, the settings written back. */
+      settingsBack: 'Hard and soft limits are back as before.',
       notRestored:
-        'The connection was lost before hard and soft limits were back on: DFYOM writes them back when it connects to this machine again.',
+        'Hard and soft limits were not written back: write them below, or DFYOM writes them back when it connects to this machine again.',
       restored: (lines: string) =>
         `Restored ${lines}: an interrupted work area calibration had turned them off.`,
       pending: (lines: string, date: string) =>

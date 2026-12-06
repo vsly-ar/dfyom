@@ -1,7 +1,8 @@
 /**
  * Work area calibration (hardening DF221): the seek between the stop switches at both ends of each
  * chosen axis over a `SeekPort` (the machine host wires the sender to it). Hard and soft limits off
- * (`$21=0`, `$20=0`) for its duration and always back afterwards; per axis the home switch first
+ * (`$20=0`, `$21=0`, written even when `$$` already reads 0: DF239) for its duration and always
+ * back afterwards; per axis the home switch first
  * (proves the controller reports `Pn:`), the far switch fast then slow, the home switch again (lost
  * steps). Headless; the pending-restore record main keeps while the settings are off is here too.
  * Doc: docs/modes/run.md#work-area-calibration-df221
@@ -96,6 +97,9 @@ const fmt = (v: number) => {
 }
 
 const WHERE = 'runWorkAreaSeek'
+/** DF239: a restore write refused (error:8 while the controller restarts) is tried this often more. */
+const RESTORE_RETRIES = 3
+const RESTORE_RETRY_MS = 500
 
 /**
  * Runs the calibration. Ok: per axis the touches; Err: why it stopped, with a frame
@@ -123,6 +127,15 @@ export async function runWorkAreaSeek(
 
   const stateFail = (message: string, rule: string, data: Record<string, unknown> = {}) =>
     fail('run.state', message, { where: WHERE, data, issues: [{ path: [], rule, message }] })
+
+  /** The alarm that stopped the calibration, as its error. */
+  const alarmFail = () => {
+    const code = alarm ?? 0
+    return fail('machine.alarm', `alarm ${code} during the calibration: ${alarmText(code)}`, {
+      where: WHERE,
+      data: { code },
+    })
+  }
 
   /** Polls until the machine stands (Idle or Alarm), at most `ms`. */
   async function stopped(ms = 10_000): Promise<AppResult<SeekPortStatus>> {
@@ -152,7 +165,8 @@ export async function runWorkAreaSeek(
     if (before.isErr()) return Err(before.unwrapErr())
     const from = before.unwrap().mpos[i]!
     const jog = await port.command(`$J=G21 G53 ${letter}${fmt(target)} F${fmt(feed)}`)
-    if (jog.isErr()) return Err(jog.unwrapErr())
+    // a jog refused in Alarm (error:8): the alarm is the reason
+    if (jog.isErr()) return alarm === undefined ? Err(jog.unwrapErr()) : alarmFail()
     const deadline = port.now() + (Math.abs(target - from) / feed) * 60_000 * 2 + 10_000
     let moving = false
     let polls = 0
@@ -167,13 +181,7 @@ export async function runWorkAreaSeek(
       if (r.isErr() && alarm === undefined) return Err(r.unwrapErr())
       const s = r.isOk() ? r.unwrap() : undefined
       polls++
-      if (alarm !== undefined || s === undefined || s.state.startsWith('Alarm')) {
-        const code = alarm ?? 0
-        return fail('machine.alarm', `alarm ${code} during the calibration: ${alarmText(code)}`, {
-          where: WHERE,
-          data: { code },
-        })
-      }
+      if (alarm !== undefined || s === undefined || s.state.startsWith('Alarm')) return alarmFail()
       if (s.state.startsWith('Door')) {
         port.jogCancel()
         await stopped()
@@ -184,7 +192,9 @@ export async function runWorkAreaSeek(
         const c = port.jogCancel()
         if (c.isErr()) return Err(c.unwrapErr())
         const st = await stopped()
-        if (st.isErr()) return Err(st.unwrapErr())
+        if (st.isErr()) return alarm === undefined ? Err(st.unwrapErr()) : alarmFail()
+        // DF239: the switch raised a hard limit as the jog was cancelled
+        if (alarm !== undefined || st.unwrap().state.startsWith('Alarm')) return alarmFail()
         return Ok({ hit, at: st.unwrap().mpos[i]! })
       }
       if (s.state.startsWith('Jog')) moving = true
@@ -329,8 +339,9 @@ export async function runWorkAreaSeek(
 
   async function body(): Promise<AppResult<void>> {
     progress('settings')
+    // DF239: written even when `$$` reads 0: a write re-initialises the limit pins (GRBL's
+    // `limits_init()`), and a board was seen with its hard limits armed at start and `$21=0`
     for (const k of SEEK_SETTINGS) {
-      if (original[k] === 0) continue
       const w = await port.command(`$${k}=0`)
       if (w.isErr()) return Err(w.unwrapErr())
       written.push(k)
@@ -373,9 +384,15 @@ export async function runWorkAreaSeek(
       if ((await stopped()).isErr()) return false
     }
     let ok = true
-    // soft limits first, hard limits last (the order they were turned off)
+    // soft limits first, hard limits last (the order they were turned off); a write refused while
+    // the controller is still restarting (error:8, DF239) is tried again once it stands
     for (const k of written) {
-      const w = await port.command(`$${k}=${fmt(original[k])}`)
+      let w = await port.command(`$${k}=${fmt(original[k])}`)
+      for (let attempt = 0; w.isErr() && attempt < RESTORE_RETRIES; attempt++) {
+        await port.pause(RESTORE_RETRY_MS)
+        if ((await stopped()).isErr()) break
+        w = await port.command(`$${k}=${fmt(original[k])}`)
+      }
       if (w.isErr()) ok = false
     }
     return ok
