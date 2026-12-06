@@ -178,9 +178,11 @@
     visibility 0s linear var(--motion-slow);
 }
 
-/* over the Viewport's own `height: 100%` and `width: 100%`, so `bottom` and `left` (PW10's split) decide */
+/* over the Viewport's own `height: 100%`, so `bottom` decides; its `width: 100%` stays, less the split's left
+   inset (PW10): `width: auto` instead changed the dock's relayout timing after a window resize
+   (run-layout.e2e.ts RL6) */
 .viewport > .viewportCanvas {
-  width: auto;
+  width: calc(100% - var(--viewport-inset-left, 0px));
   height: auto;
 }
 
