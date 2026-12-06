@@ -344,7 +344,7 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
   await ok('plan.operation.update', {
     planId,
     planOperationId: drillPlanOp.id,
-    strategy: { cycle: 'peck', peckDepth: '4' },
+    passes: [{ params: { cycle: 'peck', peckDepth: '4' } }],
   })
   plan = (await ok<PlanGet>('plan.get', { planId, detail: 'full' })).value.plan
   expect(plan.status).toBe('settledDesign')

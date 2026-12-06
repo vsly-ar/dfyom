@@ -27,6 +27,7 @@ import { shiftOverlay, workholdingOverlay } from '../plan/workholding-scene'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages } from '../../messages/run'
 import { isConnected } from './machine-state'
+import { settingsOf } from '../../../../core/plan/passes/persisted'
 
 /**
  * What the Run scene knows about the items' place (run-workholding.md § Trust):
@@ -127,10 +128,12 @@ export function plannedRpm(
   op: SetupDTO['operations'][number],
   tool: Tool,
 ): number | undefined {
-  const own = overridesOf(op).spindleSpeed
+  // PW4: the feeds inputs are its cutting pass's
+  const s = settingsOf(plan.dto, op)
+  const own = overridesOf(s).spindleSpeed
   if (own !== undefined) return own.canonical
-  if (op.auto === true) return undefined
-  return pickPreset(tool, plan.stock.material.class, op.presetName).mapOr(
+  if (s.auto === true) return undefined
+  return pickPreset(tool, plan.stock.material.class, s.presetName).mapOr(
     undefined,
     (p) => p.spindleSpeed.canonical,
   )

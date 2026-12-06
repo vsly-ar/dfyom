@@ -54,7 +54,11 @@ export async function setCutting(s: PlanSetup, planIds: readonly string[]): Prom
   const overrides = { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' }
   for (const planId of planIds)
     for (const o of s.plan(planId).setups.flatMap((x) => x.operations))
-      await s.run('plan.operation.update', { planId, planOperationId: o.id, overrides })
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: o.id,
+        passes: [{ feeds: { overrides } }],
+      })
 }
 
 /** A setup's work zero in its frame: the corner, a point `at`, or a spot mark it zeroes on. */

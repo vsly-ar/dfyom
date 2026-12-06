@@ -179,7 +179,7 @@ describe('the first hardwood cut (DF73–DF76, DF130)', () => {
     await c.s.run('plan.operation.update', {
       planId: c.planId,
       planOperationId: c.cavity,
-      strategy: { finishAllowance: '0.2' },
+      passes: [{ type: 'walls', params: { finishAllowance: '0.2' } }],
     })
     expect(Number(strategyOf(c, c.cavity)['finishAllowance'])).toBeCloseTo(0.2, 9)
   })
@@ -206,7 +206,7 @@ describe('the first hardwood cut (DF73–DF76, DF130)', () => {
     await c.s.run('plan.operation.update', {
       planId: c.planId,
       planOperationId: c.cavity,
-      strategy: { finishAllowance: '0.2' },
+      passes: [{ type: 'walls', params: { finishAllowance: '0.2' } }],
     })
     expect(feeds().finish!.fz).toBeCloseTo(0.055, 3)
     const rub = findings(c, c.cavity).filter((w) => w.rule === 'finishRubbing')

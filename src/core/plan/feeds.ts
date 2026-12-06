@@ -45,7 +45,7 @@ import {
   type PresetValues,
 } from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
-import type { FeedField, PlanOperationDTO } from './plan.dto'
+import type { FeedField, OverridesDTO } from './plan.dto'
 import type { PassShape, WallsParams } from './passes/model'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
@@ -268,7 +268,15 @@ export function lockableFields(kind: OperationKind): readonly FeedField[] {
  * Invariants of `auto`, `presetName` and `locked` (model.invariant): auto and a preset exclude
  * each other; locks only in auto mode, on lockable fields with an entered value, no duplicates.
  */
-export function feedModeIssues(op: PlanOperationDTO, kind: OperationKind): Issue[] {
+export function feedModeIssues(
+  op: {
+    readonly auto?: true | undefined
+    readonly presetName?: string | undefined
+    readonly locked?: readonly FeedField[] | undefined
+    readonly overrides?: OverridesDTO | undefined
+  },
+  kind: OperationKind,
+): Issue[] {
   const issues: Issue[] = []
   if (op.auto === true && op.presetName !== undefined)
     issues.push({
@@ -286,7 +294,7 @@ export function feedModeIssues(op: PlanOperationDTO, kind: OperationKind): Issue
       issues.push({ path: ['locked', i], rule: 'duplicateLock', message: `${f} is locked twice` })
     if (!lockable.includes(f))
       issues.push({ path: ['locked', i], rule: 'notLockable', message: `${f} has no lock` })
-    if (op.overrides[f] === undefined)
+    if (op.overrides?.[f] === undefined)
       issues.push({ path: ['locked', i], rule: 'lockWithoutValue', message: `${f} has no value` })
   })
   return issues

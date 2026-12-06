@@ -45,7 +45,8 @@ export function failedCheck(
   tool?: Tool,
   port?: Region2dPort,
 ): PlanWarning | undefined {
-  const { stickout: _s, presetName: _p, ...base } = op
+  // a candidate is judged without the chosen preset (evaluateOperation ignores it then)
+  const { stickout: _s, ...base } = op
   const e =
     tool === undefined
       ? evaluateOperation(plan, op, undefined, undefined, port)

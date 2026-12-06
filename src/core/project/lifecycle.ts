@@ -46,7 +46,9 @@ export interface HostPort {
   /**
    * A file already open in this instance returns its key with `alreadyOpen: true`. `reset`: a
    * file with incompatible pre-alpha data (`isIncompatibleProject`) is replaced by an empty
-   * project of the same name and opened (callers confirm first); ignored for a file that loads.
+   * project of the same name and opened; a file whose plans alone don't load (`plan.incompatible`,
+   * PW4) opens with those plans reset and is saved (callers confirm first); ignored for a file
+   * that loads.
    */
   open(
     file: string,
@@ -114,7 +116,7 @@ export const projectOpen = defineCommand({
       .boolean()
       .default(false)
       .describe(
-        'Only after the user confirmed: on project.incompatible (data of an earlier pre-alpha version), replace the file with an empty project of the same name and open that',
+        'Only after the user confirmed: on project.incompatible (data of an earlier pre-alpha version), replace the file with an empty project of the same name; on plan.incompatible, reset only those plans (design kept)',
       ),
   }),
   result: OpenedSchema.extend({

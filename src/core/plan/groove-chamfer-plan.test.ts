@@ -48,12 +48,18 @@ async function planned(s: Setup, groove: string): Promise<string> {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: {
-        spindleSpeed: '18000',
-        feedRate: '600',
-        plungeRate: '150',
-        ...(op.designOperationIds[0] === groove ? { stepdown: '0.5' } : {}),
-      },
+      passes: [
+        {
+          feeds: {
+            overrides: {
+              spindleSpeed: '18000',
+              feedRate: '600',
+              plungeRate: '150',
+              ...(op.designOperationIds[0] === groove ? { stepdown: '0.5' } : {}),
+            },
+          },
+        },
+      ],
     })
   return planId
 }

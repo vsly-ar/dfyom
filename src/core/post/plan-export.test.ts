@@ -99,7 +99,9 @@ async function setup(
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
   const counting = countingPort(opts.hook)
   const port = opts.port ?? counting.port
@@ -230,7 +232,11 @@ describe('plan.export', () => {
     expectOk(
       await t.d.dispatch(
         'plan.operation.update',
-        { planId: t.planId, planOperationId: last, overrides: { spindleSpeed: '9000' } },
+        {
+          planId: t.planId,
+          planOperationId: last,
+          passes: [{ feeds: { overrides: { spindleSpeed: '9000' } } }],
+        },
         ui,
       ),
     )

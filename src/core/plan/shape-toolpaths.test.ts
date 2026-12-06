@@ -186,7 +186,7 @@ describe('toolpaths of general shapes (T1/T2 wiring)', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId,
-        overrides: { stepover: '4.5' },
+        passes: [{ feeds: { overrides: { stepover: '4.5' } } }],
       })
     const notes = at(warnings(s, planId), 'plan.stepoverClamped')
     expect(notes.map((n) => [n.planOperationId, n.severity, n.field, n.params])).toEqual([

@@ -110,7 +110,7 @@ describe('edge chamfers in a plan (E1)', () => {
     for (const f of ['spindleSpeed', 'feedRate', 'plungeRate']) expect(v.feeds[f], f).not.toBeNull()
     const e = await t.s.failWith(
       'plan.operation.update',
-      { planId: t.planId, planOperationId: t.chamfer, strategy: { entry: 'plunge' } },
+      { planId: t.planId, planOperationId: t.chamfer, passes: [{ params: { entry: 'plunge' } }] },
       'model.invariant',
     )
     expect(e.issues.map((i) => i.rule)).toEqual(['loopEntry'])

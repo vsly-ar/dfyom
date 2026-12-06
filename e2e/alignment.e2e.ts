@@ -215,7 +215,9 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
     await bridgeCall(page, 'plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' } } },
+      ],
     })
   // the Top with its holes and marks on the dashed flip axis, the aids section in view
   await aids.scrollIntoViewIfNeeded()

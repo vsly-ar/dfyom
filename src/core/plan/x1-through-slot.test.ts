@@ -90,7 +90,7 @@ async function slot() {
   await s.run('plan.operation.update', {
     planId,
     planOperationId: op.id,
-    strategy: { entry: 'ramp', finishAllowance: '0.2' },
+    passes: [{ params: { entry: 'ramp' } }, { type: 'walls', params: { finishAllowance: '0.2' } }],
   })
   const [input] = expectOk(planOperationInputs(s.d.doc, planId, [op.id], region2d))
   const req = expectOk(toGeneratorInputs(input!, region2d))

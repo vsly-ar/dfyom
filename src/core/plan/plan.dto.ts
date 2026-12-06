@@ -26,6 +26,8 @@ import { PRESET_NAME_MAX } from '../library/tool.dto'
 import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
+import { OVERRIDABLE, typeKeys } from './passes/fields'
+import { PASS_TYPES } from './passes/model'
 import { TileDtoSchema } from './tiling.dto'
 
 export type LengthDTO = QuantityDTO & { kind: 'length' }
@@ -179,17 +181,6 @@ export const PlanOperationDtoSchema = z
       .optional()
       .describe("A rebuild kept this plan-assigned tool although the design's tool field changed"),
     stickout: length().optional().describe("Default: the tool's stickout, else its flute length"),
-    presetName: z.string().min(1).max(PRESET_NAME_MAX).optional().describe('Default: by material'),
-    auto: z
-      .literal(true)
-      .optional()
-      .describe('Auto mode chosen: feeds from the calculator (excludes presetName)'),
-    locked: z
-      .array(z.enum(FEED_FIELDS))
-      .optional()
-      .describe('Locked feeds fields (auto mode only): the other recommendations follow them'),
-    overrides: OverridesDtoSchema,
-    strategy: StrategyDtoSchema,
     zRef: ZRefDtoSchema.optional().describe(
       'Z reference of the tool run this operation starts; absent = the default rule',
     ),
@@ -211,6 +202,73 @@ export const PlanOperationDtoSchema = z
       })
   })
 export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema>
+
+/**
+ * A pass's own feeds inputs (PW4; the plan operation's before): the preset or auto mode, values
+ * as entered and locks. Absent keys = the defaults; an empty object is not stored.
+ * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
+ */
+export const PassFeedsDtoSchema = z.object({
+  presetName: z.string().min(1).max(PRESET_NAME_MAX).optional().describe('Default: by material'),
+  auto: z
+    .literal(true)
+    .optional()
+    .describe('Auto mode chosen: feeds from the calculator (excludes presetName)'),
+  overrides: OverridesDtoSchema.optional(),
+  locked: z
+    .array(z.enum(FEED_FIELDS))
+    .optional()
+    .describe('Locked feeds fields (auto mode only): the other recommendations follow them'),
+})
+export type PassFeedsDTO = z.output<typeof PassFeedsDtoSchema>
+
+/**
+ * Reserved for cross-setup targets (proposal § Later: cross-setup targets): how much of the
+ * operation the pass reaches. Absent = the whole operation, the only value today.
+ */
+export const TargetReachDtoSchema = z.object({}).strict()
+
+/** One operation a pass cuts, with the values it overrides in a shared pass (PW4). */
+export const PassTargetDtoSchema = z.object({
+  op: PlanRecordIdSchema.describe('Plan operation id (of this setup)'),
+  overrides: StrategyDtoSchema.optional().describe(
+    "This operation's own values of the pass's overridable params",
+  ),
+  reach: TargetReachDtoSchema.optional().describe('Absent = the whole operation'),
+})
+export type PassTargetDTO = z.output<typeof PassTargetDtoSchema>
+
+/**
+ * A pass of a setup (Plan workbench PW4, docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup):
+ * its type, the operations it cuts, its params (sparse: absent = the resolved default) and feeds.
+ * The only place a pass value lives; derived ids are `<plan operation id>.<type>`.
+ */
+export const PassDtoSchema = z
+  .object({
+    id: z.string().min(1).max(200),
+    type: z.enum(PASS_TYPES),
+    targets: z.array(PassTargetDtoSchema).min(1).describe('The operations it cuts'),
+    enabled: z.boolean(),
+    params: StrategyDtoSchema,
+    feeds: PassFeedsDtoSchema.optional(),
+  })
+  .superRefine((p, ctx) => {
+    // the params a type owns, the overridable ones per target (passes/fields.ts)
+    const own = typeKeys(p.type)
+    for (const k of Object.keys(p.params))
+      if (!(own as readonly string[]).includes(k))
+        ctx.addIssue({ code: 'custom', path: ['params', k], message: `not a ${p.type} param` })
+    p.targets.forEach((t, i) => {
+      for (const k of Object.keys(t.overrides ?? {}))
+        if (!(OVERRIDABLE[p.type] as readonly string[]).includes(k))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['targets', i, 'overrides', k],
+            message: `not overridable in a ${p.type} pass`,
+          })
+    })
+  })
+export type PassDTO = z.output<typeof PassDtoSchema>
 
 /** Setup rotations about the spindle axis, degrees (docs/modes/plan-v0.2.md#setups-from-face-directions). */
 export const SETUP_ROTATIONS = [0, 90, 180, 270] as const
@@ -235,72 +293,111 @@ export type PlacementDTO = z.output<typeof PlacementDtoSchema>
  * One setup (v0.2: one per approach direction, docs/modes/plan-v0.2.md#setups-from-face-directions).
  * `direction` and `rotation` are omitted for `+z` and 0° (v0.1 records stay valid unchanged).
  */
-export const SetupDtoSchema = z.object({
-  id: PlanRecordIdSchema,
-  name: z.string().min(1).max(NAME_MAX),
-  direction: z
-    .enum(FACE_DIRECTIONS)
-    .optional()
-    .describe('Part direction pointing up to the spindle; absent = +z'),
-  rotation: z
-    .literal(SETUP_ROTATIONS)
-    .optional()
-    .describe('Degrees about the spindle axis; absent = 0'),
-  workOffset: z.literal('G54').describe('Work coordinate system (v0.1: G54 only)'),
-  clearanceHeight: length().describe('Up from the stock top'),
-  clearanceHeightSet: z
-    .literal(true)
-    .optional()
-    .describe(
-      'The user set the clearance height: it stays as entered; absent = at least the top of the workholding + margin (docs/modes/workholding.md#links-and-safe-heights)',
+export const SetupDtoSchema = z
+  .object({
+    id: PlanRecordIdSchema,
+    name: z.string().min(1).max(NAME_MAX),
+    direction: z
+      .enum(FACE_DIRECTIONS)
+      .optional()
+      .describe('Part direction pointing up to the spindle; absent = +z'),
+    rotation: z
+      .literal(SETUP_ROTATIONS)
+      .optional()
+      .describe('Degrees about the spindle axis; absent = 0'),
+    workOffset: z.literal('G54').describe('Work coordinate system (v0.1: G54 only)'),
+    clearanceHeight: length().describe('Up from the stock top'),
+    clearanceHeightSet: z
+      .literal(true)
+      .optional()
+      .describe(
+        'The user set the clearance height: it stays as entered; absent = at least the top of the workholding + margin (docs/modes/workholding.md#links-and-safe-heights)',
+      ),
+    retractHeight: length().describe("Up from the operation's `on` surface"),
+    retraction: z
+      .enum(RETRACTIONS)
+      .optional()
+      .describe(
+        'Links between operations (DF64): minimum over the stock, or full; absent = minimum',
+      ),
+    clampHeight: length()
+      .optional()
+      .describe('How far clamps rise above the stock top (DF64); absent = unknown'),
+    workholding: z
+      .array(WorkholdingItemDtoSchema)
+      .optional()
+      .describe(
+        'What holds the stock in this setup (docs/modes/workholding.md#model); absent = none',
+      ),
+    workholdingMargin: length()
+      .optional()
+      .describe('Kept around every workholding item, sideways and above; absent = 2 mm / 0.08"'),
+    operations: z.array(PlanOperationDtoSchema).describe('Machining order'),
+    // Plan workbench PW4: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
+    passes: z.array(PassDtoSchema).describe("The setup's passes (machining order)"),
+    // alignment phase 1 (DF78): docs/modes/alignment.md#setup-work-zero-q61
+    zero: SetupZeroDtoSchema.optional().describe(
+      'Work zero X/Y; absent = front-left corner of the top',
     ),
-  retractHeight: length().describe("Up from the operation's `on` surface"),
-  retraction: z
-    .enum(RETRACTIONS)
-    .optional()
-    .describe('Links between operations (DF64): minimum over the stock, or full; absent = minimum'),
-  clampHeight: length()
-    .optional()
-    .describe('How far clamps rise above the stock top (DF64); absent = unknown'),
-  workholding: z
-    .array(WorkholdingItemDtoSchema)
-    .optional()
-    .describe(
-      'What holds the stock in this setup (docs/modes/workholding.md#model); absent = none',
+    alignment: z
+      .array(AlignmentPointDtoSchema)
+      .max(ALIGNMENT_POINTS_MAX)
+      .optional()
+      .describe('Alignment points in cycle order (after the zero)'),
+    // tiling (docs/modes/tiling.md#model)
+    tile: TileDtoSchema.optional().describe('A tile of a tiled setup'),
+    // hardening DF198: docs/modes/stock-placement.md#model
+    placement: PlacementDtoSchema.optional().describe(
+      'Where the stock sits on the machine (mm from the travel left/front ends); absent = anywhere',
     ),
-  workholdingMargin: length()
-    .optional()
-    .describe('Kept around every workholding item, sideways and above; absent = 2 mm / 0.08"'),
-  operations: z.array(PlanOperationDtoSchema).describe('Machining order'),
-  // alignment phase 1 (DF78): docs/modes/alignment.md#setup-work-zero-q61
-  zero: SetupZeroDtoSchema.optional().describe(
-    'Work zero X/Y; absent = front-left corner of the top',
-  ),
-  alignment: z
-    .array(AlignmentPointDtoSchema)
-    .max(ALIGNMENT_POINTS_MAX)
-    .optional()
-    .describe('Alignment points in cycle order (after the zero)'),
-  // tiling (docs/modes/tiling.md#model)
-  tile: TileDtoSchema.optional().describe('A tile of a tiled setup'),
-  // hardening DF198: docs/modes/stock-placement.md#model
-  placement: PlacementDtoSchema.optional().describe(
-    'Where the stock sits on the machine (mm from the travel left/front ends); absent = anywhere',
-  ),
-})
+  })
+  .superRefine((s, ctx) => {
+    // targets of this setup only (a validation rule, not a type limit: cross-setup targets may
+    // relax it, proposal § Later: cross-setup targets); unique pass ids; one pass of a type per
+    // operation
+    const ops = new Set(s.operations.filter((o) => o.tileOf === undefined).map((o) => o.id))
+    const ids = new Set<string>()
+    const typed = new Set<string>()
+    s.passes.forEach((p, i) => {
+      if (ids.has(p.id))
+        ctx.addIssue({ code: 'custom', path: ['passes', i, 'id'], message: 'duplicate pass id' })
+      ids.add(p.id)
+      p.targets.forEach((t, k) => {
+        if (!ops.has(t.op))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['passes', i, 'targets', k, 'op'],
+            message: 'targetOtherSetup: not an operation of this setup',
+          })
+        const key = `${t.op}>${p.type}`
+        if (typed.has(key))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['passes', i, 'targets', k, 'op'],
+            message: `a second ${p.type} pass of the operation`,
+          })
+        typed.add(key)
+      })
+    })
+  })
+
 export type SetupDTO = z.output<typeof SetupDtoSchema>
 
 /**
  * A plan operation set aside while every design operation it machines is off (hardening DF106
  * follow-up, docs/modes/plan-v0.4.md#disabling-in-a-plan-df106): switched off in the design or in
- * this plan. A rebuild that brings them back restores it (its tool, preset, overrides, strategy,
- * Z reference) at its place instead of adding a new plan operation; one whose design operations
+ * this plan. A rebuild that brings them back restores it (its tool, passes, Z
+ * reference) at its place instead of adding a new plan operation; one whose design operations
  * are gone from the design is dropped.
  */
 export const ParkedOperationDtoSchema = z.object({
   setupId: z.string().min(1).describe('The setup it was in'),
   index: z.number().int().min(0).describe('Its index in that setup'),
   operation: PlanOperationDtoSchema,
+  passes: z
+    .array(PassDtoSchema)
+    .optional()
+    .describe('Its passes, restored with it (PW4); absent = its default passes'),
   edits: z
     .array(OperationDtoSchema)
     .optional()

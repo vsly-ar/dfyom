@@ -9,6 +9,7 @@ import { rebuildPlan } from './build'
 import type { PlanWarning } from './checks'
 import { drill6, expectUndoRedo, planSetup, stale, type PlanSetup } from './plan.fixture'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
+import { flatOperation } from './passes/persisted'
 
 const allOps = (p: PlanDTO) => p.setups.flatMap((x) => x.operations)
 const planOp = (p: PlanDTO, designId: string): PlanOperationDTO =>
@@ -225,14 +226,13 @@ describe('rebuild and toolSource', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: facing.id,
-      presetName: 'Alu finish',
+      passes: [{ feeds: { presetName: 'Alu finish' } }],
     })
     await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '6' })
     await s.run('plan.rebuild', { planId })
-    expect(planOp(s.plan(planId), 'facing1')).toMatchObject({
-      tool: facing.tool,
-      presetName: 'Alu finish',
-    })
+    const after = planOp(s.plan(planId), 'facing1')
+    expect(after.tool).toBe(facing.tool)
+    expect(flatOperation(s.plan(planId), after).presetName).toBe('Alu finish')
   })
 
   it('a record without toolSource (taken before E4) keeps its tool like a plan assignment', async () => {

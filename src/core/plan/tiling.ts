@@ -274,7 +274,7 @@ export function tileSetup(
   const work = leader.operations.filter((p) => !isAid(p))
   const tiles: SetupDTO[] = [leader]
   for (let k = 1; k < layout.count; k++) {
-    const { operations: _ops, alignment: _al, zero: _z, tile: _t, ...rest } = leader
+    const { operations: _ops, alignment: _al, zero: _z, tile: _t, passes: _p, ...rest } = leader
     tiles.push({
       ...copy(rest),
       id: ids.setup(),
@@ -283,6 +283,8 @@ export function tileSetup(
       ...withPlacement(tilePlacement(leader.placement, tile, k)),
       ...tileWorkholding(rest.workholding, tile, k, bed),
       // the spot is each tile's own (TG #559): copies keep the surface, not tile 1's spot
+      // a tile copy's passes are tile 1's (passes/persisted.ts); the tile's own aids get theirs
+      passes: [],
       operations: work.map((p) => ({
         ...withZRef(
           copy(p),
@@ -327,11 +329,9 @@ export function tileSetup(
         designOperationIds: [],
         source: 'aid',
         aid,
-        overrides: {},
-        strategy: {},
         // DF192: the calculator's feeds at the mark's own depth, not the tool's preset (one for
-        // its usual chamfers, whose chip runs thick on a 1 mm spot); a preset when it has no data
-        auto: true,
+        // its usual chamfers, whose chip runs thick on a 1 mm spot); a preset when it has no data:
+        // an aid's default pass is in auto mode (passes/persisted.ts)
       }
       aidIds.push(op.id)
       return op

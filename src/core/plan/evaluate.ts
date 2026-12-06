@@ -53,13 +53,20 @@ import {
   spoilboardDepth,
 } from './aids'
 import { setupWorkholding } from './workholding/setup'
-import { FEED_FIELDS, type PlanOperationDTO } from './plan.dto'
+import { FEED_FIELDS, type PlanOperationDTO, type StrategyDTO } from './plan.dto'
+import { cutPassOf, settingsOf, type OperationSettings } from './passes/persisted'
 import {
   resolveStrategy,
   strategyIssues,
   type ResolvedStrategy,
   type StrategyContext,
 } from './strategy'
+
+/**
+ * A plan operation to evaluate: its DTO, optionally with the settings to evaluate it with instead
+ * of its passes' (a command's state before it writes them, `plan.operation.update`).
+ */
+export type EvaluatedOperation = PlanOperationDTO & { readonly settings?: OperationSettings }
 
 export interface OperationEvaluation {
   readonly planOperation: PlanOperationDTO
@@ -87,10 +94,11 @@ export interface OperationEvaluation {
   readonly findings: readonly PlanWarning[]
 }
 
-export function overridesOf(op: PlanOperationDTO): Overrides {
+/** The entered feeds values of an operation's settings (`settingsOf`) as quantities. */
+export function overridesOf(settings: Pick<OperationSettings, 'overrides'>): Overrides {
   const out: Partial<Record<(typeof FEED_FIELDS)[number], Quantity>> = {}
   for (const f of FEED_FIELDS) {
-    const dto = op.overrides[f]
+    const dto = settings.overrides[f]
     if (dto === undefined) continue
     const q = Quantity.fromDTO(dto)
     if (q.isOk()) out[f] = q.unwrap()
@@ -112,11 +120,16 @@ export function stickoutOf(op: PlanOperationDTO, tool: Tool): number {
  */
 export function evaluateOperation(
   plan: LoadedPlan,
-  op: PlanOperationDTO,
+  op: EvaluatedOperation,
   candidate?: Tool,
   data?: readonly MaterialRow[],
   port?: Region2dPort,
 ): OperationEvaluation {
+  // PW4: the values live in the setup's passes (an operation's view: `settingsOf`)
+  const settings = op.settings ?? settingsOf(plan.dto, op)
+  const stored: StrategyDTO = settings.wallsOff
+    ? { ...settings.strategy, finishAllowance: mmLength(0) }
+    : settings.strategy
   // alignment aids (S14): a registration hole is a through drilling on the setup's stock face, a
   // witness mark a V-bit cut fed as a chamfer of its depth
   const aid = aidOf(op)
@@ -132,10 +145,10 @@ export function evaluateOperation(
         : Option.nonNull(plan.tools.get(op.tool))
   const materialClass = plan.stock.material.class
   const machine = plan.machine.map(machineLimits)
-  const chosen = candidate === undefined ? op.presetName : undefined
+  const chosen = candidate === undefined ? settings.presetName : undefined
   const named = tool.andThen((t) => pickPreset(t, materialClass, chosen))
   // Auto mode: chosen, or the default without a preset; on only with calculator data.
-  const autoRequested = op.auto === true || (chosen === undefined && named.isNone())
+  const autoRequested = settings.auto === true || (chosen === undefined && named.isNone())
   const autoOn =
     autoRequested &&
     tool.mapOr(false, (t) =>
@@ -180,8 +193,8 @@ export function evaluateOperation(
       : resolveStrategy(
           kind,
           aid?.kind === 'registrationHole'
-            ? { ...op.strategy, breakthrough: mmLength(spoilboardDepth(aid)) }
-            : op.strategy,
+            ? { ...stored, breakthrough: mmLength(spoilboardDepth(aid)) }
+            : stored,
           sctx,
         )
   const findings: PlanWarning[] = []
@@ -190,6 +203,18 @@ export function evaluateOperation(
     code: PlanWarning['code'] = 'plan.check',
     severity: PlanWarning['severity'] = 'error',
   ) => findings.push({ ...f, code, severity, planOperationId: op.id })
+  // PW4: an operation is cut by the passes that target it; until passes are the unit of machining
+  // (PW7) it keeps its cutting pass, so one without (an edited file) is an error
+  if (op.settings === undefined) {
+    const cut = cutPassOf(plan.dto, op)
+    if (cut === undefined || !cut.enabled)
+      push({
+        field: 'passes',
+        rule: 'untargeted',
+        message: 'no pass cuts this operation',
+        params: {},
+      })
+  }
   if (setup !== undefined)
     for (const f of aidPlacementFindings(plan, setup, op, port))
       // a tile's overlap aid on the part is tiling's `markOnPart` (or on an island, TG #246)
@@ -213,14 +238,14 @@ export function evaluateOperation(
     }
   }
   const t = tool.unwrap()
-  if (candidate === undefined && op.presetName !== undefined && preset.isNone())
+  if (candidate === undefined && settings.presetName !== undefined && preset.isNone())
     push({
       field: 'presetName',
       rule: 'unknownPreset',
-      message: `the tool has no preset "${op.presetName}"`,
-      params: { presetName: op.presetName },
+      message: `the tool has no preset "${settings.presetName}"`,
+      params: { presetName: settings.presetName },
     })
-  for (const issue of strategyIssues(kind, op.strategy, strategy, sctx))
+  for (const issue of strategyIssues(kind, stored, strategy, sctx))
     push({
       field: issue.path.join('.'),
       rule: issue.rule,
@@ -242,11 +267,11 @@ export function evaluateOperation(
       kind,
       tool: t,
       preset,
-      overrides: overridesOf(op),
+      overrides: overridesOf(settings),
       materialClass,
       machine,
       auto: autoRequested,
-      locked: op.locked ?? [],
+      locked: settings.locked ?? [],
       stickout,
       ...(kind === 'facing' && ops[0]?.kind === 'facing'
         ? { facingDepth: ops[0].depth.canonical }
@@ -340,7 +365,7 @@ export function evaluateOperation(
         waste: (d) => planFaceWaste(plan, d, port),
         tool: t,
         strategy,
-        helixSet: op.strategy.helixDiameter !== undefined,
+        helixSet: stored.helixDiameter !== undefined,
       },
       port,
     ))

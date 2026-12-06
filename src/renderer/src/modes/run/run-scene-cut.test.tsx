@@ -78,7 +78,9 @@ describe('Run with an already-cut operation (DF137)', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
     // the user marked the pocket already cut in Design; the draft plan follows
     await s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] })

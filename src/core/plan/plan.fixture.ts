@@ -130,6 +130,39 @@ export async function planSetup(
 }
 
 export const opsOf = (p: PlanDTO) => p.setups[0]!.operations
+
+/**
+ * `plan.operation.update` args in the former flat form (`strategy`, `presetName`, `auto`,
+ * `overrides`, `locks`) as PW4's `passes` entry for the cutting pass (one entry: the strategy keys
+ * of the walls pass must go in their own entry; docs/plans/proposal-plan-workbench.md#implementation-pw4).
+ */
+/**
+ * The reverse of `cutPassArgs` for asserting what a client sent: `passes` entries folded back to
+ * `strategy` (params and overrides of every entry) and the feeds keys.
+ */
+export function flatPassArgs(args: unknown): Record<string, unknown> {
+  const { passes, ...rest } = args as { passes?: Record<string, Record<string, unknown>>[] }
+  if (passes === undefined) return rest
+  const strategy: Record<string, unknown> = {}
+  const out: Record<string, unknown> = { ...rest }
+  for (const p of passes) {
+    Object.assign(strategy, p['params'], p['override'])
+    Object.assign(out, p['feeds'])
+  }
+  return Object.keys(strategy).length === 0 ? out : { ...out, strategy }
+}
+
+export function cutPassArgs(args: object): object {
+  const { strategy, auto, presetName, overrides, locks, ...rest } = args as Record<string, unknown>
+  const feeds = Object.fromEntries(
+    Object.entries({ auto, presetName, overrides, locks }).filter(([, v]) => v !== undefined),
+  )
+  const entry = {
+    ...(strategy === undefined ? {} : { params: strategy }),
+    ...(Object.keys(feeds).length === 0 ? {} : { feeds }),
+  }
+  return Object.keys(entry).length === 0 ? rest : { ...rest, passes: [entry] }
+}
 export const designIds = (p: PlanDTO) => opsOf(p).map((o) => o.designOperationIds.join('+'))
 export const src = (q: unknown) => (q as { source: string }).source
 

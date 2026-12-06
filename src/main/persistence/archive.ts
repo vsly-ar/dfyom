@@ -20,9 +20,10 @@ import {
   referencedAssets,
 } from '../../core/project/assets'
 import type { ProjectDoc } from '../../core/project/document'
+import type { PlanReset } from '../../core/project/plan-reset'
 import {
   isLayoutPath,
-  loadProjectFiles,
+  loadProjectFilesReset,
   MANIFEST_FILE,
   parseManifest,
   PROJECT_SCHEMA_VERSION,
@@ -614,23 +615,40 @@ function join8(parts: readonly Uint8Array[]): Uint8Array {
 
 export interface LoadedArchive extends ReadArchive {
   readonly doc: ProjectDoc
+  /**
+   * The plans reset on open (`resetPlans`, PW4); `files` then holds their new records (or
+   * not, when removed), so the unpacked working folder matches `doc`.
+   */
+  readonly resetPlans?: readonly PlanReset[]
 }
 
-/** `readArchive` plus the full load pipeline of every document; every asset a record names is in the archive. */
+/**
+ * `readArchive` plus the full load pipeline of every document; every asset a record names is in
+ * the archive. With `resetPlans` (the user confirmed), plans of an earlier version are reset
+ * (docs/architecture/persistence.md#open).
+ */
 export async function loadArchive(
   fs: PersistFs,
   path: string,
-  opts: ReadOptions = {},
+  opts: ReadOptions & { readonly resetPlans?: boolean } = {},
 ): AsyncAppResult<LoadedArchive> {
-  const r = await readArchive(fs, path, opts)
+  const { resetPlans, ...read } = opts
+  const r = await readArchive(fs, path, read)
   return r.andThen((a) =>
-    loadProjectFiles(a.files)
-      .andThen((doc): AppResult<LoadedArchive> => {
+    loadProjectFilesReset(a.files, undefined, resetPlans === true ? { resetPlans } : {})
+      .andThen(({ doc, reset }): AppResult<LoadedArchive> => {
         const listed = new Set(a.manifest.files.map((f) => f.path))
         for (const asset of referencedAssets(doc))
           if (!listed.has(asset))
             return Err(malformed('a referenced asset is missing from the archive', { path: asset }))
-        return Ok({ ...a, doc })
+        if (reset.length === 0) return Ok({ ...a, doc })
+        const files = new Map(a.files)
+        for (const { planId } of reset) {
+          const plan = Object.hasOwn(doc.plans, planId) ? doc.plans[planId] : undefined
+          if (plan === undefined) files.delete(`plans/${planId}.json`)
+          else files.set(`plans/${planId}.json`, stableJson(plan))
+        }
+        return Ok({ ...a, files, doc, resetPlans: reset })
       })
       .mapErr((e) => e.withContext('archive.read', { path })),
   )

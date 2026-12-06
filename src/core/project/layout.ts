@@ -22,6 +22,7 @@ import {
 } from '../../shared/result'
 import { assetHashOf, isAssetPath } from './assets'
 import { parseProjectDoc, type ProjectDoc } from './document'
+import { loadPlans, type PlanReset, type PlanResetOptions } from './plan-reset'
 
 /** Pre-alpha: stays 1, no migrations (docs/conventions/error-handling/migrations.md). */
 export const PROJECT_SCHEMA_VERSION = 1
@@ -190,12 +191,24 @@ export function checkSchemaVersion(raw: unknown): AppResult<void> {
 
 /**
  * Files → `ProjectDoc`: JSON.parse → assemble → `parseWith` (→ `Model.create` once domain models
- * exist). The schema version was already checked on the manifest / state.json.
+ * exist). The schema version was already checked on the manifest / state.json. A plan that no
+ * longer fits its schema fails alone with `plan.incompatible` (PW4), or is reset with
+ * `resetPlans` (plan-reset.ts).
  */
 export function loadProjectFiles(
   files: FileMap,
   layout: ProjectLayout = PROJECT_LAYOUT,
+  opts: PlanResetOptions = {},
 ): AppResult<ProjectDoc> {
+  return loadProjectFilesReset(files, layout, opts).map((r) => r.doc)
+}
+
+/** `loadProjectFiles` that also says which plans it reset (`resetPlans`). */
+export function loadProjectFilesReset(
+  files: FileMap,
+  layout: ProjectLayout = PROJECT_LAYOUT,
+  opts: PlanResetOptions = {},
+): AppResult<{ doc: ProjectDoc; reset: readonly PlanReset[] }> {
   const where = 'layout.load'
   let project: unknown
   const raw: Record<string, Record<string, unknown>> = {}
@@ -216,7 +229,9 @@ export function loadProjectFiles(
   if (typeof project !== 'object' || project === null || Array.isArray(project))
     return fail('input.malformed', 'project.json is missing or not an object', { where })
   const p = project as Record<string, unknown>
-  return parseProjectDoc({ ...p, ...raw }, where).mapErr((e) =>
+  // the plans load on their own (PW4): one that doesn't fit blocks only itself
+  const { plans: rawPlans = {}, ...rest } = raw
+  const base = parseProjectDoc({ ...p, ...rest, plans: {} }, where).mapErr((e) =>
     e.withContext(INCOMPATIBLE_PROJECT, {
       ...(typeof p['name'] === 'string' ? { name: p['name'] } : {}),
       ...(p['unitSystem'] === 'mm' || p['unitSystem'] === 'inch'
@@ -224,6 +239,11 @@ export function loadProjectFiles(
         : {}),
     }),
   )
+  if (base.isErr()) return Err(base.unwrapErr())
+  const plans = loadPlans(rawPlans, base.unwrap(), opts)
+  if (plans.isErr()) return Err(plans.unwrapErr().withContext(where))
+  const { plans: loaded, reset } = plans.unwrap()
+  return Ok({ doc: freeze({ ...base.unwrap(), plans: loaded }, true), reset })
 }
 
 /**

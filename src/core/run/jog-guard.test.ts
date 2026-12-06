@@ -423,6 +423,7 @@ describe('bed bolts in Run (DF198 BH5): at the hole, not through the planned pla
   }
   const setup: SetupDTO = {
     id: 's1',
+    passes: [],
     name: 'Top',
     workOffset: 'G54',
     clearanceHeight: len('10'),

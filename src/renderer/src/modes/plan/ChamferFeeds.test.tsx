@@ -12,6 +12,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { renderUi } from '../../test/render'
 import { openInspectorTab } from '../../test/inspector'
+import { flatOperation } from '../../../../core/plan/passes/persisted'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -55,7 +56,10 @@ describe('Plan inspector: a chamfer’s feeds fields', () => {
     await s.run('project.apply', {})
     const planId = await s.create({ machineLibraryItemId: s.machineId })
     const op = () =>
-      opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'hole1_countersink')!
+      flatOperation(
+        s.plan(planId),
+        opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'hole1_countersink')!,
+      )
     const bridge = createFakeBridge()
     bridge.bind(s.d)
     const shell = createShell(bridge)

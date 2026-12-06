@@ -38,7 +38,9 @@ describe('stepped countersink in a plan (F7)', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '12000', feedRate: '600', plungeRate: '200' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '12000', feedRate: '600', plungeRate: '200' } } },
+        ],
       })
     const listed = s.query('plan.operation.list', { planId }) as {
       operations: { strategy: Record<string, unknown> }[]
@@ -49,10 +51,12 @@ describe('stepped countersink in a plan (F7)', () => {
     // a plunge or contour cannot be chosen for it
     const e = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: ops[1]!.id, strategy: { entry: 'plunge' } },
+      { planId, planOperationId: ops[1]!.id, passes: [{ params: { entry: 'plunge' } }] },
       'model.invariant',
     )
-    expect(e.issues.map((i) => [i.path.join('.'), i.rule])).toEqual([['strategy.entry', 'stepped']])
+    expect(e.issues.map((i) => [i.path.join('.'), i.rule])).toEqual([
+      ['passes.0.params.entry', 'stepped'],
+    ])
     const written: string[] = []
     const files: ExportFiles = {
       write(target, text) {
@@ -99,7 +103,9 @@ describe('stepped countersink in a plan (F7)', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '12000', feedRate: '600', plungeRate: '200' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '12000', feedRate: '600', plungeRate: '200' } } },
+        ],
       })
     const errors = (
       s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }

@@ -83,7 +83,9 @@ async function multiPlan() {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
   return { s, planId }
 }
@@ -461,7 +463,9 @@ describe('export per setup (E2)', () => {
         await s.run('plan.operation.update', {
           planId,
           planOperationId: op.id,
-          overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+          passes: [
+            { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+          ],
         })
     expectErrCode(await exportPlan(s.d.doc, planId, services(), { setupId: top.id }), 'plan.check')
     for (const name of ['Bottom', 'Right'])

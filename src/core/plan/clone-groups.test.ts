@@ -17,6 +17,7 @@ import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
 import { groupInstances, planOperationLabel } from './labels'
 import { opsOf, planSetup } from './plan.fixture'
+import { flatOperation } from './passes/persisted'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -76,7 +77,9 @@ async function setup() {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '16000', feedRate: '900', plungeRate: '300' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '16000', feedRate: '900', plungeRate: '300' } } },
+      ],
     })
   const rows = () =>
     opsOf(s.plan(planId)).map((o) => ({
@@ -145,7 +148,7 @@ describe('clone groups in Plan (DF146 G1)', () => {
     await t.s.run('plan.operation.update', {
       planId: t.planId,
       planOperationId: pocket.id,
-      overrides: { feedRate: '777' },
+      passes: [{ feeds: { overrides: { feedRate: '777' } } }],
     })
     const tp = await t.toolpath(pocket.id)
     for (const id of pocket.ids) {
@@ -172,7 +175,7 @@ describe('clone groups in Plan (DF146 G1)', () => {
     expect(t.rows().flatMap((r) => r.ids)).not.toContain(skipped)
     const plan = t.s.plan(t.planId)
     const kept = opsOf(plan).find((o) => o.id === pocket.id)!
-    expect(kept.overrides.feedRate).toMatchObject({ source: '777' })
+    expect(flatOperation(plan, kept).overrides.feedRate).toMatchObject({ source: '777' })
     // without the Clones the group splits back to the source's own plan operation
     await t.s.run('design.feature.remove', { partId: t.s.partId, featureId: 'clones1' })
     await t.s.run('project.apply', {})

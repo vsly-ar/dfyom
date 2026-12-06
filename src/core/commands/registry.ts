@@ -3,6 +3,7 @@
  * Doc: docs/architecture/commands.md#naming
  */
 import { tilesFollowHook } from '../plan/tiling-commands'
+import { passesFollowHook } from '../plan/passes/follow'
 import type { Issue } from '../../shared/errors/app-error'
 import { fail, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import { DESIGN_COMMANDS, DESIGN_QUERIES } from '../design/commands'
@@ -157,6 +158,8 @@ export const APP_HOOKS: readonly DocumentHook[] = [
   splitFollowHook,
   // after the others: copies follow what they changed in tile 1 (docs/modes/tiling.md)
   tilesFollowHook,
+  // last: setup passes follow the operations (Plan workbench PW4)
+  passesFollowHook,
 ]
 
 /**

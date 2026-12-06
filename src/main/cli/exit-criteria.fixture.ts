@@ -233,7 +233,9 @@ export async function exitCriteriaFlow(call: Call, dir: string): Promise<FlowRes
     await ok('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
 
   // Toolpaths (a job; job.wait reports its outcome)

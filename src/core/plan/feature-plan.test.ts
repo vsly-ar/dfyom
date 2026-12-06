@@ -41,7 +41,9 @@ async function setup(hole: object) {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '10000', feedRate: '600', plungeRate: '200' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '10000', feedRate: '600', plungeRate: '200' } } },
+      ],
     })
   const plan = () => s.plan(planId)
   const rows = () =>

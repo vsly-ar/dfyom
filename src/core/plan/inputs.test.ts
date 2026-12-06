@@ -18,7 +18,9 @@ describe('planOperationInputs (seam for 2.9/2.10)', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
     const inputs = expectOk(planOperationInputs(s.d.doc, planId))
     expect(inputs.map((i) => i.kind)).toEqual([
@@ -43,7 +45,7 @@ describe('planOperationInputs (seam for 2.9/2.10)', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: facing.planOperationId,
-      strategy: { overshoot: '2' },
+      passes: [{ params: { overshoot: '2' } }],
     })
     const changed = expectOk(planOperationInputs(s.d.doc, planId, [facing.planOperationId]))
     expect(changed[0]!.inputHash).not.toBe(facing.inputHash)

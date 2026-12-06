@@ -44,7 +44,17 @@ import {
 } from './build'
 import { PlanWarningSchema, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
-import { evaluateOperation, planFindings } from './evaluate'
+import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
+import { editPasses, PassArgSchema } from './passes/edit'
+import { passTypes } from './passes/types-query'
+import {
+  operationPasses,
+  orderedPasses,
+  passSetupOf,
+  settingsOf,
+  targetOf,
+  tidyFeeds,
+} from './passes/persisted'
 import { feedModeIssues, type LockState, type ResolvedFeed } from './feeds'
 import { planThroughDepth } from './through'
 import {
@@ -76,6 +86,8 @@ import {
   PlanStatusSchema,
   SETUP_ROTATIONS,
   type FeedField,
+  type OverridesDTO,
+  type PassFeedsDTO,
   type PlanDTO,
   type PlanOperationDTO,
   type SetupDTO,
@@ -123,8 +135,9 @@ import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { cutIds, cutLocked, firstCut } from './cut'
+import { defaultOrder } from './order'
 import { toolRuns } from './tool-runs'
-import { applyStrategyArgs, StrategyArgSchema, strategyIssues, resolveStrategy } from './strategy'
+import { strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { designToolFindings } from './tool-resolution'
 import { alignmentFindings, alignmentSources, setupZero } from './alignment'
@@ -309,15 +322,16 @@ function lockUnavailable(
   field: FeedField,
   reason: string,
   message: string,
+  path: (string | number)[],
   where: string,
 ): AppResult<never> {
   return fail('model.invariant', `${field} can't be locked: ${message}`, {
-    issues: [{ path: ['locks', field], rule: 'lockUnavailable', message, params: { reason } }],
+    issues: [{ path, rule: 'lockUnavailable', message, params: { reason } }],
     where,
   })
 }
 
-function unlock(op: PlanOperationDTO, field: FeedField): void {
+function unlock(op: { locked?: FeedField[] }, field: FeedField): void {
   if (op.locked === undefined) return
   op.locked = op.locked.filter((f) => f !== field)
   if (op.locked.length === 0) delete op.locked
@@ -760,6 +774,96 @@ function writeSetups(
   return Ok(undefined)
 }
 
+/**
+ * `plan.setup.update { passOrder }` (PW4): until passes are the unit of machining (PW7) a setup's
+ * passes follow its operations, so a pass order reorders the operations: each operation's passes
+ * stay together (its cutting pass before its walls), the list names every pass of the setup once,
+ * and the order rules hold (`plan.order`, as `plan.operation.move`). 'byTool' is the default
+ * order (fewest tool changes); 'byOperation' keeps the operations' order with each one's passes
+ * together (what PW4 stores anyway).
+ */
+function applyPassOrder(
+  draft: Draft<ProjectDoc>,
+  planId: string,
+  setupId: string,
+  order: readonly string[] | 'byTool' | 'byOperation',
+  ctx: CommandContext,
+  where: string,
+): AppResult<void> {
+  const loaded = loadedFor(draft, planId, where)
+  if (loaded.isErr()) return loaded
+  const plan = loaded.unwrap()
+  const tiled = refuseTiled(plan.dto, [setupId], where)
+  if (tiled.isErr()) return tiled
+  const si = plan.setups.findIndex((x) => x.id === setupId)
+  const setup = plan.setups[si]!
+  const cut = firstCut(
+    plan.dto,
+    setup.operations.map((o) => o.id),
+  )
+  if (cut !== undefined) return cutLocked(plan.dto, cut, where)
+  if (order === 'byOperation') return Ok(undefined)
+  let operations: PlanOperationDTO[]
+  if (order === 'byTool')
+    operations = defaultOrder(setup.operations, plan.part, ctx.services.region2d)
+  else {
+    const ids = setup.passes.map((p) => p.id)
+    const missing = ids.filter((id) => !order.includes(id))
+    const unknown = order.filter((id) => !ids.includes(id))
+    const twice = order.filter((id, i) => order.indexOf(id) !== i)
+    if (missing.length + unknown.length + twice.length > 0)
+      return fail('input.malformed', 'passOrder names each pass of the setup once', {
+        issues: [
+          ...unknown.map((id) => ({
+            path: ['passOrder', order.indexOf(id)],
+            rule: 'unknownPass',
+            message: `${id} is not a pass of this setup`,
+          })),
+          ...twice.map((id) => ({
+            path: ['passOrder', order.lastIndexOf(id)],
+            rule: 'duplicate',
+            message: `${id} is listed twice`,
+          })),
+          ...missing.map((id) => ({
+            path: ['passOrder'],
+            rule: 'missingPass',
+            message: `${id} is missing`,
+            params: { passId: id },
+          })),
+        ],
+        where,
+      })
+    const passes = order.map((id) => setup.passes.find((p) => p.id === id)!)
+    // the operations in the order of their first pass; each one's passes must stay together
+    const seq: string[] = []
+    for (const [i, p] of passes.entries())
+      for (const t of p.targets) {
+        const at = seq.indexOf(t.op)
+        if (at < 0) seq.push(t.op)
+        else if (at !== seq.length - 1 || passes[i - 1]?.targets.every((x) => x.op !== t.op))
+          return refused(where, i, 'passesApart', "an operation's passes stay together (until PW7)")
+        const before = passes.slice(0, i).filter((q) => targetOf(q, t.op) !== undefined)
+        if (p.type !== 'walls' && before.some((q) => q.type === 'walls'))
+          return refused(where, i, 'wallsBeforeCut', 'its walls pass comes after its cutting pass')
+      }
+    const byId = new Map(setup.operations.map((o) => [o.id, o]))
+    const moved = seq.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
+    // operations without passes (none after a sync) keep their places
+    let k = 0
+    operations = setup.operations.map((o) => (seq.includes(o.id) ? moved[k++]! : o))
+  }
+  if (operations.every((o, i) => o.id === setup.operations[i]!.id)) return Ok(undefined)
+  const setups = plan.setups.map((x, i) => (i === si ? { ...x, operations } : x))
+  return writeSetups(draft, plan, setups, 'passOrder', where)
+
+  function refused(where: string, i: number, rule: string, message: string): AppResult<never> {
+    return fail('plan.pass', message, {
+      issues: [{ path: ['passOrder', i], rule, message }],
+      where,
+    })
+  }
+}
+
 function pastSetupEnd(setup: SetupDTO, index: number, where: string): AppResult<never> {
   const max = setup.operations.length - index
   return fail('input.malformed', 'count runs past the end of the setup', {
@@ -805,6 +909,10 @@ const setupUpdate = defineCommand({
     placement: PlacementArgSchema.optional().describe(
       'Stock corner from the travel left/front ends; null = anywhere',
     ),
+    passOrder: z
+      .union([z.array(z.string().min(1).max(200)).min(1), z.enum(['byTool', 'byOperation'])])
+      .optional()
+      .describe("Every pass id of the setup in the new order, or 'byTool' / 'byOperation'"),
   }),
   result: z.object({ setupIds: z.array(PlanRecordIdSchema).optional() }),
   run(draft, args, ctx) {
@@ -813,6 +921,11 @@ const setupUpdate = defineCommand({
     if (found.isErr()) return found
     const setup = found.unwrap().setups.find((s) => s.id === args.setupId)
     if (setup === undefined) return unknownSetup(args.setupId, 'setupId', where)
+    // PW4: reorders the setup's operations by their passes (docs: proposal § Implementation (PW4))
+    if (args.passOrder !== undefined) {
+      const ordered = applyPassOrder(draft, args.planId, args.setupId, args.passOrder, ctx, where)
+      if (ordered.isErr()) return ordered
+    }
     const ctxL = fieldContext('length', draft.unitSystem)
     // WH-C: 'auto' restores the default, raised to the workholding's top + margin
     const auto = args.clearanceHeight?.trim().toLowerCase() === 'auto'
@@ -999,47 +1112,18 @@ const operationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.operation.update',
   summary:
-    "Change a plan operation's preset or auto mode, stickout, feeds-and-speeds values and locks, strategy, or its tool run's Z reference.",
+    "Change a plan operation's passes (their parameters, feeds and speeds, preset or auto mode, locks; separate, join or remove), stickout, or its tool run's Z reference.",
   title: () => 'Update plan operation',
   machine: false,
   args: z.object({
     ...PlanOpArg,
-    presetName: z
-      .string()
-      .min(1)
-      .nullable()
+    passes: z
+      .array(PassArgSchema)
       .optional()
-      .describe('Tool preset (leaves auto mode, clears locks); null = default'),
-    auto: z
-      .boolean()
-      .optional()
-      .describe(
-        'true: auto mode, feeds from the calculator (clears presetName); false: back to the default (clears locks)',
-      ),
+      .describe("Edits of the operation's passes, in order (plan_get setups[].passes)"),
     stickout: Src.nullable()
       .optional()
       .describe("For its tool run; null = the tool's stickout, else flute length"),
-    overrides: z
-      .object(
-        Object.fromEntries(FEED_FIELDS.map((f) => [f, Src.nullable().optional()])) as Record<
-          FeedField,
-          z.ZodOptional<z.ZodNullable<typeof Src>>
-        >,
-      )
-      .optional()
-      .describe('Feeds-and-speeds values as entered; null removes one (and its lock)'),
-    locks: z
-      .object(
-        Object.fromEntries(FEED_FIELDS.map((f) => [f, z.boolean().optional()])) as Record<
-          FeedField,
-          z.ZodOptional<z.ZodBoolean>
-        >,
-      )
-      .optional()
-      .describe(
-        'Auto mode only. true locks a field (others are recommended around it; pins the shown value if none is entered); false unlocks, keeping the value',
-      ),
-    strategy: StrategyArgSchema.optional(),
     zRef: z
       .object({
         surface: z
@@ -1068,34 +1152,85 @@ const operationUpdate = defineCommand({
       return cutLocked(plan.dto, index.unwrap().op, where)
     const units = draft.unitSystem
     const op: PlanOperationDTO = plainCopy(index.unwrap().op)
-    const kind = evaluateOperation(plan, op).kind
+    const first = evaluateOperation(plan, op)
+    const kind = first.kind
     const tool = op.tool === undefined ? undefined : plan.tools.get(op.tool)
     const issues: Issue[] = []
     const parsed: AppResult<unknown>[] = []
-    if (args.auto === true && typeof args.presetName === 'string')
-      return fail('input.malformed', 'auto mode and a cutting preset exclude each other', {
-        issues: [{ path: ['auto'], rule: 'autoAndPreset', message: 'pass auto or presetName' }],
+    const argPasses = args.passes ?? []
+    // the strategy keys of the entries' params and overrides, with their issue paths
+    const entered = argPasses.flatMap((a, i) =>
+      (['params', 'override'] as const).flatMap((part) =>
+        Object.entries(a[part] ?? {}).map(([k, v]) => ({ k, v, path: ['passes', i, part, k] })),
+      ),
+    )
+    // DF83: a witness mark's cut is fixed (one plunge or line at the depth of its Ø, S14), and a
+    // registration hole's breakthrough is its spoilboardDepth: both are set with plan.aid.set
+    if (op.aid !== undefined) {
+      const aid = op.aid
+      const fixed = entered.filter((e) => aid.kind === 'witnessMark' || e.k === 'breakthrough')
+      if (fixed.length > 0)
+        return fail(
+          'plan.aid',
+          aid.kind === 'witnessMark'
+            ? "a witness mark's cut is fixed: set its markDiameter or markDepth with plan.aid.set"
+            : "a registration hole's depth below the stock is its spoilboardDepth (plan.aid.set)",
+          {
+            where,
+            issues: fixed.map((e) => ({
+              path: e.path,
+              rule: 'aidParameter',
+              message: 'set with plan.aid.set',
+            })),
+          },
+        )
+    }
+    // DF122: a roughing pocket's wall margin is its owner's roughing setting (design), and it
+    // has no finishing pass (docs/modes/roughing.md#stock-to-leave-wall-and-floor)
+    const finishing = entered.filter(
+      (e) => (e.k === 'finishAllowance' || e.k === 'finishStepdown') && typeof e.v === 'string',
+    )
+    if (
+      finishing.length > 0 &&
+      first.ops.some((o) => (o.kind === 'pocket' || o.kind === 'profile') && o.roughing === true)
+    )
+      return fail('input.malformed', 'a roughing pocket has no finishing pass', {
+        issues: finishing.map((e) => ({
+          path: e.path,
+          rule: 'notForRoughing',
+          message: "not for a roughing pass: set its owner's roughing wall in the design",
+        })),
         where,
       })
-    if (args.auto === true) {
-      op.auto = true
-      delete op.presetName
-    } else if (args.auto === false) {
-      // leaving auto mode clears the locks; entered values stay
-      delete op.auto
-      delete op.locked
+    // PW4: the values live in the setup's passes; the edits work on a copy of them
+    const passSetup = passSetupOf(plan.dto, op)
+    const passSetupIndex = passSetup === undefined ? -1 : plan.dto.setups.indexOf(passSetup)
+    const others = new Map(plan.operations.map((o) => [o.id, o]))
+    const edits = editPasses(
+      plan.dto,
+      op,
+      kind,
+      passSetup?.passes ?? [],
+      argPasses,
+      units,
+      (id) => {
+        const o = others.get(id)
+        return (
+          o !== undefined &&
+          o.aid === undefined &&
+          o.tool === op.tool &&
+          evaluateOperation(plan, o).kind === kind
+        )
+      },
+      where,
+    )
+    if (edits.isErr()) return edits
+    const { passes: work, feeds: feedEdits, keys } = edits.unwrap()
+    const view: PlanDTO = {
+      ...plan.dto,
+      setups: plan.dto.setups.map((s, si) => (si === passSetupIndex ? { ...s, passes: work } : s)),
     }
-    if (args.presetName === null) delete op.presetName
-    else if (args.presetName !== undefined) {
-      if (tool === undefined || !tool.presets.some((p) => p.name === args.presetName))
-        return fail('input.malformed', `the tool has no preset "${args.presetName}"`, {
-          issues: [{ path: ['presetName'], rule: 'unknownPreset', message: 'no such preset' }],
-          where,
-        })
-      op.presetName = args.presetName
-      delete op.auto
-      delete op.locked
-    }
+    const now = (): EvaluatedOperation => ({ ...op, settings: settingsOf(view, op) })
     if (args.stickout === null) delete op.stickout
     else if (args.stickout !== undefined) {
       const q = Quantity.parse(args.stickout, fieldContext('length', units)).mapErr((e) =>
@@ -1115,98 +1250,91 @@ const operationUpdate = defineCommand({
       })
     }
     const contexts = parseContexts(units)
-    for (const field of FEED_FIELDS) {
-      const src = args.overrides?.[field]
-      if (src === undefined) continue
-      if (src === null) {
-        delete op.overrides[field]
-        unlock(op, field)
-        continue
-      }
-      if (!feedFieldsOf(kind).includes(field)) {
-        issues.push({
-          path: ['overrides', field],
-          rule: 'notForKind',
-          message: `${kind} has no stepdown/stepover (see strategy)`,
+    // the feeds inputs of a cutting pass being edited (overrides present while editing)
+    const feedsOf = (passId: string): EditedFeeds => {
+      const p = work.find((x) => x.id === passId)!
+      const f = { ...p.feeds, overrides: { ...p.feeds?.overrides } } as EditedFeeds
+      p.feeds = f
+      return f
+    }
+    for (const { index: ai, passId, feeds: fa } of feedEdits) {
+      const at = (...path: (string | number)[]) => ['passes', ai, 'feeds', ...path]
+      const f = feedsOf(passId)
+      if (fa.auto === true && typeof fa.presetName === 'string')
+        return fail('input.malformed', 'auto mode and a cutting preset exclude each other', {
+          issues: [{ path: at('auto'), rule: 'autoAndPreset', message: 'pass auto or presetName' }],
+          where,
         })
-        continue
+      if (fa.auto === true) {
+        f.auto = true
+        delete f.presetName
+      } else if (fa.auto === false) {
+        // leaving auto mode clears the locks; entered values stay
+        delete f.auto
+        delete f.locked
       }
-      const q = Quantity.parse(src, contexts[field]).mapErr((e) =>
-        e.prefixIssues('overrides', field),
-      )
-      parsed.push(q)
-      q.map((v) => {
-        op.overrides[field] = v.toDTO() as never // kind fixed by parseContexts
-        if (v.canonical <= 0)
-          issues.push({ path: ['overrides', field], rule: 'positive', message: 'must be > 0' })
-        if (tool === undefined) return
-        const D = tool.diameter.canonical
-        if (field === 'stepover') {
-          const max = kind === 'profile' ? D : 0.9 * D
-          if (v.canonical > max)
-            issues.push({
-              path: ['overrides', field],
-              rule: 'stepoverMax',
-              message: `must be at most ${kind === 'profile' ? 'D' : '0.9 D'}`,
-              params: { max },
-            })
-        }
-        if (field === 'stepdown' && kind !== 'facing' && v.canonical > tool.fluteLength.canonical)
-          issues.push({
-            path: ['overrides', field],
-            rule: 'fluteLength',
-            message: 'must be at most the flute length',
-            params: { max: tool.fluteLength.canonical },
+      if (fa.presetName === null) delete f.presetName
+      else if (fa.presetName !== undefined) {
+        if (tool === undefined || !tool.presets.some((p) => p.name === fa.presetName))
+          return fail('input.malformed', `the tool has no preset "${fa.presetName}"`, {
+            issues: [{ path: at('presetName'), rule: 'unknownPreset', message: 'no such preset' }],
+            where,
           })
-      })
+        f.presetName = fa.presetName
+        delete f.auto
+        delete f.locked
+      }
+      for (const field of FEED_FIELDS) {
+        const src = fa.overrides?.[field]
+        if (src === undefined) continue
+        if (src === null) {
+          delete f.overrides[field]
+          unlock(f, field)
+          continue
+        }
+        if (!feedFieldsOf(kind).includes(field)) {
+          issues.push({
+            path: at('overrides', field),
+            rule: 'notForKind',
+            message: `${kind} has no stepdown/stepover (see the pass parameters)`,
+          })
+          continue
+        }
+        const q = Quantity.parse(src, contexts[field]).mapErr((e) =>
+          e.prefixIssues(...at('overrides', field)),
+        )
+        parsed.push(q)
+        q.map((v) => {
+          f.overrides[field] = v.toDTO() as never // kind fixed by parseContexts
+          if (v.canonical <= 0)
+            issues.push({ path: at('overrides', field), rule: 'positive', message: 'must be > 0' })
+          if (tool === undefined) return
+          const D = tool.diameter.canonical
+          if (field === 'stepover') {
+            const max = kind === 'profile' ? D : 0.9 * D
+            if (v.canonical > max)
+              issues.push({
+                path: at('overrides', field),
+                rule: 'stepoverMax',
+                message: `must be at most ${kind === 'profile' ? 'D' : '0.9 D'}`,
+                params: { max },
+              })
+          }
+          if (field === 'stepdown' && kind !== 'facing' && v.canonical > tool.fluteLength.canonical)
+            issues.push({
+              path: at('overrides', field),
+              rule: 'fluteLength',
+              message: 'must be at most the flute length',
+              params: { max: tool.fluteLength.canonical },
+            })
+        })
+      }
     }
     const all = collect(parsed)
     if (all.isErr()) return Err(all.unwrapErr().withContext(where))
-    // DF83: a witness mark's cut is fixed (one plunge or line at the depth of its Ø, S14), and a
-    // registration hole's breakthrough is its spoilboardDepth: both are set with plan.aid.set
-    if (args.strategy !== undefined && op.aid !== undefined) {
-      const keys = Object.keys(args.strategy)
-      const fixed = op.aid.kind === 'witnessMark' ? keys : keys.filter((k) => k === 'breakthrough')
-      if (fixed.length > 0)
-        return fail(
-          'plan.aid',
-          op.aid.kind === 'witnessMark'
-            ? "a witness mark's cut is fixed: set its markDiameter or markDepth with plan.aid.set"
-            : "a registration hole's depth below the stock is its spoilboardDepth (plan.aid.set)",
-          {
-            where,
-            issues: fixed.map((k) => ({
-              path: ['strategy', k],
-              rule: 'aidParameter',
-              message: 'set with plan.aid.set',
-            })),
-          },
-        )
-    }
-    // DF122: a roughing pocket's wall margin is its owner's roughing setting (design), and it
-    // has no finishing pass (docs/modes/roughing.md#stock-to-leave-wall-and-floor)
-    const roughingKeys = (['finishAllowance', 'finishStepdown'] as const).filter(
-      (k) => typeof args.strategy?.[k] === 'string',
-    )
-    if (
-      roughingKeys.length > 0 &&
-      evaluateOperation(plan, op).ops.some(
-        (o) => (o.kind === 'pocket' || o.kind === 'profile') && o.roughing === true,
-      )
-    )
-      return fail('input.malformed', 'a roughing pocket has no finishing pass', {
-        issues: roughingKeys.map((k) => ({
-          path: ['strategy', k],
-          rule: 'notForRoughing',
-          message: "not for a roughing pass: set its owner's roughing wall in the design",
-        })),
-        where,
-      })
-    if (args.strategy !== undefined) {
-      const s = applyStrategyArgs(kind, op.strategy, args.strategy, units)
-      if (s.isErr()) return Err(s.unwrapErr().withContext(where))
-      op.strategy = s.unwrap()
-      const e = evaluateOperation(plan, op)
+    if (keys.size > 0) {
+      const e = evaluateOperation(plan, now())
+      const stored = settingsOf(view, op).strategy
       const sctx = {
         ops: e.ops,
         allOps: plan.part.operations,
@@ -1215,18 +1343,26 @@ const operationUpdate = defineCommand({
         tool: e.tool,
         preset: e.preset,
       }
+      // issue paths name the pass entry that set the key
+      const path = (p: readonly (string | number)[]) => {
+        const k = String(p[1] ?? '')
+        return ['passes', keys.get(k) ?? 0, 'params', k, ...p.slice(2)]
+      }
       issues.push(
-        ...strategyIssues(kind, op.strategy, resolveStrategy(kind, op.strategy, sctx), sctx),
+        ...strategyIssues(kind, stored, resolveStrategy(kind, stored, sctx), sctx).map((x) => ({
+          ...x,
+          path: path(x.path),
+        })),
       )
       // a blind pocket has no breakthrough (only a pattern's through pocket breaks through, P4):
       // refused rather than stored and ignored (DF83's rule); clearing it (null) stays allowed
       if (
         kind === 'pocket' &&
-        typeof args.strategy.breakthrough === 'string' &&
+        entered.some((x) => x.k === 'breakthrough' && typeof x.v === 'string') &&
         !e.ops.some((o) => o.kind === 'pocket' && o.through === true)
       )
         issues.push({
-          path: ['strategy', 'breakthrough'],
+          path: path(['strategy', 'breakthrough']),
           rule: 'throughOnly',
           message: 'a blind pocket has no breakthrough: only a through pocket breaks through',
         })
@@ -1273,39 +1409,55 @@ const operationUpdate = defineCommand({
         }
     }
     if (issues.length > 0) return invalid(issues, where)
-    if (args.locks !== undefined) {
-      const locks = args.locks
-      for (const f of FEED_FIELDS) if (locks[f] === false) unlock(op, f)
-      for (const f of FEED_FIELDS) {
-        if (locks[f] !== true || op.locked?.includes(f) === true) continue
+    for (const { index: ai, passId, feeds: fa } of feedEdits) {
+      if (fa.locks === undefined) continue
+      const locks = fa.locks
+      const f = feedsOf(passId)
+      for (const fl of FEED_FIELDS) if (locks[fl] === false) unlock(f, fl)
+      for (const fl of FEED_FIELDS) {
+        if (locks[fl] !== true || f.locked?.includes(fl) === true) continue
         // the lock state of the operation as it is now (earlier locks of this call included)
-        const feeds = evaluateOperation(plan, op).feeds
-        if (feeds.isNone()) return lockUnavailable(f, 'noTool', 'no tool is assigned', where)
+        const feeds = evaluateOperation(plan, now()).feeds
+        const no = (reason: string, message: string) =>
+          lockUnavailable(fl, reason, message, ['passes', ai, 'feeds', 'locks', fl], where)
+        if (feeds.isNone()) return no('noTool', 'no tool is assigned')
         const r = feeds.unwrap()
-        const state = r.locks[f]
-        if (state.state === 'unavailable')
-          return lockUnavailable(f, state.rule, state.reason, where)
+        const state = r.locks[fl]
+        if (state.state === 'unavailable') return no(state.rule, state.reason)
         if (state.state === 'hidden') {
-          if (r.auto === 'off')
-            return lockUnavailable(f, 'autoOff', 'locks exist only in auto mode', where)
-          if (r.auto !== 'on') return lockUnavailable(f, 'noData', r.auto.unavailable, where)
-          return lockUnavailable(f, 'notLockable', 'nothing else depends on this field', where)
+          if (r.auto === 'off') return no('autoOff', 'locks exist only in auto mode')
+          if (r.auto !== 'on') return no('noData', r.auto.unavailable)
+          return no('notLockable', 'nothing else depends on this field')
         }
-        if (op.overrides[f] === undefined) {
-          const value = r.fields[f].unwrap().value
-          const q = Quantity.parse(pinnedSource(f, value, units), contexts[f])
+        if (f.overrides[fl] === undefined) {
+          const value = r.fields[fl].unwrap().value
+          const q = Quantity.parse(pinnedSource(fl, value, units), contexts[fl])
           if (q.isErr()) return Err(q.unwrapErr().withContext(where))
-          op.overrides[f] = q.unwrap().toDTO() as never // kind fixed by parseContexts
+          f.overrides[fl] = q.unwrap().toDTO() as never // kind fixed by parseContexts
         }
-        op.auto = true // the default auto mode becomes a choice
-        op.locked = [...(op.locked ?? []), f]
+        f.auto = true // the default auto mode becomes a choice
+        f.locked = [...(f.locked ?? []), fl]
       }
     }
-    const modeIssues = feedModeIssues(op, kind)
-    if (modeIssues.length > 0) return invalid(modeIssues, where)
+    for (const { index: ai, passId } of feedEdits) {
+      const p = work.find((x) => x.id === passId)!
+      const modeIssues = feedModeIssues(p.feeds ?? {}, kind)
+      if (modeIssues.length > 0)
+        return invalid(
+          modeIssues.map((x) => ({ ...x, path: ['passes', ai, 'feeds', ...x.path] })),
+          where,
+        )
+      tidyFeeds(p)
+    }
     const { setup, index: i } = index.unwrap()
-    const target = draft.plans[args.planId]!.setups[setup]!.operations
+    const draftPlan = draft.plans[args.planId]!
+    const target = draftPlan.setups[setup]!.operations
     if (!deepEqual(target[i], op)) target[i] = op
+    if (passSetup !== undefined) {
+      const ordered = orderedPasses({ ...passSetup, passes: work })
+      const dp = draftPlan.setups[passSetupIndex]!
+      if (!deepEqual(dp.passes, ordered)) writeDiff(dp.passes, ordered)
+    }
     // DF201: the tool is chucked once per tool change, so a stickout is its whole tool run's
     // (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130)
     if (args.stickout !== undefined) {
@@ -1322,6 +1474,9 @@ const operationUpdate = defineCommand({
     return Ok({})
   },
 })
+
+/** A cutting pass's feeds while `plan.operation.update` edits them. */
+type EditedFeeds = PassFeedsDTO & { overrides: OverridesDTO; locked?: FeedField[] }
 
 const operationMove = defineCommand({
   kind: 'document',
@@ -1690,6 +1845,11 @@ const operationList = defineQuery({
         id: PlanRecordIdSchema,
         kind: z.enum(['facing', 'pocket', 'drilling', 'profile', 'chamfer', 'line']),
         designOperationIds: z.array(OperationIdSchema),
+        passes: z
+          .array(z.string())
+          .describe(
+            "Ids of the passes that cut it (plan_get setups[].passes; a tile copy: tile 1's)",
+          ),
         tool: z
           .object({ snapshotId: z.string(), libraryItemId: z.string(), name: z.string() })
           .nullable(),
@@ -1778,6 +1938,7 @@ const operationList = defineQuery({
             id: op.id,
             kind: e.kind,
             designOperationIds: [...op.designOperationIds],
+            passes: operationPasses(plan.dto, op).map((p) => p.id),
             tool:
               snap === undefined || e.tool.isNone()
                 ? null
@@ -2476,6 +2637,7 @@ export const PLAN_QUERIES: readonly QueryDef[] = [
   planGet,
   operationList,
   operationFeedsGet,
+  passTypes,
   staleList,
   toolSuggest,
   warningList,

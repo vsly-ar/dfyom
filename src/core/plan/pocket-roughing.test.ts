@@ -158,7 +158,11 @@ describe('pocket roughing DF122 R1 exit', () => {
     const e = expectErrCode(
       await r.s.d.dispatch(
         'plan.operation.update',
-        { planId: r.planId, planOperationId: roughOp.id, strategy: { finishAllowance: '0.3' } },
+        {
+          planId: r.planId,
+          planOperationId: roughOp.id,
+          passes: [{ type: 'walls', params: { finishAllowance: '0.3' } }],
+        },
         ui,
       ),
       'input.malformed',

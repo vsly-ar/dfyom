@@ -438,6 +438,7 @@ describe('plan.get', () => {
             clampHeight: null,
             links: null,
             overreach: null,
+            passes: [],
             operations: [
               {
                 id: 'op1',

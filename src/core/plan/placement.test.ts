@@ -493,7 +493,9 @@ describe('plan.setup.update { placement }', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
     const hash = () => expectOk(planOperationInputs(s.d.doc, planId))[0]!.inputHash
     const before = hash()

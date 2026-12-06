@@ -8,13 +8,14 @@ import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import { flatPassArgs, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, type FakeBridge } from '../../test/bridge'
 import { openInspectorTab } from '../../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { flatOperation } from '../../../../core/plan/passes/persisted'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -55,13 +56,19 @@ async function renderPlan(
   // plan mode without a plan: the Plan start card over the view (DF29)
   const start = () => screen.getByRole('dialog', { name: 'Plan the part' })
   const inspector = () => screen.getByRole('complementary', { name: 'Inspector' })
-  const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
+  // PW4: plan.operation.update sends `passes`; read back flat (flatPassArgs)
+  const callsOf = (name: string) =>
+    bridge.calls
+      .filter((c) => c.name === name)
+      .map((c) => (name === 'plan.operation.update' ? flatPassArgs(c.args) : c.args))
+  const rawCallsOf = (name: string) =>
+    bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   const rows = () =>
     within(nav())
       .getByRole('list', { name: 'Plan operations in machining order' })
       .querySelectorAll(':scope > li > button')
   const planId = () => Object.keys(s.d.doc.plans)[0]!
-  return { ...r, s, bridge, nav, start, inspector, callsOf, rows, planId }
+  return { ...r, s, bridge, nav, start, inspector, callsOf, rawCallsOf, rows, planId }
 }
 
 // multi-step user flows through the whole mode (~2 s each alone, more under a parallel `npm test`,
@@ -169,6 +176,8 @@ describe('Plan mode', () => {
 
   it('shows feeds and speeds with their source; a preset has no locks, an entered value resets', async () => {
     const t = await renderPlan()
+    const first = () =>
+      flatOperation(t.s.plan(t.planId()), t.s.plan(t.planId()).setups[0]!.operations[0]!)
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
@@ -192,18 +201,24 @@ describe('Plan mode', () => {
         expect.objectContaining({ overrides: { feedRate: '600' } }),
       ),
     )
+    // the inspector writes through the operation's cutting pass
+    expect(t.rawCallsOf('plan.operation.update')).toContainEqual(
+      expect.objectContaining({
+        passes: [expect.objectContaining({ feeds: { overrides: { feedRate: '600' } } })],
+      }),
+    )
     await within(insp).findByText('Entered')
-    const op = t.s.plan(t.planId()).setups[0]!.operations[0]!
+    const op = flatOperation(t.s.plan(t.planId()), t.s.plan(t.planId()).setups[0]!.operations[0]!)
     expect(op.overrides.feedRate?.source).toBe('600')
     await t.user.click(within(insp).getByRole('button', { name: 'Reset' }))
-    await waitFor(() =>
-      expect(t.s.plan(t.planId()).setups[0]!.operations[0]!.overrides.feedRate).toBeUndefined(),
-    )
+    await waitFor(() => expect(first().overrides.feedRate).toBeUndefined())
     await expectNoAxeViolations()
   })
 
   it('auto mode: the preset control switches to the calculator; locks pin, follow and unlock to entered', async () => {
     const t = await renderPlan()
+    const first = () =>
+      flatOperation(t.s.plan(t.planId()), t.s.plan(t.planId()).setups[0]!.operations[0]!)
     await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
     await t.user.click(t.rows()[0]!)
     const insp = t.inspector()
@@ -241,15 +256,13 @@ describe('Plan mode', () => {
     )
     await within(insp).findByText('Locked')
     expect(within(insp).getByText('Locked: the other values follow it.')).not.toBeVisible()
-    expect(t.s.plan(t.planId()).setups[0]!.operations[0]!.locked).toEqual(['spindleSpeed'])
+    expect(first().locked).toEqual(['spindleSpeed'])
 
     // unlocking keeps the value as entered, with the way back to the recommendation
     await t.user.click(within(insp).getByRole('button', { name: 'Lock Spindle speed' }))
     await within(insp).findByText(/^Entered · recommended \d+ rpm$/)
     await t.user.click(within(insp).getByRole('button', { name: /^Use \d+ rpm$/ }))
-    await waitFor(() =>
-      expect(t.s.plan(t.planId()).setups[0]!.operations[0]!.overrides.spindleSpeed).toBeUndefined(),
-    )
+    await waitFor(() => expect(first().overrides.spindleSpeed).toBeUndefined())
 
     // a value above the machine's spindle: the lock is disabled with the reason shown
     const speed = within(insp).getByLabelText('Spindle speed', { selector: 'input' })
@@ -372,7 +385,11 @@ describe('Plan mode', () => {
           await s.run('plan.operation.update', {
             planId,
             planOperationId: op.id,
-            overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+            passes: [
+              {
+                feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } },
+              },
+            ],
           })
       },
     })

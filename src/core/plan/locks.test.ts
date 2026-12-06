@@ -4,9 +4,9 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { loadPlanDTO } from './plan'
-import type { PlanOperationDTO } from './plan.dto'
 import { feed } from '../library/library.fixture'
 import { expectUndoRedo, opsOf, planSetup, src } from './plan.fixture'
+import { cutPassOf, flatOperation, type FlatOperation } from './passes/persisted'
 
 interface FieldView {
   value: number
@@ -31,13 +31,29 @@ async function setup() {
     (s.query('plan.operation.list', { planId }) as { operations: OpView[] }).operations.find(
       (o) => o.id === planOperationId,
     )!
-  const op = (planOperationId: string): PlanOperationDTO =>
-    opsOf(s.plan(planId)).find((o) => o.id === planOperationId)!
+  const op = (planOperationId: string): FlatOperation =>
+    flatOperation(
+      s.plan(planId),
+      opsOf(s.plan(planId)).find((o) => o.id === planOperationId)!,
+    )
+  // PW4: the feeds args are the cutting pass's (`passes: [{ feeds }]`)
+  const asPasses = (args: object) => {
+    const { auto, presetName, overrides, locks, ...rest } = args as Record<string, unknown>
+    const feeds = Object.fromEntries(
+      Object.entries({ auto, presetName, overrides, locks }).filter(([, v]) => v !== undefined),
+    )
+    return Object.keys(feeds).length === 0 ? rest : { ...rest, passes: [{ feeds }] }
+  }
   const update = (planOperationId: string, args: object) =>
-    s.run('plan.operation.update', { planId, planOperationId, ...args })
+    s.run('plan.operation.update', { planId, planOperationId, ...asPasses(args) })
   const refuse = async (planOperationId: string, args: object, code = 'model.invariant' as const) =>
-    (await s.failWith('plan.operation.update', { planId, planOperationId, ...args }, code))
-      .issues[0]
+    (
+      await s.failWith(
+        'plan.operation.update',
+        { planId, planOperationId, ...asPasses(args) },
+        code,
+      )
+    ).issues[0]
   return {
     s,
     planId,
@@ -75,7 +91,7 @@ describe('auto mode', () => {
     await expectUndoRedo(s, 'plan.operation.update', {
       planId,
       planOperationId: pocket,
-      auto: true,
+      passes: [{ feeds: { auto: true } }],
     })
     expect(op(pocket)).toMatchObject({ auto: true })
     expect(op(pocket).presetName).toBeUndefined()
@@ -170,7 +186,7 @@ describe('locks', () => {
     expect(
       await refuse(pocket, { overrides: { spindleSpeed: '40000' }, locks: { spindleSpeed: true } }),
     ).toMatchObject({
-      path: ['locks', 'spindleSpeed'],
+      path: ['passes', 0, 'feeds', 'locks', 'spindleSpeed'],
       rule: 'lockUnavailable',
       message: "40000 rpm is above this machine's 30000 rpm.",
       params: { reason: 'spindleRange' },
@@ -247,13 +263,20 @@ describe('invariants', () => {
   it('a record with locks outside auto mode does not load (model.invariant)', async () => {
     const { s, planId, pocket } = await setup()
     const plan = structuredClone(s.plan(planId))
-    const target = opsOf(plan).find((o) => o.id === pocket)!
-    target.overrides = { ...target.overrides, feedRate: feed('700') }
-    target.locked = ['feedRate']
+    // PW4: the feeds inputs are the cutting pass's
+    const target = cutPassOf(
+      plan,
+      opsOf(plan).find((o) => o.id === pocket)!,
+    )!
+    target.feeds = {
+      ...target.feeds,
+      overrides: { ...target.feeds?.overrides, feedRate: feed('700') },
+    }
+    target.feeds.locked = ['feedRate']
     const r = loadPlanDTO(plan, 'mm', 'test')
     expect(r.isErr() && r.unwrapErr().code).toBe('model.invariant')
     expect(r.unwrapErr().issues.map((i) => i.rule)).toEqual(['lockOutsideAuto'])
-    target.auto = true
+    target.feeds.auto = true
     expectOk(loadPlanDTO(plan, 'mm', 'test'))
   })
 })

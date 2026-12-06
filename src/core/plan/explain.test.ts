@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { expectErrCode } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
 import { actf, effectiveDiameter } from '../feeds-speeds/formulas'
-import { opsOf, planSetup } from './plan.fixture'
+import { opsOf, planSetup, cutPassArgs } from './plan.fixture'
 
 interface Step {
   step: string
@@ -49,7 +49,7 @@ async function setup() {
   const explain = (planOperationId: string) =>
     s.query('plan.operation.feeds.get', { planId, planOperationId }) as Explained
   const update = (planOperationId: string, args: object) =>
-    s.run('plan.operation.update', { planId, planOperationId, ...args })
+    s.run('plan.operation.update', { planId, planOperationId, ...cutPassArgs(args) })
   return { s, planId, id, explain, update }
 }
 

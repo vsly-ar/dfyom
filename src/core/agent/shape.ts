@@ -497,6 +497,8 @@ export class ResultShaper {
           ...(typeof o['tileOf'] === 'string' ? { tileOf: o['tileOf'] } : {}),
           ...(cut.has(id) ? { alreadyCut: true } : {}),
           tool: nameOf(o['tool']),
+          // PW4: the passes that cut it (the setup's `passes`)
+          ...(Array.isArray(listed?.['passes']) ? { passes: listed['passes'] } : {}),
           feeds,
           ...(Object.keys(adapted).length > 0 ? { adapted } : {}),
           seconds,
@@ -583,11 +585,20 @@ export class ResultShaper {
       const al = alignmentOf.get(s['id'] as string)
       const xy = (v: unknown) =>
         Array.isArray(v) ? [length(v[0] as number), length(v[1] as number)] : null
+      // PW4: the setup's passes in machining order, each with its targets (plan_operation_list
+      // has their resolved values per operation)
+      const passes = ((s['passes'] as Obj[] | undefined) ?? []).map((p) => ({
+        id: p['id'],
+        type: p['type'],
+        targets: ((p['targets'] as Obj[] | undefined) ?? []).map((t) => t['op']),
+        ...(p['enabled'] === false ? { enabled: false } : {}),
+      }))
       return {
         id: s['id'],
         name: s['name'],
         direction: s['direction'] ?? '+z',
         rotation: s['rotation'] ?? 0,
+        passes,
         // DF184: a tile of a tiled setup (tiling.md#agent-api), lengths in the project's units
         ...(isObj(s['tile']) ? { tile: tileRow(s['tile'] as unknown as TileDTO, length) } : {}),
         ...(al === undefined

@@ -187,7 +187,7 @@ describe('tool checks of general shapes', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: planOp,
-      strategy: { helixDiameter: '7' },
+      passes: [{ params: { helixDiameter: '7' } }],
     })
     const found = ofOp(warnings(s, planId), planOp)
     expect(found.map((f) => [f.severity, f.field, f.rule])).toEqual([

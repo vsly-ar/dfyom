@@ -113,7 +113,9 @@ async function setup(
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
   const found = s.library.lookup('machine', s.machineId)
   const libMachine =
@@ -2601,7 +2603,7 @@ describe('run commands', { timeout: 60_000 }, () => {
         {
           planId: t.planId,
           planOperationId: stoppedIn,
-          overrides: { feedRate: '137', plungeRate: '137' },
+          passes: [{ feeds: { overrides: { feedRate: '137', plungeRate: '137' } } }],
         },
         ui,
       ),
@@ -2614,7 +2616,7 @@ describe('run commands', { timeout: 60_000 }, () => {
         {
           planId: t.planId,
           planOperationId: stoppedIn,
-          overrides: { feedRate: '137', plungeRate: '137' },
+          passes: [{ feeds: { overrides: { feedRate: '137', plungeRate: '137' } } }],
         },
         ui,
       ),
@@ -2673,7 +2675,11 @@ describe('run commands', { timeout: 60_000 }, () => {
     expectOk(
       await t.run(
         'plan.operation.update',
-        { planId: copy, planOperationId: stoppedIn, overrides: { feedRate: '137' } },
+        {
+          planId: copy,
+          planOperationId: stoppedIn,
+          passes: [{ feeds: { overrides: { feedRate: '137' } } }],
+        },
         ui,
       ),
     )
@@ -3010,7 +3016,9 @@ describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () =
         await t.s.run('plan.operation.update', {
           planId,
           planOperationId: op.id,
-          overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+          passes: [
+            { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+          ],
         })
       for (const status of ['settledDesign', 'finalized'])
         await t.s.run('plan.status.set', { planId, status })

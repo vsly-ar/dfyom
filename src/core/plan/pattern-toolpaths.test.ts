@@ -28,6 +28,7 @@ import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
 import { opsOf, planSetup } from './plan.fixture'
+import { flatOperation } from './passes/persisted'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
@@ -409,7 +410,7 @@ describe('patterns P4 exit', () => {
     )
     expect(Math.min(...zs)).toBeCloseTo(-6.5, 9)
     const op = opsOf(s.plan(planId))[0]!
-    expect(op.strategy).not.toHaveProperty('breakthrough')
+    expect(flatOperation(s.plan(planId), op).strategy).not.toHaveProperty('breakthrough')
     await expect(lines.join('\n') + '\n').toMatchFileSnapshot(
       '__golden__/pattern-through-grille.nc',
     )

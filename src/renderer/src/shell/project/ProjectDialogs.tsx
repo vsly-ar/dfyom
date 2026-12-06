@@ -40,6 +40,18 @@ export function ProjectDialogs(): React.JSX.Element | null {
       return (
         <IncompatibleDialog file={dialog.file} error={dialog.error} onOpenChange={onOpenChange} />
       )
+    case 'incompatiblePlans':
+      return (
+        <ConfirmDialog
+          open
+          onOpenChange={onOpenChange}
+          title={m.incompatiblePlans.title(dialog.file.split(/[\\/]/).pop() ?? dialog.file)}
+          description={m.incompatiblePlans.description(dialog.plans)}
+          confirmLabel={m.incompatiblePlans.reset}
+          destructive
+          onConfirm={() => void files.getState().resetFile(dialog.file)}
+        />
+      )
     case 'error':
       return (
         <Dialog

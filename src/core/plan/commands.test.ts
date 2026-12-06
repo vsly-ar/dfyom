@@ -11,6 +11,7 @@ import { libraryInput } from '../library/library.fixture'
 import { PLAN_COMMANDS, PLAN_QUERIES } from './commands'
 import type { PlanStatus } from './plan.dto'
 import {
+  cutPassArgs,
   designIds,
   expectUndoRedo,
   flat6,
@@ -21,6 +22,7 @@ import {
   type PlanSetup,
 } from './plan.fixture'
 import { TRANSITIONS } from './status'
+import { flatOperation } from './passes/persisted'
 
 const ui = uiSource()
 const STATUSES: PlanStatus[] = ['draft', 'settledDesign', 'finalized', 'inUse', 'archived']
@@ -61,6 +63,7 @@ describe('plan commands: registry', () => {
       'plan.get',
       'plan.operation.list',
       'plan.operation.feeds.get',
+      'plan.pass.types',
       'plan.stale.list',
       'plan.tool.suggest',
       'plan.warning.list',
@@ -195,7 +198,10 @@ describe('plan status', () => {
         ['plan.update', { planId, name: 'X' }],
         ['plan.rebuild', { planId }],
         ['plan.tool.assign', { planId, planOperationId: op, toolLibraryItemId: s.tools.flat4 }],
-        ['plan.operation.update', { planId, planOperationId: op, overrides: { feedRate: '100' } }],
+        [
+          'plan.operation.update',
+          { planId, planOperationId: op, passes: [{ feeds: { overrides: { feedRate: '100' } } }] },
+        ],
         ['plan.operation.move', { planId, planOperationId: op, toIndex: 1 }],
         ['plan.machine.set', { planId, machineLibraryItemId: s.machineId }],
         [
@@ -267,7 +273,7 @@ describe('snapshot independence and stale detection', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: pocketOp.id,
-      overrides: { feedRate: '500' },
+      passes: [{ feeds: { overrides: { feedRate: '500' } } }],
     })
     await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '6' })
     await s.run('design.operation.remove', { partId: s.partId, operationId: 'profile1' })
@@ -278,7 +284,7 @@ describe('snapshot independence and stale detection', () => {
     expect(stale(s, planId).operations).toEqual([])
     const pocket = opsOf(p).find((o) => o.id === pocketOp.id)!
     expect(pocket.tool).toBe(pocketOp.tool)
-    expect(src(pocket.overrides.feedRate)).toBe('500')
+    expect(src(flatOperation(p, pocket).overrides.feedRate)).toBe('500')
     expect(designIds(p)).not.toContain('profile1')
     // the new through hole equals drill1: it joins its plan operation, with its tool (DF146 G0)
     const ids = designIds(p)
@@ -572,7 +578,7 @@ describe('library copies', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: facing.id,
-      presetName: 'Alu finish',
+      passes: [{ feeds: { presetName: 'Alu finish' } }],
     })
     await expectUndoRedo(s, 'plan.tool.assign', {
       planId,
@@ -581,7 +587,7 @@ describe('library copies', () => {
     })
     const p = s.plan(planId)
     const after = opsOf(p)[0]!
-    expect(after.presetName).toBeUndefined()
+    expect(flatOperation(p, after).presetName).toBeUndefined()
     // flat4 was already copied for drill2: reused
     const drill2 = opsOf(p).find((o) => o.designOperationIds[0] === 'drill2')!
     expect(after.tool).toBe(drill2.tool)
@@ -623,7 +629,7 @@ describe('plan.duplicate, plan.update, plan.remove', () => {
     await s.run('plan.operation.update', {
       planId: copy,
       planOperationId: opsOf(b)[0]!.id,
-      overrides: { spindleSpeed: '12000' },
+      passes: [{ feeds: { overrides: { spindleSpeed: '12000' } } }],
     })
     expect(s.plan(planId)).toEqual(a)
   })
@@ -667,8 +673,12 @@ describe('setup, operations and order', () => {
       planId,
       planOperationId: pocket.id,
       stickout: '30',
-      overrides: { stepover: '2', feedRate: '600' },
-      strategy: { entry: 'ramp', rampAngle: '5' },
+      passes: [
+        {
+          params: { entry: 'ramp', rampAngle: '5' },
+          feeds: { overrides: { stepover: '2', feedRate: '600' } },
+        },
+      ],
     })
     const list = s.query('plan.operation.list', { planId }) as {
       operations: {
@@ -689,10 +699,12 @@ describe('setup, operations and order', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: pocket.id,
-      overrides: { stepover: null },
-      strategy: { entry: null },
+      passes: [{ params: { entry: null }, feeds: { overrides: { stepover: null } } }],
     })
-    const cleared = s.plan(planId).setups[0]!.operations.find((o) => o.id === pocket.id)!
+    const cleared = flatOperation(
+      s.plan(planId),
+      s.plan(planId).setups[0]!.operations.find((o) => o.id === pocket.id)!,
+    )
     expect(cleared.overrides.stepover).toBeUndefined()
     expect(cleared.strategy.entry).toBeUndefined()
   })
@@ -721,7 +733,11 @@ describe('setup, operations and order', () => {
       code: 'model.invariant' | 'input.malformed',
     ) =>
       (
-        await s.failWith('plan.operation.update', { planId, planOperationId, ...args }, code)
+        await s.failWith(
+          'plan.operation.update',
+          { planId, planOperationId, ...cutPassArgs(args) },
+          code,
+        )
       ).issues.map((i) => i.rule)
     expect(await bad(pocket, { overrides: { stepover: '6' } }, 'model.invariant')).toEqual([
       'stepoverMax',
@@ -742,7 +758,11 @@ describe('setup, operations and order', () => {
     expect(await bad(pocket, { presetName: 'Nope' }, 'input.malformed')).toEqual(['unknownPreset'])
     await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: pocket, overrides: { feedRate: '5 rpm' } },
+      {
+        planId,
+        planOperationId: pocket,
+        passes: [{ feeds: { overrides: { feedRate: '5 rpm' } } }],
+      },
       'quantity.unit',
     )
   })
@@ -880,7 +900,9 @@ describe('queries', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: drill1,
-      overrides: { spindleSpeed: '40000', feedRate: '100', plungeRate: '9000' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '40000', feedRate: '100', plungeRate: '9000' } } },
+      ],
     })
     const after = (
       s.query('plan.warning.list', { planId }) as {
@@ -913,8 +935,7 @@ describe('persistence', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: opsOf(s.plan(planId))[0]!.id,
-      overrides: { feedRate: '700' },
-      strategy: { overshoot: '2' },
+      passes: [{ params: { overshoot: '2' }, feeds: { overrides: { feedRate: '700' } } }],
     })
     await s.toStatus(planId, 'archived')
     const files = expectOk(docToFiles(s.d.doc))
@@ -933,7 +954,11 @@ describe('undo law of every plan command', () => {
       ['plan.update', { planId, name: 'A' }],
       [
         'plan.operation.update',
-        { planId, planOperationId: op, overrides: { spindleSpeed: '9000' } },
+        {
+          planId,
+          planOperationId: op,
+          passes: [{ feeds: { overrides: { spindleSpeed: '9000' } } }],
+        },
       ],
       ['plan.operation.move', { planId, planOperationId: profile, toIndex: 1 }],
       ['plan.tool.assign', { planId, planOperationId: op, toolLibraryItemId: s.tools.flat4 }],
