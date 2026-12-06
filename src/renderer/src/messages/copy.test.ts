@@ -410,7 +410,7 @@ const LIBRARY_DIALOG_GROUPS: Readonly<Record<string, string>> = {
 }
 const LIBRARY_EXEMPT: Readonly<Record<string, string>> = {
   failed: 'the New tool and New machine dialogs’ error (LibraryFormBody)',
-  saveFailed: ERROR_TEXT,
+  saveFailed: 'the save error banner’s (i) and alert text (ErrorMessage shows its code’s title)',
   nameTaken: 'the Name field’s soft warning (a validation message keeps its sentence)',
   'window.hasVariants': 'the disabled Remove…’s tooltip',
   'window.conflictStale': 'the “Changed elsewhere” (i) and the alert’s visually hidden text',
