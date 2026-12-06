@@ -19,7 +19,13 @@ import type { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
-import { factLabel, findingText, planMessages, type FindingNames } from '../../messages/plan'
+import {
+  factLabel,
+  findingText,
+  findingTitle,
+  planMessages,
+  type FindingNames,
+} from '../../messages/plan'
 import { dfmMessages } from '../../messages/dfm'
 import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
 import { useReplica, useShell } from '../../shell/ShellContext'
@@ -92,6 +98,7 @@ export const planWarningLabels: WarningListLabels = {
   show: 'Show',
   hide: 'Hide',
   tier: m.warnings.severity,
+  about: m.about,
   group: dfmMessages.group,
 }
 
@@ -112,11 +119,24 @@ export function planWarningView(
   const op = allPlanOperations(plan).find((o) => o.id === w.planOperationId)
   const names = findingNames(plan)
   const group = op === undefined ? undefined : repeatGroup(w, plan, op, units, names)
+  // DF228 RL10: a setup's finding names its setup (plain text) where the title alone would not
+  // say which one ("No workholding" twice in the status-bar popover); the setup's own checks drop it
+  const setupId = w.params['setupId']
+  const setup =
+    op === undefined && typeof setupId === 'string' && plan.setups.length > 1
+      ? plan.setups.find((s) => s.id === setupId)?.name
+      : undefined
   return {
     id: `${w.code}:${w.planOperationId ?? ''}:${w.field ?? ''}:${w.rule}:${index}`,
     tier: TIER[w.severity],
+    // DF228 RL10: a short title, the sentence behind its (i)
+    title: findingTitle(w),
     text: findingText(w, units, names),
-    ...(op === undefined ? {} : { subject: planOperationName(plan, op) }),
+    ...(op === undefined
+      ? setup === undefined
+        ? {}
+        : { subject: setup }
+      : { subject: planOperationName(plan, op) }),
     ...(op !== undefined && onSelect ? { onSelect: () => onSelect(op.id) } : {}),
     ...(group === undefined
       ? {}

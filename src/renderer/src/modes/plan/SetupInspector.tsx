@@ -434,7 +434,10 @@ export function SetupInspector({
             <WarningList
               labels={planWarningLabels}
               items={mine.map((w, i) => {
-                const item = planWarningView(w, plan, select, i, units)
+                const view = planWarningView(w, plan, select, i, units)
+                // DF228 RL10: the setup is the one shown: no setup subject
+                const { subject, ...rest } = view
+                const item = w.planOperationId === undefined ? rest : { ...rest, subject }
                 // DF198 SP4: a placement finding's fixAt moves the stock (sets the field)
                 const fixAt = w.params['fixAt']
                 const axis = w.params['axis']

@@ -363,7 +363,9 @@ test('line: Depth → Through cuts the part off in Plan, with the cut-off warnin
   await planWithMachine(page)
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
-  await expect(page.getByText(/cuts the stock in two/).first()).toBeVisible()
-  await expect(page.getByText(/the part \(right of /).first()).toBeVisible()
+  // DF228 RL10: the finding card's title; its sentence is the card's description
+  const loose = page.getByRole('listitem').filter({ hasText: 'Pieces come loose' }).first()
+  await expect(loose.getByText('Pieces come loose', { exact: true })).toBeVisible()
+  await expect(loose).toHaveAccessibleDescription(/cuts the stock in two.*the part \(right of /)
   expect(dfyom.rendererErrors).toEqual([])
 })

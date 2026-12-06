@@ -949,7 +949,7 @@
 .alignFinding {
   display: flex;
   gap: var(--space-1);
-  align-items: flex-start;
+  align-items: center;
   margin: 0;
   font-size: var(--text-xs);
   line-height: var(--lh-xs);

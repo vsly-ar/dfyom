@@ -5,9 +5,12 @@
 // a warning Apply may change shows a clock and its note ("May change on Apply …"); a list whose
 // checks wait for Apply is muted with an "Outdated" note, not hidden. Hardening DF182: items of
 // one repeat group (the same finding on every position of a Clones) collapse into one row,
-// "Bolt hole 1 · hex recess — 37 instances", whose instances show on request.
-// Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01
+// "Bolt hole 1 · hex recess — 37 instances", whose instances show on request. Hardening DF228
+// RL10: an item with a `title` shows the title, and its sentence behind an (i) that is also the
+// card's description; in a dialog (`sentence="visible"`) the sentence stays under the title.
+// Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01, #labels-not-sentences-df228
 import { Icon, type IconName } from '../icons/Icon'
+import { Info } from '../info/Info'
 import { useId, useState, type ReactNode } from 'react'
 import { Button } from '../Button/Button'
 import { IconButton } from '../IconButton/IconButton'
@@ -19,6 +22,12 @@ export interface WarningView {
   /** Stable id (code + operation + parameter), so a dismissal survives re-renders. */
   id: string
   tier: WarningTier
+  /**
+   * Hardening DF228 RL10: the finding's short label ("Breakthrough over C3", no full stop); the
+   * `text` sentence then sits behind the title's (i). Without it the card shows `text` (Design's
+   * DFM findings until they have titles).
+   */
+  title?: string
   text: ReactNode
   /** What it is about ("Pocket 1"); a button when `onSelect` is given. */
   subject?: string
@@ -68,6 +77,8 @@ export interface WarningListLabels {
   show: string
   hide: string
   tier: Record<WarningTier, string>
+  /** DF228 RL10: the accessible name of a title's (i) ("About Breakthrough over C3"). */
+  about?: (title: string) => string
   /** DF182: collapse repeat groups (`WarningView.group`); without it every item has its row. */
   group?: WarningGroupLabels
 }
@@ -106,6 +117,11 @@ export interface WarningListProps {
   note?: ReactNode
   /** The checks wait for Apply: the list is muted (not hidden) with this note ("Outdated …"). */
   outdated?: string | undefined
+  /**
+   * DF228 RL10: where a titled item's sentence goes: behind the title's (i) (`info`, panels and
+   * popovers) or under the title (`visible`, dialogs, which keep their sentences).
+   */
+  sentence?: 'info' | 'visible'
   className?: string | undefined
 }
 
@@ -114,15 +130,21 @@ export function WarningItem({
   labels,
   onDismiss,
   members = [item],
+  sentence = 'info',
 }: {
   item: WarningView
   labels: WarningListLabels
   onDismiss?: (() => void) | undefined
   /** DF182: the items this row stands for (two or more: a collapsed repeat group). */
   members?: readonly WarningView[]
+  /** DF228 RL10: a titled item's sentence behind the (i) or visible (`WarningListProps`). */
+  sentence?: 'info' | 'visible'
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const listId = useId()
+  const textId = useId()
+  const title = item.title
+  const hideText = title !== undefined && sentence === 'info'
   const grouped = members.length > 1 && item.group !== undefined && labels.group !== undefined
   const subject = grouped ? labels.group!.subject(item.group!.of, members.length) : item.subject
   // a group without its own selection selects as its first item does
@@ -140,10 +162,27 @@ export function WarningItem({
       className={styles['item']}
       data-tier={item.tier}
       data-pending={item.pendingApply !== undefined || undefined}
+      data-titled={title !== undefined || undefined}
+      aria-describedby={title === undefined ? undefined : textId}
     >
       <Icon name={icon} className={styles['icon']} />
       <div className={styles['body']}>
         <span className={styles['srOnly']}>{labels.tier[item.tier]}: </span>
+        {title !== undefined ? (
+          <span className={styles['head']}>
+            <span className={styles['title']}>{title}</span>
+            {hideText ? (
+              <Info
+                id={textId}
+                label={labels.about?.(title) ?? `About ${title}`}
+                align="start"
+                testId="finding-info"
+              >
+                {item.text}
+              </Info>
+            ) : null}
+          </span>
+        ) : null}
         {subject !== undefined ? (
           onSelect ? (
             <button type="button" className={styles['subject']} onClick={onSelect}>
@@ -153,7 +192,11 @@ export function WarningItem({
             <span className={styles['subject']}>{subject}</span>
           )
         ) : null}
-        <span className={styles['text']}>{item.text}</span>
+        {hideText ? null : (
+          <span className={styles['text']} {...(title === undefined ? {} : { id: textId })}>
+            {item.text}
+          </span>
+        )}
         {grouped ? (
           <>
             <button
@@ -218,6 +261,7 @@ export function WarningList({
   empty,
   note,
   outdated,
+  sentence = 'info',
   className,
 }: WarningListProps): React.JSX.Element {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
@@ -248,6 +292,7 @@ export function WarningList({
               item={row.item}
               members={row.members}
               labels={labels}
+              sentence={sentence}
               onDismiss={
                 row.item.tier === 'soft' && !dismissed.has(row.id)
                   ? () => setDismissed((d) => new Set([...d, row.id]))

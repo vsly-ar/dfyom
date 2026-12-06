@@ -122,7 +122,10 @@ test('setup inspector: link time, clamp height and full retraction (DF64)', asyn
   // the facing ends past the stock edge: only the pocket-to-pocket link runs low without clamps
   await expect(inspector.getByText(/^1 of 2 links low, .* saved$/)).toBeVisible()
   const checks = inspector.getByRole('region', { name: 'Setup checks' })
-  await expect(checks.getByText(/Enter the clamp height to lower 1 link/)).toBeVisible()
+  // DF228 RL10: the card's title; its sentence is the card's description
+  const clampCard = checks.getByRole('listitem').filter({ hasText: 'Clamp height not set' })
+  await expect(clampCard.getByText('Clamp height not set', { exact: true })).toBeVisible()
+  await expect(clampCard).toHaveAccessibleDescription(/Enter the clamp height to lower 1 link/)
 
   // S5: the clamp height and the links are in the closed "Links and heights" accordion
   await openInspectorGroup(inspector, 'Links and heights')

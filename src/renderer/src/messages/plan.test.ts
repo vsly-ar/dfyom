@@ -1,8 +1,14 @@
 // Plan finding texts: the design tool findings of E4 worded from their params (task F5), every
 // other code the core's message, sentence-cased. Doc: docs/modes/plan-v0.2.md#implementation-task-e4
 import { describe, expect, it } from 'vitest'
-import type { PlanWarning } from '../../../core/plan/checks'
-import { findingText, planMessages } from './plan'
+import { PLAN_WARNING_CODES, type PlanWarning } from '../../../core/plan/checks'
+import {
+  FINDING_TITLES,
+  findingText,
+  findingTitle,
+  planMessages,
+  UNKNOWN_FINDING_TITLE,
+} from './plan'
 
 const finding = (over: Partial<PlanWarning>): PlanWarning =>
   ({
@@ -281,5 +287,85 @@ describe('plan status texts', () => {
     )
     // at its field the operation is the one shown
     expect(findingText(w)).toMatch(/^The cut breaks through to Z -20\.32 mm over bed holes C3, D3/)
+  })
+})
+
+// Hardening DF228 RL10 (findings): docs/modes/run-layout.md#implementation-rl10-findings
+describe('plan finding titles', () => {
+  it('gives every core code a title, and every listed rule its own', () => {
+    for (const code of PLAN_WARNING_CODES) {
+      const title = findingTitle(finding({ code, rule: 'someNewRule', message: 'x' }))
+      expect(title, code).toBe(FINDING_TITLES[code].default)
+      expect(title, code).not.toBe(UNKNOWN_FINDING_TITLE)
+      for (const [rule, own] of Object.entries(FINDING_TITLES[code].rules ?? {}))
+        expect(findingTitle(finding({ code, rule, message: 'x' })), `${code} ${rule}`).toBe(own)
+    }
+  })
+
+  it('falls back for a code the catalogue does not know', () => {
+    expect(findingTitle(finding({ code: 'plan.someday' as PlanWarning['code'] }))).toBe('Check')
+  })
+
+  it('says what the finding is about from its params', () => {
+    const w = (over: Partial<PlanWarning>) => findingTitle(finding(over))
+    expect(
+      w({ code: 'plan.workholding.bedInsert', rule: 'bedInsert', params: { holes: 'C3' } }),
+    ).toBe('Breakthrough over C3')
+    expect(
+      w({ code: 'plan.workholding.bedInsert', rule: 'bedInsert', params: { holes: 'C3, D3' } }),
+    ).toBe('Breakthrough over C3, D3')
+    expect(
+      w({
+        code: 'plan.workholding.bedInsert',
+        rule: 'bedInsert',
+        params: { holes: 'A1, A2, A3, A4, A5' },
+      }),
+    ).toBe('Breakthrough over A1, A2 +3')
+    expect(w({ code: 'plan.machine', rule: 'outsideReach', params: { axis: 'x' } })).toBe(
+      'Cut past the X reach',
+    )
+    expect(w({ code: 'plan.machine', rule: 'zeroOutsideReach', params: { axis: 'y' } })).toBe(
+      'Work zero out of Y reach',
+    )
+    expect(w({ code: 'plan.check', rule: 'travel', params: { axis: 'z' } })).toBe(
+      'Past the Z travel',
+    )
+    expect(
+      w({
+        code: 'plan.machine',
+        rule: 'maxFeedRate',
+        message: 'plunge rate exceeds the Z max feed rate',
+      }),
+    ).toBe('Plunge above the Z max')
+    expect(
+      w({
+        code: 'feeds.feedClamped',
+        message: 'Plunge rate limited to the machine maximum (Z).',
+        params: { suggested: 900, maxFeedRate: 500 },
+      }),
+    ).toBe('Plunge limited to Z max')
+    expect(w({ code: 'feeds.feedClamped', params: { suggested: 9000, spindleSpeed: 18000 } })).toBe(
+      'Feed limited to the machine max',
+    )
+    expect(w({ code: 'feeds.lockInactive', rule: 'lockOutsideAuto', field: 'feedRate' })).toBe(
+      'Feed rate lock inactive',
+    )
+    expect(w({ code: 'plan.thinWallFinish', params: { what: 'pins' } })).toBe(
+      'Thin pins in deep levels',
+    )
+    expect(
+      w({
+        code: 'plan.alignment',
+        rule: 'none',
+        message: 'Setup 2 is zeroed on the stock corner only; add alignment points',
+      }),
+    ).toBe('Zeroed on the corner only')
+    expect(w({ code: 'plan.alignment', rule: 'none', message: 'zeroed on its work zero' })).toBe(
+      'Zeroed on the work zero only',
+    )
+    expect(w({ code: 'plan.workholding.none', rule: 'none' })).toBe('No workholding')
+    expect(w({ code: 'feeds.powerSkipped', rule: 'feeds.powerSkipped' })).toBe(
+      'Spindle power not set',
+    )
   })
 })

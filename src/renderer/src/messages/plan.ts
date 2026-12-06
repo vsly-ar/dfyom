@@ -2,7 +2,8 @@
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
 import type { OperationKind } from '../../../core/design/part.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
-import type { PlanWarning } from '../../../core/plan/checks'
+import type { PlanWarning, PlanWarningCode } from '../../../core/plan/checks'
+import { FEED_FIELD_LABEL } from '../../../core/plan/feeds'
 import { withoutOperationName } from '../../../core/plan/labels'
 import type { FeedField, PlanStatus } from '../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../core/plan/strategy'
@@ -1363,6 +1364,251 @@ export function findingText(
     default:
       return sentence(message)
   }
+}
+
+/**
+ * Hardening DF228 RL10 (findings): a finding's short title per code, with titles per rule where
+ * one code covers several checks. A label, never a sentence: no full stop (copy.test.ts). The
+ * sentence (`findingText`) sits behind the card's (i). `default` covers a rule not listed.
+ * Doc: docs/conventions/ui.md#labels-not-sentences-df228,
+ * docs/modes/run-layout.md#implementation-rl10-findings
+ */
+export const FINDING_TITLES: Readonly<
+  Record<
+    PlanWarningCode,
+    { readonly default: string; readonly rules?: Readonly<Record<string, string>> }
+  >
+> = {
+  'plan.check': {
+    default: 'Tool check failed',
+    rules: {
+      toolType: 'Wrong tool type',
+      stickoutRange: 'Stickout out of range',
+      fluteLength: 'Flutes too short',
+      cornerRadius: 'Tool radius above a corner',
+      pocketSize: 'Tool too wide for the pocket',
+      openingSize: 'Tool too wide for the opening',
+      floorRadius: 'Floor radius mismatch',
+      drillDiameter: 'Drill Ø mismatch',
+      pointAngle: 'Point angle mismatch',
+      flatBottom: 'No flat bottom with a drill',
+      helixDiameter: 'Helix Ø out of range',
+      drillPoint: 'No drill point with an end mill',
+      slotWidth: 'Tool wider than the slot',
+      reach: 'Depth past the stickout',
+      angle: 'Chamfer angle mismatch',
+      tip: 'Tip too wide for the edge',
+      slant: 'Cutting edge too short',
+      shankRub: 'Shank rubs the wall',
+      shortStickout: 'Stickout too short',
+      longStickout: 'Stickout longer than needed',
+      fits: 'Helix too wide for the pocket',
+      clampsAboveClearance: 'Clamps above the clearance height',
+      cutIntoMaterial: 'Cut under uncut material',
+      travel: 'Past the travel',
+      workArea: 'Past the work area',
+      maxFeedRate: 'Feed above the machine max',
+      spindleRange: 'Spindle speed out of range',
+    },
+  },
+  'plan.order': {
+    default: 'Operation order',
+    rules: { edgeBefore: 'Chamfer before its edge', onBefore: 'Starts on a later surface' },
+  },
+  'plan.loosePiece': {
+    default: 'Piece may come loose',
+    rules: { releaseFirst: 'Part released early', cutOffFirst: 'Stock cut in two early' },
+  },
+  'plan.cutoutBeforeSetup': { default: 'Cut out before the next setup' },
+  'plan.machine': {
+    default: 'Machine limit',
+    rules: {
+      travel: 'Past the travel',
+      workArea: 'Past the work area',
+      maxFeedRate: 'Feed above the machine max',
+      spindleRange: 'Spindle speed out of range',
+      softLimit: 'Past the soft limits',
+      toolChangeLow: 'Tool change position low',
+      zHeadroom: 'No Z headroom for the clearance',
+      zReach: 'Depth below the Z travel',
+      zHeadroomUnknown: 'Z headroom not checked',
+      outsideReach: 'Cut past the reach',
+      stockPastReach: 'Stock past the reach',
+      zeroOutsideReach: 'Work zero out of reach',
+    },
+  },
+  'plan.restMaterial': { default: 'Material left uncut' },
+  'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
+  'plan.thinWallFinish': { default: 'Thin walls in deep levels' },
+  'plan.stepoverClamped': { default: 'Stepover clamped' },
+  'plan.designToolReplaced': { default: 'Design tool replaced' },
+  'plan.designToolFailed': { default: 'Design tool fails the checks' },
+  'plan.toolUnresolved': { default: 'No matching library tool' },
+  'plan.libraryBlocked': { default: 'Library update blocked' },
+  'plan.rebuildBlocked': { default: 'Rebuild blocked' },
+  'plan.broken': { default: 'Plan does not load' },
+  'plan.zRef': {
+    default: 'Z reference',
+    rules: {
+      notFlat: 'Z reference not flat',
+      cutAway: 'Z reference cut away',
+      missing: 'Z reference missing',
+      notYetCut: 'Z reference not cut yet',
+      spotNotFlat: 'Touch-off spot not flat',
+      none: 'No surface to touch off',
+      chosen: 'Touch-off to check',
+      inert: 'Z reference ignored',
+    },
+  },
+  'plan.cutSetupOrder': { default: 'Flip back to cut' },
+  'plan.zRefGone': { default: 'Z reference gone' },
+  'plan.cutChanged': { default: 'Changed since cut' },
+  'plan.links.clampHeightUnknown': { default: 'Clamp height not set' },
+  'plan.links.collision': { default: 'Link hits material' },
+  'plan.travel': { default: 'Travel through material' },
+  'plan.travel.engagement': { default: 'Unplanned cut' },
+  'plan.alignment': {
+    default: 'Alignment',
+    rules: {
+      missingSource: 'Point source gone',
+      notYetCut: 'Point not cut yet',
+      notReachable: 'Point hidden from above',
+      sideMark: 'Point on a side',
+      outsideTravel: 'Points past the travel',
+      markLast: 'Witness marks not last',
+      none: 'Zeroed on the work zero only',
+    },
+  },
+  'plan.aid': {
+    default: 'Alignment aid',
+    rules: {
+      pointedVBit: 'Needs a pointed V-bit',
+      inPart: 'Aid in the part',
+      noBase: 'No spoilboard',
+      offAxis: 'Off the flip axis',
+      onlyAids: 'Only aids left',
+    },
+  },
+  'plan.tiling': {
+    default: 'Tiling',
+    rules: {
+      pointOutsideWindow: 'Point outside the tile',
+      zeroOutsideReach: 'Work zero outside the tile',
+      bothAxes: 'Too large on both axes',
+      markOutsideReach: 'Mark out of reach',
+      markOnPart: 'Mark on the part',
+      leadDeferred: 'Next tile cuts the rest',
+      unreached: 'Past the tiles’ reach',
+      travelChanged: 'Travel changed',
+      stepUnderPitch: 'Push under one hole pitch',
+      stepToPitch: 'Push in whole hole pitches',
+      tabOnBoundary: 'Tab on a tile boundary',
+    },
+  },
+  'plan.workholding.none': { default: 'No workholding' },
+  'plan.workholding.clearanceLow': { default: 'Clearance below the workholding' },
+  'plan.workholding.collision': {
+    default: 'Hits the workholding',
+    rules: {
+      cut: 'Cut hits the workholding',
+      link: 'Link hits the workholding',
+      rapid: 'Rapid hits the workholding',
+      holder: 'Holder hits the workholding',
+    },
+  },
+  'plan.workholding.close': { default: 'Close to the workholding' },
+  'plan.workholding.unmachined': { default: 'Uncut under the workholding' },
+  'plan.workholding.breakthrough': { default: 'Breakthrough into the workholding' },
+  'plan.workholding.inPart': { default: 'Screw through the part' },
+  'plan.workholding.partLoose': { default: 'Part cut free' },
+  'plan.workholding.cutOffLoose': { default: 'Pieces come loose' },
+  'plan.workholding.outOfRange': {
+    default: 'Outside the device’s range',
+    rules: { grip: 'Grip out of range', opening: 'Wider than the vise opening' },
+  },
+  'plan.workholding.bedUnplaced': { default: 'Bed bolt not checked' },
+  'plan.workholding.noBedHole': { default: 'No such bed hole' },
+  'plan.workholding.bedInsert': {
+    default: 'Breakthrough over bed holes',
+    rules: { bedInsertUnplaced: 'Bed inserts not checked' },
+  },
+  'plan.holder.unknown': { default: 'Collet nut size not set' },
+  'plan.holder.shankTooLarge': { default: 'Shank too large for the holder' },
+  'feeds.rpmAboveMachine': { default: 'Spindle speed above the max' },
+  'feeds.rpmBelowMachine': { default: 'Spindle speed below the min' },
+  'feeds.feedClamped': { default: 'Feed limited to the machine max' },
+  'feeds.rubbing': { default: 'Tool rubs' },
+  'feeds.chipLoadHigh': { default: 'Chip load high' },
+  'feeds.powerExceeded': { default: 'Spindle power exceeded' },
+  'feeds.powerSkipped': { default: 'Spindle power not set' },
+  'feeds.noData': { default: 'No feeds and speeds data' },
+  'feeds.manyFlutes': { default: 'Too many flutes' },
+  'feeds.lockInactive': { default: 'Lock inactive' },
+}
+
+/** A finding's title for a code the catalogue does not know (a newer core). */
+export const UNKNOWN_FINDING_TITLE = 'Check'
+
+/**
+ * A plan finding's short title (DF228 RL10): `FINDING_TITLES` by code and rule, with the params
+ * that say what it is about where they make the title clearer (the axis of a reach or travel
+ * finding, the bed holes under a breakthrough, the feed field of a lock, a plunge clamp).
+ */
+export function findingTitle(w: PlanWarning): string {
+  const titles: Readonly<Record<string, (typeof FINDING_TITLES)[PlanWarningCode] | undefined>> =
+    FINDING_TITLES
+  const entry = titles[w.code]
+  if (entry === undefined) return UNKNOWN_FINDING_TITLE
+  const p = (w.params ?? {}) as Readonly<Record<string, unknown>>
+  const axis = typeof p['axis'] === 'string' ? p['axis'].toUpperCase() : undefined
+  switch (w.code) {
+    case 'plan.machine':
+    case 'plan.check':
+      if (axis !== undefined && (w.rule === 'travel' || w.rule === 'workArea'))
+        return `Past the ${axis} ${w.rule === 'travel' ? 'travel' : 'work area'}`
+      if (axis !== undefined && w.rule === 'outsideReach') return `Cut past the ${axis} reach`
+      if (axis !== undefined && w.rule === 'stockPastReach') return `Stock past the ${axis} reach`
+      if (axis !== undefined && w.rule === 'zeroOutsideReach')
+        return `Work zero out of ${axis} reach`
+      // the core's plunge rate check names the Z axis (checks.ts feedFindings)
+      if (w.rule === 'maxFeedRate' && /^plunge/i.test(w.message)) return 'Plunge above the Z max'
+      break
+    case 'plan.workholding.bedInsert': {
+      const holes = (typeof p['holes'] === 'string' ? p['holes'] : '')
+        .split(',')
+        .map((h) => h.trim())
+        .filter((h) => h !== '')
+      // a long list stays one line: the first two and how many more
+      if (w.rule === 'bedInsert' && holes.length > 0)
+        return `Breakthrough over ${
+          holes.length > 3
+            ? `${holes.slice(0, 2).join(', ')} +${holes.length - 2}`
+            : holes.join(', ')
+        }`
+      break
+    }
+    case 'plan.alignment':
+      // the core says which zero (alignment.ts: the stock corner or the setup's work zero)
+      if (w.rule === 'none' && w.message.includes('stock corner'))
+        return 'Zeroed on the corner only'
+      break
+    case 'plan.thinWallFinish':
+      if (p['what'] === 'pins') return 'Thin pins in deep levels'
+      break
+    case 'feeds.feedClamped':
+      // the plunge clamp's message (feeds-speeds/suggest.ts: "Plunge rate limited to …")
+      if (/^plunge/i.test(w.message)) return 'Plunge limited to Z max'
+      break
+    case 'feeds.lockInactive': {
+      const label =
+        w.field === undefined
+          ? undefined
+          : (FEED_FIELD_LABEL as Readonly<Record<string, string | undefined>>)[w.field]
+      if (label !== undefined) return `${label} lock inactive`
+      break
+    }
+  }
+  return entry.rules?.[w.rule] ?? entry.default
 }
 
 /** DF68: the machine fields a `zHeadroomUnknown` finding names, as words. */

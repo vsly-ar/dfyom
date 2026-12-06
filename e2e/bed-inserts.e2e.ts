@@ -181,9 +181,16 @@ test('flush inserts (DF198 BH8): the machine switch; a through profile over a ho
     .getByRole('button', { name: /^Profile 1/ })
     .first()
     .click()
-  const text = inspector.getByText(/^Profile 1 breaks through to Z -12\.\d+ mm over bed hole C3/)
-  await expect(text).toBeVisible()
-  await text.scrollIntoViewIfNeeded()
+  // DF228 RL10: the card's title; its sentence behind the (i) is the card's description
+  const card = inspector
+    .getByRole('region', { name: 'Checks' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Breakthrough over C3' })
+  await expect(card.getByText('Breakthrough over C3', { exact: true })).toBeVisible()
+  await expect(card).toHaveAccessibleDescription(
+    /^Profile 1 breaks through to Z -12\.\d+ mm over bed hole C3/,
+  )
+  await card.scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: 'Fit' }).click()
   await shots(page, 'bh8-warning')
 
