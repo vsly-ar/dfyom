@@ -15,7 +15,12 @@ import {
   toOption,
   type LibraryItemKind,
 } from './item'
-import { ControllerSettingsDtoSchema, type ControllerSettingsDTO } from './controller-settings'
+import {
+  ControllerSettingsBackupsSchema,
+  ControllerSettingsDtoSchema,
+  type ControllerSettingsBackupDTO,
+  type ControllerSettingsDTO,
+} from './controller-settings'
 import { Machine } from './machine'
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { Stock } from './stock'
@@ -52,6 +57,8 @@ export const LibraryItemDtoSchema = z.discriminatedUnion('kind', [
   MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
     /** DF231: the controller's `$$` snapshot (library.md#controller-settings-snapshot-df231). */
     controllerSettings: ControllerSettingsDtoSchema.optional(),
+    /** DF233: the `$$` saved before each settings write, newest first (run-grbl-settings.md). */
+    controllerSettingsBackups: ControllerSettingsBackupsSchema.optional(),
   }),
   WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
 ])
@@ -88,6 +95,11 @@ export interface LibraryItemProps {
    * None for every other item.
    */
   readonly controllerSettings?: Option<ControllerSettingsDTO>
+  /**
+   * DF233: a machine's settings backups, newest first
+   * (docs/modes/run-grbl-settings.md#backups-and-restore); None for every other item.
+   */
+  readonly controllerSettingsBackups?: Option<readonly ControllerSettingsBackupDTO[]>
 }
 
 export class LibraryItem implements LibraryItemProps {
@@ -98,6 +110,7 @@ export class LibraryItem implements LibraryItemProps {
     readonly values: ItemValues,
     readonly parentId: Option<string>,
     readonly controllerSettings: Option<ControllerSettingsDTO>,
+    readonly controllerSettingsBackups: Option<readonly ControllerSettingsBackupDTO[]>,
   ) {
     invariants('LibraryItem', (c) => {
       c.check(ITEM_ID_PATTERN.test(id), ['id'], 'pattern', ITEM_ID_RULE)
@@ -113,6 +126,13 @@ export class LibraryItem implements LibraryItemProps {
           ['controllerSettings'],
           'notMachine',
           'only machines keep controller settings',
+        )
+      if (controllerSettingsBackups.isSome())
+        c.check(
+          values.kind === 'machine',
+          ['controllerSettingsBackups'],
+          'notMachine',
+          'only machines keep settings backups',
         )
       c.check(
         Number.isInteger(revision) && revision >= 1,
@@ -143,14 +163,16 @@ export class LibraryItem implements LibraryItemProps {
           p.values,
           p.parentId ?? None,
           p.controllerSettings ?? None,
+          p.controllerSettingsBackups ?? None,
         ),
     )
   }
 
   static fromDTO(dto: LibraryItemDTO): AppResult<LibraryItem> {
     const { id, revision, updatedAt, parentId, ...rest } = dto
-    const { controllerSettings, ...values } = rest as typeof rest & {
+    const { controllerSettings, controllerSettingsBackups, ...values } = rest as typeof rest & {
       controllerSettings?: ControllerSettingsDTO
+      controllerSettingsBackups?: ControllerSettingsBackupDTO[]
     }
     return valuesFromDTO(values).andThen((v) =>
       LibraryItem.create({
@@ -160,6 +182,7 @@ export class LibraryItem implements LibraryItemProps {
         values: v,
         parentId: toOption(parentId),
         controllerSettings: toOption(controllerSettings),
+        controllerSettingsBackups: toOption(controllerSettingsBackups),
       }),
     )
   }
@@ -170,12 +193,14 @@ export class LibraryItem implements LibraryItemProps {
 
   /**
    * The written successor: same id and parent, `revision + 1`, new values and time; the controller
-   * snapshot kept unless `controllerSettings` replaces it (DF231).
+   * snapshot kept unless `controllerSettings` replaces it (DF231), the settings backups unless
+   * `backups` replaces them (DF233).
    */
   next(
     values: ItemValues,
     updatedAt: string,
     controllerSettings?: ControllerSettingsDTO,
+    backups?: readonly ControllerSettingsBackupDTO[],
   ): AppResult<LibraryItem> {
     return LibraryItem.create({
       id: this.id,
@@ -184,6 +209,7 @@ export class LibraryItem implements LibraryItemProps {
       values,
       parentId: this.parentId,
       controllerSettings: toOption(controllerSettings).or(this.controllerSettings),
+      controllerSettingsBackups: toOption(backups).or(this.controllerSettingsBackups),
     })
   }
 
@@ -197,6 +223,7 @@ export class LibraryItem implements LibraryItemProps {
       ...this.values.toDTO(),
       // after the values: a long table, kept out of the way of the fields a reader looks for
       ...optionalField('controllerSettings', this.controllerSettings),
+      ...optionalField('controllerSettingsBackups', this.controllerSettingsBackups),
     } as LibraryItemDTO
   }
 }

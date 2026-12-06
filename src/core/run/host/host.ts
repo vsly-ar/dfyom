@@ -34,6 +34,13 @@ import {
 } from '../grbl/sender'
 import { envelopeOf, travelRange, type Envelope } from '../grbl/envelope'
 import {
+  checkSettingChanges,
+  HOME_AGAIN,
+  settingLine,
+  writeSettings,
+  type SettingChange,
+} from '../grbl/settings-write'
+import {
   limitBounds,
   limitViolation,
   marksEmpty,
@@ -42,7 +49,13 @@ import {
   type LimitViolation,
   type WorkAreaSetting,
 } from '../work-area'
-import { hasBuildOption, limitSwitches, POSITION_ALARMS, UNVERIFIED_ALARMS } from '../grbl/status'
+import {
+  hasBuildOption,
+  limitSwitches,
+  POSITION_ALARMS,
+  UNVERIFIED_ALARMS,
+  type BuildOptions,
+} from '../grbl/status'
 import {
   backOffMove,
   BACK_OFF_QUIET_MS,
@@ -223,8 +236,12 @@ interface Connection {
   calibrating?: { step: SeekStep; axis?: 'x' | 'y' | 'z' | undefined; stop: boolean } | undefined
   /** DF221: the `$20`/`$21` lines written back at this connection's start (a pending restore). */
   settingsRestored?: string[] | undefined
-  /** `$32=1` at connect (DF85). */
-  readonly laserMode: boolean
+  /** `$32=1` at connect (DF85), or after a settings write (DF233). */
+  laserMode: boolean
+  /** `$I`'s `[OPT:]` (DF174): the envelope's frame after a settings write (DF233). */
+  build?: BuildOptions | undefined
+  /** DF233: settings writes on this connection (`RunStatus.settingsWrites`). */
+  settingsWrites?: number | undefined
   /** v0.5 RV7: the work area marks and margin main sent (docs/modes/run.md#work-area-rv7). */
   workArea?: WorkAreaSetting | undefined
   /**
@@ -237,7 +254,7 @@ interface Connection {
   /** The virtual machine's emulator (its touch plate is laid before each probe, M4). */
   readonly emulator?: GrblEmulator | undefined
   /** `$13=1`: GRBL reports in inch. */
-  readonly inches: boolean
+  inches: boolean
   /** DF129: the virtual machine's cable pulled ("Simulate a lost connection"); virtual only. */
   readonly unplug?: (() => void) | undefined
   /** DF134: a hook applied to the virtual machine's emulator at the current time; virtual only. */
@@ -581,6 +598,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(conn.settingsRestored === undefined
         ? {}
         : { settingsRestored: [...conn.settingsRestored] }),
+      ...(conn.settingsWrites === undefined ? {} : { settingsWrites: conn.settingsWrites }),
       ...(conn.zeroLevel === 0 ? {} : { zeroLevel: conn.zeroLevel }),
       ...(conn.setter === undefined ? {} : { toolSetter: setterStatus(conn, conn.setter) }),
       ...(conn.sim === undefined ? {} : { simulation: conn.sim.summary() }),
@@ -741,6 +759,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       zeroLevel: 0,
       envelope: envelopeOf(info.unwrap().settings, info.unwrap().build),
       settings: { ...info.unwrap().settings },
+      ...(info.unwrap().build === undefined ? {} : { build: info.unwrap().build }),
       ...(hasBuildOption(info.unwrap().build, 'H') ? { singleAxis: true } : {}),
       laserMode: info.unwrap().settings['32'] === 1,
       emulator,
@@ -1137,6 +1156,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return c.sender.realtime(REALTIME.jogCancel)
       case 'restoreSettings':
         return restoreSettings(c, action.settings)
+      case 'writeSettings':
+        return writeSettingsAction(c, action.changes)
       case 'jogCancel':
         c.jogEnd = undefined
         return c.sender.realtime(REALTIME.jogCancel)
@@ -2071,6 +2092,63 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     log.info({ lines }, 'settings restored after an interrupted work area calibration')
     status.now()
     return Ok({ lines })
+  }
+
+  /**
+   * Hardening DF233: settings written one line at a time and `$$` read back
+   * (docs/modes/run-grbl-settings.md#the-write): Idle or Alarm (not a critical one before its
+   * reset), no job, no back-off. The read-back becomes the connection's settings: the envelope,
+   * inch reports and laser mode follow it; a frame or step-scale setting written while homed leaves
+   * the position unverified (runs wait for `$H`).
+   */
+  async function writeSettingsAction(
+    c: Connection,
+    changes: readonly SettingChange[],
+  ): Promise<AppResult<unknown>> {
+    const where = 'machineHost.writeSettings'
+    const state = machineState(c)
+    const refuse = (message: string) =>
+      fail('run.state', message, {
+        where,
+        data: { state },
+        issues: [{ path: [], rule: 'notIdle', message: 'Idle or Alarm, nothing running' }],
+      })
+    if (c.job !== undefined) return refuse('settings are never written during a run')
+    if (c.backingOff === true) return fail('run.busy', 'backing off a limit switch', { where })
+    if (state !== 'Idle' && !state.startsWith('Alarm'))
+      return refuse(`cannot write settings in state ${state}`)
+    if (inCriticalAlarm(c)) return refuse('reset the controller first (a hard or soft limit alarm)')
+    const checked = checkSettingChanges(changes, c.settings, where)
+    if (checked.isErr()) return checked
+    log.info({ lines: checked.unwrap().map(settingLine) }, 'writing settings')
+    const outcome = await writeSettings(
+      {
+        command: (line) => (conn !== c ? Promise.resolve(notConnected()) : c.sender.command(line)),
+        readSettings: () =>
+          conn !== c ? Promise.resolve(notConnected()) : c.sender.readSettings(),
+      },
+      checked.unwrap(),
+      c.settings,
+    )
+    if (conn !== c) return Ok(outcome)
+    if (outcome.settings !== undefined) {
+      c.settings = { ...outcome.settings }
+      c.envelope = envelopeOf(c.settings, c.build)
+      c.laserMode = c.settings['32'] === 1
+      c.inches = c.settings['13'] === 1
+    }
+    const moved = outcome.results.some(
+      (r) => HOME_AGAIN.has(r.n) && (r.status === 'written' || r.status === 'differs'),
+    )
+    if (moved && c.homed) c.positionUnverified = true
+    c.settingsWrites = (c.settingsWrites ?? 0) + 1
+    c.jogEnd = undefined
+    log.info(
+      { results: outcome.results, stopped: outcome.stopped },
+      'settings written and read back',
+    )
+    status.now()
+    return Ok(outcome)
   }
 
   /**

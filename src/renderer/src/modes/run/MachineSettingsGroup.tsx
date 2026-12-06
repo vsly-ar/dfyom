@@ -2,7 +2,8 @@
 // Library form, variant `run`), edited as a draft with Save / Revert (one `library.machine.update`;
 // library edits are not undoable, Revert is the undo of an unsaved edit), and, while connected, the
 // controller's `$$` read-only with names, units, the machine field each maps to and a `$n=value`
-// line to copy where the machine differs. DFYOM never writes `$` settings.
+// line to copy where the machine differs. Hardening DF233: the table is editable and writes the
+// settings (`ControllerSettingsEditor`, docs/modes/run-grbl-settings.md#ui).
 // Hardening DF228 RL8: the dock's last tab (it was a collapsed group at the end of the Run
 // inspector): the library machine, the draft's chip, Revert and Save in a bar that stays at the
 // tab's top, then the sub-groups (probe, travel, homing, tool change, tool setter, feeds, spindle,
@@ -26,7 +27,8 @@ import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import { runMessages } from '../../messages/run'
 import { useSettings, useShell } from '../../shell/ShellContext'
 import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip, type StatusTone } from '../../ui'
-import { ControllerInfo, ControllerSettingsTable } from './ControllerSettingsTable'
+import { ControllerInfo } from './ControllerSettingsTable'
+import { ControllerSettingsEditor } from './ControllerSettingsEditor'
 import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
 import { formatLength, isConnected } from './machine-state'
@@ -171,7 +173,15 @@ export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): Re
         ) : null}
       </div>
       {/* the $$ table under the groups, its rows flowing into columns of their own */}
-      {isConnected(status) && rows !== undefined ? <ControllerSettingsTable rows={rows} /> : null}
+      {isConnected(status) && rows !== undefined && settings !== undefined ? (
+        <ControllerSettingsEditor
+          rows={rows}
+          settings={settings}
+          item={item}
+          status={status}
+          onLibraryChanged={() => setSaves((n) => n + 1)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -213,10 +223,14 @@ interface ControllerRead {
   readonly controller?: BuildInfo
 }
 
-/** The open connection's `$$` and `$I` (`run.settings.check {}`), read once per connection. */
+/**
+ * The open connection's `$$` and `$I` (`run.settings.check {}`), read once per connection and again
+ * after each settings write (DF233: `RunStatus.settingsWrites`).
+ */
 function useControllerRead(): ControllerRead | undefined {
   const { bridge } = useShell()
   const open = useRun((s) => s.status.connection.state === 'open')
+  const writes = useRun((s) => s.status.settingsWrites ?? 0)
   const [read, setRead] = useState<ControllerRead | undefined>(undefined)
   useEffect(() => {
     if (!open) return
@@ -226,9 +240,10 @@ function useControllerRead(): ControllerRead | undefined {
     })
     return () => {
       live = false
-      setRead(undefined)
     }
-  }, [bridge, open])
+  }, [bridge, open, writes])
+  // a new connection starts without the last one's read
+  useEffect(() => () => setRead(undefined), [open])
   return open ? read : undefined
 }
 

@@ -2,9 +2,10 @@
  * GRBL 1.1's settings by number (name and unit from the GRBL v1.1 configuration wiki; the
  * one-sentence descriptions from grbl's `doc/csv/setting_codes_en_US.csv`, GPL-3.0-or-later,
  * © Sungeun K. Jeon / Gnea Research LLC, lightly edited; hardening DF175, gSender research R4) and
- * the read-only controller settings table of the Run inspector (v0.5 RV2): every `$$` line with
+ * the controller settings table of the Run inspector (v0.5 RV2): every `$$` line with
  * its name, unit, description, the machine field it maps to and, where the machine differs, the
- * `$n=value` line to copy. DFYOM never writes `$` settings (Q219). Pure.
+ * `$n=value` line to copy. Since hardening DF233 also each setting's writable range
+ * (docs/modes/run-grbl-settings.md#values). Pure.
  * Doc: docs/conventions/ui.md#run-settings-v05-rv2
  */
 import { machineSettingsDiff, mappedSetting } from '../../library/grbl-import'
@@ -16,31 +17,55 @@ export interface GrblSettingInfo {
   readonly unit: string
   /** What the setting does, one sentence or two (grbl's CSV, DF175). */
   readonly description: string
+  /**
+   * DF233: the values DFYOM writes (GRBL 1.1's own limits where it has one, else bounds a typo
+   * trips; docs/modes/run-grbl-settings.md#values). Booleans 0–1, masks 0–7 unless given.
+   */
+  readonly min: number
+  readonly max: number
+  /** Whole numbers only (`$0`, `$1`, masks, booleans, `$26`). */
+  readonly integer: boolean
 }
 
-const entry = (name: string, unit: string, description: string): GrblSettingInfo => ({
-  name,
-  unit,
-  description,
-})
+/** Range per unit, unless the entry gives its own. */
+const UNIT_RANGE: Readonly<Record<string, readonly [number, number, boolean]>> = {
+  mask: [0, 7, true],
+  boolean: [0, 1, true],
+  'mm/min': [1, 1_000_000, false],
+  'steps/mm': [0.001, 100_000, false],
+  'mm/s²': [0.1, 100_000, false],
+  rpm: [0, 1_000_000, false],
+}
+
+const entry = (
+  name: string,
+  unit: string,
+  description: string,
+  range?: readonly [number, number, boolean],
+): GrblSettingInfo => {
+  const [min, max, integer] = range ?? UNIT_RANGE[unit] ?? [0, 100_000, false]
+  return { name, unit, description, min, max, integer }
+}
 
 const axes = (
   first: number,
   what: string,
   unit: string,
   description: (axis: string) => string,
+  range?: readonly [number, number, boolean],
 ): [number, GrblSettingInfo][] =>
-  ['X', 'Y', 'Z'].map((a, i) => [first + i, entry(`${a} ${what}`, unit, description(a))])
+  ['X', 'Y', 'Z'].map((a, i) => [first + i, entry(`${a} ${what}`, unit, description(a), range)])
 
 /** GRBL 1.1 (`$0`–`$32`, `$100`–`$132`). */
 export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
-  [0, entry('Step pulse time', 'µs', 'Length of each step pulse. Minimum 3 µs.')],
+  [0, entry('Step pulse time', 'µs', 'Length of each step pulse. Minimum 3 µs.', [3, 255, true])],
   [
     1,
     entry(
       'Step idle delay',
       'ms',
       'How long the steppers stay enabled after motion stops, to let the machine settle. 255 keeps them always enabled.',
+      [0, 255, true],
     ),
   ],
   [2, entry('Step pulse invert', 'mask', 'Inverts the step signal per axis (bits 00000ZYX).')],
@@ -55,13 +80,21 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
   [4, entry('Invert step enable pin', 'boolean', 'Inverts the stepper driver enable pin signal.')],
   [5, entry('Invert limit pins', 'boolean', 'Inverts all limit switch input pins.')],
   [6, entry('Invert probe pin', 'boolean', 'Inverts the probe input pin signal.')],
-  [10, entry('Status report options', 'mask', 'Chooses the data included in status reports.')],
+  [
+    10,
+    entry('Status report options', 'mask', 'Chooses the data included in status reports.', [
+      0,
+      3,
+      true,
+    ]),
+  ],
   [
     11,
     entry(
       'Junction deviation',
       'mm',
       'How fast the machine travels through consecutive moves; a lower value slows corners down.',
+      [0, 10, false],
     ),
   ],
   [
@@ -70,6 +103,7 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
       'Arc tolerance',
       'mm',
       'Accuracy of G2/G3 arcs as radial error; a very small value may affect performance.',
+      [0.0001, 10, false],
     ),
   ],
   [
@@ -111,6 +145,7 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
       'Homing locate feed rate',
       'mm/min',
       'Slow feed to touch the limit switch again and locate it accurately.',
+      [1, 100_000, false],
     ),
   ],
   [
@@ -119,6 +154,7 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
       'Homing search seek rate',
       'mm/min',
       'Fast rate to find the limit switch before the slow locating pass.',
+      [1, 100_000, false],
     ),
   ],
   [
@@ -127,6 +163,7 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
       'Homing switch debounce delay',
       'ms',
       'A short pause between the homing phases to let a switch settle.',
+      [0, 65_535, true],
     ),
   ],
   [
@@ -135,6 +172,7 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
       'Homing switch pull-off distance',
       'mm',
       'How far homing backs off after the switch triggers; homing fails if the switch is not cleared.',
+      [0, 100, false],
     ),
   ],
   [30, entry('Maximum spindle speed', 'rpm', 'Spindle speed at 100 % PWM duty cycle.')],
@@ -161,6 +199,7 @@ export const GRBL_SETTINGS: ReadonlyMap<number, GrblSettingInfo> = new Map([
     'mm',
     (a) =>
       `${a} travel from the homing switch: the machine space for soft limits and the homing search distance.`,
+    [1, 100_000, false],
   ),
 ])
 

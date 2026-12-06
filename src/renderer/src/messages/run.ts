@@ -955,7 +955,7 @@ export const runMessages = {
     clearHint: 'To mark an end further out, clear it first: moves stay inside the current marks.',
     saved: (what: string) => `${what} saved.`,
     cleared: 'Work area cleared.',
-    /** A `$13n` line to copy (Q219: DFYOM never writes `$` settings). */
+    /** A `$13n` line to copy (Q219; the user writes it in Machine settings, DF233). */
     lower: (axis: string, reach: string, travel: string, setting: string, unit: string) =>
       `The marked ${axis} end is ${reach} ${unit} from the homing switch; the controller allows ${travel} ${unit} (${setting}). To make its soft limits stop there too, set:`,
     raise: (axis: string, reach: string, travel: string, setting: string, unit: string) =>
@@ -1557,7 +1557,92 @@ export const runMessages = {
     reload: 'Reload',
     controller: 'Controller settings',
     controllerHint:
-      'Read from the controller ($$). DFYOM never changes them: copy a line into your sender’s console, or import $$ into the machine in the Library.',
+      'Read from the controller ($$). Edit values and Write them to the controller (hardening DF233); on a real machine the current settings are kept as a backup on the library machine first. Or copy a line into your sender’s console.',
+    /** Hardening DF233: writing settings (docs/modes/run-grbl-settings.md#ui). */
+    write: {
+      pending: (n: number) => `${n} pending`,
+      write: (n: number) => (n === 1 ? 'Write 1 setting' : `Write ${n} settings`),
+      discard: 'Discard',
+      restore: 'Restore…',
+      import: 'Import…',
+      export: 'Export…',
+      remove: (setting: string) => `Remove the change of ${setting}`,
+      edit: (setting: string, name: string) => `${setting} ${name}`,
+      change: (setting: string, name: string, from: string, to: string, unit: string) =>
+        `${setting} ${name} ${from} → ${to}${unit === '' ? '' : ` ${unit}`}`,
+      pendingList: 'Pending changes',
+      /** Why Write is disabled: the chip's label, the sentence its (i). */
+      busy: 'Machine busy',
+      busyHint:
+        'Settings are written only while the machine is Idle or in Alarm, with no run, probing, homing or jog.',
+      noLibrary: 'No library machine',
+      noLibraryHint:
+        'On a real machine DFYOM keeps a backup of the settings on the library machine before writing: connect with a library machine.',
+      invalid: 'Invalid values',
+      invalidHint: 'Fix the values marked in the table, or remove their changes.',
+      /** Short labels under a field (the rule of settingValueIssue). */
+      issue: {
+        range: (min: string, max: string, unit: string) =>
+          `${min}–${max}${unit === '' ? '' : ` ${unit}`}`,
+        integer: 'Whole number',
+        precision: 'Max 3 decimals',
+        statusReport: 'MPos needed: 1 or 3',
+        number: 'Not a number',
+      },
+      confirmTitle: (n: number) =>
+        n === 1 ? 'Write 1 setting to the controller?' : `Write ${n} settings to the controller?`,
+      confirmBody:
+        'Each setting is written to the controller’s EEPROM and read back; they apply at once.',
+      confirmBackup: (machine: string) =>
+        `The current settings are saved as a backup on ${machine} first.`,
+      confirmVirtual: 'The virtual machine keeps them until it disconnects.',
+      warnings: {
+        homeAgain: 'The machine frame or step scale changes: home again before a run.',
+        travel:
+          'Soft limits and the settings check use the travel; the library machine may then differ.',
+        homingOff:
+          'Homing off: DFYOM runs only on a homed machine, so runs are refused; GRBL also turns soft limits off.',
+        limitsOff: 'Limits off: nothing but DFYOM’s own check stops a move past the travel.',
+        signals:
+          'Inverted signals: an axis may move the wrong way, or a limit or the probe may read as pressed. Keep a hand on the emergency stop.',
+        stepIdle: '255 keeps the motors powered; a low value can let axes drift when they stop.',
+        inches: 'Reports in inches (settings stay in mm).',
+        laserMode: 'Laser mode: moves do not stop for spindle speed changes; only for a laser.',
+      } as Readonly<Record<string, string>>,
+      writing: 'Writing…',
+      result: {
+        written: 'Written',
+        differs: (v: string) => `Differs ${v}`,
+        error: (code: number) => `error:${code}`,
+        notSent: 'Not sent',
+      },
+      summary: (written: number, failed: number) =>
+        failed === 0 ? `${written} written` : `${written} written · ${failed} failed`,
+      stopped: (why: string) => `Stopped: ${why}`,
+      /** After a write: the library machine's mapped fields differ. */
+      libraryDiffers: 'Library machine differs',
+      libraryDiffersHint:
+        'The written settings map to fields of the library machine. Update copies the controller’s values into the machine (plans keep their own copy).',
+      updateLibrary: 'Update library machine',
+      libraryUpdated: 'Library machine updated',
+      restoreTitle: 'Restore settings',
+      restoreDescription: 'Choose a backup; its differing settings become pending changes.',
+      restoreNone: 'No backups',
+      restoreNoneHint:
+        'A backup is kept on the library machine before each write on a real machine.',
+      restoreUse: 'Use this backup',
+      backupLabel: (date: string, reason: string, differs: number) =>
+        `${date} · ${reason} · ${differs === 0 ? 'same as now' : `${differs} differ`}`,
+      reasons: {
+        edit: 'before an edit',
+        restore: 'before a restore',
+        file: 'before a file',
+      } as Readonly<Record<string, string>>,
+      fileRead: (changes: number, unknown: number) =>
+        unknown === 0 ? `${changes} loaded` : `${changes} loaded · ${unknown} unknown skipped`,
+      fileNone: 'No settings in the file',
+      fileHeader: (machine: string, at: string) => `DFYOM GRBL settings · ${machine} · ${at}`,
+    },
     columns: { setting: 'Setting', controller: 'Controller', machine: 'Machine' },
     differs: 'Differs from the machine',
     copy: (line: string) => `Copy ${line}`,

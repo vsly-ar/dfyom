@@ -98,7 +98,7 @@ export function machineSettings(m: Machine): SettingValues {
 }
 
 /** Outcome of `$x=val`: 0 = ok, else a GRBL status code. */
-export type SettingStatus = 0 | 3 | 4 | 10
+export type SettingStatus = 0 | 3 | 4 | 6 | 10
 
 export class Settings {
   private readonly values = new Map<number, number>()
@@ -151,6 +151,8 @@ export class Settings {
     if (value < 0) return 4
     const d = BY_ID.get(id)
     if (d === undefined) return 3
+    // STATUS_SETTING_STEP_PULSE_MIN: GRBL refuses a step pulse below 3 µs (DF233)
+    if (id === 0 && value < 3) return 6
     const v = d.integer ? Math.trunc(value) : value
     if (BOOLEAN.has(id)) {
       const on = v !== 0

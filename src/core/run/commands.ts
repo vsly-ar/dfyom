@@ -77,7 +77,21 @@ import { stockCorner, type StockCorner } from './stock-corner'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { settingsCheck, SettingsCheckSchema } from './settings-check'
-import { connectSnapshot } from '../library/controller-settings'
+import {
+  connectSnapshot,
+  SETTINGS_WRITE_REASONS,
+  settingsRecord,
+} from '../library/controller-settings'
+import {
+  checkSettingChanges,
+  HOME_AGAIN,
+  SETTING_WARNINGS,
+  SettingChangeSchema,
+  settingWarnings,
+  SETTINGS_WRITE_MAX,
+  SettingsWriteOutcomeSchema,
+  type SettingsWriteOutcome,
+} from './grbl/settings-write'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
 import { Quantity } from '../quantity/quantity'
@@ -977,6 +991,137 @@ export const runSettingsCheck = defineQuery({
 })
 
 /**
+ * Hardening DF233: writes GRBL settings on the open connection
+ * (docs/modes/run-grbl-settings.md): the values checked, on a real machine the controller's `$$`
+ * kept as a backup on the library machine first (refused without one), each `$N=v` to its reply,
+ * `$$` read back, and on a real machine the read-back stored as the machine's controller snapshot.
+ * A machine command: agents on the virtual machine only (run.md § 2).
+ */
+export const runSettingsWrite = defineCommand({
+  kind: 'effect',
+  name: 'run.settings.write',
+  summary:
+    'Write GRBL $ settings (Idle or Alarm, nothing running), each to its ok/error, then read $$ back; per-setting results.',
+  title: (a) => {
+    const n = (a as { changes?: unknown[] }).changes?.length ?? 0
+    return n === 1 ? 'Write 1 GRBL setting' : `Write ${n} GRBL settings`
+  },
+  machine: true,
+  args: z.object({
+    changes: z
+      .array(SettingChangeSchema)
+      .min(1)
+      .max(SETTINGS_WRITE_MAX)
+      .describe('Settings to write, e.g. [{ n: 110, value: 4000 }]'),
+    reason: z.enum(SETTINGS_WRITE_REASONS).default('edit').describe("The backup's reason"),
+  }),
+  result: SettingsWriteOutcomeSchema.extend({
+    warnings: z.array(z.object({ n: z.number(), kind: z.enum(SETTING_WARNINGS) })),
+    backup: z.object({ savedAt: z.string() }).optional(),
+    controllerSettings: z.enum(['saved', 'unchanged', 'notSaved']).optional(),
+    positionUnverified: z.literal(true).optional(),
+  }),
+  async run(_doc, args, ctx) {
+    const where = 'run.settings.write'
+    const mr = machineOf(ctx.services, where)
+    if (mr.isErr()) return Err(mr.unwrapErr())
+    const m = mr.unwrap()
+    const current = m.controllerSettings ?? {}
+    const checked = checkSettingChanges(args.changes, current, where)
+    if (checked.isErr()) return Err(checked.unwrapErr())
+    const changes = checked.unwrap()
+    const status = m.status()
+    const busy = (message: string, rule: string) =>
+      fail('run.state', message, {
+        where,
+        data: { state: status.state },
+        issues: [{ path: [], rule, message }],
+      })
+    if (status.job !== undefined || (status.state !== 'Idle' && !status.state.startsWith('Alarm')))
+      return busy(`cannot write settings in state ${status.state}`, 'notIdle')
+    const now = () => new Date(ctx.clock.now()).toISOString()
+    const real = m.target === 'serial'
+    const port = status.connection.port?.path
+    let backup: { savedAt: string } | undefined
+    if (real) {
+      const id = m.libraryMachineId
+      const lib = ctx.services.library
+      if (id === undefined || lib === undefined)
+        return busy(
+          'a real machine needs a library machine to keep the settings backup on',
+          'noBackup',
+        )
+      const savedAt = now()
+      const version = m.controllerBuild?.version
+      const saved = await lib.backupControllerSettings(id, {
+        settings: settingsRecord(new Map(Object.entries(current).map(([k, v]) => [+k, v]))),
+        savedAt,
+        reason: args.reason,
+        ...(port === undefined ? {} : { port }),
+        ...(version === undefined || version === '' ? {} : { version }),
+      })
+      if (saved.isErr())
+        return Err(
+          saved
+            .unwrapErr()
+            .withContext(where, { message: 'the settings backup could not be saved' }),
+        )
+      backup = { savedAt: saved.unwrap().written ? savedAt : latestBackup(saved.unwrap().item) }
+    }
+    const written = await m.machine({ kind: 'writeSettings', changes })
+    if (written.isErr()) return Err(written.unwrapErr().withContext(where))
+    const outcome = written.unwrap() as SettingsWriteOutcome
+    let captured: 'saved' | 'unchanged' | 'notSaved' | undefined
+    const id = m.libraryMachineId
+    if (real && id !== undefined && outcome.settings !== undefined && port !== undefined) {
+      const build = m.controllerBuild
+      const snapshot = connectSnapshot(
+        {
+          version: build?.version ?? '',
+          ...(build?.label === undefined ? {} : { label: build.label }),
+          ...(build?.options === undefined ? {} : { build: build.options }),
+          settings: outcome.settings,
+        },
+        now(),
+        port,
+      )
+      const r = await ctx.services.library?.captureControllerSettings(id, {
+        ...snapshot,
+        source: 'write',
+      })
+      captured =
+        r === undefined
+          ? undefined
+          : r.isErr()
+            ? 'notSaved'
+            : r.unwrap().written
+              ? 'saved'
+              : 'unchanged'
+    }
+    // the host leaves a homed position unverified after a frame or step-scale write
+    const unverified =
+      status.homed &&
+      outcome.results.some(
+        (r) => HOME_AGAIN.has(r.n) && (r.status === 'written' || r.status === 'differs'),
+      )
+    return Ok({
+      ...outcome,
+      warnings: settingWarnings(changes),
+      ...(backup === undefined ? {} : { backup }),
+      ...(captured === undefined ? {} : { controllerSettings: captured }),
+      ...(unverified ? { positionUnverified: true as const } : {}),
+    })
+  },
+})
+
+/** The newest backup's time of a library item (the one an unchanged backup kept). */
+function latestBackup(item: {
+  controllerSettingsBackups: Option<readonly { savedAt: string }[]>
+}): string {
+  return item.controllerSettingsBackups.mapOr('', (b) => b[0]?.savedAt ?? '')
+}
+
+/**
  * A project whose dispatcher runs a run job cannot close (docs/modes/run-v0.1.md#run-job);
  * whoever closes projects (project IPC, tasks 3.x) calls this first.
  */
@@ -1782,6 +1927,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runCalibrationStart,
   runQuickCutCheck,
   runQuickCutStart,
+  runSettingsWrite,
 ]
 export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck]
 
@@ -1826,4 +1972,6 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   // DF219: quick cuts need no plan (docs/modes/run-quick-cuts.md)
   runQuickCutCheck,
   runQuickCutStart,
+  // DF233: settings writes need no plan
+  runSettingsWrite,
 ]

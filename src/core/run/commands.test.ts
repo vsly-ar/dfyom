@@ -3948,3 +3948,124 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
     expect(probed.contact[2]).toBeLessThan(0)
   })
 })
+
+describe('run.settings.write (hardening DF233)', { timeout: 60_000 }, () => {
+  const PATH = '/dev/cu.usbmodem1101'
+  type Written = {
+    results: { n: number; status: string; readBack?: number }[]
+    settings?: Record<string, number>
+    warnings: { n: number; kind: string }[]
+    backup?: { savedAt: string }
+    controllerSettings?: string
+    positionUnverified?: true
+  }
+  const libraryItem = (t: Awaited<ReturnType<typeof setup>>) => {
+    const f = t.s.library.lookup('machine', t.s.machineId)
+    if (f.state !== 'found') throw new Error('no machine')
+    return f.item
+  }
+
+  it('virtual: an agent writes and reads back; no backup, the library untouched; refusals', async () => {
+    const t = await setup()
+    const revision = libraryItem(t).revision
+    expectOk(await t.open({ prepare: true }))
+    const w = expectOk(
+      await t.run('run.settings.write', {
+        changes: [
+          { n: 110, value: 4321 },
+          { n: 23, value: 1 },
+        ],
+      }),
+    ) as Written
+    expect(w.results.map((r) => [r.n, r.status, r.readBack])).toEqual([
+      [23, 'written', 1],
+      [110, 'written', 4321],
+    ])
+    expect(w.warnings).toEqual([{ n: 23, kind: 'homeAgain' }])
+    expect(w.backup).toBeUndefined()
+    expect(w.positionUnverified).toBe(true)
+    expect(libraryItem(t).revision).toBe(revision)
+    // the connection follows the read-back: the query, the status's counter and the envelope
+    const check = expectOk(t.d.query('run.settings.check', {}, agent)).value as {
+      settings: Record<string, number>
+    }
+    expect(check.settings['110']).toBe(4321)
+    expect(t.status()).toMatchObject({ settingsWrites: 1, positionUnverified: true })
+    expect(t.status().envelope?.homingMask).toBe(1)
+    // refusals before anything is written
+    const bad = await t.run('run.settings.write', { changes: [{ n: 10, value: 0 }] })
+    expectErrCode(bad, 'input.malformed')
+    expect(bad.unwrapErr().issues[0]?.rule).toBe('statusReport')
+    const same = await t.run('run.settings.write', { changes: [{ n: 110, value: 4321 }] })
+    expect(same.unwrapErr().issues[0]?.rule).toBe('noChanges')
+    // not while the machine moves
+    expectOk(await t.run('run.machine.jog', { by: [-50, 0, 0], feed: 100 }))
+    expect(await waitFor(() => t.status().state === 'Jog')).toBe(true)
+    const moving = await t.run('run.settings.write', { changes: [{ n: 111, value: 999 }] })
+    expectErrCode(moving, 'run.state')
+    expect(moving.unwrapErr().issues[0]?.rule).toBe('notIdle')
+    expectOk(await t.run('run.machine.jogCancel', {}))
+  })
+
+  it('serial: UI only; the $$ backed up first, the read-back kept as the snapshot; restore', async () => {
+    const t = await setup({ serial: (settings) => ({ emulator: { settings } }) })
+    expectOk(
+      await t.run('run.connection.open', { target: 'serial', path: PATH, planId: t.planId }, ui),
+    )
+    const before = libraryItem(t).controllerSettings.unwrap().settings
+    const args = { changes: [{ n: 110, value: 4000 }] }
+    expectErrCode(await t.run('run.settings.write', args), 'permission.denied')
+    const w = expectOk(await t.run('run.settings.write', args, ui)) as Written
+    expect(w.results).toMatchObject([{ n: 110, status: 'written', readBack: 4000 }])
+    expect(w.controllerSettings).toBe('saved')
+    const backups = libraryItem(t).controllerSettingsBackups.unwrap()
+    expect(backups).toHaveLength(1)
+    expect(backups[0]).toMatchObject({ reason: 'edit', port: PATH, savedAt: w.backup?.savedAt })
+    expect(backups[0]?.settings).toEqual(before)
+    expect(libraryItem(t).controllerSettings.unwrap()).toMatchObject({
+      source: 'write',
+      port: PATH,
+    })
+    expect(libraryItem(t).controllerSettings.unwrap().settings['110']).toBe(4000)
+    // restore: the backup's value back, itself backed up first (newest first)
+    const r = expectOk(
+      await t.run(
+        'run.settings.write',
+        { changes: [{ n: 110, value: before['110']! }], reason: 'restore' },
+        ui,
+      ),
+    ) as Written
+    expect(r.results[0]?.status).toBe('written')
+    const after = libraryItem(t).controllerSettingsBackups.unwrap()
+    expect(after.map((b) => [b.reason, b.settings['110']])).toEqual([
+      ['restore', 4000],
+      ['edit', before['110']],
+    ])
+    expect(libraryItem(t).controllerSettings.unwrap().settings).toEqual(before)
+  })
+
+  it('serial without a library machine: refused before anything is written', async () => {
+    const t = await setup({
+      serial: (settings) => ({ emulator: { settings } }),
+      // the connection's library machine unknown (a plan copy from no library machine)
+      wrap: (c) =>
+        new Proxy(c, {
+          get: (target, p) => {
+            if (p === 'libraryMachineId') return undefined
+            const v: unknown = Reflect.get(target, p, target)
+            return typeof v === 'function' ? (v as () => unknown).bind(target) : v
+          },
+        }) as MachineService,
+    })
+    expectOk(
+      await t.run('run.connection.open', { target: 'serial', path: PATH, planId: t.planId }, ui),
+    )
+    const refused = await t.run('run.settings.write', { changes: [{ n: 110, value: 4000 }] }, ui)
+    expectErrCode(refused, 'run.state')
+    expect(refused.unwrapErr().issues[0]?.rule).toBe('noBackup')
+    const check = expectOk(t.d.query('run.settings.check', {}, agent)).value as {
+      settings: Record<string, number>
+    }
+    expect(check.settings['110']).not.toBe(4000)
+  })
+})

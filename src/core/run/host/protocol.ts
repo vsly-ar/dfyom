@@ -9,6 +9,7 @@ import { LOG_LEVELS } from '../../../shared/logging'
 import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
+import { SETTINGS_WRITE_MAX, SettingChangeSchema } from '../grbl/settings-write'
 import { SETTER_STALE_REASONS } from '../tool-setter'
 import {
   SIM_TURNS,
@@ -251,6 +252,11 @@ export const HostStatusSchema = z.object({
    * interrupted (main's pending restore), e.g. `$21=1`.
    */
   settingsRestored: z.array(z.string().max(20)).max(2).exactOptional(),
+  /**
+   * Hardening DF233: settings writes on this connection; a window reads `$$` again when it changes
+   * (docs/modes/run-grbl-settings.md#the-write).
+   */
+  settingsWrites: z.number().int().min(1).exactOptional(),
   /**
    * DF69: the level (mm, setup frame, < 0) of the surface the work zero Z was last set on during
    * a run (Set Z zero, Probe Z at a tool change); absent = the stock top
@@ -706,6 +712,15 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
       '20': z.number().int().min(0).max(1).exactOptional(),
       '21': z.number().int().min(0).max(1).exactOptional(),
     }),
+  }),
+  /**
+   * Hardening DF233: settings written `$N=v` one by one, then `$$` read back
+   * (docs/modes/run-grbl-settings.md#the-write); Idle or Alarm, no job. Answers a
+   * `SettingsWriteOutcome`.
+   */
+  z.object({
+    kind: z.literal('writeSettings'),
+    changes: z.array(SettingChangeSchema).min(1).max(SETTINGS_WRITE_MAX).readonly(),
   }),
   /**
    * v0.5 RV11: the connection's floor (absent: none): every probe cycle stays 1 mm above it while

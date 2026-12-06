@@ -767,7 +767,9 @@ describe('Run mode', () => {
     expect(info.getByText(/Machine 0 is the homed position/)).toBeInTheDocument()
     const differs = table.getByRole('row', { name: /\$110/ })
     expect(differs).toHaveAttribute('data-differs')
-    expect(differs).toHaveTextContent('4000 mm/min')
+    // DF233: the controller's value is a field (with its unit)
+    expect(within(differs).getByRole('textbox', { name: '$110 X max rate' })).toHaveValue('4000')
+    expect(differs).toHaveTextContent('mm/min')
     expect(differs).toHaveTextContent('5000 mm/min')
     expect(table.getByRole('row', { name: /\$111/ })).not.toHaveAttribute('data-differs')
     expect(table.getByRole('row', { name: /\$999/ })).toHaveTextContent('—')
@@ -776,6 +778,78 @@ describe('Run mode', () => {
     expect(write).toHaveBeenCalledWith('$110=5000')
     write.mockRestore()
     await expectNoAxeViolations()
+  })
+
+  it('DF233: edits controller settings: pending list, invalid labels, confirm old → new, results', async () => {
+    const t = await renderRun({ plate: '10' })
+    const panel = openSettings(t)
+    let settings: Record<string, number> = { '10': 1, '20': 1, '22': 1, '110': 4000, '111': 5000 }
+    t.bridge.handle('run.settings.check', () => ok({ settings }))
+    t.bridge.handle('run.settings.write', (a) => {
+      const { changes } = a as { changes: { n: number; value: number }[] }
+      const results = changes.map((c) => ({
+        n: c.n,
+        from: settings[String(c.n)],
+        to: c.value,
+        status: c.n === 111 ? 'error' : 'written',
+        readBack: c.n === 111 ? settings['111'] : c.value,
+        ...(c.n === 111 ? { error: { code: 3, text: 'Bad' } } : {}),
+      }))
+      settings = {
+        ...settings,
+        ...Object.fromEntries(changes.filter((c) => c.n !== 111).map((c) => [c.n, c.value])),
+      }
+      return ok({ results, settings, warnings: [] })
+    })
+    t.bridge.handle('library.machine.settings.preview', () => ok({ changes: [] }))
+    await connectAndHome(t)
+    const table = within(await panel.findByRole('table', { name: 'Controller settings' }))
+    const x = table.getByRole('textbox', { name: '$110 X max rate' })
+    const y = table.getByRole('textbox', { name: '$111 Y max rate' })
+    const write = () => panel.getByRole('button', { name: /^Write \d+ setting/ })
+    expect(write()).toBeDisabled()
+    // a bad value: its short label, Write refused with a chip
+    await t.user.clear(x)
+    await typeIn(t, x, '0')
+    expect(table.getByRole('row', { name: /\$110/ })).toHaveAttribute('data-invalid')
+    expect(table.getByText('1–1000000 mm/min')).toBeInTheDocument()
+    expect(panel.getByText('Invalid values')).toBeInTheDocument()
+    // two good values: pending rows and the list
+    await t.user.clear(x)
+    await typeIn(t, x, '4500')
+    await t.user.clear(y)
+    await typeIn(t, y, '5200')
+    expect(table.getByRole('row', { name: /\$110/ })).toHaveAttribute('data-pending')
+    expect(panel.getByText('2 pending')).toBeInTheDocument()
+    const list = within(panel.getByRole('list', { name: 'Pending changes' }))
+    expect(list.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '$110 X max rate 4000 → 4500 mm/min',
+      '$111 Y max rate 5000 → 5200 mm/min',
+    ])
+    await expectNoAxeViolations()
+    // the confirmation lists old → new; Write sends both
+    await t.user.click(write())
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText('$110 X max rate 4000 → 4500 mm/min')).toBeInTheDocument()
+    await expectNoAxeViolations()
+    await t.user.click(dialog.getByRole('button', { name: 'Write 2 settings' }))
+    await waitFor(() => expect(panel.getByText('1 written · 1 failed')).toBeInTheDocument())
+    expect(t.callsOf('run.settings.write').at(-1)).toMatchObject({
+      changes: [
+        { n: 110, value: 4500 },
+        { n: 111, value: 5200 },
+      ],
+      reason: 'edit',
+    })
+    const rows = table.getAllByRole('row')
+    const x110 = rows.find((r) => r.textContent?.startsWith('$110'))!
+    expect(x110.querySelector('[data-setting-result]')).toHaveAttribute(
+      'data-setting-result',
+      'written',
+    )
+    const y111 = rows.find((r) => r.textContent?.startsWith('$111'))!
+    expect(y111).toHaveTextContent('error:3')
+    expect(panel.queryByRole('list', { name: 'Pending changes' })).toBeNull()
   })
 
   it('remembers the jog step and feed per machine across restarts (DF140)', async () => {

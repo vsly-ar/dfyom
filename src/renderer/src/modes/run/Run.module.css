@@ -2285,6 +2285,122 @@ p.endNote {
   background: var(--warning-subtle);
 }
 
+/* hardening DF233: editable controller settings (docs/modes/run-grbl-settings.md#ui) */
+.settingsTable tr[data-pending] td,
+.settingsTable tr[data-pending] th {
+  background: var(--accent-subtle);
+}
+
+.settingsTable tr[data-invalid] td,
+.settingsTable tr[data-invalid] th {
+  background: var(--danger-subtle);
+}
+
+.settingEdit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settingInput {
+  width: 9ch;
+  height: var(--control-sm);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--motion-fast) var(--ease-standard);
+}
+
+.settingInput:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.settingInput[aria-invalid] {
+  border-color: var(--danger);
+}
+
+.settingUnit {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.settingIssue {
+  display: block;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--danger-text);
+}
+
+/* the controller's value while a change is pending */
+.settingWas {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.settingsWrite {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.settingsWrite > .buttons {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.pendingList {
+  display: grid;
+  gap: var(--space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.pendingList > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settingsConfirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.settingsWarnings {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  border-radius: var(--radius-sm);
+  background: var(--warning-subtle);
+  font-size: var(--text-sm);
+}
+
+.backupList {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.backupItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
 /* v0.5 RV5: Set X/Y zero (docs/modes/run-probing.md#set-xy-zero-rv5) */
 .xyZero {
   display: grid;

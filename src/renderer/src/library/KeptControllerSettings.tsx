@@ -55,7 +55,13 @@ export function KeptControllerSettings({
       <ControllerSettingsTable
         rows={rows}
         hint={t.hint}
-        caption={kept.source === 'import' ? t.imported(date) : t.read(date, kept.port)}
+        caption={
+          kept.source === 'import'
+            ? t.imported(date)
+            : kept.source === 'write'
+              ? t.written(date, kept.port)
+              : t.read(date, kept.port)
+        }
       />
     </div>
   )

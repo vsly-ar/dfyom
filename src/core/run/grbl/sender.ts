@@ -713,6 +713,19 @@ export class GrblSender {
     return r.map((replies) => replies.map(lineText))
   }
 
+  /**
+   * Hardening DF233: `$$` again (after a settings write, docs/modes/run-grbl-settings.md#the-write):
+   * by setting number; `$13` (inch reports) and the `$H` time limit follow it.
+   */
+  async readSettings(): AsyncAppResult<Record<string, number>> {
+    const r = await this.request('$$')
+    if (r.isErr()) return Err(r.unwrapErr())
+    const settings = parseSettings(r.unwrap())
+    this.inches = (settings.get(13) ?? 0) !== 0
+    this.homingMs = homingTimeoutMs(settings)
+    return Ok(Object.fromEntries([...settings].map(([k, v]) => [String(k), v])))
+  }
+
   /** G54 in machine coordinates, read with `$#`. */
   async readWorkZero(): AsyncAppResult<Vec3> {
     const r = await this.request('$#')
