@@ -24,7 +24,9 @@ import {
   WINDOW_KIND_ARG,
   type LibraryCloseRequest,
   type LibraryContext,
+  type ShapeEditorShown,
   type ShapeEditorTarget,
+  type SharedImport,
   type WindowKind,
 } from '../shared/preload-api'
 import type { LibraryChange } from '../core/library/library'
@@ -190,6 +192,11 @@ const api: PreloadApi = {
     open: (target) => ipcRenderer.invoke(IPC.shapeEditorOpen, target) as Promise<void>,
     target: () => ipcRenderer.invoke(IPC.shapeEditorTarget) as Promise<ShapeEditorTarget | null>,
     onTarget: (listener) => on<ShapeEditorTarget>(IPC.shapeEditorTargetChanged, listener),
+    shown: (shown) => ipcRenderer.send(IPC.shapeEditorShown, shown),
+    onShown: (listener) => on<ShapeEditorShown | null>(IPC.shapeEditorShownChanged, listener),
+    shareImport: (last) => ipcRenderer.send(IPC.shapeEditorImport, last),
+    lastImport: () => ipcRenderer.invoke(IPC.shapeEditorLastImport) as Promise<SharedImport | null>,
+    onImport: (listener) => on<SharedImport>(IPC.shapeEditorImportChanged, listener),
   },
   menu: {
     onAction: (listener) => on<MenuAction>(IPC.menuAction, listener),

@@ -8,6 +8,7 @@ import type { AppMode } from '../../../core/modes'
 import { shellMessages as m } from '../messages/shell'
 import { snapMessages } from '../messages/snap'
 import { ModeDialogs, ModeInspector, ModeNavigator, ModeTools } from '../modes/ModePanels'
+import { useShapeEditorLink } from '../modes/design/useShapeEditorLink'
 import { MachineToolbar } from '../modes/run'
 import {
   Icon,
@@ -68,6 +69,7 @@ export function AppShell(): React.JSX.Element {
   const history = useHistorySteps()
   const wide = useMediaQuery(WIDE_QUERY)
   useWindowTitle()
+  useShapeEditorLink()
   useShellShortcuts({
     onMode: setMode,
     onUndo: () => history.step('undo'),

@@ -1,9 +1,18 @@
 // The Shape Editor window's plumbing kept free of Electron so it is unit-tested: the open request
 // a project window sends, the target the window shows (the last one when the request names no
-// shape), which windows close with their project, and which menu actions the window runs itself.
+// shape), which windows close with their project, which menu actions the window runs itself, and
+// the shape it shows and the project's last import that main passes between its two windows.
 // src/main/shape-editor-window.ts wires them.
 // Doc: docs/conventions/ui.md#shape-editor-window-df94
-import type { MenuAction, ShapeEditorTarget } from '../shared/preload-api'
+import { z } from 'zod'
+import { DxfImportReportSchema } from '../core/import/dxf/task'
+import { SvgImportReportSchema } from '../core/import/svg/task'
+import type {
+  MenuAction,
+  ShapeEditorShown,
+  ShapeEditorTarget,
+  SharedImport,
+} from '../shared/preload-api'
 
 /** What a project window asks to open: a part and, optionally, one of its shapes. */
 export interface ShapeEditorRequest {
@@ -22,6 +31,23 @@ export function parseShapeEditorRequest(raw: unknown): ShapeEditorRequest | unde
   const shapeId = raw['shapeId']
   if (shapeId !== null && shapeId !== undefined && !isId(shapeId)) return undefined
   return { partId: raw['partId'], shapeId: isId(shapeId) ? shapeId : null }
+}
+
+/** The shape a Shape Editor window reports showing; undefined when malformed (ignored). */
+export function parseShapeEditorShown(raw: unknown): ShapeEditorShown | undefined {
+  const request = parseShapeEditorRequest(raw)
+  return request === undefined ? undefined : { partId: request.partId, shapeId: request.shapeId }
+}
+
+const SharedImportSchema = z.object({
+  shapeIds: z.array(z.string().min(1).max(200)).max(10_000),
+  report: z.union([DxfImportReportSchema, SvgImportReportSchema]),
+})
+
+/** A window's last import to share; undefined when malformed (ignored). */
+export function parseSharedImport(raw: unknown): SharedImport | undefined {
+  const parsed = SharedImportSchema.safeParse(raw)
+  return parsed.success ? parsed.data : undefined
 }
 
 /**

@@ -8,7 +8,10 @@
 // renders `df70-{segment,shape}-menu-*.png`. "Offset…" on a shape row (U3) makes a new shape
 // whose offset item shows in the Shape Editor list and which a pocket then uses, scaled; with
 // DFYOM_RENDERS=1 the dark renders `u3-{offset-dialog,offset-item,pocket-scale}-dark.png` go to
-// DFYOM_RENDERS_DIR.
+// DFYOM_RENDERS_DIR. DF94 follow-up: an import made in the project window reopens its report in the
+// Shape Editor window, and the project window's 3D view tints the operations using the edited
+// shape (its summary names them) until that window closes; with DFYOM_DF94_SHOTS=<dir> the light
+// captures `df94-{before,after}-light.png` of the project window (1280 × 800).
 // Docs: docs/modes/design-v0.3.md#shape-definition, docs/conventions/ui.md#shape-editor,
 // docs/conventions/ui.md#shape-editor-window-df94
 import { resolve } from 'node:path'
@@ -314,4 +317,94 @@ test('shapes dialog: "Offset…" on a row → the offset item in the Shape Edito
   await renderDark(page, 'pocket-scale')
   shapes = await openPartSetup(page, 'Shapes')
   await expect(shapes.getByRole('button', { name: /^Shape 1 offset/ })).toContainText('Used by 1')
+})
+
+/** With DFYOM_DF94_SHOTS=<dir>: the project window, light, 1280 × 800 (DF94 follow-up). */
+const DF94_SHOTS = process.env['DFYOM_DF94_SHOTS']
+
+async function shotLight(page: Page, name: string): Promise<void> {
+  if (DF94_SHOTS === undefined) return
+  await page.evaluate(() =>
+    (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(n: string, v: string): void } }
+      }
+    ).document.documentElement.setAttribute('data-theme', 'light'),
+  )
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: `${DF94_SHOTS}/df94-${name}-light.png` })
+}
+
+test('shape editor: reopens a project-window import report; tints the shape’s operations (DF94)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(150_000)
+  const svg = resolve('src/core/design/__fixtures__/enclosure-sections.svg')
+  await dfyom.app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = (() =>
+      Promise.resolve({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog
+  }, svg)
+  const page = await dfyom.app.firstWindow()
+  if (DF94_SHOTS !== undefined) await page.setViewportSize({ width: 1280, height: 800 })
+  const { navigator, inspector } = await newPart(page)
+
+  // ── an import made in the project window ─────────────────────────────────────────────────
+  const shapes = await openPartSetup(page, 'Shapes')
+  await shapes.getByRole('button', { name: 'Import drawing…' }).click()
+  await page
+    .getByRole('dialog', { name: 'Import SVG' })
+    .getByRole('button', { name: 'Import' })
+    .click()
+  const report = page.getByRole('dialog', { name: 'Imported 2 shapes' })
+  await expect(report).toBeVisible({ timeout: 30_000 })
+  await report.getByRole('button', { name: 'Close' }).first().click()
+  await expect(report).toHaveCount(0)
+  // a rectangle: the Shape Editor window opens on it
+  await shapes.getByRole('button', { name: 'Add shape' }).click()
+  await page.getByRole('menuitem', { name: 'Rectangle' }).click()
+  await expect(shapes).toBeHidden()
+  const { page: win, inspector: shapeInspector, list } = await shapeEditorWindow(dfyom.app)
+  await expect(shapeInspector.getByRole('heading', { name: 'Shape 3' })).toBeVisible()
+
+  // ── the Shape Editor window reopens that import's report ─────────────────────────────────
+  await expect(shapeInspector.getByRole('button', { name: 'Import report' })).toHaveCount(0)
+  await list.getByRole('button', { name: /^outline/ }).click()
+  await expect(shapeInspector.getByRole('heading', { name: 'outline' })).toBeVisible()
+  await shapeInspector.getByRole('button', { name: 'Import report' }).click()
+  const reopened = win.getByRole('dialog', { name: 'Imported 2 shapes' })
+  await expect(reopened).toBeVisible()
+  await expect(reopened.getByText('2 paths')).toBeVisible()
+  await reopened.getByRole('button', { name: 'Close' }).first().click()
+  await expect(reopened).toHaveCount(0)
+
+  // ── a pocket on Shape 3; the selection cleared ───────────────────────────────────────────
+  await navigator.getByRole('button', { name: 'Add pocket' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
+  await inspector.getByRole('combobox', { name: 'Shape' }).click()
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /^Shape 3/ })
+    .click()
+  await expect(inspector.getByRole('combobox', { name: 'Shape' })).toContainText('Shape 3')
+  await setField(inspector, 'Position X', '50')
+  await setField(inspector, 'Position Y', '30')
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await viewport.focus()
+  await page.keyboard.press('Escape')
+  await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toHaveCount(0)
+
+  // ── the editor on "outline" (no user): nothing tinted; on Shape 3: Pocket 1 tinted ───────
+  const users = /Shape 3 in the Shape Editor, used by Pocket 1\./
+  await expect(viewport).not.toHaveAccessibleDescription(users)
+  await shotLight(page, 'before')
+  await list.getByRole('button', { name: /^Shape 3/ }).click()
+  await expect(shapeInspector.getByRole('heading', { name: 'Shape 3' })).toBeVisible()
+  await expect(viewport).toHaveAccessibleDescription(users)
+  await shotLight(page, 'after')
+
+  // ── closing the Shape Editor window ends the tint ────────────────────────────────────────
+  const closed = win.waitForEvent('close')
+  await win.close()
+  await closed
+  await expect(viewport).not.toHaveAccessibleDescription(users)
 })

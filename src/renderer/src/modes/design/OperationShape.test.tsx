@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import { createInProcessWorkers, memoryFiles } from '../../../../core/commands/jobs'
 import type { PartDTO } from '../../../../core/design/part.dto'
+import type { LastImport } from '../../state/ui-store'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
@@ -82,7 +83,11 @@ const files = memoryFiles(onDisk)
 const src = { kind: 'ui', id: 'test' } as const
 
 /** A project window, or (`shapes`) a Shape Editor window on the same project (DF94). */
-async function renderOps(kind: 'project' | 'shapes' = 'project') {
+async function renderOps(
+  kind: 'project' | 'shapes' = 'project',
+  /** Runs before the window renders. */
+  before?: (d: Dispatcher, bridge: FakeBridge, partId: string) => Promise<void>,
+) {
   const bridge: FakeBridge = createFakeBridge(undefined, kind)
   const d: Dispatcher = await designDispatcher('Bracket', 'mm', {
     region2d: port,
@@ -110,6 +115,7 @@ async function renderOps(kind: 'project' | 'shapes' = 'project') {
   )
   const partId = Object.keys(d.doc.parts)[0]!
   bridge.bind(d, 'p1', { file: '/p/bracket.dfyom' })
+  await before?.(d, bridge, partId)
   const shell = createShell(bridge, { region2d: Promise.resolve(Ok(port)) })
   const r = renderUi(
     <ShellProvider shell={shell}>
@@ -447,6 +453,10 @@ describe('operation inspector for shapes', () => {
     const report = await screen.findByRole('dialog', { name: /^Imported/ })
     expect(bridge.calls.filter((c) => c.name === 'design.shape.import')).toHaveLength(1)
     expect((part().shapes ?? []).length).toBeGreaterThan(0)
+    // shared with the project's Shape Editor window, which reopens the report (DF94)
+    expect(bridge.sharedImports.map((s) => s.shapeIds)).toEqual([
+      (part().shapes ?? []).map((s) => s.id),
+    ])
     // element counts in words (DF48: "2 path")
     expect(within(report).getByText('2 paths')).toBeVisible()
     // the options and report stack over the Shapes dialog; Close leaves it open
@@ -643,6 +653,34 @@ describe('operation inspector for shapes', () => {
     // later access: the inspector of the window that imported reopens the report
     await user.click(within(inspector()).getByRole('button', { name: 'Import report' }))
     expect(await screen.findByRole('dialog', { name: /^Imported/ })).toBeInTheDocument()
+  })
+})
+
+describe('an import report in the Shape Editor window (DF94)', () => {
+  it('reopens the report of an import made in the project window', async () => {
+    const { user, d, part, partId, bridge } = await renderOps('shapes')
+    const r = await d.dispatch('design.shape.import', { partId, path: SVG }, src)
+    const { shapeIds, report } = r.unwrap().value as LastImport
+    act(() => bridge.emitShapeEditorTarget({ partId, shapeId: shapeIds[0]! }))
+    await within(inspector()).findByRole('heading', { name: 'outline' })
+    // the project window shared it (main passes it on)
+    expect(within(inspector()).queryByRole('button', { name: 'Import report' })).toBeNull()
+    act(() => bridge.emitSharedImport({ shapeIds, report }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Import report' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Imported 2 shapes' })
+    expect(within(dialog).getByText('2 paths')).toBeVisible()
+    expect(part().shapes?.map((s) => s.name)).toEqual(['outline', 'cavity'])
+  })
+
+  it("takes the project's last import when it opens", async () => {
+    await renderOps('shapes', async (d, bridge, partId) => {
+      const r = await d.dispatch('design.shape.import', { partId, path: SVG }, src)
+      const last = r.unwrap().value as LastImport
+      bridge.emitSharedImport(last)
+      bridge.emitShapeEditorTarget({ partId, shapeId: last.shapeIds[1]! })
+    })
+    await within(inspector()).findByRole('heading', { name: 'cavity' })
+    expect(await within(inspector()).findByRole('button', { name: 'Import report' })).toBeVisible()
   })
 })
 

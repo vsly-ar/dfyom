@@ -80,6 +80,14 @@ async function renderShapes() {
       bridge.emitShapeEditorTarget(t)
     },
   })
+  // main: the editor window's shown shape goes to the project window, a shared import to the other
+  const shown = bridge.shapeEditor.shown
+  Object.assign(bridge.shapeEditor, {
+    shown: (s: { partId: string; shapeId: string | null }) => {
+      shown(s)
+      project.emitShapeEditorShown(s)
+    },
+  })
   const region2d = Promise.resolve(Ok(port))
   const r = renderUi(
     <ShellProvider shell={createShell(project, { region2d })}>
@@ -473,6 +481,38 @@ describe('shape editor', () => {
     const toolbar = within(editorWindow).getByRole('banner', { name: 'Shape Editor toolbar' })
     await user.click(await within(toolbar).findByRole('button', { name: /^Redo / }))
     await waitFor(() => expect(field('Length')).toHaveValue('60'))
+  })
+
+  it('tints the operations using the edited shape in the project window until it closes (DF94)', async () => {
+    const { d, part, bridge, project } = await renderShapes()
+    const partId = part().id
+    const src = { kind: 'ui', id: 'test' } as const
+    await d.dispatch(
+      'design.pocket.add',
+      {
+        partId,
+        shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '25' },
+        depth: '5',
+      },
+      src,
+    )
+    await d.dispatch('design.shape.convert', { partId, operationId: 'pocket1' }, src)
+    act(() => bridge.emitShapeEditorTarget({ partId, shapeId: 'shape1' }))
+    await waitFor(() =>
+      expect(bridge.shapeEditorShown.at(-1)).toEqual({ partId, shapeId: 'shape1' }),
+    )
+    // the project window's 3D view says which operations it tints
+    const users = /Shape 1 in the Shape Editor, used by Pocket 1\./
+    expect(await screen.findByText(users)).toBeInTheDocument()
+    // no shape chosen in the editor: nothing tinted
+    act(() => bridge.emitShapeEditorTarget({ partId, shapeId: null }))
+    await waitFor(() => expect(bridge.shapeEditorShown.at(-1)).toEqual({ partId, shapeId: null }))
+    await waitFor(() => expect(screen.queryByText(users)).toBeNull())
+    act(() => bridge.emitShapeEditorTarget({ partId, shapeId: 'shape1' }))
+    expect(await screen.findByText(users)).toBeInTheDocument()
+    // main says the editor window closed
+    act(() => project.emitShapeEditorShown(null))
+    await waitFor(() => expect(screen.queryByText(users)).toBeNull())
   })
 
   it('without a shape, says how to choose one; Window → Shape Editor asks for the shown part (DF94)', async () => {

@@ -12,6 +12,7 @@
 // #design-and-plan-controls-v02, #reference-ghost-v02, #reference-panel-hardening-df2df8
 import { useMemo } from 'react'
 import { isDisabled } from '../../../../core/design/disabled'
+import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
 import { placedBox } from '../../../../core/design/reference'
 import { faceFrame, toPartFrame } from '../../../../core/geometry/face'
@@ -349,6 +350,14 @@ export function useDesignScene(): SceneProps {
     warnings,
   )
   const announcement = useUi((s) => s.announcement)
+  // DF94: the operations using the shape the Shape Editor window shows, tinted (selection wins)
+  const edited = useUi((s) => s.editedShape)
+  const editedUsers = useMemo(() => {
+    if (edited?.shapeId == null || part === undefined || edited.partId !== part.dto.id) return null
+    const ids = operationsUsingShape(part.dto, edited.shapeId)
+    return ids.length === 0 ? null : new Set(ids)
+  }, [edited, part])
+  const editedName = part?.dto.shapes?.find((s) => s.id === edited?.shapeId)?.name
 
   // DF118 V3: construction surfaces (construction-surfaces.md#ui) – in pick mode the eligible ones,
   // pickable; else those the selected operation refers to, as a read-out
@@ -417,6 +426,7 @@ export function useDesignScene(): SceneProps {
     highlight,
     clonePath: clones.clonePath,
     selectedAlso: multiAlso ?? roughingAlso ?? clones.selectedAlso,
+    tinted: editedUsers,
     outlineOnly,
     announcement,
     ghosts,
@@ -439,6 +449,12 @@ export function useDesignScene(): SceneProps {
             }),
             overlays?.describe,
             slot === null ? undefined : designMessages.slotTravel(slot.label),
+            editedUsers === null || editedName === undefined
+              ? undefined
+              : designMessages.editedShapeUsers(
+                  editedName,
+                  [...editedUsers].map((id) => itemName(part.dto, id)),
+                ),
             merge === undefined ? undefined : designMessages.lineMergeRings(merge.length / 2),
             constructionSummary,
             face === undefined ? undefined : designMessages.face.summary(face.label),

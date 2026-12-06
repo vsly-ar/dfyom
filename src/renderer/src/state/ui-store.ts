@@ -6,9 +6,8 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Placement, ReferenceWarning } from '../../../core/design/reference'
 import type { ShapeItem } from '../../../core/design/shape.dto'
-import type { DxfImportReport } from '../../../core/import/dxf'
-import type { SvgImportReport } from '../../../core/import/svg'
 import type { Issue } from '../../../shared/errors/app-error'
+import type { ShapeEditorShown, SharedImport } from '../../../shared/preload-api'
 import type { AppMode } from '../../../core/modes'
 import type { CloneRowKind } from '../../../core/design/clones/clones'
 import type { ClonePathData } from '../viewport/clone-path'
@@ -220,9 +219,18 @@ export interface UiState {
    */
   readonly steps: Readonly<Record<string, string>>
   rememberStep(key: string, step: string): void
-  /** The last SVG import's report (task U2), reopened from the shape inspector; not persisted. */
+  /**
+   * The project's last import's report (task U2), reopened from the shape inspector; not persisted.
+   * Main passes it between the project and Shape Editor windows (DF94, `useShapeEditorLink`).
+   */
   readonly lastImport: LastImport | null
   setLastImport(last: LastImport | null): void
+  /**
+   * Project window: the part and shape its Shape Editor window shows, null while that window is
+   * closed; the 3D view tints the operations using it (ui.md#shape-editor-window-df94).
+   */
+  readonly editedShape: ShapeEditorShown | null
+  setEditedShape(shown: ShapeEditorShown | null): void
   /**
    * v0.6 IM9: File › Import… (`{ choose: true }`: ask for the file) or a dropped file (`path`),
    * waiting for the design mode's import host (`ImportHost.tsx`); `at` tells two requests apart.
@@ -335,10 +343,7 @@ export interface FeatureFocus {
 }
 
 /** The last import's report and the shapes it created (ui.md#import-report: "Later access"). */
-export interface LastImport {
-  readonly shapeIds: readonly string[]
-  readonly report: SvgImportReport | DxfImportReport
-}
+export type LastImport = SharedImport
 
 /** Design mode's part-setup dialogs (D45): set once per project, opened from the toolbar. */
 /** `newPart`: the Stock dialog creating another part (split parts S0). */
@@ -482,6 +487,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     rememberStep: (key, step) => set((s) => ({ steps: { ...s.steps, [key]: step } })),
     lastImport: null,
     setLastImport: (lastImport) => set({ lastImport }),
+    editedShape: null,
+    setEditedShape: (editedShape) => set({ editedShape }),
     importRequest: null,
     requestImport: (r) => set({ importRequest: r === null ? null : { ...r, at: ++importSeq } }),
     measuring: false,

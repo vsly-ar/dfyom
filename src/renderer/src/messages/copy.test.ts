@@ -328,6 +328,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.tool.currentUnfit': 'the Tool list’s option description (a popup)',
   'designMessages.face.summary': SR_SUMMARY,
   'designMessages.slotTravel': SR_SUMMARY,
+  'designMessages.editedShapeUsers': SR_SUMMARY,
   'designMessages.lineMergeRings': SR_SUMMARY,
   'designMessages.selectionSummary': SR_SUMMARY,
   'designMessages.construction.summary': SR_SUMMARY,

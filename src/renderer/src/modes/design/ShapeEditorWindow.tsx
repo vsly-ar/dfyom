@@ -3,7 +3,8 @@
 // of the chosen shape and its inspector. A session bound to the same project as its project
 // window: edits are the same `design.shape.*` commands and undo is the project's one history.
 // Main tells it which part and shape to show (`shapeEditor.target`, again on every open); the
-// view takes the focus then. Keys: Ctrl/Cmd+Z and Shift+Z (Ctrl+Y) undo and redo, F6 cycles
+// view takes the focus then. It reports the shape it shows (the project window tints its users)
+// and shares the project's last import with the project window (`useShapeEditorLink`). Keys: Ctrl/Cmd+Z and Shift+Z (Ctrl+Y) undo and redo, F6 cycles
 // toolbar, list, view and inspector; other menu items go to the project window (main routes them).
 // Doc: docs/conventions/ui.md#shape-editor-window-df94, #shape-editor
 import { useEffect, useRef } from 'react'
@@ -37,6 +38,7 @@ import { ShapeInspector } from './ShapeInspector'
 import { ShapeList } from './ShapeList'
 import styles from './ShapeEditorWindow.module.css'
 import { useDesignPart, useDesignSelection } from './useDesign'
+import { useReportShownShape, useShapeEditorLink } from './useShapeEditorLink'
 
 const w = shapeMessages.window
 const region = { [REGION_ATTR]: '', tabIndex: -1 }
@@ -138,6 +140,8 @@ export function ShapeEditorWindow(): React.JSX.Element {
   // the window's part is the target's; a removed part shows the empty state, not another part
   const shown = part !== undefined && part.dto.id === partId ? part : undefined
   const shape = shown?.dto.shapes?.find((s) => s.id === selected)
+  useShapeEditorLink()
+  useReportShownShape(partId, shape?.id ?? null)
   const empty =
     shown === undefined ? (
       <EmptyState
