@@ -388,8 +388,8 @@ type Entry = { id?: string; type?: PassType } & {
 /**
  * The `passes` edits of a flat edit (the inspector, PW0–PW4 invisible): feeds go to the cutting
  * pass, each strategy key to the pass that owns it in the operation (its target override on a
- * shared pass where the key may be overridden, else the pass's params); a finishing key of an
- * operation without a walls pass brings it back.
+ * shared pass where the key may be overridden, else the pass's params; PW8: never a Roughing
+ * pass, edited by id); a finishing key of an operation without a walls pass brings it back.
  */
 export function passArgsFor(
   plan: Pick<PlanDTO, 'design' | 'setups'>,
@@ -413,7 +413,8 @@ export function passArgsFor(
   for (const [k, v] of Object.entries(edit.strategy ?? {})) {
     if (v === undefined) continue
     const key = k as StrategyKey
-    const type = types.find((t) => fieldsOf(t, kind).includes(key))
+    // PW8: never a Roughing pass (it shares the clearing keys; its own fields edit it by id)
+    const type = types.find((t) => t !== 'rough' && fieldsOf(t, kind).includes(key))
     if (type === undefined) continue
     const p = passes.find((x) => x.type === type)
     if (p !== undefined && p.targets.length > 1 && OVERRIDABLE[type].includes(key)) {

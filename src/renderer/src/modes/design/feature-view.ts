@@ -26,12 +26,6 @@ export interface OperationRowUnit {
   readonly kind: 'operation'
   readonly id: string
   readonly op: OperationDTO
-  /**
-   * DF122: the pocket's roughing pocket `<id>_roughing` (right before it in the design list): it
-   * nests under the pocket's row and moves with it, so the unit spans both.
-   * Doc: docs/modes/roughing.md#ui
-   */
-  readonly roughing?: OperationDTO | undefined
   readonly start: number
   readonly end: number
 }
@@ -53,18 +47,6 @@ export interface FeatureUnit {
   readonly end: number
 }
 
-/** DF122: `op` is the roughing pocket (R4: profile) of the plain pocket (profile) `owner`. */
-function isRoughingOf(op: OperationDTO, owner: OperationDTO | undefined): owner is OperationDTO {
-  return (
-    (op.kind === 'pocket' || op.kind === 'profile') &&
-    op.kind === owner?.kind &&
-    op.roughing === true &&
-    owner !== undefined &&
-    op.roughingOf === owner.id &&
-    owner.featureId === undefined
-  )
-}
-
 /** Groups `[from, to)` of `ops` by owner: plain operations and owned blocks (no spans). */
 function blockUnits(
   ops: readonly OperationDTO[],
@@ -78,13 +60,6 @@ function blockUnits(
     const feature =
       op.featureId === undefined ? undefined : features.find((f) => f.id === op.featureId)
     if (feature === undefined) {
-      // DF122: a roughing pocket right before its owner joins the owner's unit
-      const owner = ops[i + 1]
-      if (isRoughingOf(op, owner) && i + 1 < to) {
-        out.push({ kind: 'operation', id: owner.id, op: owner, roughing: op, start: i, end: i + 2 })
-        i += 2
-        continue
-      }
       out.push({ kind: 'operation', id: op.id, op, start: i, end: i + 1 })
       i++
       continue
@@ -180,8 +155,7 @@ export const instancesKey = (featureId: string): string => `${featureId}#instanc
 /**
  * The disclosures to open so that `selected` shows in the operation list (a viewport click, a
  * breadcrumb, undo), outermost first: every feature row above it at every level (Clones v2, DF40:
- * a nested Clones inside an outer one), a pocket's row above its roughing row, and the instance
- * group of the Clones an instance (or one of its operations) belongs to. Empty for a top-level row.
+ * a nested Clones inside an outer one) and the instance group of the Clones an instance (or one of its operations) belongs to. Empty for a top-level row.
  */
 export function disclosuresOf(units: readonly OperationUnit[], selected: string | null): string[] {
   if (selected === null) return []
@@ -195,8 +169,7 @@ export function disclosuresOf(units: readonly OperationUnit[], selected: string 
 /** `disclosuresOf` inside one unit: undefined when `selected` is not in it. */
 function disclosuresIn(u: OperationUnit, selected: string): string[] | undefined {
   if (u.id === selected) return []
-  // DF122: a selected roughing pocket shows inside its open pocket row
-  if (u.kind === 'operation') return u.roughing?.id === selected ? [u.id] : undefined
+  if (u.kind === 'operation') return undefined
   for (const n of u.nested) {
     const inner = disclosuresIn(n, selected)
     if (inner !== undefined) return [u.id, ...inner]
@@ -210,7 +183,7 @@ function disclosuresIn(u: OperationUnit, selected: string): string[] | undefined
 
 /** Every operation of a unit's span in design order: nested ones (recursively), then owned. */
 export function unitOperations(u: OperationUnit): OperationDTO[] {
-  if (u.kind === 'operation') return u.roughing === undefined ? [u.op] : [u.roughing, u.op]
+  if (u.kind === 'operation') return [u.op]
   return [...u.nested.flatMap(unitOperations), ...u.ops]
 }
 
@@ -283,16 +256,6 @@ export function unitDropIndex(
   if (from < 0 || to < 0 || to >= units.length || to === from) return undefined
   const rest = units.filter((u) => u.id !== id)
   return rest.slice(0, to).reduce((n, u) => n + (u.end - u.start), 0)
-}
-
-/**
- * The `toIndex` of `design.operation.move` that puts plain unit `unit`'s block at `at` (its new
- * start, `unitDropIndex`). DF122: a pocket with a roughing pocket moves alone and its roughing
- * follows it (the core's `syncRoughing`), so moving down counts the roughing pocket still before
- * it. Doc: docs/modes/roughing.md#implementation-r2
- */
-export function operationMoveIndex(unit: OperationRowUnit, at: number): number {
-  return unit.roughing !== undefined && at > unit.start ? at + 1 : at
 }
 
 /**
@@ -376,11 +339,7 @@ export const countsAsWarning = (w: DfmWarning): boolean =>
  * keep their own badges.
  */
 export function unitWarnings(unit: OperationUnit, warnings: readonly DfmWarning[]): DfmWarning[] {
-  const ids = new Set(
-    unit.kind === 'feature'
-      ? [unit.id, ...unit.ops.map((o) => o.id)]
-      : [unit.id, ...(unit.roughing === undefined ? [] : [unit.roughing.id])],
-  )
+  const ids = new Set(unit.kind === 'feature' ? [unit.id, ...unit.ops.map((o) => o.id)] : [unit.id])
   return warnings.filter((w) => ids.has(w.operation))
 }
 
@@ -644,15 +603,7 @@ export function clonesSource(
           (n) => n.id === id || (n.kind === 'feature' && n.ops.some((o) => o.id === id)),
         ),
     )
-  const picked = part.dto.operations.find((o) => o.id === selected)
-  // DF122 R5: a roughing operation's row clones its owner (the roughing comes with it)
-  const op =
-    picked !== undefined &&
-    (picked.kind === 'pocket' || picked.kind === 'profile') &&
-    picked.roughingOf !== undefined &&
-    picked.featureId === undefined
-      ? (part.dto.operations.find((o) => o.id === picked.roughingOf) ?? picked)
-      : picked
+  const op = part.dto.operations.find((o) => o.id === selected)
   const featureId = op !== undefined ? op.featureId : selected
   const feature = part.dto.features?.find((f) => f.id === featureId)
   if (feature !== undefined) {

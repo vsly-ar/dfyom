@@ -136,8 +136,16 @@ test('roughing: a Plan pass of the pocket, its own tool and stock, export', asyn
   await expect(passes.getByRole('button')).toHaveText([/Roughing/, /Clearing/, /Walls/])
   // its own tool: the Ø 8 (the auto choice when added), shown on its row
   await expect(passes.getByRole('button', { name: /^Roughing, Flat 8/ })).toBeVisible()
+  // the pocket's row: the rest chip (it cuts only what the roughing left)
+  await expect(list.getByRole('button', { name: /^Pocket 1/ })).toContainText('rest')
   await passes.getByRole('button', { name: /^Roughing/ }).click()
   await expect(dock.getByRole('combobox', { name: 'Roughing tool' })).toHaveText(/Flat 8/)
+  // its clearing values: the Clearing pass's fields
+  await expect(
+    dock
+      .getByRole('region', { name: 'Clearing' })
+      .getByRole('radiogroup', { name: 'Cut direction' }),
+  ).toBeVisible()
   const radial = dock
     .getByLabel('Stock to leave, walls', { exact: true })
     .and(dock.locator('input'))

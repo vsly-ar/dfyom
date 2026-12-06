@@ -647,9 +647,8 @@ function OperationRow({
   const state = toolpathState(data?.toolpaths[op.id], failure)
   const stale = rowStale(data?.stale, op.designOperationIds)
   const tool = snapshotName(plan, op.tool)
-  // DF122: after its roughing the operation cuts only the rest
-  const roughing = roughingBefore(plan, op)
-  const rest = roughing === undefined ? undefined : planOperationName(plan, roughing)
+  // DF122, PW8: after its rough pass (machining view) the operation cuts only the rest
+  const rest = roughingBefore(plan, op)?.name
   const others = sameDirectionSetups(plan, setup)
   // DF146 G2: a group's instances (read-only rows); none for an alignment aid
   const group =

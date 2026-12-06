@@ -321,26 +321,6 @@ export function useDesignScene(): SceneProps {
   // DF147 SL4 follow-up: a selected one-sided chamfer's side arrow, a click keeps a side
   const edgeSide = useEdgeSideArrow(part, selectedDto)
   const clones = useClonesScene(part, shown, warnings, multi?.ids ?? null)
-  // DF122 R2: a pocket and its roughing pocket cut one region, so either selected draws both (the
-  // roughing pocket has no faces of its own; roughing.md § UI, "Design viewport: nothing new")
-  const roughingAlso = useMemo(() => {
-    const op = part?.dto.operations.find((o) => o.id === shown)
-    // R4: a profile and its roughing profile likewise
-    if (op?.kind !== 'pocket' && op?.kind !== 'profile') return null
-    const owner =
-      op.roughing === true
-        ? (op.roughingOf ?? (op.featureId === undefined ? undefined : `${op.featureId}_pocket`))
-        : op.id
-    const rough = part?.dto.operations.find(
-      (o) =>
-        (o.kind === 'pocket' || o.kind === 'profile') &&
-        o.kind === op.kind &&
-        o.roughing === true &&
-        (o.id === op.id || o.roughingOf === op.id),
-    )
-    if (owner === undefined || rough === undefined) return null
-    return new Set([owner, rough.id, ...(clones.selectedAlso ?? [])])
-  }, [part, shown, clones.selectedAlso])
   const multiAlso = useMemo(() => {
     if (multi === null || part === undefined) return null
     const ids = new Set(multi.ids)
@@ -352,7 +332,6 @@ export function useDesignScene(): SceneProps {
             !isDisabled(off, o.id) &&
             (ids.has(o.id) ||
               (o.featureId !== undefined && ids.has(o.featureId)) ||
-              ('roughingOf' in o && o.roughingOf !== undefined && ids.has(o.roughingOf)) ||
               multi.ids.some((x) => isSelectedOwner(o.id, x))),
         )
         .map((o) => o.id),
@@ -461,7 +440,7 @@ export function useDesignScene(): SceneProps {
     construction,
     highlight,
     clonePath: clones.clonePath,
-    selectedAlso: multiAlso ?? roughingAlso ?? clones.selectedAlso,
+    selectedAlso: multiAlso ?? clones.selectedAlso,
     tinted: editedUsers,
     outlineOnly,
     announcement,

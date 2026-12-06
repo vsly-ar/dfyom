@@ -4,10 +4,12 @@
 // shown and `[`/`]` stepping, the pass types an operation may get back, and the 3D view's focus on
 // the selected operation (its toolpath index and the box framed). No DOM, no React.
 // Doc: docs/plans/proposal-plan-workbench.md#layout, #implementation-pw5
-import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
+import type { PassDTO, PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
+import type { PassArg } from '../../../../../core/plan/passes/edit'
 import {
   fieldsOf,
   isCutType,
+  OVERRIDABLE,
   SHAREABLE,
   type StrategyKey,
 } from '../../../../../core/plan/passes/fields'
@@ -137,6 +139,48 @@ export function addablePassTypes(
 /** The strategy keys a pass shows in an operation of `kind` (`fieldsOf`, PW2). */
 export const passKeys = (type: PassType, kind: OperationKind): readonly StrategyKey[] =>
   fieldsOf(type, kind)
+
+/**
+ * PW8: a Roughing pass's clearing fields (direction, entry, helix Ø, ramp angle, corner radius,
+ * breakthrough): the Clearing pass's field set of the operation kind, the stock to leave apart
+ * (its own fields beside the roughing tool).
+ */
+export const roughClearingKeys = (kind: OperationKind): readonly StrategyKey[] =>
+  fieldsOf('clear', kind)
+
+/** PW8: a Roughing pass's values as target `op` cuts them: the pass's, then its own overrides. */
+export function roughPassValues(pass: PassDTO, op: string): Record<string, unknown> {
+  return { ...pass.params, ...targetOf(pass, op)?.overrides }
+}
+
+/**
+ * PW8: the `passes` edit of a strategy edit made in a Roughing pass's clearing fields: on a pass
+ * shared by several operations a key a target may override is this target's override (as the
+ * core's flat edit does for other passes, `passArgsFor`), every other key the pass's params.
+ * Clearing an override the target does not have sends nothing.
+ */
+export function roughPassArgs(
+  pass: PassDTO,
+  op: string,
+  strategy: Readonly<Record<string, string | null | undefined>>,
+): PassArg[] {
+  const params: Record<string, string | null> = {}
+  const override: Record<string, string | null> = {}
+  const own = targetOf(pass, op)?.overrides ?? {}
+  for (const [k, v] of Object.entries(strategy)) {
+    if (v === undefined) continue
+    if (pass.targets.length > 1 && OVERRIDABLE.rough.includes(k as StrategyKey)) {
+      if (v === null && (own as Record<string, unknown>)[k] === undefined) continue
+      override[k] = v
+    } else params[k] = v
+  }
+  const arg = {
+    id: pass.id,
+    ...(Object.keys(params).length > 0 ? { params } : {}),
+    ...(Object.keys(override).length > 0 ? { override } : {}),
+  }
+  return Object.keys(arg).length > 1 ? [arg as PassArg] : []
+}
 
 /**
  * The pass that owns a finding's field (`strategy.<key>`) among `rows`, for its reveal in the
