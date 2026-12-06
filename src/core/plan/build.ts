@@ -712,9 +712,19 @@ function ownSnapshot(
   return { design: { ...plan.design, part }, stock, tools }
 }
 
-/** Deep copy with a new id; status `settledDesign` (docs/modes/plan-v0.1.md#plan-status). */
+/**
+ * Deep copy with a new id; status `settledDesign` (docs/modes/plan-v0.1.md#plan-status). It
+ * names the plans it comes from (`duplicateOf`), so a run stopped on them resumes on the copy
+ * (hardening DF85, docs/modes/run-machine.md#section-resume-m5).
+ */
 export function duplicatePlan(source: PlanDTO, id: string, name: string | undefined): PlanDTO {
   const { statusBeforeArchive: _, ...rest } = copy(source)
   const copyName = `${source.name.slice(0, NAME_MAX - ' (copy)'.length)} (copy)`
-  return { ...rest, id, name: name ?? copyName, status: 'settledDesign' }
+  return {
+    ...rest,
+    id,
+    name: name ?? copyName,
+    status: 'settledDesign',
+    duplicateOf: [...(source.duplicateOf ?? []), source.id],
+  }
 }

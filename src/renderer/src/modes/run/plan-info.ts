@@ -25,7 +25,7 @@ import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { setupDirection, setupRotation } from '../../../../core/plan/setups'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import { runPlanHash } from '../../../../core/run/plan-hash'
+import { isRunPlan, runPlanHash } from '../../../../core/run/plan-hash'
 import type { RunStatus } from '../../../../core/run/service'
 import type { PlanStock } from '../../../../core/run/xy-zero'
 import {
@@ -181,7 +181,10 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
     })
 }
 
-/** "Resume from…" is offered after a stopped or failed run of this plan and setup (M5). */
+/**
+ * "Resume from…" is offered after a stopped or failed run of this plan and setup (M5), or of the
+ * plan this one was duplicated from (DF85: an `inUse` plan is changed in a copy).
+ */
 export function canResume(
   lastRun: RunStatus['lastRun'],
   plan: PlanDTO | undefined,
@@ -191,7 +194,8 @@ export function canResume(
     lastRun !== undefined &&
     plan !== undefined &&
     lastRun.outcome !== 'done' &&
-    lastRun.planId === plan.id &&
+    lastRun.planId !== undefined &&
+    isRunPlan(plan, lastRun.planId) &&
     lastRun.setupId === runSetup(plan, setupId).id
   )
 }

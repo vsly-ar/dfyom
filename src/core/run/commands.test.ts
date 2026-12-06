@@ -21,7 +21,7 @@ import { machineKeyOf } from './machine-key'
 import { prepareGcodeFile } from './gcode-file'
 import { resumePoints, scanProgram, stopResumePoint, type ResumePoint } from './recovery'
 import type { RecordEntry } from './operation-record'
-import { runPlanHash } from './plan-hash'
+import { isRunPlan, runPlanHash } from './plan-hash'
 import { runCutMarks } from './cut-marks'
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import { MachineClient } from './host/client'
@@ -2639,6 +2639,57 @@ describe('run commands', { timeout: 60_000 }, () => {
     expectErrCode(await resumed.result, 'op.aborted')
     expect(await waitFor(() => t.status().lastRun?.jobId === resumed.jobId)).toBe(true)
     expect(t.status().lastRun?.planHash).toBe(runPlanHash(plan(), setupId))
+  })
+
+  it('a run of an inUse plan stopped: its duplicate, edited, resumes the run (DF85)', async () => {
+    const t = await setup()
+    const plan = () => t.d.doc.plans[t.planId]!
+    const setupId = plan().setups[0]!.id
+    for (const status of ['settledDesign', 'finalized', 'inUse'])
+      expectOk(await t.run('plan.status.set', { planId: t.planId, status }, ui))
+    expectOk(await t.open({ prepare: true }))
+    const first = await t.job('run.job.start', { planId: t.planId })
+    for (;;) {
+      expect(await waitFor(() => /toolChange|programPause/.test(t.status().job?.phase ?? ''))).toBe(
+        true,
+      )
+      if (t.status().job?.phase === 'toolChange') break
+      expectOk(await t.run('run.job.continue', {}))
+      await waitFor(() => t.status().job?.phase === 'streaming')
+    }
+    const stoppedIn = t.status().job!.planOperationId!
+    expectOk(await t.run('job.abort', { jobId: first.jobId }))
+    expectErrCode(await first.result, 'op.aborted')
+    expect(await waitFor(() => t.status().job === undefined)).toBe(true)
+    const last = t.status().lastRun!
+    expect(last.planId).toBe(t.planId)
+    // inUse never steps back: the fix goes into a duplicate, and a copy of that copy
+    const { planId: copy } = expectOk(await t.run('plan.duplicate', { planId: t.planId }, ui)) as {
+      planId: string
+    }
+    const { planId: copy2 } = expectOk(await t.run('plan.duplicate', { planId: copy }, ui)) as {
+      planId: string
+    }
+    expectOk(
+      await t.run(
+        'plan.operation.update',
+        { planId: copy, planOperationId: stoppedIn, overrides: { feedRate: '137' } },
+        ui,
+      ),
+    )
+    // both copies are the run's plan; another plan of the project is not
+    expect(isRunPlan(t.d.doc.plans[copy]!, last.planId!)).toBe(true)
+    expect(isRunPlan(t.d.doc.plans[copy2]!, last.planId!)).toBe(true)
+    expect(isRunPlan(plan(), copy)).toBe(false)
+    expect(runPlanHash(t.d.doc.plans[copy]!, setupId)).not.toBe(last.planHash)
+    // the resume runs the copy from the stopped operation (its ids kept by the copy)
+    const resumed = await t.job('run.job.start', { planId: copy, from: stoppedIn })
+    expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
+    expect(t.status().job?.planOperationId).toBe(stoppedIn)
+    expectOk(await t.run('job.abort', { jobId: resumed.jobId }))
+    expectErrCode(await resumed.result, 'op.aborted')
+    expect(await waitFor(() => t.status().lastRun?.jobId === resumed.jobId)).toBe(true)
+    expect(t.status().lastRun?.planId).toBe(copy)
   })
 
   it('the host exiting fails the job with machine.connection and closes the connection', async () => {

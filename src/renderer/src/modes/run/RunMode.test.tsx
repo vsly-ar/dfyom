@@ -1895,6 +1895,57 @@ describe('Run mode', () => {
     })
   })
 
+  it('"Resume from…" on the duplicate of the plan that ran (an inUse plan is changed in a copy, DF85)', async () => {
+    const t = await renderRun()
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    const ids = setup.operations.map((o) => o.id)
+    const { planId: copy } = (await t.s.run('plan.duplicate', { planId: plan.id })) as {
+      planId: string
+    }
+    // the copy is chosen in Run (before connecting: no simulation to restart)
+    const choose = within(t.nav()).getByRole('combobox', { name: 'Plan' })
+    const pick = async (name: string) => {
+      choose.focus()
+      await t.user.keyboard('{Enter}')
+      const option = await screen.findByRole('option', { name })
+      act(() => option.focus())
+      await t.user.keyboard('{Enter}')
+      await waitFor(() => expect(choose).toHaveTextContent(name))
+    }
+    await pick(`${plan.name} (copy)`)
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    // the run stopped on the plan the copy was made from
+    t.machine.push({
+      state: 'Idle',
+      lastRun: {
+        jobId: 'run-0',
+        planId: plan.id,
+        setupId: setup.id,
+        outcome: 'stopped',
+        planOperationId: ids[1]!,
+        planHash: runPlanHash(plan, setup.id),
+        operations: ids,
+      },
+    })
+    // the copy keeps the setup and operation ids: the stopped one preselected
+    await t.user.click(await within(inspector).findByRole('button', { name: 'Resume from…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    expect(within(dialog).getByRole('combobox', { name: 'Resume at' })).toHaveTextContent(
+      /\(stopped here\)/,
+    )
+    expect(within(dialog).queryByText(/The plan changed since the stop/)).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Resume run' }))
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: copy,
+      setupId: setup.id,
+      from: ids[1],
+    })
+  })
+
   it('the failure dialog offers "Resume from…" after a failed run (M5)', async () => {
     const t = await renderRun()
     await connectAndHome(t)

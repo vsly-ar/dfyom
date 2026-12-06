@@ -18,3 +18,12 @@ export function runPlanHash(plan: PlanDTO, setupId: string): string {
     setup: plan.setups.find((s) => s.id === setupId) ?? null,
   })
 }
+
+/**
+ * Whether `plan` is the plan run `runPlanId` machined, or a duplicate of it (an `inUse` plan is
+ * changed through `plan.duplicate`; hardening DF85), so its stopped run can be resumed on it
+ * (docs/modes/run-machine.md#section-resume-m5).
+ */
+export function isRunPlan(plan: PlanDTO, runPlanId: string): boolean {
+  return plan.id === runPlanId || (plan.duplicateOf ?? []).includes(runPlanId)
+}
