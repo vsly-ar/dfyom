@@ -33,4 +33,22 @@ describe('Popover', () => {
     await screen.findByRole('dialog', { name: 'Pick a tool' })
     await expectNoAxeViolations()
   })
+
+  it('focuses the panel, not its first control, with initialFocus panel', async () => {
+    const { user } = renderUi(
+      <Popover
+        label="Plan checks"
+        initialFocus="panel"
+        content={<button type="button">About No workholding</button>}
+      >
+        <button type="button">2 warnings</button>
+      </Popover>,
+    )
+    await user.click(screen.getByRole('button', { name: '2 warnings' }))
+    const panel = await screen.findByRole('dialog', { name: 'Plan checks' })
+    expect(panel).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'About No workholding' })).not.toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

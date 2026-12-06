@@ -23,6 +23,11 @@ export interface PopoverProps {
   onEscapeKeyDown?: () => void
   /** Non-modal by default: the rest of the window stays usable. */
   modal?: boolean
+  /**
+   * Where focus goes on open: the first focusable element (Radix's default) or the panel itself,
+   * for read-first lists whose first control is an (i) whose tooltip would open on focus.
+   */
+  initialFocus?: 'first' | 'panel'
 }
 
 export function Popover({
@@ -37,6 +42,7 @@ export function Popover({
   onOpenChange,
   onEscapeKeyDown,
   modal = false,
+  initialFocus = 'first',
 }: PopoverProps): React.JSX.Element {
   const container = usePortalContainer()
   return (
@@ -56,6 +62,15 @@ export function Popover({
           sideOffset={4}
           collisionPadding={8}
           {...(onEscapeKeyDown ? { onEscapeKeyDown: () => onEscapeKeyDown() } : {})}
+          {...(initialFocus === 'panel'
+            ? {
+                tabIndex: -1,
+                onOpenAutoFocus: (e: Event) => {
+                  e.preventDefault()
+                  ;(e.currentTarget as HTMLElement | null)?.focus()
+                },
+              }
+            : {})}
         >
           {title ? <div className={styles['title']}>{title}</div> : null}
           {content}

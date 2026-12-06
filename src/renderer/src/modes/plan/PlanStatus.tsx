@@ -50,6 +50,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
         side="top"
         open={open}
         onOpenChange={setOpen}
+        initialFocus="panel"
         content={
           <div className={styles['statusWarnings']}>
             <WarningList

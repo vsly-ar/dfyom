@@ -82,6 +82,7 @@ export function DesignStatus(): React.JSX.Element | null {
         side="top"
         open={open}
         onOpenChange={setOpen}
+        initialFocus="panel"
         content={
           <div className={styles['statusWarnings']}>
             <WarningList

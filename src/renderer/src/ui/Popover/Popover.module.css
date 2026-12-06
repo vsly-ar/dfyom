@@ -16,6 +16,11 @@
   animation: pop var(--motion-base) var(--ease-emphasized);
 }
 
+.content:focus-visible {
+  /* initialFocus panel: the panel holds focus on open; its ring stays the raised border */
+  outline: none;
+}
+
 .content[data-state='closed'] {
   animation: fade var(--motion-fast) var(--ease-exit) forwards;
 }
