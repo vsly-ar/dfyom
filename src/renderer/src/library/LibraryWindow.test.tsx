@@ -699,6 +699,52 @@ describe('Library window', () => {
     )
   })
 
+  it('imports $20 and $23 as soft limits and the homing corner; skips Z homing down', async () => {
+    const { user, editor, get, add } = await renderLibrary()
+    const id = await add('machine', {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '800', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '30000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const grid = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(grid).findByRole('row', { name: /Router/ }))
+    const compare = async (dump: string) => {
+      await user.click(within(editor()).getByRole('button', { name: 'Import $$…' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Import GRBL settings' })
+      await user.click(within(dialog).getByLabelText('GRBL $$ output'))
+      await user.paste(dump)
+      await user.click(within(dialog).getByRole('button', { name: 'Compare' }))
+      return dialog
+    }
+    // Z homing down: the whole $23 is skipped, with the rule in words
+    let dialog = await compare('$20=1\n$23=5')
+    expect(await within(dialog).findByText(/Z homes down on this controller/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Homing corner ($23)')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Back' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    dialog = await compare('$20=0\n$23=3')
+    const soft = await within(dialog).findByRole('checkbox', {
+      name: 'Soft limits ($20): not set → off',
+    })
+    const corner = within(dialog).getByRole('checkbox', {
+      name: 'Homing corner ($23): not set → Front left',
+    })
+    expect(soft).toBeChecked()
+    expect(corner).toBeChecked()
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const stored = get('machine', id) as unknown as { softLimits?: boolean; homingCorner?: string }
+    expect([stored.softLimits, stored.homingCorner]).toEqual([false, 'frontLeft'])
+  })
+
   it('shows the controller PWM range ($31 / $30) for a gCode spindle only', async () => {
     const { user, editor, add } = await renderLibrary()
     const machine = (name: string, spindle: object) =>

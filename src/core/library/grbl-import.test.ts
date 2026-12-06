@@ -4,10 +4,11 @@ import { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { parseSettingsText } from '../run/grbl/settings'
 import { GRBL_11H_DEFAULTS } from '../run/grbl/settings.fixture'
+import { homingMaskOf } from '../run/grbl/envelope'
 import { applySettingsChanges, machineSettingsDiff, quantityWithUnit } from './grbl-import'
 import { feed, len, machineValues, num, qty, rpm } from './library.fixture'
 import { Machine } from './machine'
-import type { MachineValuesDTO } from './machine.dto'
+import { HOMING_CORNERS, type MachineValuesDTO } from './machine.dto'
 
 const settings = (o: Record<number, number>) =>
   new Map(Object.entries(o).map(([k, v]) => [Number(k), v]))
@@ -183,5 +184,90 @@ describe('$20 and $23 (hardening M1)', () => {
     const d = machineSettingsDiff(machineValues(), settings({ 20: 0, 23: 2 }))
     const r = applySettingsChanges(machineValues(), d, ['$20', '$23']).unwrap()
     expect([r.softLimits, r.homingCorner]).toEqual([false, 'frontRight'])
+  })
+})
+
+describe('$23 masks and $20 values (hardening DF33)', () => {
+  // GRBL 1.1 `$23` homing dir invert: bit 0 X, bit 1 Y, bit 2 Z; a set bit homes that axis
+  // towards − (left, front, down). Unset = + (right, back, up).
+  it.each([
+    [0, 'backRight'],
+    [1, 'backLeft'],
+    [2, 'frontRight'],
+    [3, 'frontLeft'],
+    [4, null],
+    [5, null],
+    [6, null],
+    [7, null],
+  ] as const)('mask %i → %s (null: skipped, Z homes down)', (mask, corner) => {
+    const other = corner === 'frontLeft' ? 'backRight' : 'frontLeft'
+    const stored = { ...machineValues(), homingCorner: other } as const
+    const d = machineSettingsDiff(stored, settings({ 23: mask }))
+    if (corner === null) {
+      expect(d.changes).toEqual([])
+      expect(d.skipped).toEqual([
+        { setting: '$23', field: 'homingCorner', value: mask, rule: 'zHomesDown' },
+      ])
+      return
+    }
+    expect(d.changes).toEqual([
+      {
+        setting: '$23',
+        field: 'homingCorner',
+        value: mask,
+        from: other,
+        to: corner,
+        stored: corner,
+      },
+    ])
+    // the import and the virtual machine's `$23` agree
+    expect(homingMaskOf(corner)).toBe(mask)
+    const applied = applySettingsChanges(stored, d, ['$23']).unwrap()
+    expect(applied.homingCorner).toBe(corner)
+    expect(expectOk(Machine.fromDTO(applied)).homingCorner.unwrap()).toBe(corner)
+  })
+
+  it('round-trips every homing corner through its mask', () => {
+    for (const corner of HOMING_CORNERS) {
+      const d = machineSettingsDiff(
+        { ...machineValues(), homingCorner: corner },
+        settings({ 23: homingMaskOf(corner) }),
+      )
+      expect(d.unchanged).toEqual(['$23'])
+    }
+  })
+
+  it.each([
+    [0, undefined, null, 'off'],
+    [0, true, 'on', 'off'],
+    [0, false, undefined, undefined],
+    [1, undefined, undefined, undefined],
+    [1, true, undefined, undefined],
+    [1, false, 'off', 'on'],
+  ] as const)('soft limits %i with stored %s: from %s to %s', (value, stored, from, to) => {
+    const m: MachineValuesDTO =
+      stored === undefined ? machineValues() : { ...machineValues(), softLimits: stored }
+    const d = machineSettingsDiff(m, settings({ 20: value }))
+    if (to === undefined) {
+      expect(d.changes).toEqual([])
+      expect(d.unchanged).toEqual(['$20'])
+      return
+    }
+    expect(d.changes).toEqual([
+      { setting: '$20', field: 'softLimits', value, from, to, stored: value === 1 },
+    ])
+    expect(applySettingsChanges(m, d, ['$20']).unwrap().softLimits).toBe(value === 1)
+  })
+
+  it('leaves soft limits and the homing corner alone when $20 and $23 are missing', () => {
+    const m = { ...machineValues(), softLimits: false, homingCorner: 'frontLeft' as const }
+    const d = machineSettingsDiff(m, settings({ 110: 5000 }))
+    for (const list of [d.changes, d.skipped]) {
+      expect(list.map((c) => c.setting)).not.toEqual(expect.arrayContaining(['$20']))
+      expect(list.map((c) => c.setting)).not.toEqual(expect.arrayContaining(['$23']))
+    }
+    expect(d.unchanged).toEqual(['$110'])
+    const r = applySettingsChanges(m, d, []).unwrap()
+    expect([r.softLimits, r.homingCorner]).toEqual([false, 'frontLeft'])
   })
 })
