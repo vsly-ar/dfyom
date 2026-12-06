@@ -61,6 +61,13 @@ export interface SceneProps {
   marker?: Vec3 | null
   /** Pick mode's normal glyphs and the hovered eligible surface (task F1). */
   glyphs?: readonly SurfaceGlyph[] | null
+  /**
+   * An edge pick's candidates (edge-chamfers.md § UI): their edge loops as amber lines on the
+   * face, the hovered operation's bold.
+   */
+  pickEdges?: PickEdgesView | null
+  /** Finding markers: solid `--warning` rings over everything (edge chamfers E3). */
+  findings?: readonly OutlineLoop[] | null
   hovered?: string | null
   /** Construction surfaces' dashed outlines, pickable in pick mode (DF118 V3). */
   construction?: readonly ConstructionOverlay[] | null
@@ -101,6 +108,12 @@ export interface SceneProps {
 }
 
 const noRaycast = (): void => {}
+
+/** An edge pick's candidates and the operation under the pointer. */
+export interface PickEdgesView {
+  readonly edges: readonly { readonly operation: string; readonly loops: readonly OutlineLoop[] }[]
+  readonly hovered: string | null
+}
 
 /** The part's opacity while "See through stock" is on (ui.md § Reference panel, DF2). */
 export const SEE_THROUGH_OPACITY = 0.35
@@ -198,6 +211,10 @@ export function Scene(props: SceneProps): React.JSX.Element {
           palette={palette}
           reducedMotion={props.reducedMotion ?? false}
         />
+      ) : null}
+      {props.pickEdges ? <PickEdges view={props.pickEdges} colour={palette.selected} /> : null}
+      {props.findings && props.findings.length > 0 ? (
+        <FindingRings loops={props.findings} colour={palette.warning} />
       ) : null}
       {props.guide ? <GuideLoops loops={props.guide} colour={palette.edge} /> : null}
       {frame ? <FrameAxes frame={frame} palette={palette} /> : null}
@@ -472,6 +489,69 @@ function GuideLoops({
             opacity={0.7}
             depthTest={false}
             renderOrder={2}
+            raycast={noRaycast}
+          />
+        ))}
+    </group>
+  )
+}
+
+/**
+ * An edge pick's candidates (edge-chamfers.md § UI): each operation's edge loops as solid amber
+ * lines on the face (depth-tested, so hidden edges stay hidden), the hovered one's bold.
+ */
+function PickEdges({ view, colour: c }: { view: PickEdgesView; colour: Rgb }): React.JSX.Element {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => invalidate(), [view, invalidate])
+  const amber = useMemo(() => colour(c), [c])
+  return (
+    <group userData={{ pickEdges: true }}>
+      {view.edges.flatMap(({ operation, loops }) => {
+        const on = operation === view.hovered
+        return loops
+          .filter((l) => l.length >= 2)
+          .map((l, i) => (
+            <Line
+              key={`${operation}:${i}`}
+              points={(l.open ? [...l] : [...l, l[0]!]).map(
+                (p) => [p[0], p[1], p[2]] as [number, number, number],
+              )}
+              color={amber}
+              lineWidth={on ? 3 : 1.5}
+              transparent
+              opacity={on ? 1 : 0.8}
+              renderOrder={on ? 4 : 3}
+              raycast={noRaycast}
+            />
+          ))
+      })}
+    </group>
+  )
+}
+
+/** A selected item's finding markers (edge chamfers E3): solid `--warning` rings, always on top. */
+function FindingRings({
+  loops,
+  colour: c,
+}: {
+  loops: readonly OutlineLoop[]
+  colour: Rgb
+}): React.JSX.Element {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => invalidate(), [loops, invalidate])
+  const warning = useMemo(() => colour(c), [c])
+  return (
+    <group userData={{ findingRings: true }}>
+      {loops
+        .filter((l) => l.length >= 2)
+        .map((l, i) => (
+          <Line
+            key={i}
+            points={[...l, l[0]!].map((p) => [p[0], p[1], p[2]] as [number, number, number])}
+            color={warning}
+            lineWidth={2}
+            depthTest={false}
+            renderOrder={5}
             raycast={noRaycast}
           />
         ))}

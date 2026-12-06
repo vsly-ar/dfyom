@@ -16,7 +16,8 @@ import { chamferMessages } from '../../messages/chamfer'
 import { lengthSource } from '../../messages/dfm'
 import type { ChamferSectionValues, WallChamferSectionValues } from '../../viewport/chamfer-section'
 import { itemName, quantityOf, type DesignPart } from './model'
-import { isOpenNamed } from './operation-shape'
+import { cornerPoints, isOpenNamed } from './operation-shape'
+import type { DfmWarning } from '../../../../core/geometry/model'
 import { operationFace } from './outline'
 
 type ChamferDTO = Extract<OperationDTO, { kind: 'chamfer' }>
@@ -320,4 +321,49 @@ export function edgeLoopLabels(
     role(i + 1),
     ...p.holes.map(() => chamferMessages.island(++island)),
   ])
+}
+
+/** One chamfer breaking an operation's edge, for the edge's "Chamfered by" line. */
+export interface ChamferedBy {
+  readonly id: string
+  /** "Chamfer 1 · 0.5 mm × 45°" (width at the face × half the included angle, as drawings give it). */
+  readonly label: string
+}
+
+/**
+ * The chamfers whose edge is operation `edgeId`, in design order (edge-chamfers.md § UI: "Chamfered
+ * by Chamfer 1 · 0.5 × 45°" in the edge operation's inspector); a bottom edge's (E4b) says so.
+ */
+export function chamferedBy(part: PartDTO, edgeId: string, units: UnitSystem): ChamferedBy[] {
+  const edge = part.operations.find((o) => o.id === edgeId)
+  const bottom = bottomEdgeFaceDto(edge)
+  return part.operations
+    .filter((o): o is ChamferDTO => o.kind === 'chamfer' && o.edgeOf === edgeId)
+    .map((c) => {
+      const width = quantityOf(c.width)?.canonical
+      const angle = quantityOf(c.angle)?.canonical
+      return {
+        id: c.id,
+        label: chamferMessages.chamferedByItem({
+          name: c.name,
+          ...(width === undefined ? {} : { width: lengthSource(width, units) }),
+          ...(angle === undefined ? {} : { halfAngle: Math.round((angle / 2) * 100) / 100 }),
+          bottom: bottom !== undefined && c.on === bottom,
+        }),
+      }
+    })
+}
+
+/** The edge chamfer findings whose markers the viewport rings (edge-chamfers.md § Implementation (E3)). */
+const CHAMFER_MARKED: ReadonlySet<string> = new Set(['dfm.chamferMeets', 'dfm.chamferIncomplete'])
+
+/**
+ * The markers of a chamfer's `dfm.chamferMeets` and `dfm.chamferIncomplete` findings, flat u, v
+ * pairs in its face frame (each finding's `points`, else its `at`), ringed in the viewport while
+ * the chamfer is selected.
+ */
+export function chamferFindingPoints(warnings: readonly DfmWarning[], chamferId: string): number[] {
+  return warnings
+    .filter((w) => w.operation === chamferId && CHAMFER_MARKED.has(w.code))
+    .flatMap((w) => cornerPoints(w).flat())
 }

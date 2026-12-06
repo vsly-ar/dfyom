@@ -2,7 +2,7 @@
 // the Design inspector, a countersink's read-only owned chamfer and the plan copy share it. Edge (a
 // Select of the earlier drillings, pockets and outside/inside profiles, "Drilling 2 · Ø 3.4 mm" or
 // a general edge's name and role, "Profile 1 · outline" (edge-chamfers.md E1, E3; no Diameter for
-// it), with pick mode tinting their surfaces in the viewport; `edgeOf`; the note "Pocket for M5
+// it), with pick mode drawing their edges as amber lines in the viewport (E3); `edgeOf`; the note "Pocket for M5
 // floor is cut away by …" when the face it stands on is a construction surface, DF118), then the section
 // illustration of the edge with its cone (a general edge: one wall with its bevel, E3) above Width (the stored size, "1.5 × 45°"), Depth (the
 // alternative: a commit sends `depth` and the core turns it into the width through the angle),
@@ -15,7 +15,7 @@
 // `design.chamfer.update` (one undo step); a new edge keeps the width.
 // Doc: docs/conventions/ui.md#chamfer-inspector, #section-illustration;
 // docs/modes/design-v0.4.md#chamfer-operation-v04-circular-edges
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
@@ -45,6 +45,7 @@ import {
 import { SketchView } from '../../viewport/SketchView'
 import {
   bottomEdgeFaceDto,
+  chamferedBy,
   chamferDepthValue,
   chamferDiameter,
   chamferSectionValues,
@@ -55,11 +56,11 @@ import {
   isWallEdge,
   wallSectionValues,
 } from './chamfer-view'
-import { constructionAt, defaultUnit, dfmNames } from './model'
+import { constructionAt, defaultUnit, dfmNames, type DesignPart } from './model'
 import styles from './Design.module.css'
 import own from './ChamferInspector.module.css'
 import { ParamField, warningPath, type OperationFieldsContext } from './OperationFields'
-import { useDesignEvaluation } from './useDesign'
+import { useDesignEvaluation, useDesignSelection } from './useDesign'
 
 const t = chamferMessages
 
@@ -230,8 +231,37 @@ function DiameterField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elem
 }
 
 /**
+ * Edge chamfers E3: the edge operation's read-only line "Chamfered by Chamfer 1 · 0.5 mm × 45°",
+ * each chamfer a link that selects it (edge-chamfers.md § UI); nothing when no chamfer breaks it.
+ */
+export function ChamferedByLine({
+  part,
+  op,
+}: {
+  part: DesignPart
+  op: OperationDTO
+}): React.JSX.Element | null {
+  const [, select] = useDesignSelection()
+  const by = chamferedBy(part.dto, op.id, part.units)
+  if (by.length === 0) return null
+  return (
+    <p className={styles['muted']} data-chamfered-by="">
+      {t.chamferedBy}{' '}
+      {by.map((c, i) => (
+        <Fragment key={c.id}>
+          {i > 0 ? ', ' : null}
+          <button type="button" className={styles['inlineLink']} onClick={() => select(c.id)}>
+            {c.label}
+          </button>
+        </Fragment>
+      ))}
+    </p>
+  )
+}
+
+/**
  * `edgeOf`: the earlier drillings, circle pockets and inside circle profiles, or pick one in the viewport (its surfaces
- * are eligible; a picked surface's operation is the edge). Not re-pointed in a plan copy (the
+ * are eligible, drawn as their edges, `byEdge`; a picked surface's operation is the edge). Not re-pointed in a plan copy (the
  * plan's update has no `edgeOf`, design-v0.4.md § Implementation (C2)).
  */
 function EdgeField({
@@ -304,6 +334,7 @@ function EdgeField({
                   owner,
                   field: t.pickEdgeField,
                   eligible: eligible(),
+                  byEdge: true,
                   onPick: (surface) => choose(surface.slice(0, surface.indexOf('.'))),
                 })
           }

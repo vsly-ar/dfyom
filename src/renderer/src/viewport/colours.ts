@@ -199,6 +199,11 @@ export interface SurfaceState {
   readonly hovered?: SurfaceId | null | undefined
   /** Pick mode: the eligible surfaces; `null`/absent outside pick mode. */
   readonly pickEligible?: ReadonlySet<SurfaceId> | null | undefined
+  /**
+   * An edge pick (edge-chamfers.md § UI): the eligible surfaces keep their base colour and get no
+   * outline (the edges are drawn as lines instead); the others are dimmed as in any pick.
+   */
+  readonly pickByEdge?: boolean | undefined
   /** `pending` after the indicator delay, or `failed`: the last mesh is tinted outdated. */
   readonly outdated?: boolean | undefined
   /** Selection pulse, 1 at a new selection easing to 0 (ui.md decision 24); 0 = none. */
@@ -224,6 +229,7 @@ export function surfaceColour(surface: SurfaceId, state: SurfaceState, palette: 
   const owner = surfaceOwner(surface)
   if (state.pickEligible) {
     if (!state.pickEligible.has(surface)) return mix(base, palette.background, MIX.pickDimmed)
+    if (state.pickByEdge === true) return base
     if (state.hovered === surface) return mix(base, palette.selected, MIX.pickHover)
     return mix(base, palette.selected, MIX.pickEligible)
   }
@@ -264,7 +270,8 @@ export function vertexColours(
 
 /** Whether a surface is drawn with the selection outline. */
 export function isOutlined(surface: SurfaceId, state: SurfaceState): boolean {
-  if (state.pickEligible) return state.hovered === surface && state.pickEligible.has(surface)
+  if (state.pickEligible)
+    return state.pickByEdge !== true && state.hovered === surface && state.pickEligible.has(surface)
   const owner = surfaceOwner(surface)
   return (
     isSelectedOwner(owner, state.selectedOperation) ||

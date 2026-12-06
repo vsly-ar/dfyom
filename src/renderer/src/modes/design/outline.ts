@@ -392,6 +392,20 @@ export function lineMergeLoops(
   table: SurfaceTable,
   points: readonly number[],
 ): OutlineLoop[] {
+  return findingRings(op, stock, table, points)
+}
+
+/**
+ * Rings of radius `LINE_MERGE_MARKER` round a finding's markers (`points`: flat u, v pairs in the
+ * operation's face frame, as `dfm.lineMerge`, `dfm.chamferMeets` and `dfm.chamferIncomplete` give
+ * them; edge-chamfers.md § Implementation (E3)), on the operation's `on` face in the part frame.
+ */
+export function findingRings(
+  op: Operation,
+  stock: Stock,
+  table: SurfaceTable,
+  points: readonly number[],
+): OutlineLoop[] {
   const face = operationFace(op, stock, table)
   const out: OutlineLoop[] = []
   for (let k = 0; k + 1 < points.length; k += 2) {
@@ -409,6 +423,33 @@ export function lineMergeLoops(
     )
   }
   return out
+}
+
+/**
+ * The edge a chamfer may break, drawn in pick mode (edge-chamfers.md § UI: "the edge loops as
+ * amber lines on the face"): a pocket's or profile's shape loops at its `on` face, a drilling's
+ * mouth, a Line's paths; nothing for other kinds. Part frame.
+ */
+export function edgeLoops(
+  op: Operation,
+  stock: Stock,
+  table: SurfaceTable,
+  ctx?: ShapeContext,
+): OutlineLoop[] {
+  switch (op.kind) {
+    case 'pocket':
+    case 'profile': {
+      const face = operationFace(op, stock, table)
+      return place(face, shapeLoops(op.shape, face.w, ctx))
+    }
+    case 'drilling':
+      // the mouth: the outline's first loop
+      return operationOutline(op, stock, table, ctx).slice(0, 1)
+    case 'line':
+      return operationOutline(op, stock, table, ctx)
+    default:
+      return []
+  }
 }
 
 const place = (face: OperationFace, loops: OutlineLoop[]): OutlineLoop[] =>

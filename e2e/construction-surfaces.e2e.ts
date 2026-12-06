@@ -22,10 +22,11 @@ async function render(
   name: string,
   before: () => Promise<void>,
   after?: () => Promise<void>,
+  themes: readonly ('light' | 'dark')[] = ['light', 'dark'],
 ): Promise<void> {
   if (!RENDERS) return
   const settings = page.getByRole('dialog', { name: 'Settings' })
-  for (const theme of ['light', 'dark'] as const) {
+  for (const theme of themes) {
     await page.getByRole('button', { name: 'Settings' }).click()
     await settings.getByRole('radio', { name: theme === 'light' ? 'Light' : 'Dark' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
@@ -138,6 +139,10 @@ test('construction surfaces: the cut-away floor is noted at On, outlined and pic
   await expect(
     inspector.getByText('Cut away by Chamfer 1 · still measured from its level'),
   ).toBeVisible()
+  // edge chamfers E3: the edge's inspector names the chamfer breaking it
+  await expect(inspector.getByText(/^Chamfered by/)).toHaveText(
+    'Chamfered by Chamfer 1 · 3.2 mm × 45°',
+  )
   await expect(viewport).toHaveAccessibleDescription(
     /Pocket for M5 floor, cut away by M5 long hole and Chamfer 1, shown as an outline\./,
   )
@@ -202,5 +207,83 @@ test('construction surfaces: the cut-away floor is noted at On, outlined and pic
     )
     expect(operations.find((o) => o.name === 'Spot')?.on).toBe('pocket1.floor')
   }).toPass({ timeout: 10_000 })
+  await expect(viewport.getByRole('status')).toHaveCount(0)
+})
+
+test('edge chamfers E3: finding rings, the Chamfered by link, pick by edge', async ({ dfyom }) => {
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
+    values: {
+      name: 'Board',
+      shape: 'block',
+      length: '60',
+      width: '40',
+      thickness: '10',
+      material: { name: '6061-T6', class: 'aluminum' },
+    },
+  })
+  await bridgeCall(page, 'project.create', { name: 'edge chamfers', unitSystem: 'mm' })
+  const { partId } = await bridgeCall<{ partId: string }>(page, 'design.part.add', {
+    name: 'Tray',
+    stockLibraryItemId: stock.id,
+  })
+  // two pockets 3 mm apart, each rim chamfered 2 mm: the bevels meet on the wall (DF183)
+  const rect = (x: string) => ({
+    kind: 'rectangle',
+    center: [x, '20'],
+    length: '16',
+    width: '20',
+    cornerRadius: '3',
+  })
+  await bridgeCall(page, 'design.pocket.add', { partId, shape: rect('20'), depth: '3' })
+  await bridgeCall(page, 'design.pocket.add', { partId, shape: rect('39'), depth: '3' })
+  for (const edgeOf of ['pocket1', 'pocket2'])
+    await bridgeCall(page, 'design.chamfer.add', { partId, edgeOf, width: '2', angle: '90' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(viewport).toHaveAccessibleDescription(/Part with 4 operations, 2 warnings\./)
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const select = async (name: string) => {
+    await page
+      .getByRole('navigation', { name: 'Navigator' })
+      .getByRole('button', { name: new RegExp(`^${name}`) })
+      .click()
+    await expect(inspector.getByRole('heading', { name })).toBeVisible()
+  }
+
+  // the selected chamfer rings its finding's markers
+  await select('Chamfer 1')
+  await expect(viewport).toHaveAccessibleDescription(/chamfer finding.* ringed\./)
+  await render(page, 'edge-chamfers-e3-markers', async () => {}, undefined, ['light'])
+
+  // the edge's inspector names its chamfer; the link selects it
+  await select('Pocket 1')
+  const line = inspector.getByText(/^Chamfered by/)
+  await expect(line).toHaveText('Chamfered by Chamfer 1 · 2 mm × 45°')
+  await render(page, 'edge-chamfers-e3-chamfered-by', async () => {}, undefined, ['light'])
+  await line.getByRole('button', { name: 'Chamfer 1 · 2 mm × 45°' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+
+  // pick mode draws the candidate edges, not tinted surfaces, and asks for an edge
+  await select('Chamfer 2')
+  const pick = inspector.getByRole('button', { name: 'Pick the edge in the viewport' })
+  await pick.click()
+  await expect(viewport.getByRole('status')).toHaveText('Pick an edge · Esc to cancel')
+  await expect(viewport).toHaveAccessibleDescription(/Edges to pick: Pocket 1, Pocket 2\./)
+  await render(
+    page,
+    'edge-chamfers-e3-pick',
+    async () => {
+      if ((await pick.getAttribute('aria-pressed')) !== 'true') await pick.click()
+      // over Pocket 1's floor: its rim bold
+      const box = (await viewport.boundingBox())!
+      await page.mouse.move(box.x + box.width * 0.43, box.y + box.height * 0.42)
+    },
+    undefined,
+    ['light'],
+  )
+  await page.keyboard.press('Escape')
   await expect(viewport.getByRole('status')).toHaveCount(0)
 })

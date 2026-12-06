@@ -1,5 +1,11 @@
 // The 3D viewport (task 3.5). Doc: docs/conventions/ui.md#selection-and-picking
-export { Viewport, DELAY_INDICATOR_MS, type PickRequest, type ViewportProps } from './Viewport'
+export {
+  Viewport,
+  DELAY_INDICATOR_MS,
+  type PickEdge,
+  type PickRequest,
+  type ViewportProps,
+} from './Viewport'
 export { MOUSE_PRESETS, VIEW_PRESETS, type MousePreset, type ViewPreset } from './camera'
 export {
   surfaceOwner,

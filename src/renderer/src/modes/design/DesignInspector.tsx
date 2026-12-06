@@ -101,6 +101,7 @@ import {
 } from './useDesign'
 import { facingDepthSuggestion } from './facing-depth'
 import { CutField } from './CutField'
+import { ChamferedByLine } from './ChamferInspector'
 
 const m = designMessages
 const t = m.inspector
@@ -738,6 +739,8 @@ function OperationInspector({
         <NameField label={t.name} name={op.name} onCommit={(name) => void send({ name }, 'name')} />
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={op.id} />
+        {/* edge chamfers E3: the chamfers breaking this operation's edge, each selects it */}
+        <ChamferedByLine part={part} op={op} />
         <OperationFields
           ctx={ctx}
           tool={<ToolField part={part} op={op} warnings={opWarnings} />}

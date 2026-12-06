@@ -118,6 +118,17 @@ describe('surface colours', () => {
     expect(isOutlined('pocket1.wall[0]', { selectedOperation: 'pocket1' })).toBe(true)
   })
 
+  it('edge pick (edge chamfers E3): eligible surfaces untinted and unoutlined, others dimmed', () => {
+    const pickEligible = new Set(['pocket1.floor', 'pocket1.wall[0]'])
+    const s = { pickEligible, pickByEdge: true, hovered: 'pocket1.floor' }
+    expect(surfaceColour('pocket1.floor', s, palette)).toEqual(palette.part)
+    expect(surfaceColour('pocket1.wall[0]', s, palette)).toEqual(palette.part)
+    expect(surfaceColour('stock.top', s, palette)).toEqual(
+      mix(palette.part, palette.background, MIX.pickDimmed),
+    )
+    expect(isOutlined('pocket1.floor', s)).toBe(false)
+  })
+
   it('writes linear colours per triangle corner', () => {
     const mesh = sampleMesh()
     const out = vertexColours(mesh, { selectedOperation: 'drill1' }, palette)

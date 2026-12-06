@@ -6,6 +6,19 @@ export const chamferMessages = {
   /** An Edge option: "Drilling 2 · Ø 3.4 mm". */
   edgeOption: (name: string, diameter: string) => `${name} · Ø ${diameter}`,
   pickEdge: 'Pick the edge in the viewport',
+  /** E3: the edge operation's read-only line naming the chamfers that break its edge. */
+  chamferedBy: 'Chamfered by',
+  /** "Chamfer 1 · 0.5 mm × 45°", "Chamfer 2 · 0.5 mm × 45° · bottom" (E4b's bottom edge). */
+  chamferedByItem: (p: { name: string; width?: string; halfAngle?: number; bottom: boolean }) =>
+    [
+      p.name,
+      p.width === undefined || p.halfAngle === undefined
+        ? undefined
+        : `${p.width} × ${p.halfAngle}°`,
+      p.bottom ? 'bottom' : undefined,
+    ]
+      .filter((x) => x !== undefined)
+      .join(' · '),
   pickEdgeField: 'Edge',
   /**
    * The edge operation is gone or not round any more (the command refuses such an edge): its name,

@@ -45,6 +45,12 @@ export interface PickRequestState {
   readonly eligible: ReadonlySet<string>
   /** The banner's hint while no eligible surface faces the camera (R18; viewport default). */
   readonly noneFacing?: string | undefined
+  /**
+   * An edge pick (the chamfer's Edge, edge-chamfers.md § UI): the viewport draws the edges of the
+   * eligible surfaces' operations as amber lines on the face instead of tinting the surfaces; a
+   * click on any of an operation's surfaces still picks it.
+   */
+  readonly byEdge?: boolean | undefined
   /** Called with the picked surface id; pick mode then ends. */
   readonly onPick: (surface: string) => void
 }

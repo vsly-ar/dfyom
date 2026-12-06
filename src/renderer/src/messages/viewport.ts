@@ -95,6 +95,8 @@ export const viewportMessages = {
     hover: (name: string, group: string): string => `${name} · ${group.toLowerCase()}`,
   },
   pickPrompt: (field: string): string => `Pick a surface for ${field}`,
+  /** An edge pick (the chamfer's Edge, edge-chamfers.md § UI): the edges are drawn, not the surfaces. */
+  pickEdgePrompt: 'Pick an edge',
   /** Pick mode with no eligible surface facing the camera (design review R18). */
   pickNoneFacing: 'none face you: turn the view',
 } as const

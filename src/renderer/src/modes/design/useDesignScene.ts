@@ -29,6 +29,8 @@ import {
   operationFace,
   operationOutline,
   lineMergeLoops,
+  findingRings,
+  edgeLoops,
   patternGuideLoops,
   facingRegionGuide,
   surfaceAxes,
@@ -42,6 +44,7 @@ import { useReferenceCompare } from './useReferenceCompare'
 import { deviationView, worstRegion } from './reference-compare-state'
 import { lengthSource } from './reference-view'
 import { countsAsWarning } from './feature-view'
+import { chamferFindingPoints } from './chamfer-view'
 import { useClonesScene } from './useClonesScene'
 import { useDesignMulti } from './MultiSelection'
 import { isSelectedOwner } from '../../viewport/colours'
@@ -216,6 +219,13 @@ export function useDesignScene(): SceneProps {
       : undefined
   const mergePoints = mergeWarning?.params['points']
   const merge = Array.isArray(mergePoints) ? (mergePoints as readonly number[]) : undefined
+  // edge chamfers E3: the selected chamfer's `dfm.chamferMeets` / `dfm.chamferIncomplete` markers
+  const chamferPointsKey =
+    selectedOp?.kind === 'chamfer' ? chamferFindingPoints(warnings, selectedOp.id).join(',') : ''
+  const chamferPoints = useMemo(
+    () => (chamferPointsKey === '' ? undefined : chamferPointsKey.split(',').map(Number)),
+    [chamferPointsKey],
+  )
   const overlays = useMemo(() => {
     if (selectedOp === undefined || part?.loaded === undefined || part.table === undefined)
       return null
@@ -277,6 +287,17 @@ export function useDesignScene(): SceneProps {
       }),
     }
   }, [selectedOp, part, port, rotationGuide, pattern, merge])
+  // edge chamfers E3: a `--warning` ring at each of the selected chamfer's finding markers
+  const findings = useMemo(() => {
+    if (
+      chamferPoints === undefined ||
+      selectedOp === undefined ||
+      part?.loaded === undefined ||
+      part.table === undefined
+    )
+      return null
+    return findingRings(selectedOp, part.loaded.stock, part.table, chamferPoints)
+  }, [chamferPoints, selectedOp, part])
   // DF119 H3 follow-up: a selected slotted Bolt hole's centre line and travel dimension
   const hole = part?.dto.features?.find((f) => f.id === shown && f.kind === 'hole')
   const slot = useMemo(() => {
@@ -398,6 +419,20 @@ export function useDesignScene(): SceneProps {
           )
           .join(' ')
 
+  // edge chamfers E3: an edge pick draws each candidate operation's edge loops, not its surfaces
+  const byEdge = pick?.byEdge === true
+  const pickEdges = useMemo(() => {
+    if (!byEdge || eligible === undefined || part?.loaded === undefined || !part.table)
+      return undefined
+    const owners = new Set([...eligible].map((s) => s.slice(0, s.indexOf('.'))))
+    const ctx = port === undefined ? undefined : { port, shapes: part.loaded.part.shapes }
+    const s = part.loaded.stock
+    const table = part.table
+    return part.loaded.part.operations
+      .filter((o) => owners.has(o.id))
+      .map((o) => ({ operation: o.id, loops: edgeLoops(o, s, table, ctx) }))
+  }, [byEdge, eligible, part, port])
+
   const marker = useMemo(() => {
     if (status !== 'failed' || ops === undefined || part?.loaded === undefined || !part.table)
       return null
@@ -422,6 +457,7 @@ export function useDesignScene(): SceneProps {
     tabs,
     split: splitScene.split,
     guide: overlays?.guide ?? clones.guide,
+    findings,
     construction,
     highlight,
     clonePath: clones.clonePath,
@@ -456,6 +492,12 @@ export function useDesignScene(): SceneProps {
                   [...editedUsers].map((id) => itemName(part.dto, id)),
                 ),
             merge === undefined ? undefined : designMessages.lineMergeRings(merge.length / 2),
+            chamferPoints === undefined
+              ? undefined
+              : designMessages.chamferFindingRings(chamferPoints.length / 2),
+            pickEdges === undefined
+              ? undefined
+              : designMessages.pickEdges(pickEdges.map((e) => itemName(part.dto, e.operation))),
             constructionSummary,
             face === undefined ? undefined : designMessages.face.summary(face.label),
             clones.summary,
@@ -486,7 +528,12 @@ export function useDesignScene(): SceneProps {
     pick:
       pick === null
         ? null
-        : { eligible: pick.eligible, field: pick.field, noneFacing: pick.noneFacing },
+        : {
+            eligible: pick.eligible,
+            field: pick.field,
+            noneFacing: pick.noneFacing,
+            ...(pickEdges === undefined ? {} : { edges: pickEdges }),
+          },
     onPick: (target) => {
       pick?.onPick(target.surface)
       setPick(null)
