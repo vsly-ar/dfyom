@@ -166,6 +166,75 @@ describe('meshHoles on evaluated parts', () => {
   })
 })
 
+describe('the countersink angle is the facets’ own (DF60: the enclosure’s 82.85°)', () => {
+  it('an 82° countersink on an evaluated part reads 82° (faceting does not bias it)', async () => {
+    const t = await designSetup()
+    await t.run('design.hole.add', {
+      partId: t.partId,
+      center: ['30', '30'],
+      type: 'countersink',
+      diameter: '2.4',
+      csDiameter: '4.86',
+      csAngle: '82',
+    })
+    const cs = at(holesOf(partSoup(t)), 30, 30)
+    if (cs.mouth?.type !== 'countersink') throw new Error('countersink')
+    expect(Math.abs(cs.mouth.angle - 82)).toBeLessThan(0.05)
+    expect(csAngle(cs.mouth.angle)).toBe(82)
+  })
+
+  it('a faceted cone whose rings are turned against each other reads its exact angle', () => {
+    // a 48-gon countersink, 100°, its rings offset half a segment, over a bore through a slab
+    const n = 48
+    const half = (50 * Math.PI) / 180
+    const [rb, rm, h] = [1.5, 3, 6]
+    const dz = (rm - rb) / Math.tan(half)
+    const pt = (r: number, k: number, z: number, turn = 0) => {
+      // k mod n: the last segment closes on the first ring's exact points
+      const a = (2 * Math.PI * ((k % n) + turn)) / n
+      return [r * Math.cos(a), r * Math.sin(a), z]
+    }
+    const out: number[] = []
+    const quad = (a: number[], b: number[], c: number[], d: number[]) =>
+      out.push(...a, ...b, ...c, ...a, ...c, ...d)
+    const sq = (k: number, z: number) => {
+      // the slab's square outline, sampled at the ring's angles (radius 10 box corners)
+      const a = (2 * Math.PI * (k % n)) / n
+      const m = 10 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)))
+      return [m * Math.cos(a), m * Math.sin(a), z]
+    }
+    for (let k = 0; k < n; k++) {
+      // top annulus (z = h) between the mouth ring and the square, the cone, the bore, the bottom
+      quad(pt(rm, k, h), sq(k, h), sq(k + 1, h), pt(rm, k + 1, h))
+      out.push(...pt(rm, k, h), ...pt(rm, k + 1, h), ...pt(rb, k, h - dz, 0.5))
+      out.push(...pt(rm, k + 1, h), ...pt(rb, k + 1, h - dz, 0.5), ...pt(rb, k, h - dz, 0.5))
+      quad(
+        pt(rb, k, h - dz, 0.5),
+        pt(rb, k + 1, h - dz, 0.5),
+        pt(rb, k + 1, 0, 0.5),
+        pt(rb, k, 0, 0.5),
+      )
+      quad(sq(k, 0), pt(rb, k, 0, 0.5), pt(rb, k + 1, 0, 0.5), sq(k + 1, 0))
+      quad(sq(k, 0), sq(k + 1, 0), sq(k + 1, h), sq(k, h))
+    }
+    const holes = expectOk(
+      meshHoles(Float32Array.from(out), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -h, 1], OPTIONS),
+    ).holes
+    expect(holes).toHaveLength(1)
+    const cs = holes[0]!
+    if (cs.mouth?.type !== 'countersink') throw new Error('countersink')
+    expect(cs.mouth.angle).toBeCloseTo(100, 4)
+  })
+
+  it('snaps to the nearest standard angle within 2°, else keeps the measured one', () => {
+    expect(csAngle(82.85)).toBe(82)
+    expect(csAngle(80.1)).toBe(82)
+    expect(csAngle(91.9)).toBe(90)
+    expect(csAngle(86)).toBe(86)
+    expect(csAngle(118.5)).toBe(120)
+  })
+})
+
 describe('bosses and tubes', () => {
   it('a boss (an outer circle) is not a hole; a tube’s bore is', () => {
     expect(holesOf(Float32Array.from(cylinderSoup(5, 10)), '+z')).toEqual([])
@@ -322,6 +391,12 @@ describe('the enclosure (full body fixture)', () => {
     }
     expect(g.size.diameter).toBeCloseTo(2.447, 2)
     expect(g.size.mouth).toMatchObject({ type: 'countersink' })
+    // 82.85° is the STL's own cone, not a measuring error: its vertex rings (exact points of the
+    // CAD surface) step 0.2414 mm in radius per 0.2736 mm in depth, 2·atan(0.8823) = 82.85°;
+    // it snaps to the standard 82° (within 2°)
+    if (g.size.mouth?.type !== 'countersink') throw new Error('countersink')
+    expect(g.size.mouth.angle).toBeCloseTo(82.85, 1)
+    expect(g.size.mouth.angle).toBeCloseTo(coneAngleOfRings(keep.positions(), g.holes[0]!), 1)
     // the foot holes are blind: they end 0.24 mm under the cavity floor
     expect(g.size.bottom).toBe('flat')
     expect(g.size.depth).toBeCloseTo(3.944, 2)
@@ -333,3 +408,26 @@ describe('the enclosure (full body fixture)', () => {
     expect(ms).toBeLessThan(5000) // ≈ 0.2 s on the dev machine
   })
 })
+
+/**
+ * The included angle of a foot hole's countersink straight from the STL's vertices: the slope of
+ * radius against height over the distinct vertex rings between the bottom face (z 0) and the
+ * bore (the hole at bottom-frame (u, v) = (x, −y)).
+ */
+function coneAngleOfRings(soup: Float32Array, [u, v]: readonly number[]): number {
+  const rings = new Map<number, number[]>()
+  for (let i = 0; i < soup.length; i += 3) {
+    const r = Math.hypot(soup[i]! - u!, soup[i + 1]! + v!)
+    const z = soup[i + 2]!
+    if (r > 3 || z > 1.5) continue
+    const key = Math.round(z * 1e4)
+    rings.set(key, [...(rings.get(key) ?? []), r])
+  }
+  // mean radius per ring; the cone rings are those wider than the bore's
+  const pts = [...rings].map(([k, rs]) => [k / 1e4, rs.reduce((a, b) => a + b, 0) / rs.length])
+  const bore = Math.min(...pts.map((p) => p[1]!))
+  const cone = pts.filter((p) => p[1]! > bore + 0.05)
+  const top = cone.reduce((a, p) => (p[0]! < a[0]! ? p : a))
+  const low = cone.reduce((a, p) => (p[0]! > a[0]! ? p : a))
+  return (2 * Math.atan((top[1]! - low[1]!) / (low[0]! - top[0]!)) * 180) / Math.PI
+}
