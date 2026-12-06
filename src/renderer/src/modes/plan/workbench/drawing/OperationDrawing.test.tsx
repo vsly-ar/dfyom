@@ -170,4 +170,50 @@ describe('Plan operation drawing (v0.7 PW9)', () => {
     await waitFor(() => expect(within(t.sheet).queryByRole('textbox')).toBeNull())
     await expectNoAxeViolations()
   })
+
+  it('a dragged dimension goes back to its rule position from its context menu (one write)', async () => {
+    const t = await renderDrawing()
+    const g = await waitFor(() => {
+      const e = t.sheet.querySelector('g[data-dim$=".depth"]')
+      expect(e).not.toBeNull()
+      return e!
+    })
+    const key = g.getAttribute('data-dim')!
+    // at its rule position the reset is disabled, with its reason
+    fireEvent.contextMenu(g, { clientX: 100, clientY: 100 })
+    const idle = await screen.findByRole('menuitem', { name: /Reset position/ })
+    expect(idle).toHaveAttribute('aria-disabled', 'true')
+    await t.user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    const frame = g.closest('[tabindex="0"]')!
+    fireEvent.pointerDown(g, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(frame, { pointerId: 1, clientX: 60, clientY: 120 })
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 60, clientY: 120 })
+    await waitFor(() => expect(t.opNow().drawing?.[key]).toBeDefined())
+    await waitFor(() =>
+      expect(t.sheet.querySelector(`g[data-dim="${key}"]`)).toHaveAttribute('data-stored'),
+    )
+    fireEvent.contextMenu(t.sheet.querySelector(`g[data-dim="${key}"]`)!, {
+      clientX: 60,
+      clientY: 120,
+    })
+    const reset = await screen.findByRole('menuitem', { name: 'Reset position' })
+    expect(reset).not.toHaveAttribute('aria-disabled')
+    await expectNoAxeViolations()
+    await t.user.click(reset)
+    await waitFor(() => expect(t.updates()).toHaveLength(2))
+    expect(t.updates()[1]!.args).toEqual({
+      planId: t.planId,
+      planOperationId: t.op.id,
+      drawing: { [key]: null },
+    })
+    await waitFor(() => expect(t.opNow().drawing?.[key]).toBeUndefined())
+    await waitFor(() =>
+      expect(t.sheet.querySelector(`g[data-dim="${key}"]`)).not.toHaveAttribute('data-stored'),
+    )
+    // the accessible list offers the reset only while a dimension is moved
+    const list = within(t.sheet).getByRole('list', { name: 'Dimensions' })
+    expect(within(list).queryByRole('button', { name: /^Reset position/ })).toBeNull()
+  })
 })

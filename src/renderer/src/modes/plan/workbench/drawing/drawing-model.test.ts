@@ -1,8 +1,10 @@
 // Spec: docs/plans/proposal-plan-workbench.md#implementation-pw9 – the drawing's dimension model:
 // moves flattened by role, levels, the probe's stepover, the helix, the wall stock between two
-// passes, the drill cycle's dimensions, edit targets, rule placement (outside the box, stepped per
-// side) and stored offsets (model mm from the anchor, the value moved with the whole offset).
+// passes, the drill cycle's dimensions, edit targets, rule placement (on the feature, or
+// beside it, stepped per side; never from the view's box), small dimensions (the value past the
+// outer end), the section's own Z scale, stored offsets and their reset, the peck schedule.
 import { describe, expect, it } from 'vitest'
+import { mergeDrawing } from '../../../../../../core/plan/drawing'
 import type { Move, Pass, Toolpath, Vec3 } from '../../../../../../core/toolpath/model'
 import {
   cutLevels,
@@ -12,8 +14,10 @@ import {
   passMoves,
   placeDimensions,
   planBox,
+  resetPosition,
   ruleOffsets,
   sectionBox,
+  sectionScale,
   type Dimension,
   type DimensionInput,
 } from './drawing-model'
@@ -185,35 +189,187 @@ describe('drawing model (PW9)', () => {
     expect(d['depth']).toMatchObject({ value: 12, a: [10, 0], b: [10, -12] })
   })
 
-  it('places dimensions at the rule offset outside the box, stepped per side, or at the stored one', () => {
+  it('places dimensions near their feature: on the rings or walls measured, or just beside them', () => {
     const t = pocket()
     const dims = passDimensions(input(t, 'clear'))
-    const m = movesOfPass(t, 'clear')
-    const boxes = { plan: planBox(m), section: sectionBox(m) }
-    const rule = ruleOffsets(dims, boxes, 0.1) // 0.1 mm per px
-    // the stepover sits below the box (side down): its anchor at y 0, the box at −6, 2.4 mm gap
-    expect(rule.get('op.clear.stepover')![0]).toBeCloseTo(0)
-    expect(rule.get('op.clear.stepover')![1]).toBeCloseTo(-(6 + 2.4))
-    // the section's two left dimensions: the second steps out by 2.2 mm more
+    const scales = { plan: [10, 10], section: [10, 10] } as const // 10 px per mm
+    const rule = ruleOffsets(dims, scales)
+    // the stepover and the helix lie on what they measure: no extension lines at all
+    expect(rule.get('op.clear.stepover')).toEqual([0, 0])
+    expect(rule.get('op.clear.helixD')).toEqual([0, 0])
+    // the section's left dimensions: the rule gap (24 px = 2.4 mm) from their anchor, then a step
     const sd = rule.get('op.clear.stepdown')!
     const dp = rule.get('op.clear.depth')!
+    expect(sd[0]).toBeCloseTo(-2.4)
     expect(dp[0] - sd[0]).toBeCloseTo(-2.2)
-    // a stored offset wins; the value moves with the whole offset, the line only across
-    const placed = placeDimensions(dims, { 'op.clear.stepover': [3, -10] }, rule)
+    // a stored offset wins; the line moves across by it, the value along and across with it
+    // (at 20 px per mm, the 2 mm stepover is 40 px: room for its value between the heads)
+    const opts = {
+      scales: { plan: [20, 20], section: [20, 20] } as const,
+      boxes: { plan: planBox(movesOfPass(t, 'clear')), section: undefined },
+      textPx: () => 10,
+    }
+    const placed = placeDimensions(dims, { 'op.clear.stepover': [3, -10] }, rule, opts)
     const so = placed.find((p) => p.dimension.dim === 'stepover')!
     expect(so.stored).toBe(true)
     expect(so.line).toEqual([
       [-8, -10],
       [-6, -10],
     ])
+    expect(so.fit).toBe('inside')
     expect(so.text).toEqual([-4, -10])
     expect(placed.find((p) => p.dimension.dim === 'depth')!.stored).toBe(false)
   })
 
+  it("keeps a drill's dimensions on its hole, its radius clear of the axis, whatever the box", () => {
+    const t = tp([
+      {
+        kind: 'drill',
+        passId: 'drill',
+        moves: [
+          { kind: 'rapid', to: [60, 5, 5], role: 'approach' },
+          {
+            kind: 'drill',
+            at: [60, 5],
+            top: 0,
+            bottom: -12,
+            cycle: 'peck',
+            peck: 5,
+            retract: 2,
+            feed: 150,
+          },
+        ],
+      },
+    ])
+    const m = movesOfPass(t, 'drill')
+    const dims = passDimensions({ ...input(t, 'drill'), moves: m, cutting: undefined, radius: 2.5 })
+    const rule = ruleOffsets(dims, { plan: [10, 10], section: [10, 10] })
+    // the peck schedule on the right, retract and depth on the left: 2.5 + 2.4 mm from the axis
+    expect(rule.get('op.drill.firstPeck')![0]).toBeCloseTo(4.9)
+    expect(rule.get('op.drill.retract')![0]).toBeCloseTo(-4.9)
+    expect(rule.get('op.drill.depth')![0]).toBeCloseTo(-7.1)
+  })
+
+  it('draws a small dimension the drafting way: the value beside it, past the outer end', () => {
+    const t = pocket()
+    const dims = passDimensions(input(t, 'walls'))
+    const allowance = dims.find((d) => d.dim === 'allowance')!
+    const boxes = { plan: planBox(movesOfPass(t, undefined)), section: undefined }
+    const textPx = () => 30
+    // 0.5 mm at 10 px per mm: 5 px, too short for the value and the heads
+    const small = lineOf(allowance, [0, 0], {
+      scales: { plan: [10, 10], section: [10, 10] },
+      boxes,
+      textPx,
+    })
+    expect(small.fit).toBe('outside')
+    // on the wall (the probe line), past the finished wall (outer end): heads' tails 9 px, air
+    // 4 px, half the value 15 px = 2.8 mm
+    expect(small.line[0]).toEqual(allowance.a)
+    expect(small.text[1]).toBeCloseTo(allowance.a[1])
+    expect(small.text[0]).toBeCloseTo(allowance.a[0] - 2.8)
+    // zoomed in far enough, the value goes between the arrowheads
+    const big = lineOf(allowance, [0, 0], {
+      scales: { plan: [200, 200], section: [10, 10] },
+      boxes,
+      textPx,
+    })
+    expect(big.fit).toBe('inside')
+    expect(big.text[0]).toBeCloseTo((allowance.a[0] + allowance.b[0]) / 2)
+    // an upright one (a 1 mm stepdown at 10 px per mm): the value beside its middle, on its side
+    const stepdown = passDimensions(input(t, 'clear')).find((d) => d.dim === 'stepdown')!
+    const up = lineOf(stepdown, [0, 0], {
+      scales: { plan: [10, 10], section: [10, 10] },
+      boxes,
+      textPx,
+    })
+    expect(up.fit).toBe('outside')
+    expect(up.text[1]).toBeCloseTo(-1.5)
+    expect(up.text[0]).toBeCloseTo(stepdown.a[0] - 1.9) // air 4 px, half the value 15 px
+  })
+
+  it('fits the section: its own Z scale, so a deep target fits and a shallow one is readable', () => {
+    // 40 mm deep in a 200 px strip with 28 px pads: 144 / 40 = 3.6 px per mm, plan 10
+    const deep = sectionScale(10, 40, 200, 28)
+    expect(deep.scale).toBeCloseTo(3.6)
+    expect(deep.ratio).toBeCloseTo(0.36)
+    expect(40 * deep.scale).toBeLessThanOrEqual(200 - 2 * 28)
+    // 12 mm at plan 12 px per mm: the strip's 12 px per mm, the same scale (no label)
+    expect(sectionScale(12, 12, 200, 28)).toEqual({ scale: 12, ratio: 1 })
+    // shallow: stretched to fit, at most 4× the plan's scale
+    expect(sectionScale(2, 10, 200, 28)).toEqual({ scale: 8, ratio: 4 })
+    expect(sectionScale(5, 0, 200, 28)).toEqual({ scale: 5, ratio: 1 })
+  })
+
+  it('a reset puts a dragged dimension back at its rule position (the map loses its key)', () => {
+    const t = pocket()
+    const dims = passDimensions(input(t, 'clear'))
+    const scales = { plan: [10, 10], section: [10, 10] } as const
+    const rule = ruleOffsets(dims, scales)
+    const opts = { scales, boxes: { plan: undefined, section: undefined }, textPx: () => 10 }
+    const key = 'op.clear.depth'
+    const dragged = { [key]: [-20, 1] as [number, number] }
+    expect(
+      placeDimensions(dims, dragged, rule, opts).find((p) => p.dimension.key === key)!.stored,
+    ).toBe(true)
+    const after = mergeDrawing(dragged, resetPosition(key)).unwrap()
+    expect(after).toBeUndefined()
+    const back = placeDimensions(dims, after, rule, opts).find((p) => p.dimension.key === key)!
+    expect(back.stored).toBe(false)
+    expect(back.offset).toEqual(rule.get(key))
+  })
+
+  it("dimensions a decrementing peck cycle's decrement and least peck", () => {
+    const t = tp([
+      {
+        kind: 'drill',
+        passId: 'drill',
+        moves: [
+          { kind: 'rapid', to: [10, 5, 5], role: 'approach' },
+          {
+            kind: 'drill',
+            at: [10, 5],
+            top: 0,
+            bottom: -18,
+            cycle: 'peck',
+            peck: 4,
+            decrement: 1,
+            minPeck: 1.5,
+            retract: 2,
+            feed: 150,
+          },
+        ],
+      },
+    ])
+    const m = movesOfPass(t, 'drill')
+    expect(m.drills[0]!.pecks.slice(0, 5)).toEqual([-4, -7, -9, -10.5, -12])
+    const d = byDim(passDimensions({ ...input(t, 'drill'), moves: m, cutting: undefined }))
+    expect(d['firstPeck']).toMatchObject({ value: 4, side: [1, 0] })
+    // a full second peck would end at −8, the drawn one ends at −7
+    expect(d['decrement']).toMatchObject({
+      value: 1,
+      a: [10, -7],
+      b: [10, -8],
+      edit: { kind: 'param', key: 'peckDecrement' },
+    })
+    // the fourth peck is the first held at the least peck
+    expect(d['minPeck']).toMatchObject({
+      value: 1.5,
+      a: [10, -9],
+      b: [10, -10.5],
+      edit: { kind: 'param', key: 'minPeck' },
+    })
+  })
+
   it('a lost anchor draws nothing, and its stored offset stays harmless', () => {
     const dims = passDimensions(input(pocket(), 'walls'))
-    const placed = placeDimensions(dims, { 'op.walls.finishStepdown': [1, 1] }, new Map())
+    const opts = {
+      scales: { plan: [10, 10], section: [10, 10] },
+      boxes: { plan: undefined, section: undefined },
+      textPx: () => 10,
+    } as const
+    const placed = placeDimensions(dims, { 'op.walls.finishStepdown': [1, 1] }, new Map(), opts)
     expect(placed.map((p) => p.dimension.dim)).toEqual(['allowance'])
-    expect(lineOf(dims[0]!, [0, 0]).line[0]).toEqual(dims[0]!.a)
+    expect(lineOf(dims[0]!, [0, 0], opts).line[0]).toEqual(dims[0]!.a)
   })
 })

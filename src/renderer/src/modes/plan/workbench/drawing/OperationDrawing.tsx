@@ -1,11 +1,12 @@
 // The Plan operation drawing (v0.7 PW9, proposal § 2D drawing view): a drawing sheet of the
 // selected operation's shown pass in its setup's WCS, a plan view (top) over a section strip that
-// shares its X and scale, drawn from the toolpaths (drawing-model.ts): the material the operation
-// removes as the tool's swept area, the pass's moves by role, the operation's other passes thin,
-// a shared pass's other targets faint in a dashed box; the pass type's dimensions, ISO style,
-// each at its rule offset until dragged (stored on the plan operation, `drawing`, one undo step
-// per drag) and edited in place by a double-click on its value (the dock's write path). The
-// paper (fit, wheel zoom, pan, grid) is the shared FlatCanvas. Labels only; sentences under (i).
+// shares its X (its Z has its own scale, labelled when it differs), drawn from the toolpaths
+// (drawing-model.ts): the material the operation removes as the tool's swept area, the pass's
+// moves by role, the operation's other passes thin, a shared pass's other targets faint in a
+// dashed box; the pass type's dimensions, ISO style, each at its rule offset until dragged
+// (stored on the plan operation, `drawing`, one undo step per drag; a right-click resets it) and
+// edited in place by a double-click on its value (the dock's write path). The paper (fit, wheel
+// zoom, pan, grid) is the shared FlatCanvas. Labels only; sentences under (i).
 // Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { fieldContext } from '../../../../../../core/design/operation'
@@ -18,7 +19,15 @@ import { Quantity } from '../../../../../../core/quantity/quantity'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
 import { lengthSource } from '../../../../messages/dfm'
 import { drawingMessages as m } from '../../../../messages/drawing'
-import { Icon, LabelInfo, Toolbar, ToolbarButton, useReducedMotion } from '../../../../ui'
+import {
+  ContextMenu,
+  Icon,
+  LabelInfo,
+  Toolbar,
+  ToolbarButton,
+  useReducedMotion,
+  type MenuItem,
+} from '../../../../ui'
 import { dimHeads } from '../../../../ui/explain'
 import {
   FlatGrid,
@@ -32,8 +41,12 @@ import { usePlanData } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
 import type { PassRow } from '../workbench-model'
 import {
+  dragDelta,
   draggedOffset,
-  lineOf,
+  EXT_GAP_PX,
+  EXT_OVERRUN_PX,
+  resetPosition,
+  sectionScale,
   movesOfPass,
   ofPassType,
   passDimensions,
@@ -50,15 +63,21 @@ import {
   type PassMoves,
   type PlacedDimension,
   type Pt,
+  type ViewScales,
 } from './drawing-model'
 import { useDrawingToolpaths } from './useDrawingToolpaths'
 import styles from './OperationDrawing.module.css'
 
 /** A press that moves less than this (px) is a click (ui.md). */
 const CLICK_PX = 4
-/** The section strip: padding above Z0 and below the lowest level, px; least and most height. */
+/**
+ * The section strip: padding above its top and below its lowest level, px; its share of the
+ * sheet's height, at least `SECTION_MIN` px and at most `SECTION_MAX_SHARE` (its own Z scale fits
+ * the depth into it, `sectionScale`).
+ */
 const SECTION_PAD = 28
-const SECTION_MIN = 96
+const SECTION_SHARE = 0.3
+const SECTION_MIN = 150
 const SECTION_MAX_SHARE = 0.42
 
 const EMPTY: PassMoves = { segments: [], drills: [], helix: undefined, entry: undefined }
@@ -115,19 +134,16 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const size = useElementSize(rootRef)
   const planBounds = grow(model.plan, Math.max(radius, opRadius))
   const depth = model.section === undefined ? 0 : model.section.max[1] - model.section.min[1]
-  // the strip's height from the first fit's scale (it stays while the user zooms)
+  // the strip: its share, more (up to its most) when the depth at the first fit's plan scale
+  // needs it (it stays while the user zooms)
   const sectionHeight = (() => {
     const probe = fitView(
       planBounds,
       Math.max(size.width - props.insetRight, size.width / 3),
       size.height * (1 - SECTION_MAX_SHARE),
     )
-    return Math.round(
-      Math.min(
-        size.height * SECTION_MAX_SHARE,
-        Math.max(SECTION_MIN, depth * probe.scale + 2 * SECTION_PAD),
-      ),
-    )
+    const wanted = Math.max(size.height * SECTION_SHARE, depth * probe.scale + 2 * SECTION_PAD)
+    return Math.round(Math.min(size.height * SECTION_MAX_SHARE, Math.max(SECTION_MIN, wanted)))
   })()
   const planSize: Size = { width: size.width, height: Math.max(80, size.height - sectionHeight) }
   const flat = useFlatViewport({
@@ -141,15 +157,20 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const v = flat.view
   const zTop = model.section?.max[1] ?? 0
   const secTop = planSize.height
+  // the section shares the plan view's X; its Z is the plan's scale unless a deep level would
+  // run past the strip (then the strip's, labelled)
+  const zs = sectionScale(v.scale, depth, sectionHeight, SECTION_PAD)
+  const scales: ViewScales = { plan: [v.scale, v.scale], section: [v.scale, zs.scale] }
   const toScreenIn = (where: DrawingView, p: Pt): Pt =>
     where === 'plan'
       ? [v.ox + p[0] * v.scale, v.oy - p[1] * v.scale]
-      : [v.ox + p[0] * v.scale, secTop + SECTION_PAD + (zTop - p[1]) * v.scale]
+      : [v.ox + p[0] * v.scale, secTop + SECTION_PAD + (zTop - p[1]) * zs.scale]
 
   // ── dimensions: rule or stored offset, a live drag ───────────────────────────────────────
   const update = useOperationUpdate(plan, op, view?.kind)
   const [drag, setDrag] = useState<{
     key: string
+    view: DrawingView
     down: Pt
     from: Pt
     offset: Pt
@@ -157,12 +178,26 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   } | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
-  const rule = ruleOffsets(model.dims, { plan: model.plan, section: model.section }, 1 / v.scale)
-  const placed = placeDimensions(model.dims, op.drawing, rule).map((p) =>
-    drag?.key === p.dimension.key && drag.moved
-      ? { ...p, offset: drag.offset, stored: true, ...lineOf(p.dimension, drag.offset) }
-      : p,
-  )
+  /** The dimension the context menu was opened on. */
+  const [menuKey, setMenuKey] = useState<string | null>(null)
+  const name = (d: Dimension): string =>
+    d.dim === 'allowance'
+      ? pass?.type === 'floor'
+        ? m.floorAllowance
+        : m.wallsAllowance
+      : m.dim[d.dim]
+  const valueText = (d: Dimension) => m.value(d.value, units, d.dim === 'helixD')
+  const rule = ruleOffsets(model.dims, scales)
+  const positions = drag?.moved === true ? { ...op.drawing, [drag.key]: drag.offset } : op.drawing
+  const placed = placeDimensions(model.dims, positions, rule, {
+    scales,
+    boxes: { plan: model.plan, section: model.section },
+    textPx: (d) => textWidth(valueText(d)),
+  })
+  const resetDim = (key: string) => {
+    if (op.drawing?.[key] === undefined) return
+    void update.send('plan.operation.update', { drawing: resetPosition(key) })
+  }
 
   const local = (e: { clientX: number; clientY: number }): Pt => {
     const r = rootRef.current?.getBoundingClientRect()
@@ -175,6 +210,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
     setDrag({
       key: p.dimension.key,
+      view: p.dimension.view,
       down: local(e),
       from: p.offset,
       offset: p.offset,
@@ -189,7 +225,11 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
       const dx = at[0] - d.down[0]
       const dy = at[1] - d.down[1]
       if (!d.moved && Math.hypot(dx, dy) < CLICK_PX) return
-      setDrag({ ...d, moved: true, offset: draggedOffset(d.from, [dx / v.scale, -dy / v.scale]) })
+      setDrag({
+        ...d,
+        moved: true,
+        offset: draggedOffset(d.from, dragDelta(dx, dy, scales[d.view])),
+      })
       return
     }
     flat.movePan(local(e))
@@ -251,13 +291,21 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
 
   const reduced = useReducedMotion()
   const summaryId = useId()
-  const name = (d: Dimension): string =>
-    d.dim === 'allowance'
-      ? pass?.type === 'floor'
-        ? m.floorAllowance
-        : m.wallsAllowance
-      : m.dim[d.dim]
-  const valueText = (d: Dimension) => m.value(d.value, units, d.dim === 'helixD')
+  const menuDim = placed.find((p) => p.dimension.key === menuKey)
+  const menuItems: MenuItem[] =
+    menuDim === undefined
+      ? []
+      : [
+          ...(menuDim.dimension.edit !== undefined
+            ? [{ label: m.edit, onSelect: () => setEditing(menuDim.dimension.key) }]
+            : []),
+          {
+            label: m.resetPosition,
+            onSelect: () => resetDim(menuDim.dimension.key),
+            disabled: !menuDim.stored,
+            disabledReason: menuDim.stored ? undefined : m.resetReason,
+          },
+        ]
   const outdated = (tps.own?.outdated ?? false) || (roughing && (tps.rough?.outdated ?? false))
   const nothing = shownTp === undefined
   const shared = (dto?.targets.length ?? 1) > 1
@@ -425,13 +473,21 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                   const l = toScreenIn('section', [model.section.min[0], 0])
                   const r = toScreenIn('section', [model.section.max[0], 0])
                   const pad = Math.max(12, Math.max(radius, opRadius) * v.scale + 12)
+                  // Z0 past the dimensions on the right of the section (a drill's peck schedule)
+                  const right = Math.max(
+                    r[0] + pad,
+                    ...placed
+                      .filter((p) => p.dimension.view === 'section' && p.dimension.side[0] > 0)
+                      .map((p) => {
+                        const tx = toScreenIn('section', p.text)[0]
+                        const lx = toScreenIn('section', p.line[0])[0]
+                        return Math.max(lx, tx + textWidth(valueText(p.dimension)) / 2) + 8
+                      }),
+                  )
                   return (
                     <>
-                      <path
-                        className={styles['stockTop']}
-                        d={`M${l[0] - pad} ${l[1]}H${r[0] + pad}`}
-                      />
-                      <text className={styles['zLabel']} x={r[0] + pad + 4} y={l[1]}>
+                      <path className={styles['stockTop']} d={`M${l[0] - pad} ${l[1]}H${right}`} />
+                      <text className={styles['zLabel']} x={right + 4} y={l[1]}>
                         Z0
                       </text>
                     </>
@@ -457,23 +513,29 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
               </g>
             ) : null}
           </g>
-          <g className={styles['dims']} data-testid="drawing-dimensions">
-            {placed.map((p) => (
-              <DimensionMark
-                key={p.dimension.key}
-                placed={p}
-                toScreen={(q) => toScreenIn(p.dimension.view, q)}
-                text={valueText(p.dimension)}
-                name={name(p.dimension)}
-                selected={selected === p.dimension.key}
-                dragging={drag?.key === p.dimension.key && drag.moved}
-                onDown={(e) => onDimDown(e, p)}
-                onEdit={() => {
-                  if (p.dimension.edit !== undefined) setEditing(p.dimension.key)
-                }}
-              />
-            ))}
-          </g>
+          <ContextMenu items={menuItems} label={m.dimensionMenu}>
+            <g className={styles['dims']} data-testid="drawing-dimensions">
+              {placed.map((p) => (
+                <DimensionMark
+                  key={p.dimension.key}
+                  placed={p}
+                  toScreen={(q) => toScreenIn(p.dimension.view, q)}
+                  text={valueText(p.dimension)}
+                  name={name(p.dimension)}
+                  selected={selected === p.dimension.key}
+                  dragging={drag?.key === p.dimension.key && drag.moved}
+                  onDown={(e) => onDimDown(e, p)}
+                  onEdit={() => {
+                    if (p.dimension.edit !== undefined) setEditing(p.dimension.key)
+                  }}
+                  onMenu={() => {
+                    setMenuKey(p.dimension.key)
+                    setSelected(p.dimension.key)
+                  }}
+                />
+              ))}
+            </g>
+          </ContextMenu>
         </svg>
         <span className={styles['viewLabel']} style={{ top: 8 }}>
           {m.plan}
@@ -481,6 +543,18 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
         <span className={styles['viewLabel']} style={{ top: secTop + 6 }}>
           {m.section}
         </span>
+        {Math.abs(zs.ratio - 1) > 0.01 && !nothing ? (
+          <div className={styles['scaleLabel']} style={{ top: secTop + 2 }}>
+            <LabelInfo
+              as="span"
+              label={m.zScale(zs.ratio)}
+              info={m.zScaleHint}
+              testId="drawing-zscale"
+            >
+              {m.zScale(zs.ratio)}
+            </LabelInfo>
+          </div>
+        ) : null}
         <dl className={styles['titleBlock']}>
           {rows.map(([k, val]) => (
             <div key={k} className={styles['titleRow']}>
@@ -575,6 +649,11 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                     {label}
                   </button>
                 )}
+                {p.stored ? (
+                  <button type="button" onClick={() => resetDim(d.key)}>
+                    {m.resetOf(name(d))}
+                  </button>
+                ) : null}
               </li>
             )
           })}
@@ -656,6 +735,7 @@ function DimensionMark({
   dragging,
   onDown,
   onEdit,
+  onMenu,
 }: {
   placed: PlacedDimension
   toScreen: (p: Pt) => Pt
@@ -665,6 +745,7 @@ function DimensionMark({
   dragging: boolean
   onDown: (e: PointerEvent) => void
   onEdit: () => void
+  onMenu: () => void
 }): React.JSX.Element | null {
   const d = placed.dimension
   const a = toScreen(d.a)
@@ -677,13 +758,14 @@ function DimensionMark({
   const ux = (l1[0] - l0[0]) / len
   const uy = (l1[1] - l0[1]) / len
   const { heads, runOut } = dimHeads(l0, l1, ux, uy, 1)
-  // extension lines: a 2 px gap from the feature, 3 px past the dimension line
+  // extension lines (ISO 129-1): a small gap from the feature, a short overrun past the line;
+  // none where the line lies on the feature (the walls or rings measured are its own)
   const ext = (p: Pt, q: Pt): string => {
     const dl = Math.hypot(q[0] - p[0], q[1] - p[1])
-    if (dl < 3) return ''
+    if (dl < EXT_GAP_PX + 1) return ''
     const ex = (q[0] - p[0]) / dl
     const ey = (q[1] - p[1]) / dl
-    return `M${p[0] + ex * 2} ${p[1] + ey * 2}L${q[0] + ex * 3} ${q[1] + ey * 3}`
+    return `M${p[0] + ex * EXT_GAP_PX} ${p[1] + ey * EXT_GAP_PX}L${q[0] + ex * EXT_OVERRUN_PX} ${q[1] + ey * EXT_OVERRUN_PX}`
   }
   // the value beyond the line's ends: the line runs on to it
   const along = (t[0] - l0[0]) * ux + (t[1] - l0[1]) * uy
@@ -693,13 +775,14 @@ function DimensionMark({
       : along > len
         ? `M${l1[0]} ${l1[1]}L${l0[0] + ux * along} ${l0[1] + uy * along}`
         : ''
-  const w = text.length * 6.6 + 8
+  const w = textWidth(text)
   return (
     <g
       className={styles['dim']}
       data-dim={d.key}
       data-view={d.view}
       data-stored={placed.stored ? '' : undefined}
+      data-fit={placed.fit}
       data-state={dragging ? 'dragged' : selected ? 'selected' : undefined}
       data-editable={d.edit !== undefined ? '' : undefined}
       onPointerDown={onDown}
@@ -707,6 +790,7 @@ function DimensionMark({
         e.stopPropagation()
         onEdit()
       }}
+      onContextMenu={onMenu}
     >
       <title>{`${name} · ${d.edit !== undefined ? m.editTip : m.movedTip}`}</title>
       <path className={styles['ext']} d={ext(a, l0) + ext(b, l1)} />
@@ -796,6 +880,9 @@ function roleLayers(moves: PassMoves, scr: (p: Pt) => Pt, view: DrawingView): Re
     </>
   )
 }
+
+/** A value's width on the sheet, px (11 px tabular figures and the paper gap around them). */
+const textWidth = (text: string): number => text.length * 6.6 + 8
 
 const f = (n: number): string => (Math.round(n * 10) / 10).toString()
 

@@ -2,7 +2,8 @@
 // pocket opens on the Drawing (plan view over the section strip, drawn from its toolpath, with
 // the clearing's dimensions); a dimension dragged stores its offset on the plan operation, undo
 // takes it back and redo restores it, and it survives saving, closing and opening the project;
-// a shared drilling pass draws the other target faint inside a dashed box. With
+// a right-click puts it back (undoable); a shared drilling pass draws the other target faint
+// inside a dashed box; a deep drilling's peck schedule is dimensioned in a section that fits. With
 // DFYOM_PW9_SHOTS=<dir> it writes the review captures (1280 × 800, light and dark).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
 import { join } from 'node:path'
@@ -51,10 +52,10 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 /**
  * A block with a pocket (40 × 30, r4, 4 deep) and a hole, a flat end mill and a drill, a
- * machine, the plan (as plan-workbench.e2e.ts); `drilling` adds a drilled hole sharing the
- * hole's drill pass. Returns the plan id.
+ * machine, the plan (as plan-workbench.e2e.ts); `drilling` adds a drilled hole (12 deep, or
+ * `depth`) sharing the hole's drill pass. Returns the plan id.
  */
-async function drawingPlan(page: Page, drilling = false): Promise<string> {
+async function drawingPlan(page: Page, drilling = false, depth = '12'): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -122,7 +123,7 @@ async function drawingPlan(page: Page, drilling = false): Promise<string> {
       center: ['80', '10'],
       diameter: '5',
       bottom: 'drillPoint',
-      depth: '12',
+      depth,
     })
   await call('project.apply', {})
   const { planId } = await call<{ planId: string }>('plan.create', {
@@ -235,6 +236,15 @@ test('PW9: the pocket drawing – plan and section, dimensions, a drag kept thro
   const again = rowsOf(page).filter({ hasText: /^Pocket 1/ })
   if ((await again.getAttribute('aria-pressed')) !== 'true') await again.click()
   await expect(sheet.locator(`g[data-dim="${key}"]`)).toHaveAttribute('data-stored', '')
+
+  // ── a right-click puts it back at its rule position; undo moves it out again ────────────
+  await sheet.locator(`g[data-dim="${key}"] text`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Reset position' }).click()
+  await expect.poll(stored).toBeUndefined()
+  await expect(sheet.locator(`g[data-dim="${key}"]`)).not.toHaveAttribute('data-stored', '')
+  await bridgeCall(page, 'history.undo')
+  await expect.poll(stored).toEqual(offset)
+  await expect(sheet.locator(`g[data-dim="${key}"]`)).toHaveAttribute('data-stored', '')
   expect(dfyom.rendererErrors).toEqual([])
 })
 
@@ -271,5 +281,46 @@ test('PW9: a shared drilling pass draws the other target faint', async ({ dfyom 
   await expect(sheet.getByText('⧉ 2')).toBeVisible()
   await expect(sheet.locator('g[data-dim$=".firstPeck"], g[data-dim$=".depth"]')).not.toHaveCount(0)
   await shoot(page, 'shared-drill')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('PW9: a deep drilling – the peck schedule dimensioned, the section fits', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await drawingPlan(page, true, '18')
+  const ops = (
+    await bridgeCall<{ operations: { id: string; kind: string }[] }>(page, 'plan.operation.list', {
+      planId,
+    })
+  ).operations
+  const drilling = ops.filter((o) => o.kind === 'drilling').at(-1)!
+  await bridgeCall(page, 'plan.operation.update', {
+    planId,
+    planOperationId: drilling.id,
+    passes: [{ params: { cycle: 'peck', peckDepth: '4', peckDecrement: '1', minPeck: '1.5' } }],
+  })
+  await openPlan(page)
+  await rowsOf(page)
+    .filter({ hasText: /^Drilling 1/ })
+    .first()
+    .click()
+  const sheet = page.getByRole('region', { name: 'Drawing sheet' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.locator('g[data-dim$=".firstPeck"] text')).toHaveText('4')
+  await expect(sheet.locator('g[data-dim$=".decrement"] text')).toHaveText('1')
+  await expect(sheet.locator('g[data-dim$=".minPeck"] text')).toHaveText('1.5')
+  // every dimension and the whole cycle inside the section strip
+  const strip = (await sheet.getByTestId('drawing-section').boundingBox())!
+  const frame = (await sheet.locator('[role="group"]').first().boundingBox())!
+  for (const dim of await sheet.locator('g[data-dim]').all()) {
+    const b = (await dim.boundingBox())!
+    expect(b.y + b.height).toBeLessThanOrEqual(frame.y + frame.height + 1)
+  }
+  expect(strip.y + strip.height).toBeLessThanOrEqual(frame.y + frame.height + 1)
+  await shoot(page, 'deep-drill')
   expect(dfyom.rendererErrors).toEqual([])
 })

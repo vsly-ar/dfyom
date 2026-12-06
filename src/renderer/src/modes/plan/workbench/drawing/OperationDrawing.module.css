@@ -254,6 +254,18 @@ circle.entry {
   pointer-events: none;
 }
 
+/* the section's own Z scale, beside its view label, when it differs from the plan view's */
+.scaleLabel {
+  position: absolute;
+  left: calc(var(--space-2) + 4.5rem);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.scaleLabel > * {
+  font-size: var(--text-xs);
+}
+
 .titleBlock {
   position: absolute;
   top: 0;
