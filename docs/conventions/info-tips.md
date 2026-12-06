@@ -39,7 +39,7 @@ Panels show short labels; the explanation sits one hover away behind an (i). Som
 A new kind goes into this table first, never as a one-off.
 
 - **Real data only:** sketches and charts call the same core functions that make the toolpaths and the gCode (`src/core`), never a copy of a formula, so a picture cannot disagree with the program. A formula that exists only in a doc gets a tested core function first.
-- **`show`** only where the 3D view is visible (side panels, the dock; not under a modal dialog). One highlight at a time per window; the (i) reads `aria-pressed`. It draws through the mode's scene (`RunScene`, `PlanScene`), not a DOM overlay.
+- **`show`** only where the 3D view is visible (side panels, the dock; not under a modal dialog). One highlight at a time per window; the (i) reads `aria-pressed`. It draws through the mode's scene (`RunScene`, `PlanScene`), not a DOM overlay. **Planned (v0.7 PW9/PW16):** in Plan's operation workbench `show` targets **the mode's canvas**, so it may also highlight on the 2D drawing (SVG) when that is the shown view ([proposal-plan-workbench.md § Learning layer](../plans/proposal-plan-workbench.md#learning-layer)).
 - Inline SVG for drawings, charts and animations; no chart or animation library.
 - **Group (i):** fields that one preset fills together are wrapped in a `FieldGroup`: a thin amber bracket on their left and the group's active (i) at its first row, opening the group's `presets` (cnc-code's `FieldGroup`). Each field keeps its own (i).
 
