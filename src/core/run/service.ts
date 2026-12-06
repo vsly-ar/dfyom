@@ -69,6 +69,11 @@ export const LastRunSchema = z.object({
   /** The earliest operation GRBL may still have been executing when the run ended. */
   planOperationId: z.string().exactOptional(),
   /**
+   * Plan workbench PW7: the first pass of the section it was in, when that operation is cut in
+   * sections (its passes apart in the pass order): "Resume from…" starts there.
+   */
+  passId: z.string().exactOptional(),
+  /**
    * DF85: `planHash` of the plan and setup as the run exported them, and the operations the run
    * had in machining order; a resume compares them with the plan as it is now
    * (docs/modes/run-machine.md#section-resume-m5).

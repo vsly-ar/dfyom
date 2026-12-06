@@ -12,6 +12,7 @@ import type { AnyCommand, AnyQueryDef } from '../commands/define'
 import { toolDescriptor, type ToolDescriptor } from '../commands/json-schema'
 import type { Registry } from '../commands/registry'
 import { OPERATION_ID_PATTERN, RECORD_ID_PATTERN } from '../design/part.dto'
+import { OPERATION_OR_PASS_PATTERN } from '../plan/plan.dto'
 import { FEATURE_ID_PATTERN } from '../design/feature.dto'
 import { SHAPE_ID_PATTERN } from '../design/shape.dto'
 import { ITEM_ID_PATTERN } from '../library/item'
@@ -435,6 +436,7 @@ const RECORD_ID_PATTERNS = new Set(
     OPERATION_ID_PATTERN,
     FEATURE_ID_PATTERN,
     SHAPE_ID_PATTERN,
+    OPERATION_OR_PASS_PATTERN,
   ].map((r) => r.source),
 )
 

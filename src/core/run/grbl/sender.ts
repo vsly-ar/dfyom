@@ -150,6 +150,13 @@ const ZREF_LOOKBACK = 7
 /** A line whose code (comments stripped) contains `M0`/`M00`: GRBL pauses there. */
 const PROGRAM_PAUSE = /M0*0(?![0-9.])/i
 
+/** A pass of a DFYOM program (Plan workbench PW7): the setup's pass id, its operation and label. */
+export interface ProgramPass {
+  readonly id: string
+  readonly planOperationId: string
+  readonly label: string
+}
+
 export interface SenderProgram {
   /** gCode lines without line ends. */
   readonly lines: readonly string[]
@@ -164,6 +171,13 @@ export interface SenderProgram {
    */
   readonly lineRoles?: Uint8Array
   readonly lineOps?: Int32Array
+  /**
+   * Plan workbench PW7, DFYOM programs only: per line the index of its pass in `passes` (−1:
+   * none), shifted like `lineOps`; Run's Passes list is made of them.
+   */
+  readonly linePasses?: Int32Array
+  /** PW7: the setup's passes in program order (`ProgramExport.passes`), with their labels. */
+  readonly passes?: readonly ProgramPass[]
   /** DF225 R2, DFYOM programs only: the tool changes from the line map; absent: read from the text. */
   readonly toolChanges?: readonly ProgramToolChange[]
 }

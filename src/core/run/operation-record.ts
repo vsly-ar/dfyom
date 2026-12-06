@@ -45,6 +45,8 @@ export const RecordEntrySchema = z.object({
   index: z.number().int(),
   /** The plan operation; absent for files. */
   id: z.string().max(200).exactOptional(),
+  /** Plan workbench PW7: the setup's pass the entry is (`index` is then the pass's index). */
+  passId: z.string().max(300).exactOptional(),
   label: z.string().max(500),
   tool: z.object({ n: z.number().int(), name: z.string().max(500) }).exactOptional(),
   status: z.enum(RECORD_STATUSES),
@@ -198,6 +200,7 @@ function entryOf(p: Placed, jobId: string): RecordEntry {
   return {
     index: p.index,
     ...(op.id === undefined ? {} : { id: op.id }),
+    ...(op.passId === undefined ? {} : { passId: op.passId }),
     label: op.label,
     ...(op.tool === undefined ? {} : { tool: { ...op.tool } }),
     status: 'pending',

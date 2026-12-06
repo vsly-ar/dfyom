@@ -16,7 +16,7 @@ import type { PassDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { planSetup } from '../plan.fixture'
 import { orderedPasses } from './persisted'
 import { machiningSections, sectionOperations, sectionToolpath, wholeOperations } from './sections'
-import { toolRuns } from '../tool-runs'
+import { setupToolChanges, toolRuns } from '../tool-runs'
 
 const region2d = nodeRegion2d()
 
@@ -316,5 +316,23 @@ describe('a pass order with passes apart, exported (PW7)', () => {
     // the resumed program cuts no roughing level of the pocket
     const rough = full.passes.findIndex((p) => p.id === `${pocket}.rough`)
     expect([...r.linePasses].includes(rough)).toBe(false)
+  })
+})
+
+describe('setupToolChanges over sections (PW7)', () => {
+  it('counts a tool taken again for passes apart', () => {
+    const ops = [op('a', 't1'), op('b', 't2')]
+    const together = setupOf(ops, [
+      pass('a.rough', 'rough', 'a'),
+      pass('a.walls', 'walls', 'a'),
+      pass('b.drill', 'drill', 'b'),
+    ])
+    const apart = setupOf(ops, [
+      pass('a.rough', 'rough', 'a'),
+      pass('b.drill', 'drill', 'b'),
+      pass('a.walls', 'walls', 'a'),
+    ])
+    expect(setupToolChanges([together], 0)).toBe(2)
+    expect(setupToolChanges([apart], 0)).toBe(3)
   })
 })

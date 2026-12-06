@@ -11,7 +11,7 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { Warnings } from '../design/commands'
 import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
-import type { PlanDTO } from '../plan/plan.dto'
+import type { PassDTO, PlanDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
 import type { TileDTO } from '../plan/tiling.dto'
 import type { ClassStats } from '../toolpath/model'
@@ -400,6 +400,8 @@ export class ResultShaper {
         id: o['id'] as string,
         tool: typeof o['tool'] === 'string' ? o['tool'] : undefined,
       })),
+      // PW7: the pass order is the machining order (the tool changes count its sections)
+      ...(Array.isArray(s['passes']) ? { passes: s['passes'] as unknown as PassDTO[] } : {}),
     }))
     // DF90: the programmed clearance per setup (plan.get), when it differs from the setting
     const effective = Array.isArray(isObj(value) ? value['effectiveClearance'] : undefined)

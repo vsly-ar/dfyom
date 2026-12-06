@@ -41,6 +41,12 @@ const length = () => quantityDto('length')
 export const PlanIdSchema = z.string().regex(RECORD_ID_PATTERN)
 export const PlanRecordIdSchema = z.string().regex(RECORD_ID_PATTERN)
 
+/**
+ * A plan operation, or (Plan workbench PW7) one of its passes (`<planOperationId>.<type>`): where
+ * `run.job.start { from }` resumes. Agents pass back ids from results (not listed, A8).
+ */
+export const OPERATION_OR_PASS_PATTERN = /^[A-Za-z0-9_-]{1,128}(\.[a-z]{1,16})?$/
+
 /** docs/modes/plan-v0.1.md#plan-status */
 export const PLAN_STATUSES = ['draft', 'settledDesign', 'finalized', 'inUse', 'archived'] as const
 export type PlanStatus = (typeof PLAN_STATUSES)[number]

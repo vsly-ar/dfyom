@@ -200,3 +200,12 @@ function leave(moves: Move[], top: number): Move[] {
     ? moves
     : [...moves, { kind: 'rapid', to: [end[0], end[1], top], role: 'retract' }]
 }
+
+/**
+ * The plan operation of a pass id (`<planOperationId>.<type>`, PW1; plan record ids hold no dot):
+ * Run's rows per pass name their operation by it.
+ */
+export function passOperation(passId: string): string {
+  const k = passId.lastIndexOf('.')
+  return k < 0 ? passId : passId.slice(0, k)
+}

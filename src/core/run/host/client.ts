@@ -213,6 +213,8 @@ interface Job {
   readonly startedAt: string
   readonly end: (r: AppResult<RunSummary>) => void
   readonly about: JobAbout | FileJobAbout | undefined
+  /** Plan workbench PW7: the setup's pass at a 1-based line of the program (none for files). */
+  readonly passAt: (line: number) => string | undefined
   /** Lines acknowledged (last progress). */
   done: number
   /** Waiting at a tool change (last phase). */
@@ -307,7 +309,25 @@ export function stoppedOperation(
   done: number,
   atToolChange: boolean,
 ): string | undefined {
-  return operationAt(about, atToolChange ? done + 1 : Math.max(1, done - PLANNER_LINES))
+  return stoppedSection(about, done, atToolChange)?.planOperationId
+}
+
+/**
+ * Plan workbench PW7: the section (`JobAbout.operations` entry) a run that ended stopped in, as
+ * `stoppedOperation` finds it: an operation cut in sections starts more than once.
+ */
+export function stoppedSection(
+  about: JobAbout,
+  done: number,
+  atToolChange: boolean,
+): JobAbout['operations'][number] | undefined {
+  const line = atToolChange ? done + 1 : Math.max(1, done - PLANNER_LINES)
+  let at = about.operations[0]
+  for (const o of about.operations) {
+    if (o.fromLine > line) break
+    at = o
+  }
+  return at
 }
 
 /**
@@ -741,16 +761,28 @@ export class MachineClient implements MachineService {
     }
     // the record's acknowledged lines are newer than the throttled progress (a pulled cable)
     const done = Math.max(job.done, rec?.progress.acknowledged ?? 0)
-    const op = r.isOk() ? undefined : stoppedOperation(about, done, job.atToolChange)
+    const section = r.isOk() ? undefined : stoppedSection(about, done, job.atToolChange)
+    const op = section?.planOperationId
     const outcome = r.isOk() ? 'done' : r.unwrapErr().code === 'op.aborted' ? 'stopped' : 'failed'
     // DF135 C2: what the run finished, with what the run it resumed had (cut-state.md#marking)
-    const finished = [...job.carried, ...finishedOperations(about.operations, outcome, op)]
+    const finished = [
+      ...new Set([
+        ...job.carried,
+        ...finishedOperations(about.operations, outcome, op, section?.fromLine),
+      ]),
+    ]
+    // PW7: an operation cut in sections resumes at the section's first pass
+    const apart =
+      section !== undefined &&
+      about.operations.filter((o) => o.planOperationId === section.planOperationId).length > 1
+    const passId = apart ? job.passAt(section.fromLine) : undefined
     this.lastRun = {
       jobId: job.jobId,
       planId: about.plan.planId,
       setupId: about.plan.setupId,
       outcome,
       ...(op === undefined ? {} : { planOperationId: op }),
+      ...(passId === undefined ? {} : { passId }),
       ...(about.planHash === undefined ? {} : { planHash: about.planHash }),
       ...(about.order === undefined ? {} : { operations: [...about.order] }),
       ...(interruption === undefined ? {} : { interruption }),
@@ -1005,6 +1037,8 @@ export class MachineClient implements MachineService {
               toolChanges: program.toolChanges,
               sections: program.sections,
               operations: about.operations,
+              linePasses: program.linePasses,
+              passes: program.passes,
             },
             timeline,
           )
@@ -1445,6 +1479,10 @@ export class MachineClient implements MachineService {
       recordKey: recordKey(about),
       frame: frameOf(about),
       lineCount: program.lines.length,
+      passAt: (line) => {
+        const k = program.linePasses?.[line - 1]
+        return k === undefined || k < 0 ? undefined : program.passes?.[k]?.id
+      },
     }
     this.job = job
     // DF226 RO3: a run of another setup program or file starts a new record (back if refused)
