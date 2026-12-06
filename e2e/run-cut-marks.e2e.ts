@@ -247,7 +247,8 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
             await waits().getByRole('button', { name: 'Continue' }).click()
           if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
             return 0
-          if (!((await card.textContent()) ?? '').includes('Pocket 1')) return 0
+          // PW7: the pocket's last pass (its roughing done)
+          if (!((await card.textContent()) ?? '').includes('Pocket 1 · Walls')) return 0
           const text =
             (await card
               .getByText(/^\d+ %$/)
@@ -259,9 +260,9 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
       )
       .toBeGreaterThan(91)
     await machine.getByRole('button', { name: 'Stop' }).click()
-    const list = navigator.getByRole('list', { name: 'Operations' })
+    const list = navigator.getByRole('list', { name: 'Passes' })
     await expect(
-      list.getByRole('button', { name: /^Pocket 1, Completed \(stopped\)/ }),
+      list.getByRole('button', { name: /^Pocket 1 · Walls, Completed \(stopped\)/ }),
     ).toBeVisible({ timeout: 30_000 })
 
     // ── the offer: the pocket not ticked with its percentage, the chamfer not offered ──────────
@@ -272,7 +273,7 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
       await page.screenshot({ path: join(process.env['DFYOM_SHOTS'], 'ro6-offer-light.png') })
     const pocket = offer.getByRole('checkbox', { name: 'Pocket 1' })
     await expect(pocket).not.toBeChecked()
-    await expect(offer).toContainText(/Completed \(stopped\) · 9\d %/)
+    await expect(offer).toContainText(/Completed \(stopped\) · (9\d|100) %/)
     await expect(offer.getByRole('checkbox')).toHaveCount(1)
     const mark = offer.getByRole('button', { name: 'Mark as already cut' })
     await expect(mark).toBeDisabled()

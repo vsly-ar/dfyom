@@ -850,11 +850,15 @@ function applyPassOrder(
         return refused(where, i, 'wallsBeforeCut', 'its walls pass comes after its cutting pass')
     // PW7: no pass before every pass of an operation it starts from or chamfers
     const deps = operationDependencies(setup.operations, plan.part)
+    const depLabel = (id: string): string => {
+      const op = setup.operations.find((o) => o.id === id)
+      return op === undefined ? id : planOpLabel(plan.dto.design.part, op)
+    }
     for (const [i, p] of list.entries())
       for (const t of p.targets)
         for (const d of deps.get(t.op) ?? [])
           if (list.slice(i + 1).some((q) => targetOf(q, d) !== undefined))
-            return refused(where, i, 'dependency', `it comes after every pass of ${d}`)
+            return refused(where, i, 'dependency', `it comes after every pass of ${depLabel(d)}`)
     // the operations in the order of their first pass
     const seq: string[] = []
     for (const p of list) for (const t of p.targets) if (!seq.includes(t.op)) seq.push(t.op)

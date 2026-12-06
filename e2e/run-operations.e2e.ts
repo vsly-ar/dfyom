@@ -113,8 +113,11 @@ const ALU = {
   stepover: '2.4',
 }
 
-/** A pocket for a flat end mill and its chamfer for a chamfer mill, and the plan. */
-async function twoToolPlan(page: Page): Promise<void> {
+/**
+ * A pocket for a flat end mill and its chamfer for a chamfer mill, and the plan. PW7: the run's
+ * rows are passes; without `walls` the pocket's walls pass is off (one row per operation).
+ */
+async function twoToolPlan(page: Page, walls = false): Promise<void> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -169,7 +172,21 @@ async function twoToolPlan(page: Page): Promise<void> {
   })
   await call('design.chamfer.add', { partId, edgeOf: 'pocket1', width: '1' })
   await call('project.apply', {})
-  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  if (walls) return
+  const { operations } = await call<{ operations: { id: string; kind: string }[] }>(
+    'plan.operation.list',
+    { planId },
+  )
+  const pocket = operations.find((o) => o.kind === 'pocket')!
+  await call('plan.operation.update', {
+    planId,
+    planOperationId: pocket.id,
+    passes: [{ id: `${pocket.id}.walls`, enabled: false }],
+  })
 }
 
 /**
@@ -180,10 +197,11 @@ async function startRun(
   page: Page,
   disconnected?: (navigator: ReturnType<Page['getByRole']>) => Promise<void>,
   beforeStart?: () => Promise<void>,
+  walls = false,
 ) {
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
-  await twoToolPlan(page)
+  await twoToolPlan(page, walls)
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
@@ -272,7 +290,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
   // DF228 RL3: at the top of the navigator, the card above the list
-  const list = navigator.getByRole('list', { name: 'Operations' })
+  const list = navigator.getByRole('list', { name: 'Passes' })
   const card = navigator.getByRole('region', { name: 'Current operation' })
 
   // past the start's waits: the first operation cuts, the card in its place, the next pending
@@ -285,7 +303,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
       { timeout: 120_000 },
     )
     .toBe(true)
-  await expect(card).toContainText('Operation 1 of 2')
+  await expect(card).toContainText('Pass 1 of 2')
   // RL3: the Operations section's height while the run streams and after it (DF34: what is under
   // it, the jog pad, keeps its place; the sections between change with the run's state)
   const section = navigator.getByRole('region', { name: 'Operations' })
@@ -350,7 +368,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
       },
       { timeout: 180_000 },
     )
-    .toContain('Operation 2 of 2')
+    .toContain('Pass 2 of 2')
   await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(1)
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
   expect(await opsHeight()).toBe(opsAt)
@@ -386,7 +404,7 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   })
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   // DF228 RL3: at the top of the navigator, the card above the list
-  const list = navigator.getByRole('list', { name: 'Operations' })
+  const list = navigator.getByRole('list', { name: 'Passes' })
   const card = navigator.getByRole('region', { name: 'Current operation' })
   // past the start's waits, the first operation cuts past a few percent
   await expect
@@ -448,7 +466,7 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
   const { navigator } = await startRun(page)
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   // DF228 RL3: at the top of the navigator, the card above the list
-  const list = navigator.getByRole('list', { name: 'Operations' })
+  const list = navigator.getByRole('list', { name: 'Passes' })
   const card = navigator.getByRole('region', { name: 'Current operation' })
   await expect
     .poll(
@@ -528,7 +546,7 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   const { navigator, machine } = await startRun(page)
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   // DF228 RL3: at the top of the navigator, the card above the list
-  const list = navigator.getByRole('list', { name: 'Operations' })
+  const list = navigator.getByRole('list', { name: 'Passes' })
   const card = navigator.getByRole('region', { name: 'Current operation' })
   await expect
     .poll(
@@ -692,5 +710,73 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
     timeout: 30_000,
   })
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a stop keeps the pass (PW7)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  const { navigator, machine } = await startRun(page, undefined, undefined, true)
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const list = navigator.getByRole('list', { name: 'Passes' })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
+  await expect(list.getByRole('button')).toHaveCount(3)
+  await expect(list.getByRole('button').nth(0)).toHaveAttribute(
+    'aria-label',
+    /^Pocket 1 · Roughing,/,
+  )
+  await expect(list.getByRole('button').nth(1)).toHaveAttribute('aria-label', /^Pocket 1 · Walls,/)
+  await expect(list.getByRole('button').nth(2)).toHaveAttribute('aria-label', /^Chamfer 1,/)
+  // into the walls pass: the roughing done
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        return (await card.textContent().catch(() => '')) ?? ''
+      },
+      { timeout: 180_000, intervals: [100] },
+    )
+    .toContain('Pass 2 of 3')
+  await expect(list.getByRole('button', { name: /^Pocket 1 · Roughing, Done/ })).toBeVisible()
+  await capture(page, 'pw7-passes-running', false)
+  await machine.getByRole('button', { name: 'Stop' }).click()
+  await expect(
+    list.getByRole('button', { name: /^Pocket 1 · Walls, (Stopped|Completed \(stopped\))/ }),
+  ).toBeVisible({ timeout: 30_000 })
+  await capture(page, 'pw7-passes-stopped', false)
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('plan: the setup’s pass order lists the passes; the chamfer never before the walls it bevels (PW7)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await twoToolPlan(page, true)
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator
+    .getByRole('list', { name: 'Setups in machining order' })
+    .getByRole('button', { name: /^Top/ })
+    .click({ position: { x: 24, y: 12 } })
+  const order = inspector.getByRole('list', { name: /^Passes of .* in machining order$/ })
+  const rows = order.getByRole('listitem')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toContainText('Pocket 1 · Walls')
+  await rows.nth(1).getByRole('button', { name: 'Move later' }).click()
+  // the chamfer starts from the pocket's edge: refused, the order kept
+  await expect(inspector.getByText(/^Not moved: /)).toBeVisible()
+  await expect(rows.nth(1)).toContainText('Pocket 1 · Walls')
+  await expect(inspector.getByRole('button', { name: 'By operation' })).toHaveCount(0)
+  await order.scrollIntoViewIfNeeded()
+  await capture(page, 'pw7-pass-order', false)
   expect(dfyom.rendererErrors).toEqual([])
 })
