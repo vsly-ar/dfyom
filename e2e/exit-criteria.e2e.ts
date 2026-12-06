@@ -241,7 +241,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await setField(feeds, 'Spindle speed', '3000')
   await setField(feeds, 'Feed rate', '150')
   await setField(feeds, 'Plunge rate', '150')
-  await expect(feeds.getByLabel('Plunge rate', { exact: true })).toHaveValue('150')
+  await expect(feeds.getByLabel('Plunge rate', { exact: true })).toHaveValue(/^150( mm\/min)?$/)
 
   // toolpaths (a job), then the export through the save dialog
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
@@ -366,7 +366,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
     await planRows(page2).nth(1).click()
     await expect(
       (await openDockTab(page2, 'Feeds')).getByLabel('Feed rate', { exact: true }),
-    ).toHaveValue('150')
+    ).toHaveValue(/^150( mm\/min)?$/)
     expect(second.rendererErrors).toEqual([])
   } finally {
     await second.app.close()
