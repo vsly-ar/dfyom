@@ -37,6 +37,7 @@ import type {
   LibraryWindowState,
   ShapeEditorShown,
   ShapeEditorTarget,
+  HelpTarget,
   SharedImport,
   WindowKind,
   RunRecoveryAction,
@@ -186,6 +187,10 @@ export interface FakeBridge extends PreloadApi {
   emitLibraryContext(context: LibraryContext): void
   emitLibraryChange(change: LibraryChange): void
   emitLibraryCloseRequest(request: LibraryCloseRequest): void
+  /** `help.open` requests (their target; null: the contents), in order (DF229). */
+  readonly helpOpens: (string | null)[]
+  /** Sets (and pushes) the Help window's target; `seq` grows by itself. */
+  emitHelpTarget(target: string | null): void
   /** `shapeEditor.open` requests of a project window, in order (DF94). */
   readonly shapeEditorOpens: { partId: string; shapeId: string | null }[]
   /** Sets (and pushes) the Shape Editor window's target; `seq` grows by itself. */
@@ -244,6 +249,9 @@ export function createFakeBridge(
   const libraryReports: LibraryWindowState[] = []
   const libraryCloses: boolean[] = []
   const shapeEditorOpens: { partId: string; shapeId: string | null }[] = []
+  const helpOpens: (string | null)[] = []
+  const helpTargets = channel<HelpTarget>()
+  let helpTarget: HelpTarget | null = null
   const shapeEditorTargets = channel<ShapeEditorTarget>()
   let shapeEditorTarget: ShapeEditorTarget | null = null
   const shapeEditorShown: ShapeEditorShown[] = []
@@ -545,6 +553,19 @@ export function createFakeBridge(
         libraryCloses.push(quit === true)
         return Promise.resolve()
       },
+    },
+    help: {
+      open(target) {
+        helpOpens.push(target ?? null)
+        return Promise.resolve()
+      },
+      target: () => Promise.resolve(helpTarget),
+      onTarget: helpTargets.on,
+    },
+    helpOpens,
+    emitHelpTarget(target) {
+      helpTarget = { target, seq: (helpTarget?.seq ?? 0) + 1 }
+      helpTargets.emit(helpTarget)
     },
     shapeEditor: {
       open(target) {

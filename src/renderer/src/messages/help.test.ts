@@ -1,12 +1,14 @@
 // Help tips (DF229): the copy rules of docs/conventions/info-tips.md#copy-rules on every HelpTip of
 // the catalogues, and coverage: every GRBL 1.1 setting has a compact tip (`grblHelp`), including
-// every setting a machine field maps (`mappedSetting`).
+// every setting a machine field maps (`mappedSetting`); every term link and More › reaches a help
+// article (src/core/help).
 // Doc: docs/conventions/info-tips.md#help-tips-df229, docs/plans/proposal-help-tips.md#27-tests
 import { describe, expect, it } from 'vitest'
 import { mappedSetting } from '../../../core/library/grbl-import'
 import { machineValues } from '../../../core/library/library.fixture'
 import { GRBL_SETTINGS } from '../../../core/run/grbl/settings-catalog'
-import { wikiPlainText } from '../../../shared/wiki-link'
+import { helpLibrary } from '../../../core/help/bundled'
+import { wikiLinks, wikiPlainText } from '../../../shared/wiki-link'
 import { grblNumbers, helpTipSpeech, tipSentence, type HelpTip } from '../ui/info/help-tip'
 import { grblHelp } from './grbl'
 
@@ -64,6 +66,26 @@ describe('help tips (DF229)', () => {
     )
     expect(mapped.length).toBeGreaterThanOrEqual(19)
     for (const n of mapped) expect(grblNumbers(grblHelp[n]!)).toContain(n)
+  })
+
+  it('every term link and More › of a tip reaches an article (HL1b)', () => {
+    const lib = helpLibrary()
+    const missing: string[] = []
+    for (const [n, tip] of Object.entries(grblHelp)) {
+      for (const part of [tip.what, tip.why, tip.typical, tip.unset])
+        for (const l of wikiLinks(part ?? '')) {
+          const ref = lib.resolve(l.target)
+          if (ref === undefined) missing.push(`${n}: [[${l.target}]]`)
+          else if (
+            l.anchor !== undefined &&
+            !lib.get(ref.id)?.headings.some((h) => h.slug === l.anchor)
+          )
+            missing.push(`${n}: [[${l.target}#${l.anchor}]]`)
+        }
+      if (tip.more !== undefined && lib.get(tip.more.article) === undefined)
+        missing.push(`${n}: more ${tip.more.article}`)
+    }
+    expect(missing).toEqual([])
   })
 
   it('the rules catch a bad tip', () => {

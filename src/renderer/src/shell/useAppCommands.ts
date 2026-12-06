@@ -72,6 +72,9 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         case 'view.dockMaximise':
           if (modalDialogOpen()) return
           return ui.getState().requestDock(action === 'view.dock' ? 'toggle' : 'maximise')
+        case 'help.open':
+          // F1 / Help → DFYOM Help: HelpRoot opens the focused field's article (DF229)
+          return
         case 'help.shortcuts':
           return ui.getState().setShortcutsOpen(true)
         case 'help.connectAgent':

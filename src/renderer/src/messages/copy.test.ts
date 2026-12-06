@@ -386,6 +386,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
  */
 const APP_CATALOGUES: Readonly<Record<string, string>> = {
   'deviation.ts': 'deviationMessages',
+  'help.ts': 'helpMessages',
 }
 const APP_EXEMPT: Readonly<Record<string, string>> = {
   'deviationMessages.marked': SR_SUMMARY,

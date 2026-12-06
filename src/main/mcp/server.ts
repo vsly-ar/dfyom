@@ -40,6 +40,7 @@ import {
   type ToolsMode,
 } from '../../core/agent/code-tools'
 import { ScriptRunner } from '../../core/agent/script'
+import { helpLibrary } from '../../core/help/bundled'
 import { primerFor } from '../../core/agent/primer'
 import { toToolResult } from '../../core/agent/results'
 import { ResultShaper, splitDetail } from '../../core/agent/shape'
@@ -62,6 +63,9 @@ const LOG_URI = /^dfyom:\/\/project\/([^/?#]+)\/log(?:\?after=(\d+))?$/
 const SCHEMA_URI = /^dfyom:\/\/schema\/([A-Za-z0-9._-]+)$/
 /** The generated API of code mode (docs/architecture/llm-api.md#the-generated-api). */
 const API_URI = /^dfyom:\/\/api\/([A-Za-z0-9.]+)\.d\.ts$/
+/** Help articles (DF229): the index, or one article's Markdown by id or alias (`$27`). */
+const HELP_INDEX_URI = 'dfyom://help/index'
+const HELP_URI = /^dfyom:\/\/help\/([^?#]+)$/
 
 export interface McpServerOptions {
   readonly host: Pick<AppHost, 'project' | 'tools' | 'registries' | 'scripts'>
@@ -203,6 +207,7 @@ export function createMcpServer(o: McpServerOptions): Server {
     return {
       resources: [
         { uri: RUN_STATUS_URI, name: 'run status', mimeType: 'application/json' },
+        { uri: HELP_INDEX_URI, name: 'help index', mimeType: 'application/json' },
         ...(key === undefined
           ? []
           : [
@@ -230,6 +235,13 @@ export function createMcpServer(o: McpServerOptions): Server {
         description:
           'TypeScript types of a dfyom API function for execute scripts (index: every function)',
         mimeType: 'text/plain',
+      },
+      {
+        uriTemplate: 'dfyom://help/{id}',
+        name: 'help article',
+        description:
+          'A help article as Markdown ([[id]] crosslinks); dfyom://help/index lists them all',
+        mimeType: 'text/markdown',
       },
       {
         uriTemplate: 'dfyom://schema/{name}',
@@ -261,6 +273,15 @@ export function createMcpServer(o: McpServerOptions): Server {
       const text = name === 'index' ? api().index : api().byName(name)?.types
       if (text === undefined) throw new McpError(ErrorCode.InvalidParams, `no API function ${name}`)
       return { contents: [{ uri, mimeType: 'text/plain', text }] }
+    }
+    if (uri === HELP_INDEX_URI) return json(uri, helpLibrary().entries())
+    const helpMatch = HELP_URI.exec(uri)
+    if (helpMatch !== null) {
+      const ref = helpLibrary().resolve(decodeURIComponent(helpMatch[1] ?? ''))
+      const article = ref === undefined ? undefined : helpLibrary().get(ref.id)
+      if (article === undefined)
+        throw new McpError(ErrorCode.InvalidParams, `no help article in ${uri}`)
+      return { contents: [{ uri, mimeType: 'text/markdown', text: article.markdown }] }
     }
     const schemaMatch = SCHEMA_URI.exec(uri)
     if (schemaMatch !== null) {

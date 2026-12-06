@@ -80,6 +80,18 @@ describe('dfyom CLI', { timeout: 60_000 }, () => {
     expect(unknown.stderr).toBe('command.unknown: no API function nope.x\n')
   })
 
+  it('help lists the help articles; help <id or alias> prints one as Markdown (DF229)', async () => {
+    const index = await cli(['help'])
+    expect(index.code, index.stderr).toBe(0)
+    expect(index.stdout).toMatch(/^pull-off +Pull-off {2}\(Terms\)$/m)
+    const one = await cli(['help', '$27'])
+    expect(one.code, one.stderr).toBe(0)
+    expect(one.stdout).toMatch(/^---\ntitle: \$27 /)
+    const unknown = await cli(['help', 'nope'])
+    expect(unknown.code).toBe(2)
+    expect(unknown.stderr).toBe('command.unknown: no help article nope\n')
+  })
+
   it('app-scope one-shot without a project (library is app data)', async () => {
     stock = (
       (await ok(['library.stock.add', JSON.stringify({ values: testStock() })])) as { id: string }

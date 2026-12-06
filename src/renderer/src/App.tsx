@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react'
+import { HelpRoot } from './help/HelpRoot'
+import { HelpWindow } from './help/HelpWindow'
 import { LibraryWindow } from './library/LibraryWindow'
 import { ShapeEditorWindow } from './modes/design/ShapeEditorWindow'
 import { AppShell } from './shell/AppShell'
@@ -18,8 +20,9 @@ function subscribeHash(onChange: () => void): () => void {
 
 /**
  * The window: the app shell, the Library window (window kind `library`, ui-library-window.md), a
- * project's Shape Editor window (kind `shapes`, ui.md#shape-editor-window-df94), or the dev-only
- * gallery at #gallery. Settings apply to the root.
+ * project's Shape Editor window (kind `shapes`, ui.md#shape-editor-window-df94), the Help window
+ * (kind `help`, ui.md#help-window-df229), or the dev-only gallery at #gallery. Every window gets
+ * term links and F1 (`HelpRoot`). Settings apply to the root.
  */
 export function App(): React.JSX.Element {
   const { bridge } = useShell()
@@ -29,12 +32,24 @@ export function App(): React.JSX.Element {
 
   if (Gallery && hash === '#gallery') {
     return (
-      <Suspense fallback={null}>
-        <Gallery />
-      </Suspense>
+      <HelpRoot>
+        <Suspense fallback={null}>
+          <Gallery />
+        </Suspense>
+      </HelpRoot>
     )
   }
-  if (bridge.windowKind === 'library') return <LibraryWindow />
-  if (bridge.windowKind === 'shapes') return <ShapeEditorWindow />
-  return <AppShell />
+  return (
+    <HelpRoot>
+      {bridge.windowKind === 'library' ? (
+        <LibraryWindow />
+      ) : bridge.windowKind === 'shapes' ? (
+        <ShapeEditorWindow />
+      ) : bridge.windowKind === 'help' ? (
+        <HelpWindow />
+      ) : (
+        <AppShell />
+      )}
+    </HelpRoot>
+  )
 }
