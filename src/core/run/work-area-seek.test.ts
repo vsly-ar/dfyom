@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { bytes, outLines, settle } from './grbl/emulator.fixture'
+import { REALTIME } from './grbl/sender'
+import { connected, drive } from './grbl/sender.fixture'
 import { GrblEmulator, type LimitSwitches } from './grbl/emulator/emulator'
 import {
   restoreNeeded,
@@ -308,6 +310,58 @@ describe('runWorkAreaSeek (DF221)', () => {
     const need = restoreNeeded(pending, { '20': 0, '21': 0, '130': 400 })
     expect(settingLines(need)).toEqual(['$20=1', '$21=1'])
     expect(restoreNeeded(pending, { '20': 1, '21': 1 })).toEqual({})
+  })
+
+  it('a status reply lost on the link mid-way: asked again, ends and restores (DF237)', async () => {
+    // the user's report (2026-12-06): "connection lost" at the end of a calibration over a real
+    // sender, `$21` left off. Here through the GrblSender, its status watchdog and real timing
+    const emu = expectOk(
+      GrblEmulator.create({
+        settings: { ...SETTINGS, 20: 0 },
+        homing: true,
+        trace: false,
+        position: [-200, -150, -40],
+        limitSwitches: BOTH_ENDS,
+      }),
+    )
+    const r = await connected(emu)
+    expectOk(await drive(r.clock, r.sender.command('$H')))
+    const lost: string[] = []
+    r.sender.onEvent((e) => e.kind === 'connectionLost' && lost.push(e.reason))
+    const sender = r.sender
+    const seekPort: SeekPort = {
+      status: async () => {
+        const st = await sender.freshStatus()
+        if (st === undefined) return fail('machine.connection', 'no status', { where: 'test' })
+        return Ok({
+          state: st.state,
+          mpos: st.mpos,
+          ...(st.pins === undefined ? {} : { pins: st.pins }),
+        })
+      },
+      command: (line) => sender.command(line),
+      jogCancel: () => sender.realtime(REALTIME.jogCancel),
+      resetCritical: () => Promise.resolve(Ok(undefined)),
+      onAlarm: (f) => sender.onEvent((e) => e.kind === 'alarm' && f(e.code)),
+      pause: (ms) => new Promise((res) => r.clock.schedule(r.clock.now() + ms, res)),
+      now: () => r.clock.now(),
+    }
+    const run = runWorkAreaSeek(seekPort, {
+      axes: ['y'],
+      envelope,
+      settings: { ...spec(['y']).settings, '20': 0 },
+      progress: (p) => {
+        // a reply garbled on the way while Y travels back home, the last stretch before the restore
+        if (p.step === 'back') emu.loseStatusReplies(1)
+      },
+    })
+    const out = await drive(r.clock, run)
+    expect(lost).toEqual([])
+    expect(sender.isConnected).toBe(true)
+    expectOk(out)
+    const settings = expectOk(await drive(r.clock, sender.readSettings()))
+    expect(settings['21']).toBe(1)
+    expect(settings['20']).toBe(0)
   })
 
   it('lost steps between the two home touches: flagged, unverified', async () => {

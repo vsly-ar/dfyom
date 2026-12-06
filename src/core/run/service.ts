@@ -214,6 +214,22 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
    * (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
    */
   keptToolSetter: KeptSetterSchema.exactOptional(),
+  /**
+   * Hardening DF237: an interrupted work area calibration's `$20`/`$21` that this connection did
+   * not write back by itself (recorded on another machine or connection, or the write failed):
+   * the values to write, the lines and when the calibration started;
+   * `run.workArea.restoreSettings` writes them (docs/modes/run.md#work-area-calibration-df221).
+   */
+  pendingRestore: z
+    .object({
+      settings: z.object({
+        '20': z.number().finite().exactOptional(),
+        '21': z.number().finite().exactOptional(),
+      }),
+      lines: z.array(z.string().max(20)).min(1).max(2),
+      at: z.string().max(40),
+    })
+    .exactOptional(),
 })
 export type RunStatus = z.output<typeof RunStatusSchema>
 

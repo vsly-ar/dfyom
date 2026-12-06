@@ -132,3 +132,75 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   await expect(machine).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+// Hardening DF237 (user 2026-12-06: "workarea calibration ended up with connection lost"): the
+// calibration through the real app on the virtual machine ends with its result, still connected,
+// limits back on and nothing left to write back. Docs: docs/modes/run.md#work-area-calibration-df221
+test('work area calibration (DF221, DF237): ends connected, settings back, nothing pending', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const added = await call(page, 'library.machine.add', {
+    values: {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '80' },
+      maxFeedRate: { x: '3000', y: '3000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      homingCorner: 'backRight',
+      // 3 mm as on the user's machine ($27=3): the seek backs off at most 3 × the pull-off
+      pullOff: '3',
+      softLimits: true,
+    },
+  })
+  expect(added.ok, JSON.stringify(added)).toBe(true)
+  const navigator = page.getByRole('navigation', { name: 'Navigator', includeHidden: true })
+  const dock = page.getByRole('region', { name: 'Dock' })
+  const machine = page.getByRole('group', { name: 'Machine', includeHidden: true })
+  await navigator.getByRole('button', { name: 'Go to Run' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: 'Max' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  const inspector = page.getByRole('complementary', { name: 'Inspector', includeHidden: true })
+  const dro = inspector.getByRole('table', { name: 'Position', includeHidden: true })
+  await expect(
+    dro.getByRole('cell', { name: 'Machine position X', includeHidden: true }),
+  ).toHaveText('-3.000')
+
+  await dock.getByRole('tab', { name: 'Calibration' }).click()
+  await dock.getByRole('button', { name: 'Work area…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Work area' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('checkbox', { name: 'Y' }).click()
+  await dialog.getByRole('button', { name: 'Calibrate…' }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Calibrate the work area?' })
+  await confirm.getByRole('button', { name: 'Calibrate' }).click()
+  await expect(dialog.getByText('This is not possible', { exact: false })).toHaveCount(0)
+  await expect(dialog.getByRole('table', { name: 'Calibration result' })).toBeVisible({
+    timeout: 180_000,
+  })
+  // still connected, no pending restore offered, soft limits on as before
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await expect(dialog.locator('[data-pending-restore]')).toHaveCount(0)
+  const status = (await call(page, 'run.status.get', {})) as unknown as {
+    value: {
+      connection: { state: string }
+      pendingRestore?: unknown
+      envelope?: { softLimits?: boolean }
+    }
+  }
+  expect(status.value.connection.state).toBe('open')
+  expect(status.value.pendingRestore).toBeUndefined()
+  expect(status.value.envelope?.softLimits).toBe(true)
+  await dialog.getByRole('button', { name: 'Close' }).first().click()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  await expect(machine).toHaveCount(0)
+  expect(dfyom.rendererErrors).toEqual([])
+})

@@ -82,7 +82,22 @@ async function renderRun(outcome: () => unknown) {
     const v = found.state === 'found' ? found.item.values : undefined
     return v instanceof Machine ? machineWorkArea(v) : undefined
   }
-  return { ...r, nav, dock, push, library, calls, finish: () => finish?.() }
+  const replace = (next: RunStatus) => {
+    status = next
+    act(() => bridge.emitRunStatus(status))
+  }
+  return {
+    ...r,
+    nav,
+    dock,
+    push,
+    replace,
+    status: () => status,
+    bridge,
+    library,
+    calls,
+    finish: () => finish?.(),
+  }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Work area' })
@@ -166,5 +181,41 @@ describe('Work area calibration (DF221)', () => {
     expect(
       await within(dialog()).findByText(/Restored \$20=1 \$21=1: an interrupted work area/),
     ).toBeVisible()
+  })
+
+  it('a pending restore not written back by itself is offered and written on a click (DF237)', async () => {
+    const t = await renderRun(() => ({ ok: true, value: { axes: [], positionUnverified: false } }))
+    const writes: unknown[] = []
+    t.bridge.handle('run.workArea.restoreSettings', (a) => {
+      writes.push(a)
+      const { pendingRestore: _p, ...rest } = t.status()
+      queueMicrotask(() => t.replace({ ...rest, settingsRestored: ['$21=1'] } as RunStatus))
+      return ok({ lines: ['$21=1'] })
+    })
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
+    t.push({
+      state: 'Idle',
+      homed: true,
+      envelope,
+      mpos: [-1, -1, -1],
+      pendingRestore: {
+        settings: { '21': 1 },
+        lines: ['$21=1'],
+        at: '2026-12-06T19:12:01.828Z',
+      },
+    })
+    expect(
+      await within(dialog()).findByText(
+        /Not written back: \$21=1 \(a work area calibration interrupted on 2026-12-06/,
+      ),
+    ).toBeVisible()
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Write $21=1' }))
+    expect(writes).toEqual([{}])
+    expect(
+      await within(dialog()).findByText(/Restored \$21=1: an interrupted work area/),
+    ).toBeVisible()
+    expect(within(dialog()).queryByRole('button', { name: 'Write $21=1' })).toBeNull()
+    await expectNoAxeViolations(dialog())
   })
 })

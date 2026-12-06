@@ -441,6 +441,12 @@ export const PendingRestoreSchema = z.object({
   format: z.literal(1),
   /** The connection's machine key (the library machine or the plan's copy). */
   machineKey: z.string().max(200),
+  /**
+   * Hardening DF237: the connection's library machine, when it had one. The key is a hash of the
+   * machine's values, which any library edit changes (the calibration's own result save, the
+   * work area margin): the library id still names the machine at the next connect.
+   */
+  libraryMachineId: z.string().max(200).exactOptional(),
   /** The original values. */
   settings: z.object({ '20': z.number().finite(), '21': z.number().finite() }),
   /** ISO time the calibration started. */
@@ -454,6 +460,20 @@ export interface SettingsRestorePort {
   /** Durable before it resolves Ok; the calibration is refused when it fails. */
   save(record: PendingRestore): Promise<AppResult<void>>
   clear(): Promise<void>
+}
+
+/**
+ * Hardening DF237: whether `pending` was recorded for the machine of a connection with `machineKey`
+ * and `libraryMachineId` (the library id when both have one, else the key).
+ */
+export function pendingRestoreFor(
+  pending: PendingRestore,
+  machineKey: string,
+  libraryMachineId: string | undefined,
+): boolean {
+  if (pending.libraryMachineId !== undefined && libraryMachineId !== undefined)
+    return pending.libraryMachineId === libraryMachineId
+  return pending.machineKey === machineKey
 }
 
 /** The settings of `pending` the controller (its `$$`) does not have; empty: nothing to write. */

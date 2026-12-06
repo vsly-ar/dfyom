@@ -597,6 +597,27 @@ describe('errors, alarms and the connection', () => {
     expectErrCode(await q, 'machine.connection')
   })
 
+  it('a lost status reply is asked again, not a lost connection (DF237)', async () => {
+    const r = await connected(machine())
+    const lost: string[] = []
+    r.sender.onEvent((e) => e.kind === 'connectionLost' && lost.push(e.reason))
+    // a reply garbled on the link: the controller answered, the host never saw it
+    r.emu.loseStatusReplies(1)
+    const p = start(r, ['G1 X20 F600'])
+    expectOk(await drive(r.clock, p))
+    expect(lost).toEqual([])
+    expect(r.sender.isConnected).toBe(true)
+    // three in a row (≈ 1.5 s) still answered within the 2 s watchdog
+    r.emu.loseStatusReplies(3)
+    await until(r.clock, () => false, 5000)
+    expect(lost).toEqual([])
+    expect((await drive(r.clock, r.sender.freshStatus()))?.state).toBe('Idle')
+    // a controller that stays silent is still a lost connection
+    r.emu.setSilent(true)
+    await until(r.clock, () => lost.length > 0, 5000)
+    expect(lost).toEqual(['no status reply'])
+  })
+
   it('splits responses across chunk boundaries and several per chunk', async () => {
     const clock = new VirtualClock()
     const t = new ScriptedTransport()

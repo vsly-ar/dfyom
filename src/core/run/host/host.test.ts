@@ -990,6 +990,20 @@ describe('Work area calibration (hardening DF221)', () => {
     expect(lastStatus(h)?.calibration).toBeUndefined()
   })
 
+  it('a lost connection posts its log lines before the event main ends the host on (DF237)', async () => {
+    const h = harness()
+    await connectedHost(h, { settings: CAL, limitSwitches: 'travelEnds' })
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simulateLostConnection' } }))
+    expect(
+      await h.pump(() => h.out.some((m) => m.type === 'event' && m.kind === 'connectionLost')),
+    ).toBe(true)
+    const at = h.out.findIndex((m) => m.type === 'event' && m.kind === 'connectionLost')
+    const before = h.out
+      .slice(0, at)
+      .flatMap((m) => (m.type === 'log' ? m.batch.map((r) => (r as { msg?: string }).msg) : []))
+    expect(before).toContain('connection lost')
+  })
+
   it('refuses unhomed; restoreSettings writes only $20/$21 and reports them', async () => {
     const h = harness()
     await connectedHost(h, { settings: { ...CAL, 20: 0, 21: 0 }, limitSwitches: 'travelEnds' })

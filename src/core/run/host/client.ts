@@ -33,9 +33,11 @@ import {
 } from '../service'
 import type { WorkAreaSetting } from '../work-area'
 import {
+  pendingRestoreFor,
   restoreNeeded,
   seekErrorFlags,
   settingLines,
+  type SeekSetting,
   type SettingsRestorePort,
 } from '../work-area-seek'
 import type { MachineValuesDTO } from '../../library/machine.dto'
@@ -427,6 +429,12 @@ export class MachineClient implements MachineService {
    * one it agreed with (docs/modes/run-tool-setter-outline.md#implementation-notes-ts3).
    */
   private keptSetter: { kept: KeptSetter; machineKey: string } | undefined
+  /**
+   * DF237: a pending `$20`/`$21` restore this connection did not write back by itself (another
+   * machine's record, or the write failed): offered in the status (`pendingRestore`).
+   */
+  private restoreOffer:
+    { readonly settings: Partial<Record<SeekSetting, number>>; readonly at: string } | undefined
   /** DF172 TS3: the open connection's host reported a setter reference (gone after it: Clear). */
   private setterSeen = false
   private timeScale: TimeScale = 1
@@ -526,6 +534,15 @@ export class MachineClient implements MachineService {
       ...last,
       ...(this.step === undefined ? {} : { alignment: structuredClone(this.step) }),
       ...this.keptOffer(conn.machineKey, h),
+      ...(this.restoreOffer === undefined
+        ? {}
+        : {
+            pendingRestore: {
+              settings: { ...this.restoreOffer.settings },
+              lines: settingLines(this.restoreOffer.settings),
+              at: this.restoreOffer.at,
+            },
+          }),
     }
   }
 
@@ -1148,6 +1165,7 @@ export class MachineClient implements MachineService {
     // the kind is known from the start, so a connection lost while opening is reported too
     this.conn = { state: 'connecting', machineKey, target: target.kind }
     this.setterSeen = false
+    this.restoreOffer = undefined
     if (!auto) this.lost = undefined
     this.plannerCapacity = PLANNER_BLOCKS
     // a real controller always runs at 1× (docs/modes/run-machine.md#amendments-to-run-v01md)
@@ -1236,7 +1254,7 @@ export class MachineClient implements MachineService {
       })
       if (sent.isErr()) this.log.warn({ err: sent.unwrapErr() }, 'work area not sent to the host')
     }
-    await this.applyPendingRestore(machineKey, connected.settings)
+    await this.applyPendingRestore(machineKey, profile?.libraryMachineId, connected.settings)
     // auto-reconnect kept the lost warning while trying (the user's connect cleared it at once)
     if (auto) this.lost = undefined
     this.log.info({ target: connected.target, version: connected.version }, 'connected')
@@ -1246,20 +1264,32 @@ export class MachineClient implements MachineService {
 
   /**
    * DF221: a calibration that could not write `$20`/`$21` back (lost connection, crash) left a
-   * pending restore; this connect to the same machine writes them back, then forgets it
-   * (docs/modes/run.md#work-area-calibration-df221). Another machine's record stays.
+   * pending restore; this connect to the same machine (DF237: the same library machine, else the
+   * same machine key) writes them back, then forgets it
+   * (docs/modes/run.md#work-area-calibration-df221). Another machine's record stays and is offered
+   * in the status (`pendingRestore`), as is one whose write failed.
    */
   private async applyPendingRestore(
     machineKey: string,
+    libraryMachineId: string | undefined,
     settings: Readonly<Record<string, number>>,
   ): Promise<void> {
     const store = this.opts.settingsRestore
     if (store === undefined) return
     const pending = await store.load()
-    if (pending === undefined || pending.machineKey !== machineKey) return
+    if (pending === undefined) return
     const needed = restoreNeeded(pending, settings)
+    const mine = pendingRestoreFor(pending, machineKey, libraryMachineId)
     if (Object.keys(needed).length === 0) {
-      await store.clear()
+      if (mine) await store.clear()
+      return
+    }
+    if (!mine) {
+      this.restoreOffer = { settings: needed, at: pending.at }
+      this.log.warn(
+        { lines: settingLines(needed), at: pending.at },
+        'an interrupted work area calibration of another machine left settings changed; offered',
+      )
       return
     }
     const r = await this.request({
@@ -1268,6 +1298,7 @@ export class MachineClient implements MachineService {
       action: { kind: 'restoreSettings', settings: needed },
     })
     if (r.isErr()) {
+      this.restoreOffer = { settings: needed, at: pending.at }
       this.log.warn(
         { err: r.unwrapErr(), needed },
         'settings not restored; kept for the next connect',
@@ -1281,6 +1312,28 @@ export class MachineClient implements MachineService {
   }
 
   /**
+   * DF237: the offered pending restore written on the user's word (`run.workArea.restoreSettings`):
+   * the host writes the lines; the record is forgotten once they are back.
+   */
+  private async restoreOffered(
+    action: Extract<MachineAction, { kind: 'restoreSettings' }>,
+  ): AsyncAppResult<unknown> {
+    const r = await this.request({ type: 'machine', requestId: '', action })
+    if (r.isErr()) return r
+    const conn = this.conn
+    if (conn?.state === 'open') {
+      const written: Record<string, number> = {}
+      for (const [k, v] of Object.entries(action.settings)) if (v !== undefined) written[k] = v
+      this.conn = { ...conn, settings: { ...conn.settings, ...written } }
+    }
+    this.restoreOffer = undefined
+    await this.opts.settingsRestore?.clear()
+    this.log.info({ lines: settingLines(action.settings) }, 'pending settings restore written')
+    this.notify()
+    return r
+  }
+
+  /**
    * DF221: Work area calibration: the pending restore is durable before the host turns `$20`/`$21`
    * off (refused otherwise), and forgotten once the host wrote them back.
    */
@@ -1289,10 +1342,12 @@ export class MachineClient implements MachineService {
     const settings = this.conn?.settings ?? {}
     const store = this.opts.settingsRestore
     const machineKey = this.conn?.machineKey
+    const libraryMachineId = this.libraryMachineId
     if (store !== undefined && machineKey !== undefined) {
       const saved = await store.save({
         format: 1,
         machineKey,
+        ...(libraryMachineId === undefined ? {} : { libraryMachineId }),
         settings: { '20': settings['20'] ?? 0, '21': settings['21'] ?? 0 },
         at: new Date(this.now()).toISOString(),
       })
@@ -1387,6 +1442,7 @@ export class MachineClient implements MachineService {
     if (action.kind === 'workAreaCalibrate') return this.calibrate(action)
     if (action.kind === 'probeSetter') return this.probeSetter(action)
     if (action.kind === 'writeSettings') return this.writeSettings(action)
+    if (action.kind === 'restoreSettings') return this.restoreOffered(action)
     return this.request({ type: 'machine', requestId: '', action })
   }
 
