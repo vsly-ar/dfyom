@@ -971,6 +971,46 @@ describe('Library window', () => {
     await waitFor(() => expect(get('machine', id)).not.toHaveProperty('bed'))
   })
 
+  it('DF198 BH8: Flush inserts: a switch with its (i), off by default, saved as inserts: true and removed when off', async () => {
+    const { user, editor, add, get } = await renderLibrary()
+    const id = await add('machine', {
+      name: '3020',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '50' },
+      maxFeedRate: { x: '1000', y: '1000', z: '500' },
+      spindle: { control: 'manual', maxSpeed: '10000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const grid = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(grid).findByRole('row', { name: /3020/ }))
+    const ed = editor()
+    const group = within(ed).getByRole('region', { name: 'Bed holes' })
+    await openInspectorGroup(user, ed, 'Bed holes')
+    // no switch without a pattern
+    expect(within(group).queryByRole('switch', { name: 'Flush inserts' })).toBeNull()
+    await user.click(within(group).getByRole('button', { name: 'Add a hole pattern' }))
+    const inserts = within(group).getByRole('switch', { name: 'Flush inserts' })
+    expect(inserts).not.toBeChecked()
+    // a label and a switch; the sentence is its (i), the switch's description
+    expect(inserts).toHaveAccessibleDescription(/flush with the spoilboard top/)
+    await expectNoAxeViolations()
+    await user.click(inserts)
+    expect(inserts).toBeChecked()
+    await user.click(within(ed).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect((get('machine', id) as unknown as { bed?: { inserts?: boolean } }).bed).toMatchObject({
+        inserts: true,
+      }),
+    )
+    await user.click(inserts)
+    await user.click(within(ed).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect((get('machine', id) as unknown as { bed?: object }).bed).not.toHaveProperty('inserts'),
+    )
+  })
+
   it("DF132 H6: a tool's own holder in Details: a preset fills the sizes, saved, named in the summary; Machine's holder removes it", async () => {
     const { user, row, editor, get, flat6 } = await renderLibrary()
     await user.click(row(/Flat 6/))

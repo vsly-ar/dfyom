@@ -601,6 +601,10 @@ export const libraryMessages = {
       thread: 'Thread',
       threadNote: 'Display only.',
       threadPlaceholder: 'M6',
+      /** Hardening DF198 BH8: a label and its (i); the warning's sentence is the plan finding. */
+      inserts: 'Flush inserts',
+      insertsNote:
+        'Metal threaded inserts flush with the spoilboard top: a through cut whose breakthrough passes over a hole (the hole Ø + 4 mm) warns in Plan.',
       boltHead: 'Bolt head Ø',
       boltHeight: 'Bolt head height',
       boltNote:

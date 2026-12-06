@@ -152,7 +152,7 @@ export function moveSegments(start: Vec3, m: Exclude<Move, { kind: 'drill' }>): 
 }
 
 /** The part of segment ab below `z` (parameter range), or undefined. */
-function below(s: Segment, z: number): { a: Vec3; b: Vec3 } | undefined {
+export function below(s: Segment, z: number): { a: Vec3; b: Vec3 } | undefined {
   const za = s.a[2]
   const zb = s.b[2]
   if (za >= z && zb >= z) return undefined

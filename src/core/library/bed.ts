@@ -51,6 +51,11 @@ export interface Bed {
   readonly holeDiameter: Quantity
   /** Display only ("M6"). */
   readonly thread: Option<string>
+  /**
+   * Flush metal threaded inserts at the spoilboard top (BH8): a through cut whose breakthrough
+   * passes over a hole ring warns (`plan.workholding.bedInsert`).
+   */
+  readonly inserts: boolean
   readonly bolt: BedBolt
 }
 
@@ -307,6 +312,7 @@ export function bedFromDTO(dto: BedDTO, ...path: string[]): AppResult<Bed> {
     omit: [...(dto.omit ?? [])],
     holeDiameter: q.holeDiameter,
     thread: dto.thread === undefined ? None : Some(dto.thread),
+    inserts: dto.inserts === true,
     bolt: { headDiameter: q.headDiameter, headHeight: q.headHeight },
   }))
 }
@@ -320,6 +326,7 @@ export function bedToDTO(bed: Bed): BedDTO {
     ...(bed.omit.length > 0 ? { omit: [...bed.omit] } : {}),
     holeDiameter: bed.holeDiameter.toDTO(),
     ...(bed.thread.isSome() ? { thread: bed.thread.unwrap() } : {}),
+    ...(bed.inserts ? { inserts: true } : {}),
     bolt: { headDiameter: bed.bolt.headDiameter.toDTO(), headHeight: bed.bolt.headHeight.toDTO() },
   } as BedDTO
 }
@@ -340,6 +347,7 @@ export function frozenBed(bed: Bed): Bed {
     omit: Object.freeze([...bed.omit]),
     holeDiameter: bed.holeDiameter,
     thread: bed.thread,
+    inserts: bed.inserts,
     bolt: Object.freeze({ ...bed.bolt }),
   })
 }

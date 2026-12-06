@@ -169,4 +169,19 @@ describe('Machine settings › Bed holes › Measure (DF198 BH7)', () => {
     await waitFor(() => expect(use).toBeEnabled())
     expect(measure.queryByText('Moving')).toBeNull()
   })
+
+  it('DF198 BH8: Flush inserts in the same group: the switch, its (i), saved with the tab', async () => {
+    const t = await measureTab()
+    const inserts = t.bed.getByRole('switch', { name: 'Flush inserts' })
+    expect(inserts).not.toBeChecked()
+    expect(inserts).toHaveAccessibleDescription(/flush with the spoilboard top/)
+    await t.user.click(inserts)
+    await expectNoAxeViolations()
+    await t.user.click(within(t.tab).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(t.callsOf('library.machine.update')).toHaveLength(1))
+    const saved = t.callsOf('library.machine.update')[0] as {
+      values: { bed: { inserts?: boolean } }
+    }
+    expect(saved.values.bed.inserts).toBe(true)
+  })
 })

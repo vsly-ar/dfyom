@@ -21,6 +21,7 @@ import { aidName, planOpLabel } from '../labels'
 import type { LoadedPlan } from '../plan'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { offBedSide } from './bed-bolts'
+import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
 import { checkWorkholding, type CheckOperation, type Collision } from './check'
 import type { HolderSizes } from './envelope'
 import { heldFindings } from './held'
@@ -214,7 +215,9 @@ export function moveFindings(
 ): PlanWarning[] {
   const h = setupWorkholding(setup, plan)
   const plate = h.items.find((i) => i.kind === 'base' && i.type === 'fixturePlate')
-  if (h.prisms.length === 0 && plate === undefined) return []
+  // BH8: on a fixture plate the stock does not sit on the spoilboard (its breakthrough is an error)
+  const inserts = plate === undefined ? bedInsertFindings(plan, setup, h, operations, zero) : []
+  if (h.prisms.length === 0 && plate === undefined) return inserts
   const result = checkWorkholding({
     operations,
     prisms: h.prisms,
@@ -337,6 +340,7 @@ export function moveFindings(
       rule: 'breakthrough',
       params: params(c),
     })
+  out.push(...inserts)
   for (const c of result.close)
     out.push({
       code: 'plan.workholding.close',
@@ -347,6 +351,75 @@ export function moveFindings(
       params: params(c),
     })
   return out
+}
+
+/**
+ * Hardening DF198 BH8: with flush metal inserts at the spoilboard top (`bed.inserts` of the plan's
+ * machine copy), `plan.workholding.bedInsert` per operation whose breakthrough passes over a hole
+ * ring (warning; X and Y of the first hole in the WCS), and per setup with an unplaced axis whose
+ * program breaks through, an info (the holes' positions are unknown: never a silent "clear").
+ * Doc: docs/modes/bed-hole-pattern.md#implementation-notes-bh8
+ */
+function bedInsertFindings(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  h: SetupWorkholding,
+  operations: readonly CheckOperation[],
+  zero: readonly [number, number],
+): PlanWarning[] {
+  if (plan.machine.isNone()) return []
+  const machine = plan.machine.unwrap()
+  const bed = machine.bed.isSome() ? machine.bed.unwrap() : undefined
+  if (bed?.inserts !== true) return []
+  const px = setup.placement?.x
+  const py = setup.placement?.y
+  const ringRadius = bed.holeDiameter.canonical / 2 + INSERT_RING_MARGIN
+  const stockBottom = -h.stock.thickness
+  const label = (id: string) => {
+    const op = setup.operations.find((o) => o.id === id)
+    return op === undefined ? 'An operation' : planOpLabel(plan.dto.design.part, op)
+  }
+  if (px === undefined || py === undefined) {
+    const { through } = insertHits({ operations, holes: [], ringRadius, stockBottom })
+    if (through === undefined) return []
+    const axes = [px === undefined ? 'x' : undefined, py === undefined ? 'y' : undefined].filter(
+      (a) => a !== undefined,
+    )
+    return [
+      {
+        code: 'plan.workholding.bedInsert',
+        severity: 'info',
+        message: `${label(through)} breaks through, but the stock's ${axes.map((a) => a.toUpperCase()).join(' and ')} placement is not set: the bed's flush inserts are not checked; set the placement (plan_setup_update placement)`,
+        planOperationId: through,
+        field: 'setup.placement',
+        rule: 'bedInsertUnplaced',
+        params: { setupId: setup.id, axes: axes.join(',') },
+      },
+    ]
+  }
+  const holes = machine.bedHoles().map((o) => ({ label: o.label, x: o.x - px, y: o.y - py }))
+  return insertHits({ operations, holes, ringRadius, stockBottom }).hits.map((c) => {
+    const x = c.at[0] - zero[0]
+    const y = c.at[1] - zero[1]
+    const list = c.holes.join(', ')
+    return {
+      code: 'plan.workholding.bedInsert',
+      severity: 'warning',
+      message: `${label(c.planOperationId)} breaks through to Z${mm(c.lowestZ)} over ${c.holes.length === 1 ? 'bed hole' : 'bed holes'} ${list} (flush inserts) near X${mm(x)} Y${mm(y)}: the bit cuts into the insert; use less breakthrough, a sacrificial board under the stock, or move the stock off the holes`,
+      planOperationId: c.planOperationId,
+      field: 'strategy.breakthrough',
+      rule: 'bedInsert',
+      params: {
+        setupId: setup.id,
+        holes: list,
+        moveIndex: c.moveIndex,
+        x,
+        y,
+        lowestZ: c.lowestZ,
+        ringDiameter: 2 * ringRadius,
+      },
+    }
+  })
 }
 
 const maxTop = (h: SetupWorkholding, itemId: string) =>
@@ -614,7 +687,10 @@ export function checkedWorkholdingFindings(
     if (earlier.length > 0)
       out.push(
         ...moveFindings(plan, setup, checkOperations(earlier, zero), zero).filter(
-          (f) => f.rule === 'cut' || f.code === 'plan.workholding.breakthrough',
+          (f) =>
+            f.rule === 'cut' ||
+            f.code === 'plan.workholding.breakthrough' ||
+            f.code === 'plan.workholding.bedInsert',
         ),
       )
   }
