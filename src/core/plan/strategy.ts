@@ -33,6 +33,7 @@ import {
   FACING_AXES,
   FACING_PATTERNS,
   ENTRIES,
+  SPRING_PASS,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -40,7 +41,7 @@ export type StrategyKey = keyof StrategyDTO
 
 /** Strategy parameters each operation kind accepts. */
 export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[]>> = {
-  facing: ['direction', 'pattern', 'axis', 'overshoot'],
+  facing: ['direction', 'pattern', 'axis', 'overshoot', 'floorAllowance'],
   pocket: [
     'direction',
     'entry',
@@ -48,10 +49,21 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'rampAngle',
     'finishAllowance',
     'finishStepdown',
+    'springPass',
+    'floorAllowance',
     'cornerRadius',
     'breakthrough',
   ],
-  drilling: ['cycle', 'peckDepth', 'chipBreakBack', 'helixPitch', 'rampAngle', 'breakthrough'],
+  drilling: [
+    'cycle',
+    'peckDepth',
+    'peckDecrement',
+    'minPeck',
+    'chipBreakBack',
+    'helixPitch',
+    'rampAngle',
+    'breakthrough',
+  ],
   profile: [
     'direction',
     'entry',
@@ -59,6 +71,7 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'breakthrough',
     'finishAllowance',
     'finishStepdown',
+    'springPass',
     'cornerRadius',
   ],
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1)
@@ -72,8 +85,11 @@ const LENGTH_KEYS = [
   'helixDiameter',
   'finishAllowance',
   'finishStepdown',
+  'floorAllowance',
   'cornerRadius',
   'peckDepth',
+  'peckDecrement',
+  'minPeck',
   'chipBreakBack',
   'helixPitch',
   'breakthrough',
@@ -101,11 +117,19 @@ export const StrategyArgSchema = z
     finishStepdown: clear(Src).describe(
       'Pocket/profile: default the depth, ≤ flute length (wood ≤ 2 D)',
     ),
+    springPass: clear(z.enum(SPRING_PASS)).describe(
+      'Walls: on repeats the last finishing level once; default off',
+    ),
+    floorAllowance: clear(Src).describe(
+      'Floor pass (pocket/facing): floor stock the cut leaves for it; default 0.2 mm / 0.008"',
+    ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     cycle: clear(z.enum(DRILL_CYCLES)).describe(
       'Drilling; helix with an end mill, the rest a drill',
     ),
-    peckDepth: clear(Src).describe('Drilling: default DC'),
+    peckDepth: clear(Src).describe('Drilling: first peck; default DC'),
+    peckDecrement: clear(Src).describe('Drilling: each peck this much shorter; default 0'),
+    minPeck: clear(Src).describe('Drilling: shortest peck with a decrement; default 0.25 DC'),
     chipBreakBack: clear(Src).describe('Drilling: default 0.5 mm / 0.02"'),
     helixPitch: clear(Src).describe(
       'Drilling (helix): default preset stepdown, else 0.25 DC (auto, metal: ≤ 2 × slot stepdown)',
@@ -167,6 +191,7 @@ const DEF = {
   /** Softwood and hardwood stock (DF76): 0.5 mm / 0.02″. */
   woodFinishAllowance: { mm: 0.5, inch: 0.508 },
   chipBreakBack: { mm: 0.5, inch: 0.508 },
+  floorAllowance: { mm: 0.2, inch: 0.2032 },
   breakthrough: { mm: 0.5, inch: 0.508 },
 } as const
 const RAMP_ANGLE = 3
@@ -209,6 +234,8 @@ export type ResolvedStrategy =
       readonly pattern: 'zigzag' | 'oneWay'
       readonly axis: 'x' | 'y'
       readonly overshoot: number
+      /** PW6: with a floor pass, the stock the facing leaves for it (mm); absent without one. */
+      readonly floorAllowance?: number
     }
   | {
       readonly kind: 'pocket'
@@ -218,6 +245,10 @@ export type ResolvedStrategy =
       readonly rampAngle: number
       readonly finishAllowance: number
       readonly finishStepdown: number
+      /** PW6: the walls pass repeats its last level (absent: off). */
+      readonly springPass?: 'on'
+      /** PW6: with a floor pass, the stock the cut leaves on the floor (mm); absent without one. */
+      readonly floorAllowance?: number
       /** DF220 A1: corner radius of the roughing rings (default D/4 = 0.5 R; 0 = sharp). */
       readonly cornerRadius: number
       /** A through pocket's (patterns P4) only; absent on a blind pocket. */
@@ -227,6 +258,12 @@ export type ResolvedStrategy =
       readonly kind: 'drilling'
       readonly cycle: 'simple' | 'peck' | 'chipBreak' | 'helix'
       readonly peckDepth: number
+      /**
+       * PW6 peck schedule: each peck this much shorter than the one before, down to `minPeck`
+       * (both absent without a decrement).
+       */
+      readonly peckDecrement?: number
+      readonly minPeck?: number
       readonly chipBreakBack: number
       readonly helixPitch: number
       /** Steepest helix slope (`helix` only), as the pocket's. */
@@ -243,6 +280,8 @@ export type ResolvedStrategy =
       readonly breakthrough: number
       readonly finishAllowance: number
       readonly finishStepdown: number
+      /** PW6: the walls pass repeats its last level (absent: off). */
+      readonly springPass?: 'on'
       /** DF220 A1: corner radius of the rough passes, as the pocket's. */
       readonly cornerRadius: number
     }
@@ -283,6 +322,8 @@ export interface StrategyContext {
    * calculator's slot stepdown (`helixPitchCap`); absent elsewhere.
    */
   readonly helixPitchCap?: number
+  /** PW6: the operation has an enabled floor pass (its `floorAllowance` resolves). */
+  readonly floor?: boolean
 }
 
 const mm = (dto: StrategyDTO[LengthKey] | StrategyDTO['rampAngle']): Option<number> =>
@@ -327,6 +368,10 @@ export function resolveStrategy(
   const breakthrough = mm(s.breakthrough).unwrapOr(DEF.breakthrough[u])
   // DF220 A1 (proposal-arcs.md AQ2): half the tool radius
   const cornerRadius = mm(s.cornerRadius).unwrapOr(defaultCornerRadius(D))
+  // PW6: only with their pass (absent keys keep today's resolved strategy and requests)
+  const floor =
+    c.floor === true ? { floorAllowance: mm(s.floorAllowance).unwrapOr(DEF.floorAllowance[u]) } : {}
+  const spring = s.springPass === 'on' ? { springPass: 'on' as const } : {}
   switch (kind) {
     case 'facing':
       return {
@@ -335,6 +380,7 @@ export function resolveStrategy(
         pattern: s.pattern ?? 'zigzag',
         axis: s.axis ?? 'x',
         overshoot: mm(s.overshoot).unwrapOr(DEF.overshoot[u]),
+        ...floor,
       }
     case 'pocket': {
       const op = c.ops[0]
@@ -360,6 +406,8 @@ export function resolveStrategy(
         rampAngle,
         finishAllowance: roughedToWall && s.finishAllowance === undefined ? 0 : finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
+        ...spring,
+        ...floor,
         cornerRadius,
         ...(through ? { breakthrough } : {}),
       }
@@ -369,10 +417,14 @@ export function resolveStrategy(
       const depth = op?.kind === 'drilling' ? holeDepth(op, c.allOps, c.stock) : 0
       const isDrill = c.tool.mapOr(true, (t) => t.type === 'drill')
       const presetStepdown = c.preset.andThen((p) => p.stepdown).map((q) => q.canonical)
+      const decrement = mm(s.peckDecrement).unwrapOr(0)
       return {
         kind,
         cycle: s.cycle ?? (!isDrill ? 'helix' : depth > 3 * D ? 'peck' : 'simple'),
         peckDepth: mm(s.peckDepth).unwrapOr(D),
+        ...(decrement !== 0
+          ? { peckDecrement: decrement, minPeck: mm(s.minPeck).unwrapOr(0.25 * D) }
+          : {}),
         chipBreakBack: mm(s.chipBreakBack).unwrapOr(DEF.chipBreakBack[u]),
         // DF166 R2: in auto mode on a metal row at most 2 × the calculator's slot stepdown
         helixPitch: mm(s.helixPitch).unwrapOr(
@@ -401,6 +453,7 @@ export function resolveStrategy(
         breakthrough,
         finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
+        ...spring,
         cornerRadius,
       }
     }
@@ -620,6 +673,10 @@ export function strategyIssues(
   if ('breakthrough' in r && (r.breakthrough ?? 0) < 0)
     bad('breakthrough', 'nonNegative', 'must be ≥ 0')
   if (r.kind === 'facing' && r.overshoot < 0) bad('overshoot', 'nonNegative', 'must be ≥ 0')
+  if ((r.kind === 'facing' || r.kind === 'pocket') && (r.floorAllowance ?? 1) <= 0)
+    bad('floorAllowance', 'positive', 'must be > 0')
+  if (r.kind === 'pocket' && r.floorAllowance !== undefined && r.breakthrough !== undefined)
+    bad('floorAllowance', 'throughFloor', 'a through pocket has no floor to finish')
   if (r.kind === 'pocket' || r.kind === 'profile') {
     if (r.cornerRadius < 0) bad('cornerRadius', 'nonNegative', 'must be ≥ 0')
     if (set('finishStepdown') && r.finishStepdown <= 0)
@@ -658,6 +715,8 @@ export function strategyIssues(
   if (r.kind === 'drilling') {
     for (const k of ['peckDepth', 'chipBreakBack', 'helixPitch'] as const)
       if (set(k) && r[k] <= 0) bad(k, 'positive', 'must be > 0')
+    if ((r.peckDecrement ?? 0) < 0) bad('peckDecrement', 'nonNegative', 'must be ≥ 0')
+    if (r.minPeck !== undefined && r.minPeck <= 0) bad('minPeck', 'positive', 'must be > 0')
     tool.map((t) => {
       const drillCycle = r.cycle !== 'helix'
       if (drillCycle !== (t.type === 'drill'))

@@ -116,8 +116,14 @@ export interface DrillMove {
   /** Z of the drill tip at full depth. */
   readonly bottom: number
   readonly cycle: DrillCycle
-  /** Peck depth (`peck`, `chipBreak`). */
+  /** Peck depth (`peck`, `chipBreak`): the first peck with a `decrement`. */
   readonly peck?: number
+  /**
+   * PW6 peck schedule: each peck this much shorter than the one before, never shorter than
+   * `minPeck` (both absent: equal pecks).
+   */
+  readonly decrement?: number
+  readonly minPeck?: number
   /** Retract distance after each peck (`chipBreak`). */
   readonly back?: number
   readonly retract: number
@@ -126,7 +132,8 @@ export interface DrillMove {
 
 export type Move = RapidMove | LineMove | ArcMove | DrillMove
 
-export type PassKind = 'rough' | 'finish' | 'drill'
+/** `floor`: a floor finishing pass (PW6), cut after its operation's rough and finish passes. */
+export type PassKind = 'rough' | 'finish' | 'floor' | 'drill'
 
 export interface Pass {
   readonly kind: PassKind
@@ -141,6 +148,11 @@ export interface Pass {
    * (`tagPasses`); absent on toolpaths generated outside `ensureToolpath`.
    */
   readonly passId?: string
+  /**
+   * The pass's own spindle speed (rpm, PW6) where it differs from the toolpath's: the export
+   * writes `M3 S…` before it (and its spin-up wait). Absent = the toolpath's `spindleSpeed`.
+   */
+  readonly spindleSpeed?: number
 }
 
 export interface ToolpathStats {
@@ -242,6 +254,8 @@ export interface FacingStrategy {
   /** Tool edge past the stock edge (mm). */
   readonly overshoot: number
   readonly direction: CutDirection
+  /** PW6: the input is a floor pass (its passes are `floor`, not `rough`). */
+  readonly floorPass?: true
 }
 
 export type PocketEntry = 'helix' | 'ramp' | 'plunge'
@@ -260,12 +274,20 @@ export interface PocketStrategy {
    * capped per ring (`corner-rounding.ts`). Doc: docs/modes/plan-v0.3.md#rounded-roughing-rings-df220-a1
    */
   readonly cornerRadius?: number
+  /** PW6: the walls pass repeats its last finishing level once (a spring pass). */
+  readonly springPass?: true
+  /** PW6: the input is a floor pass (region pockets: its passes are `floor`, not `rough`). */
+  readonly floorPass?: true
 }
 
 export type DrillingStrategy = { readonly breakthrough: number } & (
   | { readonly cycle: 'simple' }
-  | { readonly cycle: 'peck'; readonly peckDepth: number }
-  | { readonly cycle: 'chipBreak'; readonly peckDepth: number; readonly chipBreakBack: number }
+  | ({ readonly cycle: 'peck'; readonly peckDepth: number } & PeckSchedule)
+  | ({
+      readonly cycle: 'chipBreak'
+      readonly peckDepth: number
+      readonly chipBreakBack: number
+    } & PeckSchedule)
   | {
       readonly cycle: 'helix'
       /** Max descent per turn (mm). */
@@ -275,6 +297,12 @@ export type DrillingStrategy = { readonly breakthrough: number } & (
       readonly direction: CutDirection
     }
 )
+
+/** PW6: each peck `peckDecrement` shorter than the one before, down to `minPeck` (both or none). */
+export interface PeckSchedule {
+  readonly peckDecrement?: number
+  readonly minPeck?: number
+}
 
 /**
  * Chamfer (v0.4 T1): `plunge` at the centre (DC ≥ D) or `contour` on one ring at the chamfer
@@ -302,6 +330,8 @@ export interface ProfileStrategy {
   readonly direction: CutDirection
   /** DF220 A1: corner radius of the rough passes, as `PocketStrategy.cornerRadius`. */
   readonly cornerRadius?: number
+  /** PW6: the walls pass repeats its last finishing level once (a spring pass). */
+  readonly springPass?: true
 }
 
 /** Max feed rate per axis (mm/min), from the machine copy; rapids run at it. */

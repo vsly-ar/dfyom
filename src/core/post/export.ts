@@ -316,6 +316,13 @@ export function toMachiningProgram(
         pass.operationId === undefined ? undefined : operation.positions?.[pass.operationId]
       if (text !== undefined && text !== position) blocks.push({ kind: 'comment', text, op })
       position = text
+      // PW6: a finishing pass's own spindle speed (it starts above the material)
+      const ps: number | undefined =
+        pass.spindleSpeed === undefined ? rpm : clampRpm(pass.spindleSpeed, machine)
+      if (ps !== undefined && ps !== rpm) {
+        rpm = ps
+        blocks.push({ kind: 'spindle', rpm, op })
+      }
       for (const m of pass.moves) push(m)
     }
     // re-entry: to the operation's first point at the clearance height, then its own moves

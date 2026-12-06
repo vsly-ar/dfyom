@@ -7,8 +7,9 @@ import type { Vec2 } from '../../geometry/model'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
-import { milling, single, type RequestContext } from './context'
-import { paramsOf } from './params'
+import type { FacingOperation } from '../model'
+import { floorCutting, milling, single, type RequestContext } from './context'
+import { floorOf, paramsOf } from './params'
 
 /** Ramp angle of a facing cleared around workholding (degrees, as the pocket default). */
 const FACING_RAMP_ANGLE = 3
@@ -18,9 +19,69 @@ export function facingRequest(
   pass: PassOfType<'rough'>,
   passes: readonly DerivedPass[],
 ): AppResult<GeneratorRequest> {
+  const floor = floorOf(passes)
+  return single(ctx, 'facing').andThen((face) => {
+    // PW6: a floor pass: the facing stops its allowance above the face depth, then one more
+    // level at the depth at the floor pass's feeds (its passes are `floor`)
+    const lift = floor?.params.floorAllowance ?? 0
+    const main = facingOf(
+      ctx,
+      pass,
+      passes,
+      floor === undefined ? face : { ...face, depth: face.depth - lift },
+    )
+    if (floor === undefined || main.isErr()) return main
+    const top = Math.min(ctx.band.top ?? Infinity, -face.depth + lift)
+    return main.andThen((r) =>
+      floorCutting(floor, ctx.id).map((c): GeneratorRequest => {
+        if (r.kind === 'facing') {
+          const i = r.inputs[0]!
+          return {
+            ...r,
+            inputs: [
+              i,
+              {
+                ...i,
+                material: { ...ctx.band, top },
+                cutting: c,
+                operation: face,
+                strategy: { ...i.strategy, floorPass: true },
+              },
+            ],
+          }
+        }
+        if (r.kind === 'regionPocket') {
+          const i = r.inputs[0]!
+          return {
+            ...r,
+            inputs: [
+              i,
+              {
+                ...i,
+                material: { ...ctx.band, top },
+                cutting: c,
+                operation: { ...i.operation, depth: face.depth },
+                strategy: { ...i.strategy, finishStepdown: face.depth, floorPass: true },
+              },
+            ],
+          }
+        }
+        return r
+      }),
+    )
+  })
+}
+
+/** The facing's own request (its rough pass) over `operation`. */
+function facingOf(
+  ctx: RequestContext,
+  pass: PassOfType<'rough'>,
+  passes: readonly DerivedPass[],
+  operation: FacingOperation,
+): AppResult<GeneratorRequest> {
   const { input, region2d, stock, wcs, turned, tool, base, material, machine } = ctx
   return paramsOf(pass, 'facing', ctx.id).andThen((s) =>
-    single(ctx, 'facing').andThen((operation) =>
+    (Ok(operation) as AppResult<FacingOperation>).andThen((operation) =>
       milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
         // WH-D: around the workholding, a facing clears its region as a pocket does
         // DF145: a region facing's is its region within the face grown by the overshoot

@@ -1,0 +1,15 @@
+toolpath op-facing tool em10 S18000
+stats cut 100.7872 rapid 18.5 s 8.9565
+pass floor
+  rapid 27 4 10
+  rapid 27 4 2
+  line 27 4 -0.3 F300
+  line 23.1838 4 -0.5 F800
+  line 27 4 -0.5 F800
+  line 3 4 -0.5 F800
+  arc 3 10 -0.5 c 3 7 cw F800
+  line 27 10 -0.5 F800
+  arc 27 16 -0.5 c 27 13 ccw F800
+  line 3 16 -0.5 F800
+  rapid 3 16 2
+  rapid 3 16 10

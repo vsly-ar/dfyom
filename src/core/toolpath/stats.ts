@@ -37,10 +37,11 @@ export function expandDrill(m: DrillMove, clearance = PECK_CLEARANCE): (RapidMov
   const peck = m.peck ?? 0
   if (m.cycle === 'simple' || peck <= 0) return [feed(m.bottom), rapid(m.retract)]
   const out: (RapidMove | LineMove)[] = []
-  const pecks = Math.max(1, Math.ceil((m.top - m.bottom) / peck - 1e-9))
+  const depths = peckDepths(m.top, m.bottom, peck, m.decrement, m.minPeck)
+  const pecks = depths.length
   let last = m.retract
   for (let k = 1; k <= pecks; k++) {
-    const depth = k === pecks ? m.bottom : m.top - k * peck
+    const depth = depths[k - 1]!
     if (k > 1) {
       if (m.cycle === 'peck') {
         out.push(rapid(m.retract))
@@ -52,6 +53,36 @@ export function expandDrill(m: DrillMove, clearance = PECK_CLEARANCE): (RapidMov
   }
   out.push(rapid(m.retract))
   return out
+}
+
+/**
+ * The depths a peck cycle feeds to, from `top` down to `bottom` (its last): equal pecks of `peck`
+ * (the count rounded up, the last one to the bottom), or (PW6) a schedule whose pecks shrink by
+ * `decrement` from `peck` down to `minPeck` (written out, GRBL has no canned cycles).
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw6
+ */
+export function peckDepths(
+  top: number,
+  bottom: number,
+  peck: number,
+  decrement?: number,
+  minPeck?: number,
+): number[] {
+  if (decrement === undefined || decrement <= 0) {
+    const pecks = Math.max(1, Math.ceil((top - bottom) / peck - 1e-9))
+    return Array.from({ length: pecks }, (_, i) =>
+      i === pecks - 1 ? bottom : top - (i + 1) * peck,
+    )
+  }
+  const least = Math.max(minPeck ?? peck, 1e-3)
+  const out: number[] = []
+  let at = top
+  for (let k = 0; at > bottom + 1e-9; k++) {
+    const step = Math.max(least, peck - k * decrement)
+    at = at - step <= bottom + 1e-9 ? bottom : at - step
+    out.push(at)
+  }
+  return out.length > 0 ? out : [bottom]
 }
 
 /** End point of a move. */

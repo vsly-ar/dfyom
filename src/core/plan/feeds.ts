@@ -45,7 +45,7 @@ import {
   type PresetValues,
 } from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
-import type { FeedField, OverridesDTO } from './plan.dto'
+import { FEED_FIELDS, type FeedField, type OverridesDTO } from './plan.dto'
 import type { PassShape, WallsParams } from './passes/model'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
@@ -108,6 +108,11 @@ export interface FeedsInput {
   readonly chamferPlunge?: { readonly edgeDiameter: number }
   /** The plan's unit system: the rounding of adapted recommended presets (DF139); default mm. */
   readonly units?: UnitSystem
+  /**
+   * PW6: the values entered for the finishing passes' own feeds (`walls`: spindle speed and feed
+   * rate; `floor`: also plunge rate and stepover), applied over their resolution.
+   */
+  readonly finishOverrides?: Readonly<Partial<Record<'walls' | 'floor', Overrides>>>
 }
 
 export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive'
@@ -724,8 +729,19 @@ export function resolvePassFeeds(
   const main = resolveFeeds(i, data)
   const mainWhy = whyOf(i, main)
   const out = passes.map((p): PassFeeds => {
-    if (p.type !== 'walls') return { ...main, pass: p.id, why: mainWhy }
-    return wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy)
+    if (p.type === 'walls')
+      return entered(
+        wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy),
+        i.finishOverrides?.walls,
+        i.tool,
+      )
+    if (p.type === 'floor')
+      return entered(
+        floorFeeds(main, p.id, p.params.floorAllowance, mainWhy),
+        i.finishOverrides?.floor,
+        i.tool,
+      )
+    return { ...main, pass: p.id, why: mainWhy }
   })
   const walls = out.find((f) => f.finish.isSome())
   return {
@@ -737,6 +753,64 @@ export function resolvePassFeeds(
   }
 }
 
+/** A finishing pass's resolution with its own entries, recommendations and locks hidden. */
+const finishShared = (main: ResolvedFeeds, pass: string, why: readonly WhyFactor[]): PassFeeds => ({
+  ...main,
+  recommended: perField<Option<number>>(() => None),
+  locks: perField<LockState>(() => HIDDEN),
+  locked: [],
+  used: None,
+  arc: None,
+  warnings: [],
+  pass,
+  why,
+})
+
+/**
+ * PW6: a `floor` pass's feeds: the cutting pass's values at the floor allowance as its
+ * stepdown (one level), until its own calculator engagement (with the feeds levels, PW11).
+ */
+function floorFeeds(
+  main: ResolvedFeeds,
+  pass: string,
+  allowance: number,
+  mainWhy: readonly WhyFactor[],
+): PassFeeds {
+  return {
+    ...finishShared(main, pass, [
+      ...mainWhy,
+      { factor: 'Floor pass', effect: `Stepdown ${num(allowance, 3)} mm: the floor allowance` },
+    ]),
+    finish: None,
+    fields: {
+      ...main.fields,
+      stepdown: main.fields.stepdown.isSome()
+        ? Some({ value: allowance, unit: 'mm', source: 'strategy' })
+        : main.fields.stepdown,
+    },
+  }
+}
+
+/**
+ * PW6: a finishing pass's feeds with the values entered for it (source `override`), its chip
+ * load recomputed; unchanged without any.
+ */
+function entered(f: PassFeeds, values: Overrides | undefined, tool: Tool): PassFeeds {
+  if (values === undefined || Object.keys(values).length === 0) return f
+  const fields: Record<FeedField, Option<ResolvedFeed>> = { ...f.fields }
+  const why: WhyFactor[] = [...f.why]
+  for (const field of FEED_FIELDS) {
+    const q = values[field]
+    if (q === undefined || f.fields[field].isNone()) continue
+    fields[field] = Some({ value: q.canonical, unit: UNIT[field], source: 'override' })
+    why.push({ factor: 'Entered', effect: FEED_FIELD_LABEL[field] })
+  }
+  const n = fields.spindleSpeed.map((v) => v.value).unwrapOr(0)
+  const vf = fields.feedRate.map((v) => v.value).unwrapOr(0)
+  const z = tool.fluteCount.canonical
+  return { ...f, fields, why, chipLoad: n > 0 && z > 0 ? Some(vf / (n * z)) : f.chipLoad }
+}
+
 /** A `walls` pass's feeds: the cutting pass's, its feed rate the DF74 finishing feed. */
 function wallsFeeds(
   i: FeedsInput,
@@ -746,18 +820,8 @@ function wallsFeeds(
   data: readonly MaterialRow[] | undefined,
   mainWhy: readonly WhyFactor[],
 ): PassFeeds {
-  const shared: PassFeeds = {
-    ...main,
-    // its own entries and locks come with per-pass overrides (PW4)
-    recommended: perField<Option<number>>(() => None),
-    locks: perField<LockState>(() => HIDDEN),
-    locked: [],
-    used: None,
-    arc: None,
-    warnings: [],
-    pass,
-    why: mainWhy,
-  }
+  // no recommendations or locks of its own; entered values come on top (PW6, `entered`)
+  const shared = finishShared(main, pass, mainWhy)
   if (params === undefined || !(params.finishAllowance > 0))
     return { ...shared, why: [...mainWhy, { factor: 'Finishing pass', effect: 'off' }] }
   const values = valuesUsed(typeof main.auto !== 'object', main.fields)

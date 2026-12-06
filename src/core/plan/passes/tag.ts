@@ -8,6 +8,7 @@
 import type { OperationKind } from '../../design/part.dto'
 import type { PassKind, Toolpath } from '../../toolpath/model'
 import type { DerivedPass } from './model'
+import { isFinishType } from './fields'
 import { generatorOf } from './registry'
 
 /** The derived pass id of each toolpath pass kind; undefined where no pass matches. */
@@ -17,15 +18,21 @@ export function passIdsByKind(
 ): Readonly<Partial<Record<PassKind, string>>> {
   const lead = passes.find((p) => p.enabled && generatorOf(p, kind) !== undefined)
   const walls = passes.find((p) => p.type === 'walls' && p.enabled)
+  const floor = passes.find((p) => p.type === 'floor' && p.enabled)
   const drill = passes.find((p) => p.type === 'drill')
   return {
     ...(lead === undefined ? {} : { rough: lead.id }),
     ...((walls ?? lead) === undefined ? {} : { finish: (walls ?? lead)!.id }),
+    ...(floor === undefined ? {} : { floor: floor.id }),
     ...(drill === undefined ? {} : { drill: drill.id }),
   }
 }
 
-/** `toolpath` with each pass's `passId` (passes no derived pass matches stay untagged). */
+/**
+ * `toolpath` with each pass's `passId` (passes no derived pass matches stay untagged) and (PW6)
+ * a finishing pass's own spindle speed where it differs from the toolpath's (the export writes
+ * `M3 S…` before it).
+ */
 export function tagPasses(
   toolpath: Toolpath,
   passes: readonly DerivedPass[],
@@ -36,7 +43,15 @@ export function tagPasses(
     ...toolpath,
     passes: toolpath.passes.map((p) => {
       const passId = ids[p.kind]
-      return passId === undefined ? p : { ...p, passId }
+      if (passId === undefined) return p
+      const own = passes.find((x) => x.id === passId)
+      const rpm =
+        own !== undefined && isFinishType(own.type)
+          ? own.feeds.fields.spindleSpeed.mapOr<number | undefined>(undefined, (v) => v.value)
+          : undefined
+      return rpm === undefined || rpm === toolpath.spindleSpeed
+        ? { ...p, passId }
+        : { ...p, passId, spindleSpeed: rpm }
     }),
   }
 }

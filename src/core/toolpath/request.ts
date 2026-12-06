@@ -115,7 +115,13 @@ const wcs = z
 const tile = TileClipSchema.exactOptional()
 
 const SingleRequestSchema: z.ZodType<SingleRequest> = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('facing'), inputs: one(FacingInputSchema), wcs, tile }),
+  // PW6: a facing with a floor pass holds two (the facing, then its floor level)
+  z.object({
+    kind: z.literal('facing'),
+    inputs: z.array(FacingInputSchema).min(1).max(2).readonly(),
+    wcs,
+    tile,
+  }),
   z.object({ kind: z.literal('pocket'), inputs: one(PocketInputSchema), wcs, tile }),
   z.object({
     kind: z.literal('drilling'),
@@ -126,7 +132,8 @@ const SingleRequestSchema: z.ZodType<SingleRequest> = z.discriminatedUnion('kind
   z.object({ kind: z.literal('profile'), inputs: one(ProfileInputSchema), wcs, tile }),
   z.object({
     kind: z.literal('regionPocket'),
-    inputs: z.array(RegionPocketInputSchema).min(1).max(2).readonly(),
+    // a partly cleared pocket's two parts, and (PW6) its floor pass after them
+    inputs: z.array(RegionPocketInputSchema).min(1).max(3).readonly(),
     wcs,
     tile,
   }),
@@ -241,6 +248,20 @@ function generateGroup(
   })
 }
 
+/**
+ * The toolpaths of one request's inputs as one (each starts and ends at clearance), its
+ * spindle speed the first's; stats over all of them.
+ */
+function joinedParts(
+  parts: readonly Toolpath[],
+  input: Pick<GeneratorInput<unknown, unknown>, 'maxFeedRate' | 'planner'>,
+): Toolpath {
+  const first = parts[0]!
+  if (parts.length === 1) return first
+  const passes = parts.flatMap((t) => t.passes)
+  return { ...first, passes, stats: toolpathStats(passes, input.maxFeedRate, input.planner) }
+}
+
 /** The toolpath in the face frame (generators are top-down). */
 function generateLocal(
   request: SingleRequest,
@@ -249,10 +270,18 @@ function generateLocal(
 ): AppResult<Toolpath> {
   switch (request.kind) {
     case 'facing': {
-      const input = request.inputs[0]!
-      // DF145: a region facing needs the 2D port; a whole-face one keeps its rows
-      if (input.operation.region === undefined) return generateFacing(input, steps)
-      return region2d().andThen((port) => generateRegionFacing(input, port, steps))
+      // DF145: a region facing needs the 2D port; a whole-face one keeps its rows; PW6: its
+      // floor pass (a second input) joined after it
+      const parts: Toolpath[] = []
+      for (const input of request.inputs) {
+        const tp =
+          input.operation.region === undefined
+            ? generateFacing(input, steps)
+            : region2d().andThen((port) => generateRegionFacing(input, port, steps))
+        if (tp.isErr()) return tp
+        parts.push(tp.unwrap())
+      }
+      return Ok(joinedParts(parts, request.inputs[0]!))
     }
     case 'pocket':
       return generatePocket(request.inputs[0]!, steps)
@@ -283,14 +312,7 @@ function generateLocal(
           if (tp.isErr()) return tp
           parts.push(tp.unwrap())
         }
-        const first = parts[0]!
-        if (parts.length === 1) return Ok(first)
-        const passes = parts.flatMap((t) => t.passes)
-        return Ok({
-          ...first,
-          passes,
-          stats: toolpathStats(passes, request.inputs[0]!.maxFeedRate, request.inputs[0]!.planner),
-        })
+        return Ok(joinedParts(parts, request.inputs[0]!))
       })
     case 'regionProfile': {
       const input = request.inputs[0]!

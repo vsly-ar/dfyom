@@ -15,17 +15,23 @@ export function drillingRequest(
 ): AppResult<GeneratorRequest> {
   const { input, wcs, turned, base } = ctx
   const s = pass.params
+  // PW6: the peck schedule (each peck shorter by the decrement, down to the least peck)
+  const schedule =
+    s.peckDecrement === undefined
+      ? {}
+      : { peckDecrement: s.peckDecrement, minPeck: s.minPeck ?? s.peckDepth }
   const strategy: DrillingStrategy =
     s.cycle === 'simple'
       ? { cycle: 'simple', breakthrough: s.breakthrough }
       : s.cycle === 'peck'
-        ? { cycle: 'peck', breakthrough: s.breakthrough, peckDepth: s.peckDepth }
+        ? { cycle: 'peck', breakthrough: s.breakthrough, peckDepth: s.peckDepth, ...schedule }
         : s.cycle === 'chipBreak'
           ? {
               cycle: 'chipBreak',
               breakthrough: s.breakthrough,
               peckDepth: s.peckDepth,
               chipBreakBack: s.chipBreakBack,
+              ...schedule,
             }
           : {
               cycle: 'helix',

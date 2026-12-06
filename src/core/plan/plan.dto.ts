@@ -105,6 +105,8 @@ export const CHAMFER_ENTRIES = ['plunge', 'contour'] as const
 /** Every stored `entry` value; which ones a kind takes is checked in strategy.ts. */
 export const ENTRIES = ['helix', 'ramp', 'plunge', 'contour'] as const
 export const DRILL_CYCLES = ['simple', 'peck', 'chipBreak', 'helix'] as const
+/** A wall finishing pass's spring pass (PW6): `on` repeats the last finishing level once. */
+export const SPRING_PASS = ['off', 'on'] as const
 
 /**
  * The strategy parameters the user set (sparse: an omitted one takes its default when the plan
@@ -122,10 +124,14 @@ export const StrategyDtoSchema = z
     rampAngle: quantityDto('angle').optional(),
     finishAllowance: length().optional(),
     finishStepdown: length().optional(),
+    springPass: z.enum(SPRING_PASS).optional(),
+    floorAllowance: length().optional(),
     cornerRadius: length().optional(),
     cycle: z.enum(DRILL_CYCLES).optional(),
     peckDepth: length().optional(),
     chipBreakBack: length().optional(),
+    peckDecrement: length().optional(),
+    minPeck: length().optional(),
     helixPitch: length().optional(),
     breakthrough: length().optional(),
   })

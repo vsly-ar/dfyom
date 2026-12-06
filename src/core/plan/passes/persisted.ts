@@ -36,6 +36,10 @@ export interface OperationSettings {
   readonly auto?: true
   /** A pocket or profile without an enabled `walls` pass: no finishing (allowance 0). */
   readonly wallsOff?: true
+  /** PW6: an enabled `floor` pass finishes its floor (a pocket's or facing's). */
+  readonly floor?: true
+  /** PW6: the values entered for its finishing passes' own feeds (absent: none entered). */
+  readonly finishFeeds?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
 }
 
 /** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
@@ -77,6 +81,25 @@ export function defaultPassTypes(
       return ['engrave']
   }
 }
+
+/**
+ * The pass types an operation may get beside its defaults (PW6): a floor pass for a pocket and
+ * a facing, added by the user (`plan.operation.update { passes: [{ type: 'floor' }] }`).
+ */
+export function optionalPassTypes(
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): readonly PassType[] {
+  if (op.aid !== undefined) return []
+  const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  return d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true) ? ['floor'] : []
+}
+
+/** Every pass type an operation may have: its defaults, then its optional ones (PW6). */
+export const passTypesOf = (
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): readonly PassType[] => [...defaultPassTypes(plan, op), ...optionalPassTypes(plan, op)]
 
 /** The id `base`, or `base-2`, `base-3`, … when taken; adds it to `taken`. */
 export function uniquePassId(taken: Set<string>, base: string): string {
@@ -149,10 +172,17 @@ export function settingsOf(
   const strategy: Record<string, unknown> = {}
   let cut: PassDTO | undefined
   let walls = false
+  let floor = false
+  const finishFeeds: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   for (const p of operationPasses(plan, op)) {
     Object.assign(strategy, p.params, targetOf(p, id)?.overrides)
     if (isCutType(p.type)) cut ??= p
-    else if (p.enabled) walls = true
+    else if (p.enabled && (p.type === 'walls' || p.type === 'floor')) {
+      if (p.type === 'walls') walls = true
+      else floor = true
+      const entered = p.feeds?.overrides
+      if (entered !== undefined && Object.keys(entered).length > 0) finishFeeds[p.type] = entered
+    }
   }
   const f: PassFeedsDTO | undefined = cut?.feeds
   const finishes = defaultPassTypes(plan, op).includes('walls')
@@ -163,6 +193,9 @@ export function settingsOf(
     ...(f?.presetName === undefined ? {} : { presetName: f.presetName }),
     ...(f?.auto === undefined ? {} : { auto: f.auto }),
     ...(finishes && !walls ? { wallsOff: true as const } : {}),
+    // PW6: absent unless set, so the operations without them keep their input hashes
+    ...(floor ? { floor: true as const } : {}),
+    ...(Object.keys(finishFeeds).length > 0 ? { finishFeeds } : {}),
   }
 }
 
@@ -191,12 +224,13 @@ const TYPE_RANK: Readonly<Record<PassType, number>> = {
   engrave: 0,
   mark: 0,
   walls: 1,
+  floor: 2,
 }
 
 /**
  * The passes in machining order: until passes are the unit of machining (PW7) a setup's passes
- * follow its operations' order, each operation's cutting pass before its `walls` (a shared pass
- * at its first target).
+ * follow its operations' order, each operation's cutting pass before its `walls`, then its
+ * `floor` (PW6; a shared pass at its first target).
  */
 export function orderedPasses(setup: SetupDTO): PassDTO[] {
   const at = new Map(setup.operations.map((o, i) => [o.id, i]))

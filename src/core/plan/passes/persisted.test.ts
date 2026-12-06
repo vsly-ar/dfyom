@@ -295,7 +295,7 @@ describe('plan.setup.update { passOrder }', () => {
 })
 
 describe('plan.pass.types', () => {
-  it('lists the seven types with their params per kind', async () => {
+  it('lists the eight types with their params per kind', async () => {
     const { s } = await setup()
     const r = s.query('plan.pass.types', {}) as {
       types: {
@@ -309,13 +309,18 @@ describe('plan.pass.types', () => {
       'chamfer',
       'drill',
       'engrave',
+      'floor',
       'mark',
       'profile',
       'rough',
       'walls',
     ])
     const walls = r.types.find((t) => t.type === 'walls')!
-    expect(walls.kinds['pocket']).toEqual(['finishAllowance', 'finishStepdown'])
+    expect(walls.kinds['pocket']).toEqual(['finishAllowance', 'finishStepdown', 'springPass'])
+    expect(r.types.find((t) => t.type === 'floor')!.kinds).toEqual({
+      pocket: ['floorAllowance'],
+      facing: ['floorAllowance'],
+    })
     expect(walls.params['finishAllowance']).toMatch(/default/)
     expect(r.types.find((t) => t.type === 'profile')!.shareable).toBe(false)
   })

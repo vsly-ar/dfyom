@@ -16,7 +16,7 @@ import { checkChain } from '../geometry/2d/wire'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
+import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { FeedRole, GeneratorInput, ProfileStrategy, Toolpath, ToolpathTool } from './model'
 import {
@@ -424,7 +424,10 @@ export function generateRegionProfile(
   const finishing = passes.finish.length > 0
   // DF76: finishing levels of `finishStepdown` (absent: one level at full depth)
   const finishZ = finishing
-    ? cutLevels(op.onZ, bottom, st.finishStepdown ?? Infinity, input.material)
+    ? springLevels(
+        cutLevels(op.onZ, bottom, st.finishStepdown ?? Infinity, input.material),
+        st.springPass,
+      )
     : []
   const pass = passSteps(steps, zs.length + finishZ.length)
   let previous = cutTop(op.onZ, bottom, input.material)

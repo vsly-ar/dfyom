@@ -213,7 +213,8 @@ export function render(tp: Toolpath): string {
     `stats cut ${f(tp.stats.cutLength)} rapid ${f(tp.stats.rapidLength)} s ${f(tp.stats.estimatedSeconds)}`,
   ]
   for (const p of tp.passes) {
-    lines.push(`pass ${p.kind}`)
+    // PW6: a pass's own spindle speed (absent: the toolpath's)
+    lines.push(`pass ${p.kind}${p.spindleSpeed === undefined ? '' : ` S${p.spindleSpeed}`}`)
     for (const m of p.moves) {
       if (m.kind === 'rapid') lines.push(`  rapid ${v(m.to)}`)
       else if (m.kind === 'line') lines.push(`  line ${v(m.to)} F${f(m.feed)}`)
@@ -223,6 +224,8 @@ export function render(tp: Toolpath): string {
         lines.push(
           `  drill ${v(m.at)} top ${f(m.top)} bottom ${f(m.bottom)} ${m.cycle}` +
             `${m.peck === undefined ? '' : ` peck ${f(m.peck)}`}${m.back === undefined ? '' : ` back ${f(m.back)}`}` +
+            // PW6: a decreasing peck schedule
+            `${m.decrement === undefined ? '' : ` decrement ${f(m.decrement)} min ${f(m.minPeck ?? 0)}`}` +
             ` retract ${f(m.retract)} F${f(m.feed)}`,
         )
     }

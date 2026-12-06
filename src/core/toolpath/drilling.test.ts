@@ -6,6 +6,7 @@ import { Heightmap, steps } from './testing/oracles'
 import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 import { arcSweep } from './stats'
+import { Ok } from '../../shared/result'
 
 const stock = { length: 30, width: 30, thickness: 20 }
 const hole = (bottom: DrillingOperation['bottom'], diameter = 6): DrillingOperation => ({
@@ -31,6 +32,20 @@ describe('generateDrilling', () => {
       }),
     ).unwrap()
     await expectToolpathGolden(tp, '__golden__/drilling-through.txt')
+  })
+
+  it('golden (PW6): through hole, peck cycle with a decreasing schedule', async () => {
+    const tp = generateDrilling(
+      drillingInput(stock, hole({ kind: 'through' }), drill(6), {
+        cycle: 'peck',
+        peckDepth: 6,
+        peckDecrement: 1.5,
+        minPeck: 2,
+        breakthrough: 0.5,
+      }),
+    ).unwrap()
+    await expectToolpathGolden(tp, '__golden__/drilling-peck-decrement.txt')
+    expect(drillMove(Ok(tp) as never)).toMatchObject({ peck: 6, decrement: 1.5, minPeck: 2 })
   })
 
   it('golden: flat-bottom hole by helical boring', async () => {

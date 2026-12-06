@@ -5,7 +5,7 @@
  * Doc: docs/plans/proposal-plan-workbench.md#pass-overrides
  */
 import type { OperationKind } from '../../design/part.dto'
-import type { StrategyDTO } from '../plan.dto'
+import type { FeedField, StrategyDTO } from '../plan.dto'
 import { PASS_TYPES, type PassType } from './model'
 
 export type StrategyKey = keyof StrategyDTO
@@ -25,7 +25,7 @@ const CUT_PROFILE: readonly StrategyKey[] = [
   'breakthrough',
   'cornerRadius',
 ]
-const WALLS: readonly StrategyKey[] = ['finishAllowance', 'finishStepdown']
+const WALLS: readonly StrategyKey[] = ['finishAllowance', 'finishStepdown', 'springPass']
 
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
@@ -38,9 +38,20 @@ export const PASS_FIELDS: {
     profile: CUT_PROFILE,
   },
   walls: { pocket: WALLS, profile: WALLS },
+  // PW6: floor finishing of a pocket or a facing (an optional pass, added by the user)
+  floor: { pocket: ['floorAllowance'], facing: ['floorAllowance'] },
   profile: { profile: CUT_PROFILE },
   drill: {
-    drilling: ['cycle', 'peckDepth', 'chipBreakBack', 'helixPitch', 'rampAngle', 'breakthrough'],
+    drilling: [
+      'cycle',
+      'peckDepth',
+      'peckDecrement',
+      'minPeck',
+      'chipBreakBack',
+      'helixPitch',
+      'rampAngle',
+      'breakthrough',
+    ],
   },
   chamfer: { chamfer: ['entry', 'rampAngle'] },
   engrave: { line: ['entry', 'rampAngle', 'breakthrough'] },
@@ -64,6 +75,7 @@ export function typeKeys(type: PassType): readonly StrategyKey[] {
 export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } = {
   rough: ['direction', 'entry', 'helixDiameter', 'rampAngle', 'breakthrough'],
   walls: ['finishAllowance', 'finishStepdown'],
+  floor: ['floorAllowance'],
   profile: ['direction', 'entry', 'rampAngle', 'breakthrough'],
   drill: ['rampAngle', 'breakthrough'],
   chamfer: ['entry', 'rampAngle'],
@@ -78,6 +90,7 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
 export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   rough: true,
   walls: true,
+  floor: true,
   profile: false,
   drill: true,
   chamfer: true,
@@ -85,6 +98,26 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   mark: false,
 }
 
-/** The types that cut an operation (every type but `walls`, which its cutting pass carries). */
-export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter((t) => t !== 'walls')
-export const isCutType = (t: PassType): boolean => t !== 'walls'
+/**
+ * The finishing types (`walls`, `floor`, PW6): each finishes after the operation's cutting pass,
+ * which its generator carries, with its own params and feed overrides.
+ */
+export const FINISH_TYPES: readonly PassType[] = ['walls', 'floor']
+export const isFinishType = (t: PassType): boolean => t === 'walls' || t === 'floor'
+
+/** The types that cut an operation (every type but the finishing ones). */
+export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter((t) => !isFinishType(t))
+export const isCutType = (t: PassType): boolean => !isFinishType(t)
+
+/**
+ * The feeds fields a finishing pass may enter its own value for (PW6, `feeds.overrides`): its
+ * spindle speed and feed rate; a floor pass also its plunge rate and stepover. The rest are its
+ * cutting pass's.
+ */
+export const FINISH_FEED_FIELDS: {
+  readonly [T in 'walls' | 'floor']: readonly FeedField[]
+} = {
+  // the finishing ring plunges at its cutting pass's plunge rate
+  walls: ['spindleSpeed', 'feedRate'],
+  floor: ['spindleSpeed', 'feedRate', 'plungeRate', 'stepover'],
+}

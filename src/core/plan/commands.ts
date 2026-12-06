@@ -1343,6 +1343,7 @@ const operationUpdate = defineCommand({
         units,
         tool: e.tool,
         preset: e.preset,
+        ...(settingsOf(view, op).floor === true ? { floor: true } : {}),
       }
       // issue paths name the pass entry that set the key
       const path = (p: readonly (string | number)[]) => {
@@ -1876,6 +1877,16 @@ const operationList = defineQuery({
           >,
         ),
         chipLoad: z.number().nullable().describe('feed ÷ (rpm × flutes), mm; derived'),
+        finishFeeds: z
+          .partialRecord(
+            z.enum(['walls', 'floor']),
+
+            z.record(
+              z.string(),
+              z.object({ value: z.number(), unit: z.string(), source: z.string() }).nullable(),
+            ),
+          )
+          .describe('PW6: the enabled walls and floor passes’ own feeds'),
         strategy: z
           .record(z.string(), z.union([z.number(), z.string()]))
           .describe('Resolved strategy parameters (mm, °)'),
@@ -1967,6 +1978,7 @@ const operationList = defineQuery({
                   },
             feeds,
             chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
+            finishFeeds: finishFeedsOf(e),
             strategy: strategy as Record<string, number | string>,
             throughDepth: planThroughDepth(plan, e.ops, port),
           }
@@ -1974,6 +1986,36 @@ const operationList = defineQuery({
     })
   },
 })
+
+/** PW6: an operation's walls and floor passes' feeds, by pass type (the derived pass ids). */
+function finishFeedsOf(
+  e: ReturnType<typeof evaluateOperation>,
+): Partial<Record<'walls' | 'floor', Record<string, FeedBrief | null>>> {
+  const out: Partial<Record<'walls' | 'floor', Record<string, FeedBrief | null>>> = {}
+  if (e.feeds.isNone()) return out
+  for (const p of e.passFeeds) {
+    if (p.pass !== 'walls' && p.pass !== 'floor') continue
+    // a walls pass finishes only at an allowance (switched off: none)
+    const s = e.strategy
+    if (
+      p.pass === 'walls' &&
+      !((s.kind === 'pocket' || s.kind === 'profile') && s.finishAllowance > 0)
+    )
+      continue
+    out[p.pass] = Object.fromEntries(
+      FEED_FIELDS.map((f) => [
+        f,
+        p.fields[f].mapOr<FeedBrief | null>(null, (v) => ({
+          value: v.value,
+          unit: v.unit,
+          source: v.source,
+        })),
+      ]),
+    )
+  }
+  return out
+}
+type FeedBrief = { value: number; unit: string; source: string }
 
 const Num = z.number()
 const FeedExplained = z

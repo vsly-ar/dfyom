@@ -32,6 +32,7 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
     generate: { facing: facingRequest, pocket: pocketRequest, profile: profileRequest },
   },
   walls: { type: 'walls', fields: PASS_FIELDS.walls, generate: {} },
+  floor: { type: 'floor', fields: PASS_FIELDS.floor, generate: {} },
   profile: { type: 'profile', fields: PASS_FIELDS.profile, generate: { profile: profileRequest } },
   drill: { type: 'drill', fields: PASS_FIELDS.drill, generate: { drilling: drillingRequest } },
   chamfer: { type: 'chamfer', fields: PASS_FIELDS.chamfer, generate: { chamfer: chamferRequest } },

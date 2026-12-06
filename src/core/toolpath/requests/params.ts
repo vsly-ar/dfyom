@@ -3,7 +3,7 @@
  * `walls` pass a rough or profile pass carries (one generator call cuts both today).
  */
 import { Ok, fail, type AppResult } from '../../../shared/result'
-import type { DerivedPass, WallsParams } from '../../plan/passes/model'
+import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { WHERE } from './context'
 
 type ParamsWithKind = Extract<DerivedPass['params'], { kind: string }>
@@ -21,6 +21,12 @@ export function paramsOf<K extends ParamsWithKind['kind']>(
         where: WHERE,
         data: { planOperationId, pass: pass.id },
       })
+}
+
+/** The operation's enabled `floor` pass (PW6), if any. */
+export function floorOf(passes: readonly DerivedPass[]): PassOfType<'floor'> | undefined {
+  const floor = passes.find((p) => p.type === 'floor' && p.enabled)
+  return floor?.type === 'floor' ? floor : undefined
 }
 
 /**

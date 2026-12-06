@@ -176,6 +176,7 @@ export function evaluateOperation(
     tool,
     preset,
     ...(pitchCap.isSome() ? { helixPitchCap: pitchCap.unwrap() } : {}),
+    ...(settings.floor === true ? { floor: true } : {}),
   }
   const markDepth =
     aid?.kind === 'witnessMark'
@@ -277,6 +278,18 @@ export function evaluateOperation(
         ? { facingDepth: ops[0].depth.canonical }
         : {}),
       units: plan.units,
+      ...(settings.finishFeeds === undefined
+        ? {}
+        : {
+            finishOverrides: {
+              ...(settings.finishFeeds.walls === undefined
+                ? {}
+                : { walls: overridesOf({ overrides: settings.finishFeeds.walls }) }),
+              ...(settings.finishFeeds.floor === undefined
+                ? {}
+                : { floor: overridesOf({ overrides: settings.finishFeeds.floor }) }),
+            },
+          }),
       // DF166 R2: F6/F7 at the pitch the helix descends (the ramp angle may hold it below), at
       // the largest hole (the most per turn)
       ...(strategy.kind === 'drilling'

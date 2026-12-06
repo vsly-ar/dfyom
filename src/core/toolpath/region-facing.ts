@@ -185,7 +185,7 @@ export function generateRegionFacing(
     const step = pass(lv)
     if (step.isErr()) return Err(step.unwrapErr())
     const top = lv === 0 ? firstTop : zs[lv - 1]!
-    b.pass('rough')
+    b.pass(st.floorPass === true ? 'floor' : 'rough')
     let last: Vec2 | undefined
     let prev: (typeof cuts)[number] | undefined
     for (const cut of cuts) {
