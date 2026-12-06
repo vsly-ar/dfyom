@@ -10,9 +10,11 @@
 // Doc: docs/plans/proposal-plan-workbench.md#layout, #implementation-pw5
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, revealField, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_PW5_SHOTS']
+/** PW6: the separate finishing and drilling passes' captures (1280 × 800, light). */
+const SHOTS6 = process.env['DFYOM_PW6_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -49,8 +51,19 @@ async function shoot(page: Page, name: string): Promise<void> {
   )
 }
 
-/** A block with a pocket and a hole, a flat end mill and a drill, a machine, the plan. */
-async function workbenchPlan(page: Page): Promise<void> {
+/** A light capture for PW6's review. */
+async function shoot6(page: Page, name: string): Promise<void> {
+  if (SHOTS6 === undefined) return
+  await page.mouse.move(1, 1)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${SHOTS6}/pw6-${name}-light.png` })
+}
+
+/**
+ * A block with a pocket and a hole, a flat end mill and a drill, a machine, the plan; `drilling`
+ * (PW6) adds a 12 mm deep drilled hole.
+ */
+async function workbenchPlan(page: Page, drilling = false): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -112,11 +125,117 @@ async function workbenchPlan(page: Page): Promise<void> {
     depth: '4',
   })
   await call('design.hole.add', { partId, center: ['80', '30'], diameter: '5' })
+  if (drilling)
+    await call('design.drilling.add', {
+      partId,
+      center: ['80', '10'],
+      diameter: '5',
+      bottom: 'drillPoint',
+      depth: '12',
+    })
   await call('project.apply', {})
-  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  return planId
 }
 
 const dockOf = (page: Page): Locator => page.getByRole('region', { name: 'Dock' })
+
+test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck schedule', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await workbenchPlan(page, true)
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const dock = dockOf(page)
+  const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
+  await list.getByRole('button', { name: /^Pocket 1/ }).click()
+  await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
+
+  // ── Add pass → Floor: Roughing, Walls, Floor; its allowance ────────────────────────────────
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const passes = dock.getByRole('list', { name: 'Passes of the operation' })
+  await dock.getByRole('button', { name: 'Add pass' }).click()
+  await page.getByRole('menuitem', { name: 'Floor' }).click()
+  await expect(passes.getByRole('button')).toHaveText([/Roughing/, /Walls/, /Floor/])
+  await passes.getByRole('button', { name: /^Floor/ }).click()
+  const floorParams = dock.getByRole('region', { name: 'Floor' })
+  await expect(floorParams.getByLabel('Floor allowance', { exact: true })).toHaveValue('0.2 mm')
+  await shoot6(page, 'floor-pass')
+
+  // ── the Feeds tab: the walls and floor passes' own feeds, entered per pass ─────────────────
+  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  const walls = dock.getByRole('region', { name: 'Walls feeds' })
+  const floor = dock.getByRole('region', { name: 'Floor feeds' })
+  await expect(walls.getByLabel('Spindle speed', { exact: true })).toBeVisible()
+  await expect(floor.getByLabel('Stepover', { exact: true })).toBeVisible()
+  const rpm = walls.getByLabel('Spindle speed', { exact: true })
+  await rpm.fill('20000')
+  await rpm.press('Enter')
+  const feed = floor.getByLabel('Feed rate', { exact: true })
+  await feed.fill('400')
+  await feed.press('Enter')
+  await page.mouse.click(1, 400)
+  await expect(walls.getByLabel('Spindle speed', { exact: true })).toHaveValue('20000')
+  await expect(floor.getByLabel('Feed rate', { exact: true })).toHaveValue('400')
+  const row = (
+    await bridgeCall<{
+      operations: {
+        kind: string
+        finishFeeds: Record<string, Record<string, { value: number; source: string } | null>>
+      }[]
+    }>(page, 'plan.operation.list', { planId })
+  ).operations.find((o) => o.kind === 'pocket')!
+  expect(row.finishFeeds['walls']!['spindleSpeed']).toMatchObject({
+    value: 20000,
+    source: 'override',
+  })
+  expect(row.finishFeeds['floor']!['feedRate']).toMatchObject({ value: 400, source: 'override' })
+  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  await walls.getByLabel('Spindle speed', { exact: true }).scrollIntoViewIfNeeded()
+  await shoot6(page, 'finish-feeds')
+
+  // ── the drilling: a decreasing peck schedule ───────────────────────────────────────────────
+  const drillingRow = list.getByRole('button', { name: /^Drilling 1/ }).first()
+  await drillingRow.click()
+  await expect(inspector.getByRole('heading', { name: 'Drilling 1' })).toBeVisible()
+  const listed = (
+    await bridgeCall<{ operations: { id: string; kind: string; designOperationIds: string[] }[] }>(
+      page,
+      'plan.operation.list',
+      { planId },
+    )
+  ).operations
+  // the drilled hole (the bolt hole is a feature's operation)
+  const drilling = listed.filter((o) => o.kind === 'drilling').at(-1)
+  expect(drilling, JSON.stringify(listed)).toBeDefined()
+  const drillingId = drilling!.id
+  await bridgeCall(page, 'plan.operation.update', {
+    planId,
+    planOperationId: drillingId,
+    passes: [{ params: { cycle: 'peck', peckDepth: '3', peckDecrement: '0.5', minPeck: '1' } }],
+  })
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const drillParams = dock.getByRole('region', { name: 'Drilling' })
+  await revealField(drillParams, 'Peck decrement')
+  await expect(drillParams.getByLabel('Peck decrement', { exact: true })).toHaveValue('0.5')
+  await expect(drillParams.getByLabel('Minimum peck', { exact: true })).toHaveValue('1')
+  await drillParams.getByLabel('Minimum peck', { exact: true }).scrollIntoViewIfNeeded()
+  await shoot6(page, 'drill-pass')
+
+  // ── every toolpath generates ───────────────────────────────────────────────────────────────
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+})
 
 test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D focus', async ({
   dfyom,
@@ -201,7 +320,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
     'aria-current',
     'true',
   )
-  await expect(dock.getByRole('region', { name: 'Walls' })).toBeVisible()
+  await expect(dock.getByRole('region', { name: 'Walls', exact: true })).toBeVisible()
   await expect(dock.getByLabel('Finishing allowance', { exact: true })).toBeVisible()
   await shoot(page, 'op-passes-walls')
   await page.locator('body').press('[')
@@ -211,7 +330,9 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   )
   // Feeds and Presets
   await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
-  await expect(dock.getByLabel('Feed rate', { exact: true })).toBeVisible()
+  await expect(
+    dock.getByRole('region', { name: 'Feeds and speeds' }).getByLabel('Feed rate', { exact: true }),
+  ).toBeVisible()
   await shoot(page, 'op-feeds')
   await dock.getByRole('tab', { name: 'Presets', exact: true }).click()
   await expect(dock.getByRole('combobox', { name: 'Cutting preset' })).toBeVisible()
