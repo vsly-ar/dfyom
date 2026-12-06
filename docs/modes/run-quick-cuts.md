@@ -1,6 +1,6 @@
 # Run: quick cuts
 
-Status: accepted (user request 2026-12-02, hardening [DF219](../plans/hardening.md#intake-user-feedback-goes-here); the choices below were delegated), implemented ([§ Implementation](#implementation)); the Run inspector tab that hosts the panel is wired after the inspector's tabs land · Rules: [run.md § Safety](run.md#safety) · Post: [grbl.md § Post-processor](../architecture/grbl.md#post-processor-task-211) · Guard: [run-workholding.md § The guard](run-workholding.md#the-guard) · Precedent: [run-calibration.md](run-calibration.md) (a program DFYOM generates in Run mode) · Terms: [glossary.md](../glossary.md) (quick cut, surfacing, peck drilling, helical boring, ramp entry)
+Status: accepted (user request 2026-12-02, hardening [DF219](../plans/hardening.md#intake-user-feedback-goes-here); the choices below were delegated), implemented ([§ Implementation](#implementation)); the panel is the Run dock's Quick cuts tab ([run-layout.md § 3.2](run-layout.md#32-what-goes-into-the-dock)) · Rules: [run.md § Safety](run.md#safety) · Post: [grbl.md § Post-processor](../architecture/grbl.md#post-processor-task-211) · Guard: [run-workholding.md § The guard](run-workholding.md#the-guard) · Precedent: [run-calibration.md](run-calibration.md) (a program DFYOM generates in Run mode) · Terms: [glossary.md](../glossary.md) (quick cut, surfacing, peck drilling, helical boring, ramp entry)
 
 A **quick cut** is a small machining operation run straight from Run mode, with no project or plan: surface an area of the stock or the spoilboard, drill one hole, cut one straight line. It is what a sender's "surface the work area" tool does, with DFYOM's post, checks and stop paths.
 
@@ -77,7 +77,7 @@ A slot of the tool's width from **A** to **B** ("Here" fills either), **Depth** 
 
 ## UI
 
-`QuickCutsPanel` (`src/renderer/src/modes/run/QuickCutsPanel.tsx`), a standalone section for the Run inspector's "Quick cuts" tab:
+`QuickCutsPanel` (`src/renderer/src/modes/run/QuickCutsPanel.tsx`), a standalone section, the Run dock's "Quick cuts" tab (DF228 RL2):
 
 - **Cut:** segmented control Surface / Drill / Line; what Quick cuts and the chosen cut do is behind the (i) at its end (DF228 RL6: labels, not sentences).
 - The cut's fields (above), the tool and feeds group, **Safe Z**.
@@ -97,4 +97,4 @@ Run.md § 7 gains: **streaming a quick cut DFYOM generated in Run mode** from th
 - **Core:** `src/core/run/quick-cuts.ts` (`QuickCutSpecSchema`, `quickCutProgram`, `quickCutGuard`), `src/core/run/quick-cut-job.ts` (`run.quickCut.check`, `run.quickCut.start`, in `RUN_COMMANDS` and the machine scope's `MANUAL_RUN_COMMANDS`; UI commands, `agentTool: false`).
 - **Renderer:** `QuickCutsPanel.tsx`, the Run store's `quickCutPreview` and the scene drawing it (`useRunScene.ts`), messages `runMessages.quickCuts`.
 - **Tests:** `src/core/run/quick-cuts.test.ts` (geometry: the inset, rows to the far edge, climb and conventional directions, spiral, passes and the last at the depth; peck cycle; helix arcs, turns and the floor circle, inside-arc feed; line passes and ramps; the safe Z clamp and `noClearance`; bounds; refusals; warnings), goldens `src/core/run/__golden__/quick-cut-*.nc` (one per cut), `src/core/run/quick-cut-job.test.ts` (each cut on the virtual machine without a project, headless: check with and without a connection, the refusals before homing and without a work zero, a soft-limit finding, a run of each to its end, no `lastRun`), `QuickCutsPanel.test.tsx` (fields, Here, preview summary, Start gates, start and stop, axe).
-- **Not yet:** the inspector tab (waits for the Run inspector's tabs); a circle pocket and a frame (rectangle profile); an overhang option for surfacing; remembering the fields across sessions.
+- **Not yet:** a circle pocket and a frame (rectangle profile); an overhang option for surfacing; remembering the fields across sessions.
