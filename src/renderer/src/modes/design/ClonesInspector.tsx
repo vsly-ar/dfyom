@@ -34,7 +34,9 @@ import {
   ReadOnlyReason,
   WarningList,
   InspectorGroup,
+  LabelInfo,
 } from '../../ui'
+import { infoMessages } from '../../messages/info'
 import type { ClonePathData } from '../../viewport/clone-path'
 import { CloneRowList, type AxisNames, type MirrorContext } from './CloneRowList'
 import {
@@ -555,7 +557,7 @@ export function ClonesInspector({
                     onSelect: () =>
                       void update({ source: sourceWith(source, o.id, o.feature) }, 'source'),
                   }))
-                : [{ label: c.noneToAdd, onSelect: () => {}, disabledReason: c.noneToAdd }]
+                : [{ label: c.noneToAdd, onSelect: () => {}, disabledReason: c.noneToAddHint }]
             }
           >
             <Button size="sm" icon={<Icon name="add" />}>
@@ -695,11 +697,32 @@ export function CloneInstanceInspector({
             </div>
           ) : null}
         </dl>
-        {skipped ? <p className={styles['muted']}>{c.skippedNote}</p> : null}
+        {/* RL10: state labels, their sentences behind the (i) */}
+        {skipped ? (
+          <LabelInfo
+            className={styles['muted']}
+            label={infoMessages.about(c.skipped)}
+            info={c.skippedHint}
+          >
+            {c.skipped}
+          </LabelInfo>
+        ) : null}
         {onLine ? (
-          <p className={styles['muted']}>{c.onLineNote}</p>
+          <LabelInfo
+            className={styles['muted']}
+            label={infoMessages.about(c.onLine)}
+            info={c.onLineHint}
+          >
+            {c.onLine}
+          </LabelInfo>
         ) : duplicate ? (
-          <p className={styles['muted']}>{c.duplicateNote}</p>
+          <LabelInfo
+            className={styles['muted']}
+            label={infoMessages.about(c.duplicate)}
+            info={c.duplicateHint}
+          >
+            {c.duplicate}
+          </LabelInfo>
         ) : null}
         {point !== undefined && !duplicate ? (
           <div className={styles['draftActions']}>

@@ -82,7 +82,13 @@ export function LineInspector({
         <GeometryFields ctx={ctx} op={op} />
       </InspectorGroup>
       <InspectorGroup title={t.groups.depth} level={level}>
-        <Field label={t.depthMode} kind="toggle" readOnly={ctx.readOnly}>
+        {/* RL10: Through's explanation is the field's (i), not a note under it */}
+        <Field
+          label={t.depthMode}
+          kind="toggle"
+          readOnly={ctx.readOnly}
+          {...(mode === 'through' ? { info: t.throughDepthTip } : {})}
+        >
           <SegmentedControl<Mode>
             label={t.depthMode}
             options={(['constant', 'ramp', 'levels', 'through'] as const)
@@ -99,9 +105,7 @@ export function LineInspector({
             onValueChange={(m) => ctx.send({ depth: depthFor(op, m, ctx.units) }, 'depth')}
           />
         </Field>
-        {mode === 'through' ? (
-          <p className={styles['note']}>{t.throughDepth}</p>
-        ) : mode === 'levels' ? (
+        {mode === 'through' ? null : mode === 'levels' ? (
           <>
             <ParamField
               ctx={ctx}

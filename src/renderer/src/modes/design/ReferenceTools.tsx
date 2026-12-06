@@ -11,7 +11,7 @@
 // how far the section's outline lies inside a shape, with "Create offset" of that shape.
 // Doc: docs/conventions/ui.md#reference-tools-df60, docs/modes/reference-tools.md#ui,
 // docs/modes/reference-tools.md#ui-reach-of-the-agents-values-x2
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { STOCK_FACE, faceFrame, type Direction } from '../../../../core/geometry/face'
 import { setupDirection } from '../../../../core/plan/setups'
 import { Quantity } from '../../../../core/quantity/quantity'
@@ -29,9 +29,11 @@ import {
   ErrorMessage,
   Field,
   Icon,
+  Info,
   QuantityInput,
   SegmentedControl,
   Select,
+  StatusChip,
   InspectorGroup,
 } from '../../ui'
 import styles from './Design.module.css'
@@ -536,7 +538,7 @@ export function ReferenceTools({
         />
       </Field>
 
-      <InspectorGroup title={t.levels} aria-busy={levels.busy}>
+      <InspectorGroup title={t.levels} info={t.levelsHint} aria-busy={levels.busy}>
         {levels.answer === null ? (
           <p className={styles['muted']} role="status">
             {t.finding}
@@ -548,7 +550,6 @@ export function ReferenceTools({
             {levels.answer.value.more ? (
               <p className={styles['muted']}>{t.more(levels.answer.value.more)}</p>
             ) : null}
-            <p className={styles['muted']}>{t.levelsHint}</p>
           </>
         ) : (
           <ErrorMessage error={levels.answer.error} message={t.findFailed} />
@@ -660,7 +661,7 @@ export function ReferenceTools({
         )}
       </InspectorGroup>
 
-      <InspectorGroup title={t.holes} aria-busy={holes.busy}>
+      <InspectorGroup title={t.holes} info={t.holesHint} aria-busy={holes.busy}>
         {holes.answer === null ? (
           <p className={styles['muted']} role="status">
             {t.finding}
@@ -687,7 +688,6 @@ export function ReferenceTools({
             {holes.answer.value.more ? (
               <p className={styles['muted']}>{t.holesMore(holes.answer.value.more)}</p>
             ) : null}
-            <p className={styles['muted']}>{t.holesHint}</p>
           </>
         )}
         {holesAdded === null ? null : 'n' in holesAdded ? (
@@ -818,6 +818,7 @@ function HoleRow({
   const below = g.suggest.note === 'belowFace'
   const blocked = below && floor === undefined
   const reason = blocked ? t.belowFace(displayLength(g.size.top, units), faceName) : undefined
+  const reasonId = useId()
   const label =
     below && floor !== undefined
       ? t.addBoltHoleOn(floor.name)
@@ -850,6 +851,7 @@ function HoleRow({
           }
           disabled={blocked}
           title={reason}
+          {...(reason !== undefined ? { 'aria-describedby': reasonId } : {})}
           aria-label={`${label}: ${text}`}
           onClick={() => onAdd(below ? floor?.id : undefined)}
         >
@@ -857,7 +859,15 @@ function HoleRow({
         </Button>
       </span>
       <span className={styles['holeWhere']}>{holePositionsText(g, units, direction)}</span>
-      {reason !== undefined ? <span className={styles['muted']}>{reason}</span> : null}
+      {/* RL10: a reason chip, its sentence the (i) and the button's description */}
+      {reason !== undefined ? (
+        <span className={styles['reasonLine']}>
+          <StatusChip tone="warning">{t.belowFaceShort}</StatusChip>
+          <Info label={t.aboutBelowFace} id={reasonId} align="start">
+            {reason}
+          </Info>
+        </span>
+      ) : null}
     </li>
   )
 }

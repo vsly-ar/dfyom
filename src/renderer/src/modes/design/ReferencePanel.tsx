@@ -27,6 +27,7 @@ import { designMessages } from '../../messages/design'
 import { dfmMessages } from '../../messages/dfm'
 import { importMessages } from '../../messages/import'
 import { referenceMessages } from '../../messages/reference'
+import { infoMessages } from '../../messages/info'
 import { useCancelGesture } from '../../shell/hooks'
 import { useShell, useUi } from '../../shell/ShellContext'
 import {
@@ -39,6 +40,8 @@ import {
   IconButton,
   PanelHeader,
   QuantityInput,
+  Info,
+  LabelInfo,
   SegmentedControl,
   Select,
   WarningList,
@@ -106,7 +109,13 @@ export function ReferencePanel({ part }: { part: DesignPart | undefined }): Reac
       <PanelHeader title={m.title} />
       {part === undefined ? (
         <div className={styles['fields']}>
-          <p className={styles['note']}>{m.panel.noPart}</p>
+          <LabelInfo
+            className={styles['note']}
+            label={infoMessages.about(m.panel.noPart)}
+            info={m.panel.noPartHint}
+          >
+            {m.panel.noPart}
+          </LabelInfo>
           <div className={styles['setupActions']}>
             <Button size="sm" icon={<Icon name="stock" />} onClick={() => setDialog('stock')}>
               {m.panel.setUpStock}
@@ -176,7 +185,13 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
   if (current === undefined)
     return (
       <div className={styles['fields']}>
-        <p className={styles['note']}>{m.empty}</p>
+        <LabelInfo
+          className={styles['note']}
+          label={infoMessages.about(m.empty)}
+          info={m.emptyHint}
+        >
+          {m.empty}
+        </LabelInfo>
         <div className={styles['setupActions']}>
           <Button
             size="sm"
@@ -632,7 +647,12 @@ function ReferenceFit({
         />
         {scaleOn ? (
           <fieldset className={styles['fitAxes']}>
-            <legend className={styles['fitLegend']}>{f.within}</legend>
+            <legend className={styles['fitLegend']}>
+              {f.within}{' '}
+              <Info label={f.aboutWithin} align="start">
+                {f.scaleHint}
+              </Info>
+            </legend>
             {FIT_AXES.map((a) => {
               const on = axes.includes(a)
               return (
@@ -646,7 +666,6 @@ function ReferenceFit({
                 />
               )
             })}
-            <p className={styles['muted']}>{f.scaleHint}</p>
           </fieldset>
         ) : null}
       </div>
@@ -685,7 +704,9 @@ function ReferenceFit({
           {e.text}
         </p>
       ))}
-      <p className={styles['muted']}>{t.fitHint}</p>
+      <LabelInfo className={styles['muted']} label={t.aboutFit} info={t.fitHint}>
+        {t.fitOnce}
+      </LabelInfo>
       <div className={styles['fitActions']}>
         <Button size="sm" onClick={onClose}>
           {f.cancel}

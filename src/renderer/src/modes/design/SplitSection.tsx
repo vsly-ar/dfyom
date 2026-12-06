@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { infoMessages } from '../../messages/info'
 import { dfmMessages } from '../../messages/dfm'
 import { useLibraryVersion, useRegion2d, useUi } from '../../shell/ShellContext'
 import {
@@ -40,6 +41,7 @@ import {
   type WarningView,
   type MenuEntry,
   InspectorGroup,
+  LabelInfo,
 } from '../../ui'
 import styles from './Design.module.css'
 import { NameField } from './NameField'
@@ -348,7 +350,13 @@ export function SplitSection({
         </ul>
         <div className={styles['splitGroup']} role="group" aria-label={t.lines}>
           {split.lines.length === 0 && split.levels.length === 0 ? (
-            <p className={styles['muted']}>{t.noCuts}</p>
+            <LabelInfo
+              className={styles['muted']}
+              label={infoMessages.about(t.noCuts)}
+              info={t.noCutsHint}
+            >
+              {t.noCuts}
+            </LabelInfo>
           ) : null}
           {split.lines.map((line, i) =>
             isShapeLine(line) ? (
@@ -666,26 +674,30 @@ function KeyFields({
             info={t.clearanceHint}
           />
           {kind === 'halfLap' ? (
+            laps[0] === undefined ? (
+              <LabelInfo className={styles['muted']} label={t.aboutJoints} info={t.noFitHint}>
+                {t.noLaps}
+              </LabelInfo>
+            ) : (
+              <p className={styles['muted']}>{t.lapSummary(laps.length, fmt(laps[0].length))}</p>
+            )
+          ) : keys === undefined ? null : placed.length === 0 ? (
+            <LabelInfo className={styles['muted']} label={t.aboutJoints} info={t.noFitHint}>
+              {kind === 'finger' ? t.noFingers : t.noKeys}
+            </LabelInfo>
+          ) : (
             <p className={styles['muted']}>
-              {laps[0] === undefined ? t.noLaps : t.lapSummary(laps.length, fmt(laps[0].length))}
-            </p>
-          ) : keys === undefined ? null : (
-            <p className={styles['muted']}>
-              {placed.length === 0
-                ? kind === 'finger'
-                  ? t.noFingers
-                  : t.noKeys
-                : kind === 'finger'
-                  ? t.fingerSummary(
-                      placed.length,
-                      fmt(Math.min(...placed.map((k) => k.size.neck))),
-                      fmt(keys.outlineTool),
-                    )
-                  : t.keySummary(
-                      placed.length,
-                      fmt(Math.min(...placed.map((k) => k.size.neck))),
-                      fmt(Math.min(...placed.map((k) => k.size.maxTool))),
-                    )}
+              {kind === 'finger'
+                ? t.fingerSummary(
+                    placed.length,
+                    fmt(Math.min(...placed.map((k) => k.size.neck))),
+                    fmt(keys.outlineTool),
+                  )
+                : t.keySummary(
+                    placed.length,
+                    fmt(Math.min(...placed.map((k) => k.size.neck))),
+                    fmt(Math.min(...placed.map((k) => k.size.maxTool))),
+                  )}
             </p>
           )}
           {kind === 'halfLap' ? null : <TestFit part={part} />}
@@ -1369,9 +1381,13 @@ export function PieceOperationNote({
     <div className={styles['inspector']}>
       <PanelHeader title={op.name} />
       <div className={styles['fields']}>
-        <p className={styles['muted']}>
-          {inSource ? t.fromSource(name, source?.name ?? '') : t.generated(name)}
-        </p>
+        <LabelInfo
+          className={styles['muted']}
+          label={t.aboutPieceOperation}
+          info={inSource ? t.fromSourceHint(name, source?.name ?? '') : t.generatedHint(name)}
+        >
+          {inSource ? t.fromSource(source?.name ?? '') : t.generated}
+        </LabelInfo>
         <div className={styles['addRow']}>
           <Button
             size="sm"

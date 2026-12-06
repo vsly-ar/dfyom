@@ -270,7 +270,11 @@ test('split parts: split the enclosure in the UI; every piece plans and runs', a
     'Enclosure · 2',
   ])
   await menu.getByRole('menuitemradio', { name: 'Enclosure · 2' }).click()
-  await expect(navigator.getByText('Read-only: this piece follows Enclosure.')).toBeVisible()
+  // RL10: a label with its (i)
+  await expect(navigator.getByText('Read-only piece', { exact: true })).toBeVisible()
+  await expect(
+    navigator.getByRole('button', { name: 'About Read-only piece' }),
+  ).toHaveAccessibleDescription('Read-only: this piece follows Enclosure.')
   await expect(inspector.getByText('Piece 2 of 2 of Enclosure')).toBeVisible()
   await inspector.getByRole('button', { name: 'Edit the split' }).click()
   await expect(partRow.getByRole('button', { name: 'Enclosure' })).toBeVisible()
@@ -298,7 +302,7 @@ test('split parts: split the enclosure in the UI; every piece plans and runs', a
   await split.getByRole('combobox', { name: 'Lines joined by' }).click()
   await page.getByRole('listbox').getByRole('option', { name: 'Puzzle' }).click()
   await expect(split.getByRole('combobox', { name: 'Key clearance' })).toHaveValue('0.15 mm')
-  await expect(split.getByText('No key fits yet: see the findings under each line.')).toBeVisible()
+  await expect(split.getByText('No key fits yet', { exact: true })).toBeVisible()
   // ── 4b-3: Test fit adds a coupon part of the key (nominal here) and shows it ──────────────
   await split.getByRole('button', { name: 'Test fit…' }).click()
   await page.getByRole('menuitem', { name: 'One coupon at 0.15 mm' }).click()
@@ -321,9 +325,7 @@ test('split parts: split the enclosure in the UI; every piece plans and runs', a
   }
   await lineJoint('Finger')
   await expect(split.getByRole('combobox', { name: 'Joint clearance' })).toHaveValue('0.15 mm')
-  await expect(
-    split.getByText('No fingers fit yet: see the findings under each line.'),
-  ).toBeVisible()
+  await expect(split.getByText('No fingers fit yet', { exact: true })).toBeVisible()
   await lineJoint('Butt')
   await expect(split.getByRole('combobox', { name: 'Joint clearance' })).toHaveCount(0)
   // ── 4c: Split to fit a library board; every chip names it (the pieces below run on it) ────

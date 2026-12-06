@@ -198,7 +198,7 @@ describe('operation inspector for shapes', () => {
     const row = within(shapes).getByRole('button', { name: /^Shape 1/ })
     expect(row).toHaveTextContent('Used by 1')
     expect(row).toHaveAccessibleDescription(
-      'Right-click or Shift+F10 for actions. Used by Pocket 1.',
+      'Right-click or Shift+F10 for actions. Used by Pocket 1',
     )
     row.focus()
     await user.keyboard('{Delete}')
@@ -207,7 +207,7 @@ describe('operation inspector for shapes', () => {
     const menu = await screen.findByRole('menu', { name: 'Actions for Shape 1' })
     const remove = within(menu).getByRole('menuitem', { name: /^Remove/ })
     expect(remove).toHaveAttribute('aria-disabled', 'true')
-    expect(remove).toHaveTextContent('Used by Pocket 1.')
+    expect(remove).toHaveTextContent('Used by Pocket 1')
     await expectNoAxeViolations(document.body)
     await user.click(remove)
     expect(part().shapes).toHaveLength(1)
@@ -362,7 +362,7 @@ describe('operation inspector for shapes', () => {
     expect(
       bridge.calls.filter((c) => c.name === 'design.profile.update').at(-1)!.args,
     ).toMatchObject({ tabs: { positions: expect.any(Array) } })
-    expect(await within(inspector()).findByText('Positions entered by you.')).toBeVisible()
+    expect(await within(inspector()).findByText('Positions entered')).toBeVisible()
     expect(within(inspector()).getByLabelText('Tab 1', { selector: 'input' })).toBeVisible()
     await expectNoAxeViolations(inspector())
     await user.click(within(inspector()).getByRole('button', { name: 'Space evenly' }))

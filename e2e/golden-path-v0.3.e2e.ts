@@ -317,7 +317,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await expect(references.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
   await fitReference(references, { scale: false, height: 'Bottom' })
   await expect(input(inspector, 'Position Z')).toHaveValue('-40 mm')
-  await expect(inspector.getByText('The reference fits inside the stock.')).toBeVisible()
+  await expect(inspector.getByText('Fits inside the stock', { exact: true })).toBeVisible()
   await expect(viewport).toHaveAccessibleDescription(
     /Reference enclosure-wood-base shown as a ghost\./,
     { timeout: 30_000 },
@@ -434,7 +434,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     await setField(shapeInspector, label, f.radius)
     await expect(input(shapeInspector, label)).toHaveValue(new RegExp(`^${f.radius}`))
   }
-  await expect(shapeInspector.getByText('This shape does not resolve')).toHaveCount(0)
+  await expect(shapeInspector.getByText('Does not resolve', { exact: true })).toHaveCount(0)
   // what the cavity still says: corners below every end mill's radius, none sharp (the project
   // window still shows Pocket 1: the shape was edited in its own window, DF94)
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
@@ -505,7 +505,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await marker.focus()
   // (pressed quickly: the run outlives the replies of its own steps, fixed in X2)
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
-  await expect(inspector.getByText('Positions entered by you.')).toBeVisible()
+  await expect(inspector.getByText('Positions entered')).toBeVisible()
   await expect(marker).toHaveAttribute('aria-label', /^Tab 1, 90\.74 mm from the start/)
   await expect(inspector.getByRole('button', { name: 'Space evenly' })).toBeVisible()
   // the run's last step has landed (its field shows it) before the positions are typed

@@ -190,7 +190,10 @@ describe('Line inspector: Through (DF147 SL3)', () => {
     await within(inspector()).findByRole('heading', { name: 'Line 1' })
     await user.click(within(inspector()).getByRole('radio', { name: 'Through' }))
     await waitFor(() => expect(part().operations[0]).toMatchObject({ depth: 'through' }))
-    expect(within(inspector()).getByText(/^Cuts through the stock/)).toBeVisible()
+    // RL10: the Through note is the Depth mode field's (i) tip
+    expect(
+      within(inspector()).getByRole('radiogroup', { name: 'Depth' }),
+    ).toHaveAccessibleDescription(/^Cuts through the stock/)
     expect(within(inspector()).queryByLabelText('Depth', { selector: 'input' })).toBeNull()
     await expectNoAxeViolations(inspector())
     // back to Constant: the default depth

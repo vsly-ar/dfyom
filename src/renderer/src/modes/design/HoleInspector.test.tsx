@@ -300,9 +300,11 @@ describe('hole inspector (U2)', () => {
       expect(within(tools).getByRole('combobox', { name: 'Hex main tool' })).toBeInTheDocument(),
     )
     expect(within(tools).getByRole('combobox', { name: 'Hex corners' })).toBeInTheDocument()
+    // RL10: a label, its sentence the (i)
+    expect(within(tools).getByText('Corners only')).toBeVisible()
     expect(
-      within(tools).getByText('Cuts only the corners the main tool cannot reach.'),
-    ).toBeVisible()
+      within(tools).getByRole('button', { name: 'About Corners only' }),
+    ).toHaveAccessibleDescription('Cuts only the corners the main tool cannot reach.')
     await expectNoAxeViolations()
     await setField('Hex rotation', '30')
     await waitFor(() => expect(src(hole1()['hexRotation'])).toBe('30'))
@@ -311,9 +313,7 @@ describe('hole inspector (U2)', () => {
     await waitFor(() =>
       expect(within(tools).queryByRole('combobox', { name: 'Hex main tool' })).toBeNull(),
     )
-    expect(
-      within(tools).queryByText('Cuts only the corners the main tool cannot reach.'),
-    ).toBeNull()
+    expect(within(tools).queryByText('Corners only')).toBeNull()
   })
 
   it('slotted: the clamps hole from the inspector (M5, Recessed, Slotted 19.5), Overall, section (H3)', async () => {
@@ -399,9 +399,10 @@ describe('hole inspector (U2)', () => {
     expect(await within(insp()).findByText(/^Stepped countersink: 2 steps of/)).toBeInTheDocument()
     // the countersink takes the drill's end mill (Apply has not chosen tools yet)
     const tools = within(insp()).getByRole('region', { name: 'Tools' })
+    expect(within(tools).getByText('One tool on Apply')).toBeInTheDocument()
     expect(
-      within(tools).getByText("Takes the drill's end mill on Apply: one tool, no tool change."),
-    ).toBeInTheDocument()
+      within(tools).getByRole('button', { name: 'About the countersink tool' }),
+    ).toHaveAccessibleDescription("Takes the drill's end mill on Apply: one tool, no tool change.")
     await expectNoAxeViolations()
 
     // the stepdown sits in the closed Defaults accordion (DF110 S4), its summary names it

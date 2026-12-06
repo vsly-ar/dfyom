@@ -74,6 +74,7 @@ export const shapeMessages = {
     add: 'Add shape',
     addKind: (k: ShapeItemKind) => KIND[k],
     importSvg: 'Import drawing…',
+    /** Shown in the Shapes dialog and window: a dialog keeps its sentence (RL10). */
     empty: 'No shapes yet: draw one, or import an SVG or DXF drawing.',
     usedBy: (n: number) => (n === 0 ? 'Not used' : `Used by ${n}`),
     /** A row's read-out (DF48): its kind ("Path", "3 items") and box size, "Path · 250 × 178". */
@@ -89,7 +90,7 @@ export const shapeMessages = {
     offsetOpen: 'An open path cannot be offset yet.',
     offsetFailed: 'This shape does not resolve: fix it first.',
     referenced: (names: readonly string[]) =>
-      `Used by ${names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}.`,
+      `Used by ${names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}`,
   },
   inspector: {
     summaryMeta: (items: number) => plural(items, 'item'),
@@ -102,7 +103,6 @@ export const shapeMessages = {
       ShapeOp,
       string
     >,
-    firstAdds: 'The first item always adds.',
     removeItem: (label: string) => `Remove ${label}`,
     lastItem: 'A shape needs at least one item.',
     itemLabel: (kind: ShapeItemKind, n: number) => `${KIND[kind]} ${n}`,
@@ -169,7 +169,9 @@ export const shapeMessages = {
       units === 'mm' ? `${(mm2 / 100).toFixed(2)} cm²` : `${(mm2 / 25.4 ** 2).toFixed(3)} in²`,
     sizeText: (w: number, h: number, units: UnitSystem) =>
       `${num(w, units)} × ${num(h, units)} ${unitLabel(units)}`,
-    invalid: 'This shape does not resolve: fix the value marked in red.',
+    /** RL10: the Summary's error title; `invalidHint` is its (i). */
+    invalid: 'Does not resolve',
+    invalidHint: 'This shape does not resolve: fix the value marked in red.',
     commandFailed: 'The edit was not made.',
     show: 'Show items',
   },
@@ -197,7 +199,6 @@ export const shapeMessages = {
     moveDown: (k: number) => `Move segment ${k} down`,
     row: (k: number) => `Segment ${k}`,
     cell: (k: number, column: string) => `Segment ${k} ${column}`,
-    lastSegment: 'A path needs at least one segment.',
     keys: "Arrows move between cells, Enter edits, Alt+↑/↓ moves a row, Delete on # removes it. Right-click a row, or press Shift+F10 on a cell, for the row's actions.",
   },
   view: {
@@ -214,10 +215,11 @@ export const shapeMessages = {
       `${o.name}: ${plural(o.loops, 'loop')}, ${plural(o.elements, 'element')}, ${
         o.face === null ? 'in its own frame' : `flat on ${o.face}`
       }.${o.item === null ? '' : ` Selected: ${o.item}.`}`,
-    noOutline: 'The shape does not resolve yet.',
-    invalid: 'Invalid: the last valid outline is shown.',
+    // RL10: the flat view's status lines are short
+    noOutline: 'No outline yet',
+    invalid: 'Invalid · last valid outline shown',
     /** A path with more than 20 segments shows the handles of the selected segment only (L3-7). */
-    pickSegment: 'Click a segment, or a row of the segment table, to show its handles.',
+    pickSegment: 'Click a segment or a table row for its handles',
     showItems: 'Show items',
     fit: 'Fit',
     close: 'Back to the part',
@@ -421,7 +423,7 @@ export const shapeMessages = {
     actionsOf: (file: string) => `Actions for ${file}`,
     locate: 'Locate…',
     forget: 'Forget',
-    forgotten: (file: string) => `${file} is no longer linked; the shapes stay.`,
+    forgotten: (file: string) => `${file} unlinked · shapes kept`,
     dialogTitle: (file: string) => `Update from ${file}`,
     dialogDescription:
       'The changes the file brings. Shapes keep their ids, so every operation using them follows.',
@@ -443,7 +445,7 @@ export const shapeMessages = {
           ? `${num(after[0], units)} × ${num(after[1], units)} ${unitLabel(units)}`
           : `${num(before[0], units)} × ${num(before[1], units)} → ${num(after[0], units)} × ${num(after[1], units)} ${unitLabel(units)}`,
     references: (n: number) => `${plural(n, 'reference model')} re-read, placement kept`,
-    nothing: 'The shapes are the same as in the file.',
+    nothing: 'Same as the file',
     apply: 'Update',
     cancel: 'Cancel',
     failed: 'The file could not be read',

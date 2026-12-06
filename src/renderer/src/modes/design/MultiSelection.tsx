@@ -4,7 +4,7 @@
 // first; a refusal cancels it, nothing is removed) – for the row menu and the inspector, which
 // shows "N items selected", the names and the same actions as buttons. Each action is one undo
 // step. Doc: docs/conventions/ui.md#multi-select-in-the-design-navigator-df135
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { surfaceOfReference } from '../../../../core/design/surfaces'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
@@ -12,7 +12,17 @@ import { designMessages } from '../../messages/design'
 import { useCancelGesture } from '../../shell/hooks'
 import { useUi } from '../../shell/ShellContext'
 import type { DesignMulti } from '../../state/ui-store'
-import { Button, Icon, newGestureId, PanelHeader, type MenuEntry, type MenuItem } from '../../ui'
+import {
+  Button,
+  Icon,
+  Info,
+  LabelInfo,
+  newGestureId,
+  PanelHeader,
+  StatusChip,
+  type MenuEntry,
+  type MenuItem,
+} from '../../ui'
 import styles from './Design.module.css'
 import { featureRemoveBlocked, operationUnits } from './feature-view'
 import { disabledOf, itemName, surfaceLabel, type DesignPart } from './model'
@@ -171,6 +181,7 @@ export function MultiInspector({
   const { items } = useBulkActions(part, multi.ids, setRefusal)
   const off = disabledOf(part)
   const cut = new Set(part.dto.alreadyCut ?? [])
+  const reasonBase = useId()
   return (
     <div className={styles['inspector']}>
       <PanelHeader title={t.selected(multi.ids.length)} />
@@ -194,6 +205,9 @@ export function MultiInspector({
               variant={e.danger === true ? 'danger' : 'default'}
               icon={e.icon}
               disabled={e.disabledReason !== undefined}
+              {...(e.disabledReason !== undefined
+                ? { 'aria-describedby': `${reasonBase}-${e.label}` }
+                : {})}
               onClick={() => {
                 setRefusal(undefined)
                 e.onSelect()
@@ -203,10 +217,15 @@ export function MultiInspector({
             </Button>
           ))}
         </div>
+        {/* RL10: a blocked action's reason is a chip, its sentence the (i) and the button's
+            description; a refusal answers an action and keeps its sentence, like the navigator's */}
         {items.map((e) =>
           e.disabledReason !== undefined ? (
-            <p key={e.label} className={styles['muted']}>
-              {e.disabledReason}
+            <p key={e.label} className={styles['reasonLine']}>
+              <StatusChip tone="warning">{t.inUse}</StatusChip>
+              <Info label={t.aboutBlocked(e.label)} id={`${reasonBase}-${e.label}`} align="start">
+                {e.disabledReason}
+              </Info>
             </p>
           ) : null,
         )}
@@ -215,7 +234,9 @@ export function MultiInspector({
             {refusal}
           </p>
         ) : null}
-        <p className={styles['muted']}>{t.hint}</p>
+        <LabelInfo className={styles['muted']} label={t.aboutKeys} info={t.hint}>
+          {t.keys}
+        </LabelInfo>
       </div>
     </div>
   )

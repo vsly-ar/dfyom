@@ -39,7 +39,8 @@ export const lineMessages = {
     through: 'Through',
   },
   /** DF147 SL3: a through Line (engraved-patterns.md § Cutting the part out along a line). */
-  throughDepth:
+  /** RL10: the Depth mode field's (i) while Through is chosen. */
+  throughDepthTip:
     'Cuts through the stock with a flat end mill: the slot is as wide as the tool, and an end on the stock edge is entered from outside. Hold both sides of the line: they come apart on the last pass.',
   depth: 'Depth',
   start: 'At start',

@@ -166,7 +166,8 @@ test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) =
   await through.click()
   await expect(through).toBeChecked()
   await expect(depth).toBeHidden()
-  await expect(inspector.getByText(/cut through the stock and cleared/)).toBeVisible()
+  // RL10: the note is the Through field's (i) tip
+  await expect(through).toHaveAccessibleDescription(/cut through the stock and cleared/)
 
   // ── P5: through cells chamfered on both faces (the bottom from a flipped setup) ────────────
   const side = inspector.locator('[data-feature-field="chamfer.side"]')
@@ -175,7 +176,8 @@ test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) =
   await side.getByRole('radio', { name: 'Both' }).click()
   await expect(side.getByRole('radio', { name: 'Both' })).toBeChecked()
   await expect(bottomTool).toBeVisible()
-  await expect(inspector.getByText(/cut from a flipped setup/)).toBeVisible()
+  // RL10: the note is the field's (i) tip (hidden text in its description)
+  await expect(side.getByText(/cut from a flipped setup/)).toBeAttached()
   await side.getByRole('radio', { name: 'Top' }).click()
   await expect(bottomTool).toBeHidden()
   await through.click()
@@ -192,7 +194,7 @@ test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) =
     .getByRole('radio', { name: 'Triangles', exact: true })
     .click()
   await expect(flip).toBeChecked()
-  await expect(inspector.getByText(/so triangles nest/)).toBeVisible()
+  await expect(flip).toHaveAccessibleDescription(/so triangles nest/)
   await flip.click()
   await expect(flip).not.toBeChecked()
 })

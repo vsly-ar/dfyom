@@ -106,9 +106,11 @@ describe('File › Import… and drops (IM9)', () => {
     const { bridge, user } = await renderWindow()
     // the empty operations list names the way in
     const navigator = screen.getByRole('navigation', { name: 'Navigator' })
+    // RL10: a short label; the sentence is its (i)
+    expect(within(navigator).getByText(/or drop a file$/)).toBeVisible()
     expect(
-      within(navigator).getByText(/File › Import… .* or drop an SVG, DXF, STL or STEP/),
-    ).toBeVisible()
+      within(navigator).getByRole('button', { name: 'About importing' }),
+    ).toHaveAccessibleDescription(/File › Import… .* or drop an SVG, DXF, STL or STEP/)
     expect(
       within(navigator).getByRole('button', { name: 'Import drawing or model…' }),
     ).toBeVisible()

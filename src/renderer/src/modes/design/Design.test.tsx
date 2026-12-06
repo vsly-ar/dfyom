@@ -140,9 +140,10 @@ describe('design mode', () => {
       'Add bolt hole',
       'Add pattern',
     ])
+    // RL10: the empty state's sentence is its title's (i)
     expect(
-      within(navigator()).getByText('Add an operation or a feature to cut the stock.'),
-    ).toBeVisible()
+      within(navigator()).getByRole('button', { name: 'About No operations yet' }),
+    ).toHaveAccessibleDescription('Add an operation or a feature to cut the stock.')
     expect(within(navigator()).getAllByRole('heading')[0]).toHaveTextContent('Operations')
     const partRow = within(navigator()).getByRole('region', { name: 'Part' })
     expect(
@@ -871,8 +872,8 @@ describe('design mode', () => {
     const { user, shell, part, addFromMenu, container } = await renderDesign()
     // the empty part inspector says how to get there
     expect(
-      within(inspector()).getByText(/Select a face in the viewport \(Alt\+click for a floor\)/),
-    ).toBeInTheDocument()
+      within(inspector()).getByRole('button', { name: 'About No face selected' }),
+    ).toHaveAccessibleDescription(/Select a face in the viewport \(Alt\+click for a floor\)/)
     act(() => shell.ui.getState().select('design', 'face:stock.side[1]')) // as a stock click does
     expect(within(inspector()).getByText('Face: Stock right side')).toBeInTheDocument()
     expect(

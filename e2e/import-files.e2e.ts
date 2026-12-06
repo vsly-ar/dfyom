@@ -122,9 +122,11 @@ test('IM9: File › Import… and a drop open the drawing import of a DXF', asyn
   await newPart(page, ['200', '150', '25'])
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   // the empty part names the ways in
+  // RL10: a short label; the sentence is its (i)
+  await expect(navigator.getByText(/or drop a file$/)).toBeVisible()
   await expect(
-    navigator.getByText(/File › Import… .* or drop an SVG, DXF, STL or STEP/),
-  ).toBeVisible()
+    navigator.getByRole('button', { name: 'About importing' }),
+  ).toHaveAccessibleDescription(/File › Import… .* or drop an SVG, DXF, STL or STEP/)
 
   await stubImportDialog(dfyom.app, TRAY_TOP)
   await menuImport(dfyom.app)

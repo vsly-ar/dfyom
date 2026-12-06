@@ -423,9 +423,12 @@ export function PatternInspector({
           .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text })),
       )
 
-  /** A field's standing note, in its support area as the other inspectors' notes (design review U9). */
-  const note = (id: string, text: string | undefined): FieldMessage[] =>
-    text === undefined ? [] : [{ id: `note-${id}`, severity: 'note', text }]
+  /**
+   * A field's standing note (design review U9): hardening DF228 RL10 makes it the field's (i)
+   * tip, not a sentence in its support area (ui.md#labels-not-sentences-df228).
+   */
+  const tip = (text: string | undefined): { info?: string } =>
+    text === undefined ? {} : { info: text }
 
   /** The worst problem at these field paths: a More row or accordion holding them opens. */
   const problemAt = (paths: readonly string[]): GroupSeverity | undefined => {
@@ -744,10 +747,8 @@ export function PatternInspector({
             {/* H3: five lattices do not fit a segmented control in the inspector (as the joints) */}
             <Field
               label={p.lattice}
-              messages={[
-                ...messagesAt('lattice'),
-                ...note('radial', lattice === 'radial' ? p.radialNote : undefined),
-              ]}
+              messages={messagesAt('lattice')}
+              {...tip(lattice === 'radial' ? p.radialNote : undefined)}
             >
               <Select
                 options={LATTICES.map((l) => ({ value: l, label: p.lattices[l] ?? l }))}
@@ -843,10 +844,8 @@ export function PatternInspector({
                 <Field
                   label={p.alternate}
                   kind="toggle"
-                  messages={[
-                    ...messagesAt('alternate'),
-                    ...note('alternate', flip ? p.alternateNote : undefined),
-                  ]}
+                  messages={messagesAt('alternate')}
+                  {...tip(flip ? p.alternateNote : undefined)}
                 >
                   <Switch
                     label={p.alternate}
@@ -875,10 +874,8 @@ export function PatternInspector({
           <div data-feature-field="boundary">
             <Field
               label={p.boundary}
-              messages={[
-                ...messagesAt('boundary'),
-                ...note('stacked', stackedOn === undefined ? undefined : p.stackedNote(stackedOn)),
-              ]}
+              messages={messagesAt('boundary')}
+              {...tip(stackedOn === undefined ? undefined : p.stackedNote(stackedOn))}
             >
               <Select
                 options={[
@@ -1010,10 +1007,8 @@ export function PatternInspector({
             <Field
               label={p.through}
               kind="toggle"
-              messages={[
-                ...messagesAt('through'),
-                ...note('through', through ? p.throughNote : undefined),
-              ]}
+              messages={messagesAt('through')}
+              {...tip(through ? p.throughNote : undefined)}
             >
               <Switch
                 label={p.through}
@@ -1098,13 +1093,8 @@ export function PatternInspector({
                     <Field
                       label={p.chamferSide}
                       kind="toggle"
-                      messages={[
-                        ...messagesAt('chamfer.side'),
-                        ...note(
-                          'chamfer.side',
-                          (chamfer.side ?? 'top') === 'top' ? undefined : p.chamferSideNote,
-                        ),
-                      ]}
+                      messages={messagesAt('chamfer.side')}
+                      {...tip((chamfer.side ?? 'top') === 'top' ? undefined : p.chamferSideNote)}
                     >
                       <SegmentedControl<string>
                         label={p.chamferSide}

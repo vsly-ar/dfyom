@@ -177,6 +177,226 @@ const PLAN_EXEMPT: Readonly<Record<string, string>> = {
 }
 
 /**
+ * Hardening DF228 RL10 (Design): every Design catalogue is checked whole, as Run's and Plan's
+ * panel groups (docs/modes/run-layout.md#implementation-rl10-design). Paths start with the
+ * catalogue's name. `DESIGN_DIALOG_GROUPS` render only in a modal dialog; `DESIGN_EXEMPT` lists
+ * keys that render only in a dialog, as hidden text (a field's or group's (i), a tooltip, a
+ * description, an accessible name, a screen-reader summary, an announcement), or as a field's
+ * validation error or a refusal (both keep their sentence app-wide), each read off the components.
+ * `pending:` marks panel text not converted yet (toasts, ErrorMessage text: RL10's app-wide part).
+ */
+const DESIGN_CATALOGUES: Readonly<Record<string, string>> = {
+  'design.ts': 'designMessages',
+  'shape.ts': 'shapeMessages',
+  'chamfer.ts': 'chamferMessages',
+  'engraving.ts': 'engravingMessages',
+  'line.ts': 'lineMessages',
+  'snap.ts': 'snapMessages',
+  'reference.ts': 'referenceMessages',
+  'import.ts': 'importMessages',
+  'dfm.ts': 'dfmMessages',
+  'inspector.ts': 'inspectorMessages',
+  'viewport.ts': 'viewportMessages',
+}
+const DESIGN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
+  'designMessages.features.pattern.presetDescriptions': 'the Pattern presets dialog',
+  'designMessages.features.pattern.heatsinkDescriptions': 'the Pattern presets dialog (Heat sink)',
+  'designMessages.features.pattern.slotCut': 'the Pattern presets dialog’s field notes',
+  'designMessages.features.pattern.channelCut': 'the Pattern presets dialog’s field notes',
+  'engravingMessages.presetDescriptions': 'the Engraved pattern presets dialog',
+  'shapeMessages.importReport': 'the drawing import report and options dialogs',
+  'shapeMessages.offset': 'the Offset dialog',
+  'importMessages.unsupported': 'the unsupported-file dialog (ImportHost)',
+  'importMessages.model': 'the model import dialog',
+  'importMessages.recreate': 'the Recreate operations dialog',
+}
+const FIELD_TIP = 'a field’s or group’s (i) tip (`info`)'
+const SR_SUMMARY = 'the viewport’s screen-reader summary (visually hidden)'
+const REFUSAL = 'a refusal (ReorderStatus, an alert or a row’s reason): keeps its sentence'
+const TOAST = 'pending: a toast (RL10’s app-wide part)'
+const ERROR_TEXT = 'pending: ErrorMessage text (RL10’s app-wide part gives it a title and an (i))'
+const why = (paths: readonly string[], reason = FIELD_TIP): Record<string, string> =>
+  Object.fromEntries(paths.map((k) => [k, reason]))
+const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
+  'designMessages.describe':
+    'pending: the Add menu’s item descriptions (secondary text in the popup)',
+  ...why(
+    ['side', 'outline', 'inner', 'width', 'angle', 'flat', 'clearance'].map(
+      (k) => `designMessages.features.joint.${k}Note`,
+    ),
+  ),
+  ...why(
+    ['radial', 'alternate', 'stacked', 'through', 'chamferSide', 'chamfer'].map(
+      (k) => `designMessages.features.pattern.${k}Note`,
+    ),
+    'a field’s (i) tip (RL10: no longer a note in the support area)',
+  ),
+  ...why(
+    [
+      'fluteNote',
+      'chipsNote',
+      'noFit',
+      'tallFins',
+      'pinFluteNote',
+      'pinChipsNote',
+      'noPinFit',
+      'tallPins',
+      'countNote',
+      'centreNote',
+      'noRadialFit',
+      'tallHub',
+    ].map((k) => `designMessages.features.pattern.${k}`),
+    'the Pattern presets dialog’s field notes',
+  ),
+  'designMessages.features.cloneReasons':
+    'the Clones source rule’s reasons: the row menu leaves Make clones out instead (not shown)',
+  'designMessages.features.referenced': REFUSAL,
+  'designMessages.features.readOnly': 'the read-only reason’s visually hidden text',
+  'designMessages.features.clones.overLimit':
+    'the rows group’s error read-out (an error keeps its sentence)',
+  ...why(
+    ['flipInfo', 'aboutInfo', 'referenceInfo', 'atInfo'].map(
+      (k) => `designMessages.features.clones.mirror.${k}`,
+    ),
+  ),
+  'designMessages.features.clones.mirror.noReference': 'the Reference field’s validation error',
+  ...why(
+    ['last', 'refNotHere', 'refOwn', 'refSelf', 'refFacing', 'refGone', 'oneOf'].map(
+      (k) => `designMessages.features.clones.mirror.${k}`,
+    ),
+    REFUSAL,
+  ),
+  'designMessages.features.clones.alongNoShape': 'a menu entry’s disabled reason (its tooltip)',
+  'designMessages.features.clones.removeLast': 'a disabled button’s tooltip',
+  'designMessages.features.clones.hints': 'the row fields’ (i) tips (CloneRowList `infoOf`)',
+  'designMessages.features.clones.countError': 'the Count field’s validation error',
+  'designMessages.features.clones.removeLastSource': 'a disabled button’s tooltip',
+  'designMessages.features.clones.readOnly': 'the read-only reason’s visually hidden text',
+  'designMessages.features.clones.summary': SR_SUMMARY,
+  'designMessages.features.clones.selectedInstance': SR_SUMMARY,
+  'designMessages.features.clones.draftSummary': SR_SUMMARY,
+  ...why(
+    [
+      'slottedInfo',
+      'slotLengthInfo',
+      'overallInfo',
+      'hexCornerRadiusInfo',
+      'hexRoughingInfo',
+      'tapDrillSimple',
+    ].map((k) => `designMessages.features.hole.${k}`),
+  ),
+  'designMessages.stock.libraryEmpty': 'the Stock dialog',
+  'designMessages.stock.materialLocked': 'the Stock dialog',
+  'designMessages.stock.unchanged': 'the Stock dialog’s disabled button tooltip',
+  'designMessages.stock.saveFailed': 'the Stock dialog',
+  'designMessages.stock.editNote': 'the Stock dialog',
+  'designMessages.setup.copyNote': 'the part-setup dialog',
+  'designMessages.setup.noPart': 'the empty state’s (i) (EmptyState, RL10)',
+  'designMessages.parts.inUse': 'a menu entry’s disabled reason',
+  'designMessages.parts.noCut': 'a menu entry’s disabled reason',
+  'designMessages.split.intro': 'the Split group’s (i)',
+  'designMessages.split.readOnly': 'the “Read-only piece” (i) and a menu entry’s disabled reason',
+  'designMessages.split.noStock': 'a menu entry’s disabled reason',
+  'designMessages.split.viewportSummary': SR_SUMMARY,
+  'designMessages.reorder.moved': 'the reorder announcement (polite live region)',
+  'designMessages.reorder.surfaceFirst': REFUSAL,
+  'designMessages.reorder.edgeFirst': REFUSAL,
+  'designMessages.reorder.insideFeature': REFUSAL,
+  'designMessages.navigator.offTitle': 'the Off marker’s tooltip',
+  'designMessages.navigator.offFollows': 'the Off marker’s tooltip',
+  'designMessages.navigator.cutTitle': 'the cut marker’s tooltip',
+  'designMessages.navigator.cutByRunTitle': 'the cut marker’s tooltip; Already cut’s (i) (RL10)',
+  'designMessages.navigator.cutChangedTitle': 'the cut marker’s tooltip; Already cut’s (i) (RL10)',
+  'designMessages.navigator.cutFieldInfo': FIELD_TIP,
+  'designMessages.navigator.multi.usedBy': REFUSAL,
+  'designMessages.inspector.bandWidthInfo': FIELD_TIP,
+  'designMessages.inspector.anchorFormula': 'the Anchor field’s (i) and description (RL10)',
+  'designMessages.inspector.roundInfo': FIELD_TIP,
+  'designMessages.inspector.throughInfo': FIELD_TIP,
+  'designMessages.inspector.openNeedsOn':
+    'the Side field’s error, or its (i) once the open path is cut On (RL10)',
+  'designMessages.inspector.commandFailed': ERROR_TEXT,
+  'designMessages.inspector.picker.importUsed': 'the drawing import’s report (a dialog)',
+  'designMessages.inspector.picker.importNotUsed': 'the drawing import’s report (a dialog)',
+  'designMessages.inspector.picker.sideSetOn': TOAST,
+  'designMessages.inspector.picker.placeAsDrawnOriented': 'the shape picker’s option description',
+  'designMessages.inspector.picker.placeAsDrawnAlready': 'the shape picker’s option description',
+  'designMessages.inspector.picker.roundFitSmaller': 'the shape picker’s option note',
+  'designMessages.inspector.picker.roundAtLargest': 'the shape picker’s option note',
+  'designMessages.inspector.picker.noRoundFix': 'the shape picker’s option description',
+  'designMessages.inspector.picker.roundTooLarge': 'the Shape field’s validation error',
+  'designMessages.inspector.depthPickedThrough': TOAST,
+  'designMessages.tool.newToolNote': 'the Tool list’s option description (a popup)',
+  'designMessages.tool.generalizedNote': 'the Tool list’s option description (a popup)',
+  'designMessages.tool.currentUnfit': 'the Tool list’s option description (a popup)',
+  'designMessages.tool.rechosen': TOAST,
+  'designMessages.face.summary': SR_SUMMARY,
+  'designMessages.slotTravel': SR_SUMMARY,
+  'designMessages.lineMergeRings': SR_SUMMARY,
+  'designMessages.selectionSummary': SR_SUMMARY,
+  'designMessages.construction.summary': SR_SUMMARY,
+  ...why(
+    ['groupInfo', 'patternGroupInfo', 'wallInfo', 'floorInfo', 'skinInfo'].map(
+      (k) => `designMessages.roughing.${k}`,
+    ),
+  ),
+  'shapeMessages.navigator.empty': 'the Shapes dialog and the Shape Editor window’s list',
+  'shapeMessages.navigator.offsetOpen': 'a menu entry’s disabled reason',
+  'shapeMessages.navigator.offsetFailed': 'a menu entry’s disabled reason',
+  'shapeMessages.inspector.lastItem': 'a disabled button’s accessible name',
+  'shapeMessages.inspector.commandFailed': ERROR_TEXT,
+  'shapeMessages.segments.keys': 'the segment table’s description (visually hidden)',
+  'shapeMessages.view.keys': 'the flat view’s description (visually hidden)',
+  'shapeMessages.view.locked': 'a locked handle’s accessible name and tooltip',
+  ...why(
+    ['depthNote', 'diameterNote', 'edgeSideNote', 'cornerLiftNote', 'sideNote'].map(
+      (k) => `chamferMessages.${k}`,
+    ),
+  ),
+  'chamferMessages.noEdge': 'the Edge choice’s refusal reason',
+  'chamferMessages.sectionLabel': 'the section sketch’s accessible name',
+  'chamferMessages.wallSectionLabel': 'the section sketch’s accessible name',
+  ...why(
+    ['motif', 'fit', 'tileFit', 'layout', 'gap', 'radial', 'levels'].map(
+      (k) => `engravingMessages.${k}Note`,
+    ),
+  ),
+  ...why(
+    ['points', 'through', 'parallel', 'wall', 'path', 'ramp', 'levels', 'blend'].map(
+      (k) => `lineMessages.${k}Note`,
+    ),
+  ),
+  'lineMessages.legend': 'the depth legend’s accessible name (role img)',
+  'snapMessages.measure.summary': SR_SUMMARY,
+  'referenceMessages.importFailed': ERROR_TEXT,
+  'referenceMessages.replaceFailed': ERROR_TEXT,
+  'referenceMessages.inspector.commandFailed': ERROR_TEXT,
+  'referenceMessages.inspector.mesh.failed': ERROR_TEXT,
+  'referenceMessages.tools.findFailed': ERROR_TEXT,
+  'referenceMessages.tools.createFailed': ERROR_TEXT,
+  'referenceMessages.tools.offsetFailed': ERROR_TEXT,
+  'referenceMessages.tools.addFailed': ERROR_TEXT,
+  'referenceMessages.tools.belowFace': 'the “No floor yet” chip’s (i) and the button’s description',
+  'referenceMessages.tools.viewportHoles': SR_SUMMARY,
+  'referenceMessages.compare.failed': ERROR_TEXT,
+  'referenceMessages.compare.legendText': 'the compare legend’s accessible name (role img)',
+  'referenceMessages.compare.viewport': SR_SUMMARY,
+  'referenceMessages.viewport': SR_SUMMARY,
+  'viewportMessages.shownView': SR_SUMMARY,
+  'viewportMessages.pickCancelled': 'a polite announcement (visually hidden)',
+  'viewportMessages.restShaded': SR_SUMMARY,
+  'viewportMessages.inProcessStock': SR_SUMMARY,
+  'viewportMessages.simStock': SR_SUMMARY,
+  'viewportMessages.keys': SR_SUMMARY,
+}
+
+function designExempt(path: string): string | undefined {
+  const all = { ...DESIGN_DIALOG_GROUPS, ...DESIGN_EXEMPT }
+  const hit = Object.keys(all).find((k) => path === k || path.startsWith(`${k}.`))
+  return hit === undefined ? undefined : all[hit]
+}
+
+/**
  * The `libraryMessages` keys Run's Machine settings tab shows (the machine form, variant `run`),
  * checked like Run's panel groups (the Library window itself is RL10's app-wide sweep). DF228
  * copy sweep: Tool setter; hardening DF198 BH7: Bed holes' empty state and Measure.
@@ -201,6 +421,13 @@ function exempt(path: string): string | undefined {
   return hit === undefined ? undefined : RUN_EXEMPT[hit]
 }
 
+/** An expression without its `as const` / `satisfies` wrappers. */
+function unwrap(e: ts.Expression): ts.Expression {
+  while (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e))
+    e = e.expression
+  return e
+}
+
 /** The top-level group names of the messages object `root` (`runMessages`) in `text`. */
 function runGroups(text: string, root = 'runMessages'): string[] {
   const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
@@ -211,9 +438,9 @@ function runGroups(text: string, root = 'runMessages'): string[] {
       ts.isIdentifier(node.name) &&
       node.name.text === root &&
       node.initializer !== undefined &&
-      ts.isObjectLiteralExpression(node.initializer)
+      ts.isObjectLiteralExpression(unwrap(node.initializer))
     ) {
-      out = node.initializer.properties
+      out = (unwrap(node.initializer) as ts.ObjectLiteralExpression).properties
         .filter((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p))
         .filter((p) => ts.isObjectLiteralExpression(p.initializer))
         .map((p) => (ts.isIdentifier(p.name) ? p.name.text : '?'))
@@ -228,7 +455,7 @@ function runGroups(text: string, root = 'runMessages'): string[] {
 /** `group.key.key` paths of the panel strings of `root` (`runMessages`) in `text` that end in a full stop. */
 function sentencesOnScreen(
   text: string,
-  groups: readonly string[],
+  groups: readonly string[] | null,
   root = 'runMessages',
 ): string[] {
   const source = ts.createSourceFile('messages.ts', text, ts.ScriptTarget.Latest)
@@ -262,15 +489,18 @@ function sentencesOnScreen(
       ts.isIdentifier(node.name) &&
       node.name.text === root &&
       node.initializer !== undefined &&
-      ts.isObjectLiteralExpression(node.initializer)
+      ts.isObjectLiteralExpression(unwrap(node.initializer))
     ) {
-      for (const p of node.initializer.properties)
+      const obj = unwrap(node.initializer) as ts.ObjectLiteralExpression
+      // `groups` null: the whole catalogue, top-level strings included (RL10 Design)
+      if (groups === null) return walk(obj, [])
+      for (const p of obj.properties)
         if (
           ts.isPropertyAssignment(p) &&
           groups.includes(name(p.name)) &&
-          ts.isObjectLiteralExpression(p.initializer)
+          ts.isObjectLiteralExpression(unwrap(p.initializer))
         )
-          walk(p.initializer, [name(p.name)])
+          walk(unwrap(p.initializer) as ts.ObjectLiteralExpression, [name(p.name)])
       return
     }
     ts.forEachChild(node, visit)
@@ -323,6 +553,32 @@ describe('labels, not sentences (DF228 RL4)', () => {
     const found = sentencesOnScreen(planText, runGroups(planText, 'planMessages'), 'planMessages')
     for (const k of Object.keys(PLAN_EXEMPT))
       expect(found.some((f) => f === k || f.startsWith(`${k}.`))).toBe(true)
+  })
+
+  // RL10 (Design): every Design catalogue, whole
+  const design = Object.entries(DESIGN_CATALOGUES).map(([file, root]) => {
+    const text = readFileSync(join(MESSAGES, file), 'utf8')
+    return { root, found: sentencesOnScreen(text, null, root).map((k) => `${root}.${k}`) }
+  })
+
+  it('Design panel strings outside info, hint and description keys end without a full stop', () => {
+    for (const { found } of design)
+      expect(found.filter((k) => designExempt(k) === undefined)).toEqual([])
+  })
+
+  it('every Design dialog group and exemption still names a sentence', () => {
+    const all = design.flatMap((d) => d.found)
+    for (const k of [...Object.keys(DESIGN_DIALOG_GROUPS), ...Object.keys(DESIGN_EXEMPT)])
+      expect(
+        all.some((f) => f === k || f.startsWith(`${k}.`)),
+        k,
+      ).toBe(true)
+  })
+
+  it('reads catalogues written `as const`', () => {
+    const text = "export const designMessages = { a: { b: 'Ready.' }, c: 'Fine.' } as const"
+    expect(runGroups(text, 'designMessages')).toEqual(['a'])
+    expect(sentencesOnScreen(text, null, 'designMessages')).toEqual(['a.b', 'c'])
   })
 
   it('finds a sentence on screen, and lets hidden text and other groups be', () => {

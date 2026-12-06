@@ -167,8 +167,8 @@ describe('reference model UI', () => {
     await openPanel()
     expect(toggle()).toHaveAttribute('aria-pressed', 'true')
     expect(
-      within(inspector()).getByText(/Import an STL or STEP model to show it on the stock/),
-    ).toBeVisible()
+      within(inspector()).getByRole('button', { name: 'About No reference' }),
+    ).toHaveAccessibleDescription(/Import an STL or STEP model to show it on the stock/)
     await expectNoAxeViolations()
     // pressing it again closes it: the part shows
     await pressToggle()
@@ -234,7 +234,7 @@ describe('reference model UI', () => {
     expect(eye).toHaveAttribute('aria-pressed', 'false')
     expect(within(inspector()).getByText('hidden')).toBeInTheDocument()
     expect(viewport()).not.toHaveAccessibleDescription(/Reference box/)
-    expect(within(inspector()).getByText('Hidden in this window.')).toBeInTheDocument()
+    expect(within(inspector()).getByText('Hidden in this window')).toBeInTheDocument()
     await user.click(eye)
     await waitFor(() => expect(viewport()).toHaveAccessibleDescription(/Reference box shown/))
     // see through stock: on by default, off by the checkbox
@@ -410,9 +410,7 @@ describe('reference model UI', () => {
 
     // choosing the underside level cuts just below it: the plane misses the box
     await user.click(underside)
-    await waitFor(() =>
-      expect(within(section).getByText('The plane misses the model at this depth.')).toBeVisible(),
-    )
+    await waitFor(() => expect(within(section).getByText('No loops at this depth')).toBeVisible())
     await retype(
       user,
       within(section).getByLabelText('Section depth', { selector: 'input' }),
@@ -429,7 +427,7 @@ describe('reference model UI', () => {
     ).toHaveValue('1.5875 mm')
     const undoable = d.history.undoable.length
     await user.click(within(section).getByRole('button', { name: 'Create shape' }))
-    await waitFor(() => expect(within(section).getByText('Shape created.')).toBeVisible())
+    await waitFor(() => expect(within(section).getByText('Shape created')).toBeVisible())
     expect(bridge.calls.filter((c) => c.name === 'design.shape.import').at(-1)!.args).toEqual({
       partId: expect.any(String),
       split: 'file',
@@ -468,7 +466,7 @@ describe('reference model UI', () => {
     await expectNoAxeViolations()
     const before = d.history.undoable.length
     await user.click(within(section).getByRole('button', { name: 'Create offset' }))
-    await waitFor(() => expect(within(section).getByText('Larger offset created.')).toBeVisible())
+    await waitFor(() => expect(within(section).getByText('Larger offset created')).toBeVisible())
     expect(d.history.undoable).toHaveLength(before + 1)
     expect(Object.values(d.doc.parts)[0]!.shapes!.at(-1)).toMatchObject({
       name: 'Larger offset',
@@ -613,7 +611,9 @@ describe('reference model UI', () => {
     // a mouth below the face cannot be added from here: the button says why
     const below = within(holes).getByRole('button', { name: /^Add as Bolt hole: 1 × Ø 3.4 mm/ })
     expect(below).toBeDisabled()
-    expect(within(holes).getByText(/The mouth is 4 mm below top/)).toBeVisible()
+    // RL10: a reason chip; the sentence is its (i) and the button's description
+    expect(within(holes).getByText('No floor yet')).toBeVisible()
+    expect(below).toHaveAccessibleDescription(/The mouth is 4 mm below top/)
     // all seven holes are rings on the ghost
     await waitFor(() => expect(ui().referenceOverlay?.holes).toHaveLength(7))
     expect(ui().referenceOverlay?.holes?.[0]).toEqual({ center: [10, 10], diameter: 2.447, top: 0 })
@@ -623,7 +623,7 @@ describe('reference model UI', () => {
     const part = () => Object.values(d.doc.parts)[0]!
     let undoable = d.history.undoable.length
     await user.click(within(holes).getByRole('button', { name: /^Add as Bolt hole: 4 ×/ }))
-    await waitFor(() => expect(within(holes).getByText('4 Bolt holes added.')).toBeVisible())
+    await waitFor(() => expect(within(holes).getByText('4 Bolt holes added')).toBeVisible())
     expect(d.history.undoable).toHaveLength(undoable + 1)
     const sent = commandsOf(bridge).slice(-2) as { name: string; args: unknown; gesture?: string }[]
     expect(sent.map((c) => c.name)).toEqual(['design.hole.add', 'design.clones.add'])
@@ -638,7 +638,7 @@ describe('reference model UI', () => {
     undoable = d.history.undoable.length
     const ops = part().operations.length
     await user.click(within(holes).getByRole('button', { name: /^Add as Drilling: 2 ×/ }))
-    await waitFor(() => expect(within(holes).getByText('2 drillings added.')).toBeVisible())
+    await waitFor(() => expect(within(holes).getByText('2 drillings added')).toBeVisible())
     expect(d.history.undoable).toHaveLength(undoable + 1)
     expect(part().operations.length).toBe(ops + 2)
     expect(
@@ -668,9 +668,9 @@ describe('reference model UI', () => {
       name: /^Add as Bolt hole on Facing 1 floor: 1 × Ø 3.4 mm/,
     })
     expect(onFloor).toBeEnabled()
-    expect(within(holes).queryByText(/The mouth is 4 mm below top/)).toBeNull()
+    expect(within(holes).queryByText('No floor yet')).toBeNull()
     await user.click(onFloor)
-    await waitFor(() => expect(within(holes).getByText('Bolt hole added.')).toBeVisible())
+    await waitFor(() => expect(within(holes).getByText('Bolt hole added')).toBeVisible())
     expect(commandsOf(bridge).at(-1)).toMatchObject({
       name: 'design.hole.add',
       args: { on: `${facingId}.floor`, center: ['70 mm', '30 mm'] },
@@ -804,9 +804,7 @@ describe('reference model UI', () => {
       bridge.emitEvaluation({ key: 'p1', partId, status: 'done', inputHash: 'h2', mesh: second }),
     )
     await waitFor(() =>
-      expect(
-        within(compare).getByText('The design matches the reference within 0.1 mm.'),
-      ).toBeVisible(),
+      expect(within(compare).getByText('Within 0.1 mm of the reference')).toBeVisible(),
     )
     expect(runs).toHaveLength(2)
     expect(ui().compareResult.view?.positions).toBe(second.positions)
@@ -870,8 +868,8 @@ describe('reference model UI', () => {
     await user.click(within(inspector()).getByRole('button', { name: 'Remove reference' }))
     await waitFor(() => expect(refs()).toHaveLength(0))
     expect(
-      within(inspector()).getByText(/Import an STL or STEP model to show it on the stock/),
-    ).toBeVisible()
+      within(inspector()).getByRole('button', { name: 'About No reference' }),
+    ).toHaveAccessibleDescription(/Import an STL or STEP model to show it on the stock/)
     await user.click(await findToastAction('Undo'))
     await waitFor(() => expect(refs()).toHaveLength(1))
     expect(await within(inspector()).findByTitle('box')).toBeInTheDocument()

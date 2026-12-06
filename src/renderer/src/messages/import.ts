@@ -13,7 +13,10 @@ export const importMessages = {
   dropHint: 'Drawings become shapes, models a reference.',
   /** The empty operations list's button (File › Import… in the navigator). */
   importButton: 'Import drawing or model…',
-  /** The empty states' line naming the ways in. */
+  /** RL10: the empty list's label for the other ways in; `hint` is its (i). */
+  hintShort: (shortcut: string) => `${shortcut} or drop a file`,
+  hintAbout: 'About importing',
+  /** The empty states' line naming the ways in: the (i) of `hintShort`. */
   hint: (shortcut: string) =>
     `Import a drawing or model with File › Import… (${shortcut}) or drop an SVG, DXF, STL or STEP on the window.`,
 

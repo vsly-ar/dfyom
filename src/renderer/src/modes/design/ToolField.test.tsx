@@ -117,14 +117,12 @@ describe('tool field', () => {
     expect(groups.indexOf('Tool')).toBe(groups.indexOf('Depth') + 1)
     // added, not applied: no tool yet, the lock can't pin anything
     expect(combo()).toHaveTextContent('No tool yet')
-    expect(
-      within(group()).getByText('No tool yet. Apply chooses one, or pick one from the list.'),
-    ).toBeInTheDocument()
+    expect(within(group()).getByText('No tool yet · Apply or pick one')).toBeInTheDocument()
     expect(lock()).toHaveAttribute('aria-disabled', 'true')
     await apply()
     // empty library: the largest standard size that fits the 3 mm corner
     await waitFor(() => expect(combo()).toHaveTextContent('6 mm flat end mill'))
-    expect(within(group()).getByText('Chosen automatically.')).toBeInTheDocument()
+    expect(within(group()).getByText('Chosen automatically')).toBeInTheDocument()
     expect(lock()).toHaveAttribute('aria-pressed', 'false')
     expect(lock()).not.toHaveAttribute('aria-disabled')
     // no matching library tool: Plan needs one
@@ -135,7 +133,7 @@ describe('tool field', () => {
     await user.clear(corner)
     await user.type(corner, '2', { skipClick: true })
     await user.tab()
-    await waitFor(() => expect(within(group()).getByText('Chosen again on Apply.')).toBeVisible())
+    await waitFor(() => expect(within(group()).getByText('Chosen again on Apply')).toBeVisible())
     expect(combo()).toHaveAttribute('data-muted')
     expect(
       within(group()).getByText(/Corner radius 2 mm is smaller than the radius of the 6 mm/),
@@ -144,10 +142,10 @@ describe('tool field', () => {
     await apply()
     await waitFor(() => expect(combo()).toHaveTextContent('4 mm flat end mill'))
     expect(
-      within(group()).getByText(
-        'Chosen automatically: the 6 mm flat end mill didn’t fit the 2 mm corner.',
-      ),
-    ).toBeInTheDocument()
+      within(group()).getByRole('button', { name: 'Why this tool' }),
+    ).toHaveAccessibleDescription(
+      'Chosen automatically: the 6 mm flat end mill didn’t fit the 2 mm corner.',
+    )
     expect(combo()).not.toHaveAttribute('data-muted')
     expect(op().toolLocked).toBeUndefined()
     await expectNoAxeViolations()
@@ -159,7 +157,7 @@ describe('tool field', () => {
     await waitFor(() => expect(combo()).toHaveTextContent('6 mm flat end mill'))
     await addTool('Flat 5', '5')
     shell.pending.refresh()
-    await waitFor(() => expect(within(group()).getByText('Chosen again on Apply.')).toBeVisible())
+    await waitFor(() => expect(within(group()).getByText('Chosen again on Apply')).toBeVisible())
     await apply()
     await waitFor(() => expect(combo()).toHaveTextContent('Flat 5'))
     expect(
@@ -168,10 +166,10 @@ describe('tool field', () => {
       ),
     ).toBeInTheDocument()
     expect(
-      within(group()).getByText(
-        'Chosen automatically: a library tool fits now instead of the 6 mm flat end mill.',
-      ),
-    ).toBeInTheDocument()
+      within(group()).getByRole('button', { name: 'Why this tool' }),
+    ).toHaveAccessibleDescription(
+      'Chosen automatically: a library tool fits now instead of the 6 mm flat end mill.',
+    )
     await expectNoAxeViolations()
   })
 
@@ -181,7 +179,7 @@ describe('tool field', () => {
     await waitFor(() => expect(combo()).toHaveTextContent('6 mm flat end mill'))
     await user.click(lock())
     await waitFor(() => expect(lock()).toHaveAttribute('aria-pressed', 'true'))
-    expect(within(group()).getByText('Chosen by you.')).toBeInTheDocument()
+    expect(within(group()).getByText('Chosen by you')).toBeInTheDocument()
     expect(op().toolLocked).toBe(true)
     await user.click(await screen.findByRole('button', { name: /^Undo Lock tool/ }))
     await waitFor(() => expect(lock()).toHaveAttribute('aria-pressed', 'false'))

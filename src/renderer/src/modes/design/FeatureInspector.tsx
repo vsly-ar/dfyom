@@ -13,6 +13,7 @@ import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { infoMessages } from '../../messages/info'
 import { dfmMessages } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
 import { useShell, useUi } from '../../shell/ShellContext'
@@ -20,6 +21,7 @@ import {
   ErrorMessage,
   Icon,
   InspectorGroup,
+  LabelInfo,
   PanelHeader,
   ReadOnlyReason,
   WarningList,
@@ -264,7 +266,13 @@ export function FeatureInspector({
         {/* DF135 C3: the same mark as the row menu's (cut-state.md#implementation-c3) */}
         <CutField part={part} id={feature.id} />
         <InspectorGroup title={f.kindLabel(feature.kind)}>
-          <p className={styles['muted']}>{f.placeholder}</p>
+          <LabelInfo
+            className={styles['muted']}
+            label={infoMessages.about(f.placeholder)}
+            info={f.placeholderHint}
+          >
+            {f.placeholder}
+          </LabelInfo>
           <dl ref={factsRef} className={styles['featureFacts']}>
             {facts.map(([field, label, value]) => (
               <div

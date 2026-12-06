@@ -272,7 +272,9 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   // stepped (F7): terraces by the hole's end mill, the stepdown field, the shared tool
   await inspector.getByRole('radio', { name: 'Stepped' }).click()
   await expect(section).toHaveAccessibleName(/stepped in 2 steps of 0\.93 mm/)
-  await expect(tools.getByText(/no tool change/)).toBeVisible()
+  // RL10: a short label; the sentence is its (i)
+  await expect(tools.getByText(/^One tool/)).toBeVisible()
+  await expect(tools.getByText(/no tool change/)).toBeAttached()
   // the stepdown sits in the closed Defaults accordion (DF110 S4)
   await revealField(inspector, 'Stepdown')
   const stepdown = inspector.getByLabel('Stepdown', { exact: true }).and(inspector.locator('input'))

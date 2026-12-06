@@ -30,7 +30,15 @@ import type { PendingChangeView, ToolChangeView } from '../../state/pending'
 import { toolChangeKey } from '../../state/pending'
 import type { ToolType } from '../../../../core/library/tool.dto'
 import { TOOL_TYPE_ICON } from '../../library/toolTypeIcon'
-import { Field, FieldIcon, Icon, Select, type FieldMessage, type SelectOption } from '../../ui'
+import {
+  Field,
+  FieldIcon,
+  Icon,
+  Info,
+  Select,
+  type FieldMessage,
+  type SelectOption,
+} from '../../ui'
 import { chamferDiameter } from './chamfer-view'
 import { warningPath } from './OperationFields'
 import styles from './Design.module.css'
@@ -542,19 +550,28 @@ export function ToolField({
   ]
 
   // the source line stays visible under the field (not folded into the support area's "n more")
-  function sourceNote(): string | undefined {
-    if (locked) return t.chosenByYou
+  // RL10: a label; an automatic choice's reason is its (i) and in the select's description
+  function sourceNote(): { label: string; why?: string } | undefined {
+    if (locked) return { label: t.chosenByYou }
     if (op.tool === undefined) return undefined // the lock's reason says it
-    if (waiting) return t.chosenAgain
+    if (waiting) return { label: t.chosenAgain }
     const change = pending.toolChanges.get(toolChangeKey(partId, op.id))
     const why =
       change !== undefined && sameTool(change.to, op.tool)
         ? autoChangeReason(change, op, part.units, part.doc)
         : undefined
-    return why === undefined ? t.chosenAuto : t.chosenAutoBecause(why)
+    return why === undefined
+      ? { label: t.chosenAuto }
+      : { label: t.chosenAuto, why: t.chosenAutoBecauseHint(why) }
   }
 
   const source = sourceNote()
+  const describedBy =
+    source === undefined
+      ? undefined
+      : source.why === undefined
+        ? sourceId
+        : `${sourceId} ${sourceId}-why`
   return (
     <div className={styles['toolField']}>
       <Field
@@ -583,19 +600,23 @@ export function ToolField({
           onOpenChange={(open) => {
             if (open) reread()
           }}
-          {...(source === undefined ? {} : { 'aria-describedby': sourceId })}
+          {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
         />
       </Field>
       {source !== undefined ? (
         // keyed by its text: a new reason slides in (--motion-base; none with reduced motion)
         <p
-          key={source}
-          id={sourceId}
+          key={`${source.label}${source.why ?? ''}`}
           className={styles['toolSource']}
           data-waiting={waiting || undefined}
         >
           {waiting ? <Icon name="clock" /> : null}
-          <span>{source}</span>
+          <span id={sourceId}>{source.label}</span>
+          {source.why === undefined ? null : (
+            <Info label={t.aboutChosen} id={`${sourceId}-why`} align="start">
+              {source.why}
+            </Info>
+          )}
         </p>
       ) : null}
       <NewToolDialog

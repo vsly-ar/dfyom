@@ -159,7 +159,10 @@ describe('split part (split parts 4a)', () => {
     expect(inspector).toBeVisible()
     // no Add menu on a piece; the navigator says why
     expect(within(t.nav()).queryByRole('button', { name: 'Add operation' })).toBeNull()
-    expect(within(t.nav()).getByText('Read-only: this piece follows Bracket.')).toBeVisible()
+    expect(within(t.nav()).getByText('Read-only piece')).toBeVisible()
+    expect(
+      within(t.nav()).getByRole('button', { name: 'About Read-only piece' }),
+    ).toHaveAccessibleDescription('Read-only: this piece follows Bracket.')
     // its rows select only: no grip, no row menu, no Delete or Alt+↑/↓ (the core would refuse)
     const list = within(t.nav()).getByRole('list', { name: 'Operations in design order' })
     expect(within(list).queryAllByTitle('Drag to reorder (Alt+↑/↓)')).toHaveLength(0)
