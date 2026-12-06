@@ -55,6 +55,8 @@ A project has **several plans**. Each plan is a self-contained, runnable "versio
 
 ## Plan operations and order
 
+**Planned (v0.7):** each setup will own an ordered list of **passes** that target its plan operations; the plan operation's `presetName`, `overrides` and `strategy` move onto the passes in PW4, and the order becomes the passes' order in PW7 ([proposal-plan-workbench.md § Pass model](../plans/proposal-plan-workbench.md#pass-model-core-headless)). Built today: the model below.
+
 - A **plan operation** machines one operation of the design snapshot; drilling operations with equal `diameter`, `bottom` and `depth` share one: `{ id, designOperationIds[], tool?, stickout?, presetName?, overrides, strategy }`.
 - The list order is the **machining order**. Default order (v0.4 [machining order v2](plan-v0.4.md#machining-order-v2), replacing v0.1's group-by-kind order): the fewest tool changes the dependencies allow, tool run by tool run; within a tool, facing, drilling, pockets, chamfers, profiles, then design order; a through profile after the operations inside it (the cut that frees the part last). A chamfer that shares its edge operation's tool (v0.4 stepped countersink) comes right after that operation ([plan-v0.4.md § Implementation (T1)](plan-v0.4.md#implementation-t1)).
 - Order checks: an operation must follow every operation whose surface its `on` references (`plan.order` error); a through profile before an operation inside its shape → warning ("the piece may be loose"; v0.4: later profiles inside it too).
@@ -153,6 +155,8 @@ The user answered the six open questions of the draft with the recommended optio
 6. **No lock** on plunge rate or on pocket/profile stepover. Stickout loses its lock (a tool default, not a recommendation); the design system page drops the locks from its design-field examples.
 
 ## Pass strategies (v0.1)
+
+**Planned (v0.7):** these strategy keys become the params of [pass types](../plans/proposal-plan-workbench.md#pass-types) (`rough`, `walls`, `floor`, `profile`, `drill`, `chamfer`, `engrave`), each with its own params, feeds and presets; PW6 splits wall and floor finishing and the drilling peck schedule into their own passes. The defaults below stay the pass types' defaults.
 
 Quantities as in [quantities.md](../architecture/quantities.md); defaults metric / inch; `D` = tool diameter. Constraint violations are `model.invariant`. Common to all milling strategies: `direction` `climb` (default) or `conventional`.
 
@@ -318,6 +322,8 @@ Status: implemented (hardening DF225 U2, [proposal-toolpath-ir.md § Uses of rol
 - **Tests:** `stats.test.ts` (classes add up, untimed rapids, a drill cycle's rapids are cutting), `tool-runs.test.ts` (`runClassStats`: links and raised runs on the non-cutting class only, a link into a run's first operation is not the run's, clamped at 0), `links.test.ts` and `travel.test.ts` (the lengths saved and added), `setup-links.test.ts` (the rows), `shape.test.ts` (`plan_get`'s classes with links and a raised run), `ToolChanges.test.tsx` (a run's line and the Overview's time and grid), `e2e/tool-changes.e2e.ts` (both in the real app; render `df225-u2-setup-time-*.png`).
 
 ## Toolpath generators (task 2.10)
+
+**In progress (v0.7 PW2, on a branch):** `requestOf`'s per-kind switch (`toolpath/inputs.ts`) is replaced by a **pass-type registry** (`src/core/plan/passes/registry.ts`): each enabled pass calls its type's `generate` with its targets, derived passes call the generators below unchanged, `Pass` gains `passId`, and the goldens stay byte-equal ([proposal-plan-workbench.md § Generation](../plans/proposal-plan-workbench.md#generation-from-a-switch-to-a-registry)). Built on main: the generators as described here.
 
 Implemented in [`src/core/toolpath/`](../../src/core/toolpath/): pure, headless functions, one per operation kind, `generateFacing | generatePocket | generateDrilling | generateProfile(input) → AppResult<Toolpath>`. The contract lives in `model.ts`.
 

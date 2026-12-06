@@ -103,6 +103,10 @@ A preset with `recommended: true` **follows the calculator** until its values ar
 - **Stored** only when true; the field is optional, so existing presets load unchanged (not recommended). The rules are `followRecommended` in `src/core/feeds-speeds/preset.ts`.
 - **Built-in presets:** none; the library starts empty, so nothing is seeded.
 
+### Cutting presets library kind (v0.7, planned)
+
+Planned for PW12 of the Plan workbench (accepted 2026-12-06): a new library kind **`cuttingPreset`**, one file per item, keyed by pass type, tool (exact or type + Ø + flutes), material class and optionally machine; values stored as ratios; provenance builtin / recommended / user / proven; ranked by relevance in Plan's Presets tab. An unparsable item is skipped with a finding, never blocking the library. The tool's own presets above stay and rank as source `tool`. Spec: [proposal-plan-workbench.md § Presets](../plans/proposal-plan-workbench.md#presets). Not built.
+
 ## Machine
 
 v0.1: a 3-axis router or mill on a GRBL-family controller ([ADR 0013](../decisions/0013-grbl-first-controller.md)). Limit fields mirror GRBL `$` settings ([GRBL v1.1 configuration](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Configuration)), so they can be imported from `$$` output ([GRBL `$$` import](#grbl--import)) and configure the virtual machine.
