@@ -16,6 +16,11 @@ export interface TooltipProps {
   content: ReactNode
   /** Keyboard shortcut shown after the text (e.g. "R", "⌘Z"). */
   shortcut?: string
+  /**
+   * DF229 (HLQ3 (a)): a control tooltip's one short line under its name and shortcut, only where
+   * the action is not obvious ("Current X becomes work X 0 (G54)"); no full stop.
+   */
+  line?: ReactNode
   /** One focusable element; it becomes the trigger (Radix `asChild`). */
   children: ReactElement
   side?: 'top' | 'right' | 'bottom' | 'left'
@@ -44,6 +49,7 @@ const POPUP = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="list
 export function Tooltip({
   content,
   shortcut,
+  line,
   children,
   side = 'bottom',
   align = 'center',
@@ -105,9 +111,22 @@ export function Tooltip({
           sideOffset={6}
           data-rich={rich || undefined}
           data-control={hoverable ? undefined : ''}
+          data-line={line === undefined || line === null ? undefined : ''}
         >
-          {content}
-          {shortcut && !rich ? <kbd className={styles['kbd']}>{shortcut}</kbd> : null}
+          {line === undefined || line === null ? (
+            <>
+              {content}
+              {shortcut && !rich ? <kbd className={styles['kbd']}>{shortcut}</kbd> : null}
+            </>
+          ) : (
+            <>
+              <span className={styles['head']}>
+                {content}
+                {shortcut ? <kbd className={styles['kbd']}>{shortcut}</kbd> : null}
+              </span>
+              <span className={styles['line']}>{line}</span>
+            </>
+          )}
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
     </RadixTooltip.Root>

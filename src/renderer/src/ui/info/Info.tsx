@@ -67,7 +67,7 @@ export function Info({
         className={className}
         {...(id === undefined ? {} : { id })}
       >
-        {tipParts(children, undefined).text}
+        {children}
       </ActiveInfo>
     )
   return (
@@ -119,6 +119,8 @@ function PlainInfo({
             aria-describedby={descId}
             className={[styles['info'], className].filter(Boolean).join(' ')}
             data-testid={testId}
+            // F1 on a help tip's (i) opens its More › article (DF229 HL4)
+            data-help-article={tip.article}
             data-open={open || undefined}
             // inside a label or a summary a click would toggle the control or the section
             onClick={(e) => {

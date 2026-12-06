@@ -15,7 +15,7 @@ import {
   type OverrideLimits,
 } from '../../../../core/run/override'
 import type { RunStatus } from '../../../../core/run/service'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip, runTips } from '../../messages/run'
 import {
   Button,
   Info,
@@ -76,7 +76,7 @@ export function OverridesSection({
   const rapid = String(ov?.rapid ?? 100) as Rapid
   return (
     // DF228 RL4: "Overrides apply until reset …" is the section's (i), not a line that appears
-    <InspectorGroup title={m.title} info={m.infoHint} infoLabel={runMessages.about(m.title)}>
+    <InspectorGroup title={m.title} info={runTips.overrides} infoLabel={runMessages.about(m.title)}>
       <OverrideRow
         which="feed"
         label={m.feed}
@@ -102,8 +102,13 @@ export function OverridesSection({
         {...(noSpindle === undefined ? {} : { unavailable: noSpindle })}
       />
       <div className={`${styles['overrideRow']} ${styles['overrideRapidsRow']}`}>
-        <span className={styles['overrideLabel']} aria-hidden="true">
-          {m.rapids}
+        <span className={styles['overrideLabelInfo']}>
+          <span className={styles['overrideLabel']} aria-hidden="true">
+            {m.rapids}
+          </span>
+          <Info label={runMessages.about(m.rapids)} align="start" testId="override-rapids-info">
+            {runTips.rapidOverride}
+          </Info>
         </span>
         <SegmentedControl<Rapid>
           label={m.rapids}
@@ -255,7 +260,7 @@ function OverrideRow({
               )}
               infoId={which === 'feed' ? RUN_INFO.feed : RUN_INFO.spindle}
             >
-              {which === 'feed' ? m.feedInfoHint : m.spindleInfoHint}
+              {which === 'feed' ? runTips.feedOverride : runTips.spindleOverride}
             </Info>
           </InfoSlot>
         </span>
@@ -329,7 +334,7 @@ function OverrideRow({
         <p className={styles['overrideReason']}>
           <span>{reasonShort}</span>
           <Info id={reasonId} label={runMessages.about(reasonShort ?? label)} align="start">
-            {reason}
+            {runTip(which === 'feed' ? 'feedOverride' : 'spindleOverride', reason)}
           </Info>
         </p>
       )}

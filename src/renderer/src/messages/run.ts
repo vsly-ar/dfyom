@@ -4,6 +4,147 @@ import type { UnitSystem } from '../../../core/project/document'
 import type { MoveRole } from '../../../core/toolpath/model'
 import type { HelpTip } from '../ui/info/help-tip'
 
+/**
+ * DF229 HL4: the help articles Run's (i)s open with More ›, by topic (src/core/help/articles;
+ * every entry is checked in messages/help.test.ts). A state or reason (i) keeps its own text and
+ * gains More › through `runTip`; a section's fixed explanation is a compact tip in `runTips`.
+ */
+export const RUN_ARTICLES = {
+  run: { article: 'run-mode' },
+  operations: { article: 'run-mode', anchor: 'operations' },
+  file: { article: 'run-mode', anchor: 'gcode-files' },
+  change: { article: 'run-mode', anchor: 'while-it-cuts' },
+  machine: { article: 'library-machine' },
+  connection: { article: 'connection' },
+  lost: { article: 'connection', anchor: 'lost-connection' },
+  controller: { article: 'connection', anchor: 'after-connecting' },
+  settings: { article: 'grbl-settings' },
+  writeSettings: { article: 'grbl-settings-write' },
+  simulation: { article: 'simulation' },
+  simStock: { article: 'simulation', anchor: 'the-simulated-stock' },
+  simFindings: { article: 'simulation', anchor: 'findings-and-quality' },
+  simPractice: { article: 'simulation', anchor: 'practice' },
+  homing: { article: 'homing', anchor: 'in-run' },
+  alarm: { article: 'alarm' },
+  unlock: { article: 'unlock-and-reset' },
+  unverified: { article: 'unlock-and-reset', anchor: 'unverified' },
+  door: { article: 'safety-door' },
+  feedHold: { article: 'feed-hold' },
+  overrides: { article: 'overrides' },
+  feedOverride: { article: 'overrides', anchor: 'feed' },
+  spindleOverride: { article: 'overrides', anchor: 'spindle' },
+  rapidOverride: { article: 'overrides', anchor: 'rapids' },
+  jog: { article: 'jog' },
+  guard: { article: 'jog', anchor: 'workholding-guard' },
+  position: { article: 'dro' },
+  inputs: { article: 'dro', anchor: 'inputs' },
+  workholding: { article: 'dro', anchor: 'workholding-and-clearance' },
+  powerLost: { article: 'dro', anchor: 'position-options' },
+  workZero: { article: 'work-zero' },
+  goToWorkZero: { article: 'work-zero', anchor: 'go-to-work-zero' },
+  zeroAtHome: { article: 'work-zero', anchor: 'zero-at-home-corner' },
+  stockCorner: { article: 'work-zero', anchor: 'stock-on-the-machine' },
+  wcs: { article: 'work-coordinates' },
+  storedZero: { article: 'work-coordinates', anchor: 'kept-by-the-controller' },
+  quickSlots: { article: 'quick-slots' },
+  probeZ: { article: 'probe-z' },
+  probeInput: { article: 'probe-z', anchor: 'test-probe' },
+  touchPlate: { article: 'touch-plate' },
+  xyZero: { article: 'set-xy-zero' },
+  toolSetter: { article: 'tool-setter', anchor: 'in-run' },
+  toolLength: { article: 'tool-length-offset' },
+  spindle: { article: 'run-spindle' },
+  spindleOff: { article: 'run-spindle', anchor: 'when-it-is-not-offered' },
+  resume: { article: 'resume-from-line' },
+  resumeLine: { article: 'resume-from-line', anchor: 'where-it-stopped' },
+  resumeCheck: { article: 'resume-from-line', anchor: 'before-resuming' },
+  cutMarks: { article: 'resume-from-line', anchor: 'cut-marks' },
+  quickCuts: { article: 'quick-cuts' },
+  calibration: { article: 'run-calibration' },
+  checkAlignment: { article: 'run-calibration', anchor: 'check-alignment' },
+  traceOutline: { article: 'run-calibration', anchor: 'trace-outline' },
+  workArea: { article: 'work-area' },
+  safeHeight: { article: 'safe-height' },
+} as const satisfies Readonly<Record<string, NonNullable<HelpTip['more']>>>
+
+export type RunTopic = keyof typeof RUN_ARTICLES
+
+/** A Run (i) that explains a state or a reason: its own text, with More › to the topic's article. */
+export function runTip(topic: RunTopic, what: string): HelpTip {
+  return { what, more: RUN_ARTICLES[topic] }
+}
+
+/**
+ * DF229 HL4: the compact help tips of Run's sections and read-outs (docs/conventions/info-tips.md#copy-rules):
+ * what it does in DFYOM, in standard terms with term links, typical values; the explanation is
+ * the article behind More ›.
+ */
+export const runTips = {
+  machine: {
+    what: 'The [[library-machine|Library machine]] Run drives: it sets the [[travel]], the [[soft-limits|soft limits]] and the probe plate.',
+    more: RUN_ARTICLES.machine,
+  },
+  operations: {
+    what: 'One program per setup, run in this order; a row starts from its own first line.',
+    more: RUN_ARTICLES.operations,
+  },
+  connectSim: {
+    what: 'Connects to a [[simulation]] of the machine (GRBL 1.1); nothing is sent to a machine.',
+    more: RUN_ARTICLES.connection,
+  },
+  connectSerial: {
+    what: 'Connects to a real [[grbl|GRBL]] controller on this port; the machine moves only when you start it here.',
+    typical: '115200 baud (GRBL 1.1)',
+    more: RUN_ARTICLES.connection,
+  },
+  simulating: {
+    what: 'Practise on a simulated machine and stock; nothing is sent to a machine.',
+    more: RUN_ARTICLES.simulation,
+  },
+  homing: {
+    what: '[[homing|Home]] ($H) finds machine zero at each [[limit-switch|limit switch]]; runs and [[soft-limits|soft limits]] need it.',
+    why: '[[unlock-and-reset|Unlock]] ($X) clears an [[alarm]] without homing, to jog off a switch.',
+    more: RUN_ARTICLES.homing,
+  },
+  jog: {
+    what: 'Click jogs one step; hold jogs at the jog feed until released.',
+    typical: 'Step 0.1–1 mm near the stock, 10–50 mm across · feed 1000–3000 mm/min',
+    more: RUN_ARTICLES.jog,
+  },
+  position: {
+    what: 'Work ([[work-coordinates|G54]]) and machine ([[machine-coordinates|G53]]) position; =0 sets an axis’s work zero, →0 goes to it.',
+    more: RUN_ARTICLES.position,
+  },
+  overrides: {
+    what: 'Scale the running program’s feed, spindle speed and rapids without changing it, until reset or the program ends.',
+    typical: 'Feed and spindle 10–200 % · rapids 25, 50, 100 %',
+    more: RUN_ARTICLES.overrides,
+  },
+  feedOverride: {
+    what: 'Scales the running program’s [[feed-rate|feed]]; the machine’s [[max-rate|max rate]] caps it.',
+    typical: '80–120 % while tuning a cut',
+    more: RUN_ARTICLES.feedOverride,
+  },
+  spindleOverride: {
+    what: 'Scales the running program’s [[spindle-speed|spindle speed]]; the spindle’s max and min speeds bound it.',
+    typical: '80–120 % while tuning a cut',
+    more: RUN_ARTICLES.spindleOverride,
+  },
+  rapidOverride: {
+    what: 'Slows the program’s [[g0|G0]] rapids; slow rapids help on a first run.',
+    typical: '25 %, 50 % or 100 %',
+    more: RUN_ARTICLES.rapidOverride,
+  },
+  probing: {
+    what: '[[probe-z|Probe Z]] touches the bit on the [[touch-plate|touch plate]] and sets work Z 0 at the stock top.',
+    more: RUN_ARTICLES.probeZ,
+  },
+  goToWorkZero: {
+    what: 'Rises to the [[safe-height|safe height]], then moves over the [[work-coordinates|work zero]].',
+    more: RUN_ARTICLES.goToWorkZero,
+  },
+} as const satisfies Readonly<Record<string, HelpTip>>
+
 /** Short alarm names for the badge ("Alarm 2: soft limit"); GRBL's full text goes in the panel. */
 const ALARM_NAMES: Readonly<Record<number, string>> = {
   1: 'hard limit',
@@ -116,6 +257,41 @@ export const runMessages = {
       'Resets the controller at once. Motion in progress raises alarm 3 and the machine must be homed again.',
   },
 
+  /**
+   * DF229 HL4: a control tooltip's one short line under its name and shortcut (HLQ3 (a)), only
+   * where the action is not obvious; no full stop, at most 60 characters. The explanation is the
+   * section's help tip and its article (docs/conventions/ui.md#copy-and-terminology).
+   */
+  controlTips: {
+    reset: 'Alarm 3 if moving · home again',
+    powerLost: 'Marks the position lost',
+    setZero: (axis: string) => `Work ${axis} 0 here (G54) · nothing moves`,
+    goZero: (axis: string) => (axis === 'Z' ? 'Moves Z only' : `Safe Z first, then ${axis} only`),
+    slotEmpty: (kind: 'zero' | 'position') =>
+      kind === 'zero' ? 'Empty · click stores the work zero' : 'Empty · click stores the position',
+    slot: (kind: 'zero' | 'position', coords: string, unit: string) =>
+      `${coords} ${unit} · click ${kind === 'zero' ? 'sets G54' : 'opens Go to'}`,
+    goLast: 'Above the stock, over the last cut',
+    goZero0: 'Above the zero corner',
+    restartSim: 'Not homed, as after power-on',
+    homeAnyway: 'Only if the pressed switch is a homing switch',
+    resetUnlock: 'Soft reset, then $X · nothing moves',
+    homeAxis: (axis: string) => `$H${axis}`,
+    goToWorkZero: (x: string, y: string, unit: string) =>
+      `Safe height, then X ${x} Y ${y} ${unit} (machine)`,
+    goToWorkZeroBare: 'Safe height, then over the work zero',
+    goToWorkZeroUnhomed: 'Stored zero, not homed: may be off',
+    zeroAtCorner: 'Work zero X Y Z where the setup puts it',
+    layAtZero: 'Stock square at the X/Y work zero',
+    savePlacement: 'Plan checks against this corner',
+    touchProbe: 'Simulation: closes the probe input briefly',
+    follow: 'Keeps the executing line in view',
+    here: 'The spindle’s work X and Y',
+    suggest: 'From the feeds and speeds calculator',
+    undoZero: (x: string, y: string, unit: string) => `G54 back to X ${x} Y ${y} ${unit} (machine)`,
+    checkTool: 'Probes the bit again: a moved setter shows',
+  },
+
   navigator: {
     title: 'Run',
     plan: 'Plan',
@@ -125,8 +301,6 @@ export const runMessages = {
     machinePlaceholder: 'Choose a library machine',
     /** Hardening DF228 RL3: the label in the Operations section; `noMachines` in its (i). */
     noMachinesShort: 'No machines',
-    /** Without a project (DF80): the machine profile gives travel, limits and the probe plate. */
-    machineHint: 'The machine profile sets the travel, the soft limits and the probe plate.',
     status: 'Status',
     /**
      * Hardening DF228 RL4: the reason chip in place of the notice (docs/modes/run-layout.md#43-blocking-reasons-and-errors):
@@ -148,8 +322,6 @@ export const runMessages = {
     },
     /** Hardening DF228 RL4: explanations behind the navigator's (i) (labels, not sentences). */
     info: {
-      homing:
-        'Home moves each axis to its limit switch to find the machine’s zero corner; runs need it. Unlock clears the alarm lock without homing, to jog an axis off a switch. Go to work zero rises to the safe height, then moves over the work zero.',
       homingAxes: 'This controller homes one axis at a time too ($HX, $HY, $HZ).',
       storedZero: (x: string, y: string, z: string, unit: string) =>
         `The controller kept a work zero: X ${x} Y ${y} Z ${z} ${unit}. It becomes valid after homing; homing keeps it.`,
@@ -188,7 +360,6 @@ export const runMessages = {
     operations: 'Operations',
     /** Plan workbench PW7: the section's title while a plan is chosen (its rows are passes). */
     passes: 'Passes',
-    setupHint: 'One program per setup, run in this order.',
     connection: 'Connection',
     timeScale: 'Time scale',
     /** One label for both targets: the "Connect to" select above names the target. */
@@ -210,7 +381,6 @@ export const runMessages = {
       realOpenHint: 'Disconnect from the machine to simulate.',
       state: 'Simulation',
       restart: 'Restart simulation',
-      restartHint: 'Starts the simulated machine again: not homed, as after switching it on.',
       stop: 'Stop simulation',
       planTitle: (plan: string) => `Restart the simulation with ${plan}?`,
       planDescription:
@@ -229,12 +399,9 @@ export const runMessages = {
     unlock: 'Unlock',
     /** DF173 G2: a hard or soft limit's reset and `$X` in one click (run-machine.md#after-a-hard-limit-df134). */
     resetUnlock: 'Reset and unlock',
-    resetUnlockHint: 'Resets the controller and unlocks it. Nothing moves.',
     /** DF173 G6: single-axis homing (`$HX`, `$HY`, `$HZ`). */
     homeAxes: 'Home one axis',
     homeAxis: (axis: string) => `Home ${axis}`,
-    homeAxisHint: (axis: string) =>
-      `Homes only ${axis} ($H${axis}). The machine counts as homed once X, Y and Z are each homed.`,
     homedAxes: (axes: readonly string[]) => `Homed: ${axes.join(', ')}`,
     /** DF173 G4 (advanced user): home although the pressed switch's end is not known. */
     homeAnyway: 'Home anyway',
@@ -524,9 +691,8 @@ export const runMessages = {
   /** Z touch plate (docs/modes/run-machine.md#probing-and-re-zero-m4). */
   probe: {
     button: 'Probe Z',
-    /** DF228 RL4: the label under Probe Z; `plateHint` is its (i). */
+    /** DF228 RL4: the label under Probe Z; `runTips.probing` is its (i). */
     plate: (thickness: string) => `Touch plate ${thickness}`,
-    plateHint: 'Probe Z sets Z0 on the stock top, where the plate lies.',
     confirmTitle: 'Probe Z?',
     confirmDescription: (thickness: string, surface?: string) =>
       `Put the touch plate on ${surface ?? 'the stock'} under the bit and the clip on the bit. The spindle must be off. The bit moves down from where it is until it touches the plate (homed: at most to the bottom of the Z travel), backs off and touches it again slowly. Plate thickness: ${thickness}.`,
@@ -554,7 +720,6 @@ export const runMessages = {
         waits: 'Waiting for open',
       },
       touch: 'Touch probe',
-      touchHint: 'The simulation: closes the probe input for a moment.',
     },
     /**
      * DF168: the touch each Probe Z waits for in its confirmation
@@ -581,8 +746,6 @@ export const runMessages = {
   xyZero: {
     button: 'Set X/Y zero…',
     undo: 'Undo zero change',
-    undoHint: (x: string, y: string, unit: string) =>
-      `Puts G54 back to X ${x} Y ${y} ${unit} (machine).`,
     title: 'Set X/Y zero',
     description:
       'Pick a stock edge or corner, probe it or touch it with the bit, then set G54 so the plan’s zero lands right.',
@@ -1214,7 +1377,6 @@ export const runMessages = {
     /** What Measure needs: the zero belongs to the tool in the spindle. */
     measureNote:
       'Measures the tool in the spindle with the current Z zero: before you take it out, or right after Probe Z or Set Z zero on the stock.',
-    checkNote: 'Probes the tool in the spindle again: a moved plate shows before the change.',
     /** The steps under a button (the press is the confirmation). */
     steps: 'Steps',
     stepUp: (z: string) => `Up to machine Z ${z}`,
@@ -1447,12 +1609,7 @@ export const runMessages = {
     resetLabel: (what: string) => `Reset ${what.toLowerCase()} override to 100 %`,
     percent: (v: number) => `${Math.round(v)} %`,
     unknown: '–',
-    infoHint: 'Overrides apply until reset or the program ends.',
-    /** DF228 RL5: the Feed and Spindle rows' active (i). */
-    feedInfoHint:
-      'Scales the running program’s feed until reset or the program ends; the machine’s max feed caps it.',
-    spindleInfoHint:
-      'Scales the running program’s spindle speed until reset or the program ends; the spindle’s max and min speeds bound it.',
+    /** DF229 HL4: the group's and rows' (i)s are `runTips.overrides`, `.feedOverride`, `.spindleOverride`, `.rapidOverride`. */
     /** DF228 RL4: the cap and floor as labels; the sentences below are their (i). */
     maxShort: (max: number) => `Max ${max} %`,
     minShort: (min: number) => `Min ${min} %`,
@@ -1741,20 +1898,12 @@ export const runMessages = {
     /** DF88: the per-axis zero buttons in the table. */
     zero: '=0',
     setZero: (axis: string) => `Set ${axis} zero`,
-    /** DF140: the tooltips say exactly what each button does. */
-    setZeroTip: (axis: string) =>
-      `Set ${axis} zero: the current ${axis} position becomes work ${axis} 0 (G54). Nothing moves.`,
     /** DF140: go to the work zero of one axis (docs/modes/run-goto.md#go-to-work-zero-per-axis-df140). */
     goZeroLabel: '→0',
     goZero: (axis: string) => `Go to work ${axis} zero`,
-    goZeroTip: (axis: string) =>
-      axis === 'Z'
-        ? 'Go to work Z 0: moves Z only, down or up to the work zero. The machine moves.'
-        : `Go to work ${axis} 0: raises Z to the safe height first if it is lower, then moves ${axis} only; Z stays up. The machine moves.`,
     /** DF128: a coordinate's Go to button. */
     goTo: (axis: string, value: string, frame: 'work' | 'machine') =>
       `Go to: ${axis} ${value} ${frame}`,
-    workZeroHint: 'Set the work zero (G54) per axis at the current tool position with its =0.',
   },
 
   /** Hardening DF217: the Position panel's quick slots (docs/modes/run-goto.md#quick-slots-df217). */
@@ -1770,10 +1919,6 @@ export const runMessages = {
       coords === undefined
         ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty; store the current ${kind === 'zero' ? 'work zero' : 'position'}`
         : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} machine; ${kind === 'zero' ? 'set the work zero' : 'go there'}`,
-    slotTip: (kind: 'zero' | 'position', n: number, coords: string | undefined, unit: string) =>
-      coords === undefined
-        ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty. Click: store the current ${kind === 'zero' ? 'work zero (G54)' : 'machine position'}. Right-click: Set, Clear.`
-        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} ${unit} (machine). Click: ${kind === 'zero' ? 'set the work zero (G54) to it, after a confirmation' : 'go there'}. Right-click: Set, Clear.`,
     set: 'Set',
     setHint: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Store the current work zero (G54)' : 'Store the current machine position',
@@ -2953,7 +3098,6 @@ export const runMessages = {
     x: 'X',
     y: 'Y',
     here: 'Here',
-    hereHint: 'Fill with the spindle’s work X and Y.',
     depth: 'Depth',
     stepdown: 'Per pass',
     stepover: 'Stepover (%)',
@@ -2976,7 +3120,6 @@ export const runMessages = {
     plunge: 'Plunge',
     material: 'Material',
     suggest: 'Suggest feeds',
-    suggestHint: 'Fills speed, feed, plunge and per pass from the feeds and speeds calculator.',
     safeZ: 'Safe Z',
     preview: 'Preview',
     start: 'Start',

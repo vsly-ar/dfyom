@@ -8,7 +8,7 @@
 // Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1, docs/modes/run.md#tool-panels-in-tabs-df215
 import { useId, useState } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, ConfirmDialog, LabelInfo, Slider } from '../../ui'
 import { spindleStartGate, spindleStopGate } from './machine-state'
 import type { MachineOverrideLimits } from './plan-info'
@@ -139,7 +139,7 @@ export function SpindleControl({
         // DF228: a label, the sentence behind its (i)
         <LabelInfo
           label={runMessages.about(m.title)}
-          info={unavailable}
+          info={runTip('spindleOff', unavailable)}
           className={styles['why']}
           testId="spindle-unavailable-info"
         >

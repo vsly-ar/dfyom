@@ -14,7 +14,7 @@ import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runCutMarks, runMarkUpdate } from '../../../../core/run/cut-marks'
 import { planMessages } from '../../messages/plan'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
 import { Button, Checkbox, Icon, LabelInfo } from '../../ui'
 import { itemName } from '../design/model'
@@ -136,7 +136,7 @@ export function CutMarksView({
         <div>
           <LabelInfo
             label={runMessages.about(m.region)}
-            info={m.changedHint}
+            info={runTip('cutMarks', m.changedHint)}
             className={styles['why']}
           >
             {m.changed}
@@ -160,7 +160,10 @@ export function CutMarksView({
           {/* DF228: a label, the sentence behind its (i) */}
           <LabelInfo
             label={runMessages.about(m.region)}
-            info={state.undone === true ? m.undoneHint : m.markedHint(state.units.length)}
+            info={runTip(
+              'cutMarks',
+              state.undone === true ? m.undoneHint : m.markedHint(state.units.length),
+            )}
             className={styles['why']}
           >
             {state.undone === true ? m.undone : m.marked(state.units.length)}
@@ -205,7 +208,11 @@ export function CutMarksView({
     <div className={styles['notice']} role="group" aria-label={m.region}>
       <Icon name="info" />
       <div>
-        <LabelInfo label={runMessages.about(m.region)} info={info} className={styles['why']}>
+        <LabelInfo
+          label={runMessages.about(m.region)}
+          info={runTip('cutMarks', info)}
+          className={styles['why']}
+        >
           {state.units.length > 0 ? m.offer(state.units.length) : m.offerPartial(partial.length)}
         </LabelInfo>
         <ul className={styles['cutChecks']}>

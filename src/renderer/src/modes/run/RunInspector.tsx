@@ -24,7 +24,7 @@
 // docs/conventions/inspector-layout.md#group-header-style
 import { useId, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip, runTips } from '../../messages/run'
 import {
   Icon,
   IconButton,
@@ -140,7 +140,7 @@ function PowerLostOption({ onPowerLost }: { onPowerLost: () => void }): React.JS
   const [ask, setAsk] = useState(false)
   return (
     <div className={styles['powerLost']}>
-      <Tooltip content={r.powerLostHint} side="top">
+      <Tooltip content={r.powerLostItem} line={runMessages.controlTips.powerLost} side="top">
         <Button size="sm" variant="ghost" aria-describedby={why} onClick={() => setAsk(true)}>
           {r.powerLostItem}
         </Button>
@@ -255,10 +255,10 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               testId="position-info"
             >
               {isConnected(status) && !positionKnown(status)
-                ? `${runMessages.dro.unhomedHint} ${runMessages.dro.workZeroHint}`
+                ? { ...runTips.position, why: runMessages.dro.unhomedHint }
                 : !isConnected(status)
-                  ? `${runMessages.dro.unknownHint} ${runMessages.dro.workZeroHint}`
-                  : runMessages.dro.workZeroHint}
+                  ? { ...runTips.position, why: runMessages.dro.unknownHint }
+                  : runTips.position}
             </Info>
             <PositionMenu
               gate={
@@ -295,7 +295,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
             >
               <StatusChip tone="warning">{workholding.short ?? workholding.line}</StatusChip>
               <Info label={runMessages.about(runMessages.guard.short.label)} align="start">
-                {workholding.line}
+                {runTip('guard', workholding.line)}
               </Info>
             </p>
             <Button size="sm" onClick={() => a.setGuardOff(false)}>
@@ -310,7 +310,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               align="start"
               testId="workholding-info"
             >
-              {workholding.line}
+              {runTip('workholding', workholding.line)}
             </Info>
           </p>
         )}
@@ -328,7 +328,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 <>
                   <span className={styles['hint']}> · {m.startedElsewhereShort} </span>
                   <Info label={runMessages.about(m.startedElsewhereShort)} align="start">
-                    {m.startedElsewhereHint}
+                    {runTip('run', m.startedElsewhereHint)}
                   </Info>
                 </>
               )}
@@ -342,7 +342,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                 <>
                   <span className={styles['hint']}> · {m.startedElsewhereShort} </span>
                   <Info label={runMessages.about(m.startedElsewhereShort)} align="start">
-                    {m.startedElsewhereHint}
+                    {runTip('run', m.startedElsewhereHint)}
                   </Info>
                 </>
               )}
@@ -502,7 +502,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           // no title: the button names it; the rule of a following group (DF110)
           <section className={styles['resetSection']} aria-label={runMessages.controls.reset}>
             {/* DF228 RL4: what Reset does is its tooltip and description, no line under it */}
-            <Tooltip content={runMessages.controls.resetHint} side="top">
+            <Tooltip
+              content={runMessages.controls.reset}
+              line={runMessages.controlTips.reset}
+              side="top"
+            >
               <Button
                 size="lg"
                 variant="danger"
@@ -582,7 +586,7 @@ function SetupChangeNote({
       <span className={styles['labelInfo']}>
         <span>{m.waitingSetupChange(n, info.setup.name)}</span>
         <Info label={runMessages.about(m.waitingSetupChange(n, info.setup.name))} align="start">
-          {m.waitingSetupChangeHint}
+          {runTip('change', m.waitingSetupChangeHint)}
         </Info>
       </span>
       <Button size="sm" onClick={() => store.getState().setSetupChangeOpen(true)}>
@@ -624,7 +628,7 @@ function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
               : ` · ${c.next(at + 2, next.name)}`}
         </span>
         <Info label={runMessages.about(m.title)} align="end">
-          {c.noteHint}
+          {runTip('resume', c.noteHint)}
         </Info>
       </p>
       {next === undefined || plan === undefined || setupChange !== undefined ? null : (
@@ -662,7 +666,7 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
       <span>{text}</span>
       {ended.kind === 'stopped' ? (
         <Info label={runMessages.about(text)} align="end" testId="end-info">
-          {m.stoppedHint}
+          {runTip('resume', m.stoppedHint)}
         </Info>
       ) : null}
     </p>

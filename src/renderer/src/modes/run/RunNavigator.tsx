@@ -24,7 +24,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import type { TimeScale } from '../../../../core/run/clock'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip, runTips } from '../../messages/run'
+import type { TipContent } from '../../ui/info/help-tip'
 import { useSettings } from '../../shell/ShellContext'
 import {
   Icon,
@@ -100,8 +101,8 @@ export function Section({
   menu?: React.ReactNode
   /** DF228 RL4: a state chip in the header ("Homed"). */
   chip?: React.ReactNode
-  /** DF228 RL3/RL4: the section's explanation behind its plain (i). */
-  info?: React.ReactNode
+  /** DF228 RL3/RL4: the section's explanation behind its plain (i); DF229 HL4: a help tip. */
+  info?: TipContent
   /**
    * DF228 RL5: the (i)'s views: an active (i) whose inline views open under the header
    * (docs/conventions/info-tips.md#active-i); `infoId` keeps its remembered view.
@@ -344,6 +345,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     simulate: `${whyBase}-simulate`,
     connectHint: `${whyBase}-connect-hint`,
     simulateLost: `${whyBase}-simulate-lost`,
+    homeAnyway: `${whyBase}-home-anyway`,
   }
 
   return (
@@ -352,7 +354,11 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         // no project (DF80): nothing to run, only the machine to control
         <Section
           title={m.machine}
-          info={machines !== undefined && machines.length === 0 ? m.info.noMachines : m.machineHint}
+          info={
+            machines !== undefined && machines.length === 0
+              ? runTip('machine', m.info.noMachines)
+              : runTips.machine
+          }
         >
           <Select
             aria-label={m.machine}
@@ -372,7 +378,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         // PW7: a plan's rows are its setup's passes; manual control (a gCode file) has operations
         <Section
           title={chosenPlan === undefined ? m.operations : m.passes}
-          info={m.setupHint}
+          info={runTips.operations}
           data-run-operations=""
         >
           <div className={styles['row']}>
@@ -450,7 +456,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               label={runMessages.about(m.noMachinesShort)}
               testId="no-machines-info"
               className={styles['labelInfo']}
-              info={m.info.noMachines}
+              info={runTip('machine', m.info.noMachines)}
             >
               {m.noMachinesShort}
             </LabelInfo>
@@ -464,15 +470,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           theirs as descriptions (safety: the machine moves only from here; nothing is sent) */}
       <Section
         title={m.connection}
-        info={
-          simulating
-            ? s.hint
-            : serial
-              ? `${m.connectHintSerial} ${s.hint}`
-              : manual
-                ? m.connectHintNoPlan
-                : m.connectHint
-        }
+        info={simulating ? runTips.simulating : serial ? runTips.connectSerial : runTips.connectSim}
         data-run-connection=""
       >
         {connected ? null : (
@@ -515,7 +513,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           // DF227 SM1: "Simulation" and its time scale above, then Restart and Stop simulation
           <>
             <div className={styles['buttons']}>
-              <Tooltip content={s.restartHint} side="top">
+              <Tooltip content={s.restart} line={runMessages.controlTips.restartSim} side="top">
                 <Button
                   icon={<Icon name="refresh" />}
                   disabled={
@@ -559,7 +557,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
                   align="start"
                   testId="simulate-lost-info"
                 >
-                  {m.reconnect.simulateHint}
+                  {runTip('simPractice', m.reconnect.simulateHint)}
                 </Info>
               </div>
             }
@@ -645,10 +643,10 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         }
         info={
           connected && status.positionUnverified === true
-            ? `${m.info.unverified} ${m.info.homing}`
+            ? runTip('unverified', m.info.unverified)
             : connected && status.singleAxisHoming === true
-              ? `${m.info.homing} ${m.info.homingAxes}`
-              : m.info.homing
+              ? { ...runTips.homing, why: m.info.homingAxes }
+              : runTips.homing
         }
         active={homingViews}
         infoId={RUN_INFO.homing}
@@ -674,19 +672,25 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {advanced &&
           homeBlockedBySwitch(status) &&
           runGates({ ...status, pins: '' }, { planChosen: false }).home === null ? (
-            <Tooltip content={m.homeAnywayHint} side="top">
-              <Button
-                variant="ghost"
-                disabled={busy('run.machine.home')}
-                onClick={() => void a.home({ force: true })}
-              >
-                {m.homeAnyway}
-              </Button>
-            </Tooltip>
+            <>
+              <Tooltip content={m.homeAnyway} line={runMessages.controlTips.homeAnyway} side="top">
+                <Button
+                  variant="ghost"
+                  disabled={busy('run.machine.home')}
+                  aria-describedby={ids.homeAnyway}
+                  onClick={() => void a.home({ force: true })}
+                >
+                  {m.homeAnyway}
+                </Button>
+              </Tooltip>
+              <span id={ids.homeAnyway} hidden>
+                {m.homeAnywayHint}
+              </span>
+            </>
           ) : null}
           {/* DF173 G2/G9: a critical limit alarm's reset and `$X` in one click; Unlock unconfirmed */}
           {isCriticalAlarm(status) ? (
-            <Tooltip content={m.resetUnlockHint} side="top">
+            <Tooltip content={m.resetUnlock} line={runMessages.controlTips.resetUnlock} side="top">
               <Button
                 disabled={
                   activeJob(status) !== undefined ||
@@ -721,7 +725,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {(['X', 'Y', 'Z'] as const).map((axis) => {
               const done = status.homedAxes?.includes(axis) === true
               return (
-                <Tooltip key={axis} content={m.homeAxisHint(axis)} side="top">
+                <Tooltip
+                  key={axis}
+                  content={m.homeAxis(axis)}
+                  line={runMessages.controlTips.homeAxis(axis)}
+                  side="top"
+                >
                   <Button
                     size="sm"
                     icon={<Icon name="home" />}
@@ -777,7 +786,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
 
       <Section
         title={m.jog}
-        info={m.jogHint}
+        info={runTips.jog}
         menu={
           <JogMenu
             gate={goToOpenGate(status, goToOptions)}
@@ -850,7 +859,7 @@ function StoredWorkZero({
           <span className={styles['mono']}>{m.storedZeroValue(x!, y!, z!, unit)}</span>
           <StatusChip>{m.afterHoming}</StatusChip>
           <Info label={runMessages.about(m.storedZero)} align="start" testId="stored-zero-info">
-            {m.info.storedZero(x!, y!, z!, unit)}
+            {runTip('storedZero', m.info.storedZero(x!, y!, z!, unit))}
           </Info>
         </p>
       ) : null}
@@ -858,7 +867,7 @@ function StoredWorkZero({
         <p className={styles['labelInfo']} data-tone="warning" data-unhomed-zero="">
           <StatusChip tone="warning">{m.lostOnHoming}</StatusChip>
           <Info label={runMessages.about(m.lostOnHoming)} align="start" testId="unhomed-zero-info">
-            {m.info.unhomedZero}
+            {runTip('storedZero', m.info.unhomedZero)}
           </Info>
         </p>
       ) : null}
@@ -900,19 +909,18 @@ function GoToWorkZero({
       : set
         ? m.goToWorkZeroHint(x!, y!, unit)
         : m.goToWorkZeroHintBare
+  const line =
+    set && !status.homed && status.workZeroSet !== true
+      ? runMessages.controlTips.goToWorkZeroUnhomed
+      : set
+        ? runMessages.controlTips.goToWorkZero(x!, y!, unit)
+        : runMessages.controlTips.goToWorkZeroBare
   const zeroViews = useWorkZeroViews(gate === null)
   return (
     <>
       {/* RL4: icon only, so Home, Unlock and it fit one row of the 16 rem navigator; the name is
           the tooltip's first line */}
-      <Tooltip
-        content={
-          <>
-            <strong>{m.goToWorkZero}</strong> · {hint}
-          </>
-        }
-        side="top"
-      >
+      <Tooltip content={m.goToWorkZero} line={line} side="top">
         <Button
           icon={<Icon name="work-zero" />}
           className={styles['iconOnly']}
@@ -935,7 +943,7 @@ function GoToWorkZero({
           active={zeroViews}
           infoId={RUN_INFO.workZero}
         >
-          {hint}
+          {runTip('goToWorkZero', hint)}
         </Info>
       )}
     </>

@@ -11,7 +11,7 @@
 import { useId, useState } from 'react'
 import type { AlignmentStep as Step } from '../../../../core/run/alignment'
 import type { UnitSystem } from '../../../../core/project/document'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Checkbox, ConfirmDialog, Icon, Info } from '../../ui'
 import { formatLength } from './machine-state'
 import { useRun, useRunStore } from './run-store'
@@ -85,7 +85,7 @@ export function AlignmentStep({
           <Icon name="pick" /> {m.title}
         </h3>
         <Info label={runMessages.about(m.title)} align="start" testId="align-info">
-          {m.introHint(points, zeroPoint)}
+          {runTip('checkAlignment', m.introHint(points, zeroPoint))}
         </Info>
       </div>
       {step === undefined ? (

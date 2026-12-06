@@ -21,7 +21,7 @@ import { streamedLine } from '../../../../core/run/interruption'
 import { resumePoints, scanProgram } from '../../../../core/run/recovery'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
-import { ContextMenu, isContextMenuKey, openContextMenu } from '../../ui'
+import { ContextMenu, isContextMenuKey, openContextMenu, Tooltip } from '../../ui'
 import {
   lineState,
   ProgramRows,
@@ -222,15 +222,16 @@ export function GcodeSummary({ onReveal }: { onReveal(): void }): React.JSX.Elem
       data-strip-fill=""
     >
       {text === '' ? null : (
-        <button
-          type="button"
-          className={styles['gcodeSummaryButton']}
-          data-role={heading.headingRole}
-          title={m.summaryHint}
-          onClick={onReveal}
-        >
-          {text}
-        </button>
+        <Tooltip content={m.summaryHint}>
+          <button
+            type="button"
+            className={styles['gcodeSummaryButton']}
+            data-role={heading.headingRole}
+            onClick={onReveal}
+          >
+            {text}
+          </button>
+        </Tooltip>
       )}
     </span>
   )
@@ -320,6 +321,7 @@ export interface GcodePanelViewProps {
 export function GcodePanelView(props: GcodePanelViewProps): React.JSX.Element {
   const { program, run, state, onChange, start, onStartFromHere, reveal } = props
   const legendId = useId()
+  const followWhy = useId()
   const p = program.value
   const { rows, stopped, heading, headingRole, count } = useGcodeHeading(props)
   return (
@@ -329,15 +331,20 @@ export function GcodePanelView(props: GcodePanelViewProps): React.JSX.Element {
           {heading ?? ''}
         </span>
         {count !== undefined ? <span className={styles['gcodeCount']}>{count}</span> : null}
-        <button
-          type="button"
-          className={styles['gcodeFollow']}
-          aria-pressed={state.follow}
-          title={m.followHint}
-          onClick={() => onChange({ follow: !state.follow })}
-        >
-          {m.follow}
-        </button>
+        <Tooltip content={m.follow} line={runMessages.controlTips.follow}>
+          <button
+            type="button"
+            className={styles['gcodeFollow']}
+            aria-pressed={state.follow}
+            aria-describedby={followWhy}
+            onClick={() => onChange({ follow: !state.follow })}
+          >
+            {m.follow}
+          </button>
+        </Tooltip>
+        <span id={followWhy} hidden>
+          {m.followHint}
+        </span>
       </div>
       <div className={styles['gcodeBody']}>
         {p !== undefined && rows !== undefined ? (

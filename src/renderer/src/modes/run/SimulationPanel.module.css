@@ -29,30 +29,6 @@
   letter-spacing: 0.04em;
 }
 
-.info {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  color: var(--text-muted);
-  border-radius: var(--radius-sm);
-  cursor: help;
-}
-
-.info:hover {
-  color: var(--text);
-}
-
-.info:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-.tip {
-  display: block;
-  max-width: 32ch;
-}
-
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

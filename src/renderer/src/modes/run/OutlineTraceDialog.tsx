@@ -30,7 +30,7 @@ import {
 } from '../../../../core/run/outline-trace'
 import type { RunStatus } from '../../../../core/run/service'
 import { lengthSource } from '../../messages/dfm'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Dialog, Field, FieldInput, Icon, SegmentedControl } from '../../ui'
 import { follow } from './CheckAlignmentDialog'
 import { currentStep, parseGoToField, wcoOf } from './GoToDialog'
@@ -515,7 +515,7 @@ function TraceOpen({
         />
         <Field
           label={m.height}
-          info={m.heightHint}
+          info={runTip('traceOutline', m.heightHint)}
           messages={
             height === undefined
               ? [{ id: 'invalid', severity: 'error', text: runMessages.goTo.invalid }]

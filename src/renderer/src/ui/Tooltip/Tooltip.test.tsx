@@ -91,6 +91,22 @@ describe('Tooltip', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Shapes')
   })
 
+  it('a control tooltip shows its one short line under the name and shortcut (DF229)', async () => {
+    const { user } = renderUi(
+      <Tooltip content="Set X zero" shortcut="Z" line="Current X becomes work X 0 (G54)">
+        <button type="button">=0</button>
+      </Tooltip>,
+    )
+    await user.tab()
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip).toHaveTextContent('Set X zeroZCurrent X becomes work X 0 (G54)')
+    const content = document.querySelector('[data-line]')!
+    expect(content.querySelector('kbd')).toHaveTextContent('Z')
+    expect(screen.getByRole('button', { name: '=0' })).toHaveAccessibleDescription(
+      /Set X zero.*Current X becomes work X 0/,
+    )
+  })
+
   it('closes with Escape', async () => {
     const { user } = renderUi(
       <Tooltip content="Fit">

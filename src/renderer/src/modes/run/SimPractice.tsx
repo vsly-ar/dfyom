@@ -8,6 +8,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { recutUnits } from '../../../../core/design/already-cut'
 import { cutIds } from '../../../../core/plan/cut'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { runMessages } from '../../messages/run'
 import { simulationMessages } from '../../messages/simulation'
 import { useReplica, useSettings, useShell } from '../../shell/ShellContext'
 import { Button, ErrorMessage, Icon, SegmentedControl, Switch, Tooltip } from '../../ui'
@@ -72,7 +73,11 @@ export function SimPractice({ head }: { head: ReactNode }): React.JSX.Element {
       />
       {header?.workZero === undefined ? null : (
         <div className={styles['buttons']}>
-          <Tooltip content={running ? m.running : m.layAtZeroHint} side="top">
+          <Tooltip
+            content={m.layAtZero}
+            line={running ? m.running : runMessages.controlTips.layAtZero}
+            side="top"
+          >
             <Button
               icon={<Icon name="work-zero" />}
               onClick={() => void act({ layAtZero: true })}

@@ -17,7 +17,7 @@ import type { GoToStep, Vec3 } from '../../../../core/run/goto'
 import { SETTER_SEEK_BELOW_MM } from '../../../../core/run/tool-setter'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { lengthSource } from '../../messages/dfm'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import {
   Button,
   Checkbox,
@@ -26,6 +26,7 @@ import {
   Info,
   InfoSlot,
   StatusChip,
+  Tooltip,
   useInfoSlotHost,
 } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
@@ -111,7 +112,7 @@ function ReferenceLine({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
           <StatusChip tone="neutral">{m.keptShort}</StatusChip>
           <span className={styles['srOnly']}>{m.kept(hhmm(kept.measuredAt))}</span>
           <Info label={runMessages.about(m.title)} align="start">
-            {m.kept(hhmm(kept.measuredAt))}
+            {runTip('toolSetter', m.kept(hhmm(kept.measuredAt)))}
           </Info>
         </p>
       </>
@@ -127,7 +128,7 @@ function ReferenceLine({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
           <StatusChip tone="warning">{m.staleShort}</StatusChip>
           <span className={styles['srOnly']}>{m.stale[stale]}</span>
           <Info label={runMessages.about(m.title)} align="start">
-            {m.stale[stale]}
+            {runTip('toolSetter', m.stale[stale])}
           </Info>
         </p>
       )}
@@ -530,7 +531,7 @@ function CompactPhase({ phase, missed }: { phase: Phase; missed: string }): Reac
           <StatusChip tone={shown.tone}>{shown.short}</StatusChip>
           {shown.text === undefined ? null : (
             <Info label={runMessages.about(m.title)} align="start" testId="setter-outcome-info">
-              {shown.text}
+              {runTip('toolSetter', shown.text)}
             </Info>
           )}
         </p>
@@ -660,17 +661,18 @@ function SetterBlockBody({
       <div className={styles['buttons']}>
         <UseKept machine={machine} busy={seq.busy} size="lg" />
         {valid ? (
-          <Button
-            size="lg"
-            icon={<Icon name="probe" />}
-            disabled={disabled}
-            aria-describedby={describedBy}
-            title={m.checkNote}
-            onClick={() => press('check')}
-            {...preview}
-          >
-            {m.check}
-          </Button>
+          <Tooltip content={m.check} line={runMessages.controlTips.checkTool}>
+            <Button
+              size="lg"
+              icon={<Icon name="probe" />}
+              disabled={disabled}
+              aria-describedby={describedBy}
+              onClick={() => press('check')}
+              {...preview}
+            >
+              {m.check}
+            </Button>
+          </Tooltip>
         ) : (
           <Button
             size="lg"
@@ -783,7 +785,7 @@ function SetterRowBody({
             active={views}
             infoId={RUN_INFO.setter}
           >
-            {m.info}
+            {runTip('toolLength', m.info)}
           </Info>
         </InfoSlot>
       </p>
@@ -818,7 +820,7 @@ function SetterRowBody({
         <p className={styles['labelInfo']} data-setter-why="">
           <StatusChip tone="warning">{setterShort(why)}</StatusChip>
           <Info id={whyId} label={runMessages.about(m.measureLong)} align="start">
-            {why}
+            {runTip('toolSetter', why)}
           </Info>
         </p>
       ) : null}

@@ -7,10 +7,10 @@
 // (docs/modes/run-layout.md#42-run-inventory). DF198 BH5: a drift names the bed bolts it brings
 // closer to the cut (docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles).
 // Doc: docs/modes/stock-placement.md#ui-sketch
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
 import { Button, ErrorMessage, Info, LabelInfo, StatusChip, Tooltip } from '../../ui'
 import { formatLength } from './machine-state'
@@ -55,6 +55,7 @@ export function StockCornerView({
 }): React.JSX.Element {
   const sc = value
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
+  const saveWhy = useId()
   const { corner, setup, drift } = sc
   const unit = runMessages.dro.units[units]
   const L = (mm: number) => formatLength(mm, units)
@@ -71,7 +72,7 @@ export function StockCornerView({
       <p className={styles['labelInfo']} data-stock-corner-at="">
         <span>{m.at(L(corner.x), L(corner.y), unit)}</span>
         <Info label={runMessages.about(m.group)} align="start" testId="stock-corner-info">
-          {m.info.at}
+          {runTip('stockCorner', m.info.at)}
         </Info>
       </p>
       <p className={styles['labelInfo']} data-stock-corner-planned="">
@@ -115,7 +116,7 @@ export function StockCornerView({
                   label={runMessages.about(m.driftShort(d.axis, L(Math.abs(d.by)), unit))}
                   align="start"
                 >
-                  {text}
+                  {runTip('stockCorner', text)}
                 </Info>
               </p>
             )
@@ -126,16 +127,19 @@ export function StockCornerView({
         <p className={styles['labelInfo']}>{m.saved}</p>
       ) : sc.editable ? (
         <div className={styles['buttons']}>
-          <Tooltip content={m.saveHint} side="top">
-            <Button size="sm" onClick={() => void save()}>
+          <Tooltip content={m.save} line={runMessages.controlTips.savePlacement} side="top">
+            <Button size="sm" aria-describedby={saveWhy} onClick={() => void save()}>
               {m.save}
             </Button>
           </Tooltip>
+          <span id={saveWhy} hidden>
+            {m.saveHint}
+          </span>
         </div>
       ) : (
         <LabelInfo
           label={runMessages.about(sc.copy ? m.tileCopyShort : m.notEditableShort)}
-          info={sc.copy ? m.info.tileCopy : m.info.notEditable}
+          info={runTip('stockCorner', sc.copy ? m.info.tileCopy : m.info.notEditable)}
         >
           {sc.copy ? m.tileCopyShort : m.notEditableShort}
         </LabelInfo>

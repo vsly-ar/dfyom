@@ -101,7 +101,7 @@ export const simulationMessages = {
     layAtZero: 'Lay stock at work zero',
     layAtZeroHint:
       'Moves the stock, square, so the setup’s work zero lies at the current X/Y work zero. It stays on the bed; the cuts stay.',
-    running: 'Not during a run.',
+    running: 'Not during a run',
   },
   /**
    * SM7: the colour select, its legends and the deviation's statistics on demand (labels; the

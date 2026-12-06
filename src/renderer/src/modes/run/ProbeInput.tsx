@@ -4,9 +4,9 @@
 // Doc: docs/modes/run-probing.md#probe-check-df143
 import { useEffect, useId, useRef } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Icon, Info, StatusChip } from '../../ui'
+import { Button, Icon, Info, StatusChip, Tooltip } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { isConnected } from './machine-state'
 import { machineProbe } from './plan-info'
@@ -123,7 +123,7 @@ export function ProbeInput({
             <p className={styles['labelInfo']}>
               <span aria-hidden="true">{short}</span>
               <Info label={runMessages.about(m.label)} align="start" testId="probe-input-info">
-                {line}
+                {runTip('probeInput', line)}
               </Info>
             </p>
             <span id={id ?? own} className={styles['srOnly']} role="status">
@@ -137,9 +137,11 @@ export function ProbeInput({
         )}
         {virtual ? (
           <div className={styles['buttons']}>
-            <Button size="sm" title={m.touchHint} onClick={touch}>
-              {m.touch}
-            </Button>
+            <Tooltip content={m.touch} line={runMessages.controlTips.touchProbe}>
+              <Button size="sm" onClick={touch}>
+                {m.touch}
+              </Button>
+            </Tooltip>
           </div>
         ) : null}
       </div>

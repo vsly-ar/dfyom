@@ -24,7 +24,7 @@ import type { RunStatus } from '../../../../core/run/service'
 import { issueMessages } from '../../library/LibraryForm'
 import { commandInput, draftIssues, itemValues, type MachineDraft } from '../../library/form'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useSettings, useShell } from '../../shell/ShellContext'
 import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip, type StatusTone } from '../../ui'
 import { ControllerInfo } from './ControllerSettingsTable'
@@ -105,7 +105,10 @@ export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): Re
     <div className={styles['dockTab']} data-run-tab="machineSettings">
       {item === undefined || values === undefined ? (
         // DF228: labels on screen, the sentences behind the (i)
-        <LabelInfo label={runMessages.about(m.noMachineShort)} info={m.noMachine}>
+        <LabelInfo
+          label={runMessages.about(m.noMachineShort)}
+          info={runTip('machine', m.noMachine)}
+        >
           {m.noMachineShort}
         </LabelInfo>
       ) : (
@@ -114,9 +117,10 @@ export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): Re
           <div className={styles['settingsBar']} data-settings-bar="">
             <LabelInfo
               label={runMessages.about(m.libraryMachine)}
-              info={
-                planId !== undefined && planId !== NO_PLAN ? `${m.ofHint} ${m.planCopy}` : m.ofHint
-              }
+              info={runTip(
+                'machine',
+                planId !== undefined && planId !== NO_PLAN ? `${m.ofHint} ${m.planCopy}` : m.ofHint,
+              )}
             >
               <span className={styles['settingName']}>{m.libraryMachine}</span> {item.name}
             </LabelInfo>
@@ -335,7 +339,7 @@ function BedMapSummary({
               : t.oldShort(bed.state.ageDays)}
           </StatusChip>
           <Info label={runMessages.about(t.summary)} align="start">
-            {note}
+            {runTip('calibration', note)}
           </Info>
         </p>
       )}
@@ -383,7 +387,7 @@ function WorkAreaSummary({
               .join(' · ')}; ${m.workAreaMargin(f(margin), unit)}`}
         {axes.length === 0 ? (
           <Info label={runMessages.about(m.workArea)} align="start">
-            {m.workAreaNoneHint}
+            {runTip('workArea', m.workAreaNoneHint)}
           </Info>
         ) : null}
       </p>

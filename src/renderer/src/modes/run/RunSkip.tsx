@@ -11,7 +11,7 @@
 // Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next, #safety
 import { useEffect, useId } from 'react'
 import type { RunProgram } from '../../../../core/run/service'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Checkbox, Dialog, ErrorMessage, Icon, Info, Tooltip } from '../../ui'
 import { activeJob } from './machine-state'
 import { useRun, useRunStore, useRunUnits } from './run-store'
@@ -85,7 +85,7 @@ export function SkipButton({ program }: { program: RunProgram | undefined }): Re
               align="start"
               testId="skip-reason-info"
             >
-              {reason}
+              {runTip('operations', reason)}
             </Info>
           </>
         )}

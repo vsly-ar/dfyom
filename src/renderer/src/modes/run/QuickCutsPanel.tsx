@@ -25,7 +25,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { libraryMessages } from '../../messages/library'
 import { formatDuration } from '../../messages/plan'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useLibraryVersion, useReplica, useShell } from '../../shell/ShellContext'
 import {
   Button,
@@ -40,6 +40,7 @@ import {
   SegmentedControl,
   Select,
   StatusChip,
+  Tooltip,
 } from '../../ui'
 import { formatLength, isConnected, runGates, type ReasonTone } from './machine-state'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -628,15 +629,16 @@ export function QuickCutsPanel(): React.JSX.Element {
         disabled={busy}
         onChange={(y) => setDraft({ [field]: { ...draft[field], y } })}
       />
-      <Button
-        size="sm"
-        disabled={busy || !connected}
-        title={m.hereHint}
-        aria-label={`${label}: ${m.here}`}
-        onClick={() => here(field)}
-      >
-        {m.here}
-      </Button>
+      <Tooltip content={m.here} line={runMessages.controlTips.here}>
+        <Button
+          size="sm"
+          disabled={busy || !connected}
+          aria-label={`${label}: ${m.here}`}
+          onClick={() => here(field)}
+        >
+          {m.here}
+        </Button>
+      </Tooltip>
     </div>
   )
   const lengthField = (
@@ -676,7 +678,7 @@ export function QuickCutsPanel(): React.JSX.Element {
             onValueChange={(kind) => setDraft({ kind })}
           />
           <Info label={runMessages.about(m.title)} align="start" testId="quick-cuts-info">
-            {`${m.info.about} ${m.info.kind[draft.kind]}`}
+            {runTip('quickCuts', `${m.info.about} ${m.info.kind[draft.kind]}`)}
           </Info>
         </div>
 
@@ -820,14 +822,11 @@ export function QuickCutsPanel(): React.JSX.Element {
                 onValueChange={(material) => setDraft({ material })}
               />
             </Field>
-            <Button
-              size="sm"
-              disabled={busy || suggesting}
-              title={m.suggestHint}
-              onClick={() => void suggest()}
-            >
-              {m.suggest}
-            </Button>
+            <Tooltip content={m.suggest} line={runMessages.controlTips.suggest}>
+              <Button size="sm" disabled={busy || suggesting} onClick={() => void suggest()}>
+                {m.suggest}
+              </Button>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -958,7 +957,7 @@ export function QuickCutsPanel(): React.JSX.Element {
                   <StatusChip tone="warning">{m.paused}</StatusChip>
                 </span>
                 <Info label={runMessages.about(m.paused)} align="start">
-                  {m.info.waitPause}
+                  {runTip('quickCuts', m.info.waitPause)}
                 </Info>
                 <Button size="sm" onClick={continueJob}>
                   {m.continue}
@@ -1051,7 +1050,7 @@ function Fact({
         {tone === undefined ? children : <StatusChip tone={tone}>{children}</StatusChip>}
         {info === undefined ? null : (
           <Info label={runMessages.about(label)} align="start">
-            {info}
+            {runTip('quickCuts', info)}
           </Info>
         )}
       </dd>

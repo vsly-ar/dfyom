@@ -114,10 +114,12 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
         <ContextMenu label={m.slotName(kind, n)} items={items}>
           <span className={styles['quickSlotWrap']}>
             <Tooltip
-              content={
-                reason === null
-                  ? m.slotTip(kind, n, coords, unit)
-                  : `${m.slotTip(kind, n, coords, unit)} ${reason}`
+              content={m.slotName(kind, n)}
+              line={
+                reason ??
+                (coords === undefined
+                  ? runMessages.controlTips.slotEmpty(kind)
+                  : runMessages.controlTips.slot(kind, coords, unit))
               }
             >
               <button

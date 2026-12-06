@@ -5,7 +5,7 @@
 import type { SettingsCheck } from '../../../../core/run/settings-check'
 import { BAUD_RATES, type SerialPortInfo } from '../../../../core/run/serial'
 import { LibraryLink } from '../../library/LibraryLink'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Icon, IconButton, Info, SegmentedControl, Select } from '../../ui'
 import type { ConnectTo } from './run-store'
 import styles from './Run.module.css'
@@ -73,7 +73,7 @@ export function SerialPicker({
             {/* DF228: the select says "No serial ports"; what to do is behind the (i) */}
             {none ? (
               <Info label={runMessages.about(m.noPortsShort)} align="end" testId="no-ports-info">
-                {m.noPorts}
+                {runTip('connection', m.noPorts)}
               </Info>
             ) : null}
           </div>
@@ -117,7 +117,7 @@ export function SettingsWarning({
             {title}
           </span>
           <Info label={runMessages.about(title)} align="start" testId="settings-warning-info">
-            {text}
+            {runTip('controller', text)}
           </Info>
         </p>
         <span className={styles['srOnly']}>{text}</span>

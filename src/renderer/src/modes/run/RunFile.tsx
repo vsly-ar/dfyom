@@ -5,8 +5,8 @@
 import { useEffect, useId, useRef } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { FileIssue, PreparedGcodeFile } from '../../../../core/run/gcode-file'
-import { runMessages } from '../../messages/run'
-import { Button, Dialog, DialogClose, ErrorMessage, Icon, Info, LabelInfo } from '../../ui'
+import { runMessages, runTip } from '../../messages/run'
+import { Button, Dialog, DialogClose, ErrorMessage, Icon, Info, LabelInfo, Tooltip } from '../../ui'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitResult } from './RunDialogs'
@@ -39,7 +39,7 @@ export function RunFileSection({ idle }: { idle: boolean }): React.JSX.Element {
               {m.open}
             </Button>
             <Info label={runMessages.about(m.facts)} align="start" testId="run-file-info">
-              {m.openHint}
+              {runTip('file', m.openHint)}
             </Info>
           </div>
           {recent.length === 0 ? null : (
@@ -48,14 +48,11 @@ export function RunFileSection({ idle }: { idle: boolean }): React.JSX.Element {
               <ul className={styles['recentFiles']}>
                 {recent.map((path) => (
                   <li key={path}>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title={path}
-                      onClick={() => void a.openFile(path)}
-                    >
-                      {path.split(/[\\/]/).pop()}
-                    </Button>
+                    <Tooltip content={path}>
+                      <Button size="sm" variant="ghost" onClick={() => void a.openFile(path)}>
+                        {path.split(/[\\/]/).pop()}
+                      </Button>
+                    </Tooltip>
                   </li>
                 ))}
               </ul>
@@ -148,7 +145,7 @@ export function FileFacts({
           <div>
             <LabelInfo
               label={runMessages.about(m.refusals(prepared.refusalCount))}
-              info={m.refusalsFixHint}
+              info={runTip('file', m.refusalsFixHint)}
               className={styles['why']}
             >
               {m.refusals(prepared.refusalCount)}

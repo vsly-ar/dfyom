@@ -6,7 +6,7 @@
 // at its top with the reasons of its controls (RL2), not live, so a change is announced once.
 // Doc: docs/modes/run-layout.md#43-blocking-reasons-and-errors
 import { useId } from 'react'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Info, StatusChip } from '../../ui'
 import { shortReason, type ReasonTone } from './machine-state'
 import styles from './Run.module.css'
@@ -61,7 +61,7 @@ export function ReasonChip({
       </span>
       {info === undefined ? null : (
         <Info label={runMessages.about(m.status)} align="start" testId="reason-info">
-          {info}
+          {runTip('run', info)}
         </Info>
       )}
       {reasons.map((r) => (

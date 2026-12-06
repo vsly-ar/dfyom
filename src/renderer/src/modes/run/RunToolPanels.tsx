@@ -9,9 +9,9 @@
 // docs/modes/run.md#tool-panels-in-tabs-df215
 import { useId } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useSettings } from '../../shell/ShellContext'
-import { Button, Icon, Info, StatusChip } from '../../ui'
+import { Button, Icon, Info, StatusChip, Tooltip } from '../../ui'
 import {
   activeJob,
   formatLength,
@@ -109,7 +109,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
           <p className={styles['labelInfo']}>
             <StatusChip tone="warning">{m.noPlateShort}</StatusChip>
             <Info label={runMessages.about(m.noPlateShort)} align="start" testId="no-plate-info">
-              {m.info.noPlate}
+              {runTip('touchPlate', m.info.noPlate)}
             </Info>
           </p>
         ) : null}
@@ -138,7 +138,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
         {/* DF228 RL4: why it waits, behind an (i) beside it (also its description) */}
         {checkShown ? (
           <Info id={ids.check} label={runMessages.aboutButton.checkAlign} align="start">
-            {checkGate}
+            {runTip('checkAlignment', checkGate)}
           </Info>
         ) : null}
         {/* DF172 OT2: Trace outline (run-tool-setter-outline.md#ui-sketch-1) */}
@@ -151,7 +151,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
         </Button>
         {trace.why !== null && !traceShared ? (
           <Info id={ids.trace} label={runMessages.aboutButton.outlineTrace} align="start">
-            {trace.why}
+            {runTip('traceOutline', trace.why)}
           </Info>
         ) : null}
         {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
@@ -165,19 +165,23 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
           </Button>
         ) : null}
         {zeroUndo === undefined ? null : (
-          <Button
-            variant="ghost"
-            icon={<Icon name="undo" />}
-            disabled={gates.workZero !== null}
-            title={runMessages.xyZero.undoHint(
+          <Tooltip
+            content={runMessages.xyZero.undo}
+            line={runMessages.controlTips.undoZero(
               formatLength(zeroUndo.before[0], units),
               formatLength(zeroUndo.before[1], units),
               runMessages.dro.units[units],
             )}
-            onClick={() => void a.undoXyZero()}
           >
-            {runMessages.xyZero.undo}
-          </Button>
+            <Button
+              variant="ghost"
+              icon={<Icon name="undo" />}
+              disabled={gates.workZero !== null}
+              onClick={() => void a.undoXyZero()}
+            >
+              {runMessages.xyZero.undo}
+            </Button>
+          </Tooltip>
         )}
       </div>
       {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
