@@ -1,11 +1,13 @@
 // The Plan operation workbench (v0.7 PW5, proposal § Layout): with a plan operation selected the
-// viewport region gains the canvas control at its top left (`Drawing` · `3D`; the choice is
-// remembered per window size class), the Drawing placeholder over the 3D view while Drawing is
-// chosen (PW9 draws the operation there) and the Plan dock below (PlanDock.tsx); nothing, a setup
+// viewport region gains the canvas control at its top left (`Drawing` · `3D`, Drawing by default
+// since PW9; the choice is remembered per window size class), the operation drawing over the 3D
+// view while Drawing is chosen (drawing/OperationDrawing.tsx, PW9) and the Plan dock below
+// (PlanDock.tsx); nothing, a setup
 // or the summary selected: the 3D view as before, no dock. Keys while it shows, never in a text
 // field or under a dialog: `W` toggles Drawing and 3D, `[`/`]` show the previous / next pass.
 // Mounted by `ShellViewport` in plan mode.
-// Doc: docs/plans/proposal-plan-workbench.md#what-the-centre-shows, #keyboard, #implementation-pw5
+// Doc: docs/plans/proposal-plan-workbench.md#what-the-centre-shows, #keyboard, #implementation-pw5,
+// #implementation-pw9
 import { useEffect } from 'react'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../../core/project/document'
@@ -13,7 +15,6 @@ import { planMessages } from '../../../messages/plan'
 import { isEditableTarget } from '../../../shell/shortcuts'
 import { useDockSizeClass } from '../../../shell/ViewportDock'
 import {
-  LabelInfo,
   modalDialogOpen,
   SegmentedControl,
   StepScaleProvider,
@@ -24,6 +25,7 @@ import { planStepScale } from '../machine-limits'
 import { allPlanOperations, planOperationName, type PlanOperationView } from '../model'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { findingsOf, useChosenPlan, usePlanSelection } from '../usePlan'
+import { OperationDrawing } from './drawing/OperationDrawing'
 import { PlanDock } from './PlanDock'
 import { passName } from './PassesTab'
 import {
@@ -136,12 +138,16 @@ function Workbench({
         />
       </div>
       {canvas === 'drawing' ? (
-        <DrawingPlaceholder
+        <OperationDrawing
+          doc={doc}
+          plan={plan}
+          op={op}
+          view={view}
+          pass={shown}
+          passName={shown === undefined ? undefined : passName(shown.type, view?.kind)}
+          operationName={planOperationName(plan, op)}
+          setupName={setup?.name}
           insetRight={insetRight}
-          operation={planOperationName(plan, op)}
-          pass={shown === undefined ? undefined : passName(shown.type, view?.kind)}
-          setup={setup?.name}
-          tool={view?.tool?.name}
         />
       ) : null}
       <PlanDock
@@ -153,57 +159,5 @@ function Workbench({
         insetRight={insetRight}
       />
     </>
-  )
-}
-
-/**
- * The Drawing canvas until PW9 draws the operation: a drawing sheet over the 3D view (between the
- * simulation banner's and the dock's insets) with its title block (operation, pass, setup, tool)
- * and one status label; its (i) says what comes.
- */
-function DrawingPlaceholder({
-  insetRight,
-  operation,
-  pass,
-  setup,
-  tool,
-}: {
-  insetRight: number
-  operation: string
-  pass: string | undefined
-  setup: string | undefined
-  tool: string | undefined
-}): React.JSX.Element {
-  const rows: [string, string | undefined][] = [
-    [w.titleBlock.operation, operation],
-    [w.titleBlock.pass, pass],
-    [w.titleBlock.setup, setup],
-    [w.titleBlock.tool, tool],
-  ]
-  return (
-    <section
-      className={styles['sheet']}
-      aria-label={w.sheet}
-      style={{ right: insetRight }}
-      data-testid="drawing-placeholder"
-    >
-      <div className={styles['sheetFrame']}>
-        <LabelInfo
-          className={styles['sheetStatus']}
-          label={planMessages.about(w.notDrawn)}
-          info={w.notDrawnHint}
-        >
-          {w.notDrawn}
-        </LabelInfo>
-        <dl className={styles['titleBlock']}>
-          {rows.map(([k, v]) => (
-            <div key={k} className={styles['titleRow']}>
-              <dt>{k}</dt>
-              <dd>{v ?? '–'}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </section>
   )
 }

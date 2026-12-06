@@ -27,8 +27,8 @@ export function keptCurrent(plan: PlanDTO, services: Services): boolean {
   return plan.status !== 'archived' && services.toolpaths?.generated(plan.id) === true
 }
 
-/** Plan operation fields no toolpath reads. */
-const PLAN_OPERATION_IGNORED = new Set(['id'])
+/** Plan operation fields no toolpath reads (PW9: `drawing`, the drawing's layout). */
+const PLAN_OPERATION_IGNORED = new Set(['id', 'drawing'])
 /**
  * Setup fields read elsewhere (`operations`; `passes` as each operation's settings, below) or by
  * no toolpath.

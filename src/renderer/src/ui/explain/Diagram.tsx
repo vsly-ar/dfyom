@@ -90,9 +90,10 @@ function headPath(p: Pt, dx: number, dy: number, px: number): string {
 
 /**
  * The two heads of a dimension from `a` to `b` (unit direction u): inside pointing out, or,
- * on a span shorter than both heads, outside pointing in, with the line run out to them.
+ * on a span shorter than both heads, outside pointing in, with the line run out to them. Shared
+ * with the Plan operation drawing (PW9, `px` 1: screen space).
  */
-function dimHeads(
+export function dimHeads(
   a: Pt,
   b: Pt,
   ux: number,

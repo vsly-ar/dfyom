@@ -44,10 +44,10 @@ const lines: ToolpathLines = {
 }
 
 describe('canvas views', () => {
-  it('defaults to 3D while the Drawing is a placeholder; W swaps; one key per size class', () => {
-    expect(canvasViewOf(undefined)).toBe('3d')
-    expect(canvasViewOf('drawing')).toBe('drawing')
-    expect(canvasViewOf('split')).toBe('3d')
+  it('defaults to the Drawing (PW9); W swaps; one key per size class', () => {
+    expect(canvasViewOf(undefined)).toBe('drawing')
+    expect(canvasViewOf('3d')).toBe('3d')
+    expect(canvasViewOf('split')).toBe('drawing')
     expect(otherCanvasView('3d')).toBe('drawing')
     expect(otherCanvasView('drawing')).toBe('3d')
     expect(canvasKey('narrow')).toBe('plan.canvas.narrow')

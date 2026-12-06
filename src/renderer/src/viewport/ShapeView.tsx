@@ -8,12 +8,13 @@
 // Task U3: handle drags snap (grid, shape points, stock corners and edges, the reference section,
 // `snap.ts`; Alt places freely, the "Snap" toggle turns it off), the reference section is drawn
 // with its depth field, and the measure tool (`D`) measures between two snapped points.
+// The paper under it (size, fit, wheel zoom and pan, grid) is FlatCanvas.tsx, shared with the Plan
+// operation drawing (v0.7 PW9).
 // Doc: docs/conventions/ui.md#shape-editor, #shapes-v03, #accessibility-shape-ui, #snap-and-measure
 import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,8 +40,6 @@ import {
 import {
   chainPath,
   dragStepMm,
-  fitView,
-  gridSteps,
   panBy,
   placedBounds,
   placeElements,
@@ -48,10 +47,9 @@ import {
   toScreen,
   toShape,
   unplacePoint,
-  zoomAt,
-  type FlatView,
   type ShapePlacement,
 } from './flat-view'
+import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
   dragHandle,
   handleReadout,
@@ -64,7 +62,6 @@ import {
   type BadMark,
   type ShapeHandle,
 } from './shape-handles'
-import { classifyWheel, type WheelHistory } from './wheel'
 import { Dimension2d, MeasureChip, measureBetween } from './MeasureTool'
 import { SnapGlyph } from './SnapGlyph'
 import {
@@ -187,7 +184,6 @@ export interface FaceContext {
 const CLICK_PX = 4
 /** A run of arrow keys ends this long after the last key (one gesture per run). */
 const KEY_RUN_MS = 500
-const DEFAULT_SIZE = { width: 800, height: 600 }
 
 interface Drag {
   readonly index: number
@@ -210,26 +206,6 @@ interface Measure {
   /** Picked points in the view frame (mm). */
   readonly a: Vec2 | null
   readonly b: Vec2 | null
-}
-
-function useSize(ref: React.RefObject<HTMLElement | null>): { width: number; height: number } {
-  const [size, setSize] = useState(DEFAULT_SIZE)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const read = () => {
-      const r = el.getBoundingClientRect()
-      if (r.width > 0 && r.height > 0)
-        setSize((s) =>
-          s.width === r.width && s.height === r.height ? s : { width: r.width, height: r.height },
-        )
-    }
-    read()
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return size
 }
 
 const handleName = (h: ShapeHandle): string => {
@@ -269,15 +245,11 @@ function itemElements(
 export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const { items, selected, drawing, units, onDrag, bad } = props
   const rootRef = useRef<HTMLDivElement>(null)
-  const size = useSize(rootRef)
+  const size = useElementSize(rootRef)
   const reduced = useReducedMotion()
   const summaryId = useId()
-  const [view, setView] = useState<FlatView | null>(null)
-  const touched = useRef(false) // panned or zoomed by the user: keep the view on resize
   const [drag, setDrag] = useState<Drag | null>(null)
   const dragRef = useRef<Drag | null>(null)
-  const pan = useRef<{ x: number; y: number } | null>(null)
-  const wheelHistory = useRef<WheelHistory | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const [focused, setFocused] = useState<string | null>(null)
   const handleRefs = useRef(new Map<string, SVGGElement>())
@@ -309,23 +281,16 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           max: [Math.max(hi[0], placed.max[0]), Math.max(hi[1], placed.max[1])],
         }
   }, [fc, drawing])
-  const fitted = (w: number, h: number): FlatView => {
-    const f = fitView(viewBounds, Math.max(w - inset, w / 3), h)
-    return f
-  }
-  const fit = useCallback(() => {
-    touched.current = false
-    setView(fitted(size.width, size.height))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewBounds, size, inset])
-  // fit on the first outline and on resize until the user pans or zooms
-  const hasDrawing = drawing !== null
-  useEffect(() => {
-    if (!touched.current && hasDrawing) fit()
-    // refit on size changes and when the first outline arrives, not on every edit
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size, hasDrawing, inset])
-  const v = view ?? fitted(size.width, size.height)
+  // fit on the first outline and on resize until the user pans or zooms (FlatCanvas.tsx)
+  const flat = useFlatViewport({
+    rootRef,
+    size,
+    bounds: viewBounds,
+    insetRight: inset,
+    fitWhen: drawing !== null,
+  })
+  const { fit } = flat
+  const v = flat.view
   // shape frame ↔ screen through the placement (the face frame is the view's frame)
   const scr = (p: readonly [number, number]): Vec2 =>
     toScreen(v, fc === null ? p : placePoint(fc.placement, p))
@@ -458,21 +423,14 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       })
       return
     }
-    const p = pan.current
-    if (p !== null) {
-      const at = local(e)
-      touched.current = true
-      setView(panBy(v, at[0] - p.x, at[1] - p.y))
-      pan.current = { x: at[0], y: at[1] }
-    }
+    flat.movePan(local(e))
   }
   const onPointerUp = () => {
     if (dragRef.current !== null) finish('end')
-    pan.current = null
+    flat.endPan()
   }
   const onBackgroundDown = (e: PointerEvent) => {
-    const at = local(e)
-    pan.current = { x: at[0], y: at[1] }
+    flat.startPan(local(e))
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
   }
 
@@ -503,8 +461,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     if (press !== null) {
       if (press.panned || Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) >= CLICK_PX) {
         press.panned = true
-        touched.current = true
-        setView(panBy(v, at[0] - press.last[0], at[1] - press.last[1]))
+        flat.setUserView(panBy(v, at[0] - press.last[0], at[1] - press.last[1]))
         press.last = at
         return
       }
@@ -520,32 +477,6 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     const p = measurePoint(local(e), e).at
     setMeasure((m0) => (m0.a === null || m0.b !== null ? { a: p, b: null } : { a: m0.a, b: p }))
   }
-
-  // wheel: zoom to the cursor, a trackpad scroll pans (wheel.ts); not passive, so it can prevent scrolling
-  useEffect(() => {
-    const el = rootRef.current
-    if (!el) return
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      const gesture = classifyWheel(e, wheelHistory.current, e.timeStamp)
-      wheelHistory.current = { gesture, time: e.timeStamp }
-      touched.current = true
-      const r = el.getBoundingClientRect()
-      setView((prev) => {
-        const cur =
-          prev ??
-          fitView(viewBounds, r.width || DEFAULT_SIZE.width, r.height || DEFAULT_SIZE.height)
-        if (gesture === 'pan') return panBy(cur, -e.deltaX, -e.deltaY)
-        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
-        return zoomAt(cur, Math.exp((-e.deltaY * unit) / 300), [
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ])
-      })
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [viewBounds])
 
   // ── keyboard ─────────────────────────────────────────────────────────────────────────────
   const endKeyRun = useCallback(() => {
@@ -686,30 +617,6 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   }
 
   // ── drawing ──────────────────────────────────────────────────────────────────────────────
-  const grid = useMemo(() => {
-    const { minor, major } = gridSteps(v.scale, units)
-    const lo = toShape(v, [0, size.height])
-    const hi = toShape(v, [size.width, 0])
-    const lines: { d: string; major: boolean }[] = []
-    const count = (hi[0] - lo[0]) / minor + (hi[1] - lo[1]) / minor
-    if (count > 600) return lines
-    for (let x = Math.ceil(lo[0] / minor) * minor; x <= hi[0]; x += minor) {
-      const sx = v.ox + x * v.scale
-      lines.push({
-        d: `M${sx} 0V${size.height}`,
-        major: Math.abs(x / major - Math.round(x / major)) < 1e-6,
-      })
-    }
-    for (let y = Math.ceil(lo[1] / minor) * minor; y <= hi[1]; y += minor) {
-      const sy = v.oy - y * v.scale
-      lines.push({
-        d: `M0 ${sy}H${size.width}`,
-        major: Math.abs(y / major - Math.round(y / major)) < 1e-6,
-      })
-    }
-    return lines
-  }, [v, size, units])
-
   const fillPath = drawing?.loops
     .filter((l) => l.closed)
     .map((l) => path(l.elements, true))
@@ -818,11 +725,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           height={size.height}
           onPointerDown={onBackgroundDown}
         />
-        <g className={styles['grid']}>
-          {grid.map((l, i) => (
-            <path key={i} d={l.d} data-major={l.major ? '' : undefined} />
-          ))}
-        </g>
+        <FlatGrid view={v} size={size} units={units} className={styles['grid']} />
         {fc !== null ? (
           <path
             className={styles['stockFace']}

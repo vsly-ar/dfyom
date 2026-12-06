@@ -173,6 +173,28 @@ export const ZRefDtoSchema = z.object({
 })
 export type ZRefDTO = z.output<typeof ZRefDtoSchema>
 
+/**
+ * Plan workbench PW9: where the operation drawing's dimensions were dragged, keyed
+ * `<pass id>.<dimension key>` ("pocket1.clear.stepover"): the offset (mm, in the dimension's view:
+ * plan X, Y or section X, Z) of the dimension line's middle from its anchor's middle. Layout
+ * only: no toolpath reads it. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
+ */
+export const DRAWING_KEY_MAX = 240
+export const DRAWING_ENTRIES_MAX = 200
+export const DRAWING_OFFSET_MAX_MM = 10_000
+const DrawingOffset = z.number().finite().min(-DRAWING_OFFSET_MAX_MM).max(DRAWING_OFFSET_MAX_MM)
+export const DrawingKeySchema = z
+  .string()
+  .min(3)
+  .max(DRAWING_KEY_MAX)
+  .regex(/^[^.]+(\.[^.]+)*\.[A-Za-z]+$/)
+export const DrawingOffsetsDtoSchema = z
+  .record(DrawingKeySchema, z.tuple([DrawingOffset, DrawingOffset]))
+  .refine((r) => Object.keys(r).length <= DRAWING_ENTRIES_MAX, {
+    message: `at most ${DRAWING_ENTRIES_MAX} dimension positions`,
+  })
+export type DrawingOffsetsDTO = z.output<typeof DrawingOffsetsDtoSchema>
+
 export const PlanOperationDtoSchema = z
   .object({
     id: PlanRecordIdSchema.describe('Plan operation id'),
@@ -202,6 +224,10 @@ export const PlanOperationDtoSchema = z
     // tiling (docs/modes/tiling.md#tile-copies-follow-tile-1)
     tileOf: PlanRecordIdSchema.optional().describe(
       'A tile copy: the id of the operation in tile 1 it follows',
+    ),
+    // PW9: the drawing's dragged dimension positions (layout only)
+    drawing: DrawingOffsetsDtoSchema.optional().describe(
+      'Drawing dimension offsets (mm) by <passId>.<dimKey>',
     ),
   })
   .superRefine((op, ctx) => {

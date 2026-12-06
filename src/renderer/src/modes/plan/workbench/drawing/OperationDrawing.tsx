@@ -1,0 +1,835 @@
+// The Plan operation drawing (v0.7 PW9, proposal § 2D drawing view): a drawing sheet of the
+// selected operation's shown pass in its setup's WCS, a plan view (top) over a section strip that
+// shares its X and scale, drawn from the toolpaths (drawing-model.ts): the material the operation
+// removes as the tool's swept area, the pass's moves by role, the operation's other passes thin,
+// a shared pass's other targets faint in a dashed box; the pass type's dimensions, ISO style,
+// each at its rule offset until dragged (stored on the plan operation, `drawing`, one undo step
+// per drag) and edited in place by a double-click on its value (the dock's write path). The
+// paper (fit, wheel zoom, pan, grid) is the shared FlatCanvas. Labels only; sentences under (i).
+// Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { fieldContext } from '../../../../../../core/design/operation'
+import { isCutType } from '../../../../../../core/plan/passes/fields'
+import { operationPasses } from '../../../../../../core/plan/passes/persisted'
+import type { PassArg } from '../../../../../../core/plan/passes/edit'
+import type { PlanDTO, PlanOperationDTO } from '../../../../../../core/plan/plan.dto'
+import type { ProjectDoc } from '../../../../../../core/project/document'
+import { Quantity } from '../../../../../../core/quantity/quantity'
+import type { Toolpath } from '../../../../../../core/toolpath/model'
+import { lengthSource } from '../../../../messages/dfm'
+import { drawingMessages as m } from '../../../../messages/drawing'
+import { Icon, LabelInfo, Toolbar, ToolbarButton, useReducedMotion } from '../../../../ui'
+import { dimHeads } from '../../../../ui/explain'
+import {
+  FlatGrid,
+  useElementSize,
+  useFlatViewport,
+  type Size,
+} from '../../../../viewport/FlatCanvas'
+import { fitView } from '../../../../viewport/flat-view'
+import { loadedPlanOf, type PlanOperationView } from '../../model'
+import { usePlanData } from '../../plan-store'
+import { useOperationUpdate } from '../../useOperationUpdate'
+import type { PassRow } from '../workbench-model'
+import {
+  draggedOffset,
+  lineOf,
+  movesOfPass,
+  ofPassType,
+  passDimensions,
+  passMoves,
+  placeDimensions,
+  planBox,
+  ruleOffsets,
+  sectionBox,
+  unionBox,
+  type Box2,
+  type Dimension,
+  type DrawSegment,
+  type DrawingView,
+  type PassMoves,
+  type PlacedDimension,
+  type Pt,
+} from './drawing-model'
+import { useDrawingToolpaths } from './useDrawingToolpaths'
+import styles from './OperationDrawing.module.css'
+
+/** A press that moves less than this (px) is a click (ui.md). */
+const CLICK_PX = 4
+/** The section strip: padding above Z0 and below the lowest level, px; least and most height. */
+const SECTION_PAD = 28
+const SECTION_MIN = 96
+const SECTION_MAX_SHARE = 0.42
+
+const EMPTY: PassMoves = { segments: [], drills: [], helix: undefined, entry: undefined }
+
+export interface OperationDrawingProps {
+  readonly doc: ProjectDoc
+  readonly plan: PlanDTO
+  readonly op: PlanOperationDTO
+  readonly view: PlanOperationView | undefined
+  /** The pass shown (the dock's choice). */
+  readonly pass: PassRow | undefined
+  readonly passName: string | undefined
+  readonly operationName: string
+  readonly setupName: string | undefined
+  readonly insetRight: number
+}
+
+export function OperationDrawing(props: OperationDrawingProps): React.JSX.Element {
+  const { doc, plan, op, view, pass } = props
+  const units = doc.unitSystem
+  const data = usePlanData(plan.id)
+  const passes = operationPasses(plan, op)
+  const dto = passes.find((p) => p.id === pass?.id)
+  const targets = dto?.targets.map((t) => t.op) ?? [op.id]
+  const tps = useDrawingToolpaths(plan.id, data, op.id, pass?.type, targets)
+  const loaded = loadedPlanOf(doc, plan)
+  const toolD = (id: string | undefined) =>
+    id === undefined ? 0 : (loaded?.tools.get(id)?.diameter.canonical ?? 0)
+  const opRadius = toolD(op.tool) / 2
+  const roughing = pass?.type === 'rough'
+  const radius = roughing ? toolD(dto?.tool) / 2 : opRadius
+  const cuttingId = passes.find((p) => isCutType(p.type) && p.enabled)?.id
+
+  // ── the moves ────────────────────────────────────────────────────────────────────────────
+  const own = tps.own?.toolpath
+  const shownTp = roughing ? tps.rough?.toolpath : own
+  const passId = pass?.id
+  const passType = pass?.type
+  const others = tps.others
+  const model = sheetModel({
+    shownTp,
+    own,
+    roughing,
+    passId,
+    passType,
+    cuttingType: passes.find((p) => p.id === cuttingId)?.type,
+    others,
+    radius,
+    opRadius,
+  })
+
+  // ── layout: the plan view over the section strip ─────────────────────────────────────────
+  const rootRef = useRef<HTMLDivElement>(null)
+  const size = useElementSize(rootRef)
+  const planBounds = grow(model.plan, Math.max(radius, opRadius))
+  const depth = model.section === undefined ? 0 : model.section.max[1] - model.section.min[1]
+  // the strip's height from the first fit's scale (it stays while the user zooms)
+  const sectionHeight = (() => {
+    const probe = fitView(
+      planBounds,
+      Math.max(size.width - props.insetRight, size.width / 3),
+      size.height * (1 - SECTION_MAX_SHARE),
+    )
+    return Math.round(
+      Math.min(
+        size.height * SECTION_MAX_SHARE,
+        Math.max(SECTION_MIN, depth * probe.scale + 2 * SECTION_PAD),
+      ),
+    )
+  })()
+  const planSize: Size = { width: size.width, height: Math.max(80, size.height - sectionHeight) }
+  const flat = useFlatViewport({
+    rootRef,
+    size: planSize,
+    bounds: planBounds,
+    insetRight: props.insetRight,
+    refitKey: `${op.id}:${pass?.id ?? ''}`,
+    fitWhen: model.plan !== undefined,
+  })
+  const v = flat.view
+  const zTop = model.section?.max[1] ?? 0
+  const secTop = planSize.height
+  const toScreenIn = (where: DrawingView, p: Pt): Pt =>
+    where === 'plan'
+      ? [v.ox + p[0] * v.scale, v.oy - p[1] * v.scale]
+      : [v.ox + p[0] * v.scale, secTop + SECTION_PAD + (zTop - p[1]) * v.scale]
+
+  // ── dimensions: rule or stored offset, a live drag ───────────────────────────────────────
+  const update = useOperationUpdate(plan, op, view?.kind)
+  const [drag, setDrag] = useState<{
+    key: string
+    down: Pt
+    from: Pt
+    offset: Pt
+    moved: boolean
+  } | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
+  const rule = ruleOffsets(model.dims, { plan: model.plan, section: model.section }, 1 / v.scale)
+  const placed = placeDimensions(model.dims, op.drawing, rule).map((p) =>
+    drag?.key === p.dimension.key && drag.moved
+      ? { ...p, offset: drag.offset, stored: true, ...lineOf(p.dimension, drag.offset) }
+      : p,
+  )
+
+  const local = (e: { clientX: number; clientY: number }): Pt => {
+    const r = rootRef.current?.getBoundingClientRect()
+    return [e.clientX - (r?.left ?? 0), e.clientY - (r?.top ?? 0)]
+  }
+  const onDimDown = (e: PointerEvent, p: PlacedDimension) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+    setDrag({
+      key: p.dimension.key,
+      down: local(e),
+      from: p.offset,
+      offset: p.offset,
+      moved: false,
+    })
+    rootRef.current?.focus({ preventScroll: true })
+  }
+  const onPointerMove = (e: PointerEvent) => {
+    const d = drag
+    if (d !== null) {
+      const at = local(e)
+      const dx = at[0] - d.down[0]
+      const dy = at[1] - d.down[1]
+      if (!d.moved && Math.hypot(dx, dy) < CLICK_PX) return
+      setDrag({ ...d, moved: true, offset: draggedOffset(d.from, [dx / v.scale, -dy / v.scale]) })
+      return
+    }
+    flat.movePan(local(e))
+  }
+  const onPointerUp = () => {
+    const d = drag
+    flat.endPan()
+    if (d === null) return
+    setDrag(null)
+    if (!d.moved) {
+      setSelected(d.key)
+      return
+    }
+    setSelected(d.key)
+    void update.send('plan.operation.update', { drawing: { [d.key]: [d.offset[0], d.offset[1]] } })
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape' && drag !== null) {
+      e.preventDefault()
+      e.stopPropagation()
+      setDrag(null)
+      return
+    }
+    if (
+      (e.key === 'f' || e.key === 'F') &&
+      e.target === e.currentTarget &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    ) {
+      e.preventDefault()
+      flat.fit()
+    }
+  }
+
+  // ── in-place edit ────────────────────────────────────────────────────────────────────────
+  const commitEdit = (d: Dimension, text: string): boolean => {
+    const q = Quantity.parse(text, fieldContext('length', units))
+    if (q.isErr() || q.unwrap().canonical <= 0 || pass === undefined || d.edit === undefined)
+      return false
+    const src = lengthSource(q.unwrap().canonical, units)
+    const arg: PassArg =
+      d.edit.kind === 'feed'
+        ? { id: pass.id, feeds: { overrides: { [d.edit.field]: src } } }
+        : { id: pass.id, params: { [d.edit.key]: src } }
+    update.passes([arg])
+    return true
+  }
+  const editValue = (d: Dimension): number => {
+    const e = d.edit
+    if (e === undefined) return d.value
+    if (e.kind === 'feed') {
+      const f = view?.feeds[e.field]
+      return pass !== undefined && pass.id === cuttingId && f != null ? f.value : d.value
+    }
+    const s = view?.strategy[e.key]
+    return typeof s === 'number' && !roughing ? s : d.value
+  }
+
+  const reduced = useReducedMotion()
+  const summaryId = useId()
+  const name = (d: Dimension): string =>
+    d.dim === 'allowance'
+      ? pass?.type === 'floor'
+        ? m.floorAllowance
+        : m.wallsAllowance
+      : m.dim[d.dim]
+  const valueText = (d: Dimension) => m.value(d.value, units, d.dim === 'helixD')
+  const outdated = (tps.own?.outdated ?? false) || (roughing && (tps.rough?.outdated ?? false))
+  const nothing = shownTp === undefined
+  const shared = (dto?.targets.length ?? 1) > 1
+  const union = shared ? unionBox([planBox(model.shown), ...model.others.map(planBox)]) : undefined
+  const editingDim = placed.find((p) => p.dimension.key === editing)
+
+  /** A drill cycle's hole in the plan view: the tool's circle and its centre lines. */
+  const holes = (moves: PassMoves) => (
+    <>
+      {moves.drills.map((d, i) => {
+        const c = toScreenIn('plan', d.at)
+        const r = Math.max(3, radius * v.scale)
+        return (
+          <g key={i} className={styles['hole']}>
+            <circle cx={c[0]} cy={c[1]} r={r} />
+            <path
+              d={`M${c[0] - r - 4} ${c[1]}H${c[0] + r + 4}M${c[0]} ${c[1] - r - 4}V${c[1] + r + 4}`}
+            />
+          </g>
+        )
+      })}
+    </>
+  )
+  /** A drill cycle in the section: the rapid down to the top, the feed, each peck. */
+  const drillCycles = (moves: PassMoves) => (
+    <>
+      {moves.drills.map((d, i) => {
+        const top = toScreenIn('section', [d.at[0], d.top])
+        const bottom = toScreenIn('section', [d.at[0], d.bottom])
+        const retract = toScreenIn('section', [d.at[0], d.retract])
+        return (
+          <g key={i} className={styles['drill']}>
+            <path className={styles['rapidLine']} d={`M${retract[0]} ${retract[1]}V${top[1]}`} />
+            <path d={`M${top[0]} ${top[1]}V${bottom[1]}`} />
+            {d.pecks.map((z, k) => {
+              const p = toScreenIn('section', [d.at[0], z])
+              return <path key={k} d={`M${p[0] - 5} ${p[1]}H${p[0] + 5}`} />
+            })}
+          </g>
+        )
+      })}
+    </>
+  )
+
+  const rows: [string, string | undefined][] = [
+    [m.titleBlock.operation, props.operationName],
+    [m.titleBlock.pass, props.passName],
+    [m.titleBlock.setup, props.setupName],
+    [m.titleBlock.tool, roughing ? loaded?.tools.get(dto?.tool ?? '')?.name : view?.tool?.name],
+    [m.titleBlock.units, m.unitsOf(units)],
+  ]
+  return (
+    <section
+      className={styles['sheet']}
+      aria-label={m.sheet}
+      style={{ right: props.insetRight }}
+      data-testid="operation-drawing"
+      data-pass={pass?.id}
+      data-reduced={reduced ? '' : undefined}
+    >
+      <div
+        ref={rootRef}
+        className={styles['frame']}
+        role="group"
+        aria-label={m.views}
+        aria-describedby={summaryId}
+        tabIndex={0}
+        data-dragging={drag?.moved ? '' : undefined}
+        onKeyDown={onKeyDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          setDrag(null)
+          flat.endPan()
+        }}
+      >
+        <svg
+          className={styles['svg']}
+          width={size.width}
+          height={size.height}
+          aria-hidden="true"
+          data-testid="drawing-svg"
+        >
+          <defs>
+            <clipPath id={`${summaryId}-plan`}>
+              <rect width={size.width} height={planSize.height} />
+            </clipPath>
+            <clipPath id={`${summaryId}-section`}>
+              <rect y={secTop} width={size.width} height={sectionHeight} />
+            </clipPath>
+          </defs>
+          <rect
+            className={styles['paper']}
+            width={size.width}
+            height={size.height}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              setSelected(null)
+              flat.startPan(local(e))
+              ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+            }}
+          />
+          <g clipPath={`url(#${summaryId}-plan)`}>
+            <FlatGrid view={v} size={planSize} units={units} className={styles['grid']} />
+            {!nothing ? (
+              <g key={pass?.id} className={styles['layer']} data-testid="drawing-plan">
+                <path
+                  className={styles['swept']}
+                  d={segmentsPath(
+                    model.operation.segments,
+                    (s) => s.group !== 'nonCutting',
+                    (p) => toScreenIn('plan', p),
+                    'plan',
+                  )}
+                  strokeWidth={Math.max(1, 2 * opRadius * v.scale)}
+                />
+                <path
+                  className={styles['rest']}
+                  d={segmentsPath(
+                    model.rest.segments,
+                    (s) => s.group === 'cut',
+                    (p) => toScreenIn('plan', p),
+                    'plan',
+                  )}
+                />
+                {model.others.map((o, i) => (
+                  <g key={i} className={styles['dimmed']} data-testid="drawing-shared-target">
+                    {roleLayers(o, (p) => toScreenIn('plan', p), 'plan')}
+                    {holes(o)}
+                  </g>
+                ))}
+                {union !== undefined ? (
+                  <path
+                    className={styles['union']}
+                    d={boxPath(union, (p) => toScreenIn('plan', p), radius)}
+                    data-testid="drawing-union"
+                  />
+                ) : null}
+                <g data-testid="drawing-pass">
+                  {roleLayers(model.shown, (p) => toScreenIn('plan', p), 'plan')}
+                </g>
+                {holes(model.shown)}
+                {model.shown.entry !== undefined
+                  ? (() => {
+                      const c = toScreenIn('plan', model.shown.entry)
+                      return (
+                        <circle
+                          className={styles['entry']}
+                          cx={c[0]}
+                          cy={c[1]}
+                          r={4}
+                          data-testid="drawing-entry"
+                        />
+                      )
+                    })()
+                  : null}
+              </g>
+            ) : null}
+          </g>
+          <path className={styles['divider']} d={`M0 ${secTop}H${size.width}`} />
+          <g clipPath={`url(#${summaryId}-section)`}>
+            {!nothing && model.section !== undefined ? (
+              <g key={pass?.id} className={styles['layer']} data-testid="drawing-section">
+                {(() => {
+                  const l = toScreenIn('section', [model.section.min[0], 0])
+                  const r = toScreenIn('section', [model.section.max[0], 0])
+                  const pad = Math.max(12, Math.max(radius, opRadius) * v.scale + 12)
+                  return (
+                    <>
+                      <path
+                        className={styles['stockTop']}
+                        d={`M${l[0] - pad} ${l[1]}H${r[0] + pad}`}
+                      />
+                      <text className={styles['zLabel']} x={r[0] + pad + 4} y={l[1]}>
+                        Z0
+                      </text>
+                    </>
+                  )
+                })()}
+                <path
+                  className={styles['rest']}
+                  d={segmentsPath(
+                    model.rest.segments,
+                    (s) => s.group === 'cut',
+                    (p) => toScreenIn('section', p),
+                    'section',
+                  )}
+                />
+                {model.others.map((o, i) => (
+                  <g key={i} className={styles['dimmed']}>
+                    {roleLayers(o, (p) => toScreenIn('section', p), 'section')}
+                    {drillCycles(o)}
+                  </g>
+                ))}
+                {roleLayers(model.shown, (p) => toScreenIn('section', p), 'section')}
+                {drillCycles(model.shown)}
+              </g>
+            ) : null}
+          </g>
+          <g className={styles['dims']} data-testid="drawing-dimensions">
+            {placed.map((p) => (
+              <DimensionMark
+                key={p.dimension.key}
+                placed={p}
+                toScreen={(q) => toScreenIn(p.dimension.view, q)}
+                text={valueText(p.dimension)}
+                name={name(p.dimension)}
+                selected={selected === p.dimension.key}
+                dragging={drag?.key === p.dimension.key && drag.moved}
+                onDown={(e) => onDimDown(e, p)}
+                onEdit={() => {
+                  if (p.dimension.edit !== undefined) setEditing(p.dimension.key)
+                }}
+              />
+            ))}
+          </g>
+        </svg>
+        <span className={styles['viewLabel']} style={{ top: 8 }}>
+          {m.plan}
+        </span>
+        <span className={styles['viewLabel']} style={{ top: secTop + 6 }}>
+          {m.section}
+        </span>
+        <dl className={styles['titleBlock']}>
+          {rows.map(([k, val]) => (
+            <div key={k} className={styles['titleRow']}>
+              <dt>{k}</dt>
+              <dd>{val ?? '–'}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className={styles['status']}>
+          {shared ? (
+            <LabelInfo
+              as="span"
+              label={m.shared(targets.length)}
+              info={m.sharedHint}
+              className={styles['chip']}
+            >
+              {m.shared(targets.length)}
+            </LabelInfo>
+          ) : null}
+          {outdated && !nothing ? (
+            <LabelInfo
+              as="span"
+              label={m.outdated}
+              info={m.outdatedHint}
+              className={styles['chip']}
+              testId="drawing-outdated"
+            >
+              {m.outdated}
+            </LabelInfo>
+          ) : null}
+          {update.failed !== undefined ? (
+            <LabelInfo
+              as="span"
+              label={m.notApplied}
+              info={update.failed.message}
+              className={styles['error']}
+            >
+              {m.notApplied}
+            </LabelInfo>
+          ) : null}
+        </div>
+        {nothing ? (
+          <LabelInfo
+            className={styles['empty']}
+            label={m.noToolpath}
+            info={m.noToolpathHint}
+            testId="drawing-empty"
+          >
+            {m.noToolpath}
+          </LabelInfo>
+        ) : null}
+        <div className={styles['tools']}>
+          <Toolbar label={m.sheet} floating>
+            <ToolbarButton
+              label={m.fit}
+              shortcut="F"
+              icon={<Icon name="fit" />}
+              tooltipSide="top"
+              onClick={flat.fit}
+            />
+          </Toolbar>
+        </div>
+        {editingDim !== undefined ? (
+          <DimensionEditor
+            at={toScreenIn(editingDim.dimension.view, editingDim.text)}
+            label={name(editingDim.dimension)}
+            initial={lengthSource(editValue(editingDim.dimension), units)}
+            onCommit={(text) => {
+              if (commitEdit(editingDim.dimension, text)) {
+                setEditing(null)
+                rootRef.current?.focus({ preventScroll: true })
+                return true
+              }
+              return false
+            }}
+            onCancel={() => {
+              setEditing(null)
+              rootRef.current?.focus({ preventScroll: true })
+            }}
+          />
+        ) : null}
+        <ul className={styles['srOnly']} aria-label={m.dimensionsList}>
+          {placed.map((p) => {
+            const d = p.dimension
+            const label = m.dimension(name(d), valueText(d), units, d.edit === undefined)
+            return (
+              <li key={d.key}>
+                {d.edit === undefined ? (
+                  label
+                ) : (
+                  <button type="button" data-dim={d.key} onClick={() => setEditing(d.key)}>
+                    {label}
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        <p id={summaryId} className={styles['srOnly']}>
+          {m.summary(props.operationName, props.passName ?? '', placed.length)} {m.keys}
+        </p>
+      </div>
+    </section>
+  )
+}
+
+/** What the sheet draws: the shown pass, the operation, its other passes, shared targets, dims. */
+function sheetModel({
+  shownTp,
+  own,
+  roughing,
+  passId,
+  passType,
+  cuttingType,
+  others,
+  radius,
+  opRadius,
+}: {
+  shownTp: Toolpath | undefined
+  own: Toolpath | undefined
+  roughing: boolean
+  passId: string | undefined
+  passType: PassRow['type'] | undefined
+  cuttingType: string | undefined
+  others: readonly { toolpath: Toolpath }[]
+  radius: number
+  opRadius: number
+}) {
+  const shown =
+    shownTp === undefined
+      ? EMPTY
+      : roughing
+        ? passMoves(shownTp, () => true)
+        : movesOfPass(shownTp, passType)
+  const operation = own === undefined ? EMPTY : movesOfPass(own, undefined)
+  const rest =
+    own === undefined
+      ? EMPTY
+      : passMoves(own, roughing || passType === undefined ? () => true : ofPassType(passType, true))
+  const cutting =
+    own === undefined || cuttingType === undefined ? undefined : movesOfPass(own, cuttingType)
+  const drawnOthers = others.map((t) =>
+    roughing ? passMoves(t.toolpath, () => true) : movesOfPass(t.toolpath, passType),
+  )
+  const dims =
+    passId === undefined || passType === undefined || shownTp === undefined
+      ? []
+      : passDimensions({
+          passId,
+          type: passType,
+          moves: shown,
+          operation,
+          cutting,
+          radius,
+          operationRadius: opRadius,
+        })
+  const plan = unionBox([planBox(operation), planBox(shown), ...drawnOthers.map(planBox)])
+  const section = unionBox([
+    sectionBox(shown),
+    sectionBox(operation),
+    ...drawnOthers.map(sectionBox),
+  ])
+  return { shown, operation, rest, others: drawnOthers, dims, plan, section }
+}
+
+/** One dimension: extension lines, the dimension line with ISO arrowheads, the value. */
+function DimensionMark({
+  placed,
+  toScreen,
+  text,
+  name,
+  selected,
+  dragging,
+  onDown,
+  onEdit,
+}: {
+  placed: PlacedDimension
+  toScreen: (p: Pt) => Pt
+  text: string
+  name: string
+  selected: boolean
+  dragging: boolean
+  onDown: (e: PointerEvent) => void
+  onEdit: () => void
+}): React.JSX.Element | null {
+  const d = placed.dimension
+  const a = toScreen(d.a)
+  const b = toScreen(d.b)
+  const l0 = toScreen(placed.line[0])
+  const l1 = toScreen(placed.line[1])
+  const t = toScreen(placed.text)
+  const len = Math.hypot(l1[0] - l0[0], l1[1] - l0[1])
+  if (len < 0.5) return null
+  const ux = (l1[0] - l0[0]) / len
+  const uy = (l1[1] - l0[1]) / len
+  const { heads, runOut } = dimHeads(l0, l1, ux, uy, 1)
+  // extension lines: a 2 px gap from the feature, 3 px past the dimension line
+  const ext = (p: Pt, q: Pt): string => {
+    const dl = Math.hypot(q[0] - p[0], q[1] - p[1])
+    if (dl < 3) return ''
+    const ex = (q[0] - p[0]) / dl
+    const ey = (q[1] - p[1]) / dl
+    return `M${p[0] + ex * 2} ${p[1] + ey * 2}L${q[0] + ex * 3} ${q[1] + ey * 3}`
+  }
+  // the value beyond the line's ends: the line runs on to it
+  const along = (t[0] - l0[0]) * ux + (t[1] - l0[1]) * uy
+  const leader =
+    along < 0
+      ? `M${l0[0]} ${l0[1]}L${l0[0] + ux * along} ${l0[1] + uy * along}`
+      : along > len
+        ? `M${l1[0]} ${l1[1]}L${l0[0] + ux * along} ${l0[1] + uy * along}`
+        : ''
+  const w = text.length * 6.6 + 8
+  return (
+    <g
+      className={styles['dim']}
+      data-dim={d.key}
+      data-view={d.view}
+      data-stored={placed.stored ? '' : undefined}
+      data-state={dragging ? 'dragged' : selected ? 'selected' : undefined}
+      data-editable={d.edit !== undefined ? '' : undefined}
+      onPointerDown={onDown}
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        onEdit()
+      }}
+    >
+      <title>{`${name} · ${d.edit !== undefined ? m.editTip : m.movedTip}`}</title>
+      <path className={styles['ext']} d={ext(a, l0) + ext(b, l1)} />
+      <path
+        className={styles['dimLine']}
+        d={`M${l0[0]} ${l0[1]}L${l1[0]} ${l1[1]}${runOut}${leader}`}
+      />
+      <path className={styles['head']} d={heads} />
+      <path className={styles['hit']} d={`M${l0[0]} ${l0[1]}L${l1[0]} ${l1[1]}`} />
+      <rect
+        className={styles['valueBox']}
+        x={t[0] - w / 2}
+        y={t[1] - 8}
+        width={w}
+        height={16}
+        rx={2}
+      />
+      <text className={styles['value']} x={t[0]} y={t[1]} data-testid="drawing-value">
+        {text}
+      </text>
+    </g>
+  )
+}
+
+/** The in-place editor over a dimension's value: Enter commits, Escape or a click away cancels. */
+function DimensionEditor({
+  at,
+  label,
+  initial,
+  onCommit,
+  onCancel,
+}: {
+  at: Pt
+  label: string
+  initial: string
+  onCommit: (text: string) => boolean
+  onCancel: () => void
+}): React.JSX.Element {
+  const [text, setText] = useState(initial)
+  const [bad, setBad] = useState(false)
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    ref.current?.focus()
+    ref.current?.select()
+  }, [])
+  return (
+    <input
+      ref={ref}
+      className={styles['editor']}
+      style={{ left: at[0], top: at[1] }}
+      aria-label={label}
+      aria-invalid={bad || undefined}
+      value={text}
+      spellCheck={false}
+      onChange={(e) => {
+        setText(e.target.value)
+        setBad(false)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          if (!onCommit(text)) setBad(true)
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          onCancel()
+        }
+        e.stopPropagation()
+      }}
+      onBlur={onCancel}
+    />
+  )
+}
+
+/** The moves of a pass in four role layers (cut, entry, leads and links, non-cutting dashed). */
+function roleLayers(moves: PassMoves, scr: (p: Pt) => Pt, view: DrawingView): React.JSX.Element {
+  return (
+    <>
+      {(['nonCutting', 'leadLink', 'entry', 'cut'] as const).map((g) => (
+        <path
+          key={g}
+          className={styles[g]}
+          data-group={g}
+          d={segmentsPath(moves.segments, (s) => s.group === g, scr, view)}
+        />
+      ))}
+    </>
+  )
+}
+
+const f = (n: number): string => (Math.round(n * 10) / 10).toString()
+
+/** One path of the segments `keep` accepts, in a view (plan: X, Y; section: X, Z). */
+function segmentsPath(
+  segments: readonly DrawSegment[],
+  keep: (s: DrawSegment) => boolean,
+  scr: (p: Pt) => Pt,
+  view: DrawingView,
+): string {
+  const parts: string[] = []
+  let last: Pt | undefined
+  for (const s of segments) {
+    if (!keep(s)) continue
+    const a = scr(view === 'plan' ? [s.a[0], s.a[1]] : [s.a[0], s.a[2]])
+    const b = scr(view === 'plan' ? [s.b[0], s.b[1]] : [s.b[0], s.b[2]])
+    if (last === undefined || Math.abs(last[0] - a[0]) > 0.05 || Math.abs(last[1] - a[1]) > 0.05)
+      parts.push(`M${f(a[0])} ${f(a[1])}`)
+    parts.push(`L${f(b[0])} ${f(b[1])}`)
+    last = b
+  }
+  return parts.join('')
+}
+
+/** A box grown by `by` (mm), as a closed path. */
+function boxPath(b: Box2, scr: (p: Pt) => Pt, by: number): string {
+  const lo = scr([b.min[0] - by, b.min[1] - by])
+  const hi = scr([b.max[0] + by, b.max[1] + by])
+  return `M${f(lo[0])} ${f(lo[1])}H${f(hi[0])}V${f(hi[1])}H${f(lo[0])}Z`
+}
+
+/** A box grown by `by` on every side; undefined stays undefined. */
+function grow(b: Box2 | undefined, by: number): Box2 | undefined {
+  return b === undefined
+    ? undefined
+    : { min: [b.min[0] - by, b.min[1] - by], max: [b.max[0] + by, b.max[1] + by] }
+}

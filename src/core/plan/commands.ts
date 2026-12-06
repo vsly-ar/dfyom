@@ -94,6 +94,7 @@ import {
   FEED_FIELDS,
   feedFieldsOf,
   lengthDTO,
+  DRAWING_KEY_MAX,
   PlanDtoSchema,
   PlanIdSchema,
   PlanRecordIdSchema,
@@ -108,6 +109,7 @@ import {
   type SetupDTO,
 } from './plan.dto'
 import { planPendingApply } from './pending'
+import { mergeDrawing } from './drawing'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import {
   clampFindings,
@@ -1231,6 +1233,11 @@ const operationUpdate = defineCommand({
       .describe(
         "Its tool run's Z reference (plan_get toolRuns[].zRef); surface absent = the default surface's spot moved; null = the default",
       ),
+    // PW9: the drawing's dimension positions (layout only, docs/plans/proposal-plan-workbench.md#implementation-pw9)
+    drawing: z
+      .record(z.string().max(DRAWING_KEY_MAX), z.tuple([z.number(), z.number()]).nullable())
+      .optional()
+      .describe('Drawing: [dx, dy] mm by <passId>.<dimKey>; null removes'),
   }),
   result: Empty,
   run(draft, args, ctx) {
@@ -1240,7 +1247,13 @@ const operationUpdate = defineCommand({
     const plan = loaded.unwrap()
     const index = findPlanOperation(plan, args.planOperationId, where)
     if (index.isErr()) return index
-    if (cutIds(plan.dto).has(args.planOperationId))
+    // PW9: the drawing's layout is no machining input, so a cut operation's drawing may change
+    const layoutOnly =
+      args.drawing !== undefined &&
+      args.passes === undefined &&
+      args.stickout === undefined &&
+      args.zRef === undefined
+    if (!layoutOnly && cutIds(plan.dto).has(args.planOperationId))
       return cutLocked(plan.dto, index.unwrap().op, where)
     const units = draft.unitSystem
     const op: PlanOperationDTO = plainCopy(index.unwrap().op)
@@ -1501,6 +1514,12 @@ const operationUpdate = defineCommand({
           ...(surface === undefined ? {} : { surface }),
           ...(spot === undefined ? {} : { at: spot }),
         }
+    }
+    if (args.drawing !== undefined) {
+      const drawn = mergeDrawing(op.drawing, args.drawing)
+      if (drawn.isErr()) issues.push(...drawn.unwrapErr())
+      else if (drawn.unwrap() === undefined) delete op.drawing
+      else op.drawing = drawn.unwrap()
     }
     if (issues.length > 0) return invalid(issues, where)
     for (const { index: ai, passId, feeds: fa } of feedEdits) {

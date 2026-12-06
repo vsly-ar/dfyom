@@ -1149,17 +1149,7 @@ export const planMessages = {
     /** The canvas control (a segmented control at the canvas's top left). */
     canvas: 'Canvas view',
     views: { drawing: 'Drawing', '3d': '3D' },
-    /** The Drawing placeholder's sheet (PW9 draws the operation here). */
-    sheet: 'Drawing sheet',
-    notDrawn: 'Not drawn yet',
-    notDrawnHint:
-      'The drawing of the operation and its passes, with dimensions you can place, is planned (v0.7 PW9). Press W for the 3D view.',
-    titleBlock: {
-      operation: 'Operation',
-      pass: 'Pass',
-      setup: 'Setup',
-      tool: 'Tool',
-    },
+    // the operation drawing's strings (PW9) are messages/drawing.ts
     /** The Passes tab: the pass list and the shown pass's params. */
     passList: 'Passes of the operation',
     passTypes: {

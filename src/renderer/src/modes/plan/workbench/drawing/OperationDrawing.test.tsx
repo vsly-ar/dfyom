@@ -1,0 +1,173 @@
+// The Plan operation drawing (v0.7 PW9) against the fake bridge bound to a real project runtime
+// with generated toolpaths: a pocket's Drawing (the default) draws the clearing in plan and
+// section with its dimensions; a drag writes one `drawing` offset (undoable, not pending); a
+// double-click on a value edits the param through the dock's write path; the accessible list;
+// axe. The 3D canvas is stubbed.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { Ok } from '../../../../../../shared/result'
+import { expectOk } from '../../../../../../shared/testing/result'
+import { createInProcessWorkers } from '../../../../../../core/commands/jobs'
+import { uiSource } from '../../../../../../core/commands/testing'
+import { loadRegion2dSync } from '../../../../../../core/geometry/2d/cavalier'
+import { planSetup } from '../../../../../../core/plan/plan.fixture'
+import { createToolpathCache } from '../../../../../../core/toolpath/cache'
+import { App } from '../../../../App'
+import { createShell, ShellProvider } from '../../../../shell/ShellContext'
+import { createFakeBridge } from '../../../../test/bridge'
+import { expectNoAxeViolations, renderUi } from '../../../../test/render'
+
+vi.mock('@react-three/fiber', () => ({
+  Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
+    <div data-testid={rest['data-testid']} />
+  ),
+}))
+vi.mock('../../../../viewport/Scene', () => ({
+  Scene: () => null,
+  CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
+}))
+
+const fs = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+  }
+).process.getBuiltinModule('node:fs')
+
+async function renderDrawing() {
+  const region2d = loadRegion2dSync(
+    fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
+  ).expect('the vendored 2D module loads')
+  const s = await planSetup({
+    part: false,
+    services: {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    },
+  })
+  await s.run('design.pocket.add', {
+    partId: s.partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['40', '30'],
+      length: '40',
+      width: '30',
+      cornerRadius: '4',
+    },
+    depth: '4',
+    floorRadius: '0',
+  })
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const op = s.plan(planId).setups[0]!.operations[0]!
+  await s.run('plan.tool.assign', {
+    planId,
+    planOperationId: op.id,
+    toolLibraryItemId: s.tools.flat6,
+  })
+  const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
+    .value as { jobId: string }
+  expectOk(await s.d.job(jobId).unwrap().result)
+  const bridge = createFakeBridge()
+  bridge.bind(s.d)
+  const shell = createShell(bridge)
+  shell.ui.getState().setMode('plan')
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <App />
+    </ShellProvider>,
+  )
+  const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  await waitFor(() =>
+    expect(
+      within(nav())
+        .getByRole('list', { name: 'Plan operations in machining order' })
+        .querySelectorAll(':scope > li > button').length,
+    ).toBeGreaterThan(0),
+  )
+  const row = [
+    ...within(nav())
+      .getByRole('list', { name: 'Plan operations in machining order' })
+      .querySelectorAll(':scope > li > button'),
+  ].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!
+  await r.user.click(row)
+  const sheet = await screen.findByRole('region', { name: 'Drawing sheet' })
+  const opNow = () => s.plan(planId).setups[0]!.operations.find((o) => o.id === op.id)!
+  const updates = () => bridge.calls.filter((c) => c.name === 'plan.operation.update')
+  return { ...r, s, planId, op, opNow, bridge, sheet, updates }
+}
+
+describe('Plan operation drawing (v0.7 PW9)', () => {
+  it('draws the clearing in plan and section with its dimensions; a drag stores one offset; axe', async () => {
+    const t = await renderDrawing()
+    const dims = await waitFor(() => {
+      const d = t.sheet.querySelectorAll('[data-dim]')
+      expect(d.length).toBeGreaterThan(0)
+      return d
+    })
+    expect(within(t.sheet).getByTestId('drawing-plan')).toBeInTheDocument()
+    expect(within(t.sheet).getByTestId('drawing-section')).toBeInTheDocument()
+    const keys = [...t.sheet.querySelectorAll('g[data-dim]')].map((g) => g.getAttribute('data-dim'))
+    expect(keys.some((k) => k!.endsWith('.stepover'))).toBe(true)
+    expect(keys.some((k) => k!.endsWith('.depth'))).toBe(true)
+    expect(within(t.sheet).getByText('Pocket 1')).toBeInTheDocument()
+    expect(dims.length).toBeGreaterThan(0)
+    await expectNoAxeViolations()
+
+    // a press without movement selects, writes nothing
+    const g = t.sheet.querySelector('g[data-dim$=".depth"]')!
+    fireEvent.pointerDown(g, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerUp(g, { pointerId: 1, clientX: 101, clientY: 100 })
+    await waitFor(() => expect(g).toHaveAttribute('data-state', 'selected'))
+    expect(t.updates()).toHaveLength(0)
+
+    // a drag: one `drawing` write; the op stores it, nothing goes pending
+    const frame = g.closest('[tabindex="0"]')!
+    fireEvent.pointerDown(g, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(frame, { pointerId: 1, clientX: 80, clientY: 110 })
+    fireEvent.pointerMove(frame, { pointerId: 1, clientX: 60, clientY: 120 })
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 60, clientY: 120 })
+    await waitFor(() => expect(t.updates()).toHaveLength(1))
+    const key = g.getAttribute('data-dim')!
+    expect(t.updates()[0]!.args).toEqual({
+      planId: t.planId,
+      planOperationId: t.op.id,
+      drawing: { [key]: [expect.any(Number), expect.any(Number)] },
+    })
+    await waitFor(() => expect(t.opNow().drawing?.[key]).toBeDefined())
+    await waitFor(() =>
+      expect(t.sheet.querySelector(`g[data-dim="${key}"]`)).toHaveAttribute('data-stored'),
+    )
+  })
+
+  it('a double-click on a value edits its param; Escape cancels; the list edits by keyboard', async () => {
+    const t = await renderDrawing()
+    const g = await waitFor(() => {
+      const e = t.sheet.querySelector('g[data-dim$=".stepover"]')
+      expect(e).not.toBeNull()
+      return e!
+    })
+    expect(g).toHaveAttribute('data-editable')
+    fireEvent.doubleClick(g)
+    const input = await within(t.sheet).findByRole('textbox', { name: 'Stepover' })
+    await t.user.keyboard('{Escape}')
+    await waitFor(() => expect(within(t.sheet).queryByRole('textbox')).toBeNull())
+    expect(t.updates()).toHaveLength(0)
+    expect(input).not.toBeInTheDocument()
+
+    // the accessible list: Enter on a dimension opens the same editor
+    const list = within(t.sheet).getByRole('list', { name: 'Dimensions' })
+    await t.user.click(within(list).getByRole('button', { name: /^Stepover / }))
+    expect(await within(t.sheet).findByRole('textbox', { name: 'Stepover' })).toHaveFocus()
+    // typed into the focused editor (a click would land under the stubbed layout)
+    await t.user.keyboard('{Control>}a{/Control}2.5{Enter}')
+    await waitFor(() => expect(t.updates()).toHaveLength(1))
+    expect(t.updates()[0]!.args).toMatchObject({
+      passes: [{ feeds: { overrides: { stepover: '2.5 mm' } } }],
+    })
+    await waitFor(() => expect(within(t.sheet).queryByRole('textbox')).toBeNull())
+    await expectNoAxeViolations()
+  })
+})

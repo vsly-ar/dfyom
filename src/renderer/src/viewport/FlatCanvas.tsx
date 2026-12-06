@@ -1,0 +1,178 @@
+// The flat (2D, orthographic) canvas shared by the Shape Editor's view (ShapeView.tsx, task U1)
+// and the Plan operation drawing (v0.7 PW9, OperationDrawing.tsx): the element's size, the view
+// (`flat-view.ts`) fitted to the drawing's bounds until the user pans or zooms, wheel zoom to the
+// cursor and trackpad pan (`wheel.ts`), drag pan from empty space, and the grid. The callers keep
+// their own content, gestures on it and keys; this is only the paper under them.
+// Doc: docs/conventions/ui.md#shape-editor, docs/plans/proposal-plan-workbench.md#implementation-pw9
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
+import type { Bounds2 } from '../../../core/geometry/2d/model'
+import type { Vec2 } from '../../../core/geometry/model'
+import type { UnitSystem } from '../../../core/project/document'
+import { fitView, gridLines, panBy, zoomAt, type FlatView } from './flat-view'
+import { classifyWheel, type WheelHistory } from './wheel'
+
+export interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+export const DEFAULT_FLAT_SIZE: Size = { width: 800, height: 600 }
+
+/** The element's size in px, followed with a ResizeObserver (the default until it lays out). */
+export function useElementSize(ref: RefObject<HTMLElement | null>): Size {
+  const [size, setSize] = useState(DEFAULT_FLAT_SIZE)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const r = el.getBoundingClientRect()
+      if (r.width > 0 && r.height > 0)
+        setSize((s) =>
+          s.width === r.width && s.height === r.height ? s : { width: r.width, height: r.height },
+        )
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return size
+}
+
+export interface FlatViewport {
+  /** The current view: the user's, else the fitted one. */
+  readonly view: FlatView
+  /** Fits the bounds again and forgets the user's pan and zoom. */
+  fit(): void
+  /** Sets a view the user made (pan, zoom): kept on resize until the next fit. */
+  setUserView(next: FlatView): void
+  /** A drag pan starting at local point `at` (px). */
+  startPan(at: Vec2): void
+  /** Moves an active drag pan to `at`; false when no pan is active. */
+  movePan(at: Vec2): boolean
+  endPan(): void
+}
+
+/**
+ * The view of a flat canvas in `rootRef` of `size`: fitted to `bounds` in the width left of
+ * `insetRight` (at least a third of it) whenever `refitKey` changes or the size does, until the
+ * user pans or zooms; `fitWhen` false holds the first fit (nothing to fit yet). The wheel zooms to
+ * the cursor or pans (a trackpad), and never scrolls the page.
+ */
+export function useFlatViewport(opts: {
+  rootRef: RefObject<HTMLElement | null>
+  size: Size
+  bounds: Bounds2 | undefined
+  insetRight?: number
+  /** Changes force a refit even after the user panned (a new drawing). */
+  refitKey?: string
+  fitWhen?: boolean
+  margin?: number
+}): FlatViewport {
+  const { rootRef, size, bounds } = opts
+  const inset = opts.insetRight ?? 0
+  const fitWhen = opts.fitWhen ?? true
+  const [view, setView] = useState<FlatView | null>(null)
+  const touched = useRef(false)
+  const pan = useRef<Vec2 | null>(null)
+  const wheelHistory = useRef<WheelHistory | null>(null)
+  const fitted = useCallback(
+    (w: number, h: number): FlatView => fitView(bounds, Math.max(w - inset, w / 3), h, opts.margin),
+    [bounds, inset, opts.margin],
+  )
+  const fit = useCallback(() => {
+    touched.current = false
+    setView(fitted(size.width, size.height))
+  }, [fitted, size.width, size.height])
+  // a new drawing fits again, whatever the user did with the last one
+  const lastKey = useRef(opts.refitKey)
+  useEffect(() => {
+    if (lastKey.current !== opts.refitKey) {
+      lastKey.current = opts.refitKey
+      touched.current = false
+    }
+    if (!touched.current && fitWhen) fit()
+    // refit on size changes, a new drawing and when the first outline arrives, not on every edit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size.width, size.height, fitWhen, inset, opts.refitKey])
+  const current = view ?? fitted(size.width, size.height)
+
+  // wheel: zoom to the cursor, a trackpad scroll pans; not passive, so it can prevent scrolling
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const gesture = classifyWheel(e, wheelHistory.current, e.timeStamp)
+      wheelHistory.current = { gesture, time: e.timeStamp }
+      touched.current = true
+      const r = el.getBoundingClientRect()
+      setView((prev) => {
+        const cur =
+          prev ??
+          fitView(bounds, r.width || DEFAULT_FLAT_SIZE.width, r.height || DEFAULT_FLAT_SIZE.height)
+        if (gesture === 'pan') return panBy(cur, -e.deltaX, -e.deltaY)
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+        return zoomAt(cur, Math.exp((-e.deltaY * unit) / 300), [
+          e.clientX - r.left,
+          e.clientY - r.top,
+        ])
+      })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [rootRef, bounds])
+
+  const setUserView = (next: FlatView) => {
+    touched.current = true
+    setView(next)
+  }
+  return {
+    view: current,
+    fit,
+    setUserView,
+    startPan: (at) => {
+      pan.current = at
+    },
+    movePan: (at) => {
+      const p = pan.current
+      if (p === null) return false
+      setUserView(panBy(current, at[0] - p[0], at[1] - p[1]))
+      pan.current = at
+      return true
+    },
+    endPan: () => {
+      pan.current = null
+    },
+  }
+}
+
+/** The grid of a flat canvas: minor and major lines (1-2-5 steps) over `size`. */
+export function FlatGrid({
+  view,
+  size,
+  units,
+  className,
+}: {
+  view: FlatView
+  size: Size
+  units: UnitSystem
+  className?: string | undefined
+}): React.JSX.Element {
+  const lines = useMemo(() => gridLines(view, size, units), [view, size, units])
+  return (
+    <g className={className}>
+      {lines.map((l, i) => (
+        <path key={i} d={l.d} data-major={l.major ? '' : undefined} />
+      ))}
+    </g>
+  )
+}
