@@ -2,7 +2,7 @@
 // kept, and the same centres for evaluation (tab stretches) and toolpaths (generator input).
 // Doc: docs/modes/design-v0.4.md#tabs-relocate-off-free-sides-tb1
 import { describe, expect, it } from 'vitest'
-import { regionProfileOperation } from '../toolpath/inputs'
+import { regionProfileOperation } from '../toolpath/requests/profile'
 import { line, type Loop } from './2d/model'
 import type { OperationGeometry } from './model'
 import {

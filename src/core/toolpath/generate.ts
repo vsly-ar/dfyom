@@ -15,6 +15,8 @@ import type { PlanOperationInput } from '../plan/inputs'
 import { defineCommand, defineQuery } from '../commands/define'
 import { planOperationInputs } from '../plan/inputs'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
+import { derivePasses } from '../plan/passes/derive'
+import { tagPasses } from '../plan/passes/tag'
 import { planPendingApply } from '../plan/pending'
 import { PlanIdSchema, PlanRecordIdSchema } from '../plan/plan.dto'
 import { toolpathGenerate } from '../workers/tasks'
@@ -142,8 +144,10 @@ export async function ensureToolpath(
   if (request.isErr()) return request
   const tp = await workers.run(toolpathGenerate, request.unwrap(), ctl)
   if (tp.isErr()) return tp
-  cache.set(input.planId, input.planOperationId, input.inputHash, tp.unwrap())
-  return Ok({ toolpath: tp.unwrap(), status: 'generated' })
+  // each pass names the plan pass that cut it (PW2)
+  const toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
+  cache.set(input.planId, input.planOperationId, input.inputHash, toolpath)
+  return Ok({ toolpath, status: 'generated' })
 }
 
 export const toolpathGenerateJob = defineCommand({

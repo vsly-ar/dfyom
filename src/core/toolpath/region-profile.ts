@@ -6,7 +6,7 @@
  * offset comes from the 2D port; arcs stay exact (G2/G3).
  * Doc: docs/modes/plan-v0.3.md#profile-on-general-loops
  *
- * General profiles reach it as `regionProfile` requests (`regionProfileOperation` in inputs.ts);
+ * General profiles reach it as `regionProfile` requests (`regionProfileOperation` in requests/profile.ts);
  * v0.1 rectangle/circle profiles keep `generateProfile` (plan-v0.3.md#wiring-t1-t2).
  */
 import { EPSILON, type Vec2, type Vec3 } from '../geometry/model'

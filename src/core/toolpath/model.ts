@@ -136,6 +136,11 @@ export interface Pass {
    * export writes clone position comments from it (plan-v0.4.md P-E). Absent elsewhere.
    */
   readonly operationId?: string
+  /**
+   * The plan pass that cut it (Plan workbench PW2: `rough`, `walls`, `drill`…), set on the host
+   * (`tagPasses`); absent on toolpaths generated outside `ensureToolpath`.
+   */
+  readonly passId?: string
 }
 
 export interface ToolpathStats {

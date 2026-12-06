@@ -1,0 +1,68 @@
+/**
+ * Passes (proposal PW2): what Plan produces from the operations Design produces. A pass has a
+ * type, the operations it targets, its tool, params and feeds. Until passes are persisted (PW4)
+ * every pass is derived from a plan operation's flat strategy on each evaluation (`derive.ts`).
+ * Doc: docs/plans/proposal-plan-workbench.md#pass-model-core-headless
+ */
+import type { ResolvedFeeds } from '../feeds'
+import type { ResolvedStrategy } from '../strategy'
+
+/** The pass types of today's operation kinds (proposal § Pass types; `mark` for witness marks). */
+export const PASS_TYPES = [
+  'rough',
+  'walls',
+  'profile',
+  'drill',
+  'chamfer',
+  'engrave',
+  'mark',
+] as const
+export type PassType = (typeof PASS_TYPES)[number]
+
+/**
+ * What a pass cuts: a design operation, or a plan-only alignment aid (its plan operation's id).
+ * One per pass today; a shared pass (one roughing over several pockets) will list several.
+ */
+export type OperationRef =
+  | { readonly kind: 'operation'; readonly id: string }
+  | { readonly kind: 'aid'; readonly id: string }
+
+type Resolved<K extends ResolvedStrategy['kind']> = Extract<ResolvedStrategy, { kind: K }>
+type FinishKeys = 'finishAllowance' | 'finishStepdown'
+
+/** Wall finishing: the stock the rough pass leaves on the walls and the finishing levels. */
+export type WallsParams = Pick<Resolved<'pocket'>, FinishKeys>
+/** Roughing / clearing: a facing's, a pocket's or a roughing profile's cutting choices. */
+export type RoughParams =
+  Resolved<'facing'> | Omit<Resolved<'pocket'>, FinishKeys> | Omit<Resolved<'profile'>, FinishKeys>
+export type ProfileParams = Omit<Resolved<'profile'>, FinishKeys>
+export type DrillParams = Resolved<'drilling'>
+export type ChamferParams = Resolved<'chamfer'>
+export type EngraveParams = Resolved<'line'>
+/** A witness mark has no params (alignment aid, S14). */
+export type MarkParams = { readonly kind: 'mark' }
+
+interface PassOf<T extends PassType, P> {
+  /** Stable within its plan operation: a derived pass takes its type as id. */
+  readonly id: string
+  readonly type: T
+  readonly enabled: boolean
+  readonly targets: readonly OperationRef[]
+  /** Tool snapshot id (the plan operation's tool until per-pass tools, PW7). */
+  readonly tool: string
+  /** Resolved values (defaults included), canonical mm and degrees. */
+  readonly params: P
+  /** The plan operation's resolved feeds until per-pass feeds (PW3). */
+  readonly feeds: ResolvedFeeds
+}
+
+export type DerivedPass =
+  | PassOf<'rough', RoughParams>
+  | PassOf<'walls', WallsParams>
+  | PassOf<'profile', ProfileParams>
+  | PassOf<'drill', DrillParams>
+  | PassOf<'chamfer', ChamferParams>
+  | PassOf<'engrave', EngraveParams>
+  | PassOf<'mark', MarkParams>
+
+export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
