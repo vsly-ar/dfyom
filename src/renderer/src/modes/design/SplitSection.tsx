@@ -41,6 +41,7 @@ import {
   type WarningView,
   type MenuEntry,
   InspectorGroup,
+  Info,
   LabelInfo,
 } from '../../ui'
 import styles from './Design.module.css'
@@ -1056,7 +1057,10 @@ function CutRow({
 }: {
   children: React.ReactNode
   findings: readonly DfmWarning[]
-  /** A finding's text, as the warning list words it (design review U9: not the core's message). */
+  /**
+   * A finding's text, as the warning list words it (design review U9: not the core's message);
+   * behind the title's (i) since DF228 RL10.
+   */
   text: (w: DfmWarning) => string
   /** A read-out under the field (a level's dowel count, 4b). */
   note?: string
@@ -1080,12 +1084,24 @@ function CutRow({
       {note === undefined ? null : <p className={styles['muted']}>{note}</p>}
       {shown.length > 0 ? (
         <ul className={styles['splitFindings']}>
-          {shown.map((f, k) => (
-            <li key={k}>
-              <Icon name="warning" />
-              <span>{text(f)}</span>
-            </li>
-          ))}
+          {shown.map((f, k) => {
+            // DF228 RL10: the title, the sentence behind its (i) and as hidden text
+            const title = dfmMessages.title(f)
+            return (
+              <li key={k}>
+                <Icon name="warning" />
+                <span className={styles['splitFinding']}>
+                  <span>
+                    {title}
+                    <span className={styles['srOnly']}> · {text(f)}</span>
+                  </span>
+                  <Info label={infoMessages.about(title)} align="start" testId="finding-info">
+                    {text(f)}
+                  </Info>
+                </span>
+              </li>
+            )
+          })}
           {sorted.length > shown.length ? (
             <li className={styles['splitMore']}>{t.moreFindings(sorted.length - shown.length)}</li>
           ) : null}

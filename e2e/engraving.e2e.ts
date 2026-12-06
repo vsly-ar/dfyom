@@ -75,9 +75,12 @@ test('engraving: add an engraved pattern, pick a preset, see it in Plan (E3)', a
   const status = page.getByRole('contentinfo', { name: 'Status bar' })
   await status.getByRole('button', { name: /warning/ }).click()
   const findings = page.getByRole('dialog', { name: 'Warnings' })
-  await expect(
-    findings.getByText(/^Plan needs a 60° chamfer mill .*: add one to the library\.$/),
-  ).toBeVisible()
+  // DF228 RL10: the card shows its title; the sentence is behind its (i) and the card's description
+  const note = findings.getByRole('listitem').filter({ hasText: 'Tool not in the library' })
+  await expect(note).toBeVisible()
+  await expect(note).toHaveAccessibleDescription(
+    /^Plan needs a 60° chamfer mill .*: add one to the library\.$/,
+  )
   await expect(status.getByRole('button', { name: '0 warnings' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(findings).toBeHidden()

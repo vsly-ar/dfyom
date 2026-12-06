@@ -2,7 +2,7 @@
 // Terms from docs/glossary.md.
 // Doc: docs/modes/reference-model.md#display, docs/conventions/ui.md#reference-panel-hardening-df2df8,
 // docs/conventions/ui.md#internationalization
-import type { FitAxis, FitZ, SourceUnit } from '../../../core/design/reference'
+import type { FitAxis, FitZ, ReferenceWarning, SourceUnit } from '../../../core/design/reference'
 
 const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
 
@@ -93,6 +93,19 @@ export const referenceMessages = {
     aboutFit: 'About fitting',
     warnings: 'Reference warnings',
     noWarnings: 'Fits inside the stock',
+    /**
+     * DF228 RL10: a reference warning card's title; the core's message sits behind its (i). A
+     * newer core's code reads `warningTitle`'s fallback.
+     */
+    warningTitles: {
+      'reference.exceedsStock': 'Sticks out of the stock',
+      'reference.unitGuessed': 'Unit guessed',
+      'reference.openMesh': 'Mesh not closed',
+      'reference.manyTriangles': 'Many triangles',
+      'reference.featureBelowTool': 'Hole smaller than any tool',
+      'reference.noFlatFace': 'No flat face',
+    } satisfies Record<ReferenceWarning['code'], string>,
+    warningTitle: 'Check',
     commandFailed: 'Change not applied',
     mesh: {
       loading: 'Loading the mesh…',

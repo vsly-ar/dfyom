@@ -8,6 +8,7 @@
 // "Bolt hole 1 · hex recess — 37 instances", whose instances show on request. Hardening DF228
 // RL10: an item with a `title` shows the title, and its sentence behind an (i) that is also the
 // card's description; in a dialog (`sentence="visible"`) the sentence stays under the title.
+// Plan's findings, Design's DFM warnings and reference warnings all have titles.
 // Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01, #labels-not-sentences-df228
 import { Icon, type IconName } from '../icons/Icon'
 import { Info } from '../info/Info'
@@ -24,8 +25,8 @@ export interface WarningView {
   tier: WarningTier
   /**
    * Hardening DF228 RL10: the finding's short label ("Breakthrough over C3", no full stop); the
-   * `text` sentence then sits behind the title's (i). Without it the card shows `text` (Design's
-   * DFM findings until they have titles).
+   * `text` sentence then sits behind the title's (i). Without it the card shows `text` (every
+   * finding has a title since RL10's DFM part; kept for a caller without titles).
    */
   title?: string
   text: ReactNode

@@ -112,6 +112,8 @@ export const warningLabels = {
   show: dfmMessages.show,
   hide: dfmMessages.hide,
   tier: dfmMessages.severity,
+  // DF228 RL10: a card's title (i) ("About Sharp inside corner")
+  about: infoMessages.about,
   group: dfmMessages.group,
 }
 
@@ -153,6 +155,8 @@ export function warningView(
     id: `${w.code}:${w.operation}:${w.parameter ?? ''}`,
     tier: pendingApply(w) ? 'soft' : dfmMessages.tier(w),
     ...(pendingApply(w) ? { pendingApply: applyMessages.warningPending } : {}),
+    // DF228 RL10: the title on the card, the sentence behind its (i)
+    title: dfmMessages.title(w),
     text: dfmMessages.text(w, part.units, names),
     // a split finding names the split, not an operation (design review U9: was "Unknown operation")
     subject: split ? designMessages.split.title : names.item(w.operation),

@@ -27,6 +27,21 @@ const names = {
 }
 
 describe('dfm messages', () => {
+  // DF228 RL10 (DFM cards): `design.split` is titled by its rule; other codes by `DFM_TITLES`
+  it('titles a split finding by its rule, other codes by code', () => {
+    const split = (params: DfmWarning['params']) =>
+      dfmMessages.title(w({ code: 'design.split', params }))
+    expect(split({ rule: 'thinJoint' })).toBe('Thin glue face')
+    expect(split({ rule: 'thinJoint', what: 'fingerWidth' })).toBe('Weak fingers')
+    expect(split({ rule: 'keyFit', joint: 'halfLap' })).toBe('No half lap')
+    expect(split({ rule: 'keyFit' })).toBe('No key')
+    expect(split({ rule: 'dowelFit', reason: 'outside' })).toBe('Dowel off the glue face')
+    expect(split({ rule: 'sliver' })).toBe('Sliver piece')
+    expect(split({ rule: 'somethingNew' })).toBe('Near a split')
+    expect(dfmMessages.title(w({}))).toBe('Corner tighter than any tool')
+    expect(dfmMessages.title(w({ code: 'dfm.newer' as DfmWarning['code'] }))).toBe('Check')
+  })
+
   it('renders every code in mm and inch, never the core fallback', () => {
     for (const code of DFM_WARNING_CODES) {
       const text = dfmMessages.text(w({ code }), 'inch', names)

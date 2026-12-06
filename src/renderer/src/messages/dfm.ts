@@ -534,6 +534,46 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
 }
 export const UNKNOWN_DFM_TITLE = 'Check'
 
+/**
+ * Hardening DF228 RL10 (DFM cards): `design.split` covers a dozen checks (`splitText`), so it is
+ * titled by its rule (and, where one rule covers several, its `what`, `joint` or `reason`); a rule
+ * not listed keeps `DFM_TITLES['design.split']`. Same limits as `DFM_TITLES`.
+ */
+export const SPLIT_TITLES: Readonly<Record<string, string>> = {
+  noOutline: 'No through outline',
+  cutsFeature: 'Split cuts a feature',
+  featureNear: 'Feature near a split',
+  'thinJoint.fingerWidth': 'Weak fingers',
+  'thinJoint.keyNeck': 'Weak key',
+  thinJoint: 'Thin glue face',
+  'keyFit.halfLap': 'No half lap',
+  'keyFit.finger': 'No fingers',
+  keyFit: 'No key',
+  'dowelFit.outside': 'Dowel off the glue face',
+  'dowelFit.depth': 'Dowels cut shallower',
+  dowelFit: 'Too few dowels',
+  dowelNear: 'Dowel near an edge',
+  sliver: 'Sliver piece',
+  noStock: 'No stock fits the piece',
+  outsideTravel: 'Piece exceeds the travel',
+  fitsWhole: 'Split may be unnecessary',
+}
+
+function splitTitle(p: DfmWarning['params']): string | undefined {
+  const rule = String(p['rule'])
+  const sub =
+    rule === 'thinJoint'
+      ? p['what']
+      : rule === 'keyFit'
+        ? p['joint']
+        : rule === 'dowelFit'
+          ? p['reason']
+          : undefined
+  return (
+    (typeof sub === 'string' ? SPLIT_TITLES[`${rule}.${sub}`] : undefined) ?? SPLIT_TITLES[rule]
+  )
+}
+
 /** DFM warnings are soft or hard; the error tier is for plan errors (task 3.7). */
 export type WarningTier = 'soft' | 'hard' | 'error'
 
@@ -547,9 +587,14 @@ export const dfmMessages = {
     }
     return render === undefined ? w.message : render(w.params, L, name)
   },
-  /** The warning's short title at its field (DF228 RL10; a newer core's code: "Check"). */
+  /**
+   * The warning's short title, at its field and on its card (DF228 RL10; `design.split` by its
+   * rule, `SPLIT_TITLES`; a newer core's code: "Check").
+   */
   title: (w: DfmWarning): string =>
-    (DFM_TITLES as Readonly<Record<string, string | undefined>>)[w.code] ?? UNKNOWN_DFM_TITLE,
+    (w.code === 'design.split' ? splitTitle(w.params) : undefined) ??
+    (DFM_TITLES as Readonly<Record<string, string | undefined>>)[w.code] ??
+    UNKNOWN_DFM_TITLE,
   tier: (w: DfmWarning): 'soft' | 'hard' => (w.severity === 'info' ? 'soft' : 'hard'),
   /**
    * The value a suggestion applies, as a source for the parameter, rounded so it satisfies the
