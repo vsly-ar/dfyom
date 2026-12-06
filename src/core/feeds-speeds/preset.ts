@@ -66,12 +66,20 @@ export function presetRecommendation(
   materialClass: MaterialClass,
   data?: readonly MaterialRow[],
 ): Result<PresetValues, string> {
-  const input: CuttingInput = {
-    tool,
-    materialClass,
-    engagement: presetEngagement(tool),
-    machine: None,
-  }
+  return recommendationAt(tool, materialClass, presetEngagement(tool), data)
+}
+
+/**
+ * The machine-free recommendation (lowest rigidity, no clamp) for `tool` in `materialClass` at
+ * `engagement`, or the calculator's reason it has none.
+ */
+function recommendationAt(
+  tool: Tool,
+  materialClass: MaterialClass,
+  engagement: Engagement,
+  data?: readonly MaterialRow[],
+): Result<PresetValues, string> {
+  const input: CuttingInput = { tool, materialClass, engagement, machine: None }
   const noData = data === undefined ? noDataFor(input) : noDataFor(input, data)
   if (noData.isSome()) return Err(noData.unwrap().message)
   const s = data === undefined ? suggestCutting(input) : suggestCutting(input, data)
@@ -81,6 +89,43 @@ export function presetRecommendation(
     if (v.isSome()) out[f] = v.unwrap().value
   }
   return Ok(out)
+}
+
+/**
+ * Whether a recommended preset follows the calculator at the operation's own engagement in a plan
+ * (hardening DF189): a chamfer mill (F10) or a tapered ball (F11), whose effective diameter, and so
+ * speed and chip load, is set by the cut's depth. The stored values are for one depth (the full
+ * cone, 1 mm); the final-value check judges the operation's, so a 1 mm tapered ball preset rubbed
+ * on a 3 mm Line and a full-cone V-bit preset was too thick on a 0.5 mm one.
+ * Doc: docs/architecture/feeds-speeds.md#recommended-presets-at-the-operations-depth-hardening-df189
+ */
+export const followsDepth = (engagement: Engagement): boolean =>
+  engagement.kind === 'chamfer' || engagement.kind === 'taper'
+
+/**
+ * A recommended preset's values for an operation at `engagement` (DF189, `followsDepth`): the
+ * machine-free recommendation there, rounded to the preset rounding of `units` as a saved preset
+ * is (canonical); Err with the calculator's reason when it has none (the stored values apply).
+ */
+export function presetRecommendationAt(
+  tool: Tool,
+  materialClass: MaterialClass,
+  engagement: Engagement,
+  units: UnitSystem,
+  data?: readonly MaterialRow[],
+): Result<PresetValues, string> {
+  return recommendationAt(tool, materialClass, engagement, data).map((r) => {
+    const out: Record<string, number> = {}
+    for (const f of FOLLOWED_FIELDS) {
+      const v = r[f]
+      // the rounded DTO always loads; the unrounded value is the total fallback
+      if (v !== undefined)
+        out[f] = Quantity.fromDTO(rounded(f, v, units))
+          .map((q) => q.canonical)
+          .unwrapOr(v)
+    }
+    return out as PresetValues
+  })
 }
 
 const KIND: Record<FollowedField, QuantityKind> = {

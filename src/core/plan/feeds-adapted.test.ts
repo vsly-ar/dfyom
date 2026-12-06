@@ -134,16 +134,23 @@ describe('resolveFeeds: recommended presets adapted to the plan machine (DF139 A
     expect(machineRules(r)).toEqual([])
   })
 
-  it('Chamfer 82: plunge 2286 → 1500 (Z max), no plan.machine finding', () => {
+  it('Chamfer 82: plunge 2286 → 1500 (Z max) at the full cone; at 1 mm its own depth (DF189)', () => {
     const t = x3Tools().chamfer82
-    const r = resolveFeeds(x3Input(t, { kind: 'chamfer', chamferDepth: 1 }))
-    expect(r.fields.plungeRate.unwrap()).toMatchObject({
+    // the full cone, which the stored values are for: they are adapted as stored
+    const full = 6.35 / 2 / Math.tan((41 * Math.PI) / 180)
+    const atCone = resolveFeeds(x3Input(t, { kind: 'chamfer', chamferDepth: full }))
+    expect(atCone.fields.plungeRate.unwrap()).toMatchObject({
       value: 1500,
       source: 'preset',
       adapted: { from: 2286, reason: 'maxFeedRateZ' },
     })
+    expect(machineRules(atCone)).toEqual([])
+    // 1 mm deep (De 1.74 mm): the preset follows the calculator there, under every limit
+    const r = resolveFeeds(x3Input(t, { kind: 'chamfer', chamferDepth: 1 }))
+    expect(r.fields.plungeRate.unwrap()).toEqual({ value: 751, unit: 'mm/min', source: 'preset' })
+    expect(r.fields.feedRate.unwrap()).toEqual({ value: 1502, unit: 'mm/min', source: 'preset' })
     expect(machineRules(r)).toEqual([])
-    expect(codes(r)).not.toContain('feeds.powerExceeded')
+    expect(codes(r)).toEqual([])
   })
 
   it('an entered plunge of 2286 still warns; the other fields stay adapted', () => {
@@ -193,10 +200,8 @@ describe('resolveFeeds: recommended presets adapted to the plan machine (DF139 A
     // (the X3 countersink itself is plunged: F12 at the plunge rate, DF141, § X3 recheck)
     const depth = 4.861 / 2 / Math.tan((41 * Math.PI) / 180)
     const r = resolveFeeds(x3Input(t, { kind: 'chamfer', chamferDepth: depth }))
-    expect(r.fields.feedRate.unwrap()).toMatchObject({
-      value: 2744,
-      adapted: { from: 4572, reason: 'power' },
-    })
+    // DF189: followed at this depth (De 4.861 mm), the feed already sits on the chip-load floor
+    expect(r.fields.feedRate.unwrap()).toEqual({ value: 2743, unit: 'mm/min', source: 'preset' })
     const w = r.warnings.filter((x) => x.code === 'feeds.powerExceeded')
     expect(w.map((x) => x.message)).toEqual([
       'Cutting power exceeds the spindle even with the preset adapted: use a smaller tool or a shallower cut.',
@@ -341,7 +346,7 @@ describe('X3 recheck: the rerun plan’s feeds on the X3 machine (DF139 A4, rese
     })
   })
 
-  it('after: no F5 entries; the countersink plunge at 1500 mm/min needs 0.24 kW (F12, DF141)', () => {
+  it('after: no F5 entries; the countersink plunge at 1372 mm/min needs 0.22 kW (F12, DF141; DF189)', () => {
     expect(perOp(findings, true)).toEqual({
       facing: [],
       partialProfile1: [],
@@ -351,11 +356,13 @@ describe('X3 recheck: the rerun plan’s feeds on the X3 machine (DF139 A4, rese
       cavity: [],
       outline: [],
     })
-    // π/4 · (4.861² − 2.447²) · 1500 = 20 783 mm³/min · 0.6825 / 60 000 = 0.236 kW of 0.3 kW;
+    // DF189: the preset follows the calculator at the countersink's depth (De 4.861 mm), a plunge
+    // of 1372 mm/min (the stored 2286 is for the full cone, De 6.35 mm):
+    // π/4 · (4.861² − 2.447²) · 1372 = 19 010 mm³/min · 0.6825 / 60 000 = 0.216 kW of 0.3 kW;
     // before DF141 the F6 rectangle at the feed rate (never used by a plunge) asked 0.427 kW
     const used = resolveFeeds(ops()['countersink']!).used.unwrap()
-    expect(used.Q.unwrap()).toBeCloseTo(20_783.4, 0)
-    expect(used.Pc.unwrap()).toBeCloseTo(0.2364, 4)
+    expect(used.Q.unwrap()).toBeCloseTo(19_009.9, 0)
+    expect(used.Pc.unwrap()).toBeCloseTo(0.2162, 4)
   })
 
   it('the rerun’s own countersink values warn on the plunge rate (0.36 kW at 2286 mm/min)', () => {
@@ -381,7 +388,8 @@ describe('X3 recheck: the rerun plan’s feeds on the X3 machine (DF139 A4, rese
       partialProfile1: ['stepdown 1.8 → 1.6 (power)'],
       partialProfile2: ['stepdown 1.8 → 1.6 (power)'],
       drilling: [],
-      countersink: ['plungeRate 2286 → 1500 (maxFeedRateZ)'],
+      // DF189: followed at its depth (1372 mm/min), already under the Z max
+      countersink: [],
       cavity: ['stepdown 1.8 → 1.6 (power)'],
       outline: ['stepdown 1.8 → 1.6 (power)'],
     })
