@@ -6,7 +6,14 @@
 import { describe, expect, it } from 'vitest'
 import { planSetup } from '../plan/plan.fixture'
 import type { PlanDTO } from '../plan/plan.dto'
-import { carriedFinished, finishedOperations, finishedUnits, runCutMarks } from './cut-marks'
+import {
+  carriedFinished,
+  completedStoppedOperations,
+  finishedOperations,
+  finishedUnits,
+  runCutMarks,
+} from './cut-marks'
+import type { OperationRecord, RecordStatus } from './operation-record'
 import { runPlanHash } from './plan-hash'
 import type { LastRun } from './service'
 
@@ -131,5 +138,138 @@ describe('finishedUnits and runCutMarks', () => {
     const marked = { ...part, alreadyCut: ['facing1', 'pocket1'] }
     expect(runCutMarks(lastRun(p, {}), p, marked)).toEqual({ kind: 'none', reason: 'nothing' })
     expect(runCutMarks(undefined, p, part)).toEqual({ kind: 'none', reason: 'notPlan' })
+  })
+})
+
+describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
+  async function plan() {
+    const s = await planSetup({ part: false })
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      on: 'facing1.floor',
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '24' },
+      depth: '4',
+      roughing: true,
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const p = s.plan(planId)
+    const ops = p.setups[0]!.operations
+    const opOf = (d: string) => ops.find((o) => o.designOperationIds.includes(d))!.id
+    return { p, part: s.d.doc.parts[s.partId]!, opOf }
+  }
+  const run = (p: PlanDTO, over: Partial<LastRun>): LastRun => ({
+    jobId: 'j',
+    planId: p.id,
+    setupId: p.setups[0]!.id,
+    outcome: 'stopped',
+    planHash: runPlanHash(p, p.setups[0]!.id),
+    real: true,
+    ...over,
+  })
+  /** The run's record with `statuses` by plan operation id (others pending). */
+  const record = (
+    p: PlanDTO,
+    statuses: Record<string, [RecordStatus, number]>,
+    key = `plan:${p.id}:${p.setups[0]!.id}:${runPlanHash(p, p.setups[0]!.id)}`,
+  ): OperationRecord => ({
+    key,
+    jobId: 'j',
+    operations: p.setups[0]!.operations.map((o, index) => ({
+      index,
+      id: o.id,
+      label: o.id,
+      status: statuses[o.id]?.[0] ?? 'pending',
+      progress: statuses[o.id]?.[1] ?? 0,
+    })),
+  })
+
+  it('reads the completed (stopped) operations of the run’s own record only', async () => {
+    const { p, opOf } = await plan()
+    const rec = record(p, {
+      [opOf('facing1')]: ['done', 1],
+      [opOf('pocket1_roughing')]: ['completedStopped', 0.943],
+      [opOf('pocket1')]: ['stopped', 0.5],
+    })
+    expect([...completedStoppedOperations(run(p, {}), rec)]).toEqual([
+      [opOf('pocket1_roughing'), 0.943],
+    ])
+    expect(completedStoppedOperations(run(p, {}), record(p, {}, 'plan:other')).size).toBe(0)
+    expect(completedStoppedOperations(run(p, {}), undefined).size).toBe(0)
+  })
+
+  it('a stop above 90 % offers its unit unticked with its percentage, beside the finished ones', async () => {
+    const { p, part, opOf } = await plan()
+    const finished = [opOf('facing1'), opOf('pocket1_roughing')]
+    const rec = record(p, {
+      [opOf('facing1')]: ['done', 1],
+      [opOf('pocket1_roughing')]: ['done', 1],
+      [opOf('pocket1')]: ['completedStopped', 0.94],
+    })
+    const stopped = run(p, { planOperationId: opOf('pocket1'), finished })
+    expect(runCutMarks(stopped, p, part, rec)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: ['facing1'],
+      partial: [{ unit: 'pocket1', progress: 0.94 }],
+    })
+  })
+
+  it('a stop at or below 90 % is never offered (Q197)', async () => {
+    const { p, part, opOf } = await plan()
+    const finished = [opOf('facing1'), opOf('pocket1_roughing')]
+    const rec = record(p, { [opOf('pocket1')]: ['stopped', 0.9] })
+    expect(runCutMarks(run(p, { finished }), p, part, rec)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: ['facing1'],
+    })
+  })
+
+  it('a unit that still needs an unfinished operation is not offered', async () => {
+    const { p, part, opOf } = await plan()
+    // the roughing pass stopped above 90 %, the pocket's finish never ran
+    const rec = record(p, { [opOf('pocket1_roughing')]: ['completedStopped', 0.95] })
+    expect(runCutMarks(run(p, { finished: [opOf('facing1')] }), p, part, rec)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: ['facing1'],
+    })
+  })
+
+  it('only a completed (stopped) unit: offered alone; lowest percentage of its operations', async () => {
+    const { p, part, opOf } = await plan()
+    const marked = { ...part, alreadyCut: ['facing1'] }
+    const rec = record(p, {
+      [opOf('pocket1_roughing')]: ['completedStopped', 0.97],
+      [opOf('pocket1')]: ['completedStopped', 0.92],
+    })
+    expect(runCutMarks(run(p, {}), p, marked, rec)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: [],
+      partial: [{ unit: 'pocket1', progress: 0.92 }],
+    })
+  })
+
+  it('a done job after a skip offers instead of marking when the record holds one', async () => {
+    const { p, part, opOf } = await plan()
+    // "Stop and start next" left the facing completed (stopped); the next job ran to the end
+    const finished = [opOf('pocket1_roughing'), opOf('pocket1')]
+    const rec = record(p, {
+      [opOf('facing1')]: ['completedStopped', 0.96],
+      [opOf('pocket1_roughing')]: ['done', 1],
+      [opOf('pocket1')]: ['done', 1],
+    })
+    const done = run(p, { outcome: 'done', finished })
+    expect(runCutMarks(done, p, part, rec)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: ['pocket1'],
+      partial: [{ unit: 'facing1', progress: 0.96 }],
+    })
+    // without the record (or once it is done) the run marks as C2 did
+    expect(runCutMarks(done, p, part)).toEqual({ kind: 'mark', planId: p.id, units: ['pocket1'] })
   })
 })

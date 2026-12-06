@@ -16,6 +16,7 @@ import {
   type ResumeFinding,
   type ResumePoint,
 } from '../../../../core/run/recovery'
+import type { PartialUnit } from '../../../../core/run/cut-marks'
 import type { RecordEntry } from '../../../../core/run/operation-record'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
 import { DEFAULT_BAUD, type SerialPortInfo } from '../../../../core/run/serial'
@@ -103,6 +104,8 @@ export type CutMarksState =
       readonly partId: string
       readonly planId: string
       readonly units: readonly string[]
+      /** DF226 RO6 (OQ8): completed (stopped) units, offered not ticked with their percentage. */
+      readonly partial?: readonly PartialUnit[]
     }
   | { readonly jobId: string; readonly kind: 'waiting' | 'changed' | 'none' | 'closed' }
 

@@ -2,10 +2,13 @@
 // program, the window that started it marks the run's finished design operations already cut
 // (one `design.part.update { alreadyCut, cutByRun }`, a pending design change like a hand mark)
 // and the run section says so with Undo; after a stop or an interruption, once no resume is
-// pending, it offers the finished operations instead. The virtual machine marks nothing. The
-// pre-flight's offer to clear the marks for a new blank when its setup is cut in full (Q199).
-// Doc: docs/modes/cut-state.md#marking, #implementation-c2, #a-new-blank-q199
-import { useEffect } from 'react'
+// pending, it offers the finished operations instead (ticked); DF226 RO6 (OQ8) adds the
+// completed (stopped) ones of the run's record, not ticked, with their percentage. The virtual
+// machine marks nothing. The pre-flight's offer to clear the marks for a new blank when its setup
+// is cut in full (Q199).
+// Doc: docs/modes/cut-state.md#marking, #implementation-c2, #a-new-blank-q199,
+// docs/modes/run-operations.md#implementation-ro6
+import { useEffect, useId, useState } from 'react'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -13,7 +16,7 @@ import { runCutMarks, runMarkUpdate } from '../../../../core/run/cut-marks'
 import { planMessages } from '../../messages/plan'
 import { runMessages } from '../../messages/run'
 import { useCall } from '../../shell/hooks'
-import { Button, Icon, LabelInfo } from '../../ui'
+import { Button, Checkbox, Icon, LabelInfo } from '../../ui'
 import { itemName } from '../design/model'
 import { useRun, useRunStore, type CutMarksState } from './run-store'
 import styles from './Run.module.css'
@@ -38,13 +41,15 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
   const running = useRun((s) => s.status.job !== undefined)
   const startedHere = useRun((s) => s.startedHere)
   const state = useRun((s) => s.cutMarks)
+  // DF226 RO6: the run's operation record (its completed (stopped) operations are offered)
+  const record = useRun((s) => s.status.operationRecord)
   useEffect(() => {
     if (running || lastRun === undefined || doc === undefined) return
     // decided once; a pending resume is decided again once it is gone (Dismiss)
     if (state?.jobId === lastRun.jobId && state.kind !== 'waiting') return
     const plan = lastRun.planId === undefined ? undefined : doc.plans[lastRun.planId]
     const live = livePart(doc, lastRun.planId)
-    const r = runCutMarks(lastRun, plan, live)
+    const r = runCutMarks(lastRun, plan, live, record)
     const jobId = lastRun.jobId
     if (r.kind === 'none') {
       const kind =
@@ -64,6 +69,7 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
         partId: live?.id ?? '',
         planId: r.planId,
         units: r.units,
+        ...(r.kind === 'offer' && r.partial !== undefined ? { partial: r.partial } : {}),
       })
       return
     }
@@ -87,7 +93,7 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
     }).then((reply) => {
       if (!reply.ok) store.getState().setCutMarks({ jobId, kind: 'none' })
     })
-  }, [call, doc, lastRun, running, startedHere, state, store])
+  }, [call, doc, lastRun, record, running, startedHere, state, store])
 }
 
 /** Names of `units` in `part`, for the notice. */
@@ -101,7 +107,7 @@ export function CutMarksNote({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const running = useRun((s) => s.status.job !== undefined)
   const lastJob = useRun((s) => s.status.lastRun?.jobId)
   if (running || state === undefined || state.jobId !== lastJob) return null
-  return <CutMarksView state={state} part={partOf(doc, state)} />
+  return <CutMarksView key={state.jobId} state={state} part={partOf(doc, state)} />
 }
 
 function partOf(doc: ProjectDoc | undefined, state: CutMarksState): PartDTO | undefined {
@@ -118,6 +124,11 @@ export function CutMarksView({
 }): React.JSX.Element | null {
   const store = useRunStore()
   const call = useCall()
+  const listId = useId()
+  // the offer's ticks (DF226 RO6, OQ8): the finished units ticked, the completed (stopped) not
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(
+    () => new Set(state.kind === 'offer' ? state.units : []),
+  )
   if (state.kind === 'changed')
     return (
       <div className={styles['notice']} role="status" aria-label={m.region}>
@@ -176,20 +187,49 @@ export function CutMarksView({
         </div>
       </div>
     )
+  const partial = state.partial ?? []
+  const partialNames = names(
+    part,
+    partial.map((u) => u.unit),
+  )
+  const items = [
+    ...state.units.map((unit, i) => ({ unit, name: list[i]!, share: undefined })),
+    ...partial.map((u, i) => ({ unit: u.unit, name: partialNames[i]!, share: u.progress })),
+  ]
+  const chosen = items.map((it) => it.unit).filter((u) => ticked.has(u))
+  const info =
+    partial.length === 0
+      ? `${m.offerQuestionHint(state.units.length)} ${m.offerHint}`
+      : `${m.offerTickedHint} ${m.partialHint}`
   return (
     <div className={styles['notice']} role="group" aria-label={m.region}>
       <Icon name="info" />
       <div>
-        <LabelInfo
-          label={runMessages.about(m.region)}
-          info={`${m.offerQuestionHint(state.units.length)} ${m.offerHint}`}
-          className={styles['why']}
-        >
-          {m.offer(state.units.length)}
+        <LabelInfo label={runMessages.about(m.region)} info={info} className={styles['why']}>
+          {state.units.length > 0 ? m.offer(state.units.length) : m.offerPartial(partial.length)}
         </LabelInfo>
-        <ul className={styles['cutList']}>
-          {list.map((name, i) => (
-            <li key={state.units[i]}>{name}</li>
+        <ul className={styles['cutChecks']}>
+          {items.map((it, i) => (
+            <li key={it.unit}>
+              <Checkbox
+                label={it.name}
+                checked={ticked.has(it.unit)}
+                onCheckedChange={(on) =>
+                  setTicked((was) => {
+                    const next = new Set(was)
+                    if (on === true) next.add(it.unit)
+                    else next.delete(it.unit)
+                    return next
+                  })
+                }
+                {...(it.share === undefined ? {} : { 'aria-describedby': `${listId}-${i}` })}
+              />
+              {it.share === undefined ? null : (
+                <span id={`${listId}-${i}`} className={styles['cutShare']}>
+                  {m.partial(it.share)}
+                </span>
+              )}
+            </li>
           ))}
         </ul>
         <div className={styles['cutActions']}>
@@ -197,10 +237,10 @@ export function CutMarksView({
             size="sm"
             variant="primary"
             icon={<Icon name="check" />}
-            disabled={part === undefined}
+            disabled={part === undefined || chosen.length === 0}
             onClick={() => {
-              if (part === undefined) return
-              const update = runMarkUpdate(part, state.units)
+              if (part === undefined || chosen.length === 0) return
+              const update = runMarkUpdate(part, chosen)
               void call('design.part.update', {
                 partId: part.id,
                 ...update,
@@ -210,7 +250,7 @@ export function CutMarksView({
                 jobId: state.jobId,
                 kind: 'marked',
                 partId: part.id,
-                units: state.units,
+                units: chosen,
                 ...(update.recut === undefined ? {} : { recut: update.recut }),
               })
             }}
