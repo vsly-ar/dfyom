@@ -8,6 +8,7 @@
  */
 import { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
+import { sameControllerSettings, type ControllerSettingsDTO } from './controller-settings'
 import { LIBRARY_ITEM_KINDS, toOption, type LibraryItemKind } from './item'
 import { LibraryItem, parseLibraryItem, type ItemValues } from './library-item'
 import type { ItemLookup, ItemLookupResult } from './snapshot'
@@ -112,33 +113,55 @@ export class Library {
     })
   }
 
-  /** Replaces the values of item `id`; `revision` is the one the caller read. */
+  /**
+   * Replaces the values of item `id`; `revision` is the one the caller read. A machine's
+   * `controllerSettings` replaces its `$$` snapshot in the same write (the `$$` import, DF229).
+   */
   update(
     id: string,
     revision: number,
     values: ItemValues,
     updatedAt: string,
+    controllerSettings?: ControllerSettingsDTO,
   ): AsyncAppResult<LibraryItem> {
     return this.serial(async () => {
       const kind = values.kind
-      const current = await this.reload(kind, id)
+      const current = await this.loaded(kind, id, 'Library.update')
       if (current.isErr()) return current
-      const slot = current.unwrap()
-      if (slot === undefined) return unknownItem(kind, id, 'Library.update')
-      if (!('ok' in slot))
-        return fail('input.malformed', `${kind} ${id} does not load; fix or remove its file`, {
-          issues: [{ path: ['id'], rule: 'unreadableItem', message: 'item file does not load' }],
-          where: 'Library.update',
-          cause: slot.error,
-        })
-      const base = LibraryItem.create({ ...slot.item, revision })
+      const base = LibraryItem.create({ ...current.unwrap(), revision })
       if (base.isErr()) return base
-      const next = base.unwrap().next(values, updatedAt)
+      const next = base.unwrap().next(values, updatedAt, controllerSettings)
       if (next.isErr()) return next
       const written = await this.write(next.unwrap(), revision)
       if (written.isOk())
         this.emit({ kind, id, change: 'updated', revision: written.unwrap().revision })
       return written
+    })
+  }
+
+  /**
+   * DF229: stores the controller's `$$` snapshot on machine `id` when it differs from the stored one
+   * (settings or firmware; not the time or port): one write at the file's current revision, values
+   * unchanged; `written: false` when equal. Called on a serial connect
+   * (docs/architecture/library.md#controller-settings-snapshot-df229).
+   */
+  captureControllerSettings(
+    id: string,
+    snapshot: ControllerSettingsDTO,
+  ): AsyncAppResult<{ readonly written: boolean; readonly item: LibraryItem }> {
+    return this.serial<{ readonly written: boolean; readonly item: LibraryItem }>(async () => {
+      const current = await this.loaded('machine', id, 'Library.captureControllerSettings')
+      if (current.isErr()) return current
+      const item = current.unwrap()
+      const stored = item.controllerSettings
+      if (stored.isSome() && sameControllerSettings(stored.unwrap(), snapshot))
+        return Ok({ written: false, item })
+      const next = item.next(item.values, snapshot.capturedAt, snapshot)
+      if (next.isErr()) return next
+      const written = await this.write(next.unwrap(), item.revision)
+      if (written.isErr()) return written
+      this.emit({ kind: 'machine', id, change: 'updated', revision: written.unwrap().revision })
+      return Ok({ written: true, item: written.unwrap() })
     })
   }
 
@@ -206,6 +229,25 @@ export class Library {
     }
     this.kindSlots(item.kind).set(item.id, { ok: true, item })
     return Ok(item)
+  }
+
+  /** The item as on disk now (re-read), refused when missing or unreadable. */
+  private async loaded(
+    kind: LibraryItemKind,
+    id: string,
+    where: string,
+  ): AsyncAppResult<LibraryItem> {
+    const current = await this.reload(kind, id)
+    if (current.isErr()) return current
+    const slot = current.unwrap()
+    if (slot === undefined) return unknownItem(kind, id, where)
+    if (!('ok' in slot))
+      return fail('input.malformed', `${kind} ${id} does not load; fix or remove its file`, {
+        issues: [{ path: ['id'], rule: 'unreadableItem', message: 'item file does not load' }],
+        where,
+        cause: slot.error,
+      })
+    return Ok(slot.item)
   }
 
   /** Re-reads one item into the cache; `undefined` = no such file. */

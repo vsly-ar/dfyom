@@ -15,6 +15,7 @@ import {
   toOption,
   type LibraryItemKind,
 } from './item'
+import { ControllerSettingsDtoSchema, type ControllerSettingsDTO } from './controller-settings'
 import { Machine } from './machine'
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { Stock } from './stock'
@@ -48,7 +49,10 @@ export const ItemValuesDtoSchema = z.discriminatedUnion('kind', [
 export const LibraryItemDtoSchema = z.discriminatedUnion('kind', [
   StockValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   ToolValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
-  MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
+    /** DF229: the controller's `$$` snapshot (library.md#controller-settings-snapshot-df229). */
+    controllerSettings: ControllerSettingsDtoSchema.optional(),
+  }),
   WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
 ])
 export type LibraryItemDTO = z.output<typeof LibraryItemDtoSchema>
@@ -79,6 +83,11 @@ export interface LibraryItemProps {
   readonly values: ItemValues
   /** A stock variant's parent stock (library.md#stock-variants-df13); None for every other item. */
   readonly parentId?: Option<string>
+  /**
+   * DF229: a machine's controller `$$` snapshot (library.md#controller-settings-snapshot-df229);
+   * None for every other item.
+   */
+  readonly controllerSettings?: Option<ControllerSettingsDTO>
 }
 
 export class LibraryItem implements LibraryItemProps {
@@ -88,6 +97,7 @@ export class LibraryItem implements LibraryItemProps {
     readonly updatedAt: string,
     readonly values: ItemValues,
     readonly parentId: Option<string>,
+    readonly controllerSettings: Option<ControllerSettingsDTO>,
   ) {
     invariants('LibraryItem', (c) => {
       c.check(ITEM_ID_PATTERN.test(id), ['id'], 'pattern', ITEM_ID_RULE)
@@ -97,6 +107,13 @@ export class LibraryItem implements LibraryItemProps {
         c.check(p !== id, ['parentId'], 'notSelf', 'must not be the item itself')
         c.check(values.kind === 'stock', ['parentId'], 'notStock', 'only stock has variants')
       }
+      if (controllerSettings.isSome())
+        c.check(
+          values.kind === 'machine',
+          ['controllerSettings'],
+          'notMachine',
+          'only machines keep controller settings',
+        )
       c.check(
         Number.isInteger(revision) && revision >= 1,
         ['revision'],
@@ -118,14 +135,32 @@ export class LibraryItem implements LibraryItemProps {
   static create(p: LibraryItemProps): AppResult<LibraryItem> {
     return construct(
       'LibraryItem',
-      () => new LibraryItem(p.id, p.revision, p.updatedAt, p.values, p.parentId ?? None),
+      () =>
+        new LibraryItem(
+          p.id,
+          p.revision,
+          p.updatedAt,
+          p.values,
+          p.parentId ?? None,
+          p.controllerSettings ?? None,
+        ),
     )
   }
 
   static fromDTO(dto: LibraryItemDTO): AppResult<LibraryItem> {
-    const { id, revision, updatedAt, parentId, ...values } = dto
+    const { id, revision, updatedAt, parentId, ...rest } = dto
+    const { controllerSettings, ...values } = rest as typeof rest & {
+      controllerSettings?: ControllerSettingsDTO
+    }
     return valuesFromDTO(values).andThen((v) =>
-      LibraryItem.create({ id, revision, updatedAt, values: v, parentId: toOption(parentId) }),
+      LibraryItem.create({
+        id,
+        revision,
+        updatedAt,
+        values: v,
+        parentId: toOption(parentId),
+        controllerSettings: toOption(controllerSettings),
+      }),
     )
   }
 
@@ -133,14 +168,22 @@ export class LibraryItem implements LibraryItemProps {
     return this.values.kind
   }
 
-  /** The written successor: same id and parent, `revision + 1`, new values and time. */
-  next(values: ItemValues, updatedAt: string): AppResult<LibraryItem> {
+  /**
+   * The written successor: same id and parent, `revision + 1`, new values and time; the controller
+   * snapshot kept unless `controllerSettings` replaces it (DF229).
+   */
+  next(
+    values: ItemValues,
+    updatedAt: string,
+    controllerSettings?: ControllerSettingsDTO,
+  ): AppResult<LibraryItem> {
     return LibraryItem.create({
       id: this.id,
       revision: this.revision + 1,
       updatedAt,
       values,
       parentId: this.parentId,
+      controllerSettings: toOption(controllerSettings).or(this.controllerSettings),
     })
   }
 
@@ -152,7 +195,9 @@ export class LibraryItem implements LibraryItemProps {
       updatedAt: this.updatedAt,
       ...optionalField('parentId', this.parentId),
       ...this.values.toDTO(),
-    }
+      // after the values: a long table, kept out of the way of the fields a reader looks for
+      ...optionalField('controllerSettings', this.controllerSettings),
+    } as LibraryItemDTO
   }
 }
 

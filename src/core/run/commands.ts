@@ -77,6 +77,7 @@ import { stockCorner, type StockCorner } from './stock-corner'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { settingsCheck, SettingsCheckSchema } from './settings-check'
+import { connectSnapshot } from '../library/controller-settings'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { DEFAULT_SPIN_UP_SECONDS } from '../post/grbl/post'
 import { Quantity } from '../quantity/quantity'
@@ -265,6 +266,27 @@ function connectionMachine(
   })
 }
 
+/**
+ * Hardening DF229: a serial connect keeps the controller's `$$` (and `$I`) on the connection's
+ * library machine when it differs from the stored snapshot: one library write, an effect like every
+ * library edit. Never for the virtual machine. A failed write does not fail the connect (the
+ * controller is connected; the snapshot is a record, not a check).
+ * Doc: docs/modes/run-machine.md#settings-check, docs/architecture/library.md#controller-settings-snapshot-df229
+ */
+async function captureControllerSettings(
+  services: Services,
+  machineId: string,
+  info: Parameters<typeof connectSnapshot>[0],
+  port: string,
+  ctx: { readonly clock: { now(): number } },
+): Promise<'saved' | 'unchanged' | 'notSaved' | undefined> {
+  const lib = services.library
+  if (lib === undefined) return undefined
+  const snapshot = connectSnapshot(info, new Date(ctx.clock.now()).toISOString(), port)
+  const r = await lib.captureControllerSettings(machineId, snapshot)
+  return r.isErr() ? 'notSaved' : r.unwrap().written ? 'saved' : 'unchanged'
+}
+
 export const runConnectionOpen = defineCommand({
   kind: 'effect',
   name: 'run.connection.open',
@@ -314,6 +336,12 @@ export const runConnectionOpen = defineCommand({
     settingsCheck: SettingsCheckSchema.optional().describe(
       "Serial: the controller's $$ against the machine copy; a real run needs matches",
     ),
+    controllerSettings: z
+      .enum(['saved', 'unchanged', 'notSaved'])
+      .optional()
+      .describe(
+        "Serial with a library machine: the $$ stored as the machine's controller settings (saved), already stored (unchanged), or the library write failed (notSaved)",
+      ),
   }),
   async run(doc, args, ctx) {
     const where = 'run.connection.open'
@@ -358,7 +386,15 @@ export const runConnectionOpen = defineCommand({
         info.unwrap().settings,
         args.planId === undefined ? 'machine' : 'plan',
       )
-      return Ok({ ...info.unwrap(), settingsCheck: check })
+      const captured =
+        libraryId === undefined
+          ? undefined
+          : await captureControllerSettings(ctx.services, libraryId, info.unwrap(), args.path, ctx)
+      return Ok({
+        ...info.unwrap(),
+        settingsCheck: check,
+        ...(captured === undefined ? {} : { controllerSettings: captured }),
+      })
     }
     let prepare: { workZero: Vec3 } | undefined
     if (args.prepare) {

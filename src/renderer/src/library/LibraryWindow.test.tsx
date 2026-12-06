@@ -805,7 +805,7 @@ describe('Library window', () => {
       within(tabs)
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['Machine', 'Motion', 'Spindle'])
+    ).toEqual(['Machine', 'Motion', 'Spindle', 'Controller'])
     expect(within(tabs).getByRole('tab', { name: 'Machine' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -1121,5 +1121,84 @@ describe('Library window', () => {
     await screen.findByRole('grid', { name: 'Machines' })
     await user.click(screen.getByRole('button', { name: /New machine/ }))
     expect(within(editor()).getByRole('button', { name: 'Import $$…' })).toBeDisabled()
+    // DF229: a machine not yet saved has no Controller tab
+    expect(within(editor()).queryByRole('tab', { name: 'Controller' })).toBeNull()
+  })
+
+  it('DF229: the Controller tab: Not captured, then the kept $$ from Import $$… (nothing ticked) and from a connect, offline', async () => {
+    const { user, editor, get, add, library } = await renderLibrary()
+    const id = await add('machine', {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '800', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '30000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      softLimits: true,
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const grid = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(grid).findByRole('row', { name: /Router/ }))
+    await openInspectorTab(user, editor(), 'Controller')
+    // empty state: a label with its (i)
+    expect(within(editor()).getByText('Not captured')).toBeInTheDocument()
+    expect(
+      within(editor()).getByRole('button', { name: 'About Not captured' }),
+    ).toHaveAccessibleDescription(/Saved when DFYOM connects to this machine over a serial port/)
+    await expectNoAxeViolations()
+
+    // Import $$… with nothing ticked keeps the $$ only
+    await user.click(within(editor()).getByRole('button', { name: 'Import $$…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Import GRBL settings' })
+    await user.click(within(dialog).getByLabelText('GRBL $$ output'))
+    await user.paste('$20=1\n$110=6000.000\n$111=5000\n$0=10')
+    await user.click(within(dialog).getByRole('button', { name: 'Compare' }))
+    await user.click(
+      await within(dialog).findByRole('checkbox', { name: /Max feed rate X \(\$110\)/ }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Save $$ only' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const stored = get('machine', id) as unknown as {
+      revision: number
+      maxFeedRate: { x: { source: string } }
+      controllerSettings?: { source: string; settings: Record<string, number> }
+    }
+    expect(stored.revision).toBe(2)
+    expect(stored.maxFeedRate.x.source).toBe('5000')
+    expect(stored.controllerSettings).toMatchObject({
+      source: 'import',
+      settings: { '0': 10, '20': 1, '110': 6000, '111': 5000 },
+    })
+    const table = await within(editor()).findByRole('table', { name: 'Controller settings' })
+    expect(within(editor()).getByText(/^Imported /)).toBeInTheDocument()
+    // the row that differs from the machine's saved values is marked, with its copy line
+    const differs = within(table).getByRole('row', { name: /\$110/ })
+    expect(differs).toHaveAttribute('data-differs')
+    expect(differs).toHaveTextContent('Differs from the machine')
+    expect(within(differs).getByRole('button', { name: 'Copy $110=5000' })).toBeInTheDocument()
+    expect(within(table).getByRole('row', { name: /\$111/ })).not.toHaveAttribute('data-differs')
+    await expectNoAxeViolations()
+
+    // a serial connect's capture (port and $I) shows once the library says it changed
+    expect(
+      (
+        await library.captureControllerSettings(id, {
+          settings: { '110': 5000, '130': 800 },
+          version: '1.1h.20190830',
+          build: { letters: 'VZ', blocks: 15, rx: 128 },
+          capturedAt: '2026-12-06T09:30:00.000Z',
+          source: 'connect',
+          port: '/dev/cu.usbmodem1101',
+        })
+      ).unwrap().written,
+    ).toBe(true)
+    expect(
+      await within(editor()).findByText(/^Read .* · \/dev\/cu\.usbmodem1101$/),
+    ).toBeInTheDocument()
+    expect(within(editor()).getByText('Grbl 1.1h.20190830')).toBeInTheDocument()
+    const rows = within(within(editor()).getByRole('table', { name: 'Controller settings' }))
+    expect(rows.getByRole('row', { name: /\$110/ })).not.toHaveAttribute('data-differs')
+    await expectNoAxeViolations()
   })
 })

@@ -2898,6 +2898,41 @@ describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () =
     expect(prepared.unwrapErr().issues[0]?.rule).toBe('virtualOnly')
   })
 
+  it('DF229: a serial connect keeps the $$ on the library machine when it changed; virtual never', async () => {
+    const t = await setup({
+      serial: (settings) => ({ emulator: { settings } }),
+    })
+    const item = () => {
+      const f = t.s.library.lookup('machine', t.s.machineId)
+      if (f.state !== 'found') throw new Error('no machine')
+      return f.item
+    }
+    // the virtual machine never writes the library
+    const before = item().revision
+    const values = JSON.stringify(item().values.toDTO())
+    expectOk(await t.run('run.connection.open', { target: 'virtual', planId: t.planId }))
+    expect(item().revision).toBe(before)
+    expect(item().controllerSettings.isNone()).toBe(true)
+    expectOk(await t.run('run.connection.close', {}))
+
+    const first = expectOk(await serialOpen(t)) as { controllerSettings?: string }
+    expect(first.controllerSettings).toBe('saved')
+    const snap = item().controllerSettings.unwrap()
+    expect(snap).toMatchObject({ source: 'connect', port: PATH })
+    expect(snap.settings['110']).toBeGreaterThan(0)
+    expect(snap.version).toBeDefined()
+    expect(item().revision).toBe(before + 1)
+    // the values (and so plan copies and the machine key) are untouched
+    expect(JSON.stringify(item().values.toDTO())).toBe(values)
+    expectOk(await t.run('run.connection.close', {}, ui))
+
+    // the same $$ again: no write
+    const again = expectOk(await serialOpen(t)) as { controllerSettings?: string }
+    expect(again.controllerSettings).toBe('unchanged')
+    expect(item().revision).toBe(before + 1)
+    expectOk(await t.run('run.connection.close', {}, ui))
+  })
+
   it('a matching controller: settingsCheck matches; agents may only stop', async () => {
     const t = await setup({ serial: (settings) => ({ emulator: { settings } }) })
     const info = expectOk(await serialOpen(t)) as {

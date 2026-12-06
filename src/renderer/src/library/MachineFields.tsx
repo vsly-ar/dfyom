@@ -99,7 +99,7 @@ export const MACHINE_FIELDS: readonly string[] = [
   'notes',
 ]
 
-type MachineTab = 'machine' | 'motion' | 'spindle'
+type MachineTab = 'machine' | 'motion' | 'spindle' | 'controller'
 
 /** The full form's tab of a field key (its first path segment): a problem marks the tab. */
 function tabOf(field: string): MachineTab {
@@ -159,8 +159,14 @@ export function MachineFields({
   messages,
   variant,
   currentPosition,
+  controllerTab,
 }: FormProps<MachineDraft> & {
   readonly currentPosition?: CurrentPosition | undefined
+  /**
+   * Hardening DF229: the full form's Controller tab, the `$$` the machine keeps, read-only
+   * (docs/conventions/ui-library-window.md#controller-settings-df229); no tab without it.
+   */
+  readonly controllerTab?: React.ReactNode
 }): React.JSX.Element {
   const full = variant === 'full'
   const set = (patch: Partial<MachineDraft>) => onChange({ ...values, ...patch })
@@ -823,6 +829,15 @@ export function MachineFields({
             ),
             severity: tabSeverity('spindle', messages),
           },
+          ...(controllerTab === undefined
+            ? []
+            : [
+                {
+                  value: 'controller' as const,
+                  label: tabs.controller,
+                  content: <div className={styles['tabBody']}>{controllerTab}</div>,
+                },
+              ]),
         ]}
       />
     </>

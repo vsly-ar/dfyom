@@ -59,6 +59,7 @@ The [v0.1 decisions](run-v0.1.md#decisions) these change; the others hold for re
 2. The host opens the port (`machine.connection` with the OS message on failure, e.g. "Resource busy" when another sender holds it) and runs the sender's handshake ([run-v0.1.md § Behaviour](run-v0.1.md#behaviour)) with a **3 s** banner wait for serial (an Arduino's reset on open), then one `0x18` and 3 s more; `$I` must report `1.1…`; `$$`, `$#`, `$G`, a first status report.
 3. The reply's `ControllerInfo` has `target: 'serial'` and `port: { path, baud }`; `homed` is false (a real controller is never assumed homed; `$22=1` starts it in Alarm).
 4. `run.connection.open` adds the **settings check** ([below](#settings-check)) to its result; a mismatch does not refuse the connection (jog, home and reading the DRO still work) but refuses runs.
+5. **Keeps the `$$` (hardening DF229):** with a library machine (`machineId`, or the library machine the plan's copy was taken from), the handshake's `$$` and `$I` are stored on that machine as its controller settings snapshot when they differ from the stored one (one library write, an effect like every library edit, not undoable; the machine's values are untouched, so the settings check and plan copies are not affected). The result adds `controllerSettings: 'saved' | 'unchanged' | 'notSaved'`; a failed write does not fail the connect. Never on the virtual machine. The Library window shows the snapshot offline ([library.md § Controller settings snapshot](../architecture/library.md#controller-settings-snapshot-df229)).
 
 `RunStatus.connection` gains `target: 'serial'` and `port?: { path, baud }`; `envelope` comes from the controller's `$$`, as for the virtual machine.
 
@@ -333,38 +334,39 @@ Per [testing.md](../conventions/testing.md); no hardware in CI.
 
 ## Files
 
-| File                                                      | Contents                                                                                 |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `src/core/run/serial.ts`                                  | `SerialPorts` port, `SerialPortInfo`, port sorting                                       |
-| `src/core/run/transport.ts`                               | `ControllerTransport` (+ optional `onClose`)                                             |
-| `src/core/run/settings-check.ts`                          | `settingsCheck(machine, settings)`: the `$$` comparison at connect                       |
-| `src/core/run/grbl/loopback.fixture.ts`                   | Loopback serial ports over the emulator (tests)                                          |
-| `src/main/machine/serial-transport.ts`                    | `SerialTransport`, `nodeSerialPorts` (lazy `serialport`)                                 |
-| `src/main/machine/serve.ts`                               | Passes `nodeSerialPorts` to the host                                                     |
-| `src/renderer/src/modes/run/SerialPicker.tsx`             | Connect-to choice, port and baud selects, settings warning                               |
-| `src/core/run/commands.ts`                                | `run.connection.open` serial target, `run.ports.scan`                                    |
-| `src/core/run/job.ts`                                     | Real-machine run checks (`realMachineChecks`)                                            |
-| `src/core/commands/permission.ts`                         | Q50 policy (`STOP_COMMANDS`)                                                             |
-| `src/renderer/src/modes/run/AlarmPanel.tsx`               | Alarm panel: what happened and the next steps (M3)                                       |
-| `src/renderer/src/modes/run/JogPad.tsx`                   | Click = step, hold = continuous jog (M3, DF88), step picker, feed                        |
-| `src/renderer/src/modes/run/jog-press.ts`                 | Click-or-hold timing of a jog press (DF88)                                               |
-| `src/renderer/src/modes/run/useJogHotkeys.ts`             | Jog hotkeys and `Escape` stop jog (DF88; maps in `jog-keys.ts`)                          |
-| `src/core/run/grbl/emulator/emulator.ts`                  | Probe cycles, simulated plate, fault hooks (M4, M8)                                      |
-| `src/core/run/host/host.ts`                               | `probeZ` over the probe-cycle runner, override bytes (M4, M6, RV3)                       |
-| `src/core/run/probe-cycle.ts`                             | The shared probe-cycle runner, modal restore (RV3, [run-probing.md](run-probing.md))     |
-| `src/core/run/grbl/emulator/probe-scene.ts`               | The virtual machine's probe scene (RV3)                                                  |
-| `src/renderer/src/modes/run/ProbeZButton.tsx`             | "Probe Z" with its confirmation (M4)                                                     |
-| `src/renderer/src/modes/run/OverridesSection.tsx`         | Inspector "Overrides" section (M6), sliders (DF85)                                       |
-| `src/core/run/override.ts`                                | Override limits per controller, target steps, machine cap and spindle floor (DF85, DF86) |
-| `src/core/run/plan-hash.ts`                               | `runPlanHash`: what a resume compares (DF85)                                             |
-| `src/renderer/src/ui/Slider/Slider.tsx`                   | `Slider` (Radix): limit, ticks (DF85)                                                    |
-| `src/core/post/export.ts`, `src/core/post/plan-export.ts` | Resumed program (`resumeFrom`), `operationLines` (M5)                                    |
-| `src/core/run/host/client.ts`                             | `job.plan`, `lastRun`, `stoppedOperation` (M5, M7)                                       |
-| `src/renderer/src/modes/run/RunDialogs.tsx`               | Pre-flight resume mode, failure dialog "Resume from…" (M5)                               |
-| `src/renderer/src/modes/run/SetupChangeDialog.tsx`        | Zero to set, part corner, stock on the machine (M7)                                      |
-| `src/renderer/src/modes/run/SpindleControl.tsx`           | The spindle under the jog pad: state, speed, Start (confirmed), Stop (RV1)               |
-| `src/renderer/src/modes/run/MachineSettingsGroup.tsx`     | Run's "Machine settings" dock tab (RL8): library machine fields, `$$` table (RV2)        |
-| `src/core/run/grbl/settings-catalog.ts`                   | GRBL 1.1 setting names and units, `controllerSettingsTable` (RV2)                        |
+| File                                                      | Contents                                                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `src/core/run/serial.ts`                                  | `SerialPorts` port, `SerialPortInfo`, port sorting                                         |
+| `src/core/run/transport.ts`                               | `ControllerTransport` (+ optional `onClose`)                                               |
+| `src/core/run/settings-check.ts`                          | `settingsCheck(machine, settings)`: the `$$` comparison at connect                         |
+| `src/core/run/grbl/loopback.fixture.ts`                   | Loopback serial ports over the emulator (tests)                                            |
+| `src/main/machine/serial-transport.ts`                    | `SerialTransport`, `nodeSerialPorts` (lazy `serialport`)                                   |
+| `src/main/machine/serve.ts`                               | Passes `nodeSerialPorts` to the host                                                       |
+| `src/renderer/src/modes/run/SerialPicker.tsx`             | Connect-to choice, port and baud selects, settings warning                                 |
+| `src/core/run/commands.ts`                                | `run.connection.open` serial target, `run.ports.scan`                                      |
+| `src/core/run/job.ts`                                     | Real-machine run checks (`realMachineChecks`)                                              |
+| `src/core/commands/permission.ts`                         | Q50 policy (`STOP_COMMANDS`)                                                               |
+| `src/renderer/src/modes/run/AlarmPanel.tsx`               | Alarm panel: what happened and the next steps (M3)                                         |
+| `src/renderer/src/modes/run/JogPad.tsx`                   | Click = step, hold = continuous jog (M3, DF88), step picker, feed                          |
+| `src/renderer/src/modes/run/jog-press.ts`                 | Click-or-hold timing of a jog press (DF88)                                                 |
+| `src/renderer/src/modes/run/useJogHotkeys.ts`             | Jog hotkeys and `Escape` stop jog (DF88; maps in `jog-keys.ts`)                            |
+| `src/core/run/grbl/emulator/emulator.ts`                  | Probe cycles, simulated plate, fault hooks (M4, M8)                                        |
+| `src/core/run/host/host.ts`                               | `probeZ` over the probe-cycle runner, override bytes (M4, M6, RV3)                         |
+| `src/core/run/probe-cycle.ts`                             | The shared probe-cycle runner, modal restore (RV3, [run-probing.md](run-probing.md))       |
+| `src/core/run/grbl/emulator/probe-scene.ts`               | The virtual machine's probe scene (RV3)                                                    |
+| `src/renderer/src/modes/run/ProbeZButton.tsx`             | "Probe Z" with its confirmation (M4)                                                       |
+| `src/renderer/src/modes/run/OverridesSection.tsx`         | Inspector "Overrides" section (M6), sliders (DF85)                                         |
+| `src/core/run/override.ts`                                | Override limits per controller, target steps, machine cap and spindle floor (DF85, DF86)   |
+| `src/core/run/plan-hash.ts`                               | `runPlanHash`: what a resume compares (DF85)                                               |
+| `src/renderer/src/ui/Slider/Slider.tsx`                   | `Slider` (Radix): limit, ticks (DF85)                                                      |
+| `src/core/post/export.ts`, `src/core/post/plan-export.ts` | Resumed program (`resumeFrom`), `operationLines` (M5)                                      |
+| `src/core/run/host/client.ts`                             | `job.plan`, `lastRun`, `stoppedOperation` (M5, M7)                                         |
+| `src/renderer/src/modes/run/RunDialogs.tsx`               | Pre-flight resume mode, failure dialog "Resume from…" (M5)                                 |
+| `src/renderer/src/modes/run/SetupChangeDialog.tsx`        | Zero to set, part corner, stock on the machine (M7)                                        |
+| `src/renderer/src/modes/run/SpindleControl.tsx`           | The spindle under the jog pad: state, speed, Start (confirmed), Stop (RV1)                 |
+| `src/renderer/src/modes/run/MachineSettingsGroup.tsx`     | Run's "Machine settings" dock tab (RL8): library machine fields, `$$` table (RV2)          |
+| `src/renderer/src/modes/run/ControllerSettingsTable.tsx`  | The `$$` table and the `$I` block, shared with the Library window's Controller tab (DF229) |
+| `src/core/run/grbl/settings-catalog.ts`                   | GRBL 1.1 setting names and units, `controllerSettingsTable` (RV2)                          |
 
 ## Implementation (M1)
 

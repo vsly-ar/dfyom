@@ -12,13 +12,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { WORK_AREA_AXES } from '../../../../core/run/work-area'
-import type { HomingCorner, MachineValuesDTO } from '../../../../core/library/machine.dto'
+import type { MachineValuesDTO } from '../../../../core/library/machine.dto'
 import { itemUnitSystem } from '../../../../core/library/values-input'
-import {
-  controllerSettingsTable,
-  type ControllerSettingRow,
-} from '../../../../core/run/grbl/settings-catalog'
-import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status'
+import { controllerSettingsTable } from '../../../../core/run/grbl/settings-catalog'
+import type { BuildInfo } from '../../../../core/run/grbl/status'
 import { bedSpot } from '../../../../core/run/bed-measure'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { MachineFields, type CurrentPosition } from '../../library/MachineFields'
@@ -26,10 +23,10 @@ import type { RunStatus } from '../../../../core/run/service'
 import { issueMessages } from '../../library/LibraryForm'
 import { commandInput, draftIssues, itemValues, type MachineDraft } from '../../library/form'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
-import { libraryMessages } from '../../messages/library'
 import { runMessages } from '../../messages/run'
 import { useSettings, useShell } from '../../shell/ShellContext'
 import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip, type StatusTone } from '../../ui'
+import { ControllerInfo, ControllerSettingsTable } from './ControllerSettingsTable'
 import { useLibraryItems } from '../plan/usePlan'
 import { useMachineJog } from './JogPad'
 import { formatLength, isConnected } from './machine-state'
@@ -40,7 +37,6 @@ import { useBedMap } from './useBedMap'
 import styles from './Run.module.css'
 
 const m = runMessages.machineSettings
-const corners = libraryMessages.machine.homingCorners
 
 /** The dock's Machine settings tab (DF228 RL8; its body scrolls inside the dock pane). */
 export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
@@ -175,7 +171,7 @@ export function MachineSettingsTab({ doc }: { doc: ProjectDoc | undefined }): Re
         ) : null}
       </div>
       {/* the $$ table under the groups, its rows flowing into columns of their own */}
-      {isConnected(status) && rows !== undefined ? <ControllerSettings rows={rows} /> : null}
+      {isConnected(status) && rows !== undefined ? <ControllerSettingsTable rows={rows} /> : null}
     </div>
   )
 }
@@ -239,117 +235,6 @@ function useControllerRead(): ControllerRead | undefined {
 /** The open connection's `$$` (`run.settings.check {}`), read once per connection. */
 export function useControllerSettings(): Readonly<Record<string, number>> | undefined {
   return useControllerRead()?.settings
-}
-
-/**
- * Hardening DF174: the controller's `$I`: firmware version, build options by name, planner and RX
- * sizes, and what a forced origin means (docs/architecture/grbl.md#build-options-df174).
- */
-export function ControllerInfo({ build }: { build: BuildInfo }): React.JSX.Element {
-  const t = m.info
-  const o = build.options
-  const letters = [...(o?.letters ?? '')]
-  const buffers = o === undefined ? '' : t.buffers(o.blocks, o.rx)
-  return (
-    <section className={styles['controllerSettings']} aria-label={t.title} data-controller-info="">
-      <p className={styles['labelInfo']}>
-        <span className={styles['controllerTitle']} role="heading" aria-level={3}>
-          {t.title}
-        </span>
-        {hasBuildOption(o, 'Z') ? (
-          <Info label={runMessages.about(t.title)} align="start" testId="forced-origin-info">
-            {t.forcedOriginHint}
-          </Info>
-        ) : null}
-      </p>
-      <p className={styles['hint']} data-firmware="">
-        {t.firmware(build.version, build.label)}
-      </p>
-      <p className={styles['hint']} data-build-options={o?.letters ?? ''}>
-        <span className={styles['settingName']}>{t.options}</span>
-        {o === undefined
-          ? t.noOptions
-          : letters.length === 0
-            ? '—'
-            : letters.map((c) => `${c} ${t.letters[c] ?? '?'}`).join(' · ')}
-        {buffers === '' ? null : <span className={styles['settingName']}>{buffers}</span>}
-      </p>
-    </section>
-  )
-}
-
-function ControllerSettings({ rows }: { rows: readonly ControllerSettingRow[] }) {
-  const [announce, setAnnounce] = useState('')
-  const copy = (line: string) =>
-    void (navigator.clipboard?.writeText(line) ?? Promise.reject(new Error('no clipboard')))
-      .then(() => setAnnounce(m.copied(line)))
-      .catch(() => setAnnounce(m.copyFailed))
-  return (
-    <section className={styles['controllerSettings']} aria-label={m.controller}>
-      <p className={styles['labelInfo']}>
-        <span className={styles['controllerTitle']} role="heading" aria-level={3}>
-          {m.controller}
-        </span>
-        <Info label={runMessages.about(m.controller)} align="start">
-          {m.controllerHint}
-        </Info>
-      </p>
-      {/* DF228 RL8: in a wide pane the rows flow into columns (Run.module.css) */}
-      <div className={styles['settingsTableFlow']}>
-        <table className={styles['settingsTable']} aria-label={m.controller}>
-          <thead>
-            <tr>
-              <th scope="col">{m.columns.setting}</th>
-              <th scope="col">{m.columns.controller}</th>
-              <th scope="col">{m.columns.machine}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.n} data-differs={r.differs ? '' : undefined}>
-                <th scope="row">
-                  <span className={styles['mono']}>{r.setting}</span>{' '}
-                  {r.name === undefined ? null : (
-                    <span className={styles['settingName']}>{r.name}</span>
-                  )}
-                  {r.description === undefined ? null : (
-                    <span className={styles['settingDescription']} data-setting-description="">
-                      {r.description}
-                    </span>
-                  )}
-                </th>
-                <td className={styles['mono']}>
-                  {r.controller}
-                  {r.unit === undefined || r.unit === 'mask' || r.unit === 'boolean'
-                    ? ''
-                    : ` ${r.unit}`}
-                </td>
-                <td>
-                  {r.field === 'homingCorner' && r.machine !== undefined
-                    ? (corners[r.machine as HomingCorner] ?? r.machine)
-                    : (r.machine ?? '—')}
-                  {r.differs ? <span className={styles['srOnly']}> ({m.differs})</span> : null}
-                  {r.copy === undefined ? null : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={m.copy(r.copy)}
-                      onClick={() => copy(r.copy!)}
-                    >
-                      <span className={styles['mono']}>{r.copy}</span>
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p role="status" className={styles['srOnly']}>
-        {announce}
-      </p>
-    </section>
-  )
 }
 
 /**

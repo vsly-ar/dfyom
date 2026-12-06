@@ -23,6 +23,7 @@ import {
   type LibraryItemDTO,
 } from './library-item'
 import { applySettingsChanges, machineSettingsDiff, type SettingsDiff } from './grbl-import'
+import { ControllerSettingsDtoSchema, settingsRecord } from './controller-settings'
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { parseSettingsText } from '../run/grbl/settings'
 import { StockValuesDtoSchema } from './stock.dto'
@@ -60,7 +61,12 @@ const UNITS_ARG = LIBRARY_UNITS.default('mm')
 const ITEM_RESULTS = {
   stock: StockValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
   tool: ToolValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
-  machine: MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  // DF229: results carry the controller's `$$` snapshot (output only: no tools/list cost)
+  machine: MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
+    controllerSettings: ControllerSettingsDtoSchema.optional().describe(
+      "The controller's $$ as last read on a serial connect or imported",
+    ),
+  }),
   workholding: WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
 }
 
@@ -448,7 +454,12 @@ function settingsDiff(
   id: string,
   text: string,
   where: string,
-): AppResult<{ lib: Library; values: MachineValuesDTO; diff: SettingsDiff }> {
+): AppResult<{
+  lib: Library
+  values: MachineValuesDTO
+  diff: SettingsDiff
+  settings: ReadonlyMap<number, number>
+}> {
   const lib = libraryOf(services, where)
   if (lib.isErr()) return Err(lib.unwrapErr())
   const found = lib.unwrap().lookup('machine', id)
@@ -470,7 +481,12 @@ function settingsDiff(
       where,
     })
   const values = found.item.values.toDTO() as MachineValuesDTO
-  return Ok({ lib: lib.unwrap(), values, diff: machineSettingsDiff(values, parsed.settings) })
+  return Ok({
+    lib: lib.unwrap(),
+    values,
+    diff: machineSettingsDiff(values, parsed.settings),
+    settings: parsed.settings,
+  })
 }
 
 const settingsPreview = defineQuery({
@@ -500,25 +516,27 @@ const settingsImport = defineCommand({
     text: SETTINGS_TEXT,
     accept: z
       .array(z.string())
-      .min(1)
-      .describe('Settings to apply, from the preview changes (e.g. ["$110", "$111"])'),
+      .describe(
+        'Settings to apply, from the preview changes (e.g. ["$110"]); [] keeps the $$ only',
+      ),
   }),
   result: z.object({ item: ITEM_RESULTS.machine, applied: z.array(z.string()) }),
   async run(_doc, args, ctx) {
     const where = 'library.machine.settings.import'
     const r = settingsDiff(ctx.services, args.id, args.text, where)
     if (r.isErr()) return Err(r.unwrapErr())
-    const { lib, values, diff } = r.unwrap()
+    const { lib, values, diff, settings } = r.unwrap()
     const next = applySettingsChanges(values, diff, args.accept)
       .andThen((v) => valuesFromDTO(v).mapErr((e) => e.prefixIssues('values')))
       .mapErr((e) => e.withContext(where))
     if (next.isErr()) return Err(next.unwrapErr())
-    const item = await lib.update(
-      args.id,
-      args.revision,
-      next.unwrap(),
-      new Date(ctx.clock.now()).toISOString(),
-    )
+    const now = new Date(ctx.clock.now()).toISOString()
+    // DF229: the pasted $$ becomes the machine's controller snapshot, in the same write
+    const item = await lib.update(args.id, args.revision, next.unwrap(), now, {
+      settings: settingsRecord(settings),
+      capturedAt: now,
+      source: 'import',
+    })
     const applied = diff.changes.map((c) => c.setting).filter((s) => args.accept.includes(s))
     return item.map((i) => ({ item: i.toDTO() as z.output<typeof ITEM_RESULTS.machine>, applied }))
   },

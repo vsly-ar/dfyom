@@ -1,6 +1,7 @@
 // "Import $$…" in the Library window's machine editor: paste GRBL's `$$` answer, compare it with
 // the saved machine (`library.machine.settings.preview`), tick the changes to keep (rows of a new
-// all-axes group tick together) and apply them (`library.machine.settings.import`). Nothing is
+// all-axes group tick together) and apply them (`library.machine.settings.import`); the pasted
+// `$$` is kept as the machine's controller settings, also with nothing ticked (DF229). Nothing is
 // ever sent to GRBL. Doc: docs/conventions/ui-library-window.md#implementation-task-l1,
 // docs/architecture/library.md#grbl--import
 import { useId, useState } from 'react'
@@ -180,10 +181,11 @@ export function GrblImportDialog({
         <Button
           variant="primary"
           icon={<Icon name="download" />}
-          disabled={busy || accepted.size === 0}
+          // DF229: nothing accepted still keeps the pasted $$ as the machine's controller settings
+          disabled={busy}
           onClick={() => void apply()}
         >
-          {t.apply(accepted.size)}
+          {accepted.size === 0 ? t.keepOnly : t.apply(accepted.size)}
         </Button>
       </>
     )
