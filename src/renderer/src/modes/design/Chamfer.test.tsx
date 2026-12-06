@@ -329,6 +329,79 @@ describe('chamfer UI (U4)', () => {
     )
   })
 
+  it('Already cut on a Clones marks every instance; a source marked first reads Partly cut; a refusal shows (TG 2026-12-06)', async () => {
+    const pocketAndClones = async (dd: Dispatcher, markSource: boolean) => {
+      const p = partId(dd)
+      ;(
+        await dd.dispatch(
+          'design.pocket.add',
+          {
+            partId: p,
+            shape: { kind: 'circle', center: ['20', '30'], diameter: '10' },
+            depth: '3',
+          },
+          ui,
+        )
+      ).unwrap()
+      if (markSource)
+        (
+          await dd.dispatch('design.part.update', { partId: p, alreadyCut: ['pocket1'] }, ui)
+        ).unwrap()
+      ;(
+        await dd.dispatch(
+          'design.clones.add',
+          {
+            partId: p,
+            source: { operationIds: ['pocket1'] },
+            rows: [{ kind: 'offset', count: 2, du: '25', dv: '0' }],
+          },
+          ui,
+        )
+      ).unwrap()
+    }
+    const { user, part, bridge } = await renderDesign((dd) => pocketAndClones(dd, true))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Clones 1/ }))
+    const cut = await within(inspector()).findByRole('switch', { name: 'Already cut' })
+    expect(cut).not.toBeChecked()
+    // the source's mark from before Make Clones: Partly cut, its sentence behind the (i)
+    expect(
+      within(inspector()).getByRole('button', { name: 'About Partly cut' }),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+    // the user's gesture (was refused silently): every instance marked, the source's mark taken in
+    await user.click(cut)
+    await waitFor(() => expect(part().alreadyCut).toEqual(['clones1']))
+    await waitFor(() => expect(cut).toBeChecked())
+    expect(within(inspector()).queryByRole('button', { name: 'About Partly cut' })).toBeNull()
+    await user.click(cut)
+    await waitFor(() => expect(part()).not.toHaveProperty('alreadyCut'))
+    // a refused toggle is never silent: "Not marked" with the reason by name
+    bridge.handle('design.part.update', () => ({
+      ok: false,
+      retryable: false,
+      error: {
+        code: 'model.invariant',
+        message: 'pocket1 is part of clones1: mark clones1 instead',
+        issues: [
+          {
+            path: ['alreadyCut', 0],
+            rule: 'insideFeature',
+            message: 'pocket1 is part of clones1',
+            params: { id: 'pocket1', featureId: 'clones1' },
+          },
+        ],
+        frames: [],
+      },
+    }))
+    await user.click(cut)
+    expect(
+      await within(inspector()).findByRole('button', { name: 'About Not marked' }),
+    ).toBeInTheDocument()
+    expect(cut).toHaveAccessibleDescription(/Pocket 1 is part of Clones 1: mark Clones 1 instead/)
+    expect(cut).not.toBeChecked()
+    await expectNoAxeViolations()
+  })
+
   it('chamfers a rectangle pocket from its row menu: Edge by name, Depth, no Diameter (edge chamfers E1)', async () => {
     const { user, part, chamfer } = await renderDesign(async (d) => {
       ;(

@@ -10,6 +10,8 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { deg, len, libraryInput, num } from '../library/library.fixture'
+import { alreadyCutOperations } from '../design/already-cut'
+import type { PartDTO } from '../design/part.dto'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
@@ -487,5 +489,98 @@ describe('cut state Q199: clear the marks for a new blank', () => {
     expect(part.alreadyCutMarks).toBeUndefined()
     await s.run('project.apply', {})
     expect(expectOk(await exportPlan(s.d.doc, planId, svc as never)).text).toBe(program)
+  })
+})
+
+/**
+ * The user's case (TG 2026-12-06, "30x10 holes"): two pockets that are Clones of a pocket. The
+ * Clones row's mark cuts every instance; a mark the source pocket took before it went into the
+ * Clones (a run cut it first) stays, and no longer refuses every later list.
+ * Doc: docs/modes/cut-state.md#marks-on-clones
+ */
+describe('cut state: marks on Clones', () => {
+  async function clonesPart(markSourceFirst: boolean) {
+    const svc = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const s = await planSetup({ part: false, services: svc, stock: BLOCK })
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      on: 'facing1.floor',
+      shape: {
+        kind: 'rectangle',
+        center: ['15', '25'],
+        length: '10',
+        width: '10',
+        cornerRadius: '3',
+      },
+      depth: '3',
+    })
+    if (markSourceFirst) await alreadyCut(s, ['pocket1'])
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [{ kind: 'offset', count: 2, du: '25', dv: '0' }],
+    })
+    await s.run('project.apply', {})
+    return { s, svc }
+  }
+  const pocketOps = (part: PartDTO) =>
+    part.operations
+      .filter((o) => o.id !== 'facing1')
+      .map((o) => o.id)
+      .sort()
+  const programOps = async (s: PlanSetup, planId: string, svc: object) =>
+    expectOk(await exportPlan(s.d.doc, planId, svc as never)).operationLines.map(
+      (l) => l.planOperationId,
+    )
+
+  it('the Clones mark cuts every instance: export leaves them out; clearing it brings them back', async () => {
+    const { s, svc } = await clonesPart(false)
+    const part = () => s.d.doc.parts[s.partId]!
+    expect(pocketOps(part())).toHaveLength(3)
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const original = expectOk(await exportPlan(s.d.doc, planId, svc as never))
+    const facing = opOf(s.plan(planId), 'facing1').id
+    expect(original.operationLines.length).toBeGreaterThan(1)
+    // the nested source alone is refused by name, never dropped silently
+    const nested = await s.failWith(
+      'design.part.update',
+      { partId: s.partId, alreadyCut: ['pocket1'] },
+      'model.invariant',
+    )
+    expect(nested.issues[0]).toMatchObject({
+      rule: 'insideFeature',
+      params: { featureId: 'clones1' },
+    })
+    await alreadyCut(s, ['clones1'])
+    expect([...alreadyCutOperations(part())].sort()).toEqual(pocketOps(part()))
+    expect(await programOps(s, planId, svc)).toEqual([facing])
+    await alreadyCut(s, [])
+    expect(expectOk(await exportPlan(s.d.doc, planId, svc as never)).text).toBe(original.text)
+  })
+
+  it('a source pocket marked before Make Clones keeps its mark and no longer blocks marking', async () => {
+    const { s, svc } = await clonesPart(true)
+    const part = () => s.d.doc.parts[s.partId]!
+    // the nested id stays: the source's material is gone, its copies are new work
+    expect(part().alreadyCut).toEqual(['pocket1'])
+    expect([...alreadyCutOperations(part())]).toEqual(['pocket1'])
+    // another mark beside it (was refused: "pocket1 is part of clones1")
+    await alreadyCut(s, ['pocket1', 'facing1'])
+    expect(part().alreadyCut).toEqual(['facing1', 'pocket1'])
+    // the user's gesture: the Clones' switch adds its id; the Clones takes the source's mark in
+    await alreadyCut(s, ['facing1', 'pocket1', 'clones1'])
+    expect(part().alreadyCut).toEqual(['facing1', 'clones1'])
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    // everything cut: no program
+    expectErrCode(await exportPlan(s.d.doc, planId, svc as never), 'plan.check')
+    await alreadyCut(s, ['facing1'])
+    expect(await programOps(s, planId, svc)).not.toContain(opOf(s.plan(planId), 'facing1').id)
+    await alreadyCut(s, [])
+    expect(part().alreadyCut).toBeUndefined()
   })
 })

@@ -57,6 +57,16 @@ DFYOM sits between: no 3D simulation for generation, but it already knows each o
 
 A Plan Roughing pass is machined as its own section, the machining view's `<op>_rough` ([PW8 notes](../plans/proposal-plan-workbench.md#implementation-pw8)), so the program, Run's operation rows, the run's record and `lastRun.finished` hold that id; resume and Start at work on it as on any section. The marks fold it into the operation it roughs (`foldRoughing`, `run/cut-marks.ts`): the operation counts as finished only when its roughing is too (its clearing cuts only the rest the roughing left), and as completed (stopped) at the lower percentage of the two when one stopped above 90 % and the other finished. Decided 2026-12-06 (PW8 close): Run keeps the program's ids, since they are what was streamed and what a resume starts from; only the marks, which name design units, read them as the stored plan's operations.
 
+### Marks on Clones
+
+Decided 2026-12-06 (DF235, the user's "30x10 holes"). A Clones is one top-level unit: its row's switch (and row menu) marks **every instance**, the source and each copy, and unmarking clears them all; Plan's clone group is then cut and the export has nothing for it. Instance rows and the nested source carry no mark of their own (a new nested id is refused `insideFeature`, "Pocket 1 is part of Clones 1: mark Clones 1 instead.").
+
+**A mark from before Make Clones stays.** A pocket marked already cut (by hand, or by the run that cut it) and then cloned keeps its id in the list although it is now nested: its material is gone, its copies are new work. `alreadyCutOperations` reads such an id as that item alone (`itemChainResolver`: an operation is cut when its own id, its owning feature or any Clones around them is listed); its fingerprint and as-cut operations are that item's. `design.part.update { alreadyCut }` keeps a nested id the list already holds (`checkCutList`) and drops it once its Clones is listed (the Clones takes it in). Before DF235 the command refused every new list holding it, so no mark at all could be set on that part, and the switch swallowed the refusal. The Clones' switch reads **Partly cut** (a note, its sentence behind the (i)) while some of its operations are cut and it is not marked.
+
+**A refused toggle is never silent:** the switch shows **Not marked** (a hard message) with the reason by name behind its (i).
+
+Not built: marking a single instance, and leaving the cut source out of a partly cut clone group's program (the group, one plan operation, still cuts the source's position again, in air, until the whole Clones is marked).
+
 ## What a cut operation means in its plan
 
 - **Locked.** Tool, feeds, strategy and order are read-only (`plan.status` refusal, rule `cut`, "Pocket 2 is already cut; mark it not cut in Design to change it"); a setup holding one is not split, merged or moved. Design edits reach it as usual ([§ Editing](#editing-an-already-cut-operation)).
