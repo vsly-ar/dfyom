@@ -306,8 +306,15 @@ export function JogPad({
         )}
       </Button>
     )
+    // the tooltip opens away from the pad, not over the opposite button (user report 2026-12-06)
+    const side = axis === 'x' ? (sign > 0 ? 'right' : 'left') : sign > 0 ? 'top' : 'bottom'
     return (
-      <Tooltip key={id} content={name} {...(key === undefined ? {} : { shortcut: key.text })}>
+      <Tooltip
+        key={id}
+        content={name}
+        side={side}
+        {...(key === undefined ? {} : { shortcut: key.text })}
+      >
         {jogButton}
       </Tooltip>
     )

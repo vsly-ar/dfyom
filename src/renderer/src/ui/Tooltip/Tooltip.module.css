@@ -21,6 +21,16 @@
   animation: fade var(--motion-fast) var(--ease-exit) forwards;
 }
 
+/* a control's tooltip never takes a click meant for the control under it and goes at once, no
+   fade-out left over a neighbour (ui.md#radix-wrapping-pattern) */
+.content[data-control] {
+  pointer-events: none;
+}
+
+.content[data-control][data-state='closed'] {
+  animation: none;
+}
+
 /* rich: several lines (title with its shortcut, explanation, list), e.g. the Apply button */
 .content[data-rich] {
   display: block;

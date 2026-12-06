@@ -277,6 +277,7 @@ export function ActiveInfo({
       align={align}
       open={tip && shown === undefined}
       onOpenChange={setTip}
+      hoverable
     >
       {button}
     </Tooltip>

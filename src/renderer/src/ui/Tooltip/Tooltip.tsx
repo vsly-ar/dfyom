@@ -1,9 +1,13 @@
 // Tooltip: short help with an optional shortcut, inverted surface (--text on --bg-app), after
 // --delay-tooltip on hover and at once on keyboard focus. A pressed trigger keeps it down until the
 // pointer re-enters it or focus moves to another control (DF48: no tooltip over the menu or dialog
-// the trigger opened, none when focus returns from it). Doc: docs/conventions/ui.md#radix-wrapping-pattern
+// the trigger opened, none when focus returns from it). A control's tooltip (the default) never takes
+// the pointer and goes at once, without its exit animation, on pointer leave, a press or any key,
+// so it never covers the neighbour the pointer moves to (the jog pad's −Y under +Y's tooltip);
+// `hoverable` keeps Radix's hoverable content for text the user reads ((i), terms).
+// Doc: docs/conventions/ui.md#radix-wrapping-pattern
 import { Tooltip as RadixTooltip } from 'radix-ui'
-import { useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Tooltip.module.css'
 
@@ -26,6 +30,12 @@ export interface TooltipProps {
    * nothing else, its text is what it is for (the plain (i), docs/conventions/info-tips.md).
    */
   keepOnPress?: boolean
+  /**
+   * Text the user may hover or select (the (i), a glossary term): the pointer may move onto it
+   * and it fades out. Off (the default, every control): it takes no pointer events and closes
+   * at once on pointer leave, a press or any key (ui.md#radix-wrapping-pattern).
+   */
+  hoverable?: boolean
 }
 
 /** Where focus goes when a trigger opens something: its tooltip stays down meanwhile. */
@@ -41,9 +51,11 @@ export function Tooltip({
   open,
   onOpenChange,
   keepOnPress = false,
+  hoverable = false,
 }: TooltipProps): React.JSX.Element {
   const container = usePortalContainer()
   const [inner, setInner] = useState(false)
+  const shown = open ?? inner
   // the trigger was pressed: no tooltip until a new hover or focus on another control (DF48)
   const pressed = useRef(false)
   const change = (o: boolean) => {
@@ -56,8 +68,18 @@ export function Tooltip({
     pressed.current = true
     change(false)
   }
+  // a control's tooltip goes on any key (a jog key, typing, Tab), never lingering over the work
+  useEffect(() => {
+    if (!shown || hoverable) return
+    const onKey = () => {
+      setInner(false)
+      onOpenChange?.(false)
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [shown, hoverable, onOpenChange])
   return (
-    <RadixTooltip.Root open={open ?? inner} onOpenChange={change}>
+    <RadixTooltip.Root open={shown} onOpenChange={change} disableHoverableContent={!hoverable}>
       <RadixTooltip.Trigger
         asChild
         onPointerDown={press}
@@ -82,6 +104,7 @@ export function Tooltip({
           align={align}
           sideOffset={6}
           data-rich={rich || undefined}
+          data-control={hoverable ? undefined : ''}
         >
           {content}
           {shortcut && !rich ? <kbd className={styles['kbd']}>{shortcut}</kbd> : null}
