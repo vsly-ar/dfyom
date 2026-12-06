@@ -1,0 +1,99 @@
+// The operation inspector's Feeds tab (S5): one FeedField per feeds field of the operation's kind,
+// the values adapted to the plan machine (DF139), the chip load and "Show calculation"
+// (FeedsCalculation.tsx). Without a tool, a note says why there is nothing to show.
+// Docs: docs/modes/plan-v0.1.md#feeds-and-speeds, docs/conventions/inspector-layout.md#per-inspector-target-layout
+import type { PlanWarning } from '../../../../core/plan/checks'
+import type {
+  FeedField as FeedFieldName,
+  PlanDTO,
+  PlanOperationDTO,
+} from '../../../../core/plan/plan.dto'
+import type { UnitSystem } from '../../../../core/project/document'
+import { planMessages } from '../../messages/plan'
+import { InspectorGroup, LabelInfo } from '../../ui'
+import { AdaptedFeeds } from './AdaptedFeeds'
+import { FeedField } from './FeedField'
+import { FeedsCalculation } from './FeedsCalculation'
+import { Slot } from './field-slot'
+import { adaptLimits } from './machine-limits'
+import { lengthText, snapshotName, type PlanOperationView } from './model'
+import styles from './Plan.module.css'
+
+const m = planMessages
+const t = m.inspector
+
+export function FeedsGroup({
+  plan,
+  op,
+  view,
+  fields,
+  hasTool,
+  units,
+  readOnly,
+  findings,
+  onUpdate,
+  onCancelGesture,
+}: {
+  plan: PlanDTO
+  op: PlanOperationDTO
+  view: PlanOperationView | undefined
+  /** The feeds fields of the operation's kind (`feedFields`). */
+  fields: readonly FeedFieldName[]
+  /** The operation has a tool: without one nothing resolves. */
+  hasTool: boolean
+  units: UnitSystem
+  readOnly: boolean
+  findings: readonly PlanWarning[]
+  /** One `plan.operation.update`; `gesture` for a live adjust-panel step. */
+  onUpdate: (args: object, gesture?: string) => void
+  /** Escape in a field's adjust popover (QuantityInput `onCancelGesture`). */
+  onCancelGesture: (gesture: string) => Promise<boolean>
+}): React.JSX.Element {
+  return (
+    <InspectorGroup title={t.groups.feeds}>
+      {hasTool && view !== undefined ? (
+        <>
+          {fields.map((f) => (
+            <Slot key={f} field={f}>
+              <FeedField
+                field={f}
+                op={op}
+                view={view}
+                units={units}
+                readOnly={readOnly}
+                findings={findings}
+                onSet={(source, gesture) => onUpdate({ overrides: { [f]: source } }, gesture)}
+                onCancelGesture={onCancelGesture}
+                onLock={(locked) => onUpdate({ locks: { [f]: locked } })}
+              />
+            </Slot>
+          ))}
+          <AdaptedFeeds
+            machine={snapshotName(plan, plan.machine)}
+            fields={fields.flatMap((f) => {
+              const v = view.feeds[f]
+              return v?.adapted === undefined || op.overrides[f] !== undefined
+                ? []
+                : [{ field: f, from: v.adapted.from, to: v.value, reason: v.adapted.reason }]
+            })}
+            limits={adaptLimits(plan)}
+            units={units}
+          />
+          {view.chipLoad !== null ? (
+            <p className={styles['muted']}>{t.chipLoad(lengthText(view.chipLoad, units))}</p>
+          ) : null}
+          <FeedsCalculation
+            planId={plan.id}
+            planOperationId={op.id}
+            fields={fields}
+            presetName={view.presetName}
+          />
+        </>
+      ) : (
+        <LabelInfo label={m.about(t.groups.feeds)} info={t.feedsNoToolHint}>
+          {t.feedsNoTool}
+        </LabelInfo>
+      )}
+    </InspectorGroup>
+  )
+}

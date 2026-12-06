@@ -40,6 +40,7 @@ import {
   type ToolpathState,
 } from '../../messages/plan'
 import type { DesignPart } from '../design/model'
+import { stockValues, toolValues } from './snapshot-values'
 
 /** Plans the picker offers: every plan of the project, archived ones last. */
 export function pickerPlans(doc: ProjectDoc): PlanDTO[] {
@@ -385,14 +386,8 @@ export function defaultPresetName(
   plan: PlanDTO,
   toolSnapshotId: string | undefined,
 ): string | null {
-  const presets =
-    (
-      plan.snapshots.find((s) => s.id === toolSnapshotId)?.values as
-        { presets?: { name: string; materialClass?: string }[] } | undefined
-    )?.presets ?? []
-  const stock = plan.snapshots.find((s) => s.id === plan.design.part.stock)?.values as
-    { material?: { class?: string } } | undefined
-  const cls = stock?.material?.class
+  const presets = toolValues(plan, toolSnapshotId)?.presets ?? []
+  const cls = stockValues(plan)?.material.class
   return (
     presets.find((p) => p.materialClass !== undefined && p.materialClass === cls)?.name ??
     presets.find((p) => p.materialClass === undefined)?.name ??

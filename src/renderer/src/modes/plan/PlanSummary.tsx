@@ -1,0 +1,128 @@
+// The Plan inspector without a selection (task 3.7): the plan's name, status and machine, a split
+// piece's blank, all checks with a link to their operation (a finding about a field opens it in the
+// operation's inspector, S5) and the deviation panel (DeviationPanel.tsx, U4).
+// Doc: docs/conventions/ui.md#plan-mode-task-37
+import { useState } from 'react'
+import type { PlanWarning } from '../../../../core/plan/checks'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { applyMessages } from '../../messages/apply'
+import { planMessages } from '../../messages/plan'
+import {
+  ErrorMessage,
+  InspectorGroup,
+  LabelInfo,
+  PanelHeader,
+  StatusChip,
+  WarningList,
+} from '../../ui'
+import { NameField } from '../design/NameField'
+import { blankText } from '../design/split-view'
+import { DeviationPanel } from './DeviationPanel'
+import { allPlanOperations, editable, pieceBlank, snapshotName } from './model'
+import { fieldLabel } from './operation-fields'
+import styles from './Plan.module.css'
+import { usePlanCommand, usePlanStore } from './plan-store'
+import { planWarningLabels, planWarningView } from './plan-warnings'
+import { usePlanSelection } from './usePlan'
+
+const m = planMessages
+const t = m.inspector
+
+export function PlanSummary({
+  doc,
+  plan,
+  blank,
+  units,
+  warnings,
+  error,
+  outdated,
+}: {
+  doc: ProjectDoc
+  plan: PlanDTO
+  /** A split piece's blank (split parts 4c). */
+  blank: ReturnType<typeof pieceBlank>
+  units: UnitSystem
+  warnings: readonly PlanWarning[]
+  error: AppErrorData | undefined
+  /** The plan's inputs wait for Apply: its checks are outdated (P3). */
+  outdated: boolean
+}): React.JSX.Element {
+  const call = usePlanCommand()
+  const [, select] = usePlanSelection()
+  const store = usePlanStore()
+  const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
+  const ops = allPlanOperations(plan)
+  const machine = snapshotName(plan, plan.machine)
+  return (
+    <div className={styles['inspector']}>
+      <PanelHeader
+        title={t.plan}
+        meta={
+          <span title={t.summaryTip(ops.length, plan.design.part.operations.length)}>
+            {t.summary(ops.length)}
+          </span>
+        }
+      />
+      <div className={styles['fields']}>
+        <NameField
+          label={t.name}
+          name={plan.name}
+          readOnly={!editable(plan)}
+          onCommit={(name) =>
+            void call('plan.update', { planId: plan.id, name }).then((r) =>
+              setFailed(r.ok ? undefined : r.error),
+            )
+          }
+        />
+        {failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null}
+        {error ? <ErrorMessage error={error} /> : null}
+        <p className={styles['muted']}>
+          <StatusChip tone={plan.status === 'draft' ? 'neutral' : 'success'}>
+            {m.statuses[plan.status]}
+          </StatusChip>{' '}
+          {machine === undefined ? null : `${m.machine.title}: ${machine}`}
+        </p>
+        {machine === undefined ? (
+          <LabelInfo label={m.about(m.machine.title)} info={m.machine.missingHint}>
+            {m.machine.missing}
+          </LabelInfo>
+        ) : null}
+        {blank === undefined ? null : (
+          <p className={styles['muted']}>
+            {t.pieceBlank(
+              blank.stock,
+              blankText([blank.size.length, blank.size.width, blank.size.thickness], units),
+            )}
+          </p>
+        )}
+        <LabelInfo label={m.about(t.noSelection)} info={t.noSelectionHint}>
+          {t.noSelection}
+        </LabelInfo>
+        <InspectorGroup title={m.warnings.title}>
+          <WarningList
+            labels={planWarningLabels}
+            items={warnings.map((w, i) =>
+              planWarningView(
+                w,
+                plan,
+                (id) => {
+                  select(id)
+                  // a finding about a field opens it in the operation's inspector (S5)
+                  if (w.field !== undefined && fieldLabel(w.field) !== undefined)
+                    store.getState().revealField(id, w.field)
+                },
+                i,
+                units,
+              ),
+            )}
+            empty={m.warnings.none}
+            outdated={outdated ? applyMessages.checksOutdated : undefined}
+          />
+        </InspectorGroup>
+        <DeviationPanel doc={doc} plan={plan} units={units} />
+      </div>
+    </div>
+  )
+}

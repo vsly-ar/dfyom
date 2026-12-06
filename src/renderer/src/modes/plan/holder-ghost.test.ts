@@ -12,7 +12,7 @@ import type { Toolpath } from '../../../../core/toolpath/model'
 import { ghostRims } from '../../viewport/HolderGhost'
 import { bodyShown, deepestPoint, holderGhost, type HolderGhostInput } from './holder-ghost'
 import type { PlanOperationView, StickoutReasonView } from './model'
-import { shownHolderOperation } from './usePlanScene'
+import { shownHolderOperation } from './plan-scene-holder'
 
 const ER11 = { nutDiameter: 19, nutLength: 12, bodyDiameter: 52, name: 'ER11' }
 

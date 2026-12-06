@@ -10,7 +10,7 @@ import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
 import { isError, isWarning } from './model'
 import { usePlanData, usePlanState } from './plan-store'
-import { planWarningLabels, planWarningView } from './PlanInspector'
+import { planWarningLabels, planWarningView } from './plan-warnings'
 import styles from './Plan.module.css'
 import { useChosenPlan, usePlanSelection } from './usePlan'
 
