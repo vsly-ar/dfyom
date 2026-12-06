@@ -732,10 +732,70 @@ describe('labels, not sentences (DF228 RL4)', () => {
     )
     const dfm = [...block.matchAll(/:\s*'([^']*)'/g)].map((m) => m[1]!)
     expect(dfm.length).toBeGreaterThan(50)
-    for (const titles of [errors, dfm]) {
+    // RL10 (DFM cards): `design.split` by its rule
+    const splitBlock = dfmText.slice(
+      dfmText.indexOf('export const SPLIT_TITLES'),
+      dfmText.indexOf('function splitTitle'),
+    )
+    const split = [...splitBlock.matchAll(/:\s*'([^']*)'/g)].map((m) => m[1]!)
+    expect(split.length).toBeGreaterThan(10)
+    for (const titles of [errors, dfm, split]) {
       expect(titles.filter((t) => /[.!?:;]$/.test(t))).toEqual([])
       expect(titles.filter((t) => t.length > 40)).toEqual([])
     }
+  })
+
+  // RL10 (DFM cards): a warning card built in Design or Plan (a function returning a
+  // `WarningView`, or any object whose `text` is `dfmMessages.text(…)`) carries a `title`, so the
+  // card shows the title and its sentence sits behind the (i) (WarningList)
+  it('every DFM and warning card has a title', () => {
+    const modes = join(MESSAGES, '../modes')
+    const files = readdirSync(modes, { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .map((f) => join(modes, f))
+    const untitled: string[] = []
+    let cards = 0
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8')
+      const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+      const check = (o: ts.ObjectLiteralExpression) => {
+        cards++
+        const names = o.properties.map((p) => p.name?.getText(source))
+        if (!names.includes('title') && !o.properties.some(ts.isSpreadAssignment))
+          untitled.push(
+            `${file.split('/src/').pop()}:${source.getLineAndCharacterOfPosition(o.pos).line + 1}`,
+          )
+      }
+      const visit = (node: ts.Node) => {
+        // `(…): WarningView => ({ … })` and `function f(…): WarningView { return { … } }`
+        if (ts.isFunctionLike(node) && node.type?.getText(source) === 'WarningView') {
+          const body = (node as ts.FunctionLikeDeclarationBase).body
+          const returned = (e: ts.Node | undefined) => {
+            let x = e
+            while (x !== undefined && ts.isParenthesizedExpression(x)) x = x.expression
+            if (x !== undefined && ts.isObjectLiteralExpression(x)) check(x)
+          }
+          if (body !== undefined && !ts.isBlock(body)) returned(body)
+          else
+            body?.statements.forEach((st) => {
+              if (ts.isReturnStatement(st)) returned(st.expression)
+            })
+        } else if (
+          ts.isObjectLiteralExpression(node) &&
+          node.properties.some(
+            (p) =>
+              ts.isPropertyAssignment(p) &&
+              p.name.getText(source) === 'text' &&
+              p.initializer.getText(source).startsWith('dfmMessages.text('),
+          )
+        )
+          check(node)
+        ts.forEachChild(node, visit)
+      }
+      visit(source)
+    }
+    expect(cards).toBeGreaterThan(10)
+    expect(untitled).toEqual([])
   })
 
   it('reads catalogues written `as const`', () => {

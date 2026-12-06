@@ -367,7 +367,9 @@
 }
 
 .statusWarnings {
-  width: min(26rem, 80vw);
+  /* DF228 RL10: no fixed width: the list takes the popover's (at most 320 px) and its cards wrap
+     instead of running past the panel's edge (was `width: min(26rem, 80vw)`) */
+  min-width: 0;
   max-height: 50vh;
   overflow: auto;
 }

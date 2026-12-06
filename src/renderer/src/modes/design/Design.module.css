@@ -919,7 +919,9 @@
 }
 
 .statusWarnings {
-  width: min(26rem, 80vw);
+  /* DF228 RL10: no fixed width: the list takes the popover's (at most 320 px) and its cards wrap
+     instead of running past the panel's edge (was `width: min(26rem, 80vw)`) */
+  min-width: 0;
   max-height: 50vh;
   overflow: auto;
 }
@@ -1977,11 +1979,19 @@
   align-items: start;
 }
 
-.splitFindings svg {
+.splitFindings li > svg {
   width: 12px;
   height: 12px;
   margin-top: 2px;
   color: var(--warning);
+}
+
+/* DF228 RL10: a cut finding's title and its (i) on one line */
+.splitFinding {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
 }
 
 .splitPreview {

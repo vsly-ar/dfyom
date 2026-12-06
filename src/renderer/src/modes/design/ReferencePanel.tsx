@@ -85,12 +85,16 @@ const warningLabels = {
   show: dfmMessages.show,
   hide: dfmMessages.hide,
   tier: dfmMessages.severity,
+  about: infoMessages.about,
 }
 
 const warningView = (w: ReferenceWarning): WarningView => ({
   // a scale change can put several hole sizes below the smallest tool (P3): one row each
   id: `${w.code}:${w.referenceId}${w.code === 'reference.featureBelowTool' ? `:${String(w.params['diameter'])}` : ''}`,
   tier: w.severity === 'info' ? 'soft' : 'hard',
+  // DF228 RL10: the title on the card, the core's message behind its (i)
+  title:
+    (t.warningTitles as Readonly<Record<string, string | undefined>>)[w.code] ?? t.warningTitle,
   text: w.message,
 })
 

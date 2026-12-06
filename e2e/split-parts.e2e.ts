@@ -258,6 +258,10 @@ test('split parts: split the enclosure in the UI; every piece plans and runs', a
   await expect(level).toContainText('Level at Z -40 mm')
   await levelField.press('Tab') // to its Remove button: still the level's row
   await expect(level).toContainText('Level at Z -40 mm')
+  // DF228 RL10: its finding's (i) under the field is in the row too
+  await page.keyboard.press('Tab')
+  await expect(page.locator(':focus')).toHaveAttribute('data-testid', 'finding-info')
+  await expect(level).toContainText('Level at Z -40 mm')
   await page.keyboard.press('Tab') // out of the row: no highlight
   await expect(levelField).toHaveValue('-40 mm')
   await expect(level).toHaveText('')

@@ -121,10 +121,15 @@ describe('split part (split parts 4a)', () => {
       expect.stringMatching(/^2 · .* × 10 mm · own blank$/),
     ])
     expect(within(section).getByLabelText('Level at Z', { selector: 'input' })).toBeVisible()
-    // the level's findings under its field (4a polish): one, its glue face (U9 Q131), and a count
+    // the level's findings under its field (4a polish): one, its glue face (U9 Q131), and a count;
+    // DF228 RL10: its title, the sentence behind the (i)
+    expect(within(section).getByText('Thin glue face', { exact: true })).toBeVisible()
     expect(
-      within(section).getByText(/^The glue face at the level at Z -10 mm is 4 mm wide/),
-    ).toBeVisible()
+      within(section).getByRole('button', { name: 'About Thin glue face' }),
+    ).toBeInTheDocument()
+    expect(
+      within(section).getAllByText(/The glue face at the level at Z -10 mm is 4 mm wide/)[0],
+    ).toBeInTheDocument()
     expect(within(section).getByText('4 more in Warnings')).toBeVisible()
     // the warning list names the split, not an "Unknown operation" (design review U9)
     const list = screen.getByRole('region', { name: 'Warnings' })

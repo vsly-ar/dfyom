@@ -149,7 +149,9 @@ test('reference model: the Reference panel imports the enclosure STL, ghost, vis
   // ── turn 90° about Z: one undoable command; now it sticks out in Y ────────────────────────
   await panel.getByRole('button', { name: 'Turn +90° about Z' }).click()
   await expect(input(panel, 'Rotation Z')).toHaveValue('90°')
-  await expect(panel.getByText(/sticks out of the stock by Y/)).toBeVisible()
+  // DF228 RL10: the card's title; the core's sentence is behind its (i)
+  await expect(panel.getByText('Sticks out of the stock', { exact: true })).toBeVisible()
+  await expect(panel.getByText(/sticks out of the stock by Y/)).toBeAttached()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(input(panel, 'Rotation Z')).toHaveValue('0°')
   await page.keyboard.press('ControlOrMeta+Shift+z')
