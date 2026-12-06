@@ -893,7 +893,7 @@ function OffList({
         {items.map((item) => {
           const inPlan = item.where === 'plan'
           const marker = inPlan ? m.off.inPlan : m.off.inDesign
-          const title = inPlan ? m.off.inPlanTitle : m.off.inDesignTitle
+          const title = inPlan ? m.off.inPlanTip : m.off.inDesignTip
           const icon =
             item.operation === undefined
               ? ({ name: 'facing', rotate: 0 } as const)

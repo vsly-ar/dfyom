@@ -6,3 +6,4 @@ export { HomingAnim, homingCornerOf, homingPose, type HomingInput } from './Homi
 export { OverrideChart, overrideMarks, type OverrideChartInput } from './OverrideChart'
 export { PlateSketch, PROBE_CYCLE, ProbeCycleAnim, probeTip, type ProbeCycle } from './ProbeViews'
 export { SetterSketch } from './SetterSketch'
+export { sketchTiles, TileSketch, type TileSketchInput } from './TileSketch'

@@ -235,8 +235,9 @@ describe('Apply', () => {
     const notice = await within(t.nav()).findByText(
       'Design changes not applied yet. This draft plan updates on Apply.',
     )
-    // instead of the stale notice
-    expect(within(t.nav()).queryByText('The design changed since this plan was made.')).toBeNull()
+    // instead of the stale notice (RL10: its label, the sentence in the (i))
+    expect(within(t.nav()).getByText('Not applied')).toBeVisible()
+    expect(within(t.nav()).queryByText('Design changed')).toBeNull()
     expect(notice).toBeInTheDocument()
     await expectNoAxeViolations()
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Apply now' }))

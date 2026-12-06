@@ -64,8 +64,7 @@ describe('Tiling', () => {
         onUpdate={onUpdate}
       />,
     )
-    const islands = () =>
-      screen.queryByRole('checkbox', { name: 'Marks on the part where the next tile clears' })
+    const islands = () => screen.queryByRole('checkbox', { name: 'Marks on the part' })
     await user.click(islands()!)
     expect(islands()!.getAttribute('aria-checked')).toBe('false')
     const margin = screen.getByLabelText('Margin')

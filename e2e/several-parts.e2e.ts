@@ -145,7 +145,7 @@ test('several parts: New part…, switch parts, plan the second part and export 
 
   // ── export: the program holds the Lid's pocket, not the Base's facing ────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
   await navigator.getByRole('button', { name: 'Export gCode…' }).click()
   const done = page.getByRole('dialog', { name: 'gCode exported' })
   await expect(done).toBeVisible({ timeout: 30_000 })

@@ -19,7 +19,7 @@ import type { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
-import { findingText, planMessages, sentence, type FindingNames } from '../../messages/plan'
+import { factLabel, findingText, planMessages, type FindingNames } from '../../messages/plan'
 import { dfmMessages } from '../../messages/dfm'
 import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
 import { useReplica, useShell } from '../../shell/ShellContext'
@@ -44,6 +44,7 @@ import {
   type WarningTier,
   type WarningView,
   InspectorGroup,
+  LabelInfo,
   Tabs,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
@@ -217,7 +218,9 @@ function PlanInspectorBody({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     return (
       <>
         <PanelHeader title={t.plan} />
-        <p className={styles['note']}>{t.noPlan}</p>
+        <LabelInfo className={styles['note']} label={m.about(t.plan)} info={t.noPlanHint}>
+          {t.noPlan}
+        </LabelInfo>
       </>
     )
   const op = allPlanOperations(plan).find((o) => o.id === selected)
@@ -317,8 +320,13 @@ function PlanSummary({
           <StatusChip tone={plan.status === 'draft' ? 'neutral' : 'success'}>
             {m.statuses[plan.status]}
           </StatusChip>{' '}
-          {machine === undefined ? m.machine.missing : `${m.machine.title}: ${machine}`}
+          {machine === undefined ? null : `${m.machine.title}: ${machine}`}
         </p>
+        {machine === undefined ? (
+          <LabelInfo label={m.about(m.machine.title)} info={m.machine.missingHint}>
+            {m.machine.missing}
+          </LabelInfo>
+        ) : null}
         {blank === undefined ? null : (
           <p className={styles['muted']}>
             {t.pieceBlank(
@@ -327,7 +335,9 @@ function PlanSummary({
             )}
           </p>
         )}
-        <p className={styles['muted']}>{t.noSelection}</p>
+        <LabelInfo label={m.about(t.noSelection)} info={t.noSelectionHint}>
+          {t.noSelection}
+        </LabelInfo>
         <InspectorGroup title={m.warnings.title}>
           <WarningList
             labels={planWarningLabels}
@@ -531,23 +541,22 @@ function OperationInspector({
   const chosen = suggestions?.find((s) => s.toolLibraryItemId === current?.libraryItemId)
   const toolMessages: FieldMessage[] = [
     ...fieldMessages(findings, 'tool', units, findingNames(plan), plan.design.part),
+    // RL10: short notes; their sentences are the field's (i)
     ...(suggestions !== undefined && suggestions.length === 0
       ? [{ id: 'noSuggestion', severity: 'info' as const, text: t.noSuggestion }]
       : []),
     ...(designToolChanged
-      ? [
-          {
-            id: 'designToolChanged',
-            severity: 'info' as const,
-            text: t.designToolChanged(op.toolSource),
-          },
-        ]
-      : []),
-    // where the tool came from (E4's `toolSource`, shown since F5)
-    ...(op.toolSource !== undefined && t.toolSource[op.toolSource] !== undefined
-      ? [{ id: 'toolSource', severity: 'note' as const, text: t.toolSource[op.toolSource]! }]
+      ? [{ id: 'designToolChanged', severity: 'info' as const, text: t.designToolChanged }]
       : []),
   ]
+  // where the tool came from (E4's `toolSource`, shown since F5), then why the notes are there
+  const toolInfo = [
+    op.toolSource === undefined ? undefined : t.toolSourceHint[op.toolSource],
+    suggestions !== undefined && suggestions.length === 0 ? t.noSuggestionHint : undefined,
+    designToolChanged ? t.designToolChangedHint(op.toolSource) : undefined,
+  ]
+    .filter((x) => x !== undefined)
+    .join(' ')
 
   // presets of the tool copy
   const toolCopy = plan.snapshots.find((s) => s.id === op.tool)
@@ -560,13 +569,7 @@ function OperationInspector({
   const presetMessages: FieldMessage[] = [
     ...fieldMessages(findings, 'presetName'),
     ...(autoUnavailable !== undefined
-      ? [
-          {
-            id: 'autoUnavailable',
-            severity: 'note' as const,
-            text: t.autoUnavailable(autoUnavailable),
-          },
-        ]
+      ? [{ id: 'autoUnavailable', severity: 'note' as const, text: t.autoUnavailable }]
       : []),
   ]
 
@@ -617,7 +620,12 @@ function OperationInspector({
     <>
       <InspectorGroup title={t.groups.tool}>
         <Slot field="tool">
-          <Field label={t.tool} messages={toolMessages} readOnly={readOnly}>
+          <Field
+            label={t.tool}
+            messages={toolMessages}
+            readOnly={readOnly}
+            {...(toolInfo === '' ? {} : { info: toolInfo })}
+          >
             <Select
               placeholder={t.toolPlaceholder}
               options={toolOptions}
@@ -652,13 +660,21 @@ function OperationInspector({
         {chosen !== undefined && chosen.reasons.length > 0 ? (
           <ul className={styles['reasons']} aria-label={t.reasons}>
             {chosen.reasons.map((r) => (
-              <li key={r}>{sentence(r)}</li>
+              // RL10: facts as labels, no full stop
+              <li key={r}>{factLabel(r)}</li>
             ))}
           </ul>
         ) : null}
         {current !== null ? (
           <Slot field="presetName">
-            <Field label={t.preset} messages={presetMessages} readOnly={readOnly}>
+            <Field
+              label={t.preset}
+              messages={presetMessages}
+              readOnly={readOnly}
+              {...(autoUnavailable === undefined
+                ? {}
+                : { info: t.autoUnavailableHint(autoUnavailable) })}
+            >
               <Select
                 options={[
                   {
@@ -728,7 +744,7 @@ function OperationInspector({
                       {
                         id: 'stickout.entered',
                         severity: 'note' as const,
-                        text: t.source('override', null),
+                        text: t.sourceTag.override,
                         ...(readOnly
                           ? {}
                           : {
@@ -802,7 +818,9 @@ function OperationInspector({
           />
         </>
       ) : (
-        <p className={styles['muted']}>{t.feedsNoTool}</p>
+        <LabelInfo label={m.about(t.groups.feeds)} info={t.feedsNoToolHint}>
+          {t.feedsNoTool}
+        </LabelInfo>
       )}
     </InspectorGroup>
   )
@@ -815,7 +833,11 @@ function OperationInspector({
         itemId={op.aid === undefined ? op.designOperationIds.join(', ') : planMessages.aid.title}
       />
       <div className={styles['fields']}>
-        {readOnly ? <p className={styles['muted']}>{m.readOnly(plan.status)}</p> : null}
+        {readOnly ? (
+          <LabelInfo label={m.about(m.readOnly(plan.status))} info={m.readOnlyHint(plan.status)}>
+            {m.readOnly(plan.status)}
+          </LabelInfo>
+        ) : null}
         {failed ? <ErrorMessage error={failed} message={t.commandFailed} /> : null}
 
         {checks.length > 0 ? (
@@ -925,6 +947,7 @@ function FeedField({
   const sourceMessage = (): FieldMessage | undefined => {
     if (source === undefined) return { id: 'source', severity: 'note', text: t.unresolved }
     if (locked) return { id: 'source', severity: 'note', text: t.locked }
+    // RL10: the entered note is short ("Entered", "Entered · recommended …") with its way back
     if (source !== 'override') return undefined
     // entered: back to the recommendation (auto mode) or to the preset/strategy value
     const clear = () => onSet(null)
@@ -938,7 +961,7 @@ function FeedField({
       : {
           id: 'source',
           severity: 'note',
-          text: t.source('override', view.presetName),
+          text: t.sourceTag.override,
           ...(readOnly ? {} : { fix: { label: t.reset, onApply: clear } }),
         }
   }
@@ -975,6 +998,12 @@ function FeedField({
       illustration={<FieldIcon name={FEED_ICON[field]} />}
       readOnly={readOnly}
       messages={messages}
+      // RL10: why there is no value, or what the lock does, is the field's (i)
+      {...(source === undefined
+        ? { info: t.unresolvedHint }
+        : locked
+          ? { info: t.lockedHint }
+          : {})}
       {...(lock !== undefined && lock.state !== 'hidden' && !readOnly
         ? {
             lock: {

@@ -118,7 +118,7 @@ describe('Plan inspector: strategy', () => {
     await waitFor(() =>
       expect(g.queryByLabelText('Finish stepdown', { selector: 'input' })).toBeNull(),
     )
-    await g.findByText('Entered by you.')
+    await g.findByText('Entered')
     await t.user.click(g.getByRole('button', { name: 'Use default' }))
     await waitFor(() => expect(t.strategyOf('pocket1').finishAllowance).toBeUndefined())
     await g.findByLabelText('Finish stepdown', { selector: 'input' })

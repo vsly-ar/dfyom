@@ -39,23 +39,25 @@ const withUnit = (field: FeedField, v: number, units: UnitSystem): string =>
 function tip(a: AdaptedFeed, limits: AdaptLimits, units: UnitSystem): string {
   switch (a.reason) {
     case 'spindleRange':
-      return t.tip.spindleRange(
+      return t.reasonTip.spindleRange(
         limits.maxSpeed === undefined
           ? undefined
           : `${Math.round(limits.minSpeed ?? 0)}–${Math.round(limits.maxSpeed)} rpm`,
         a.field === 'feedRate',
       )
     case 'maxFeedRate':
-      return t.tip.maxFeedRate(
+      return t.reasonTip.maxFeedRate(
         limits.maxFeedXY === undefined ? undefined : withUnit('feedRate', limits.maxFeedXY, units),
         a.field === 'spindleSpeed',
       )
     case 'maxFeedRateZ':
-      return t.tip.maxFeedRateZ(
+      return t.reasonTip.maxFeedRateZ(
         limits.maxFeedZ === undefined ? undefined : withUnit('feedRate', limits.maxFeedZ, units),
       )
     case 'power':
-      return t.tip.power(limits.power === undefined ? undefined : `${Math.round(limits.power)} W`)
+      return t.reasonTip.power(
+        limits.power === undefined ? undefined : `${Math.round(limits.power)} W`,
+      )
   }
 }
 

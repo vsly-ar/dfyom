@@ -144,6 +144,7 @@ export function LabelInfo({
   id,
   className,
   testId,
+  as = 'p',
 }: {
   children: ReactNode
   info: ReactNode
@@ -152,9 +153,12 @@ export function LabelInfo({
   id?: string
   className?: string | undefined
   testId?: string
+  /** Hardening DF228 RL10: a `span` inside a row or a line (default `p`). */
+  as?: 'p' | 'span'
 }): React.JSX.Element {
+  const Tag = as
   return (
-    <p className={[styles['labelInfo'], className].filter(Boolean).join(' ')}>
+    <Tag className={[styles['labelInfo'], className].filter(Boolean).join(' ')}>
       <span>{children}</span>
       <Info
         label={label}
@@ -164,6 +168,6 @@ export function LabelInfo({
       >
         {info}
       </Info>
-    </p>
+    </Tag>
   )
 }

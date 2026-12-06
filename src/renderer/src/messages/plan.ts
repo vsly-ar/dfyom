@@ -40,7 +40,9 @@ export const planMessages = {
     description:
       'A plan turns the part into toolpaths: a setup per face it is machined from, a tool for every operation, feeds and speeds.',
     action: 'Create plan',
-    navigator: 'No plan yet: create one in the view.',
+    /** RL10: the navigator's empty state; `navigatorHint` is its (i). */
+    navigator: 'No plan yet',
+    navigatorHint: 'Create the plan in the view, on the Plan the part card.',
     /** The card's Part field with several parts (split parts S0). */
     part: 'Part',
   },
@@ -62,7 +64,14 @@ export const planMessages = {
     cancel: 'Cancel',
   },
 
+  /** RL10: the read-only line's label; `readOnlyHint` is its (i). */
   readOnly: (status: PlanStatus) =>
+    status === 'archived'
+      ? 'Archived · read-only'
+      : status === 'inUse'
+        ? 'In use · read-only'
+        : 'Finalized · read-only',
+  readOnlyHint: (status: PlanStatus) =>
     status === 'archived'
       ? 'Archived plans are read-only. Restore the plan from the archive to change it.'
       : status === 'inUse'
@@ -70,8 +79,11 @@ export const planMessages = {
         : 'Finalized plans are read-only. Set the status to settled design to edit, or duplicate the plan.',
 
   stale: {
-    design: 'The design changed since this plan was made.',
-    partRemoved: 'The part of this plan was removed from the design.',
+    /** RL10: the stale banner's labels; the `…Hint` sentences are their (i). */
+    design: 'Design changed',
+    designHint: 'The design changed since this plan was made. Rebuild the plan to follow it.',
+    partRemoved: 'Part removed',
+    partRemovedHint: 'The part of this plan was removed from the design.',
     rebuild: 'Rebuild plan',
     discardTitle: (n: number) =>
       `Rebuild discards ${plural(n, 'plan-only edit', 'plan-only edits')}`,
@@ -81,10 +93,13 @@ export const planMessages = {
       'The plan is rebuilt from the current design. Edits made to the part in this plan are lost. You can undo it.',
     discardDraftAction: 'Back to draft',
     discardCancel: 'Cancel',
-    blocked: (why: string) => `The plan cannot follow the design: ${why}`,
-    library: (kind: string, name: string) => `Library ${kind} “${name}” changed.`,
-    libraryRemoved: (kind: string, name: string) => `Library ${kind} “${name}” was removed.`,
-    libraryUnreadable: (kind: string, name: string) => `Library ${kind} “${name}” cannot be read.`,
+    blocked: 'Cannot follow the design',
+    blockedHint: (why: string) => `The plan cannot follow the design: ${why}`,
+    library: (kind: string, name: string) => `Library ${kind} “${name}” changed`,
+    libraryRemoved: (kind: string, name: string) => `Library ${kind} “${name}” removed`,
+    libraryUnreadable: (kind: string, name: string) => `Library ${kind} “${name}” unreadable`,
+    /** RL10: the (i) of a removed or unreadable library copy (else why it cannot be updated). */
+    libraryKeptHint: 'This plan keeps its copy.',
     update: 'Update from library',
     kinds: {
       stock: 'stock',
@@ -113,8 +128,11 @@ export const planMessages = {
     // dogfood re-report of DF29: the machine is needed to plan, not only to export
     empty:
       'The machine library is empty. Add a machine: the plan checks the stock and clearance height against its travel and the feeds against its limits, and exports gCode for it.',
-    /** The plan inspector without a machine (DF29). */
-    missing: 'No machine: the plan cannot check travel and feed limits or export gCode.',
+    /** The plan inspector without a machine (DF29); RL10: `missingHint` is its (i). */
+    missing: 'No machine',
+    missingHint: 'Without a machine the plan cannot check travel and feed limits or export gCode.',
+    /** RL10: the navigator's Machine section with an empty library; `empty` is its (i). */
+    none: 'No machines in the library',
   },
 
   /** Drag to reorder setups and plan operations (hardening U3, ui.md § Reordering lists). */
@@ -129,7 +147,9 @@ export const planMessages = {
   /** Tiling (DF184): docs/modes/tiling.md#ui. */
   tiling: {
     group: 'Tiling',
-    intro: (axis: string, size: string, travel: string) =>
+    /** RL10: "X 1200 mm, travel 800 mm"; `introHint` is its (i). */
+    intro: (axis: string, size: string, travel: string) => `${axis} ${size}, travel ${travel}`,
+    introHint: (axis: string, size: string, travel: string) =>
       `The stock is ${size} along ${axis}, longer than the ${travel} travel: cut it in tiles, pushing the stock between them.`,
     axis: 'Push along',
     overlap: 'Overlap',
@@ -138,16 +158,26 @@ export const planMessages = {
     aids: 'Marks',
     marks: 'Witness marks',
     holes: 'Registration holes',
-    islands: 'Marks on the part where the next tile clears',
+    /** RL10: a short label; `islandsHint` is its (i). */
+    islands: 'Marks on the part',
+    islandsHint:
+      'Also cut marks on the part itself, where the next tile clears it, not only in the overlap.',
     badge: (index: number, count: number) => `Tile ${index} of ${count}`,
+    /** RL10: the tiled readout's (i), with the tiles' sketch. */
+    tiledHint:
+      'Each tile cuts what its window reaches; between tiles the stock is pushed by the push length, as the next program says.',
     tiled: (index: number, count: number, window: string, push: string) =>
       `Tile ${index} of ${count} · window ${window} · push ${push}`,
-    copy: 'Its operations follow tile 1; re-clamp after the push.',
+    /** RL10: a tile copy's label; `copyHint` is its (i). */
+    copy: 'Follows tile 1',
+    copyHint: 'Its operations follow tile 1; re-clamp after the push.',
     /** Hardening DF198 BH6: the push in bed hole pitches (labels; the sentence is the finding). */
     pitch: (holes: number, pitch: string) => `Push ${holes} holes × ${pitch}`,
     pitchOverlap: (overlap: string, asked: string) => `overlap ${overlap} (${asked} entered)`,
     underPitch: (pitch: string) => `Push under 1 hole of ${pitch}`,
-    zeroOutside: (x: string, y: string) =>
+    /** RL10: the zero-outside notice's label; `zeroOutsideHint` is its (i). */
+    zeroOutside: 'Work zero outside the tile',
+    zeroOutsideHint: (x: string, y: string) =>
       `The work zero lies outside this tile's reach: the operator cannot touch it off. Move it to X ${x} Y ${y}, in the window.`,
     zeroFix: 'Move the zero into the window',
     tile: 'Tile this setup',
@@ -160,9 +190,9 @@ export const planMessages = {
     info: 'Where the stock sits on the machine. Leave blank when it can go anywhere. Plan checks marks, the zero and the cut against what the machine reaches there.',
     x: 'Stock left edge',
     y: 'Stock front edge',
-    xInfo:
+    xHint:
       "From the X travel's left end to the stock's left edge (the up face's front-left corner). Negative: the stock overhangs the travel.",
-    yInfo:
+    yHint:
       "From the Y travel's front end to the stock's front edge (the up face's front-left corner). Negative: the stock overhangs the travel.",
     anywhere: 'anywhere',
     clear: 'Clear',
@@ -172,13 +202,20 @@ export const planMessages = {
     reachOut: (sides: readonly string[]) => `(${sides.join(', ')} out)`,
     reachSide: (side: string, mm: string) => `${side} ${mm}`,
     reachAnywhere: (axis: string) => `${axis} anywhere`,
-    noMachine: 'The plan has no machine: the reach is not known.',
+    /** RL10: the reach without a machine; `noMachineHint` is its (i). */
+    noMachine: 'Unknown',
+    noMachineHint: 'The plan has no machine: the reach is not known.',
     takeFromRun: 'Take from Run',
     takeFromRunHint: (x: string, y: string) =>
       `Store the stock corner Run measured: X ${x} · Y ${y} from the travel's left/front ends.`,
-    takeFromRunOff:
+    /** RL10: the (i) beside a waiting Take from Run (never the button's own name). */
+    takeFromRunAbout: 'the placement from Run',
+    takeFromRunOffHint:
       'Connect in Run with this plan and setup, home and set X/Y zero: Run then knows where the stock sits.',
-    tileCopy: "A tile copy follows tile 1's placement (along the push, tile 1's less the push).",
+    /** RL10: a tile copy's placement label; `tileCopyHint` is its (i). */
+    tileCopy: 'Follows tile 1',
+    tileCopyHint:
+      "A tile copy follows tile 1's placement (along the push, tile 1's less the push).",
     fix: (axis: string, at: string) => `Move the stock to ${axis} ${at}`,
   },
   /**
@@ -494,12 +531,17 @@ export const planMessages = {
     title: 'Workholding',
     count: (n: number) => (n === 0 ? 'None' : plural(n, 'item', 'items')),
     listLabel: (setup: string) => `Workholding of ${setup}`,
-    empty: 'Nothing holds the stock yet: rapids and cuts are not checked against clamps.',
+    /** RL10: the empty list's label; `emptyHint` is its (i). */
+    empty: 'Nothing holds the stock',
+    emptyHint: 'Rapids and cuts are not checked against clamps until you add what holds the stock.',
     add: 'Add',
     addMenu: 'Add workholding',
     // v0.4-llm-first W6 (workholding.md#automatic-arrangement-w6)
     arrange: 'Arrange automatically',
-    arrangeNeedsToolpaths: (setup: string) =>
+    /** RL10: the refusal's label; `arrangeNeedsToolpathsHint` is its (i). */
+    arrangeNeedsToolpaths: 'Toolpaths needed',
+    arrangeAbout: 'arranging',
+    arrangeNeedsToolpathsHint: (setup: string) =>
       `Generate the toolpaths of ${setup} first: the clamps go where no toolpath passes.`,
     arrangeHint:
       'Four toe clamps in the waste, clear of the generated toolpaths; replaces the toe clamps, keeps the other items.',
@@ -507,11 +549,11 @@ export const planMessages = {
      * R13 (Q131): the result line after Arrange automatically, with the operations whose uncut
      * findings the clamps caused: "4 toe clamps placed; Facing 1 leaves the area under them uncut."
      */
-    arranged: (n: number, uncut: readonly string[]) =>
-      `${plural(n, 'toe clamp', 'toe clamps')} placed` +
-      (uncut.length === 0
-        ? '.'
-        : `; ${uncut.join(' and ')} ${uncut.length === 1 ? 'leaves' : 'leave'} the area under them uncut.`),
+    arranged: (n: number) => `${plural(n, 'toe clamp', 'toe clamps')} placed`,
+    /** RL10: the uncut chip beside it; `arrangedUncutHint` is its (i). */
+    arrangedUncut: 'Uncut under them',
+    arrangedUncutHint: (uncut: readonly string[]) =>
+      `${uncut.join(' and ')} ${uncut.length === 1 ? 'leaves' : 'leave'} the area under the clamps uncut.`,
     // v0.4-llm-first X2-5: the agent's `copyFrom` (workholding.md#ui-summary)
     copyFrom: 'Copy from…',
     copyFromMenu: 'Copy workholding from',
@@ -590,9 +632,9 @@ export const planMessages = {
     margin: 'Margin',
     marginHint: 'Kept clear around every item, sideways and above.',
     /** The derived clearance height's note: "From Toe clamp 2 + 2 mm." */
-    clearanceFrom: (item: string, margin: string) => `From ${item} + ${margin}.`,
+    clearanceFromHint: (item: string, margin: string) => `From ${item} + ${margin}.`,
     /** W5: the open surface item's note (workholding.md § Held pieces). */
-    surfaceNote:
+    surfaceHint:
       'Holds the bottom face: pieces cut free stay held, so this setup has no loose-piece warnings.',
     // DF121 WL4: devices from the library (workholding-library.md#implementation-wl4)
     onePerSetup: 'One per setup',
@@ -606,12 +648,16 @@ export const planMessages = {
     fromLibrary: (device: string) => `${device} · from library`,
     fromBuiltIn: (device: string) => `${device} · built-in`,
     unnamedDevice: 'Unnamed device',
-    detached: (device: string) => `Edited here: no longer follows ${device}.`,
+    /** RL10: the detach label; `detachedHint` is its (i). */
+    detached: 'Edited here',
+    detachedHint: (device: string) => `Edited here: no longer follows ${device}.`,
     copyStatus: {
       libraryChanged: 'Library changed',
-      libraryRemoved: 'Removed from the library: this plan keeps its copy.',
-      libraryUnreadable: 'The library item cannot be read: this plan keeps its copy.',
+      libraryRemoved: 'Removed from the library',
+      libraryUnreadable: 'Library item unreadable',
     } as Record<string, string>,
+    /** RL10: the (i) of a removed or unreadable library copy. */
+    copyKeptHint: 'This plan keeps its copy.',
     updateFromLibrary: 'Update from library',
     clearanceAuto: 'Follow the workholding',
     clearanceAutoHint: 'Use the highest item + the margin, at least the default.',
@@ -640,21 +686,23 @@ export const planMessages = {
     noTool: 'No tool',
     time: (seconds: number) => formatDuration(seconds),
     timeTitle: 'Estimated time, without tool changes',
-    noTime: 'Generate toolpaths to see the time.',
-    carried: (setup: string) => `Stays in the spindle from ${setup}: no change at the setup start.`,
+    noTimeHint: 'Generate toolpaths to see the time.',
+    /** RL10: "Stays in the spindle from Bottom"; `carriedHint` is its (i). */
+    carried: (setup: string) => `Stays in the spindle from ${setup}`,
+    carriedHint: 'No tool change at the setup start: the tool is already in the spindle.',
     /** DF130: the run's minimum stickout (docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130). */
     stickout: (length: string) => `Needs ≥ ${length} stickout`,
-    stickoutTitle:
+    stickoutTip:
       'Deepest cut of this tool run + 5 mm for the collet nut: chuck the tool with at least this much out.',
     /** DF132 H3: a clamp under the holder decides (docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term). */
     stickoutClamp: (length: string, part: 'nut' | 'body', item: string) =>
       `Needs ≥ ${length} stickout: the ${part === 'nut' ? 'collet nut' : 'spindle body'} must clear ${item}`,
-    stickoutClampTitle: (part: 'nut' | 'body', item: string) =>
+    stickoutClampTip: (part: 'nut' | 'body', item: string) =>
       `${item} under the ${part === 'nut' ? 'collet nut' : 'spindle body'} + 5 mm: chuck the tool with at least this much out.`,
     /** DF132 H5: the holder ghost's chip in the plan viewport (docs/modes/tool-holder.md#implementation-h5). */
     holderGhost: (stickout: string, needed: string) => `Stickout ${stickout} · needs ${needed}`,
     stickoutPending: (length: string) => `Needs ≥ ${length} stickout (clamps not yet checked)`,
-    stickoutPendingTitle:
+    stickoutPendingTip:
       'Deepest cut of this tool run + 5 mm for the collet nut. Generate the toolpaths to check the collet nut against the workholding.',
     refused: (message: string) => `Not moved: ${message}`,
     /** DF69: the tool run's Z reference surface (docs/modes/z-reference.md#ui). */
@@ -676,7 +724,7 @@ export const planMessages = {
     /** Operation inspector (DF69): the touch-off spot's coordinates. */
     zSpotX: 'Touch-off X',
     zSpotY: 'Touch-off Y',
-    zSpotMoved: 'Moved by you.',
+    zSpotMoved: 'Moved by you',
     zSpotDefault: 'Use default spot',
   },
 
@@ -729,10 +777,10 @@ export const planMessages = {
     listLabel: 'Off in this plan or in design',
     title: 'Off',
     inPlan: 'Off in this plan',
-    inPlanTitle:
+    inPlanTip:
       'Switched off in this plan only: no toolpath, kept in the design. Right-click to enable it.',
     inDesign: 'Off in design',
-    inDesignTitle: 'Switched off in Design: enable it there to plan it.',
+    inDesignTip: 'Switched off in Design: enable it there to plan it.',
     actions: (name: string) => `Actions for ${name} (off)`,
   },
 
@@ -748,10 +796,14 @@ export const planMessages = {
       failed: 'Toolpath failed',
     } satisfies Record<ToolpathState, string>,
     summary: (ready: number, total: number) =>
-      ready === total ? 'All toolpaths up to date.' : `${ready} of ${total} toolpaths up to date.`,
-    blocked: 'Fix the errors before generating toolpaths.',
-    failed: 'Toolpaths could not be generated.',
-    someFailed: (n: number) => `${plural(n, 'toolpath', 'toolpaths')} failed.`,
+      ready === total ? 'All toolpaths up to date' : `${ready} of ${total} toolpaths up to date`,
+    /** RL10: Generate's reason chip; `blockedHint` is its (i) and the button's description. */
+    blocked: 'Errors',
+    blockedHint: 'Fix the errors before generating toolpaths.',
+    /** The reason's (i) names: never a button's name ("About Generate toolpaths" would clash). */
+    aboutGenerate: 'generating',
+    failed: 'Toolpaths not generated',
+    someFailed: (n: number) => `${plural(n, 'toolpath', 'toolpaths')} failed`,
   },
 
   export: {
@@ -760,9 +812,14 @@ export const planMessages = {
     actionSetup: (setup: string) => `Export ${setup} gCode…`,
     setup: (setup: string, i: number, n: number) => `Setup ${setup} (${i} of ${n})`,
     busy: 'Exporting…',
-    noMachine: 'Choose a machine to export gCode.',
-    archived: 'Archived plans cannot be exported.',
-    blocked: 'Fix the errors before exporting.',
+    /** RL10: Export's reason chips; the `…Hint` sentences are their (i) and descriptions. */
+    noMachine: 'No machine',
+    noMachineHint: 'Choose a machine to export gCode.',
+    archived: 'Archived',
+    archivedHint: 'Archived plans cannot be exported.',
+    blocked: 'Errors',
+    blockedHint: 'Fix the errors before exporting.',
+    aboutExport: 'exporting',
     doneTitle: 'gCode exported',
     /** DF48: the file name here; its folder on its own line, the full path as its tooltip. */
     doneDescription: (file: string) => `The GRBL program was written to ${file}.`,
@@ -789,7 +846,9 @@ export const planMessages = {
     noWarnings: 'No machine warnings.',
     close: 'Close',
     /** DF45: Export works with outdated toolpaths; its hint says it regenerates them. */
-    generatesFirst: (n: number) =>
+    /** RL10: "Generates 3 first"; `generatesFirstHint` is its (i) and Export's description. */
+    generatesFirst: (n: number) => `Generates ${n} first`,
+    generatesFirstHint: (n: number) =>
       `Export generates the ${plural(n, 'missing or outdated toolpath', 'missing or outdated toolpaths')} first.`,
     regenerated: (n: number) => `${plural(n, 'toolpath was', 'toolpaths were')} generated first.`,
   },
@@ -817,7 +876,9 @@ export const planMessages = {
     // DF83: the mark's depth by the V-bit's angle, a line's length, the viewport drag
     markDepth: 'Mark depth',
     markDepthHint: (angle: string) => `With the ${angle} V-bit; sets the mark width.`,
-    markDepthNone: 'Assign a pointed V-bit (Tool) to set the depth instead of the width.',
+    /** RL10: without a V-bit; `markDepthNoneHint` is its (i). */
+    markDepthNone: 'No V-bit',
+    markDepthNoneHint: 'Assign a pointed V-bit (Tool) to set the depth instead of the width.',
     lineLength: 'Line length',
     lineLengthHint: 'Along the line from its start; at most 100 mm.',
     dragHint: 'Drag it in the viewport to move it; holes snap onto the flip axis.',
@@ -830,18 +891,21 @@ export const planMessages = {
   inspector: {
     plan: 'Plan',
     name: 'Plan name',
-    noSelection: 'Select a plan operation to choose its tool and feeds and speeds.',
+    /** RL10: the plan inspector's line; `noSelectionHint` is its (i). */
+    noSelection: 'No operation selected',
+    noSelectionHint: 'Select a plan operation to choose its tool and feeds and speeds.',
     /** A split piece's plan (split parts 4c): "Blank: Block 200 × 100.1 × 40 · 200 × 100.1 × 40". */
     pieceBlank: (stock: string | undefined, size: string) =>
       `Blank: ${stock === undefined ? `own block · ${size}` : `${stock} · ${size}`}`,
-    noPlan: 'Create the plan in the view to start.',
+    noPlan: 'No plan yet',
+    noPlanHint: 'Create the plan in the view to start.',
     summary: (n: number) => plural(n, 'operation', 'operations'),
     /** The count's tooltip (DF44): equal holes and chamfers share one plan operation. */
     summaryTip: (n: number, design: number) =>
       n === design
         ? `${plural(n, 'plan operation', 'plan operations')}, one per design operation.`
         : `${plural(n, 'plan operation', 'plan operations')} from the design's ${plural(design, 'operation', 'operations')}: equal holes and chamfers (clones too) are machined together as one.`,
-    commandFailed: 'The change was not applied.',
+    commandFailed: 'Change not applied',
     groups: {
       tool: 'Tool',
       strategy: 'Strategy',
@@ -860,7 +924,9 @@ export const planMessages = {
     toolSetupSummary: (stickout: string | undefined) =>
       stickout === undefined ? 'Stickout, touch-off' : `Stickout ${stickout}`,
     /** The Feeds tab before a tool is chosen. */
-    feedsNoTool: 'Choose a tool on the Cut tab first: feeds and speeds come from its presets.',
+    /** RL10: the Feeds tab without a tool; `feedsNoToolHint` is its (i). */
+    feedsNoTool: 'No tool',
+    feedsNoToolHint: 'Choose a tool on the Cut tab first: feeds and speeds come from its presets.',
     // plan-only edits (task E3b): docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene
     planCopy: {
       title: 'Part (plan copy)',
@@ -873,16 +939,20 @@ export const planMessages = {
     },
     tool: 'Tool',
     toolPlaceholder: 'Choose a tool',
-    noSuggestion: 'No library tool can make this operation. Add a fitting one with “New tool…”.',
+    /** RL10: the Tool field's short notes; the `…Hint` sentences join its (i). */
+    noSuggestion: 'No fitting tool',
+    noSuggestionHint:
+      'No library tool can make this operation. Add a fitting one with “New tool…”.',
+    designToolChanged: 'Design tool changed',
     suggestion: (name: string, diameter: string) => `${name} · Ø ${diameter}`,
     reasons: 'Why this tool',
     /** Where the plan operation's tool came from (`toolSource`, E4; shown by F5). */
-    toolSource: {
+    toolSourceHint: {
       design: 'From the design’s tool field.',
       plan: 'Chosen in this plan.',
     } as Record<string, string>,
     /** `designToolChanged` (`plan.stale.list`): the design's tool field differs from the plan's. */
-    designToolChanged: (source: string | undefined) =>
+    designToolChangedHint: (source: string | undefined) =>
       source === 'design'
         ? 'The design’s tool field changed since this plan was made. The tool follows it when the plan is rebuilt.'
         : 'The design’s tool field changed. This plan keeps the tool chosen here.',
@@ -898,8 +968,9 @@ export const planMessages = {
     presetAuto: 'Auto (calculator)',
     /** A recommended preset's second line (library.md#recommended-presets). */
     presetFollows: 'Follows the calculator',
-    autoUnavailable: (reason: string) => `Auto (calculator) is unavailable. ${reason}`,
-    noPresets: 'The tool has no cutting presets.',
+    /** RL10: the preset's note; `autoUnavailableHint` is the field's (i). */
+    autoUnavailable: 'Auto (calculator) unavailable',
+    autoUnavailableHint: (reason: string) => `Auto (calculator) is unavailable. ${reason}`,
     machines: (names: string) => `Machines: ${names}`,
     chipLoad: (mm: string) => `Chip load ${mm} per tooth`,
     /** DF139: a recommended preset adapted down to the plan machine (feeds-speeds.md). */
@@ -920,7 +991,7 @@ export const planMessages = {
         power: 'spindle power',
       } satisfies Record<AdaptReason, string>,
       /** The tooltip: the limit that set the value, and what followed it. */
-      tip: {
+      reasonTip: {
         spindleRange: (range: string | undefined, follows: boolean) =>
           `${range === undefined ? 'Outside the spindle range.' : `Spindle range ${range}.`}${follows ? ' The feed follows the speed, so the chip load stays.' : ''}`,
         maxFeedRate: (max: string | undefined, follows: boolean) =>
@@ -952,15 +1023,18 @@ export const planMessages = {
       calculator: 'Recommended',
       strategy: 'Default',
     } satisfies Record<FeedSource, string>,
-    entered: (recommended: string) => `Entered by you. Recommended ${recommended}.`,
+    /** RL10: a feed's short notes (with their fix); `lockedHint`, `unresolvedHint` their (i). */
+    entered: (recommended: string) => `Entered · recommended ${recommended}`,
     useRecommended: (value: string) => `Use ${value}`,
-    locked: 'Locked: the other values follow it.',
+    locked: 'Locked',
+    lockedHint: 'Locked: the other values follow it.',
     reset: 'Reset',
     useToolDefault: 'Use tool default',
     unlock: 'Unlock',
     /** The operation's findings at the top of its inspector (DF67). */
     checks: 'Checks',
-    unresolved: 'No value: enter one, or add a cutting preset to the tool.',
+    unresolved: 'No value',
+    unresolvedHint: 'No value: enter one, or add a cutting preset to the tool.',
     strategy: {
       labels: {
         direction: 'Cut direction',
@@ -988,15 +1062,15 @@ export const planMessages = {
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
-      cutDepthNote: (material: string) =>
+      cutDepthHint: (material: string) =>
         `Or enter the depth: the breakthrough follows. The material is ${material}.`,
       cutDepthTooShallow: (material: string) =>
         `A through cut goes at least through the material, ${material}.`,
       notForTool: (label: string) => `${label} (doesn’t fit the tool)`,
-      default: 'Default.',
+      defaultTip: 'Default.',
       /** The provenance tag on a defaulted field's title row; `default` is its tooltip (DF105). */
       defaultTag: 'Default',
-      entered: 'Entered by you.',
+      entered: 'Entered',
       useDefault: 'Use default',
       /** H2 (Q208): the thin-wall hint's fix at Finish stepdown. */
       useStep: (step: string) => `Use ${step}`,
@@ -1006,7 +1080,7 @@ export const planMessages = {
       hide: 'Hide calculation',
       title: 'Calculation',
       loading: 'Calculating…',
-      failed: 'The calculation could not be read.',
+      failed: 'Calculation unavailable',
       inputs: 'Inputs',
       material: 'Material',
       toolMaterial: 'Tool material',
@@ -1047,7 +1121,7 @@ export const planMessages = {
 
   warnings: {
     title: 'Plan checks',
-    none: 'No errors or warnings.',
+    none: 'No errors or warnings',
     count: (errors: number, warnings: number) =>
       errors > 0
         ? `${plural(errors, 'error', 'errors')}${warnings > 0 ? `, ${plural(warnings, 'warning', 'warnings')}` : ''}`
@@ -1351,4 +1425,13 @@ export function sentence(text: string): string {
   if (t.length === 0) return t
   const s = t[0]!.toUpperCase() + t.slice(1)
   return /[.!?]$/.test(s) ? s : `${s}.`
+}
+
+/**
+ * Hardening DF228 RL10: a core fact as a label: capitalised, without its full stop ("Diameter 6
+ * mm", "Has a preset for aluminium"). Doc: docs/conventions/ui.md#labels-not-sentences-df228
+ */
+export function factLabel(text: string): string {
+  const t = text.trim().replace(/(^|[^.])\.$/, '$1')
+  return t.length === 0 ? t : t[0]!.toUpperCase() + t.slice(1)
 }

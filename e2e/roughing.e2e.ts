@@ -201,7 +201,7 @@ test('roughing: turn it on for a pocket, see the pass in the Plan list, export',
   await expect(rows.nth(1).getByTitle('Cuts only what Pocket 1 · roughing left')).toBeVisible()
 
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await restShading(page, rows.nth(1), rows.nth(0), 'rest-pocket')
   await rows.nth(1).click()
   await shoot(page, 'r2-plan-rest')
@@ -304,7 +304,7 @@ test('roughing R4: a through outside profile roughs above its skin, rest chip, e
   await expect(rows.nth(0)).toContainText('Profile 1 · roughing')
   await expect(rows.nth(1).getByTitle('Cuts only what Profile 1 · roughing left')).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await restShading(page, rows.nth(1), rows.nth(0), 'rest-profile')
   await rows.nth(1).click()
   await shoot(page, 'r4-plan-rest', SHOTS_R4)
@@ -407,7 +407,7 @@ test('roughing R5: Make Clones on a roughed pocket, both instances rough, export
   await expect(rows.nth(1)).toContainText('Pocket 1 × 2')
   await expect(rows.nth(1).getByTitle('Cuts only what Pocket 1 · roughing × 2 left')).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await navigator
     .getByRole('button', { name: /^Export (.* )?gCode…$/ })
     .first()

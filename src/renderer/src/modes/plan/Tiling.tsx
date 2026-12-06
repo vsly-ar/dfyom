@@ -2,7 +2,7 @@
 // travel on X or Y, or the setup is tiled. "Tile this setup" / "Update tiling" / "Remove tiling"
 // are one `plan.setup.update { tiling }` each.
 // Doc: docs/modes/tiling.md#ui
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import { TILING, type TileAxis, type TileDTO } from '../../../../core/plan/tiling.dto'
@@ -14,10 +14,16 @@ import {
   Checkbox,
   Field,
   Icon,
+  Info,
+  InfoSlot,
   InspectorGroup,
+  LabelInfo,
   QuantityInput,
   SegmentedControl,
+  useInfoSlotHost,
 } from '../../ui'
+import { TileSketch, type TileSketchInput } from '../../explain'
+import { explainMessages } from '../../messages/explain'
 import { defaultUnit } from '../design/model'
 import styles from './Plan.module.css'
 
@@ -96,6 +102,27 @@ export function Tiling({
   const [margin, setMargin] = useState(() => mm(tile?.margin ?? TILING.margin))
   const [seam, setSeam] = useState(() => mm(tile?.seam ?? TILING.seam))
   const [aids, setAids] = useState<Aids>(tile?.aids ?? 'marks')
+  const islandsInfo = useId()
+  // RL10: the tiles' sketch opens in a slot at the group's top (info-tips.md#active-i)
+  const host = useInfoSlotHost()
+  const tilesInfo = (text: string, input: TileSketchInput) => (
+    <InfoSlot value={host.el}>
+      <Info
+        label={planMessages.about(m.group)}
+        align="start"
+        infoId="plan.tiles"
+        active={[
+          {
+            kind: 'sketch',
+            label: explainMessages.views.tiles,
+            render: () => <TileSketch input={input} units={units} />,
+          },
+        ]}
+      >
+        {text}
+      </Info>
+    </InfoSlot>
+  )
   const [islands, setIslands] = useState(tile?.islands !== false)
   if (tile === undefined && over === undefined) return null
   const tiling = {
@@ -119,14 +146,28 @@ export function Tiling({
   )
   return (
     <InspectorGroup title={m.group}>
+      {host.slot}
       {tile === undefined ? (
-        <p className={styles['note']}>
-          {m.intro(
+        // RL10: the lengths as a label, the sentence behind the active (i) with the tiles' sketch
+        (() => {
+          const args = [
             String(over!.params['axis']).toUpperCase(),
             formatHeight(Number(over!.params['size']), units),
             formatHeight(Number(over!.params['travel']), units),
-          )}
-        </p>
+          ] as const
+          return (
+            <p className={styles['reason']}>
+              <span className={styles['muted']}>{m.intro(...args)}</span>
+              {tilesInfo(m.introHint(...args), {
+                length: Number(over!.params['size']),
+                axis: args[0],
+                travel: Number(over!.params['travel']),
+                overlap: overlap?.canonical ?? TILING.overlap,
+                margin: margin?.canonical ?? TILING.margin,
+              })}
+            </p>
+          )
+        })()
       ) : (
         <p className={styles['note']} data-tile-readout="">
           {m.tiled(
@@ -135,15 +176,28 @@ export function Tiling({
             formatHeight(tile.window, units),
             formatHeight(tile.window - tile.overlap, units),
           )}
-          {tile.index > 0 ? ` ${m.copy}` : ''}
           {pitchLine(tile, pitch?.[tile.axis], units)}
+          {tilesInfo(m.tiledHint, {
+            length: (tile.count - 1) * (tile.window - tile.overlap) + tile.window,
+            axis: tile.axis.toUpperCase(),
+            tiles: { window: tile.window, step: tile.window - tile.overlap, count: tile.count },
+            index: tile.index,
+          })}
         </p>
       )}
+      {tile !== undefined && tile.index > 0 ? (
+        <LabelInfo label={planMessages.about(m.copy)} info={m.copyHint}>
+          {m.copy}
+        </LabelInfo>
+      ) : null}
       {zero === undefined || fixAt.length !== 2 || fixAt.some((v) => !Number.isFinite(v)) ? null : (
         <div data-tile-zero="">
-          <p className={styles['note']}>
-            {m.zeroOutside(formatHeight(fixAt[0]!, units), formatHeight(fixAt[1]!, units))}
-          </p>
+          <LabelInfo
+            label={planMessages.about(m.zeroOutside)}
+            info={m.zeroOutsideHint(formatHeight(fixAt[0]!, units), formatHeight(fixAt[1]!, units))}
+          >
+            {m.zeroOutside}
+          </LabelInfo>
           {readOnly ? null : (
             <Button
               onClick={() => onUpdate({ zero: { at: [`${fixAt[0]} mm`, `${fixAt[1]} mm`] } })}
@@ -181,12 +235,19 @@ export function Tiling({
         />
       </Field>
       {aids === 'marks' ? (
-        <Checkbox
-          label={m.islands}
-          checked={islands}
-          disabled={readOnly}
-          onCheckedChange={(c) => setIslands(c === true)}
-        />
+        // RL10: a short label, what it does behind the (i) and in its description
+        <span className={styles['checkInfo']}>
+          <Checkbox
+            label={m.islands}
+            checked={islands}
+            disabled={readOnly}
+            aria-describedby={islandsInfo}
+            onCheckedChange={(c) => setIslands(c === true)}
+          />
+          <Info label={planMessages.about(m.islands)} id={islandsInfo} align="start">
+            {m.islandsHint}
+          </Info>
+        </span>
       ) : null}
       {readOnly ? null : (
         <div className={styles['actions']}>

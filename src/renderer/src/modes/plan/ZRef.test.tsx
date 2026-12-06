@@ -182,7 +182,7 @@ describe('Z reference in the operation inspector (DF69)', () => {
     )
     // a moved spot offers the default back
     const reset = await within(t.inspector()).findByRole('button', { name: 'Use default spot' })
-    expect(within(t.inspector()).getByText('Moved by you.')).toBeInTheDocument()
+    expect(within(t.inspector()).getByText('Moved by you')).toBeInTheDocument()
     await t.user.click(reset)
     await waitFor(() => expect(t.top().operations[1]!.zRef).toBeUndefined())
   })

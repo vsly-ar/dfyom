@@ -14,6 +14,8 @@ import {
   ProbeCycleAnim,
   probeTip,
   SetterSketch,
+  sketchTiles,
+  TileSketch,
 } from '.'
 
 describe('homing', () => {
@@ -122,6 +124,39 @@ describe('overrides', () => {
   it('draws the chart', async () => {
     renderUi(<OverrideChart input={feed} units="mm" />)
     expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/1000/)
+    await expectNoAxeViolations()
+  })
+})
+
+// Hardening DF228 RL10 (Plan): the Tiling (i)'s sketch from the core's layout
+describe('tiles', () => {
+  it('lays out the tiles as the plan does: window = travel − 2 × margin, step = window − overlap', () => {
+    // 560 mm on 320 mm travel, 5 mm margins, 50 mm overlap: window 310, step 260, 2 tiles
+    expect(sketchTiles({ length: 560, axis: 'X', travel: 320, overlap: 50, margin: 5 })).toEqual({
+      window: 310,
+      step: 260,
+      count: 2,
+    })
+    // a stored tiling wins; a refused layout is one window
+    const tiles = { window: 300, step: 250, count: 3 }
+    expect(sketchTiles({ length: 800, axis: 'Y', tiles })).toBe(tiles)
+    expect(sketchTiles({ length: 100, axis: 'X', travel: 320, overlap: 50, margin: 5 }).count).toBe(
+      1,
+    )
+  })
+
+  it('draws the stock and its tiles with the push and overlap in the text alternative', async () => {
+    renderUi(
+      <TileSketch
+        input={{ length: 560, axis: 'X', travel: 320, overlap: 50, margin: 5 }}
+        units="mm"
+      />,
+    )
+    const img = screen.getByRole('img')
+    expect(img.getAttribute('aria-label')).toBe(
+      'The stock is 560 mm along X, cut in 2 tiles of 310 mm: the stock is pushed 260 mm between tiles, and neighbouring tiles share 50 mm.',
+    )
+    expect(img).toHaveTextContent('Tile 2')
     await expectNoAxeViolations()
   })
 })

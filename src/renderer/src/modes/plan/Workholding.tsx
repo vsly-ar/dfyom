@@ -66,6 +66,9 @@ import {
   type MenuEntry,
   type MenuItem,
   InspectorGroup,
+  Info,
+  LabelInfo,
+  StatusChip,
   useApplyOnEnter,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
@@ -235,7 +238,10 @@ export function Workholding({
   )
   const [errors, setErrors] = useState<readonly Issue[]>([])
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
-  const [arrangeError, setArrangeError] = useState<string | undefined>(undefined)
+  /** A refusal of Arrange automatically: the core's sentence, or (RL10) a label with its (i). */
+  const [arrangeError, setArrangeError] = useState<
+    { readonly label?: string; readonly text: string } | undefined
+  >(undefined)
   /** R13: the toe clamps the last "Arrange automatically" placed (cleared by the next edit). */
   const [arranged, setArranged] = useState<number | undefined>(undefined)
   const units = doc.unitSystem
@@ -359,8 +365,8 @@ export function Workholding({
       r.ok
         ? undefined
         : r.error.issues[0]?.rule === 'noToolpaths'
-          ? m.arrangeNeedsToolpaths(setup.name)
-          : r.error.message,
+          ? { label: m.arrangeNeedsToolpaths, text: m.arrangeNeedsToolpathsHint(setup.name) }
+          : { text: sentence(r.error.message) },
     )
   }
   /** X2-5: another setup's items, same edges and positions (the agent's `copyFrom`). */
@@ -373,7 +379,7 @@ export function Workholding({
     setErrors([])
     setFailed(undefined)
     setArranged(undefined)
-    setArrangeError(r.ok ? undefined : r.error.message)
+    setArrangeError(r.ok ? undefined : { text: sentence(r.error.message) })
   }
   const others = plan.setups.filter((s) => s.id !== setup.id)
   const copyItems: MenuEntry[] = others.map((s) => {
@@ -475,7 +481,7 @@ export function Workholding({
     const names = setup.operations
       .filter((o) => uncut.has(o.id))
       .map((o) => planOpLabel(plan.design.part, { designOperationIds: o.designOperationIds }))
-    return m.arranged(arranged, names)
+    return { placed: m.arranged(arranged), uncut: names }
   }
   const arrangedText = arrangedLine()
 
@@ -490,7 +496,15 @@ export function Workholding({
         </p>
       ))}
       {items.length === 0 ? (
-        <p className={styles['empty']}>{m.empty}</p>
+        // RL10: the label, its sentence behind the (i)
+        <LabelInfo
+          className={styles['empty']}
+          label={planMessages.about(m.title)}
+          info={m.emptyHint}
+          testId="workholding-empty-info"
+        >
+          {m.empty}
+        </LabelInfo>
       ) : (
         <ul className={styles['items']} aria-label={m.listLabel(setup.name)}>
           {items.map((item, n) => {
@@ -615,15 +629,32 @@ export function Workholding({
           </Menu>
         )}
       </div>
-      {arrangeError === undefined ? null : (
+      {arrangeError === undefined ? null : arrangeError.label === undefined ? (
         <p role="alert" className={styles['error']} data-arrange-error>
-          {sentence(arrangeError)}
+          {arrangeError.text}
+        </p>
+      ) : (
+        // RL10: a short reason; the sentence is its (i) and the alert's hidden text
+        <p role="alert" className={styles['error']} data-arrange-error>
+          <StatusChip tone="warning">{arrangeError.label}</StatusChip>
+          <Info label={planMessages.about(m.arrangeAbout)} align="start">
+            {arrangeError.text}
+          </Info>
         </p>
       )}
       {arrangedText === undefined ? null : (
-        // R13 (Q131): what the action did, so the expected uncut findings do not read as a failure
+        // R13 (Q131): what the action did, so the expected uncut findings do not read as a failure;
+        // RL10: what stays uncut is a chip with its (i)
         <p role="status" className={styles['result']} data-arrange-result>
-          {arrangedText}
+          <span>{arrangedText.placed}</span>
+          {arrangedText.uncut.length === 0 ? null : (
+            <>
+              <StatusChip tone="neutral">{m.arrangedUncut}</StatusChip>
+              <Info label={planMessages.about(m.arrangedUncut)} align="start">
+                {m.arrangedUncutHint(arrangedText.uncut)}
+              </Info>
+            </>
+          )}
         </p>
       )}
       {items.length > 0 ? (
@@ -1000,7 +1031,7 @@ function ItemFields({
     case 'surface':
       return (
         // design review R11: the static note is the Type's (i), boxes are for findings
-        <Field label={m.type} readOnly={readOnly} info={m.surfaceNote}>
+        <Field label={m.type} readOnly={readOnly} info={m.surfaceHint}>
           <Select
             options={[
               { value: 'tape', label: m.kinds.tape },
@@ -1044,9 +1075,15 @@ function DeviceLine({
 }): React.JSX.Element | null {
   if (item.copyId === undefined)
     return detachedFrom === undefined ? null : (
-      <p className={styles['note']} role="status">
-        {m.detached(detachedFrom)}
-      </p>
+      <div role="status">
+        <LabelInfo
+          className={styles['note']}
+          label={planMessages.about(m.detached)}
+          info={m.detachedHint(detachedFrom)}
+        >
+          {m.detached}
+        </LabelInfo>
+      </div>
     )
   const copy = plan.snapshots.find((s) => s.id === item.copyId)
   const name = snapshotName(plan, item.copyId) ?? m.unnamedDevice
@@ -1064,10 +1101,19 @@ function DeviceLine({
       </div>
       {stale === undefined ? null : (
         <div className={styles['stale']} role="status">
-          <span>{m.copyStatus[stale.status]}</span>
-          {stale.blocked !== null ? (
-            <span className={styles['why']}>{sentence(stale.blocked)}</span>
-          ) : null}
+          {/* RL10: the status as a label; why it cannot update (or that the plan keeps its copy)
+              behind the (i) */}
+          {stale.blocked === null && stale.status === 'libraryChanged' ? (
+            <span>{m.copyStatus[stale.status]}</span>
+          ) : (
+            <LabelInfo
+              as="span"
+              label={planMessages.about(m.copyStatus[stale.status] ?? stale.status)}
+              info={stale.blocked !== null ? sentence(stale.blocked) : m.copyKeptHint}
+            >
+              {m.copyStatus[stale.status]}
+            </LabelInfo>
+          )}
           {stale.status === 'libraryChanged' &&
           stale.blocked === null &&
           !readOnly &&

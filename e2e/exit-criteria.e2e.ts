@@ -244,7 +244,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
 
   // toolpaths (a job), then the export through the save dialog
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 60_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
   await navigator.getByRole('button', { name: 'Export gCode…' }).click()
   const exported = page.getByRole('dialog', { name: 'gCode exported' })
   await expect(exported).toBeVisible({ timeout: 30_000 })

@@ -117,9 +117,7 @@ describe('Tool changes (DF66)', () => {
     expect(runs[0]).toHaveTextContent('Ø 6 mm · Flat end mill')
     expect(runs[0]).toHaveTextContent('Facing 1')
     // Bottom ends with Flat 6 too (DF65): it stays in the spindle
-    expect(runs[0]).toHaveTextContent(
-      'Stays in the spindle from Bottom: no change at the setup start.',
-    )
+    expect(runs[0]).toHaveTextContent('Stays in the spindle from Bottom')
     expect(runs[1]).toHaveTextContent('Drill 6')
     expect(runs[1]).toHaveTextContent('Drilling 1, Drilling 3, Drilling 4')
     expect(runs[4]).toHaveTextContent('Profile 1')

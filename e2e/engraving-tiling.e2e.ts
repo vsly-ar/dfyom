@@ -134,7 +134,7 @@ test('engraving: a tile preset tiles the face, many grooves in Plan (E4)', async
   await start.getByRole('button', { name: 'Create plan' }).click()
   await expect(start).toBeHidden()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   if (SHOTS !== undefined) {
     await page.waitForTimeout(800)
     await page.screenshot({ path: `${SHOTS}/e4-plan-3d-dark.png` })

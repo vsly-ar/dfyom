@@ -81,11 +81,7 @@ const strapClamp = {
 describe('Workholding in the setup inspector', () => {
   it('says nothing holds the stock, and adds a toe clamp from the Add menu, opened', async () => {
     const t = await renderInspector()
-    expect(
-      within(t.section()).getByText(
-        'Nothing holds the stock yet: rapids and cuts are not checked against clamps.',
-      ),
-    ).toBeInTheDocument()
+    expect(within(t.section()).getByText('Nothing holds the stock', { exact: true })).toBeVisible()
     expect(within(t.section()).getByText('None')).toBeInTheDocument()
     await expectNoAxeViolations()
     const add = within(t.section()).getByRole('button', { name: 'Add' })
@@ -301,9 +297,7 @@ describe('Workholding in the setup inspector', () => {
       expect(t.callsOf('plan.workholding.set').at(-1)).toMatchObject({ items: [] }),
     )
     expect(
-      await within(t.section()).findByText(
-        'Nothing holds the stock yet: rapids and cuts are not checked against clamps.',
-      ),
+      await within(t.section()).findByText('Nothing holds the stock', { exact: true }),
     ).toBeInTheDocument()
   })
 
@@ -451,7 +445,7 @@ describe('Workholding in the setup inspector', () => {
     expect(arrange.querySelector('svg')).toBeNull()
     await t.user.click(arrange)
     const line = await within(t.section()).findByRole('status', { name: '' })
-    expect(line).toHaveTextContent('4 toe clamps placed.')
+    expect(line).toHaveTextContent('4 toe clamps placed')
     expect(line).toHaveAttribute('data-arrange-result')
     await expectNoAxeViolations()
     // the next edit clears it

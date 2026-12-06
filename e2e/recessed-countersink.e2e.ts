@@ -151,7 +151,7 @@ test('recessed countersink: Add Bolt hole, Recessed countersink, M5, then the pl
     ops.getByRole('button', { name: /^Bolt hole 1 · countersink Chamfer 90 × 12/ }),
   ).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   await render(page, 'h1-recessed-plan')
   expect(dfyom.rendererErrors).toEqual([])
 })

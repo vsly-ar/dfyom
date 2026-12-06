@@ -166,7 +166,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await expect(cutRow).toContainText('Cut', { timeout: 30_000 })
   await expect(list.getByRole('button', { name: /^Pocket 2/ })).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await expect(navigator.getByRole('switch', { name: 'Show cut toolpaths' })).not.toBeChecked()
   await shoot(page, 'df135-cut')
   // C5: the in-process stock (Pocket 1 cut out of the blank) around the part, on by default
@@ -273,7 +273,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   await expect(cutRow).not.toContainText('Cut', { timeout: 30_000 })
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   const recut = await exportProgram()
   expect(recut).toContain('(Pocket 1)')
   const section = recut.slice(recut.indexOf('(Pocket 1)'), recut.indexOf('(Pocket 2)'))
@@ -321,7 +321,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
     return program.slice(from, ends.length > 0 ? Math.min(...ends) : undefined)
   }
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   const zs = (section: string) => [...section.matchAll(/Z(-[\d.]+)/g)].map((m) => Number(m[1]))
   expect(Math.min(...zs(lineSection(await exportProgram())))).toBeCloseTo(-1, 6)
   await call('design.part.update', { partId, alreadyCut: ['pocket1', 'line1'], cutByRun: planId })
@@ -331,7 +331,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
     timeout: 30_000,
   })
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 90_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   const recutLine = lineSection(await exportProgram())
   const deeper = zs(recutLine)
   expect(Math.min(...deeper)).toBeCloseTo(-2.5, 6)

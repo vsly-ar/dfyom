@@ -479,7 +479,7 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
 
   const generate = async () => {
     await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-    await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({
+    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({
       timeout: 180_000,
     })
   }
@@ -513,13 +513,15 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
     'The clearance height of Bottom (20 mm) is below Toe clamp 1 (top 25 mm + margin 2 mm)',
   )
   await expect(navigator.getByRole('button', { name: 'Export Bottom gCode…' })).toBeDisabled()
-  await expect(navigator.getByText('Fix the errors before exporting.')).toBeVisible()
+  await expect(
+    navigator.getByRole('button', { name: 'Export Bottom gCode…' }),
+  ).toHaveAccessibleDescription('Fix the errors before exporting.')
   // fixed by undoing it: the height follows the clamps again, the toolpaths are still current
   await page.keyboard.press('ControlOrMeta+z')
   await expect(input(inspector, 'Clearance height')).toHaveValue('27 mm')
-  await expect(inspector.getByText('From Toe clamp 1 + 2 mm.')).toBeVisible()
+  await expect(inspector.getByText('From Toe clamp 1 + 2 mm.')).toBeAttached()
   await expect(navigator.getByRole('button', { name: 'Export Bottom gCode…' })).toBeEnabled()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible()
 
   // ── Export both setups: X1's goldens, byte for byte ──────────────────────────────────────
   const exported = page.getByRole('dialog', { name: 'gCode exported' })

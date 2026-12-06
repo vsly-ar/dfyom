@@ -147,13 +147,34 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
     'pending: the inspector’s recovery panel (a guided checklist after an interruption) still explains in sentences; its sub-dialogs keep them',
 }
 /**
- * The `planMessages` groups checked like Run's panel groups (the rest of Plan is RL10's app-wide
- * sweep), and their keys that render only in a dialog or are pending, with where. DF228: the setup
- * inspector (Overview, links, alignment); hardening DF198 BH3: its bed-hole pick, labels from the
- * start.
+ * Hardening DF228 RL10 (Plan): every group of `planMessages` is a panel group and is checked, as
+ * Run's, except the dialog groups below; `PLAN_EXEMPT` lists keys of panel groups that render only
+ * in a dialog, as hidden text, or as a field's validation error, each read off the components
+ * (docs/modes/run-layout.md#implementation-rl10-plan). Plan's dialogs (Export, Remove plan, the
+ * discard confirmations, Pick from bed holes' Apply) share their groups with panel strings, so
+ * none is a dialog group: their keys are listed one by one. Not checked here: `findingText` (a
+ * finding's sentence is its content, ui.md#labels-not-sentences-df228).
  */
-const PLAN_PANEL_GROUPS: readonly string[] = ['setup', 'bedPick', 'bedBolt']
-const PLAN_EXEMPT: Readonly<Record<string, string>> = {}
+const PLAN_DIALOG_GROUPS: Readonly<Record<string, string>> = {}
+const PLAN_EXEMPT: Readonly<Record<string, string>> = {
+  'stale.rowOffInDesign': 'the off row’s tooltip and its visually hidden text (SetupList)',
+  'machine.choose': 'the Plan the part card (a dialog, PlanStart): Create plan’s reason',
+  'machine.empty':
+    'the Plan the part card (a dialog, PlanStart); the Machine section’s (i) beside “No machines in the library”',
+  'reorder.moved': 'the reorder announcement (polite live region)',
+  'workholding.xyFromInfo': 'a position field’s (i) (Workholding, DF125 `fromInfo`)',
+  'workholding.zFromInfo': 'a height field’s (i) (Workholding, DF125 `fromInfo`)',
+  'export.softLimitChecked': 'the gCode exported dialog',
+  'export.softLimitNotChecked': 'the gCode exported dialog',
+  'export.zHeadroomChecked': 'the gCode exported dialog',
+  'export.zHeadroomNotChecked': 'the gCode exported dialog',
+  'export.zHeadroomPartly': 'the gCode exported dialog',
+  'export.linksNote': 'the gCode exported dialog',
+  'export.noWarnings': 'the gCode exported dialog’s warning list',
+  'export.regenerated': 'the gCode exported dialog',
+  'inspector.strategy.cutDepthTooShallow':
+    'the Cut depth field’s validation error (field errors keep their sentence app-wide)',
+}
 
 /**
  * The `libraryMessages` keys Run's Machine settings tab shows (the machine form, variant `run`),
@@ -273,13 +294,14 @@ describe('labels, not sentences (DF228 RL4)', () => {
     for (const k of Object.keys(RUN_EXEMPT)) expect(groups).toContain(k.split('.')[0])
   })
 
-  // DF228 and DF198 BH3: Plan's setup inspector (Overview, links, alignment, bed pick)
-  it('Plan setup inspector strings outside hidden keys end without a full stop', () => {
+  // DF228, DF198 BH3 and RL10: every Plan panel group (navigator, inspectors, workholding, tiling)
+  it('Plan panel strings outside info, hint and description keys end without a full stop', () => {
     const planText = readFileSync(join(MESSAGES, 'plan.ts'), 'utf8')
     const groups = runGroups(planText, 'planMessages')
-    for (const g of PLAN_PANEL_GROUPS) expect(groups).toContain(g)
-    for (const k of Object.keys(PLAN_EXEMPT)) expect(PLAN_PANEL_GROUPS).toContain(k.split('.')[0])
-    const found = sentencesOnScreen(planText, PLAN_PANEL_GROUPS, 'planMessages')
+    const panel = groups.filter((g) => PLAN_DIALOG_GROUPS[g] === undefined)
+    for (const g of Object.keys(PLAN_DIALOG_GROUPS)) expect(groups).toContain(g)
+    for (const k of Object.keys(PLAN_EXEMPT)) expect(panel).toContain(k.split('.')[0])
+    const found = sentencesOnScreen(planText, panel, 'planMessages')
     expect(found.filter((k) => planExempt(k) === undefined)).toEqual([])
   })
 
@@ -294,6 +316,13 @@ describe('labels, not sentences (DF228 RL4)', () => {
     for (const key of ['toolSetterClear', 'toolSetterCalibrateZShort'])
       expect(libraryText).toContain(`${key}:`)
     expect(libraryText).toMatch(/measure: \{/)
+  })
+
+  it('every Plan exemption still names a sentence', () => {
+    const planText = readFileSync(join(MESSAGES, 'plan.ts'), 'utf8')
+    const found = sentencesOnScreen(planText, runGroups(planText, 'planMessages'), 'planMessages')
+    for (const k of Object.keys(PLAN_EXEMPT))
+      expect(found.some((f) => f === k || f.startsWith(`${k}.`))).toBe(true)
   })
 
   it('finds a sentence on screen, and lets hidden text and other groups be', () => {

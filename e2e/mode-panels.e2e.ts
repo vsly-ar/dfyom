@@ -57,7 +57,7 @@ test('mode switch: side panels per mode, the Plan start card, the auto-apply set
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await expect(navigator.getByText('No plan yet: create one in the view.')).toBeVisible()
+  await expect(navigator.getByText('No plan yet', { exact: true })).toBeVisible()
 
   // DF29: the card over the view, non-modal; the view around it still takes the pointer
   const start = page.getByRole('dialog', { name: 'Plan the part' })

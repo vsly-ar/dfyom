@@ -175,7 +175,7 @@ test('slotted hole: Add Bolt hole, M5, Recessed, Slotted 10, then the plan (H3)'
     ops.getByRole('button', { name: /^Bolt hole 1 · countersink Chamfer 90 × 12/ }),
   ).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   await render(page, 'h3-slotted-plan')
   expect(dfyom.rendererErrors).toEqual([])
 })

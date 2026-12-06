@@ -146,8 +146,11 @@ describe('Setup panel', () => {
     )
     expect(exportBottom).toBeEnabled()
     await t.user.click(t.setupRows()[1]!)
-    expect(within(t.nav()).getByRole('button', { name: 'Export Top gCode…' })).toBeDisabled()
-    expect(within(t.nav()).getByText('Fix the errors before exporting.')).toBeInTheDocument()
+    const exportTop = within(t.nav()).getByRole('button', { name: 'Export Top gCode…' })
+    expect(exportTop).toBeDisabled()
+    // RL10: a reason chip on screen, the sentence its (i) and the button's description
+    expect(exportTop).toHaveAccessibleDescription('Fix the errors before exporting.')
+    expect(within(t.nav()).getAllByText('Errors', { exact: true })[0]).toBeVisible()
     await expectNoAxeViolations()
   })
 
@@ -396,7 +399,7 @@ describe('Setup panel', () => {
     // a split that would break the machining order is refused, with the reason
     await openMenu(t, within(t.opsOf('Top')).getAllByRole('button', { name: /^Facing/ })[0]!)
     await t.user.click(await screen.findByRole('menuitem', { name: 'Move to new setup' }))
-    expect(await within(t.nav()).findByText('The change was not applied.')).toBeInTheDocument()
+    expect(await within(t.nav()).findByText('Change not applied')).toBeInTheDocument()
     expect(t.plan().setups).toHaveLength(2)
   })
 

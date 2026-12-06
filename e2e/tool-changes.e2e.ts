@@ -157,7 +157,7 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   await setups.getByRole('button', { name: /^2\. Top/ }).click({ position: { x: 24, y: 12 } })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
@@ -248,7 +248,7 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
     .locator(':scope > li')
   await expect(runs.nth(0)).toContainText('Needs ≥ 6 mm stickout (clamps not yet checked)')
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
-  await expect(navigator.getByText('All toolpaths up to date.')).toBeVisible({ timeout: 30_000 })
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
   // the Flat 6 run: the clamp under the holder; the Flat 3 run: its pocket is out of reach
   await expect(runs.nth(0)).toContainText(
     /Needs ≥ [\d.]+ mm stickout: the (collet nut|spindle body) must clear Toe clamp 1/,
@@ -355,7 +355,7 @@ test('plan viewport: the run touches off on the faced floor; its spot drags, the
   await expect(spot).not.toContainText(`X ${before[0]}  Y ${before[1]}`)
   await render(page, 'df69-z-spot')
   await page.mouse.up()
-  await expect(inspector.getByText('Moved by you.')).toBeVisible()
+  await expect(inspector.getByText('Moved by you', { exact: true })).toBeVisible()
   await expect.poll(async () => [await x.inputValue(), await y.inputValue()]).not.toEqual(before)
   // the default spot back, from the inspector
   await inspector.getByRole('button', { name: 'Use default spot' }).click()
