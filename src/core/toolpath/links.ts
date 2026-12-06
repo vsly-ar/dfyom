@@ -13,8 +13,10 @@ import { moveEnd } from './stats'
 import {
   polylineLength,
   raiseTravel,
+  raisedToolpaths,
   rapidSeconds,
   type RaisedTravel,
+  type TravelEdit,
   type TravelPass,
   type TravelSeed,
 } from './travel'
@@ -630,6 +632,20 @@ export function linkedToolpaths(
     )
   }
   return out
+}
+
+/**
+ * The moves the machine makes for a setup's generated toolpaths (in setup order): the lowered
+ * links' edits (`linkedToolpaths`), then the travel pass's raised runs (`raisedToolpaths`), the
+ * edits `planLinks` made, as `plan.warning.list` returns them (hardening DF225: the plan and run
+ * scenes draw exactly `SetupLinks.toolpaths`, the post's input, without running the passes).
+ */
+export function programToolpaths(
+  toolpaths: readonly Toolpath[],
+  lowered: readonly ({ readonly index: number } & LinkEdit)[],
+  raised: readonly { readonly index: number; readonly edit: TravelEdit }[],
+): Toolpath[] {
+  return raisedToolpaths(linkedToolpaths(toolpaths, lowered), raised)
 }
 
 /**

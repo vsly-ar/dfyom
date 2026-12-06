@@ -38,6 +38,18 @@ export interface TravelOperation {
   readonly skip?: boolean
 }
 
+/**
+ * A raised run as an edit of its operation's toolpath as the pass got it (the linked one): the
+ * `count` moves from `start` (an index into its moves, the passes flattened) become `moves`, in
+ * the pass of the first one. `raisedToolpaths` applies it: the pass's own output and the scenes'
+ * (DF225, docs/modes/safe-links.md#travel-pass-df225-t2), one function.
+ */
+export interface TravelEdit {
+  readonly start: number
+  readonly count: number
+  readonly moves: readonly RapidMove[]
+}
+
 /** A run of rapids the pass raised: from where it started to where it ended. */
 export interface RaisedTravel {
   /** Index into the operations. */
@@ -50,6 +62,8 @@ export interface RaisedTravel {
   readonly seconds: number
   /** Rapid length it adds (mm; DF225 U2, the non-cutting length). */
   readonly length: number
+  /** The run's moves replaced by the raised ones. */
+  readonly edit: TravelEdit
 }
 
 /** A move that breaks TV-1 and that raising cannot fix (a bug, or a generator to fix). */
@@ -120,19 +134,61 @@ export function raiseTravel(
 ): TravelPass {
   const raised: RaisedTravel[] = []
   const blocked: TravelBlocked[] = []
-  const toolpaths = ops.map((op, index) => {
-    if (op.skip === true) {
+  ops.forEach((op, index) => {
+    if (op.skip === true)
       f.cut(
         op.tool,
         undefined,
         op.toolpath.passes.flatMap((p) => p.moves),
         -Infinity,
       )
-      return op.toolpath
-    }
-    return raiseOperation(f, op, index, o, raised, blocked)
+    else raiseOperation(f, op, index, o, raised, blocked)
   })
-  return { toolpaths, raised, blocked }
+  return {
+    toolpaths: raisedToolpaths(
+      ops.map((op) => op.toolpath),
+      raised,
+    ),
+    raised,
+    blocked,
+  }
+}
+
+/**
+ * The toolpaths with the raised runs applied (`raised[].index` into them; the toolpaths as the
+ * pass got them: the generated ones with the lowered links, `linkedToolpaths`): the travel pass's
+ * output, and what the plan and run scenes draw. The same objects where nothing was raised.
+ */
+export function raisedToolpaths(
+  toolpaths: readonly Toolpath[],
+  raised: readonly { readonly index: number; readonly edit: TravelEdit }[],
+): Toolpath[] {
+  return toolpaths.map((tp, i) =>
+    raisedToolpath(
+      tp,
+      raised.filter((r) => r.index === i).map((r) => r.edit),
+    ),
+  )
+}
+
+/** `edits` (in order, not overlapping) applied to one toolpath. */
+function raisedToolpath(tp: Toolpath, edits: readonly TravelEdit[]): Toolpath {
+  if (edits.length === 0) return tp
+  let j = 0
+  let e = 0
+  const passes = tp.passes.map((p) => {
+    const moves: Move[] = []
+    for (const m of p.moves) {
+      const edit = edits[e]
+      if (edit !== undefined && j >= edit.start) {
+        if (j === edit.start) moves.push(...edit.moves)
+        if (j >= edit.start + edit.count - 1) e++
+      } else moves.push(m)
+      j++
+    }
+    return { ...p, moves }
+  })
+  return { ...tp, passes }
 }
 
 function raiseOperation(
@@ -142,15 +198,12 @@ function raiseOperation(
   o: TravelOptions,
   raised: RaisedTravel[],
   blocked: TravelBlocked[],
-): Toolpath {
+): void {
   const probe = travelProbe(op.tool)
-  const passes = op.toolpath.passes
-  const out: Move[][] = passes.map(() => [])
-  let changed = false
   let stopped = false
   let at: Vec3 | undefined
-  // the rapids since the last fed move, with the pass each came from
-  let run: { move: RapidMove; pass: number }[] = []
+  // the rapids since the last fed move, with each one's index among the operation's moves
+  let run: { move: RapidMove; at: number }[] = []
   const block = (b: TravelBlocked) => {
     if (stopped) return
     stopped = true
@@ -161,7 +214,6 @@ function raiseOperation(
     let k = 0
     // where the operation is entered from is unknown: its first rapid stays as it is
     if (at === undefined) {
-      out[run[0]!.pass]!.push(run[0]!.move)
       at = run[0]!.move.to
       k = 1
     }
@@ -186,19 +238,13 @@ function raiseOperation(
       p = move.to
     }
     at = p
-    if (first === undefined) {
-      for (const l of legs) out[l.pass]!.push(l.move)
-      return
-    }
+    if (first === undefined) return
     const moves = legs.map((l) => l.move)
     const up = raiseRun(f, probe, start, moves, o)
     if (up === undefined) {
-      for (const l of legs) out[l.pass]!.push(l.move)
       block(first)
       return
     }
-    out[legs[0]!.pass]!.push(...up.moves)
-    changed = true
     const ends = (ms: readonly Move[]) => [start, ...ms.map((m) => (m as RapidMove).to)]
     raised.push({
       index,
@@ -209,12 +255,15 @@ function raiseOperation(
         rapidSeconds(ends(up.moves), o.rates, o.planner) -
         rapidSeconds(ends(moves), o.rates, o.planner),
       length: polylineLength(ends(up.moves)) - polylineLength(ends(moves)),
+      edit: { start: legs[0]!.at, count: legs.length, moves: up.moves },
     })
   }
-  passes.forEach((pass, pi) => {
+  let j = 0
+  for (const pass of op.toolpath.passes)
     for (const m of pass.moves) {
+      const i = j++
       if (m.kind === 'rapid') {
-        run.push({ move: m, pass: pi })
+        run.push({ move: m, at: i })
         continue
       }
       flush()
@@ -233,13 +282,9 @@ function raiseOperation(
             needed: b.material + (b.at[2] - b.limit),
           })
       }
-      out[pi]!.push(m)
       at = f.cut(op.tool, at, [m], -Infinity) ?? at
     }
-  })
   flush()
-  if (!changed) return op.toolpath
-  return { ...op.toolpath, passes: passes.map((p, i) => ({ ...p, moves: out[i]! })) }
 }
 
 /**

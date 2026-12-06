@@ -1,11 +1,12 @@
 // The toolpaths the plan scene draws for the window's setup (pure): its operations' toolpaths in
 // machining order, outdated ones (stale or waiting for Apply, task P3) flagged to be dimmed;
 // DF64 L3: with every toolpath of the setup current, the exported moves (the lowered links
-// between operations as rapids, docs/modes/safe-links.md#where-it-runs); DF135: an already-cut
+// between operations as rapids, docs/modes/safe-links.md#where-it-runs, and since DF225 the
+// travel pass's raised runs, docs/modes/safe-links.md#travel-pass-df225-t2); DF135: an already-cut
 // operation's toolpath is left out unless "Show cut toolpaths" is on (docs/modes/cut-state.md).
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { cutIds } from '../../../../core/plan/cut'
-import { linkedToolpaths } from '../../../../core/toolpath/links'
+import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import type { PlanData } from './plan-store'
 
@@ -30,13 +31,18 @@ export function sceneToolpaths(
   })
   // outdated (stale, or the plan waits for Apply): dimmed until regenerated (P3)
   const outdated = drawn.map((e) => e.stale || e.pendingApply === true || data.pendingApply)
-  // DF64 L3: the exported moves, the lowered links between operations as rapids, once every
-  // toolpath of the setup is current (the links are computed from exactly those)
-  const lowered = data.links.find((l) => l.setupId === setup.id)?.links?.lowered ?? []
+  // DF64 L3: the exported moves, the lowered links between operations as rapids and (DF225) the
+  // travel pass's raised runs, once every toolpath of the setup is current (the edits are
+  // computed from exactly those)
+  const links = data.links.find((l) => l.setupId === setup.id)?.links
+  const lowered = links?.lowered ?? []
+  const raised = links?.raisedRuns ?? []
   const generated = drawn.map((e) => e.toolpath as Toolpath)
   const linked =
-    lowered.length > 0 && drawn.length === setup.operations.length && !outdated.some(Boolean)
-      ? linkedToolpaths(generated, lowered)
+    lowered.length + raised.length > 0 &&
+    drawn.length === setup.operations.length &&
+    !outdated.some(Boolean)
+      ? programToolpaths(generated, lowered, raised)
       : generated
   // DF135: a cut operation's toolpath is hidden unless "Show cut toolpaths" is on
   const cut = cutIds(plan)
