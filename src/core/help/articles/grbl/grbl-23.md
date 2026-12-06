@@ -13,4 +13,4 @@ Which way each axis homes (a bit mask): the [[homing corner]] X and Y drive to. 
 | -------- | ------------ | ---------------------------------------------- |
 | bit mask | 0            | 0 = back right (GRBL default) · 3 = front left |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[homing-corner|Homing corner]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[homing-corner|Homing corner]]; all settings: [[grbl-settings|GRBL settings]].

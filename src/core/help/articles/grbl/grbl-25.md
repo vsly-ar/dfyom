@@ -13,4 +13,4 @@ Speed of homing’s fast search for the switch.
 | ------ | ------------ | ------------------------------------------ |
 | mm/min | 500          | 500 mm/min (GRBL default); 500–2000 mm/min |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[homing|Homing]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[homing|Homing]]; all settings: [[grbl-settings|GRBL settings]].

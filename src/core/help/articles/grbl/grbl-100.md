@@ -13,4 +13,4 @@ Motor steps that move X 1 mm, set by the motor, [[microstepping]] and the screw 
 | -------- | ------------ | ---------------------------------------------------------------- |
 | steps/mm | 250          | 320 steps/mm (5 mm screw, 8 microsteps) · 40 steps/mm (GT2 belt) |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[steps-per-mm|Steps per mm]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[steps-per-mm|Steps per mm]]; all settings: [[grbl-settings|GRBL settings]].

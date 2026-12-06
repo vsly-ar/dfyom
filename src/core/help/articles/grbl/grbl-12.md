@@ -13,4 +13,4 @@ How far the short straight pieces GRBL cuts [[g2|arcs]] with may stray from the 
 | ---- | ------------ | --------------------------------------- |
 | mm   | 0.002        | 0.002 mm (GRBL default), rarely changed |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[g2-g3|Arcs (G2, G3)]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[g2-g3|Arcs (G2, G3)]]; all settings: [[grbl-settings|GRBL settings]].

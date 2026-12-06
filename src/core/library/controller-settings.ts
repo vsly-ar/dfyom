@@ -14,7 +14,8 @@ const BuildSchema = z.object({
   rx: z.number().int().positive().exactOptional(),
 })
 
-export const CONTROLLER_SETTINGS_SOURCES = ['connect', 'import'] as const
+/** `write`: read back after DFYOM wrote settings (hardening DF233). */
+export const CONTROLLER_SETTINGS_SOURCES = ['connect', 'import', 'write'] as const
 
 export const ControllerSettingsDtoSchema = z.object({
   /** `$$` by setting number (`{ "110": 5000 }`), as GRBL printed them (mm, mm/min, mm/s², rpm). */
@@ -27,7 +28,10 @@ export const ControllerSettingsDtoSchema = z.object({
   label: z.string().max(200).optional(),
   build: BuildSchema.optional(),
   capturedAt: z.iso.datetime({ offset: true }),
-  /** `connect`: read at a serial connect; `import`: the `$$` pasted into the machine. */
+  /**
+   * `connect`: read at a serial connect; `import`: the `$$` pasted into the machine; `write`: read
+   * back after a settings write (DF233).
+   */
   source: z.enum(CONTROLLER_SETTINGS_SOURCES),
   /** The serial port it was read on (`connect` only). */
   port: z.string().min(1).max(500).optional(),
@@ -98,4 +102,44 @@ export function connectSnapshot(
     source: 'connect',
     port,
   }
+}
+
+// ── Settings backups (hardening DF233) ─────────────────────────────────────────────────────
+
+/** At most this many backups per machine, newest first. */
+export const MAX_SETTINGS_BACKUPS = 10
+
+/** What the write after the backup was: an edit, a restore of a backup, a settings file. */
+export const SETTINGS_WRITE_REASONS = ['edit', 'restore', 'file'] as const
+export type SettingsWriteReason = (typeof SETTINGS_WRITE_REASONS)[number]
+
+/**
+ * The controller's `$$` saved before DFYOM wrote settings to it (docs/modes/run-grbl-settings.md#backups-and-restore).
+ */
+export const ControllerSettingsBackupSchema = z.object({
+  settings: z.record(z.string().regex(/^\d{1,6}$/), z.number()),
+  savedAt: z.iso.datetime({ offset: true }),
+  reason: z.enum(SETTINGS_WRITE_REASONS),
+  /** The serial port the settings were on. */
+  port: z.string().min(1).max(500).optional(),
+  /** `$I` version of the controller. */
+  version: z.string().min(1).max(200).optional(),
+})
+export type ControllerSettingsBackupDTO = z.output<typeof ControllerSettingsBackupSchema>
+
+export const ControllerSettingsBackupsSchema = z
+  .array(ControllerSettingsBackupSchema)
+  .max(MAX_SETTINGS_BACKUPS)
+
+/**
+ * `backup` added before `backups` (newest first, at most `MAX_SETTINGS_BACKUPS`); undefined when
+ * the newest one already holds the same settings (nothing to write).
+ */
+export function addSettingsBackup(
+  backups: readonly ControllerSettingsBackupDTO[],
+  backup: ControllerSettingsBackupDTO,
+): ControllerSettingsBackupDTO[] | undefined {
+  const newest = backups[0]
+  if (newest !== undefined && sameSettings(newest.settings, backup.settings)) return undefined
+  return [backup, ...backups].slice(0, MAX_SETTINGS_BACKUPS)
 }

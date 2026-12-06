@@ -182,7 +182,7 @@ export function workAreaSize(travel: V3, setting: WorkAreaSetting, homingMask: n
   return boundsSize(workAreaBounds(travel, setting, homingMask))
 }
 
-/** A `$13n` line to copy for one axis (Q219: DFYOM never writes it). */
+/** A `$13n` line to copy for one axis (Q219: the calibration never writes it; DF233 the user can). */
 export interface TravelSuggestion {
   readonly axis: WorkAreaAxis
   /** `$130`, `$131`, `$132`. */

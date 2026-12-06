@@ -2222,7 +2222,10 @@ export function createRunStore(
 
   const onStatus = (status: RunStatus): void => {
     const probeCheck = probeCheckOnStatus(store.getState().probeCheck, status)
+    // DF233: a settings write changed the controller's $$: check it against the machine again
+    const rewritten = status.settingsWrites !== store.getState().status.settingsWrites
     store.setState({ status, probeCheck })
+    if (rewritten && status.settingsWrites !== undefined) void recheckSettings()
     onJogStatus(status)
     // a closed connection ends the setup sequence (the stock is no longer on a known machine)
     if (status.connection.state === 'closed' && store.getState().settingsCheck !== undefined)

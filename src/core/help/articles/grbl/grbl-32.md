@@ -13,4 +13,4 @@ Laser mode: the spindle output drives a laser and moves never stop for S changes
 | ----------------- | ------------ | ------------------- |
 | on (1) or off (0) | 0            | 0 (off) on a router |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[pwm|PWM]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[pwm|PWM]]; all settings: [[grbl-settings|GRBL settings]].

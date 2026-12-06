@@ -13,4 +13,4 @@ Flips the [[limit switch]] inputs. Normally-closed switches need it.
 | ----------------- | ------------ | ---------------------------------------------------- |
 | on (1) or off (0) | 0            | 0 for normally-open · 1 for normally-closed switches |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[limit-switch|Limit switch]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[limit-switch|Limit switch]]; all settings: [[grbl-settings|GRBL settings]].

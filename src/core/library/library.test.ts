@@ -207,3 +207,34 @@ describe('Library controller settings (DF231)', () => {
     expect(bad.issues[0]).toMatchObject({ path: ['controllerSettings'], rule: 'notMachine' })
   })
 })
+
+describe('Library settings backups (DF233)', () => {
+  const backup = (n: number, over: object = {}) => ({
+    settings: { '110': n },
+    savedAt: T1,
+    reason: 'edit' as const,
+    port: '/dev/cu.usbmodem1101',
+    ...over,
+  })
+
+  it('newest first, at most 10, the same settings as the newest not added; kept by an update', async () => {
+    const { lib, storage } = await open([
+      { kind: 'machine', id: 'm', content: stored('m', 1, machineValues()) },
+    ])
+    const first = expectOk(await lib.backupControllerSettings('m', backup(1)))
+    expect(first.written).toBe(true)
+    expect(first.item.revision).toBe(2)
+    const same = expectOk(await lib.backupControllerSettings('m', backup(1, { savedAt: T0 })))
+    expect(same.written).toBe(false)
+    for (let n = 2; n <= 12; n++) expectOk(await lib.backupControllerSettings('m', backup(n)))
+    const reopened = expectOk(await Library.open(storage))
+    const found = reopened.lookup('machine', 'm')
+    if (found.state !== 'found') throw new Error('not found')
+    const kept = found.item.controllerSettingsBackups.unwrap()
+    expect(kept.map((b) => b.settings['110'])).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
+    // a values update keeps them (bookkeeping, not a value)
+    const next = expectOk(found.item.next(found.item.values, T1))
+    expect(next.controllerSettingsBackups.unwrap()).toHaveLength(10)
+    expectErrCode(await lib.backupControllerSettings('nope', backup(1)), 'input.malformed')
+  })
+})

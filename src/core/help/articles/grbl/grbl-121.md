@@ -13,4 +13,4 @@ How quickly Y speeds up and slows down. Run-time estimates follow it the way GRB
 | ----- | ------------ | ----------------------------------------------- |
 | mm/s² | 10           | 100–500 mm/s²; GRBL’s 10 mm/s² is a placeholder |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[acceleration|Acceleration]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[acceleration|Acceleration]]; all settings: [[grbl-settings|GRBL settings]].

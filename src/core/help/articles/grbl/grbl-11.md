@@ -13,4 +13,4 @@ How much GRBL may round the corner between two moves to keep its speed. Larger i
 | ---- | ------------ | ------------- |
 | mm   | 0.010        | 0.005–0.02 mm |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[junction-deviation|Junction deviation]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[junction-deviation|Junction deviation]]; all settings: [[grbl-settings|GRBL settings]].

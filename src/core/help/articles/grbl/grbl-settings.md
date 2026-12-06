@@ -6,7 +6,7 @@ sources:
   - Grbl v1.1 Configuration, doc/markdown/settings.md | Sungeun K. Jeon, Gnea Research LLC | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md
 ---
 
-[[grbl|GRBL]] keeps its configuration as numbered settings, `$0` to `$132`. Type `$$` in a console, or import the [[settings-dump|$$]] list in the Library, to see your controller's values. DFYOM reads them; it never writes them.
+[[grbl|GRBL]] keeps its configuration as numbered settings, `$0` to `$132`. Type `$$` in a console, or import the [[settings-dump|$$]] list in the Library, to see your controller's values. DFYOM reads them; to change them, see [[grbl-settings-write|Writing GRBL settings]].
 
 | Setting                                                    | What it is                |
 | ---------------------------------------------------------- | ------------------------- |

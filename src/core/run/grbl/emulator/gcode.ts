@@ -15,6 +15,7 @@ export const STATUS = {
   invalidStatement: 3,
   negativeValue: 4,
   settingDisabled: 5,
+  settingStepPulseMin: 6,
   idleError: 8,
   systemGcLock: 9,
   softLimitError: 10,

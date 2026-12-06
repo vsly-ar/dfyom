@@ -13,4 +13,4 @@ A short wait for a bouncing switch to settle during homing.
 | ---- | ------------ | -------------------------------- |
 | ms   | 250          | 250 ms (GRBL default); 25–250 ms |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[homing|Homing]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[homing|Homing]]; all settings: [[grbl-settings|GRBL settings]].

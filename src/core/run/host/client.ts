@@ -39,6 +39,7 @@ import {
   type SettingsRestorePort,
 } from '../work-area-seek'
 import type { MachineValuesDTO } from '../../library/machine.dto'
+import { SettingsWriteOutcomeSchema, type SettingsWriteOutcome } from '../grbl/settings-write'
 import type { SerialPortInfo } from '../serial'
 import { programmedRates, type ProgrammedRates } from '../override'
 import {
@@ -1385,7 +1386,26 @@ export class MachineClient implements MachineService {
       })
     if (action.kind === 'workAreaCalibrate') return this.calibrate(action)
     if (action.kind === 'probeSetter') return this.probeSetter(action)
+    if (action.kind === 'writeSettings') return this.writeSettings(action)
     return this.request({ type: 'machine', requestId: '', action })
+  }
+
+  /**
+   * DF233: the host writes and reads `$$` back; the read-back becomes this connection's settings
+   * (the settings check, a run's checks; docs/modes/run-grbl-settings.md#the-write).
+   */
+  private async writeSettings(
+    action: Extract<MachineAction, { kind: 'writeSettings' }>,
+  ): AsyncAppResult<SettingsWriteOutcome> {
+    const where = `${WHERE}.writeSettings`
+    const r = await this.request({ type: 'machine', requestId: '', action })
+    const outcome = r.andThen((v) => parseWith(SettingsWriteOutcomeSchema, v, where))
+    if (outcome.isOk()) {
+      const settings = outcome.unwrap().settings
+      if (settings !== undefined && this.conn?.state === 'open')
+        this.conn = { ...this.conn, settings: { ...settings } }
+    }
+    return outcome
   }
 
   /**

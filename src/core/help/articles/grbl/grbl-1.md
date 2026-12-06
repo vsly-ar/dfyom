@@ -13,4 +13,4 @@ How long the motors stay powered after a move. 255 keeps them on, so an axis can
 | ---- | ------------ | ------------------------------------------ |
 | ms   | 25           | 25 ms (GRBL default) · 255 on most routers |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[grbl|GRBL]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[grbl|GRBL]]; all settings: [[grbl-settings|GRBL settings]].

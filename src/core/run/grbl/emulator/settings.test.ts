@@ -84,4 +84,11 @@ describe('settings', () => {
     expect(s.store(22, 0)).toBe(0)
     expect(s.get(20)).toBe(0)
   })
+
+  it('refuses a step pulse below 3 µs with error 6, as GRBL (DF233)', () => {
+    const s = expectOk(Settings.create({}, true))
+    expect(s.store(0, 2)).toBe(6)
+    expect(s.get(0)).toBe(10)
+    expect(s.store(0, 3)).toBe(0)
+  })
 })

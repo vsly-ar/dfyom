@@ -203,10 +203,13 @@ export const libraryMessages = {
       none: 'Not captured',
       noneHint:
         'Saved when DFYOM connects to this machine over a serial port, or when you import $$ into it (Import $$…).',
-      hint: 'The controller’s $$ as last read, viewable offline. Saved on a serial connect when it changed, and on Import $$…. Marked rows differ from this machine’s saved values. DFYOM never changes the controller: copy a line into your sender’s console.',
+      hint: 'The controller’s $$ as last read, viewable offline. Saved on a serial connect when it changed, after a settings write in Run, and on Import $$…. Marked rows differ from this machine’s saved values. Settings are written to the controller in Run › Machine settings; the 10 latest earlier $$ are kept on this machine as backups (Restore… in Run).',
       read: (date: string, port: string | undefined) =>
         port === undefined ? `Read ${date}` : `Read ${date} · ${port}`,
       imported: (date: string) => `Imported ${date}`,
+      /** DF233: read back after a settings write in Run. */
+      written: (date: string, port: string | undefined) =>
+        port === undefined ? `Written ${date}` : `Written ${date} · ${port}`,
     },
     /** A closed Notes accordion's summary: the first line, shortened. */
     notesSummary: (notes: string | undefined): string | undefined => {

@@ -8,7 +8,12 @@
  */
 import { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
-import { sameControllerSettings, type ControllerSettingsDTO } from './controller-settings'
+import {
+  addSettingsBackup,
+  sameControllerSettings,
+  type ControllerSettingsBackupDTO,
+  type ControllerSettingsDTO,
+} from './controller-settings'
 import { LIBRARY_ITEM_KINDS, toOption, type LibraryItemKind } from './item'
 import { LibraryItem, parseLibraryItem, type ItemValues } from './library-item'
 import type { ItemLookup, ItemLookupResult } from './snapshot'
@@ -157,6 +162,31 @@ export class Library {
       if (stored.isSome() && sameControllerSettings(stored.unwrap(), snapshot))
         return Ok({ written: false, item })
       const next = item.next(item.values, snapshot.capturedAt, snapshot)
+      if (next.isErr()) return next
+      const written = await this.write(next.unwrap(), item.revision)
+      if (written.isErr()) return written
+      this.emit({ kind: 'machine', id, change: 'updated', revision: written.unwrap().revision })
+      return Ok({ written: true, item: written.unwrap() })
+    })
+  }
+
+  /**
+   * DF233: adds the controller's `$$` before a settings write to machine `id`'s backups (newest
+   * first, at most 10; `written: false` when the newest backup holds the same settings): one write
+   * at the file's current revision, values unchanged
+   * (docs/modes/run-grbl-settings.md#backups-and-restore).
+   */
+  backupControllerSettings(
+    id: string,
+    backup: ControllerSettingsBackupDTO,
+  ): AsyncAppResult<{ readonly written: boolean; readonly item: LibraryItem }> {
+    return this.serial<{ readonly written: boolean; readonly item: LibraryItem }>(async () => {
+      const current = await this.loaded('machine', id, 'Library.backupControllerSettings')
+      if (current.isErr()) return current
+      const item = current.unwrap()
+      const backups = addSettingsBackup(item.controllerSettingsBackups.unwrapOr([]), backup)
+      if (backups === undefined) return Ok({ written: false, item })
+      const next = item.next(item.values, backup.savedAt, undefined, backups)
       if (next.isErr()) return next
       const written = await this.write(next.unwrap(), item.revision)
       if (written.isErr()) return written

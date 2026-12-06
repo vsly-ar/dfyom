@@ -23,7 +23,11 @@ import {
   type LibraryItemDTO,
 } from './library-item'
 import { applySettingsChanges, machineSettingsDiff, type SettingsDiff } from './grbl-import'
-import { ControllerSettingsDtoSchema, settingsRecord } from './controller-settings'
+import {
+  ControllerSettingsBackupsSchema,
+  ControllerSettingsDtoSchema,
+  settingsRecord,
+} from './controller-settings'
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { parseSettingsText } from '../run/grbl/settings'
 import { StockValuesDtoSchema } from './stock.dto'
@@ -65,6 +69,10 @@ const ITEM_RESULTS = {
   machine: MachineValuesDtoSchema.extend(ItemMetaDtoSchema.shape).extend({
     controllerSettings: ControllerSettingsDtoSchema.optional().describe(
       "The controller's $$ as last read on a serial connect or imported",
+    ),
+    // DF233: the $$ saved before each settings write (output only)
+    controllerSettingsBackups: ControllerSettingsBackupsSchema.optional().describe(
+      "The controller's $$ saved before each settings write, newest first",
     ),
   }),
   workholding: WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),

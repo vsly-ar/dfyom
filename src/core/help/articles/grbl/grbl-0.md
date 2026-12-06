@@ -13,4 +13,4 @@ Length of each step pulse sent to the stepper drivers. Raise it only for drivers
 | ---- | ------------ | ----------------------------- |
 | µs   | 10           | 10 µs (GRBL default); 3–20 µs |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[grbl|GRBL]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[grbl|GRBL]]; all settings: [[grbl-settings|GRBL settings]].

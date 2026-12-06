@@ -13,4 +13,4 @@ Reports positions in inches; settings stay in mm. Not the program’s units: DFY
 | ----------------- | ------------ | ------- |
 | on (1) or off (0) | 0            | 0 (mm)  |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[gcode-units|gCode units (G20, G21)]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[gcode-units|gCode units (G20, G21)]]; all settings: [[grbl-settings|GRBL settings]].

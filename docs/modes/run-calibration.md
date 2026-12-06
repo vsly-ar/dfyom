@@ -48,7 +48,7 @@ A calibration job carries **no plan or file about** it: it marks no operation cu
 
 From the dimension test's readings (nominal N, depth d, tool Ø D), per axis with pocket P and boss B:
 
-- **Scale** s = (P + B) / (2N) − 1: both grow with the axis' scale, the tool's width cancels. Beyond 0.05 mm over N, "X moves 1.00 % off: correct its steps/mm." with the line `$100=<current / (1 + s)>` to **copy** (`$101` for Y), from the connected controller's `$$`; not connected: no line, a note. DFYOM never writes the setting ([run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), Q219).
+- **Scale** s = (P + B) / (2N) − 1: both grow with the axis' scale, the tool's width cancels. Beyond 0.05 mm over N, "X moves 1.00 % off: correct its steps/mm." with the line `$100=<current / (1 + s)>` to **copy** (`$101` for Y), from the connected controller's `$$`; not connected: no line, a note. The calibration never writes the setting itself ([run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine), Q219); the user can write it in Machine settings ([run-grbl-settings.md](run-grbl-settings.md), DF233).
 - **Tool Ø:** ΔD = (P − B) / 2 per axis and W − D from the slot, averaged; beyond 0.02 mm "The tool cuts as Ø 6.1 mm (0.1 mm off the library)." with **Set library Ø to 6.1 mm**, which writes the library tool (`library.tool.update`) and becomes **Undo** (writes the previous value back: library edits have no history, as the Machine group's). A tool copy not from the library says to edit it in the plan.
 - **Backlash:** X and Y ΔD that differ by 0.04 mm or more: "check for backlash or a loose belt" on the wider axis.
 - **Depth:** beyond 0.05 mm off d: "check the Z zero and the Z steps/mm."

@@ -13,4 +13,4 @@ A [[limit switch]] hit stops everything at once with an alarm.
 | ----------------- | ------------ | --------------------------------- |
 | on (1) or off (0) | 0            | 1 with limit switches · 0 without |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[hard-limits|Hard limits]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[hard-limits|Hard limits]]; all settings: [[grbl-settings|GRBL settings]].

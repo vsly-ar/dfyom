@@ -13,4 +13,4 @@ How far Z can move from end to end. Plans check that stock and toolpaths fit ins
 | ---- | ------------ | -------- |
 | mm   | 200          | 50–75 mm |
 
-Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads GRBL settings and never writes them. More: [[travel|Travel]]; all settings: [[grbl-settings|GRBL settings]].
+Your controller's value is in its [[settings-dump|$$]] list; DFYOM reads it, and you can change it in Run › Machine settings ([[grbl-settings-write|Writing GRBL settings]]). More: [[travel|Travel]]; all settings: [[grbl-settings|GRBL settings]].
