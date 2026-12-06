@@ -921,7 +921,7 @@ function GoToWorkZero({
       {/* DF228 RL5: an active (i) that shows the move's path in the 3D view, while it can go */}
       {zeroViews.length === 0 ? null : (
         <Info
-          label={runMessages.about(m.goToWorkZero)}
+          label={m.goToWorkZeroInfo}
           align="start"
           testId="go-zero-info"
           active={zeroViews}

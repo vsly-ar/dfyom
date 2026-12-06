@@ -172,6 +172,8 @@ export const runMessages = {
     lostOnHoming: 'Lost on homing',
     zeroAtHome: 'Zero at home corner',
     goToWorkZero: 'Go to work zero',
+    /** RL10: the (i) beside Go to work zero; never repeats the button's name. */
+    goToWorkZeroInfo: 'About the move to work zero',
     /** RL4: Go to work zero's tooltip while no work zero is stored. */
     goToWorkZeroHintBare:
       'Rises to the safe height, then moves over the work zero once one is set.',
