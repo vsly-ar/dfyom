@@ -42,6 +42,8 @@ export const drawingMessages = {
     finishStepdown: 'Finishing stepdown',
     depth: 'Depth',
     firstPeck: 'First peck',
+    decrement: 'Peck decrement',
+    minPeck: 'Minimum peck',
     retract: 'Retract',
   } satisfies Record<DimKey, string>,
   /** A finishing pass's or floor pass's allowance names its own field. */
@@ -54,9 +56,19 @@ export const drawingMessages = {
   dimensionsList: 'Dimensions',
   dimension: (name: string, value: string, units: UnitSystem, readOnly: boolean): string =>
     `${name} ${value} ${units === 'mm' ? 'mm' : 'in'}${readOnly ? ', measured' : ''}`,
-  editTip: 'Double-click to edit · drag to move',
-  movedTip: 'Drag to move',
+  editTip: 'Double-click to edit · drag to move · right-click to reset',
+  movedTip: 'Drag to move · right-click to reset',
+  /** The section's own Z scale against the plan view's (Z : X), when they differ. */
+  zScale: (ratio: number): string =>
+    ratio >= 1 ? `Z ${trim(ratio, 1)}:1` : `Z 1:${trim(1 / ratio, 1)}`,
+  zScaleHint:
+    'The section has its own vertical scale, so every level fits the strip and a shallow pass stays readable: this is Z to X. Dimensions show true values.',
+  dimensionMenu: 'Dimension',
+  edit: 'Edit value',
+  resetPosition: 'Reset position',
+  resetReason: 'At its default position',
+  resetOf: (name: string): string => `Reset position: ${name}`,
   summary: (operation: string, pass: string, count: number): string =>
     `Drawing of ${operation}, ${pass}: plan and section, ${count} dimension${count === 1 ? '' : 's'}.`,
-  keys: 'Drag a dimension to move it; double-click its value, or press Enter on it in the list, to edit it. F fits the drawing.',
+  keys: 'Drag a dimension to move it, right-click it to put it back; double-click its value, or press Enter on it in the list, to edit it. F fits the drawing.',
 }

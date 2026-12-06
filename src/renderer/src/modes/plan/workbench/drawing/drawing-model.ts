@@ -2,8 +2,9 @@
 // segments with their role groups (arcs and helices as short chords, drill cycles as marks with
 // their peck schedule), the views they are drawn in (plan: setup WCS X, Y from the top; section:
 // X, Z, the moves projected), the dimensions of each pass type with their anchors found in the
-// moves, measured values and edit targets, and where a dimension sits: at the rule offset, or at
-// its stored offset (model mm from its anchor, `PlanOperation.drawing`). No DOM, no React.
+// moves, measured values and edit targets, and where a dimension sits: at the rule offset (at its
+// feature, short extension lines; a small one with its value beside it), or at its stored offset
+// (model mm from its anchor, `PlanOperation.drawing`); the section's own Z scale. No DOM, no React.
 // Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9
 import type { PassType } from '../../../../../../core/plan/passes/model'
 import type { FeedField } from '../../../../../../core/plan/plan.dto'
@@ -30,6 +31,9 @@ export interface DrillMark {
   readonly bottom: number
   readonly retract: number
   readonly pecks: readonly number[]
+  /** The cycle's peck decrement and least peck (PW6), when it has them. */
+  readonly decrement?: number
+  readonly minPeck?: number
 }
 
 /** The first helix of a pass (its entry): centre and radius of the tool centre's circle. */
@@ -80,7 +84,19 @@ export function passMoves(toolpath: Toolpath, keep: (p: Pass) => boolean): PassM
             ? [m.bottom]
             : peckDepths(m.top, m.bottom, m.peck, m.decrement, m.minPeck)
         if (kept) {
-          drills.push({ at: m.at, top: m.top, bottom: m.bottom, retract: m.retract, pecks })
+          drills.push({
+            at: m.at,
+            top: m.top,
+            bottom: m.bottom,
+            retract: m.retract,
+            pecks,
+            ...(pecks.length > 1 && m.decrement !== undefined && m.decrement > 0
+              ? {
+                  decrement: m.decrement,
+                  ...(m.minPeck !== undefined ? { minPeck: m.minPeck } : {}),
+                }
+              : {}),
+          })
           entry ??= [m.at[0], m.at[1]]
         }
         pos = [m.at[0], m.at[1], m.retract]
@@ -263,6 +279,8 @@ export const DIM_KEYS = [
   'finishStepdown',
   'depth',
   'firstPeck',
+  'decrement',
+  'minPeck',
   'retract',
 ] as const
 export type DimKey = (typeof DIM_KEYS)[number]
@@ -286,6 +304,13 @@ export interface Dimension {
   readonly value: number
   /** The side its rule position is on (a unit vector across the measured direction). */
   readonly side: Pt
+  /**
+   * Where the rule puts it: `onFeature` – the dimension line on the measured points themselves
+   * (the walls or rings it measures are its extension lines: none drawn); `beside` – off to
+   * `side`, the rule gap past `clear` mm from its anchor (a drill's radius), stepped per side.
+   */
+  readonly rule: 'onFeature' | 'beside'
+  readonly clear?: number
   /** Absent: read-only (a design value, or no field). */
   readonly edit?: EditTarget
 }
@@ -306,6 +331,7 @@ export interface DimensionInput {
 }
 
 const LEFT: Pt = [-1, 0]
+const RIGHT: Pt = [1, 0]
 const DOWN: Pt = [0, -1]
 
 const span = (a: Pt, b: Pt): number => Math.hypot(b[0] - a[0], b[1] - a[1])
@@ -325,6 +351,7 @@ function stepoverDim(input: DimensionInput, key: string, edit: EditTarget): Dime
     b,
     value: span(a, b),
     side: p.axis === 0 ? DOWN : LEFT,
+    rule: 'onFeature',
     edit,
   }
 }
@@ -363,6 +390,7 @@ function zDim(
   z0: number,
   z1: number,
   edit?: EditTarget,
+  place: { side?: Pt; clear?: number } = {},
 ): Dimension | undefined {
   if (!(Math.abs(z0 - z1) > SAME)) return undefined
   const a: Pt = [x, Math.max(z0, z1)]
@@ -374,12 +402,55 @@ function zDim(
     a,
     b,
     value: a[1] - b[1],
-    side: LEFT,
+    side: place.side ?? LEFT,
+    rule: 'beside',
+    ...(place.clear !== undefined && place.clear > 0 ? { clear: place.clear } : {}),
     ...(edit ? { edit } : {}),
   }
 }
 
 const PARAM = (key: StrategyKey): EditTarget => ({ kind: 'param', key })
+
+/**
+ * A drill cycle's dimensions on its hole: the peck schedule on the right (first peck; the
+ * decrement as the difference between a full second peck and the drawn one; the first peck cut
+ * to the least peck), retract and depth on the left; each the drill's radius clear of the axis.
+ */
+function drillDims(
+  d: DrillMark,
+  k: (d: DimKey) => string,
+  radius: number,
+): (Dimension | undefined)[] {
+  const x = d.at[0]
+  const right = { side: RIGHT, clear: radius }
+  const left = { clear: radius }
+  const out: (Dimension | undefined)[] = []
+  const p = d.pecks
+  if (p.length > 1) {
+    const first = d.top - p[0]!
+    out.push(zDim(k('firstPeck'), 'firstPeck', x, d.top, p[0]!, PARAM('peckDepth'), right))
+    const dec = d.decrement
+    // the second peck as the decrement made it (not cut short by the bottom or the least peck)
+    if (dec !== undefined && p.length > 2 && Math.abs(p[0]! - p[1]! - (first - dec)) < SAME)
+      out.push(
+        zDim(k('decrement'), 'decrement', x, p[0]! - first, p[1]!, PARAM('peckDecrement'), right),
+      )
+    const least = d.minPeck
+    if (dec !== undefined && least !== undefined) {
+      // the first peck held at the least peck, the last only when it is a whole one
+      for (let i = 1; i < p.length; i++) {
+        const len = p[i - 1]! - p[i]!
+        if (Math.abs(len - least) < SAME && first - i * dec < least - SAME) {
+          out.push(zDim(k('minPeck'), 'minPeck', x, p[i - 1]!, p[i]!, PARAM('minPeck'), right))
+          break
+        }
+      }
+    }
+  }
+  out.push(zDim(k('retract'), 'retract', x, d.retract, d.top, undefined, left))
+  out.push(zDim(k('depth'), 'depth', x, d.top, d.bottom, undefined, left))
+  return out
+}
 const FEED = (field: 'stepover' | 'stepdown'): EditTarget => ({ kind: 'feed', field })
 
 /**
@@ -409,6 +480,7 @@ export function passDimensions(input: DimensionInput): Dimension[] {
       b,
       value: 2 * h.radius,
       side: [0, 1],
+      rule: 'onFeature',
       edit,
     }
   }
@@ -427,6 +499,7 @@ export function passDimensions(input: DimensionInput): Dimension[] {
           b: w.b,
           value: span(w.a, w.b),
           side: w.axis === 0 ? [0, 1] : [1, 0],
+          rule: 'onFeature',
           edit: PARAM('stockRadial'),
         })
       out.push(helix(PARAM('helixDiameter')))
@@ -455,6 +528,7 @@ export function passDimensions(input: DimensionInput): Dimension[] {
           b: w.b,
           value: span(w.a, w.b),
           side: w.axis === 0 ? [0, 1] : [1, 0],
+          rule: 'onFeature',
           edit: PARAM('finishAllowance'),
         })
       out.push(stepdown(PARAM('finishStepdown'), 'finishStepdown'))
@@ -473,13 +547,7 @@ export function passDimensions(input: DimensionInput): Dimension[] {
       break
     case 'drill': {
       const d = moves.drills[0]
-      if (d !== undefined) {
-        const dx = d.at[0]
-        if (d.pecks.length > 1)
-          out.push(zDim(k('firstPeck'), 'firstPeck', dx, d.top, d.pecks[0]!, PARAM('peckDepth')))
-        out.push(zDim(k('retract'), 'retract', dx, d.retract, d.top))
-        out.push(zDim(k('depth'), 'depth', dx, d.top, d.bottom))
-      }
+      if (d !== undefined) out.push(...drillDims(d, k, input.radius))
       break
     }
     default:
@@ -490,73 +558,102 @@ export function passDimensions(input: DimensionInput): Dimension[] {
 
 // ── placement ───────────────────────────────────────────────────────────────────────────────
 
-/** The rule gap past the view's box, px (the sheet's 8 mm at 1:1 screen scale). */
+/** A `beside` dimension's rule gap from its feature, px (the sheet's 8 mm at 1:1 screen scale). */
 export const RULE_GAP_PX = 24
-/** Each further dimension on the same side of the same view steps out by this, px. */
+/** Each further `beside` dimension on the same side of the same view steps out by this, px. */
 export const RULE_STEP_PX = 22
+/** Extension lines (ISO 129-1): a small gap from the feature, an overrun past the line, px. */
+export const EXT_GAP_PX = 2
+export const EXT_OVERRUN_PX = 6
+/** The arrowhead's length (the explain diagrams' `HEAD`), px; outside arrows get a tail. */
+export const HEAD_PX = 5
+const TAIL_PX = HEAD_PX + 4
+/** Air between the value and an arrowhead or tail, px; half the value box's height. */
+const TEXT_AIR_PX = 4
+const TEXT_HALF_H_PX = 8
+
+/** Screen px per model mm along each axis of a view (the section has its own Z scale). */
+export type ViewScales = Readonly<Record<DrawingView, Pt>>
 
 export interface PlacedDimension {
   readonly dimension: Dimension
-  /** The offset of the dimension line's middle from the anchor's middle (mm, the view's axes). */
+  /** The offset of the dimension line from its anchor (mm, the view's axes). */
   readonly offset: Pt
   /** Whether `offset` is the stored one (dragged), not the rule's. */
   readonly stored: boolean
   /** The dimension line's ends (on the extension lines). */
   readonly line: readonly [Pt, Pt]
-  /** Where the value sits (the line's middle moved along by the offset's along part). */
+  /** Where the value sits: its rule spot plus the offset's part along the line. */
   readonly text: Pt
+  /**
+   * `inside`: the value between the arrowheads; `outside`: the line too short for it, the value
+   * beside the line past its outer end (ISO 129-1 small dimensions; the arrowheads go outside too
+   * when even they do not fit, `dimHeads`).
+   */
+  readonly fit: 'inside' | 'outside'
 }
 
 const dot = (a: Pt, b: Pt): number => a[0] * b[0] + a[1] * b[1]
+/** The screen length (px) of the model vector `v` in a view of scales `s`. */
+const pxLen = (v: Pt, s: Pt): number => Math.hypot(v[0] * s[0], v[1] * s[1])
 
 /**
- * The rule offsets of `dims` in their views: outside the view's box on the dimension's side, the
- * rule gap past it, one step further out per earlier dimension on that side (no collision solver);
- * `mmPerPx` turns the px gaps into model mm at the current zoom.
+ * The rule offsets of `dims`: an `onFeature` dimension on its measured points ([0, 0]); a
+ * `beside` one off to its side, the rule gap past its `clear` from the anchor, one step further
+ * per earlier `beside` dimension on that side of that view (no collision solver). Never measured
+ * from the view's box: extension lines stay short wherever the feature is.
  */
-export function ruleOffsets(
-  dims: readonly Dimension[],
-  boxes: Readonly<Record<DrawingView, Box2 | undefined>>,
-  mmPerPx: number,
-): Map<string, Pt> {
+export function ruleOffsets(dims: readonly Dimension[], scales: ViewScales): Map<string, Pt> {
   const count = new Map<string, number>()
   const out = new Map<string, Pt>()
   for (const d of dims) {
-    const box = boxes[d.view]
-    const mid: Pt = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]
-    const corners: Pt[] =
-      box === undefined
-        ? [mid]
-        : [box.min, box.max, [box.min[0], box.max[1]], [box.max[0], box.min[1]]]
-    const reach = Math.max(...corners.map((c) => dot(c, d.side))) - dot(mid, d.side)
+    if (d.rule === 'onFeature') {
+      out.set(d.key, [0, 0])
+      continue
+    }
     const sideKey = `${d.view}:${d.side[0]},${d.side[1]}`
     const n = count.get(sideKey) ?? 0
     count.set(sideKey, n + 1)
-    const dist = Math.max(0, reach) + (RULE_GAP_PX + n * RULE_STEP_PX) * mmPerPx
+    const perMm = pxLen(d.side, scales[d.view]) || 1
+    const dist = (d.clear ?? 0) + (RULE_GAP_PX + n * RULE_STEP_PX) / perMm
     out.set(d.key, [d.side[0] * dist, d.side[1] * dist])
   }
   return out
 }
 
+export interface PlaceOptions {
+  readonly scales: ViewScales
+  /** The views' boxes: a small dimension's value goes past the end farther from its centre. */
+  readonly boxes: Readonly<Record<DrawingView, Box2 | undefined>>
+  /** The value's width on screen, px. */
+  readonly textPx: (d: Dimension) => number
+}
+
 /**
  * Where each dimension is drawn: at its stored offset when the drawing map has one for its key,
- * else at the rule's. The line runs parallel to the measured span, through the anchor's ends moved
- * by the offset's part across it; the value sits at the anchor's middle plus the whole offset.
+ * else at the rule's. The line runs parallel to the measured span, moved by the offset's part
+ * across it; the value sits in the line's middle, or past its outer end when the line is too
+ * short for it, moved by the offset's part along the line.
  */
 export function placeDimensions(
   dims: readonly Dimension[],
   stored: Readonly<Record<string, readonly [number, number]>> | undefined,
   rule: ReadonlyMap<string, Pt>,
+  opts: PlaceOptions,
 ): PlacedDimension[] {
   return dims.map((d) => {
     const own = stored?.[d.key]
     const offset: Pt = own ?? rule.get(d.key) ?? [0, 0]
-    return { dimension: d, offset, stored: own !== undefined, ...lineOf(d, offset) }
+    return { dimension: d, offset, stored: own !== undefined, ...lineOf(d, offset, opts) }
   })
 }
 
-/** The line and text position of `d` at `offset`. */
-export function lineOf(d: Dimension, offset: Pt): { line: readonly [Pt, Pt]; text: Pt } {
+/** The line, value position and fit of `d` at `offset`. */
+export function lineOf(
+  d: Dimension,
+  offset: Pt,
+  opts: PlaceOptions,
+): { line: readonly [Pt, Pt]; text: Pt; fit: 'inside' | 'outside' } {
   const len = span(d.a, d.b) || 1
   const u: Pt = [(d.b[0] - d.a[0]) / len, (d.b[1] - d.a[1]) / len]
   const along = dot(offset, u)
@@ -565,9 +662,76 @@ export function lineOf(d: Dimension, offset: Pt): { line: readonly [Pt, Pt]; tex
     [d.a[0] + across[0], d.a[1] + across[1]],
     [d.b[0] + across[0], d.b[1] + across[1]],
   ]
-  const mid: Pt = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]
-  return { line, text: [mid[0] + offset[0], mid[1] + offset[1]] }
+  const s = opts.scales[d.view]
+  const lenPx = pxLen([d.b[0] - d.a[0], d.b[1] - d.a[1]], s)
+  const w = opts.textPx(d)
+  if (lenPx >= w + 2 * HEAD_PX + 2 * TEXT_AIR_PX) {
+    const mid: Pt = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]
+    return { line, text: [mid[0] + offset[0], mid[1] + offset[1]], fit: 'inside' }
+  }
+  // the line's direction on screen (Y down does not change the extents)
+  const perMm = pxLen(u, s) || 1
+  const sx = (u[0] * s[0]) / perMm
+  const sy = (u[1] * s[1]) / perMm
+  if (Math.abs(sy) > Math.abs(sx)) {
+    // an upright line: the (level) value beside its middle, on its side, clear of the levels
+    const mid: Pt = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]
+    const off = (TEXT_AIR_PX + w / 2) / (pxLen(d.side, s) || 1)
+    return {
+      line,
+      text: [mid[0] + d.side[0] * off + offset[0], mid[1] + d.side[1] * off + offset[1]],
+      fit: 'outside',
+    }
+  }
+  // a level line: the value past its outer end, the one farther from the view's centre (b on
+  // a tie)
+  const box = opts.boxes[d.view]
+  const c: Pt =
+    box === undefined
+      ? [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]
+      : [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2]
+  const outA = span(d.a, c) > span(d.b, c) + SAME
+  const end = outA ? d.a : d.b
+  const dir: Pt = outA ? [-u[0], -u[1]] : u
+  const headsOutside = lenPx < 2 * HEAD_PX + 2
+  const awayPx =
+    (headsOutside ? TAIL_PX : 0) +
+    TEXT_AIR_PX +
+    (Math.abs(sx) * w) / 2 +
+    Math.abs(sy) * TEXT_HALF_H_PX
+  const away = awayPx / perMm
+  return {
+    line,
+    text: [end[0] + dir[0] * away + offset[0], end[1] + dir[1] * away + offset[1]],
+    fit: 'outside',
+  }
 }
 
 /** The offset after dragging a dimension by `delta` (model mm) from `from`. */
 export const draggedOffset = (from: Pt, delta: Pt): Pt => [from[0] + delta[0], from[1] + delta[1]]
+
+/** A screen drag (px, Y down) as model mm in a view of scales `s` (Y or Z up). */
+export const dragDelta = (dx: number, dy: number, s: Pt): Pt => [dx / s[0], -dy / s[1]]
+
+/** How far the section's Z may be stretched past the plan view's scale (a shallow pass). */
+export const SECTION_STRETCH_MAX = 4
+
+/**
+ * The section's own Z scale (px per mm): the strip's height fits its depth (every target, the
+ * stock top and retracts), up to `SECTION_STRETCH_MAX` times the plan view's scale for a shallow
+ * pass. `ratio` is Z : plan (1 when the same), shown as the section's scale label when not 1.
+ */
+export function sectionScale(
+  planScale: number,
+  depthMm: number,
+  stripPx: number,
+  padPx: number,
+): { scale: number; ratio: number } {
+  if (!(depthMm > SAME) || !(planScale > 0)) return { scale: planScale, ratio: 1 }
+  const fit = Math.max(8, stripPx - 2 * padPx) / depthMm
+  const scale = Math.min(planScale * SECTION_STRETCH_MAX, fit)
+  return { scale, ratio: scale / planScale }
+}
+
+/** What a reset of a dragged dimension writes (`plan.operation.update { drawing }`, undoable). */
+export const resetPosition = (key: string): Record<string, null> => ({ [key]: null })
