@@ -139,7 +139,10 @@ describe('Library window: Workholding tab (WL3)', () => {
     await user.click(row(CLAMP))
     const e = editor()
     expect(within(e).getByRole('heading', { name: 'Toe clamp' })).toBeVisible()
-    expect(within(e).getByText('Built-in: duplicate it to change the sizes.')).toBeVisible()
+    // RL10: the sentence is the Built-in chip's (i)
+    expect(within(e).getByRole('button', { name: 'About Built-in' })).toHaveAccessibleDescription(
+      'A built-in device: duplicate it to change the sizes.',
+    )
     expect(input(e, 'Strap length')).toHaveAttribute('readonly')
     expect(input(e, 'Name')).toHaveAttribute('readonly')
     expect(within(e).queryByRole('button', { name: 'Save' })).toBeNull()

@@ -1,8 +1,8 @@
 // The Library window's item list: a sortable `grid` of the tab's items, filtered by the search
 // (name and notes) and, for tools, by type. ↑/↓ (Home/End) select a row, Enter moves focus into
 // the editor. A row the opening window's project uses has the "Used" chip (tooltip "Used in this project"), the
-// row being drafted shows "Unsaved", and a file that does not load is listed with its error and
-// cannot be selected for editing. Stock variants follow their parent, indented (DF13). Workholding
+// row being drafted shows "Unsaved", and a file that does not load is listed with its error (the
+// chip's (i), RL10) and cannot be selected for editing; an empty list is a label with its (i). Stock variants follow their parent, indented (DF13). Workholding
 // devices (WL3) are grouped by device type under a heading row, with a type filter, the L1 type
 // icon, and the "Default" and "Built-in" chips; built-ins follow the user's items of their type.
 // Doc: docs/conventions/ui-library-window.md#layout, #accessibility,
@@ -15,7 +15,7 @@ import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/w
 import type { UnitSystem } from '../../../core/project/document'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
-import { Icon, Select, StatusChip } from '../ui'
+import { Icon, Info, LabelInfo, Select, StatusChip } from '../ui'
 import { TOOL_TYPE_ICON } from './toolTypeIcon'
 import { quantityOf, quantityText, type WorkholdingDraft } from './form'
 import {
@@ -539,9 +539,10 @@ export function ItemTable({
               <div role="gridcell" className={styles['nameCell']}>
                 <span className={styles['name']}>{e.id}</span>
                 <StatusChip tone="danger">{w.unreadable}</StatusChip>
-              </div>
-              <div role="gridcell" className={styles['errorCell']}>
-                {w.unreadableHint(e.message)}
+                {/* RL10: the error's sentence behind the chip's (i) */}
+                <Info label={libraryMessages.machine.about(e.id)} align="start">
+                  {w.unreadableHint(e.message)}
+                </Info>
               </div>
             </div>
           ))}
@@ -550,10 +551,13 @@ export function ItemTable({
       {empty ? (
         <div className={styles['emptyList']}>
           {count === 0 ? (
-            <>
-              <p>{w.empty(kind)}</p>
-              <p className={styles['hint']}>{w.emptyHint(kind)}</p>
-            </>
+            <LabelInfo
+              info={w.emptyHint(kind)}
+              label={libraryMessages.machine.about(w.empty(kind))}
+              className={styles['emptyLabel']}
+            >
+              {w.empty(kind)}
+            </LabelInfo>
           ) : (
             <p>{w.noMatch(search)}</p>
           )}

@@ -408,12 +408,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.errorCell {
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
-  color: var(--danger-text);
-}
-
 /* an empty list says so right below the column headers, not at the bottom of the pane */
 .grid[data-empty] {
   flex: 0 0 auto;
@@ -428,6 +422,10 @@
 
 .emptyList p {
   margin: 0;
+}
+
+.emptyLabel {
+  justify-content: center;
 }
 
 .status {
@@ -474,12 +472,11 @@
 }
 
 /* a built-in workholding device (WL3): read-only, duplicate to change */
-.builtInNote {
-  margin: calc(var(--space-2) * -1) 0 0;
-  padding: 0 var(--space-4) var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
+/* a head chip with its (i) (RL10: the built-in note became the chip's (i)) */
+.headChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .variantLink {
@@ -520,6 +517,13 @@
 
 .conflict p {
   margin: 0;
+}
+
+.conflictTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: var(--weight-medium);
 }
 
 .conflictActions {
@@ -715,14 +719,6 @@
   min-width: 0;
 }
 
-.hint,
-.emptyNote {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-}
-
 /* one stacked block per preset, so all values fit the editor's width without sideways scrolling:
    name, material, chip load and remove above the five cutting values */
 .presetList {
@@ -749,20 +745,10 @@
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-3);
+  align-items: center;
+  column-gap: var(--space-2);
   row-gap: 2px;
   min-width: 0;
-}
-
-.presetFollowNote {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-}
-
-.presetFollow[data-invalid] .presetFollowNote {
-  color: var(--danger-text);
 }
 
 .pcell {

@@ -301,7 +301,10 @@ export function ToolFields({
           {geometry}
         </WithAside>
       </InspectorGroup>
-      <InspectorGroup title={libraryMessages.window.groups.presets}>
+      <InspectorGroup
+        title={libraryMessages.window.groups.presets}
+        info={libraryMessages.tool.presets.hint}
+      >
         <PresetTable
           presets={values.presets}
           tool={values}

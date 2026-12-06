@@ -1,10 +1,11 @@
 // "Agent connected" indicator in the status bar: visible while at least one agent session is
 // attached, naming the sessions (client name and source id, bound project, a running script with
-// Stop) and linking to the "Allow local agents to connect" setting.
+// Stop) and linking to the "Allow local agents to connect" setting; how agents act is the (i)
+// beside it (hardening DF228 RL10, labels not sentences).
 // Doc: docs/architecture/llm-api.md#local-http, #progress-cancellation-the-gui
 import type { AgentSessionInfo } from '../../../shared/preload-api'
 import { shellMessages } from '../messages/shell'
-import { Icon, Button, Popover } from '../ui'
+import { Icon, Button, Info, Popover } from '../ui'
 import styles from './AppShell.module.css'
 
 const m = shellMessages.agents
@@ -52,10 +53,14 @@ export function AgentIndicator({
               </li>
             ))}
           </ul>
-          <p className={styles['muted']}>{m.explain}</p>
-          <Button size="sm" icon={<Icon name="settings" />} onClick={onOpenSettings}>
-            {m.openSettings}
-          </Button>
+          <div className={styles['agentActions']}>
+            <Button size="sm" icon={<Icon name="settings" />} onClick={onOpenSettings}>
+              {m.openSettings}
+            </Button>
+            <Info label={m.explainAbout} align="start">
+              {m.explainHint}
+            </Info>
+          </div>
         </div>
       }
     >

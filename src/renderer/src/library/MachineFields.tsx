@@ -746,7 +746,7 @@ export function MachineFields({
       {toolSetterGroup}
       <InspectorGroup title={g.controller}>
         <FixedField label={m.controller} value={m.controllerValue} />
-        <FixedField label={m.toolChanger} value={m.toolChangerValue} />
+        <FixedField label={m.toolChanger} value={m.toolChangerValue} info={m.toolChangerHint} />
         {programUnits}
       </InspectorGroup>
       <NotesGroup

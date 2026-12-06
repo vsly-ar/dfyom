@@ -2,8 +2,11 @@
 // MachineFields / StockFields / WorkholdingFields, `full`), validated as typed by the core models (L3), the draft's
 // "Unsaved" state, a variant's parent (DF13), a conflict note with Reload / Overwrite, and the
 // actions Duplicate, New variant (stock), Remove…; a built-in workholding device (WL3) is
-// read-only with the "Built-in" chip and note, and offers only Duplicate and its Default switch;
-// Import $$… (machines), Revert and Save. Doc: docs/conventions/ui-library-window.md#layout, #behaviour-with-projects
+// read-only with the "Built-in" chip and its (i), and offers only Duplicate and its Default switch;
+// Import $$… (machines), Revert and Save. Hardening DF228 RL10: labels, not sentences (the empty
+// editor's label, the chip's (i), the conflict's title with its sentence behind an (i)).
+// Doc: docs/conventions/ui-library-window.md#layout, #behaviour-with-projects,
+// docs/conventions/ui.md#labels-not-sentences-df228
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LibraryTabKind } from '../../../core/library/item'
 import { isBuiltinWorkholding } from '../../../core/library/workholding-builtins'
@@ -14,6 +17,8 @@ import {
   Button,
   ConfirmDialog,
   ErrorMessage,
+  Info,
+  LabelInfo,
   StatusChip,
   revealInInspector,
   type FieldMessage,
@@ -98,7 +103,15 @@ export function ItemEditor({
     // an empty list already says how to create the first item; the editor adds nothing
     const listing = s.lists[s.tab]
     const any = listing.items.length > 0 || listing.errors.length > 0
-    return <div className={styles['noSelection']}>{any ? <p>{w.noSelection}</p> : null}</div>
+    return (
+      <div className={styles['noSelection']}>
+        {any ? (
+          <LabelInfo info={w.noSelectionHint} label={libraryMessages.machine.about(w.noSelection)}>
+            {w.noSelection}
+          </LabelInfo>
+        ) : null}
+      </div>
+    )
   }
 
   const name = s.draftName()
@@ -123,7 +136,14 @@ export function ItemEditor({
       <div className={styles['editorHead']}>
         <h2 className={styles['editorTitle']}>{name}</h2>
         {dirty ? <StatusChip tone="warning">{w.unsaved}</StatusChip> : null}
-        {builtIn ? <StatusChip tone="neutral">{wh.builtIn}</StatusChip> : null}
+        {builtIn ? (
+          <span className={styles['headChip']}>
+            <StatusChip tone="neutral">{wh.builtIn}</StatusChip>
+            <Info label={libraryMessages.machine.about(wh.builtIn)} align="start">
+              {wh.builtInHint}
+            </Info>
+          </span>
+        ) : null}
         {d.id !== null && used.has(d.id) ? (
           <span title={projectName === undefined ? undefined : w.usedHint(projectName)}>
             <StatusChip tone="neutral">{w.used}</StatusChip>
@@ -141,10 +161,23 @@ export function ItemEditor({
           </button>
         </p>
       ) : null}
-      {builtIn ? <p className={styles['builtInNote']}>{wh.builtInNote}</p> : null}
       {s.conflict !== null ? (
         <div role="alert" className={styles['conflict']}>
-          <p>{s.conflict === 'stale' ? w.conflictStale : w.conflictRemoved}</p>
+          {/* a short title on screen; the alert also carries the sentence (visually hidden) */}
+          <p className={styles['conflictTitle']}>
+            <span>{s.conflict === 'stale' ? w.conflictStaleShort : w.conflictRemovedShort}</span>
+            <span className={styles['srOnly']}>
+              {s.conflict === 'stale' ? w.conflictStale : w.conflictRemoved}
+            </span>
+            <Info
+              label={libraryMessages.machine.about(
+                s.conflict === 'stale' ? w.conflictStaleShort : w.conflictRemovedShort,
+              )}
+              align="start"
+            >
+              {s.conflict === 'stale' ? w.conflictStale : w.conflictRemoved}
+            </Info>
+          </p>
           <div className={styles['conflictActions']}>
             {s.conflict === 'stale' ? (
               <Button size="sm" onClick={() => void s.reload()}>

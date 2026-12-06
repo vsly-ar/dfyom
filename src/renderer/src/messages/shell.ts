@@ -109,7 +109,9 @@ export const shellMessages = {
     stopScript: 'Stop',
     stopScriptLabel: (client: string) => `Stop the script of ${client}`,
     openSettings: 'Agent settings',
-    explain:
+    /** Hardening DF228 RL10: the popover's (i) beside Agent settings (it was a line of text). */
+    explainAbout: 'About agents',
+    explainHint:
       'Agents act through the same commands as you; their changes appear in place and can be undone.',
   },
 

@@ -44,7 +44,6 @@ export const libraryMessages = {
   notesHint: 'Vendor, product number, where it is stored.',
   failed: 'The item was not added to the library.',
   saveFailed: 'The item was not saved.',
-  unnamed: 'Name it, or leave it empty for the suggested name.',
   copySuffix: 'copy',
   /** A typed name that repeats another item's (DF47): allowed, with this soft warning. */
   nameTaken: (kind: LibraryTabKind, name: string) =>
@@ -91,6 +90,7 @@ export const libraryMessages = {
     usedHint: (project: string) => `“${project}” has a copy of this item.`,
     unsaved: 'Unsaved',
     unreadable: 'Does not load',
+    /** RL10: the unreadable row's (i) beside its "Does not load" chip, named "About {file}". */
     unreadableHint: (message: string) =>
       `This file does not load, so it cannot be edited: ${message} The app never changes or deletes it.`,
     newRow: (kind: LibraryTabKind) => `New ${kindWord[kind]}`,
@@ -103,11 +103,14 @@ export const libraryMessages = {
     unreadableCount: (n: number) => `${n} unreadable ${n === 1 ? 'file' : 'files'}`,
     shown: (n: number) => `${n} shown`,
     noProject: 'No project',
+    /** Hardening DF228 RL10: the empty list's label; `emptyHint` is its (i). */
     empty: (kind: LibraryTabKind) =>
-      kind === 'stock' ? 'The stock library is empty.' : `No ${kindWord[kind]}s yet.`,
+      kind === 'stock' ? 'No stock yet' : `No ${kindWord[kind]}s yet`,
     emptyHint: (kind: LibraryTabKind) => `Create one with “New ${kindWord[kind]}”.`,
-    noMatch: (query: string) => `Nothing matches “${query}”.`,
-    noSelection: 'Select an item to edit it.',
+    noMatch: (query: string) => `No match for “${query}”`,
+    /** RL10: the empty editor's label; `noSelectionHint` is its (i). */
+    noSelection: 'No item selected',
+    noSelectionHint: 'Select an item in the list to edit it.',
     columns: {
       type: 'Type',
       name: 'Name',
@@ -154,6 +157,9 @@ export const libraryMessages = {
       'Your changes are not saved yet. Library changes apply to every project and are not undoable.',
     leaveSave: 'Save',
     leaveDiscard: 'Discard',
+    /** RL10: the conflict alert's titles; the sentences below are their (i) and hidden alert text. */
+    conflictStaleShort: 'Changed elsewhere',
+    conflictRemovedShort: 'Removed elsewhere',
     conflictStale:
       'This item was changed elsewhere since you opened it. Reload it, or overwrite it with your changes.',
     conflictRemoved: 'This item was removed from the library elsewhere.',
@@ -268,10 +274,10 @@ export const libraryMessages = {
     ballRadius: (r: string) => `R ${r}`,
     /** The included angle beside the per-side one: "7.2° included". */
     included: (deg: string) => `${deg}° included`,
-    /** The cone read-out (`taperHeights`): "Cone reaches Ø 3.175 mm at 21.5 mm". */
-    coneReaches: (dc: string, h: string) => `Cone reaches Ø ${dc} at ${h}.`,
-    /** DF124 T3 follow-up (`taperedGrooveWidth`): "Cuts a groove 0.6 mm wide at 1 mm deep." */
-    grooveWidth: (w: string, d: string) => `Cuts a groove ${w} wide at ${d} deep.`,
+    /** The cone read-out (`taperHeights`): "Cone reaches Ø 3.175 mm at 21.5 mm" (a value, RL10). */
+    coneReaches: (dc: string, h: string) => `Cone reaches Ø ${dc} at ${h}`,
+    /** DF124 T3 follow-up (`taperedGrooveWidth`): "Cuts a groove 0.6 mm wide at 1 mm deep". */
+    grooveWidth: (w: string, d: string) => `Cuts a groove ${w} wide at ${d} deep`,
     /** Q153: the cone does not fit the flutes, the usual sign of an included angle typed per side. */
     coneMismatch: (h: string, lcf: string, deg: string) =>
       `The cone reaches the large end at ${h}, the flutes end at ${lcf}: is ${deg}° the angle per side?`,
@@ -316,8 +322,11 @@ export const libraryMessages = {
     } as Record<string, string>,
     presets: {
       caption: 'Cutting presets',
+      /** RL10: the Presets group's (i) (it was a line above the list). */
       hint: 'Feeds and speeds per material class; plans pick the one for the stock.',
-      empty: 'No presets: plans use the feeds-and-speeds calculator.',
+      /** RL10: the empty list's label; `emptyHint` is its (i). */
+      empty: 'No presets',
+      emptyHint: 'Without presets, plans use the feeds-and-speeds calculator.',
       add: 'Add preset',
       remove: (name: string) => `Remove preset ${name}`,
       defaultName: (n: number) => `Preset ${n}`,
@@ -345,8 +354,17 @@ export const libraryMessages = {
       chipLoadNone: '–',
       /** library.md#recommended-presets */
       recommended: 'Recommended',
+      /** RL10: the checkbox's (i), named "About recommended presets" (and its description). */
+      recommendedAbout: 'recommended presets',
       recommendedHint:
         'Follows the calculator for this tool and material, for no particular machine. In a plan, adapted down to the plan’s machine. Editing a value unticks it.',
+      /**
+       * RL10: why a preset cannot follow, as a reason chip (`…Short`) with the sentence in its (i)
+       * and the checkbox's description; the calculator's own reason (no data) reads "No data".
+       */
+      recommendedNoClassShort: 'No material',
+      recommendedBadToolShort: 'Tool values invalid',
+      recommendedNoDataShort: 'No data',
       recommendedNoClass: 'Choose a material to follow the calculator.',
       recommendedBadTool: 'Fix the tool’s values to follow the calculator.',
     },
@@ -611,6 +629,9 @@ export const libraryMessages = {
         'The bolt you use in the holes, washer included: a bed bolt becomes an obstacle of this size.',
       previewLabel: (n: number, x: string, y: string) =>
         `Bed preview: ${n === 1 ? '1 hole' : `${n} holes`} on the ${x} × ${y} travel`,
+      /** RL10: the preview caption at rest; `previewHint` is its (i), named `previewAbout`. */
+      previewShort: 'Point for labels · click to leave out',
+      previewAbout: 'About the bed preview',
       previewHint: 'Point at a hole for its label; click a grid hole to leave it out.',
       previewHole: (label: string, x: string, y: string, omitted: boolean) =>
         `${label} · X ${x} · Y ${y}${omitted ? ' · left out' : ''}`,
@@ -668,7 +689,9 @@ export const libraryMessages = {
     controller: 'Controller',
     controllerValue: 'GRBL (also grblHAL, FluidNC)',
     toolChanger: 'Tool change',
-    toolChangerValue: 'Manual: the program stops (M0) for each tool change',
+    /** RL10: a value; `toolChangerHint` is its (i). */
+    toolChangerValue: 'Manual (M0)',
+    toolChangerHint: 'The program stops (M0) for each tool change.',
   },
 
   stock: {
@@ -743,6 +766,7 @@ export const libraryMessages = {
     blockHeight: 'Height',
     baseType: 'Base',
     sacrificial: 'Sacrificial',
+    /** RL10: the checkbox's (i) and description. */
     sacrificialHint: 'Through cuts may go into it.',
     thickness: 'Thickness',
     thicknessInfo: 'Shown only; the machine’s spoilboard thickness sets the Z headroom.',
@@ -750,6 +774,8 @@ export const libraryMessages = {
     rangeEmpty: 'None',
     defaultFor: (type: WorkholdingType) =>
       `Default for ${workholdingPlural[type].toLocaleLowerCase()}`,
+    /** RL10: the switch's (i) ("About the default") and description. */
+    defaultAbout: 'About the default',
     defaultHint: (type: WorkholdingType) =>
       type === 'block'
         ? 'Add uses the default block. Without one, Add makes an own block (blocks have no built-in).'
@@ -757,7 +783,8 @@ export const libraryMessages = {
           ? 'Add and Arrange automatically use the default. Without one of yours, the built-in is the default.'
           : 'Add uses the default. Without one of yours, the built-in is the default.',
     builtIn: 'Built-in',
-    builtInNote: 'Built-in: duplicate it to change the sizes.',
+    /** RL10: the "Built-in" chip's (i) in the editor head (it was a line under it). */
+    builtInHint: 'A built-in device: duplicate it to change the sizes.',
     defaultChip: 'Default',
     drawing: (name: string | undefined) =>
       name === undefined ? 'Device drawing' : `Device drawing: ${name} highlighted`,

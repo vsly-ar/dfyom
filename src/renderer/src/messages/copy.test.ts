@@ -397,15 +397,114 @@ function designExempt(path: string): string | undefined {
 }
 
 /**
- * The `libraryMessages` keys Run's Machine settings tab shows (the machine form, variant `run`),
- * checked like Run's panel groups (the Library window itself is RL10's app-wide sweep). DF228
- * copy sweep: Tool setter; hardening DF198 BH7: Bed holes' empty state and Measure.
+ * Hardening DF228 RL10 (Library window and status bar): `libraryMessages` is checked whole, as the
+ * Design catalogues (the Library window, the quick New tool / New machine dialogs and Run's Machine
+ * settings tab, which shares the machine form;
+ * docs/modes/run-layout.md#implementation-rl10-library-window-and-status-bar).
+ * `LIBRARY_DIALOG_GROUPS` render only in a modal dialog; `LIBRARY_EXEMPT` lists keys that render
+ * only in a dialog, as hidden text (a field's (i) tip, a chip's (i), a tooltip, an alert's hidden
+ * text) or as a validation error, each read off the components; `pending:` marks ErrorMessage text
+ * (RL10's app-wide part).
  */
-const LIBRARY_RUN_PANEL: readonly RegExp[] = [
-  /^machine\.toolSetter/,
-  /^machine\.bed\.noneShort$/,
-  /^machine\.bed\.measure\./,
+const LIBRARY_DIALOG_GROUPS: Readonly<Record<string, string>> = {
+  'machine.grblImport':
+    'the Import GRBL settings dialog (its trigger “Import $$…” is a label; `saveFirst` is the disabled trigger’s tooltip)',
+}
+const LIBRARY_EXEMPT: Readonly<Record<string, string>> = {
+  failed: 'the New tool and New machine dialogs’ error (LibraryFormBody)',
+  saveFailed: ERROR_TEXT,
+  nameTaken: 'the Name field’s soft warning (a validation message keeps its sentence)',
+  'window.hasVariants': 'the disabled Remove…’s tooltip',
+  'window.conflictStale': 'the “Changed elsewhere” (i) and the alert’s visually hidden text',
+  'window.conflictRemoved': 'the “Removed elsewhere” (i) and the alert’s visually hidden text',
+  ...why(
+    [
+      'overallLengthNote',
+      'stickoutNote',
+      'shankNote',
+      'holder.choiceNote',
+      'taperAngleNote',
+      'largeEndNote',
+    ].map((k) => `tool.${k}`),
+  ),
+  'tool.presets.recommendedNoClass':
+    'the “No material” chip’s (i) and the Recommended checkbox’s description',
+  'tool.presets.recommendedBadTool':
+    'the “Tool values invalid” chip’s (i) and the Recommended checkbox’s description',
+  ...why(
+    [
+      'accelerationNote',
+      'junctionDeviationNote',
+      'arcToleranceNote',
+      'stepsPerMmNote',
+      'controllerRangeNote',
+      'minSpeedNote',
+      'powerNote',
+      'homingCornerNote',
+      'pullOffNote',
+      'toolChangeZNote',
+      'toolChangeXNote',
+      'noseToTableNote',
+      'spoilboardThicknessNote',
+      'probePlateSizeNote',
+      'probePlateThicknessNote',
+      'probeWallOffsetNote',
+      'probeTipDiameterNote',
+      'probeFastFeedNote',
+      'probeSlowFeedNote',
+      'probeRetractNote',
+      'probeCarriage3dNote',
+      'holder.choiceNote',
+      'holder.notes',
+      'bed.firstNote',
+      'bed.pitchNote',
+      'bed.omitNote',
+      'bed.threadNote',
+      'bed.insertsNote',
+      'bed.boltNote',
+    ].map((k) => `machine.${k}`),
+  ),
+  'machine.accelerationAll': 'the Acceleration fields’ validation error',
+  'machine.stepsPerMmAll': 'the Steps per mm fields’ validation error',
+  'machine.bed.none': 'the “No pattern” label’s (i)',
+  'machine.bed.countError': 'the Columns or Rows field’s validation error',
+  'machine.bed.pasteBadLines': 'the Extra holes paste dialog’s validation error',
+  'machine.bed.pasteTooMany': 'the Extra holes paste dialog’s validation error',
+  'stock.thicknessNote': FIELD_TIP,
+  ...why(
+    [
+      'topInfo',
+      'gripInfo',
+      'studInfo',
+      'jawHeightInfo',
+      'maxOpeningInfo',
+      'headHeightInfo',
+      'threadInfo',
+      'thicknessInfo',
+    ].map((k) => `workholding.${k}`),
+  ),
+}
+
+function libraryExempt(path: string): string | undefined {
+  const all = { ...LIBRARY_DIALOG_GROUPS, ...LIBRARY_EXEMPT }
+  const hit = Object.keys(all).find((k) => path === k || path.startsWith(`${k}.`))
+  return hit === undefined ? undefined : all[hit]
+}
+
+/**
+ * RL10 (status bar): the strings the status bar and its popovers show besides findings (which
+ * have titles, `FINDING_TITLES`; Design's and Plan's counts and evaluation chips are checked with
+ * their catalogues). Each entry: a catalogue and its groups checked whole.
+ */
+const STATUS_BAR: readonly { file: string; root: string; groups: readonly string[] }[] = [
+  // save state, units, the agent indicator and its popover, the jobs' labels
+  { file: 'shell.ts', root: 'shellMessages', groups: ['status', 'agents', 'jobs'] },
 ]
+/** Single keys of other catalogues the status bar's popovers show. */
+const STATUS_BAR_KEYS: Readonly<Record<string, readonly string[]>> = {
+  // the warnings popover's note while Plan's checks wait for Apply
+  'apply.ts': ['checksOutdated'],
+}
 
 function planExempt(path: string): string | undefined {
   const hit = Object.keys(PLAN_EXEMPT).find((k) => path === k || path.startsWith(`${k}.`))
@@ -549,17 +648,39 @@ describe('labels, not sentences (DF228 RL4)', () => {
     expect(titles.filter((t) => t.length > 40)).toEqual([])
   })
 
-  // DF228 copy sweep and DF198 BH7: the machine form's strings in Run's Machine settings tab
-  it('Machine settings strings from the library catalogue end without a full stop', () => {
-    const libraryText = readFileSync(join(MESSAGES, 'library.ts'), 'utf8')
-    expect(runGroups(libraryText, 'libraryMessages')).toContain('machine')
-    const found = sentencesOnScreen(libraryText, ['machine'], 'libraryMessages')
-    const shown = found.filter((k) => LIBRARY_RUN_PANEL.some((r) => r.test(k)))
-    expect(shown).toEqual([])
-    // the patterns name keys that exist (a rename would empty the check)
-    for (const key of ['toolSetterClear', 'toolSetterCalibrateZShort'])
-      expect(libraryText).toContain(`${key}:`)
-    expect(libraryText).toMatch(/measure: \{/)
+  // RL10 (Library window): the whole library catalogue, Run's Machine settings tab included
+  // (DF228 copy sweep: Tool setter; DF198 BH7: Bed holes' empty state and Measure)
+  const libraryFound = sentencesOnScreen(
+    readFileSync(join(MESSAGES, 'library.ts'), 'utf8'),
+    null,
+    'libraryMessages',
+  )
+
+  it('Library strings outside info, hint and description keys end without a full stop', () => {
+    expect(libraryFound.filter((k) => libraryExempt(k) === undefined)).toEqual([])
+  })
+
+  it('every Library dialog group and exemption still names a sentence', () => {
+    for (const k of [...Object.keys(LIBRARY_DIALOG_GROUPS), ...Object.keys(LIBRARY_EXEMPT)])
+      expect(
+        libraryFound.some((f) => f === k || f.startsWith(`${k}.`)),
+        k,
+      ).toBe(true)
+  })
+
+  it('status-bar strings end without a full stop', () => {
+    for (const { file, root, groups } of STATUS_BAR) {
+      const text = readFileSync(join(MESSAGES, file), 'utf8')
+      for (const g of groups) expect(runGroups(text, root)).toContain(g)
+      expect(sentencesOnScreen(text, groups, root)).toEqual([])
+    }
+    for (const [file, keys] of Object.entries(STATUS_BAR_KEYS)) {
+      const text = readFileSync(join(MESSAGES, file), 'utf8')
+      for (const k of keys) expect(text).toContain(`${k}:`)
+      const root = text.match(/export const (\w+Messages)/)![1]!
+      const found = sentencesOnScreen(text, null, root)
+      expect(found.filter((f) => keys.includes(f))).toEqual([])
+    }
   })
 
   it('every Plan exemption still names a sentence', () => {

@@ -1,12 +1,15 @@
 // The bed hole pattern's 2D preview (hardening DF198 BH1): the travel rectangle seen from above
 // (front at the bottom, X to the right), the marked work area dashed, every hole with its label on
 // hover, left-out holes as dashed rings. A click on a grid hole leaves it out or brings it back
-// (the Left out field is the keyboard way). Doc: docs/modes/bed-hole-pattern.md#ui-sketch
+// (the Left out field is the keyboard way). The caption names the hovered hole, else a short
+// label whose (i) explains the preview (hardening DF228 RL10, labels not sentences).
+// Doc: docs/modes/bed-hole-pattern.md#ui-sketch
 import { useState } from 'react'
 import type { BedHole } from '../../../core/library/bed'
 import type { UnitSystem } from '../../../core/project/document'
 import { lengthSource } from '../messages/dfm'
 import { libraryMessages } from '../messages/library'
+import { Info } from '../ui'
 import styles from './BedHoles.module.css'
 
 const B = libraryMessages.machine.bed
@@ -101,10 +104,15 @@ export function BedPreview({
           </circle>
         ))}
       </svg>
-      <figcaption className={styles['caption']} aria-live="polite">
-        {hover === undefined
-          ? B.previewHint
-          : B.previewHole(hover.label, len(hover.x), len(hover.y), hover.omitted)}
+      <figcaption className={styles['caption']}>
+        <span aria-live="polite">
+          {hover === undefined
+            ? B.previewShort
+            : B.previewHole(hover.label, len(hover.x), len(hover.y), hover.omitted)}
+        </span>
+        <Info label={B.previewAbout} align="start">
+          {B.previewHint}
+        </Info>
       </figcaption>
     </figure>
   )
