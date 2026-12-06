@@ -87,7 +87,17 @@ const OpenedSchema = z.object({
   revision: z.number().int().describe('Current revision of the project'),
   // PW8: docs/plans/proposal-plan-workbench.md#implementation-pw8
   roughingDropped: z
-    .array(z.object({ partId: z.string(), name: z.string() }))
+    .array(
+      z.object({
+        partId: z.string(),
+        name: z.string(),
+        plans: z
+          .array(z.object({ planId: z.string(), name: z.string() }))
+          .readonly()
+          .optional()
+          .describe('Its plans: their roughing is now a rough pass, same cut'),
+      }),
+    )
     .readonly()
     .optional()
     .describe('Parts whose old Design roughing was dropped (unsaved): re-add as Plan rough passes'),

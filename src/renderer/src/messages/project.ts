@@ -101,6 +101,8 @@ export const projectMessages = {
     title: 'Roughing moved to Plan',
     description: (parts: readonly string[]) =>
       `${parts.map((p) => `“${p}”`).join(', ')} had roughing set in Design. Roughing is now a pass in Plan, so it was removed from the design: add it again in Plan with Add pass › Roughing. The project is modified; nothing changes on disk until you save.`,
+    plans: (plans: readonly string[]) =>
+      `${plans.map((p) => `“${p}”`).join(', ')} keep${plans.length === 1 ? 's' : ''} ${plans.length === 1 ? 'its' : 'their'} roughing as a Roughing pass with the same tool: the cut is unchanged.`,
     close: 'OK',
   },
   failed: {

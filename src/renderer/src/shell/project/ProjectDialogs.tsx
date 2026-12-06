@@ -65,6 +65,7 @@ export function ProjectDialogs(): React.JSX.Element | null {
           }
         >
           <p>{m.roughingDropped.description(dialog.parts)}</p>
+          {dialog.plans.length > 0 && <p>{m.roughingDropped.plans(dialog.plans)}</p>}
         </Dialog>
       )
     case 'error':

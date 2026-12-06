@@ -30,8 +30,15 @@ export type FilesDialog =
   | { readonly kind: 'incompatible'; readonly file: string; readonly error: AppErrorData }
   /** Plans of an earlier version that no longer load (PW4): offer to reset only them. */
   | { readonly kind: 'incompatiblePlans'; readonly file: string; readonly plans: readonly string[] }
-  /** PW8: the parts whose Design roughing was dropped on open (the project is modified). */
-  | { readonly kind: 'roughingDropped'; readonly parts: readonly string[] }
+  /**
+   * PW8: the parts whose Design roughing was dropped on open (the project is modified), and
+   * their plans whose roughing operations became Roughing passes (same cut).
+   */
+  | {
+      readonly kind: 'roughingDropped'
+      readonly parts: readonly string[]
+      readonly plans: readonly string[]
+    }
   | {
       readonly kind: 'error'
       readonly title: 'open' | 'save' | 'create'
@@ -106,13 +113,25 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       const r = await call()
       set({ busy: false })
       if (r.ok) {
-        const dropped = (r.value as { roughingDropped?: readonly { name: string }[] } | undefined)
-          ?.roughingDropped
+        const dropped = (
+          r.value as
+            | {
+                roughingDropped?: readonly {
+                  name: string
+                  plans?: readonly { name: string }[]
+                }[]
+              }
+            | undefined
+        )?.roughingDropped
         set({
           dialog:
             dropped === undefined || dropped.length === 0
               ? null
-              : { kind: 'roughingDropped', parts: dropped.map((d) => d.name) },
+              : {
+                  kind: 'roughingDropped',
+                  parts: dropped.map((d) => d.name),
+                  plans: dropped.flatMap((d) => (d.plans ?? []).map((p) => p.name)),
+                },
         })
         void get().refreshRecoverable()
         return

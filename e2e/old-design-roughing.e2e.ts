@@ -7,13 +7,15 @@
 // With DFYOM_PW8_DIR set it captures the rest chip and the Roughing pass dock (1280 × 800, light).
 // Windows stay hidden (app.fixture.ts).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
 const FIXTURE = resolve('e2e/fixtures/pre-pw8-design-roughing.dfyom')
+// the same lid saved with its plan (the roughing machined as a plan operation of its own)
+const PLAN_FIXTURE = resolve('e2e/fixtures/pre-pw8-design-roughing-plan.dfyom')
 const SHOTS = process.env['DFYOM_PW8_DIR']
 
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
@@ -160,5 +162,60 @@ test('a pre-PW8 file with Design roughing: the notice, then the roughing as a Pl
     .toBe('conventional')
   await clearing.getByRole('radiogroup', { name: 'Entry' }).scrollIntoViewIfNeeded()
   await shoot(page, 'pw8-rough-pass-clearing')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('a pre-PW8 plan with roughing: one Roughing pass, the same cut, one roughing section', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const file = join(dfyom.dataDir, 'Old roughing lid with plan.dfyom')
+  copyFileSync(PLAN_FIXTURE, file)
+  await dfyom.app.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = (() =>
+      Promise.resolve({ canceled: false, filePaths: [f] })) as typeof dialog.showOpenDialog
+  }, file)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const call = async <T>(name: string, args: object): Promise<T> => {
+    const r = await page.evaluate(
+      ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+      [name, args] as const,
+    )
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    return (r as { value: T }).value
+  }
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Open project' }).click()
+  const notice = page.getByRole('dialog', { name: 'Roughing moved to Plan' })
+  await expect(notice).toContainText('had roughing set in Design')
+  await expect(notice).toContainText('the cut is unchanged')
+  await notice.getByRole('button', { name: 'OK' }).click()
+  await expect(notice).toBeHidden()
+
+  // Plan: the pocket alone, with its Roughing pass (the old roughing's Ø 8 tool) and rest chip
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const list = navigator
+    .getByRole('list', { name: 'Setups in machining order' })
+    .getByRole('list', { name: 'Plan operations in machining order' })
+  const rows = list.getByRole('button', { name: /^Pocket 1/ })
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('rest')
+  await rows.click()
+  const dock = page.getByRole('region', { name: 'Dock' })
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const passes = dock.getByRole('list', { name: 'Passes of the operation' })
+  await expect(passes.getByRole('button')).toHaveText([/Roughing/, /Clearing/, /Walls/])
+  await expect(passes.getByRole('button', { name: /^Roughing, Flat 8/ })).toBeVisible()
+
+  // the program: one roughing section (Flat 8), before the pocket's own clearing
+  const planId = (await call<{ plans: { id: string }[] }>('plan.list', {})).plans[0]!.id
+  const target = join(dfyom.dataDir, 'lid.nc')
+  await call('plan.export', { planId, target })
+  const lines = readFileSync(target, 'utf8').split('\n')
+  expect(lines.filter((l) => l === '(Pocket 1 - roughing)')).toHaveLength(1)
+  expect(lines.indexOf('(Pocket 1 - roughing)')).toBeLessThan(lines.indexOf('(Pocket 1)'))
+  expect(lines.filter((l) => /^\(Tool \d+:/.test(l))).toHaveLength(2)
   expect(dfyom.rendererErrors).toEqual([])
 })

@@ -647,8 +647,14 @@ export async function loadArchive(
         if (reset.length === 0 && roughingDropped.length === 0) return Ok({ ...a, doc })
         const files = new Map(a.files)
         // PW8: the parts without their design roughing (the working folder holds the doc)
-        for (const { partId } of roughingDropped)
-          files.set(`parts/${partId}.json`, stableJson(doc.parts[partId]))
+        for (const { partId, plans } of roughingDropped) {
+          if (Object.hasOwn(doc.parts, partId))
+            files.set(`parts/${partId}.json`, stableJson(doc.parts[partId]))
+          // and its plans with Roughing passes for their roughing operations
+          for (const { planId } of plans ?? [])
+            if (Object.hasOwn(doc.plans, planId))
+              files.set(`plans/${planId}.json`, stableJson(doc.plans[planId]))
+        }
         if (reset.length === 0) return Ok({ ...a, files, doc, roughingDropped })
         for (const { planId } of reset) {
           const plan = Object.hasOwn(doc.plans, planId) ? doc.plans[planId] : undefined
