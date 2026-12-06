@@ -320,7 +320,7 @@ export function useDesignScene(): SceneProps {
   const tabs = useTabMarkers(part, selectedDto)
   // DF147 SL4 follow-up: a selected one-sided chamfer's side arrow, a click keeps a side
   const edgeSide = useEdgeSideArrow(part, selectedDto)
-  const clones = useClonesScene(part, shown, warnings)
+  const clones = useClonesScene(part, shown, warnings, multi?.ids ?? null)
   // DF122 R2: a pocket and its roughing pocket cut one region, so either selected draws both (the
   // roughing pocket has no faces of its own; roughing.md § UI, "Design viewport: nothing new")
   const roughingAlso = useMemo(() => {

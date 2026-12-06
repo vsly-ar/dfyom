@@ -44,7 +44,7 @@ import styles from './Design.module.css'
 import { featureOfWarning, operationUnits, ownerFeature } from './feature-view'
 import { FeatureInspector, OwnedOperationInspector, useFixIn, type FixIn } from './FeatureInspector'
 import { CloneInstanceInspector, ClonesDraft, ClonesInspector } from './ClonesInspector'
-import { parseInstanceId } from './clones-view'
+import { draftOpenFor, parseInstanceId } from './clones-view'
 import { HoleInspector } from './HoleInspector'
 import { PatternInspector } from './PatternInspector'
 import { EngravingInspector } from './EngravingInspector'
@@ -197,8 +197,9 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
   const draft = useUi((s) => s.clonesDraft)
   const referencePanel = useUi((s) => s.referencePanel)
   const setDraft = useUi((s) => s.setClonesDraft)
-  // the Make Clones… draft belongs to what was selected when it opened (ui.md § Clones)
-  const stale = draft !== null && (draft.openedFor !== selected || draft.partId !== part?.dto.id)
+  // the Make Clones… draft belongs to what was selected when it opened (ui.md § Clones), one row
+  // or several (DF40)
+  const stale = draft !== null && !draftOpenFor(draft, part?.dto.id, selected, multi?.ids ?? null)
   useEffect(() => {
     if (stale) setDraft(null)
   }, [stale, setDraft])

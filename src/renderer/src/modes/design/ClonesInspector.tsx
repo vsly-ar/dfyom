@@ -60,7 +60,7 @@ import {
 } from './clones-view'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
-import { operationUnits, unitOperations } from './feature-view'
+import { findUnit, operationUnits, unitOperations } from './feature-view'
 import { roughingOperationOf, roughingSummary } from './roughing-view'
 import { NameField } from './NameField'
 import { OperationFields, placeErrors, refusalText, type FieldError } from './OperationFields'
@@ -455,7 +455,7 @@ export function ClonesInspector({
   const shown = attempt ?? data
   const readout = shown === undefined ? undefined : readoutOf(shown)
   const source = clonesSourceOf(feature)
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
+  const unit = findUnit(operationUnits(part), feature.id)
   const nested = unit?.kind === 'feature' ? unit.nested : []
   const owned = unit?.kind === 'feature' ? unit.ops : []
   const sourceIds = sourceIdsOf(source)
@@ -654,7 +654,7 @@ export function CloneInstanceInspector({
   const onLine = point?.kind === 'onLine'
   const duplicate = point?.kind === 'duplicate' || onLine
   const flips = point?.mirrored
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
+  const unit = findUnit(operationUnits(part), feature.id)
   const nested = unit?.kind === 'feature' ? unit.nested : []
   // the source operations in design order (a feature source: its owned operations); a roughing
   // operation shows in its owner's group (DF122 R5), not as a group of its own

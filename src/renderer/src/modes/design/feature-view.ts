@@ -164,6 +164,50 @@ function spanUnitsIn(
   return out
 }
 
+/** The unit `id` at any level (Clones v2, DF40: a Clones nested in another), or undefined. */
+export function findUnit(units: readonly OperationUnit[], id: string): OperationUnit | undefined {
+  for (const u of units) {
+    if (u.id === id) return u
+    const inner = u.kind === 'feature' ? findUnit(u.nested, id) : undefined
+    if (inner !== undefined) return inner
+  }
+  return undefined
+}
+
+/** The disclosure key of a Clones row's instance group (ui store `expandedFeatures`). */
+export const instancesKey = (featureId: string): string => `${featureId}#instances`
+
+/**
+ * The disclosures to open so that `selected` shows in the operation list (a viewport click, a
+ * breadcrumb, undo), outermost first: every feature row above it at every level (Clones v2, DF40:
+ * a nested Clones inside an outer one), a pocket's row above its roughing row, and the instance
+ * group of the Clones an instance (or one of its operations) belongs to. Empty for a top-level row.
+ */
+export function disclosuresOf(units: readonly OperationUnit[], selected: string | null): string[] {
+  if (selected === null) return []
+  for (const u of units) {
+    const path = disclosuresIn(u, selected)
+    if (path !== undefined) return path
+  }
+  return []
+}
+
+/** `disclosuresOf` inside one unit: undefined when `selected` is not in it. */
+function disclosuresIn(u: OperationUnit, selected: string): string[] | undefined {
+  if (u.id === selected) return []
+  // DF122: a selected roughing pocket shows inside its open pocket row
+  if (u.kind === 'operation') return u.roughing?.id === selected ? [u.id] : undefined
+  for (const n of u.nested) {
+    const inner = disclosuresIn(n, selected)
+    if (inner !== undefined) return [u.id, ...inner]
+  }
+  // a selected clone instance (its row `clones1_3` or one of its operations) shows in the open
+  // instance group; a Clones' owned operations are all instances
+  if (u.feature.kind === 'clones')
+    return selected.startsWith(`${u.id}_`) ? [u.id, instancesKey(u.id)] : undefined
+  return u.ops.some((o) => o.id === selected) ? [u.id] : undefined
+}
+
 /** Every operation of a unit's span in design order: nested ones (recursively), then owned. */
 export function unitOperations(u: OperationUnit): OperationDTO[] {
   if (u.kind === 'operation') return u.roughing === undefined ? [u.op] : [u.roughing, u.op]
@@ -522,7 +566,11 @@ export function featureOfWarning(
 export type ClonesSourceChoice =
   | {
       readonly ok: true
-      readonly source: { readonly operationIds: readonly string[] } | { readonly featureId: string }
+      readonly source:
+        | { readonly operationIds: readonly string[] }
+        | { readonly featureId: string }
+        /** Clones v2 (DF40): several selected rows, a feature among them. */
+        | { readonly featureIds: readonly string[]; readonly operationIds: readonly string[] }
       /** The source's footprint width along u (mm), for the first row's offset. */
       readonly width: number
     }
@@ -634,4 +682,46 @@ export function clonesSource(
     source: { operationIds: [op.id] },
     width: widthOf(op, part.dto.operations) ?? 0,
   }
+}
+
+/**
+ * Make Clones… of a multi-selection (Clones v2, DF40; `ids`: top-level rows in design order): one
+ * group source of every selected row – each must be a source on its own (`clonesSource`; the
+ * first refusal is the answer) – stored in the v1 forms where they fit (operations only; one
+ * feature). The width spans every member's operations. The one-face rule and the limits are the
+ * core's (`design.clones.preview` refuses, the draft shows why).
+ */
+export function clonesGroupSource(
+  part: Pick<DesignPart, 'dto' | 'loaded'>,
+  ids: readonly string[],
+): ClonesSourceChoice {
+  const featureIds: string[] = []
+  const operationIds: string[] = []
+  for (const id of ids) {
+    const choice = clonesSource(part, id)
+    if (!choice.ok) return choice
+    const s = choice.source
+    for (const x of 'featureId' in s ? [s.featureId] : 'featureIds' in s ? s.featureIds : [])
+      if (!featureIds.includes(x)) featureIds.push(x)
+    for (const x of 'operationIds' in s ? s.operationIds : [])
+      if (!operationIds.includes(x)) operationIds.push(x)
+  }
+  const units = operationUnits(part)
+  const ops = [
+    ...featureIds.flatMap((id) => {
+      const unit = units.find((u) => u.id === id)
+      return unit === undefined
+        ? part.dto.operations.filter((o) => o.featureId === id)
+        : unitOperations(unit)
+    }),
+    ...part.dto.operations.filter((o) => operationIds.includes(o.id)),
+  ]
+  const widths = ops
+    .map((o) => widthOf(o, part.dto.operations))
+    .filter((w): w is number => w !== undefined)
+  const width = centreSpread(ops) + Math.max(0, ...widths)
+  if (featureIds.length === 0) return { ok: true, source: { operationIds }, width }
+  if (featureIds.length === 1 && operationIds.length === 0)
+    return { ok: true, source: { featureId: featureIds[0]! }, width }
+  return { ok: true, source: { featureIds, operationIds }, width }
 }

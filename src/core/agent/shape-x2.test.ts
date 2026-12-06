@@ -145,6 +145,57 @@ describe('X2 shaping at the agent boundary (DF38, DF41)', () => {
     expect(instances.map((i) => i.n)).not.toContain(5)
   })
 
+  it('a Clones of a Clones lists its own sources, inner instances under the inner Clones (DF40)', async () => {
+    const s = await planSetup({ part: false })
+    await s.run('library.tool.add', { values: libraryInput(flat3()) })
+    const pocket = (x: string) =>
+      s.run('design.pocket.add', {
+        partId: s.partId,
+        shape: { kind: 'circle', center: [x, '4'], diameter: '3.6' },
+        depth: '1',
+      })
+    await pocket('6')
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [{ kind: 'grid', cols: 3, rows: 1, du: '9.5', dv: '5.5' }],
+    })
+    await pocket('40')
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureIds: ['clones1'], operationIds: ['pocket2'] },
+      rows: [{ kind: 'grid', cols: 1, rows: 2, du: '9.5', dv: '12' }],
+    })
+    const session: ShaperSession = {
+      boundKey: 'p',
+      peek: (name, args) => s.d.query(name, args, ui).map((o) => o.value),
+      resultSchema: () => undefined,
+      snapshot: (id) => s.d.doc.snapshots[id],
+    }
+    const t = { s, shaper: new ResultShaper(session) }
+    const summary = shaped(t, 'design.operation.list', { partId: s.partId })
+    expect((summary['operations'] as { id: string }[]).map((o) => o.id)).toEqual([
+      'pocket1',
+      'pocket2',
+    ])
+    const clones = summary['clones'] as {
+      featureId: string
+      sourceOperationIds: string[]
+      nestedClonesIds?: string[]
+      instances: { n: number; offset?: number[] }[]
+    }[]
+    const inner = clones.find((c) => c.featureId === 'clones1')!
+    const outer = clones.find((c) => c.featureId === 'clones2')!
+    expect(inner.sourceOperationIds).toEqual(['pocket1'])
+    expect(inner).not.toHaveProperty('nestedClonesIds')
+    expect(inner.instances.map((i) => i.n)).toEqual([2, 3])
+    // the outer Clones' own sources only; its copies of clones1's instances are named by it
+    expect(outer.sourceOperationIds).toEqual(['pocket1', 'pocket2'])
+    expect(outer.nestedClonesIds).toEqual(['clones1'])
+    expect(outer.instances).toEqual([{ n: 2, offset: [0, 12] }])
+    expect(summary['detail']).toMatch(/nestedClonesIds/)
+  })
+
   it('plan_get lists a clone group as one operation with its instances and label (DF146)', async () => {
     const t = await setup()
     const r = shaped(t, 'plan.get', { planId: t.planId })

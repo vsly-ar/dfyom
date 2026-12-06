@@ -361,6 +361,54 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
     'Clones 1',
   )
 
+  // ── DF40 follow-up: a selection inside the nested Clones opens every level above it ───────
+  const inner = navigator.getByRole('button', { name: /^Clones 1, ×3/ })
+  if ((await inner.getAttribute('aria-expanded')) === 'true') await inner.press('ArrowLeft')
+  await expect(inner).toHaveAttribute('aria-expanded', 'false')
+  await outer.press('ArrowLeft')
+  await expect(outer).toHaveAttribute('aria-expanded', 'false')
+  await inspector
+    .getByRole('list', { name: 'Source items' })
+    .getByRole('button', { name: 'Clones 1', exact: true })
+    .click()
+  await expect(inner).toHaveAttribute('aria-pressed', 'true')
+  await expect(inner).toHaveAttribute('aria-expanded', 'false')
+  await outer.press('ArrowLeft')
+  await expect(outer).toHaveAttribute('aria-expanded', 'false')
+  // the hole inside Clones 1 inside Clones 2 (the Clones 1 inspector's link): both levels open
+  await inspector
+    .getByRole('list', { name: 'Source items' })
+    .getByRole('button', { name: long, exact: true })
+    .click()
+  const nestedRow = navigator.getByRole('button', { name: new RegExp(`^${long},`) })
+  await expect(nestedRow).toBeVisible()
+  await expect(nestedRow).toHaveAttribute('aria-pressed', 'true')
+  await expect(outer).toHaveAttribute('aria-expanded', 'true')
+  await expect(inner).toHaveAttribute('aria-expanded', 'true')
+
+  // ── DF40 follow-up: Make Clones… of a multi-selection (Pocket 1 and Clones 2 removed) ─────
+  await outer.click()
+  await outer.press('Delete')
+  await expect(outer).toBeHidden()
+  const pocket = navigator.getByRole('button', { name: /^Pocket 1/ })
+  await pocket.click()
+  await expect(pocket).toHaveAttribute('aria-pressed', 'true')
+  await inner.click({ modifiers: ['ControlOrMeta'] })
+  await expect(inspector.getByRole('heading', { name: '2 items selected' })).toBeVisible()
+  await inner.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await expect(inspector.getByText('New Clones')).toBeVisible()
+  await expect(pocket).toHaveAttribute('aria-pressed', 'true')
+  await expect(inner).toHaveAttribute('aria-pressed', 'true')
+  await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
+  await inspector.getByRole('button', { name: 'Make clones' }).click()
+  const group = navigator.getByRole('button', { name: /^Clones \d+, ×2/ })
+  await expect(group).toHaveAttribute('aria-pressed', 'true')
+  await group.press('ArrowRight')
+  const groupSource = navigator.getByRole('list', { name: /^Source of Clones \d+$/ }).first()
+  await expect(groupSource).toContainText('Pocket 1')
+  await expect(groupSource).toContainText('Clones 1')
+
   expect(dfyom.rendererErrors).toEqual([])
 })
 

@@ -1,8 +1,8 @@
 // Multi-select in the Design navigator (hardening DF135) against the fake bridge bound to a real
 // project runtime: Cmd/Ctrl-click toggles, Shift-click selects a range, Shift+↓ extends, Escape
 // clears; the inspector shows "N items selected" with the bulk actions; a selected row's menu acts
-// on all of them – Mark as already cut, Disable, Remove – each one undo step; a refused Remove
-// removes nothing. Plus the pure helpers. The canvas is stubbed.
+// on all of them – Make Clones… (one group source, Clones v2 DF40), Mark as already cut, Disable,
+// Remove – each one undo step; a refused Remove removes nothing. Plus the pure helpers. The canvas is stubbed.
 // Doc: docs/conventions/ui.md#multi-select-in-the-design-navigator-df135
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -167,7 +167,7 @@ describe('Design navigator multi-select (DF135)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Mark 2 as already cut', 'Disable 2', 'Remove 2 items'])
+    ).toEqual(['Make Clones…', 'Mark 2 as already cut', 'Disable 2', 'Remove 2 items'])
     await expectNoAxeViolations()
     await user.click(within(menu).getByRole('menuitem', { name: 'Mark 2 as already cut' }))
     await waitFor(() => expect(part().alreadyCut).toEqual(['pocket1', 'pocket2']))
@@ -193,6 +193,73 @@ describe('Design navigator multi-select (DF135)', () => {
     expectOkUndo(await d.dispatch('history.undo', {}, ui))
     expect(part().operations.map((o) => o.id)).toEqual(['pocket1', 'pocket2', 'pocket3'])
     expect(part().alreadyCut).toEqual(['pocket1', 'pocket2'])
+  })
+
+  it('Make Clones… of a multi-selection clones the rows as one group (Clones v2, DF40)', async () => {
+    const { user, part, d } = await renderDesign(async (dd) => {
+      ;(await pocket(dd, '20')).unwrap()
+      ;(
+        await dd.dispatch(
+          'design.clones.add',
+          {
+            partId: partId(dd),
+            source: { operationIds: ['pocket1'] },
+            rows: [{ kind: 'offset', count: 1, du: '20', dv: '0' }],
+          },
+          ui,
+        )
+      ).unwrap()
+      ;(await pocket(dd, '80')).unwrap()
+    })
+    const [c1, p2] = [await row('Clones 1'), await row('Pocket 2')]
+    await user.click(c1)
+    await user.keyboard('{Control>}')
+    await user.click(p2)
+    await user.keyboard('{/Control}')
+    // the inspector's group view offers it as a button beside the bulk actions
+    expect(within(inspector()).getByRole('button', { name: 'Make Clones…' })).toBeVisible()
+    await expectNoAxeViolations()
+    const before = d.history.undoable.length
+    p2.focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = await screen.findByRole('menu', { name: 'Actions for 2 items' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
+    // the draft lists both rows as its source; the multi-selection stays
+    expect(await within(inspector()).findByText('New Clones')).toBeInTheDocument()
+    expect(within(inspector()).getByText('Clones 1')).toBeInTheDocument()
+    expect(within(inspector()).getByText('Pocket 2')).toBeInTheDocument()
+    expect(c1).toHaveAttribute('aria-pressed', 'true')
+    expect(p2).toHaveAttribute('aria-pressed', 'true')
+    await expectNoAxeViolations()
+    await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
+    await waitFor(() => expect(part().features?.map((f) => f.id)).toContain('clones2'))
+    const outer = part().features!.find((f) => f.id === 'clones2')!
+    expect(outer['source']).toEqual({
+      featureIds: ['clones1'],
+      operationIds: expect.arrayContaining(['pocket1', 'pocket2']),
+    })
+    expect(d.history.undoable.length).toBe(before + 1)
+    expect(within(inspector()).getByRole('heading', { name: 'Clones 2' })).toBeVisible()
+  })
+
+  it('Make Clones… is not offered while a selected row cannot be a source', async () => {
+    const { user } = await renderDesign(async (dd) => {
+      ;(
+        await dd.dispatch(
+          'design.facing.add',
+          { partId: partId(dd), on: 'stock.top', depth: '0.5' },
+          ui,
+        )
+      ).unwrap()
+      ;(await pocket(dd, '50')).unwrap()
+    })
+    const [f1, p1] = [await row('Facing'), await row('Pocket 1')]
+    await user.click(f1)
+    await user.keyboard('{Control>}')
+    await user.click(p1)
+    await user.keyboard('{/Control}')
+    expect(within(inspector()).getByRole('heading', { name: '2 items selected' })).toBeVisible()
+    expect(within(inspector()).queryByRole('button', { name: 'Make Clones…' })).toBeNull()
   })
 
   it('a refused Remove removes nothing and says why', async () => {
