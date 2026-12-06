@@ -107,6 +107,29 @@ export function gridSteps(scale: number, units: UnitSystem): { minor: number; ma
 }
 
 /**
+ * The grid's lines over a `size` px canvas (screen-space path data), each marked major or minor;
+ * none when there would be more than 600 (a zoom too far out to draw a grid).
+ */
+export function gridLines(
+  v: FlatView,
+  size: { readonly width: number; readonly height: number },
+  units: UnitSystem,
+): { d: string; major: boolean }[] {
+  const { minor, major } = gridSteps(v.scale, units)
+  const lo = toShape(v, [0, size.height])
+  const hi = toShape(v, [size.width, 0])
+  const lines: { d: string; major: boolean }[] = []
+  const count = (hi[0] - lo[0]) / minor + (hi[1] - lo[1]) / minor
+  if (count > 600) return lines
+  const isMajor = (t: number) => Math.abs(t / major - Math.round(t / major)) < 1e-6
+  for (let x = Math.ceil(lo[0] / minor) * minor; x <= hi[0]; x += minor)
+    lines.push({ d: `M${v.ox + x * v.scale} 0V${size.height}`, major: isMajor(x) })
+  for (let y = Math.ceil(lo[1] / minor) * minor; y <= hi[1]; y += minor)
+    lines.push({ d: `M0 ${v.oy - y * v.scale}H${size.width}`, major: isMajor(y) })
+  return lines
+}
+
+/**
  * The rounding of a dragged value at this zoom: the 1-2-5 step nearest one screen pixel, so a
  * drag never writes more digits than the pointer can place (mm; at least 0.001 mm).
  */

@@ -42,17 +42,14 @@ export const PLAN_DOCK_TABS = [
 export type PlanDockTab = (typeof PLAN_DOCK_TABS)[number]['id']
 
 /**
- * The canvas views of the workbench (proposal § What the centre shows). PW5 has the Drawing as a
- * placeholder and the 3D view; Simulation (PW10) and the split (PW9) join later.
+ * The canvas views of the workbench (proposal § What the centre shows): the operation drawing
+ * (PW9) and the 3D view; Simulation and the split beside 3D join with PW10.
  */
 export const CANVAS_VIEWS = ['drawing', '3d'] as const
 export type CanvasView = (typeof CANVAS_VIEWS)[number]
 
-/**
- * The view an operation opens on until the user chooses: 3D while the Drawing is a placeholder
- * (PW9 makes the Drawing the default, PQ1 (3)).
- */
-export const DEFAULT_CANVAS_VIEW: CanvasView = '3d'
+/** The view an operation opens on until the user chooses: the Drawing (PQ1, since PW9). */
+export const DEFAULT_CANVAS_VIEW: CanvasView = 'drawing'
 
 /** The remembered canvas view's key per window size class (app settings, `inspectorTabs`). */
 export const canvasKey = (cls: DockSizeClass): string => `plan.canvas.${cls}`

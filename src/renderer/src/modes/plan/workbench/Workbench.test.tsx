@@ -2,8 +2,8 @@
 // runtime (core plan fixture): the Plan dock and the canvas control show only with a plan
 // operation selected; the pass list (machining order, the cutting pass's box locked, a finishing
 // pass switched off and on), `[`/`]` stepping the shown pass, `W` and the control toggling the
-// Drawing placeholder (never from a text field), the inspector at the operation level; axe on
-// each state. The viewport canvas is stubbed.
+// operation drawing (the default since PW9; never from a text field), the inspector at the
+// operation level; axe on each state. The viewport canvas is stubbed.
 // Doc: docs/plans/proposal-plan-workbench.md#layout, #keyboard, #implementation-pw5
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -77,7 +77,8 @@ describe('Plan workbench (v0.7 PW5)', () => {
         .getAllByRole('tab')
         .map((e) => e.textContent),
     ).toEqual(['Passes', 'Feeds', 'Presets'])
-    expect(within(t.canvas()!).getByRole('radio', { name: '3D' })).toBeChecked()
+    // PW9: the Drawing by default
+    expect(within(t.canvas()!).getByRole('radio', { name: 'Drawing' })).toBeChecked()
     // the inspector: the operation, its tool and tool setup; no tabs, no strategy, no feeds
     const insp = t.inspector()
     expect(within(insp).queryByRole('tablist')).toBeNull()
@@ -207,7 +208,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
     )
   })
 
-  it('[ and ] step the shown pass, W toggles the Drawing placeholder; not from a text field', async () => {
+  it('[ and ] step the shown pass, W toggles the Drawing; not from a text field', async () => {
     const t = await renderWorkbench()
     await t.select('Pocket 1')
     await openDockTab('Passes')
@@ -229,16 +230,15 @@ describe('Plan workbench (v0.7 PW5)', () => {
     fireEvent.keyDown(document.body, { key: ']', ctrlKey: true })
     expect(current()).toMatch(/^Clearing/)
 
-    // W: the Drawing placeholder with its title block, and back
-    fireEvent.keyDown(document.body, { key: 'w' })
+    // the Drawing (the default, PW9) with its title block; W: 3D, and back
     const sheet = await screen.findByRole('region', { name: 'Drawing sheet' })
     expect(within(t.canvas()!).getByRole('radio', { name: 'Drawing' })).toBeChecked()
-    expect(within(sheet).getByText('Not drawn yet')).toBeInTheDocument()
     expect(within(sheet).getByText('Pocket 1')).toBeInTheDocument()
     expect(within(sheet).getByText('Clearing')).toBeInTheDocument()
     await expectNoAxeViolations()
     fireEvent.keyDown(document.body, { key: 'W' })
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Drawing sheet' })).toBeNull())
+    expect(within(t.canvas()!).getByRole('radio', { name: '3D' })).toBeChecked()
 
     // from a text field: typed, not a key
     const field = t.inspector().querySelector('input')!

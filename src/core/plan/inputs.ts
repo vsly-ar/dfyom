@@ -289,7 +289,8 @@ export function planOperationInputs(
       index,
       part,
       // the Z reference (DF69) moves only the exported program, never the toolpath
-      planOperation: { ...op, zRef: undefined },
+      // the drawing's dimension layout (PW9) is not a toolpath input
+      planOperation: { ...op, zRef: undefined, drawing: undefined },
       settings: settingsOf(plan.dto, op),
       snapshots: used,
       // the links (DF64) change only the exported program, never the toolpaths;

@@ -9,6 +9,7 @@ export {
   Diagram,
   DimArrow,
   DimChain,
+  dimHeads,
   Label,
   toneClass,
   usePx,
