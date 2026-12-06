@@ -1,70 +1,66 @@
 # Proposal: the Plan operation workbench (passes, drawing, simulation, levels, presets)
 
-Status: draft (proposed 2026-12-06 from the user's request of 2026-12-06; epic **PW**; awaits the user's answers to [PQ1–PQ8](#questions-for-the-user); nothing here starts before they are answered and PW0 is accepted) · Plan: [v0.7-plan-workbench.md](v0.7-plan-workbench.md) (stub) · Research: [code audit](../research/2026-12-06-plan-operation-audit.md), [CAM survey](../research/2026-12-06-cam-operation-config.md) · Base: [plan-v0.1.md § Pass strategies](../modes/plan-v0.1.md#pass-strategies-v01), [roughing.md](../modes/roughing.md), [feeds-speeds.md](../architecture/feeds-speeds.md), [library.md](../architecture/library.md), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view), [run-simulation.md](../modes/run-simulation.md), [info-tips.md](../conventions/info-tips.md), [ui.md § Labels, not sentences](../conventions/ui.md#labels-not-sentences-df228), [proposal-toolpath-ir.md](proposal-toolpath-ir.md), [proposal-code-execution-mcp.md](proposal-code-execution-mcp.md), [migrations.md § Pre-alpha](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet) · Terms: [glossary.md](../glossary.md)
+Status: draft (proposed 2026-12-06 from the user's request of 2026-12-06, revised the same day to the user's model decisions (Plan produces passes, owned per setup, shareable with per-target overrides); epic **PW**; awaits the user's answers to [PQ1–PQ8](#questions-for-the-user); nothing user-visible starts before they are answered and PW0 is accepted) · Plan: [v0.7-plan-workbench.md](v0.7-plan-workbench.md) (stub) · Research: [code audit](../research/2026-12-06-plan-operation-audit.md), [CAM survey](../research/2026-12-06-cam-operation-config.md) · Base: [plan-v0.1.md § Pass strategies](../modes/plan-v0.1.md#pass-strategies-v01), [roughing.md](../modes/roughing.md), [feeds-speeds.md](../architecture/feeds-speeds.md), [library.md](../architecture/library.md), [run-layout.md § 3](../modes/run-layout.md#3-the-dock-under-the-3d-view), [run-simulation.md](../modes/run-simulation.md), [info-tips.md](../conventions/info-tips.md), [ui.md § Labels, not sentences](../conventions/ui.md#labels-not-sentences-df228), [proposal-toolpath-ir.md](proposal-toolpath-ir.md), [proposal-code-execution-mcp.md](proposal-code-execution-mcp.md), [migrations.md § Pre-alpha](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet) · Terms: [glossary.md](../glossary.md)
 
-**Proposal, not a plan of record.** The user asked (2026-12-06) that selecting an operation in Plan should "focus on planning its cutting instead of the 3D view", with the 3D view kept "as an (not only) option" for moving between operations and seeing the setup; eventually a drawing-style 2D view with freely movable, remembered dimensions ("no automatic placement"), a rendered simulation like Run's, each pass type configured on its own and clearly separated, presets (built-in and user's, "finishing especially"), decorative finishes with slight Z variation, smarter strategies (cut direction, entry, pecking), a beginner recommendation engine with levels conservative / semi-conservative / normal / slightly aggressive, optional learning, and user presets per machine, tool, material and operation, ranked by relevance. "Not everything visible at once": tabs and accordions. "This requires some prep work (and some refactoring?) and it's a nice reason to focus on the cutting configuration and its model/architecture in code." Question ids `PQ`; slices `PW`.
+**Proposal, not a plan of record.** The user asked (2026-12-06) that selecting an operation in Plan should "focus on planning its cutting instead of the 3D view", 3D kept "as an (not only) option"; then a drawing-style 2D view with movable, remembered dimensions ("no automatic placement"), a simulation like Run's, each pass type configured separately, presets ("finishing especially"), decorative finishes with slight Z variation, smarter strategies, a beginner recommendation engine with four levels, optional learning, and user presets per machine, tool, material and operation, ranked by relevance. "Not everything visible at once." Question ids `PQ`; slices `PW`.
 
 Status values: `done` · `doing` · `todo` · `blocked` (say on what) · `dropped` (say why).
 
 ## Summary
 
-- **Layout:** with a plan operation selected, the centre becomes the **workbench**: a canvas that shows the operation's **Drawing** (default), its **Simulation** or the **3D** setup view (`W` toggles Drawing and 3D), and under it a Plan **dock** (Run's `ViewportDock`, reused) with three tabs: **Passes**, **Feeds**, **Presets**. The inspector keeps what belongs to the whole operation (name, checks, tool setup, the Design copy). Everything per pass moves to the dock.
-- **Model:** a plan operation gets an optional, ordered list of **passes**, each with a pass type, typed params, its own feeds and an optional preset ref. Absent, the passes are **derived** from today's `strategy`/`overrides`, so every existing project loads unchanged. Roughing becomes a **pass of the operation it serves, with its own tool allowed** (Vectric's clearance-tool pattern). Today's owned roughing design operations are read as that pass. Sequencing works per pass: **by tool** across operations by default (PQ2).
-- **Generation:** today's `requestOf` switch becomes a **pass-type registry** in core (params schema, defaults, checks, engagement, generator). It lands first with byte-equal goldens.
-- **Feeds:** one **level** control per pass on top of the machine's rigidity preset. It reduces depth and engagement first, never chip load below the rubbing floor, and never goes above tool-maker or machine limits.
-- **Presets:** a new library kind `cuttingPreset`, per pass type, stored as ratios to the tool size, built-ins in code, ranked by a relevance score with provenance shown.
-- **Order:** refactors first (PW1–PW4, nothing visible), then the workbench shell (PW5), then one user-visible step per slice.
+- **Model (decided by the user, 2026-12-06):** **Design produces operations, Plan produces passes.** Each setup owns an ordered list of **passes**; a pass has one or more **targets** (operations). An operation's machining is the passes that target it. A **shared pass** serves several operations (one roughing across three pockets, one chamfer along several operations' edges); a target may carry **pass overrides** (depths, stock to leave, entry, direction, tabs, feed scale, spindle speed under gCode control), and any operation can get a **separate pass**, its own copy, for a different tool or many differences. Roughing leaves Design entirely.
+- **Data:** absent `passes`, they are **derived on read** from today's fields, so every existing project loads and cuts unchanged. No conversion, no `schemaVersion` bump.
+- **Layout:** with an operation selected, the centre becomes the **workbench**: a canvas (**Drawing** by default, **Simulation**, **3D**) over a Plan **dock** (Run's `ViewportDock`) with **Passes**, **Feeds**, **Presets**. The navigator gains a **Passes** view: each setup's passes in machining order.
+- **Generation:** a **pass-type registry** in core replaces `requestOf`'s switch; generators take the pass's targets. It lands first with byte-equal goldens.
+- **Feeds:** one **level** per pass over the machine's rigidity preset; depth and engagement drop first, never chip load below rubbing, never above tool-maker or machine limits.
+- **Presets:** a new library kind `cuttingPreset`, per pass type, stored as ratios, ranked by relevance with provenance shown.
+- **Order:** refactors first (PW1–PW4, nothing visible), the workbench shell (PW5), then one user-visible step per slice.
 
 ## Goals and non-goals
 
-**For whom:** hobbyists first, who need sane defaults, one control for aggressiveness and explanations one hover away. Experts should still find every standard parameter within two disclosure levels and recognise industry terms (Fusion's Passes/Linking vocabulary, G83 peck terms).
+**For whom:** hobbyists first: sane defaults, one aggressiveness control, explanations one hover away, and passes wired automatically. Experts find every standard parameter within two disclosure levels, in industry terms (Fusion's Passes/Linking, G83 peck terms).
 
 **Goals**
 
-1. Selecting an operation puts its cutting at the centre. The 3D view stays one key away and keeps working for navigation.
-2. Each pass type has its own clearly separated configuration: params, feeds and presets.
+1. Selecting an operation puts its cutting at the centre; 3D stays one key away and keeps working for navigation.
+2. Each pass type has its own clearly separated params, feeds and presets.
 3. Existing projects keep loading and producing **byte-identical gCode** until the user changes something.
-4. The cutting model in `src/core` becomes pass-centric and registry-driven, so new pass types (finishes, decorative) are additions, not edits to a switch.
-5. Feeds recommendations that a beginner can trust. Each one shows its "why", uses all the data available and never exceeds limits.
+4. The cutting model in `src/core` becomes pass-centric and registry-driven, so new pass types are additions, not edits to a switch.
+5. Feeds a beginner can trust: each shows its "why" and never exceeds limits.
 6. Presets that build up with the user's experience and come back as ranked starting points.
 
-**Non-goals (this proposal)**
-
-- 3D carving strategies (ball-end raster or waterline over a model), V-carve with a clearing tool, tri-dexel simulation. These can be added as pass types later.
-- Community or online presets. DFYOM is offline-first.
-- Wizards. Interdependent CAM parameters don't fit staged steps ([survey § 6](../research/2026-12-06-cam-operation-config.md#6-learning-content-without-clutter)).
-- A deflection model in the calculator (the audit notes it is missing; separate work).
-- Any `schemaVersion` bump or migration ([CLAUDE.md](../../CLAUDE.md), pre-alpha).
+**Non-goals:** 3D carving (ball-end raster or waterline over a model), V-carve with a clearing tool, tri-dexel simulation (later pass types); community presets (offline-first); wizards ([survey § 6](../research/2026-12-06-cam-operation-config.md#6-learning-content-without-clutter)); a deflection model; any `schemaVersion` bump or migration ([CLAUDE.md](../../CLAUDE.md)).
 
 ## Layout
 
 ### What the centre shows
 
-| Selection in Plan             | Canvas (centre)                                                                         | Dock                       | Inspector               |
-| ----------------------------- | --------------------------------------------------------------------------------------- | -------------------------- | ----------------------- |
-| Nothing, a setup, the summary | 3D, as today                                                                            | Hidden                     | As today                |
-| A plan operation              | The canvas view last chosen (default **Drawing**; at ≥ 1680 px **Drawing \| 3D** split) | Passes · Feeds · Presets   | Operation level (below) |
-| An operation, dock maximised  | Hidden, frame loop paused (Run's maximised state)                                       | Fills the centre ("focus") | Unchanged               |
+| Selection in Plan              | Canvas (centre)                                                                         | Dock                                 | Inspector               |
+| ------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------- |
+| Nothing, a setup, the summary  | 3D, as today                                                                            | Hidden                               | As today                |
+| A plan operation               | The canvas view last chosen (default **Drawing**; at ≥ 1680 px **Drawing \| 3D** split) | Passes · Feeds · Presets             | Operation level (below) |
+| A pass (navigator Passes view) | As for an operation, framed on all the pass's targets                                   | Passes (that pass) · Feeds · Presets | The pass's targets      |
+| Dock maximised                 | Hidden, frame loop paused (Run's maximised state)                                       | Fills the centre ("focus")           | Unchanged               |
 
-- **Canvas views:** a segmented control at the canvas's top left: `Drawing` · `Simulation` · `3D`, plus `Split` (Drawing beside 3D) where the width allows. `Drawing` is SVG over the paused viewport. `Simulation` and `3D` share the one existing `Viewport` (never remounted; no second WebGL context), driven by two scenes. The chosen view is remembered per window size class (UI settings, like `dockLayouts`).
-- **3D with an operation selected** gains what the audit found missing ([audit § 1](../research/2026-12-06-plan-operation-audit.md#1-plan-mode-ui-today)): the operation's toolpaths are drawn at full strength, the other operations' are dimmed, and the camera frames the operation on selection (`Viewport.focus`). A click on another operation's toolpath selects it, so the 3D view stays a way to move between operations. The navigator stays as it is.
-- **No "workbench off" setting.** Picking 3D and collapsing the dock (`Ctrl/Cmd+J`) gives today's look with the params one click away. A setting would mean two inspector layouts to maintain.
+- **Canvas views:** a segmented control at the canvas's top left: `Drawing` · `Simulation` · `3D`, plus `Split` where the width allows. `Drawing` is SVG over the paused viewport. `Simulation` and `3D` share the one existing `Viewport` (never remounted; no second WebGL context). The chosen view is remembered per window size class (UI settings, like `dockLayouts`).
+- **3D with an operation selected** gains what the audit found missing ([audit § 1](../research/2026-12-06-plan-operation-audit.md#1-plan-mode-ui-today)): its toolpaths at full strength, the others dimmed, the camera framing it (`Viewport.focus`). A click on another operation's toolpath selects it.
+- **No "workbench off" setting.** 3D plus a collapsed dock (`Ctrl/Cmd+J`) gives today's look; a setting would mean two inspector layouts.
 
 ### Inspector versus dock
 
 | Stays in the inspector (operation level)                           | Moves to the dock (pass level)                                                             |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Header, name, read-only note, error                                | Pass list: add, remove, enable, reorder within the type rules                              |
-| Checks (`WarningList`); a pass finding links to its pass and field | Per pass: params in sections, tool chip (with per-pass tools, PW7)                         |
+| Header, name, read-only note, error                                | Passes touching the operation: add, remove, enable, Separate, Share with…                  |
+| Checks (`WarningList`); a pass finding links to its pass and field | Per pass: targets and their overrides, params in sections, tool chip                       |
 | Main tool (the design tool field's tool), Why this tool            | Feeds per pass: level, fields with source tag, lock and reset, chip load, gauge, time, Why |
 | Tool setup (stickout, Z reference) per tool used                   | Presets per pass: ranked list, provenance, Apply, Save as preset…                          |
 | Design copy (`PlanCopyGroup`), alignment aids                      | –                                                                                          |
 
-The inspector's `plan.op` tabs Cut / Feeds / Design shrink to a single column: Tool, Tool setup, Design. The Strategy group and the Feeds tab become the dock's Passes and Feeds tabs, which reuse `StrategyGroup`'s field logic and `FeedField`.
+The inspector's `plan.op` tabs Cut / Feeds / Design shrink to one column: Tool, Tool setup, Design. The Strategy group and Feeds tab become the dock's Passes and Feeds tabs, reusing `StrategyGroup`'s field logic and `FeedField`.
 
 ### The dock in Plan
 
-`ViewportDock` and `dock-layout.ts` are generic over a mode's tab registry ([run-layout.md § 3.11](../modes/run-layout.md#311-implementation-notes)). Plan registers `PLAN_DOCK_TABS = ['passes', 'feeds', 'presets']`, so the tabs are static, which suits the layout model. The **pass** is a selection inside them (the "pass selection"), not a tab. All the dock's behaviour is reused: panes, folding, maximise, keys, persistence under `dockLayouts['plan.narrow' | 'plan.wide' | 'plan.xwide']`.
+`ViewportDock` and `dock-layout.ts` are generic over a mode's tab registry ([run-layout.md § 3.11](../modes/run-layout.md#311-implementation-notes)). Plan registers `PLAN_DOCK_TABS = ['passes', 'feeds', 'presets']`; the **pass** is a selection inside them, not a tab. Panes, folding, maximise, keys and persistence (`dockLayouts['plan.narrow' | 'plan.wide' | 'plan.xwide']`) are reused.
 
 | Size class | Default arrangement              | Minimum widths (rem, to be measured as in RL6) |
 | ---------- | -------------------------------- | ---------------------------------------------- |
@@ -72,48 +68,60 @@ The inspector's `plan.op` tabs Cut / Feeds / Design shrink to a single column: T
 | wide       | [Passes, Presets] · [Feeds]      |                                                |
 | xwide      | [Passes] · [Feeds] · [Presets]   |                                                |
 
-**Passes tab:** a vertical **pass list** (12 rem: enable box, type icon, name, tool chip, state dot) on the left, and the selected pass's params on the right. The params use the fixed section order of the survey ([§ Recommendations 1](../research/2026-12-06-cam-operation-config.md#recommendations-for-dfyom)): **Basics** (3–5 fields: stepdown, stepover, stock to leave, direction, or the pass type's equivalent) · **Entry** · **Depths** · **Linking**. Each section is an `InspectorGroup` (remembered open or closed) with its own `.More`. These are the only two disclosure levels.
+**Passes tab:** a **pass list** (14 rem) of every pass targeting the selected operation, in machining order (enable box, type icon, name, tool chip, `⧉ n` when shared, state dot), and the selected pass's params on the right. A shared pass's header reads **Shared · n operations**, lists its targets (each a link that selects it) and offers **Separate**; an unshared one offers **Share with ▾** (only compatible passes listed, [§ Sharing rules](#sharing-rules)). Params follow the survey's section order ([§ Recommendations 1](../research/2026-12-06-cam-operation-config.md#recommendations-for-dfyom)): **Basics** (3–5 fields) · **Entry** · **Depths** · **Linking**, each an `InspectorGroup` with its own `.More`: the only two disclosure levels.
+
+**Navigator Passes view:** a segmented `Operations | Passes` control on top of the navigator. Passes lists, under each setup, that setup's passes **in machining order**, grouped into tool runs, each row with its targets. Drag reorders within the [order rules](#order); `Order ▾` reorders all by tool or by operation. Selecting a pass selects its targets in the canvas.
 
 ### Sketches
 
-**1280 px** (navigator 15 rem, inspector 20 rem; one dock pane folded from two):
+**1280 px**, an operation selected, its shared roughing pass open:
 
 ```
 ┌ Navigator ──┬ [Drawing│Simulation│3D]   Pocket 1 · Roughing          ┬ Inspector ─────┐
-│ Setup 1  ▾  │                                                        │ Pocket 1   (i) │
-│  Facing     │      ┌──────────────────────────┐      ← 2.4 →         │ Checks  ⚠ 1    │
-│ ●Pocket 1   │      │ ╭────────────────────╮   │                      │ Tool           │
-│  Pocket 2   │      │ │ ╭──────────────╮   │   │ ↕ 0.3                │  T2 Ø6 flat ▾  │
-│  Profile 1  │      │ │ ╰──────────────╯   │   │                      │  Why (i)       │
-│  Drill 1    │      │ ╰────────────────────╯   │                      │ Tool setup  ▸  │
-│             │      └──────────────────────────┘                      │ Design      ▸  │
-│             │  ▁▁▁ section ▁▁▁  ⇣1.5 ⇣1.5 ⇣1.5  ⊥0.3                │                │
-│             ├────────────────────────────────────────────────────────┤                │
-│             │ Passes │ Presets ┊ Feeds                  ⫼  ⤢  ▾      │                │
-│             │ ☑ Roughing   T4 │ Basics ▾                     (i)     │                │
-│             │ ☑ Walls      T2 │  Stepdown  1.5   Stepover  2.4       │                │
-│             │ ☐ Floor      T2 │  Stock to leave 0.3   Climb ▾        │                │
-│             │ +               │ Entry ▸   Depths ▸   Linking ▸       │                │
-└─────────────┴─────────────────┴──────────────────────────────────────┴────────────────┘
+│[Operations│ │      ┌──────────────────────────┐      ← 2.4 →         │ Pocket 1   (i) │
+│    Passes]  │      │ ╭────────────────────╮   │  ┌ ┄ ┄ ┐ Pocket 2    │ Checks  ⚠ 1    │
+│ Setup 1  ▾  │      │ │ ╭──────────────╮   │   │  ┆     ┆ (dimmed)    │ Tool           │
+│  Facing     │      │ │ ╰──────────────╯   │   │  └ ┄ ┄ ┘             │  T2 Ø6 flat ▾  │
+│ ●Pocket 1   │      │ ╰────────────────────╯   │ ↕ 0.3                │  Why (i)       │
+│  Pocket 2   │      └──────────────────────────┘                      │ Tool setup  ▸  │
+│  Pocket 3   │  ▁▁▁ section ▁▁▁  ⇣1.5 ⇣1.5 ⇣1.5  ⊥0.3                │ Design      ▸  │
+│  Profile 1  ├────────────────────────────────────────────────────────┤                │
+│             │ Passes │ Presets ┊ Feeds                    ⫼  ⤢  ▾    │                │
+│             │ ☑ Roughing T4 ⧉3 │ Shared · 3 operations  Separate (i) │                │
+│             │ ☑ Walls    T2    │  Pocket 1 ●1 · Pocket 2 · Pocket 3  │                │
+│             │ ☑ Chamfer  T5 ⧉2 │ Basics ▾                            │                │
+│             │ +                │  Stepdown 1.5   Stepover 2.4        │                │
+│             │                  │  Stock to leave 0.4 ●↺  Climb ▾     │                │
+│             │                  │ Entry ▸   Depths ▸   Linking ▸      │                │
+└─────────────┴──────────────────┴─────────────────────────────────────┴────────────────┘
 ```
 
-**≥ 1680 px** (Drawing | 3D split, three panes):
+`●` marks a field Pocket 1 overrides, `↺` resets it to the pass value; in the target list `●1` reads "Pocket 1 · 1 override" in full where it fits. Selecting **Walls** (unshared) shows `Share with ▾` in place of `Separate`.
+
+**Navigator Passes view** (per setup):
 
 ```
-┌ Navigator ┬ [Drawing│Simulation│3D│Split]                                 ┬ Inspector ┐
-│           │  Drawing                       ┊  3D (setup, op highlighted)  │           │
-│           │   ┌────────┐  ← 2.4 →           ┊      ▟▀▀▀▀▙                  │           │
-│           │   │ rings  │  ↕ 0.3             ┊     ▐ ≋≋≋ ▌  clamps          │           │
-│           │   └────────┘                    ┊      ▜▄▄▄▄▛                  │           │
-│           ├───────────────────────────────────────────────────────────────┤           │
-│           │ Passes            │ Feeds                 │ Presets           │           │
-│           │ ☑ Roughing  T4    │ Level ◦ ◦ ● ◦  (i)    │ ★ Ø6 flat · Oak   │           │
-│           │ ☑ Walls     T2    │ Speed 18000  Feed 900 │   Proven · 3 d    │           │
-│           │ Basics ▾ …        │ Load ▮▮▮▯▯  12 min    │ Save as preset…   │           │
-└───────────┴───────────────────────────────────────────────────────────────┴───────────┘
+┌ Navigator ─────────────────────┐
+│ [Operations│Passes]            │
+│ Setup 1                     ▾  │
+│ ── T1 ─────────────────────────│
+│  Facing         Facing         │
+│ ── T4 ─────────────────────────│
+│  Roughing  ⧉3   Pocket 1·2·3   │
+│ ── T2 ─────────────────────────│
+│  Walls          Pocket 1       │
+│  Walls          Pocket 2       │
+│  Walls ⧉2       Pocket 3·Prof 1│
+│  Profile        Profile 1      │
+│ ── T5 ─────────────────────────│
+│  Chamfer   ⧉2   Pocket 1·Prof 1│
+│ Order ▾                        │
+└────────────────────────────────┘
 ```
 
-Every string on screen is a label or a value. Explanations sit behind (i) ([ui.md](../conventions/ui.md#labels-not-sentences-df228)).
+**≥ 1680 px:** Drawing | 3D split above three panes, [Passes] · [Feeds] · [Presets].
+
+Every string on screen is a label or a value; explanations sit behind (i) ([ui.md](../conventions/ui.md#labels-not-sentences-df228)).
 
 ### Keyboard
 
@@ -122,7 +130,7 @@ Every string on screen is a label or a value. Explanations sit behind (i) ([ui.m
 | `W` (not in a text field) | Toggle the canvas between Drawing and 3D (free today: `F`, `D` and `G` are taken) |
 | `Ctrl/Cmd+J`, `+Shift`    | Dock collapse/expand, maximise (Run's keys, now in Plan too)                      |
 | `[` / `]`                 | Previous / next pass of the selected operation                                    |
-| `↑`/`↓` in the navigator  | Previous / next operation (unchanged)                                             |
+| `↑`/`↓` in the navigator  | Previous / next operation, or pass in the Passes view                             |
 | `F`                       | Fit (the drawing, or the 3D view)                                                 |
 | `Esc` in the drawing      | Cancel a dimension drag                                                           |
 
@@ -130,81 +138,99 @@ Every string on screen is a label or a value. Explanations sit behind (i) ([ui.m
 
 ### Motion
 
-- **Op selected, 3D → Drawing:** the camera turns to top view framed on the operation (`--motion-slow`), and the drawing fades in registered over it (`--motion-base`). The flat drawing visibly comes out of the 3D view. The dock slides up (`--motion-base`, `--ease-emphasized`).
-- **Pass switch:** the list indicator slides; the drawing's pass layer cross-fades (`--motion-fast`); the dimensions of the new pass draw in (`--motion-draw` shortened to 400 ms).
-- **Dimension drag:** the label follows the pointer, and its extension lines stretch live. A dropped label settles (`--motion-fast`).
+- **3D → Drawing:** the camera turns to top view framed on the operation (`--motion-slow`) and the drawing fades in registered over it (`--motion-base`); the dock slides up (`--motion-base`, `--ease-emphasized`).
+- **Pass switch:** the pass layer cross-fades (`--motion-fast`) and its dimensions draw in. **Separate / Share:** the row splits off or folds into its new pass (`--motion-base`). **Dimension drag:** follows live, settles on drop.
 - Reduced motion: every change is a cut ([ui.md § Motion](../conventions/ui.md#motion)).
 
 ## Pass model (core, headless)
 
-### Shape
+### Passes belong to the setup
+
+Decided by the user (2026-12-06, [verbatim](#decisions-and-assumptions)): Design produces operations, Plan produces passes, and **a setup owns its passes** (a pass can't go to another setup). Which passes cut an operation, with which tools and in which order, is Plan's.
 
 ```
-PlanOperation (existing, kept)
-  tool, toolSource, stickout, zRef, tileOf        unchanged: the operation's main tool
-  strategy, overrides, locked, presetName, auto    today's fields: read only when passes is absent
-  passes?: PassDto[]                               new, ordered; absent = derived
-  drawing?: { [passId.dimKey]: Offset2 }           new, PW8 (PQ3)
+Setup (existing)
+  operations: PlanOperation[]       unchanged: tool, toolSource, stickout, zRef, tileOf,
+                                     strategy/overrides/locked/presetName/auto (read only when passes is absent)
+  passes?: PassDto[]                new, machining order; absent = derived
+PlanOperation
+  drawing?: { [passId.dimKey]: Offset2 }   new, PW9 (PQ3)
 PassDto
-  id         stable: derived passes take their type as id ("rough", "walls"); later ones "walls-2"
-  type       PassType (table below)
+  id        unique in the setup; derived passes "<opId>.<type>" ("pocket1.rough"), new ones "<type>-<n>"
+  type      PassType (table below)
+  targets   { op: OperationRef, overrides?: Partial<PassParams> }[] (≥ 1): operations of this setup only
   enabled
-  tool?      PW7: a tool snapshot id + stickout; absent = the operation's tool
-  params     discriminated by type; absent keys = resolved defaults (never stored)
-  feeds?     { level?, presetName?, auto?, overrides, locked }   today's per-op feeds, per pass
-  preset?    { source: builtin | user | tool, id, revision }     the preset the values came from
+  tool?     tool snapshot id + stickout; absent = the main tool of its (first) target
+  params    discriminated by type; absent keys = resolved defaults (never stored)
+  feeds?    { level?, presetName?, auto?, overrides, locked }   today's per-op feeds, per pass
+  preset?   { source: builtin | user | tool, id, revision }
 ```
 
-- **One owner per value:** when `passes` is present it wins, and the first write that creates it removes `strategy`, `overrides`, `locked`, `presetName` and `auto` from the record. A record carries one shape or the other, never both.
-- **Derivation:** `derivePasses(op, designOp, strategy)` (pure, `src/core/plan/passes/derive.ts`) turns today's fields into passes on every evaluation. A pocket or profile with a finishing allowance gives `rough` plus `walls`; drillings give `drill`; and so on. The finishing feed of DF74 becomes the `walls` pass's calculator default with unchanged numbers ([feeds-speeds.md § Finishing pass feed](../architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74)). The test: for every fixture and golden, derived passes produce the same `SingleRequest` and the same gCode.
-- **Data rule:** both shapes parse; nothing is converted on load; no `schemaVersion` bump. A project saved by a newer build and opened by an older one is out of scope (pre-alpha). This avoids the audit's trap, where one unloadable `plans/<id>.json` blocks the whole project ([audit § 6](../research/2026-12-06-plan-operation-audit.md#6-pain-points-and-coupling-a-pass-centric-model-meets)). If the developer later prefers a one-time silent conversion on load, that needs their word ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)). This doc does not assume it.
-- **Toolpath:** `Pass` in `toolpath/model.ts` gains `passId` beside `kind`. `Toolpath` is not persisted, so no migration is needed ([proposal-toolpath-ir.md](proposal-toolpath-ir.md) MQ1: no third layer).
+- **An operation's machining** = the enabled passes of its setup whose `targets` include it, in order, each with that target's overrides applied. An operation with no pass targeting it is a check finding (`passes.untargeted`), not an error.
+- **One owner per value:** when `setup.passes` is present it wins; the first write that creates it removes `strategy`, `overrides`, `locked`, `presetName` and `auto` from that setup's operations. A setup carries one shape or the other.
+- **Derivation:** `derivePasses(setup, design)` (pure, `src/core/plan/passes/derive.ts`) turns today's fields into passes on every evaluation, **one-for-one and never shared**, so the programs stay byte-equal: a pocket or profile with a finishing allowance gives `rough` plus `walls`; drillings give `drill`; and so on. Today's owned roughing operations (`<id>_roughing` with `roughingOf`, its owner's `roughingPass`; `src/core/design/roughing.ts`, [roughing.md § Model](../modes/roughing.md#model)) read as a `rough` pass **targeting their owner**, with the owned operation's tool, `roughingPass` margins as stock to leave, and the owned plan operation's feeds. The DF74 finishing feed becomes the `walls` pass's calculator default with unchanged numbers ([feeds-speeds.md § Finishing pass feed](../architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74)). Test: for every fixture and golden, derived passes produce the same requests and gCode.
+- **Data rule:** both shapes parse; nothing is converted on load; no `schemaVersion` bump ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)). This avoids the audit's trap of one unloadable `plans/<id>.json` blocking the project ([audit § 6](../research/2026-12-06-plan-operation-audit.md#6-pain-points-and-coupling-a-pass-centric-model-meets)). Opening a newer file in an older build is out of scope (pre-alpha).
+- **Toolpath:** `Pass` in `toolpath/model.ts` gains `passId` beside `kind`. `Toolpath` is not persisted ([proposal-toolpath-ir.md](proposal-toolpath-ir.md) MQ1: no third layer).
+
+### Shared and separate passes
+
+| Action                                              | Effect                                                                                                                                                              |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit a shared pass                                  | Changes it for all targets. The header says **Shared · n operations** and lists them.                                                                               |
+| **Separate**                                        | Removes the selected operation from the shared pass's targets and inserts a copy (same params, feeds, tool, preset) targeting only it, right after the shared pass. |
+| **Share with…**                                     | Moves the operation into a compatible pass's targets; that pass's params win. The operation's own pass is removed when it has no targets left.                      |
+| `+` › type                                          | Joins a compatible pass of that type if one exists (one click, undoable), else creates a separate one placed by the [order rules](#order).                          |
+| Override (edit a field with the operation selected) | Stores the value in that target's `overrides`; only [overridable](#pass-overrides) fields. Editing a pass-wide field offers **Separate** instead.                   |
+| Remove target / disable operation                   | A pass with no enabled targets generates nothing; one with no targets at all is deleted.                                                                            |
+
+#### Pass overrides
+
+Decided by the user (2026-12-06): overrides **and** separate passes, both.
+
+| Overridable per target                                                                                                                                                    | Pass-wide only (a different value means Separate)                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Depth limits (top, bottom, final depth), stock to leave / allowance, entry (ramp, helix, plunge), direction, tabs, feed scale; spindle speed when the spindle is in gCode | Tool; for a shared clearing the params defining the one union clearing (stepover, pattern/strategy) |
+
+- **Spindle speed:** overridable only when the machine controls the spindle in gCode (`planSpindleControl(plan) === 'gcode'`, `src/core/run/job.ts:343`, PWM `M3 S`): the overridden target gets its own `S` word within the same tool run. With a manually switched spindle (`'manual'`) it stays pass-wide: the field shows a reason chip ("Manual spindle") and offers Separate.
+- **UI:** with an operation selected, its overridden fields show `●` and a reset `↺`; the shared pass's target list reads "Pocket 2 · 2 overrides". The navigator's Passes view edits the pass values.
+- **Model:** `overrides` holds only keys that differ; a reset deletes the key, an empty map is dropped. The registry's params schema marks each key overridable or pass-wide, so the rule lives in one place in core.
+
+#### Sharing rules
+
+Two passes, or an operation and a pass, are **compatible** when all hold: same type; same tool; same setup (so the same face and Z reference); equal pass-wide params; every other difference fits as [overrides](#pass-overrides) (roughing: each target's floor reachable within the tool's flute length; chamfer: the same tip geometry). `shareable(pass, op)` is a pure core function returning the failed rule as a finding key; the UI lists only compatible passes and the (i) on a greyed entry says why.
+
+**Defaults:** when operations are added (or a plan is created) in a setup with materialised passes, the plan **auto-creates their passes and shares them only where the operations' differences fit as overrides**, otherwise one pass per operation. Beginners never wire passes by hand. Derived-on-read passes stay one-for-one (byte-equality); the Passes view's `Order ▾` menu offers **Share where safe** to apply the defaults to an existing plan.
+
+### Order
+
+Machining order **is the order of each setup's `passes`**, setups in their existing order; a pass never moves to another setup. A pass may not come before an earlier pass of any of its targets that it depends on (rough before walls before chamfer for the same operation) nor before its targets' dependencies (machining order v2's rules, [plan-v0.4.md](../modes/plan-v0.4.md#machining-order-v2)); a drag that breaks this snaps back with the reason in (i). Grouping by tool largely **falls out of shared passes**: one roughing pass is one tool run. The default place of a **new or unshared** pass is PQ2 (recommended: after the last pass of the same tool that the rules allow, i.e. by tool). `Order ▾ › By tool | By operation` rewrites the whole order once; there is no persisted sequencing mode.
 
 ### Pass types
 
-GRBL constraints apply to every type: no canned cycles, so pecks and dwells are written out as G0/G1/G4. G2/G3 are fine, so helices and arc leads are cheap. There are no tool tables beyond G43.1, so another tool means an M0 tool change ([survey § 2](../research/2026-12-06-cam-operation-config.md#2-pass-types-and-standard-parameters)).
+GRBL constraints apply to every type: no canned cycles, so pecks and dwells are written out as G0/G1/G4; G2/G3 are fine, so helices and arc leads are cheap; another tool means an M0 tool change ([survey § 2](../research/2026-12-06-cam-operation-config.md#2-pass-types-and-standard-parameters)).
 
-| Pass type (term)                    | For kinds                        | Params (Basics first; _More_ in italics)                                                                                                                                                               | Today's source                                                                         | Slice   |
-| ----------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ------- |
-| `rough` – roughing / clearing       | pocket, profile (in/out), facing | stepdown, stepover, stock to leave (radial, axial), direction (climb/conventional), pattern (offset/zigzag/one-way); _entry helix/ramp/plunge, helix Ø, ramp angle, corner radius, overshoot (facing)_ | `strategy` keys, `roughingPass` margins                                                | PW2     |
-| `walls` – wall finishing            | pocket, profile                  | passes, finishing stepover, finishing stepdown (default full depth), direction; _spring pass, lead-in/out_                                                                                             | `finishAllowance`, `finishStepdown`                                                    | PW2/PW6 |
-| `floor` – floor finishing           | pocket, facing                   | stepover, pattern, direction; _overlap with walls_                                                                                                                                                     | new (facing: [roughing.md](../modes/roughing.md#which-operations-get-a-roughing-pass)) | PW6     |
-| `profile` – profiling / cut-out     | profile                          | stepdown, direction, breakthrough; tabs (design data, edited here through `plan.design.operation.update`); _entry ramp/plunge, ramp angle_                                                             | profile keys, tabs in Design                                                           | PW2     |
-| `drill` – drilling                  | drilling                         | cycle (simple/peck/chip break/helix), first peck; _peck decrement, minimum peck, chip-break retract, full retract height, dwell at bottom, helix pitch_                                                | `cycle`, `peckDepth`, `chipBreakBack`, `helixPitch`                                    | PW2/PW6 |
-| `chamfer` – chamfering              | chamfer                          | entry (plunge/contour/stepped); stepdown and corner lift (design data, shown here); _ramp angle, dwell_                                                                                                | chamfer keys, Design `stepdown`, `cornerLift`                                          | PW2     |
-| `engrave` – engraving               | line                             | depth (design, incl. start → end and levels); _entry ramp/plunge, ramp angle, breakthrough_                                                                                                            | line keys                                                                              | PW2     |
-| `clearing` – cross-feature clearing | the new clearing operation       | as `rough`, over several regions; later passes see rest material                                                                                                                                       | new                                                                                    | PW13    |
-| decorative types                    | pocket floor, facing             | [§ Decorative finishes](#decorative-finishes)                                                                                                                                                          | new                                                                                    | PW14+   |
-| `carve`, `vcarve`                   | –                                | not in this proposal                                                                                                                                                                                   | –                                                                                      | –       |
+| Pass type (term)                | Targets                          | Shareable                    | Params (Basics first; _More_ in italics)                                                                                                                                                               | Today's source                                                                         | Slice   |
+| ------------------------------- | -------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ------- |
+| `rough` – roughing / clearing   | pocket, profile (in/out), facing | yes: clears the union region | stepdown, stepover, stock to leave (radial, axial), direction (climb/conventional), pattern (offset/zigzag/one-way); _entry helix/ramp/plunge, helix Ø, ramp angle, corner radius, overshoot (facing)_ | `strategy` keys, `roughingPass` margins                                                | PW2     |
+| `walls` – wall finishing        | pocket, profile                  | yes (one tool run, per wall) | passes, finishing stepover, finishing stepdown (default full depth), direction; _spring pass, lead-in/out_                                                                                             | `finishAllowance`, `finishStepdown`                                                    | PW2/PW6 |
+| `floor` – floor finishing       | pocket, facing                   | yes, at equal floor depth    | stepover, pattern, direction; _overlap with walls_                                                                                                                                                     | new (facing: [roughing.md](../modes/roughing.md#which-operations-get-a-roughing-pass)) | PW6     |
+| `profile` – profiling / cut-out | profile                          | no (tabs are per operation)  | stepdown, direction, breakthrough; tabs (design data, edited through `plan.design.operation.update`); _entry ramp/plunge, ramp angle_                                                                  | profile keys, tabs in Design                                                           | PW2     |
+| `drill` – drilling              | drilling                         | yes (same Ø and depth)       | cycle (simple/peck/chip break/helix), first peck; _peck decrement, minimum peck, chip-break retract, full retract height, dwell, helix pitch_                                                          | `cycle`, `peckDepth`, `chipBreakBack`, `helixPitch`                                    | PW2/PW6 |
+| `chamfer` – chamfering          | chamfer, any edge chamfer        | yes: all targets' edges      | entry (plunge/contour/stepped); stepdown and corner lift (design data, shown here); _ramp angle, dwell_                                                                                                | chamfer keys, Design `stepdown`, `cornerLift`                                          | PW2     |
+| `engrave` – engraving           | line                             | yes (one tool run)           | depth (design, incl. start → end and levels); _entry ramp/plunge, ramp angle, breakthrough_                                                                                                            | line keys                                                                              | PW2     |
+| decorative types                | pocket floor, facing             | yes                          | [§ Decorative finishes](#decorative-finishes)                                                                                                                                                          | new                                                                                    | PW14+   |
+| `carve`, `vcarve`               | –                                | –                            | not in this proposal                                                                                                                                                                                   | –                                                                                      | –       |
 
-Tabs, a chamfer's stepdown and corner lift stay **design data** ([audit § 6.3](../research/2026-12-06-plan-operation-audit.md#6-pain-points-and-coupling-a-pass-centric-model-meets)). The pass panel shows and edits them through the existing plan-only design edit, so no data moves.
+Tabs, a chamfer's stepdown and corner lift stay **design data** ([audit § 6.3](../research/2026-12-06-plan-operation-audit.md#6-pain-points-and-coupling-a-pass-centric-model-meets)), shown and edited in the pass panel through the existing plan-only design edit. The former standalone "cross-feature clearing operation" is gone: a shared `rough` pass is that clearing.
 
-### Roughing is a pass, with its own tool
+### Roughing leaves Design
 
-Decided (coordinator, 2026-12-06; the user may veto): roughing is a **pass of the plan operation it serves**, and it may have **its own tool**. Design operations stay geometry intent. The machining choice (rough plus finish, which tools) lives in Plan.
+Roughing is cutting optimisation, not design (the user, 2026-12-06), so in the slice that lands shared passes (PW8):
 
-- **Compatibility read, not a rewrite:** today's DF122/DF108 model, a pocket's or profile's `roughingPass` owning the design operation `<id>_roughing` with `roughingOf` (`src/core/design/roughing.ts`, [roughing.md § Model](../modes/roughing.md#model)), is read by `plan/build.ts` as the owner's `rough` pass. The rough pass takes its tool from the owned operation's tool field, its stock to leave from `roughingPass`, and its feeds from the owned plan operation's `overrides`/preset when that plan has one. The owned operation then builds **no plan operation of its own**. Files are not touched, and the gCode stays byte-equal (the same toolpaths, in the same tool runs).
-- **Retirement on the design side (PW7):** Design's Roughing toggle and the `roughing` arg of `design.pocket.add`/`.update`/pattern tools are removed. Roughing is added in Plan (Passes › `+` › Roughing), per plan, as other machining choices are. `syncRoughing` stops creating owned operations. Existing `roughingPass`, `roughing: true` and `roughingOf` fields stay optional in the schema, are read as above, and are dropped from a record the next time that operation is written through Design. A plan whose operation has materialised `passes` ignores the design-side roughing.
-- **Rough pass tool auto choice:** the largest fitting flat or bull-nose end mill, using [roughing.md § Tool](../modes/roughing.md#tool-automatic-or-the-users-choice)'s rules (≤ 0.6 × narrowest width, `dfm.roughingNoGain`), now run in Plan.
-- **Standalone clearing operation:** kept only for **multi-feature or region roughing**: one clearing across several pockets, or a reference region (Fusion-style). It is a plan-only operation over several design operations (`designOperationIds` already holds several for grouped drillings). The passes of later operations treat what it leaves as rest material. Facing stays its own operation.
-
-### Per-pass tools and sequencing
-
-Per-pass tools make **the pass, not the operation, the unit of sequencing**. This is the main refactor (PW7), and its ripple ([audit § 6.2](../research/2026-12-06-plan-operation-audit.md#6-pain-points-and-coupling-a-pass-centric-model-meets)):
-
-| Area                                                                   | Change                                                                                                      |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Tool runs (`plan/tool-runs.ts:18`)                                     | Split where a **pass's** tool changes; a run is a list of `(op, pass)`                                      |
-| Order ([machining order v2](../modes/plan-v0.4.md#machining-order-v2)) | Sequenced items are passes; a pass follows earlier passes of its operation and its operation's dependencies |
-| Z reference and stickout                                               | Per tool run, as today, now keyed by the pass's tool                                                        |
-| `Toolpath` (`toolpath/model.ts:171`)                                   | One per `(op, tool)`; `spindleSpeed` per pass                                                               |
-| Export (`post/export.ts:171`)                                          | Tool numbering and M0 tool changes per pass tool; program labels "Pocket 1 · Roughing"                      |
-| Run: operations list (DF226), resume (DF85), cut marks                 | Rows and resume points per `(op, pass)`; an operation is cut when all its enabled passes are                |
-| In-process stock, checks, time                                         | The "already cut" predicate and findings per pass; time per pass                                            |
-| Navigator                                                              | An operation row shows its pass tools as chips; the row stays one row                                       |
-| Design tool field                                                      | Means the operation's **main (finishing) tool**; rough passes have their own auto choice                    |
-
-**Default order: by tool** (PQ2). Machining order v2 already takes every ready operation of a tool into its run ([plan-v0.4.md](../modes/plan-v0.4.md#machining-order-v2)). Per pass, that becomes: all T4 roughing across the setup, then all T2 walls and floors. This minimises M0 changes on a manual-change router. **By operation** (each operation's passes back to back) is a per-plan option, `sequencing?: 'byTool' | 'byOperation'`, where absent means by tool, today's behaviour.
+- Design's Roughing toggle, the `roughing` arg of `design.pocket.add`/`.update`/pattern tools and the owned-operation concept (`syncRoughing`, `<id>_roughing`) are removed. Roughing is a Plan pass, added by the defaults or `+` › Roughing.
+- Existing `roughingPass`, `roughing: true` and `roughingOf` stay **optional** in the schema, are read as above, and are **dropped on the next write** of that operation or plan. A setup with materialised `passes` ignores them.
+- **Rough pass tool auto choice:** the largest fitting flat or bull-nose end mill by [roughing.md § Tool](../modes/roughing.md#tool-automatic-or-the-users-choice)'s rules (≤ 0.6 × narrowest width over **all targets**, `dfm.roughingNoGain`), now run in Plan. The design tool field means the operation's main (finishing) tool.
+- Facing stays its own operation.
 
 ### Generation: from a switch to a registry
 
@@ -213,61 +239,87 @@ Per-pass tools make **the pass, not the operation, the unit of sequencing**. Thi
 ```ts
 interface PassTypeDef<T extends PassType> {
   type: T
-  kinds: readonly OperationKind[] // where it may appear
+  kinds: readonly OperationKind[] // which operations it may target
   params: z.ZodType<ParamsOf<T>> // persisted and agent schema, terse describes
   defaults(ctx: PassContext): ResolvedParams<T> // today's resolveStrategy pieces
   issues(ctx, params): Finding[] // today's strategyIssues pieces
+  shareable(ctx, targets): Finding | undefined // the sharing rules per type
   engagement(ctx, params): Engagement // for feeds (suggest.ts)
-  generate(ctx, params, feeds): GeneratedPass[] // calls the existing generators
+  generate(
+    ctx,
+    targets: readonly OperationRef[],
+    paramsOf: (op) => ResolvedParams<T>,
+    feeds,
+  ): GeneratedPass[]
 }
 ```
 
-- **PW2:** `requestOf` (`toolpath/inputs.ts:319-923`) is rewritten as "for each enabled pass, `registry[type].generate`". In the first step, an operation's derived `rough` plus `walls` call the existing generator once, which already emits `Pass.kind rough/finish`. The adapter tags the moves with the pass ids. The goldens stay byte-equal.
-- **PW6** splits a generator only where a pass gains its own params (separate `walls`/`floor` in `region-pocket.ts`/`region-profile.ts`, the peck schedule in drilling).
-- `STRATEGY_KEYS` and `feedFieldsOf`, the renderer's contract today, are replaced by the registry's `params` schema and a `fieldsOf(type)` export. The renderer's `model.ts` reads those.
+- **PW2:** `requestOf` (`toolpath/inputs.ts:319-923`) becomes "for each enabled pass, `registry[type].generate(ctx, pass.targets, …)`". Derived passes have one target and call the existing generators (which already emit `Pass.kind rough/finish`); the adapter tags moves with pass ids. Goldens stay byte-equal.
+- **Shared `rough`:** clears the **union region** of its targets, each to its own floor less its axial stock (stepdown levels shared, deeper targets continue alone), one linked toolpath. Later passes of each target compute **rest material** from what it cut (the in-process stock predicate below), as DF108's rest machining does today.
+- **Shared `chamfer`, `engrave`, `walls`, `drill`:** follow all targets' edges, paths or holes in **one tool run**, linked nearest-first.
+- **Overrides:** the caller resolves `paramsOf(op)` = pass params ⊕ that target's overrides. An overridden target is generated as **its own region within the same tool run** (same tool, consecutive), outside the union clearing.
+- **PW6** splits a generator only where a pass gains its own params (separate `walls`/`floor`, the drilling peck schedule).
+- `STRATEGY_KEYS` and `feedFieldsOf` are replaced by the registry's `params` schema and a `fieldsOf(type)` export, read by the renderer's `model.ts`.
 
 ### Per-pass feeds
 
-`resolveFeeds(op, pass, ctx)` (`plan/feeds.ts:480`) resolves in today's order (override → preset or calculator → fallback) with the pass's engagement and level. `ResolvedFeeds` gains `pass` and `why` ([§ Feeds levels](#feeds-levels-and-recommendation-engine)). Spindle speed becomes per pass in PW6 (an `S` change between passes; GRBL accepts `M3 S…` mid-program). Until then, the passes of an operation share the first pass's speed, as today.
+`resolveFeeds(pass, ctx)` (`plan/feeds.ts:480`) resolves in today's order (override → preset or calculator → fallback) with the pass's engagement and level; for a shared pass the engagement is the most demanding over its targets; a target's feed-scale override scales its own moves. `ResolvedFeeds` gains `pass` and `why`. Spindle speed becomes per pass in PW6 (`M3 S…` mid-program); until then an operation's passes share the first pass's speed, as today.
+
+### Ripple: passes as the unit of machining
+
+The pass, not the operation, becomes the unit of sequencing, tool runs and Run (PW7, [audit § 6.2](../research/2026-12-06-plan-operation-audit.md#6-pain-points-and-coupling-a-pass-centric-model-meets)):
+
+| Area                                 | Change                                                                                                                                                                                                                      |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tool runs (`plan/tool-runs.ts:18`)   | A run is consecutive passes with the same tool; split where a pass's tool changes                                                                                                                                           |
+| Z reference and stickout             | Per tool run as today, keyed by the pass's tool; a shared pass has one Z reference (its setup's)                                                                                                                            |
+| `Toolpath` (`toolpath/model.ts:171`) | One per pass; `spindleSpeed` per pass                                                                                                                                                                                       |
+| Export (`post/export.ts:171`)        | Tool numbering and M0 changes per tool run; program labels name the pass and its targets ("T4 Roughing · Pocket 1, 2, 3")                                                                                                   |
+| Run: operations list (DF226)         | Lists **passes** in program order, grouped by tool run, each row "Roughing · Pocket 1, 2, 3"; an unshared pass reads "Pocket 1 · Walls". A filter chip shows one operation's passes. The list is renamed **Passes** in Run. |
+| Run: resume (DF85)                   | Resume points per pass (a shared pass resumes inside its one toolpath as today inside an operation)                                                                                                                         |
+| Cut marks                            | Stored per pass; an operation is **cut** when every enabled pass targeting it is; a partly cut shared pass marks no target cut                                                                                              |
+| In-process stock, checks, time       | The "already cut" predicate and findings per pass; time per pass, summed per operation for the navigator                                                                                                                    |
+| Navigator (Operations view)          | An operation row shows its pass tools as chips, `⧉` on shared ones; one row per operation                                                                                                                                   |
+
+With derived passes this is byte-equal: each derived pass is today's operation-or-roughing toolpath in today's order.
 
 ## 2D drawing view
 
-`OperationDrawing` (`modes/plan/workbench/drawing/`) is a drawing sheet of the selected operation in its setup's frame: a **plan view** (top) and a **section** strip (side) below it, sharing X.
+`OperationDrawing` (`modes/plan/workbench/drawing/`) is a drawing sheet of the selected operation in its setup's frame: a **plan view** (top) and a **section** strip below, sharing X. For a shared pass, the other targets are drawn dimmed and its union region outlined.
 
-| Pass type        | Plan view                                                                        | Section                                     | Default dimensions (keys)                                     |
-| ---------------- | -------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------- |
-| rough / clearing | Region outline, the pass's toolpath projected and coloured by role, entry marker | Stepdown levels, stock to leave band        | `stepover`, `stockRadial`, `stockAxial`, `stepdown`, `helixD` |
-| walls            | Finished wall, the offset of each finishing pass, lead-in/out                    | Finishing stepdown levels                   | `allowance`, `finishStepover`, `finishStepdown`               |
-| floor            | Floor raster or rings                                                            | Floor at depth                              | `stepover`, `depth`                                           |
-| profile          | Cut side, tabs as markers, ramp                                                  | Depth, tab height, breakthrough             | `depth`, `tabWidth`, `tabHeight`, `breakthrough`              |
-| drill            | Holes, helix circle                                                              | Peck schedule (each peck and retract drawn) | `firstPeck`, `decrement`, `minPeck`, `retract`, `depth`       |
-| chamfer          | Edge, chamfer width band                                                         | V profile at depth, tip offset              | `width`, `depth`, `angle`                                     |
-| engrave          | Line with depth colour                                                           | Depth along the path                        | `depth` (start, end)                                          |
-| decorative       | Stroke field preview with depth colour scale                                     | Min/max depth, scallop                      | `depthMin`, `depthMax`, `pitch`, `scallop`                    |
+| Pass type  | Plan view                                                         | Section                                     | Default dimensions (keys)                                     |
+| ---------- | ----------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------- |
+| rough      | Region (union if shared), toolpath coloured by role, entry marker | Stepdown levels, stock to leave band        | `stepover`, `stockRadial`, `stockAxial`, `stepdown`, `helixD` |
+| walls      | Finished wall, each finishing offset, lead-in/out                 | Finishing stepdown levels                   | `allowance`, `finishStepover`, `finishStepdown`               |
+| floor      | Floor raster or rings                                             | Floor at depth                              | `stepover`, `depth`                                           |
+| profile    | Cut side, tabs as markers, ramp                                   | Depth, tab height, breakthrough             | `depth`, `tabWidth`, `tabHeight`, `breakthrough`              |
+| drill      | Holes, helix circle                                               | Peck schedule (each peck and retract drawn) | `firstPeck`, `decrement`, `minPeck`, `retract`, `depth`       |
+| chamfer    | Edges, chamfer width band                                         | V profile at depth, tip offset              | `width`, `depth`, `angle`                                     |
+| engrave    | Line with depth colour                                            | Depth along the path                        | `depth` (start, end)                                          |
+| decorative | Stroke field preview with depth colour scale                      | Min/max depth, scallop                      | `depthMin`, `depthMax`, `pitch`, `scallop`                    |
 
-- **Reuse:** the view math from `viewport/flat-view.ts`; pan, zoom, grid and snapping from `ShapeView.tsx`/`snap.ts` (extracted into a shared `FlatCanvas` in PW8, not copied); dimension drawing from `ui/explain/Diagram.tsx` (`DimArrow`, `DimChain`); section geometry from `viewport/sketch.ts`. The toolpath projection reads the cached toolpath (`plan.toolpath.get`) and its move roles (DF225).
-- **Dimensions are movable, never auto-placed:** a dimension without a stored position is drawn at a **fixed rule offset** (outside the geometry's bounding box, on the side of its feature, 8 mm at sheet scale). That rule is deterministic, and there is no spreading or collision solver. Dragging a dimension moves its line and label, and the position is stored as an **offset in model millimetres from its anchor feature**, so it follows zoom and small geometry edits. Double-clicking the value edits the param in place (a quantity field). A dimension whose anchor disappears falls back to the rule offset.
-- **Where positions live:** in the **project**, on the plan operation's `drawing` map keyed `passId.dimKey` (PQ3 recommendation). It is optional and additive, and undo is merged per drag. Choosing UI settings instead would change only the store.
-- Labels on the drawing are values and short terms only; each dimension's (i) explains it.
+- **Reuse:** `viewport/flat-view.ts`; `ShapeView.tsx`/`snap.ts` extracted into a shared `FlatCanvas`; `DimArrow`/`DimChain` from `ui/explain/Diagram.tsx`; `viewport/sketch.ts` for sections; `plan.toolpath.get` with move roles (DF225).
+- **Dimensions are movable, never auto-placed:** without a stored position a dimension sits at a **fixed rule offset** (outside the bounding box, on its feature's side, 8 mm at sheet scale); no collision solver. A drag stores an **offset in model millimetres from its anchor feature**, so it follows zoom and small edits. Double-clicking the value edits the param in place. A lost anchor falls back to the rule offset.
+- **Where positions live:** in the project, on the plan operation's `drawing` map keyed `passId.dimKey` (PQ3); optional, additive, one undo step per drag.
 
 ## Simulation in Plan
 
-The steps follow [audit § 4](../research/2026-12-06-plan-operation-audit.md#4-simulation-and-2d-drawings), and this delivers SM9's "Plan mode reuse" ([run-simulation.md § Slices](../modes/run-simulation.md#slices)):
+Following [audit § 4](../research/2026-12-06-plan-operation-audit.md#4-simulation-and-2d-drawings), this delivers SM9's "Plan mode reuse" ([run-simulation.md § Slices](../modes/run-simulation.md#slices)):
 
-1. **Start stock:** `inProcessStockInput` takes a predicate ("everything sequenced before this pass", earlier setups turned into this setup's frame) in place of the hard-coded `cutTest`.
-2. **Sweep in a worker:** a core worker task (beside `simulateHeightmapTask`, `src/core/workers/tasks.ts:560`) sweeps the start stock into a `ColumnMap` (`columnsOf`, `ColumnMap.reset`), then the scope's moves. The renderer gets tiles, so nothing heavy runs on the main thread (fixing the audit's surprise).
-3. **Moves:** the scope's machining program blocks (the neutral `MachiningProgram` with roles, from the same export path) become motion segments, honouring SMQ11's "program-driven": what is exported is what is simulated. No acceleration is modelled, and rapids cut as in Run.
-4. **Source:** `PlanSimSource implements SimStockSource` (`get`/`subscribe`) with an identity pose feeds `SimStockLayer` in the shared viewport's simulation scene.
-5. **Scope and scrubber:** `Operation` (all its passes) or `Pass` (the start stock includes earlier passes). A scrubber with play/pause and speed, and time from the planner-time model. `ColumnMap.sweep`'s dirty tiles make scrubbing incremental. Peck, ramp and lead moves are visible.
-6. **Later:** Plan's CPU in-process stock mesh (`useInProcessStock.ts`) moves onto the same layer, so there is one stock renderer.
+1. **Start stock:** `inProcessStockInput` takes a predicate ("every pass before this one", earlier setups turned into this setup's frame) in place of the hard-coded `cutTest`.
+2. **Sweep in a worker:** a core worker task (beside `simulateHeightmapTask`, `src/core/workers/tasks.ts:560`) sweeps the start stock into a `ColumnMap`, then the scope's moves; the renderer gets tiles.
+3. **Moves:** the scope's `MachiningProgram` blocks (with roles, from the export path) become motion segments: what is exported is what is simulated (SMQ11). No acceleration; rapids cut as in Run.
+4. **Source:** `PlanSimSource implements SimStockSource` feeds `SimStockLayer` in the shared viewport's simulation scene.
+5. **Scope and scrubber:** `Operation` (all passes targeting it, a shared pass clipped to it) or `Pass`; play/pause, speed, time from the planner-time model; incremental via `ColumnMap.sweep`'s dirty tiles.
+6. **Later:** Plan's CPU in-process stock mesh (`useInProcessStock.ts`) moves onto the same layer.
 
-The performance budget is Run's (frames p50 ≤ 16 ms). The sweep's 2.4–2.7× emulator time is acceptable here, since there is no real-time constraint, but the first frame must arrive within 1 s for a typical operation, with an indicator after `--delay-indicator`.
+Budget: frames p50 ≤ 16 ms; first frame ≤ 1 s for a typical operation.
 
 ## Feeds levels and recommendation engine
 
 ### Levels
 
-One **level** per pass (`feeds.level`), with a default per machine (an optional `feedsLevel` on the machine item; absent = `normal`). It offsets the machine's rigidity preset ([feeds-speeds.md § Machine rigidity presets](../architecture/feeds-speeds.md#machine-rigidity-presets)) instead of replacing it: rigidity says what the frame can take, and the level says how much of that the user wants to use.
+One **level** per pass (`feeds.level`), defaulting per machine (optional `feedsLevel` on the machine item; absent = `normal`). It offsets the machine's rigidity preset ([feeds-speeds.md § Machine rigidity presets](../architecture/feeds-speeds.md#machine-rigidity-presets)): rigidity says what the frame can take, the level how much of it to use.
 
 | Level               | a_p (× rigidity `apFactor`) | a_e (× stepover) | `rangePos` (chip load position) |
 | ------------------- | --------------------------- | ---------------- | ------------------------------- |
@@ -276,102 +328,111 @@ One **level** per pass (`feeds.level`), with a default per machine (an optional 
 | **normal**          | 1.0 (today's numbers)       | 1.0              | unchanged                       |
 | slightly aggressive | 1.2                         | 1.1              | +0.15, at most 1                |
 
-**Rules** (tested core invariants in `feeds-speeds/levels.ts`):
+**Rules** (tested invariants in `feeds-speeds/levels.ts`):
 
-1. "Conservative" means **shallower and narrower first**. Chip load is never lowered by the level, so it never drops into rubbing (`feeds.rubbing` floor, [hobby-machine realism](../architecture/feeds-speeds.md#hobby-machine-realism)).
-2. Never beyond the tool maker: `rangePos ≤ 1`, a_p ≤ the material row's `apSlot` × 1 at rigidity `rigidMill`, a_p ≤ flute length.
-3. Never beyond the machine: feed ≤ `maxFeedRate` (`$110`–`$112`) along the move's axes, rpm within the spindle range, power ≤ available power. DF139's adapt-down still applies to presets.
-4. Locks win (a locked field is not scaled). A lock that a level change breaks goes inactive, as today (`feeds.lockInactive`).
-5. `normal` reproduces today's values exactly, so the goldens don't move.
+1. Conservative means **shallower and narrower first**; the level never lowers chip load, so never into rubbing (`feeds.rubbing`, [hobby-machine realism](../architecture/feeds-speeds.md#hobby-machine-realism)).
+2. Never beyond the tool maker: `rangePos ≤ 1`, a_p ≤ the material row's `apSlot` at `rigidMill`, a_p ≤ flute length.
+3. Never beyond the machine: feed ≤ `$110`–`$112` along the move's axes, rpm within range, power ≤ available. DF139's adapt-down still applies.
+4. Locks win; a lock a level change breaks goes inactive, as today (`feeds.lockInactive`).
+5. `normal` reproduces today's values exactly.
 
-### Data the engine uses
+### Data and the "why"
 
-Tool (type, Ø, flutes, flute length, tip angle, stickout, holder); material (class and name); machine (rigidity, spindle power and range, `$110`–`$112`, acceleration for time); the pass type's engagement (slot, stepover, plunge, ramp, drill, chamfer, taper); the pass's params (depth, stepover); the user's **proven presets** for similar combinations ([§ Presets](#presets)); and the operation's findings. All of these exist except the level and proven presets.
-
-### The "why"
-
-`ResolvedFeeds.why` is a list of `{ factor, effect }` labels such as "Extrusion frame · a_p 0.3×", "Ø 3.175 · chip load 0.025", "$110 · feed capped 2000", "Level conservative · a_p 0.6×". The Feeds tab shows them under a **Why** disclosure (closed by default, sentences allowed inside per ui.md), and the level control's active (i) opens a `chart` of the four levels' a_p, a_e and time with the current one marked. Next to the level: a **load gauge** (chip load in range, power share) and the pass's estimated time. Every number comes from the core functions that make the gCode ([info-tips.md § Real data only](../conventions/info-tips.md#view-kinds)).
+The engine uses tool, material, machine, the pass's engagement and params, **proven presets** and the findings; all exist except the level and proven presets. `ResolvedFeeds.why` is a list of `{ factor, effect }` labels ("Extrusion frame · a_p 0.3×", "$110 · feed capped 2000", "Level conservative · a_p 0.6×"), shown under a closed **Why** disclosure; the level's active (i) opens a `chart` of the four levels' a_p, a_e and time. Beside the level: a **load gauge** and the pass's time. Every number comes from the functions that make the gCode ([info-tips.md](../conventions/info-tips.md#view-kinds)).
 
 ## Presets
 
-- **Store:** a new library item kind `cuttingPreset` (`LIBRARY_ITEM_KINDS` gains it; one file per item, so additive). An item that does not parse is skipped with a finding, never blocking the library (required by PW11; tested). Tool presets (`CuttingPresetDto` on the tool) stay and are ranked as source `tool`.
-- **Key:** `passType` (required); `tool` (exact snapshot id, optional) or `toolType` + Ø + flutes (+ tip angle for V-bits and chamfer mills); `materialClass` (+ material name, optional); `machineId` (optional) + its rigidity at save time.
-- **Values:** feeds as **ratios where sensible**: a_p/D, a_e/D, chip load per Ø band (fz), cutting speed vc (rpm computed), plunge as a factor of feed. The absolutes are kept for display. The pass params that are not feeds (stock to leave, direction, entry, finishing passes, spring pass, peck schedule) are optional. "Finishing especially": the built-in set is richest for `walls` and `floor`.
-- **Built-ins:** in code, `src/core/presets/builtin.ts`, fixed ids, as `design/engraving/presets.ts` does. They are conservative, per pass type × tool type × material class, written as ratios.
-- **Provenance:** `builtin` · `recommended` (calculated) · `user` · **`proven`** (the user marked it "Proven" after a cut; Run offers the mark when a job finishes, PW11 later). Shown as a chip.
-- **Relevance score** (`src/core/presets/rank.ts`, generalising `plan/suggest.ts`): hard filters first (same pass type family; same tool type; same tip angle for V-bits), then points: tool (exact 40; Ø within ±25 % → up to 25; same flutes 5) + material (exact 25; same class 15; neighbouring class 5) + machine (same 15; same rigidity 8) + provenance (proven 10, user 6, builtin 4, recommended 2) + recency (≤ 5, half-life 90 days). Each row shows its match chips ("Same tool · Other oak"). Values are adapted down to the plan machine ([DF139](../architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139)) and scaled from ratios to the current tool.
-- **Applying** copies the values into the pass and sets `preset: { source, id, revision }`. A later edit of the preset changes nothing silently: a "Preset changed" chip offers Update, mirroring snapshots' "Update from library".
-- **UI:** the Presets tab shows the ranked list for the selected pass (top 8, then More), Apply, and **Save as preset…** (dialog: name, which keys to bind, defaulted on for this machine, tool and material). The pass list's (i) and the Feeds tab's group (i) open the same list as a `presets` view ([info-tips.md § View kinds](../conventions/info-tips.md#view-kinds)). The Library window gets a Presets list later.
-- **Per operation templates** (a set of passes) come after per-pass presets (PQ5).
+- **Store:** library kind `cuttingPreset` (one file per item, additive). An unparsable item is skipped with a finding, never blocking the library (tested). Tool presets (`CuttingPresetDto`) stay, ranked as source `tool`.
+- **Key:** `passType` (required); exact `tool` or `toolType` + Ø + flutes (+ tip angle); `materialClass` (+ name); `machineId` (optional) + its rigidity at save time.
+- **Values:** feeds as **ratios** (a_p/D, a_e/D, fz per Ø band, vc, plunge factor); optional non-feed params. Built-ins are richest for `walls` and `floor` ("finishing especially").
+- **Built-ins:** `src/core/presets/builtin.ts`, fixed ids, conservative, per pass type × tool type × material class.
+- **Provenance:** `builtin` · `recommended` · `user` · **`proven`** (marked after a cut; Run offers it when a job finishes, later). Shown as a chip.
+- **Relevance score** (`src/core/presets/rank.ts`, generalising `plan/suggest.ts`): hard filters (pass type family, tool type, tip angle), then points: tool (exact 40; Ø ±25 % up to 25; flutes 5) + material (exact 25; class 15; neighbour 5) + machine (same 15; same rigidity 8) + provenance (proven 10, user 6, builtin 4, recommended 2) + recency (≤ 5, half-life 90 days). Rows show match chips ("Same tool · Other oak"); values adapt down to the plan machine (DF139) and scale to the current tool.
+- **Applying** copies the values into the pass (all its targets, if shared) and sets `preset`. A later preset edit shows a "Preset changed" chip with Update.
+- **UI:** the Presets tab: ranked list (top 8, then More), Apply, **Save as preset…** (name, keys to bind). Operation templates (a set of passes) come later (PQ5).
 
 ## Decorative finishes
 
-These are pass types on a pocket floor or a faced area, each with **its own tool** (per-pass tools, PW7). Decorative finishing of a free region with no operation under it needs a design region, and that is left for later.
+Pass types on a pocket floor or faced area, each with its own tool; shareable across operations like any pass. Free regions with no operation need a design region (later).
 
-| Type                               | Params (Basics; _More_)                                                                                                         | Tools                         |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `texture` – texture                | max depth, min depth (% of max), stroke length (max, min %), stepover, angle; _overlap %, variation %, boundary offset, seed_   | ball, tapered ball, core box  |
-| `raster` – decorative raster       | stepover or target scallop height, angle, depth; _Z jitter ± (min/max depth), seed_                                             | ball, tapered ball, bull nose |
-| `crosshatch` – crosshatch finish   | as raster, two angles                                                                                                           | ball, tapered ball, V-bit     |
-| `spiral`, `radial`                 | centre, pitch or scallop, depth; _Z jitter, seed_                                                                               | ball, tapered ball, V-bit     |
-| `perlee` – perlée / engine turning | spot Ø, pitch (default ½ spot), overlap order (rows/spiral), depth (constant)                                                   | flat or ball (spot facing)    |
-| fluting                            | today's Line with start → end depth ([engraved-patterns.md](../modes/engraved-patterns.md)); a built-in preset set, no new type | ball, V-bit, core box         |
+| Type                               | Params (Basics; _More_)                                                                                                       | Tools                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `texture` – texture                | max depth, min depth (% of max), stroke length (max, min %), stepover, angle; _overlap %, variation %, boundary offset, seed_ | ball, tapered ball, core box  |
+| `raster` – decorative raster       | stepover or target scallop height, angle, depth; _Z jitter ± (min/max depth), seed_                                           | ball, tapered ball, bull nose |
+| `crosshatch` – crosshatch finish   | as raster, two angles                                                                                                         | ball, tapered ball, V-bit     |
+| `spiral`, `radial`                 | centre, pitch or scallop, depth; _Z jitter, seed_                                                                             | ball, tapered ball, V-bit     |
+| `perlee` – perlée / engine turning | spot Ø, pitch (default ½ spot), overlap order (rows/spiral), depth                                                            | flat or ball (spot facing)    |
+| fluting                            | today's Line with start → end depth ([engraved-patterns.md](../modes/engraved-patterns.md)); a built-in preset set            | ball, V-bit, core box         |
 
-- **Z variation** is always a **min/max depth pair** (Vectric's model), never a raw noise amplitude. Max depth ≤ the tool's pass depth and flute length (`passes.decorDepth`).
-- **Seed:** an integer, by default derived from `op.id + pass.id`, so recalculation is reproducible (unlike Vectric). A Reseed button picks a new one.
-- **Tool rules** go through the existing tool-fit machinery (`design/tool-choice.ts`): a flat end mill on texture or raster is refused with a reason. A core box bit is modelled as a ball end mill (no new tool type).
-- The scallop height formula (h = R − √(R² − (s/2)²)) becomes a tested core function used by the drawing, the (i) sketch and the generator.
+- **Z variation** is a **min/max depth pair** (Vectric's model), max ≤ the tool's pass depth and flute length (`passes.decorDepth`).
+- **Seed:** an integer derived from the pass id by default, so recalculation is reproducible; Reseed picks a new one.
+- **Tool rules** via `design/tool-choice.ts`: a flat end mill on texture or raster is refused with a reason; a core box bit is modelled as a ball end mill.
+- The scallop formula (h = R − √(R² − (s/2)²)) becomes a tested core function shared by drawing, (i) sketch and generator.
 
 ## Learning layer
 
 Optional and quiet: no wizards, no sentences on screen, at most two disclosure levels.
 
-- **Per pass type:** the pass header's active (i) offers `reference` (what the pass does, the G-code words, when to use it), `anim` (the pass's motion loop) and `sketch` (the pass with real values).
-- **Per param:** (i) with a `sketch` from real data: stepover with its scallop, ramp angle, peck schedule, stock to leave, spring pass.
-- **Explain overlay on the drawing:** a toggle in the canvas toolbar that annotates the drawing (stepover arrows, chip-thinning note, scallop cross-section). The info-tips `show` kind is extended to "the mode's canvas (3D view or drawing)"; that table is edited first (PW0).
-- **"Show why" setting (PQ8):** when on, the Feeds tab's Why disclosure and the drawing's explain overlay start open. When off, everything stays behind (i).
-- The glossary terms in labels are `Term`s that link to the wiki ([principles.md §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)).
+- **Per pass type:** the header's active (i) offers `reference`, `anim` and `sketch` (real values; a shared pass shows one pass serving several outlines). **Per param:** a `sketch` from real data (stepover with scallop, ramp angle, peck schedule).
+- **Explain overlay on the drawing:** a canvas toolbar toggle (stepover arrows, chip thinning, scallop section). The info-tips `show` kind is extended to "the mode's canvas" (PW0).
+- **"Show why" setting (PQ8):** opens the Why disclosure and the explain overlay by default.
+- Glossary terms in labels are `Term`s linking to the wiki ([principles.md §5](../principles.md#5-user-friendly-beginner-friendly-highly-graphical)).
 
 ## Agent API
 
-- **`plan.operation.update`:** `passes?: PassArg[]` **replaces** `strategy`, `overrides`, `locks`, `presetName` and `auto` (the audit's budget rule, [audit § 5](../research/2026-12-06-plan-operation-audit.md#5-agent-api-surface)). A `PassArg` is `{ id?, type, enabled?, tool?, params?, feeds?: { level?, preset?, overrides?, locks? } }`, and a partial pass merges by `id`.
-- **Budget:** the classic listing has ~4,800 chars left of 120,000. To stay inside it, the listed schema types `params` as an object described in one line ("per-type keys; see plan.pass.types"), and a read-only command **`plan.pass.types`** returns each type's full param schema and defaults. Results don't count toward tools/list. Net: one small tool added, ~15 described strategy keys removed. The PW4 slice measures it, and `code-tools.test.ts` asserts it.
-- **Presets:** there are no new preset tools. `library.add`/`list` are generic over kinds (`cuttingPreset`). The ranked list for a pass is part of `plan.operation.feeds.get`'s result. Applying one is `plan.operation.update { passes: [{ id, feeds: { preset } }] }`.
-- **Sequencing:** `plan.update { sequencing }`. Rough passes replace Design's `roughing` args (removed in PW7, which also saves chars).
-- **Code mode (DF186):** the typed `dfyom` API is generated from the same Zod ([proposal-code-execution-mcp.md](proposal-code-execution-mcp.md)), so code mode gets the full per-type union through `api_search` at no listing cost. **Order:** PW4 does not wait for DF186. C0–C5 are done, and the classic listing stays behind `--tools all` with its budget (CQ7). PW4 lands after C7's re-measure only if both touch `code-tools.test.ts` at the same time. Primer prose (`agent/primer.ts`) and `plan_get`/`plan.operation.list` shapes (`agent/shape.ts`) change in the same slice.
+The classic tools/list has ~4,800 chars left of 120,000; this extends existing commands and adds one read-only tool.
+
+- **`plan.operation.update { passes?: PassArg[] }`** edits **the passes targeting that operation** and replaces the flat `strategy`, `overrides`, `locks`, `presetName`, `auto` args (the audit's budget rule, [audit § 5](../research/2026-12-06-plan-operation-audit.md#5-agent-api-surface)). `PassArg = { id?, type?, enabled?, tool?, params?, feeds?: { level?, preset?, overrides?, locks? }, override?: object | null, separate?: true, join?: passId, remove?: true }`: with `id` it merges into that pass (a shared pass changes for all targets; the result lists `sharedWith`); `override` sets or (null) clears this operation's overrides, and a pass-wide key is an `AppError` suggesting `separate`; without `id`, `type` adds a pass by the [defaults](#sharing-rules) (joins a compatible pass or creates one); `separate` splits the operation off; `join` shares into another pass; `remove` drops the operation from the pass's targets.
+- **`plan.setup.update { passOrder?: passId[] | 'byTool' | 'byOperation' }`** reorders a setup's passes under the [order rules](#order) (a violation is an `AppError` naming the rule).
+- **`plan.pass.types`** (new, read-only) returns each type's full param schema, defaults and sharing rules; the listed schema types `params` as an object described in one line ("per-type keys; see plan.pass.types"). Results don't count toward tools/list.
+- **Reads:** `plan.get`/`plan_get` and `plan.operation.list` (`agent/shape.ts`) show each setup's passes with targets, and each operation's pass ids; the primer (`agent/primer.ts`) gets two lines on shared passes.
+- **Removed:** Design's `roughing` args (PW8), ~15 described strategy keys. Net budget is measured in PW4 and asserted in `code-tools.test.ts`.
+- **Presets:** no new tools: `library.add`/`list` cover `cuttingPreset`; the ranked list is in `plan.operation.feeds.get`'s result; applying is `passes: [{ id, feeds: { preset } }]`.
+- **Code mode (DF186):** the typed `dfyom` API comes from the same Zod ([proposal-code-execution-mcp.md](proposal-code-execution-mcp.md)), so `api_search` gets the full union at no listing cost. PW4 does not wait for DF186.
 
 ## Slices
 
 PW1–PW4 are refactors with no visible change and byte-equal goldens. PW5 is the first visible step. Every slice ends with `npm run check`; UI slices add renderer tests with axe, a hidden-window e2e (`DFYOM_HIDE_WINDOWS=1`) and captures at 1280 and 1680 px.
 
-| Slice | What                                                                                                                                                                                                                                                               | Tests / e2e / captures                                                                                        | Needs      | Status |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ---------- | ------ |
-| PW0   | **Docs:** this proposal accepted; updates to plan.md, roughing.md (compatibility read, retirement), feeds-speeds.md (levels), library.md (`cuttingPreset`), info-tips.md (`show` on the drawing), run-layout.md (dock in Plan), ui.md (Plan workbench), llm-api.md | Docs review                                                                                                   | PQ answers | todo   |
-| PW1   | **UI hygiene:** shared helpers out of `PlanInspector.tsx` (`NameField` ×3, `planWarningView`), typed snapshot values, `usePlanScene` split, stale `Section`/banners                                                                                                | Existing renderer tests and e2e unchanged; captures identical                                                 | –          | todo   |
-| PW2   | **Pass registry + derived passes** (read-only): `derivePasses`, registry entries for today's kinds, `requestOf` → per-pass generate, `Pass.passId`; `STRATEGY_KEYS` → `fieldsOf`                                                                                   | Byte-equal toolpath and GRBL goldens; derive → request equality over every fixture                            | PW0        | todo   |
-| PW3   | **Per-pass feeds resolution:** `resolveFeeds(op, pass)`, the DF74 finishing feed as the `walls` default, `why` output                                                                                                                                              | Byte-equal goldens; feeds unit tests per pass                                                                 | PW2        | todo   |
-| PW4   | **Persisted `passes?` + command:** optional field, one owner per value, `plan.operation.update { passes }` replacing flat args, `plan.pass.types`, primer and shapes                                                                                               | Load tests with both shapes (own fixtures shaped like the user's projects); tools/list budget; agent tests    | PW3        | todo   |
-| PW5   | **Workbench shell:** Plan dock (Passes/Feeds/Presets with today's params and feeds), canvas segmented control (Drawing placeholder, 3D), `W`, `[`/`]`, inspector reduced to operation level, 3D highlight/dim/frame and click-to-select                            | Renderer + axe; e2e: select op → dock, toggle, keys; captures                                                 | PW1, PW4   | todo   |
-| PW6   | **Separate finishing and drilling passes:** `walls` and `floor` with own params and feeds, spring pass, facing floor finish, peck schedule (first, decrement, minimum, retract, dwell) written out, per-pass spindle speed                                         | New goldens for the new options only; defaults byte-equal; heightmap oracles                                  | PW5        | todo   |
-| PW7   | **Per-pass tools and by-tool sequencing:** rough pass with own tool, owned roughing operations read as passes, design Roughing retired, the ripple table above, `sequencing` option                                                                                | Byte-equal goldens for projects with today's roughing; tool-change counts; Run resume and cut-mark tests; e2e | PW6, PQ2   | todo   |
-| PW8   | **2D drawing:** `OperationDrawing` (plan view + section), toolpath projection by role, per-pass dimensions, drag and persist (`drawing`), click-to-edit, shared `FlatCanvas`                                                                                       | Dimension model unit tests; renderer + axe; e2e drag survives reload and undo; captures                       | PW5, PQ3   | todo   |
-| PW9   | **Plan simulation:** predicate start stock, worker sweep, `PlanSimSource`, Simulation canvas, scrubber, scope op/pass; SM9 row updated                                                                                                                             | Sweep oracle vs `simulateHeightmap`; perf test (first frame); e2e play/scrub; captures                        | PW5        | todo   |
-| PW10  | **Feeds levels:** `level` in `CuttingInput`, machine default, per-pass level, gauge, time, Why, level chart (i)                                                                                                                                                    | Invariant tests (no rubbing, caps, `normal` = today); one golden per level                                    | PW3, PQ4   | todo   |
-| PW11  | **Presets:** `cuttingPreset` kind, built-ins, `rank.ts`, Presets tab, Save as preset…, provenance, Update chip, skip unreadable items; "Proven" from Run later                                                                                                     | Ranking unit tests; library load tests; renderer + axe; e2e save → pick in another project                    | PW10, PQ5  | todo   |
-| PW12  | **Advanced strategies:** direction per pass, lead-in/out options (exposing DF220's leads), order by depth or region, expanded entry                                                                                                                                | Goldens per new option; oracles                                                                               | PW6        | todo   |
-| PW13  | **Cross-feature clearing operation:** plan-only `clearing` over several regions; later passes as rest machining                                                                                                                                                    | Rest oracles; goldens; e2e                                                                                    | PW7        | todo   |
-| PW14  | **Decorative finishes 1** (PQ6): texture and raster/crosshatch with seed, min/max depth, tool rules, drawing and simulation views                                                                                                                                  | Reproducibility test (same seed, same gCode); tool-fit tests; captures                                        | PW7, PW8   | todo   |
-| PW15  | **Decorative finishes 2:** spiral, radial, perlée; fluting presets                                                                                                                                                                                                 | As PW14                                                                                                       | PW14       | todo   |
-| PW16  | **Learning layer:** pass `reference`/`anim`/`sketch` views, param sketches, drawing explain overlay, Show why setting                                                                                                                                              | Renderer + axe per view; text alternatives; reduced-motion tests                                              | PW8, PW10  | todo   |
+| Slice | What                                                                                                                                                                                                                                                                                                                                                            | Tests / e2e / captures                                                                                                                                           | Needs      | Status |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ |
+| PW0   | **Docs:** this proposal accepted; updates to plan.md (passes), roughing.md (read as passes, leaves Design), feeds-speeds.md (levels), library.md (`cuttingPreset`), info-tips.md (`show` on the drawing), run-layout.md (dock in Plan, Run's Passes list), ui.md, llm-api.md                                                                                    | Docs review                                                                                                                                                      | PQ answers | todo   |
+| PW1   | **UI hygiene:** shared helpers out of `PlanInspector.tsx` (`NameField` ×3, `planWarningView`), typed snapshot values, `usePlanScene` split, stale `Section`/banners                                                                                                                                                                                             | Existing renderer tests and e2e unchanged; captures identical                                                                                                    | –          | todo   |
+| PW2   | **Pass registry + derived passes** (read-only): `derivePasses`, registry entries for today's kinds, `requestOf` → per-pass generate, `Pass.passId`; `STRATEGY_KEYS` → `fieldsOf`                                                                                                                                                                                | Byte-equal toolpath and GRBL goldens; derive → request equality over every fixture                                                                               | PW0        | todo   |
+| PW3   | **Per-pass feeds resolution:** `resolveFeeds(pass)`, the DF74 finishing feed as the `walls` default, `why` output                                                                                                                                                                                                                                               | Byte-equal goldens; feeds unit tests per pass                                                                                                                    | PW2        | todo   |
+| PW4   | **Persisted setup passes + commands:** optional `setup.passes` with targets and overrides, one owner per value, `plan.operation.update { passes }` (incl. `override`/`separate`/`join`/`remove`), `plan.setup.update { passOrder }`, `plan.pass.types`, primer and shapes                                                                                       | Load tests with both shapes (own fixtures shaped like the user's projects); tools/list budget; agent tests                                                       | PW3        | todo   |
+| PW5   | **Workbench shell:** Plan dock (Passes/Feeds/Presets with today's params and feeds), canvas segmented control (Drawing placeholder, 3D), `W`, `[`/`]`, inspector reduced to operation level, 3D highlight/dim/frame and click-to-select                                                                                                                         | Renderer + axe; e2e: select op → dock, toggle, keys; captures                                                                                                    | PW1, PW4   | todo   |
+| PW6   | **Separate finishing and drilling passes:** `walls` and `floor` with own params and feeds, spring pass, facing floor finish, peck schedule written out, per-pass spindle speed                                                                                                                                                                                  | New goldens for the new options only; defaults byte-equal; heightmap oracles                                                                                     | PW5        | todo   |
+| PW7   | **Passes as the unit of machining:** per-pass tools, order = `setup.passes`, owned roughing operations machined as their owner's rough pass (no plan operation of their own), the [ripple table](#ripple-passes-as-the-unit-of-machining) incl. Run's Passes list, resume and cut marks per pass                                                                | Byte-equal goldens for today's projects incl. roughing; tool-change counts; Run resume and cut-mark tests; virtual-machine run; e2e                              | PW6        | todo   |
+| PW8   | **Shared passes; Roughing leaves Design:** sharing rules and defaults, per-target overrides (`●`/`↺`), Separate / Share with… / `+` joins, `Share where safe`, union-region roughing with rest material, shared chamfer/walls/drill/engrave runs, navigator Passes view with `Order ▾`, Design's Roughing toggle and args removed (old fields dropped on write) | `shareable` unit tests; union and rest-material oracles; goldens for shared passes; derived projects byte-equal; e2e: share, separate, reorder, reload; captures | PW7, PQ2   | todo   |
+| PW9   | **2D drawing:** `OperationDrawing` (plan view + section), toolpath by role, shared targets dimmed, per-pass dimensions, drag and persist (`drawing`), click-to-edit, shared `FlatCanvas`                                                                                                                                                                        | Dimension model unit tests; renderer + axe; e2e drag survives reload and undo; captures                                                                          | PW5, PQ3   | todo   |
+| PW10  | **Plan simulation:** predicate start stock, worker sweep, `PlanSimSource`, Simulation canvas, scrubber, scope operation/pass; SM9 row updated                                                                                                                                                                                                                   | Sweep oracle vs `simulateHeightmap`; perf test (first frame); e2e play/scrub; captures                                                                           | PW5        | todo   |
+| PW11  | **Feeds levels:** `level` in `CuttingInput`, machine default, per-pass level, gauge, time, Why, level chart (i)                                                                                                                                                                                                                                                 | Invariant tests (no rubbing, caps, `normal` = today); one golden per level                                                                                       | PW3, PQ4   | todo   |
+| PW12  | **Presets:** `cuttingPreset` kind, built-ins, `rank.ts`, Presets tab, Save as preset…, provenance, Update chip, skip unreadable items; "Proven" from Run later                                                                                                                                                                                                  | Ranking unit tests; library load tests; renderer + axe; e2e save → pick in another project                                                                       | PW11, PQ5  | todo   |
+| PW13  | **Advanced strategies:** direction per pass, lead-in/out options (exposing DF220's leads), order by depth or region, expanded entry                                                                                                                                                                                                                             | Goldens per new option; oracles                                                                                                                                  | PW6        | todo   |
+| PW14  | **Decorative finishes 1** (PQ6): texture and raster/crosshatch with seed, min/max depth, tool rules, drawing and simulation views                                                                                                                                                                                                                               | Reproducibility test (same seed, same gCode); tool-fit tests; captures                                                                                           | PW7, PW9   | todo   |
+| PW15  | **Decorative finishes 2:** spiral, radial, perlée; fluting presets                                                                                                                                                                                                                                                                                              | As PW14                                                                                                                                                          | PW14       | todo   |
+| PW16  | **Learning layer:** pass `reference`/`anim`/`sketch` views, param sketches, drawing explain overlay, Show why setting                                                                                                                                                                                                                                           | Renderer + axe per view; text alternatives; reduced-motion tests                                                                                                 | PW9, PW11  | todo   |
 
-PW8, PW9 and PW10 can run in parallel after PW5; PW11 follows PW10.
+PW9, PW10 and PW11 can run in parallel after PW5; PW12 follows PW11.
+
+## Decisions and assumptions
+
+- **Plan produces passes; passes can be shared** (the user, 2026-12-06, verbatim: "agreed that a pass is more fitting. My initial vision for the project was that design produces operations, plan mode produces passes. So I'd even remove the roughing operation entirely, since it's about cutting optimization, not the design part. But Roughing of several operations sounds very reasonable to have. In a framework of the Plan mode producing passes, one pass can be shared between multiple operations. So several operations can share one roughing pass. Same logic makes sense for chamfering. But optionally any operation may be configured have separate pass with different params"). Consequences above: passes with targets, Separate/Share, roughing removed from Design, no standalone clearing operation.
+- **A setup owns its passes** (the user, 2026-12-06: "more like a setup has a list of passes, not the plan. Since a pass can't go to another setup"): `setup.passes`, targets only from that setup, order per setup.
+- **Overrides and separate passes, both** (the user, 2026-12-06: "how about overrides to a pass for operation? Instead of or in addition to having its own (copy of the) pass."; decided: both): per-target overrides for depths, stock to leave, entry, direction, tabs, feed scale; tool and a clearing's union params stay pass-wide; Separate for a different tool or many differences.
+- **Spindle speed overridable with gCode spindle control** (the user, 2026-12-06): own `S` word per overridden target when `planSpindleControl(plan) === 'gcode'`; pass-wide with a manual spindle (reason chip, Separate offered).
+- **Derive, don't convert** on load; old roughing fields optional and dropped on write (CLAUDE.md pre-alpha rule).
+- **Auto-sharing only where safe;** derived passes never shared, so goal 3 holds.
+- **No persisted sequencing mode:** order is the passes' order; PQ2 only places new or unshared passes.
+- Dock reuse; per-pass presets as ratios; no "workbench off" setting (coordinator, veto-able).
 
 ## Questions for the user
 
-Each has a recommendation. "PQ1 ok" takes it, and "PQ ok" takes all. The rest is decided above as stated assumptions: roughing as a pass with its own tool (coordinator's call, veto-able); derive instead of convert on load; dock reuse; per-pass presets stored as ratios; no "workbench off" setting.
+Each has a recommendation. "PQ1 ok" takes it, and "PQ ok" takes all.
 
 1. **PQ1 – What the centre shows when an operation is selected.** (1) The drawing replaces the 3D view automatically, 3D one key away (`W`); the last choice is remembered. (2) 3D stays; the workbench opens on demand. (3) As (1), but at ≥ 1680 px the default is Drawing and 3D side by side. _Recommendation: (3)._ It is what you asked ("focus on planning its cutting"), and wide screens keep the setup in sight at no cost.
-2. **PQ2 – Default sequencing once passes have their own tools.** (1) **By tool:** all roughing with T4 across the setup, then all finishing with T2; fewest tool changes. (2) **By operation:** each operation's passes back to back. Either way the other stays a per-plan option. _Recommendation: (1) by tool._ Fewer manual tool changes on the 3020, and it is what machining order v2 already does per operation today.
+2. **PQ2 – Where a new or unshared pass goes in the order.** Shared passes already group work by tool; this only decides where a pass that can't be shared lands (e.g. a deeper pocket's own walls pass). (1) **By tool:** after the last pass with the same tool that the order rules allow; fewest tool changes. (2) **By operation:** right after its operation's previous pass. Either way you can drag it, or reorder all by tool or by operation once. _Recommendation: (1) by tool._ Fewer manual tool changes on the 3020, and it is what machining order v2 already does today.
 3. **PQ3 – Where dragged dimension positions are saved.** (1) In the project (the plan operation), so they travel with the file and undo works. (2) In your app settings, per computer. _Recommendation: (1)._ A drawing's dimension layout is part of the drawing, as in CAD.
 4. **PQ4 – Default feeds level and what "normal" means.** (1) Normal = today's numbers, and it is the default; each machine can set its own default level. (2) Conservative is the default, so every new cut is shallower than today. (3) Ask once per machine when it is set up. _Recommendation: (1)._ Your proven cuts stay reproducible, and the rigidity presets already encode hobby realism; beginners pick Conservative in one click.
 5. **PQ5 – Preset scope.** (1) Per pass type (one pass's feeds and params). (2) Per operation (a template of all its passes). (3) Per pass now, operation templates later. _Recommendation: (3)._ Per-pass presets are what "finishing especially" needs and rank cleanly; templates build on them.
@@ -381,11 +442,8 @@ Each has a recommendation. "PQ1 ok" takes it, and "PQ ok" takes all. The rest is
 
 ## Risks
 
-- **Byte-equality during PW2–PW4.** The registry adapter could reorder moves. Mitigation: goldens are the gate, and derive → request equality is tested over every fixture.
-- **PW7's ripple** reaches Run's resume and cut marks, which the user relies on at the machine. Mitigation: own slice, today's roughing projects must give identical programs, Run resume tests per `(op, pass)`, a virtual-machine run before merge.
-- **Compatibility read of owned roughing** could double-cut if a plan materialises passes while the design still owns `<id>_roughing`. Mitigation: one rule (materialised passes ignore design roughing), tested.
-- **tools/list budget.** Mitigation: `params` as a described object plus `plan.pass.types`; measured in PW4.
-- **Screen space at 1280 × 800.** Canvas, dock and inspector compete. Mitigation: dock maximise as "focus", folding panes, measured minimum widths (RL6 method).
-- **Simulation cost** on large operations. Mitigation: worker, first-frame budget, resolution from Run's limits.
-- **Level misuse:** "slightly aggressive" on a weak frame. Mitigation: hard caps (tool maker, `$110`–`$112`, power) and DF139 adapt-down are invariants, not defaults.
-- **Scope creep** (carving, V-carve, templates). Mitigation: listed as non-goals; each is a later pass type.
+- **Byte-equality (PW2–PW4, PW7)** and **PW7's ripple** into Run's resume and cut marks. Mitigation: goldens gate; derive → request equality over every fixture; derived passes never shared; per-pass resume tests and a virtual-machine run before merge.
+- **Shared roughing correctness:** union regions over targets of different depths, and rest material for each target's later passes. Mitigation: conservative sharing rules (same top, same stock to leave), union and rest oracles against the heightmap simulation, Separate always available.
+- **Double cutting** if a setup materialises passes while the design still holds `<id>_roughing`. Mitigation: one rule (materialised passes ignore design roughing), tested; the fields are dropped on write.
+- **tools/list budget.** Mitigation: extend existing commands, `params` as a described object plus `plan.pass.types`; measured in PW4.
+- **Screen space at 1280 × 800:** dock maximise, folding panes, measured minimum widths. **Simulation cost:** worker, first-frame budget. **Level misuse:** hard caps are invariants. **Scope creep:** non-goals are later pass types.
