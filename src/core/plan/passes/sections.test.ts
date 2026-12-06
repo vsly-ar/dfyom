@@ -15,7 +15,13 @@ import { loadPlan } from '../plan'
 import type { PassDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { planSetup } from '../plan.fixture'
 import { orderedPasses } from './persisted'
-import { machiningSections, sectionOperations, sectionToolpath, wholeOperations } from './sections'
+import {
+  machiningSections,
+  passSeconds,
+  sectionOperations,
+  sectionToolpath,
+  wholeOperations,
+} from './sections'
 import { setupToolChanges, toolRuns } from '../tool-runs'
 
 const region2d = nodeRegion2d()
@@ -200,6 +206,15 @@ describe('sectionToolpath', () => {
     // the toolpath's last move already ends at clearance
     expect(walls.passes[0]!.moves.at(-1)).toEqual(rapid([6, 5, 20], 'retract'))
   })
+
+  it('splits the toolpath’s time by each pass type’s feed time (Run before a run)', () => {
+    const timed = { ...tp, stats: { ...tp.stats, estimatedSeconds: 60 } }
+    const s = passSeconds(timed)
+    // rough: 5 + 10 + 5 mm (the untagged pass follows it), walls: 5 + 1 mm, at the same feed
+    expect(s.get('rough')).toBeCloseTo((60 * 20) / 26)
+    expect(s.get('walls')).toBeCloseTo((60 * 6) / 26)
+    expect(passSeconds({ ...timed, passes: [] }).size).toBe(0)
+  })
 })
 
 describe('a pass order with passes apart, exported (PW7)', () => {
@@ -253,6 +268,9 @@ describe('a pass order with passes apart, exported (PW7)', () => {
       'plan.pass',
     )
     expect(walls.issues[0]!.rule).toBe('wallsBeforeCut')
+    // the refusal names the passes (agents read it); `first` is what must come first
+    expect(walls.message).toBe('Pocket 1 · Walls comes after Pocket 1 · Roughing')
+    expect(walls.issues[0]!.params).toEqual({ first: 'Pocket 1 · Roughing' })
     // the pocket starts from the facing's floor
     const facing = setup.passes[0]!.id
     const dep = await s.failWith(
@@ -261,6 +279,8 @@ describe('a pass order with passes apart, exported (PW7)', () => {
       'plan.pass',
     )
     expect(dep.issues[0]!.rule).toBe('dependency')
+    expect(dep.message).toMatch(/^Pocket 1 · Roughing comes after every pass of Facing 1$/)
+    expect(dep.issues[0]!.params).toEqual({ first: 'Facing 1' })
   })
 
   it('roughs both pockets before finishing their walls', async () => {

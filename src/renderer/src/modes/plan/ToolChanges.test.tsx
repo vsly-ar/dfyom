@@ -329,7 +329,18 @@ describe('Pass order (Plan workbench PW7)', () => {
     expect(names()[walls - 1]).toContain('Pocket 1 · Roughing')
     // walls before its cut: refused, the order kept
     await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move earlier' }))
-    expect(await within(t.inspector()).findByText(/^Not moved: /)).toBeInTheDocument()
+    // on screen a short label; the core's sentence, naming both passes, under its (i)
+    const status = await waitFor(() => {
+      const el = t.inspector().querySelector<HTMLElement>('[data-refusal]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(within(status).getByText('Needs Pocket 1 · Roughing first')).toBeVisible()
+    const info = within(status).getByTestId('refusal-info')
+    expect(info).toHaveAccessibleName('Why it was not moved')
+    expect(info).toHaveAccessibleDescription(
+      'Not moved: Pocket 1 · Walls comes after Pocket 1 · Roughing.',
+    )
     // past the profile's first pass: the pocket's passes apart
     await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move later' }))
     await waitFor(() => expect(names()[walls + 1]).toContain('Pocket 1 · Walls'))

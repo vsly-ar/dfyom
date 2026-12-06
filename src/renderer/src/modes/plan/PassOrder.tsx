@@ -2,7 +2,8 @@
 // `orderedPasses`): one row per pass ("Pocket 1 · Walls"), moved one step earlier or later
 // (buttons, Alt+Arrow) with `plan.setup.update { passOrder }`; a pass may move past other
 // operations' passes (rough both pockets, then their walls), the core refuses walls before its
-// cut and a pass before an operation it starts from (the refusal shows under the list). "By
+// cut and a pass before an operation it starts from (under the list a short label, "Needs
+// Pocket 1 first", from the refusal's `params.first`, with the core's sentence under its (i)). "By
 // operation" puts each operation's passes back together. Shown for a setup of two operations or
 // more. Doc: docs/plans/proposal-plan-workbench.md#implementation-pw7
 import { useRef, useState, type KeyboardEvent } from 'react'
@@ -25,7 +26,8 @@ export function PassOrder({
   setup: SetupDTO
 }): React.JSX.Element | null {
   const call = usePlanCommand()
-  const [refusal, setRefusal] = useState<string | undefined>(undefined)
+  // a short label on screen ("Needs Pocket 1 first"), the core's sentence under its (i)
+  const [refusal, setRefusal] = useState<{ label: string; reason: string } | undefined>(undefined)
   const [announcement, setAnnouncement] = useState('')
   const rows = useRef(new Map<number, HTMLLIElement>())
   if (setup.operations.length < 2 || setup.passes.length < 2) return null
@@ -43,7 +45,11 @@ export function PassOrder({
   const send = async (passOrder: string[] | 'byOperation'): Promise<boolean> => {
     const r = await call('plan.setup.update', { planId: plan.id, setupId: setup.id, passOrder })
     if (!r.ok) {
-      setRefusal(m.refused(sentence(r.error.message)))
+      const first = r.error.issues[0]?.params?.['first']
+      setRefusal({
+        label: typeof first === 'string' ? m.needsFirst(first) : m.notMoved,
+        reason: m.refused(sentence(r.error.message)),
+      })
       return false
     }
     setRefusal(undefined)
@@ -120,7 +126,12 @@ export function PassOrder({
           </li>
         ))}
       </ol>
-      <ReorderStatus refusal={refusal} announcement={announcement} />
+      <ReorderStatus
+        refusal={refusal?.label}
+        info={refusal === undefined ? undefined : { text: refusal.reason, label: m.refusedInfo }}
+        // the label alone is announced; its reason is the (i)'s
+        announcement={refusal === undefined ? announcement : refusal.label}
+      />
     </InspectorGroup>
   )
 }

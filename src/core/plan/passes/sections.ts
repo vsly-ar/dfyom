@@ -209,3 +209,25 @@ export function passOperation(passId: string): string {
   const k = passId.lastIndexOf('.')
   return k < 0 ? passId : passId.slice(0, k)
 }
+
+/**
+ * Each pass type's share of `tp`'s estimated time (Run's Passes list before a run, PW7): the
+ * toolpath's `estimatedSeconds` split by the feed time of each type's passes (a pass tagged with
+ * no type follows the pass before it, as `sectionToolpath`). The stored stats are per toolpath,
+ * not per pass, and the machine's planner is not at hand in the renderer, so this is a share, not
+ * a timing of its own; the shares add up to the toolpath's time. Empty when nothing is fed.
+ */
+export function passSeconds(tp: Toolpath): Map<string, number> {
+  const groups = new Map<string, Pass[]>()
+  let previous: string | undefined
+  for (const p of tp.passes) {
+    const type = p.passId ?? previous
+    previous = type
+    if (type === undefined) continue
+    groups.set(type, [...(groups.get(type) ?? []), p])
+  }
+  const feed = new Map([...groups].map(([type, ps]) => [type, toolpathStats(ps).estimatedSeconds]))
+  const total = [...feed.values()].reduce((a, b) => a + b, 0)
+  if (total <= 0) return new Map()
+  return new Map([...feed].map(([type, s]) => [type, (s / total) * tp.stats.estimatedSeconds]))
+}

@@ -163,6 +163,14 @@ export interface ResumePoint {
   /** Tool number as in the program (by first use in the setup) and the tool's name. */
   readonly tool: number
   readonly toolName: string
+  /**
+   * PW7: the setup's pass this point starts (absent: an operation without passes), its type, and
+   * its name when the operation has several enabled passes (Run's Passes list shows it under the
+   * operation's name).
+   */
+  readonly passId?: string
+  readonly passType?: string
+  readonly pass?: string
 }
 
 /**
@@ -191,12 +199,18 @@ export function resumePoints(plan: PlanDTO, setupId: string | undefined): Resume
       // PW7: its later passes may be resumed at too
       const own = passes.filter((p) => p.targets[0]?.op === op.id)
       const kind = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
+      const named = (p: (typeof own)[number]) => ({
+        passId: p.id,
+        passType: p.type,
+        ...(own.length > 1 ? { pass: kind === undefined ? p.type : passName(p.type, kind) } : {}),
+      })
       return [
-        { ...point, from: op.id },
+        { ...point, from: op.id, ...(own[0] === undefined ? {} : named(own[0])) },
         ...own.slice(1).map((p) => ({
           ...point,
           from: p.id,
           label: `${label} · ${kind === undefined ? p.type : passName(p.type, kind)}`,
+          ...named(p),
         })),
       ]
     })

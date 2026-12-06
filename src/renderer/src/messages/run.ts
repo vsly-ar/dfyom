@@ -185,6 +185,8 @@ export const runMessages = {
      * the plan and setup selects and the operations; `setupHint` is its (i).
      */
     operations: 'Operations',
+    /** Plan workbench PW7: the section's title while a plan is chosen (its rows are passes). */
+    passes: 'Passes',
     setupHint: 'One program per setup, run in this order.',
     connection: 'Connection',
     timeScale: 'Time scale',

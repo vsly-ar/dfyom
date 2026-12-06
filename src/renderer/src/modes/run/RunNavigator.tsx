@@ -369,7 +369,12 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       ) : (
         // DF228 RL3: the first section is the plan's operations, with the plan and setup selects
         // (docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator)
-        <Section title={m.operations} info={m.setupHint} data-run-operations="">
+        // PW7: a plan's rows are its setup's passes; manual control (a gCode file) has operations
+        <Section
+          title={chosenPlan === undefined ? m.operations : m.passes}
+          info={m.setupHint}
+          data-run-operations=""
+        >
           <div className={styles['row']}>
             <span className={styles['rowLabel']} aria-hidden="true">
               {m.plan}

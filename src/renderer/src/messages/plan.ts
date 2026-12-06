@@ -685,6 +685,10 @@ export const planMessages = {
     byOperation: 'By operation',
     infoLabel: 'About the pass order',
     info: 'The passes run in this order. A pass may move past other operations’ passes, for example both pockets roughed before their walls are finished. Walls follow their cut, and an operation’s passes follow the operation it starts from.',
+    /** PW7: a refused move's label on screen: what must come first; `refused` is its (i). */
+    needsFirst: (first: string) => `Needs ${first} first`,
+    notMoved: 'Not moved',
+    refusedInfo: 'Why it was not moved',
     refused: (message: string) => `Not moved: ${message}`,
   },
   toolChanges: {

@@ -46,6 +46,7 @@ import { PlanWarningSchema, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
+import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
   operationPasses,
@@ -845,20 +846,47 @@ function applyPassOrder(
         where,
       })
     const list = order.map((id) => setup.passes.find((p) => p.id === id)!)
-    for (let i = 0; i < list.length; i++)
-      if (!passTypesInOrder(list.slice(0, i + 1)))
-        return refused(where, i, 'wallsBeforeCut', 'its walls pass comes after its cutting pass')
-    // PW7: no pass before every pass of an operation it starts from or chamfers
-    const deps = operationDependencies(setup.operations, plan.part)
     const depLabel = (id: string): string => {
       const op = setup.operations.find((o) => o.id === id)
       return op === undefined ? id : planOpLabel(plan.dto.design.part, op)
     }
+    // a pass as Run's Passes list names it: its operation, and its name when it has several
+    const passLabel = (p: PassDTO): string => {
+      const id = p.targets[0]?.op ?? ''
+      const op = setup.operations.find((o) => o.id === id)
+      const kind = plan.dto.design.part.operations.find(
+        (o) => o.id === op?.designOperationIds[0],
+      )?.kind
+      const own = setup.passes.filter((q) => q.enabled && q.targets[0]?.op === id).length
+      return own > 1 ? `${depLabel(id)} · ${passName(p.type, kind)}` : depLabel(id)
+    }
+    for (let i = 0; i < list.length; i++)
+      if (!passTypesInOrder(list.slice(0, i + 1))) {
+        // the pass placed after a later pass of its operation (its walls or floor)
+        const p = list[i]!
+        const later = list
+          .slice(0, i)
+          .find((q) => q.targets.some((t) => targetOf(p, t.op) !== undefined))
+        const first = passLabel(p)
+        const message =
+          later === undefined
+            ? `${first} comes before its operation’s walls and floor`
+            : `${passLabel(later)} comes after ${first}`
+        return refused(where, i, 'wallsBeforeCut', message, { first })
+      }
+    // PW7: no pass before every pass of an operation it starts from or chamfers
+    const deps = operationDependencies(setup.operations, plan.part)
     for (const [i, p] of list.entries())
       for (const t of p.targets)
         for (const d of deps.get(t.op) ?? [])
           if (list.slice(i + 1).some((q) => targetOf(q, d) !== undefined))
-            return refused(where, i, 'dependency', `it comes after every pass of ${depLabel(d)}`)
+            return refused(
+              where,
+              i,
+              'dependency',
+              `${passLabel(p)} comes after every pass of ${depLabel(d)}`,
+              { first: depLabel(d) },
+            )
     // the operations in the order of their first pass
     const seq: string[] = []
     for (const p of list) for (const t of p.targets) if (!seq.includes(t.op)) seq.push(t.op)
@@ -877,9 +905,16 @@ function applyPassOrder(
   )
   return writeSetups(draft, plan, setups, 'passOrder', where)
 
-  function refused(where: string, i: number, rule: string, message: string): AppResult<never> {
+  /** `params.first`: what must come first, for a short label (Plan's Pass order). */
+  function refused(
+    where: string,
+    i: number,
+    rule: string,
+    message: string,
+    params: { first: string },
+  ): AppResult<never> {
     return fail('plan.pass', message, {
-      issues: [{ path: ['passOrder', i], rule, message }],
+      issues: [{ path: ['passOrder', i], rule, message, params }],
       where,
     })
   }

@@ -306,7 +306,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   await expect(card).toContainText('Pass 1 of 2')
   // RL3: the Operations section's height while the run streams and after it (DF34: what is under
   // it, the jog pad, keeps its place; the sections between change with the run's state)
-  const section = navigator.getByRole('region', { name: 'Operations' })
+  const section = navigator.getByRole('region', { name: 'Passes' })
   const opsHeight = async () => (await section.boundingBox())?.height
   const opsAt = await opsHeight()
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Flat 6/)
@@ -395,7 +395,7 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   const page = await dfyom.app.firstWindow()
   const { navigator, machine } = await startRun(page, async (nav) => {
     // DF228 RL3: before connecting, the plan's operations, all pending, no card
-    const section = nav.getByRole('region', { name: 'Operations' })
+    const section = nav.getByRole('region', { name: 'Passes' })
     await expect(section.getByRole('combobox', { name: 'Plan' })).toBeVisible()
     await expect(section.getByRole('button', { name: /, Pending/ })).toHaveCount(2)
     await expect(section.getByRole('region', { name: 'Current operation' })).toHaveCount(0)
@@ -729,6 +729,13 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
   )
   await expect(list.getByRole('button').nth(1)).toHaveAttribute('aria-label', /^Pocket 1 · Walls,/)
   await expect(list.getByRole('button').nth(2)).toHaveAttribute('aria-label', /^Chamfer 1,/)
+  // the pocket's passes: the operation's name, the pass's under it, neither cut short
+  const walls = list.getByRole('button').nth(1)
+  await expect(walls).toHaveAttribute('data-pass-row', '')
+  await expect(walls.locator('[data-op-pass]')).toHaveText('Walls')
+  await expect(list.getByRole('button').nth(2)).not.toHaveAttribute('data-pass-row', '')
+  for (const el of await list.locator('[data-op-pass], [class*="opLabel"]').all())
+    expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
   // into the walls pass: the roughing done
   await expect
     .poll(
@@ -773,7 +780,10 @@ test('plan: the setup’s pass order lists the passes; the chamfer never before 
   await expect(rows.nth(1)).toContainText('Pocket 1 · Walls')
   await rows.nth(1).getByRole('button', { name: 'Move later' }).click()
   // the chamfer starts from the pocket's edge: refused, the order kept
-  await expect(inspector.getByText(/^Not moved: /)).toBeVisible()
+  // on screen a short label, the sentence under its (i)
+  const refusal = inspector.locator('[data-refusal]')
+  await expect(refusal.getByText('Needs Pocket 1 first', { exact: true })).toBeVisible()
+  await expect(refusal.getByTestId('refusal-info')).toBeVisible()
   await expect(rows.nth(1)).toContainText('Pocket 1 · Walls')
   await expect(inspector.getByRole('button', { name: 'By operation' })).toHaveCount(0)
   await order.scrollIntoViewIfNeeded()

@@ -665,6 +665,13 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
         .getAllByRole('button')
         .map((b) => b.getAttribute('data-status')),
     ).toEqual(['done', 'done', 'running'])
+    // a pass of an operation of several passes: the operation, then the pass under it; the
+    // drilling (its operation's only pass) keeps one line
+    const rows = within(list).getAllByRole('button')
+    expect(rows.map((b) => b.hasAttribute('data-pass-row'))).toEqual([true, false, true])
+    expect(rows[2]!.querySelector('[data-op-pass]')).toHaveTextContent(/^Walls$/)
+    expect(rows[2]).toHaveTextContent(/^Pocket 1T1Walls/)
+    expect(rows[1]).toHaveTextContent(/^Drill 1/)
     const card = screen.getByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Pass 3 of 3')
     expect(card).toHaveTextContent('Pocket 1 · Walls')
@@ -695,7 +702,11 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
       },
     } as RunStatus)
     const walls = await screen.findByRole('button', { name: /^Pocket 1 · Walls, Completed/ })
-    expect(walls).toHaveTextContent('Line 59')
+    // the stop line beside the pass's name, the status on the operation's line
+    expect(walls.querySelector('[data-stop-line="59"]')!.parentElement).toHaveTextContent(
+      'Walls · Line 59',
+    )
+    expect(walls).toHaveTextContent('Completed (stopped)')
     expect(screen.getByRole('button', { name: /^Pocket 1 · Roughing, Done/ })).toBeVisible()
     await expectNoAxeViolations(t.container)
   })
