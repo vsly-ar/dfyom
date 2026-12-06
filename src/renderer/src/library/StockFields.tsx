@@ -33,7 +33,6 @@ export function StockFields({
   const size = (
     field: 'length' | 'width' | 'thickness',
     icon: 'stock-length' | 'stock-width' | 'stock-thickness',
-    note?: string,
   ) => (
     <QuantityField
       field={field}
@@ -44,7 +43,7 @@ export function StockFields({
       icon={icon}
       messages={messages}
       stepKind={field === 'thickness' ? 'depth' : 'xy'}
-      info={note}
+      info={m.tips[field]}
       onChange={(v) => {
         if (v !== undefined) set({ [field]: v })
       }}
@@ -58,20 +57,32 @@ export function StockFields({
         onChange={(name) => set({ name })}
       />
       <InspectorGroup title={g.size}>
-        <FixedField label={m.shape} value={libraryMessages.window.shapes[values.shape]} />
+        <FixedField
+          label={m.shape}
+          value={libraryMessages.window.shapes[values.shape]}
+          info={m.tips.shape}
+        />
         {size('length', 'stock-length')}
         {size('width', 'stock-width')}
-        {size('thickness', 'stock-thickness', m.thicknessNote)}
+        {size('thickness', 'stock-thickness')}
       </InspectorGroup>
       <InspectorGroup title={g.material}>
-        <Field label={m.materialName} messages={messages('material.name')}>
+        <Field
+          label={m.materialName}
+          messages={messages('material.name')}
+          info={m.tips.materialName}
+        >
           <FieldInput
             value={values.material.name}
             maxLength={120}
             onChange={(e) => set({ material: { ...values.material, name: e.target.value } })}
           />
         </Field>
-        <Field label={m.materialClass} messages={messages('material.class')}>
+        <Field
+          label={m.materialClass}
+          messages={messages('material.class')}
+          info={m.tips.materialClass}
+        >
           <Select
             options={MATERIAL_CLASSES.map((c) => ({ value: c, label: libraryMessages.classes[c] }))}
             value={values.material.class}

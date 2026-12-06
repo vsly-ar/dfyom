@@ -6,7 +6,7 @@
 // Grid 1 gains Measure: "Use current position" as its first hole and "Check a far hole" (the pitch
 // that fits, the skew; BedMeasure.tsx).
 // Doc: docs/modes/bed-hole-pattern.md#1-define-the-pattern-library-and-run
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Quantity } from '../../../core/quantity/quantity'
 import { BED_LIMITS, bedGridLabels, bedHolesMm } from '../../../core/library/bed'
 import type { BedDTO } from '../../../core/library/bed.dto'
@@ -23,6 +23,7 @@ import {
   Icon,
   IconButton,
   Info,
+  InfoTip,
   InspectorGroup,
   QuantityInput,
   Switch,
@@ -42,12 +43,15 @@ import {
 import { BedMeasure } from './BedMeasure'
 import { BedPreview, type PreviewHole } from './BedPreview'
 import type { BedPosition } from './PositionGate'
+import type { HelpTip } from '../ui/info/help-tip'
 import { QuantityField } from './fields'
 import { quantityOf, type QDto } from './form'
 import styles from './BedHoles.module.css'
 import formStyles from './LibraryForm.module.css'
 
 const B = libraryMessages.machine.bed
+/** DF229 HL3: the group's and every field's help tip. */
+const tips = B.tips
 type Grid = BedDTO['grids'][number]
 const GRID_FIELDS = ['at.0', 'at.1', 'pitch.0', 'pitch.1', 'count.0', 'count.1'] as const
 
@@ -122,7 +126,7 @@ export function BedHolesGroup({
       forceOpen={problem}
       summary={value === undefined ? B.summaryNone : B.summary(shown)}
       severity={problem ? 'error' : undefined}
-      info={B.info}
+      info={tips.group}
       {...(run ? { infoLabel: libraryMessages.machine.about(B.title) } : {})}
       className={styles['group']}
       data-bed-group=""
@@ -200,7 +204,7 @@ function BedFields({
     v: QuantityDTO,
     icon: FieldIconName,
     onValue: (q: QDto<'length'>) => void,
-    info?: string,
+    info: HelpTip,
   ) => (
     <QuantityField
       key={field}
@@ -222,6 +226,7 @@ function BedFields({
     <QuantityInput
       key={`count.${axis}`}
       label={axis === 0 ? B.columns : B.rows}
+      info={axis === 0 ? tips.columns : tips.rows}
       kind="scalar"
       defaultUnit="1"
       value={countQuantity(g.count[axis])}
@@ -260,10 +265,15 @@ function BedFields({
               g.at[0],
               'positionX',
               (q) => setGrid(i, { ...g, at: xy(g.at, 0, q) }),
-              i === 0 ? B.firstNote : undefined,
+              tips.firstX,
             )}
-            {len(`bed.grids.${i}.at.1`, B.firstY, g.at[1], 'positionY', (q) =>
-              setGrid(i, { ...g, at: xy(g.at, 1, q) }),
+            {len(
+              `bed.grids.${i}.at.1`,
+              B.firstY,
+              g.at[1],
+              'positionY',
+              (q) => setGrid(i, { ...g, at: xy(g.at, 1, q) }),
+              tips.firstY,
             )}
           </div>
           <div className={styles['pair']}>
@@ -273,10 +283,15 @@ function BedFields({
               g.pitch[0],
               'cloneStepU',
               (q) => setGrid(i, { ...g, pitch: xy(g.pitch, 0, q) }),
-              i === 0 ? B.pitchNote : undefined,
+              tips.pitchX,
             )}
-            {len(`bed.grids.${i}.pitch.1`, B.pitchY, g.pitch[1], 'cloneStepV', (q) =>
-              setGrid(i, { ...g, pitch: xy(g.pitch, 1, q) }),
+            {len(
+              `bed.grids.${i}.pitch.1`,
+              B.pitchY,
+              g.pitch[1],
+              'cloneStepV',
+              (q) => setGrid(i, { ...g, pitch: xy(g.pitch, 1, q) }),
+              tips.pitchY,
             )}
           </div>
           <div className={styles['pair']}>
@@ -311,10 +326,15 @@ function BedFields({
       </div>
       <ExtraHoles value={value} units={units} messages={messages} onChange={onChange} />
       <OmitField omit={omit} messages={messages('bed.omit')} onChange={setOmit} />
-      {len('bed.holeDiameter', B.holeDiameter, value.holeDiameter, 'diameter', (holeDiameter) =>
-        set({ holeDiameter }),
+      {len(
+        'bed.holeDiameter',
+        B.holeDiameter,
+        value.holeDiameter,
+        'diameter',
+        (holeDiameter) => set({ holeDiameter }),
+        tips.holeDiameter,
       )}
-      <Field label={B.thread} messages={messages('bed.thread')} info={B.threadNote}>
+      <Field label={B.thread} messages={messages('bed.thread')} info={tips.thread}>
         <FieldInput
           value={value.thread ?? ''}
           maxLength={BED_LIMITS.thread}
@@ -326,12 +346,7 @@ function BedFields({
         />
       </Field>
       {/* BH8: flush metal inserts at the spoilboard top; a breakthrough over a hole warns */}
-      <Field
-        label={B.inserts}
-        kind="toggle"
-        info={B.insertsNote}
-        messages={messages('bed.inserts')}
-      >
+      <Field label={B.inserts} kind="toggle" info={tips.inserts} messages={messages('bed.inserts')}>
         <Switch
           label={B.inserts}
           hideLabel
@@ -349,10 +364,15 @@ function BedFields({
           value.bolt.headDiameter,
           'diameter',
           (headDiameter) => set({ bolt: { ...value.bolt, headDiameter } }),
-          B.boltNote,
+          tips.boltHead,
         )}
-        {len('bed.bolt.headHeight', B.boltHeight, value.bolt.headHeight, 'height', (headHeight) =>
-          set({ bolt: { ...value.bolt, headHeight } }),
+        {len(
+          'bed.bolt.headHeight',
+          B.boltHeight,
+          value.bolt.headHeight,
+          'height',
+          (headHeight) => set({ bolt: { ...value.bolt, headHeight } }),
+          tips.boltHeight,
         )}
       </div>
       <BedPreview
@@ -398,7 +418,7 @@ function OmitField({
     if (last.current !== joined) onChange(labels)
   }
   return (
-    <Field label={B.omit} messages={messages} info={B.omitNote}>
+    <Field label={B.omit} messages={messages} info={tips.omit}>
       <FieldInput
         value={text}
         placeholder={B.omitPlaceholder}
@@ -426,6 +446,7 @@ function ExtraHoles({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
+  const tipId = useId()
   const file = useRef<HTMLInputElement>(null)
   const parsed = parseHoleList(text, units)
   const n = value.extra?.length ?? 0
@@ -437,11 +458,23 @@ function ExtraHoles({
   }
   return (
     <>
-      <div className={styles['listRow']} data-bed-extra="">
-        <span className={styles['listLabel']}>{B.extra}</span>
+      <div
+        className={styles['listRow']}
+        data-bed-extra=""
+        // F1 on Paste… opens the article (DF229, inspector-layout.md rule 10)
+        data-help-article={tips.extra.more.article}
+      >
+        <span className={styles['listLabel']}>
+          {B.extra}
+          {/* DF229 HL3: the row's help tip, the Paste… button's description; not a Tab stop */}
+          <InfoTip id={tipId} align="start" testId="field-info">
+            {tips.extra}
+          </InfoTip>
+        </span>
         <span className={styles['listValue']}>{n === 0 ? B.extraNone : B.extraCount(n)}</span>
         <Button
           size="sm"
+          aria-describedby={tipId}
           onClick={() => {
             setText(holeListText(value.extra, units))
             setOpen(true)

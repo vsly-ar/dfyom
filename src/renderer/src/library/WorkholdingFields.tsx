@@ -22,6 +22,7 @@ import {
   type FieldIconName,
   type StepKind,
 } from '../ui'
+import type { HelpTip } from '../ui/info/help-tip'
 import { quantityText, type WorkholdingDraft } from './form'
 import {
   FixedField,
@@ -36,6 +37,8 @@ import { dimensionOf, WorkholdingDrawing, type DeviceDimension } from './Workhol
 import styles from './LibraryWindow.module.css'
 
 const m = libraryMessages.workholding
+/** DF229 HL3: every field's help tip (Name and Notes exempt, HLQ7). */
+const tips = m.tips
 const g = libraryMessages.window.groups
 
 type SizeField =
@@ -125,7 +128,7 @@ export function WorkholdingFields({
     field: SizeField,
     label: string,
     icon: FieldIconName,
-    opts: { optional?: boolean; info?: string; placeholder?: string } = {},
+    opts: { optional?: boolean; info?: HelpTip; placeholder?: string } = {},
   ) => (
     <QuantityField
       key={field}
@@ -137,7 +140,7 @@ export function WorkholdingFields({
       icon={icon}
       messages={messages}
       stepKind={STEP[field]}
-      info={opts.info}
+      info={opts.info ?? tips[field as keyof typeof tips]}
       optional={opts.optional ?? false}
       placeholder={opts.placeholder}
       readOnly={readOnly}
@@ -152,35 +155,49 @@ export function WorkholdingFields({
         return [
           size('width', m.width, 'width'),
           size('length', m.length, 'length'),
-          size('top', m.top, 'topZ', { info: m.topInfo }),
+          size('top', m.top, 'topZ'),
         ]
       case 'vise':
         return [
           size('jawWidth', m.jawWidth, 'width'),
           size('jawThickness', m.jawThickness, 'thickness'),
-          size('jawHeight', m.jawHeight, 'height', { optional: true, info: m.jawHeightInfo }),
-          <Checkbox
+          size('jawHeight', m.jawHeight, 'height', { optional: true }),
+          <div
             key="soft"
-            label={m.soft}
-            checked={values.soft === true}
-            disabled={readOnly}
-            onCheckedChange={(c) => set({ soft: c === true })}
-          />,
+            className={styles['presetFollow']}
+            data-help-article={tips.soft.more.article}
+          >
+            <Checkbox
+              label={m.soft}
+              checked={values.soft === true}
+              disabled={readOnly}
+              aria-describedby={`${hintId}-soft`}
+              onCheckedChange={(c) => set({ soft: c === true })}
+            />
+            <Info id={`${hintId}-soft`} label={libraryMessages.machine.about(m.soft)} align="start">
+              {tips.soft}
+            </Info>
+          </div>,
         ]
       case 'screw':
         return [
           size('headDiameter', m.headDiameter, 'diameter'),
-          size('headHeight', m.headHeight, 'height', { info: m.headHeightInfo }),
+          size('headHeight', m.headHeight, 'height'),
         ]
       case 'block':
         return [
-          size('length', m.blockLength, 'length'),
-          size('width', m.blockWidth, 'width'),
-          size('height', m.blockHeight, 'height'),
+          size('length', m.blockLength, 'length', { info: tips.blockLength }),
+          size('width', m.blockWidth, 'width', { info: tips.blockWidth }),
+          size('height', m.blockHeight, 'height', { info: tips.blockHeight }),
         ]
       case 'base':
         return [
-          <Field key="baseType" label={m.baseType} messages={messages('baseType')}>
+          <Field
+            key="baseType"
+            label={m.baseType}
+            messages={messages('baseType')}
+            info={tips.baseType}
+          >
             <Select
               options={BASE_TYPES.map((t) => ({ value: t, label: m.baseTypes[t] }))}
               value={values.baseType ?? 'spoilboard'}
@@ -188,7 +205,11 @@ export function WorkholdingFields({
               onValueChange={(baseType) => set({ baseType })}
             />
           </Field>,
-          <div key="sacrificial" className={styles['presetFollow']}>
+          <div
+            key="sacrificial"
+            className={styles['presetFollow']}
+            data-help-article={tips.sacrificial.more.article}
+          >
             <Checkbox
               label={m.sacrificial}
               checked={values.sacrificial === true}
@@ -201,17 +222,19 @@ export function WorkholdingFields({
               label={libraryMessages.machine.about(m.sacrificial)}
               align="start"
             >
-              {m.sacrificialHint}
+              {tips.sacrificial}
             </Info>
           </div>,
-          size('thickness', m.thickness, 'thickness', {
-            optional: true,
-            info: m.thicknessInfo,
-          }),
+          size('thickness', m.thickness, 'thickness', { optional: true }),
         ]
       case 'surface':
         return [
-          <Field key="surfaceType" label={m.surfaceType} messages={messages('surfaceType')}>
+          <Field
+            key="surfaceType"
+            label={m.surfaceType}
+            messages={messages('surfaceType')}
+            info={tips.surfaceType}
+          >
             <Select
               options={SURFACE_TYPES.map((t) => ({ value: t, label: m.surfaceTypes[t] }))}
               value={values.surfaceType ?? 'tape'}
@@ -227,16 +250,11 @@ export function WorkholdingFields({
   const rangeFields =
     type === 'toeClamp'
       ? [
-          size('gripMin', m.gripMin, 'overlap', { optional: true, info: m.gripInfo }),
+          size('gripMin', m.gripMin, 'overlap', { optional: true }),
           size('gripMax', m.gripMax, 'overlap', { optional: true }),
         ]
       : type === 'vise'
-        ? [
-            size('maxOpening', m.maxOpening, 'opening', {
-              optional: true,
-              info: m.maxOpeningInfo,
-            }),
-          ]
+        ? [size('maxOpening', m.maxOpening, 'opening', { optional: true })]
         : null
   const rangeSummary =
     type === 'toeClamp'
@@ -271,12 +289,15 @@ export function WorkholdingFields({
         readOnly={readOnly}
         onChange={(name) => set({ name })}
       />
-      <FixedField label={m.type} value={m.types[type]} />
+      <FixedField label={m.type} value={m.types[type]} info={tips.type} />
       <InspectorGroup title={g.device}>
         <WithAside aside={<WorkholdingDrawing values={values} focused={focused} />}>
           {device()}
           <Focusable field="default" onFocusField={onFocusField}>
-            <div className={styles['presetFollow']}>
+            <div
+              className={styles['presetFollow']}
+              data-help-article={m.defaultTip(type).more?.article}
+            >
               <Switch
                 label={m.defaultFor(type)}
                 checked={defaultSwitch.checked}
@@ -285,7 +306,7 @@ export function WorkholdingFields({
                 onCheckedChange={defaultSwitch.onChange}
               />
               <Info id={`${hintId}-default`} label={m.defaultAbout} align="start">
-                {m.defaultHint(type)}
+                {m.defaultTip(type)}
               </Info>
             </div>
           </Focusable>
@@ -314,7 +335,7 @@ export function WorkholdingFields({
           <Field
             label={text === 'stud' ? m.stud : m.thread}
             messages={messages(text)}
-            info={text === 'stud' ? m.studInfo : m.threadInfo}
+            info={text === 'stud' ? tips.stud : tips.thread}
             readOnly={readOnly}
           >
             <FieldInput

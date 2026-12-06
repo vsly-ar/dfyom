@@ -9,6 +9,7 @@ import { TOOL_MATERIALS, TOOL_TYPES, type ToolMaterial } from '../../../core/lib
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
 import { Field, FieldInput, InspectorGroup, Select, type StepKind } from '../ui'
+import type { HelpTip } from '../ui/info/help-tip'
 import {
   followDraft,
   quantityText,
@@ -33,6 +34,8 @@ import { ToolDrawing, type ToolDimension } from './ToolDrawing'
 import styles from './LibraryForm.module.css'
 
 const m = libraryMessages.tool
+/** DF229 HL3: every field's help tip (Name and Notes exempt, HLQ7). */
+const tips = m.tips
 const NO_MATERIAL = 'none'
 /** The tool form's quantity fields. */
 type ToolQuantityField =
@@ -166,7 +169,7 @@ export function ToolFields({
     field: ToolQuantityField,
     kind: 'length' | 'scalar' | 'angle',
     icon: Parameters<typeof QuantityField>[0]['icon'],
-    opts: { optional?: boolean; info?: string; placeholder?: string; label?: string } = {},
+    opts: { optional?: boolean; info?: HelpTip; placeholder?: string; label?: string } = {},
     onCommit: (v: QuantityDTO | undefined) => void = (v) => set({ [field]: v }),
   ) => (
     <QuantityField
@@ -179,7 +182,7 @@ export function ToolFields({
       units={units}
       icon={icon}
       messages={fieldMessages}
-      info={opts.info}
+      info={opts.info ?? tips[field as keyof typeof tips]}
       optional={opts.optional ?? false}
       placeholder={opts.placeholder}
       onChange={onCommit}
@@ -191,23 +194,16 @@ export function ToolFields({
   // shows in the quick dialog too, as the large end follows it
   const taperedFields = (
     <>
-      {quantity('tipDiameter', 'length', 'ballTip', { label: m.ballTip })}
-      {quantity('taperAngle', 'angle', 'taperAngle', {
-        label: m.taperAngle,
-        info: m.taperAngleNote,
-      })}
-      {quantity('shankDiameter', 'length', 'shank', { optional: true, info: m.shankNote }, (v) => {
+      {quantity('tipDiameter', 'length', 'ballTip', { label: m.ballTip, info: tips.ballTip })}
+      {quantity('taperAngle', 'angle', 'taperAngle', { label: m.taperAngle })}
+      {quantity('shankDiameter', 'length', 'shank', { optional: true }, (v) => {
         const shank = v as QDto<'length'> | undefined
         // the large end follows the shank while they are equal (a new one starts equal)
         const follow = sameLength(values.diameter, values.shankDiameter)
         set({ shankDiameter: shank, ...(follow && shank !== undefined ? { diameter: shank } : {}) })
       })}
-      {quantity(
-        'diameter',
-        'length',
-        'diameter',
-        { label: m.largeEnd, info: m.largeEndNote },
-        (d) => set({ diameter: d as QDto<'length'> }),
+      {quantity('diameter', 'length', 'diameter', { label: m.largeEnd, info: tips.largeEnd }, (d) =>
+        set({ diameter: d as QDto<'length'> }),
       )}
     </>
   )
@@ -215,7 +211,7 @@ export function ToolFields({
   const geometry = (
     <>
       <Focusable field="type" onFocusField={onFocusField}>
-        <Field label={m.type} messages={messages('type')}>
+        <Field label={m.type} messages={messages('type')} info={tips.type}>
           {/* one type for chamfer mills and V-bits (H-F): "V-bit" in its hint (task U4) */}
           <Select
             options={TOOL_TYPES.map((t) => ({
@@ -243,23 +239,20 @@ export function ToolFields({
           under Details */}
       {quantity('stickout', 'length', 'stickout', {
         optional: true,
-        info: m.stickoutNote,
         placeholder: m.stickoutPlaceholder(
           values.fluteLength === undefined || values.fluteLength.source.trim() === ''
             ? undefined
             : quantityText(values.fluteLength),
         ),
       })}
-      {full && !tapered
-        ? quantity('shankDiameter', 'length', 'shank', { optional: true, info: m.shankNote })
-        : null}
+      {full && !tapered ? quantity('shankDiameter', 'length', 'shank', { optional: true }) : null}
       {quantity('fluteCount', 'scalar', 'tool')}
       {values.type === 'drill' ? quantity('pointAngle', 'angle', 'chamfer') : null}
     </>
   )
 
   const material = (
-    <Field label={m.toolMaterial} messages={messages('toolMaterial')}>
+    <Field label={m.toolMaterial} messages={messages('toolMaterial')} info={tips.toolMaterial}>
       <Select<string>
         options={[
           ...(full ? [{ value: NO_MATERIAL, label: m.noMaterial }] : []),
@@ -301,10 +294,7 @@ export function ToolFields({
           {geometry}
         </WithAside>
       </InspectorGroup>
-      <InspectorGroup
-        title={libraryMessages.window.groups.presets}
-        info={libraryMessages.tool.presets.hint}
-      >
+      <InspectorGroup title={libraryMessages.window.groups.presets} info={m.presets.tips.group}>
         <PresetTable
           presets={values.presets}
           tool={values}
@@ -322,9 +312,9 @@ export function ToolFields({
         forceOpen={detailsInvalid}
         summary={detailsSummary}
       >
-        {quantity('overallLength', 'length', 'overallLength', { info: m.overallLengthNote })}
+        {quantity('overallLength', 'length', 'overallLength')}
         {material}
-        <Field label={m.coating} messages={messages('coating')} info={m.coatingHint}>
+        <Field label={m.coating} messages={messages('coating')} info={tips.coating}>
           <FieldInput
             value={values.coating ?? ''}
             maxLength={60}

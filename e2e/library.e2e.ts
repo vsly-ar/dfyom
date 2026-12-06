@@ -5,7 +5,10 @@
 // tests. The Workholding tab (WL3): duplicate the built-in toe clamp, change a size, make it the
 // default. A tapered ball end mill (DF124 T3): typed in, read-outs (the groove width at 1 mm too) and
 // hint, saved and listed, then picked in a Line's tool field and an engraved pattern's Cut, whose
-// read-out shows its groove width (T3 follow-up). A tool's own holder (DF132 H6) on the chamfer mill. Docs: docs/conventions/ui-library-window.md, docs/modes/workholding-library.md,
+// read-out shows its groove width (T3 follow-up). A tool's own holder (DF132 H6) on the chamfer mill.
+// Help tips (DF229): HL2 a machine field's More › opens its article; HL3 a tool field's does too,
+// and the machine's labels stay on one line at 1280 × 800 with their $N chip.
+// Docs: docs/conventions/ui-library-window.md, docs/modes/workholding-library.md,
 // docs/conventions/testing.md#end-to-end
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -22,10 +25,12 @@ import {
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 /** DF229 HL2: with DFYOM_HL2_SHOTS=<dir>, hl2-* captures at 1280 × 800 there (light and dark). */
 const HL2_SHOTS = process.env['DFYOM_HL2_SHOTS']
+/** DF229 HL3: with DFYOM_HL3_SHOTS=<dir>, hl3-* captures at 1280 × 800 there (light and dark). */
+const HL3_SHOTS = process.env['DFYOM_HL3_SHOTS']
 
 /** `win` in light and dark, the theme set through `main`'s bridge (a hover in `win` stays). */
-async function shootHl2(main: Page, win: Page, name: string): Promise<void> {
-  if (HL2_SHOTS === undefined) return
+async function shootHl2(main: Page, win: Page, name: string, dir = HL2_SHOTS): Promise<void> {
+  if (dir === undefined) return
   for (const theme of ['light', 'dark'] as const) {
     await main.evaluate(
       (t) =>
@@ -38,7 +43,7 @@ async function shootHl2(main: Page, win: Page, name: string): Promise<void> {
     )
     await expect(win.locator('html')).toHaveAttribute('data-theme', theme)
     await win.waitForTimeout(450)
-    await win.screenshot({ path: `${HL2_SHOTS}/${name}-${theme}.png` })
+    await win.screenshot({ path: `${dir}/${name}-${theme}.png` })
   }
 }
 // DFYOM_RENDERS_DIR: another folder for review renders that are not kept in the repo
@@ -57,6 +62,38 @@ async function render(main: Page, lib: Page, name: string): Promise<void> {
     await lib.waitForTimeout(400)
     await lib.screenshot({ path: `${rendersDir}/${name}-${theme}.png` })
   }
+}
+
+/** DF229 HL3: the labels of `scope`'s fields that wrap past one control row. */
+async function wrappedLabels(scope: Locator): Promise<string[]> {
+  // runs in the renderer; this tsconfig has no DOM lib, hence the structural types
+  type Label = {
+    offsetParent: unknown
+    textContent: string | null
+    style: { width: string }
+    getBoundingClientRect(): { width: number; height: number }
+  }
+  return scope.evaluate((el) => {
+    const view = globalThis as unknown as {
+      getComputedStyle(l: Label): { minHeight: string }
+    }
+    const labels = (
+      el as unknown as { querySelectorAll(s: string): Iterable<Label> }
+    ).querySelectorAll('[data-help-article] > label')
+    return [...labels]
+      .filter((l) => l.offsetParent !== null)
+      .filter(
+        (l) =>
+          l.getBoundingClientRect().height > parseFloat(view.getComputedStyle(l).minHeight) + 1,
+      )
+      .map((l) => {
+        // the width it needs on one line, for the failure message
+        l.style.width = 'max-content'
+        const needed = Math.ceil(l.getBoundingClientRect().width)
+        l.style.width = ''
+        return `${l.textContent ?? ''} (${needed} px)`
+      })
+  })
 }
 
 const input = (scope: Locator, label: string) =>
@@ -121,6 +158,34 @@ test('library window: add and edit a tool, see it in the design tool field', asy
   await expect(row).toContainText('Unsaved')
   await lib.keyboard.press('ControlOrMeta+s')
   await expect(grid.getByRole('row', { name: /Shop flat 6 long/ })).not.toContainText('Unsaved')
+
+  // DF229 HL3: a tool field's (i) shows its help tip; More › opens its article in the Help window
+  await lib.setViewportSize({ width: 1280, height: 800 })
+  const flute = editor.locator('[data-help-article="flute-length"]')
+  await flute.getByTestId('field-info').hover()
+  const tip = lib.getByRole('tooltip')
+  await expect(tip).toContainText('Length of the cutting edges')
+  await expect(tip).toContainText('Typical')
+  await shootHl2(page, lib, 'hl3-lib-tool-tip', HL3_SHOTS)
+  const helpOpened = dfyom.app.waitForEvent('window')
+  await tip.getByRole('button', { name: 'More in Help' }).click()
+  const help = await helpOpened
+  await help.waitForLoadState('domcontentloaded')
+  await expect(help.getByRole('heading', { level: 1 })).toHaveText('Flute length')
+  if (HL3_SHOTS !== undefined) {
+    // the stock form with its Thickness tip (captures only)
+    await lib.mouse.move(0, 0)
+    await lib.mouse.move(2, 400)
+    await expect(tip).toHaveCount(0)
+    await lib.getByRole('tab', { name: 'Stock' }).click()
+    await lib.getByRole('button', { name: 'New stock' }).click()
+    await editor
+      .locator('[data-help-article="stock#thickness-and-tolerance"]')
+      .getByTestId('field-info')
+      .hover()
+    await expect(tip).toContainText('Height along Z')
+    await shootHl2(page, lib, 'hl3-lib-stock', HL3_SHOTS)
+  }
 
   // the design tool field lists it (it fits the pocket's 3 mm corner)
   await combo.click()
@@ -226,7 +291,7 @@ test('library window: a new tapered ball end mill, 1/8″ shank, R0.25 at 3.6° 
   await setField(editor, 'Taper angle (per side)', '3.6')
   await expect(editor.getByText(/the angle per side\?/)).toHaveCount(0)
   await expect(editor.getByText('R 0.25 mm')).toBeVisible()
-  await expect(editor.getByText('7.2° included')).toBeVisible()
+  await expect(editor.getByText('7.2° included', { exact: true })).toBeVisible()
   await expect(editor.getByText('Cone reaches Ø 3.175 mm at 21.5 mm')).toBeVisible()
   await expect(editor.getByText('Cuts a groove 0.6 mm wide at 1 mm deep')).toBeVisible()
   await input(editor, 'Taper angle (per side)').focus()
@@ -350,6 +415,19 @@ test('library window: a new machine in the tabs Machine / Motion / Spindle (DF11
   await help.setViewportSize({ width: 1280, height: 800 })
   await expect(help.getByRole('heading', { level: 1 })).toHaveText('Pull-off')
   await shootHl2(page, help, 'hl2-help-pull-off')
+  // DF229 HL3: with the $N chip and the (i), every label stays on one line at 1280 × 800
+  await lib.mouse.move(0, 0)
+  await lib.mouse.move(2, 400)
+  await expect(tip).toHaveCount(0)
+  const wrapped: string[] = []
+  for (const tab of ['Machine', 'Motion', 'Spindle']) {
+    await openInspectorTab(editor, tab)
+    wrapped.push(...(await wrappedLabels(editor)).map((l) => `${tab}: ${l}`))
+  }
+  expect(wrapped).toEqual([])
+  await openInspectorTab(editor, 'Motion')
+  await shootHl2(page, lib, 'hl3-lib-machine-motion', HL3_SHOTS)
+  await openInspectorTab(editor, 'Machine')
   // the other tabs' tips (captures only)
   if (HL2_SHOTS !== undefined)
     for (const [tab, field] of [

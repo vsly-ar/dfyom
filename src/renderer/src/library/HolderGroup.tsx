@@ -90,7 +90,7 @@ export function HolderGroup({
     <>
       <Field
         label={tool ? T.choice : H.choice}
-        info={tool ? T.choiceNote : H.choiceNote}
+        info={tool ? H.tips.toolPreset : H.tips.preset}
         messages={messages('holder.preset')}
       >
         <Select<Choice> options={options} value={choice} onValueChange={choose} />
@@ -108,7 +108,7 @@ export function HolderGroup({
               units={units}
               icon={ICON[f]}
               messages={messages}
-              info={H.notes[f]}
+              info={H.tips[f]}
               optional={f === 'maxShank'}
               onChange={(v) => {
                 const next: HolderDTO = { ...value }
