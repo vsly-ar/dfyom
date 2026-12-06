@@ -80,6 +80,7 @@ import { planWarningLabels, planWarningView } from './plan-warnings'
 import { Tiling } from './Tiling'
 import { ClassBreakdown } from './ClassBreakdown'
 import { setupTotals, ToolChanges } from './ToolChanges'
+import { PassOrder } from './PassOrder'
 import { usePlanSelection } from './usePlan'
 import { Workholding } from './Workholding'
 
@@ -418,6 +419,7 @@ export function SetupInspector({
           }
         />
         <ToolChanges plan={plan} setup={setup} units={units} toolpaths={toolpaths} />
+        <PassOrder plan={plan} setup={setup} />
         <Tiling
           setup={setup}
           units={units}

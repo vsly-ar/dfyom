@@ -316,3 +316,27 @@ describe('Tool changes (DF66)', () => {
     await expectNoAxeViolations(t.inspector())
   })
 })
+
+describe('Pass order (Plan workbench PW7)', () => {
+  it('lists the passes in machining order; a pass moves past another operation’s, walls never before its cut', async () => {
+    const t = await renderTop()
+    const list = within(t.inspector()).getByRole('list', {
+      name: 'Passes of Top in machining order',
+    })
+    const rows = () => [...list.querySelectorAll<HTMLElement>(':scope > li')]
+    const names = () => rows().map((r) => r.textContent ?? '')
+    const walls = names().findIndex((n) => n.includes('Pocket 1 · Walls'))
+    expect(names()[walls - 1]).toContain('Pocket 1 · Roughing')
+    // walls before its cut: refused, the order kept
+    await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move earlier' }))
+    expect(await within(t.inspector()).findByText(/^Not moved: /)).toBeInTheDocument()
+    // past the profile's first pass: the pocket's passes apart
+    await t.user.click(within(rows()[walls]!).getByRole('button', { name: 'Move later' }))
+    await waitFor(() => expect(names()[walls + 1]).toContain('Pocket 1 · Walls'))
+    expect(t.callsOf('plan.setup.update').at(-1)).toMatchObject({ passOrder: expect.any(Array) })
+    // By operation puts them back together
+    await t.user.click(within(t.inspector()).getByRole('button', { name: 'By operation' }))
+    await waitFor(() => expect(names()[walls]).toContain('Pocket 1 · Walls'))
+    await expectNoAxeViolations(t.container)
+  })
+})

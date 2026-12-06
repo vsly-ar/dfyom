@@ -675,6 +675,18 @@ export const planMessages = {
   },
 
   // the setup's tool runs (hardening DF66): docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
+  /** Plan workbench PW7: the setup's pass order (`PassOrder.tsx`). */
+  passOrder: {
+    title: 'Pass order',
+    count: (n: number) => plural(n, 'pass', 'passes'),
+    listLabel: (setup: string) => `Passes of ${setup} in machining order`,
+    earlier: 'Move earlier',
+    later: 'Move later',
+    byOperation: 'By operation',
+    infoLabel: 'About the pass order',
+    info: 'The passes run in this order. A pass may move past other operations’ passes, for example both pockets roughed before their walls are finished. Walls follow their cut, and an operation’s passes follow the operation it starts from.',
+    refused: (message: string) => `Not moved: ${message}`,
+  },
   toolChanges: {
     title: 'Tool changes',
     count: (n: number) => (n === 0 ? 'No tool change' : plural(n, 'tool change', 'tool changes')),

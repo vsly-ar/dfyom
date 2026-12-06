@@ -240,6 +240,8 @@ Choices made with the implementation:
 
 ## Implementation (C2)
 
+**v0.7 PW7 (on a branch):** an operation whose passes are apart in the pass order starts more than once in the program. It is finished only when all its sections come before where the run stopped, and it is completed (stopped) when one of its passes is and the others are done ([proposal § Implementation (PW7)](../plans/proposal-plan-workbench.md#implementation-pw7)).
+
 Done 2026-11-27 (the user's direction TG #447: the mark lives on Design operations).
 
 Code: `src/core/run/cut-marks.ts` (`finishedOperations`, `carriedFinished`, `finishedUnits`, `runCutMarks`), `src/core/run/host/client.ts` (`lastRun.finished`, `lastRun.real`; the option `virtualCutMarks`), `src/core/run/service.ts` (`LastRunSchema`), `src/core/design/part.dto.ts` (`alreadyCutMarks`), `src/core/design/already-cut.ts` (`unitFingerprint`, `cutMarksFor`, `cutChangedUnits`, `cutMarkOf`), `src/core/design/commands.ts` (`design.part.update { cutByRun }`), `src/core/design/disabled-follow.ts` (marks follow their ids), `src/core/plan/cut.ts` (`plan.cutChanged`), `src/core/plan/inputs.ts` (marks are not hashed), `src/main/machine/spawn.ts` (the seam). Renderer: `modes/run/CutMarks.tsx` (`useRunCutMarks`, mounted with the run dialogs in every mode; `CutMarksNote` in the run section), `run-store.ts` (`cutMarks`), `RunInspector.tsx`, `RunDialogs.tsx`, Design's `OperationList.tsx` (the run's marker, Changed). Tests: [§ Testing](#testing).
