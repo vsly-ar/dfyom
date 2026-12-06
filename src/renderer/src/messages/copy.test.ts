@@ -330,6 +330,8 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.slotTravel': SR_SUMMARY,
   'designMessages.editedShapeUsers': SR_SUMMARY,
   'designMessages.lineMergeRings': SR_SUMMARY,
+  'designMessages.chamferFindingRings': SR_SUMMARY,
+  'designMessages.pickEdges': SR_SUMMARY,
   'designMessages.selectionSummary': SR_SUMMARY,
   'designMessages.construction.summary': SR_SUMMARY,
   ...why(

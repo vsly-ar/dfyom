@@ -444,6 +444,46 @@ describe('chamfer UI (U4)', () => {
     await expectNoAxeViolations()
   })
 
+  it('E3: the edge’s inspector names its chamfers and selects one; Edge picks by edge', async () => {
+    const { user } = await renderDesign(async (d) => {
+      for (const [name, args] of [
+        [
+          'design.profile.add',
+          {
+            partId: partId(d),
+            shape: { kind: 'rectangle', center: ['50', '30'], length: '80', width: '40' },
+          },
+        ],
+        ['design.chamfer.add', { partId: partId(d), edgeOf: 'profile1', width: '1.5' }],
+        [
+          'design.chamfer.add',
+          { partId: partId(d), edgeOf: 'profile1', on: 'stock.bottom', angle: '60' },
+        ],
+      ] as const)
+        (await d.dispatch(name, args, ui)).unwrap()
+    })
+    await user.click(await within(navigator()).findByRole('button', { name: /^Profile 1/ }))
+    const line = await within(inspector()).findByText(/^Chamfered by/)
+    expect(line).toHaveTextContent(
+      'Chamfered by Chamfer 1 · 1.5 mm × 45°, Chamfer 2 · 0.5 mm × 30° · bottom',
+    )
+    await expectNoAxeViolations()
+    await user.click(
+      within(line).getByRole('button', { name: 'Chamfer 2 · 0.5 mm × 30° · bottom' }),
+    )
+    expect(
+      await within(inspector()).findByRole('heading', { name: 'Chamfer 2' }),
+    ).toBeInTheDocument()
+    // a chamfer's own inspector has no such line
+    expect(within(inspector()).queryByText(/^Chamfered by/)).toBeNull()
+    // pick mode asks for an edge, not a surface
+    await user.click(
+      within(inspector()).getByRole('button', { name: 'Pick the edge in the viewport' }),
+    )
+    expect(await screen.findByText(/^Pick an edge/)).toBeInTheDocument()
+    expect(screen.queryByText(/^Pick a surface/)).toBeNull()
+  })
+
   it('DF147 SL4: Chamfer from a through Line row keeps the left side; Side that stays picks the other', async () => {
     const { user, chamfer } = await renderDesign(async (d) => {
       ;(

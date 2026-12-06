@@ -1527,6 +1527,13 @@ export const designMessages = {
   /** A selected Line's `dfm.lineMerge` places ringed in the viewport (engraved patterns). */
   lineMergeRings: (n: number) =>
     `${n === 1 ? 'A thin wall between grooves is' : `${n} thin walls between grooves are`} ringed.`,
+  /** A selected chamfer's `dfm.chamferMeets` / `dfm.chamferIncomplete` markers ringed (edge chamfers E3). */
+  chamferFindingRings: (n: number) =>
+    n === 1
+      ? 'The chamfer finding’s place is ringed.'
+      : `${n} places of the chamfer findings are ringed.`,
+  /** An edge pick's candidates drawn as lines (edge chamfers E3). */
+  pickEdges: (names: readonly string[]) => `Edges to pick: ${names.join(', ')}.`,
   /** The selected operation in the viewport's text summary (face frame and anchor shown). */
   selectionSummary: (p: { name: string; on: string; anchor: string | undefined }) =>
     `Selected: ${p.name} on ${p.on}, face axes u and v shown${

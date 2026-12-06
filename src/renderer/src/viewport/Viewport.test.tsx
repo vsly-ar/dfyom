@@ -418,6 +418,34 @@ describe('Viewport', () => {
     expect(sceneProps.last['edgeSide']).toBeNull()
   })
 
+  it('an edge pick hands its edges to the scene, no glyphs, and asks for an edge (edge chamfers E3)', () => {
+    const loops = [
+      [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 10, 0],
+      ] as const,
+    ]
+    const owner = [...SAMPLE_PICK_ELIGIBLE][0]!.split('.')[0]!
+    const edges = [{ operation: owner, loops }]
+    const pick = { eligible: SAMPLE_PICK_ELIGIBLE, field: 'Edge', edges }
+    let setPick: (p: typeof pick | null) => void = () => {}
+    function Host(): React.JSX.Element {
+      const [p, set] = useState<typeof pick | null>(null)
+      setPick = set
+      return <Viewport mesh={mesh} findings={loops} pick={p} />
+    }
+    renderUi(<Host />)
+    // the finding rings show outside pick mode only
+    expect(sceneProps.last['findings']).toEqual(loops)
+    act(() => setPick(pick))
+    expect(sceneProps.last['findings']).toBeNull()
+    expect(sceneProps.last['glyphs']).toBeNull()
+    expect(sceneProps.last['pickEdges']).toEqual({ edges, hovered: null })
+    expect(sceneProps.last['surfaceState']).toMatchObject({ pickByEdge: true })
+    expect(screen.getByRole('status')).toHaveTextContent(/^Pick an edge · Esc to cancel$/)
+  })
+
   it('DF225 U1: the toolpath legend hides a group; hovering a move names its role', async () => {
     const lines = toolpathLines([
       {

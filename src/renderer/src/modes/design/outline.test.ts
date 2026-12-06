@@ -10,7 +10,11 @@ import { designSetup } from '../../../../core/design/design.fixture'
 import { nodeRegion2d } from '../../../../core/geometry/2d/testing/node-wasm'
 import { designPart } from './model'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
+import type { DfmWarning } from '../../../../core/geometry/model'
+import { chamferedBy, chamferFindingPoints } from './chamfer-view'
 import {
+  edgeLoops,
+  findingRings,
   LINE_MERGE_MARKER,
   lineMergeLoops,
   operationOutline,
@@ -224,5 +228,86 @@ describe('facing region (DF145)', () => {
     expect(open).toHaveLength(1)
     expect(open[0]!.every((p) => p[0] === 0)).toBe(true)
     expect(span(open[0]!, 1)).toBe(20)
+  })
+})
+
+describe('edge chamfers E3: finding rings, edge loops, Chamfered by', () => {
+  const twoPockets = async () => {
+    const s = await designSetup({
+      stock: {
+        name: 'Tray',
+        shape: 'block',
+        length: '60',
+        width: '40',
+        thickness: '10',
+        material: { name: '6061-T6', class: 'aluminum' },
+      },
+      services: { region2d },
+    })
+    const rect = (x: string) => ({
+      kind: 'rectangle',
+      center: [x, '20'],
+      length: '16',
+      width: '20',
+      cornerRadius: '3',
+    })
+    await s.run('design.pocket.add', { partId: s.partId, shape: rect('20'), depth: '3' })
+    await s.run('design.pocket.add', { partId: s.partId, shape: rect('39'), depth: '3' })
+    await s.run('design.drilling.add', { partId: s.partId, center: ['8', '8'], diameter: '3' })
+    await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'pocket1', width: '2' })
+    const out = (await s.run('design.chamfer.add', {
+      partId: s.partId,
+      edgeOf: 'pocket2',
+      width: '2',
+    })) as { warnings: DfmWarning[] }
+    return { s, warnings: out.warnings }
+  }
+
+  it("rings each chamfer finding's markers on the chamfer's face", async () => {
+    const { s, warnings } = await twoPockets()
+    // the 3 mm wall between the pockets: both bevels of 2 mm meet on it (DF183)
+    const points = chamferFindingPoints(warnings, 'chamfer2')
+    expect(points.length).toBeGreaterThanOrEqual(2)
+    expect(chamferFindingPoints(warnings, 'pocket1')).toEqual([])
+    // the marker sits on the wall, x between 28 and 31
+    expect(points[0]!).toBeGreaterThan(27.9)
+    expect(points[0]!).toBeLessThan(31.1)
+    const part = designPart(s.d.doc)!
+    const op = part.loaded!.part.operations.find((o) => o.id === 'chamfer2')!
+    const rings = findingRings(op, part.loaded!.stock, part.table!, points)
+    expect(rings).toHaveLength(points.length / 2)
+    for (const p of rings[0]!) {
+      expect(Math.hypot(p[0]! - points[0]!, p[1]! - points[1]!)).toBeCloseTo(LINE_MERGE_MARKER, 6)
+      expect(Math.abs(p[2]!)).toBeLessThan(1e-9)
+    }
+  })
+
+  it('draws a pocket’s rim and a drilling’s mouth as the edges to pick, at the face', async () => {
+    const { s } = await twoPockets()
+    const part = designPart(s.d.doc)!
+    const ops = part.loaded!.part.operations
+    const of = (id: string) =>
+      edgeLoops(
+        ops.find((o) => o.id === id)!,
+        part.loaded!.stock,
+        part.table!,
+      )
+    const rim = of('pocket1')
+    expect(rim).toHaveLength(1)
+    expect(span(rim[0]!, 0)).toBeCloseTo(16, 6)
+    expect(rim[0]!.every((p) => Math.abs(p[2]!) < 1e-9)).toBe(true)
+    const mouth = of('drill1')
+    expect(mouth).toHaveLength(1)
+    expect(span(mouth[0]!, 0)).toBeCloseTo(3, 1)
+    expect(of('chamfer1')).toEqual([])
+  })
+
+  it('names the chamfers breaking an edge, width × half angle', async () => {
+    const { s } = await twoPockets()
+    const part = designPart(s.d.doc)!
+    expect(chamferedBy(part.dto, 'pocket1', 'mm')).toEqual([
+      { id: 'chamfer1', label: 'Chamfer 1 · 2 mm × 45°' },
+    ])
+    expect(chamferedBy(part.dto, 'drill1', 'mm')).toEqual([])
   })
 })

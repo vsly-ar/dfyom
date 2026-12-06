@@ -70,6 +70,7 @@ import {
   meshBounds,
   meshOperations,
   surfaceGlyphs,
+  surfaceOwner,
   unionBox,
   type Box,
   type SurfaceTarget,
@@ -116,6 +117,18 @@ export interface PickRequest {
    * "none face you: turn the view". A depth pick adds its other way out ("or use Through").
    */
   readonly noneFacing?: string | undefined
+  /**
+   * An edge pick (edge-chamfers.md § UI): each candidate operation's edge loops (part frame),
+   * drawn as amber lines on the face, the hovered one's bold; the surfaces are not tinted and show
+   * no normal glyphs. A click on any eligible surface still picks it.
+   */
+  readonly edges?: readonly PickEdge[] | undefined
+}
+
+/** One candidate of an edge pick: an operation and its edge loops (part frame). */
+export interface PickEdge {
+  readonly operation: string
+  readonly loops: readonly OutlineLoop[]
 }
 
 /** True when a surface with this normal faces a camera looking back along `back`. */
@@ -155,6 +168,8 @@ export interface ViewportProps {
   construction?: readonly ConstructionOverlay[] | null
   /** Thin dashed guide loops (part frame): the rotated bounding box while rotation has focus (U2). */
   guide?: readonly OutlineLoop[] | null
+  /** Finding markers (part frame): rings round the places a selected item’s findings name, in `--warning` (edge chamfers E3). */
+  findings?: readonly OutlineLoop[] | null
   /**
    * Reference model ghosts (task R3): translucent, never pickable; `box` (the placed bounding box,
    * part frame) widens the framing bounds.
@@ -317,6 +332,7 @@ export function Viewport({
   tabs = null,
   split = null,
   guide = null,
+  findings = null,
   construction = null,
   highlight = null,
   ghosts = null,
@@ -397,6 +413,7 @@ export function Viewport({
       stockFaces,
       hovered: hovered?.surface ?? highlight,
       pickEligible: pick?.eligible ?? null,
+      pickByEdge: pick?.edges !== undefined,
       outdated,
       pulse,
       tinted,
@@ -441,11 +458,13 @@ export function Viewport({
     [mesh, stock, runLines, runFrame, runEnvelope, ghosts, simBox],
   )
 
-  // pick mode: a normal glyph on every eligible face (ui.md#design-and-plan-controls-v02)
+  // pick mode: a normal glyph on every eligible face (ui.md#design-and-plan-controls-v02); an edge
+  // pick draws the edges instead (edge-chamfers.md § UI)
   const pickEligible = pick?.eligible
+  const byEdge = pick?.edges !== undefined
   const glyphs = useMemo(
     () =>
-      mesh && pickEligible
+      mesh && pickEligible && !byEdge
         ? [
             ...surfaceGlyphs(mesh, pickEligible),
             // construction surfaces have no triangles: their glyph stands at the patch centroid
@@ -454,7 +473,7 @@ export function Viewport({
               .map((c) => ({ surface: c.surface, at: c.at, normal: c.normal })),
           ]
         : null,
-    [mesh, pickEligible, construction],
+    [mesh, pickEligible, byEdge, construction],
   )
 
   const hoveredRef = useRef<SurfaceTarget | undefined>(undefined)
@@ -913,6 +932,17 @@ export function Viewport({
           outline={status === 'pending' ? outline : null}
           marker={status === 'failed' ? marker : null}
           glyphs={glyphs}
+          pickEdges={
+            pick?.edges
+              ? {
+                  edges: pick.edges,
+                  hovered:
+                    hovered && pick.eligible.has(hovered.surface)
+                      ? surfaceOwner(hovered.surface)
+                      : null,
+                }
+              : null
+          }
           construction={construction}
           hovered={
             pick && hovered && pick.eligible.has(hovered.surface) ? hovered.surface : highlight
@@ -923,6 +953,7 @@ export function Viewport({
           split={pick ? null : split}
           clonePath={pick ? null : clonePath}
           guide={guide}
+          findings={pick ? null : findings}
           ghosts={ghosts}
           referenceOverlay={pick ? null : referenceOverlay}
           deviation={deviation}
@@ -1024,7 +1055,7 @@ export function Viewport({
       ) : null}
       {pick ? (
         <div className={styles['banner']} role="status">
-          {msg.pickPrompt(pick.field)}
+          {pick.edges ? msg.pickEdgePrompt : msg.pickPrompt(pick.field)}
           {noneFacing ? ` · ${pick.noneFacing ?? msg.pickNoneFacing}` : ''} · {msg.pickCancel}
         </div>
       ) : null}
