@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import type { RunOperation } from '../../../../core/run/operations'
 import type { OperationRecord } from '../../../../core/run/operation-record'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
-import { prepareGcodeFile } from '../../../../core/run/gcode-file'
+import { analyseGcodeFile } from '../../../../core/run/gcode-file-analysis'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
@@ -341,8 +341,10 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
       'G0 Z5',
       'M30',
     ].join('\n')
-    const prepared = prepareGcodeFile(text)
-    act(() => t.store.setState({ file: { state: 'ready', path: '/f.nc', name: 'f.nc', prepared } }))
+    const analysis = analyseGcodeFile(text)
+    act(() =>
+      t.store.setState({ file: { state: 'ready', path: '/f.nc', name: 'f.nc', ...analysis } }),
+    )
     t.bridge.handle('run.job.check', () => ({
       ok: true,
       value: {
@@ -369,7 +371,7 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
         seconds: 9,
       },
     ]
-    t.bridge.setRunProgram({ ...PROGRAM, lines: prepared.lines, runOperations: ops })
+    t.bridge.setRunProgram({ ...PROGRAM, lines: analysis.prepared.lines, runOperations: ops })
     const s = status(0, 0.5, { file: { name: 'f.nc', path: '/f.nc' } })
     s.job!.operation = { ...s.job!.operation!, label: ops[0]!.label, tool: ops[0]!.tool! }
     delete (s.job as { plan?: unknown }).plan

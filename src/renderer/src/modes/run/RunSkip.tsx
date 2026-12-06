@@ -40,7 +40,7 @@ export function SkipButton({ program }: { program: RunProgram | undefined }): Re
   const store = useRunStore()
   const job = useRun((s) => s.status.job)
   const record = useRun((s) => s.status.operationRecord)
-  const file = useRun((s) => (s.file?.state === 'ready' ? s.file.prepared : undefined))
+  const file = useRun((s) => (s.file?.state === 'ready' ? s.file : undefined))
   const busy = useRun((s) => s.skip !== undefined && s.skip.phase !== 'confirm')
   const reasonId = useId()
   const offer = skipOffer({ program, job, record, file })

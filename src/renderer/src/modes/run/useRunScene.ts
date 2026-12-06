@@ -34,7 +34,7 @@ import { linkedToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { usePlanEvaluation, useReplica, useShell } from '../../shell/ShellContext'
 import { homedPosition, travelBox } from '../../../../core/run/grbl/envelope'
-import { fileMoves } from '../../../../core/run/gcode-file'
+import { fileMoves, type FileMoves } from '../../../../core/run/gcode-file'
 import { goToLimits, machineTopZ } from '../../../../core/run/goto'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
@@ -92,6 +92,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
   const ended = useRun((s) => s.ended)
   const file = useRun((s) => s.file)
   const fileLines = file?.state === 'ready' ? file.prepared.lines : undefined
+  // DF93: the file worker computed its moves with the rest of the file's preparation
+  const fileMovesReady = file?.state === 'ready' ? file.moves : undefined
   // v0.5 RV9: a checked calibration cut is drawn instead of the plan's program (run-calibration.md)
   const calibration = useRun((s) => s.calibrationPreview)
   // DF219: a checked quick cut is drawn instead of the plan's or the file's (run-quick-cuts.md)
@@ -192,15 +194,15 @@ export function useRunScene(mode: AppMode): RunScene | null {
   // out: they are not in the program (DF137, docs/modes/cut-state.md#run-df137)
   const cut = info?.cut
   const lines = useMemo((): ToolpathLines | null => {
-    if (quickCut !== undefined) return fileToolpathLines(quickCut)
-    if (fileLines !== undefined) return fileToolpathLines(fileLines)
-    if (calibration !== undefined) return fileToolpathLines(calibration)
+    if (quickCut !== undefined) return movesToolpathLines(fileMoves(quickCut))
+    if (fileMovesReady !== undefined) return movesToolpathLines(fileMovesReady)
+    if (calibration !== undefined) return movesToolpathLines(fileMoves(calibration))
     if (read === null) return null
     const linked =
       read.current && lowered.length > 0 ? linkedToolpaths(read.toolpaths, lowered) : read.toolpaths
     const program = linked.filter((_, i) => cut?.has(read.ids[i]!) !== true)
     return program.length === 0 ? null : toolpathLines(program)
-  }, [read, lowered, fileLines, calibration, quickCut, cut])
+  }, [read, lowered, fileMovesReady, calibration, quickCut, cut])
   // DF226 RO2: the list's chosen operation, by its plan operation, in the program's toolpaths
   const focus = useRun((s) => s.focusedOperation)
   const shownJob = status.job?.jobId ?? status.lastRun?.jobId
@@ -718,8 +720,7 @@ function useWaitZRef(
 }
 
 /** DF93: a file's moves as viewport lines (rapids, feeds, plunges: a feed straight down). */
-function fileToolpathLines(lines: readonly string[]): ToolpathLines {
-  const moves = fileMoves(lines)
+function movesToolpathLines(moves: FileMoves): ToolpathLines {
   const kind = new Uint8Array(moves.segments)
   const p = moves.positions
   for (let i = 0; i < moves.segments; i++) {
