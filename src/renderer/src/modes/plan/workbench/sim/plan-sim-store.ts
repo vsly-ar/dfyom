@@ -1,0 +1,289 @@
+// The window's Plan simulation (v0.7 PW10, proposal § Simulation in Plan): the job of the scope
+// shown (`planSimInput`), its sweep in a worker (plan-sim-host.ts), the simulated stock as Run's
+// layer reads it (`PlanSimSource`, a `SimStockSource` fed with the worker's tile messages through
+// `applySimTiles`) and the playback: the playhead, play/pause, the speed. The canvas's
+// Simulation view sets `active`; the plan scene draws the stock and the tool marker then.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
+import { createStore, useStore, type StoreApi } from 'zustand'
+import { tipAt } from '../../../../../../core/plan/sim/engine'
+import type { PlanSimInput, PlanSimJob } from '../../../../../../core/plan/sim/job'
+import { applySimTiles, type SimSurfaceData } from '../../../../viewport/sim-surface'
+import type { SimMaterialRef } from '../../../../viewport/sim-looks'
+import type { SimStockSource } from '../../../run/sim-stock-store'
+import {
+  createPlanSimHost,
+  type PlanSimHost,
+  type PlanSimReply,
+  type PlanSimRequest,
+} from './plan-sim-host'
+
+/** The playback speeds (× machine time), as Run's time scale. */
+export const SIM_SPEEDS = [1, 10, 100] as const
+export type SimSpeed = (typeof SIM_SPEEDS)[number]
+export const DEFAULT_SIM_SPEED: SimSpeed = 10
+
+export type PlanSimStatus =
+  /** No job: the Simulation view is not shown, or its toolpaths are still being read. */
+  | 'idle'
+  /** The job is laid in the worker (its start stock swept). */
+  | 'laying'
+  | 'ready'
+  | 'waiting'
+  | 'side'
+  | 'empty'
+  | 'error'
+
+export interface PlanSimState {
+  /** The Simulation view shows (the scene draws the simulated stock). */
+  readonly active: boolean
+  readonly status: PlanSimStatus
+  readonly error: string | undefined
+  /** The job's key (a job with the same key keeps the playhead). */
+  readonly key: string | undefined
+  readonly duration: number
+  /** The playhead (s). */
+  readonly time: number
+  readonly playing: boolean
+  readonly speed: SimSpeed
+  /** Where each of the scope's passes starts (s), for the scrubber's ticks. */
+  readonly marks: readonly number[]
+  /** The tool tip at the playhead, in the setup's WCS (the scene's tool marker). */
+  readonly tip: readonly [number, number, number] | undefined
+  readonly outdated: boolean
+  readonly sides: boolean
+  /** The worker's id of the laid stock (the layer starts over on a new one). */
+  readonly stockId: number | undefined
+  /** The stock's library Material (the simulated stock's look). */
+  readonly material: SimMaterialRef | undefined
+  setActive(active: boolean): void
+  /** A new input (a scope, a toolpath, a plan change): laid unless its key is the same. */
+  load(input: PlanSimInput | undefined, material?: SimMaterialRef): void
+  play(): void
+  pause(): void
+  seek(t: number): void
+  setSpeed(speed: SimSpeed): void
+}
+
+export type PlanSimStore = StoreApi<PlanSimState> & {
+  readonly source: SimStockSource
+  /** The job laid (its pose places the stock in the scene). */
+  job(): PlanSimJob | undefined
+}
+
+/** What talks to the sweep: a worker, or the host on this thread. */
+export interface SimChannel {
+  send(request: PlanSimRequest): void
+  close(): void
+}
+
+/** The worker where `Worker` exists, else the host on the window's thread (tests). */
+export function defaultSimChannel(onReply: (r: PlanSimReply) => void): SimChannel {
+  if (typeof Worker === 'undefined') {
+    const host: PlanSimHost = createPlanSimHost(onReply, (fn) => setTimeout(fn, 0))
+    return { send: (r) => host.handle(r), close: () => host.handle({ type: 'drop' }) }
+  }
+  const worker = new Worker(new URL('./plan-sim.worker.ts', import.meta.url), {
+    type: 'module',
+    name: 'plan-simulation',
+  })
+  worker.onmessage = (e: MessageEvent<PlanSimReply>) => onReply(e.data)
+  return { send: (r) => worker.postMessage(r), close: () => worker.terminate() }
+}
+
+/** A point of the stock frame in the setup's WCS (`pose`, 3 × 4 row by row). */
+function poseApply(pose: readonly number[], s: readonly number[]): [number, number, number] {
+  const r = (i: number) =>
+    pose[4 * i]! * s[0]! + pose[4 * i + 1]! * s[1]! + pose[4 * i + 2]! * s[2]! + pose[4 * i + 3]!
+  return [r(0), r(1), r(2)]
+}
+
+export function createPlanSimStore(
+  channelOf: (onReply: (r: PlanSimReply) => void) => SimChannel = defaultSimChannel,
+): PlanSimStore {
+  let data: SimSurfaceData | undefined
+  let job: PlanSimJob | undefined
+  let channel: SimChannel | undefined
+  let nextId = 1
+  let id = 0
+  let frame: number | undefined
+  let last: number | undefined
+  const listeners = new Set<() => void>()
+  const source: SimStockSource = {
+    get: () => data,
+    subscribe(l) {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+  }
+  const changed = () => {
+    for (const l of [...listeners]) l()
+  }
+  const raf: (fn: (t: number) => void) => number =
+    typeof requestAnimationFrame === 'function'
+      ? (fn) => requestAnimationFrame(fn)
+      : (fn) => setTimeout(() => fn(performance.now()), 16) as unknown as number
+  const caf: (h: number) => void =
+    typeof cancelAnimationFrame === 'function'
+      ? (h) => cancelAnimationFrame(h)
+      : (h) => clearTimeout(h as unknown as ReturnType<typeof setTimeout>)
+
+  const onReply = (r: PlanSimReply) => {
+    if (r.id !== id) return
+    if (r.type === 'error') {
+      store.setState({ status: 'error', error: r.message, playing: false })
+      return
+    }
+    data = applySimTiles(data, r.tiles)
+    if (store.getState().status === 'laying')
+      store.setState({ status: 'ready', stockId: r.tiles.header.id })
+    changed()
+  }
+  const open = (): SimChannel => (channel ??= channelOf(onReply))
+
+  const tipOf = (t: number): PlanSimState['tip'] => {
+    if (job === undefined) return undefined
+    const tip = tipAt(job, t)
+    return tip === undefined ? undefined : poseApply(job.pose, tip.at)
+  }
+  const stopLoop = () => {
+    if (frame !== undefined) caf(frame)
+    frame = undefined
+    last = undefined
+  }
+  const tick = (now: number) => {
+    frame = undefined
+    const s = store.getState()
+    if (!s.playing || job === undefined) return
+    const dt = last === undefined ? 0 : Math.min(0.1, (now - last) / 1000)
+    last = now
+    const t = Math.min(s.duration, s.time + dt * s.speed)
+    move(t)
+    if (t >= s.duration) {
+      store.setState({ playing: false })
+      last = undefined
+      return
+    }
+    frame = raf(tick)
+  }
+  const move = (t: number) => {
+    store.setState({ time: t, tip: tipOf(t) })
+    channel?.send({ type: 'seek', id, t })
+  }
+  const clear = (status: PlanSimStatus, extra: Partial<PlanSimState> = {}) => {
+    stopLoop()
+    job = undefined
+    if (data !== undefined) {
+      data = undefined
+      changed()
+    }
+    channel?.send({ type: 'drop' })
+    store.setState({
+      status,
+      error: undefined,
+      key: undefined,
+      duration: 0,
+      time: 0,
+      playing: false,
+      marks: [],
+      tip: undefined,
+      outdated: false,
+      sides: false,
+      stockId: undefined,
+      ...extra,
+    })
+  }
+
+  const store = createStore<PlanSimState>()((set, get) => ({
+    active: false,
+    status: 'idle',
+    error: undefined,
+    key: undefined,
+    duration: 0,
+    time: 0,
+    playing: false,
+    speed: DEFAULT_SIM_SPEED,
+    marks: [],
+    tip: undefined,
+    outdated: false,
+    sides: false,
+    stockId: undefined,
+    material: undefined,
+    setActive(active) {
+      if (active === get().active) return
+      set({ active })
+      if (!active) {
+        clear('idle')
+        channel?.close()
+        channel = undefined
+      }
+    },
+    load(input, material) {
+      if (material !== get().material) set({ material })
+      if (input === undefined) return clear('idle')
+      if (input.kind !== 'ready') return clear(input.kind)
+      const j = input.job
+      if (j.key === get().key && job !== undefined) {
+        // the same cut: keep the playhead and the stock
+        set({ outdated: j.outdated })
+        return
+      }
+      stopLoop()
+      job = j
+      id = nextId++
+      const marks = [
+        ...new Set(j.units.filter((u) => u.inScope && u.start > 0).map((u) => u.start)),
+      ]
+      set({
+        status: 'laying',
+        error: undefined,
+        key: j.key,
+        duration: j.duration,
+        time: 0,
+        playing: false,
+        marks,
+        tip: tipOf(0),
+        outdated: j.outdated,
+        sides: j.sides,
+      })
+      open().send({ type: 'load', id, job: j })
+    },
+    play() {
+      const s = get()
+      if (s.status !== 'ready' || job === undefined) return
+      // at the end: from the start again
+      if (s.time >= s.duration) move(0)
+      set({ playing: true })
+      last = undefined
+      if (frame === undefined) frame = raf(tick)
+    },
+    pause() {
+      stopLoop()
+      set({ playing: false })
+    },
+    seek(t) {
+      if (job === undefined) return
+      move(Math.max(0, Math.min(get().duration, t)))
+    },
+    setSpeed(speed) {
+      set({ speed })
+    },
+  }))
+  return Object.assign(store, { source, job: () => job })
+}
+
+let shared: PlanSimStore | undefined
+
+/** The window's Plan simulation. */
+export function planSimStore(): PlanSimStore {
+  return (shared ??= createPlanSimStore())
+}
+
+/** Tests: a fresh store (the old one's worker closed). */
+export function resetPlanSimStore(next?: PlanSimStore): void {
+  shared?.getState().setActive(false)
+  shared = next
+}
+
+export function usePlanSim<T>(selector: (s: PlanSimState) => T): T {
+  return useStore(planSimStore(), selector)
+}

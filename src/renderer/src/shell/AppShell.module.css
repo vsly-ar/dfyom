@@ -164,6 +164,8 @@
      simulation banner (DF227 SM1) the top one */
   top: var(--viewport-inset-top, 0px);
   bottom: var(--viewport-inset-bottom, 0px);
+  /* the Plan workbench's split (v0.7 PW10) the left one: the drawing beside the 3D view */
+  left: var(--viewport-inset-left, 0px);
 }
 
 /* DF228 RL1: a maximised dock covers the viewport region; the 3D view fades out under it and
@@ -176,8 +178,9 @@
     visibility 0s linear var(--motion-slow);
 }
 
-/* over the Viewport's own `height: 100%`, so `bottom` decides */
+/* over the Viewport's own `height: 100%` and `width: 100%`, so `bottom` and `left` (PW10's split) decide */
 .viewport > .viewportCanvas {
+  width: auto;
   height: auto;
 }
 

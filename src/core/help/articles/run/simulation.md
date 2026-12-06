@@ -12,7 +12,7 @@ It emulates the plan's [[library-machine|machine]]: its [[travel]], [[max-rate|r
 
 ## The simulated stock
 
-The simulated machine cuts a simulated stock with the tool in its spindle, along every move: program lines, jogs, probes and Go to. Cutting forces, deflection, chatter, workholding strength and chips are not simulated, so a clean simulation does not prove a real cut. **Zero at stock corner** sets the work zero where the setup puts it, as jogging and zeroing on the real stock would. **Reset stock** starts again from raw stock; the machine, homing and work zero stay.
+The simulated machine cuts a simulated stock with the tool in its spindle, along every move: program lines, jogs, probes and Go to. Cutting forces, deflection, chatter, workholding strength and chips are not simulated, so a clean simulation does not prove a real cut. **Zero at stock corner** sets the work zero where the setup puts it, as jogging and zeroing on the real stock would. **Reset stock** starts again from raw stock; the machine, homing and work zero stay. Before a run, Plan shows the same cut for one operation or pass: [[plan-simulation|Plan simulation]].
 
 ## Findings and quality
 

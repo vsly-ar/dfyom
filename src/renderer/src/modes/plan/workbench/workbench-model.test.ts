@@ -13,6 +13,7 @@ import {
 import {
   canvasKey,
   canvasViewOf,
+  canvasViewsOf,
   dockTabOfField,
   focusedToolpath,
   otherCanvasView,
@@ -51,10 +52,22 @@ describe('canvas views', () => {
   it('defaults to the Drawing (PW9); W swaps; one key per size class', () => {
     expect(canvasViewOf(undefined)).toBe('drawing')
     expect(canvasViewOf('3d')).toBe('3d')
-    expect(canvasViewOf('split')).toBe('drawing')
+    expect(canvasViewOf('simulation', 'narrow')).toBe('simulation')
+    expect(canvasViewOf('nope')).toBe('drawing')
     expect(otherCanvasView('3d')).toBe('drawing')
     expect(otherCanvasView('drawing')).toBe('3d')
+    expect(otherCanvasView('simulation')).toBe('3d')
     expect(canvasKey('narrow')).toBe('plan.canvas.narrow')
+  })
+
+  it('offers the split only extra wide, and opens on it there (PW10)', () => {
+    expect(canvasViewsOf('wide')).toEqual(['drawing', 'simulation', '3d'])
+    expect(canvasViewsOf('xwide')).toEqual(['drawing', 'simulation', '3d', 'split'])
+    expect(canvasViewOf('split', 'wide')).toBe('drawing')
+    expect(canvasViewOf(undefined, 'xwide')).toBe('split')
+    expect(canvasViewOf('split', 'xwide')).toBe('split')
+    expect(otherCanvasView('3d', 'xwide')).toBe('split')
+    expect(otherCanvasView('split', 'xwide')).toBe('3d')
   })
 })
 
