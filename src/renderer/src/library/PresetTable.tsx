@@ -4,8 +4,9 @@
 // stepdown and stepover (compact labels, full names in the tooltip and accessible name). Cells parse as the
 // fields do (a bare number in the window's unit, L5); an invalid entry stays in the cell, marked,
 // and is not committed. A "Recommended" checkbox per preset makes it follow the calculator; typing
-// another followed value unticks it (patchPreset). Doc: docs/conventions/ui-library-window.md#layout,
-// #recommended-presets
+// another followed value unticks it (patchPreset); its explanation is the checkbox's (i), and a
+// preset that cannot follow shows a reason chip (RL10, labels not sentences).
+// Doc: docs/conventions/ui-library-window.md#layout, #recommended-presets
 import { useId, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../core/library/item'
 import type { CuttingPresetDTO } from '../../../core/library/tool.dto'
@@ -14,7 +15,18 @@ import { Quantity } from '../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../core/quantity/units'
 import { libraryMessages } from '../messages/library'
-import { Icon, Button, Checkbox, FieldInput, IconButton, Select, type FieldMessage } from '../ui'
+import {
+  Icon,
+  Button,
+  Checkbox,
+  FieldInput,
+  IconButton,
+  Info,
+  LabelInfo,
+  Select,
+  StatusChip,
+  type FieldMessage,
+} from '../ui'
 import {
   displayQuantity,
   followState,
@@ -116,7 +128,10 @@ function QuantityCell({
   )
 }
 
-/** The "Recommended" checkbox of one preset with its hint, or the reason it cannot follow. */
+/**
+ * The "Recommended" checkbox of one preset with its (i), or a reason chip saying why it cannot
+ * follow (the sentence in the chip's (i) and the checkbox's description).
+ */
 function RecommendedCell({
   preset,
   tool,
@@ -140,9 +155,14 @@ function RecommendedCell({
         aria-describedby={noteId}
         onCheckedChange={(c) => onChange(c === true)}
       />
-      <span id={noteId} className={styles['presetFollowNote']}>
+      {state.ok ? null : <StatusChip tone="neutral">{state.short}</StatusChip>}
+      <Info
+        id={noteId}
+        label={libraryMessages.machine.about(state.ok ? m.recommendedAbout : state.short)}
+        align="start"
+      >
         {state.ok ? m.recommendedHint : state.reason}
-      </span>
+      </Info>
     </div>
   )
 }
@@ -179,9 +199,10 @@ export function PresetTable({
   const errors = messages('presets')
   return (
     <div className={styles['presets']}>
-      <p className={styles['hint']}>{m.hint}</p>
       {presets.length === 0 ? (
-        <p className={styles['emptyNote']}>{m.empty}</p>
+        <LabelInfo info={m.emptyHint} label={libraryMessages.machine.about(m.empty)}>
+          {m.empty}
+        </LabelInfo>
       ) : (
         <ul className={styles['presetList']} aria-label={m.caption}>
           {presets.map((p, i) => {

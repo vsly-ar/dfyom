@@ -86,8 +86,12 @@ describe('Library window', () => {
     expect(within(editor()).getByLabelText('Diameter', { selector: 'input' })).toHaveValue('1/4 in')
     await user.click(screen.getByRole('tab', { name: 'Machines' }))
     expect(await screen.findByRole('grid', { name: 'Machines' })).toBeInTheDocument()
-    expect(screen.getByText('No machines yet.')).toBeInTheDocument()
-    // the empty list says how to start; the editor does not ask to select an item
+    expect(screen.getByText('No machines yet')).toBeInTheDocument()
+    // RL10: how to start is the label's (i)
+    expect(
+      screen.getByRole('button', { name: 'About No machines yet' }),
+    ).toHaveAccessibleDescription('Create one with “New machine”.')
+    // the editor does not ask to select an item
     expect(editor().textContent).toBe('')
     await expectNoAxeViolations()
   })
@@ -197,9 +201,18 @@ describe('Library window', () => {
       within(preset('Alu')).getByLabelText('Spindle speed of Alu', { selector: 'input' })
     const box = (name: string) =>
       within(preset(name)).getByRole('checkbox', { name: 'Recommended' })
-    // a preset for any material cannot follow: the reason is its description
+    // a preset for any material cannot follow: a reason chip; the sentence is its (i) and the
+    // checkbox's description (RL10)
     expect(box('Any')).toBeDisabled()
     expect(box('Any')).toHaveAccessibleDescription('Choose a material to follow the calculator.')
+    expect(within(preset('Any')).getByText('No material')).toBeVisible()
+    expect(
+      within(preset('Any')).getByRole('button', { name: 'About No material' }),
+    ).toBeInTheDocument()
+    expect(
+      within(preset('Alu')).getByRole('button', { name: 'About recommended presets' }),
+    ).toHaveAccessibleDescription(/Follows the calculator for this tool and material/)
+    expect(within(editor()).queryByText(/Follows the calculator for this tool/)).not.toBeVisible()
     expect(box('Alu')).toBeEnabled()
     await user.click(box('Alu'))
     expect(box('Alu')).toBeChecked()
@@ -493,11 +506,9 @@ describe('Library window', () => {
     await user.type(angle, '3.6{Enter}')
     expect(await within(editor()).findByText('R 0.25 mm')).toBeInTheDocument()
     expect(within(editor()).getByText('7.2° included')).toBeInTheDocument()
-    expect(within(editor()).getByText('Cone reaches Ø 3.175 mm at 21.5 mm.')).toBeInTheDocument()
+    expect(within(editor()).getByText('Cone reaches Ø 3.175 mm at 21.5 mm')).toBeInTheDocument()
     // T3 follow-up: the groove width at 1 mm (the core's `taperedGrooveWidth`)
-    expect(
-      within(editor()).getByText('Cuts a groove 0.6 mm wide at 1 mm deep.'),
-    ).toBeInTheDocument()
+    expect(within(editor()).getByText('Cuts a groove 0.6 mm wide at 1 mm deep')).toBeInTheDocument()
     expect(within(editor()).queryByText(/the angle per side\?/)).toBeNull()
     // Q153: 3.6° included typed as 1.8° per side: the cone runs past the flutes, a hint only
     await user.clear(angle)
@@ -577,7 +588,12 @@ describe('Library window', () => {
       { kind: 'agent', id: 'a1' },
     )
     const alert = await within(editor()).findByRole('alert')
-    expect(alert).toHaveTextContent('changed elsewhere')
+    // RL10: a short title; the sentence is its (i) and the alert's visually hidden text
+    expect(within(alert).getByText('Changed elsewhere')).toBeVisible()
+    expect(alert).toHaveTextContent('changed elsewhere since you opened it')
+    expect(
+      within(alert).getByRole('button', { name: 'About Changed elsewhere' }),
+    ).toBeInTheDocument()
     await user.click(within(alert).getByRole('button', { name: 'Overwrite' }))
     await waitFor(() => expect(get('tool', flat6).revision).toBe(3))
     expect(get('tool', flat6)).toMatchObject({ fluteLength: { source: '24' } })
@@ -908,6 +924,11 @@ describe('Library window', () => {
         name: 'Bed preview: 150 holes on the 300 mm × 200 mm travel',
       }),
     ).toBeInTheDocument()
+    // RL10: the caption at rest is a label; the sentence is its (i)
+    expect(within(group).getByText('Point for labels · click to leave out')).toBeVisible()
+    expect(
+      within(group).getByRole('button', { name: 'About the bed preview' }),
+    ).toHaveAccessibleDescription(/click a grid hole to leave it out/)
     await expectNoAxeViolations()
 
     // the doc's example grid: first hole at X 16.8; B2 left out by a click, C3 by its label

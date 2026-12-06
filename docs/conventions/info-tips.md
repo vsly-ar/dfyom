@@ -95,6 +95,8 @@ cnc-code is the author's own project; its code is copied into this GPL-3.0-or-la
 
 **Plan (step c, RL10):** the Tiling (i) opens a `sketch` of the tiles over the stock (window, push and overlap from the core's `tileLayout`). The rest of Plan's audit is in [run-layout.md § Implementation (RL10, Plan)](../modes/run-layout.md#implementation-rl10-plan).
 
+**Library window and status bar (step c, RL10):** plain (i)s only; the audit (the presets' chip-load calculator, the homing corner, the touch plate, …) is in [run-layout.md § Implementation (RL10, Library window and status bar)](../modes/run-layout.md#implementation-rl10-library-window-and-status-bar).
+
 Each (i) is decided one by one; a view that does not really help is left out.
 
 ## Open questions

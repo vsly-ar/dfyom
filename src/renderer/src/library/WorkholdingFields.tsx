@@ -4,6 +4,7 @@
 // clamp grip, vise max opening; closed with its summary while empty) and **Details** (stud or
 // thread, notes; closed). Steps follow inspector-layout.md S1: lengths `xy`, heights `depth`,
 // head Ø `small`. A built-in shows every field read-only (duplicate it to change the sizes).
+// The Sacrificial checkbox and the Default switch explain themselves in their (i) (RL10).
 // Q131: each size takes the generic dimension illustration of what it measures (ui.md § Field).
 // Docs: docs/modes/workholding-library.md#library-window-tab, docs/conventions/inspector-layout.md
 import { useId, useState } from 'react'
@@ -14,6 +15,7 @@ import {
   Checkbox,
   Field,
   FieldInput,
+  Info,
   InspectorGroup,
   Select,
   Switch,
@@ -194,9 +196,13 @@ export function WorkholdingFields({
               aria-describedby={`${hintId}-sacrificial`}
               onCheckedChange={(c) => set({ sacrificial: c === true })}
             />
-            <span id={`${hintId}-sacrificial`} className={styles['presetFollowNote']}>
+            <Info
+              id={`${hintId}-sacrificial`}
+              label={libraryMessages.machine.about(m.sacrificial)}
+              align="start"
+            >
               {m.sacrificialHint}
-            </span>
+            </Info>
           </div>,
           size('thickness', m.thickness, 'thickness', {
             optional: true,
@@ -278,9 +284,9 @@ export function WorkholdingFields({
                 aria-describedby={`${hintId}-default`}
                 onCheckedChange={defaultSwitch.onChange}
               />
-              <span id={`${hintId}-default`} className={styles['presetFollowNote']}>
+              <Info id={`${hintId}-default`} label={m.defaultAbout} align="start">
                 {m.defaultHint(type)}
-              </span>
+              </Info>
             </div>
           </Focusable>
         </WithAside>

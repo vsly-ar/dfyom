@@ -532,13 +532,17 @@ export function followDraft(values: ToolDraft, units: UnitSystem): ToolDraft {
 export function followState(
   values: ToolDraft,
   materialClass: MaterialClass | undefined,
-): { ok: true } | { ok: false; reason: string } {
+): { ok: true } | { ok: false; reason: string; short: string } {
   const m = libraryMessages.tool.presets
-  if (materialClass === undefined) return { ok: false, reason: m.recommendedNoClass }
+  if (materialClass === undefined)
+    return { ok: false, reason: m.recommendedNoClass, short: m.recommendedNoClassShort }
   const tool = Tool.fromDTO({ ...(cleanValues(values, true).values as ToolValuesDTO), presets: [] })
-  if (tool.isErr()) return { ok: false, reason: m.recommendedBadTool }
+  if (tool.isErr())
+    return { ok: false, reason: m.recommendedBadTool, short: m.recommendedBadToolShort }
   const rec = presetRecommendation(tool.unwrap(), materialClass)
-  return rec.isErr() ? { ok: false, reason: rec.unwrapErr() } : { ok: true }
+  return rec.isErr()
+    ? { ok: false, reason: rec.unwrapErr(), short: m.recommendedNoDataShort }
+    : { ok: true }
 }
 
 /**

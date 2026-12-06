@@ -287,6 +287,11 @@ describe('AppShell', () => {
     expect(within(pop).getByText('Claude Code')).toBeInTheDocument()
     expect(within(pop).getByText('agent:http-2')).toBeInTheDocument()
     expect(within(pop).getByText('Unknown client')).toBeInTheDocument()
+    // RL10: how agents act is the (i) beside Agent settings, not a line of text
+    expect(within(pop).getByRole('button', { name: 'About agents' })).toHaveAccessibleDescription(
+      /Agents act through the same commands as you/,
+    )
+    expect(within(pop).queryByText(/Agents act through/)).not.toBeVisible()
     await user.click(within(pop).getByRole('button', { name: 'Agent settings' }))
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
   })

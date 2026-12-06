@@ -206,8 +206,8 @@ test('library window: a new tapered ball end mill, 1/8″ shank, R0.25 at 3.6° 
   await expect(editor.getByText(/the angle per side\?/)).toHaveCount(0)
   await expect(editor.getByText('R 0.25 mm')).toBeVisible()
   await expect(editor.getByText('7.2° included')).toBeVisible()
-  await expect(editor.getByText('Cone reaches Ø 3.175 mm at 21.5 mm.')).toBeVisible()
-  await expect(editor.getByText('Cuts a groove 0.6 mm wide at 1 mm deep.')).toBeVisible()
+  await expect(editor.getByText('Cone reaches Ø 3.175 mm at 21.5 mm')).toBeVisible()
+  await expect(editor.getByText('Cuts a groove 0.6 mm wide at 1 mm deep')).toBeVisible()
   await input(editor, 'Taper angle (per side)').focus()
   await expect(
     editor.getByRole('img', { name: 'Tool drawing: taper angle highlighted' }),
@@ -389,7 +389,10 @@ test('library window: duplicate the built-in toe clamp, change a size, make it t
   await expect(builtin).toContainText('Built-in')
   await expect(builtin).toContainText('Default')
   await builtin.click()
-  await expect(editor.getByText('Built-in: duplicate it to change the sizes.')).toBeVisible()
+  // RL10: the sentence is the Built-in chip's (i)
+  await expect(editor.getByRole('button', { name: 'About Built-in' })).toHaveAccessibleDescription(
+    'A built-in device: duplicate it to change the sizes.',
+  )
   await expect(input(editor, 'Strap length')).toHaveAttribute('readonly', '')
 
   await editor.getByRole('button', { name: 'Duplicate' }).click()

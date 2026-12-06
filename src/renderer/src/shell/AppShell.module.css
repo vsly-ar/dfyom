@@ -291,6 +291,12 @@
   max-width: 20rem;
 }
 
+.agentActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .agentList {
   display: grid;
   gap: var(--space-2);

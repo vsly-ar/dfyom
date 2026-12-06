@@ -233,9 +233,18 @@ export function NotesGroup({
 }
 
 /** A fixed value shown as read-only text in the field grid (controller, tool changer). */
-export function FixedField({ label, value }: { label: string; value: string }): React.JSX.Element {
+export function FixedField({
+  label,
+  value,
+  info,
+}: {
+  label: string
+  value: string
+  /** The field's (i) tip (RL10: the explanation of a short value). */
+  info?: string | undefined
+}): React.JSX.Element {
   return (
-    <Field label={label} readOnly>
+    <Field label={label} readOnly {...(info === undefined ? {} : { info })}>
       <FieldInput value={value} readOnly />
     </Field>
   )
