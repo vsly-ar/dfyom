@@ -12,6 +12,7 @@ import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../../core/quantity/units'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
 import { shapeMessages } from '../../messages/shape'
 import { useCancelGesture } from '../../shell/hooks'
@@ -214,6 +215,7 @@ export function ShapeInspector({
         />
         <InspectorGroup
           title={t.items}
+          info={t.tips.items}
           actions={
             <Menu label={t.addItem} items={addEntries}>
               <IconButton label={t.addItem} icon={<Icon name="add" />} />
@@ -248,7 +250,7 @@ export function ShapeInspector({
               <span>{t.invalid}</span>
               <span className={styles['srOnly']}> {t.invalidHint}</span>
               <Info label={infoMessages.about(t.invalid)} align="start">
-                {t.invalidHint}
+                {designTip('shapes', t.invalidHint)}
               </Info>
             </p>
           ) : null}
@@ -471,6 +473,12 @@ export function ShapeItemList({
 
 const KIND_OF: Record<string, QuantityKind> = { rotation: 'angle', sides: 'scalar' }
 
+/** The help tip of an item field by its first path step (`center`, `fillets` → the start fillet). */
+function tipOf(key: string): (typeof t.tips)[keyof typeof t.tips] | undefined {
+  if (key === 'fillets') return t.tips.startFillet
+  return key in t.tips ? t.tips[key as keyof typeof t.tips] : undefined
+}
+
 /** One quantity field of the selected item (`path` inside the item: `center.0`, `length`). */
 export function ItemQuantity({
   ctx,
@@ -507,8 +515,11 @@ export function ItemQuantity({
     : []
   const commit = (source: string, gesture?: string) =>
     ctx.send(fieldUpdate(ctx.dto, path, source), gesture)
+  // DF229 HL6: a field's help tip by what it sets (a segment table cell's is its column header's)
+  const tip = compact ? undefined : tipOf(String(path[0]))
   const common = {
     label,
+    ...(tip !== undefined ? { info: tip } : {}),
     kind,
     stepKind,
     ...(path[0] === 'sides' ? { stepMax: 12 } : {}),
@@ -620,7 +631,7 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
             label={t.diameter}
             icon="diameter"
           />
-          <Field label={t.across} kind="toggle">
+          <Field label={t.across} kind="toggle" info={t.tips.across}>
             <SegmentedControl
               label={t.across}
               size="sm"
@@ -676,6 +687,7 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
           <Field
             label={t.closed}
             kind="toggle"
+            info={t.tips.closed}
             messages={error ? [{ id: 'error:closed', severity: 'error', text: error }] : []}
           >
             <Switch
@@ -695,7 +707,7 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
       const source = ctx.part.dto.shapes?.find((s) => s.id === item.shapeId)
       return (
         <>
-          <Field label={t.offsetSource} readOnly info={t.offsetSourceTip}>
+          <Field label={t.offsetSource} readOnly info={t.tips.offsetSource}>
             <FieldInput readOnly value={source?.name ?? item.shapeId} />
           </Field>
           <ItemQuantity
@@ -705,7 +717,7 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
             label={t.distance}
             icon="offsetDistance"
           />
-          <Field label={t.direction} kind="toggle">
+          <Field label={t.direction} kind="toggle" info={t.tips.direction}>
             <SegmentedControl
               label={t.direction}
               size="sm"
@@ -738,6 +750,7 @@ function StartFillet({ ctx }: { ctx: ItemEditContext }): React.JSX.Element | nul
         value={undefined}
         optional
         placeholder={t.noneZero}
+        info={t.tips.startFillet}
         illustration={<FieldIcon name="corner" />}
         onCommit={(v) => {
           if (v === undefined) return

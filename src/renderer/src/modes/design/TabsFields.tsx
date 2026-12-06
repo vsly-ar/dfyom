@@ -112,6 +112,7 @@ export function TabPositions({ ctx }: { ctx: OperationFieldsContext }): React.JS
               defaultUnit={defaultUnit('length', ctx.units)}
               value={quantityOf(q)}
               illustration={<FieldIcon name="tabs" />}
+              info={designMessages.inspector.tips.tabPosition}
               messages={errorsAt(path)}
               readOnly={ctx.readOnly}
               onCommit={(next) =>

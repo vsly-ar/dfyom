@@ -283,17 +283,24 @@ describe('operation inspector for shapes', () => {
       }),
     )
     expect(d.history.undoable).toHaveLength(before + 1)
-    await waitFor(() => expect(place).toBeDisabled())
-    expect(place).toHaveAttribute('title', 'Already where it was drawn.')
+    // DF229 HL6: refused, it stays focusable (aria-disabled) and says why; no native title
+    await waitFor(() => expect(place).toHaveAttribute('aria-disabled', 'true'))
+    expect(place).toHaveAccessibleDescription('Already where it was drawn')
+    expect(place).not.toHaveAttribute('title')
+    await user.click(place)
+    expect(d.history.undoable).toHaveLength(before + 1)
     // a mirrored shape has no own position
     await user.click(within(inspector()).getByRole('switch', { name: 'Mirror (flip x)' }))
     await waitFor(() =>
-      expect(place).toHaveAttribute(
-        'title',
-        'Only an unrotated, unmirrored shape at scale 1 has its own position.',
-      ),
+      expect(place).toHaveAccessibleDescription('Only unrotated, unmirrored, at scale 1'),
     )
-    expect(place).toBeDisabled()
+    expect(place).toHaveAttribute('aria-disabled', 'true')
+    // its control tooltip: the name and the reason as its line
+    act(() => place.focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Place as drawnOnly unrotated, unmirrored, at scale 1',
+    )
+    act(() => place.blur())
     await d.dispatch('history.undo', {}, src)
     await d.dispatch('history.undo', {}, src)
     expect(part().operations[0]).not.toHaveProperty('shape.anchor.u', 'min')

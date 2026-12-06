@@ -8,7 +8,7 @@
 // cutting Outside or Inside sets side On in the same command, with a notice.
 // Doc: docs/conventions/ui.md#shape-in-the-operation-inspector, #import-svg-where-it-is-looked-for-df49,
 // docs/modes/design-v0.3.md#dfm-checks-for-shapes
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { resolveShape } from '../../../../core/design/shape'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
 import { chainBounds, type Element } from '../../../../core/geometry/2d/model'
@@ -17,7 +17,8 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useRegion2d } from '../../shell/ShellContext'
-import { Icon, Button, Field, Select, type FieldMessage } from '../../ui'
+import { shapeMessages } from '../../messages/shape'
+import { Icon, Button, Field, Select, Tooltip, type FieldMessage } from '../../ui'
 import { chainPath, fitView, unplacePoint } from '../../viewport/flat-view'
 import styles from './Design.module.css'
 import { dfmNames, quantityOf, updateArgs } from './model'
@@ -142,6 +143,7 @@ export function ShapePicker({
   actions?: ShapeActions | undefined
 }): React.JSX.Element | null {
   const port = useRegion2d()
+  const placeReasonId = useId()
   const op = ctx.op
   // a feature's owned shapes (patterns P1) are not offered
   const shapes = useMemo(
@@ -302,7 +304,12 @@ export function ShapePicker({
 
   return (
     <>
-      <Field label={p.label} messages={messages} readOnly={ctx.readOnly}>
+      <Field
+        label={p.label}
+        messages={messages}
+        readOnly={ctx.readOnly}
+        info={shapeMessages.picker.tips.shape}
+      >
         <Select
           options={options}
           value={pickerValue(shape)}
@@ -322,21 +329,17 @@ export function ShapePicker({
                 {p.editShape}
               </Button>
               {drawn === undefined ? null : (
-                <Button
-                  size="sm"
-                  icon={<Icon name="move-to" />}
-                  disabled={drawn.kind === 'oriented' || drawn.already}
-                  title={
+                <PlaceAsDrawn
+                  reason={
                     drawn.kind === 'oriented'
-                      ? p.placeAsDrawnOriented
+                      ? controlTips.placeAsDrawnOriented
                       : drawn.already
-                        ? p.placeAsDrawnAlready
-                        : p.placeAsDrawnTip
+                        ? controlTips.placeAsDrawnAlready
+                        : undefined
                   }
-                  onClick={() => drawn.kind === 'place' && actions.placeAsDrawn(drawn.center)}
-                >
-                  {p.placeAsDrawn}
-                </Button>
+                  reasonId={placeReasonId}
+                  onPlace={() => drawn.kind === 'place' && actions.placeAsDrawn(drawn.center)}
+                />
               )}
             </>
           ) : (
@@ -346,6 +349,45 @@ export function ShapePicker({
           )}
         </div>
       ) : null}
+    </>
+  )
+}
+
+const controlTips = shapeMessages.controlTips
+
+/**
+ * "Place as drawn" (X2-2) with its control tooltip (DF229 HL6): the name and one line; when it
+ * cannot place, `aria-disabled` (still focusable, so the tooltip shows) with the reason as its line
+ * and description.
+ */
+function PlaceAsDrawn({
+  reason,
+  reasonId,
+  onPlace,
+}: {
+  reason: string | undefined
+  reasonId: string
+  onPlace: () => void
+}): React.JSX.Element {
+  return (
+    <>
+      <Tooltip content={p.placeAsDrawn} line={reason ?? controlTips.placeAsDrawn}>
+        <Button
+          size="sm"
+          icon={<Icon name="move-to" />}
+          {...(reason === undefined ? {} : { 'aria-disabled': true, 'aria-describedby': reasonId })}
+          onClick={() => {
+            if (reason === undefined) onPlace()
+          }}
+        >
+          {p.placeAsDrawn}
+        </Button>
+      </Tooltip>
+      {reason === undefined ? null : (
+        <span id={reasonId} hidden>
+          {reason}
+        </span>
+      )}
     </>
   )
 }

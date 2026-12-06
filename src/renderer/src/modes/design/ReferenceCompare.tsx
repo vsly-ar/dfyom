@@ -6,11 +6,13 @@
 // Doc: docs/conventions/ui.md#reference-tools-df60, docs/modes/reference-tools.md#overlay-ui
 import { useState } from 'react'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
+import { designTip } from '../../messages/design-help'
 import { referenceMessages } from '../../messages/reference'
 import { useUi } from '../../shell/ShellContext'
 import {
   Button,
   ErrorMessage,
+  Field,
   Icon,
   InspectorGroup,
   LabelInfo,
@@ -66,16 +68,20 @@ export function ReferenceCompare({
 
   return (
     // RL10: what Compare does is the group's (i), not a line under the switch
-    <InspectorGroup title={c.title} info={c.hint} aria-busy={on && state.busy}>
-      <Switch
-        label={c.show}
-        checked={on}
-        onCheckedChange={(v) =>
-          setSettings(v ? { partId: part.dto.id, referenceId: ref.id, threshold } : null)
-        }
-      />
+    <InspectorGroup title={c.title} info={c.tips.compare} aria-busy={on && state.busy}>
+      <Field label={c.show} kind="toggle" info={c.tips.show}>
+        <Switch
+          label={c.show}
+          hideLabel
+          checked={on}
+          onCheckedChange={(v) =>
+            setSettings(v ? { partId: part.dto.id, referenceId: ref.id, threshold } : null)
+          }
+        />
+      </Field>
       <QuantityInput
         label={c.threshold}
+        info={c.tips.threshold}
         stepKind="fit"
         kind="length"
         defaultUnit={defaultUnit('length', units)}
@@ -107,7 +113,11 @@ export function ReferenceCompare({
                 )}
           </p>
           {result.method === 'heightmap' ? (
-            <LabelInfo className={styles['muted']} label={c.aboutCompare} info={c.heightmapHint}>
+            <LabelInfo
+              className={styles['muted']}
+              label={c.aboutCompare}
+              info={designTip('referenceTools', c.heightmapHint)}
+            >
               {c.heightmap}
             </LabelInfo>
           ) : null}

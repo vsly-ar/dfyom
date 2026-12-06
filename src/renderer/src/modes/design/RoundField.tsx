@@ -20,7 +20,7 @@ export function RoundField({
   onChange(round: boolean): void
 }): React.JSX.Element {
   return (
-    <Field label={t.round} kind="toggle" info={t.roundInfo} readOnly={readOnly}>
+    <Field label={t.round} kind="toggle" info={t.tips.round} readOnly={readOnly}>
       <Switch
         label={t.round}
         hideLabel

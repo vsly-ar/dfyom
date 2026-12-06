@@ -1,0 +1,31 @@
+---
+title: Pocket
+section: Design
+aliases: pocketing, recess
+---
+
+A pocket clears the area inside a closed shape down to a depth.
+
+## In DFYOM
+
+A pocket has a shape (a rectangle, a circle or a named [[shapes|shape]]), the [[face-target|face]] it starts from (**On**) and a depth below that face. Plan clears it in rings with an end mill, then finishes the walls. Shapes inside the outline stay standing as [[island|islands]].
+
+## Shape and placement
+
+The position fields give the shape's [[face-target#anchor|anchor]] point on the face, in the face's u and v axes (X and Y on the top). A named shape can be mirrored, rotated and scaled about its anchor; a scale of 1 is its drawn size.
+
+## Depth and through
+
+**Depth** is measured down from On to the floor. **Through** cuts to the opposite face with the [[breakthrough]], so no skin is left; the depth is kept for when you switch Through off.
+
+A pocket deeper than about 4 × its narrowest size needs a long tool and is slow to clear.
+
+## Corners
+
+A rotating cutter cannot make a sharp inside corner: the corner radius is at least the tool's radius. **Corner radius** sets it; **Round** makes it half the narrowest side, so the ends are fully round and follow size changes. A larger radius lets a larger, faster tool cut the pocket.
+
+Typical: 3 mm (a 6 mm end mill) · 1.6 mm (1/8″).
+
+## Floor fillet
+
+A rounded edge between floor and walls, for strength or looks. It needs a bull-nose or ball end mill; 0 is a sharp floor edge (a flat end mill). See [[floor-fillet]].

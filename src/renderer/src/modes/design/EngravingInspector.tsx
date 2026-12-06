@@ -248,7 +248,7 @@ export function EngravingInspector({
     kind: 'length' | 'angle',
     dto: unknown,
     commit: (source: string | undefined) => Record<string, unknown>,
-    opts: { placeholder?: string; optional?: boolean; info?: string } = {},
+    opts: { placeholder?: string; optional?: boolean } = {},
   ) => (
     <div key={path} data-feature-field={path}>
       <QuantityInput
@@ -259,7 +259,7 @@ export function EngravingInspector({
         stepKind={STEP[path] ?? 'xy'}
         stepKey={`engraving.${path}`}
         {...(opts.placeholder === undefined ? {} : { placeholder: opts.placeholder })}
-        {...(opts.info === undefined ? {} : { info: opts.info })}
+        info={e.tips[engravingTip(path)]}
         {...(opts.optional === true
           ? {
               optional: true as const,
@@ -366,7 +366,7 @@ export function EngravingInspector({
 
         <InspectorGroup title={e.groups.motif}>
           <div data-feature-field="motif">
-            <Field label={e.motif} kind="toggle" messages={messagesAt('motif')} info={e.motifNote}>
+            <Field label={e.motif} kind="toggle" messages={messagesAt('motif')} info={e.tips.motif}>
               <SegmentedControl<string>
                 label={e.motif}
                 options={['preset', 'shapes']
@@ -384,7 +384,7 @@ export function EngravingInspector({
             </Field>
           </div>
           {preset !== undefined ? (
-            <Field label={e.preset} readOnly>
+            <Field label={e.preset} readOnly info={e.tips.preset}>
               <span data-engraving-preset={preset}>{e.presetNames[preset] ?? preset}</span>
             </Field>
           ) : (
@@ -394,7 +394,11 @@ export function EngravingInspector({
                 options.push({ value: id, label: e.shapeMissing, icon: <MiniOutline loops={[]} /> })
               return (
                 <div key={`${id}-${i}`} data-feature-field={`motif.shapeIds.${i}`}>
-                  <Field label={e.shape(i + 1)} messages={messagesAt(`motif.shapeIds.${i}`)}>
+                  <Field
+                    label={e.shape(i + 1)}
+                    messages={messagesAt(`motif.shapeIds.${i}`)}
+                    info={e.tips.shape}
+                  >
                     <Select
                       options={options}
                       value={id}
@@ -413,7 +417,7 @@ export function EngravingInspector({
 
         <InspectorGroup title={e.groups.layout}>
           <div data-feature-field="layout">
-            <Field label={e.layout} messages={messagesAt('layout')} info={e.layoutNote}>
+            <Field label={e.layout} messages={messagesAt('layout')} info={e.tips.layout}>
               <Select
                 options={LAYOUTS.map((v) => ({ value: v, label: e.layouts[v] ?? v }))}
                 value={layout?.lattice ?? 'single'}
@@ -435,7 +439,6 @@ export function EngravingInspector({
                     (gap) => ({
                       layout: { lattice: layout.lattice, spacing: { gap: gap ?? '0' } },
                     }),
-                    { info: e.gapNote },
                   )
                 : ([0, 1] as const).map((i) =>
                     quantityField(
@@ -467,7 +470,7 @@ export function EngravingInspector({
                     label={e.radial}
                     kind="toggle"
                     messages={messagesAt('radial')}
-                    info={e.radialNote}
+                    info={e.tips.radial}
                   >
                     <Switch
                       label={e.radial}
@@ -492,7 +495,12 @@ export function EngravingInspector({
                 }
               >
                 <div data-feature-field="layout.spacing">
-                  <Field label={e.spacing} kind="toggle" messages={messagesAt('layout.spacing')}>
+                  <Field
+                    label={e.spacing}
+                    kind="toggle"
+                    messages={messagesAt('layout.spacing')}
+                    info={e.tips.spacing}
+                  >
                     <SegmentedControl<string>
                       label={e.spacing}
                       options={['gap', 'pitch'].map((v) => ({
@@ -541,6 +549,7 @@ export function EngravingInspector({
                     label={e.alternate}
                     kind="toggle"
                     messages={messagesAt('layout.alternate')}
+                    info={e.tips.alternate}
                   >
                     <Switch
                       label={e.alternate}
@@ -562,7 +571,7 @@ export function EngravingInspector({
 
         <InspectorGroup title={e.groups.area}>
           <div data-feature-field="on">
-            <Field label={e.on} messages={messagesAt('on')}>
+            <Field label={e.on} messages={messagesAt('on')} info={e.tips.on}>
               <Select
                 options={ons.map((c) => ({ value: c.id, label: c.label, group: c.group }))}
                 value={feature.on}
@@ -571,7 +580,7 @@ export function EngravingInspector({
             </Field>
           </div>
           <div data-feature-field="boundary">
-            <Field label={e.boundary} messages={messagesAt('boundary')}>
+            <Field label={e.boundary} messages={messagesAt('boundary')} info={e.tips.boundary}>
               <Select
                 options={[{ value: FACE, label: e.boundaryFace }, ...closedShapes.map(shapeOption)]}
                 value={boundary?.shapeId ?? FACE}
@@ -630,7 +639,7 @@ export function EngravingInspector({
               label={e.fit}
               kind="toggle"
               messages={messagesAt('fit')}
-              info={layout === undefined ? e.fitNote : e.tileFitNote}
+              info={layout === undefined ? e.tips.fit : e.tips.tileFit}
             >
               <SegmentedControl<string>
                 label={e.fit}
@@ -704,7 +713,12 @@ export function EngravingInspector({
 
         <InspectorGroup title={e.groups.depth}>
           <div data-feature-field="depth">
-            <Field label={e.depthMode} kind="toggle" messages={messagesAt('depth')}>
+            <Field
+              label={e.depthMode}
+              kind="toggle"
+              messages={messagesAt('depth')}
+              info={e.tips.depthMode}
+            >
               <SegmentedControl<string>
                 label={e.depthMode}
                 options={['levels', 'constant'].map((v) => ({
@@ -740,7 +754,6 @@ export function EngravingInspector({
                   (max) => ({
                     depth: { min: (depth as { min: QuantityDTO }).min.source, max },
                   }),
-                  { info: e.levelsNote },
                 ),
                 quantityField(
                   'depth.min',
@@ -794,4 +807,19 @@ export function EngravingInspector({
       </div>
     </div>
   )
+}
+
+/** DF229 HL6: a quantity field's help tip (`e.tips`), by its path. */
+function engravingTip(path: string): keyof typeof e.tips {
+  if (path === 'layout.spacing.gap') return 'gap'
+  if (path.startsWith('layout.spacing.pitch')) return 'pitch'
+  if (path === 'layout.angle') return 'angle'
+  if (path.startsWith('layout.origin')) return 'origin'
+  if (path.startsWith('boundary.center')) return 'boundaryCenter'
+  if (path === 'boundary.rotation') return 'boundaryRotation'
+  if (path.startsWith('center')) return 'center'
+  if (path === 'depth.max') return 'max'
+  if (path === 'depth.min') return 'min'
+  if (path === 'margin' || path === 'size' || path === 'rotation' || path === 'depth') return path
+  return 'depth'
 }

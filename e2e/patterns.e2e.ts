@@ -152,7 +152,9 @@ test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) =
   await expect(through).toBeChecked()
   await expect(depth).toBeHidden()
   // RL10: the note is the Through field's (i) tip
-  await expect(through).toHaveAccessibleDescription(/cut through the stock and cleared/)
+  await expect(through).toHaveAccessibleDescription(
+    /Cuts every cell through the stock and clears it/,
+  )
 
   // ── P5: through cells chamfered on both faces (the bottom from a flipped setup) ────────────
   const side = inspector.locator('[data-feature-field="chamfer.side"]')

@@ -13,6 +13,7 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import { App } from '../../App'
 import { createShell, ShellProvider, type Shell } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
+import { untippedFeature } from '../../test/feature-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { UiProvider } from '../../ui'
 import { CloneRowList } from './CloneRowList'
@@ -91,7 +92,7 @@ async function openDraft() {
   await r.user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
   await within(inspector()).findByRole('button', { name: 'Make clones' })
   await waitFor(() => expect(readout()).toHaveTextContent('1 + 1 clone = 2 instances'))
-  return { ...r, d, part, shell }
+  return { ...r, d, part, shell, bridge }
 }
 
 describe('Clones mirror UI (DF126 M2)', () => {
@@ -285,5 +286,58 @@ describe('Clones mirror UI (DF126 M2)', () => {
     const field = await screen.findByRole('combobox', { name: 'Mirror about' })
     expect(field).toHaveAccessibleDescription(/Pocket 2 is not on this face\./)
     await expectNoAxeViolations()
+  })
+
+  it('HL6: every row field of every row kind has its help tip; More › opens the mirror heading', async () => {
+    const { user, bridge } = await openDraft()
+    for (const kind of ['Grid', 'Polar', 'Arc', 'Point', 'Mirror']) {
+      await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
+      await user.click(await screen.findByRole('menuitem', { name: kind }))
+    }
+    await waitFor(() => expect(rowNames()).toHaveLength(6))
+    const missing: string[] = []
+    let checked = 0
+    const cover = (state: string) => {
+      // the footer is a group of buttons, not a field
+      const r = untippedFeature(
+        inspector(),
+        (el) => el.getAttribute('aria-label') === 'Clones draft actions',
+      )
+      missing.push(...r.missing.map((x) => `${state}: ${x}`))
+      checked += r.checked
+    }
+    // one row's fields show at a time: open each path row
+    for (const [n, kind] of ['Offset', 'Grid', 'Polar', 'Arc', 'Point'].entries()) {
+      await user.click(
+        within(rowList()).getByRole('button', { name: new RegExp(`^Row ${n + 1}: ${kind}`) }),
+      )
+      cover(kind)
+    }
+    await user.click(within(rowList()).getByRole('button', { name: /^Row 6: Mirror/ }))
+    cover('stock centre')
+    await user.click(within(inspector()).getByRole('combobox', { name: 'About' }))
+    await user.click(await screen.findByRole('option', { name: 'Feature centre' }))
+    await within(inspector()).findByRole('combobox', { name: 'Mirror about' })
+    cover('feature centre')
+    await user.click(within(inspector()).getByRole('combobox', { name: 'About' }))
+    await user.click(await screen.findByRole('option', { name: 'Coordinate' }))
+    await waitFor(() =>
+      expect(within(inspector()).queryByRole('combobox', { name: 'Mirror about' })).toBeNull(),
+    )
+    cover('coordinate')
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(20)
+    // Mirror in's tip opens the mirror heading; axe with it open
+    const flip = within(inspector())
+      .getByRole('radiogroup', { name: 'Mirror in' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(flip).toHaveAttribute('data-help-article', 'clones#mirror')
+    await user.keyboard('{Escape}')
+    await user.hover(within(flip).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent(/across the line/)
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('clones#mirror')
   })
 })

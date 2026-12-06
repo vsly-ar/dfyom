@@ -329,7 +329,7 @@ test('line: Depth → Through cuts the part off in Plan, with the cut-off warnin
   await inspector.getByRole('radio', { name: 'Through' }).click()
   // RL10: the Through note is the Depth mode field's (i) tip
   await expect(inspector.getByRole('radiogroup', { name: 'Depth' })).toHaveAccessibleDescription(
-    /^Cuts through the stock/,
+    /^Cuts through with a flat end mill/,
   )
   await shootPanel(page, inspector, 'line-through')
 

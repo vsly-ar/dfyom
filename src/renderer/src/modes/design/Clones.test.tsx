@@ -148,7 +148,7 @@ describe('Clones UI (U3)', () => {
     ).toEqual(['Cancel', 'Make clones'])
     // the offset row on the top face: Step X / Step Y, each with its (i) hint and illustration
     const stepX = within(inspector()).getByRole('combobox', { name: 'Step X' })
-    expect(stepX).toHaveAccessibleDescription(/along X\. Negative goes the other way\./)
+    expect(stepX).toHaveAccessibleDescription(/How far each clone sits from the one before/)
     const field = (name: string) =>
       within(inspector()).getByText(name, { selector: 'label' }).closest('label')!
     expect(field('Step X').querySelector('svg[data-icon="cloneStepU"]')).not.toBeNull()
@@ -157,10 +157,10 @@ describe('Clones UI (U3)', () => {
     await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Grid' }))
     const spacing = await within(inspector()).findByRole('combobox', { name: 'Column spacing (X)' })
-    expect(spacing).toHaveAccessibleDescription(/Distance between neighbouring columns, along X/)
+    expect(spacing).toHaveAccessibleDescription(/Distance between neighbouring columns/)
     expect(
       within(inspector()).getByRole('combobox', { name: 'Row spacing (Y)' }),
-    ).toHaveAccessibleDescription(/neighbouring rows, along Y/)
+    ).toHaveAccessibleDescription(/Distance between neighbouring rows/)
     expect(field('Columns').querySelector('svg[data-icon="cloneColumns"]')).not.toBeNull()
     expect(within(inspector()).queryByText(/^Spacing [uv]$/)).toBeNull()
     await expectNoAxeViolations()

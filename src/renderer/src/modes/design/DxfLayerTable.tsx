@@ -8,11 +8,14 @@
 // Doc: docs/modes/import.md#layer-mapping, docs/conventions/ui.md#import-report
 import { useState } from 'react'
 import type { DxfLayerRow } from '../../../../core/design/dxf-layers'
+import { importMessages } from '../../messages/import'
+import { infoMessages } from '../../messages/info'
 import { shapeMessages } from '../../messages/shape'
-import { Button, Checkbox, FieldInput, Icon } from '../../ui'
+import { Button, Checkbox, FieldInput, Icon, Info } from '../../ui'
 import styles from './ImportReportDialog.module.css'
 
 const t = shapeMessages.importReport
+const tips = importMessages.tips
 
 /** One command the table asks to send; `partId`: a new part's row (IM4), else the open part. */
 export interface LayerCall {
@@ -93,7 +96,12 @@ export function DxfLayerTable({
     })
   return (
     <section aria-label={t.layers} className={styles['layers']}>
-      <h3 className={styles['heading']}>{t.layers}</h3>
+      <h3 className={styles['heading']}>
+        {t.layers}
+        <Info label={infoMessages.about(t.layers)} align="start">
+          {tips.layers}
+        </Info>
+      </h3>
       <table className={styles['layerTable']}>
         <thead>
           <tr>

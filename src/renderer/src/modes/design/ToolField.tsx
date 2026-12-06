@@ -23,6 +23,7 @@ import type { ToolPrefill } from '../../library/form'
 import { NewToolDialog } from '../../library/NewToolDialog'
 import { applyMessages } from '../../messages/apply'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { libraryMessages } from '../../messages/library'
 import { useLibraryVersion, usePending, useReplica, useShell } from '../../shell/ShellContext'
@@ -579,6 +580,7 @@ export function ToolField({
       <Field
         label={label}
         illustration={<FieldIcon name="tool" />}
+        info={t.tips.tool}
         messages={messages}
         lock={{
           locked,
@@ -616,7 +618,7 @@ export function ToolField({
           <span id={sourceId}>{source.label}</span>
           {source.why === undefined ? null : (
             <Info label={t.aboutChosen} id={`${sourceId}-why`} align="start">
-              {source.why}
+              {designTip('toolAuto', source.why)}
             </Info>
           )}
         </p>

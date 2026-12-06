@@ -10,6 +10,7 @@ import { surfaceOfReference } from '../../../../core/design/surfaces'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { useCancelGesture } from '../../shell/hooks'
 import { useUi } from '../../shell/ShellContext'
 import type { DesignMulti } from '../../state/ui-store'
@@ -258,7 +259,7 @@ export function MultiInspector({
             <p key={e.label} className={styles['reasonLine']}>
               <StatusChip tone="warning">{t.inUse}</StatusChip>
               <Info label={t.aboutBlocked(e.label)} id={`${reasonBase}-${e.label}`} align="start">
-                {e.disabledReason}
+                {designTip('multiSelect', e.disabledReason)}
               </Info>
             </p>
           ) : null,
@@ -268,7 +269,11 @@ export function MultiInspector({
             {refusal}
           </p>
         ) : null}
-        <LabelInfo className={styles['muted']} label={t.aboutKeys} info={t.hint}>
+        <LabelInfo
+          className={styles['muted']}
+          label={t.aboutKeys}
+          info={designTip('multiSelect', t.hint)}
+        >
           {t.keys}
         </LabelInfo>
       </div>

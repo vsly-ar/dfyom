@@ -17,6 +17,7 @@ import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
@@ -128,6 +129,21 @@ const FIELD_LABEL: Record<HoleSizeField, string> = {
   hexDepth: h.hexDepth,
   hexRotation: h.hexRotation,
   hexCornerRadius: h.hexCornerRadius,
+}
+/** DF229 HL6: each size field's help tip (a recessed countersink's cb* fields are its recess). */
+const SIZE_TIP: Record<HoleSizeField, (type: HoleType) => keyof typeof h.tips> = {
+  diameter: () => 'diameter',
+  depth: () => 'depth',
+  cbDiameter: (type) => (type === 'recessedCountersink' ? 'recessDiameter' : 'cbDiameter'),
+  cbDepth: (type) => (type === 'recessedCountersink' ? 'recessDepth' : 'cbDepth'),
+  csDiameter: () => 'csDiameter',
+  csAngle: () => 'csAngle',
+  csStepdown: () => 'csStepdown',
+  headSink: () => 'headSink',
+  hexAcrossFlats: () => 'hexAcrossFlats',
+  hexDepth: () => 'hexDepth',
+  hexRotation: () => 'hexRotation',
+  hexCornerRadius: () => 'hexCornerRadius',
 }
 /** Adjust steps per size field (inspector-layout.md § Step assignment per field). */
 const FIELD_STEP: Record<HoleSizeField, StepKind> = {
@@ -383,7 +399,7 @@ export function HoleInspector({
           stepKey={`hole.${field}`}
           onCancelGesture={cancelGesture}
           illustration={<FieldIcon name={FIELD_ICON[field]} />}
-          {...(field === 'hexCornerRadius' ? { info: h.hexCornerRadiusInfo } : {})}
+          info={h.tips[SIZE_TIP[field](hole.type)]}
           messages={messagesAt(field)}
           references={references}
           {...(resolver ? { resolver } : {})}
@@ -410,6 +426,7 @@ export function HoleInspector({
           }}
           onCancelGesture={cancelGesture}
           illustration={<FieldIcon name={i === 0 ? 'positionX' : 'positionY'} />}
+          info={h.tips.center}
           messages={messagesAt(path)}
           references={references}
           {...(resolver ? { resolver } : {})}
@@ -434,7 +451,7 @@ export function HoleInspector({
           stepKey={`hole.${field}`}
           onCancelGesture={cancelGesture}
           illustration={<FieldIcon name={angle ? 'rotation' : 'slotTravel'} />}
-          {...(angle ? {} : { info: h.slotLengthInfo })}
+          info={angle ? h.tips.rotation : h.tips.slotLength}
           messages={messagesAt(field)}
           references={references}
           {...(resolver ? { resolver } : {})}
@@ -452,7 +469,7 @@ export function HoleInspector({
           label={h.overall}
           illustration={<FieldIcon name="slotLength" />}
           readOnly
-          info={h.overallInfo}
+          info={h.tips.overall}
         >
           <FieldInput
             readOnly
@@ -468,7 +485,7 @@ export function HoleInspector({
   const ons = table ? onChoices(part.dto, table, index, 'drilling') : []
   const onField = (
     <div className={styles['onRow']} {...track('on')}>
-      <Field label={h.on} messages={messagesAt('on')}>
+      <Field label={h.on} messages={messagesAt('on')} info={h.tips.on}>
         <Select
           options={ons.map((c) => ({
             value: c.id,
@@ -524,7 +541,12 @@ export function HoleInspector({
   const methodField =
     hole.type === 'countersink' ? (
       <div {...track('csMethod')}>
-        <Field label={h.csMethod} kind="toggle" messages={messagesAt('csMethod')}>
+        <Field
+          label={h.csMethod}
+          kind="toggle"
+          messages={messagesAt('csMethod')}
+          info={h.tips.csMethod}
+        >
           <SegmentedControl<CsMethod>
             label={h.csMethod}
             options={(['chamfer', 'stepped'] as const).map((v) => ({
@@ -578,7 +600,13 @@ export function HoleInspector({
         <InspectorGroup title={h.groups.type}>
           <div {...track('type')}>
             {/* DF181: five cards need the whole width; the group title says Type */}
-            <Field label={h.type} kind="toggle" layout="full" messages={typeMessages}>
+            <Field
+              label={h.type}
+              kind="toggle"
+              layout="full"
+              messages={typeMessages}
+              info={h.tips.type}
+            >
               <SegmentedControl<HoleType>
                 wrap
                 label={h.type}
@@ -595,7 +623,7 @@ export function HoleInspector({
             </Field>
           </div>
           <div {...track('fastener')}>
-            <Field label={h.size} messages={messagesAt('fastener')}>
+            <Field label={h.size} messages={messagesAt('fastener')} info={h.tips.size}>
               <Select
                 options={[
                   { value: 'custom', label: h.custom },
@@ -616,7 +644,7 @@ export function HoleInspector({
               label={h.purpose}
               kind="toggle"
               messages={purposeMessages}
-              info={headed ? h.tapDrillSimple : undefined}
+              info={headed ? { ...h.tips.purpose, why: h.tapDrillSimple } : h.tips.purpose}
             >
               <SegmentedControl<HolePurpose>
                 label={h.purpose}
@@ -632,7 +660,7 @@ export function HoleInspector({
           </div>
           {hole.purpose === 'clearance' ? (
             <div {...track('fit')}>
-              <Field label={h.fit} kind="toggle" messages={messagesAt('fit')}>
+              <Field label={h.fit} kind="toggle" messages={messagesAt('fit')} info={h.tips.fit}>
                 <SegmentedControl<HoleFit>
                   label={h.fit}
                   options={(['close', 'normal', 'loose'] as const).map((f) => ({
@@ -649,7 +677,7 @@ export function HoleInspector({
             <Field
               label={h.slotted}
               kind="toggle"
-              info={h.slottedInfo}
+              info={h.tips.slotted}
               messages={messagesAt('slotted')}
             >
               <Switch
@@ -686,7 +714,7 @@ export function HoleInspector({
           {sizeField('diameter')}
           {slotFields}
           <div {...track('bottom')}>
-            <Field label={h.bottom} messages={messagesAt('bottom')}>
+            <Field label={h.bottom} messages={messagesAt('bottom')} info={h.tips.bottom}>
               <Select
                 options={(['through', 'flat', 'drillPoint'] as const).map((b) => ({
                   value: b,
@@ -728,7 +756,7 @@ export function HoleInspector({
                   <LabelInfo
                     className={styles['muted']}
                     label={infoMessages.about(h.hexCorner)}
-                    info={h.hexCornerHint}
+                    info={designTip('hole', h.hexCornerHint)}
                     testId="hex-corner-info"
                   >
                     {h.hexCorner}
@@ -738,7 +766,7 @@ export function HoleInspector({
                   <LabelInfo
                     className={styles['muted']}
                     label={h.aboutCountersinkTool}
-                    info={h.sharedToolHint[toolNote]}
+                    info={designTip('hole', h.sharedToolHint[toolNote])}
                     testId={`shared-tool-${toolNote}`}
                   >
                     {h.sharedTool[toolNote]}
@@ -758,7 +786,7 @@ export function HoleInspector({
             hole.sizes.headSink?.source,
             stepped ? hole.sizes.csStepdown?.source : undefined,
           )}
-          info={h.defaultsHint}
+          info={h.tips.defaults}
           severity={defaultsProblem}
           forceOpen={defaultsProblem !== undefined}
           data-defaults

@@ -38,6 +38,7 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
 import { useRegion2d, useShell } from '../../shell/ShellContext'
@@ -411,13 +412,6 @@ export function PatternInspector({
       })),
   ]
 
-  /**
-   * A field's standing note (design review U9): hardening DF228 RL10 makes it the field's (i)
-   * tip, not a sentence in its support area (ui.md#labels-not-sentences-df228).
-   */
-  const tip = (text: string | undefined): { info?: string } =>
-    text === undefined ? {} : { info: text }
-
   /** The worst problem at these field paths: a More row or accordion holding them opens. */
   const problemAt = (paths: readonly string[]): GroupSeverity | undefined => {
     const ms = paths.flatMap(messagesAt)
@@ -469,6 +463,7 @@ export function PatternInspector({
         {...(derived ? { readOnly: true } : {})}
         onCommit={(q, gesture) => void update(commit(q.source), path, gesture)}
         onCancelGesture={cancelGesture}
+        info={p.tips[PATTERN_TIP[path]]}
         messages={messagesAt(path)}
       />
     </div>
@@ -656,7 +651,7 @@ export function PatternInspector({
 
         <InspectorGroup title={p.groups.cell}>
           <div data-feature-field="cell">
-            <Field label={p.cell} messages={messagesAt('cell')}>
+            <Field label={p.cell} messages={messagesAt('cell')} info={p.tips.cell}>
               <Select
                 options={CELL_KINDS.filter((k) => k !== 'shape' || closedShapes.length > 0).map(
                   (k) => ({
@@ -671,7 +666,7 @@ export function PatternInspector({
             </Field>
           </div>
           {cell.kind === 'shape' ? (
-            <Field label={p.shape}>
+            <Field label={p.shape} info={p.tips.shape}>
               <Select
                 options={shapeOptions}
                 value={cell.shapeId ?? ''}
@@ -703,7 +698,7 @@ export function PatternInspector({
             </div>
           ) : null}
           {cell.kind === 'polygon' ? (
-            <Field label={p.across} kind="toggle">
+            <Field label={p.across} kind="toggle" info={p.tips.across}>
               <SegmentedControl<string>
                 label={p.across}
                 options={['corners', 'flats'].map((v) => ({
@@ -736,11 +731,7 @@ export function PatternInspector({
         <InspectorGroup title={p.groups.layout}>
           <div data-feature-field="lattice">
             {/* H3: five lattices do not fit a segmented control in the inspector (as the joints) */}
-            <Field
-              label={p.lattice}
-              messages={messagesAt('lattice')}
-              {...tip(lattice === 'radial' ? p.radialNote : undefined)}
-            >
+            <Field label={p.lattice} messages={messagesAt('lattice')} info={p.tips.lattice}>
               <Select
                 options={LATTICES.map((l) => ({ value: l, label: p.lattices[l] ?? l }))}
                 value={lattice}
@@ -760,7 +751,12 @@ export function PatternInspector({
           ) : (
             <>
               <div data-feature-field="spacing">
-                <Field label={p.spacing} kind="toggle" messages={messagesAt('spacing')}>
+                <Field
+                  label={p.spacing}
+                  kind="toggle"
+                  messages={messagesAt('spacing')}
+                  info={p.tips.spacing}
+                >
                   <SegmentedControl<string>
                     label={p.spacing}
                     options={['gap', 'pitch'].map((v) => ({ value: v, label: p.spacings[v] ?? v }))}
@@ -827,6 +823,7 @@ export function PatternInspector({
                       void update({ origin: next }, 'origin', gesture)
                     }}
                     onCancelGesture={cancelGesture}
+                    info={p.tips.origin}
                     messages={messagesAt(`origin.${i}`)}
                   />
                 </div>
@@ -836,7 +833,7 @@ export function PatternInspector({
                   label={p.alternate}
                   kind="toggle"
                   messages={messagesAt('alternate')}
-                  {...tip(flip ? p.alternateNote : undefined)}
+                  info={p.tips.alternate}
                 >
                   <Switch
                     label={p.alternate}
@@ -854,7 +851,7 @@ export function PatternInspector({
 
         <InspectorGroup title={p.groups.area}>
           <div data-feature-field="on">
-            <Field label={p.on} messages={messagesAt('on')}>
+            <Field label={p.on} messages={messagesAt('on')} info={p.tips.on}>
               <Select
                 options={ons.map((c) => ({ value: c.id, label: c.label, group: c.group }))}
                 value={feature.on}
@@ -866,7 +863,11 @@ export function PatternInspector({
             <Field
               label={p.boundary}
               messages={messagesAt('boundary')}
-              {...tip(stackedOn === undefined ? undefined : p.stackedNote(stackedOn))}
+              info={
+                stackedOn === undefined
+                  ? p.tips.boundary
+                  : designTip('pattern', p.stackedNote(stackedOn))
+              }
             >
               <Select
                 options={[
@@ -965,12 +966,7 @@ export function PatternInspector({
             clip || inverted,
             <>
               <div data-feature-field="fit">
-                <Field
-                  label={p.fit}
-                  kind="toggle"
-                  messages={messagesAt('fit')}
-                  info={p.fitDescription}
-                >
+                <Field label={p.fit} kind="toggle" messages={messagesAt('fit')} info={p.tips.fit}>
                   <SegmentedControl<string>
                     label={p.fit}
                     options={['whole', 'clip'].map((v) => ({ value: v, label: p.fits[v] ?? v }))}
@@ -980,7 +976,12 @@ export function PatternInspector({
                 </Field>
               </div>
               <div data-feature-field="invert">
-                <Field label={p.invert} kind="toggle" messages={messagesAt('invert')}>
+                <Field
+                  label={p.invert}
+                  kind="toggle"
+                  messages={messagesAt('invert')}
+                  info={p.tips.invert}
+                >
                   <Switch
                     label={p.invert}
                     hideLabel
@@ -999,7 +1000,7 @@ export function PatternInspector({
               label={p.through}
               kind="toggle"
               messages={messagesAt('through')}
-              {...tip(through ? p.throughNote : undefined)}
+              info={p.tips.through}
             >
               <Switch
                 label={p.through}
@@ -1047,7 +1048,7 @@ export function PatternInspector({
               label={p.chamfer}
               kind="toggle"
               messages={messagesAt('chamfer')}
-              info={p.chamferNote}
+              info={p.tips.chamfer}
             >
               <Switch
                 label={p.chamfer}
@@ -1073,7 +1074,7 @@ export function PatternInspector({
                       label={p.chamferSide}
                       kind="toggle"
                       messages={messagesAt('chamfer.side')}
-                      {...tip((chamfer.side ?? 'top') === 'top' ? undefined : p.chamferSideNote)}
+                      info={p.tips.chamferSide}
                     >
                       <SegmentedControl<string>
                         label={p.chamferSide}
@@ -1157,6 +1158,31 @@ type PatternPath =
   | 'depth'
   | 'chamfer.width'
   | 'chamfer.angle'
+
+/** DF229 HL6: each quantity field's help tip (`p.tips`). */
+const PATTERN_TIP: Record<PatternPath, keyof typeof p.tips> = {
+  'cell.diameter': 'diameter',
+  'cell.length': 'length',
+  'cell.width': 'width',
+  'cell.cornerRadius': 'cornerRadius',
+  'cell.sides': 'sides',
+  'cell.rotation': 'rotation',
+  'spacing.gap': 'gap',
+  'spacing.pitch.0': 'pitch',
+  'spacing.pitch.1': 'pitch',
+  count: 'count',
+  radius: 'radius',
+  angle: 'angle',
+  'boundary.center.0': 'boundaryCenter',
+  'boundary.center.1': 'boundaryCenter',
+  'boundary.rotation': 'boundaryRotation',
+  margin: 'margin',
+  'margin.0': 'marginAxis',
+  'margin.1': 'marginAxis',
+  depth: 'depth',
+  'chamfer.width': 'chamferWidth',
+  'chamfer.angle': 'chamferAngle',
+}
 
 /** Adjust steps per pattern field (inspector-layout.md § Step assignment per field). */
 const PATTERN_STEP: Record<PatternPath, StepKind> = {

@@ -22,6 +22,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { Quantity } from '../../../../core/quantity/quantity'
 import { fail, None, Ok, type AppResult } from '../../../../shared/result'
 import { designMessages } from '../../messages/design'
+import type { HelpTip } from '../../ui/info/help-tip'
 import { useUi } from '../../shell/ShellContext'
 import type { PickRequestState } from '../../state/ui-store'
 import {
@@ -88,74 +89,74 @@ export interface AxisNames {
   readonly v: string
 }
 
-/** A row field's label, hint and illustration (DF47, ui.md § Clones). */
+/** A row field's label, help tip and illustration (DF47, ui.md § Clones; DF229 HL6). */
 export interface RowFieldText {
   readonly label: string
-  readonly hint: string
+  readonly tip: HelpTip | undefined
   readonly icon: FieldIconName
 }
 
 /**
- * The label, hint and illustration of a row field. Offset names its steps differently from a
+ * The label, help tip and illustration of a row field. Offset names its steps differently from a
  * grid's spacing (the same quantity, so the same drawing); a point's u/v are positions.
  */
 export function rowFieldText(kind: CloneRowKind, key: string, axes: AxisNames): RowFieldText {
   const f = c.fields
-  const h = c.hints
+  const h = c.tips
   switch (key) {
     case 'cols':
-      return { label: f.cols, hint: h.cols(axes.u), icon: 'cloneColumns' }
+      return { label: f.cols, tip: h.cols, icon: 'cloneColumns' }
     case 'rows':
-      return { label: f.rows, hint: h.rows(axes.v), icon: 'cloneRows' }
+      return { label: f.rows, tip: h.rowCount, icon: 'cloneRows' }
     case 'du':
       return kind === 'offset'
-        ? { label: f.stepU(axes.u), hint: h.stepU(axes.u), icon: 'cloneStepU' }
-        : { label: f.du(axes.u), hint: h.du(axes.u), icon: 'cloneStepU' }
+        ? { label: f.stepU(axes.u), tip: h.stepU, icon: 'cloneStepU' }
+        : { label: f.du(axes.u), tip: h.du, icon: 'cloneStepU' }
     case 'dv':
       return kind === 'offset'
-        ? { label: f.stepV(axes.v), hint: h.stepV(axes.v), icon: 'cloneStepV' }
-        : { label: f.dv(axes.v), hint: h.dv(axes.v), icon: 'cloneStepV' }
+        ? { label: f.stepV(axes.v), tip: h.stepV, icon: 'cloneStepV' }
+        : { label: f.dv(axes.v), tip: h.dv, icon: 'cloneStepV' }
     case 'count':
       return kind === 'along'
-        ? { label: f.count, hint: h.alongCount, icon: 'cloneCount' }
-        : { label: f.count, hint: h.count, icon: 'cloneCount' }
+        ? { label: f.count, tip: h.alongCount, icon: 'cloneCount' }
+        : { label: f.count, tip: h.count, icon: 'cloneCount' }
     case 'angle':
       return kind === 'arc'
-        ? { label: f.centreAngle, hint: h.centreAngle(axes.u), icon: 'cloneCentreAngle' }
-        : { label: f.angle, hint: h.angle(axes.u), icon: 'cloneDirection' }
+        ? { label: f.centreAngle, tip: h.centreAngle, icon: 'cloneCentreAngle' }
+        : { label: f.angle, tip: h.angle, icon: 'cloneDirection' }
     case 'distance':
-      return { label: f.distance, hint: h.distance, icon: 'cloneDistance' }
+      return { label: f.distance, tip: h.distance, icon: 'cloneDistance' }
     case 'radius':
-      return { label: f.radius, hint: h.radius, icon: 'cloneRadius' }
+      return { label: f.radius, tip: h.radius, icon: 'cloneRadius' }
     case 'arc':
-      return { label: f.arc, hint: h.arc, icon: 'cloneSweep' }
+      return { label: f.arc, tip: h.arc, icon: 'cloneSweep' }
     case 'step':
-      return { label: f.step, hint: h.step, icon: 'cloneStepAngle' }
+      return { label: f.step, tip: h.step, icon: 'cloneStepAngle' }
     case 'u':
       return {
         label: designMessages.inspector.position('Position', axes.u),
-        hint: h.point,
+        tip: h.point,
         icon: 'positionX',
       }
     case 'v':
       return {
         label: designMessages.inspector.position('Position', axes.v),
-        hint: h.point,
+        tip: h.point,
         icon: 'positionY',
       }
     case 'shape':
-      return { label: f.shape, hint: h.shape, icon: 'clonePath' }
+      return { label: f.shape, tip: h.shape, icon: 'clonePath' }
     case 'start':
-      return { label: f.start, hint: h.start, icon: 'cloneStart' }
+      return { label: f.start, tip: h.start, icon: 'cloneStart' }
     case 'spacing':
-      return { label: f.spacing, hint: h.spacing, icon: 'cloneSpacing' }
+      return { label: f.spacing, tip: h.spacing, icon: 'cloneSpacing' }
     default:
-      return { label: key, hint: '', icon: 'length' }
+      return { label: key, tip: undefined, icon: 'length' }
   }
 }
 
-/** The hint as the field's (i) tip (docs/conventions/inspector-layout.md#info-tips-df105). */
-const infoOf = (t: RowFieldText): { info?: string } => (t.hint === '' ? {} : { info: t.hint })
+/** The help tip as the field's (i) (docs/conventions/inspector-layout.md#info-tips-df105). */
+const infoOf = (t: RowFieldText): { info?: HelpTip } => (t.tip === undefined ? {} : { info: t.tip })
 
 const NO_REFERENCES: ReferenceResolver = { resolve: () => None }
 
@@ -353,7 +354,7 @@ export function CloneRowList({
       <Field
         key="flip"
         label={mm.flip}
-        info={mm.flipInfo}
+        info={c.tips.flip}
         illustration={<FieldIcon name="cloneDirection" />}
         messages={messagesAt(`rows.${i}.flip`)}
       >
@@ -373,7 +374,7 @@ export function CloneRowList({
       <Field
         key="about"
         label={mm.about}
-        info={mm.aboutInfo}
+        info={c.tips.about}
         illustration={<FieldIcon name="clonePath" />}
         messages={messagesAt(`rows.${i}`)}
       >
@@ -408,7 +409,7 @@ export function CloneRowList({
         <div key="ref" className={styles['onRow']}>
           <Field
             label={mm.reference}
-            info={mm.referenceInfo}
+            info={c.tips.reference}
             messages={messagesAt(`rows.${i}.about`)}
           >
             <Select
@@ -451,7 +452,7 @@ export function CloneRowList({
           defaultUnit={fieldContext('length', units).defaultUnit}
           value={quantity(row['at'], 'length')}
           stepKind="xy"
-          info={mm.atInfo(axis)}
+          info={c.tips.at}
           onCommit={(q, gesture) => setField(i, 'at', q.source, gesture)}
           onCancelGesture={onCancelGesture}
           messages={messagesAt(`rows.${i}.at`)}
@@ -491,28 +492,29 @@ export function CloneRowList({
             onValueChange={(id) => setField(i, 'shapeId', id)}
           />
         </Field>,
-        <SegmentedControl
-          key="by"
-          label={c.fields.by}
-          size="sm"
-          options={[
-            { value: 'spacing', label: c.fields.spacing },
-            { value: 'count', label: c.fields.count },
-          ]}
-          value={by}
-          onValueChange={(v) => {
-            if (v === by) return
-            const { spacing: _s, count: _c, ...rest } = row
-            const next =
-              v === 'count'
-                ? { ...rest, count: 3 }
-                : { ...rest, spacing: `${step} ${units === 'mm' ? 'mm' : 'in'}` }
-            change(
-              rows.map((r, k) => (k === i ? (next as RowArg) : r)),
-              `rows.${i}.${v}`,
-            )
-          }}
-        />,
+        <Field key="by" label={c.fields.by} kind="toggle" info={c.tips.by}>
+          <SegmentedControl
+            label={c.fields.by}
+            size="sm"
+            options={[
+              { value: 'spacing', label: c.fields.spacing },
+              { value: 'count', label: c.fields.count },
+            ]}
+            value={by}
+            onValueChange={(v) => {
+              if (v === by) return
+              const { spacing: _s, count: _c, ...rest } = row
+              const next =
+                v === 'count'
+                  ? { ...rest, count: 3 }
+                  : { ...rest, spacing: `${step} ${units === 'mm' ? 'mm' : 'in'}` }
+              change(
+                rows.map((r, k) => (k === i ? (next as RowArg) : r)),
+                `rows.${i}.${v}`,
+              )
+            }}
+          />
+        </Field>,
       )
       out.push(
         by === 'count' ? (
@@ -664,7 +666,7 @@ export function CloneRowList({
                   <IconButton
                     label={c.remove(i)}
                     icon={<Icon name="delete" />}
-                    {...(rows.length <= 1 ? { 'aria-disabled': true, title: c.removeLast } : {})}
+                    {...(rows.length <= 1 ? { 'aria-disabled': true, tooltip: c.removeLast } : {})}
                     onClick={() => remove(i)}
                   />
                 </span>

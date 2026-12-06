@@ -12,6 +12,8 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { untippedFeature } from '../../test/feature-coverage'
+import { openInspectorGroup } from '../../test/inspector'
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
 
@@ -84,7 +86,7 @@ async function renderHole(
   }
   const radio = (group: string, name: string) =>
     within(within(insp()).getByRole('radiogroup', { name: group })).getByRole('radio', { name })
-  return { ...r, d, hole1, field, setField, choose, radio }
+  return { ...r, d, hole1, field, setField, choose, radio, bridge }
 }
 
 const insp = () => screen.getByRole('complementary', { name: 'Inspector' })
@@ -197,7 +199,7 @@ describe('hole inspector (U2)', () => {
     expect(tap).toBeDisabled()
     // design review R11: the reason is the Purpose field's (i), not a note box
     expect(within(insp()).getByRole('radiogroup', { name: 'Purpose' })).toHaveAccessibleDescription(
-      'A tap drill hole is a simple hole: change the type to Simple first.',
+      /A tap drill hole is a simple hole: change the type to Simple first\./,
     )
     expect(
       within(insp())
@@ -498,5 +500,57 @@ describe('hole inspector (U2)', () => {
     await setField('Depth', '1')
     expect(await within(insp()).findByText(/countersink cone/i)).toBeInTheDocument()
     expect(src(hole1()['depth'])).toBe('3.944')
+  })
+
+  it('HL6: every hole control of every type has its help tip; More › opens its article', async () => {
+    const { user, radio, hole1, bridge } = await renderHole({ fastener: 'M5' }, '20', {
+      region2d: nodeRegion2d(),
+    })
+    const missing: string[] = []
+    let checked = 0
+    const cover = async (state: string) => {
+      const defaults = within(insp()).queryByRole('region', { name: 'Defaults' })
+      if (defaults !== null) await openInspectorGroup(user, insp(), 'Defaults')
+      const r = untippedFeature(insp())
+      missing.push(...r.missing.map((x) => `${state}: ${x}`))
+      checked += r.checked
+    }
+    await cover('simple')
+    for (const [name, type] of [
+      ['Counterbore', 'counterbore'],
+      ['Countersink', 'countersink'],
+      ['Hex nut recess', 'hexRecess'],
+      ['Recessed countersink', 'recessedCountersink'],
+    ] as const) {
+      await user.click(radio('Type', name))
+      await waitFor(() => expect(hole1()['type']).toBe(type))
+      await cover(type)
+    }
+    // a stepped countersink, then a slotted recessed countersink
+    await user.click(radio('Type', 'Countersink'))
+    await waitFor(() => expect(hole1()['type']).toBe('countersink'))
+    await user.click(radio('Countersink method', 'Stepped'))
+    await within(insp()).findByLabelText('Stepdown', { selector: 'input' })
+    await cover('stepped')
+    await user.click(radio('Type', 'Recessed countersink'))
+    await waitFor(() => expect(hole1()['type']).toBe('recessedCountersink'))
+    await user.click(within(insp()).getByRole('switch', { name: 'Slotted' }))
+    await within(insp()).findByLabelText('Slot length', { selector: 'input' })
+    await cover('slotted')
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(60)
+    // Fit's tip: Typical and More ›, which opens the clearance heading; axe with it open
+    await user.click(radio('Type', 'Simple'))
+    await waitFor(() => expect(hole1()['type']).toBe('simple'))
+    const fit = within(insp())
+      .getByRole('radiogroup', { name: 'Fit' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(fit).toHaveAttribute('data-help-article', 'bolt-hole#clearance-or-tap-drill')
+    await user.hover(within(fit).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('TypicalM4: close 4.3 · normal 4.5 · loose 4.8 mm')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('bolt-hole#clearance-or-tap-drill')
   })
 })

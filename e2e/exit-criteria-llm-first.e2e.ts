@@ -287,7 +287,10 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
       .getByRole('button')
     return (
       await rows.evaluateAll((bs) =>
-        bs.map((b) => [b.getAttribute('title') ?? '', b.getAttribute('aria-label') ?? '']),
+        bs.map((b) => [
+          b.getAttribute('data-exact-depth') ?? '',
+          b.getAttribute('aria-label') ?? '',
+        ]),
       )
     ).map(([title, name]) => ({
       depth: Number(/^Depth ([\d.]+) mm/.exec(title!)![1]),
@@ -346,8 +349,8 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   const placeAsDrawn = async (point: string) => {
     const place = inspector.getByRole('button', { name: 'Place as drawn' })
     await place.click()
-    await expect(place).toBeDisabled()
-    await expect(place).toHaveAttribute('title', 'Already where it was drawn.')
+    await expect(place).toHaveAttribute('aria-disabled', 'true')
+    await expect(place).toHaveAccessibleDescription('Already where it was drawn')
     // anchor min/min: "Front left" on the top, "Back left" seen from below
     await revealField(inspector, 'Anchor')
     await expect(

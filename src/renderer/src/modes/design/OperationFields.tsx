@@ -23,7 +23,11 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityKind } from '../../../../core/quantity/units'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
+import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
+import { lineMessages } from '../../messages/line'
+import type { HelpTip, TipContent } from '../../ui/info/help-tip'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useRegion2d, useShell, useUi } from '../../shell/ShellContext'
 import type { PickInsert } from '../../ui/QuantityInput/QuantityInput'
@@ -72,6 +76,57 @@ import {
 
 const t = designMessages.inspector
 const dc = designMessages.construction
+const tips = t.tips
+
+/**
+ * DF229 HL6: the help tip of an operation's parameter (`kind`, `path` with its indices: the
+ * second position axis, a Line's path 2): every ParamField without an `info` of its own shows it.
+ */
+export function paramTip(kind: OperationDTO['kind'], path: string): HelpTip | undefined {
+  const p = path.replace(/\.\d+/g, '')
+  if (kind === 'chamfer') {
+    const c = chamferMessages.tips
+    return p === 'width' ? c.width : p === 'angle' ? c.angle : p === 'depth' ? c.depth : undefined
+  }
+  if (kind === 'line') {
+    const l = lineMessages.tips
+    const line: Readonly<Record<string, HelpTip>> = {
+      'paths.segment.start': l.point,
+      'paths.segment.end': l.point,
+      'paths.arc.start': l.point,
+      'paths.arc.end': l.point,
+      'paths.arc.through': l.arcThrough,
+      'paths.center': l.pathPosition,
+      depth: l.depth,
+      'depth.start': l.start,
+      'depth.end': l.end,
+      'depth.max': l.max,
+      'depth.min': l.min,
+      blend: l.blend,
+    }
+    return line[p]
+  }
+  if (p === 'depth')
+    return kind === 'facing' ? tips.facingDepth : kind === 'drilling' ? tips.drillDepth : tips.depth
+  const common: Readonly<Record<string, HelpTip>> = {
+    'shape.center': tips.position,
+    'shape.length': tips.length,
+    'shape.width': tips.width,
+    'shape.diameter': tips.diameter,
+    'shape.cornerRadius': tips.cornerRadius,
+    'shape.rotation': tips.rotation,
+    floorRadius: tips.floorRadius,
+    slotWidth: tips.slotWidth,
+    'tabs.count': tips.tabsCount,
+    'tabs.width': tips.tabsWidth,
+    'tabs.thickness': tips.tabsThickness,
+    'region.band.width': tips.bandWidth,
+    center: tips.centre,
+    diameter: tips.holeDiameter,
+    pointAngle: tips.pointAngle,
+  }
+  return common[p]
+}
 
 const sentence = (s: string) => (s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1))
 
@@ -319,7 +374,7 @@ export function OperationFields({
                 kind="length"
                 icon="diameter"
               />
-              <Field label={t.bottom} readOnly={ctx.readOnly}>
+              <Field label={t.bottom} info={tips.bottom} readOnly={ctx.readOnly}>
                 <Select
                   options={(['through', 'flat', 'drillPoint'] as const).map((b) => ({
                     value: b,
@@ -405,7 +460,9 @@ export function OperationFields({
                 kind="toggle"
                 messages={sideMessages}
                 readOnly={ctx.readOnly}
-                {...(open && op.side === 'on' ? { info: t.openNeedsOn } : {})}
+                info={
+                  open && op.side === 'on' ? designTip('profileSide', t.openNeedsOn) : tips.side
+                }
               >
                 <SegmentedControl<'outside' | 'inside' | 'on'>
                   label={t.side}
@@ -524,7 +581,7 @@ function ShapeGroup({
       ) : null}
       {shape.kind === 'named' ? (
         // a toggle Field as every inspector switch: label and switch on one row (U9 Q130)
-        <Field label={t.picker.mirror} kind="toggle" readOnly={ctx.readOnly}>
+        <Field label={t.picker.mirror} kind="toggle" info={tips.mirror} readOnly={ctx.readOnly}>
           <Switch
             label={t.picker.mirror}
             hideLabel
@@ -631,7 +688,13 @@ function FacingRegionGroup({
   return (
     <>
       <InspectorGroup title={t.groups.region} level={level}>
-        <Field label={t.region} kind="toggle" messages={regionErrors} readOnly={ctx.readOnly}>
+        <Field
+          label={t.region}
+          kind="toggle"
+          info={tips.region}
+          messages={regionErrors}
+          readOnly={ctx.readOnly}
+        >
           <SegmentedControl<RegionKind>
             label={t.region}
             options={(['whole', 'band', 'shape'] as const).map((k) => ({
@@ -645,7 +708,7 @@ function FacingRegionGroup({
         </Field>
         {region !== undefined && 'band' in region ? (
           <>
-            <Field label={t.bandEdge} readOnly={ctx.readOnly}>
+            <Field label={t.bandEdge} info={tips.bandEdge} readOnly={ctx.readOnly}>
               <Select
                 options={BAND_EDGES.map((e) => ({
                   value: e,
@@ -668,7 +731,6 @@ function FacingRegionGroup({
               label={t.bandWidth}
               kind="length"
               icon="width"
-              info={t.bandWidthInfo}
             />
           </>
         ) : null}
@@ -895,7 +957,7 @@ function ScaleField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element
       stepKind="scale"
       stepKey="shape.scale"
       illustration={<FieldIcon name="scale" />}
-      info={t.picker.scaleTip}
+      info={tips.scale}
       messages={messages}
       readOnly={ctx.readOnly}
       onCommit={(q, gesture) => {
@@ -930,6 +992,7 @@ function GrooveDepthField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.E
       stepKind="depth"
       stepKey="profile.depth"
       illustration={<FieldIcon name="depth" />}
+      info={tips.grooveDepth}
       messages={messages}
       readOnly={ctx.readOnly}
       onCommit={(q, gesture) => ctx.send({ depth: q?.source ?? null }, 'depth', gesture)}
@@ -962,7 +1025,7 @@ function ThroughField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Eleme
     <Field
       label={t.through}
       kind="toggle"
-      info={t.throughInfo}
+      info={op.kind === 'pocket' ? tips.through : tips.profileThrough}
       messages={messages}
       readOnly={ctx.readOnly}
     >
@@ -1015,7 +1078,7 @@ function AnchorField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elemen
       kind="toggle"
       messages={messages}
       readOnly={ctx.readOnly}
-      {...(formula && !ctx.readOnly ? { info: t.anchorFormula } : {})}
+      info={formula && !ctx.readOnly ? designTip('anchor', t.anchorFormula) : tips.anchor}
     >
       <AnchorPicker
         label={t.anchor}
@@ -1051,8 +1114,11 @@ export function ParamField({
   placeholder?: string
   /** What the field measures, for its adjust steps (inspector-layout.md § Step kinds). */
   stepKind: StepKind
-  /** Static explanation: the (i) tip (inspector-layout.md § Info tips). */
-  info?: string
+  /**
+   * Static explanation: the (i) tip (inspector-layout.md § Info tips); default the parameter's
+   * help tip (`paramTip`, DF229 HL6).
+   */
+  info?: TipContent
   /** The value follows other fields (a Round corner radius, DF120): shown read-only. */
   derived?: boolean
 }): React.JSX.Element {
@@ -1124,6 +1190,7 @@ export function ParamField({
       },
     })
   const draft = ctx.drafts?.[path]
+  const tip = info ?? paramTip(op.kind, path)
   return (
     <QuantityInput
       label={label}
@@ -1137,7 +1204,7 @@ export function ParamField({
       {...(ctx.revertDraft !== undefined ? { onRevert: () => ctx.revertDraft?.(path) } : {})}
       stepKind={stepKind}
       stepKey={`${op.kind}.${path}`}
-      {...(info !== undefined ? { info } : {})}
+      {...(tip !== undefined ? { info: tip } : {})}
       onCancelGesture={ctx.cancelGesture}
       illustration={<FieldIcon name={icon} />}
       messages={messages}
@@ -1207,7 +1274,7 @@ export function OnField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Ele
         label={t.on}
         messages={messages}
         readOnly={ctx.readOnly}
-        {...(cut !== undefined ? { info: dc.info } : {})}
+        info={cut !== undefined ? designTip('construction', dc.info) : tips.on}
       >
         <Select
           options={choices.map((c) => ({

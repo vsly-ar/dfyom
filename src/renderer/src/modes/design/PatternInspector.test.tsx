@@ -14,6 +14,7 @@ import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { untippedFeature } from '../../test/feature-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
@@ -79,7 +80,7 @@ async function renderPattern() {
   await within(insp()).findByRole('heading', { name: 'Pattern 1' })
   const pattern = () =>
     (Object.values(d.doc.parts)[0] as PartDTO).features![0]! as Record<string, unknown>
-  return { ...r, d, pattern }
+  return { ...r, d, pattern, bridge }
 }
 
 describe('pattern inspector layout (DF110 S4)', () => {
@@ -131,7 +132,7 @@ describe('pattern inspector layout (DF110 S4)', () => {
     expect(count).toHaveValue('8')
     // 30 % of the 60 mm side
     expect(within(insp()).getByLabelText('Radius', { selector: 'input' })).toHaveValue('18 mm')
-    expect(insp()).toHaveTextContent('Count cells on one circle about the origin')
+    expect(lattice).toHaveAccessibleDescription(/radial \(one ring, each cell facing out\)/)
     await waitFor(() =>
       expect(insp().querySelector('[data-pattern-readout]')).toHaveTextContent(/^8 cells/),
     )
@@ -147,5 +148,57 @@ describe('pattern inspector layout (DF110 S4)', () => {
     expect(within(insp()).getByRole('radio', { name: 'Gap' })).toBeInTheDocument()
     expect(pattern()['count']).toBeDefined()
     await expectNoAxeViolations()
+  })
+
+  it('HL6: every pattern control has its help tip; More › opens its article', async () => {
+    const { user, pattern, bridge } = await renderPattern()
+    const missing: string[] = []
+    let checked = 0
+    const cover = async (state: string) => {
+      for (const b of within(insp()).queryAllByRole('button', { name: /^More \(/ }))
+        if (b.getAttribute('aria-expanded') === 'false') await user.click(b)
+      const r = untippedFeature(insp())
+      missing.push(...r.missing.map((x) => `${state}: ${x}`))
+      checked += r.checked
+    }
+    const choose = async (label: string, option: string) => {
+      await user.click(within(insp()).getByRole('combobox', { name: label }))
+      await user.click(await screen.findByRole('option', { name: option }))
+    }
+    // the chamfer on and the cells through: every group's fields shown
+    await user.click(within(insp()).getByRole('button', { name: /^Chamfer/ }))
+    await user.click(within(insp()).getByRole('switch', { name: 'Chamfer every cell' }))
+    await waitFor(() => expect(pattern()['chamfer']).toBeDefined())
+    await cover('circle')
+    await user.click(within(insp()).getByRole('switch', { name: 'Through' }))
+    await waitFor(() => expect(pattern()['through']).toBe(true))
+    await cover('through')
+    for (const [cell, kind] of [
+      ['Rectangle', 'rectangle'],
+      ['Polygon', 'polygon'],
+    ] as const) {
+      await choose('Cell', cell)
+      await waitFor(() => expect((pattern()['cell'] as { kind: string }).kind).toBe(kind))
+      await cover(kind)
+    }
+    await choose('Lattice', 'Radial')
+    await waitFor(() => expect(pattern()['lattice']).toBe('radial'))
+    await cover('radial')
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(60)
+    // Count's tip: Typical and More ›, which opens the lattice heading; axe with it open
+    const count = within(insp())
+      .getByLabelText('Count', { selector: 'input' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(count).toHaveAttribute('data-help-article', 'pattern#lattice')
+    // the Lattice field keeps the focus and its tip: Escape closes it
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await user.hover(within(count).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical6–24')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('pattern#lattice')
   })
 })

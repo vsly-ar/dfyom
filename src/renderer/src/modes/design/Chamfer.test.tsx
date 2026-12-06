@@ -14,6 +14,7 @@ import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
+import { untipped } from '../../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { chamferEdgeChoice } from './chamfer-view'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
@@ -111,6 +112,26 @@ const addEdges = async (d: Dispatcher) => {
 }
 
 describe('chamfer UI (U4)', () => {
+  it('HL6: every chamfer control has its help tip; More › opens its article', async () => {
+    const { user, bridge } = await renderDesign(addEdges)
+    const drilling = await within(navigator()).findByRole('button', { name: /^Drilling 1/ })
+    await user.pointer({ keys: '[MouseRight]', target: drilling })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Drilling 1' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Chamfer' }))
+    await within(inspector()).findByRole('heading', { name: 'Chamfer 1' })
+    const r = untipped(inspector())
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(5)
+    const field = input('Angle').closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'chamfer#width-depth-and-angle')
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical45° (90° V-bit)')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('chamfer#width-depth-and-angle')
+  })
+
   it('Chamfer is in the row menu of edges only, not in the Add menu (DF16)', async () => {
     const { user, openAdd } = await renderDesign(async (d) => {
       ;(await d.dispatch('design.facing.add', { partId: partId(d), depth: '0.5' }, ui)).unwrap()

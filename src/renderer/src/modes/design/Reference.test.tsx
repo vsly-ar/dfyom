@@ -21,6 +21,7 @@ import { fail, Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { untipped } from '../../test/help-coverage'
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
@@ -319,7 +320,7 @@ describe('reference model UI', () => {
     expect(ui().referencePreview!.placement.position).toEqual({ x: 10, y: 10, z: -20 })
     await user.click(within(region).getByRole('radio', { name: 'Bottom' }))
     expect(within(region).getByRole('radiogroup', { name: 'Height' })).toHaveAccessibleDescription(
-      /Which face of the model lines up/,
+      /top, centre or bottom lines up with the same level/,
     )
     // Cancel: no command, preview dropped, focus back on Fit to stock…
     const calls = commandsOf(bridge).length
@@ -442,8 +443,11 @@ describe('reference model UI', () => {
     expect(d.history.undoable).toHaveLength(undoable + 1)
     expect(Object.values(d.doc.parts)[0]!.shapes!.map((s) => s.name)).toEqual(['Section 3 mm'])
 
-    // X2-1: a level's depth at full precision as its tooltip
-    expect(underside).toHaveAttribute('title', 'Depth 15 mm')
+    // X2-1: a level's depth at full precision as its tooltip (the shared Tooltip, DF229 HL6)
+    expect(underside).not.toHaveAttribute('title')
+    act(() => underside.focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Depth 15 mm')
+    act(() => underside.blur())
     // X2-3: the section's outline lies 2 mm inside a shape 2 mm larger all round; Create offset
     // makes that shape's inward offset by the inset, one undo step
     const partId = Object.keys(d.doc.parts)[0]!
@@ -828,6 +832,31 @@ describe('reference model UI', () => {
     )
     await new Promise((r) => setTimeout(r, 400))
     expect(runs).toHaveLength(3)
+  })
+
+  it('HL6: every control of the panel, the fit and the tools has its help tip; More › opens its article', async () => {
+    const { user, bridge, importBox } = await renderReference()
+    await importBox()
+    await waitFor(() =>
+      expect(within(inspector()).getByRole('region', { name: 'Levels' })).toBeVisible(),
+    )
+    // a loop row's "Inside corners" is a group of read-out chips, not a control
+    const panel = untipped(inspector(), (el) => el.getAttribute('aria-label') === 'Inside corners')
+    await user.click(within(inspector()).getByRole('button', { name: 'Fit to stock…' }))
+    const fit = untipped(fitRegion())
+    expect([...panel.missing, ...fit.missing]).toEqual([])
+    expect(panel.checked + fit.checked).toBeGreaterThanOrEqual(15)
+    await user.keyboard('{Escape}')
+    // See through stock: a plain (i) after the box, its description; More › to the article
+    const see = within(inspector()).getByRole('checkbox', { name: 'See through stock' })
+    expect(see).toHaveAccessibleDescription(/^Draws the stock translucent/)
+    const row = see.closest<HTMLElement>('[data-help-article]')!
+    expect(row).toHaveAttribute('data-help-article', 'reference-model#see-through-stock')
+    await user.hover(within(row).getByRole('button', { name: 'About See through stock' }))
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('reference-model#see-through-stock')
   })
 
   it('shows a command error at its field and keeps the record', async () => {

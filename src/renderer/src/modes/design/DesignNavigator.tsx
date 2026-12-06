@@ -33,6 +33,8 @@ import {
   type MenuEntry,
 } from '../../ui'
 import { infoMessages } from '../../messages/info'
+import { designTip } from '../../messages/design-help'
+import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
@@ -254,33 +256,35 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         {/* right-click / Shift+F10: Split part… or Edit the split (split parts 4a polish), Clear
             cut marks (DF135 Q199) */}
         <ContextMenu label={m.parts.rowMenu(part.dto.name)} items={[splitEntry, clearCut]}>
-          <button
-            type="button"
-            className={styles['partName']}
-            aria-pressed={selected === null}
-            aria-keyshortcuts="Shift+F10"
-            title={part.dto.name}
-            onClick={() => select(null)}
-            onKeyDown={(e) => {
-              if (!isContextMenuKey(e)) return
-              e.preventDefault()
-              openContextMenu(e.currentTarget)
-            }}
-          >
-            {part.dto.name}
-          </button>
+          <TooltipSlot tip={part.dto.name} line={m.navigator.controlTips.partRow}>
+            <button
+              type="button"
+              className={styles['partName']}
+              aria-pressed={selected === null}
+              aria-keyshortcuts="Shift+F10"
+              onClick={() => select(null)}
+              onKeyDown={(e) => {
+                if (!isContextMenuKey(e)) return
+                e.preventDefault()
+                openContextMenu(e.currentTarget)
+              }}
+            >
+              {part.dto.name}
+            </button>
+          </TooltipSlot>
         </ContextMenu>
         <PartMenu part={part} />
         {readout !== undefined ? (
-          <button
-            type="button"
-            className={styles['stockReadout']}
-            aria-haspopup="dialog"
-            title={readout}
-            onClick={() => openDialog('stock')}
-          >
-            {readout}
-          </button>
+          <TooltipSlot tip={readout} line={m.navigator.controlTips.stockReadout}>
+            <button
+              type="button"
+              className={styles['stockReadout']}
+              aria-haspopup="dialog"
+              onClick={() => openDialog('stock')}
+            >
+              {readout}
+            </button>
+          </TooltipSlot>
         ) : null}
       </section>
       <PanelHeader
@@ -302,7 +306,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         <LabelInfo
           className={styles['note']}
           label={infoMessages.about(m.split.readOnlyShort)}
-          info={m.split.readOnly(piece)}
+          info={designTip('split', m.split.readOnly(piece))}
         >
           {m.split.readOnlyShort}
         </LabelInfo>
@@ -334,7 +338,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
           <LabelInfo
             className={styles['note']}
             label={importMessages.hintAbout}
-            info={importMessages.hint(shortcutLabel('I'))}
+            info={designTip('import', importMessages.hint(shortcutLabel('I')))}
           >
             {importMessages.hintShort(shortcutLabel('I'))}
           </LabelInfo>

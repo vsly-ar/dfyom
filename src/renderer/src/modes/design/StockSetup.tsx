@@ -42,6 +42,7 @@ import {
   QuantityInput,
   Select,
   type SelectOption,
+  Tooltip,
 } from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit } from './model'
@@ -313,6 +314,7 @@ export function StockSetup({
       value={size[i]}
       stepKind={i === 2 ? 'depth' : 'xy'}
       illustration={<FieldIcon name={SIZE_ICONS[i]} />}
+      info={m.tips[SIZE_FIELDS[i]]}
       messages={issueMessages(issues, SIZE_FIELDS[i])}
       onCommit={(q) => {
         setSize((s) => s.map((v, j) => (j === i ? q : v)))
@@ -344,7 +346,8 @@ export function StockSetup({
     }),
   ]
   const locked = item !== undefined
-  const saveDisabled = busy || (item !== undefined && !changed)
+  // DF229 HL6: unchanged keeps the button focusable (aria-disabled), so its tooltip says why
+  const unchanged = item !== undefined && !changed
 
   // the dialog's outcome in its footer: Cancel, then the primary Create part at the end edge
   const footer = (
@@ -379,6 +382,7 @@ export function StockSetup({
           {/* an empty library has nothing to choose: disabled with the way to fill it (DF48) */}
           <Field
             label={m.fromLibrary}
+            info={m.tips.fromLibrary}
             readOnly={library.length === 0}
             messages={
               library.length === 0
@@ -401,6 +405,7 @@ export function StockSetup({
           <InspectorGroup title={libraryMessages.window.groups.material}>
             <Field
               label={m.materialName}
+              info={m.tips.materialName}
               readOnly={locked}
               messages={
                 locked ? [{ id: 'materialLocked', severity: 'note', text: m.materialLocked }] : []
@@ -412,7 +417,7 @@ export function StockSetup({
                 onChange={(e) => setMaterial(e.target.value)}
               />
             </Field>
-            <Field label={m.materialClass} readOnly={locked}>
+            <Field label={m.materialClass} info={m.tips.materialClass} readOnly={locked}>
               <Select<MaterialClass>
                 options={MATERIAL_CLASSES.map((c) => ({ value: c, label: m.classes[c] }))}
                 value={materialClass}
@@ -428,15 +433,24 @@ export function StockSetup({
               label={libraryMessages.links.open}
               variant="default"
             />
-            <Button
-              size="sm"
-              icon={<Icon name="save" />}
-              disabled={saveDisabled}
-              title={item !== undefined && !changed ? m.unchanged : undefined}
-              onClick={() => (item !== undefined ? setAsking(true) : void save('add'))}
+            <Tooltip
+              content={m.saveToLibrary}
+              line={unchanged ? m.controlTips.saveUnchanged : undefined}
             >
-              {m.saveToLibrary}
-            </Button>
+              <Button
+                size="sm"
+                icon={<Icon name="save" />}
+                disabled={busy}
+                aria-disabled={unchanged || undefined}
+                onClick={() => {
+                  if (unchanged) return
+                  if (item !== undefined) setAsking(true)
+                  else void save('add')
+                }}
+              >
+                {m.saveToLibrary}
+              </Button>
+            </Tooltip>
           </div>
           {/* DF95: what a changed stock does to the operations */}
           {edit !== undefined ? <p className={styles['setupEmpty']}>{m.editNote}</p> : null}

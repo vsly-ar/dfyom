@@ -1,5 +1,10 @@
 // User-facing strings of the chamfer inspector and the Add menu's Chamfer item (v0.4 task U4).
 // Terms from docs/glossary.md (chamfer, edge). Doc: docs/conventions/ui.md#chamfer-inspector
+import type { HelpTip } from '../ui/info/help-tip'
+import { DESIGN_ARTICLES } from './design-help'
+
+const at = (anchor: string) => ({ ...DESIGN_ARTICLES.chamfer, anchor })
+
 export const chamferMessages = {
   groups: { edge: 'Edge', chamfer: 'Chamfer' },
   edge: 'Edge',
@@ -29,9 +34,7 @@ export const chamferMessages = {
   width: 'Width',
   angle: 'Angle',
   depth: 'Depth',
-  depthNote: 'Or enter the depth: the width follows through the angle.',
   diameter: 'Diameter',
-  diameterNote: 'From the edge and the width.',
   /** Add menu: no drilling, pocket or outside/inside profile in the part (ui.md § Feature rows and Add). */
   noEdge: 'Add a drilling, a pocket or a profile first: a chamfer breaks its edge.',
   /** The section illustration's accessible name, built from the values. */
@@ -67,8 +70,6 @@ export const chamferMessages = {
   edgeSidesLoop: { left: 'Inside', right: 'Outside' },
   /** The viewport side arrow's anchors (pressed for the kept side): "Inside stays". */
   edgeSideStays: (side: string) => `${side} stays`,
-  edgeSideNote:
-    'Only the wall on this side is bevelled, left or right looking from the line’s start to its end (inside or outside a closed loop). Click either side of the groove in the view to pick it; the arrow shows the side that stays.',
   /** E4a: the Loops group of a general edge with several loops, one checkbox per loop. */
   loops: 'Loops',
   /** The Loops accordion's summary while closed: how many loops are bevelled. */
@@ -80,15 +81,53 @@ export const chamferMessages = {
     (n: number): string =>
       `${{ rim: 'Rim', opening: 'Opening', outline: 'Outline' }[role]}${n > 1 ? ` ${n}` : ''}`,
   island: (n: number) => `Island ${n}`,
-  /** RL10: the Loops group's (i). */
-  loopsTip: 'The loops this chamfer bevels; at least one.',
   /** E4a: the corner lift switch. */
   cornerLift: 'Corner lift',
-  cornerLiftNote: 'Lift the V-bit into sharp inside corners for a crisp mitre.',
   /** E4b: which edge of a through profile, the top or the bottom (from a flipped setup). */
   side: 'Side',
   sides: { top: 'Top edge', bottom: 'Bottom edge' },
-  sideNote: 'The bottom edge is cut from a flipped setup; the bevel stops at the tabs.',
   edgeThrough: 'through',
   edgeDeep: (depth: string) => `${depth} deep`,
+  /** DF229 HL6: the chamfer inspector's help tips, by field. */
+  tips: {
+    edge: {
+      what: 'The earlier operation whose top edge is bevelled; pick it in the view too.',
+      more: at('edge'),
+    },
+    width: {
+      what: 'How far the bevel reaches across the face from the edge.',
+      typical: '0.5–1 mm to break an edge · 1.5–3 mm as a visible bevel',
+      more: at('width-depth-and-angle'),
+    },
+    depth: {
+      what: 'How far down the wall the bevel goes; the width follows through the angle.',
+      more: at('width-depth-and-angle'),
+    },
+    angle: {
+      what: 'Bevel angle from the wall; a [[v-angle|V-bit]] of twice the angle cuts it.',
+      typical: '45° (90° V-bit) · 30° (60° V-bit)',
+      more: at('width-depth-and-angle'),
+    },
+    diameter: {
+      what: 'Outer diameter of the bevel at the face: the edge’s Ø plus twice the width.',
+      more: at('width-depth-and-angle'),
+    },
+    side: {
+      what: 'Which edge of a through profile: the top, or the bottom from a flipped setup.',
+      why: 'A bottom bevel stops at the [[tabs]].',
+      more: at('which-side'),
+    },
+    edgeSide: {
+      what: 'The side of the groove kept as the part: only its wall is bevelled. Click a side in the view too.',
+      more: at('which-side'),
+    },
+    cornerLift: {
+      what: 'Lifts the V-bit into sharp inside corners, so the bevels meet in a crisp mitre.',
+      more: at('corner-lift'),
+    },
+    loops: {
+      what: 'The loops of the edge this chamfer bevels; at least one.',
+      more: at('loops'),
+    },
+  } satisfies Record<string, HelpTip>,
 } as const

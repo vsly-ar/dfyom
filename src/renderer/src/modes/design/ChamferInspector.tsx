@@ -19,6 +19,7 @@ import { Fragment, useRef, useState } from 'react'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useRegion2d, useUi } from '../../shell/ShellContext'
 import { fieldContext } from '../../../../core/design/operation'
@@ -200,7 +201,7 @@ function DepthField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element
       onCancelGesture={ctx.cancelGesture}
       stepKind="depth"
       stepKey="chamfer.depth"
-      info={t.depthNote}
+      info={t.tips.depth}
       illustration={<FieldIcon name="depth" />}
       messages={messages}
       readOnly={ctx.readOnly}
@@ -220,7 +221,7 @@ function DiameterField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elem
       label={t.diameter}
       illustration={<FieldIcon name="diameter" />}
       readOnly
-      info={t.diameterNote}
+      info={t.tips.diameter}
     >
       <FieldInput
         readOnly
@@ -317,7 +318,11 @@ function EdgeField({
         label={t.edge}
         messages={messages}
         readOnly={fixed}
-        {...(cut !== undefined ? { info: designMessages.construction.info } : {})}
+        info={
+          cut !== undefined
+            ? designTip('construction', designMessages.construction.info)
+            : t.tips.edge
+        }
       >
         <Select options={options} value={op.edgeOf} disabled={fixed} onValueChange={choose} />
       </Field>
@@ -366,7 +371,7 @@ function SideField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element 
       label={t.side}
       kind="toggle"
       messages={messages}
-      info={t.sideNote}
+      info={t.tips.side}
       readOnly={ctx.readOnly}
     >
       <SegmentedControl<'top' | 'bottom'>
@@ -401,7 +406,7 @@ function EdgeSideField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Elem
       label={t.edgeSide}
       kind="toggle"
       messages={messages}
-      info={t.edgeSideNote}
+      info={t.tips.edgeSide}
       readOnly={ctx.readOnly}
     >
       <SegmentedControl<'left' | 'right'>
@@ -431,7 +436,7 @@ function CornerLiftField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.El
       label={t.cornerLift}
       kind="toggle"
       messages={messages}
-      info={t.cornerLiftNote}
+      info={t.tips.cornerLift}
       readOnly={ctx.readOnly}
     >
       <Switch
@@ -481,7 +486,7 @@ function LoopsGroup({
       collapsible
       defaultOpen
       rememberKey="chamfer.loops"
-      info={t.loopsTip}
+      info={t.tips.loops}
       summary={t.loopsSummary(chosen.size, labels.length)}
       severity={errors.length > 0 ? 'error' : undefined}
       forceOpen={errors.length > 0}

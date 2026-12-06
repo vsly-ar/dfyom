@@ -4,6 +4,7 @@
 // Doc: docs/conventions/ui.md#selection-and-picking, docs/conventions/ui.md#add-lists-df98
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
+import { designTip } from '../../messages/design-help'
 import { Button, Icon, LabelInfo, PanelHeader } from '../../ui'
 import { addItemLabel, addItemsFor, runAddItem } from './add-items'
 import styles from './Design.module.css'
@@ -27,7 +28,7 @@ export function FaceInspector({
       <PanelHeader title={f.title(face.label)} />
       <div className={styles['fields']}>
         {/* RL10: where operations start is the direction line's (i) */}
-        <LabelInfo className={styles['muted']} label={f.aboutFace} info={f.hint}>
+        <LabelInfo className={styles['muted']} label={f.aboutFace} info={designTip('face', f.hint)}>
           {f.direction(face.direction)} · {f.axes(axes.u, axes.v)}
         </LabelInfo>
         <div className={styles['addRow']}>

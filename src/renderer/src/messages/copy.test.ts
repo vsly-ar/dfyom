@@ -220,17 +220,7 @@ const why = (paths: readonly string[], reason = FIELD_TIP): Record<string, strin
 const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.describe':
     'the Add menu item’s tooltip (shown beside the highlighted item, DF18) and its description: hidden text, as a tooltip (RL10)',
-  ...why(
-    ['side', 'outline', 'inner', 'width', 'angle', 'flat', 'clearance'].map(
-      (k) => `designMessages.features.joint.${k}Note`,
-    ),
-  ),
-  ...why(
-    ['radial', 'alternate', 'stacked', 'through', 'chamferSide', 'chamfer'].map(
-      (k) => `designMessages.features.pattern.${k}Note`,
-    ),
-    'a field’s (i) tip (RL10: no longer a note in the support area)',
-  ),
+  'designMessages.features.pattern.stackedNote': 'the Boundary field’s (i) tip (designTip)',
   ...why(
     [
       'fluteNote',
@@ -254,11 +244,6 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.features.readOnly': 'the read-only reason’s visually hidden text',
   'designMessages.features.clones.overLimit':
     'the rows group’s error read-out (an error keeps its sentence)',
-  ...why(
-    ['flipInfo', 'aboutInfo', 'referenceInfo', 'atInfo'].map(
-      (k) => `designMessages.features.clones.mirror.${k}`,
-    ),
-  ),
   'designMessages.features.clones.mirror.noReference': 'the Reference field’s validation error',
   ...why(
     ['last', 'refNotHere', 'refOwn', 'refSelf', 'refFacing', 'refGone', 'oneOf'].map(
@@ -268,28 +253,21 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   ),
   'designMessages.features.clones.alongNoShape': 'a menu entry’s disabled reason (its tooltip)',
   'designMessages.features.clones.removeLast': 'a disabled button’s tooltip',
-  'designMessages.features.clones.hints': 'the row fields’ (i) tips (CloneRowList `infoOf`)',
   'designMessages.features.clones.countError': 'the Count field’s validation error',
   'designMessages.features.clones.removeLastSource': 'a disabled button’s tooltip',
   'designMessages.features.clones.readOnly': 'the read-only reason’s visually hidden text',
   'designMessages.features.clones.summary': SR_SUMMARY,
   'designMessages.features.clones.selectedInstance': SR_SUMMARY,
   'designMessages.features.clones.draftSummary': SR_SUMMARY,
-  ...why(
-    ['slottedInfo', 'slotLengthInfo', 'overallInfo', 'hexCornerRadiusInfo', 'tapDrillSimple'].map(
-      (k) => `designMessages.features.hole.${k}`,
-    ),
-  ),
+  'designMessages.features.hole.tapDrillSimple': 'the Purpose field’s (i) tip, as its why',
   'designMessages.stock.libraryEmpty': 'the Stock dialog',
   'designMessages.stock.materialLocked': 'the Stock dialog',
-  'designMessages.stock.unchanged': 'the Stock dialog’s disabled button tooltip',
   'designMessages.stock.saveFailed': 'the Stock dialog',
   'designMessages.stock.editNote': 'the Stock dialog',
   'designMessages.setup.copyNote': 'the part-setup dialog',
   'designMessages.setup.noPart': 'the empty state’s (i) (EmptyState, RL10)',
   'designMessages.parts.inUse': 'a menu entry’s disabled reason',
   'designMessages.parts.noCut': 'a menu entry’s disabled reason',
-  'designMessages.split.intro': 'the Split group’s (i)',
   'designMessages.split.readOnly': 'the “Read-only piece” (i) and a menu entry’s disabled reason',
   'designMessages.split.noStock': 'a menu entry’s disabled reason',
   'designMessages.split.viewportSummary': SR_SUMMARY,
@@ -304,18 +282,13 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.navigator.cutChangedTitle': 'the cut marker’s tooltip; Already cut’s (i) (RL10)',
   'designMessages.navigator.cutFieldInfo': FIELD_TIP,
   'designMessages.navigator.multi.usedBy': REFUSAL,
-  'designMessages.inspector.bandWidthInfo': FIELD_TIP,
   'designMessages.inspector.anchorFormula': 'the Anchor field’s (i) and description (RL10)',
-  'designMessages.inspector.roundInfo': FIELD_TIP,
-  'designMessages.inspector.throughInfo': FIELD_TIP,
   'designMessages.inspector.openNeedsOn':
     'the Side field’s error, or its (i) once the open path is cut On (RL10)',
   'designMessages.inspector.picker.importUsed': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.importNotUsed': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.sideSetOn':
     'the drawing import’s report (a dialog); the toast is `sideSetOnShort`',
-  'designMessages.inspector.picker.placeAsDrawnOriented': 'the shape picker’s option description',
-  'designMessages.inspector.picker.placeAsDrawnAlready': 'the shape picker’s option description',
   'designMessages.inspector.picker.roundFitSmaller': 'the shape picker’s option note',
   'designMessages.inspector.picker.roundAtLargest': 'the shape picker’s option note',
   'designMessages.inspector.picker.noRoundFix': 'the shape picker’s option description',
@@ -338,24 +311,10 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'shapeMessages.segments.keys': 'the segment table’s description (visually hidden)',
   'shapeMessages.view.keys': 'the flat view’s description (visually hidden)',
   'shapeMessages.view.locked': 'a locked handle’s accessible name and tooltip',
-  ...why(
-    ['depthNote', 'diameterNote', 'edgeSideNote', 'cornerLiftNote', 'sideNote'].map(
-      (k) => `chamferMessages.${k}`,
-    ),
-  ),
   'chamferMessages.noEdge': 'the Edge choice’s refusal reason',
   'chamferMessages.sectionLabel': 'the section sketch’s accessible name',
   'chamferMessages.wallSectionLabel': 'the section sketch’s accessible name',
-  ...why(
-    ['motif', 'fit', 'tileFit', 'layout', 'gap', 'radial', 'levels'].map(
-      (k) => `engravingMessages.${k}Note`,
-    ),
-  ),
-  ...why(
-    ['points', 'through', 'parallel', 'wall', 'path', 'ramp', 'levels', 'blend'].map(
-      (k) => `lineMessages.${k}Note`,
-    ),
-  ),
+  ...why(['wall'].map((k) => `lineMessages.${k}Note`)),
   'lineMessages.legend': 'the depth legend’s accessible name (role img)',
   'snapMessages.measure.summary': SR_SUMMARY,
   'referenceMessages.tools.belowFace': 'the “No floor yet” chip’s (i) and the button’s description',

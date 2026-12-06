@@ -13,6 +13,7 @@ import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { untippedFeature } from '../../test/feature-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
@@ -89,7 +90,7 @@ async function renderJoint() {
   await within(insp()).findByRole('heading', { name: 'Layer joint 1' })
   const joint = () =>
     (Object.values(d.doc.parts)[0] as PartDTO).features![0]! as Record<string, unknown>
-  return { ...r, d, joint }
+  return { ...r, d, joint, bridge }
 }
 
 describe('layer joint inspector (DF185)', () => {
@@ -115,5 +116,25 @@ describe('layer joint inspector (DF185)', () => {
     const field = insp().querySelector('[data-feature-field="width"]')!
     await waitFor(() => expect(field).toHaveTextContent(/inner glue flat is only 0\.2 mm/))
     await expectNoAxeViolations()
+  })
+
+  it('HL6: every joint control has its help tip; More › opens the joint article', async () => {
+    const { user, bridge } = await renderJoint()
+    // Groove shows Clearance too
+    await user.click(within(insp()).getByRole('radio', { name: 'Groove' }))
+    await within(insp()).findByLabelText('Clearance', { selector: 'input' })
+    const r = untippedFeature(insp())
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(6)
+    const field = within(insp())
+      .getByLabelText('Width', { selector: 'input' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'layer-joint#profile')
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical4 mm (2 mm tall at 90°)')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('layer-joint#profile')
   })
 })
