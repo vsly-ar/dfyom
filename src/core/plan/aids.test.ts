@@ -12,6 +12,7 @@ import { markDepth } from './aids'
 import { planOperationInputs } from './inputs'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
+import { flatOperation } from './passes/persisted'
 
 const vbit = (angle = '90') => ({
   name: `V-bit ${angle}`,
@@ -59,7 +60,9 @@ async function twoSided(opts: { vbit?: boolean } = {}) {
         await s.run('plan.operation.update', {
           planId,
           planOperationId: op.id,
-          overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+          passes: [
+            { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+          ],
         })
   return { s, planId }
 }
@@ -154,7 +157,9 @@ describe('alignment aids (S13–S19)', { timeout: 60_000 }, () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: h.id,
-        overrides: { spindleSpeed: '9000', feedRate: '600', plungeRate: '300' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '9000', feedRate: '600', plungeRate: '300' } } },
+        ],
       })
     const inputs = expectOk(planOperationInputs(s.d.doc, planId, r.planOperationIds))
     const stock = inputs[0]!.stock.thickness.canonical
@@ -226,10 +231,10 @@ describe('alignment aids (S13–S19)', { timeout: 60_000 }, () => {
     })
     const ids = [...one.planOperationIds, ...placed.planOperationIds]
     const p = s.plan(planId)
-    expect(ids.map((id) => opOf(p, id).auto)).toEqual([true, true, true])
+    expect(ids.map((id) => flatOperation(p, opOf(p, id)).auto)).toEqual([true, true, true])
     // the tool by the same resolution as a tile mark's: the pointed V-bit, no preset named
     expect(ids.every((id) => opOf(p, id).tool !== undefined)).toBe(true)
-    expect(ids.every((id) => opOf(p, id).presetName === undefined)).toBe(true)
+    expect(ids.every((id) => flatOperation(p, opOf(p, id)).presetName === undefined)).toBe(true)
     const chip = (id: string) =>
       warnings(s, planId).some((w) => w.planOperationId === id && w.code === 'feeds.chipLoadHigh')
     expect(ids.some(chip)).toBe(false)
@@ -237,7 +242,7 @@ describe('alignment aids (S13–S19)', { timeout: 60_000 }, () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: ids[0]!,
-      presetName: 'Alu chamfer',
+      passes: [{ feeds: { presetName: 'Alu chamfer' } }],
     })
     expect(chip(ids[0]!)).toBe(true)
   })
@@ -310,7 +315,9 @@ describe('aid parameters (DF83)', { timeout: 60_000 }, () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: id,
-      overrides: { spindleSpeed: '9000', feedRate: '600', plungeRate: '300' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '9000', feedRate: '600', plungeRate: '300' } } },
+      ],
     })
     return { s, planId, id, first }
   }
@@ -348,28 +355,28 @@ describe('aid parameters (DF83)', { timeout: 60_000 }, () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: id,
-      strategy: { cycle: 'peck', peckDepth: '2' },
+      passes: [{ params: { cycle: 'peck', peckDepth: '2' } }],
     })
     expect(drillMove(pathOf(s, planId, id).tp)).toMatchObject({ cycle: 'peck', peck: 2 })
     const e = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: id, strategy: { breakthrough: '1' } },
+      { planId, planOperationId: id, passes: [{ params: { breakthrough: '1' } }] },
       'plan.aid',
     )
     expect(e.issues?.[0]).toMatchObject({
-      path: ['strategy', 'breakthrough'],
+      path: ['passes', 0, 'params', 'breakthrough'],
       rule: 'aidParameter',
     })
     const zero = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: id, strategy: { peckDepth: '0' } },
+      { planId, planOperationId: id, passes: [{ params: { peckDepth: '0' } }] },
       'model.invariant',
     )
     expect(zero.issues?.[0]?.rule).toBe('positive')
     // a drill cannot bore a helix
     const helix = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: id, strategy: { cycle: 'helix' } },
+      { planId, planOperationId: id, passes: [{ params: { cycle: 'helix' } }] },
       'model.invariant',
     )
     expect(helix.issues?.[0]?.rule).toBe('toolType')
@@ -392,8 +399,12 @@ describe('aid parameters (DF83)', { timeout: 60_000 }, () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: id,
-      overrides: { spindleSpeed: '18000', feedRate: '800', plungeRate: '200' },
-      strategy: { helixPitch: '0.5' },
+      passes: [
+        {
+          params: { helixPitch: '0.5' },
+          feeds: { overrides: { spindleSpeed: '18000', feedRate: '800', plungeRate: '200' } },
+        },
+      ],
     })
     const { tp } = pathOf(s, planId, id)
     expect(drillMove(tp)).toBeUndefined()
@@ -430,7 +441,7 @@ describe('aid parameters (DF83)', { timeout: 60_000 }, () => {
     // the cut is fixed: strategy edits are refused
     const fixed = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: id, strategy: { entry: 'contour' } },
+      { planId, planOperationId: id, passes: [{ params: { entry: 'contour' } }] },
       'plan.aid',
     )
     expect(fixed.issues?.[0]?.rule).toBe('aidParameter')

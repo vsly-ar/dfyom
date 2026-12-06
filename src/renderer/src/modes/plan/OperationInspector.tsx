@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
+import { passArgsFor, type FlatEdit } from '../../../../core/plan/passes/edit'
+import { flatOperation } from '../../../../core/plan/passes/persisted'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { planMessages } from '../../messages/plan'
@@ -87,9 +89,25 @@ export function OperationInspector({
     )
     setFailed(r.ok ? undefined : r.error)
   }
+  // PW4: the values live in the setup's passes; the groups read them flat and their flat edits
+  // become pass edits (proposal-plan-workbench.md § Implementation (PW4))
+  const flat = flatOperation(plan, op)
   /** `gesture` for a live adjust-panel step (one undo step per panel session). */
-  const update = (args: object, gesture?: string) =>
-    void send('plan.operation.update', args, gesture)
+  const update = (args: object, gesture?: string) => {
+    const { strategy, presetName, auto, overrides, locks, ...rest } = args as FlatEdit &
+      Record<string, unknown>
+    const passes =
+      kind === undefined
+        ? []
+        : passArgsFor(plan, op, kind, {
+            ...(strategy === undefined ? {} : { strategy }),
+            ...(presetName === undefined ? {} : { presetName }),
+            ...(auto === undefined ? {} : { auto }),
+            ...(overrides === undefined ? {} : { overrides }),
+            ...(locks === undefined ? {} : { locks }),
+          })
+    void send('plan.operation.update', passes.length > 0 ? { ...rest, passes } : rest, gesture)
+  }
 
   const current = view?.tool ?? null
 
@@ -131,7 +149,7 @@ export function OperationInspector({
     <>
       <ToolGroup
         plan={plan}
-        op={op}
+        op={flat}
         view={view}
         units={units}
         readOnly={readOnly}
@@ -154,7 +172,7 @@ export function OperationInspector({
       {current !== null && view !== undefined && op.aid?.kind !== 'witnessMark' ? (
         <StrategyGroup
           plan={plan}
-          op={op}
+          op={flat}
           view={view}
           units={units}
           readOnly={readOnly}
@@ -167,7 +185,7 @@ export function OperationInspector({
       {current !== null ? (
         <ToolSetupGroup
           plan={plan}
-          op={op}
+          op={flat}
           view={view}
           tool={current.name}
           units={units}
@@ -183,7 +201,7 @@ export function OperationInspector({
   const feeds = (
     <FeedsGroup
       plan={plan}
-      op={op}
+      op={flat}
       view={view}
       fields={fields}
       hasTool={current !== null}

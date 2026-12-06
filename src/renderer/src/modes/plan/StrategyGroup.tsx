@@ -5,7 +5,7 @@
 // `plan.operation.update { strategy }` command. Doc: docs/conventions/ui.md#plan-mode-task-37
 // (Strategy), docs/modes/plan-v0.1.md#pass-strategies-v01
 import type { PlanWarning } from '../../../../core/plan/checks'
-import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../../core/plan/strategy'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { Quantity } from '../../../../core/quantity/quantity'
@@ -35,6 +35,7 @@ import {
 } from './model'
 import styles from './Plan.module.css'
 import { toolValues } from './snapshot-values'
+import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const t = planMessages.inspector
 const s = t.strategy
@@ -114,7 +115,7 @@ export function StrategyGroup({
   onCancelGesture,
 }: {
   plan: PlanDTO
-  op: PlanOperationDTO
+  op: FlatOperation
   view: PlanOperationView
   units: UnitSystem
   readOnly: boolean

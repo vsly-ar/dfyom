@@ -20,6 +20,7 @@ const height = { value: '5', unit: 'mm' } as unknown as SetupDTO['clearanceHeigh
 const setup = (id: string, ops: string[], extra: Partial<SetupDTO> = {}): SetupDTO => ({
   id,
   name: id,
+  passes: [],
   workOffset: 'G54',
   clearanceHeight: height,
   retractHeight: height,

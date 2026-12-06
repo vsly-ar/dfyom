@@ -29,7 +29,9 @@ describe('plans with named shapes', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
     const named = (doc: typeof s.d.doc) =>
       expectOk(planOperationInputs(doc, planId)).find((i) =>

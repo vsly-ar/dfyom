@@ -16,7 +16,7 @@ import {
   type FeedsInput,
   type ResolvedFeed,
 } from './feeds'
-import type { PlanOperationDTO } from './plan.dto'
+import type { PassFeedsDTO } from './plan.dto'
 import { drill6, drillPreset, flat6 } from './plan.fixture'
 
 function tool(values: object): Tool {
@@ -290,14 +290,11 @@ describe('resolveFeeds: auto mode and locks', () => {
 })
 
 describe('feedModeIssues (invariants)', () => {
-  const op = (over: Partial<PlanOperationDTO>): PlanOperationDTO => ({
-    id: 'po1',
-    designOperationIds: ['op1'],
+  const op = (over: PassFeedsDTO): PassFeedsDTO => ({
     overrides: { spindleSpeed: rpm('10000'), plungeRate: feed('100') },
-    strategy: {},
     ...over,
   })
-  const rules = (o: PlanOperationDTO, kind: Parameters<typeof lockableFields>[0] = 'pocket') =>
+  const rules = (o: PassFeedsDTO, kind: Parameters<typeof lockableFields>[0] = 'pocket') =>
     feedModeIssues(o, kind).map((i) => i.rule)
 
   it('accepts locks in auto mode on lockable fields with a value', () => {

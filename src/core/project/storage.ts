@@ -13,6 +13,7 @@ import type { HistoryView } from '../commands/context'
 import type { Dispatcher } from '../commands/dispatcher'
 import type { AssetFormat, AssetRef } from './assets'
 import type { ProjectDoc } from './document'
+import type { PlanReset } from './plan-reset'
 
 export interface SaveOutcome {
   readonly filePath: string
@@ -83,6 +84,8 @@ export interface OpenedProject {
   readonly doc: ProjectDoc
   /** Start the dispatcher at this revision, with an empty undo history. */
   readonly revision: number
+  /** Plans reset on open (`resetPlans`, PW4): the caller saves the file right away. */
+  readonly resetPlans?: readonly PlanReset[]
 }
 
 export interface RecoverableProject {
@@ -104,8 +107,11 @@ export type RecoveryAction = 'restore' | 'discard'
 export interface ProjectStorage {
   /** A new, untitled project (working folder and lock, no project file yet). */
   create(doc: ProjectDoc): AsyncAppResult<OpenedProject>
-  /** `persist.locked` if another live instance has it open. */
-  open(filePath: string): AsyncAppResult<OpenOutcome>
+  /**
+   * `persist.locked` if another live instance has it open. A plan of an earlier version fails
+   * the open with `plan.incompatible` unless `resetPlans` (the user confirmed, PW4).
+   */
+  open(filePath: string, opts?: { readonly resetPlans?: boolean }): AsyncAppResult<OpenOutcome>
   /** Projects with unsaved changes in their working folder and no live lock. */
   listRecoverable(): AsyncAppResult<readonly RecoverableProject[]>
   /**

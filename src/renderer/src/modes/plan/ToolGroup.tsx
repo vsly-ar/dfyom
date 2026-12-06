@@ -5,7 +5,7 @@
 // docs/architecture/library.md#recommended-presets
 import { useEffect, useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
-import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { LibraryLink } from '../../library/LibraryLink'
@@ -18,6 +18,7 @@ import { fieldMessages } from './fieldMessages'
 import { defaultPresetName, findingNames, lengthText, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
 import { toolValues } from './snapshot-values'
+import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const t = planMessages.inspector
 
@@ -63,7 +64,7 @@ export function ToolGroup({
   onUpdate,
 }: {
   plan: PlanDTO
-  op: PlanOperationDTO
+  op: FlatOperation
   view: PlanOperationView | undefined
   units: UnitSystem
   readOnly: boolean

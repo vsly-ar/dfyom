@@ -105,7 +105,7 @@ describe('DF124 T2: an engraved pattern with a tapered ball end mill', { timeout
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      strategy: { entry: 'plunge' },
+      passes: [{ params: { entry: 'plunge' } }],
     })
     const errors = (
       s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
@@ -258,8 +258,7 @@ describe('DF124 T2: an engraved pattern with a tapered ball end mill', { timeout
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      auto: false,
-      presetName: 'Hardwood',
+      passes: [{ feeds: { presetName: 'Hardwood', auto: false } }],
     })
     const view = (
       s.query('plan.operation.list', { planId }) as { operations: OpView[] }

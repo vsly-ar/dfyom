@@ -219,7 +219,9 @@ it('toolpaths of the test plan: all operations ≤ 500 ms, output check per oper
       await s.run('plan.operation.update', {
         planId: planId.planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
   const inputs = expectOk(planOperationInputs(s.d.doc, planId.planId))
   const requests = inputs.map((i) => expectOk(toGeneratorInputs(i)))

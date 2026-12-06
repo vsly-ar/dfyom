@@ -49,7 +49,9 @@ describe('M6 countersink in levels (DF142)', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '16000', feedRate: '600', plungeRate: '200' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '16000', feedRate: '600', plungeRate: '200' } } },
+        ],
       })
     const listed = s.query('plan.operation.list', { planId }) as {
       operations: { strategy: Record<string, unknown> }[]

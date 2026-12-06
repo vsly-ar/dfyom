@@ -1,0 +1,36 @@
+/**
+ * `plan.passesFollow` (Plan workbench PW4): after every document command, each changed plan's
+ * setup passes follow its operations (`syncPasses`): an operation moved to another setup takes
+ * its passes along, a new one gets its default passes, a parked one keeps them for its return.
+ * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
+ */
+import { current, isDraft, original, type Draft } from 'immer'
+import { Ok } from '../../../shared/result'
+import type { DocumentHook } from '../../commands/define'
+import { deepEqual } from '../../library/snapshot'
+import type { ProjectDoc } from '../../project/document'
+import type { PlanDTO } from '../plan.dto'
+import { syncPasses } from './persisted'
+
+export const passesFollowHook: DocumentHook = {
+  name: 'plan.passesFollow',
+  after: (draft: Draft<ProjectDoc>) => {
+    for (const id of Object.keys(draft.plans)) {
+      const plan = draft.plans[id]!
+      const before = isDraft(plan) ? (original(plan) as PlanDTO | undefined) : undefined
+      // an unchanged plan is left alone (and is in step: every change went through here)
+      if (before !== undefined && current(plan) === before) continue
+      const work = JSON.parse(JSON.stringify(plan)) as PlanDTO
+      syncPasses(work, before)
+      work.setups.forEach((s, i) => {
+        const target = plan.setups[i]
+        if (target !== undefined && !deepEqual(target.passes, s.passes)) target.passes = s.passes
+      })
+      if (!deepEqual(plan.parked, work.parked)) {
+        if (work.parked === undefined) delete plan.parked
+        else plan.parked = work.parked
+      }
+    }
+    return Ok(undefined)
+  },
+}

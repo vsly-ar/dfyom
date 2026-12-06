@@ -12,6 +12,7 @@ import type { ProjectDoc } from '../project/document'
 import { planOperationInputs } from './inputs'
 import { UNKNOWN_OPERATION } from './labels'
 import type { PlanDTO } from './plan.dto'
+import { settingsOf } from './passes/persisted'
 import { designChanged, planStale } from './snapshot'
 import { rebuildBlocker, sameValue } from './validity'
 
@@ -28,8 +29,11 @@ export function keptCurrent(plan: PlanDTO, services: Services): boolean {
 
 /** Plan operation fields no toolpath reads. */
 const PLAN_OPERATION_IGNORED = new Set(['id'])
-/** Setup fields read elsewhere (`operations`) or by no toolpath. */
-const SETUP_IGNORED = new Set(['id', 'name', 'operations'])
+/**
+ * Setup fields read elsewhere (`operations`; `passes` as each operation's settings, below) or by
+ * no toolpath.
+ */
+const SETUP_IGNORED = new Set(['id', 'name', 'operations', 'passes'])
 
 /** "Pocket 1, Drilling 2": the design operations a plan operation machines. */
 function opLabel(
@@ -100,6 +104,8 @@ function planInputDiff(after: PlanDTO, before: PlanDTO): PendingChange[] {
       afterOps.map((e) => e.op),
     ),
   )
+  // a tile copy reads its leader's passes, wherever they are
+  const passesSame = after.setups.every((x) => oldSetups.get(x.id)?.passes === x.passes)
   for (const { op, s } of afterOps) {
     const at = { operationId: op.id }
     const name = opLabel(after, op.designOperationIds, op.aid)
@@ -110,10 +116,13 @@ function planInputDiff(after: PlanDTO, before: PlanDTO): PendingChange[] {
     }
     if (b.s.id !== s.id) out.push(key('setup', `${name}: setup`, at))
     else if (movedOps.has(op.id)) out.push(key('moved', `${name} moved`, at))
-    if (b.op === op) continue
+    // PW4: an operation's strategy and feeds are its passes' (keys as before: `strategy.<key>`,
+    // `overrides.<field>`, …), so a pass edit is a key of each operation it targets
+    if (b.op === op && passesSame) continue
+    const withSettings = (p: PlanDTO, o: typeof op) => ({ ...o, ...settingsOf(p, o) }) as Rec
     for (const f of changedFields(
-      op as unknown as Rec,
-      b.op as unknown as Rec,
+      withSettings(after, op),
+      withSettings(before, b.op),
       PLAN_OPERATION_IGNORED,
     ))
       out.push(key(f, `${name}: ${f}`, at))

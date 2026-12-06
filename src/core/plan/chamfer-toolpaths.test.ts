@@ -9,7 +9,7 @@ import { deg, len, libraryInput, num } from '../library/library.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
-import { opsOf, planSetup } from './plan.fixture'
+import { opsOf, planSetup, cutPassArgs } from './plan.fixture'
 
 const ui = uiSource()
 
@@ -133,7 +133,7 @@ describe('chamfer plan operations', () => {
       (
         await t.s.failWith(
           'plan.operation.update',
-          { planId: t.planId, planOperationId: t.chamfer, ...args },
+          { planId: t.planId, planOperationId: t.chamfer, ...cutPassArgs(args) },
           'model.invariant',
         )
       ).issues.map((i) => i.rule)
@@ -143,7 +143,11 @@ describe('chamfer plan operations', () => {
       (
         await t.s.failWith(
           'plan.operation.update',
-          { planId: t.planId, planOperationId: t.chamfer, overrides: { stepdown: '1' } },
+          {
+            planId: t.planId,
+            planOperationId: t.chamfer,
+            passes: [{ feeds: { overrides: { stepdown: '1' } } }],
+          },
           'model.invariant',
         )
       ).issues.map((i) => i.rule),

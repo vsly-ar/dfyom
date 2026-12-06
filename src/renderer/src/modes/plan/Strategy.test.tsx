@@ -7,12 +7,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { opsOf, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
+import { flatPassArgs, opsOf, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, WINDOW_SOURCE, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { openInspectorMore, openInspectorTab } from '../../test/inspector'
+import { flatOperation } from '../../../../core/plan/passes/persisted'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -48,7 +49,11 @@ async function renderPlan(
   await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   const inspector = () => screen.getByRole('complementary', { name: 'Inspector' })
-  const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
+  // PW4: plan.operation.update sends `passes`; read back flat (flatPassArgs)
+  const callsOf = (name: string) =>
+    bridge.calls
+      .filter((c) => c.name === name)
+      .map((c) => (name === 'plan.operation.update' ? flatPassArgs(c.args) : c.args))
   const rows = () =>
     within(nav())
       .getByRole('list', { name: 'Plan operations in machining order' })
@@ -61,7 +66,8 @@ async function renderPlan(
     await within(inspector()).findByRole('heading', { name })
     return within(inspector()).findByRole('region', { name: 'Strategy' })
   }
-  const strategyOf = (design: string) => planOp(s, planId, design).strategy
+  const strategyOf = (design: string) =>
+    flatOperation(s.plan(planId), planOp(s, planId, design)).strategy
   return { ...r, s, planId, bridge, inspector, callsOf, open, strategyOf }
 }
 
@@ -184,7 +190,7 @@ describe('Plan inspector: strategy', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        strategy: { cycle: 'helix' },
+        passes: [{ params: { cycle: 'helix' } }],
       })
       // another tool: the stored helical boring no longer fits a drill
       await assign(s.tools.drill6)
@@ -260,7 +266,7 @@ describe('Plan inspector: calculation', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: planOp(s, planId, 'pocket1').id,
-        auto: true,
+        passes: [{ feeds: { auto: true } }],
       })
     })
     await t.open('Pocket 1')

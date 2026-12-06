@@ -141,16 +141,26 @@ export function loadPlanDTO(
           where,
           { planOperationId: op.id, snapshotId: op.tool },
         )
-      const kind = operationById(part.unwrap(), op.designOperationIds[0] ?? '')?.kind
-      const issues = kind === undefined ? [] : feedModeIssues(op, kind)
-      if (issues.length > 0)
+    }
+    // PW4: a pass's feeds inputs (the cutting pass of its first operation's kind)
+    for (const pass of setup.passes) {
+      if (pass.feeds === undefined) continue
+      const op = setup.operations.find((o) => o.id === pass.targets[0]?.op)
+      const kind =
+        op === undefined
+          ? undefined
+          : op.aid !== undefined
+            ? undefined
+            : operationById(part.unwrap(), op.designOperationIds[0] ?? '')?.kind
+      const issues = kind === undefined ? [] : feedModeIssues(pass.feeds, kind)
+      if (op !== undefined && issues.length > 0)
         return fail('model.invariant', `${planOpLabel(plan.design.part, op)} has invalid locks`, {
           issues: issues.map((i) => ({
             ...i,
-            path: ['setups', si, 'operations', op.id, ...i.path],
+            path: ['setups', si, 'passes', pass.id, 'feeds', ...i.path],
           })),
           where,
-          data: { planId: plan.id, planOperationId: op.id },
+          data: { planId: plan.id, planOperationId: op.id, passId: pass.id },
         })
     }
   }

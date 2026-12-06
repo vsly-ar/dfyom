@@ -134,7 +134,9 @@ async function insertPlan(opts: {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '10000', feedRate: '600', plungeRate: '200' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '10000', feedRate: '600', plungeRate: '200' } } },
+        ],
       })
   if (opts.placement !== undefined)
     await s.run('plan.setup.update', { planId, setupId, placement: opts.placement })

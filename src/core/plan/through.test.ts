@@ -177,7 +177,9 @@ describe('through holes after an earlier setup (DF61)', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: opOf(s, planId, 'drill1').id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
     expect(inputOf(s, planId, 'drill1').throughDepths?.get('drill1')).toBe(15)
     const drill = toolpathOf(s, planId, 'drill1')
@@ -279,7 +281,9 @@ describe('partial coverage and holes on cleared material (DF61 follow-ups)', () 
     await s.run('plan.operation.update', {
       planId,
       planOperationId: opOf(s, planId, 'drill1').id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
     // the plan drills first; after the pockets the hole meets their floor
     await s.run('plan.operation.move', {
@@ -372,7 +376,7 @@ describe('through pockets after an earlier setup (patterns P4 follow-up)', () =>
     await s.run('plan.operation.update', {
       planId,
       planOperationId: grilleOp(s, planId).id,
-      strategy: { breakthrough: '1' },
+      passes: [{ params: { breakthrough: '1' } }],
     })
     expect(grilleZ(s, planId).z).toBeCloseTo(-16, 9)
     const relief = s
@@ -382,18 +386,21 @@ describe('through pockets after an earlier setup (patterns P4 follow-up)', () =>
     const before = s.d.doc
     const e = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: relief.id, strategy: { breakthrough: '1' } },
+      { planId, planOperationId: relief.id, passes: [{ params: { breakthrough: '1' } }] },
       'model.invariant',
     )
     expect(e.issues).toEqual([
-      expect.objectContaining({ path: ['strategy', 'breakthrough'], rule: 'throughOnly' }),
+      expect.objectContaining({
+        path: ['passes', 0, 'params', 'breakthrough'],
+        rule: 'throughOnly',
+      }),
     ])
     expect(s.d.doc).toBe(before)
     // clearing it stays allowed
     await s.run('plan.operation.update', {
       planId,
       planOperationId: relief.id,
-      strategy: { breakthrough: null },
+      passes: [{ params: { breakthrough: null } }],
     })
   })
 

@@ -47,7 +47,7 @@ async function cutOff() {
   await s.run('plan.operation.update', {
     planId,
     planOperationId: op.id,
-    strategy: { entry: 'ramp' },
+    passes: [{ params: { entry: 'ramp' } }],
   })
   const [input] = expectOk(planOperationInputs(s.d.doc, planId, [op.id], region2d))
   const req = expectOk(toGeneratorInputs(input!, region2d))

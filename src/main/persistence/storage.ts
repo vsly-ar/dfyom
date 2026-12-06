@@ -134,7 +134,10 @@ class MainProjectStorage implements ProjectStorage {
     return opened
   }
 
-  async open(filePath: string): AsyncAppResult<OpenOutcome> {
+  async open(
+    filePath: string,
+    opts: { readonly resetPlans?: boolean } = {},
+  ): AsyncAppResult<OpenOutcome> {
     const where = 'storage.open'
     // One file, one folder and lock: symlinks, `..` and letter case must not open it twice.
     const canonical = await tryAsync(
@@ -145,7 +148,7 @@ class MainProjectStorage implements ProjectStorage {
     if (canonical.isErr()) return Err(canonical.unwrapErr().withContext(where, { file: filePath }))
     const path = canonical.unwrap()
     // Step 1: stream and verify the whole archive (assets only hashed); nothing is written yet.
-    const loaded = await loadArchive(this.fs, path)
+    const loaded = await loadArchive(this.fs, path, opts.resetPlans === true ? opts : {})
     if (loaded.isErr()) return Err(loaded.unwrapErr().withContext(where, { file: path }))
     const archive = loaded.unwrap()
     const found = await this.folderFor(archive.manifest.projectId, path)
@@ -230,7 +233,8 @@ class MainProjectStorage implements ProjectStorage {
         { project: manifest.projectId, key: paths.key, rev: revision },
         'project opened',
       )
-    return opened
+    const reset = archive.resetPlans
+    return reset === undefined ? opened : opened.map((p) => ({ ...p, resetPlans: reset }))
   }
 
   /**

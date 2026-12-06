@@ -281,6 +281,21 @@ export const ERROR_CODES = {
     userMessage: 'This alignment aid cannot be placed or cut like this.',
     retryable: false,
   },
+  // Persisted passes (Plan workbench PW4): docs/plans/proposal-plan-workbench.md#implementation-pw4
+  'plan.pass': {
+    severity: 'warn',
+    title: 'Pass not changeable',
+    userMessage: 'This pass cannot be changed like this.',
+    retryable: false,
+  },
+  // A plan that no longer fits the current schema (pre-alpha, PW4 scoped reset):
+  // docs/architecture/persistence.md#open
+  'plan.incompatible': {
+    severity: 'warn',
+    title: 'Plan from an earlier version',
+    userMessage: 'A plan was saved by an earlier version: reset it to open the project.',
+    retryable: false,
+  },
   // Tiling (DF184): docs/modes/tiling.md#agent-api
   'plan.tiling': {
     severity: 'warn',

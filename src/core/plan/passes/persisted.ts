@@ -1,0 +1,318 @@
+/**
+ * Persisted passes (Plan workbench PW4): `setup.passes` is the only place a pass value lives.
+ * This module reads an operation's view of its passes (`settingsOf`: the values its evaluation
+ * and the inspector read), builds the default passes of an operation (one-for-one, never shared
+ * until PW8: the shapes `derivePasses` gives) and keeps every setup's passes in step with its
+ * operations after a change (`syncPasses`: a moved operation takes its passes along, a new one
+ * gets its defaults, a parked one keeps them for its return).
+ * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
+ */
+import type { OperationKind } from '../../design/part.dto'
+import type {
+  FeedField,
+  OverridesDTO,
+  PassDTO,
+  PassFeedsDTO,
+  PassTargetDTO,
+  PlanDTO,
+  PlanOperationDTO,
+  SetupDTO,
+  StrategyDTO,
+} from '../plan.dto'
+import { mmLength } from '../aids'
+import { isCutType } from './fields'
+import type { PassType } from './model'
+
+/**
+ * An operation's view of its passes: the params of every pass that cuts it (its target
+ * overrides applied) as one strategy, and its cutting pass's feeds inputs. Read-only: edits go
+ * to the passes (`plan.operation.update { passes }`).
+ */
+export interface OperationSettings {
+  readonly strategy: StrategyDTO
+  readonly overrides: OverridesDTO
+  readonly locked?: readonly FeedField[]
+  readonly presetName?: string
+  readonly auto?: true
+  /** A pocket or profile without an enabled `walls` pass: no finishing (allowance 0). */
+  readonly wallsOff?: true
+}
+
+/** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
+export function operationKindOf(
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): OperationKind | undefined {
+  if (op.aid !== undefined) return op.aid.kind === 'witnessMark' ? 'chamfer' : 'drilling'
+  return plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])?.kind
+}
+
+/**
+ * The pass types an operation gets by default, in cutting order (proposal § Passes belong to
+ * the setup, PW2's derivation): a pocket `rough` + `walls`, a profile `profile` + `walls` (an
+ * owned roughing profile `rough` + `walls`), a facing `rough`, a drilling and a registration hole
+ * `drill`, a chamfer `chamfer`, a Line `engrave`, a witness mark `mark`. None when its design
+ * operation is missing.
+ */
+export function defaultPassTypes(
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+): readonly PassType[] {
+  if (op.aid !== undefined) return op.aid.kind === 'witnessMark' ? ['mark'] : ['drill']
+  const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  switch (d?.kind) {
+    case undefined:
+      return []
+    case 'facing':
+      return ['rough']
+    case 'pocket':
+      return ['rough', 'walls']
+    case 'profile':
+      return d.roughing === true ? ['rough', 'walls'] : ['profile', 'walls']
+    case 'drilling':
+      return ['drill']
+    case 'chamfer':
+      return ['chamfer']
+    case 'line':
+      return ['engrave']
+  }
+}
+
+/** The id `base`, or `base-2`, `base-3`, … when taken; adds it to `taken`. */
+export function uniquePassId(taken: Set<string>, base: string): string {
+  let id = base
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+  taken.add(id)
+  return id
+}
+
+/** A default pass of `type` for `op` (an aid's cutting pass in auto mode, DF192/DF222). */
+export function defaultPass(op: PlanOperationDTO, type: PassType, taken: Set<string>): PassDTO {
+  return {
+    id: uniquePassId(taken, `${op.id}.${type}`),
+    type,
+    targets: [{ op: op.id }],
+    enabled: true,
+    params: {},
+    ...(op.aid !== undefined && isCutType(type) ? { feeds: { auto: true } } : {}),
+  }
+}
+
+/** The default passes of `op` (ids unique among `taken`, which they join). */
+export function defaultPasses(
+  plan: Pick<PlanDTO, 'design'>,
+  op: PlanOperationDTO,
+  taken: Set<string>,
+): PassDTO[] {
+  return defaultPassTypes(plan, op).map((t) => defaultPass(op, t, taken))
+}
+
+/**
+ * The setup holding plan operation `id` (not as a tile copy); undefined when it is in none.
+ * A tile copy's passes are its tile 1 operation's (docs/modes/tiling.md#model).
+ */
+export function passSetupOf(
+  plan: Pick<PlanDTO, 'setups'>,
+  op: Pick<PlanOperationDTO, 'id' | 'tileOf'>,
+): SetupDTO | undefined {
+  const id = op.tileOf ?? op.id
+  return plan.setups.find((s) => s.operations.some((o) => o.id === id && o.tileOf === undefined))
+}
+
+/** The passes that target `op` (a tile copy: its tile 1 operation's), in machining order. */
+export function operationPasses(
+  plan: Pick<PlanDTO, 'setups'>,
+  op: Pick<PlanOperationDTO, 'id' | 'tileOf'>,
+): PassDTO[] {
+  const id = op.tileOf ?? op.id
+  return (passSetupOf(plan, op)?.passes ?? []).filter((p) => p.targets.some((t) => t.op === id))
+}
+
+/** `op`'s target entry in `pass`. */
+export const targetOf = (pass: PassDTO, opId: string): PassTargetDTO | undefined =>
+  pass.targets.find((t) => t.op === opId)
+
+/** The pass that cuts `op` (its first non-`walls` pass), if any. */
+export function cutPassOf(
+  plan: Pick<PlanDTO, 'setups'>,
+  op: Pick<PlanOperationDTO, 'id' | 'tileOf'>,
+): PassDTO | undefined {
+  return operationPasses(plan, op).find((p) => isCutType(p.type))
+}
+
+/** The operation's view of its passes (`OperationSettings`). */
+export function settingsOf(
+  plan: Pick<PlanDTO, 'setups' | 'design'>,
+  op: PlanOperationDTO,
+): OperationSettings {
+  const id = op.tileOf ?? op.id
+  const strategy: Record<string, unknown> = {}
+  let cut: PassDTO | undefined
+  let walls = false
+  for (const p of operationPasses(plan, op)) {
+    Object.assign(strategy, p.params, targetOf(p, id)?.overrides)
+    if (isCutType(p.type)) cut ??= p
+    else if (p.enabled) walls = true
+  }
+  const f: PassFeedsDTO | undefined = cut?.feeds
+  const finishes = defaultPassTypes(plan, op).includes('walls')
+  return {
+    strategy: strategy as StrategyDTO,
+    overrides: f?.overrides ?? {},
+    ...(f?.locked === undefined ? {} : { locked: f.locked }),
+    ...(f?.presetName === undefined ? {} : { presetName: f.presetName }),
+    ...(f?.auto === undefined ? {} : { auto: f.auto }),
+    ...(finishes && !walls ? { wallsOff: true as const } : {}),
+  }
+}
+
+/** Clears the chosen preset of `op`'s cutting pass (a tool change, plan-v0.1.md § Commands). */
+export function clearPreset(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): void {
+  const cut = cutPassOf(plan, op)
+  if (cut?.feeds?.presetName === undefined) return
+  delete cut.feeds.presetName
+  tidyFeeds(cut)
+}
+
+/** Removes empty parts of a pass's feeds (an empty object is not stored). */
+export function tidyFeeds(pass: PassDTO): void {
+  const f = pass.feeds
+  if (f === undefined) return
+  if (f.overrides !== undefined && Object.keys(f.overrides).length === 0) delete f.overrides
+  if (f.locked !== undefined && f.locked.length === 0) delete f.locked
+  if (Object.keys(f).length === 0) delete pass.feeds
+}
+
+const TYPE_RANK: Readonly<Record<PassType, number>> = {
+  rough: 0,
+  profile: 0,
+  drill: 0,
+  chamfer: 0,
+  engrave: 0,
+  mark: 0,
+  walls: 1,
+}
+
+/**
+ * The passes in machining order: until passes are the unit of machining (PW7) a setup's passes
+ * follow its operations' order, each operation's cutting pass before its `walls` (a shared pass
+ * at its first target).
+ */
+export function orderedPasses(setup: SetupDTO): PassDTO[] {
+  const at = new Map(setup.operations.map((o, i) => [o.id, i]))
+  const first = (p: PassDTO) =>
+    Math.min(...p.targets.map((t) => at.get(t.op) ?? Number.MAX_SAFE_INTEGER))
+  return setup.passes
+    .map((p, i) => ({ p, i, k: first(p), r: TYPE_RANK[p.type] }))
+    .sort((a, b) => a.k - b.k || a.r - b.r || a.i - b.i)
+    .map((x) => x.p)
+}
+
+/** A plain copy (works on Immer drafts, which `structuredClone` refuses). */
+const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+const single = (p: PassDTO, t: PassTargetDTO): PassDTO => ({
+  ...plain(p),
+  targets: [plain(t)],
+})
+
+/** The passes `before` had for operation `id` (one target each); undefined when none. */
+function earlierPasses(before: PlanDTO | undefined, id: string): PassDTO[] | undefined {
+  if (before === undefined) return undefined
+  const parked = (before.parked ?? []).find((p) => p.operation.id === id)
+  if (parked?.passes !== undefined && parked.passes.length > 0) return plain(parked.passes)
+  const out: PassDTO[] = []
+  for (const s of before.setups)
+    for (const p of s.passes) {
+      const t = targetOf(p, id)
+      if (t !== undefined) out.push(single(p, t))
+    }
+  return out.length > 0 ? out : undefined
+}
+
+/** Whether `before` had operation `id` in a setup (its passes, none included, are its choice). */
+const knownIn = (before: PlanDTO | undefined, id: string): boolean =>
+  before?.setups.some((s) => s.operations.some((o) => o.id === id && o.tileOf === undefined)) ===
+  true
+
+/** Adds `passes` to `setup`: one of the same id and type takes the target (a shared pass back). */
+function addPasses(setup: SetupDTO, passes: readonly PassDTO[]): void {
+  const taken = new Set(setup.passes.map((p) => p.id))
+  for (const p of passes) {
+    const same = setup.passes.find((q) => q.id === p.id && q.type === p.type)
+    if (same !== undefined && p.targets.every((t) => targetOf(same, t.op) === undefined)) {
+      same.targets.push(...p.targets)
+      continue
+    }
+    setup.passes.push({ ...p, id: uniquePassId(taken, p.id) })
+  }
+}
+
+/**
+ * Keeps every setup's passes in step with its operations (after any change of a plan; `before`
+ * is the plan before it): targets of operations no longer in the setup leave the pass (a pass
+ * without targets is deleted) and follow their operation into its new setup or into its parked
+ * entry; an operation without passes takes those it had before (back from parking, or its setup
+ * rebuilt), else, when it is new, its default passes; tile copies take none (they follow tile 1).
+ * Passes then follow the operations' order (`orderedPasses`). Mutates `plan`.
+ */
+export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
+  const setupOf = new Map<string, number>()
+  plan.setups.forEach((s, si) => {
+    for (const o of s.operations) if (o.tileOf === undefined) setupOf.set(o.id, si)
+  })
+  const parked = new Map((plan.parked ?? []).map((p) => [p.operation.id, p]))
+  const moved = new Map<string, PassDTO[]>()
+  const toPark = new Map<string, PassDTO[]>()
+  const push = (m: Map<string, PassDTO[]>, id: string, p: PassDTO) =>
+    m.set(id, [...(m.get(id) ?? []), p])
+  plan.setups.forEach((s, si) => {
+    const keep: PassDTO[] = []
+    for (const p of s.passes) {
+      const own = p.targets.filter((t) => setupOf.get(t.op) === si)
+      for (const t of p.targets) {
+        if (setupOf.get(t.op) === si) continue
+        if (setupOf.has(t.op)) push(moved, t.op, single(p, t))
+        else if (parked.has(t.op)) push(toPark, t.op, single(p, t))
+      }
+      if (own.length === p.targets.length) keep.push(p)
+      else if (own.length > 0) keep.push({ ...p, targets: own })
+    }
+    if (keep.length !== s.passes.length || keep.some((p, i) => p !== s.passes[i])) s.passes = keep
+  })
+  for (const [id, passes] of toPark) {
+    const entry = parked.get(id)!
+    entry.passes ??= passes
+  }
+  for (const s of plan.setups) {
+    for (const o of s.operations) {
+      if (o.tileOf !== undefined) continue
+      if (s.passes.some((p) => targetOf(p, o.id) !== undefined)) continue
+      const found = moved.get(o.id) ?? earlierPasses(before, o.id)
+      if (found !== undefined) addPasses(s, found)
+      else if (!knownIn(before, o.id))
+        s.passes.push(...defaultPasses(plan, o, new Set(s.passes.map((p) => p.id))))
+    }
+    const ordered = orderedPasses(s)
+    if (ordered.some((p, i) => p !== s.passes[i])) s.passes = ordered
+  }
+}
+
+/** A plan operation with its passes' values read flat (the inspector's view, PW0–PW4). */
+export type FlatOperation = PlanOperationDTO & OperationSettings
+
+/**
+ * `op` with its settings (`settingsOf`) as the flat fields the inspector reads; a pocket or
+ * profile without a walls pass shows a finishing allowance of 0 (none), as it is cut.
+ */
+export function flatOperation(
+  plan: Pick<PlanDTO, 'setups' | 'design'>,
+  op: PlanOperationDTO,
+): FlatOperation {
+  const s = settingsOf(plan, op)
+  return {
+    ...op,
+    ...s,
+    strategy: s.wallsOff ? { ...s.strategy, finishAllowance: mmLength(0) } : s.strategy,
+  }
+}

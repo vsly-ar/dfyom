@@ -71,7 +71,11 @@ describe('inUse has no way back', () => {
     await s.failWith('plan.status.set', { planId, status: 'settledDesign' }, 'plan.status')
     await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: opsOf(s.plan(planId))[0]!.id, overrides: { feedRate: '100' } },
+      {
+        planId,
+        planOperationId: opsOf(s.plan(planId))[0]!.id,
+        passes: [{ feeds: { overrides: { feedRate: '100' } } }],
+      },
       'plan.status',
     )
     expect(s.plan(planId).status).toBe('inUse')
@@ -319,7 +323,9 @@ describe('toolpath input hash', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
     const ops = opsOf(s.plan(planId))
     const last = ops.at(-1)!.id
@@ -329,7 +335,7 @@ describe('toolpath input hash', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: ops.at(-2)!.id,
-      overrides: { feedRate: '700' },
+      passes: [{ feeds: { overrides: { feedRate: '700' } } }],
     })
     const after = expectOk(planOperationInputs(s.d.doc, planId, [last]))[0]!
     expect(after.inputHash).not.toBe(before.inputHash)
@@ -368,7 +374,11 @@ describe('undo law of every plan command', () => {
       ['plan.setup.merge', () => ({ planId, setupIds: s.plan(planId).setups.map((x) => x.id) })],
       [
         'plan.operation.update',
-        { planId, planOperationId: ops[0]!.id, overrides: { spindleSpeed: '9000' } },
+        {
+          planId,
+          planOperationId: ops[0]!.id,
+          passes: [{ feeds: { overrides: { spindleSpeed: '9000' } } }],
+        },
       ],
       ['plan.operation.move', { planId, planOperationId: ops.at(-1)!.id, toIndex: 1 }],
       [

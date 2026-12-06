@@ -3,7 +3,7 @@
 // (ZRefFields.tsx, DF69). Docs: docs/conventions/inspector-layout.md#per-inspector-target-layout,
 // docs/modes/z-reference.md#implementation-notes-df69
 import type { PlanWarning } from '../../../../core/plan/checks'
-import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { Quantity } from '../../../../core/quantity/quantity'
 import { planMessages } from '../../messages/plan'
@@ -13,6 +13,7 @@ import { severityOf, Slot } from './field-slot'
 import { fieldMessages } from './fieldMessages'
 import { feedQuantity, type PlanOperationView } from './model'
 import { ZRefFields } from './ZRefFields'
+import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const t = planMessages.inspector
 
@@ -28,7 +29,7 @@ export function ToolSetupGroup({
   onCancelGesture,
 }: {
   plan: PlanDTO
-  op: PlanOperationDTO
+  op: FlatOperation
   view: PlanOperationView | undefined
   /** The operation's tool name. */
   tool: string

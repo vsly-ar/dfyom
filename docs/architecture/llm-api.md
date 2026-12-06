@@ -595,7 +595,7 @@ Tests: `src/core/agent/api.test.ts` (generation, search), `src/main/mcp/api-dts.
 
 ## Amendment (Plan workbench, v0.7, planned)
 
-Accepted by the user 2026-12-06 with [proposal-plan-workbench.md § Agent API](../plans/proposal-plan-workbench.md#agent-api) (the spec); lands in PW4 (pass commands) and PW8 (roughing args removed); not built. In short: `plan.operation.update { passes }` edits the passes targeting an operation and replaces the flat `strategy`, `overrides`, `locks`, `presetName` and `auto` args; `plan.setup.update { passOrder }` reorders a setup's passes; a new read-only `plan.pass.types` returns each pass type's param schema; `plan.get` and `plan.operation.list` show passes; Design's `roughing` args go in PW8. The tools/list budget is measured in PW4 and asserted in `code-tools.test.ts`; the typed `dfyom` API follows from the same Zod.
+Accepted by the user 2026-12-06 with [proposal-plan-workbench.md § Agent API](../plans/proposal-plan-workbench.md#agent-api) (the spec); PW4 (pass commands) is built ([§ Implementation (PW4)](../plans/proposal-plan-workbench.md#implementation-pw4): tools/list measured there); PW8 (roughing args removed) is not. In short: `plan.operation.update { passes }` edits the passes targeting an operation and replaces the flat `strategy`, `overrides`, `locks`, `presetName` and `auto` args; `plan.setup.update { passOrder }` reorders a setup's passes; a new read-only `plan.pass.types` returns each pass type's param schema; `plan.get` and `plan.operation.list` show passes; Design's `roughing` args go in PW8. The tools/list budget is measured in PW4 and asserted in `code-tools.test.ts`; the typed `dfyom` API follows from the same Zod.
 
 ## Implementation (task 3.10)
 

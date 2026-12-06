@@ -105,7 +105,9 @@ async function drillFeeds(s: PlanSetup, planId: string) {
   await s.run('plan.operation.update', {
     planId,
     planOperationId: opOf(s.plan(planId), 'drill1').id,
-    overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+    passes: [
+      { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+    ],
   })
 }
 
@@ -253,7 +255,10 @@ describe('cut state C1: marks', () => {
     expect(partly.operationLines.map((l) => l.planOperationId)).toEqual([pocket])
     // locked: tool, feeds, order
     for (const [name, args] of [
-      ['plan.operation.update', { planOperationId: facing, overrides: { feedRate: '500' } }],
+      [
+        'plan.operation.update',
+        { planOperationId: facing, passes: [{ feeds: { overrides: { feedRate: '500' } } }] },
+      ],
       ['plan.tool.assign', { planOperationId: facing, toolLibraryItemId: s.tools.flat4 }],
       ['plan.operation.move', { planOperationId: facing, toIndex: 1 }],
       ['plan.operation.move', { planOperationId: pocket, toIndex: 0 }],
@@ -305,11 +310,15 @@ describe('cut state C1: marks', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: opOf(s.plan(planId), 'pocket1').id,
-      overrides: { feedRate: '600' },
+      passes: [{ feeds: { overrides: { feedRate: '600' } } }],
     })
     const e = await s.failWith(
       'plan.operation.update',
-      { planId, planOperationId: rough.id, overrides: { feedRate: '600' } },
+      {
+        planId,
+        planOperationId: rough.id,
+        passes: [{ feeds: { overrides: { feedRate: '600' } } }],
+      },
       'plan.status',
     )
     expect(e.issues[0]).toMatchObject({ rule: 'cut' })

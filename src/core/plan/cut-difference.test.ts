@@ -257,7 +257,9 @@ describe('cut state C4: cut only the difference', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: drill(),
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
     await runMarks(s, planId, ['facing1', 'pocket1', 'drill1'])
     await s.run('design.drilling.update', {

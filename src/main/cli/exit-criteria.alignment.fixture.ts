@@ -166,7 +166,9 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
     await ok('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' } } },
+      ],
     })
   const findings = (
     await ok<{ warnings: { severity: string; rule: string; message: string }[] }>(

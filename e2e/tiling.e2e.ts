@@ -168,7 +168,9 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run'
     await bridgeCall(page, 'plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '9000', feedRate: '300', plungeRate: '150' } } },
+      ],
     })
 
   // ── both tiles exported, each within the travel ─────────────────────────────────────────────

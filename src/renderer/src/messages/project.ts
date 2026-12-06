@@ -89,6 +89,13 @@ export const projectMessages = {
     confirmDescription:
       'The file is replaced by an empty project with the same name and units. Its parts and plans are deleted for good.',
   },
+  // PW4 scoped plan reset: only the plans that no longer load
+  incompatiblePlans: {
+    title: (file: string) => `Reset plans of “${file}”?`,
+    description: (plans: readonly string[]) =>
+      `${plans.map((p) => `“${p}”`).join(', ')} ${plans.length === 1 ? 'was' : 'were'} saved by an earlier pre-alpha version. Resetting rebuilds ${plans.length === 1 ? 'it' : 'them'} with default passes; the design and the other plans stay.`,
+    reset: 'Reset plans',
+  },
   failed: {
     open: 'The project could not be opened',
     save: 'The project could not be saved',

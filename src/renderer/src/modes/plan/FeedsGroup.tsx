@@ -3,11 +3,7 @@
 // (FeedsCalculation.tsx). Without a tool, a note says why there is nothing to show.
 // Docs: docs/modes/plan-v0.1.md#feeds-and-speeds, docs/conventions/inspector-layout.md#per-inspector-target-layout
 import type { PlanWarning } from '../../../../core/plan/checks'
-import type {
-  FeedField as FeedFieldName,
-  PlanDTO,
-  PlanOperationDTO,
-} from '../../../../core/plan/plan.dto'
+import type { FeedField as FeedFieldName, PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
 import { InspectorGroup, LabelInfo } from '../../ui'
@@ -18,6 +14,7 @@ import { Slot } from './field-slot'
 import { adaptLimits } from './machine-limits'
 import { lengthText, snapshotName, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
+import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const m = planMessages
 const t = m.inspector
@@ -35,7 +32,7 @@ export function FeedsGroup({
   onCancelGesture,
 }: {
   plan: PlanDTO
-  op: PlanOperationDTO
+  op: FlatOperation
   view: PlanOperationView | undefined
   /** The feeds fields of the operation's kind (`feedFields`). */
   fields: readonly FeedFieldName[]

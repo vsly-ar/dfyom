@@ -400,7 +400,8 @@ class Host implements AppHost {
     const already = await this.findOpen(file)
     if (already !== undefined)
       return Ok({ key: already.key, revision: already.dispatcher.revision, alreadyOpen: true })
-    const opened = await this.storage.open(file)
+    // PW4: with `reset`, plans of an earlier version are reset (the rest of the file loads)
+    const opened = await this.storage.open(file, reset ? { resetPlans: true } : {})
     if (opened.isErr()) {
       const e = opened.unwrapErr()
       if (reset && isIncompatibleProject(e)) return this.resetFile(file, e, source)
@@ -418,7 +419,20 @@ class Host implements AppHost {
         },
       )
     }
-    return Ok({ ...this.start(outcome.project, source), alreadyOpen: false })
+    const project = outcome.project
+    if (project.resetPlans !== undefined && project.resetPlans.length > 0) {
+      // the reset plans are written at once (the file before them stays in the save history)
+      const saved = await project.session.save(project.doc, { target: file, confirm: true })
+      if (saved.isErr()) {
+        await this.storage.close(project.session.key)
+        return Err(saved.unwrapErr().withContext('host.resetPlans', { file }))
+      }
+      this.o.log.warn(
+        { file, key: project.session.key, plans: project.resetPlans },
+        'incompatible plans reset',
+      )
+    }
+    return Ok({ ...this.start(project, source), alreadyOpen: false })
   }
 
   /**

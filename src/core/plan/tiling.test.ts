@@ -25,6 +25,7 @@ import {
 import type { TileDTO } from './tiling.dto'
 import { buildMirrorLayer, BOX_STOCK } from './tiling-box.testing'
 import { addMachine } from './tiling-oracle.testing'
+import { flatOperation } from './passes/persisted'
 
 describe('tile layout', () => {
   it('500 mm on a 300 mm travel: window 290, step 240, 2 tiles', () => {
@@ -100,7 +101,9 @@ async function tiled(
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
   return { s, planId }
 }
@@ -156,7 +159,7 @@ describe('plan.setup.update tiling', () => {
     await s.run('plan.setup.update', { planId, setupId: leader.id, tiling: { overlap: '20' } })
     const marks = s.plan(planId).setups[0]!.operations.filter((o) => o.source === 'aid')
     expect(marks).toHaveLength(2)
-    expect(marks.map((m) => m.auto)).toEqual([true, true])
+    expect(marks.map((m) => flatOperation(s.plan(planId), m).auto)).toEqual([true, true])
     const onMarks = warnings(s, planId).filter((w) => marks.some((m) => m.id === w.planOperationId))
     expect(onMarks.filter((w) => w.code.startsWith('feeds.') && w.severity === 'warning')).toEqual(
       onMarks.filter((w) => w.code === 'feeds.rpmAboveMachine'),
@@ -166,7 +169,7 @@ describe('plan.setup.update tiling', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: marks[0]!.id,
-      presetName: 'Alu chamfer',
+      passes: [{ feeds: { presetName: 'Alu chamfer' } }],
     })
     expect(
       warnings(s, planId).some(
@@ -183,19 +186,23 @@ describe('plan.setup.update tiling', () => {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op1.id,
-      overrides: { feedRate: '321' },
+      passes: [{ feeds: { overrides: { feedRate: '321' } } }],
     })
     const copyOf = (p: PlanDTO, id: string) => p.setups[1]!.operations.find((o) => o.tileOf === id)!
-    expect(copyOf(s.plan(planId), op1.id).overrides).toEqual(
-      s.plan(planId).setups[0]!.operations[0]!.overrides,
+    const flat = (o: PlanDTO['setups'][number]['operations'][number]) =>
+      flatOperation(s.plan(planId), o)
+    expect(flat(copyOf(s.plan(planId), op1.id)).overrides).toEqual(
+      flat(s.plan(planId).setups[0]!.operations[0]!).overrides,
     )
     const c = copyOf(s.plan(planId), op1.id)
     await s.run('plan.operation.update', {
       planId,
       planOperationId: c.id,
-      overrides: { feedRate: '222' },
+      passes: [{ feeds: { overrides: { feedRate: '222' } } }],
     })
-    expect(JSON.stringify(s.plan(planId).setups[0]!.operations[0]!.overrides)).toContain('222')
+    expect(JSON.stringify(flat(s.plan(planId).setups[0]!.operations[0]!).overrides)).toContain(
+      '222',
+    )
     // the copy keeps its id
     expect(copyOf(s.plan(planId), op1.id).id).toBe(c.id)
     const [t1, t2] = s.plan(planId).setups
@@ -273,7 +280,9 @@ describe('plan.setup.update tiling', () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: m.id,
-        overrides: { spindleSpeed: '12000', feedRate: '300', plungeRate: '100' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '12000', feedRate: '300', plungeRate: '100' } } },
+        ],
       })
     const services = { workers: createInProcessWorkers(), toolpaths: createToolpathCache() }
     const [t1, t2] = s.plan(planId).setups

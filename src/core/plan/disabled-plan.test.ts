@@ -163,8 +163,9 @@ describe('plan operations of switched-off items are kept (DF106 follow-up)', () 
     await s.run('plan.operation.update', {
       planId,
       planOperationId: before.op.id,
-      overrides: { feedRate: '444 mm/min' },
-      strategy: { direction: 'conventional' },
+      passes: [
+        { params: { direction: 'conventional' }, feeds: { overrides: { feedRate: '444 mm/min' } } },
+      ],
     })
     const edited = opOf(s, planId, 'pocket2')!
     await s.run('design.part.update', { partId: s.partId, disabled: ['pocket2'] })
@@ -190,7 +191,7 @@ describe('plan operations of switched-off items are kept (DF106 follow-up)', () 
     await s.run('plan.operation.update', {
       planId,
       planOperationId: before.op.id,
-      overrides: { plungeRate: '111 mm/min' },
+      passes: [{ feeds: { overrides: { plungeRate: '111 mm/min' } } }],
     })
     await s.run('plan.design.operation.update', { planId, operationId: 'pocket2', depth: '2.5' })
     const edited = opOf(s, planId, 'pocket2')!

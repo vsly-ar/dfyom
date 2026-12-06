@@ -45,6 +45,7 @@ import { SINGLE_KINDS } from '../toolpath/inputs'
 import { aidGeometry, isAid, type AidGeometry } from './aids'
 import type { TileClip } from '../toolpath/tile-clip'
 import { tileClipOf, tileDeferred } from './tiling'
+import { settingsOf } from './passes/persisted'
 
 /** One plan operation, ready for a generator. Lengths in mm, feeds in mm/min, speed in rpm. */
 export interface PlanOperationInput {
@@ -247,6 +248,9 @@ export function planOperationInputs(
   const setupHash = (own: SetupDTO, s: ReturnType<typeof setupInput>) => ({
     ...own,
     operations: undefined,
+    // PW4: an operation's own passes enter through its settings (planOperation), so editing one
+    // operation's pass keeps the others' hashes
+    passes: undefined,
     alignment: undefined,
     zero: s.moved ? s.zero : undefined,
     workholding: undefined,
@@ -286,6 +290,7 @@ export function planOperationInputs(
       part,
       // the Z reference (DF69) moves only the exported program, never the toolpath
       planOperation: { ...op, zRef: undefined },
+      settings: settingsOf(plan.dto, op),
       snapshots: used,
       // the links (DF64) change only the exported program, never the toolpaths;
       // S5: the resolved zero, not the points (docs/modes/alignment.md#implementation-slice-1);

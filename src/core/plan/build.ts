@@ -51,6 +51,7 @@ import { cutFirst, cutTest, type CutTest } from './cut'
 import { cloneSources } from './clone-groups'
 import { alreadyCutOperations } from '../design/already-cut'
 import { checkPartFits, sameValue } from './validity'
+import { clearPreset, syncPasses } from './passes/persisted'
 
 export interface BuildContext {
   readonly ids: IdGenerator
@@ -234,7 +235,7 @@ function mergeGroups(
 }
 
 function newPlanOperation(ids: IdGenerator, designOperationIds: string[]): PlanOperationDTO {
-  return { id: ids.next('planOp'), designOperationIds, overrides: {}, strategy: {} }
+  return { id: ids.next('planOp'), designOperationIds }
 }
 
 /**
@@ -291,7 +292,7 @@ export function assignTool(
     plan.snapshots.push(snap)
   }
   op.tool = snap.id
-  delete op.presetName
+  clearPreset(plan, op)
   pruneSnapshots(plan)
   return Ok(undefined)
 }
@@ -305,11 +306,11 @@ function equalCopy(plan: PlanDTO, item: LibraryItem): PlanDTO['snapshots'][numbe
 }
 
 /** Sets the tool copy; a different tool resets `presetName` (the same one keeps it). */
-function setTool(op: PlanOperationDTO, snapshotId: string | undefined): void {
+function setTool(plan: PlanDTO, op: PlanOperationDTO, snapshotId: string | undefined): void {
   if (op.tool === snapshotId) return
   if (snapshotId === undefined) delete op.tool
   else op.tool = snapshotId
-  delete op.presetName
+  clearPreset(plan, op)
 }
 
 /**
@@ -334,8 +335,8 @@ export function resolveAndAssign(
     op.toolSource = 'design'
     delete op.designToolChanged
     const r = resolveTool(loaded.unwrap(), op, c.tools, c.region2d)
-    if (r.kind === 'copy') setTool(op, r.snapshotId)
-    else if (r.kind === 'none') setTool(op, undefined)
+    if (r.kind === 'copy') setTool(plan, op, r.snapshotId)
+    else if (r.kind === 'none') setTool(plan, op, undefined)
     else if (
       r.kind === 'item' &&
       (op.tool === undefined || op.tool !== equalCopy(plan, r.item)?.id)
@@ -404,6 +405,8 @@ export function createPlan(
     (d, setups) => newSetup(c.ids.next('setup'), d, heights, setups),
     c.region2d,
   )
+  // PW4: every operation's default passes (one-for-one)
+  syncPasses(plan)
   return Ok(plan)
 }
 
@@ -679,6 +682,8 @@ export function rebuildPlan(
     plan.setups.splice(k + 1, 0, t)
   }
   const synced = syncTiles(plan, undefined, () => c.ids.next('planOp'))
+  // PW4: kept operations keep their passes, new ones get their defaults
+  syncPasses(synced, current)
   return Ok(synced)
 }
 

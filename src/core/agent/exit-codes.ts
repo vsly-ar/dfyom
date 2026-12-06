@@ -68,6 +68,8 @@ const BY_CODE: Record<ErrorCode, ExitCode> = {
   'plan.alignment': EXIT.other,
   'plan.aid': EXIT.other,
   'plan.tiling': EXIT.other,
+  'plan.pass': EXIT.other,
+  'plan.incompatible': EXIT.other,
   'plan.check': EXIT.other,
   'plan.workholding': EXIT.other,
   'post.noMachine': EXIT.other,

@@ -175,13 +175,19 @@ describe("the user's plate job (dogfood TG #492)", () => {
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: {
-          spindleSpeed: '18000',
-          feedRate: '600',
-          plungeRate: '150',
-          ...(op.designOperationIds[0] === 'line1' ? { stepdown: '0.5' } : {}),
-        },
-        ...(op.designOperationIds[0] === 'line1' ? { strategy: { breakthrough: '0.4' } } : {}),
+        passes: [
+          {
+            ...(op.designOperationIds[0] === 'line1' ? { params: { breakthrough: '0.4' } } : {}),
+            feeds: {
+              overrides: {
+                spindleSpeed: '18000',
+                feedRate: '600',
+                plungeRate: '150',
+                ...(op.designOperationIds[0] === 'line1' ? { stepdown: '0.5' } : {}),
+              },
+            },
+          },
+        ],
       })
     const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
       .warnings

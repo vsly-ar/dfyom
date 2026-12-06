@@ -61,7 +61,9 @@ async function faced(opts: { facing?: boolean } = {}): Promise<{ s: PlanSetup; p
   await s.run('plan.operation.update', {
     planId,
     planOperationId: of('drill1'),
-    overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+    passes: [
+      { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+    ],
   })
   return { s, planId }
 }

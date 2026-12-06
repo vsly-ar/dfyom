@@ -28,6 +28,8 @@ export type FilesDialog =
     }
   /** Data of an earlier pre-alpha version that no longer loads (hardening B6): offer a reset. */
   | { readonly kind: 'incompatible'; readonly file: string; readonly error: AppErrorData }
+  /** Plans of an earlier version that no longer load (PW4): offer to reset only them. */
+  | { readonly kind: 'incompatiblePlans'; readonly file: string; readonly plans: readonly string[] }
   | {
       readonly kind: 'error'
       readonly title: 'open' | 'save' | 'create'
@@ -116,6 +118,14 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       }
       if (e.code === 'persist.locked' && file !== null) {
         set({ dialog: { kind: 'locked', file, error: e } })
+        return
+      }
+      const plans = frameData(e, 'plans')
+      if (kind !== 'create' && file !== null && e.code === 'plan.incompatible') {
+        const names = Array.isArray(plans)
+          ? plans.map((p) => String((p as { name?: unknown }).name ?? ''))
+          : []
+        set({ dialog: { kind: 'incompatiblePlans', file, plans: names } })
         return
       }
       if (kind !== 'create' && file !== null && isIncompatibleProject(e)) {

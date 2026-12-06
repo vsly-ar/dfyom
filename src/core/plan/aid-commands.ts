@@ -41,6 +41,7 @@ import {
   type PlanOperationDTO,
   type SetupDTO,
 } from './plan.dto'
+import { syncPasses } from './passes/persisted'
 import { setupDirection, setupRotation, unknownSetup } from './setups'
 
 const Src = z.string().min(1).max(256)
@@ -486,11 +487,9 @@ export const planAidSet = defineCommand({
           designOperationIds: [],
           source: 'aid',
           aid,
-          overrides: {},
-          strategy: {},
           // DF222: as tiling's aids (DF192), the calculator's feeds at the aid's own cut, not
-          // the tool's preset (a V-bit's is set for chamfers); the preset without calculator data
-          auto: true,
+          // the tool's preset (a V-bit's is set for chamfers); the preset without calculator data:
+          // an aid's default pass is in auto mode (passes/persisted.ts)
         }
         setup.operations.splice(start + k, 0, op)
         touched.push(op.id)
@@ -536,6 +535,9 @@ export const planAidSet = defineCommand({
       )
       if (set.isErr()) return set
     }
+    // the new aids' default passes now (the passesFollow hook runs after the command), so their
+    // findings below see them
+    syncPasses(target as PlanDTO)
     const after = loaded(draft, args.planId, where)
     if (after.isErr()) return after
     const a = after.unwrap()

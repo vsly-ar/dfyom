@@ -7,7 +7,7 @@ import { createDispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
 import { createAppRegistry } from '../commands/registry'
 import { fakeIds, uiSource } from '../commands/testing'
-import { planSetup, type PlanSetup } from '../plan/plan.fixture'
+import { planSetup, type PlanSetup, cutPassArgs } from '../plan/plan.fixture'
 import { createToolpathCache } from './cache'
 import type { Toolpath } from './model'
 import type { SingleRequest as GeneratorRequest } from './request'
@@ -52,7 +52,9 @@ async function setup(
       await s.run('plan.operation.update', {
         planId,
         planOperationId: op.id,
-        overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
       })
   const d = createDispatcher({
     registry: expectOk(createAppRegistry()),
@@ -131,7 +133,7 @@ describe('plan.toolpath.generate', () => {
     expectOk(
       await t.d.dispatch(
         'plan.operation.update',
-        { planId: t.planId, planOperationId: facing, strategy: { overshoot: '2' } },
+        { planId: t.planId, planOperationId: facing, passes: [{ params: { overshoot: '2' } }] },
         ui,
       ),
     )
@@ -278,7 +280,7 @@ describe('toolpaths on Apply (plan.toolpaths apply job)', () => {
       expectOk(
         await t.d.dispatch(
           'plan.operation.update',
-          { planId: t.planId, planOperationId: facing, strategy: { overshoot: v } },
+          { planId: t.planId, planOperationId: facing, passes: [{ params: { overshoot: v } }] },
           ui,
         ),
       )
@@ -314,7 +316,7 @@ describe('toolpaths on Apply (plan.toolpaths apply job)', () => {
       expectOk(
         await t.d.dispatch(
           'plan.operation.update',
-          { planId: t.planId, planOperationId: facing, ...args },
+          { planId: t.planId, planOperationId: facing, ...cutPassArgs(args) },
           ui,
         ),
       )
@@ -342,7 +344,7 @@ describe('toolpaths on Apply (plan.toolpaths apply job)', () => {
       expectOk(
         await t.d.dispatch(
           'plan.operation.update',
-          { planId: t.planId, planOperationId, ...args },
+          { planId: t.planId, planOperationId, ...cutPassArgs(args) },
           ui,
         ),
       )

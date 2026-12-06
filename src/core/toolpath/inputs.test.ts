@@ -27,7 +27,9 @@ async function resolvedInputs(): Promise<PlanOperationInput[]> {
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,
-      overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' },
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
     })
   return expectOk(planOperationInputs(s.d.doc, planId))
 }

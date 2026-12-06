@@ -14,7 +14,7 @@ import { facingRequest } from '../../toolpath/requests/facing'
 import { lineRequest, markRequest } from '../../toolpath/requests/line'
 import { pocketRequest } from '../../toolpath/requests/pocket'
 import { profileRequest } from '../../toolpath/requests/profile'
-import type { StrategyKey } from '../strategy'
+import { PASS_FIELDS, type StrategyKey } from './fields'
 import type { DerivedPass, PassOfType, PassType } from './model'
 
 export interface PassTypeDef<T extends PassType> {
@@ -25,64 +25,22 @@ export interface PassTypeDef<T extends PassType> {
   readonly generate: Readonly<Partial<Record<OperationKind, PassGenerator<PassOfType<T>>>>>
 }
 
-const ROUGH_POCKET: readonly StrategyKey[] = [
-  'direction',
-  'entry',
-  'helixDiameter',
-  'rampAngle',
-  'cornerRadius',
-  'breakthrough',
-]
-const CUT_PROFILE: readonly StrategyKey[] = [
-  'direction',
-  'entry',
-  'rampAngle',
-  'breakthrough',
-  'cornerRadius',
-]
-const WALLS: readonly StrategyKey[] = ['finishAllowance', 'finishStepdown']
-
 export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
   rough: {
     type: 'rough',
-    fields: {
-      facing: ['direction', 'pattern', 'axis', 'overshoot'],
-      pocket: ROUGH_POCKET,
-      // DF122 R4: an owned roughing profile
-      profile: CUT_PROFILE,
-    },
+    fields: PASS_FIELDS.rough,
     generate: { facing: facingRequest, pocket: pocketRequest, profile: profileRequest },
   },
-  walls: { type: 'walls', fields: { pocket: WALLS, profile: WALLS }, generate: {} },
-  profile: {
-    type: 'profile',
-    fields: { profile: CUT_PROFILE },
-    generate: { profile: profileRequest },
-  },
-  drill: {
-    type: 'drill',
-    fields: {
-      drilling: ['cycle', 'peckDepth', 'chipBreakBack', 'helixPitch', 'rampAngle', 'breakthrough'],
-    },
-    generate: { drilling: drillingRequest },
-  },
-  chamfer: {
-    type: 'chamfer',
-    fields: { chamfer: ['entry', 'rampAngle'] },
-    generate: { chamfer: chamferRequest },
-  },
-  engrave: {
-    type: 'engrave',
-    fields: { line: ['entry', 'rampAngle', 'breakthrough'] },
-    generate: { line: lineRequest },
-  },
-  // a witness mark (alignment aid S14) is planned as a chamfer-kind operation with a V-bit
-  mark: { type: 'mark', fields: { chamfer: [] }, generate: { chamfer: markRequest } },
+  walls: { type: 'walls', fields: PASS_FIELDS.walls, generate: {} },
+  profile: { type: 'profile', fields: PASS_FIELDS.profile, generate: { profile: profileRequest } },
+  drill: { type: 'drill', fields: PASS_FIELDS.drill, generate: { drilling: drillingRequest } },
+  chamfer: { type: 'chamfer', fields: PASS_FIELDS.chamfer, generate: { chamfer: chamferRequest } },
+  engrave: { type: 'engrave', fields: PASS_FIELDS.engrave, generate: { line: lineRequest } },
+  mark: { type: 'mark', fields: PASS_FIELDS.mark, generate: { chamfer: markRequest } },
 }
 
 /** The strategy fields a pass type owns in an operation of `kind` (the renderer's contract, PW5). */
-export const fieldsOf = (type: PassType, kind: OperationKind): readonly StrategyKey[] =>
-  PASS_REGISTRY[type].fields[kind] ?? []
+export { fieldsOf } from './fields'
 
 /** The operation kinds a pass type may appear in. */
 export const kindsOf = (type: PassType): readonly OperationKind[] =>

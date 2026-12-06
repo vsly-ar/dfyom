@@ -3,7 +3,7 @@
 // back to the recommendation. Docs: docs/modes/plan-v0.1.md#feeds-and-speeds,
 // docs/modes/plan-v0.1.md#locks-and-auto-mode
 import type { PlanWarning } from '../../../../core/plan/checks'
-import type { FeedField as FeedFieldName, PlanOperationDTO } from '../../../../core/plan/plan.dto'
+import type { FeedField as FeedFieldName } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
 import {
@@ -16,6 +16,7 @@ import {
 import { quantityOf } from '../design/model'
 import { fieldMessages } from './fieldMessages'
 import { FEED_KIND, feedQuantity, feedUnit, type PlanOperationView } from './model'
+import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
 const t = planMessages.inspector
 
@@ -52,7 +53,7 @@ export function FeedField({
   onCancelGesture,
 }: {
   field: FeedFieldName
-  op: PlanOperationDTO
+  op: FlatOperation
   view: PlanOperationView
   units: UnitSystem
   readOnly: boolean

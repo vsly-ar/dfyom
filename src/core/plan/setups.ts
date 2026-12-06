@@ -54,6 +54,7 @@ export function newSetup(
     clearanceHeight: { ...heights.clearanceHeight },
     retractHeight: { ...heights.retractHeight },
     operations: [],
+    passes: [],
   }
 }
 
