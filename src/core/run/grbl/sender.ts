@@ -510,6 +510,8 @@ export class GrblSender {
   private pollsWritten = 0
   private reportsSeen = 0
   private pollOutstandingSince: number | undefined
+  /** When the last `?` was written (wall): an unanswered one is asked again (DF235). */
+  private pollWrittenAt: number | undefined
   private cancelPoll: (() => void) | undefined
   private cancelWatchdog: (() => void) | undefined
   /** After ALARM:1/2 GRBL sends nothing (not even status) until a reset. */
@@ -1546,8 +1548,21 @@ export class GrblSender {
   private requestStatus(): void {
     if (!this.connected || this.pollOutstandingSince !== undefined || this.critical) return
     this.pollOutstandingSince = this.timers.now()
+    this.pollWrittenAt = this.pollOutstandingSince
     this.pollsWritten++
     this.writeBytes(Uint8Array.of(REALTIME.status))
+  }
+
+  /**
+   * Hardening DF235: a `?` unanswered for a quarter of the status timeout is asked again (a reply
+   * lost or garbled on the link must not end the connection); the watchdog still counts from the
+   * first unanswered `?` (docs/modes/run.md#5-watchdogs).
+   */
+  private askAgain(): void {
+    const since = this.pollOutstandingSince
+    this.repoll()
+    if (since !== undefined && this.pollOutstandingSince !== undefined)
+      this.pollOutstandingSince = since
   }
 
   /** Forgets an outstanding `?` (maybe never answered) and polls again now. */
@@ -1577,15 +1592,15 @@ export class GrblSender {
     const limit = this.opts.statusTimeoutMs ?? 2000
     const watch = () => {
       const since = this.pollOutstandingSince
-      if (
-        since !== undefined &&
-        !this.critical &&
-        !this.homingInFlight() &&
-        this.timers.now() - since > limit
-      ) {
+      const watched = since !== undefined && !this.critical && !this.homingInFlight()
+      if (watched && this.timers.now() - since > limit) {
         this.log.warn({ ms: this.timers.now() - since }, 'status reply missing')
         this.connectionLost('no status reply')
         return
+      }
+      if (watched && this.timers.now() - (this.pollWrittenAt ?? since) >= limit / 4) {
+        this.log.info({ ms: this.timers.now() - since }, 'status reply late; asking again')
+        this.askAgain()
       }
       this.cancelWatchdog = this.timers.setTimeout(watch, limit / 4)
     }

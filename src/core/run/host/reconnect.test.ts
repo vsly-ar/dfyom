@@ -656,6 +656,73 @@ describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
     expect(m.record()).toBeUndefined()
   })
 
+  it('matches the library machine after an edit changed its key; another machine is offered (DF235)', async () => {
+    // the user's report (2026-12-06): the record named the machine by the hash of its values; a
+    // library edit between the calibration and the reconnect changed it and `$21=0` stayed
+    const record: PendingRestore = {
+      ...pending,
+      machineKey: 'before-edit',
+      libraryMachineId: 'lib-1',
+    }
+    const m = memoryStore(record)
+    const client = new MachineClient({
+      factory: inProcessHostFactory({ timers: systemTimerHost }),
+      logLevel: 'warn',
+      settingsRestore: m.store,
+    })
+    clients.push(client)
+    const target = {
+      kind: 'virtual' as const,
+      settings: settings({ 20: 0, 21: 0 }),
+      homing: true,
+      timeScale: 'max' as const,
+    }
+    // another library machine: nothing written by itself, offered in the status, the record kept
+    expectOk(
+      await client.connect({ ...target, machineKey: 'other' }, { libraryMachineId: 'lib-2' }),
+    )
+    expect(client.status().settingsRestored).toBeUndefined()
+    expect(client.status().pendingRestore).toEqual({
+      settings: { '20': 1, '21': 1 },
+      lines: ['$20=1', '$21=1'],
+      at: record.at,
+    })
+    expect(m.record()).toEqual(record)
+    expectOk(await client.disconnect())
+    // the same library machine under a new key: written back at connect
+    expectOk(
+      await client.connect({ ...target, machineKey: 'after-edit' }, { libraryMachineId: 'lib-1' }),
+    )
+    expect(client.status().settingsRestored).toEqual(['$20=1', '$21=1'])
+    expect(client.status().pendingRestore).toBeUndefined()
+    expect(m.record()).toBeUndefined()
+  })
+
+  it('an offered restore is written when the user asks, then forgotten (DF235)', async () => {
+    const m = memoryStore({ ...pending, settings: { '20': 0, '21': 1 } })
+    const client = new MachineClient({
+      factory: inProcessHostFactory({ timers: systemTimerHost }),
+      logLevel: 'warn',
+      settingsRestore: m.store,
+    })
+    clients.push(client)
+    expectOk(
+      await client.connect({
+        kind: 'virtual',
+        settings: settings({ 20: 0, 21: 0 }),
+        homing: true,
+        timeScale: 'max',
+        machineKey: 'unknown',
+      }),
+    )
+    const offer = client.status().pendingRestore
+    expect(offer?.lines).toEqual(['$21=1'])
+    expectOk(await client.machine({ kind: 'restoreSettings', settings: offer!.settings }))
+    expect(client.status().pendingRestore).toBeUndefined()
+    expect(client.status().settingsRestored).toEqual(['$21=1'])
+    expect(m.record()).toBeUndefined()
+  })
+
   it('a calibration keeps the originals while it runs and forgets them once restored', async () => {
     const m = memoryStore()
     const client = new MachineClient({
@@ -666,21 +733,24 @@ describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
     })
     clients.push(client)
     expectOk(
-      await client.connect({
-        kind: 'virtual',
-        settings: settings({ 20: 1, 21: 1 }),
-        homing: true,
-        timeScale: 'max',
-        machineKey: 'k',
-        limitSwitches: 'travelEnds',
-      }),
+      await client.connect(
+        {
+          kind: 'virtual',
+          settings: settings({ 20: 1, 21: 1 }),
+          homing: true,
+          timeScale: 'max',
+          machineKey: 'k',
+          limitSwitches: 'travelEnds',
+        },
+        { libraryMachineId: 'lib-1' },
+      ),
     )
     expectOk(await client.machine({ kind: 'home' }))
     const r = expectOk(await client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })) as {
       axes: { travel: number }[]
     }
     expect(r.axes[0]!.travel).toBeCloseTo(66, 0)
-    expect(m.saves).toEqual([pending])
+    expect(m.saves).toEqual([{ ...pending, libraryMachineId: 'lib-1' }])
     expect(m.record()).toBeUndefined()
   })
 })

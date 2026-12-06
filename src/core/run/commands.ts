@@ -646,6 +646,41 @@ export const runWorkAreaCalibrateStop = defineCommand({
     ),
 })
 
+/**
+ * Hardening DF235: writes back the `$20`/`$21` an interrupted work area calibration left changed,
+ * when the connection did not do it by itself (`status.pendingRestore`: the record names another
+ * machine or connection, or the write at connect failed). Idle or Alarm, no run
+ * (docs/modes/run.md#work-area-calibration-df221). Not an agent tool.
+ */
+export const runWorkAreaRestoreSettings = defineCommand({
+  kind: 'effect',
+  name: 'run.workArea.restoreSettings',
+  summary:
+    'Write back the $20/$21 an interrupted work area calibration left changed (the status pendingRestore), then forget it.',
+  title: () => 'Restore limit settings',
+  machine: true,
+  agentTool: false,
+  args: Empty,
+  result: z.object({ lines: z.array(z.string()) }),
+  async run(_doc, _args, ctx) {
+    const where = 'run.workArea.restoreSettings'
+    const m = machineOf(ctx.services, where)
+    if (m.isErr()) return Err(m.unwrapErr())
+    const pending = m.unwrap().status().pendingRestore
+    if (pending === undefined)
+      return fail('run.state', 'no settings are waiting to be written back', {
+        where,
+        issues: [{ path: [], rule: 'nothingPending', message: 'nothing to restore' }],
+      })
+    const r = await act(
+      ctx.services,
+      { kind: 'restoreSettings', settings: pending.settings },
+      where,
+    )
+    return r.map(() => ({ lines: [...pending.lines] }))
+  },
+})
+
 export const runMachineJog = defineCommand({
   kind: 'effect',
   name: 'run.machine.jog',
@@ -1914,6 +1949,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkAreaSet,
   runWorkAreaCalibrate,
   runWorkAreaCalibrateStop,
+  runWorkAreaRestoreSettings,
   runMachineSpindle,
   runOverrideSet,
   runAlignGoto,
@@ -1961,6 +1997,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkAreaSet,
   runWorkAreaCalibrate,
   runWorkAreaCalibrateStop,
+  runWorkAreaRestoreSettings,
   runMachineSpindle,
   runOverrideSet,
   runJobContinue,

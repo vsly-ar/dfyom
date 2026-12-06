@@ -272,6 +272,8 @@ export class GrblEmulator {
   private prb: { readonly pos: Vec3; readonly ok: boolean } = { pos: zero, ok: false }
   /** Fault hook: a hung controller answers nothing. */
   private silent = false
+  /** Fault hook: this many more status reports are lost on the wire (`loseStatusReplies`). */
+  private lostReplies = 0
   /**
    * v0.5 RV8: physical − reported position (mm): the homing scatter drawn at the last `$H` plus
    * the steps lost since. The probe scene is physical, so probes see it; the reports do not.
@@ -643,6 +645,14 @@ export class GrblEmulator {
   /** Fault hook: a hung controller (true): bytes are dropped and nothing is answered. */
   setSilent(silent: boolean): void {
     this.silent = silent
+  }
+
+  /**
+   * Fault hook (hardening DF235): the next `n` status reports are lost on the way to the host (a
+   * garbled or dropped line on a USB serial link); the controller itself runs on.
+   */
+  loseStatusReplies(n: number): void {
+    this.lostReplies = Math.max(0, Math.floor(n))
   }
 
   // ── Bytes and lines ─────────────────────────────────────────────────────────────────────
@@ -1567,6 +1577,10 @@ export class GrblEmulator {
     if (this.critical) return
     if (this.silentHoming !== false && this.state === 'Home') {
       if (this.silentHoming === true) this.reportAfterHoming = true
+      return
+    }
+    if (this.lostReplies > 0) {
+      this.lostReplies--
       return
     }
     const mask = this.settings.get(10)

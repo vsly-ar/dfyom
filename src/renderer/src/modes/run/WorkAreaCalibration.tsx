@@ -3,7 +3,9 @@
 // progress from the run status and the dialog's Stop calibration, then the result: the travel
 // between the switches, the far switch, the current mark, `$13n`; "Save to the machine in the
 // library" writes the far marks through the dialog's `run.workArea.set`; `$13n` lines to copy only
-// (Q219). Doc: docs/modes/run.md#work-area-calibration-df221
+// (Q219). A pending restore this connection did not write back by itself (DF235) shows with
+// its lines and a button that writes them (`run.workArea.restoreSettings`).
+// Doc: docs/modes/run.md#work-area-calibration-df221
 import { useId, useState } from 'react'
 import {
   seekMarks,
@@ -64,6 +66,18 @@ export function WorkAreaCalibration(props: {
   const chosen = WORK_AREA_AXES.filter((a) => axes[a])
   const progress = isConnected(status) ? status.calibration : undefined
   const restored = isConnected(status) ? status.settingsRestored : undefined
+  const pending = isConnected(status) ? status.pendingRestore : undefined
+  const [writing, setWriting] = useState(false)
+  const writeBack = async () => {
+    setError(undefined)
+    setWriting(true)
+    try {
+      const r = await bridge.call('run.workArea.restoreSettings', {})
+      if (!r.ok) setError(r.error)
+    } finally {
+      setWriting(false)
+    }
+  }
 
   const start = async () => {
     setConfirming(false)
@@ -149,6 +163,16 @@ export function WorkAreaCalibration(props: {
         <p className={styles['hint']} data-tone="warning" data-settings-restored="">
           {c.restored(restored.join(' '))}
         </p>
+      )}
+      {pending === undefined ? null : (
+        <div className={styles['buttons']} data-pending-restore="">
+          <p className={styles['hint']} data-tone="warning">
+            {c.pending(pending.lines.join(' '), pending.at.slice(0, 10))}
+          </p>
+          <Button size="sm" disabled={writing || running} onClick={() => void writeBack()}>
+            {c.writeBack(pending.lines.join(' '))}
+          </Button>
+        </div>
       )}
       {error === undefined ? null : <ErrorMessage error={error} />}
       {outcome === undefined ? null : (

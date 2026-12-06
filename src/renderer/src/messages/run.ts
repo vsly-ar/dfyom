@@ -994,6 +994,9 @@ export const runMessages = {
         'The connection was lost before hard and soft limits were back on: DFYOM writes them back when it connects to this machine again.',
       restored: (lines: string) =>
         `Restored ${lines}: an interrupted work area calibration had turned them off.`,
+      pending: (lines: string, date: string) =>
+        `Not written back: ${lines} (a work area calibration interrupted on ${date} left them changed).`,
+      writeBack: (lines: string) => `Write ${lines}`,
       result: 'Calibration result',
       columns: {
         axis: 'Axis',
