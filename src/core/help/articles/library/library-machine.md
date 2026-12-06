@@ -14,6 +14,7 @@ The machine profile tells DFYOM what your router can do. Plans check every toolp
 - [[touch-plate|Touch plate]] size and thickness, and the [[probe-settings|probe settings]]: how Run sets zero.
 - [[homing-corner|Homing corner]], [[pull-off]] and [[soft-limits|soft limits]]: how the machine finds its zero.
 - [[tool-change|Tool change]] position and the [[tool-setter|tool setter]].
+- [[bed-holes|Bed holes]]: the bolt holes in the bed, for placing stock and clamps.
 - [[gcode-units|gCode units]] and the [[grbl|controller]].
 
 ## Motion tab
@@ -27,6 +28,7 @@ The machine profile tells DFYOM what your router can do. Plans check every toolp
 - [[spindle-control|Spindle control]]: a manual dial or by gCode.
 - [[spindle-speed|Max and min spindle speed]], the [[pwm|PWM]] range and the [[vfd|VFD]] or router.
 - [[spindle-power|Spindle power]]: the feeds calculator's power check.
+- [[tool-holder|Holder]]: the collet nut and spindle body, checked against clamps.
 
 ## GRBL settings
 

@@ -1,7 +1,8 @@
 // A tool's cutting presets (library.md#tool `presets`), one stacked block per preset so every value
 // fits the editor without sideways scrolling: name, material class and the chip load derived from
 // feed / (speed × flutes), read-only, above spindle speed, feed rate, plunge rate and the optional
-// stepdown and stepover (compact labels, full names in the tooltip and accessible name). Cells parse as the
+// stepdown and stepover (compact labels, full names in the accessible name; DF229 HL3: each cell's
+// label has a help tip (i), not a Tab stop, that is the cell's description). Cells parse as the
 // fields do (a bare number in the window's unit, L5); an invalid entry stays in the cell, marked,
 // and is not committed. A "Recommended" checkbox per preset makes it follow the calculator; typing
 // another followed value unticks it (patchPreset); its explanation is the checkbox's (i), and a
@@ -22,6 +23,7 @@ import {
   FieldInput,
   IconButton,
   Info,
+  InfoTip,
   LabelInfo,
   Select,
   StatusChip,
@@ -36,10 +38,24 @@ import {
   quantityOf,
   type ToolDraft,
 } from './form'
+import type { HelpTip } from '../ui/info/help-tip'
 import styles from './LibraryWindow.module.css'
 
 const m = libraryMessages.tool.presets
+const tips = m.tips
 const ANY = 'any'
+
+/** A cell's compact label with its help tip (i) (DF229 HL3); `id` holds the tip's text. */
+function CellLabel({ text, tip, id }: { text: string; tip: HelpTip; id: string }) {
+  return (
+    <span className={styles['pcellLabel']} aria-hidden="true">
+      <span className={styles['pcellText']}>{text}</span>
+      <InfoTip id={id} align="start" testId="field-info">
+        {tip}
+      </InfoTip>
+    </span>
+  )
+}
 
 type QuantityColumn = 'spindleSpeed' | 'feedRate' | 'plungeRate' | 'stepdown' | 'stepover'
 const COLUMNS: readonly { key: QuantityColumn; kind: QuantityKind; optional: boolean }[] = [
@@ -73,6 +89,7 @@ function QuantityCell({
   units,
   optional,
   invalid,
+  describedBy,
   onCommit,
 }: {
   label: string
@@ -81,6 +98,8 @@ function QuantityCell({
   units: UnitSystem
   optional: boolean
   invalid: boolean
+  /** The cell's help tip text (DF229 HL3). */
+  describedBy: string
   onCommit: (v: QuantityDTO | undefined) => void
 }): React.JSX.Element {
   const shown = displayQuantity(value, units)?.source ?? ''
@@ -107,6 +126,7 @@ function QuantityCell({
   return (
     <FieldInput
       aria-label={label}
+      aria-describedby={describedBy}
       aria-invalid={bad || invalid}
       value={draft ?? shown}
       {...(libraryUnit(kind, units) === '1' ? {} : { unit: libraryUnit(kind, units) })}
@@ -147,7 +167,11 @@ function RecommendedCell({
   const state = followState(tool, preset.materialClass)
   const on = preset.recommended === true
   return (
-    <div className={styles['presetFollow']} data-invalid={invalid ? '' : undefined}>
+    <div
+      className={styles['presetFollow']}
+      data-invalid={invalid ? '' : undefined}
+      data-help-article={tips.recommended.more.article}
+    >
       <Checkbox
         label={m.recommended}
         checked={on}
@@ -161,7 +185,7 @@ function RecommendedCell({
         label={libraryMessages.machine.about(state.ok ? m.recommendedAbout : state.short)}
         align="start"
       >
-        {state.ok ? m.recommendedHint : state.reason}
+        {state.ok ? tips.recommended : state.reason}
       </Info>
     </div>
   )
@@ -197,6 +221,8 @@ export function PresetTable({
     ])
   }
   const errors = messages('presets')
+  const tipBase = useId()
+  const tipId = (i: number, key: string) => `${tipBase}-${i}-${key}`
   return (
     <div className={styles['presets']}>
       {presets.length === 0 ? (
@@ -223,12 +249,19 @@ export function PresetTable({
                     onChange={(e) => set(i, { name: e.target.value })}
                   />
                 </div>
-                <div className={styles['pcell']} data-wide="">
-                  <span className={styles['pcellLabel']} aria-hidden="true">
-                    {m.columns.materialClass}
-                  </span>
+                <div
+                  className={styles['pcell']}
+                  data-wide=""
+                  data-help-article={tips.materialClass.more.article}
+                >
+                  <CellLabel
+                    text={m.columns.materialClass}
+                    tip={tips.materialClass}
+                    id={tipId(i, 'materialClass')}
+                  />
                   <Select<string>
                     aria-label={m.field(p.name, m.columns.materialClass)}
+                    aria-describedby={tipId(i, 'materialClass')}
                     options={[
                       { value: ANY, label: m.anyMaterial },
                       ...MATERIAL_CLASSES.map((c) => ({
@@ -243,12 +276,15 @@ export function PresetTable({
                     }
                   />
                 </div>
-                <div className={styles['pcell']}>
-                  <span className={styles['pcellLabel']} aria-hidden="true">
-                    {m.columns.chipLoad}
-                  </span>
+                <div className={styles['pcell']} data-help-article={tips.chipLoad.more.article}>
+                  <CellLabel
+                    text={m.columns.chipLoad}
+                    tip={tips.chipLoad}
+                    id={tipId(i, 'chipLoad')}
+                  />
                   <output
                     aria-label={m.field(p.name, m.columns.chipLoad)}
+                    aria-describedby={tipId(i, 'chipLoad')}
                     className={styles['derived']}
                   >
                     {load ?? m.chipLoadNone}
@@ -262,14 +298,12 @@ export function PresetTable({
                   />
                 </div>
                 {COLUMNS.map((c) => (
-                  <div key={c.key} className={styles['pcell']}>
-                    <span
-                      className={styles['pcellLabel']}
-                      title={m.columns[c.key]}
-                      aria-hidden="true"
-                    >
-                      {m.short[c.key]}
-                    </span>
+                  <div
+                    key={c.key}
+                    className={styles['pcell']}
+                    data-help-article={tips[c.key].more.article}
+                  >
+                    <CellLabel text={m.short[c.key]} tip={tips[c.key]} id={tipId(i, c.key)} />
                     <QuantityCell
                       label={m.field(p.name, m.columns[c.key])}
                       kind={c.kind}
@@ -277,6 +311,7 @@ export function PresetTable({
                       units={units}
                       optional={c.optional}
                       invalid={rowIssues(c.key)}
+                      describedBy={tipId(i, c.key)}
                       onCommit={(v) => set(i, { [c.key]: v } as Partial<CuttingPresetDTO>)}
                     />
                   </div>

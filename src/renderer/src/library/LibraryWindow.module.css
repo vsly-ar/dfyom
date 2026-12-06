@@ -547,8 +547,10 @@
 }
 
 .formBody {
-  /* wider labels than the inspector's: "Max spindle speed" and "Acceleration X" on one line */
-  --field-label-width: 156px;
+  /* wider labels than the inspector's: "Max spindle speed", and with the $N chip and the (i)
+     "Acceleration X $120", "Steps per mm X $100", "Junction deviation $11" on one line at
+     1280 px (DF229 HL3) */
+  --field-label-width: 200px;
   container-type: inline-size;
   display: grid;
   gap: var(--space-4);
@@ -762,13 +764,21 @@
 }
 
 .pcellLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
   font-weight: var(--weight-medium);
+}
+
+/* DF229 HL3: the compact label truncates, its help tip (i) stays beside it */
+.pcellText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .presetRemove {

@@ -413,51 +413,16 @@ const LIBRARY_EXEMPT: Readonly<Record<string, string>> = {
   'window.hasVariants': 'the disabled Remove…’s tooltip',
   'window.conflictStale': 'the “Changed elsewhere” (i) and the alert’s visually hidden text',
   'window.conflictRemoved': 'the “Removed elsewhere” (i) and the alert’s visually hidden text',
-  ...why(
-    [
-      'overallLengthNote',
-      'stickoutNote',
-      'shankNote',
-      'holder.choiceNote',
-      'taperAngleNote',
-      'largeEndNote',
-    ].map((k) => `tool.${k}`),
-  ),
   'tool.presets.recommendedNoClass':
     'the “No material” chip’s (i) and the Recommended checkbox’s description',
   'tool.presets.recommendedBadTool':
     'the “Tool values invalid” chip’s (i) and the Recommended checkbox’s description',
-  ...why(
-    [
-      'holder.choiceNote',
-      'holder.notes',
-      'bed.firstNote',
-      'bed.pitchNote',
-      'bed.omitNote',
-      'bed.threadNote',
-      'bed.insertsNote',
-      'bed.boltNote',
-    ].map((k) => `machine.${k}`),
-  ),
   'machine.accelerationAll': 'the Acceleration fields’ validation error',
   'machine.stepsPerMmAll': 'the Steps per mm fields’ validation error',
   'machine.bed.none': 'the “No pattern” label’s (i)',
   'machine.bed.countError': 'the Columns or Rows field’s validation error',
   'machine.bed.pasteBadLines': 'the Extra holes paste dialog’s validation error',
   'machine.bed.pasteTooMany': 'the Extra holes paste dialog’s validation error',
-  'stock.thicknessNote': FIELD_TIP,
-  ...why(
-    [
-      'topInfo',
-      'gripInfo',
-      'studInfo',
-      'jawHeightInfo',
-      'maxOpeningInfo',
-      'headHeightInfo',
-      'threadInfo',
-      'thicknessInfo',
-    ].map((k) => `workholding.${k}`),
-  ),
 }
 
 function libraryExempt(path: string): string | undefined {

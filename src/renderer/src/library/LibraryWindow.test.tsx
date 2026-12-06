@@ -19,6 +19,40 @@ import { expectNoAxeViolations, renderUi } from '../test/render'
 
 const UI = { kind: 'ui', id: 'test' } as const
 
+/**
+ * DF229 (HL2, HL3): the labelled controls in `scope` without a help tip: no description, or not
+ * inside a field with an article for F1 (`data-help-article`). Name, Notes and a preset's name are
+ * exempt (HLQ7), as are the controls `exempt` names.
+ */
+function untipped(
+  scope: HTMLElement,
+  exempt: (el: HTMLElement) => boolean = () => false,
+): { missing: string[]; checked: number } {
+  const controls = [
+    ...within(scope).queryAllByRole('combobox'),
+    ...within(scope).queryAllByRole('textbox'),
+    ...within(scope).queryAllByRole('switch'),
+    ...within(scope).queryAllByRole('checkbox'),
+    ...within(scope).queryAllByRole('group'),
+    ...scope.querySelectorAll<HTMLElement>('output'),
+  ].filter((c) => {
+    const name = c.getAttribute('aria-label') ?? (c as HTMLInputElement).labels?.[0]?.textContent
+    if (name === 'Name' || name === 'Notes' || /^Name of /.test(name ?? '')) return false
+    // a bed grid and the editor's action bar are groups of fields or buttons, not controls
+    if (/^Grid \d/.test(name ?? '') || name === 'Item actions') return false
+    return !exempt(c)
+  })
+  const missing: string[] = []
+  for (const c of controls) {
+    const name = c.getAttribute('aria-label') ?? c.id
+    if (c.closest('[data-help-article]') === null) missing.push(`${name} has no More ›`)
+    const ids = (c.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+    const text = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+    if (text.trim() === '') missing.push(`${name} has no description`)
+  }
+  return { missing, checked: controls.length }
+}
+
 const TOOL = {
   type: 'flatEndMill',
   fluteLength: '20',
@@ -211,8 +245,10 @@ describe('Library window', () => {
     ).toBeInTheDocument()
     expect(
       within(preset('Alu')).getByRole('button', { name: 'About recommended presets' }),
-    ).toHaveAccessibleDescription(/Follows the calculator for this tool and material/)
-    expect(within(editor()).queryByText(/Follows the calculator for this tool/)).not.toBeVisible()
+    ).toHaveAccessibleDescription(/Follows the feeds calculator for this tool and material/)
+    expect(
+      within(editor()).queryByText(/Follows the feeds calculator for this tool/),
+    ).not.toBeVisible()
     expect(box('Alu')).toBeEnabled()
     await user.click(box('Alu'))
     expect(box('Alu')).toBeChecked()
@@ -853,40 +889,36 @@ describe('Library window', () => {
       probe: { kind: 'xyzPlate' },
       programUnits: 'mm',
       toolChanger: 'none',
+      // HL3: the Bed holes and Holder groups are covered too
+      bed: {
+        grids: [{ at: ['16.8', '10'], pitch: ['20', '20'], count: [15, 10] }],
+        holeDiameter: '6.5',
+        thread: 'M6',
+        inserts: true,
+        bolt: { headDiameter: '10', headHeight: '8' },
+      },
+      holder: { preset: 'er11' },
     })
     await user.click(screen.getByRole('tab', { name: 'Machines' }))
     const grid = await screen.findByRole('grid', { name: 'Machines' })
     await user.click(await within(grid).findByRole('row', { name: /Router/ }))
     const ed = editor()
-    // Name and Notes are exempt (HLQ7); Bed holes and Holder convert in HL3
-    const exempt = (el: HTMLElement) =>
-      ['Bed holes', 'Holder', 'Notes'].some((t) =>
-        within(ed)
-          .queryAllByRole('region', { name: new RegExp(`^${t}`) })
-          .some((r) => r.contains(el)),
-      )
     const missing: string[] = []
     let checked = 0
     for (const tab of ['Machine', 'Motion', 'Spindle']) {
       await openInspectorTab(user, ed, tab)
-      const panel = within(ed).getByRole('tabpanel', { name: tab })
-      const controls = [
-        ...within(panel).queryAllByRole('combobox'),
-        ...within(panel).queryAllByRole('textbox'),
-        ...within(panel).queryAllByRole('switch'),
-        ...within(panel).queryAllByRole('group'),
-      ].filter((c) => !exempt(c))
-      for (const c of controls) {
-        const name = c.getAttribute('aria-label') ?? c.id
-        checked += 1
-        if (c.closest('[data-help-article]') === null) missing.push(`${tab}: ${name} has no More ›`)
-        const ids = (c.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
-        const text = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
-        if (text.trim() === '') missing.push(`${tab}: ${name} has no description`)
-      }
+      const r = untipped(within(ed).getByRole('tabpanel', { name: tab }))
+      missing.push(...r.missing.map((x) => `${tab}: ${x}`))
+      checked += r.checked
     }
     expect(missing).toEqual([])
-    expect(checked).toBeGreaterThanOrEqual(30)
+    // HL3: the bed's 14 fields and the holder's 5 on top of HL2's
+    expect(checked).toBeGreaterThanOrEqual(50)
+    await openInspectorTab(user, ed, 'Machine')
+    const bed = within(ed).getByRole('region', { name: /^Bed holes/ })
+    expect(within(bed).getByRole('button', { name: 'Paste…' })).toHaveAccessibleDescription(
+      /Holes outside any grid/,
+    )
     // a mirrored field: the $N chip after its label (not part of its name), the tip names it too
     await openInspectorTab(user, ed, 'Machine')
     const pullOff = within(ed).getByRole('combobox', { name: 'Pull-off' })
@@ -904,6 +936,126 @@ describe('Library window', () => {
     expect(tip).toHaveTextContent('GRBL$27')
     expect(within(tip).getByRole('button', { name: /More/ })).toBeInTheDocument()
     await expectNoAxeViolations()
+  })
+
+  it('HL3: every tool control has its help tip; More › opens its article', async () => {
+    const { user, editor, add, row, bridge } = await renderLibrary()
+    await add('tool', {
+      ...TOOL,
+      name: 'Flat 8',
+      diameter: '8',
+      presets: [
+        {
+          name: 'Ply',
+          materialClass: 'sheetGood',
+          spindleSpeed: '18000',
+          feedRate: '1500',
+          plungeRate: '500',
+          stepdown: '2',
+          stepover: '3',
+        },
+      ],
+    })
+    await add('tool', {
+      ...TOOL,
+      name: 'Bull 6',
+      type: 'bullNoseEndMill',
+      diameter: '6',
+      cornerRadius: '1',
+    })
+    await add('tool', {
+      ...TOOL,
+      name: 'V 90',
+      type: 'chamferMill',
+      diameter: '12',
+      angle: '90',
+      fluteLength: '6',
+    })
+    await add('tool', {
+      ...TOOL,
+      name: 'Taper',
+      type: 'taperedBallEndMill',
+      diameter: '3.175',
+      shankDiameter: '3.175',
+      tipDiameter: '0.5',
+      taperAngle: '3.6',
+      fluteLength: '20',
+      overallLength: '38',
+    })
+    const missing: string[] = []
+    let checked = 0
+    for (const name of [/Flat 8/, /Bull 6/, /V 90/, /Taper/, /Drill 1\/4/]) {
+      await user.click(await waitFor(() => row(name)))
+      const ed = editor()
+      await openInspectorGroup(user, ed, 'Details')
+      const r = untipped(ed)
+      missing.push(...r.missing.map((x) => `${String(name)}: ${x}`))
+      checked += r.checked
+    }
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(60)
+    // a preset cell: its label's (i) is the cell's description
+    await user.click(row(/Flat 8/))
+    const ed = editor()
+    expect(
+      within(ed).getByRole('status', { name: 'Chip load of Ply' }),
+    ).toHaveAccessibleDescription(/Feed per tooth/)
+    // Flute length's tip: Typical and More ›, which opens its article; axe with it open
+    const field = within(ed)
+      .getByLabelText('Flute length', { selector: 'input' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'flute-length')
+    await user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('Typical2–4 × the diameter')
+    await expectNoAxeViolations()
+    await user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(bridge.helpOpens.at(-1)).toBe('flute-length')
+  })
+
+  it('HL3: every stock and workholding control has its help tip', async () => {
+    const { user, editor, add } = await renderLibrary()
+    await add('stock', {
+      name: 'Birch ply',
+      shape: 'block',
+      length: '600',
+      width: '400',
+      thickness: '18 ±0.3',
+      material: { name: 'Birch plywood', class: 'sheetGood' },
+    })
+    await add('workholding', {
+      type: 'block',
+      name: 'Stop',
+      length: '50',
+      width: '20',
+      height: '20',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Stock' }))
+    const stockGrid = await screen.findByRole('grid', { name: 'Stock' })
+    await user.click(await within(stockGrid).findByRole('row', { name: /Birch ply/ }))
+    const stock = untipped(editor())
+    expect(stock.missing).toEqual([])
+    expect(stock.checked).toBeGreaterThanOrEqual(5)
+    await expectNoAxeViolations()
+    // every workholding device: the user's block and each built-in (read-only, still explained)
+    await user.click(screen.getByRole('tab', { name: 'Workholding' }))
+    const grid = await screen.findByRole('grid', { name: 'Workholding' })
+    await within(grid).findByRole('row', { name: /Stop/ })
+    const items = within(grid)
+      .getAllByRole('row')
+      .filter((r) => r.hasAttribute('aria-selected'))
+    expect(items.length).toBeGreaterThanOrEqual(6)
+    const missing: string[] = []
+    for (const item of items) {
+      await user.click(item)
+      const ed = editor()
+      const details = within(ed).queryByRole('button', { name: /^Details/ })
+      if (details?.getAttribute('aria-expanded') === 'false') await user.click(details)
+      const range = within(ed).queryByRole('button', { name: /^Range/ })
+      if (range?.getAttribute('aria-expanded') === 'false') await user.click(range)
+      missing.push(...untipped(ed).missing.map((x) => `${item.textContent}: ${x}`))
+    }
+    expect(missing).toEqual([])
   })
 
   it('S6: the stock form: Size, Material, Notes closed with its first line', async () => {

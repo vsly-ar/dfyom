@@ -143,6 +143,81 @@ describe('help tips (DF229)', () => {
       expect(grblNumbers(machineTips[field] ?? { what: '' }), `${field} names $${n}`).toContain(n)
   })
 
+  it('HL3: every other Library tip keeps the copy rules and reaches its article', () => {
+    const L = libraryMessages
+    const tool = L.tool as unknown as Record<string, string>
+    const wh = L.workholding as unknown as Record<string, string>
+    const bed = L.machine.bed as unknown as Record<string, string>
+    const stock = L.stock as unknown as Record<string, string>
+    /** Each form's tips, the label each is shown under, and its choice/text fields (no unit). */
+    const forms: {
+      name: string
+      tips: Readonly<Record<string, HelpTip>>
+      label: (key: string) => string
+      unitless: readonly string[]
+    }[] = [
+      {
+        name: 'tool',
+        tips: L.tool.tips,
+        label: (k) => tool[k] ?? k,
+        unitless: ['type', 'toolMaterial', 'coating', 'fluteCount'],
+      },
+      {
+        name: 'preset',
+        tips: L.tool.presets.tips,
+        label: (k) =>
+          (L.tool.presets.short as Record<string, string>)[k] ??
+          (L.tool.presets.columns as Record<string, string>)[k] ??
+          k,
+        unitless: ['materialClass', 'recommended'],
+      },
+      {
+        name: 'holder',
+        tips: L.machine.holder.tips,
+        label: (k) =>
+          (L.machine.holder.labels as Record<string, string>)[k] ?? L.machine.holder.choice,
+        unitless: [],
+      },
+      {
+        name: 'bed',
+        tips: L.machine.bed.tips,
+        label: (k) => bed[k] ?? L.machine.bed.title,
+        unitless: ['firstX', 'firstY', 'omit', 'thread', 'inserts'],
+      },
+      {
+        name: 'stock',
+        tips: L.stock.tips,
+        label: (k) => stock[k] ?? k,
+        unitless: ['shape', 'materialName', 'materialClass'],
+      },
+      {
+        name: 'workholding',
+        tips: L.workholding.tips,
+        label: (k) => wh[k] ?? k,
+        unitless: ['stud', 'thread', 'soft', 'baseType', 'sacrificial', 'surfaceType'],
+      },
+      {
+        name: 'workholding default',
+        tips: Object.fromEntries(
+          (['toeClamp', 'block', 'vise'] as const).map((t) => [t, L.workholding.defaultTip(t)]),
+        ),
+        label: (t) => L.workholding.defaultFor(t as 'toeClamp'),
+        unitless: [],
+      },
+    ]
+    for (const form of forms) {
+      const problems = Object.entries(form.tips).flatMap(([key, tip]) =>
+        helpTipProblems(tip, form.label(key), form.unitless.includes(key)).map(
+          (p) => `${form.name}.${key}: ${p}`,
+        ),
+      )
+      expect(problems).toEqual([])
+      expect(unresolved(form.tips), form.name).toEqual([])
+      for (const [key, tip] of Object.entries(form.tips))
+        expect(tip.more?.article, `${form.name}.${key} has More ›`).toBeDefined()
+    }
+  })
+
   it('the rules catch a bad tip', () => {
     expect(
       helpTipProblems(

@@ -280,6 +280,428 @@ const machineTips: Readonly<Record<string, HelpTip>> = {
   },
 }
 
+/**
+ * DF229 HL3: the tool form's help tips by field (`diameter`, `fluteCount`; a tapered ball end
+ * mill's tip and large end as `ballTip`, `largeEnd`). Typical values: hobby router cutters (1/8″,
+ * 6 mm, 1/4″ shanks), orientation only (docs/plans/proposal-help-tips.md#4-slices).
+ */
+const toolTips = {
+  type: {
+    what: 'The cutter’s shape: it picks the sizes shown and which operations and toolpaths fit it.',
+    why: 'A V-bit is a chamfer mill.',
+    typical: 'Flat end mill (profiles, pockets) · V-bit (engraving, chamfers)',
+    more: { article: 'tool-type' },
+  },
+  diameter: {
+    what: 'Cutting diameter ([[tool-diameter|DC]]): toolpaths offset by half of it; it is the smallest inside corner.',
+    why: 'Measure the flutes, not the shank.',
+    typical: '3.175 mm (1/8″) · 6 mm · 6.35 mm (1/4″)',
+    more: { article: 'tool-diameter' },
+  },
+  cornerRadius: {
+    what: 'The bull nose’s corner fillet ([[corner-radius|RE]]); floors keep it where they meet the walls.',
+    typical: '0.25–1 mm on 3–6 mm cutters',
+    more: { article: 'corner-radius' },
+  },
+  angle: {
+    what: 'Full angle between the two cutting edges ([[v-angle|V angle]]); it must match a chamfer’s angle.',
+    why: 'A 90° V-bit is a 90° chamfer mill.',
+    typical: '90° or 60° (chamfers, signs) · 10–30° (fine engraving)',
+    more: { article: 'v-angle' },
+  },
+  tipDiameter: {
+    what: 'Width of the flat at the V-bit’s point; it cannot cut narrower than this.',
+    typical: '0 mm (pointed) · 0.1–0.5 mm (engraving bits)',
+    unset: 'pointed (0 mm)',
+    more: { article: 'v-angle', anchor: 'tip-diameter' },
+  },
+  fluteLength: {
+    what: 'Length of the cutting edges ([[flute-length|LCF]]); plans flag a cut deeper than it.',
+    typical: '2–4 × the diameter: 12–22 mm on a 6 mm cutter',
+    more: { article: 'flute-length' },
+  },
+  stickout: {
+    what: 'How far the tool hangs out of the [[er-collet|collet]]; plans check depth and Z headroom with it.',
+    why: 'Shorter is stiffer; a plan may override it.',
+    typical: 'Flute length + 2–5 mm',
+    unset: 'the flute length',
+    more: { article: 'stickout' },
+  },
+  shankDiameter: {
+    what: 'The plain part held in the [[er-collet|collet]] ([[shank-diameter|DMM]]); plans check it fits the holder.',
+    typical: '3.175 mm (1/8″) · 6 mm · 6.35 mm (1/4″)',
+    unset: 'the cutting diameter',
+    more: { article: 'shank-diameter' },
+  },
+  fluteCount: {
+    what: 'Number of cutting edges: feed = [[chip-load|chip load]] × flutes × rpm.',
+    why: 'More flutes need a faster feed, or the chips get thinner.',
+    typical: '2 (wood, sheet goods) · 1 (plastics, aluminium on a router) · 3–4 (metal)',
+    more: { article: 'flute-count' },
+  },
+  pointAngle: {
+    what: 'Included angle of the drill’s conical tip ([[point-angle|SIG]]); through holes go deeper by the cone.',
+    typical: '118° (general) · 135° (hard metal)',
+    more: { article: 'point-angle' },
+  },
+  overallLength: {
+    what: 'The whole tool, shank included ([[overall-length|OAL]]); the stickout must be shorter.',
+    typical: '38–75 mm on 3–6 mm cutters',
+    more: { article: 'overall-length' },
+  },
+  toolMaterial: {
+    what: '[[tool-material|Carbide]], HSS or other; the [[feed-rate|feeds]] calculator has data for carbide end mills.',
+    typical: 'Carbide for wood, plastics and aluminium',
+    more: { article: 'tool-material' },
+  },
+  coating: {
+    what: 'Shown in lists only; the feeds calculator does not use it.',
+    typical: 'Uncoated (wood) · ZrN or DLC (aluminium) · TiAlN (steel)',
+    more: { article: 'tool-material', anchor: 'coating' },
+  },
+  taperAngle: {
+    what: 'Angle of one side to the axis, as vendors quote it: half the [[v-angle|included angle]].',
+    typical: '1–10° per side (3.6° per side = 7.2° included)',
+    more: { article: 'tapered-ball-end-mill', anchor: 'taper-angle' },
+  },
+  ballTip: {
+    what: 'Diameter of the ball at the point: the finest detail it carves.',
+    typical: '0.25–1 mm (R 0.125–0.5 mm)',
+    more: { article: 'tapered-ball-end-mill', anchor: 'tip-diameter' },
+  },
+  largeEnd: {
+    what: 'Where the cone ends: the largest cutting diameter; it follows the shank while both are equal.',
+    typical: '3.175 mm or 6.35 mm, usually the shank',
+    more: { article: 'tapered-ball-end-mill', anchor: 'large-end' },
+  },
+} satisfies Record<string, HelpTip>
+
+/** DF229 HL3: a cutting preset's cells and group (`PresetTable`), by column. */
+const presetTips = {
+  group: {
+    what: 'Feeds and speeds per [[material-class|material class]]; a plan picks the one for its stock.',
+    unset: 'the feeds calculator',
+    more: { article: 'cutting-presets' },
+  },
+  materialClass: {
+    what: 'The stock class this preset is for; a plan uses it when its stock has this class.',
+    typical: 'One preset per class you cut',
+    unset: 'Any material',
+    more: { article: 'material-class' },
+  },
+  chipLoad: {
+    what: 'Feed per tooth, worked out: feed ÷ (rpm × flutes); too low rubs and burns, too high breaks tools.',
+    typical: '0.08–0.18 mm (wood, 3–6 mm) · up to 0.025 mm (aluminium)',
+    more: { article: 'chip-load' },
+  },
+  spindleSpeed: {
+    what: '[[spindle-speed|Spindle speed]] in rpm, the S word; a plan keeps it in the machine’s range.',
+    typical: '16,000–24,000 rpm on a router spindle',
+    more: { article: 'spindle-speed' },
+  },
+  feedRate: {
+    what: 'Cutting [[feed-rate|feed]] along the toolpath, the F word; with rpm and flutes it sets the chip load.',
+    typical: '800–2000 mm/min (wood, 6 mm) · 300–800 mm/min (aluminium)',
+    more: { article: 'feed-rate' },
+  },
+  plungeRate: {
+    what: 'Feed straight down into the stock; slower than the feed, as a drill-like cut clears chips poorly.',
+    typical: '30–50 % of the feed rate',
+    more: { article: 'plunge-rate' },
+  },
+  stepdown: {
+    what: 'Depth per pass ([[stepdown|DOC]]); a deeper cut takes several passes of this depth.',
+    typical: '0.5–1 × D (wood) · 0.1–0.25 × D (aluminium): 1–3 mm on 6 mm',
+    unset: 'the feeds calculator’s',
+    more: { article: 'stepdown' },
+  },
+  stepover: {
+    what: 'Width of each pass ([[stepover|WOC]]) when pockets and facings clear an area.',
+    typical: '40–50 % of the diameter (roughing) · 10–20 % (finishing)',
+    unset: 'the feeds calculator’s',
+    more: { article: 'stepover' },
+  },
+  recommended: {
+    what: 'Follows the feeds calculator for this tool and material, for no particular machine.',
+    why: 'In a plan, adapted down to its machine; editing a value unticks it.',
+    more: { article: 'cutting-presets', anchor: 'recommended' },
+  },
+} satisfies Record<string, HelpTip>
+
+/** DF229 HL3: the collet nut group (machine Spindle tab and a tool's own holder), by field. */
+const holderTips = {
+  preset: {
+    what: 'The [[er-collet|collet]] nut and spindle body above it; plans check both against clamps.',
+    why: 'Pick your collet system, then measure yours.',
+    typical: 'ER11 (300–500 W) · ER20 (1.5–2.2 kW) · 1/4″ trim router',
+    unset: 'None: not checked',
+    more: { article: 'tool-holder' },
+  },
+  toolPreset: {
+    what: 'Only for a tool in its own holder (an extension, a reducing collet): replaces the machine’s nut and body.',
+    unset: 'the machine’s holder',
+    more: { article: 'tool-holder', anchor: 'a-tool-in-its-own-holder' },
+  },
+  nutDiameter: {
+    what: 'Across the hex or round nut at its widest point.',
+    typical: '16–19 mm (ER11) · 22–32 mm (ER16) · 28–35 mm (ER20)',
+    more: { article: 'tool-holder', anchor: 'sizes' },
+  },
+  nutLength: {
+    what: 'From the nut face, where [[stickout]] is measured, up to the spindle body.',
+    typical: '11–12 mm (ER11) · 17–18 mm (ER16) · 19–20 mm (ER20)',
+    more: { article: 'tool-holder', anchor: 'sizes' },
+  },
+  bodyDiameter: {
+    what: 'The spindle or router body above the nut; at least the nut diameter.',
+    typical: '52 mm (300–500 W) · 65 mm (trim router) · 80 mm (2.2 kW)',
+    more: { article: 'tool-holder', anchor: 'sizes' },
+  },
+  maxShank: {
+    what: 'The largest [[shank-diameter|shank]] the collet takes; plans flag a tool with a thicker one.',
+    typical: '7 mm (ER11) · 10 mm (ER16) · 13 mm (ER20) · 6.35 mm (1/4″ router)',
+    unset: 'not checked',
+    more: { article: 'tool-holder', anchor: 'sizes' },
+  },
+} satisfies Record<string, HelpTip>
+
+/** DF229 HL3: the Bed holes group (machine tab), by field. */
+const bedTips = {
+  group: {
+    what: 'The bolt holes in the bed or [[spoilboard]], from the travel’s left and front ends to each centre.',
+    why: 'Plan places stock, bolts and tiles by them.',
+    more: { article: 'bed-holes' },
+  },
+  firstX: {
+    what: 'The grid’s front-left hole centre along X, from the X travel’s left end.',
+    typical: 'Measured in Run with a pointer (Grid 1)',
+    more: { article: 'bed-holes', anchor: 'first-hole' },
+  },
+  firstY: {
+    what: 'The grid’s front-left hole centre along Y, from the Y travel’s front end.',
+    typical: 'Measured in Run with a pointer (Grid 1)',
+    more: { article: 'bed-holes', anchor: 'first-hole' },
+  },
+  pitchX: {
+    what: 'Centre to centre between neighbouring holes along X; a staggered pattern is a second grid.',
+    typical: '40–100 mm',
+    more: { article: 'bed-holes', anchor: 'pitch' },
+  },
+  pitchY: {
+    what: 'Centre to centre between neighbouring holes along Y.',
+    typical: '40–100 mm',
+    more: { article: 'bed-holes', anchor: 'pitch' },
+  },
+  columns: {
+    what: 'Number of holes along X in this grid.',
+    typical: '3–10 on a 300 mm bed',
+    more: { article: 'bed-holes', anchor: 'columns-and-rows' },
+  },
+  rows: {
+    what: 'Number of holes along Y in this grid.',
+    typical: '2–6 on a 200 mm bed',
+    more: { article: 'bed-holes', anchor: 'columns-and-rows' },
+  },
+  extra: {
+    what: 'Holes outside any grid, pasted as X, Y lines or read from a CSV file.',
+    more: { article: 'bed-holes', anchor: 'extra-holes' },
+  },
+  omit: {
+    what: 'Grid holes that do not exist (under a rail, a broken insert): their labels, or click them in the preview.',
+    typical: 'A3, B3',
+    unset: 'every grid hole exists',
+    more: { article: 'bed-holes', anchor: 'left-out-holes' },
+  },
+  holeDiameter: {
+    what: 'The holes’ diameter, drawn in the preview and in Plan; with flush inserts, their outside.',
+    typical: '6–8 mm (M6, M8) · 10–12 mm (inserts)',
+    more: { article: 'bed-holes', anchor: 'hole-diameter-and-thread' },
+  },
+  thread: {
+    what: 'The holes’ thread, shown in Plan’s setup summary only.',
+    typical: 'M6 · M8 · 1/4-20',
+    more: { article: 'bed-holes', anchor: 'hole-diameter-and-thread' },
+  },
+  inserts: {
+    what: 'Metal [[threaded-insert|threaded inserts]] flush with the spoilboard top: a breakthrough over one warns in Plan.',
+    typical: 'On for M6 or M8 inserts in MDF',
+    more: { article: 'threaded-insert' },
+  },
+  boltHead: {
+    what: 'The bolt you use in the holes, washer included; a bed bolt is an obstacle this wide.',
+    typical: '12–18 mm (M6, M8 with washer)',
+    more: { article: 'bed-holes', anchor: 'bolt' },
+  },
+  boltHeight: {
+    what: 'Head height above the bed, washer included; toolpaths and lifts keep clear of it.',
+    typical: '4–8 mm',
+    more: { article: 'bed-holes', anchor: 'bolt' },
+  },
+} satisfies Record<string, HelpTip>
+
+/** DF229 HL3: the stock form's help tips, by field. */
+const stockTips = {
+  shape: {
+    what: 'The blank’s form; DFYOM models stock as a rectangular block.',
+    typical: 'Block',
+    more: { article: 'stock' },
+  },
+  length: {
+    what: 'Size along X; facing covers it, and profiles and holes must lie inside it.',
+    typical: 'Up to 300 mm on a 3020-class bed',
+    more: { article: 'stock', anchor: 'size' },
+  },
+  width: {
+    what: 'Size along Y, measured across the blank.',
+    typical: 'Up to 200 mm on a 3020-class bed',
+    more: { article: 'stock', anchor: 'size' },
+  },
+  thickness: {
+    what: 'Height along Z: the facing amount and the depth of through cuts.',
+    why: 'Its tolerance is the real variation (18 ±0.3 mm plywood).',
+    typical: '3–19 mm sheet · 6 mm (1/4″) plastic',
+    more: { article: 'stock', anchor: 'thickness-and-tolerance' },
+  },
+  materialName: {
+    what: 'The name shown in plans and setup sheets, as you buy it.',
+    typical: 'Birch plywood · 6061-T6 · cast acrylic',
+    more: { article: 'stock', anchor: 'material' },
+  },
+  materialClass: {
+    what: 'The group the [[feed-rate|feeds]] calculator and [[cutting-presets|presets]] key on.',
+    typical: 'Plywood and MDF: Sheet good · Acrylic: Plastic',
+    more: { article: 'material-class' },
+  },
+} satisfies Record<string, HelpTip>
+
+/** DF229 HL3: the workholding form's help tips, by field (`blockLength` for a block's length). */
+const workholdingTips = {
+  type: {
+    what: 'The kind of device, fixed per item: it picks the sizes and how Plan places it.',
+    more: { article: 'library-workholding' },
+  },
+  width: {
+    what: 'Width of the [[toe-clamp|toe clamp]]’s strap, across the stock edge it holds.',
+    typical: '20–30 mm',
+    more: { article: 'toe-clamp' },
+  },
+  length: {
+    what: 'From the stud to the toe; the reach onto the stock is this less the grip.',
+    typical: '50–100 mm',
+    more: { article: 'toe-clamp' },
+  },
+  top: {
+    what: 'The clamp’s highest point above the stock top; toolpaths and lifts keep clear of it.',
+    typical: '15–30 mm',
+    more: { article: 'toe-clamp', anchor: 'top-and-grip' },
+  },
+  gripMin: {
+    what: 'Least distance the toe reaches onto the stock; Plan warns outside the grip range.',
+    typical: '5–10 mm',
+    unset: 'any grip',
+    more: { article: 'toe-clamp', anchor: 'top-and-grip' },
+  },
+  gripMax: {
+    what: 'Most distance the toe reaches onto the stock.',
+    typical: '15–25 mm',
+    unset: 'any grip',
+    more: { article: 'toe-clamp', anchor: 'top-and-grip' },
+  },
+  stud: {
+    what: 'The clamp’s stud thread, shown in Plan’s setup summary only.',
+    typical: 'M6 · M8',
+    more: { article: 'toe-clamp' },
+  },
+  jawWidth: {
+    what: 'Width of the [[vise]] jaws along the stock edge they grip.',
+    typical: '50–100 mm',
+    more: { article: 'vise' },
+  },
+  jawThickness: {
+    what: 'How thick each jaw is, away from the stock; the tool keeps clear of it.',
+    typical: '10–20 mm',
+    more: { article: 'vise' },
+  },
+  jawHeight: {
+    what: 'How tall the jaws are: drawn, and the gripped depth in Plan’s setup summary.',
+    typical: '20–40 mm',
+    unset: 'not drawn',
+    more: { article: 'vise' },
+  },
+  maxOpening: {
+    what: 'The widest stock the jaws take; Plan warns about wider stock.',
+    typical: '50–125 mm',
+    unset: 'not checked',
+    more: { article: 'vise', anchor: 'max-opening' },
+  },
+  soft: {
+    what: 'Jaws of aluminium, wood or plastic that may be cut into to hold a part.',
+    typical: 'Off for steel jaws',
+    more: { article: 'vise', anchor: 'soft-jaws' },
+  },
+  headDiameter: {
+    what: 'Diameter of the screw head holding the stock; the tool keeps clear of it.',
+    typical: '7–10 mm (4–5 mm wood screws)',
+    more: { article: 'library-workholding', anchor: 'screw' },
+  },
+  headHeight: {
+    what: 'How far the head stands above the stock top; 0 for a flush or countersunk head.',
+    typical: '0 mm (countersunk) · 3–4 mm (pan head)',
+    more: { article: 'library-workholding', anchor: 'screw' },
+  },
+  thread: {
+    what: 'The screw’s size, shown in Plan’s setup summary only.',
+    typical: '4 × 40 wood · M5',
+    more: { article: 'library-workholding', anchor: 'screw' },
+  },
+  blockLength: {
+    what: 'Size along X of a spacer, stop or fixture block.',
+    typical: '50 mm',
+    more: { article: 'library-workholding', anchor: 'block' },
+  },
+  blockWidth: {
+    what: 'Size along Y of the block.',
+    typical: '20 mm',
+    more: { article: 'library-workholding', anchor: 'block' },
+  },
+  blockHeight: {
+    what: 'How tall the block stands; toolpaths keep clear of its top.',
+    typical: '20 mm',
+    more: { article: 'library-workholding', anchor: 'block' },
+  },
+  baseType: {
+    what: 'What the stock sits on: a [[spoilboard]] or a metal fixture plate.',
+    typical: 'Spoilboard (MDF)',
+    more: { article: 'library-workholding', anchor: 'base' },
+  },
+  sacrificial: {
+    what: 'Through cuts may go into it.',
+    typical: 'On for a spoilboard · off for a fixture plate',
+    more: { article: 'library-workholding', anchor: 'base' },
+  },
+  thickness: {
+    what: 'Shown only; the machine’s spoilboard thickness sets the Z headroom.',
+    typical: '6–19 mm MDF',
+    more: { article: 'library-workholding', anchor: 'base' },
+  },
+  surfaceType: {
+    what: 'How the stock is held by its face: tape, a vacuum table or glue.',
+    typical: 'Double-sided tape for thin sheet',
+    more: { article: 'surface-hold' },
+  },
+} satisfies Record<string, HelpTip>
+
+/** The Default switch's tip, per type (RL10: its (i) and description). */
+const workholdingDefaultTip = (type: WorkholdingType): HelpTip => ({
+  what:
+    type === 'block'
+      ? 'Add uses the default block; without one, Add makes an own block (blocks have no built-in).'
+      : type === 'toeClamp'
+        ? 'Add and Arrange automatically use the default; without one of yours, the built-in is.'
+        : 'Add uses the default; without one of yours, the built-in is the default.',
+  more: { article: 'library-workholding', anchor: 'default-device' },
+})
+
 const kindWord: Record<LibraryTabKind, string> = {
   tool: 'tool',
   machine: 'machine',
@@ -518,19 +940,13 @@ export const libraryMessages = {
     fluteLength: 'Flute length',
     overallLength: 'Overall length',
     stickout: 'Stickout',
-    overallLengthNote: 'The whole tool, shank included: the stickout must be shorter.',
-    /** DF48: says what an empty stickout means; the placeholder shows the value it takes. */
-    stickoutNote: 'Length below the collet; empty uses the flute length. Plans may override it.',
     /** The empty stickout's value, marked as a default (DF48: "Flute length" read like a value). */
     stickoutPlaceholder: (flute: string | undefined) =>
       flute === undefined ? 'Default' : `Default: ${flute}`,
     shankDiameter: 'Shank diameter',
-    shankNote: 'Optional: the collet size.',
     /** The tool's own holder in Details (tool-holder.md § Implementation (H6), DF132). */
     holder: {
       choice: 'Holder',
-      choiceNote:
-        "Only for a tool that sits in its own holder (an extension or a reducing collet): it replaces the machine's collet nut and body for this tool on every machine. Measure yours with a caliper.",
       none: "Machine's holder",
       noneDescription: 'The collet nut set on the machine',
       /** The Details summary: "ER16 nut holder", "Measured holder". */
@@ -544,10 +960,6 @@ export const libraryMessages = {
     taperAngle: 'Taper angle (per side)',
     ballTip: 'Tip diameter (ball)',
     largeEnd: 'Large end diameter',
-    taperAngleNote:
-      'The angle of one side to the axis, as vendors quote it: half the included angle.',
-    largeEndNote:
-      'Where the cone ends, the largest cutting diameter; follows the shank while the two are equal.',
     /** The ball's radius beside its diameter: "R 0.25 mm". */
     ballRadius: (r: string) => `R ${r}`,
     /** The included angle beside the per-side one: "7.2° included". */
@@ -568,7 +980,8 @@ export const libraryMessages = {
     >,
     noMaterial: 'Not set',
     coating: 'Coating',
-    coatingHint: 'Optional, shown only (TiAlN, ZrN, uncoated).',
+    /** DF229 HL3: the tool form's help tips, by field (`toolTips`). */
+    tips: toolTips,
     drawing: (focused: string | undefined) =>
       focused === undefined ? 'Tool drawing' : `Tool drawing: ${focused} highlighted`,
     /** The drawing label's name of a highlighted dimension (the symbol, unless a word reads better). */
@@ -600,8 +1013,6 @@ export const libraryMessages = {
     } as Record<string, string>,
     presets: {
       caption: 'Cutting presets',
-      /** RL10: the Presets group's (i) (it was a line above the list). */
-      hint: 'Feeds and speeds per material class; plans pick the one for the stock.',
       /** RL10: the empty list's label; `emptyHint` is its (i). */
       empty: 'No presets',
       emptyHint: 'Without presets, plans use the feeds-and-speeds calculator.',
@@ -634,8 +1045,8 @@ export const libraryMessages = {
       recommended: 'Recommended',
       /** RL10: the checkbox's (i), named "About recommended presets" (and its description). */
       recommendedAbout: 'recommended presets',
-      recommendedHint:
-        'Follows the calculator for this tool and material, for no particular machine. In a plan, adapted down to the plan’s machine. Editing a value unticks it.',
+      /** DF229 HL3: the group's (i), each cell's (i) and the Recommended checkbox's (`presetTips`). */
+      tips: presetTips,
       /**
        * RL10: why a preset cannot follow, as a reason chip (`…Short`) with the sentence in its (i)
        * and the checkbox's description; the calculator's own reason (no data) reads "No data".
@@ -776,8 +1187,6 @@ export const libraryMessages = {
       title: 'Holder',
       summaryNone: 'None',
       choice: 'Collet nut',
-      choiceNote:
-        'The nut and the spindle body above it, so the plan can check them against clamps. Pick your collet system, then measure yours with a caliper.',
       none: 'None (not checked)',
       custom: 'Measured',
       customDescription: 'Sizes you measured',
@@ -801,12 +1210,8 @@ export const libraryMessages = {
         bodyDiameter: 'Body diameter',
         maxShank: 'Max shank',
       } satisfies Record<HolderSize, string>,
-      notes: {
-        nutDiameter: 'Across the hex or the round nut, its widest point.',
-        nutLength: 'From the nut face (where stickout is measured) up to the spindle body.',
-        bodyDiameter: 'The spindle or router body above the nut; at least the nut diameter.',
-        maxShank: 'Optional: the largest shank the collet takes.',
-      } satisfies Record<HolderSize, string>,
+      /** DF229 HL3: the group's help tips, by field (`holderTips`). */
+      tips: holderTips,
       /** The drawing's short labels, named in its legend. */
       symbols: {
         nutDiameter: 'ØN',
@@ -822,7 +1227,8 @@ export const libraryMessages = {
     /** The Machine tab's "Bed holes" accordion (bed-hole-pattern.md § UI sketch, DF198 BH1). */
     bed: {
       title: 'Bed holes',
-      info: "The bolt holes in your bed or spoilboard, measured from the travel's left and front ends to each hole's centre. Plan will pick the stock's placement from them, place bolts in them and push tiles by whole holes.",
+      /** DF229 HL3: the group's and fields' help tips (`bedTips`). */
+      tips: bedTips,
       none: 'No hole pattern: the stock is placed by its numbers only.',
       add: 'Add a hole pattern',
       remove: 'Remove the hole pattern',
@@ -834,12 +1240,8 @@ export const libraryMessages = {
       maxGrids: 'At most 4 grids',
       firstX: 'First hole X',
       firstY: 'First hole Y',
-      firstNote:
-        "The grid's front-left hole centre, from the X travel's left end and the Y travel's front end.",
       pitchX: 'Pitch X',
       pitchY: 'Pitch Y',
-      pitchNote:
-        'Centre to centre between neighbouring holes. A staggered or mixed pattern is a second grid.',
       columns: 'Columns',
       rows: 'Rows',
       countError: 'Enter a whole number from 1 to 100.',
@@ -860,21 +1262,14 @@ export const libraryMessages = {
       pasteTooMany: (max: number) => `At most ${max} extra holes.`,
       cancel: 'Cancel',
       omit: 'Left out',
-      omitNote:
-        'Grid holes that do not exist (under a clamp rail, a broken insert): their labels, or click a hole in the preview.',
       omitPlaceholder: 'None',
       holeDiameter: 'Hole diameter',
       thread: 'Thread',
-      threadNote: 'Display only.',
       threadPlaceholder: 'M6',
       /** Hardening DF198 BH8: a label and its (i); the warning's sentence is the plan finding. */
       inserts: 'Flush inserts',
-      insertsNote:
-        'Metal threaded inserts flush with the spoilboard top: a through cut whose breakthrough passes over a hole (the hole Ø + 4 mm) warns in Plan.',
       boltHead: 'Bolt head Ø',
       boltHeight: 'Bolt head height',
-      boltNote:
-        'The bolt you use in the holes, washer included: a bed bolt becomes an obstacle of this size.',
       previewLabel: (n: number, x: string, y: string) =>
         `Bed preview: ${n === 1 ? '1 hole' : `${n} holes`} on the ${x} × ${y} travel`,
       /** RL10: the preview caption at rest; `previewHint` is its (i), named `previewAbout`. */
@@ -949,9 +1344,10 @@ export const libraryMessages = {
     length: 'Length (X)',
     width: 'Width (Y)',
     thickness: 'Thickness (Z)',
-    thicknessNote: 'Its tolerance is the real stock variation.',
     materialName: 'Material name',
     materialClass: 'Material class',
+    /** DF229 HL3: the stock form's help tips, by field (`stockTips`). */
+    tips: stockTips,
   },
 
   // ── workholding devices (workholding-library.md § Library window tab, WL3) ─────────────────
@@ -990,47 +1386,34 @@ export const libraryMessages = {
     width: 'Strap width',
     length: 'Strap length',
     top: 'Top above the stock',
-    topInfo:
-      'The clamp’s highest point above the stock top: it stands the same height on thin and thick stock.',
     gripMin: 'Grip from',
     gripMax: 'Grip to',
     gripRange: 'Grip range',
-    gripInfo: 'How far the toe may reach onto the stock. Empty: any grip.',
     stud: 'Stud',
-    studInfo: 'The stud thread, shown in the setup summary (M8).',
     jawWidth: 'Jaw width',
     jawThickness: 'Jaw thickness',
     jawHeight: 'Jaw height',
-    jawHeightInfo: 'Drawn, and the gripped depth in the summary. Optional.',
     maxOpening: 'Max opening',
-    maxOpeningInfo: 'The widest stock the jaws take. Empty: not checked.',
     soft: 'Soft jaws',
     headDiameter: 'Head diameter',
     headHeight: 'Head height',
-    headHeightInfo: 'Above the stock top; 0 for a flush or countersunk head.',
     thread: 'Thread',
-    threadInfo: 'Shown in the setup summary (4 × 40 wood, M5).',
     blockLength: 'Length',
     blockWidth: 'Width',
     blockHeight: 'Height',
     baseType: 'Base',
     sacrificial: 'Sacrificial',
-    /** RL10: the checkbox's (i) and description. */
-    sacrificialHint: 'Through cuts may go into it.',
     thickness: 'Thickness',
-    thicknessInfo: 'Shown only; the machine’s spoilboard thickness sets the Z headroom.',
     surfaceType: 'Hold',
     rangeEmpty: 'None',
     defaultFor: (type: WorkholdingType) =>
       `Default for ${workholdingPlural[type].toLocaleLowerCase()}`,
     /** RL10: the switch's (i) ("About the default") and description. */
     defaultAbout: 'About the default',
-    defaultHint: (type: WorkholdingType) =>
-      type === 'block'
-        ? 'Add uses the default block. Without one, Add makes an own block (blocks have no built-in).'
-        : type === 'toeClamp'
-          ? 'Add and Arrange automatically use the default. Without one of yours, the built-in is the default.'
-          : 'Add uses the default. Without one of yours, the built-in is the default.',
+    /** RL10: the switch's (i) and description; DF229 HL3: a help tip. */
+    defaultTip: workholdingDefaultTip,
+    /** DF229 HL3: the form's help tips, by field (`workholdingTips`). */
+    tips: workholdingTips,
     builtIn: 'Built-in',
     /** RL10: the "Built-in" chip's (i) in the editor head (it was a line under it). */
     builtInHint: 'A built-in device: duplicate it to change the sizes.',
