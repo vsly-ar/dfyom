@@ -47,6 +47,7 @@ export function TabPositions({ ctx }: { ctx: OperationFieldsContext }): React.JS
     .map((w) => ({
       id: w.code,
       severity: dfmMessages.tier(w),
+      title: dfmMessages.title(w),
       text: dfmMessages.text(w, ctx.units, dfmNames(ctx.part.dto)),
     }))
   const send = (

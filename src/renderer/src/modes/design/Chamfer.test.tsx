@@ -527,10 +527,16 @@ describe('chamfer UI (U4)', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Chamfer' }))
     await waitFor(() => expect(chamfer()).toBeDefined())
     const tool = await within(inspector()).findByRole('region', { name: 'Tool' })
-    const message = await within(tool).findByText(/The library has no 90° chamfer mill/)
+    // DF228 RL10: the warning's title at the field, its sentence behind the (i)
+    const message = await within(tool).findByText('No chamfer mill fits', { exact: true })
     expect(message).toBeVisible()
+    expect(
+      within(tool).getByRole('button', { name: 'About No chamfer mill fits' }),
+    ).toHaveAccessibleDescription(/The library has no 90° chamfer mill/)
     // not at the angle field
-    expect(within(inspector()).getAllByText(/The library has no 90° chamfer mill/)).toHaveLength(1)
+    expect(within(inspector()).getAllByText('No chamfer mill fits', { exact: true })).toHaveLength(
+      1,
+    )
     await user.click(within(tool).getByRole('button', { name: 'New tool…' }))
     const dialog = await screen.findByRole('dialog', { name: 'New tool' })
     expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveTextContent('Chamfer mill')
@@ -574,8 +580,11 @@ describe('chamfer UI (U4)', () => {
     })
     await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1/ }))
     const tool = await within(inspector()).findByRole('region', { name: 'Tool' })
-    expect(await within(tool).findByText(/No tool in the library reaches/)).toBeVisible()
-    expect(within(inspector()).getAllByText(/No tool in the library reaches/)).toHaveLength(1)
+    expect(await within(tool).findByText('No tool reaches', { exact: true })).toBeVisible()
+    expect(within(inspector()).getAllByText('No tool reaches', { exact: true })).toHaveLength(1)
+    expect(
+      within(tool).getByRole('button', { name: 'About No tool reaches' }),
+    ).toHaveAccessibleDescription(/No tool in the library reaches/)
     expect(within(tool).getByRole('button', { name: 'New tool…' })).toBeVisible()
     // a finding is not an invalid value: no part of the section is drawn red
     const section = within(inspector()).getByRole('img', { name: /^Section: chamfer/ })

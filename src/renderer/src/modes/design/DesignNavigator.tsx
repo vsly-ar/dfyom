@@ -37,7 +37,6 @@ import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
 import { addItemDescription, addItemLabel, addItemsFor, runAddItem } from './add-items'
-import { autoChangeReason } from './ToolField'
 import { OperationList } from './OperationList'
 import { ImportsGroup } from './ImportsGroup'
 import { operationUnits } from './feature-view'
@@ -80,8 +79,8 @@ function NoPart(): React.JSX.Element {
 
 /**
  * Tools re-chosen because of the library (X2 F6, design-v0.2.md § Library changes and opening):
- * after such an Apply (any source) the undo toast names the operation and the tool field's reason,
- * or counts them. An Apply from before this navigator mounted is not announced again.
+ * after such an Apply (any source) the undo toast names the operation, or counts them (the reason
+ * is the tool field's (i), DF228 RL10). An Apply from before this navigator mounted is not announced again.
  */
 function useRechosenToast(part: DesignPart, show: (message: string) => void): void {
   const { rechosen } = usePending()
@@ -94,8 +93,7 @@ function useRechosenToast(part: DesignPart, show: (message: string) => void): vo
       rechosen.changes.length === 1 && first !== undefined && first.partId === part.dto.id
         ? part.dto.operations.find((o) => o.id === first.operationId)
         : undefined
-    const why = op === undefined ? undefined : autoChangeReason(first!, op, part.units, part.doc)
-    show(designMessages.tool.rechosen(op?.name, why, rechosen.changes.length))
+    show(designMessages.tool.rechosen(op?.name, rechosen.changes.length))
   }, [rechosen, part, show])
 }
 

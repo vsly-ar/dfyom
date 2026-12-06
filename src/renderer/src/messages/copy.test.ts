@@ -66,8 +66,8 @@ const RUN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
 }
 /**
  * Keys of panel groups (path prefixes) that render only in a dialog or only as hidden text: an
- * (i), a tooltip, a description, an announcement, a reason chip's (i). `pending:` marks panel text
- * not converted yet (what the DF228 copy sweep left).
+ * (i), a tooltip, a description, an announcement, a reason chip's (i). RL10's app-wide part
+ * converted the recovery panel and the refusal banner, so no `pending:` entry is left.
  */
 const RUN_EXEMPT: Readonly<Record<string, string>> = {
   why: 'gate sentences: the reason chip’s (i) and the disabled controls’ descriptions (shortReason)',
@@ -115,7 +115,7 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
   'spindle.manual': 'the “Speed set by hand” label’s (i)',
   'spindle.laser': 'the “Laser mode” label’s (i)',
   'spindle.refused':
-    'pending: the navigator’s refusal banner (ErrorMessage text; RL10 gives ErrorMessage a title and an (i) app-wide)',
+    'the refusal banner’s (i) and alert text (ErrorMessage, RL10: its title is `refusedTitle`)',
   'machineSettings.noMachine': 'the “No machine” label’s (i)',
   'machineSettings.planCopy': 'the “Library machine” label’s (i)',
   'machineSettings.bedGate.notHomed': 'a gate: Bed holes › Measure’s chip (i) and tooltips',
@@ -143,8 +143,7 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
   'setupChange.align.pending': 'a gate: the reason chips’ (i) and descriptions',
   'setupChange.align.handover': 'the setup-change dialog',
   'setupChange.align.handoverDone': 'the setup-change dialog',
-  recovery:
-    'pending: the inspector’s recovery panel (a guided checklist after an interruption) still explains in sentences; its sub-dialogs keep them',
+  'recovery.goTo': 'the Go to confirmation of the recovery panel (a dialog, RecoveryGoTo)',
 }
 /**
  * Hardening DF228 RL10 (Plan): every group of `planMessages` is a panel group and is checked, as
@@ -183,7 +182,8 @@ const PLAN_EXEMPT: Readonly<Record<string, string>> = {
  * keys that render only in a dialog, as hidden text (a field's or group's (i), a tooltip, a
  * description, an accessible name, a screen-reader summary, an announcement), or as a field's
  * validation error or a refusal (both keep their sentence app-wide), each read off the components.
- * `pending:` marks panel text not converted yet (toasts, ErrorMessage text: RL10's app-wide part).
+ * RL10's app-wide part: toasts are labels, ErrorMessage shows a title with the catalogue's
+ * sentence behind its (i), so no `pending:` entry is left.
  */
 const DESIGN_CATALOGUES: Readonly<Record<string, string>> = {
   'design.ts': 'designMessages',
@@ -213,13 +213,11 @@ const DESIGN_DIALOG_GROUPS: Readonly<Record<string, string>> = {
 const FIELD_TIP = 'a field’s or group’s (i) tip (`info`)'
 const SR_SUMMARY = 'the viewport’s screen-reader summary (visually hidden)'
 const REFUSAL = 'a refusal (ReorderStatus, an alert or a row’s reason): keeps its sentence'
-const TOAST = 'pending: a toast (RL10’s app-wide part)'
-const ERROR_TEXT = 'pending: ErrorMessage text (RL10’s app-wide part gives it a title and an (i))'
 const why = (paths: readonly string[], reason = FIELD_TIP): Record<string, string> =>
   Object.fromEntries(paths.map((k) => [k, reason]))
 const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.describe':
-    'pending: the Add menu’s item descriptions (secondary text in the popup)',
+    'the Add menu item’s tooltip (shown beside the highlighted item, DF18) and its description: hidden text, as a tooltip (RL10)',
   ...why(
     ['side', 'outline', 'inner', 'width', 'angle', 'flat', 'clearance'].map(
       (k) => `designMessages.features.joint.${k}Note`,
@@ -315,21 +313,19 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.inspector.throughInfo': FIELD_TIP,
   'designMessages.inspector.openNeedsOn':
     'the Side field’s error, or its (i) once the open path is cut On (RL10)',
-  'designMessages.inspector.commandFailed': ERROR_TEXT,
   'designMessages.inspector.picker.importUsed': 'the drawing import’s report (a dialog)',
   'designMessages.inspector.picker.importNotUsed': 'the drawing import’s report (a dialog)',
-  'designMessages.inspector.picker.sideSetOn': TOAST,
+  'designMessages.inspector.picker.sideSetOn':
+    'the drawing import’s report (a dialog); the toast is `sideSetOnShort`',
   'designMessages.inspector.picker.placeAsDrawnOriented': 'the shape picker’s option description',
   'designMessages.inspector.picker.placeAsDrawnAlready': 'the shape picker’s option description',
   'designMessages.inspector.picker.roundFitSmaller': 'the shape picker’s option note',
   'designMessages.inspector.picker.roundAtLargest': 'the shape picker’s option note',
   'designMessages.inspector.picker.noRoundFix': 'the shape picker’s option description',
   'designMessages.inspector.picker.roundTooLarge': 'the Shape field’s validation error',
-  'designMessages.inspector.depthPickedThrough': TOAST,
   'designMessages.tool.newToolNote': 'the Tool list’s option description (a popup)',
   'designMessages.tool.generalizedNote': 'the Tool list’s option description (a popup)',
   'designMessages.tool.currentUnfit': 'the Tool list’s option description (a popup)',
-  'designMessages.tool.rechosen': TOAST,
   'designMessages.face.summary': SR_SUMMARY,
   'designMessages.slotTravel': SR_SUMMARY,
   'designMessages.lineMergeRings': SR_SUMMARY,
@@ -344,7 +340,6 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'shapeMessages.navigator.offsetOpen': 'a menu entry’s disabled reason',
   'shapeMessages.navigator.offsetFailed': 'a menu entry’s disabled reason',
   'shapeMessages.inspector.lastItem': 'a disabled button’s accessible name',
-  'shapeMessages.inspector.commandFailed': ERROR_TEXT,
   'shapeMessages.segments.keys': 'the segment table’s description (visually hidden)',
   'shapeMessages.view.keys': 'the flat view’s description (visually hidden)',
   'shapeMessages.view.locked': 'a locked handle’s accessible name and tooltip',
@@ -368,17 +363,8 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   ),
   'lineMessages.legend': 'the depth legend’s accessible name (role img)',
   'snapMessages.measure.summary': SR_SUMMARY,
-  'referenceMessages.importFailed': ERROR_TEXT,
-  'referenceMessages.replaceFailed': ERROR_TEXT,
-  'referenceMessages.inspector.commandFailed': ERROR_TEXT,
-  'referenceMessages.inspector.mesh.failed': ERROR_TEXT,
-  'referenceMessages.tools.findFailed': ERROR_TEXT,
-  'referenceMessages.tools.createFailed': ERROR_TEXT,
-  'referenceMessages.tools.offsetFailed': ERROR_TEXT,
-  'referenceMessages.tools.addFailed': ERROR_TEXT,
   'referenceMessages.tools.belowFace': 'the “No floor yet” chip’s (i) and the button’s description',
   'referenceMessages.tools.viewportHoles': SR_SUMMARY,
-  'referenceMessages.compare.failed': ERROR_TEXT,
   'referenceMessages.compare.legendText': 'the compare legend’s accessible name (role img)',
   'referenceMessages.compare.viewport': SR_SUMMARY,
   'referenceMessages.viewport': SR_SUMMARY,
@@ -388,6 +374,18 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'viewportMessages.inProcessStock': SR_SUMMARY,
   'viewportMessages.simStock': SR_SUMMARY,
   'viewportMessages.keys': SR_SUMMARY,
+}
+
+/**
+ * Hardening DF228 RL10 (app-wide): further catalogues checked whole, as Design's
+ * (docs/modes/run-layout.md#implementation-rl10-app-wide). `APP_EXEMPT` lists keys that render
+ * only as hidden text, each with where.
+ */
+const APP_CATALOGUES: Readonly<Record<string, string>> = {
+  'deviation.ts': 'deviationMessages',
+}
+const APP_EXEMPT: Readonly<Record<string, string>> = {
+  'deviationMessages.marked': SR_SUMMARY,
 }
 
 function designExempt(path: string): string | undefined {
@@ -708,6 +706,36 @@ describe('labels, not sentences (DF228 RL4)', () => {
         all.some((f) => f === k || f.startsWith(`${k}.`)),
         k,
       ).toBe(true)
+  })
+
+  // RL10 (app-wide): the deviation panel's catalogue, whole
+  const app = Object.entries(APP_CATALOGUES).map(([file, root]) => {
+    const text = readFileSync(join(MESSAGES, file), 'utf8')
+    return sentencesOnScreen(text, null, root).map((k) => `${root}.${k}`)
+  })
+
+  it('app-wide catalogues end their panel strings without a full stop', () => {
+    const found = app.flat()
+    expect(found.filter((k) => APP_EXEMPT[k] === undefined)).toEqual([])
+    for (const k of Object.keys(APP_EXEMPT)) expect(found, k).toContain(k)
+  })
+
+  // RL10 (app-wide): ErrorMessage's titles (the error registry) and the DFM titles at a field
+  it('error and DFM titles are labels: no full stop, short', () => {
+    const registry = readFileSync(join(MESSAGES, '../../../shared/errors/codes.ts'), 'utf8')
+    const errors = [...registry.matchAll(/^ {4}title: '([^']*)'/gm)].map((m) => m[1]!)
+    expect(errors.length).toBe([...registry.matchAll(/^ {4}userMessage:/gm)].length)
+    const dfmText = readFileSync(join(MESSAGES, 'dfm.ts'), 'utf8')
+    const block = dfmText.slice(
+      dfmText.indexOf('export const DFM_TITLES'),
+      dfmText.indexOf('export const UNKNOWN_DFM_TITLE'),
+    )
+    const dfm = [...block.matchAll(/:\s*'([^']*)'/g)].map((m) => m[1]!)
+    expect(dfm.length).toBeGreaterThan(50)
+    for (const titles of [errors, dfm]) {
+      expect(titles.filter((t) => /[.!?:;]$/.test(t))).toEqual([])
+      expect(titles.filter((t) => t.length > 40)).toEqual([])
+    }
   })
 
   it('reads catalogues written `as const`', () => {

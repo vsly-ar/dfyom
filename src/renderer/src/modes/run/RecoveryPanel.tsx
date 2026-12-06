@@ -29,10 +29,27 @@ import type { LastRun, RunStatus } from '../../../../core/run/service'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Checkbox, ConfirmDialog, Dialog, DialogClose, Icon, Info } from '../../ui'
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  DialogClose,
+  Icon,
+  Info,
+  StatusChip,
+  Tooltip,
+} from '../../ui'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { useJogControls, useMachineJog } from './JogPad'
-import { formatFeed, formatLength, goToOpenGate, isConnected, runGates } from './machine-state'
+import {
+  formatFeed,
+  formatLength,
+  goToOpenGate,
+  isConnected,
+  runGates,
+  shortReason,
+} from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { resumeChanges, setupClearance } from './plan-info'
 import { useRun, useRunStore, useRunUnits, type RecoveryUi } from './run-store'
@@ -56,26 +73,43 @@ export function duration(ms: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`
 }
 
-/** What happened, in one sentence (docs/modes/run-recovery.md#step-2--what-happened). */
+/**
+ * What happened, in one sentence (docs/modes/run-recovery.md#step-2--what-happened): the label's
+ * (i) and the short sheet's text (a dialog).
+ */
 export function reasonText(i: Interruption): string {
   const time = clockTime(i.at)
   const into = duration(Date.parse(i.at) - Date.parse(i.startedAt))
+  const h = m.happenedHint
   switch (i.reason) {
     case 'connectionLost':
-      return m.happened.connectionLost(time, into)
+      return h.connectionLost(time, into)
     case 'hostExit':
-      return m.happened.hostExit(time, into)
+      return h.hostExit(time, into)
     case 'controllerReset':
-      return m.happened.controllerReset(time, into)
+      return h.controllerReset(time, into)
     case 'machinePowerLost':
-      return m.happened.machinePowerLost(time)
+      return h.machinePowerLost(time)
     case 'appCrashed':
-      return m.happened.appCrashed(time)
+      return h.appCrashed(time)
     case 'appClosed':
       return i.waiting === undefined
-        ? m.happened.appClosed(time)
-        : m.happened.appClosedWaiting(time, waitingText(i.waiting))
+        ? h.appClosed(time)
+        : h.appClosedWaiting(time, waitingText(i.waiting))
   }
+}
+
+/** DF228 RL10: what happened as a label: "USB connection lost · 14:02:11 · 23 min in". */
+export function reasonLabel(i: Interruption): string {
+  const time = clockTime(i.at)
+  const into = duration(Date.parse(i.at) - Date.parse(i.startedAt))
+  const what =
+    i.reason === 'appClosed' && i.waiting !== undefined
+      ? m.happened.appClosedWaiting
+      : m.happened[i.reason]
+  const withInto =
+    i.reason === 'connectionLost' || i.reason === 'hostExit' || i.reason === 'controllerReset'
+  return m.happenedLine(what, time, withInto ? into : undefined)
 }
 
 /** DF203: what the run waited at: "at the tool change to tool 2: 3 mm flat". */
@@ -111,6 +145,59 @@ function Xyz({ v, units }: { v: readonly number[]; units: UnitSystem }): React.J
 /** Same G54 within 1 µm per axis. */
 const sameZero = (a: readonly number[], b: readonly number[]): boolean =>
   a.every((v, k) => Math.abs(v - (b[k] ?? 0)) < 0.001)
+
+/**
+ * DF228 RL10: a label or value with its sentence behind a plain (i) (labels, not sentences;
+ * docs/conventions/ui.md#labels-not-sentences-df228).
+ */
+function Line({
+  children,
+  info,
+  label,
+  muted = false,
+  id,
+}: {
+  children: React.ReactNode
+  info: React.ReactNode
+  /** The (i)'s name; never a button's. */
+  label: string
+  muted?: boolean
+  /** The (i)'s hidden text id, for a control's `aria-describedby`. */
+  id?: string
+}): React.JSX.Element {
+  return (
+    <p className={styles['recoveryLine']} data-muted={muted ? '' : undefined}>
+      <span>{children}</span>
+      <Info label={label} align="end" {...(id === undefined ? {} : { id })}>
+        {info}
+      </Info>
+    </p>
+  )
+}
+
+/**
+ * DF228 RL10: a step's blocking reason as a chip, the gate's sentence behind its (i) and in the
+ * blocked control's `aria-describedby` (`id`).
+ */
+function GateLine({
+  gate,
+  label,
+  id,
+}: {
+  gate: string
+  label?: string | undefined
+  id: string
+}): React.JSX.Element {
+  const r = shortReason(gate)
+  return (
+    <p className={styles['recoveryLine']}>
+      <StatusChip tone={r.tone}>{label ?? r.label}</StatusChip>
+      <Info label={m.gateInfo} align="end" id={id}>
+        {gate}
+      </Info>
+    </p>
+  )
+}
 
 /** Where the job was: the operation, the tool, the last position, feed and spindle, the lines. */
 export function RecoveryFacts({
@@ -178,17 +265,27 @@ export function RecoveryFacts({
       )}
       <dt>{m.lines}</dt>
       <dd>
+        {/* DF228 RL10: labels; how the line is known is the row's (i) */}
         {w !== undefined ? (
-          m.waiting(waitingText(w), Math.max(i.acknowledged, i.executing))
+          <span className={styles['recoveryLine']}>
+            <span>{m.waiting(waitingText(w), Math.max(i.acknowledged, i.executing))}</span>
+            <Info label={m.linesInfo} align="end">
+              {m.waitingHint(waitingText(w), Math.max(i.acknowledged, i.executing))}
+            </Info>
+          </span>
         ) : i.executing === 0 ? (
           m.notYet
         ) : (
           <>
             {m.range(i.executing, Math.max(i.executing, i.acknowledged))}
-            {i.sent > i.acknowledged ? m.mayHaveContinued(i.sent) : '.'}
+            {i.sent > i.acknowledged ? m.mayHaveContinued(i.sent) : ''}
             <br />
-            <span className={styles['hint']}>
-              {m.percent(percent)} {m.from[i.executingFrom]}
+            <span className={styles['recoveryLine']} data-muted="">
+              <span>{m.percent(percent)}</span>
+              <Info label={m.linesInfo} align="end">
+                {m.fromHint[i.executingFrom]}
+                {i.sent > i.acknowledged ? ` ${m.mayHaveContinuedHint(i.sent)}` : ''}
+              </Info>
             </span>
           </>
         )}
@@ -216,6 +313,8 @@ export function RecoveryPanel({ doc }: { doc: ProjectDoc | undefined }): React.J
   const set = (patch: Partial<Omit<RecoveryUi, 'jobId'>>) =>
     store.getState().setRecoveryUi(last.jobId, patch)
   const connected = isConnected(status)
+  const practice =
+    status.connection.target === 'virtual' || status.connection.lost?.target === 'virtual'
   const launch = i.launch
   // the machine may still run its buffer only after a lost link, until a reset reached it; after
   // a crash (RC6) a real machine has stopped, but its spindle may still be on
@@ -273,17 +372,18 @@ export function RecoveryPanel({ doc }: { doc: ProjectDoc | undefined }): React.J
               {m.title}
             </h3>
             <Info label={runMessages.about(m.title)} align="end" testId="recovery-info">
-              {m.subtitle}
+              {m.titleHint}
             </Info>
           </div>
         </div>
       </header>
-      <p className={styles['why']}>
-        {reasonText(i)}
-        {status.connection.target === 'virtual' || status.connection.lost?.target === 'virtual'
-          ? ` ${m.practice}`
-          : ''}
-      </p>
+      {/* DF228 RL10: what happened as a label, the sentence behind its (i) */}
+      <Line
+        label={m.happenedInfo}
+        info={practice ? `${reasonText(i)} ${m.practiceHint}` : reasonText(i)}
+      >
+        {practice ? `${reasonLabel(i)} · ${m.practice}` : reasonLabel(i)}
+      </Line>
       <RecoveryFacts interruption={i} last={last} units={units} />
       {launch === undefined ? null : (
         <LaunchSource doc={doc} last={last} interruption={i} launch={launch} />
@@ -379,8 +479,13 @@ function ReconnectLine({ status }: { status: RunStatus }): React.JSX.Element | n
   }
   return (
     <div className={styles['reconnectLine']}>
-      <p className={styles['why']}>{rc?.phase === 'gaveUp' ? r.gaveUp : r.closed}</p>
-      {rc?.phase === 'gaveUp' ? <p className={styles['hint']}>{r.gaveUpHint}</p> : null}
+      {rc?.phase === 'gaveUp' ? (
+        <Line label={r.gaveUpInfo} info={r.gaveUpHint}>
+          {r.gaveUp}
+        </Line>
+      ) : (
+        <p className={styles['why']}>{r.closed}</p>
+      )}
       <div className={styles['buttons']}>
         <Button
           size="sm"
@@ -407,21 +512,35 @@ function SafeStep({
   connect?: React.ReactNode
 }): React.JSX.Element {
   if (isConnected(status))
-    return (
-      <p className={styles['why']}>{connect === undefined ? m.safe.reconnected : m.safe.reset}</p>
+    return connect === undefined ? (
+      <>
+        <Line label={m.safe.resetInfo} info={m.safe.reconnectedHint}>
+          {m.safe.reconnected}
+        </Line>
+        {/* safety exception: the reset does not stop a router switched by hand */}
+        <p className={styles['why']}>{m.safe.handSpindle}</p>
+      </>
+    ) : (
+      <Line label={m.safe.resetInfo} info={m.safe.resetHint}>
+        {m.safe.reset}
+      </Line>
     )
+  const crash = connect !== undefined
   return (
     <>
-      {/* the one safety line, while the machine may still be moving (run-machine.md M2) */}
+      {/* the one safety line, while the machine may still be moving (run-machine.md M2); DF228
+          RL10 safety exception: a visible headline and a short imperative, the sentence in the
+          (i) */}
       {done ? (
         <p className={styles['why']}>{m.safe.confirmed}</p>
       ) : (
         <div className={styles['notice']} data-tone="warning" role="note">
           <Icon name="warning" />
           <div>
-            <p className={styles['why']}>
-              {connect === undefined ? m.safe.moving : m.launch.moving}
-            </p>
+            <Line label={m.safe.movingInfo} info={crash ? m.launch.movingHint : m.safe.movingHint}>
+              <strong>{crash ? m.launch.moving : m.safe.moving}</strong>
+            </Line>
+            <p className={styles['why']}>{crash ? m.launch.movingAction : m.safe.movingAction}</p>
           </div>
         </div>
       )}
@@ -448,7 +567,9 @@ function CheckStep({
 }): React.JSX.Element {
   return (
     <>
-      <p className={styles['hint']}>{m.check.intro}</p>
+      <Line label={m.check.introInfo} info={m.check.introHint} muted>
+        {m.check.intro}
+      </Line>
       <div className={styles['checklist']}>
         {CHECKS.map((c) => (
           <Checkbox
@@ -461,7 +582,6 @@ function CheckStep({
           />
         ))}
       </div>
-      <p className={styles['hint']}>{m.check.gantry}</p>
       <div className={styles['buttons']}>
         <Button size="sm" onClick={() => set({ checked: true, open: undefined })}>
           {m.check.done}
@@ -484,6 +604,7 @@ function HomeStep({
   const store = useRunStore()
   const pending = useRun((s) => s.pending)
   const [ask, setAsk] = useState(false)
+  const gateId = useId()
   const a = store.getState()
   if (!isConnected(status)) return <>{connect ?? <ReconnectLine status={status} />}</>
   if (status.homed && status.positionUnverified !== true)
@@ -493,21 +614,25 @@ function HomeStep({
   const serial = status.connection.target === 'serial'
   return (
     <>
-      <p className={styles['why']}>
-        {interruption.reason === 'machinePowerLost' ? m.home.whyPower : m.home.why}
-      </p>
+      <Line
+        label={m.home.lostInfo}
+        info={interruption.reason === 'machinePowerLost' ? m.home.whyPowerHint : m.home.whyHint}
+      >
+        {m.home.lost}
+      </Line>
       {inAlarm(status) && !lock ? <AlarmPanel status={status} /> : null}
       <div className={styles['buttons']}>
         <Button
           variant="primary"
           icon={<Icon name="home" />}
           disabled={gate !== null || pending.includes('run.machine.home')}
+          {...(gate === null ? {} : { 'aria-describedby': gateId })}
           onClick={() => (serial ? setAsk(true) : void a.home())}
         >
           {m.home.button}
         </Button>
       </div>
-      {gate === null ? null : <p className={styles['hint']}>{gate}</p>}
+      {gate === null ? null : <GateLine gate={gate} id={gateId} />}
       <ConfirmDialog
         open={ask}
         onOpenChange={setAsk}
@@ -539,6 +664,9 @@ function ZeroStep({
   const store = useRunStore()
   const [restore, setRestore] = useState(false)
   const [goTo, setGoTo] = useState<'last' | 'zero' | undefined>()
+  const goLastId = useId()
+  const goZeroId = useId()
+  const gateId = useId()
   const known = isConnected(status) && status.homed
   const run = i.workZero.last
   const same = sameZero(status.workZero, run)
@@ -548,15 +676,22 @@ function ZeroStep({
   return (
     <>
       {!known ? (
-        <p className={styles['hint']}>{m.zero.unknown}</p>
+        <Line label={m.zero.info} info={m.zero.unknownHint} muted>
+          {m.zero.unknown}
+        </Line>
       ) : same ? (
-        <p className={styles['why']}>{m.zero.same(`${xyz(status.workZero, units)} ${unit}`)}</p>
+        <Line label={m.zero.info} info={m.zero.sameHint}>
+          {m.zero.same(`${xyz(status.workZero, units)} ${unit}`)}
+        </Line>
       ) : (
         <div className={styles['notice']} data-tone="warning" role="note">
           <Icon name="warning" />
           <div>
             <p className={styles['why']}>
-              {m.zero.differs(`${xyz(status.workZero, units)}`, `${xyz(run, units)} ${unit}`)}
+              <strong>{m.zero.differs}</strong>
+            </p>
+            <p className={styles['why']}>
+              {m.zero.differsValues(`${xyz(status.workZero, units)}`, `${xyz(run, units)} ${unit}`)}
             </p>
             <div className={styles['buttons']}>
               <Button size="sm" onClick={() => setRestore(true)}>
@@ -566,38 +701,57 @@ function ZeroStep({
           </div>
         </div>
       )}
-      {stockMoved ? <p className={styles['why']}>{m.zero.moved}</p> : null}
-      {known && !same && i.launch?.machine.target === 'virtual' ? (
-        <p className={styles['hint']}>{m.launch.virtualNote}</p>
+      {stockMoved ? (
+        <Line label={m.zero.movedInfo} info={m.zero.movedHint}>
+          {m.zero.moved}
+        </Line>
       ) : null}
+      {known && !same && i.launch?.machine.target === 'virtual' ? (
+        <Line label={m.zero.info} info={m.launch.virtualNoteHint} muted>
+          {m.launch.virtualNote}
+        </Line>
+      ) : null}
+      {/* DF228 RL10: each Go to's sentence is its tooltip and description */}
       <div className={styles['recoveryGoTo']}>
         {last === undefined ? null : (
           <div>
-            <Button
-              size="sm"
-              icon={<Icon name="move-to" />}
-              disabled={gate !== null}
-              onClick={() => setGoTo('last')}
-            >
-              {m.zero.goLast}
-            </Button>
-            <p className={styles['hint']}>{m.zero.goLastHint}</p>
+            <Tooltip content={m.zero.goLastHint} side="top">
+              <Button
+                size="sm"
+                icon={<Icon name="move-to" />}
+                disabled={gate !== null}
+                aria-describedby={gate !== null && known ? `${goLastId} ${gateId}` : goLastId}
+                onClick={() => setGoTo('last')}
+              >
+                {m.zero.goLast}
+              </Button>
+            </Tooltip>
+            <span id={goLastId} hidden>
+              {m.zero.goLastHint}
+            </span>
           </div>
         )}
         <div>
-          <Button
-            size="sm"
-            icon={<Icon name="work-zero" />}
-            disabled={gate !== null}
-            onClick={() => setGoTo('zero')}
-          >
-            {m.zero.goZero}
-          </Button>
-          <p className={styles['hint']}>{m.zero.goZeroHint}</p>
+          <Tooltip content={m.zero.goZeroHint} side="top">
+            <Button
+              size="sm"
+              icon={<Icon name="work-zero" />}
+              disabled={gate !== null}
+              aria-describedby={gate !== null && known ? `${goZeroId} ${gateId}` : goZeroId}
+              onClick={() => setGoTo('zero')}
+            >
+              {m.zero.goZero}
+            </Button>
+          </Tooltip>
+          <span id={goZeroId} hidden>
+            {m.zero.goZeroHint}
+          </span>
         </div>
       </div>
-      {gate === null || !known ? null : <p className={styles['hint']}>{gate}</p>}
-      <p className={styles['hint']}>{m.zero.zNote}</p>
+      {gate === null || !known ? null : <GateLine gate={gate} id={gateId} />}
+      <Line label={m.zero.zInfo} info={m.zero.zNoteHint} muted>
+        {m.zero.z}
+      </Line>
       <div className={styles['buttons']}>
         <Button size="sm" onClick={onOk}>
           {m.zero.next}
@@ -772,6 +926,7 @@ function ChooseStep({
   const a = store.getState()
   const plan = last.planId === undefined ? undefined : doc?.plans[last.planId]
   const located = useLocatedFile(last, i)
+  const base = useId()
   // the program the run was from must be in this window to resume it (RC6: a located file with
   // the run's content too)
   const haveProgram =
@@ -781,15 +936,19 @@ function ChooseStep({
       (file.path === last.file.path || located))
   const changed = plan !== undefined && resumeChanges(last, plan, last.setupId).changed
   const gate =
-    runGates(status, { planChosen: true }).start ?? (haveProgram ? null : m.choose.noProgram)
+    runGates(status, { planChosen: true }).start ?? (haveProgram ? null : m.choose.noProgramHint)
   const disabled = gate !== null || pending.includes('run.job.start')
   const c = m.choose
   const s = i.suggestion
   const safest = i.safest
   const hash = i.programHash
+  // DF228 RL10: each option a title and a short value; its sentence the option's (i), also the
+  // card's description
   const options: {
     key: string
     title: string
+    value: string
+    info: string
     text: string
     onClick: () => void
     recommended?: boolean
@@ -803,7 +962,9 @@ function ChooseStep({
     options.push({
       key: 'resume',
       title: runMessages.progress.resumeFrom,
-      text: c.changed,
+      value: c.resumeValue,
+      info: c.resumeInfo,
+      text: c.changedHint,
       onClick: () => a.openResume(),
       recommended: true,
     })
@@ -813,12 +974,14 @@ function ChooseStep({
         key: 'near',
         // DF203: waiting at a change, the suggestion is that change (nothing is cut again)
         title: i.waiting === undefined ? c.near : c.nearWaiting,
+        value: c.fromLine(s.line),
+        info: c.nearInfo,
         text:
           i.waiting !== undefined
-            ? c.nearWaitingText(s.line, i.waiting.tool?.n)
+            ? c.nearWaitingHint(s.line, i.waiting.tool?.n)
             : i.executing <= s.line
-              ? c.nearStart(s.line)
-              : c.nearText(
+              ? c.nearStartHint(s.line)
+              : c.nearHint(
                   s.line,
                   s.kind === 'operation' ? s.label : undefined,
                   Math.max(s.line, i.executing),
@@ -830,32 +993,41 @@ function ChooseStep({
       options.push({
         key: 'operation',
         title: c.operation,
-        text: c.operationText(safest.line, safest.label),
+        value: c.fromLine(safest.line),
+        info: c.operationInfo,
+        text: c.operationHint(safest.line, safest.label),
         onClick: () => a.openRecoveryStart({ kind: 'point', line: safest.line }, hash),
       })
     options.push({
       key: 'line',
       title: c.line,
-      text: c.lineText,
+      value: c.lineValue,
+      info: c.lineInfo,
+      text: c.lineHint,
       onClick: () => a.openRecoveryStart({ kind: 'line', line: s?.line }, hash),
     })
   }
   options.push({
     key: 'again',
     title: c.again,
-    text: c.againText,
+    value: c.againValue,
+    info: c.againInfo,
+    text: c.againHint,
     onClick: () => a.openRecoveryStart({ kind: 'beginning' }, undefined),
   })
   return (
     <>
       <ul className={styles['optionCards']}>
         {options.map((o) => (
-          <li key={o.key}>
+          <li key={o.key} className={styles['optionRow']}>
             <button
               type="button"
               className={styles['optionCard']}
               data-recommended={o.recommended === true ? '' : undefined}
               disabled={disabled}
+              aria-describedby={
+                gate === null ? `${base}-${o.key}` : `${base}-${o.key} ${base}-gate`
+              }
               onClick={o.onClick}
             >
               <span className={styles['optionTitle']}>
@@ -864,16 +1036,30 @@ function ChooseStep({
                   <span className={styles['optionChip']}>{c.recommended}</span>
                 ) : null}
               </span>
-              <span className={styles['optionText']}>{o.text}</span>
+              <span className={styles['optionText']}>{o.value}</span>
             </button>
+            {/* outside the card: no control inside a button */}
+            <Info label={o.info} align="end" id={`${base}-${o.key}`}>
+              {o.text}
+            </Info>
           </li>
         ))}
       </ul>
-      {fileChanged ? <p className={styles['hint']}>{c.fileChanged}</p> : null}
+      {fileChanged ? (
+        <Line label={m.launch.sourceInfo} info={c.fileChangedHint} muted>
+          {c.fileChanged}
+        </Line>
+      ) : null}
       {gate === null ? (
-        <p className={styles['hint']}>{c.after}</p>
+        <Line label={c.afterInfo} info={c.afterHint} muted>
+          {c.after}
+        </Line>
       ) : (
-        <p className={styles['hint']}>{gate}</p>
+        <GateLine
+          gate={gate}
+          id={`${base}-gate`}
+          label={gate === c.noProgramHint ? c.noProgram : undefined}
+        />
       )}
     </>
   )
@@ -966,10 +1152,14 @@ function LaunchSource({
       </dl>
       {launch.plan !== undefined && !planHere ? (
         projectPath === undefined ? (
-          <p className={styles['hint']}>{l.untitled}</p>
+          <Line label={l.sourceInfo} info={l.untitledHint} muted>
+            {l.untitled}
+          </Line>
         ) : project?.missing === true ? (
           <>
-            <p className={styles['why']}>{l.projectMissing}</p>
+            <Line label={l.sourceInfo} info={l.projectMissingHint}>
+              {l.projectMissing}
+            </Line>
             <div className={styles['buttons']}>
               <Button
                 size="sm"
@@ -1007,9 +1197,12 @@ function LaunchSource({
           </div>
         ) : (
           <>
-            <p className={styles['why']}>
+            <Line
+              label={l.sourceInfo}
+              info={launch.file === 'changed' ? l.fileChangedHint : l.fileMissingHint}
+            >
               {launch.file === 'changed' ? l.fileChanged : l.fileMissing}
-            </p>
+            </Line>
             <div className={styles['buttons']}>
               <Button
                 size="sm"
@@ -1022,9 +1215,15 @@ function LaunchSource({
           </>
         )
       ) : null}
-      {located ? <p className={styles['hint']}>{l.located}</p> : null}
+      {located ? (
+        <Line label={l.sourceInfo} info={l.locatedHint} muted>
+          {l.located}
+        </Line>
+      ) : null}
       {launch.program || i.suggestion !== undefined ? null : (
-        <p className={styles['hint']}>{l.notKept}</p>
+        <Line label={l.sourceInfo} info={l.notKeptHint} muted>
+          {l.notKept}
+        </Line>
       )}
     </div>
   )
@@ -1071,11 +1270,16 @@ function LaunchConnect({
         </Button>
       </div>
       {missing && port !== undefined ? (
-        <p className={styles['why']} role="status">
-          {l.portMissing(port)}
-        </p>
+        <div role="status">
+          <Line label={l.sourceInfo} info={l.portMissingHint(port)}>
+            {l.portMissing(port)}
+          </Line>
+          <span className={styles['srOnly']}>{l.portMissingHint(port)}</span>
+        </div>
       ) : null}
-      <p className={styles['hint']}>{l.connectHint}</p>
+      <Line label={l.connectInfo} info={l.connectHint} muted>
+        {l.connectByHand}
+      </Line>
     </div>
   )
 }
@@ -1098,7 +1302,9 @@ function RecoveryFooter(): React.JSX.Element {
         <div className={styles['notice']} role="group" aria-label={m.dismiss}>
           <Icon name="info" />
           <div>
-            <p className={styles['why']}>{m.dismissAsk}</p>
+            <Line label={m.dismissAskInfo} info={m.dismissAskHint}>
+              {m.dismissAsk}
+            </Line>
             <div className={styles['buttons']}>
               <Button size="sm" onClick={() => void store.getState().recovery('dismiss')}>
                 {m.dismissConfirm}

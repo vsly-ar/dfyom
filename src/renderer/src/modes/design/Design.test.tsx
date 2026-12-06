@@ -791,9 +791,9 @@ describe('design mode', () => {
     )
     await user.click(within(anchor).getByRole('radio', { name: 'Front left' }))
     const alert = await within(inspector()).findByRole('alert')
-    expect(alert).toHaveTextContent(
-      'The change was not applied. A shape items 1 shape id: no such shape in the part.',
-    )
+    // DF228 RL10: the banner's title, the issue's sentence behind its (i) and in the alert's text
+    expect(within(alert).getByText('Change not applied', { exact: true })).toBeVisible()
+    expect(alert).toHaveTextContent('A shape items 1 shape id: no such shape in the part.')
     expect(part().operations[0]).not.toMatchObject({ shape: { anchor: { u: 'min', v: 'min' } } })
   })
 

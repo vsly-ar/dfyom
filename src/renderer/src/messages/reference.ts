@@ -17,11 +17,11 @@ export const referenceMessages = {
   empty: 'No reference',
   emptyHint:
     'Import an STL or STEP model to show it on the stock as a ghost. It never changes the part.',
-  importFailed: 'The reference could not be imported.',
+  importFailed: 'Import failed',
   show: 'Show reference',
   replace: 'Replace model…',
   replacing: 'Replacing…',
-  replaceFailed: 'The model could not be replaced.',
+  replaceFailed: 'Replace failed',
   remove: 'Remove reference',
   hidden: 'hidden',
   triangles: (n: number) => `${count(n)} triangles`,
@@ -93,10 +93,10 @@ export const referenceMessages = {
     aboutFit: 'About fitting',
     warnings: 'Reference warnings',
     noWarnings: 'Fits inside the stock',
-    commandFailed: 'The change was not applied.',
+    commandFailed: 'Change not applied',
     mesh: {
       loading: 'Loading the mesh…',
-      failed: 'The mesh could not be read for the viewport.',
+      failed: 'Mesh not shown',
       hidden: 'Hidden in this window',
     },
   },
@@ -120,7 +120,7 @@ export const referenceMessages = {
     levelsHint: 'Flat floors of the model. Choose one to cut the section just inside it.',
     fromFace: (face: string) => `From ${face.toLowerCase()}`,
     finding: 'Reading the model…',
-    findFailed: 'The model could not be read.',
+    findFailed: 'Model not read',
     noLevels: 'No flat floors on this axis',
     more: (n: number) => `${n} smaller levels not shown`,
     level: (depth: string, area: string, visible: string) =>
@@ -148,7 +148,7 @@ export const referenceMessages = {
     createShapes: 'Create shapes',
     createHint: 'One shape with its holes, or one shape per outline.',
     created: (n: number) => (n === 1 ? 'Shape created' : `${n} shapes created`),
-    createFailed: 'The shape could not be created.',
+    createFailed: 'Shape not created',
     holes: 'Holes',
     noHoles: 'No round holes open towards this face',
     holesMore: (n: number) => `${n} more holes not shown`,
@@ -191,7 +191,7 @@ export const referenceMessages = {
     noOutline: 'No outline in the section',
     createOffset: 'Create offset',
     offsetMade: (name: string) => `${name} created`,
-    offsetFailed: 'The offset was not made.',
+    offsetFailed: 'Offset not made',
     addDrilling: 'Add as Drilling',
     /** RL10: a blocked Add's reason chip; `belowFace` is its (i) and the button's description. */
     belowFaceShort: 'No floor yet',
@@ -204,7 +204,7 @@ export const referenceMessages = {
           ? 'Bolt hole added'
           : 'Drilling added'
         : `${n} ${bolt ? 'Bolt holes' : 'drillings'} added`,
-    addFailed: 'The holes could not be added.',
+    addFailed: 'Holes not added',
     /** The viewport's text summary while the hole rings are drawn. */
     viewportHoles: (n: number) => `${n === 1 ? '1 hole' : `${n} holes`} marked on the reference.`,
     /** The viewport's text summary while the section is drawn on the ghost. */
@@ -222,7 +222,7 @@ export const referenceMessages = {
     hint: 'Colours the part where it differs from the reference: red where material is missing, blue where there is extra. Updates after each edit.',
     threshold: 'Threshold',
     comparing: 'Comparing with the reference…',
-    failed: 'The design could not be compared.',
+    failed: 'Compare failed',
     within: (threshold: string) => `Within ${threshold} of the reference`,
     /** "2 regions over 0.1 mm · worst 0.42 mm missing". */
     summary: (n: number, threshold: string, worst: string, kind: 'missing' | 'extra') =>

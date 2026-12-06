@@ -7,6 +7,7 @@ import { Button } from '../Button/Button'
 import { DialogHead, useOpenState } from '../Dialog/Dialog'
 import styles from '../Dialog/Dialog.module.css'
 import { useModalStack } from '../Dialog/modal-stack'
+import { InDialogContext } from '../Dialog/in-dialog'
 import { MODAL_ATTR } from '../ApplyButton/ApplyScope'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 
@@ -60,28 +61,30 @@ export function ConfirmDialog({
           data-size="sm"
           {...{ [MODAL_ATTR]: '' }}
         >
-          <DialogHead
-            title={<AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>}
-          />
-          <AlertDialog.Description className={styles['body']}>
-            {description}
-          </AlertDialog.Description>
-          {extra === undefined ? null : <div className={styles['body']}>{extra}</div>}
-          <div className={styles['footer']}>
-            {/* Radix focuses Cancel first: the safe choice */}
-            <AlertDialog.Cancel asChild>
-              <Button>{cancelLabel}</Button>
-            </AlertDialog.Cancel>
-            <AlertDialog.Action asChild>
-              <Button
-                variant={destructive ? 'danger' : 'default'}
-                disabled={confirmDisabled}
-                onClick={onConfirm}
-              >
-                {confirmLabel}
-              </Button>
-            </AlertDialog.Action>
-          </div>
+          <InDialogContext.Provider value={true}>
+            <DialogHead
+              title={<AlertDialog.Title className={styles['title']}>{title}</AlertDialog.Title>}
+            />
+            <AlertDialog.Description className={styles['body']}>
+              {description}
+            </AlertDialog.Description>
+            {extra === undefined ? null : <div className={styles['body']}>{extra}</div>}
+            <div className={styles['footer']}>
+              {/* Radix focuses Cancel first: the safe choice */}
+              <AlertDialog.Cancel asChild>
+                <Button>{cancelLabel}</Button>
+              </AlertDialog.Cancel>
+              <AlertDialog.Action asChild>
+                <Button
+                  variant={destructive ? 'danger' : 'default'}
+                  disabled={confirmDisabled}
+                  onClick={onConfirm}
+                >
+                  {confirmLabel}
+                </Button>
+              </AlertDialog.Action>
+            </div>
+          </InDialogContext.Provider>
         </AlertDialog.Content>
       </AlertDialog.Portal>
     </AlertDialog.Root>

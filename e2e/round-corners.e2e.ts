@@ -94,9 +94,7 @@ test('Round corners: a length below twice the radius turns Round on and the 3D v
   await expect(radius).toHaveValue('2.75 mm')
   await expect(radius).toHaveAttribute('readonly', '')
   await expect(
-    page
-      .getByTestId('viewport')
-      .getByText('R 3 mm does not fit the new length (half is 2.75 mm): set to Round.'),
+    page.getByTestId('viewport').getByText('R 3 mm too large · set to Round'),
   ).toBeVisible()
   const { operations } = await bridgeCall<{
     operations: { shape: { round?: boolean; cornerRadius: { source: string } } }[]

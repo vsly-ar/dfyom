@@ -2076,6 +2076,18 @@ p.endNote {
   list-style: none;
 }
 
+/* DF228 RL10: the card and its (i) beside it */
+.optionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.optionRow > .optionCard {
+  flex: 1;
+  min-width: 0;
+}
+
 .optionCard {
   display: grid;
   gap: var(--space-0-5);
@@ -2826,6 +2838,28 @@ p.endNote {
 .storedZero .labelInfo {
   flex-wrap: wrap;
   row-gap: var(--space-1);
+}
+
+/* DF228 RL10: a recovery panel line: a label (or value) with its sentence behind an (i) */
+/* inline flow: a wrapped label keeps its (i) after the last word */
+.recoveryLine {
+  display: block;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text);
+}
+
+.recoveryLine[data-muted] {
+  color: var(--text-muted);
+}
+
+.recoveryLine > :first-child {
+  margin-inline-end: var(--space-1);
+}
+
+.recoveryLine > :not(:first-child) {
+  vertical-align: middle;
 }
 
 /* DF228 RL3: a short label with its sentence behind an (i) */

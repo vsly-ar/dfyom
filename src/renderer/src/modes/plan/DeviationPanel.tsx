@@ -10,12 +10,15 @@ import { DIRECTION_LABEL, stockFaceDirection } from '../../../../core/geometry/f
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { deviationMessages as m } from '../../messages/deviation'
+import { infoMessages } from '../../messages/info'
 import {
   Button,
   ErrorMessage,
   Field,
   Icon,
+  Info,
   InspectorGroup,
+  LabelInfo,
   Progress,
   QuantityInput,
   Select,
@@ -97,7 +100,13 @@ export function DeviationPanel({
   if (ref === undefined)
     return (
       <InspectorGroup title={m.title} heading={heading} info={m.info}>
-        <p className={styles['muted']}>{m.noReference}</p>
+        <LabelInfo
+          className={styles['muted']}
+          label={infoMessages.about(m.noReference)}
+          info={m.noReferenceHint}
+        >
+          {m.noReference}
+        </LabelInfo>
       </InspectorGroup>
     )
 
@@ -147,6 +156,10 @@ export function DeviationPanel({
             {m.cancel}
           </Button>
         )}
+        {/* DF228 RL10: what Compare does is its (i), not a line under it */}
+        <Info label={m.compareInfo} align="start">
+          {m.compareHint}
+        </Info>
       </div>
       {running !== undefined ? (
         <>
@@ -159,10 +172,8 @@ export function DeviationPanel({
             {...(running.progress?.total === undefined ? {} : { max: running.progress.total })}
           />
         </>
-      ) : result === undefined && run?.error === undefined ? (
-        <p className={styles['muted']}>{m.hint}</p>
       ) : null}
-      {run?.error !== undefined ? <ErrorMessage error={run.error} message={m.failed} /> : null}
+      {run?.error !== undefined ? <ErrorMessage error={run.error} title={m.failed} /> : null}
       {result === undefined ? null : (
         <DeviationResult
           plan={plan}
@@ -225,7 +236,15 @@ function DeviationResult({
           ? m.within(L(result.threshold))
           : m.summary(n, L(result.threshold), result.unexplained)}
       </p>
-      {stale ? <p className={styles['muted']}>{m.outdated}</p> : null}
+      {stale ? (
+        <LabelInfo
+          className={styles['muted']}
+          label={infoMessages.about(m.outdated)}
+          info={m.outdatedHint}
+        >
+          {m.outdated}
+        </LabelInfo>
+      ) : null}
       {result.regions.length > 0 ? (
         <ul className={styles['deviationList']} aria-label={m.regions}>
           {result.regions.map((r, i) => {

@@ -1,19 +1,36 @@
-// ErrorMessage: an AppError shown inline in the panel that started the action. Friendly text first
-// (the catalogue's message, else the code's userMessage); code, developer message, issues and
-// frames only in a "Details" expander with "Copy details" (for bug reports). Info-level errors
-// (incl. `op.aborted`) render neutral. Doc: docs/conventions/ui.md#errors
+// ErrorMessage: an AppError shown inline in the panel that started the action. Hardening DF228
+// RL10 (labels, not sentences): a short title (the call site's, else the code's `title`) with the
+// friendly sentence (the catalogue's message, else the code's userMessage) behind the title's (i)
+// and, for screen readers, as visually hidden text in the alert; inside a dialog (or with
+// `sentence="visible"`) the sentence shows in full, dialogs keep sentences. Code, developer
+// message, issues and frames only in a "Details" expander with "Copy details" (for bug reports).
+// Info-level errors (incl. `op.aborted`) render neutral.
+// Doc: docs/conventions/ui.md#errors, docs/conventions/ui.md#labels-not-sentences-df228
 import { Icon, type IconName } from '../icons/Icon'
 import { Collapsible } from 'radix-ui'
 import { useState } from 'react'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
+import { infoMessages } from '../../messages/info'
 import { Button } from '../Button/Button'
+import { useInDialog } from '../Dialog/in-dialog'
+import { Info } from '../info/Info'
 import styles from './ErrorMessage.module.css'
 
 export interface ErrorMessageProps {
   error: AppErrorData
-  /** Catalogue text for this error (messages/); default: the code's `userMessage`. */
-  message?: string
+  /**
+   * The short title on screen (a label, no full stop: "Compare failed"); default: the code's
+   * `title`. Inside a dialog it leads the sentence when given.
+   */
+  title?: string | undefined
+  /** Catalogue sentence for this error (messages/); default: the code's `userMessage`. */
+  message?: string | undefined
+  /**
+   * `visible`: the sentence in full under the title (a dialog's error); `info`: behind the
+   * title's (i). Default: `visible` inside a dialog, else `info`.
+   */
+  sentence?: 'visible' | 'info'
   /** Shown as "Try again" when the error is retryable. */
   onRetry?: () => void
   /** Overrides the code's `retryable` (e.g. a reply's own flag). */
@@ -40,17 +57,30 @@ export function errorDetails(error: AppErrorData): string {
   return JSON.stringify(error, null, 2)
 }
 
+/** The error's short title: the code's (`title` in the registry), else a word for its tone. */
+export function errorTitle(error: AppErrorData): string {
+  const known = ERROR_CODES[error.code]?.title
+  if (known !== undefined) return known
+  const tone = toneOf(error)
+  return tone === 'danger' ? 'Error' : tone === 'warning' ? 'Not done' : 'Note'
+}
+
 export function ErrorMessage({
   error,
+  title,
   message,
+  sentence,
   onRetry,
   retryable,
   className,
 }: ErrorMessageProps): React.JSX.Element {
   const [copied, setCopied] = useState(false)
+  const inDialog = useInDialog()
   const tone = toneOf(error)
   const icon = ICONS[tone]
   const text = message ?? ERROR_CODES[error.code]?.userMessage ?? error.message
+  const visible = (sentence ?? (inDialog ? 'visible' : 'info')) === 'visible'
+  const head = title ?? errorTitle(error)
   const canRetry = (retryable ?? ERROR_CODES[error.code]?.retryable ?? false) && onRetry
   return (
     <div
@@ -60,7 +90,21 @@ export function ErrorMessage({
     >
       <Icon name={icon} className={styles['icon']} />
       <div className={styles['body']}>
-        <p className={styles['text']}>{text}</p>
+        {visible ? (
+          <>
+            {title !== undefined ? <p className={styles['title']}>{title}</p> : null}
+            <p className={styles['text']}>{text}</p>
+          </>
+        ) : (
+          <p className={styles['head']}>
+            <span className={styles['title']}>{head}</span>
+            <Info label={infoMessages.about(head)} align="start" testId="error-info">
+              {text}
+            </Info>
+            {/* the alert's announcement: the whole sentence (ui.md alert pattern) */}
+            <span className={styles['srOnly']}>{text}</span>
+          </p>
+        )}
         <Collapsible.Root className={styles['details']}>
           <div className={styles['actions']}>
             {canRetry ? (

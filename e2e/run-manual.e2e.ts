@@ -144,9 +144,13 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   await expect(machine.getByText('Idle')).toBeVisible()
   // DF33: one more step would leave the travel, said in words, after the controls
   await jogX.click()
+  // DF228 RL10: the banner's title, the sentence behind its (i) and in the alert's text
+  await expect(navigator.getByText('Past the travel', { exact: true })).toBeVisible()
   await expect(
-    navigator.getByText('X would leave the travel: max 0.000 mm, the jog would end at 0.100 mm.'),
-  ).toBeVisible()
+    navigator.getByRole('button', { name: 'About Past the travel' }),
+  ).toHaveAccessibleDescription(
+    'X would leave the travel: max 0.000 mm, the jog would end at 0.100 mm.',
+  )
   expect(await jogX.boundingBox()).toEqual(box)
 
   // into the travel, then zero all axes there
@@ -182,9 +186,9 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   await navigator.getByRole('radio', { name: '10 mm' }).click()
   await navigator.getByRole('button', { name: 'Jog X−' }).click()
   await expect(
-    navigator.getByText(
-      'X would leave the travel: min -800.000 mm, the jog would end at -809.000 mm.',
-    ),
-  ).toBeVisible()
+    navigator.getByRole('button', { name: 'About Past the travel' }),
+  ).toHaveAccessibleDescription(
+    'X would leave the travel: min -800.000 mm, the jog would end at -809.000 mm.',
+  )
   expect(dfyom.rendererErrors).toEqual([])
 })

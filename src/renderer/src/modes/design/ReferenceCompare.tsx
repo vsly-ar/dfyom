@@ -88,7 +88,7 @@ export function ReferenceCompare({
       />
       {!on ? null : result === undefined ? (
         state.error !== undefined ? (
-          <ErrorMessage error={state.error} message={c.failed} />
+          <ErrorMessage error={state.error} title={c.failed} />
         ) : (
           <p className={styles['muted']} role="status">
             {c.comparing}
@@ -111,9 +111,7 @@ export function ReferenceCompare({
               {c.heightmap}
             </LabelInfo>
           ) : null}
-          {state.error !== undefined ? (
-            <ErrorMessage error={state.error} message={c.failed} />
-          ) : null}
+          {state.error !== undefined ? <ErrorMessage error={state.error} title={c.failed} /> : null}
           {result.regions.length > 0 ? (
             <ul className={styles['holeList']} aria-label={c.regions}>
               {result.regions.map((r, i) => {

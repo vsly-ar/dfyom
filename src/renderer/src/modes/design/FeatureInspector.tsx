@@ -162,7 +162,7 @@ export function OwnedOperationInspector({
             </span>
           </p>
         </div>
-        {summary ? <ErrorMessage error={summary} message={m.inspector.commandFailed} /> : null}
+        {summary ? <ErrorMessage error={summary} title={m.inspector.commandFailed} /> : null}
         <ReadOnlyReason id={reasonId}>
           {wholly ? null : (
             <NameField
@@ -257,7 +257,7 @@ export function FeatureInspector({
     <div className={styles['inspector']}>
       <PanelHeader title={feature.name} itemId={feature.id} />
       <div className={styles['fields']}>
-        {summary ? <ErrorMessage error={summary} message={m.inspector.commandFailed} /> : null}
+        {summary ? <ErrorMessage error={summary} title={m.inspector.commandFailed} /> : null}
         <NameField
           label={m.inspector.name}
           name={feature.name}

@@ -111,7 +111,7 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
 
   // practise: the virtual cable is pulled mid-run
   await navigator.getByRole('button', { name: 'Simulate a lost connection' }).click()
-  const sheet = page.getByRole('dialog', { name: 'The run was interrupted' })
+  const sheet = page.getByRole('dialog', { name: 'Run interrupted' })
   await expect(sheet).toBeVisible()
   await expect(sheet.getByText(/^The USB connection dropped at/)).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'The run stopped with an error' })).toHaveCount(0)
@@ -119,10 +119,14 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
   await expect(sheet).toBeHidden()
 
   // the panel: what happened, where the job was, the reconnect state
-  const panel = inspector.getByRole('region', { name: 'The run was interrupted' })
+  const panel = inspector.getByRole('region', { name: 'Run interrupted' })
   await expect(panel).toBeVisible()
   await expect(inspector.getByRole('button', { name: 'Start run' })).toHaveCount(0)
-  await expect(panel.getByText(/^It was cutting around line/)).toBeVisible()
+  // DF228 RL10: labels; what happened is the label's (i)
+  await expect(
+    panel.getByRole('button', { name: 'About the interruption' }),
+  ).toHaveAccessibleDescription(/^The USB connection dropped at/)
+  await expect(panel.getByText(/^Around lines? \d/)).toBeVisible()
   await expect(panel.getByText('Last seen')).toBeVisible()
   const status = (await call(page, 'run.status.get')) as Extract<CallReply, { ok: true }>
   const i = (status.value as RunStatus).lastRun?.interruption
@@ -138,9 +142,9 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
     'true',
     { timeout: 30_000 },
   )
-  await expect(panel.getByText(/^Reconnected\. The controller restarted/)).toBeVisible()
+  await expect(panel.getByText('Reconnected · spindle output off')).toBeVisible()
   await expect(machine.getByText('Needs homing')).toBeVisible()
-  for (const name of [/The bit is intact/, /The stock has not moved/, /Chips are cleared/])
+  for (const name of ['Bit intact and tight', 'Stock not moved', 'Chips cleared'])
     await panel.getByRole('checkbox', { name }).click()
   await panel.getByRole('button', { name: 'Checked' }).click()
 
@@ -148,7 +152,7 @@ test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume
   await timeScale('Max')
   await panel.getByRole('button', { name: 'Home the machine' }).click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
-  await expect(panel.getByText(/^The controller kept the work zero/)).toBeVisible()
+  await expect(panel.getByText(/^Same as the run · X /)).toBeVisible()
   // over the last position, above the stock: planned in GoTo's safe order, confirmed first
   await panel.getByRole('button', { name: 'Go to the last position' }).click()
   const go = page.getByRole('dialog', { name: 'Go to the last position?' })

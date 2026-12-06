@@ -161,7 +161,10 @@ describe('Plan inspector: strategy', () => {
     })
     const group = await t.open('Pocket 1')
     const g = within(group)
-    await g.findByText(/The pins are 3.00 mm thin and finished in levels of 8.00 mm/)
+    // DF228 RL10: the finding's title at the field, its sentence behind the (i) and hidden text
+    expect(
+      (await g.findAllByText(/The pins are 3.00 mm thin and finished in levels of 8.00 mm/)).length,
+    ).toBeGreaterThan(0)
     await t.user.click(g.getByRole('button', { name: /^Use 3/ }))
     await waitFor(() =>
       expect(t.callsOf('plan.operation.update')).toContainEqual(

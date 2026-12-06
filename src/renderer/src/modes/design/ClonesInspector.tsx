@@ -330,7 +330,13 @@ export function ClonesDraft({
     <div className={styles['draftInspector']} onKeyDown={onKeyDown}>
       <PanelHeader title={c.draftTitle} meta={c.draftMeta} />
       <div className={`${styles['fields']} ${styles['draftBody']}`}>
-        {summary ? <ErrorMessage error={summary} message={refusalText(summary, part.dto)} /> : null}
+        {summary ? (
+          <ErrorMessage
+            error={summary}
+            title={designMessages.inspector.commandFailed}
+            message={refusalText(summary, part.dto)}
+          />
+        ) : null}
         <InspectorGroup title={c.source}>
           <ul className={styles['cloneSources']}>
             {draft.options.map((o) =>
@@ -511,7 +517,13 @@ export function ClonesInspector({
     <div className={styles['inspector']}>
       <PanelHeader title={feature.name} itemId={feature.id} />
       <div className={styles['fields']}>
-        {summary ? <ErrorMessage error={summary} message={refusalText(summary, part.dto)} /> : null}
+        {summary ? (
+          <ErrorMessage
+            error={summary}
+            title={designMessages.inspector.commandFailed}
+            message={refusalText(summary, part.dto)}
+          />
+        ) : null}
         <NameField
           label={m.inspector.name}
           name={feature.name}

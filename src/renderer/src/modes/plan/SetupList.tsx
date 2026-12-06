@@ -483,7 +483,7 @@ export function SetupList({
         </p>
       ) : null}
       <ReorderStatus refusal={undefined} announcement={announcement} />
-      {error ? <ErrorMessage error={error} message={m.inspector.commandFailed} /> : null}
+      {error ? <ErrorMessage error={error} title={m.inspector.commandFailed} /> : null}
     </>
   )
 }

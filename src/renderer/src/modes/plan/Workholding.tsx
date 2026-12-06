@@ -45,7 +45,7 @@ import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import type { LibraryTarget } from '../../../../shared/preload-api'
 import { LibraryLink } from '../../library/LibraryLink'
 import { lengthSource } from '../../messages/dfm'
-import { planMessages, sentence } from '../../messages/plan'
+import { findingTitle, planMessages, sentence } from '../../messages/plan'
 import { useCancelGesture } from '../../shell/hooks'
 import { useLibraryVersion, useShell } from '../../shell/ShellContext'
 import {
@@ -453,7 +453,12 @@ export function Workholding({
               ((w.params['rule'] === 'grip' && param === 'grip') ||
                 (w.params['rule'] === 'opening' && param === 'axis')))),
       )
-      .map((w) => ({ id: w.code, severity: 'soft' as const, text: sentence(w.message) }))
+      .map((w) => ({
+        id: w.code,
+        severity: 'soft' as const,
+        title: findingTitle(w),
+        text: sentence(w.message),
+      }))
 
   /** An item row's one-line summary, with the device of the user's library. */
   const summaryOf = (n: number, item: Item) => {
@@ -487,9 +492,7 @@ export function Workholding({
 
   return (
     <InspectorGroup title={m.title} meta={m.count(items.length)} className={styles['section']}>
-      {failed ? (
-        <ErrorMessage error={failed} message={planMessages.inspector.commandFailed} />
-      ) : null}
+      {failed ? <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} /> : null}
       {listErrors.map((i, k) => (
         <p key={k} role="alert" className={styles['error']}>
           {sentence(i.message)}

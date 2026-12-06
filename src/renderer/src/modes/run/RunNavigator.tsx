@@ -49,6 +49,7 @@ import { planLabel } from '../plan/model'
 import { useLibraryItems } from '../plan/usePlan'
 import {
   actionText,
+  actionTitle,
   activeJob,
   formatLength,
   goToGate,
@@ -334,6 +335,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   ])
   const next = manual ? m.info.readyNoPlan : m.info.ready
   const refused = actionError === undefined ? undefined : actionText(actionError, units)
+  const refusedTitle = actionError === undefined ? undefined : actionTitle(actionError)
   const ids = {
     home: reasonId(gates.home),
     jog: reasonId(gates.jog),
@@ -808,7 +810,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         <ErrorMessage
           error={actionError}
           className={styles['banner']}
-          {...(refused === undefined ? {} : { message: refused })}
+          title={refusedTitle}
+          message={refused}
         />
       ) : null}
     </div>

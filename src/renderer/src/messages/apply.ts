@@ -84,6 +84,8 @@ export const applyMessages = {
 
   /** A warning against an unlocked tool with pending changes (soft tier, clock icon). */
   warningPending: 'May change on Apply: the tool is chosen again.',
+  /** Hardening DF228 RL10: the same at a field, after the warning's title (the sentence in its (i)). */
+  pendingShort: 'may change on Apply',
   /** Plan checks of a plan with pending inputs (a label, RL10: the status-bar popover too). */
   checksOutdated: 'Outdated until Apply',
   /** Hardening DF228 RL10: the Plan notice's label; its sentence (below) is the (i). */

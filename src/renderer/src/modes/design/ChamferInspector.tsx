@@ -257,6 +257,7 @@ function EdgeField({
       .map((w): FieldMessage => ({
         id: w.code,
         severity: dfmMessages.tier(w),
+        title: dfmMessages.title(w),
         text: dfmMessages.text(w, ctx.units, dfmNames(ctx.part.dto)),
       })),
   ]

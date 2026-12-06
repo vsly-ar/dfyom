@@ -21,7 +21,9 @@ import {
   type ReactNode,
 } from 'react'
 import { Button } from '../Button/Button'
+import { Info } from '../info/Info'
 import { Tooltip } from '../Tooltip/Tooltip'
+import { infoMessages } from '../../messages/info'
 import styles from './Field.module.css'
 import { afterPointerRelease, pointerPressed, trackPointer } from './pointerRelease'
 
@@ -52,7 +54,15 @@ export interface FieldMessage {
   /** Stable id (e.g. the check code) so a dismissal survives re-renders. */
   id: string
   severity: FieldSeverity
+  /** The sentence; with a `title`, it is the title's (i) and part of the control's description. */
   text: ReactNode
+  /**
+   * Hardening DF228 RL10 (labels, not sentences): a short title on screen ("Feed above the
+   * machine max"), the `text` behind its plain (i) (named "About {title}") and in the control's
+   * accessible description. Without it the text shows as is (a field's validation error keeps
+   * its sentence; docs/conventions/ui.md#labels-not-sentences-df228).
+   */
+  title?: string | undefined
   /**
    * One-click fix ("Use 3.00"), dispatched as one command by the caller. A warning's fix shows a
    * check (it settles the value); `icon` replaces it for a fix that adds something (a plus for
@@ -401,7 +411,7 @@ export function Field({
           {primary ? (
             <div className={styles['item']} data-severity={primary.severity}>
               {primary.icon ?? ICON[primary.severity]}
-              <span id={statusId}>{primary.text}</span>
+              <MessageText id={statusId} message={primary} />
               <span className={styles['actions']}>
                 {primary.fix ? (
                   // a warning's fix is the suggested action (primary); an error's fix is a plain
@@ -452,7 +462,7 @@ export function Field({
           {second ? (
             <div className={styles['item']} data-severity={second.severity}>
               {second.icon ?? ICON[second.severity]}
-              <span id={secondId}>{second.text}</span>
+              <MessageText id={secondId} message={second} />
               <span />
             </div>
           ) : null}
@@ -493,7 +503,7 @@ export function Field({
                 {rest.map((m) => (
                   <div key={m.id} className={styles['item']} data-severity={m.severity}>
                     {m.icon ?? ICON[m.severity]}
-                    <span>{m.text}</span>
+                    <MessageText message={m} />
                     <span />
                   </div>
                 ))}
@@ -504,6 +514,26 @@ export function Field({
       ) : null}
       {popup}
     </div>
+  )
+}
+
+/**
+ * A support-area message: its text, or (DF228 RL10) its title with the text behind a plain (i);
+ * the element under `id` (the control's description) holds title and text both.
+ */
+function MessageText({ id, message }: { id?: string; message: FieldMessage }): React.JSX.Element {
+  if (message.title === undefined)
+    return <span {...(id === undefined ? {} : { id })}>{message.text}</span>
+  return (
+    <span className={styles['titled']}>
+      <span {...(id === undefined ? {} : { id })}>
+        {message.title}
+        <span className={styles['srOnly']}> · {message.text}</span>
+      </span>
+      <Info label={infoMessages.about(message.title)} align="start" testId="field-message-info">
+        {message.text}
+      </Info>
+    </span>
   )
 }
 

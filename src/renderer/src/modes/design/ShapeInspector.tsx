@@ -203,8 +203,8 @@ export function ShapeInspector({
         }
       />
       <div className={styles['fields']}>
-        {top ? <ErrorMessage error={top} message={t.commandFailed} /> : null}
-        {errors?.summary ? <ErrorMessage error={errors.summary} message={t.commandFailed} /> : null}
+        {top ? <ErrorMessage error={top} title={t.commandFailed} /> : null}
+        {errors?.summary ? <ErrorMessage error={errors.summary} title={t.commandFailed} /> : null}
         <NameField
           label={t.name}
           name={shape.name}

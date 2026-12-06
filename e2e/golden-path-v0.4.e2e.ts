@@ -344,11 +344,12 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await setField(inspector, 'Tab count', `${LID_PROFILE.tabs.count}`)
   await setField(inspector, 'Tab width', `${LID_PROFILE.tabs.width}`)
   await setField(inspector, 'Tab thickness', `${LID_PROFILE.tabs.thickness}`)
+  // DF228 RL10: the note's title at the field, its sentence behind the (i)
   await expect(
-    inspector.getByText(
-      '2 of 6 tabs moved off sides where the slot leaves no stock beyond the cut.',
-    ),
-  ).toBeVisible()
+    inspector.getByRole('button', { name: 'About Tabs moved' }),
+  ).toHaveAccessibleDescription(
+    '2 of 6 tabs moved off sides where the slot leaves no stock beyond the cut.',
+  )
 
   // ── the countersunk M3 hole: Add › Features › Bolt hole, the fastener picker ──────────────
   await addFromMenu(page, 'Bolt hole')

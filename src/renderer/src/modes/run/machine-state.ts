@@ -353,6 +353,18 @@ export function actionText(e: AppErrorData, units: UnitSystem): string | undefin
   )
 }
 
+/**
+ * The navigator's title for a refused action (DF228 RL10: a label, the sentence of `actionText`
+ * behind its (i)); `undefined` = the code's own title.
+ */
+export function actionTitle(e: AppErrorData): string | undefined {
+  const rule = e.issues[0]?.rule
+  if (e.code === 'run.state' && rule === 'limitPressedJog') return m.navigator.reason.limit
+  if ((e.code === 'run.state' || e.code === 'machine.reset') && rule !== undefined)
+    return m.spindle.refusedTitle[rule]
+  return undefined
+}
+
 const MM_PER_INCH = 25.4
 
 /** A length in mm shown in the project's unit system: mm with 3 decimals, inch with 4. */

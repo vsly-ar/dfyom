@@ -207,10 +207,13 @@ describe('roughing in the Design UI (DF122 R2)', () => {
     await user.click(await within(nav()).findByRole('button', { name: /^Pocket 1, with roughing/ }))
     await within(insp()).findByRole('heading', { name: 'Pocket 1' })
     const group = within(insp()).getByRole('region', { name: 'Roughing' })
+    // DF228 RL10: the warning's title at the field, its sentence behind the (i)
     expect(
-      await within(group).findByText(
-        /is not larger than the pocket’s|is not larger than the pocket's/,
-      ),
+      (
+        await within(group).findAllByText(
+          /is not larger than the pocket’s|is not larger than the pocket's/,
+        )
+      )[0],
     ).toBeInTheDocument()
     // the navigator's pocket row rolls the finding up
     expect(

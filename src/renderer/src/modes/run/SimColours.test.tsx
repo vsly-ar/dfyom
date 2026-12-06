@@ -180,7 +180,11 @@ describe('Run: the Simulation tab colours (DF227 SM7)', () => {
     }))
     const section = await screen.findByRole('region', { name: 'Colours' })
     fireEvent.click(within(section).getByRole('button', { name: 'Compare now' }))
-    await within(section).findByText('Start a simulation with a plan first.')
+    // DF228 RL10: the code's title, its sentence in the (i) and the alert's text
+    await within(section).findByText('No simulation')
+    expect(
+      within(section).getByRole('button', { name: 'About No simulation' }),
+    ).toHaveAccessibleDescription('Start a simulation with a plan first.')
     expect(within(section).getByRole('button', { name: 'Compare now' })).toBeEnabled()
   })
 })

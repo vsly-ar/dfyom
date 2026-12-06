@@ -308,9 +308,7 @@ describe('shape editor', () => {
     await waitFor(() => expect(round).toBeChecked())
     expect(field('Corner radius')).toHaveAttribute('readonly')
     expect(
-      await within(editorWindow).findByText(
-        '30 mm is more than half the width (10 mm): set to Round.',
-      ),
+      await within(editorWindow).findByText('R 30 mm too large · set to Round'),
     ).toBeInTheDocument()
     await expectNoAxeViolations(inspector())
     // a size edit follows; switching off keeps the radius, and the field is editable again

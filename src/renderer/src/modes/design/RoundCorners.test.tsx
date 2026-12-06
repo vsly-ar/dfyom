@@ -103,11 +103,7 @@ describe('Round corners (DF120 R2)', () => {
     // the user's case: a 5.5 mm slot with the default 3 mm radius
     await retype(user, input('Width (Y)'), '5.5{Enter}')
     await waitFor(() => expect(shapeOf(part()).round).toBe(true))
-    expect(
-      await screen.findByText(
-        `R ${radius} does not fit the new width (half is 2.75 mm): set to Round.`,
-      ),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(`R ${radius} too large · set to Round`)).toBeInTheDocument()
     await waitFor(() => expect(roundSwitch()).toBeChecked())
     expect(input('Corner radius')).toHaveAttribute('readonly')
     expect(input('Corner radius')).toHaveValue('2.75 mm')
@@ -128,9 +124,7 @@ describe('Round corners (DF120 R2)', () => {
     expect(shapeOf(part()).cornerRadius.source).toBe('2.75 mm')
     await retype(user, input('Corner radius'), '3{Enter}')
     await waitFor(() => expect(shapeOf(part()).round).toBe(true))
-    expect(
-      await screen.findByText('3 mm is more than half the width (2.75 mm): set to Round.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('R 3 mm too large · set to Round')).toBeInTheDocument()
     // the summary of the closed accordion says Round
     await user.click(within(insp()).getByRole('button', { name: /^Corners/ }))
     expect(within(insp()).getByRole('button', { name: /^Corners/ })).toHaveTextContent(
@@ -180,9 +174,7 @@ describe('Round corners (DF120 R2)', () => {
     expect(roundSwitch()).not.toBeChecked()
     await retype(user, input('Corner radius'), '4{Enter}')
     await waitFor(() => expect(cell().round).toBe(true))
-    expect(
-      await screen.findByText('4 mm is more than half the width (3 mm): set to Round.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('R 4 mm too large · set to Round')).toBeInTheDocument()
     await waitFor(() => expect(roundSwitch()).toBeChecked())
     expect(input('Corner radius')).toHaveAttribute('readonly')
     await expectNoAxeViolations()

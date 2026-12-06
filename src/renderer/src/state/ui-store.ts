@@ -203,7 +203,7 @@ export interface UiState {
    */
   readonly removedToast: string | null
   /**
-   * The toast reports an edit (DF120 R2: "… set to Round."): its Undo reverts that edit, through
+   * The toast reports an edit (DF120 R2: "R 3 mm too large · set to Round"): its Undo reverts that edit, through
    * the Apply entry Enter may have added on top (`undoEdit`); false: Undo is one step.
    */
   readonly removedToastEdit: boolean

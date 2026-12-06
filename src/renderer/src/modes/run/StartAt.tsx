@@ -228,8 +228,8 @@ export function StartAtSection({
                   ? m.stopChanged(stopResume.label)
                   : m.stopChangedFile
                 : file === undefined
-                  ? runMessages.recovery.choose.changed
-                  : runMessages.recovery.choose.fileChanged}
+                  ? runMessages.recovery.choose.changedHint
+                  : runMessages.recovery.choose.fileChangedHint}
             </p>
             {stopResume?.id !== undefined && file === undefined ? (
               <div className={styles['buttons']}>

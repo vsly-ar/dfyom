@@ -172,7 +172,7 @@ export const shapeMessages = {
     /** RL10: the Summary's error title; `invalidHint` is its (i). */
     invalid: 'Does not resolve',
     invalidHint: 'This shape does not resolve: fix the value marked in red.',
-    commandFailed: 'The edit was not made.',
+    commandFailed: 'Edit not made',
     show: 'Show items',
   },
   segments: {
@@ -448,7 +448,7 @@ export const shapeMessages = {
     nothing: 'Same as the file',
     apply: 'Update',
     cancel: 'Cancel',
-    failed: 'The file could not be read',
+    failed: 'File not read',
     gone: 'not in the file any more',
   },
 }

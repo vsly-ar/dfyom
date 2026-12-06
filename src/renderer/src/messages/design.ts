@@ -1260,7 +1260,7 @@ export const designMessages = {
     tabsCount: 'Tab count',
     tabsWidth: 'Tab width',
     tabsThickness: 'Tab thickness',
-    commandFailed: 'The change was not applied.',
+    commandFailed: 'Change not applied',
     /** The shape picker and placement of a pocket or profile (task U2, ui.md § Shapes v0.3). */
     picker: {
       label: 'Shape',
@@ -1296,7 +1296,10 @@ export const designMessages = {
         `The corner takes at most ${fit}, less than the tool radius ${tool}: the warning stays.`,
       roundAtLargest: (tool: string) =>
         `The corner already has the largest radius that fits, less than the tool radius ${tool}: use a smaller tool or change the shape.`,
+      /** The drawing import's report (a dialog) after an open path was set On line. */
       sideSetOn: 'Side set to On line: an open path is cut on the line.',
+      /** The toast after picking an open path on the line (DF228 RL10: a label). */
+      sideSetOnShort: 'Side set to On line',
       noRoundFix: 'Round the corner in the Shape Editor: it is made where items meet.',
       roundTooLarge:
         'The fillet does not fit between the neighbouring segments: round the corner with a smaller radius in the Shape Editor.',
@@ -1313,7 +1316,10 @@ export const designMessages = {
     depthPickField: (label: string) => `${label} (cut down to it)`,
     /** The depth pick's banner hint when no target faces the camera (R18): Through is the other way. */
     depthPickNoneFacing: 'none face you: turn the view, or use Through',
-    depthPickedThrough: (op: string, surface: string) => `${op}: cut through to ${surface}.`,
+    /** The toast after a depth pick took Through (DF228 RL10: a label). */
+    depthPickedThrough: (op: string, surface: string) => `${op} · through to ${surface}`,
+    /** The toast after a radius too large was applied as Round (DF120; DF228 RL10: a label). */
+    roundAdjusted: (from: string) => `R ${from} too large · set to Round`,
     tabs: {
       entered: 'Positions entered',
       spaceEvenly: 'Space evenly',
@@ -1425,14 +1431,15 @@ export const designMessages = {
     chosenAgain: 'Chosen again on Apply',
     /**
      * Design's toast after an Apply re-chose tools because of the library (X2 F6,
-     * design-v0.2.md § Library changes and opening): one with its reason, several counted.
+     * design-v0.2.md § Library changes and opening): one named, several counted. DF228 RL10: a
+     * label; the reason is the Tool field's "Why this tool" (i).
      */
-    rechosen: (operation: string | undefined, why: string | undefined, n: number) =>
-      n === 1 && operation !== undefined && why !== undefined
-        ? `Tool of ${operation} changed: ${why}.`
+    rechosen: (operation: string | undefined, n: number) =>
+      n === 1 && operation !== undefined
+        ? `Tool of ${operation} changed`
         : n === 1
-          ? 'Tool of 1 operation changed: a library tool fits now.'
-          : `Tools of ${n} operations changed: library tools fit now.`,
+          ? 'Tool of 1 operation changed'
+          : `Tools of ${n} operations changed`,
     /** The lock's reason (visible under the field and its tooltip; RL10: no sentence). */
     lockNoTool: 'No tool yet · Apply or pick one',
     use: (label: string) => `Use ${label}`,

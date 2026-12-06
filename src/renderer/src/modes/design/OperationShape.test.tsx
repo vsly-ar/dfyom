@@ -328,9 +328,7 @@ describe('operation inspector for shapes', () => {
     const updates = bridge.calls.slice(before).filter((c) => c.name === 'design.profile.update')
     expect(updates).toHaveLength(1)
     expect(updates[0]!.args).toMatchObject({ side: 'on', shape: { kind: 'named' } })
-    expect(
-      await screen.findByText('Side set to On line: an open path is cut on the line.'),
-    ).toBeVisible()
+    expect(await screen.findByText('Side set to On line', { exact: true })).toBeVisible()
     expect(within(inspector()).getByRole('radio', { name: 'On line' })).toBeChecked()
     // a through cut says so with the Cut group's Through switch (DF116); off = a blind depth
     const through = within(inspector()).getByRole('switch', { name: 'Through' })

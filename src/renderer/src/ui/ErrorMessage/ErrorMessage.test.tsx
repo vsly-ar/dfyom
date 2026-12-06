@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { Dialog } from '../Dialog/Dialog'
 import { ErrorMessage } from './ErrorMessage'
 
 const IO: AppErrorData = {
@@ -37,6 +38,35 @@ describe('ErrorMessage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Export failed')
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  // DF228 RL10: labels, not sentences: a title on screen, the sentence behind its (i)
+  it('shows the code’s title with the sentence behind its (i), whole in the alert', () => {
+    renderUi(<ErrorMessage error={IO} />)
+    const alert = screen.getByRole('alert')
+    expect(screen.getByText('File error')).toBeVisible()
+    const info = screen.getByRole('button', { name: 'About File error' })
+    expect(info).toHaveAccessibleDescription('The file could not be read or written.')
+    // the alert announces the whole sentence (visually hidden text beside the title)
+    expect(alert).toHaveTextContent('File errorThe file could not be read or written.')
+  })
+
+  it('takes the call site’s title, its message behind the (i)', () => {
+    renderUi(<ErrorMessage error={IO} title="Export failed" message="The folder is read-only." />)
+    expect(screen.getByText('Export failed')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'About Export failed' })).toHaveAccessibleDescription(
+      'The folder is read-only.',
+    )
+  })
+
+  it('shows the sentence in full inside a dialog', () => {
+    renderUi(
+      <Dialog title="Import" open>
+        <ErrorMessage error={IO} />
+      </Dialog>,
+    )
+    expect(screen.getByText('The file could not be read or written.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'About File error' })).toBeNull()
   })
 
   it('copies the details for bug reports', async () => {

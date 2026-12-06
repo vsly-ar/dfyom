@@ -357,7 +357,8 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // X0: two sharp corners at the back wall's step (both shown in full, design review R19); the
   // picker offers the 6 mm tool's radius
   const shapeGroup = inspector.getByRole('region', { name: 'Shape' })
-  const sharp = shapeGroup.getByText('A sharp inside corner cannot be cut by a round tool.')
+  // DF228 RL10: a warning at its field is a title, its sentence behind the (i)
+  const sharp = shapeGroup.getByRole('button', { name: 'About Sharp inside corner' })
   await expect(sharp.first()).toBeVisible()
   await expect(sharp.nth(1)).toBeVisible()
   // the tool radius does not fit between the fitted wall's segments: the fix offers the largest
@@ -368,7 +369,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   ).toBeVisible()
   await expect(
     shapeGroup.getByText(/less than the tool radius 3 mm: the warning stays\.$/).first(),
-  ).toBeVisible()
+  ).toBeAttached()
 
   // ── Shape Editor face-on: measure the back wall, snapped to the reference section ────────
   await shapeGroup.getByRole('button', { name: 'Edit shape' }).click()
@@ -438,9 +439,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // what the cavity still says: corners below every end mill's radius, none sharp (the project
   // window still shows Pocket 1: the shape was edited in its own window, DF94)
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
-  await expect(
-    shapeGroup.getByText('A sharp inside corner cannot be cut by a round tool.'),
-  ).toHaveCount(0)
+  await expect(shapeGroup.getByRole('button', { name: 'About Sharp inside corner' })).toHaveCount(0)
 
   // ── Shape Editor: a cable notch from an obround and a rectangle (a boolean) ──────────────
   // adding a shape selects it and closes the Shapes dialog (D45)
@@ -590,7 +589,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await expect(
     page
       .getByRole('region', { name: /^Notifications/ })
-      .getByText('Side set to On line: an open path is cut on the line.'),
+      .getByText('Side set to On line', { exact: true }),
   ).toBeVisible()
   // a blind 1 mm groove
   await setField(inspector, 'Position u', PLACE.groove[0])
