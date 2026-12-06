@@ -404,6 +404,16 @@ export async function openInspectorTab(scope: Locator, name: string): Promise<vo
   await expect(tab).toHaveAttribute('aria-selected', 'true')
 }
 
+/**
+ * v0.7 PW5: selects tab `name` ("Feeds") of the Plan dock under the 3D view (a plan operation
+ * selected) unless it is selected; returns the dock. Doc: docs/plans/proposal-plan-workbench.md
+ */
+export async function openDockTab(page: Page, name: string): Promise<Locator> {
+  const dock = page.getByRole('region', { name: 'Dock' })
+  await openInspectorTab(dock, name)
+  return dock
+}
+
 /** Opens the closed inspector accordion `title` ("Tool setup") in `scope`; returns its region. */
 export async function openInspectorGroup(scope: Locator, title: string): Promise<Locator> {
   const region = scope.getByRole('region', { name: title, exact: true })

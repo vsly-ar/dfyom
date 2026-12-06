@@ -6,7 +6,7 @@
 // Doc: docs/architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, test } from './app.fixture'
+import { expect, openDockTab, openInspectorGroup, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -104,9 +104,8 @@ test('plan inspector: a recommended preset adapted to the plan machine (DF139)',
     .click()
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
-  // S5: feeds and speeds sit in the operation's Feeds tab
-  await inspector.getByRole('tab', { name: 'Feeds' }).click()
-  const feeds = await openInspectorGroup(inspector, 'Feeds and speeds')
+  // v0.7 PW5: feeds and speeds sit in the Plan dock's Feeds tab
+  const feeds = await openInspectorGroup(await openDockTab(page, 'Feeds'), 'Feeds and speeds')
   const line = feeds.getByTestId('adapted-feeds')
   // 1.8 mm needs 0.34 kW of the 0.3 kW the spindle gives at 18 000 rpm; the plunge 1372 > 1000
   await expect(line).toHaveText(

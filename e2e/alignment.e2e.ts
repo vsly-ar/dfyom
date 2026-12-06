@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, test, zeroXyz } from './app.fixture'
+import { expect, openDockTab, openInspectorGroup, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -258,7 +258,8 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   const shallower = await holeProgram()
   expect(minZ(shallower) - minZ(before)).toBeCloseTo(5, 2)
   // the peck depth (the 25 mm hole is pecked by default, 6.2 mm per peck)
-  const strategy = inspector.getByRole('region', { name: 'Strategy' })
+  // v0.7 PW5: the pass params are in the Plan dock's Passes tab
+  const strategy = (await openDockTab(page, 'Passes')).getByRole('region', { name: 'Drilling' })
   await expect(strategy.getByText('Peck', { exact: true })).toBeVisible()
   const peck = strategy.getByLabel('Peck depth', { exact: true })
   await peck.fill('2')
