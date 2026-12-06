@@ -39,7 +39,7 @@ import {
 import type { RunStatus } from '../../../../core/run/service'
 import { virtualStockBox, type PlanStock, type Side } from '../../../../core/run/xy-zero'
 import { lengthSource } from '../../messages/dfm'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Dialog, Field, FieldInput, Icon, SegmentedControl } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { parseGoToField, wcoOf } from './GoToDialog'
@@ -624,7 +624,7 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
               disabled={moving}
             />
             <div className={styles['goToFields']}>
-              <Field label={m.gap} info={m.gapHint}>
+              <Field label={m.gap} info={runTip('checkAlignment', m.gapHint)}>
                 <FieldInput
                   unit={unit}
                   inputMode="decimal"
@@ -636,7 +636,7 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
                   }}
                 />
               </Field>
-              <Field label={m.height} info={m.heightHint}>
+              <Field label={m.height} info={runTip('checkAlignment', m.heightHint)}>
                 <FieldInput
                   unit={unit}
                   inputMode="decimal"

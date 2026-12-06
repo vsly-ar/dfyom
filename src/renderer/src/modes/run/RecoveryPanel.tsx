@@ -27,7 +27,7 @@ import type { Interruption, LaunchInfo } from '../../../../core/run/interruption
 import { programHash } from '../../../../core/run/recovery'
 import type { LastRun, RunStatus } from '../../../../core/run/service'
 import { lengthSource } from '../../messages/dfm'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip, type RunTopic } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
 import {
   Button,
@@ -156,11 +156,14 @@ function Line({
   label,
   muted = false,
   id,
+  topic = 'resume',
 }: {
   children: React.ReactNode
-  info: React.ReactNode
+  info: string
   /** The (i)'s name; never a button's. */
   label: string
+  /** DF229 HL4: the article its More › opens. */
+  topic?: RunTopic
   muted?: boolean
   /** The (i)'s hidden text id, for a control's `aria-describedby`. */
   id?: string
@@ -169,7 +172,7 @@ function Line({
     <p className={styles['recoveryLine']} data-muted={muted ? '' : undefined}>
       <span>{children}</span>
       <Info label={label} align="end" {...(id === undefined ? {} : { id })}>
-        {info}
+        {runTip(topic, info)}
       </Info>
     </p>
   )
@@ -193,7 +196,7 @@ function GateLine({
     <p className={styles['recoveryLine']}>
       <StatusChip tone={r.tone}>{label ?? r.label}</StatusChip>
       <Info label={m.gateInfo} align="end" id={id}>
-        {gate}
+        {runTip('resumeCheck', gate)}
       </Info>
     </p>
   )
@@ -270,7 +273,10 @@ export function RecoveryFacts({
           <span className={styles['recoveryLine']}>
             <span>{m.waiting(waitingText(w), Math.max(i.acknowledged, i.executing))}</span>
             <Info label={m.linesInfo} align="end">
-              {m.waitingHint(waitingText(w), Math.max(i.acknowledged, i.executing))}
+              {runTip(
+                'resumeLine',
+                m.waitingHint(waitingText(w), Math.max(i.acknowledged, i.executing)),
+              )}
             </Info>
           </span>
         ) : i.executing === 0 ? (
@@ -283,8 +289,10 @@ export function RecoveryFacts({
             <span className={styles['recoveryLine']} data-muted="">
               <span>{m.percent(percent)}</span>
               <Info label={m.linesInfo} align="end">
-                {m.fromHint[i.executingFrom]}
-                {i.sent > i.acknowledged ? ` ${m.mayHaveContinuedHint(i.sent)}` : ''}
+                {runTip(
+                  'resumeLine',
+                  `${m.fromHint[i.executingFrom]}${i.sent > i.acknowledged ? ` ${m.mayHaveContinuedHint(i.sent)}` : ''}`,
+                )}
               </Info>
             </span>
           </>
@@ -372,7 +380,7 @@ export function RecoveryPanel({ doc }: { doc: ProjectDoc | undefined }): React.J
               {m.title}
             </h3>
             <Info label={runMessages.about(m.title)} align="end" testId="recovery-info">
-              {m.titleHint}
+              {runTip('resume', m.titleHint)}
             </Info>
           </div>
         </div>
@@ -480,7 +488,7 @@ function ReconnectLine({ status }: { status: RunStatus }): React.JSX.Element | n
   return (
     <div className={styles['reconnectLine']}>
       {rc?.phase === 'gaveUp' ? (
-        <Line label={r.gaveUpInfo} info={r.gaveUpHint}>
+        <Line label={r.gaveUpInfo} info={r.gaveUpHint} topic="lost">
           {r.gaveUp}
         </Line>
       ) : (
@@ -514,7 +522,7 @@ function SafeStep({
   if (isConnected(status))
     return connect === undefined ? (
       <>
-        <Line label={m.safe.resetInfo} info={m.safe.reconnectedHint}>
+        <Line label={m.safe.resetInfo} info={m.safe.reconnectedHint} topic="lost">
           {m.safe.reconnected}
         </Line>
         {/* safety exception: the reset does not stop a router switched by hand */}
@@ -615,6 +623,7 @@ function HomeStep({
   return (
     <>
       <Line
+        topic="homing"
         label={m.home.lostInfo}
         info={interruption.reason === 'machinePowerLost' ? m.home.whyPowerHint : m.home.whyHint}
       >
@@ -676,11 +685,11 @@ function ZeroStep({
   return (
     <>
       {!known ? (
-        <Line label={m.zero.info} info={m.zero.unknownHint} muted>
+        <Line topic="resumeCheck" label={m.zero.info} info={m.zero.unknownHint} muted>
           {m.zero.unknown}
         </Line>
       ) : same ? (
-        <Line label={m.zero.info} info={m.zero.sameHint}>
+        <Line topic="resumeCheck" label={m.zero.info} info={m.zero.sameHint}>
           {m.zero.same(`${xyz(status.workZero, units)} ${unit}`)}
         </Line>
       ) : (
@@ -702,7 +711,7 @@ function ZeroStep({
         </div>
       )}
       {stockMoved ? (
-        <Line label={m.zero.movedInfo} info={m.zero.movedHint}>
+        <Line topic="resumeCheck" label={m.zero.movedInfo} info={m.zero.movedHint}>
           {m.zero.moved}
         </Line>
       ) : null}
@@ -715,7 +724,7 @@ function ZeroStep({
       <div className={styles['recoveryGoTo']}>
         {last === undefined ? null : (
           <div>
-            <Tooltip content={m.zero.goLastHint} side="top">
+            <Tooltip content={m.zero.goLast} line={runMessages.controlTips.goLast} side="top">
               <Button
                 size="sm"
                 icon={<Icon name="move-to" />}
@@ -732,7 +741,7 @@ function ZeroStep({
           </div>
         )}
         <div>
-          <Tooltip content={m.zero.goZeroHint} side="top">
+          <Tooltip content={m.zero.goZero} line={runMessages.controlTips.goZero0} side="top">
             <Button
               size="sm"
               icon={<Icon name="work-zero" />}
@@ -749,7 +758,7 @@ function ZeroStep({
         </div>
       </div>
       {gate === null || !known ? null : <GateLine gate={gate} id={gateId} />}
-      <Line label={m.zero.zInfo} info={m.zero.zNoteHint} muted>
+      <Line topic="resumeCheck" label={m.zero.zInfo} info={m.zero.zNoteHint} muted>
         {m.zero.z}
       </Line>
       <div className={styles['buttons']}>
@@ -1040,7 +1049,7 @@ function ChooseStep({
             </button>
             {/* outside the card: no control inside a button */}
             <Info label={o.info} align="end" id={`${base}-${o.key}`}>
-              {o.text}
+              {runTip('resume', o.text)}
             </Info>
           </li>
         ))}
@@ -1271,13 +1280,13 @@ function LaunchConnect({
       </div>
       {missing && port !== undefined ? (
         <div role="status">
-          <Line label={l.sourceInfo} info={l.portMissingHint(port)}>
+          <Line label={l.sourceInfo} info={l.portMissingHint(port)} topic="connection">
             {l.portMissing(port)}
           </Line>
           <span className={styles['srOnly']}>{l.portMissingHint(port)}</span>
         </div>
       ) : null}
-      <Line label={l.connectInfo} info={l.connectHint} muted>
+      <Line label={l.connectInfo} info={l.connectHint} muted topic="connection">
         {l.connectByHand}
       </Line>
     </div>

@@ -32,6 +32,8 @@ import { ContextMenu, isContextMenuKey, Menu, openContextMenu, type MenuItem } f
 import { motionMs, useReducedMotion } from '../motion'
 import { Tooltip } from '../Tooltip/Tooltip'
 import { DrawingFit, FIT_MIN_HEIGHT } from '../explain/fit'
+import type { TipContent } from './help-tip'
+import { tipParts } from './HelpTipView'
 import { useInfoChoice, useInfoScope, useInfoSlot, viewKey } from './infoSlot'
 import styles from './Info.module.css'
 
@@ -60,8 +62,8 @@ export type ActiveView = {
 )
 
 export interface ActiveInfoProps {
-  /** The hover text, also the accessible description. */
-  children: ReactNode
+  /** The hover text, also the accessible description; a `HelpTip` shows More › (DF229 HL4). */
+  children: TipContent
   /** The accessible name: "About Homing". */
   label: string
   /** Stable id (`run.homing`): the remembered pick in the settings' `infoChoices`, tests. */
@@ -231,6 +233,7 @@ export function ActiveInfo({
       </div>
     )
 
+  const parts = tipParts(children, styles['tip'])
   const button = (
     <button
       ref={icon}
@@ -242,6 +245,7 @@ export function ActiveInfo({
       aria-haspopup={several ? 'menu' : undefined}
       className={[styles['info'], styles['active'], className].filter(Boolean).join(' ')}
       data-testid={testId}
+      data-help-article={parts.article}
       data-info-id={infoId}
       data-open={lit || undefined}
       data-several={several || undefined}
@@ -272,7 +276,7 @@ export function ActiveInfo({
 
   const tipped = (
     <Tooltip
-      content={<span className={styles['tip']}>{children}</span>}
+      content={parts.content}
       side={side}
       align={align}
       open={tip && shown === undefined}
@@ -301,7 +305,7 @@ export function ActiveInfo({
         <span className={styles['trigger']}>{tipped}</span>
       )}
       <span id={descId} hidden>
-        {children}
+        {parts.text}
       </span>
       {body === null ? null : slot !== null ? (
         createPortal(body, slot)

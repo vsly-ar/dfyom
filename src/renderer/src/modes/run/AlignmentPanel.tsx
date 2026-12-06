@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { formatHeight } from '../../messages/plan'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Icon, Info, StatusChip } from '../../ui'
 import { AlignmentStep, pointerAt, stepOf } from './AlignmentStep'
 import { activeJob, runGates, shortReason } from './machine-state'
@@ -112,7 +112,7 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
         <p className={styles['labelInfo']}>
           <StatusChip tone={shortReason(gate).tone}>{shortReason(gate).label}</StatusChip>
           <Info id={reasonId} label={runMessages.about(m.align.title)} align="start">
-            {gate}
+            {runTip('checkAlignment', gate)}
           </Info>
         </p>
       )}

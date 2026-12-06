@@ -19,7 +19,7 @@ import {
 } from '../../../../core/run/work-area'
 import { travelRange } from '../../../../core/run/grbl/envelope'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
 import { Button, Dialog, ErrorMessage, Field, FieldInput, Icon } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
@@ -249,7 +249,7 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
         </table>
         <Field
           label={m.margin}
-          info={m.marginHint}
+          info={runTip('workArea', m.marginHint)}
           messages={
             margin === undefined || margin < 0 || margin > 100
               ? [{ id: 'invalid', severity: 'error', text: runMessages.goTo.invalid }]

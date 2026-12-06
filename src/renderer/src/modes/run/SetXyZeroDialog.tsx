@@ -27,7 +27,7 @@ import {
   type Side,
 } from '../../../../core/run/xy-zero'
 import { lengthSource } from '../../messages/dfm'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Dialog, Field, FieldInput, Icon, SegmentedControl } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { parseGoToField } from './GoToDialog'
@@ -474,7 +474,7 @@ function XyZeroOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             ) : (
               <>
                 <p className={styles['hint']}>{m.touchSteps(what)}</p>
-                <Field label={m.feeler} info={m.feelerHint}>
+                <Field label={m.feeler} info={runTip('xyZero', m.feelerHint)}>
                   <FieldInput
                     unit={unit}
                     inputMode="decimal"

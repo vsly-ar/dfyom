@@ -11,7 +11,7 @@
 // Doc: docs/modes/run-machine.md#machine-readiness-m3, #lost-connection-m2, #unlock-and-back-off-df143,
 // docs/modes/run.md#run-mode-presentation-df46, docs/modes/run-recovery.md#implementation-rc4
 import type { RunStatus } from '../../../../core/run/service'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useId } from 'react'
 import { Button, Icon, Info, LabelInfo, StatusChip } from '../../ui'
 import { limitSwitches } from '../../../../core/run/grbl/status'
@@ -74,7 +74,10 @@ function BackOffOffer({
   const move = backOffMove(jog, pins, distance, 'BackOffOffer', ends)
   if (move.isErr())
     return (
-      <LabelInfo label={runMessages.about(m.backOff.unknownShort)} info={m.backOff.unknown}>
+      <LabelInfo
+        label={runMessages.about(m.backOff.unknownShort)}
+        info={runTip('alarm', m.backOff.unknown)}
+      >
         {m.backOff.unknownShort}
       </LabelInfo>
     )
@@ -86,7 +89,7 @@ function BackOffOffer({
         {m.backOff.button}
       </Button>
       <Info id={id} label={runMessages.aboutButton.backOff} align="start">
-        {what}
+        {runTip('alarm', what)}
       </Info>
     </div>
   )
@@ -143,7 +146,10 @@ export function AlarmPanel({
         <div className={styles['alarmHead']}>
           <h3 className={styles['alarmTitle']}>{title}</h3>
           <Info label={runMessages.about(title)} align="end" testId="alarm-info">
-            {[info.what, `${m.next}: ${steps.join(' ')}`].filter((t) => t !== '').join(' ')}
+            {runTip(
+              lock ? 'homing' : 'alarm',
+              [info.what, `${m.next}: ${steps.join(' ')}`].filter((t) => t !== '').join(' '),
+            )}
           </Info>
         </div>
         {pins === undefined ? null : (
@@ -163,7 +169,7 @@ export function AlarmPanel({
           <p className={styles['labelInfo']} data-z-home="">
             <StatusChip tone="warning">{m.backOff.zHomeShort}</StatusChip>
             <Info label={runMessages.about(m.backOff.zHomeShort)} align="start">
-              {m.backOff.zHome}
+              {runTip('unverified', m.backOff.zHome)}
             </Info>
           </p>
         ) : null}
@@ -201,9 +207,12 @@ export function DoorPanel({ status }: { status: RunStatus }): React.JSX.Element 
         <div className={styles['alarmHead']}>
           <h3 className={styles['alarmTitle']}>{closed ? m.door.closed : m.door.open}</h3>
           <Info label={runMessages.about(m.door.region)} align="end">
-            {closed
-              ? `${m.door.closedWhat} ${m.door.closedNext}`
-              : `${m.door.openWhat} ${m.door.openNext}`}
+            {runTip(
+              'door',
+              closed
+                ? `${m.door.closedWhat} ${m.door.closedNext}`
+                : `${m.door.openWhat} ${m.door.openNext}`,
+            )}
           </Info>
         </div>
         <p className={styles['why']}>{closed ? m.door.closedAction : m.door.openAction}</p>
@@ -233,7 +242,7 @@ export function LostConnectionWarning({ status }: { status: RunStatus }): React.
             {n.lostTitle}
           </h3>
           <Info label={runMessages.about(n.lostTitle)} align="end">
-            {n.info.lost}
+            {runTip('lost', n.info.lost)}
           </Info>
         </div>
         <p className={styles['why']} aria-hidden="true">
@@ -282,7 +291,10 @@ export function ReconnectStatus({
                     : r.reconnected}
               </h3>
               <Info label={runMessages.about(r.region)} align="end">
-                {trying ? r.tryingHint : rc.phase === 'gaveUp' ? r.gaveUpHint : r.reconnectedHint}
+                {runTip(
+                  'lost',
+                  trying ? r.tryingHint : rc.phase === 'gaveUp' ? r.gaveUpHint : r.reconnectedHint,
+                )}
               </Info>
             </div>
             {trying ? <Button onClick={onStop}>{r.stop}</Button> : null}

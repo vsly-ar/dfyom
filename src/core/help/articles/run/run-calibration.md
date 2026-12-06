@@ -1,0 +1,31 @@
+---
+title: Calibration tools
+section: Run
+aliases: calibration, check alignment, trace outline, map surface, repeatability, calibration cuts
+---
+
+The Calibration tab measures the machine and the stock before you trust a cut.
+
+## Check alignment
+
+Probes or touches points on the stock and compares them with the plan, so a stock that sits crooked shows before cutting.
+
+## Trace outline
+
+Moves the bit above the plan's outline at a safe height, so you see that the cut stays on the stock and clear of the clamps.
+
+## Map surface
+
+Probes a grid of points on the stock top (or the bed) and shows how flat it is as a heat map. A warped stock or a spoilboard that needs surfacing shows here.
+
+## Homing repeatability
+
+Homes several times and measures how far machine zero moves each time; a few hundredths of a millimetre is normal. More points to loose switches or lost steps.
+
+## Calibration cuts
+
+Cuts a small test pattern and asks you to measure it, to check the [[steps-per-mm|steps per mm]] and the tool diameter.
+
+## Work area
+
+The [[work-area|work area]] calibration finds how far Z can really go down with the bit in.

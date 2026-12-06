@@ -12,7 +12,7 @@
 // docs/modes/run-probing.md#probe-check-df143, #a-touch-before-each-probe-z-df168
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTips } from '../../messages/run'
 import {
   Button,
   Checkbox,
@@ -21,6 +21,7 @@ import {
   Info,
   InfoSlot,
   StatusChip,
+  Tooltip,
   useInfoSlotHost,
 } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
@@ -128,7 +129,7 @@ export function ProbeZButton({
                 active={probeViews(thickness, units)}
                 infoId={RUN_INFO.probeZ}
               >
-                {m.plateHint}
+                {runTips.probing}
               </Info>
             </InfoSlot>
           </p>
@@ -319,9 +320,11 @@ export function FreshTouch({
         )}
         {virtual ? (
           <div className={styles['buttons']}>
-            <Button size="sm" title={m.check.touchHint} onClick={touch}>
-              {m.check.touch}
-            </Button>
+            <Tooltip content={m.check.touch} line={runMessages.controlTips.touchProbe}>
+              <Button size="sm" onClick={touch}>
+                {m.check.touch}
+              </Button>
+            </Tooltip>
           </div>
         ) : null}
       </div>

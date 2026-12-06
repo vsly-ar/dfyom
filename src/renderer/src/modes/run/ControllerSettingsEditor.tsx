@@ -21,7 +21,7 @@ import {
 } from '../../../../core/run/grbl/settings-write'
 import type { RunStatus } from '../../../../core/run/service'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
 import {
   Button,
@@ -280,7 +280,11 @@ export function ControllerSettingsEditor({
           <StatusChip tone="warning">{w.pending(changes.length)}</StatusChip>
         ) : null}
         {refusal !== undefined && (changes.length > 0 || Object.keys(issues).length > 0) ? (
-          <LabelInfo as="span" label={runMessages.about(refusal.label)} info={refusal.info}>
+          <LabelInfo
+            as="span"
+            label={runMessages.about(refusal.label)}
+            info={runTip('writeSettings', refusal.info)}
+          >
             <span data-write-refusal="">{refusal.label}</span>
           </LabelInfo>
         ) : null}
@@ -349,7 +353,10 @@ export function ControllerSettingsEditor({
       {libraryDiff === undefined ? null : (
         <div className={styles['notice']} data-tone="warning" data-library-differs="">
           <div>
-            <LabelInfo label={runMessages.about(w.libraryDiffers)} info={w.libraryDiffersHint}>
+            <LabelInfo
+              label={runMessages.about(w.libraryDiffers)}
+              info={runTip('writeSettings', w.libraryDiffersHint)}
+            >
               {w.libraryDiffers}
             </LabelInfo>
             <p className={styles['hint']}>{libraryDiff.lines.join(' · ')}</p>
@@ -469,7 +476,10 @@ function RestoreDialog({
       }
     >
       {backups.length === 0 ? (
-        <LabelInfo label={runMessages.about(w.restoreNone)} info={w.restoreNoneHint}>
+        <LabelInfo
+          label={runMessages.about(w.restoreNone)}
+          info={runTip('writeSettings', w.restoreNoneHint)}
+        >
           {w.restoreNone}
         </LabelInfo>
       ) : (

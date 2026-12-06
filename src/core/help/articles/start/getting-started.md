@@ -10,7 +10,7 @@ DFYOM designs a part, plans how your CNC router cuts it, and runs the program on
 
 - **Design**: the part, its stock and the operations that shape it.
 - **Plan**: tools, [[feed-rate|feeds]], [[spindle-speed|speeds]] and the order of the cuts.
-- **Run**: connect to the [[grbl|controller]], [[homing|home]], set zero with a [[probe]] and cut.
+- **Run**: connect to the [[grbl|controller]], [[homing|home]], set zero with a [[probe]] and cut ([[run-mode|Run mode]]).
 - **Library**: your [[library-machine|machines]], [[library-tool|tools]], [[stock]] and [[library-workholding|workholding]], shared by every project.
 
 ## Finding your way here
@@ -24,4 +24,5 @@ DFYOM designs a part, plans how your CNC router cuts it, and runs the program on
 
 1. Enter your machine in the Library: [[travel]], [[max-rate|max rates]] and the [[spindle-speed|spindle]].
 2. Import your controller's [[settings-dump|$$]] list so DFYOM knows its real limits.
-3. [[homing|Home]] the machine, then touch off with a [[touch-plate]].
+3. [[homing|Home]] the machine, then touch off with a [[touch-plate]] ([[probe-z|Probe Z]]).
+4. Practise the run in the [[simulation]] before the first real cut.

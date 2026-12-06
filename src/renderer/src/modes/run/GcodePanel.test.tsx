@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { roleCode } from '../../../../core/post/program'
 import type { RunProgram } from '../../../../core/run/service'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { UiProvider } from '../../ui/UiProvider/UiProvider'
 import type { Interruption } from '../../../../core/run/interruption'
 import { closedStatus } from '../../../../core/run/service'
 import { GcodePanelView, GCODE_ROW_PX, interruptedRange, PHRASE_DWELL_MS } from './GcodePanel'
@@ -185,7 +186,12 @@ describe('role marks (DF225 U1)', () => {
     vi.useFakeTimers()
     try {
       const at = (executing: number) => ({ executing, acknowledged: executing + 3, sent: 60 })
-      const view = (run: RunIndices) => <Panel initial={{}} run={run} lineRoles={roles(200)} />
+      // rerender replaces renderUi's UiProvider: keep it (the summary button's tooltip)
+      const view = (run: RunIndices) => (
+        <UiProvider>
+          <Panel initial={{}} run={run} lineRoles={roles(200)} />
+        </UiProvider>
+      )
       const { rerender } = renderUi(view(at(44)))
       const header = () => gcodeRoot().querySelector('[data-role]')?.textContent
       expect(header()).toBe('Cutting pocket1 · tool 1: Flat 6')

@@ -1,0 +1,23 @@
+---
+title: Simulation
+section: Run
+aliases: simulate, virtual machine, practice
+---
+
+The simulation is a GRBL 1.1 machine inside DFYOM with a simulated stock. You practise the whole run there: connect, home, jog, zero, probe and cut. Nothing is sent to a machine, and no machine needs to be connected.
+
+## How it behaves
+
+It emulates the plan's [[library-machine|machine]]: its [[travel]], [[max-rate|rates]], [[soft-limits|soft limits]] and probe. It starts not homed, as a real machine after switching on; **Restart simulation** starts it that way again. **Time scale** runs it faster than real time.
+
+## The simulated stock
+
+The simulated machine cuts a simulated stock with the tool in its spindle, along every move: program lines, jogs, probes and Go to. Cutting forces, deflection, chatter, workholding strength and chips are not simulated, so a clean simulation does not prove a real cut. **Zero at stock corner** sets the work zero where the setup puts it, as jogging and zeroing on the real stock would. **Reset stock** starts again from raw stock; the machine, homing and work zero stay.
+
+## Findings and quality
+
+Findings list what a real cut would have shown: a rapid or a stopped spindle in material, a feed beside the stock (usually a wrong X/Y zero), the tool through the stock's bottom. The run is not stopped. **Quality** sets the grid the stock is cut on: finer shows V-bit lines and small slots better and needs more memory; changing it lays the stock raw again.
+
+## Practice
+
+**Start** is the raw stock, or the stock as cut so far (the operations marked cut in Design). **Practice errors** lay the stock a few millimetres off and slightly twisted, again at every setup change, and give each tool after the first its own length, so probing and the touch-off after a [[tool-change|tool change]] matter; off, everything is exact. **Colours** show the material, the deviation from the part (over-cut red, material left blue) or the tool that cut each spot. **Lay stock at work zero** moves the simulated stock so the setup's zero lies at the current work zero. **Simulate a lost connection** pulls the simulated cable mid-run, to rehearse [[resume-from-line|recovery]].

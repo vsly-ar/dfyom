@@ -12,6 +12,7 @@ import { wikiLinks, wikiPlainText } from '../../../shared/wiki-link'
 import { grblNumbers, helpTipSpeech, tipSentence, type HelpTip } from '../ui/info/help-tip'
 import { grblHelp } from './grbl'
 import { libraryMessages } from './library'
+import { RUN_ARTICLES, runMessages, runTips } from './run'
 
 const machineTips = libraryMessages.machine.tips
 /** Choice and switch fields: their Typical names a choice, not a number with a unit. */
@@ -216,6 +217,49 @@ describe('help tips (DF229)', () => {
       for (const [key, tip] of Object.entries(form.tips))
         expect(tip.more?.article, `${form.name}.${key} has More ›`).toBeDefined()
     }
+  })
+
+  it('HL4: every Run section tip keeps the copy rules and reaches its article', () => {
+    const problems = Object.entries(runTips).flatMap(([key, tip]) =>
+      helpTipProblems(tip, key, true).map((p) => `${key}: ${p}`),
+    )
+    expect(problems).toEqual([])
+    expect(unresolved(runTips)).toEqual([])
+    for (const [key, tip] of Object.entries(runTips))
+      expect(tip.more?.article, `${key} has More ›`).toBeDefined()
+  })
+
+  it('HL4: every Run topic (the More › of a state or reason (i)) reaches its article and heading', () => {
+    const tips = Object.fromEntries(
+      Object.entries(RUN_ARTICLES).map(([k, more]) => [k, { what: 'x.', more }]),
+    )
+    expect(unresolved(tips)).toEqual([])
+    // every Run article is reachable from a Run (i)
+    const used = new Set<string>(Object.values(RUN_ARTICLES).map((m) => m.article))
+    const runArticles = helpLibrary()
+      .index()
+      .find((s) => s.section === 'Run')!
+      .articles.map((a) => a.id)
+    expect(runArticles.filter((id) => !used.has(id))).toEqual([])
+  })
+
+  it('HL4: Run control tooltips are a name and one short line, no full stop (HLQ3)', () => {
+    // the longest real arguments: inch-free mm values with signs, a full slot
+    const xy = ['−1250.000', '−1150.000', 'mm']
+    const sample: Readonly<Record<string, readonly string[]>> = {
+      slotEmpty: ['position'],
+      slot: ['position', 'X −1200.000 Y −1100.000 Z −70.000', 'mm'],
+      goToWorkZero: xy,
+      undoZero: xy,
+    }
+    const lines = Object.entries(runMessages.controlTips).map(([key, v]) => {
+      const text =
+        typeof v === 'string' ? v : (v as (...a: string[]) => string)(...(sample[key] ?? ['X']))
+      return [key, text] as const
+    })
+    expect(lines.length).toBeGreaterThan(20)
+    expect(lines.filter(([, t]) => /[.!?]$/.test(t)).map(([k]) => k)).toEqual([])
+    expect(lines.filter(([, t]) => t.length > 60).map(([k, t]) => `${k}: ${t.length}`)).toEqual([])
   })
 
   it('the rules catch a bad tip', () => {

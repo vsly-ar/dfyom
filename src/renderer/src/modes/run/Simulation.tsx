@@ -6,7 +6,7 @@
 // Doc: docs/conventions/ui.md#run-mode-safety-ui
 import { useLayoutEffect, useRef } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { DialogTagProvider, Icon, Info } from '../../ui'
 import { useRun } from './run-store'
 import { SimFindingsAnnouncer } from './SimulationPanel'
@@ -77,7 +77,7 @@ export function SimulationBanner({ insetRight = 0 }: { insetRight?: number }): R
             {/* DF228 RL4: "Simulation · 10×" with the sentence behind the (i); the region's name
                 keeps "nothing is sent to a machine" (safety) */}
             <Info label={runMessages.about(m.banner)} side="bottom" testId="sim-banner-info">
-              {m.bannerHint}
+              {runTip('simulation', m.bannerHint)}
             </Info>
           </div>
           <div className={styles['simFrame']} aria-hidden="true" data-sim-frame="" />

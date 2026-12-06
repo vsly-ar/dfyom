@@ -17,7 +17,9 @@ import { cutGridSize } from '../../../../core/toolpath/simulate'
 import type { SimulationFinding } from '../../../../core/run/sim/stock-simulation'
 import type { UnitSystem } from '../../../../core/project/document'
 import { simulationMessages as m } from '../../messages/simulation'
-import { Button, ConfirmDialog, ErrorMessage, Icon, Select, Tooltip } from '../../ui'
+import { Button, ConfirmDialog, ErrorMessage, Icon, Info, Select, Tooltip } from '../../ui'
+import { runMessages, runTip } from '../../messages/run'
+import type { HelpTip } from '../../ui/info/help-tip'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { useReplica, useSettings, useShell } from '../../shell/ShellContext'
 import { formatHeight as formatLength } from '../../messages/plan'
@@ -50,34 +52,14 @@ export function formatVolume(mm3: number, units: UnitSystem): string {
 
 const formatMb = (mb: number): string => (mb < 10 ? mb.toFixed(1) : Math.round(mb).toString())
 
-/** The (i) after a title: its text on hover and focus, and as its description. */
-function Info({ label, text }: { label: string; text: string }): React.JSX.Element {
-  const id = useId()
-  return (
-    <>
-      <Tooltip content={<span className={styles['tip']}>{text}</span>} side="top">
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label={label}
-          aria-describedby={id}
-          className={styles['info']}
-        >
-          <Icon name="info" />
-        </span>
-      </Tooltip>
-      <span id={id} hidden>
-        {text}
-      </span>
-    </>
-  )
-}
-
-function Head({ title, info, infoLabel }: { title: string; info: string; infoLabel?: string }) {
+/** A section's title with its (i) (DF229 HL4: the shared plain (i), a help tip with More ›). */
+function Head({ title, info, infoLabel }: { title: string; info: HelpTip; infoLabel?: string }) {
   return (
     <div className={styles['head']}>
       <h3 className={styles['title']}>{title}</h3>
-      <Info label={infoLabel ?? `About ${title.toLowerCase()}`} text={info} />
+      <Info label={infoLabel ?? `About ${title.toLowerCase()}`} align="start">
+        {info}
+      </Info>
     </div>
   )
 }
@@ -136,7 +118,7 @@ export function SimulationPanel(): React.JSX.Element | null {
   return (
     <div className={styles['panel']} data-run-tab="simulation">
       <section className={styles['section']} aria-label={m.stock}>
-        <Head title={m.stock} info={m.stockInfo} infoLabel={m.stockInfoLabel} />
+        <Head title={m.stock} info={runTip('simStock', m.stockInfo)} infoLabel={m.stockInfoLabel} />
         <dl className={styles['facts']}>
           <dt>{m.removed}</dt>
           <dd data-sim-removed="">{formatVolume(sim.removedVolume, units)}</dd>
@@ -158,7 +140,11 @@ export function SimulationPanel(): React.JSX.Element | null {
             {m.resetHint}
           </span>
           {zero.offered ? (
-            <Tooltip content={zero.gate ?? m.zeroAtCornerHint} side="top">
+            <Tooltip
+              content={m.zeroAtCorner}
+              line={zero.gate ?? runMessages.controlTips.zeroAtCorner}
+              side="top"
+            >
               <Button
                 icon={<Icon name="work-zero" />}
                 onClick={() => void zero.run()}
@@ -178,10 +164,12 @@ export function SimulationPanel(): React.JSX.Element | null {
       </section>
 
       {/* SM8: start state, practice errors, Lay stock at work zero */}
-      <SimPractice head={<Head title={m.practice.title} info={m.practice.info} />} />
+      <SimPractice
+        head={<Head title={m.practice.title} info={runTip('simPractice', m.practice.info)} />}
+      />
 
       <section className={styles['section']} aria-label={m.quality}>
-        <Head title={m.quality} info={m.qualityInfo} />
+        <Head title={m.quality} info={runTip('simFindings', m.qualityInfo)} />
         <div className={styles['row']}>
           <Select
             aria-label={m.quality}
@@ -198,10 +186,12 @@ export function SimulationPanel(): React.JSX.Element | null {
         </div>
       </section>
 
-      <SimColours head={<Head title={m.colours.title} info={m.colours.info} />} />
+      <SimColours
+        head={<Head title={m.colours.title} info={runTip('simPractice', m.colours.info)} />}
+      />
 
       <section className={styles['section']} aria-label={m.findings}>
-        <Head title={m.findings} info={m.findingsInfo} />
+        <Head title={m.findings} info={runTip('simFindings', m.findingsInfo)} />
         {sim.findings.length === 0 ? (
           <p className={styles['empty']}>{m.noFindings}</p>
         ) : (

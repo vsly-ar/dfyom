@@ -384,7 +384,7 @@ describe('Run mode', () => {
     // the header: title, chip, (i) (a Tab stop named "About Homing")
     const info = h.getByRole('button', { name: 'About Homing' })
     expect(info).toHaveAttribute('tabindex', '0')
-    expect(infoText(info)).toMatch(/^Home moves each axis to its limit switch/)
+    expect(infoText(info)).toMatch(/^Home \(\$H\) finds machine zero at each limit switch/)
     // one row: Home, Unlock, Go to work zero, each disabled with its reason as the description
     for (const name of ['Home', 'Go to work zero']) {
       expect(h.getByRole('button', { name })).toBeDisabled()
@@ -2563,7 +2563,7 @@ describe('Run mode', () => {
     expect(
       inspector.getByRole('button', {
         name: 'About Overrides',
-        description: /Overrides apply until reset or the program ends\./,
+        description: /until reset or the program ends/,
       }),
     ).toBeInTheDocument()
     t.machine.push({ overrides: { feed: 120, rapid: 100, spindle: 100 } })
@@ -3147,7 +3147,7 @@ describe('Run mode without a project (DF80)', () => {
       expect(nav.getByRole('combobox', { name: 'Machine' })).toHaveTextContent('Router'),
     )
     expect(
-      nav.getByText('The machine profile sets the travel, the soft limits and the probe plate.'),
+      nav.getByText(/^The Library machine Run drives: it sets the travel, the soft limits/),
     ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'No project open' })).toBeNull()
     // the inspector: the DRO, and the run part as an empty state with Open project
@@ -4254,7 +4254,7 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     expect(nav.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Passes')
     const section = nav.getByRole('region', { name: 'Passes' })
     // the setup hint behind the section's (i), the section's description
-    expect(section).toHaveAccessibleDescription('One program per setup, run in this order.')
+    expect(section).toHaveAccessibleDescription(/^One program per setup, run in this order;/)
     expect(within(section).getByTestId('section-info')).toBeInTheDocument()
     expect(within(section).getByRole('combobox', { name: 'Plan' })).toBeInTheDocument()
     // before a run: the plan's passes (PW7) in machining order, all pending, no card
@@ -4400,5 +4400,77 @@ describe('Run mode: active (i) (DF228 RL5)', () => {
     fireEvent.contextMenu(setter)
     await t.user.click(await screen.findByRole('menuitemradio', { name: 'Setter spot' }))
     expect(runStoreOf(t.bridge).getState().infoShow).toBe('setter')
+  })
+})
+
+// DF229 HL4 (docs/plans/proposal-help-tips.md#4-slices): Run's control tooltips are the shared
+// Tooltip with the control's name, its shortcut and one short line (HLQ3); every (i) is a compact
+// help tip whose More › opens its article in the Help window.
+describe('Run mode: help tips and control tooltips (DF229 HL4)', () => {
+  /** The tooltip a control's hover opens; closed again after. */
+  async function tooltipOf(t: Awaited<ReturnType<typeof renderRun>>, el: HTMLElement) {
+    await t.user.hover(el)
+    const tip = await screen.findByRole('tooltip')
+    const text = tip.textContent ?? ''
+    await t.user.unhover(el)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    return text
+  }
+
+  it('every (i) in the navigator, the dock and the inspector is a help tip with More ›', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    // a section's tip is its description, in standard terms with typical values
+    expect(within(t.nav()).getByRole('region', { name: 'Homing' })).toHaveAccessibleDescription(
+      /^Home \(\$H\) finds machine zero at each limit switch/,
+    )
+    expect(within(t.nav()).getByRole('region', { name: 'Jog' })).toHaveAccessibleDescription(
+      /Click jogs one step.*Typical: Step 0\.1–1 mm/,
+    )
+    const infos = [t.nav(), t.dock(), inspector].flatMap((root) =>
+      within(root)
+        .queryAllByRole('button', { name: /^About / })
+        .filter((b) => b.closest('[hidden]') === null),
+    )
+    expect(infos.length).toBeGreaterThanOrEqual(6)
+    // each (i) names the article its More › (and F1 on it) opens
+    const missing = infos
+      .filter((i) => !i.hasAttribute('data-help-article'))
+      .map((i) => i.getAttribute('aria-label'))
+    expect(missing).toEqual([])
+    // Homing's tip open: More › opens its article; axe with it open
+    const homing = within(t.nav()).getByRole('button', { name: 'About Homing' })
+    await t.user.hover(homing)
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('homing#in-run')
+  })
+
+  it('control tooltips: the name, the shortcut and one short line, never a sentence', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const dro = within(inspector).getByRole('table', { name: 'Position' })
+    const nav = within(t.nav())
+    const reset = within(inspector).getByRole('button', { name: 'Reset (immediate)' })
+    const tips = {
+      setZero: await tooltipOf(t, within(dro).getByRole('button', { name: 'Set X zero' })),
+      goZero: await tooltipOf(t, within(dro).getByRole('button', { name: 'Go to work Z zero' })),
+      jog: await tooltipOf(t, nav.getByRole('button', { name: 'Jog X+' })),
+      goToWorkZero: await tooltipOf(t, nav.getByRole('button', { name: 'Go to work zero' })),
+      reset: await tooltipOf(t, reset),
+    }
+    expect(tips.setZero).toBe('Set X zeroWork X 0 here (G54) · nothing moves')
+    expect(tips.goZero).toBe('Go to work Z zeroMoves Z only')
+    expect(tips.jog).toMatch(/^Jog X\+/)
+    expect(tips.goToWorkZero).toMatch(/^Go to work zeroSafe height, then/)
+    expect(tips.reset).toBe('Reset (immediate)Alarm 3 if moving · home again')
+    for (const text of Object.values(tips)) expect(text).not.toMatch(/\.$/)
+    // the explanation stays the control's description
+    expect(reset).toHaveAccessibleDescription(/Resets the controller at once/)
   })
 })

@@ -1,0 +1,20 @@
+---
+title: Work coordinates (G54)
+section: Terms
+aliases: G54, WCS, work coordinate system, work offset, WPos, work position
+---
+
+Work coordinates count from the **work zero** you set on the stock. The program's coordinates are work coordinates, so the cut lands where the zero is. GRBL keeps the work zero as the `G54` offset from [[machine-coordinates|machine coordinates]] (`G53`).
+
+## G54 and G53
+
+- **G54** (work): X 0 Y 0 Z 0 is the stock's zero corner and top, as the plan places it.
+- **G53** (machine): counts from machine zero, found by [[homing]]; it does not move when you zero.
+
+Work position = machine position − G54 offset. The [[dro|Position]] table shows both.
+
+## Kept by the controller
+
+GRBL stores G54 in its memory, so it survives a power cycle. It is only right relative to machine zero, so it becomes valid again after homing. DFYOM shows a stored zero before homing as **Stored zero**.
+
+G55–G59 exist in GRBL too; DFYOM uses G54 only. How to set it: [[work-zero|Setting the work zero]].

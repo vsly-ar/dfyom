@@ -18,7 +18,7 @@
 import { useId } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Info, StatusChip, Tooltip } from '../../ui'
 import { formatFeed, formatLength, isConnected, positionKnown } from './machine-state'
 import type { Axis, GoToRequest } from './run-store'
@@ -117,7 +117,7 @@ export function Dro({
                 <span className={styles['droAxisCell']}>
                   {axis}
                   {zero === undefined ? null : (
-                    <Tooltip content={m.setZeroTip(axis)}>
+                    <Tooltip content={m.setZero(axis)} line={runMessages.controlTips.setZero(axis)}>
                       <button
                         type="button"
                         className={styles['droZero']}
@@ -136,7 +136,7 @@ export function Dro({
                 {value(status.wpos[i]!, axis, 'work')}
                 <small aria-hidden="true">{unit}</small>
                 {goZero === undefined ? null : (
-                  <Tooltip content={m.goZeroTip(axis)}>
+                  <Tooltip content={m.goZero(axis)} line={runMessages.controlTips.goZero(axis)}>
                     <button
                       type="button"
                       className={styles['droZero']}
@@ -238,7 +238,7 @@ export function Dro({
                     align="start"
                     testId="zero-at-home-info"
                   >
-                    {runMessages.navigator.info.zeroAtHome}
+                    {runTip('zeroAtHome', runMessages.navigator.info.zeroAtHome)}
                   </Info>
                 </span>
               ) : null}

@@ -16,7 +16,7 @@ import type { SettingWriteResult } from '../../../../core/run/grbl/settings-writ
 import { hasBuildOption, type BuildInfo } from '../../../../core/run/grbl/status'
 import { libraryMessages } from '../../messages/library'
 import { grblHelp } from '../../messages/grbl'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { Button, Info, StatusChip, type StatusTone } from '../../ui'
 import type { TipContent } from '../../ui/info/help-tip'
 import styles from './Run.module.css'
@@ -41,7 +41,7 @@ export function ControllerInfo({ build }: { build: BuildInfo }): React.JSX.Eleme
         </span>
         {hasBuildOption(o, 'Z') ? (
           <Info label={runMessages.about(t.title)} align="start" testId="forced-origin-info">
-            {t.forcedOriginHint}
+            {runTip('settings', t.forcedOriginHint)}
           </Info>
         ) : null}
       </p>
