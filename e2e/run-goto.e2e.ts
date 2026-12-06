@@ -235,8 +235,12 @@ test('go to before homing (DF173 G3): the work frame only, after a work zero set
   await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(machine.getByText('Needs homing')).toBeVisible()
   // the numbers show, muted, counted from power-up
-  // DF228 RL4: the Position header's chip; the sentence is the table's description
-  await expect(inspector.getByText('Not homed', { exact: true })).toBeVisible()
+  // DF238: "Not homed" once, in the Homing header (none in Position); the sentence is the
+  // table's description
+  await expect(
+    navigator.locator('[data-run-homing]').getByText('Not homed', { exact: true }),
+  ).toBeVisible()
+  await expect(inspector.getByText('Not homed', { exact: true })).toHaveCount(0)
   await expect(inspector.getByRole('table', { name: 'Position' })).toHaveAccessibleDescription(
     'Not homed: positions count from power-up.',
   )
@@ -284,7 +288,7 @@ test('go to before homing (DF173 G3): the work frame only, after a work zero set
   // homing: the position is known, the muted hint goes
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(cell('Machine position X')).toHaveText('-1.000', { timeout: 30_000 })
-  await expect(inspector.getByText('Not homed', { exact: true })).toHaveCount(0)
+  await expect(navigator.getByText('Not homed', { exact: true })).toHaveCount(0)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

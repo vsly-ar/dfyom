@@ -156,7 +156,9 @@ describe('Machine settings › Bed holes › Measure (DF198 BH7)', () => {
     const use = measure.getByRole('button', { name: 'Use current position as the first hole' })
     await waitFor(() => expect(use).toBeDisabled())
     expect(measure.getByRole('button', { name: 'Check a far hole' })).toBeDisabled()
-    expect(measure.getByText('Not homed')).toBeInTheDocument()
+    // DF238: a neutral hint; "Not homed" is the Homing section's
+    expect(measure.getByText('Home first')).toBeInTheDocument()
+    expect(measure.queryByText('Not homed')).toBeNull()
     expect(use).toHaveAccessibleDescription(
       'Home the machine first: hole positions count from the homed travel.',
     )

@@ -218,7 +218,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.why.criticalAlarm, r.alarm, 'danger'],
     [m.why.running, r.running, 'busy'],
     [m.why.busy, r.moving, 'busy'],
-    [m.why.homeFirst, r.notHomed, 'warning'],
+    [m.why.homeFirst, r.homeFirst, 'neutral'],
     [m.why.doorOpen, r.door, 'warning'],
     [m.why.unverified, r.unverified, 'warning'],
     [m.why.noPlan, r.noPlan, 'neutral'],

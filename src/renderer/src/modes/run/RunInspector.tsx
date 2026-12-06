@@ -229,6 +229,15 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
     file === undefined && setupChange === undefined && canResume(status.lastRun, plan, setupId)
   // DF129 RC5: an interrupted run's record replaces "Start run" with the recovery panel
   const recovering = status.lastRun?.interruption !== undefined && job === undefined
+  const readinessShown =
+    job === undefined &&
+    !ended &&
+    !recovering &&
+    status.lastRun?.completed === undefined &&
+    (doc !== undefined || fileReady)
+  // DF238: "Home first" under Start would repeat the readiness chips' unticked "Homed"; the
+  // sentence stays the buttons' description
+  const homingSaid = readinessShown && gates.start === runMessages.why.homeFirst
   const startable = !recovering && job === undefined && (file !== undefined || doc !== undefined)
   const powerLostOffered =
     !recovering &&
@@ -245,10 +254,8 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         title={runMessages.dro.title}
         actions={
           <>
-            {/* DF228 RL4: the homed state as the header's chip, the sentences behind its (i) */}
-            {isConnected(status) && !positionKnown(status) ? (
-              <StatusChip tone="warning">{runMessages.navigator.notHomed}</StatusChip>
-            ) : null}
+            {/* DF238: no "Not homed" chip here (the Homing section's header says it once); the
+                muted numbers show it, the sentence is the (i) */}
             <Info
               label={runMessages.about(runMessages.dro.title)}
               align="end"
@@ -397,11 +404,7 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {doc === undefined ? <RunFileSection idle={job === undefined} /> : null}
           {/* RC6: never under the recovery panel (an interrupted run is not "no run yet") */}
-          {job === undefined &&
-          !ended &&
-          !recovering &&
-          status.lastRun?.completed === undefined &&
-          (doc !== undefined || fileReady) ? (
+          {readinessShown ? (
             <>
               <Readiness
                 connected={isConnected(status)}
@@ -473,7 +476,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
               {/* "Connect … first" shows once, in the navigator; the readiness chips say it here
                   (DF46). DF228 RL4: any other reason as a short chip, the sentence as the
                   buttons' description */}
-              {gates.start === null || (repeatsConnect && !ended) ? null : (
+              {gates.start === null || (repeatsConnect && !ended) ? null : homingSaid ? (
+                <span id={startWhy} hidden>
+                  {gates.start}
+                </span>
+              ) : (
                 <p className={styles['labelInfo']} data-start-why="">
                   <StatusChip tone={shortReason(gates.start).tone}>
                     {shortReason(gates.start).label}

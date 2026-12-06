@@ -311,7 +311,11 @@ export const runMessages = {
       alarm: 'Alarm',
       running: 'Run in progress',
       moving: 'Moving',
-      notHomed: 'Not homed',
+      /**
+       * DF238: a homing gate's words, a neutral hint (not a state): "Not homed" shows once, in the
+       * Homing section's header (docs/modes/run.md#run-mode-presentation-df46).
+       */
+      homeFirst: 'Home first',
       door: 'Door open',
       limit: 'Limit switch',
       spindle: 'Spindle on',
@@ -1010,7 +1014,7 @@ export const runMessages = {
         `The bed map is ${days} days old: spoilboards move; map the bed again if it was surfaced.`,
       /** DF228: the Machine settings summary's chips; `unusable` and `old` are their (i). */
       unusableShort: {
-        notHomed: 'Not homed',
+        notHomed: 'After homing',
         incomplete: 'Incomplete',
       } as Readonly<Record<string, string>>,
       staleShort: 'Stale',

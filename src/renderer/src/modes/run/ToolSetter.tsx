@@ -337,7 +337,7 @@ function outcomeText(
 
 /** DF228: a setter gate's sentence as the row's short words (the sentence is its (i)). */
 function setterShort(why: string): string {
-  if (why === m.notHomed) return runMessages.navigator.reason.notHomed
+  if (why === m.notHomed) return runMessages.navigator.reason.homeFirst
   if (why === m.spindleOn) return runMessages.navigator.reason.spindle
   if (why === m.busy) return m.short.busy
   if (why === runMessages.probe.check.prompt) return runMessages.probe.check.short.prompt
@@ -818,7 +818,10 @@ function SetterRowBody({
       {/* DF228: a chip, the sentence behind its (i) and in Measure's description */}
       {why !== null && why !== gate ? (
         <p className={styles['labelInfo']} data-setter-why="">
-          <StatusChip tone="warning">{setterShort(why)}</StatusChip>
+          {/* DF238: a homing gate is a neutral hint; "Not homed" is the Homing section's */}
+          <StatusChip tone={why === m.notHomed ? 'neutral' : 'warning'}>
+            {setterShort(why)}
+          </StatusChip>
           <Info id={whyId} label={runMessages.about(m.measureLong)} align="start">
             {runTip('toolSetter', why)}
           </Info>

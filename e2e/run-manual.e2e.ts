@@ -113,8 +113,9 @@ test('manual control without a plan: home top right, jog to the travel end, zero
   // DF46: GRBL's start-up lock reads "Needs homing"; DF173 G3: the numbers count from power-up
   await expect(machine.getByText('Needs homing')).toBeVisible()
   await expect(cell('Machine position X')).toHaveText(/\d/)
-  // DF228 RL4: the Position header's chip, the sentence behind its (i)
-  await expect(inspector.getByText('Not homed', { exact: true }).first()).toBeVisible()
+  // DF238: "Not homed" once, in the Homing header; the Position (i) holds the sentence
+  await expect(navigator.getByText('Not homed', { exact: true })).toBeVisible()
+  await expect(inspector.getByText('Not homed', { exact: true })).toHaveCount(0)
   await render(page, 'df46-run-needs-homing')
 
   // DF35: nothing moves yet, so Stop is disabled and says why
