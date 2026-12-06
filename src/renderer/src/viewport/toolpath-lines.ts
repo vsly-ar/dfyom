@@ -225,6 +225,36 @@ export function linesBounds(lines: ToolpathLines): Box | undefined {
   return { min, max }
 }
 
+/** v0.7 PW5: the toolpath (index as `lines.starts`) holding segment `segment`. */
+export function toolpathOfSegment(lines: Pick<ToolpathLines, 'starts'>, segment: number): number {
+  const s = lines.starts
+  let lo = 0
+  let hi = s.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (s[mid]! <= segment) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
+
+/** v0.7 PW5: the box (WCS) of toolpath `index`'s segments; undefined without any. */
+export function toolpathBounds(lines: ToolpathLines, index: number): Box | undefined {
+  if (index < 0 || index >= lines.starts.length) return undefined
+  const from = lines.starts[index]!
+  const to = index + 1 < lines.starts.length ? lines.starts[index + 1]! : lines.segments
+  if (to <= from) return undefined
+  const min: [number, number, number] = [Infinity, Infinity, Infinity]
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+  const p = lines.positions
+  for (let i = from * 6; i < to * 6; i += 3)
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k]!, p[i + k]!)
+      max[k] = Math.max(max[k]!, p[i + k]!)
+    }
+  return { min, max }
+}
+
 /** The box around `box` placed by `frame` (WCS → part frame); `box` itself without a frame. */
 export function placeBox(box: Box | undefined, frame: Placement | undefined): Box | undefined {
   if (box === undefined || frame === undefined) return box

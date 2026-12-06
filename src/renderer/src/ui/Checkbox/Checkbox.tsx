@@ -14,20 +14,32 @@ export interface CheckboxProps {
   disabled?: boolean
   id?: string
   'aria-describedby'?: string
+  /** The label for assistive tech only (a list row whose name is shown beside it; v0.7 PW5). */
+  hideLabel?: boolean
+  /** Hover text (a disabled box's reason). */
+  title?: string | undefined
   /** Layout only; appended to the wrapper's class. */
   className?: string | undefined
   ref?: Ref<HTMLButtonElement>
 }
 
-export function Checkbox({ label, id, className, ref, ...rest }: CheckboxProps): React.JSX.Element {
+export function Checkbox({
+  label,
+  id,
+  className,
+  ref,
+  hideLabel = false,
+  title,
+  ...rest
+}: CheckboxProps): React.JSX.Element {
   const autoId = useId()
   const boxId = id ?? autoId
   return (
-    <span className={[styles['root'], className].filter(Boolean).join(' ')}>
+    <span className={[styles['root'], className].filter(Boolean).join(' ')} title={title}>
       <RadixCheckbox.Root {...rest} ref={ref} id={boxId} className={styles['box']}>
         <RadixCheckbox.Indicator forceMount className={styles['indicator']} />
       </RadixCheckbox.Root>
-      <label htmlFor={boxId} className={styles['label']}>
+      <label htmlFor={boxId} className={hideLabel ? styles['srOnly'] : styles['label']}>
         {label}
       </label>
     </span>

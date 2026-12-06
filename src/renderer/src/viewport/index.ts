@@ -36,10 +36,13 @@ export { RunLayer, boxEdges, segmentColours, type RunEnvelope, type RunScene } f
 export {
   advancePlayback,
   linesBounds,
+  placeBox,
   ROLE_GROUPS,
   SEGMENT,
   segmentGroupOfRole,
+  toolpathBounds,
   toolpathLines,
+  toolpathOfSegment,
   type RoleGroup,
   type ToolpathLines,
 } from './toolpath-lines'
