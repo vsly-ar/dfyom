@@ -513,7 +513,7 @@ function planExempt(path: string): string | undefined {
 }
 
 /** Keys whose strings are hidden text (an (i), a tooltip, a description, an announcement). */
-const HIDDEN_KEY = /^(info|hint)$|Hint|Tip$|[dD]escription$|Region$|^announce/
+const HIDDEN_KEY = /^(info|hint|tips)$|Hint|Tip$|[dD]escription$|Region$|^announce/
 
 /** The `RUN_EXEMPT` entry covering a key path, if any. */
 function exempt(path: string): string | undefined {

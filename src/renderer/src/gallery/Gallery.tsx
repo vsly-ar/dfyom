@@ -22,6 +22,8 @@ import {
   FIELD_ICON_NAMES,
   FieldIcon,
   FieldInput,
+  GrblCode,
+  HelpTipView,
   IconButton,
   JobIndicator,
   JobList,
@@ -64,6 +66,7 @@ import {
   type IconGroup,
 } from '../ui'
 import { designMessages } from '../messages/design'
+import { grblHelp } from '../messages/grbl'
 import { ImportReportDemo } from './ImportReportDemo'
 import styles from './Gallery.module.css'
 import { ViewportDemo } from './ViewportDemo'
@@ -411,6 +414,24 @@ function ShellParts(): React.JSX.Element {
           Each pass cuts one{' '}
           <Term definition="Stepdown: 1.5 mm per pass for this pocket">stepdown</Term> deeper.
         </p>
+      </Row>
+      <Row label="Help tip · what, why, Typical, Unset, GRBL, More › (DF229); $N chip in a label">
+        <div className={styles['inspectorDemo']}>
+          <Field
+            label={
+              <>
+                Pull-off
+                <GrblCode n={27} />
+              </>
+            }
+            info={grblHelp[27]}
+          >
+            <FieldInput defaultValue="1" unit="mm" />
+          </Field>
+          <p className={styles['muted']}>
+            <HelpTipView tip={grblHelp[110]!} />
+          </p>
+        </div>
       </Row>
       <Row label="Undo / redo · named step, whose step">
         <Toolbar label="Edit">

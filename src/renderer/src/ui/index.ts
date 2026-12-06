@@ -32,6 +32,26 @@ export { FieldInput, type FieldInputProps } from './Field/FieldInput'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
 export { Info, LabelInfo, type InfoProps } from './info/Info'
 export {
+  grblArticle,
+  grblCodes,
+  grblNumbers,
+  helpTipSpeech,
+  isHelpTip,
+  isRichTip,
+  tipArticle,
+  type HelpArticleId,
+  type HelpTip,
+  type TipContent,
+} from './info/help-tip'
+export {
+  GrblCode,
+  HelpLinksProvider,
+  HelpTipView,
+  TermText,
+  useHelpLinks,
+  type HelpLinks,
+} from './info/HelpTipView'
+export {
   ActiveInfo,
   type ActiveInfoProps,
   type ActiveKind,
