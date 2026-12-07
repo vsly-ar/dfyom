@@ -12,6 +12,8 @@ import type { Rigidity } from '../library/machine.dto'
 import { taperedGrooveWidth, type Tool } from '../library/tool'
 import { TOOL_TYPE_LABEL } from '../design/tool'
 import {
+  ADAPTIVE_MIN_LOAD,
+  adaptiveOptimalLoad,
   bandOf,
   classFactors,
   DEFAULT_RIGIDITY,
@@ -33,6 +35,7 @@ import {
   drillFeed,
   chamferEffectiveDiameter,
   effectiveDiameter,
+  equalForceStepdown,
   feedFactor,
   feedRate,
   MACHINING_LOAD_LIMIT,
@@ -42,11 +45,19 @@ import {
   plungedChip,
   plungedRemovalRate,
   rctf,
+  rctfInverse,
   spindleSpeed,
   surfaceSpeed,
   taperedStepdown,
 } from './formulas'
-import { DEFAULT_FEEDS_LEVEL, levelApFactor, levelRangePos, type FeedsLevel } from './levels'
+import {
+  DEFAULT_FEEDS_LEVEL,
+  factorApFactor,
+  factorRangePos,
+  factorsOf,
+  type FeedsLevel,
+  type LoadFactors,
+} from './levels'
 
 /**
  * How the tool engages the material (docs/architecture/feeds-speeds.md#engagement-per-strategy).
@@ -79,6 +90,24 @@ export type Engagement =
    * width De there; the stepdown is suggested, docs/architecture/feeds-speeds.md#tapered-ball-end-mills-hardening-df124).
    */
   | { readonly kind: 'taper'; readonly depth: number }
+  /**
+   * Adaptive clearing (AC3): the radial engagement bounded at the optimal load `ae` along the
+   * whole path, so F3 applies and the stepdown follows the equal-force rule (F14). `ae` absent:
+   * the calculator's optimal load (per rigidity and material, × the load's a_e factor, raised so
+   * the thinned feed fits the machine). Doc: docs/plans/proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule
+   */
+  | { readonly kind: 'adaptive'; readonly ae?: number }
+
+/**
+ * The radial engagement F3/F6 use: a facing's or an adaptive pass's stepover (`given`, else the
+ * engagement's own), at most D; a slot (D) otherwise.
+ */
+export const engagedWidth = (e: Engagement, D: number, given?: number): number =>
+  e.kind === 'stepover'
+    ? Math.min(given ?? e.ae, D)
+    : e.kind === 'adaptive'
+      ? Math.min(given ?? e.ae ?? D, D)
+      : D
 
 /**
  * The engagement's fixed axial depth: the helix pitch or the chamfer's pass depth (DF157: one
@@ -133,7 +162,35 @@ export interface CuttingInput {
    * numbers. Scales the calculator's stepdown and raises the chip load's position (levels.ts).
    */
   readonly level?: FeedsLevel
+  /**
+   * AC3: the load (25–120 %, the load slider), which replaces the level's factors when set
+   * (levels.ts `loadFactors`). Doc: docs/plans/proposal-adaptive-clearing.md#load-slider-acq1
+   */
+  readonly load?: number
+  /**
+   * The factors to run at, when the caller set them (plan mode's rubbing guard: a level's chip
+   * with normal's depths); omitted = from `level` and `load`.
+   */
+  readonly factors?: LoadFactors
 }
+
+/** The factors an input runs at (its own, else its load's, else its level's). */
+export const factorsFor = (i: Pick<CuttingInput, 'level' | 'load' | 'factors'>): LoadFactors =>
+  i.factors ?? factorsOf(i.level, i.load)
+
+/** Whether an input runs at other than normal's factors (its level, load or factors set). */
+const scaledInput = (i: CuttingInput): boolean =>
+  i.factors !== undefined ||
+  i.load !== undefined ||
+  (i.level ?? DEFAULT_FEEDS_LEVEL) !== DEFAULT_FEEDS_LEVEL
+
+/** The level and load as derivation inputs (none at normal). */
+const scaleInputs = (i: CuttingInput): Record<string, string | number> => ({
+  ...((i.level ?? DEFAULT_FEEDS_LEVEL) === DEFAULT_FEEDS_LEVEL || i.load !== undefined
+    ? {}
+    : { level: i.level! }),
+  ...(i.load === undefined ? {} : { load: i.load }),
+})
 
 export type StepId =
   | 'data'
@@ -156,6 +213,8 @@ export type StepId =
   | 'F12'
   | 'taperAp'
   | 'fzScale'
+  | 'optimalLoad'
+  | 'F14'
 
 /** One step of an explanation: rendered as a formula/tooltip, returned verbatim to agents. */
 export interface DerivationStep {
@@ -431,8 +490,10 @@ type MillEngagement = Exclude<Engagement, { kind: 'drill' }>
 function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
   const { tool } = c.input
   const factors = classFactors(c.row, c.rigidity)
+  // AC3: adaptive clearing, its engagement bounded (F3, the equal-force stepdown F14)
+  if (e.kind === 'adaptive') return adaptiveMill(c, e)
   // Pocket and profile engage as a slot whatever the stepover; facing uses a locked stepover.
-  const ae = e.kind === 'stepover' ? Math.min(c.locked.ae ?? e.ae, c.D) : c.D
+  const ae = engagedWidth(e, c.D, c.locked.ae)
   // A fixed stepdown (locked, the helix pitch or the chamfer depth) is used, not suggested.
   const fixed = fixedAp(e) ?? c.locked.ap
   if (fixed !== undefined) return millAt(c, ae, fixed, None).suggestion
@@ -440,9 +501,14 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
   // Calculator-owned stepdown: apSlot × D × apFactor, ≤ fluteLength; reduced to fit the power.
   // A tapered ball: the largest ap ≤ apSlot × apFactor × De(ap), its groove width at ap (F11).
   const fluteLength = tool.fluteLength.canonical
-  // PW11: the level scales the rigidity's factor, never past the tool maker's (rigidMill's)
-  const level = c.input.level ?? DEFAULT_FEEDS_LEVEL
-  const apFactor = levelApFactor(factors.apFactor, classFactors(c.row, 'rigidMill').apFactor, level)
+  // PW11: the level scales the rigidity's factor, never past the tool maker's (rigidMill's); AC3:
+  // or the load
+  const scaled = scaledInput(c.input)
+  const apFactor = factorApFactor(
+    factors.apFactor,
+    classFactors(c.row, 'rigidMill').apFactor,
+    factorsFor(c.input),
+  )
   const raw =
     e.kind === 'taper'
       ? taperedStepdown(
@@ -462,7 +528,7 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
             apSlot: c.row.apSlot,
             apFactor,
             rigidity: c.rigidity,
-            ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
+            ...scaleInputs(c.input),
             dt: tool.tipDiameterMm,
             angle: tool.taperAngle.mapOr(0, (q) => q.canonical),
           },
@@ -471,16 +537,15 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
         }
       : {
           step: 'rigidity',
-          formula:
-            level === DEFAULT_FEEDS_LEVEL
-              ? 'ap = apSlot · D · apFactor'
-              : 'ap = apSlot · D · apFactor · level, apFactor · level ≤ rigidMill',
+          formula: !scaled
+            ? 'ap = apSlot · D · apFactor'
+            : 'ap = apSlot · D · apFactor · level, apFactor · level ≤ rigidMill',
           inputs: {
             apSlot: c.row.apSlot,
             D: c.D,
             apFactor,
             rigidity: c.rigidity,
-            ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
+            ...scaleInputs(c.input),
           },
           result: raw,
           unit: 'mm',
@@ -497,6 +562,17 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
       unit: 'mm',
     })
   }
+  return powerFitted(c, ae, ap, apSteps)
+}
+
+/** A calculator-owned stepdown `ap` at width `ae`, reduced until the power fits (F7). */
+function powerFitted(
+  c: Ctx,
+  ae: number,
+  ap0: number,
+  apSteps: DerivationStep[],
+): CuttingSuggestion {
+  let ap = ap0
   let result = millAt(c, ae, ap, Some(apSteps))
   if (!result.exceeded) return result.suggestion
   const first = result.pc
@@ -517,6 +593,151 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
     unit: 'mm',
   }
   return millAt(c, ae, ap, Some([...apSteps, reduced]), true).suggestion
+}
+
+/** Adaptive's stepdown stays this far inside the flute length (mm; chips leave above it). */
+export const ADAPTIVE_FLUTE_MARGIN = 0.5
+
+/**
+ * Adaptive clearing (AC3, docs/plans/proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule):
+ * 1. the optimal load k = a_e/D: entered or locked, else the rigidity's and material's default ×
+ *    the load's a_e factor, raised so the slot feed thinned by F3 fits the machine's X/Y feed
+ *    (a narrower load would only be clamped, DF56) and to at least 0.03 D (F3's cap);
+ * 2. the slot stepdown at the load (the rigidity's, × the load's a_p factor), then the
+ *    equal-force stepdown F14 at k, at most the flute length less 0.5 mm, or a locked one;
+ * 3. F1–F9 at a_e = k·D (F3 grants the chip thinning), the power fit on a_p as for a slot.
+ * The suggestion's stepover is the optimal load.
+ */
+function adaptiveMill(c: Ctx, e: Extract<Engagement, { kind: 'adaptive' }>): CuttingSuggestion {
+  const { tool, machine } = c.input
+  const D = c.D
+  const f = factorsFor(c.input)
+  const scaled = scaledInput(c.input)
+  const factors = classFactors(c.row, c.rigidity)
+  const apFactor = factorApFactor(factors.apFactor, classFactors(c.row, 'rigidMill').apFactor, f)
+  const apSlot = c.row.apSlot * D * apFactor
+  const given = c.locked.ae ?? e.ae
+  // the slot at the load: its feed bounds the optimal load (below), its plunge rate is adaptive's
+  // (F9 from the slot feed: helices, ramps and plunges are slots)
+  const slot = millAt(c, D, apSlot, None).suggestion
+  const aeSteps: DerivationStep[] = []
+  let k: number
+  if (given !== undefined) {
+    k = Math.min(given, D) / D
+    aeSteps.push(
+      c.locked.ae !== undefined
+        ? lockedStep('ae', c.locked.ae, 'mm')
+        : {
+            step: 'optimalLoad',
+            formula: 'ae = the stepover entered',
+            inputs: { ae: given, D },
+            result: k * D,
+            unit: 'mm',
+          },
+    )
+  } else {
+    const table = adaptiveOptimalLoad(c.row, c.rigidity)
+    k = table * f.ae
+    aeSteps.push({
+      step: 'optimalLoad',
+      formula: scaled ? 'ae = optimalLoad · D · level' : 'ae = optimalLoad · D',
+      inputs: { optimalLoad: table, D, rigidity: c.rigidity, ...scaleInputs(c.input) },
+      result: k * D,
+      unit: 'mm',
+    })
+    // the slot feed thinned by F3 at k must fit the machine (else it is clamped and the chip thins)
+    const vfSlot = slot.feedRate.mapOr(0, (v) => v.value)
+    if (machine.isSome() && vfSlot > 0) {
+      const max = machine.unwrap().maxFeedXY
+      const fit = rctfInverse(max / vfSlot)
+      if (fit > k + 1e-12) {
+        aeSteps.push({
+          step: 'feedClamp',
+          formula: 'ae raised until vf_slot · RCTF(ae) ≤ min(maxFeedRate.x, .y)',
+          inputs: { ae: k * D, vfSlot, maxFeedXY: max },
+          result: fit * D,
+          unit: 'mm',
+        })
+        k = fit
+      }
+    }
+    if (k < ADAPTIVE_MIN_LOAD) {
+      aeSteps.push({
+        step: 'cap',
+        formula: `ae ≥ ${ADAPTIVE_MIN_LOAD} · D`,
+        inputs: { ae: k * D, D },
+        result: ADAPTIVE_MIN_LOAD * D,
+        unit: 'mm',
+      })
+      k = ADAPTIVE_MIN_LOAD
+    }
+  }
+  const ae = Math.min(1, k) * D
+  const stepover = { value: ae, unit: 'mm' as const, derivation: aeSteps }
+  const withStepover = (s: CuttingSuggestion): CuttingSuggestion => ({
+    ...s,
+    stepover: Some(stepover),
+    plungeRate:
+      s.plungeRate.isSome() &&
+      slot.plungeRate.isSome() &&
+      slot.plungeRate.unwrap().value < s.plungeRate.unwrap().value
+        ? slot.plungeRate
+        : s.plungeRate,
+  })
+  if (c.locked.ap !== undefined) return withStepover(millAt(c, ae, c.locked.ap, None).suggestion)
+
+  const fluteLength = tool.fluteLength.canonical
+  const raw = equalForceStepdown(apSlot, ae / D)
+  const apSteps: DerivationStep[] = [
+    dataStep(c.row, 'apSlot', c.row.apSlot, '× D'),
+    {
+      step: 'rigidity',
+      formula: !scaled
+        ? 'apSlot = apSlot · D · apFactor'
+        : 'apSlot = apSlot · D · apFactor · level, apFactor · level ≤ rigidMill',
+      inputs: { apSlot: c.row.apSlot, D, apFactor, rigidity: c.rigidity, ...scaleInputs(c.input) },
+      result: apSlot,
+      unit: 'mm',
+    },
+    {
+      step: 'F14',
+      formula: 'ap = 2 · apSlot · √((1 − ae/D) / (ae/D)) (equal force with the slot)',
+      inputs: { apSlot, ae, D },
+      result: raw,
+      unit: 'mm',
+    },
+  ]
+  const cap =
+    fluteLength > 2 * ADAPTIVE_FLUTE_MARGIN ? fluteLength - ADAPTIVE_FLUTE_MARGIN : fluteLength
+  let ap = raw
+  if (raw > cap) {
+    ap = cap
+    apSteps.push({
+      step: 'fluteLength',
+      formula: `ap ≤ fluteLength − ${ADAPTIVE_FLUTE_MARGIN}`,
+      inputs: { ap: raw, fluteLength },
+      result: ap,
+      unit: 'mm',
+    })
+  }
+  return withStepover(powerFitted(c, ae, ap, apSteps))
+}
+
+/**
+ * The slot values an adaptive pass's entry (helix, ramp) and any piece cut by offset rings run
+ * at (AC3): the calculator's slot feed and stepdown at the same load. None without data.
+ */
+export function adaptiveSlot(
+  input: CuttingInput,
+  data: readonly MaterialRow[] = MATERIAL_DATA,
+): Option<{ readonly feedRate: number; readonly plungeRate: number; readonly stepdown: number }> {
+  const s = suggestCutting({ ...input, engagement: { kind: 'slot' }, locked: {} }, data)
+  if (s.feedRate.isNone() || s.stepdown.isNone() || s.plungeRate.isNone()) return None
+  return Some({
+    feedRate: s.feedRate.unwrap().value,
+    plungeRate: s.plungeRate.unwrap().value,
+    stepdown: s.stepdown.unwrap().value,
+  })
 }
 
 interface MillResult {
@@ -577,7 +798,8 @@ function manyFlutes(c: Ctx, z: number): CuttingWarning | undefined {
   if (c.row.materialClass !== 'aluminum' || z < 3 || !ROUTER_CLASSES.has(c.rigidity))
     return undefined
   if (e.kind === 'chamfer') return undefined
-  if (e.kind === 'stepover' && Math.min(c.locked.ae ?? e.ae, c.D) < c.D - 1e-9) return undefined
+  // AC3: an adaptive pass keeps the warning (its helix entry is a slot)
+  if (e.kind === 'stepover' && engagedWidth(e, c.D, c.locked.ae) < c.D - 1e-9) return undefined
   return warn(
     'feeds.manyFlutes',
     `A ${z}-flute end mill clogs with aluminium chips in a slot on this machine: use a 1 or 2 flute end mill, with air or a drop of cutting fluid.`,
@@ -616,7 +838,7 @@ function millAt(
   const { D, row, locked: L } = c
   const warnings: CuttingWarning[] = []
   // PW11: the level raises the chip load's position, at most the range's top
-  const pos = levelRangePos(classFactors(row, c.rigidity).fzPos, c.input.level)
+  const pos = factorRangePos(classFactors(row, c.rigidity).fzPos, factorsFor(c.input))
   const RE = cornerRadiusOf(tool, engagement)
   const z = tool.fluteCount.canonical
 
@@ -923,7 +1145,7 @@ function drill(c: Ctx): CuttingSuggestion {
   const { machine } = c.input
   const { D, row, locked: L } = c
   const warnings: CuttingWarning[] = []
-  const pos = levelRangePos(RIGIDITY_FACTORS[c.rigidity].rangePos, c.input.level)
+  const pos = factorRangePos(RIGIDITY_FACTORS[c.rigidity].rangePos, factorsFor(c.input))
   const fn = pick(c.range, pos)
   let n: number
   let nSteps: DerivationStep[]
@@ -1118,7 +1340,7 @@ export function checkModel(
   const D = c.D
   const RE = cornerRadiusOf(tool, e)
   const z = tool.fluteCount.canonical
-  const ae = (v: CuttingValues) => (e.kind === 'stepover' ? Math.min(v.ae ?? e.ae, D) : D)
+  const ae = (v: CuttingValues) => engagedWidth(e, D, v.ae)
   const apOf = (v: CuttingValues) => fixedAp(e) ?? v.ap
   const k = (v: CuttingValues): number => {
     if (isDrill) return 1
@@ -1222,7 +1444,7 @@ export function cuttingAt(
       Pc: None,
       spindleLoad: None,
     })
-  const ae = e.kind === 'stepover' ? Math.min(values.ae ?? e.ae, D) : D
+  const ae = engagedWidth(e, D, values.ae)
   const ap = fixedAp(e) ?? values.ap
   const RE = cornerRadiusOf(tool, e)
   const z = tool.fluteCount.canonical
@@ -1298,7 +1520,7 @@ export function finishingAt(
   const RE = input.tool.effectiveCornerRadius.toNumber()
   const z = input.tool.fluteCount.canonical
   if (!(z > 0)) return None
-  const ae = e.kind === 'stepover' ? Math.min(values.ae ?? e.ae, D) : D
+  const ae = engagedWidth(e, D, values.ae)
   const ap = fixedAp(e) ?? values.ap
   const kr = chipThinning(rctf(ae, D), ap === undefined ? 1 : actf(RE, ap))
   const kf = chipThinning(rctf(Math.min(allowance, D), D), actf(RE, finishAp))
@@ -1323,7 +1545,7 @@ export function finishingAt(
   })
 }
 
-const lockedStep = (field: 'n' | 'vf', value: number, unit: string): DerivationStep => ({
+const lockedStep = (field: 'n' | 'vf' | 'ae', value: number, unit: string): DerivationStep => ({
   step: 'locked',
   formula: `${field} locked by the user`,
   inputs: { [field]: value },

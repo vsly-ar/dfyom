@@ -22,7 +22,15 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
+import {
+  commonIssues,
+  cutLevels,
+  cutTop,
+  offsetCutting,
+  passSteps,
+  springLevels,
+  toolpath,
+} from './common'
 import type {
   AdaptiveFallback,
   GeneratorInput,
@@ -68,8 +76,10 @@ import type { SlotFinish, SlotPass } from '../geometry/slots'
 import { engagedPieces, pieceFeed } from './wall-engagement'
 import {
   adaptivePlans,
+  engagementFeedFactor,
   LINK_LIFT,
   LINK_LIFT_MIN,
+  passSegDegrees,
   pathLength,
   type AdaptivePlan,
 } from './region-adaptive'
@@ -176,6 +186,12 @@ interface Leaf {
 /** Unit tangent at the start of a piece (`leads.ts`). */
 export { tangentAt }
 
+/** AC3: a pocket strategy cut by offset rings (`clearing` dropped). */
+function withoutClearing(st: PocketStrategy): PocketStrategy {
+  const { clearing: _clearing, ...rest } = st
+  return rest
+}
+
 /** `steps.step()` while building the ring tree and before every roughing and finishing level. */
 export function generateRegionPocket(
   input: RegionPocketInput,
@@ -184,6 +200,14 @@ export function generateRegionPocket(
 ): AppResult<Toolpath> {
   const { tool, cutting, heights, operation: op, strategy: st } = input
   const where = 'generateRegionPocket'
+  // AC3: feeds rated as adaptive clearing, but this pass is cut by offset rings (open sides,
+  // rest, a partly cleared region: no `clearing`): at the slot values
+  if (cutting.adaptive !== undefined && (st.clearing !== 'adaptive' || op.restAfter !== undefined))
+    return generateRegionPocket(
+      { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) },
+      port,
+      steps,
+    )
   const issues = commonIssues(input)
   issues.positive('operation.depth', op.depth)
   issues.nonNegative('strategy.finishAllowance', st.finishAllowance)
@@ -384,6 +408,16 @@ export function generateRegionPocket(
     if (got.isErr()) return Err(got.unwrapErr())
     for (const [n, plan] of got.unwrap().plans) adaptive.set(n, plan)
     for (const x of got.unwrap().fallbacks) fallbacks.push(x.reason)
+    // AC3: feeds rated as adaptive (deep, thinned) cannot cut a piece by offset rings: the whole
+    // pass then runs offset rings at the slot values (adaptive's pieces need its own feeds)
+    if (cutting.adaptive !== undefined && fallbacks.length > 0) {
+      const off = generateRegionPocket(
+        { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) },
+        port,
+        steps,
+      )
+      return off.map((tp) => ({ ...tp, adaptiveFallbacks: fallbacks }))
+    }
   }
   // DF122: the whole tree's leaves, for levels below the roughing's floor (on first use)
   let fullLeaves: Map<RingNode, Leaf> | undefined
@@ -723,6 +757,7 @@ export function generateRegionPocket(
    * top; a level below the first enters from where the level above ended, by a stay-down link
    * through it to the helix (no lift).
    */
+  const ad = cutting.adaptive
   const cutAdaptive = (a: { plan: AdaptivePlan; passes: Seg[][] }, z: number, top: number) => {
     const { center: c, radius, angle } = a.plan.helix
     const start: Vec2 = [c[0] + radius * Math.cos(angle), c[1] + radius * Math.sin(angle)]
@@ -734,7 +769,16 @@ export function generateRegionPocket(
       sweep: cw ? -2 * Math.PI : 2 * Math.PI,
     }
     const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * tan) - 1e-9))
-    const f = helixFeed(radius)
+    // AC3: the helix bore is a slot: at the slot feed when the pass is rated as adaptive
+    const f =
+      ad === undefined
+        ? helixFeed(radius)
+        : insideArcFeed(
+            ad.slotFeedRate,
+            cutting.plungeRate,
+            2 * radius + tool.diameter,
+            tool.diameter,
+          )
     const pos0 = b.position
     const toNext = a.plan.toNextLevel
     if (
@@ -755,6 +799,18 @@ export function generateRegionPocket(
     let free = false
     for (const cut of a.plan.cuts) {
       const segs = cut.kind === 'pass' ? a.passes[k++]! : cut.ring
+      // AC3: each move's feed from its measured engagement (rated at the limit)
+      const degs =
+        ad === undefined
+          ? undefined
+          : cut.kind === 'pass'
+            ? passSegDegrees(cut.points, cut.deg, segs)
+            : cut.segDeg
+      const moveFeed = (j: number): number => {
+        if (degs === undefined) return feed
+        const kf = engagementFeedFactor(degs[j] ?? 0, a.plan.probeLimitDeg)
+        return Math.min(feed * kf, Math.max(feed, ad?.maxFeed ?? Infinity))
+      }
       if (segs.length === 0) continue
       const s0 = segPoint(segs[0]!, 0)
       const pos = b.position!
@@ -765,7 +821,7 @@ export function generateRegionPocket(
         approach(s0)
         b.line(at(s0, z), cutting.plungeRate, 'plunge')
       }
-      for (const s of flat(segs, z)) b.seg(s, feed, 'cut', materialLeft)
+      flat(segs, z).forEach((s, j) => b.seg(s, moveFeed(j), 'cut', materialLeft))
       free = cut.free
       ringEnd = undefined
     }

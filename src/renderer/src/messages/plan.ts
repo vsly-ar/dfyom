@@ -1156,6 +1156,10 @@ export const planMessages = {
       load: 'Load',
       loadValue: (pct: number) => `${Math.round(pct)} %`,
       loadNone: 'Load –',
+      /** AC3: the cut load slider (25–120 %, the levels as its stops). */
+      cutLoad: 'Cut load',
+      cutLoadCustom: 'Custom',
+      customTip: 'A cut load between the level stops; the level shown is the nearest.',
       time: 'Time',
       timeValue: (text: string) => `≈ ${text}`,
       /** The chart's (i) name and its view. */
@@ -1285,6 +1289,12 @@ export const planMessages = {
         what: 'How hard this pass uses the machine’s rigidity: shallower and narrower, or deeper and wider; never a thinner chip.',
         typical: 'Normal · Conservative for a first cut or an unattended run',
         unset: 'The machine’s feeds level, else Normal',
+        more: PLAN_ARTICLES.feedsLevel,
+      },
+      cutLoad: {
+        what: 'How hard this pass cuts; the levels are its stops (60, 80, 100, 120 %). Below 60 % the chip shrinks too, never into rubbing.',
+        typical: '50 % for a first adaptive cut in metal · then step up',
+        unset: 'The level’s stop',
         more: PLAN_ARTICLES.feedsLevel,
       },
       load: {

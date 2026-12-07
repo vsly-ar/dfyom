@@ -147,3 +147,49 @@ describe('resolveFeeds at a level (PW11)', () => {
     expect(levelSeconds(100, 0.5, undefined, 2)).toBeUndefined()
   })
 })
+
+// AC3: the load slider and adaptive clearing's feeds in the plan's resolution
+// Spec: docs/plans/proposal-adaptive-clearing.md#load-slider-acq1, feeds-speeds.md#load-slider-ac3
+describe('resolveFeeds at a load (AC3)', () => {
+  it('a load on a stop is that level; between stops in between; the level shown is the nearest', () => {
+    const at = (load: number) => resolveFeeds(input({ load, levelSource: 'pass' }))
+    const level = (l: 'conservative' | 'semiConservative') =>
+      resolveFeeds(input({ level: l, levelSource: 'pass' }))
+    expect(values(at(60))).toEqual(values(level('conservative')))
+    expect(values(at(80))).toEqual(values(level('semiConservative')))
+    expect(at(60).level).toEqual({ value: 'conservative', source: 'pass', load: 60 })
+    const s70 = v(at(70), 'stepover')
+    expect(s70).toBeGreaterThan(v(at(60), 'stepover'))
+    expect(s70).toBeLessThan(v(at(80), 'stepover'))
+    expect(at(45).level).toEqual({ value: 'conservative', source: 'pass', load: 45 })
+  })
+
+  it('below 60 % the chip load falls, never under its range (no rubbing)', () => {
+    const fz = (load: number) => resolveFeeds(input({ load })).used.unwrap().fz
+    expect(fz(40)).toBeLessThan(fz(60))
+    expect(fz(25)).toBeLessThanOrEqual(fz(40))
+    for (const load of [25, 40, 50])
+      expect(resolveFeeds(input({ load })).warnings.map((w) => w.code)).not.toContain(
+        'feeds.rubbing',
+      )
+  })
+
+  it('an adaptive pocket: thinned feed, deep stepdown, the slot values for its entry', () => {
+    const offset = resolveFeeds(input({ load: 100, materialClass: 'aluminum' }))
+    const r = resolveFeeds(input({ load: 100, materialClass: 'aluminum', clearing: 'adaptive' }))
+    expect(v(r, 'feedRate')).toBeGreaterThan(v(offset, 'feedRate'))
+    expect(v(r, 'stepdown')).toBeGreaterThan(v(offset, 'stepdown'))
+    expect(v(r, 'stepover')).toBeLessThan(v(offset, 'stepover'))
+    const a = r.adaptive!
+    expect(a.slotFeedRate).toBeLessThan(v(r, 'feedRate'))
+    expect(a.slotStepdown).toBeLessThan(v(r, 'stepdown'))
+    expect(a.slotStepover).toBeGreaterThan(v(r, 'stepover'))
+    expect(a.maxFeed).toBe(3000)
+    expect(offset.adaptive).toBeUndefined()
+  })
+
+  it('no load: today’s numbers (offset unchanged)', () => {
+    expect(values(resolveFeeds(input({ level: 'normal' })))).toEqual(values(resolveFeeds(input())))
+    expect(resolveFeeds(input()).level.load).toBeUndefined()
+  })
+})

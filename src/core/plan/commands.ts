@@ -156,6 +156,7 @@ import { toolpathSpan } from '../toolpath/span'
 import { bedMatch, bedMatchText, defaultStandOff } from './placement-pick'
 import type { Region2dPort } from '../geometry/2d/port'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
+import { snapLoad } from '../feeds-speeds/levels'
 import { machineLimits } from '../feeds-speeds/suggest'
 import { checkAllowed, nextStatus } from './status'
 import { cutIds, cutLocked, firstCut } from './cut'
@@ -1411,6 +1412,9 @@ const operationUpdate = defineCommand({
       // PW11: the pass's feeds level (absent: the machine's default)
       if (fa.level === null) delete f.level
       else if (fa.level !== undefined) f.level = fa.level
+      // AC3: the load (the slider); a level chosen without one snaps to its stop
+      if (fa.load === null || (fa.load === undefined && fa.level !== undefined)) delete f.load
+      else if (fa.load !== undefined) f.load = snapLoad(fa.load)
       if (fa.presetName === null) delete f.presetName
       else if (fa.presetName !== undefined) {
         if (tool === undefined || !tool.presets.some((p) => p.name === fa.presetName))
@@ -2086,9 +2090,12 @@ const StickoutReasonDTO = z.object({
 
 const LevelDTO = z.object({
   value: z.enum(FEEDS_LEVELS),
-  source: z.enum(['pass', 'machine', 'default']),
+  source: z
+    .enum(['pass', 'machine', 'default', 'adaptiveStart'])
+    .describe('adaptiveStart: adaptive in metal, 50 % until a proven preset'),
   held: z.literal(true).optional().describe('Kept at normal: the level would thin the chip'),
   aeHeld: z.literal(true).optional().describe('Stepover kept: a narrower one would thin the chip'),
+  load: z.number().optional().describe('Load % (25–120); value is the nearest level'),
 })
 const LevelRowDTO = z.object({
   level: z.enum(FEEDS_LEVELS),
@@ -2390,7 +2397,7 @@ const operationFeedsGet = defineQuery({
         fluteCount: Num,
         cornerRadius: Num.describe('Effective corner radius, mm'),
         engagement: z.object({
-          kind: z.enum(['slot', 'stepover', 'helix', 'drill', 'chamfer', 'taper']),
+          kind: z.enum(['slot', 'stepover', 'helix', 'drill', 'chamfer', 'taper', 'adaptive']),
           ae: Num.optional().describe('Stepover, mm'),
           ap: Num.optional().describe(
             'Helix pitch; a chamfer cut in levels: one level (F6 ap, DF157), mm',
@@ -2492,20 +2499,22 @@ const operationFeedsGet = defineQuery({
             engagement:
               g.kind === 'stepover'
                 ? { kind: g.kind, ae: g.ae }
-                : g.kind === 'helix'
-                  ? { kind: g.kind, ap: g.ap }
-                  : g.kind === 'chamfer'
-                    ? {
-                        kind: g.kind,
-                        depth: g.depth,
-                        ...(g.ap === undefined ? {} : { ap: g.ap }),
-                        ...(g.plunge === undefined
-                          ? {}
-                          : { plungeEdgeDiameter: g.plunge.edgeDiameter }),
-                      }
-                    : g.kind === 'taper'
-                      ? { kind: g.kind, depth: g.depth }
-                      : { kind: g.kind },
+                : g.kind === 'adaptive'
+                  ? { kind: g.kind, ...(g.ae === undefined ? {} : { ae: g.ae }) }
+                  : g.kind === 'helix'
+                    ? { kind: g.kind, ap: g.ap }
+                    : g.kind === 'chamfer'
+                      ? {
+                          kind: g.kind,
+                          depth: g.depth,
+                          ...(g.ap === undefined ? {} : { ap: g.ap }),
+                          ...(g.plunge === undefined
+                            ? {}
+                            : { plungeEdgeDiameter: g.plunge.edgeDiameter }),
+                        }
+                      : g.kind === 'taper'
+                        ? { kind: g.kind, depth: g.depth }
+                        : { kind: g.kind },
             rigidity: machine.mapOr<string>(DEFAULT_RIGIDITY, (m) => m.rigidity),
             spindlePower: machine.andThen((m) => m.power).unwrapOr(null as unknown as number),
           }

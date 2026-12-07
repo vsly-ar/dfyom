@@ -511,7 +511,10 @@ export interface PlanOperationView {
 /** `plan.operation.list` `level` (PW11). */
 export interface LevelView {
   readonly value: FeedsLevel
-  readonly source: 'pass' | 'machine' | 'default'
+  /** AC3 `adaptiveStart`: an adaptive pass in metal at its first load (50 %). */
+  readonly source: 'pass' | 'machine' | 'default' | 'adaptiveStart'
+  /** AC3: the pass's load (%), when it runs at one (`value` is the nearest level). */
+  readonly load?: number
   readonly held?: true
   readonly aeHeld?: true
 }

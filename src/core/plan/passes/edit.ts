@@ -43,6 +43,7 @@ const Values = z
 export const PassFeedsArgSchema = z
   .object({
     level: z.enum(FEEDS_LEVELS).nullable().optional().describe("null = the machine's"),
+    load: z.number().min(25).max(120).nullable().optional().describe('% (levels at 60/80/100/120)'),
     presetName: z
       .string()
       .min(1)
@@ -390,6 +391,8 @@ export interface FlatEdit {
   readonly locks?: PassFeedsArgs['locks']
   /** PW11: the cutting pass's feeds level; null = the machine's. */
   readonly level?: PassFeedsArgs['level']
+  /** AC3: the cutting pass's load (%); null = the level's stop. */
+  readonly load?: PassFeedsArgs['load']
   /** PW12: a cutting preset for the cutting pass; null removes it. */
   readonly preset?: PassFeedsArgs['preset']
 }
@@ -447,6 +450,7 @@ export function passArgsFor(
     ...(edit.overrides === undefined ? {} : { overrides: edit.overrides }),
     ...(edit.locks === undefined ? {} : { locks: edit.locks }),
     ...(edit.level === undefined ? {} : { level: edit.level }),
+    ...(edit.load === undefined ? {} : { load: edit.load }),
     ...(edit.preset === undefined ? {} : { preset: edit.preset }),
   }
   if (Object.keys(feeds).length > 0) {

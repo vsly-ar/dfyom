@@ -103,6 +103,10 @@ The [[feeds-level|feeds level]] scales a cutting pass's cut on top of the machin
 
 The level's (i) charts each level's stepdown, stepover and time for the pass; the gauge beside it is the spindle load. Finishing passes follow their cutting pass's level.
 
+**Cut load** is the same scale as a slider, 25–120 %: the levels are its stops (Conservative 60 %, Semi-conservative 80 %, Normal 100 %, Slightly aggressive 120 %), and a load between them scales the cut in between (the level shows the nearest, tagged Custom). Below 60 % the stepdown and stepover keep falling and the chip load moves down its range too, to the tool data's lowest chip at 25 %, never into rubbing: the way to start a first cut gently and step up. An adaptive pass in a metal starts at 50 % until you save a proven preset. Choosing a level returns the slider to its stop.
+
+An adaptive pass (Strategy › Adaptive) is fed for its bounded engagement: the feed is raised so the thinnest-engaged chip still equals the slot's chip (chip thinning), the stepdown is deeper at the same cutting force as a slot (equal force), and each move's feed follows the engagement measured along it, up to 1.5 × and the machine's limit. Its helix entry, and any part the pass clears by offset rings instead, run at the slot's values. **Why** lists these.
+
 ## Finishing passes
 
 A walls [[plan-passes|pass]] takes its own spindle speed and feed; a floor pass also its own plunge rate and stepover. A finishing pass has no preset, auto mode or locks of its own: it starts from the operation's values. When its spindle speed differs, the program sets the new speed before that pass.

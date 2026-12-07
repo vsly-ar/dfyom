@@ -1,10 +1,14 @@
 // Adaptive clearing AC1 in the built app, hidden like every window: an aluminium block with the
 // user's pocket (40 × 30, r4); in Plan the pocket's Clearing pass takes Strategy › Adaptive in
 // the Passes tab, the toolpaths generate, the drawing shows them and the simulation plays them to
-// the end. Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes
+// the end. AC3: the cut load slider (50 % first in 6061), set to 100 %, regenerated: the time
+// changes. With DFYOM_AC3_SHOTS=<dir> it writes the Feeds tab captures (1280 × 800, light, dark).
+// Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes, #ac3-implementation-notes
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
+
+const SHOTS = process.env['DFYOM_AC3_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -147,5 +151,46 @@ test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, dra
   await slider.focus()
   await page.keyboard.press('End')
   await expect(time).toHaveText(`${total} / ${total}`)
+
+  // ── AC3: adaptive in 6061 starts at a 50 % cut load; Page Up (ten 5 % steps) to 100 %,
+  // regenerated: the time changes ──────────────────────────────────────────────────────────
+  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  const load = dock.getByRole('slider', { name: 'Cut load' })
+  await expect(load).toHaveAttribute('aria-valuetext', '50 % · Custom')
+  await expect(dock.getByTestId('cut-load-value')).toHaveText('50 %')
+  await load.focus()
+  await page.keyboard.press('PageUp')
+  await expect(load).toHaveAttribute('aria-valuetext', '100 % · Normal')
+  type Feeds = { operations: { kind: string; level: { load?: number } | null }[] }
+  await expect
+    .poll(
+      async () =>
+        (await bridgeCall<Feeds>(page, 'plan.operation.list', { planId })).operations.find(
+          (o) => o.kind === 'pocket',
+        )?.level?.load,
+    )
+    .toBe(100)
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  await expect(time).not.toHaveText(new RegExp(` / ${total}$`), { timeout: 60_000 })
+  if (SHOTS !== undefined) {
+    // back to the 50 % start (Custom), regenerated; Why open: the adaptive reasons
+    await load.focus()
+    await page.keyboard.press('PageDown')
+    await expect(load).toHaveAttribute('aria-valuetext', '50 % · Custom')
+    await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+    await dock.getByRole('button', { name: 'Why' }).click()
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate(
+        (t) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: t }),
+        theme,
+      )
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await page.waitForTimeout(450)
+      await page.screenshot({ path: `${SHOTS}/ac3-feeds-load-${theme}.png` })
+    }
+  }
   expect(dfyom.rendererErrors).toEqual([])
 })

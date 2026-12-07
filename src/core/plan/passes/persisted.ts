@@ -41,6 +41,8 @@ export interface OperationSettings {
   readonly auto?: true
   /** PW11: its cutting pass's feeds level (absent: the machine's default). */
   readonly level?: FeedsLevel
+  /** AC3: its cutting pass's load (25–120 %; absent: the level's stop). */
+  readonly load?: number
   /** A pocket or profile without an enabled `walls` pass: no finishing (allowance 0). */
   readonly wallsOff?: true
   /** PW6: an enabled `floor` pass finishes its floor (a pocket's or facing's). */
@@ -249,6 +251,8 @@ export function settingsOf(
     ...(f?.auto === undefined ? {} : { auto: f.auto }),
     // PW11: absent unless set, so today's input hashes do not move
     ...(f?.level === undefined ? {} : { level: f.level }),
+    // AC3: absent unless set (input hashes unchanged)
+    ...(f?.load === undefined ? {} : { load: f.load }),
     ...(finishes && !walls ? { wallsOff: true as const } : {}),
     // PW6: absent unless set, so the operations without them keep their input hashes
     ...(floor ? { floor: true as const } : {}),

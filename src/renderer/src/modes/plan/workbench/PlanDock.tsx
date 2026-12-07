@@ -183,6 +183,7 @@ export function PlanDock({
                 units={units}
                 readOnly={readOnly}
                 onLevel={(level) => update({ level })}
+                onLoad={(load) => update({ load })}
               />
             ) : undefined
           }

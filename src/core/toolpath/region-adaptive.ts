@@ -143,6 +143,8 @@ export type AdaptiveCut =
       /** The boundary loop: a whole loop of the piece's tool-centre region. */
       readonly kind: 'loop'
       readonly ring: readonly Seg[]
+      /** AC3: the largest engagement measured along each of `ring`'s segments (probe degrees). */
+      readonly segDeg: readonly number[]
       readonly link: AdaptiveLink
       readonly free: boolean
     }
@@ -1020,21 +1022,25 @@ export function adaptivePiece(
     const from = ringFrom(ring, best.index, best.u)
     const link = linkTo(here, best.p)
     let prev: Vec2 | undefined
+    const segDeg: number[] = []
     for (const sg of from) {
       const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+      let segMax = 0
       for (let k = 1; k <= n; k++) {
         const t = tick()
         if (t.isErr()) return Err(t.unwrapErr())
         const p = segPoint(sg, k / n)
         const e = f.engagement(p[0], p[1])
         if (e > loopMax) loopMax = e
+        if (e > segMax) segMax = e
         f.stamp(p[0], p[1], prev)
         prev = p
       }
+      segDeg.push(segMax)
     }
     links.changed()
     here = best.p
-    cuts.push({ kind: 'loop', ring: from, link, free: free(here) })
+    cuts.push({ kind: 'loop', ring: from, segDeg, link, free: free(here) })
   }
   // AC2: to the next level's helix through this level, whatever its length (no lift at all)
   const toNextLevel = links.way(here, start, Infinity)
@@ -1198,4 +1204,71 @@ export function adaptivePlans(
     })
   }
   return Ok({ plans, fallbacks })
+}
+
+// ------------------------------------------------------------------ feed per move (AC3)
+
+/**
+ * Margin (degrees) on a move's measured engagement before its feed is raised: the generator
+ * measures at step ends, the oracle finds up to this much more between them (AC1 notes).
+ */
+export const MOVE_GUARD_DEG = 4
+/** A move's feed is raised at most this much over the pass's (proposal § Feed optimisation). */
+export const FEED_RAISE_MAX = 1.5
+/** Feed factors are rounded down to this step, so neighbouring moves share an `F` word. */
+export const FEED_FACTOR_STEP = 0.05
+
+/**
+ * The feed factor of a cutting move whose measured engagement peaks at `deg` (probe degrees)
+ * when the pass's feed is rated at the limit `limitDeg` (AC3, F3 at the actual engagement): the
+ * chip `fz_prog · sin φ` is held at the limit's. Below the limit by more than `MOVE_GUARD_DEG` the
+ * feed rises (at most ×1.5); over the limit (the boundary loop's corners) it falls; else 1.
+ * Rounded down to `FEED_FACTOR_STEP`, at least that step.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac3-implementation-notes
+ */
+export function engagementFeedFactor(deg: number, limitDeg: number): number {
+  const sin = (d: number) => Math.sin((Math.min(90, Math.max(0, d)) * Math.PI) / 180)
+  const lim = sin(limitDeg)
+  let k = 1
+  if (deg + MOVE_GUARD_DEG < limitDeg) {
+    const at = sin(deg + MOVE_GUARD_DEG)
+    k = at > 0 ? Math.min(FEED_RAISE_MAX, lim / at) : FEED_RAISE_MAX
+  } else if (deg > limitDeg + 0.5) k = lim / sin(deg)
+  const stepped = Math.floor(k / FEED_FACTOR_STEP + 1e-9) * FEED_FACTOR_STEP
+  return Math.max(FEED_FACTOR_STEP, Number(stepped.toFixed(6)))
+}
+
+/**
+ * The largest engagement measured along each fitted segment of a pass (`segs`, fitted to
+ * `points`, whose `deg` the generator measured at each point): the points within the segment's
+ * stretch of the polyline, widened by one step each way (a point's reading covers the step
+ * before it). Lengths are matched by their share of the whole (the fit stays within 0.01 mm).
+ */
+export function passSegDegrees(
+  points: readonly Vec2[],
+  deg: readonly number[],
+  segs: readonly Seg[],
+): number[] {
+  const cum: number[] = [0]
+  let w = 0
+  for (let i = 1; i < points.length; i++) {
+    const d = Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1])
+    cum.push(cum[i - 1]! + d)
+    if (d > w) w = d
+  }
+  const total = cum.at(-1) ?? 0
+  const fitted = segs.reduce((a, sg) => a + segLength(sg), 0)
+  const scale = fitted > 0 ? total / fitted : 1
+  const out: number[] = []
+  let s0 = 0
+  let j0 = 0
+  for (const sg of segs) {
+    const s1 = s0 + segLength(sg) * scale
+    while (j0 < cum.length && cum[j0]! < s0 - w) j0++
+    let m = 0
+    for (let j = j0; j < cum.length && cum[j]! <= s1 + w; j++) m = Math.max(m, deg[j] ?? 0)
+    out.push(m)
+    s0 = s1
+  }
+  return out
 }

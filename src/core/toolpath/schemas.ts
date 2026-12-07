@@ -177,6 +177,15 @@ const CuttingSchema = z.object({
   stepdown: z.number(),
   stepover: z.number(),
   finishFeedRate: z.number().exactOptional(),
+  adaptive: z
+    .object({
+      slotFeedRate: z.number(),
+      slotPlungeRate: z.number(),
+      slotStepdown: z.number(),
+      slotStepover: z.number(),
+      maxFeed: z.number().exactOptional(),
+    })
+    .exactOptional(),
 })
 const DrillCuttingSchema = CuttingSchema.pick({
   spindleSpeed: true,

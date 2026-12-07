@@ -247,6 +247,25 @@ export interface CuttingParams {
    * `feedRate`. Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
    */
   readonly finishFeedRate?: number
+  /**
+   * AC3: the pass is rated as adaptive clearing (`feedRate` thinned by F3 at the optimal load
+   * `stepover`, `stepdown` the equal-force depth). Its entry (helix, ramp) runs at the slot feed,
+   * and a pass the generator clears by offset rings (a fallback piece, open sides, rest) at all
+   * the slot values (`offsetCutting`). Absent: not adaptive.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac3-implementation-notes
+   */
+  readonly adaptive?: AdaptiveCutting
+}
+
+/** AC3: an adaptive pass's slot values and its per-move feed's cap (mm/min, mm). */
+export interface AdaptiveCutting {
+  readonly slotFeedRate: number
+  readonly slotPlungeRate: number
+  readonly slotStepdown: number
+  /** The stepover offset rings would take in its place (the strategy's, at the load). */
+  readonly slotStepover: number
+  /** The machine's X/Y feed limit: no per-move feed above it. */
+  readonly maxFeed?: number
 }
 
 /** Drilling uses no stepdown or stepover (the peck depth and helix pitch are its strategy's). */
