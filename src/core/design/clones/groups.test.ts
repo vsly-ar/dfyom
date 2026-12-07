@@ -230,8 +230,10 @@ describe('Clones v2: a group source (DF40)', () => {
     const part = s.part()
     expect(positionComment(part, 'probe1_drill')).toBe('Probe 1 clones #1')
     expect(positionComment(part, 'clones1_3_probe1_drill')).toBe('Probe 1 clones #3')
-    expect(positionComment(part, 'pocket1')).toBe('Pocket 1 +1 clones #1')
-    expect(positionComment(part, 'clones2_2_clones1_3_probe1_drill')).toBe('Pocket 1 +1 clones #2')
+    expect(positionComment(part, 'pocket1')).toBe('Pocket 1 + Probe 1 clones #1')
+    expect(positionComment(part, 'clones2_2_clones1_3_probe1_drill')).toBe(
+      'Pocket 1 + Probe 1 clones #2',
+    )
   })
 
   it('refuses a Clones in its own source, a third level and over 1000 nested operations', async () => {

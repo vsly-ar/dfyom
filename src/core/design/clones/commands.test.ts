@@ -14,7 +14,7 @@ import { designSetup, type DesignSetup } from '../design.fixture'
 import { PROBE_COMMANDS } from '../feature.fixture'
 import { loadPart } from '../load'
 import type { PartDTO } from '../part.dto'
-import { CLONES_MAX } from './clones'
+import { CLONES_MAX, clonesDefaultName } from './clones'
 
 const setup = () => designSetup({ commands: PROBE_COMMANDS })
 const ids = (s: DesignSetup) => s.part().operations.map((o) => o.id)
@@ -93,7 +93,7 @@ describe('design.clones.add', () => {
       expect.objectContaining({
         id: 'clones1',
         kind: 'clones',
-        name: 'Pocket 1 +1 clones',
+        name: 'Pocket 1 + Drilling 1 clones',
         on: 'facing1.floor',
       }),
     ])
@@ -114,14 +114,14 @@ describe('design.clones.add', () => {
     expect(name(one.featureId)).toBe('Pocket 2 clones')
     // several top-level items: the first in design order, "+N" for the others
     const two = await addClones(s)
-    expect(name(two.featureId)).toBe('Pocket 1 +1 clones')
+    expect(name(two.featureId)).toBe('Pocket 1 + Drilling 1 clones')
     // a Clones of a Clones is one item (its own source members are not counted again)
     const outer = (await s.run('design.clones.add', {
       partId: s.partId,
       source: { featureId: one.featureId },
       rows: [{ kind: 'offset', count: 1, du: '0', dv: '-30' }],
     })) as { featureId: string }
-    expect(name(outer.featureId)).toBe('Pocket 2 clones clones')
+    expect(name(outer.featureId)).toBe('Pocket 2 clones 2')
     // a taken name gets the first free number; a given name is kept; renaming works
     await s.run('design.clones.update', {
       partId: s.partId,
@@ -148,6 +148,44 @@ describe('design.clones.add', () => {
       rows: [{ kind: 'offset', count: 1, du: '0', dv: '12' }],
     })) as { featureId: string }
     expect(name(given.featureId)).toBe('Drill copies')
+  })
+
+  it('default names read as English: two items by name, more by count, nested by root (DF240 follow-up)', () => {
+    const ops = [
+      { id: 'pocket1', name: 'Pocket 1' },
+      { id: 'pocket2', name: 'Pocket 2' },
+      { id: 'drill1', name: 'Drilling 1' },
+    ]
+    const inner = {
+      id: 'clones1',
+      kind: 'clones',
+      name: 'Pocket 1 clones',
+      source: { operationIds: ['pocket1'] },
+    }
+    const features = [{ feature: inner }]
+    expect(clonesDefaultName({ operationIds: ['pocket1', 'pocket2'] }, features, ops)).toBe(
+      'Pocket 1 + Pocket 2 clones',
+    )
+    expect(
+      clonesDefaultName({ operationIds: ['pocket1', 'pocket2', 'drill1'] }, features, ops),
+    ).toBe('Pocket 1 + 2 more clones')
+    // a Clones of a Clones: from the root source, numbered past the inner one's name
+    expect(clonesDefaultName({ featureId: 'clones1' }, features, ops)).toBe('Pocket 1 clones 2')
+    // a renamed inner Clones still reads as its root source
+    expect(
+      clonesDefaultName({ featureId: 'clones1' }, [{ feature: { ...inner, name: 'Lid' } }], ops),
+    ).toBe('Pocket 1 clones')
+    // two long names fall back to the count form within the name limit
+    const long = 'L'.repeat(70)
+    const name = clonesDefaultName(
+      { operationIds: ['a', 'b'] },
+      [],
+      [
+        { id: 'a', name: long },
+        { id: 'b', name: long },
+      ],
+    )
+    expect(name?.endsWith(' + 1 more clones')).toBe(true)
   })
 
   it('a one-row grid accepts dv 0 and a one-column grid du 0 (DF90: the holes suggestion)', async () => {

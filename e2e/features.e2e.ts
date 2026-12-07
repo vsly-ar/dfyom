@@ -359,11 +359,11 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
   // named after its source, the inner Clones (DF240 CU2)
-  const outer = navigator.getByRole('button', { name: /^Bolt hole 1 clones clones, ×2/ })
+  const outer = navigator.getByRole('button', { name: /^Bolt hole 1 clones 2, ×2/ })
   await expect(outer).toHaveAttribute('aria-pressed', 'true')
   await outer.press('ArrowRight')
   await expect(
-    navigator.getByRole('list', { name: 'Source of Bolt hole 1 clones clones' }),
+    navigator.getByRole('list', { name: 'Source of Bolt hole 1 clones 2' }),
   ).toContainText('Bolt hole 1 clones')
 
   // ── DF40 follow-up: a selection inside the nested Clones opens every level above it ───────
