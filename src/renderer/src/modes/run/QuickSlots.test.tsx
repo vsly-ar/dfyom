@@ -1,6 +1,6 @@
 // Quick slots (hardening DF217) and their hover preview (DF218) in the app against the fake bridge:
 // disabled with why until homed, an empty slot stores, a filled position slot goes there through
-// the Go to dialog, a filled work zero slot sets G54 after a confirmation, the right-click menu
+// the Go to dialog (DF241: X and Y only), a filled work zero slot sets G54 after a confirmation, the right-click menu
 // sets and clears, saved per project in app settings; hovering a filled position slot or a "→0"
 // publishes the target for the run scene.
 // Spec: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
@@ -107,7 +107,7 @@ describe('Quick slots (DF217)', () => {
     await expectNoAxeViolations()
   })
 
-  it('an empty position slot stores the machine position; a filled one goes there by Go to', async () => {
+  it('an empty position slot stores the machine position; a filled one goes to its X Y (DF241)', async () => {
     const t = await renderRun()
     await connectAndHome(t)
     await t.user.click(t.slot('Position', 2))
@@ -121,17 +121,20 @@ describe('Quick slots (DF217)', () => {
     const p2 = t.slot('Position', 2)
     expect(p2).toHaveTextContent('−300 −200')
     expect(p2).toHaveAccessibleName(
-      'Position slot 2: X −300.000 Y −200.000 Z −82.000 machine; go there',
+      'Position slot 2: X −300.000 Y −200.000 Z −82.000 machine; go to X Y',
     )
-    // move away (above the stock), then back with one click
+    // move away (above the stock), then back in X and Y with one click
     t.push({ mpos: [-100, -100, -10], wpos: [150, 50, 70] })
     await t.user.click(t.slot('Position', 2))
     await waitFor(() => expect(t.callsOf('run.machine.jog').length).toBeGreaterThan(0))
     const jogs = t.callsOf('run.machine.jog') as { to: number[] }[]
-    // the safe order: across above, then down last, to the stored point
-    expect(jogs.at(-1)!.to).toEqual([-300, -200, -82])
-    expect(jogs[0]!.to[2]).toBe(-10)
-    expect(screen.getByRole('dialog', { name: 'Go to' })).toBeInTheDocument()
+    // DF241: X and Y of the slot, Z stays at the current Z (the stored −82 is not a target)
+    expect(jogs.map((j) => j.to)).toEqual([[-300, -200, -10]])
+    const dialog = screen.getByRole('dialog', { name: 'Go to' })
+    const field = (a: string) =>
+      (within(dialog).getByRole('textbox', { name: a }) as HTMLInputElement).value
+    // work frame: X and Y from the slot, Z the current work Z
+    expect([field('X'), field('Y'), field('Z')]).toEqual(['-50.000', '-50.000', '70.000'])
     await expectNoAxeViolations()
   })
 
@@ -193,9 +196,21 @@ describe('Hover preview (DF218)', () => {
     t.push({ mpos: [-100, -100, -10], wpos: [150, 50, 70] })
     await t.user.unhover(t.slot('Position', 1))
     await t.user.hover(t.slot('Position', 1))
-    expect(t.run().getState().hoverTarget).toEqual([-300, -200, -82])
+    // DF241: the slot's X and Y at the Z the move ends at (the current Z, above the safe height)
+    expect(t.run().getState().hoverTarget).toEqual([-300, -200, -10])
     await t.user.unhover(t.slot('Position', 1))
     expect(t.run().getState().hoverTarget).toBeUndefined()
+    // inside the stock: up to the safe height, as "→0" X
+    t.push({ mpos: [-100, -100, -82], wpos: [150, 50, -2] })
+    const dro0 = screen.getByRole('table', { name: 'Position' })
+    await t.user.hover(within(dro0).getByRole('button', { name: 'Go to work X zero' }))
+    const safeZ = t.run().getState().hoverTarget![2]
+    expect(safeZ).toBeGreaterThan(-82)
+    await t.user.unhover(within(dro0).getByRole('button', { name: 'Go to work X zero' }))
+    await t.user.hover(t.slot('Position', 1))
+    expect(t.run().getState().hoverTarget).toEqual([-300, -200, safeZ])
+    await t.user.unhover(t.slot('Position', 1))
+    t.push({ mpos: [-100, -100, -10], wpos: [150, 50, 70] })
     // →0 Z: Z alone to work Z 0, X and Y where they are
     const dro = screen.getByRole('table', { name: 'Position' })
     await t.user.hover(within(dro).getByRole('button', { name: 'Go to work Z zero' }))

@@ -10,6 +10,7 @@ import {
   goToSeconds,
   goToTarget,
   goToTopShort,
+  goToXYTarget,
   goToZeroTarget,
   machineTopZ,
   type GoToInput,
@@ -199,6 +200,24 @@ describe('goToZeroTarget: the DRO →0 (DF140)', () => {
     expect(target).toEqual([12, 7, 0])
     expect(plan({ from: [-388, -293, -60], target })).toEqual([
       { to: [-388, -293, -80], axis: 'z' },
+    ])
+  })
+})
+
+describe('goToXYTarget: a quick position slot, X and Y only (DF241)', () => {
+  const wpos = [12, 7, -2] as const
+  const from = [-388, -293, -82] as const
+  it('inside the stock: X and Y of the slot, Z up to the safe height, never back down', () => {
+    const target = goToXYTarget({ wpos, wco, xy: [-300, -200], safeZ: -75 })
+    expect(target).toEqual([100, 100, 5])
+    expect(plan({ from, target }).map((s) => s.to)).toEqual([
+      [-388, -293, -75],
+      [-300, -200, -75],
+    ])
+  })
+  it('above the safe height: Z stays where it is', () => {
+    expect(goToXYTarget({ wpos: [12, 7, 20], wco, xy: [-300, -200], safeZ: -75 })).toEqual([
+      100, 100, 20,
     ])
   })
 })

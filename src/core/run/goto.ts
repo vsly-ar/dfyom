@@ -272,8 +272,32 @@ export function goToZeroTarget(p: {
   /** The safe height (machine Z, mm, `goToSafeZ`). */
   readonly safeZ: number
 }): Vec3 {
-  const [x, y, z] = p.wpos
+  const [x, y] = p.wpos
   if (p.axis === 'z') return [x, y, 0]
-  const zUp = Math.max(z, p.safeZ - p.wco[2])
+  const zUp = xyMoveZ(p)
   return p.axis === 'xy' ? [0, 0, zUp] : p.axis === 'x' ? [0, y, zUp] : [x, 0, zUp]
+}
+
+/** The work Z an X/Y-only move ends at: the higher of the current Z and the safe height. */
+function xyMoveZ(p: { readonly wpos: Vec3; readonly wco: Vec3; readonly safeZ: number }): number {
+  return Math.max(p.wpos[2], p.safeZ - p.wco[2])
+}
+
+/**
+ * Hardening DF241: the work-frame target of a quick position slot: its X and Y (machine mm), Z as
+ * for the "→0" of X or Y (never lowered: the higher of the current Z and the safe height). The
+ * slot's stored Z is not a target.
+ * Doc: docs/modes/run-goto.md#quick-slots-df217
+ */
+export function goToXYTarget(p: {
+  /** The work position (WPos), mm. */
+  readonly wpos: Vec3
+  /** The work offset (MPos − WPos), mm. */
+  readonly wco: Vec3
+  /** The machine X and Y to go to, mm. */
+  readonly xy: readonly [number, number]
+  /** The safe height (machine Z, mm, `goToSafeZ`). */
+  readonly safeZ: number
+}): Vec3 {
+  return [p.xy[0] - p.wco[0], p.xy[1] - p.wco[1], xyMoveZ(p)]
 }
