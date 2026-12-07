@@ -35,7 +35,6 @@ import {
   strategyQuantity,
   type PlanOperationView,
 } from './model'
-import styles from './Plan.module.css'
 import { toolValues } from './snapshot-values'
 import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
