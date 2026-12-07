@@ -296,6 +296,34 @@ describe('Library window', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF254: a saved new tool replaces its Unsaved row at once, even while a list is slow', async () => {
+    const { user, row, grid, editor, d, bridge } = await renderLibrary()
+    // after Save, the first list (main's change push) answers, the later ones (Save's own) wait
+    let lists = 0
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    let holding = false
+    bridge.handle('library.tool.list', async (args) => {
+      if (holding && lists++ > 0) await held
+      const r = (await d.queryAsync('library.tool.list', args ?? {}, UI)).unwrap()
+      return { ok: true, ...r }
+    })
+    await user.click(screen.getByRole('button', { name: 'New tool' }))
+    const dia = within(editor()).getByLabelText('Diameter', { selector: 'input' })
+    await user.clear(dia)
+    await user.type(dia, '8{Enter}')
+    holding = true
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(row(/Flat 8/)).toHaveAttribute('aria-selected', 'true'))
+    // never both the draft row and the saved row: the selection moved to the saved id
+    expect(within(grid()).queryByRole('row', { name: /Unsaved/ })).toBeNull()
+    expect(within(grid()).getAllByRole('row', { name: /Flat 8/ })).toHaveLength(1)
+    release()
+    await waitFor(() => expect(lists).toBeGreaterThan(1))
+    expect(within(grid()).getAllByRole('row', { name: /Flat 8/ })).toHaveLength(1)
+    expect(row(/Flat 8/)).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('DF47: a typed name that repeats another item’s saves, with a soft warning at Name', async () => {
     const { user, row, editor, library } = await renderLibrary()
     await user.click(screen.getByRole('button', { name: 'New tool' }))
