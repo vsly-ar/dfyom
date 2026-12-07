@@ -1,0 +1,492 @@
+/**
+ * The tri-dexel truth (stock model SM-6): the material as intervals along three families of rays
+ * in the stock frame, Z (the Z-dexel kernel of SM-5, `ZDexel`), X and Y (`SideFamily`). A move
+ * of any face setup (±x, ±y, ±z) is an ordinary 3-axis move in its face frame: it lowers its own
+ * family's surface on that face (`CutGrid`, the exact per-ray kernel) and cuts the two families
+ * across its tool axis (`crossSweep`). Each family alone describes the solid; walls stand exactly
+ * on the rays across them, floors on the rays along the tool axis.
+ *
+ * Across a move, a ray is cut only up to the highest surface its own face's family leaves over
+ * the move's footprint (dilated by a cell): no material lies above it but a feature thinner than a
+ * cell between that family's rays, which stays (the safe side). A model with only the Z family
+ * (`families: 'z'`, every plan without a side setup) is the SM-5 kernel, its numbers unchanged.
+ * Doc: docs/architecture/stock-model.md#the-tri-dexel-sm-6
+ *
+ * Pure, headless.
+ */
+import { fail, Ok, type AppResult } from '../../shared/result'
+import { DIRECTIONS, type Direction } from '../geometry/face'
+import type { Move, Vec3 } from '../toolpath/model'
+import type { CutGrid } from '../toolpath/simulate'
+import type { ToolProfile } from '../toolpath/tool-profile'
+import {
+  CROSS_AXES,
+  crossLayout,
+  crossSweep,
+  directionAxis,
+  faceAxes,
+  feedPieces,
+  piecesBounds,
+  type CrossTarget,
+  type FrameAxes,
+  type LineTops,
+  type Piece,
+} from './cross-sweep'
+import {
+  faceSetupFrame,
+  sameFrame,
+  type HeightField,
+  type HeightFieldMode,
+  type Interval,
+  type RayAxis,
+  type RayFamily,
+  type SetupFrame,
+  type SnapshotKey,
+  type StockBox,
+  type StockModel,
+  type StockSnapshot,
+} from './query'
+import { SideFamily, type SideFamilySnapshot } from './side-family'
+import { ZDexel, type ZDexelSnapshot, type ZFaceMap, type ZStamp } from './z-dexel'
+
+/** The families a model holds: Z alone (SM-5), or all three (SM-6). */
+export type Families = 'z' | 'xyz'
+
+/** The tri-dexel's state at an operation boundary. */
+export interface TriDexelSnapshot extends StockSnapshot {
+  readonly families: Families
+  readonly z: ZDexelSnapshot
+  readonly x: SideFamilySnapshot | undefined
+  readonly y: SideFamilySnapshot | undefined
+}
+
+const AXES: readonly RayAxis[] = ['x', 'y', 'z']
+
+/** The Z family's carve as a cross target (stock z along its rays). */
+class ZTarget implements CrossTarget {
+  readonly axis = 'z' as const
+  constructor(readonly z: ZDexel) {}
+  get nu(): number {
+    return this.z.nu
+  }
+  get nv(): number {
+    return this.z.nv
+  }
+  remove(i: number, j: number, lo: number, hi: number): void {
+    this.z.remove(i, j, lo, hi)
+  }
+}
+
+export class TriDexel implements StockModel {
+  readonly z: ZDexel
+  readonly x: SideFamily | undefined
+  readonly y: SideFamily | undefined
+  readonly families: readonly RayFamily[]
+  readonly kind: Families
+  private readonly zTarget: ZTarget
+  private readonly axesOf = new Map<Direction, FrameAxes>()
+  private readonly frames = new Map<Direction, SetupFrame>()
+  /** Scratch for a move's pieces. */
+  private readonly pieces: Piece[] = []
+
+  constructor(
+    readonly stock: StockBox,
+    readonly cell: number,
+    opts: { readonly families?: Families; readonly key?: SnapshotKey } = {},
+  ) {
+    this.kind = opts.families ?? 'z'
+    this.z = new ZDexel(stock, cell, opts.key === undefined ? {} : { key: opts.key })
+    this.zTarget = new ZTarget(this.z)
+    if (this.kind === 'xyz') {
+      this.x = new SideFamily('x', stock, cell)
+      this.y = new SideFamily('y', stock, cell)
+    }
+    this.families = [
+      ...this.z.families,
+      ...[this.x, this.y]
+        .filter((f) => f !== undefined)
+        .map((f) => ({ axis: f.axis, cell, nu: f.nu, nv: f.nv })),
+    ]
+    for (const d of DIRECTIONS) {
+      this.frames.set(d, faceSetupFrame(d, stock))
+      this.axesOf.set(d, faceAxes(d, stock))
+    }
+  }
+
+  get key(): SnapshotKey | undefined {
+    return this.z.key
+  }
+
+  set key(k: SnapshotKey | undefined) {
+    this.z.key = k
+  }
+
+  /** A model laid from a snapshot. */
+  static from(s: TriDexelSnapshot): TriDexel {
+    const m = new TriDexel(s.stock, s.cell, {
+      families: s.families,
+      ...(s.key === undefined ? {} : { key: s.key }),
+    })
+    m.restore(s)
+    return m
+  }
+
+  restore(s: TriDexelSnapshot): void {
+    this.z.restore(s.z)
+    if (s.x !== undefined) this.x?.restore(s.x)
+    if (s.y !== undefined) this.y?.restore(s.y)
+  }
+
+  snapshot(): TriDexelSnapshot {
+    const z = this.z.snapshot()
+    const x = this.x?.snapshot()
+    const y = this.y?.snapshot()
+    const side = (f: SideFamilySnapshot | undefined) =>
+      f === undefined ? 0 : SideFamily.bytesOf(f)
+    return {
+      key: this.key,
+      stock: this.stock,
+      cell: this.cell,
+      bytes: z.bytes + side(x) + side(y),
+      families: this.kind,
+      z,
+      x,
+      y,
+    }
+  }
+
+  /** Bytes the model holds. */
+  get bytes(): number {
+    return this.z.bytes + (this.x?.bytes ?? 0) + (this.y?.bytes ?? 0)
+  }
+
+  /** The face setup frame `frame` is, if any. */
+  directionOf(frame: SetupFrame): Direction | undefined {
+    for (const d of DIRECTIONS) if (sameFrame(frame, this.frames.get(d)!)) return d
+    return undefined
+  }
+
+  /** The family of an axis (undefined: not held). */
+  private sideFamily(axis: RayAxis): SideFamily | undefined {
+    return axis === 'x' ? this.x : axis === 'y' ? this.y : undefined
+  }
+
+  /** The surface a face's setups lower (its family's `CutGrid` in the face frame). */
+  grid(d: Direction): CutGrid | undefined {
+    if (d === '+z' || d === '-z') return this.z.grid(d)
+    return this.sideFamily(directionAxis(d))?.faceOf(d).grid
+  }
+
+  /** Marks a face used (a setup there, even one that cuts nothing). */
+  use(d: Direction): void {
+    if (d === '+z' || d === '-z') this.z.use(d)
+    else this.sideFamily(directionAxis(d))?.use(d)
+  }
+
+  sweep(
+    frame: SetupFrame,
+    profile: ToolProfile,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+  ): AppResult<Vec3 | undefined> {
+    if (this.kind === 'z') return this.z.sweep(frame, profile, from, moves)
+    const d = this.directionOf(frame)
+    if (d === undefined)
+      return fail('input.malformed', 'the tri-dexel sweeps only from the stock faces', {
+        where: 'TriDexel.sweep',
+        issues: [
+          { path: ['frame'], rule: 'unsupportedFrame', message: 'a face setup frame (SM-10)' },
+        ],
+      })
+    this.use(d)
+    const own = directionAxis(d)
+    const grid = this.grid(d)!
+    const axes = this.axesOf.get(d)!
+    const across = AXES.filter((a) => a !== own).map((a) =>
+      a === 'z' ? this.zTarget : this.sideFamily(a)!,
+    )
+    const reach = profile.radius + this.cell
+    const pieces = this.pieces
+    let at = from
+    for (const m of moves) {
+      pieces.length = 0
+      feedPieces(profile, at, m, pieces)
+      const b = piecesBounds(pieces)
+      if (b !== undefined) {
+        // per line of rays across the move, the highest surface over the footprint along it: no
+        // material lies above it (but features thinner than a cell)
+        const box = [b.u0 - reach, b.u1 + reach, b.v0 - reach, b.v1 + reach] as const
+        for (const t of across) {
+          const tops = this.lineTops(grid, axes, t, box)
+          if (tops.max >= b.w0) crossSweep(t, axes, this.cell, profile, pieces, tops)
+        }
+      }
+      at = grid.cut(profile, at, [m])
+    }
+    return Ok(at)
+  }
+
+  /**
+   * The highest surface of a face grid along each line of `t`'s rays over a frame box: line kc's
+   * top is the grid's highest cell on its own line and the two beside it, within the box along
+   * the rays.
+   */
+  private lineTops(
+    g: CutGrid,
+    f: FrameAxes,
+    t: CrossTarget,
+    box: readonly [number, number, number, number],
+  ): LineTops {
+    const c = this.cell
+    const { fs, fc, wFirst } = crossLayout(t.axis, f)
+    const nc = wFirst ? t.nv : t.nu
+    const ac = f.axis[fc]!
+    const o = f.origin[ac]!
+    const sc = f.sign[fc]!
+    const [c0, c1] = fc === 0 ? [box[0], box[1]] : [box[2], box[3]]
+    const [s0, s1] = fs === 0 ? [box[0], box[1]] : [box[2], box[3]]
+    // the lines across the box (ray indices), then their cells in the grid
+    const x0 = o + sc * c0
+    const x1 = o + sc * c1
+    const k0 = Math.max(0, Math.ceil(Math.min(x0, x1) / c - 0.5))
+    const k1 = Math.min(nc - 1, Math.floor(Math.max(x0, x1) / c - 0.5))
+    const top = new Float64Array(Math.max(0, k1 - k0 + 1)).fill(-Infinity)
+    let max = -Infinity
+    if (k1 < k0) return { k0, top, max }
+    const [gn, gm, go, gs] = fc === 0 ? [g.nu, g.nv, g.ou, g.ov] : [g.nv, g.nu, g.ov, g.ou]
+    const m0 = Math.max(0, Math.ceil((s0 - gs) / c - 0.5))
+    const m1 = Math.min(gm - 1, Math.floor((s1 - gs) / c - 0.5))
+    const lineAt = (kc: number) => Math.round((sc * ((kc + 0.5) * c - o) - go) / c - 0.5)
+    const la = lineAt(k0)
+    const lb = lineAt(k1)
+    const g0 = Math.max(0, Math.min(la, lb) - 1)
+    const g1 = Math.min(gn - 1, Math.max(la, lb) + 1)
+    const lines = new Float64Array(Math.max(0, g1 - g0 + 1)).fill(-Infinity)
+    const h = g.h
+    for (let l = g0; l <= g1; l++) {
+      let m = -Infinity
+      for (let k = m0; k <= m1; k++) {
+        const v = h[fc === 0 ? k * g.nu + l : l * g.nu + k]!
+        if (v > m) m = v
+      }
+      lines[l - g0] = m
+    }
+    for (let kc = k0; kc <= k1; kc++) {
+      const l = lineAt(kc)
+      let m = -Infinity
+      for (let d = -1; d <= 1; d++) {
+        const v = lines[l + d - g0]
+        if (v !== undefined && v > m) m = v
+      }
+      top[kc - k0] = m
+      if (m > max) max = m
+    }
+    return { k0, top, max }
+  }
+
+  /**
+   * C4's as-cut stamp: the Z family's surface lowered (`ZDexel.stamp`), and the X and Y rays
+   * above the floor cut across the stamped Z rays, centre to centre of each run (never wider
+   * than the stamp's cells).
+   */
+  stamp(st: ZStamp): void {
+    const z = this.z
+    const { nu, nv } = z
+    const above = st.direction === '+z'
+    const before = new Float64Array(nu * nv)
+    for (let k = 0; k < before.length; k++) before[k] = above ? z.top(k) : z.bottom(k)
+    z.stamp(st)
+    if (this.x === undefined || this.y === undefined) return
+    const c = this.cell
+    const T = this.stock.thickness
+    const hit = new Uint8Array(nu * nv)
+    for (let k = 0; k < hit.length; k++) {
+      const now = above ? z.top(k) : z.bottom(k)
+      if (above ? now < before[k]! : now > before[k]!) hit[k] = 1
+    }
+    // the stamped z range: above T + floor from the top, below −floor from the bottom
+    const level = above ? T + st.floor : -st.floor
+    const nz = this.x.nv
+    const zs: number[] = []
+    for (let kz = 0; kz < nz; kz++) {
+      const zc = (kz + 0.5) * c
+      if (above ? zc > level : zc < level) zs.push(kz)
+    }
+    // x rays (over y, z) along each row of z rays; y rays (over z, x) along each column
+    for (let j = 0; j < nv; j++)
+      runs(
+        nu,
+        (i) => hit[j * nu + i] === 1,
+        (i0, i1) => {
+          for (const kz of zs) this.x!.remove(j, kz, (i0 + 0.5) * c, (i1 + 0.5) * c)
+        },
+      )
+    for (let i = 0; i < nu; i++)
+      runs(
+        nv,
+        (j) => hit[j * nu + i] === 1,
+        (j0, j1) => {
+          for (const kz of zs) this.y!.remove(kz, i, (j0 + 0.5) * c, (j1 + 0.5) * c)
+        },
+      )
+  }
+
+  intervals(axis: RayAxis, i: number, j: number): readonly Interval[] {
+    if (axis === 'z') return this.z.intervals('z', i, j)
+    return this.sideFamily(axis)?.intervals(i, j) ?? []
+  }
+
+  materialAlong(origin: Vec3, dir: Vec3): readonly Interval[] | undefined {
+    const a = dir.findIndex((c) => c !== 0)
+    if (a < 0 || dir.some((c, k) => k !== a && c !== 0)) return undefined
+    const axis = AXES[a]!
+    if (axis !== 'z' && this.sideFamily(axis) === undefined) return undefined
+    const [p, q] = CROSS_AXES[axis]
+    return this.intervals(
+      axis,
+      Math.floor(origin[p]! / this.cell),
+      Math.floor(origin[q]! / this.cell),
+    )
+  }
+
+  /**
+   * A face frame's height field. `sample`: the ±z fields of the Z family (`ZDexel.heightField`);
+   * a side face's from its family, per ray the material's end the face sees (the far face when
+   * the ray is empty), raw while nothing cut it. `upper` (T1's view): see `upperField`.
+   */
+  heightField(
+    frame: SetupFrame,
+    opts: { readonly mode: HeightFieldMode },
+  ): HeightField | undefined {
+    const d = this.directionOf(frame)
+    if (d === undefined) return undefined
+    if (opts.mode === 'upper') return this.upperField(d)
+    if (d === '+z' || d === '-z') return this.z.heightField(frame, opts)
+    return this.sideSample(d)
+  }
+
+  private sideSample(d: Direction): HeightField | undefined {
+    const f = this.sideFamily(directionAxis(d))
+    if (f === undefined) return undefined
+    const face = f.faceOf(d)
+    const g = face.grid
+    const raw = !f.used.includes(d) && !f.carved
+    const h = new Float32Array(g.nu * g.nv)
+    if (!raw)
+      for (let k = 0; k < f.nu * f.nv; k++) {
+        const ivs = f.intervals(k % f.nu, Math.floor(k / f.nu))
+        const v = ivs.length === 0 ? -f.size : d[0] === '+' ? ivs.at(-1)![1] - f.size : -ivs[0]![0]
+        h[face.cellOf[k]!] = Math.max(-f.size, v)
+      }
+    return {
+      frame: this.frames.get(d)!,
+      cell: this.cell,
+      nu: g.nu,
+      nv: g.nv,
+      origin: [g.ou, g.ov],
+      h,
+      raw,
+    }
+  }
+
+  /**
+   * The conservative view (T1's semantics, SM-6) along a face's axis, on its grid: per cell the
+   * highest material its own family's rays show within one cell (the cell's ray and its eight
+   * neighbours), a ray emptied through counting at the face (its freed piece may still lie there,
+   * T1's pinning), and every ray across the axis whose material passes within a cell of the
+   * cell's square, at its height plus half a cell. Never below `sample`.
+   */
+  private upperField(d: Direction): HeightField | undefined {
+    const frame = this.frames.get(d)!
+    const s =
+      d === '+z' || d === '-z' ? this.z.heightField(frame, { mode: 'sample' }) : this.sideSample(d)
+    if (s === undefined) return undefined
+    const { nu, nv, cell: c } = s
+    const h = new Float32Array(nu * nv)
+    if (s.raw) return { ...s, h, raw: true }
+    const extent = d[1] === 'z' ? this.stock.thickness : this.sideFamily(directionAxis(d))!.size
+    for (let j = 0; j < nv; j++)
+      for (let i = 0; i < nu; i++) {
+        let m = -Infinity
+        for (let b = Math.max(0, j - 1); b <= Math.min(nv - 1, j + 1); b++)
+          for (let a = Math.max(0, i - 1); a <= Math.min(nu - 1, i + 1); a++) {
+            const v = s.h[b * nu + a]!
+            if (v > m) m = v
+          }
+        // an emptied ray: pinned at the face
+        if (s.h[j * nu + i]! <= -extent) m = 0
+        h[j * nu + i] = m
+      }
+    // the rays across the axis: walls exactly where they stand
+    const f = this.axesOf.get(d)!
+    const own = directionAxis(d)
+    const [ou, ov] = s.origin
+    for (const axis of AXES) {
+      if (axis === own) continue
+      const fam: { nu: number; nv: number } | undefined =
+        axis === 'z' ? this.z : this.sideFamily(axis)
+      if (fam === undefined) continue
+      const b = AXES.indexOf(axis)
+      const fs = f.axis[0] === b ? 0 : 1
+      const fc = 1 - fs
+      const [pa] = CROSS_AXES[axis]
+      const wFirst = pa === f.axis[2]
+      const o = f.origin
+      const toFrame = (g: number, x: number) => f.sign[g]! * (x - o[f.axis[g]!]!)
+      const [ns, nc] = fs === 0 ? [nu, nv] : [nv, nu]
+      const [os, oc] = fs === 0 ? [ou, ov] : [ov, ou]
+      for (let j = 0; j < fam.nv; j++)
+        for (let i = 0; i < fam.nu; i++) {
+          const ivs = this.intervals(axis, i, j)
+          if (ivs.length === 0) continue
+          const [kw, kc] = wFirst ? [i, j] : [j, i]
+          const w = Math.min(0, toFrame(2, (kw + 0.5) * c) + c / 2)
+          const cc = toFrame(fc, (kc + 0.5) * c)
+          const gc = Math.round((cc - oc) / c - 0.5)
+          for (const [lo, hi] of ivs) {
+            const s0 = toFrame(fs, lo)
+            const s1 = toFrame(fs, hi)
+            const a0 = Math.max(0, Math.ceil((Math.min(s0, s1) - c - os) / c - 0.5))
+            const a1 = Math.min(ns - 1, Math.floor((Math.max(s0, s1) + c - os) / c - 0.5))
+            for (let g = Math.max(0, gc - 1); g <= Math.min(nc - 1, gc + 1); g++)
+              for (let a = a0; a <= a1; a++) {
+                const k = fs === 0 ? g * nu + a : a * nu + g
+                if (w > h[k]!) h[k] = w
+              }
+          }
+        }
+    }
+    return { ...s, h, raw: false }
+  }
+
+  /** The material's volume: the mean of the families' (each describes the whole solid). */
+  volume(): number {
+    const vs = [this.z.volume()]
+    if (this.x !== undefined) vs.push(this.x.volume())
+    if (this.y !== undefined) vs.push(this.y.volume())
+    return vs.reduce((a, b) => a + b, 0) / vs.length
+  }
+
+  /** The Z family's ±z maps (`ZDexel.faceMaps`). */
+  faceMaps(): ZFaceMap[] {
+    return this.z.faceMaps()
+  }
+
+  /** The faces used so far (each family's, Z first). */
+  get used(): readonly Direction[] {
+    return [...this.z.used, ...(this.x?.used ?? []), ...(this.y?.used ?? [])]
+  }
+}
+
+/** Calls `run(a, b)` for each maximal run a..b of indices < n where `on` holds. */
+function runs(n: number, on: (k: number) => boolean, run: (a: number, b: number) => void): void {
+  let a = -1
+  for (let k = 0; k <= n; k++) {
+    if (k < n && on(k)) {
+      if (a < 0) a = k
+    } else if (a >= 0) {
+      run(a, k - 1)
+      a = -1
+    }
+  }
+}

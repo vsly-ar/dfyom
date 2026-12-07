@@ -276,6 +276,19 @@ export class ZDexel implements StockModel {
     return before - this.pool.length(k, b, t)
   }
 
+  /**
+   * Removes `[lo, hi]` from ray (i, j) without booking it (SM-6's sweeps from the side: their
+   * tool envelopes cross the Z rays). The ray must exist.
+   */
+  remove(i: number, j: number, lo: number, hi: number): void {
+    this.pool.subtract(j * this.nu + i, lo, hi)
+  }
+
+  /** Some Z ray was carved (a cut from the side, SM-6). */
+  get carved(): boolean {
+    return this.pool.carved
+  }
+
   intervals(axis: RayAxis, i: number, j: number): readonly Interval[] {
     if (axis !== 'z' || !(i >= 0 && i < this.nu && j >= 0 && j < this.nv)) return []
     const k = j * this.nu + i
@@ -302,27 +315,44 @@ export class ZDexel implements StockModel {
     const { nu, nv, cell } = this
     const origin = side === '+z' ? ([0, 0] as const) : this.belowCorner
     const h = this.faceHeights(side)
-    const raw = this.frames === 'face' ? !this.usedSides.includes(side) : h.every((v) => v === 0)
+    const raw =
+      !this.pool.carved &&
+      (this.frames === 'face' ? !this.usedSides.includes(side) : h.every((v) => v === 0))
     return { frame, cell, nu, nv, origin, h: raw ? new Float32Array(nu * nv) : h, raw }
   }
 
-  /** The side's surface in its face frame, clamped at the far face (float32, face-frame rows). */
+  /**
+   * The side's surface in its face frame, clamped at the far face (float32, face-frame rows). A ray
+   * carved from the side (SM-6) reads its material's end instead: the highest exit from above, the
+   * lowest entry from below, the far face when nothing is left.
+   */
   private faceHeights(side: ZSide): Float32Array {
     const { nu, nv } = this
     const T = this.stock.thickness
     const floor = -T
     const g = this.grid(side).h
     const h = new Float32Array(nu * nv)
-    if (this.frames === 'face') {
-      for (let k = 0; k < h.length; k++) h[k] = Math.max(floor, g[k]!)
-      return h
-    }
+    if (this.frames === 'face') for (let k = 0; k < h.length; k++) h[k] = Math.max(floor, g[k]!)
+    else
+      for (let j = 0; j < nv; j++)
+        for (let i = 0; i < nu; i++) {
+          const k = j * nu + i
+          // stock frames: the top less T; the bottom's rows mirrored into the face frame
+          const v = side === '+z' ? g[k]! - T : g[(nv - 1 - j) * nu + i]!
+          h[k] = Math.max(floor, v)
+        }
+    if (!this.pool.carved) return h
     for (let j = 0; j < nv; j++)
       for (let i = 0; i < nu; i++) {
+        // ray (i, j); its cell in the side's face frame (the bottom's rows run the other way)
         const k = j * nu + i
-        // stock frames: the top less T; the bottom's rows mirrored into the face frame
-        const v = side === '+z' ? g[k]! - T : g[(nv - 1 - j) * nu + i]!
-        h[k] = Math.max(floor, v)
+        if (!this.pool.carvedRay(k)) continue
+        const at = side === '+z' ? k : (nv - 1 - j) * nu + i
+        const ivs = this.pool.get(k, this.bottom(k), this.top(k))
+        h[at] =
+          ivs.length === 0
+            ? floor
+            : Math.max(floor, side === '+z' ? ivs.at(-1)![1] - T : -ivs[0]![0])
       }
     return h
   }

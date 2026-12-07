@@ -47,5 +47,5 @@ export const planSimMessages = {
     'A toolpath simulated is the last one generated: the plan changed since. Generate toolpaths to simulate it as it is now.',
   sides: 'Side setups',
   sidesHint:
-    'An earlier side setup’s cut is not in the stock: the simulated stock is cut from the top or the bottom only.',
+    'An earlier side setup’s cut is in the stock only where it opens the top or the bottom: the simulated stock is cut from the top or the bottom.',
 }

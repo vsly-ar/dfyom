@@ -14,6 +14,10 @@
 // (c) SM-5: the Z-dexel kernel (`simulateStock`, the truth the display, Run's start and the Plan
 //     simulation read) gives T2's ±z maps byte for byte at every boundary checked
 //     (docs/architecture/stock-model.md#byte-equality).
+// (d) SM-6: the plan's end swept as three families (the tri-dexel, forced: the corpus is ±z only)
+//     keeps the Z family's ±z maps byte for byte, every family sees the same solid (volumes within
+//     1 %), and the conservative view (`upper`) is at or above the truth on all six faces
+//     (docs/architecture/stock-model.md#the-tri-dexel-sm-6).
 // Each recut operation's share of feed in the air (move by move on T2's grid) is printed, not
 // asserted.
 // Doc: docs/modes/cut-state.md#testing, docs/conventions/testing.md#stock-oracle
@@ -44,6 +48,7 @@ import {
   type SimulateSetup,
 } from '../toolpath/simulate'
 import { toolProfile } from '../toolpath/tool-profile'
+import { faceSetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
 import { STOCK_CELL, StockHeights } from '../toolpath/stock-heights'
 import {
@@ -483,6 +488,8 @@ interface Report {
   readonly fields: readonly FieldResult[]
   /** (c): per boundary checked and ±z face, whether the kernel's map equals T2's byte for byte. */
   readonly kernel: readonly KernelResult[]
+  /** (d): what the three-family sweep of the end got wrong (empty: nothing). */
+  readonly tri: readonly string[]
 }
 
 interface KernelResult {
@@ -513,6 +520,39 @@ function kernelAgrees(at: string, input: SimulateInput, maps: readonly CutMap[])
   for (const k of kernel)
     if (!maps.some((m) => m.direction === k.direction))
       out.push({ at, direction: k.direction, equal: false })
+  return out
+}
+
+/** (d) the end swept into three families against the Z family alone. */
+function triAgrees(input: SimulateInput): string[] {
+  const z = expectOk(simulateStock(input, { families: 'z' })).model
+  const tri = expectOk(simulateStock(input, { families: 'xyz' })).model
+  const out: string[] = []
+  const zMaps = z.faceMaps()
+  for (const m of tri.faceMaps()) {
+    const k = zMaps.find((x) => x.direction === m.direction)
+    if (
+      k === undefined ||
+      !bytesOf(k.h).equals(bytesOf(m.h)) ||
+      !bytesOf(k.by).equals(bytesOf(m.by))
+    )
+      out.push(`${m.direction} map differs from the Z family's`)
+  }
+  const v = tri.volume()
+  for (const [axis, fv] of [
+    ['z', tri.z.volume()],
+    ['x', tri.x!.volume()],
+    ['y', tri.y!.volume()],
+  ] as const)
+    if (Math.abs(fv - v) > 0.01 * v) out.push(`the ${axis} family's volume ${fv} vs ${v}`)
+  for (const d of ['+z', '-z', '+x', '-x', '+y', '-y'] as const) {
+    const f = faceSetupFrame(d, input.stock)
+    const s = tri.heightField(f, { mode: 'sample' })!
+    const u = tri.heightField(f, { mode: 'upper' })!
+    let below = 0
+    for (let k = 0; k < s.h.length; k++) if (u.h[k]! < s.h[k]! - 1e-6) below++
+    if (below > 0) out.push(`upper below the truth on ${d} at ${below} cells`)
+  }
   return out
 }
 
@@ -561,7 +601,7 @@ function check(job: Job): Report {
   )
   const final = { stock, cell, setups: simulateSetups(done) }
   kernel.push(...kernelAgrees('the end', final, expectOk(simulateHeightmap(final))))
-  return { claims: results, skipped, air, fields, kernel }
+  return { claims: results, skipped, air, fields, kernel, tri: triAgrees(final) }
 }
 
 function print(name: string, r: Report): void {
@@ -583,6 +623,7 @@ function print(name: string, r: Report): void {
     )
   const equal = r.kernel.filter((k) => k.equal).length
   lines.push(`  (c) kernel ±z maps byte-equal: ${equal} of ${r.kernel.length}`)
+  lines.push(`  (d) three families: ${r.tri.length === 0 ? 'agree' : r.tri.join('; ')}`)
   for (const a of r.air)
     lines.push(`  air feed share of recut ${a.op}: ${(a.share * 100).toFixed(1)} %`)
   console.log(lines.join('\n'))
@@ -605,6 +646,7 @@ function expectConsistent(name: string, r: Report): void {
     r.kernel.filter((k) => !k.equal).map((k) => `${k.at} ${k.direction}`),
     `${name}: the kernel's maps`,
   ).toEqual([])
+  expect(r.tri, `${name}: the three families`).toEqual([])
 }
 
 // ── Scenarios ────────────────────────────────────────────────────────────────────────────────
@@ -796,8 +838,9 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
     expectConsistent(name, check(job))
   })
 
-  // ≈ 1.5 s alone: two 250 × 200 programs, no plan (no claims): (b) and (c) only
-  it('the enclosure programs: T1 ≥ T2', () => {
+  // ≈ 6 s alone (≈ 4 s of it (d)'s three-family sweeps): two 250 × 200 programs, no plan (no
+  // claims): (b), (c) and (d)
+  it('the enclosure programs: T1 ≥ T2', { timeout: 180_000 }, () => {
     for (const url of [ENCLOSURE_TOP_NC, ENCLOSURE_BOTTOM_NC]) {
       const programs = parseGcode(readGcode(url))
       const entries = programs.map((p) => ({
@@ -809,7 +852,7 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
       const fields = fieldsAgree(entries, setups, ENCLOSURE_STOCK)
       const input = { stock: ENCLOSURE_STOCK, cell: STOCK_CELL, setups }
       const kernel = kernelAgrees('the end', input, expectOk(simulateHeightmap(input)))
-      const r: Report = { claims: [], skipped: [], air: [], fields, kernel }
+      const r: Report = { claims: [], skipped: [], air: [], fields, kernel, tri: triAgrees(input) }
       expectConsistent(String(url).split('/').at(-1)!, r)
     }
   })
