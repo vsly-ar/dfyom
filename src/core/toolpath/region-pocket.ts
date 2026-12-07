@@ -125,10 +125,24 @@ export const SLOT_CLEARANCE = 0.5
  * (DF122): `wall` left on the walls, down to `floorDepth` below `onZ`.
  * Doc: docs/modes/roughing.md#rest-by-the-operation
  */
-export interface RestAfter {
+export type RestAfter = RoughingRest | ClearedRest
+
+/** A roughing pocket of the same region: its tool radius, corner radius and wall margin. */
+export interface RoughingRest {
   readonly radius: number
   readonly cornerRadius: number
   readonly wall: number
+  readonly floorDepth: number
+}
+
+/**
+ * DF246 follow-up: the region an earlier cut cleared itself, down to `floorDepth` (a recut
+ * pocket's as-cut part, its rework margin above the old floor): above it only the rings that
+ * reach the added material are cut, clipped as after a roughing.
+ * Doc: docs/modes/cut-state.md#rework-margin-df246
+ */
+export interface ClearedRest {
+  readonly cleared: Region
   readonly floorDepth: number
 }
 
@@ -1350,13 +1364,16 @@ export function restInside(
 /**
  * What a roughing pocket of `region` cleared at its floor (DF108, DF122): the region shrunk by
  * the roughing tool's radius + wall margin (its tool-centre region) grown back by its flat
- * radius. Shared by `restInside` and the Plan viewport's rest shading (rest-shading.ts).
+ * radius; a `ClearedRest`'s own region (DF246 follow-up). Shared by `restInside` and the Plan
+ * viewport's rest shading (rest-shading.ts).
  */
 export function roughCleared(
   port: Region2dPort,
   region: Region,
   rough: RestAfter,
 ): AppResult<Region> {
+  // DF246 follow-up: the as-cut region is what the earlier cut cleared
+  if ('cleared' in rough) return Ok(rough.cleared)
   return port
     .offset(region, rough.radius + rough.wall)
     .andThen((centres) =>
