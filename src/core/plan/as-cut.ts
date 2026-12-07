@@ -6,7 +6,7 @@
  * through depths and openings (plan/through.ts) count what the run already removed.
  * Doc: docs/modes/cut-state.md#cutting-only-the-difference-c4
  */
-import { asCutRuns, recutUnits } from '../design/already-cut'
+import { asCutRuns, placedRuns, placementContext, recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
 import { toGeometryInput } from '../design/geometry-input'
 import { partFromDTO } from '../design/operation'
@@ -67,8 +67,9 @@ export function recutAsCut(
  * The hidden as-cut removals of the plan's recut units: every run's the mark keeps (DF249, the
  * latest's and its earlier runs'), each run's operations evaluated on their own, so the removal
  * model unions what the runs cleared, each down to its own floor. A run whose as-cut operations no
- * longer evaluate in the part (a surface they stood on is gone) adds none; a unit that no plan
- * operation machines has none: it is then cut in full again (more air, never less material).
+ * longer evaluate in the part (a surface they stood on is gone), or would land elsewhere than the
+ * run cut them (DF250: what they stand on changed, `placementContext`), adds none; a unit that no
+ * plan operation machines has none: it is then cut in full again (more air, never less material).
  */
 export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined): AsCutRemoval[] {
   const dto = plan.dto.design.part
@@ -86,7 +87,7 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
   })
   const out: AsCutRemoval[] = []
   for (const unit of units) {
-    const runs = asCutRuns(dto.alreadyCutMarks?.[unit])
+    const runs = placedRuns(dto.alreadyCutMarks?.[unit])
     const own = dto.operations.filter((o) => unitOfOperation(dto, o.id) === unit)
     const places = own
       .map((o) => placeOf.get(o.id))
@@ -94,18 +95,24 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
     if (runs.length === 0 || places.length === 0) continue
     const first = places.reduce((a, b) => (b.index < a.index ? b : a))
     const at = dto.operations.findIndex((o) => unitOfOperation(dto, o.id) === unit)
-    runs.forEach((asCut, run) => {
-      // the run's as-cut operations in place of the unit's current ones (where its first one was)
+    runs.forEach(({ asCut, context }, run) => {
+      // DF250: what the run's operations stood on changed since (a deepened pocket under them,
+      // an edited shape): they would land elsewhere than the run cut, so the run adds none
+      if (placementContext(dto, asCut) !== context) return
+      // the run's as-cut operations in place of the unit's current ones (where its first one was);
+      // an operation that left the unit since keeps no twin beside its as-cut one (DF250: a
+      // Clones given another source, its old source on its own again)
+      const ids = new Set(asCut.map((o) => o.id))
+      const rest = (o: OperationDTO) => !own.includes(o) && !ids.has(o.id)
       const operations = [
-        ...dto.operations.slice(0, at).filter((o) => !own.includes(o)),
+        ...dto.operations.slice(0, at).filter(rest),
         ...asCut,
-        ...dto.operations.slice(at).filter((o) => !own.includes(o)),
+        ...dto.operations.slice(at).filter(rest),
       ]
       const variant = partFromDTO({ ...dto, operations })
       if (variant.isErr()) return
       const input = toGeometryInput(variant.unwrap(), plan.stock, port)
       if (input.isErr()) return
-      const ids = new Set(asCut.map((o) => o.id))
       const suffix = run === 0 ? SUFFIX : SUFFIX + String(run)
       for (const g of input.unwrap().operations)
         if (ids.has(g.id))

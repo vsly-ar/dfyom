@@ -408,6 +408,8 @@ describe('cut state C2: marks from Run (Q196–Q198 as revised)', () => {
       at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       fingerprint: expect.any(String),
       asCut: [expect.objectContaining({ id: 'pocket1', kind: 'pocket' })],
+      // DF250: the pocket stands on the facing's floor
+      context: expect.any(String),
     })
     const pocket = opOf(s.plan(planId), 'pocket1').id
     expect(cutChanged(s, planId)).toEqual([])

@@ -450,7 +450,22 @@ export const CutMarkDtoSchema = z.object({
    * here), newest first, at most `RUN_HISTORY` (design/already-cut.ts). Plans count every run's
    * removal, so the recut cuts the difference to all of them. Absent: only the latest run's.
    */
-  earlier: z.array(z.object({ at: z.string(), asCut: z.array(OperationDtoSchema) })).optional(),
+  earlier: z
+    .array(
+      z.object({
+        at: z.string(),
+        asCut: z.array(OperationDtoSchema),
+        context: z.string().optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * DF250 (docs/modes/cut-state.md#as-cut-placement-frozen-df250): a hash of what the run's unit
+   * stood on outside itself (`placementContext`: the operations whose surfaces or edges it is
+   * placed on, the named shapes it places), as the run cut it; an earlier run's in its entry.
+   * Absent: it stood on nothing outside (stock faces only), or the mark predates DF250.
+   */
+  context: z.string().optional(),
 })
 export type CutMarkDTO = z.output<typeof CutMarkDtoSchema>
 
