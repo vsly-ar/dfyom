@@ -194,7 +194,7 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
     ).toEqual({ kind: 'disabled', reason: 'This is the last operation: use Stop.' })
   })
 
-  it('DF245: passes cut in turns never skip to each other; the next is the row after both', () => {
+  it('DF247: passes cut in turns never skip to each other; the next is the row after both', () => {
     const tool = { n: 1, name: 'Flat 6' }
     const clear: RunOperation = {
       index: 0,

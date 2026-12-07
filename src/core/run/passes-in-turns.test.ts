@@ -1,4 +1,4 @@
-// Spec: docs/modes/run-operations.md#passes-cut-in-turns-df245 (hardening DF245, user bug
+// Spec: docs/modes/run-operations.md#passes-cut-in-turns-df247 (hardening DF247, user bug
 // 2026-12-07): a clone group cuts each instance's passes in turn (Clearing, Walls, Clearing, …);
 // Run's rows stay its passes, each with its spans of lines, and the current pass, its progress
 // and statuses follow the executing line; "Stop after" ends after both.
@@ -61,7 +61,7 @@ const mapOf = (e: Awaited<ReturnType<typeof clonedPocket>>) => ({
 /** One second per line: line n ends at n s. */
 const perLine = (n: number) => Float64Array.from({ length: n }, (_, i) => i + 1)
 
-describe('passes cut in turns (DF245)', () => {
+describe('passes cut in turns (DF247)', () => {
   it('a clone group: one row per pass with its spans; the current pass follows the line', async () => {
     const e = await clonedPocket(2)
     const timeline = perLine(e.lines.length)

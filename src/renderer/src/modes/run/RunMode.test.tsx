@@ -4459,7 +4459,7 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     expect(within(card).queryByRole('button', { name: 'Stop and start next' })).toBeNull()
     expect(card.querySelector('[data-reserved]')).not.toBeNull()
     expect(within(section).getAllByRole('button', { name: /, Pending/ }).length).toBeGreaterThan(1)
-    // DF245: once the executing line is known the card never says "Up next": it names the plan
+    // DF247: once the executing line is known the card never says "Up next": it names the plan
     // operation at that line from the program's first lines
     const points = planResumePoints(plan, undefined)
     const second = points.find((p) => p.planOperationId !== points[0]!.planOperationId)!

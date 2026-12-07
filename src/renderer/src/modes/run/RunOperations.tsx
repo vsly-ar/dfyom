@@ -183,7 +183,7 @@ export function RunOperations({
     (job.plan !== undefined
       ? job.plan.planId === planId && (setupId === undefined || job.plan.setupId === setupId)
       : job.file !== undefined && job.file.path === filePath)
-  // DF245: once the job's executing line is known, the card never says "Up next": it names the
+  // DF247: once the job's executing line is known, the card never says "Up next": it names the
   // plan operation at that line (the program's first lines) until the program's rows arrive
   const executing = ownJob && job?.jobId === program?.jobId ? job?.executing : undefined
   const at =
@@ -438,7 +438,7 @@ export function RunOperationsView({
           op: row.op,
           label: row.op?.label ?? row.label,
           tool: now.tool ?? row.op?.tool ?? row.tool,
-          // DF245: a pass that has started is never "Up next" (passes cut in turns)
+          // DF247: a pass that has started is never "Up next" (passes cut in turns)
           head:
             now.phase === 'running' || now.progress > 0
               ? (rows.some(isPassRow) ? m.passCount : m.count)(at + 1, rows.length)
@@ -539,9 +539,9 @@ function PreviewView({
 }: {
   rows: readonly Row[]
   reserveCard: boolean
-  /** DF245: the run's executing line is known: the card does not say "Up next". */
+  /** DF247: the run's executing line is known: the card does not say "Up next". */
   started: boolean
-  /** DF245: the plan operation at the executing line, when the program says it. */
+  /** DF247: the plan operation at the executing line, when the program says it. */
   at: string | undefined
   plan: boolean
 }): React.JSX.Element {
@@ -558,7 +558,7 @@ function PreviewView({
     } else if (r.preview?.first !== undefined) s.revealLine(r.preview.first)
   }
   const first = rows[0]!
-  // DF245: started, the card names the operation at the executing line (its name, not a pass:
+  // DF247: started, the card names the operation at the executing line (its name, not a pass:
   // which pass runs is only known from the program's rows)
   const shown = started ? rows.find((r) => at !== undefined && r.preview?.id === at) : first
   const startedLabel = shown?.split?.name ?? shown?.label ?? ''

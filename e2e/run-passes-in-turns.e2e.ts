@@ -1,10 +1,10 @@
-// Hardening DF245 in the built app (user bug 2026-12-07: "the run progress isn't showing
+// Hardening DF247 in the built app (user bug 2026-12-07: "the run progress isn't showing
 // anything, stuck at Up next"): a pocket with Clearing and Walls cloned once (one plan operation,
 // "Pocket 1 × 2", cut instance by instance: Clearing, Walls, Clearing, Walls) runs on the virtual
 // machine. The Passes card follows the executing line: "Pass 1 of 2 · Pocket 1 × 2 · Clearing"
 // with its progress moving, then Walls, then Clearing again; never "Up next" once a pass started;
 // both rows running, both done at the end. Windows stay hidden (fixture).
-// Doc: docs/modes/run-operations.md#passes-cut-in-turns-df245
+// Doc: docs/modes/run-operations.md#passes-cut-in-turns-df247
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test, zeroXyz } from './app.fixture'
@@ -90,7 +90,7 @@ async function clonedPocketPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: a clone group’s passes cut in turns, the card follows the executing line (DF245)', async ({
+test('run: a clone group’s passes cut in turns, the card follows the executing line (DF247)', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

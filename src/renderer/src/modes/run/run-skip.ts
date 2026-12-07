@@ -110,7 +110,7 @@ export function skipOffer(input: {
   const origin = cur.originIndex ?? cur.index
   const entry = own?.operations.find((e) => e.index === origin)
   const later = own?.operations.some((e) => e.index > origin) ?? k < ops.length - 1
-  // DF245: passes cut in turns (a clone group's Clearing and Walls, pocket by pocket) stop
+  // DF247: passes cut in turns (a clone group's Clearing and Walls, pocket by pocket) stop
   // together: the next is the first row after all of them, never the other pass
   const end = togetherEnd(ops, cur)
   const inTurns = ops.some((o, i) => i !== k && o.first <= end && o.last >= cur.first)

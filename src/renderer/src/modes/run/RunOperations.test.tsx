@@ -711,7 +711,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     await expectNoAxeViolations(t.container)
   })
 
-  it('DF245: a clone group’s passes cut in turns: the card follows the executing line’s pass', async () => {
+  it('DF247: a clone group’s passes cut in turns: the card follows the executing line’s pass', async () => {
     const t = await renderOps()
     const tool = { n: 1, name: 'wexme 1/4" 1F' }
     const passes: RunOperation[] = [

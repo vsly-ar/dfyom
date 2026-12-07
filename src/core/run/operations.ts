@@ -203,9 +203,9 @@ export interface RunOperation {
   readonly first: number
   readonly last: number
   /**
-   * Hardening DF245: a pass whose lines are not one run (a clone group cuts each instance's
+   * Hardening DF247: a pass whose lines are not one run (a clone group cuts each instance's
    * passes in turn: Clearing, Walls, Clearing, …): its runs of lines `[first, last]` in order,
-   * from `first` to `last`; absent when the row is one run (docs/modes/run-operations.md#passes-cut-in-turns-df245).
+   * from `first` to `last`; absent when the row is one run (docs/modes/run-operations.md#passes-cut-in-turns-df247).
    */
   readonly spans?: readonly (readonly [number, number])[]
   /** Estimated seconds of its lines (of its spans). */
@@ -290,7 +290,7 @@ export function programOperations(
 /**
  * Plan workbench PW7: the program's rows per pass (docs/modes/run-operations.md#passes), when
  * every line of an operation names a pass; undefined otherwise (operations as rows). A row's
- * `index` is its pass's index in `passes`. Hardening DF245: a pass whose lines are several runs
+ * `index` is its pass's index in `passes`. Hardening DF247: a pass whose lines are several runs
  * (a clone group cuts each instance's passes in turn) has them as `spans`.
  */
 function passOperations(
@@ -432,7 +432,7 @@ export function operationEndAt(
 ): number | undefined {
   const ops = programOperations(lines, map, new Float64Array(lines.length))
   const at = operationAt(ops, line)
-  // DF245: passes cut in turns end together (stopping after one would leave the other's turns)
+  // DF247: passes cut in turns end together (stopping after one would leave the other's turns)
   return at === undefined ? undefined : togetherEnd(ops, at.op)
 }
 
@@ -441,7 +441,7 @@ export const spansOf = (op: RunOperation): readonly (readonly [number, number])[
   op.spans ?? [[op.first, op.last]]
 
 /**
- * Hardening DF245: the operation holding line `line` (1-based) in one of its spans, else the one
+ * Hardening DF247: the operation holding line `line` (1-based) in one of its spans, else the one
  * whose next span starts first after it (`holds: false`: between operations); undefined after
  * the last.
  */
@@ -459,7 +459,7 @@ export function operationAt(
 }
 
 /**
- * Hardening DF245: the last line of the operations cut together with `op` (passes cut in turns:
+ * Hardening DF247: the last line of the operations cut together with `op` (passes cut in turns:
  * their line ranges overlap), `op.last` for an operation cut on its own.
  */
 export function togetherEnd(ops: readonly RunOperation[], op: RunOperation): number {
@@ -544,7 +544,7 @@ export function currentOperation(
   const doneSeconds = line >= 1 ? (timeline[line - 1] ?? 0) : 0
   const total = timeline.length === 0 ? 0 : timeline[timeline.length - 1]!
   const secondsLeft = Math.max(0, total - doneSeconds) * pace
-  // DF245: the pass whose span holds the line (passes cut in turns), else the next to start
+  // DF247: the pass whose span holds the line (passes cut in turns), else the next to start
   const at = operationAt(ops, line)
   if (at === undefined) return { secondsLeft }
   const { op, holds: running } = at
