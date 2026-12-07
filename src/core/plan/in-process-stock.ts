@@ -144,6 +144,11 @@ export interface AsCutStamp {
   readonly direction: '+z' | '-z'
   readonly region: Region | 'face'
   readonly floor: number
+  /**
+   * z of the surface it stands on (that frame; 0 the stock face): the material check trusts a
+   * stamp on another cut's floor only where that cut is known (DF252).
+   */
+  readonly on: number
 }
 
 /**
@@ -165,8 +170,8 @@ export function asCutStamps(plan: LoadedPlan, port: Region2dPort | undefined): A
   for (const { geometry: g, unit } of asCutRemovals(plan, port)) {
     const direction = g.direction ?? '+z'
     if (direction !== '+z' && direction !== '-z') continue
-    const add = (region: Region | 'face' | undefined, floor: number) => {
-      if (region !== undefined && floor < 0) out.push({ unit, direction, region, floor })
+    const add = (region: Region | 'face' | undefined, floor: number, on = 0) => {
+      if (region !== undefined && floor < 0) out.push({ unit, direction, region, floor, on })
     }
     if (g.kind === 'facing')
       add(
@@ -179,12 +184,13 @@ export function asCutStamps(plan: LoadedPlan, port: Region2dPort | undefined): A
       add(
         g.floorRadius > 0 ? port.offset(r, g.floorRadius).mapOr(undefined, (x) => x) : r,
         g.onZ - g.depth,
+        g.onZ,
       )
     } else if (g.kind === 'profile' && g.depth !== undefined && g.roughing !== true)
       add(slotRegion(g, stock, port), -g.depth)
     else if (isOpening(g)) add(openingRegion(g, stock, port), -stock.thickness)
     else if (g.kind === 'drilling' && g.bottom.kind !== 'through')
-      add(holeRegion(g, stock, port), g.onZ - g.bottom.depth)
+      add(holeRegion(g, stock, port), g.onZ - g.bottom.depth, g.onZ)
   }
   return out
 }

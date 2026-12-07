@@ -206,6 +206,70 @@ export function cutField(f: StockHeights, tool: ToolpathTool, tp: Toolpath): voi
 }
 
 /**
+ * A recut unit's as-cut claim on the field (hardening DF252): what the plan's removal model says a
+ * run already cleared (`asCutStamps`), so its operations are checked against it instead of
+ * skipped. Doc: docs/modes/safe-links.md#material-check-df224 (Recut units)
+ */
+export interface FieldClaim {
+  /** Z of the surface the claimed removal stands on (≥ 0: the stock face, WCS). */
+  readonly on: number
+  /** The claimed floor (Z, WCS). */
+  readonly floor: number
+  /**
+   * The field goes down to `floor + margin` only (the rework margin: the recut re-clears it), and
+   * what the removal stands on counts as cut within `margin` of `on`.
+   */
+  readonly margin: number
+  /**
+   * The cells wholly inside the claimed region: (i, j) pairs of global cell indices on the
+   * `STOCK_CELL` grid anchored at the WCS origin (cell i spans [i·c, (i+1)·c]).
+   */
+  readonly cells: Int32Array
+}
+
+/**
+ * Lowers the field by the as-cut claims (DF252), conservatively: only their cells (wholly inside
+ * the claimed region), only down to the claimed floor + its margin, and only where what the
+ * removal stands on is cut by then (within the margin): a claim on the stock face always; a
+ * claim on another surface (a pocket on a pocket's floor) only over cells that the field lowered
+ * by `support` (the setup's already-cut operations) or another claim (at its raw floor) already
+ * holds that low. A claim placed lower than what it stands on was really cut (DF250) so leaves the
+ * field as it is, and the recut's rapids into its air meet the material the check knows of.
+ */
+export function claimField(
+  f: StockHeights,
+  claims: readonly FieldClaim[],
+  support: readonly { readonly tool: ToolpathTool; readonly toolpath: Toolpath }[],
+): void {
+  if (claims.length === 0) return
+  const s = f.copy()
+  for (const x of support) cutField(s, x.tool, x.toolpath)
+  const done = claims.map((c) => new Uint8Array(c.cells.length / 2))
+  // a claim may stand on another one (stacked pockets): until nothing more is supported
+  for (let changed = true; changed;) {
+    changed = false
+    claims.forEach((c, n) => {
+      const seen = done[n]!
+      for (let q = 0; q < seen.length; q++) {
+        if (seen[q] === 1) continue
+        const i = c.cells[2 * q]! - f.i0
+        const j = c.cells[2 * q + 1]! - f.j0
+        if (i < 0 || j < 0 || i >= f.nx || j >= f.ny) {
+          seen[q] = 1
+          continue
+        }
+        const k = j * f.nx + i
+        if (c.on < -SLACK && s.top[k]! > c.on + c.margin + SLACK) continue
+        seen[q] = 1
+        changed = true
+        s.top[k] = Math.min(s.top[k]!, c.floor)
+        f.top[k] = Math.min(f.top[k]!, c.floor + c.margin)
+      }
+    })
+  }
+}
+
+/**
  * How TV-1 reads the field for a tool: `FOOTPRINT_INSET` inside its radius, less its lower surface
  * at the distance (a V-bit's cone clears the material beside its tip).
  */
@@ -246,6 +310,24 @@ export function travelBreak(
   const top = vertical ? travelTop(f, probe, m.to, m.to) : travelTop(f, probe, at, m.to)
   return top > low[2] - margin + SLACK
     ? { at: low, material: top, limit: low[2] - margin }
+    : undefined
+}
+
+/**
+ * TV-1 of an operation's first move when it is a rapid (DF252): where it comes from is unknown (the
+ * link into the operation, the clearance height after a tool change), but it ends at its target,
+ * so the tool there keeps at least `APPROACH_MARGIN` over the material under it (as a rapid
+ * approach straight down; the least TV-1 allows). Undefined when it does (or is not a rapid).
+ */
+export function entryBreak(
+  f: StockHeights,
+  probe: TravelProbe,
+  m: Move,
+): { readonly at: Vec3; readonly material: number; readonly limit: number } | undefined {
+  if (m.kind !== 'rapid') return undefined
+  const top = travelTop(f, probe, m.to, m.to)
+  return top > m.to[2] - APPROACH_MARGIN + SLACK
+    ? { at: m.to, material: top, limit: m.to[2] - APPROACH_MARGIN }
     : undefined
 }
 
@@ -290,8 +372,8 @@ export function materialCheck(
     for (const m of moves) {
       const role = roleOf(m)
       const rapid = m.kind === 'rapid'
-      if (at !== undefined && travel === undefined) {
-        const broken = travelBreak(f, probe, at, m)
+      if (travel === undefined) {
+        const broken = at === undefined ? entryBreak(f, probe, m) : travelBreak(f, probe, at, m)
         if (broken !== undefined) travel = { index, kind: 'travel', role, rapid, ...broken }
       }
       if (rapid) {

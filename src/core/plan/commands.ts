@@ -2906,7 +2906,7 @@ const warningList = defineQuery({
                 plan.stock,
                 plan.machine,
                 // DF225 T2: the travel pass starts from the earlier setups of the face
-                currentSetupTravel(plan, inputs, cache, s),
+                currentSetupTravel(plan, inputs, cache, s, ctx.services.region2d),
               )
         if (own !== undefined && setupRetraction(s) === 'minimum')
           findings.push(...linksFindings(s.id, own, timed))
@@ -2915,7 +2915,7 @@ const warningList = defineQuery({
           inputs === undefined || cache === undefined
             ? undefined
             : // the travel pass runs with full retraction too (DF225 T2)
-              currentSetupMaterial(plan, inputs, cache, s, own)
+              currentSetupMaterial(plan, inputs, cache, s, own, ctx.services.region2d)
         if (material !== undefined)
           findings.push(
             ...materialFindings(
