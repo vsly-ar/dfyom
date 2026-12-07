@@ -14,6 +14,10 @@ import { newProjectDoc, type UnitSystem } from '../../../core/project/document'
 import type { RunProgram, RunStatus } from '../../../core/run/service'
 import type { SimTiles } from '../../../core/run/sim/tiles'
 import { agentError } from '../../../core/agent/results'
+import { inProcessStock, type CutToolpathEntry } from '../../../core/plan/in-process-stock'
+import { planInProcessStock } from '../../../core/plan/in-process-stock-view'
+import { cutIds } from '../../../core/plan/cut'
+import { loadPlan } from '../../../core/plan/plan'
 import type { AppErrorData } from '../../../shared/errors/app-error'
 import type {
   AgentSessionInfo,
@@ -209,12 +213,13 @@ export function errorReply(error: AppErrorData, retryable = false): CallReply {
   return { ok: false, error, retryable }
 }
 
-const NO_PROJECT: CallReply = errorReply({
+const NO_PROJECT_ERROR: AppErrorData = {
   code: 'input.malformed',
   message: 'no project is bound to this session',
   issues: [{ path: [], rule: 'noProject', message: 'open or create a project first' }],
   frames: [],
-})
+}
+const NO_PROJECT: CallReply = errorReply(NO_PROJECT_ERROR)
 
 function channel<T>() {
   const listeners = new Set<(v: T) => void>()
@@ -510,6 +515,37 @@ export function createFakeBridge(
         forgottenRecent.push(path)
         recentProjects = recentProjects.filter((p) => p.path !== path)
         return Promise.resolve()
+      },
+    },
+    // C5 / SM-5: main's in-process stock, made in process from the bound project (no 2D port:
+    // no as-cut stamps); the cut toolpaths read through this bridge's `plan.toolpath.get` (a
+    // test's handler applies, as main reads its own query)
+    stock: {
+      inProcess: async (request) => {
+        const p = project
+        if (p === undefined) return { ok: false, error: NO_PROJECT_ERROR }
+        const plan = loadPlan(p.d.doc, request.planId, 'in-process stock')
+        const entries = new Map<string, CutToolpathEntry>()
+        if (plan.isOk())
+          for (const planOperationId of cutIds(plan.unwrap().dto)) {
+            const got = await bridge.call('plan.toolpath.get', {
+              planId: request.planId,
+              planOperationId,
+            })
+            if (got.ok) entries.set(planOperationId, got.value as CutToolpathEntry)
+          }
+        const r = await planInProcessStock({
+          doc: p.d.doc,
+          planId: request.planId,
+          zeros: request.zeros as Record<string, [number, number]> | undefined,
+          toolpathOf: (planOperationId) => entries.get(planOperationId),
+          run: (input) => Promise.resolve(inProcessStock(input.simulate, input.stamps)),
+        })
+        if (r.isErr()) return { ok: false, error: agentError(r.unwrapErr()).error }
+        const v = r.unwrap()
+        return v === null
+          ? { ok: true, mesh: null, operations: 0 }
+          : { ok: true, mesh: v.mesh, operations: v.operations }
       },
     },
     reference: {

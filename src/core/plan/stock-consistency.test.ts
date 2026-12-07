@@ -11,6 +11,9 @@
 //     would hide in both);
 // (b) the conservative field (T1, `StockHeights` as the material check cuts it) is at or above T2
 //     everywhere (both as material tops, at the stock's bottom at the lowest).
+// (c) SM-5: the Z-dexel kernel (`simulateStock`, the truth the display, Run's start and the Plan
+//     simulation read) gives T2's ±z maps byte for byte at every boundary checked
+//     (docs/architecture/stock-model.md#byte-equality).
 // Each recut operation's share of feed in the air (move by move on T2's grid) is printed, not
 // asserted.
 // Doc: docs/modes/cut-state.md#testing, docs/conventions/testing.md#stock-oracle
@@ -37,9 +40,11 @@ import {
   simulateHeightmap,
   Z_STEP,
   type CutMap,
+  type SimulateInput,
   type SimulateSetup,
 } from '../toolpath/simulate'
 import { toolProfile } from '../toolpath/tool-profile'
+import { simulateStock } from '../stock/simulate-stock'
 import { STOCK_CELL, StockHeights } from '../toolpath/stock-heights'
 import {
   ENCLOSURE_BOTTOM_NC,
@@ -476,6 +481,39 @@ interface Report {
   readonly skipped: readonly string[]
   readonly air: readonly { op: string; share: number }[]
   readonly fields: readonly FieldResult[]
+  /** (c): per boundary checked and ±z face, whether the kernel's map equals T2's byte for byte. */
+  readonly kernel: readonly KernelResult[]
+}
+
+interface KernelResult {
+  readonly at: string
+  readonly direction: '+z' | '-z'
+  readonly equal: boolean
+}
+
+const bytesOf = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength)
+
+/** (c) the kernel's ±z maps against T2's (`maps`, of the same input). */
+function kernelAgrees(at: string, input: SimulateInput, maps: readonly CutMap[]): KernelResult[] {
+  const kernel = expectOk(simulateStock(input)).model.faceMaps()
+  const out: KernelResult[] = []
+  for (const m of maps) {
+    if (m.direction !== '+z' && m.direction !== '-z') continue
+    const k = kernel.find((x) => x.direction === m.direction)
+    // all corpus stocks are whole numbers of cells: the −z grid is not shifted (one grid)
+    const equal =
+      k !== undefined &&
+      k.origin[0] === 0 &&
+      k.origin[1] === 0 &&
+      bytesOf(k.h).equals(bytesOf(m.h)) &&
+      bytesOf(k.by).equals(bytesOf(m.by))
+    out.push({ at, direction: m.direction, equal })
+  }
+  // and nothing on a face T2 left uncut
+  for (const k of kernel)
+    if (!maps.some((m) => m.direction === k.direction))
+      out.push({ at, direction: k.direction, equal: false })
+  return out
 }
 
 function check(job: Job): Report {
@@ -488,13 +526,16 @@ function check(job: Job): Report {
   const units = recutUnits(plan.dto.design.part)
   const cell = cellOf(stock)
   const results: ClaimResult[] = []
+  const kernel: KernelResult[] = []
   const air: { op: string; share: number }[] = []
   for (const op of plan.operations) {
     const at = program.findIndex((e) => e.id === op.id)
     const earlier = [...ran, ...(at < 0 ? program : program.slice(0, at))]
     const own = claims.get(op.id) ?? []
     if (own.length > 0) {
-      const maps = expectOk(simulateHeightmap({ stock, cell, setups: simulateSetups(earlier) }))
+      const input = { stock, cell, setups: simulateSetups(earlier) }
+      const maps = expectOk(simulateHeightmap(input))
+      kernel.push(...kernelAgrees(`before ${op.id}`, input, maps))
       for (const claim of own) {
         const map = maps.find((m) => m.direction === claim.direction)
         if (map === undefined) {
@@ -518,7 +559,9 @@ function check(job: Job): Report {
     simulateSetups(done),
     stock,
   )
-  return { claims: results, skipped, air, fields }
+  const final = { stock, cell, setups: simulateSetups(done) }
+  kernel.push(...kernelAgrees('the end', final, expectOk(simulateHeightmap(final))))
+  return { claims: results, skipped, air, fields, kernel }
 }
 
 function print(name: string, r: Report): void {
@@ -538,6 +581,8 @@ function print(name: string, r: Report): void {
           ? ` (worst ${f.worst.toFixed(3)} at ${f.where!.map((x) => x.toFixed(2))})`
           : ''),
     )
+  const equal = r.kernel.filter((k) => k.equal).length
+  lines.push(`  (c) kernel ±z maps byte-equal: ${equal} of ${r.kernel.length}`)
   for (const a of r.air)
     lines.push(`  air feed share of recut ${a.op}: ${(a.share * 100).toFixed(1)} %`)
   console.log(lines.join('\n'))
@@ -556,6 +601,10 @@ function expectConsistent(name: string, r: Report): void {
       { below: f.below, worst: f.worst, where: f.where },
       `${name}: T1 ≥ T2 on ${f.direction}`,
     ).toEqual({ below: 0, worst: 0, where: undefined })
+  expect(
+    r.kernel.filter((k) => !k.equal).map((k) => `${k.at} ${k.direction}`),
+    `${name}: the kernel's maps`,
+  ).toEqual([])
 }
 
 // ── Scenarios ────────────────────────────────────────────────────────────────────────────────
@@ -747,7 +796,7 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
     expectConsistent(name, check(job))
   })
 
-  // ≈ 1 s alone: two 250 × 200 programs, no plan (no claims): (b) only
+  // ≈ 1.5 s alone: two 250 × 200 programs, no plan (no claims): (b) and (c) only
   it('the enclosure programs: T1 ≥ T2', () => {
     for (const url of [ENCLOSURE_TOP_NC, ENCLOSURE_BOTTOM_NC]) {
       const programs = parseGcode(readGcode(url))
@@ -756,12 +805,11 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
         toolpath: p.toolpath,
         direction: '+z' as const,
       }))
-      const fields = fieldsAgree(
-        entries,
-        [{ direction: '+z', rotation: 0, toolpaths: programs }],
-        ENCLOSURE_STOCK,
-      )
-      const r: Report = { claims: [], skipped: [], air: [], fields }
+      const setups: SimulateSetup[] = [{ direction: '+z', rotation: 0, toolpaths: programs }]
+      const fields = fieldsAgree(entries, setups, ENCLOSURE_STOCK)
+      const input = { stock: ENCLOSURE_STOCK, cell: STOCK_CELL, setups }
+      const kernel = kernelAgrees('the end', input, expectOk(simulateHeightmap(input)))
+      const r: Report = { claims: [], skipped: [], air: [], fields, kernel }
       expectConsistent(String(url).split('/').at(-1)!, r)
     }
   })

@@ -16,6 +16,7 @@ import {
   type ProjectSnapshot,
   type RecentProjectView,
   type ReferenceMeshReply,
+  type InProcessStockReply,
   type ReferenceCompareViewReply,
   type ReferenceSectionReply,
   type RunFileOpened,
@@ -179,6 +180,10 @@ const api: PreloadApi = {
       ipcRenderer.invoke(IPC.referenceSection, request) as Promise<ReferenceSectionReply>,
     compareView: (request) =>
       ipcRenderer.invoke(IPC.referenceCompareView, request) as Promise<ReferenceCompareViewReply>,
+  },
+  stock: {
+    inProcess: (request) =>
+      ipcRenderer.invoke(IPC.stockInProcess, request) as Promise<InProcessStockReply>,
   },
   library: {
     open: (target) => ipcRenderer.invoke(IPC.libraryOpen, target ?? {}) as Promise<void>,

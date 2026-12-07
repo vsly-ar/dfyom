@@ -1,15 +1,17 @@
 /**
  * The simulated stock's column map (hardening DF227 SM3): per grid cell of the stock footprint a
- * material top and bottom, swept one executed segment at a time with the deviation cut map's
- * exact kernel (`CutGrid`), from above (top setups) or from below (bottom setups), rapids
- * included; the changed 64 × 64-cell tiles are kept for the view.
+ * material top and bottom, swept one executed segment at a time with the stock model's Z-dexel
+ * kernel (`ZDexel` in stock frames, SM-5: the deviation cut map's exact `CutGrid` per side), from
+ * above (top setups) or from below (bottom setups), rapids included; the changed 64 × 64-cell
+ * tiles are kept for the view.
  * Doc: docs/modes/run-simulation.md#the-column-map, #the-sweep, #resolution-and-limits
  *
  * Pure and headless. Stock frame: origin at the stock's lower-left-bottom corner, mm; cell (i, j)
  * is centred at ((i + ½)·cell, (j + ½)·cell).
  */
+import { ZDexel } from '../../stock/z-dexel'
 import {
-  CutGrid,
+  type CutGrid,
   cutGridSize,
   SIMULATE_CELL_MIN,
   SIMULATE_CELLS_MAX,
@@ -112,6 +114,11 @@ export class ColumnMap {
   removedVolume = 0
   /** Counts every change (a sweep that removed material, a reset). */
   revision = 0
+  /**
+   * The stock model's Z family over these arrays (SM-5, stock frames): the `StockQuery` of the
+   * simulated stock, and the kernel its sweeps run in.
+   */
+  readonly model: ZDexel
   private readonly above: CutGrid
   private readonly below: CutGrid
   private readonly dirty: Uint8Array
@@ -127,17 +134,14 @@ export class ColumnMap {
     this.under = new Float32Array(n)
     this.tool = new Uint8Array(n)
     this.flags = new Uint8Array(n)
-    const shared = { by: this.tool, marks: this.flags }
-    this.above = new CutGrid(stock.length, stock.width, cell, {
-      ...shared,
-      h: this.top,
-      opposite: this.under,
+    this.model = new ZDexel(stock, cell, {
+      frames: 'stock',
+      surfaces: { above: this.top, below: this.under },
+      by: this.tool,
+      marks: this.flags,
     })
-    this.below = new CutGrid(stock.length, stock.width, cell, {
-      ...shared,
-      h: this.under,
-      opposite: this.top,
-    })
+    this.above = this.model.above
+    this.below = this.model.below
     this.tilesU = Math.ceil(this.nu / SIM_TILE)
     this.tilesV = Math.ceil(this.nv / SIM_TILE)
     this.dirty = new Uint8Array(this.tilesU * this.tilesV)

@@ -9,8 +9,8 @@ import { faceSetupFrame, type StockQuery } from '../../stock/query'
 import type { SimStart } from './column-map'
 
 /**
- * The column heights of a stock model's ±z face height fields (SM-4: read through `StockQuery`,
- * `cutMapsStock` of the ±z cut maps) on a column map's grid (`nu` × `nv`, the same cell): `top` =
+ * The column heights of a stock model's ±z face height fields (read through `StockQuery`; since
+ * SM-5 the Z-dexel kernel's, its −z field on the rays: `HeightField.origin`) on a column map's grid (`nu` × `nv`, the same cell): `top` =
  * T + the `+z` field's height, `under` = the `−z` field's height (its rows reversed: the face frame
  * of the bottom runs the other way, as `simulationCompareMaps` reads it); a face with nothing cut
  * stays raw. Undefined when a field is not this grid.

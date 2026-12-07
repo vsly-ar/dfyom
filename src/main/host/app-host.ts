@@ -60,11 +60,19 @@ import {
   referenceCompareView,
   referenceSection,
   stlMesh,
+  stockInProcessTask,
   type CompareViewOutput,
   type SectionOutput,
   type StlMesh,
 } from '../../core/workers/tasks'
 import { fitOptions, storedPlacement } from '../../core/design/reference-find'
+import type { Vec2 } from '../../core/geometry/model'
+import {
+  InProcessStockCache,
+  planInProcessStock,
+  type InProcessStockView,
+} from '../../core/plan/in-process-stock-view'
+import type { CutToolpathEntry } from '../../core/plan/in-process-stock'
 import { ghostMatrix } from '../../core/design/reference'
 import type { ReferenceDTO } from '../../core/design/reference.dto'
 import type { ErrorReporter } from '../../shared/boundary'
@@ -127,6 +135,8 @@ interface ProjectRuntime {
   readonly dispatcher: Dispatcher
   readonly scheduler: EvaluationScheduler
   readonly detach: () => void
+  /** The in-process stock solids last made for its windows (C5, SM-5). */
+  readonly inProcessStocks: InProcessStockCache
   /** Revision of the last save (or of the open, if it had no unsaved changes); -1 = none. */
   clean: number
 }
@@ -219,6 +229,16 @@ export interface AppHost extends SessionHost, HostPort {
     positions: Float32Array,
     threshold: number,
   ): AsyncAppResult<CompareViewOutput>
+  /**
+   * A plan's in-process stock for the window's scene (cut-state C5, stock model SM-5: swept and
+   * meshed by the compute worker, the last few solids kept per project); null when there is
+   * nothing to draw. `zeros`: the setups' work zeros as the window knows them.
+   */
+  inProcessStock(
+    key: string,
+    planId: string,
+    zeros?: Readonly<Record<string, Vec2>>,
+  ): AsyncAppResult<InProcessStockView | null>
   /**
    * Stdin end, app quit: abort jobs and close every project (unsaved changes stay recoverable).
    * Returns the projects that had unsaved changes.
@@ -619,6 +639,7 @@ class Host implements AppHost {
         detachSession()
         stopSaves()
       },
+      inProcessStocks: new InProcessStockCache(),
       clean: session.dirty ? -1 : dispatcher.revision,
     }
     const stopSaves = dispatcher.log.subscribe({ names: ['project.save'] }, (e) => {
@@ -771,6 +792,34 @@ class Host implements AppHost {
       { signal: new AbortController().signal, progress: () => undefined },
     )
     return r.isErr() ? Err(r.unwrapErr().withContext(where, { referenceId })) : r
+  }
+
+  async inProcessStock(
+    key: string,
+    planId: string,
+    zeros?: Readonly<Record<string, Vec2>>,
+  ): AsyncAppResult<InProcessStockView | null> {
+    const where = 'stock.inProcess'
+    const rt = this.runtimes.get(key)
+    if (rt === undefined) return fail('input.malformed', 'the project is not open', { where })
+    const d = rt.dispatcher
+    const r = await planInProcessStock({
+      doc: d.doc,
+      planId,
+      zeros,
+      region2d: this.o.region2d,
+      toolpathOf: (planOperationId) => {
+        const got = d.query('plan.toolpath.get', { planId, planOperationId }, HOST_SOURCE)
+        return got.isOk() ? (got.unwrap().value as CutToolpathEntry) : undefined
+      },
+      run: (input) =>
+        this.o.workers.run(stockInProcessTask, input, {
+          signal: new AbortController().signal,
+          progress: () => undefined,
+        }),
+      cache: rt.inProcessStocks,
+    })
+    return r.isErr() ? Err(r.unwrapErr().withContext(where, { planId })) : r
   }
 
   /** The stored STL of a reference of the project `key`, and its triangle count. */

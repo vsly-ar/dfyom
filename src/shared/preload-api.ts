@@ -165,6 +165,11 @@ export const IPC = {
    * P5): signed distances per part vertex and the missing pieces of the last compare.
    */
   referenceCompareView: 'dfyom:reference.compareView',
+  /**
+   * Renderer → main (invoke): a plan's in-process stock solid (`InProcessStockReply`, cut-state
+   * C5, stock model SM-5): swept and meshed by the compute worker, copied once.
+   */
+  stockInProcess: 'dfyom:stock.inProcess',
   /** Main → renderer: a native application menu item was chosen (`MenuAction`). */
   menuAction: 'dfyom:menu.action',
   /**
@@ -408,6 +413,28 @@ export type RunFileReadReply =
 
 export type ReferenceCompareViewReply =
   | { readonly ok: true; readonly distances: Float32Array; readonly missing?: Float32Array }
+  | { readonly ok: false; readonly error: AppErrorData }
+
+/**
+ * A plan's in-process stock for the Plan and Run scenes (cut-state C5, stock model SM-5,
+ * docs/architecture/stock-model.md#where-it-runs): `zeros` are the setups' work zeros as the
+ * window knows them (Plan's alignment answer; absent: the core's own).
+ */
+export interface InProcessStockRequest {
+  readonly planId: string
+  readonly zeros?: Readonly<Record<string, readonly [number, number]>>
+}
+
+/**
+ * The solid (part frame, mm: xyz per vertex, three indices per triangle) and how many operations
+ * it removes; `mesh: null` when nothing is drawn (no operation cut, or a cut one not generated).
+ */
+export type InProcessStockReply =
+  | {
+      readonly ok: true
+      readonly mesh: { readonly positions: Float32Array; readonly indices: Uint32Array } | null
+      readonly operations: number
+    }
   | { readonly ok: false; readonly error: AppErrorData }
 
 /**
@@ -670,6 +697,10 @@ export interface PreloadApi {
     mesh(referenceId: string): Promise<ReferenceMeshReply>
     section(request: ReferenceSectionRequest): Promise<ReferenceSectionReply>
     compareView(request: ReferenceCompareViewRequest): Promise<ReferenceCompareViewReply>
+  }
+  /** The stock model of the window's project (SM-5): the in-process stock solid of a plan (C5). */
+  readonly stock: {
+    inProcess(request: InProcessStockRequest): Promise<InProcessStockReply>
   }
   /**
    * The Library window (docs/conventions/ui-library-window.md): window plumbing around the

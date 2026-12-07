@@ -20,6 +20,7 @@ import {
   type OpenedWindow,
   type ProjectSnapshot,
   type ReferenceMeshReply,
+  type InProcessStockReply,
   type ReferenceCompareViewReply,
   type ReferenceSectionReply,
   type WindowCloseRequest,
@@ -402,6 +403,34 @@ export function registerProjectIpc(
       if (r.isErr()) return { ok: false, error: agentError(r.unwrapErr()).error }
       const { distances, missing } = r.unwrap()
       return missing === undefined ? { ok: true, distances } : { ok: true, distances, missing }
+    },
+  )
+
+  // The in-process stock (cut-state C5, stock model SM-5): swept and meshed by the compute
+  // worker, copied once (docs/architecture/stock-model.md#where-it-runs).
+  ipcMain.handle(
+    IPC.stockInProcess,
+    async (event, request: unknown): Promise<InProcessStockReply> => {
+      const ws = sessionOf(event)
+      const key = ws?.session.boundKey
+      const req = request as { planId?: unknown; zeros?: unknown } | null
+      const zeros = req?.zeros
+      if (
+        key === undefined ||
+        typeof req?.planId !== 'string' ||
+        (zeros !== undefined && (typeof zeros !== 'object' || zeros === null))
+      )
+        return { ok: false, error: NOT_A_WINDOW_ERROR }
+      const r = await host.inProcessStock(
+        key,
+        req.planId,
+        zeros as Record<string, [number, number]> | undefined,
+      )
+      if (r.isErr()) return { ok: false, error: agentError(r.unwrapErr()).error }
+      const v = r.unwrap()
+      return v === null
+        ? { ok: true, mesh: null, operations: 0 }
+        : { ok: true, mesh: v.mesh, operations: v.operations }
     },
   )
 
