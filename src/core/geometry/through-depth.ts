@@ -17,7 +17,6 @@ import {
   arc,
   isFullCircle,
   line,
-  regionArea,
   reverseLoop,
   type Element,
   type Loop,
@@ -25,6 +24,14 @@ import {
 } from './2d/model'
 import { EPSILON, type OperationGeometry, type StockGeometry, type Vec2, type Vec3 } from './model'
 import { pocketRegion, profileChain, regionPocket } from './outline'
+import {
+  isAsCutLayer,
+  stackClearedDepth,
+  stackLayers,
+  stackPartialCover,
+  type RegionLayer,
+  type RegionStackSource,
+} from './region-stack'
 
 type Profile = Extract<OperationGeometry, { kind: 'profile' }>
 type Drilling = Extract<OperationGeometry, { kind: 'drilling' }>
@@ -39,9 +46,6 @@ export type RunsBefore = (earlier: OperationGeometry, later: OperationGeometry) 
 export const defaultRunsBefore: RunsBefore = (a, b) =>
   SETUP_ORDER.indexOf(a.direction ?? '+z') < SETUP_ORDER.indexOf(b.direction ?? '+z')
 
-/** Uncovered slot area that still counts as covered (mm²): boolean slivers along shared edges. */
-const COVER_AREA = 1e-3
-
 /**
  * Rework margin (mm, DF246): an as-cut removal (a recut unit's, DF135 C4) counts as cleared only
  * down to this much above the floor the run cut, so the recut re-clears its bottom levels in case
@@ -51,7 +55,10 @@ const COVER_AREA = 1e-3
 export const REWORK_MARGIN = 0.5
 
 /** `clears` with the as-cut ones (`asCut` ids) raised by the rework margin, never above their top. */
-function withReworkMargin(clears: readonly Clear[], asCut?: ReadonlySet<string>): Clear[] {
+function withReworkMargin(
+  clears: readonly RegionLayer[],
+  asCut?: ReadonlySet<string>,
+): RegionLayer[] {
   if (asCut === undefined || asCut.size === 0) return [...clears]
   return clears.map((c) =>
     asCut.has(c.id) ? { ...c, bottom: Math.max(c.top, c.bottom - REWORK_MARGIN) } : c,
@@ -213,19 +220,6 @@ export function openingRegion(
 }
 
 /**
- * One clearing as a measured cut sees it: from `top` down to `bottom` (depths below the stock
- * face of the clearing's direction; a pocket starts at its `on` level), over the whole face
- * (`'face'`: a facing) or over a region in the measured cut's face frame (undefined when the port
- * fails: it then counts nowhere).
- */
-interface Clear {
-  readonly id: string
-  readonly top: number
-  readonly bottom: number
-  readonly region: 'face' | (() => Region | undefined)
-}
-
-/**
  * The clearings of facings (and with the port pockets and blind profiles) of `direction` other
  * than `op` machined before it, in the face frame of `frame` (the measured cut's direction). A
  * pocket clears its region (a floor fillet leaves material along the walls: only the region
@@ -244,7 +238,7 @@ function clearsOf(
   before: RunsBefore,
   openings?: RunsBefore,
   asCut?: ReadonlySet<string>,
-): Clear[] {
+): RegionLayer[] {
   const mapper = (from: Direction) =>
     from === frame ? undefined : lazy(() => frameMap(from, frame, stock))
   const placed = (from: Direction, own: () => Region | undefined) => {
@@ -254,7 +248,7 @@ function clearsOf(
       return r === undefined || m === undefined ? r : mapRegion(r, m())
     })
   }
-  const out: Clear[] = []
+  const out: RegionLayer[] = []
   for (const o of ops) {
     if (o === op || !before(o, op) || (o.direction ?? '+z') !== direction) continue
     if (o.kind === 'facing' && o.region === undefined)
@@ -305,45 +299,6 @@ function clearsOf(
 }
 
 /**
- * Depth below the stock face of the clearings' direction (mm) to which `clears` (machined
- * earlier) clear the whole `target`: a facing from the face, a pocket only where its `on` level
- * is already cleared (stacked pockets add up), a blind profile or opening from the face, each only
- * when its region covers the target (less than `COVER_AREA` uncovered).
- */
-function clearedDepth(
-  clears: readonly Clear[],
-  target: () => Region | undefined,
-  port: Region2dPort | undefined,
-): number {
-  const memo = new Map<string, boolean>()
-  const covered = (c: Clear): boolean => {
-    if (c.region === 'face') return true
-    let v = memo.get(c.id)
-    if (v === undefined) {
-      const t = target()
-      const r = c.region()
-      v =
-        t !== undefined &&
-        r !== undefined &&
-        port !== undefined &&
-        port.difference(t, r).mapOr(false, (left) => regionArea(left) <= COVER_AREA)
-      memo.set(c.id, v)
-    }
-    return v
-  }
-  let depth = 0
-  for (let changed = true; changed;) {
-    changed = false
-    for (const c of clears) {
-      if (c.bottom <= depth + EPSILON || c.top > depth + EPSILON || !covered(c)) continue
-      depth = c.bottom
-      changed = true
-    }
-  }
-  return depth
-}
-
-/**
  * The through depth of every through profile, through drilling or through pocket (patterns P4)
  * whose slot, hole or region an earlier setup partly cleared from the opposite face: the stock
  * extent along its normal less that cleared depth. Cuts without such material removal are left out (they cut the full extent), as
@@ -373,7 +328,7 @@ export function throughDepths(
             ? pocketFaceRegion(op, stock, port)
             : holeRegion(op, stock, port),
     )
-    const cleared = clearedDepth(clears, slot, port)
+    const cleared = stackClearedDepth(clears, slot, port)
     if (cleared <= EPSILON) continue
     const extent = localStock(direction, stock).thickness
     const depth = extent - cleared
@@ -449,87 +404,6 @@ export interface MaterialCover extends MaterialBand {
   readonly partial?: PartialCover
 }
 
-/** Area changes below this (mm²) end the partial-coverage iteration. */
-const AREA_STABLE = 1e-6
-
-/**
- * The deepest worthwhile partial coverage of `target` by `clears` (depths below the face), below
- * `from` (where the cut's material begins over its whole region) and not below `floor`: per
- * clearing the part of the target it clears (its region where the material above its own top is
- * already cleared – everywhere down to `whole`, the depth cleared over the whole target – the
- * least fixed point, so stacked pockets chain as in `clearedDepth`), then the
- * level L whose cleared part saves the most volume, (L − from) × area. Undefined without one.
- */
-function partialCover(
-  port: Region2dPort,
-  clears: readonly Clear[],
-  target: Region,
-  from: number,
-  whole: number,
-  floor: number,
-  asCut?: ReadonlySet<string>,
-): PartialCover | undefined {
-  const shaped = clears
-    .filter((c): c is Clear & { region: () => Region | undefined } => c.region !== 'face')
-    .sort((a, b) => a.top - b.top)
-  const levels = [
-    ...new Set(shaped.map((c) => Math.min(c.bottom, floor)).filter((L) => L > from + EPSILON)),
-  ]
-  if (levels.length === 0) return undefined
-  const ok = <T>(r: { isOk(): boolean; unwrap(): T }): T | undefined =>
-    r.isOk() ? r.unwrap() : undefined
-  const own = new Map<Clear, Region | undefined>()
-  for (const c of shaped) {
-    const r = c.region()
-    own.set(c, r === undefined ? undefined : ok(port.intersect(r, target)))
-  }
-  const effective = new Map<Clear, Region>()
-  const union = (rs: readonly Region[]): Region | undefined => {
-    let acc: Region | undefined
-    for (const r of rs) {
-      if (r.pieces.length === 0) continue
-      acc = acc === undefined ? r : ok(port.union(acc, r))
-      if (acc === undefined) return undefined
-    }
-    return acc ?? { pieces: [] }
-  }
-  const support = (c: Clear): Region | undefined => {
-    if (c.top <= whole + EPSILON) return target
-    return union(
-      shaped
-        .filter((q) => q !== c && q.bottom >= c.top - EPSILON)
-        .map((q) => effective.get(q))
-        .filter((r): r is Region => r !== undefined),
-    )
-  }
-  let total = -1
-  for (let round = 0; round <= shaped.length; round++) {
-    for (const c of shaped) {
-      const o = own.get(c)
-      const s = o === undefined ? undefined : support(c)
-      const e = o === undefined || s === undefined ? undefined : ok(port.intersect(o, s))
-      if (e === undefined) effective.delete(c)
-      else effective.set(c, e)
-    }
-    const next = [...effective.values()].reduce((a, r) => a + regionArea(r), 0)
-    if (Math.abs(next - total) <= AREA_STABLE) break
-    total = next
-  }
-  let best: { score: number; cover: PartialCover } | undefined
-  for (const L of levels) {
-    const used = shaped.filter((q) => q.bottom >= L - EPSILON && effective.has(q))
-    const region = union(used.map((q) => effective.get(q)!))
-    if (region === undefined) continue
-    const area = regionArea(region)
-    if (area <= COVER_AREA) continue
-    const score = (L - from) * area
-    const recut = used.some((q) => asCut?.has(q.id) === true)
-    if (best === undefined || score > best.score)
-      best = { score, cover: { level: -L, region, ...(recut ? { asCut: true as const } : {}) } }
-  }
-  return best?.cover
-}
-
 /**
  * The material band of every facing, pocket, profile and drilling for which earlier cuts
  * (`before`, the machining order) cleared material over its **whole** region: facings, pockets
@@ -541,6 +415,9 @@ function partialCover(
  * interior through the whole extent. A pocket also gets its best `partial` coverage below the
  * top. Coverage as `throughDepths`; without the port only facings count. Cuts without a band are
  * left out.
+ * With `stack` (stock model SM-7) the top and the partial coverage read the region stack: the
+ * claims of the cut's own direction, the truth's contours at the band depths, refuted claims out
+ * (`RegionStackSource`); the bottom stays the claims'. Without it: the claims alone.
  */
 export function materialBands(
   ops: readonly OperationGeometry[],
@@ -549,6 +426,7 @@ export function materialBands(
   before: RunsBefore,
   setupBefore: RunsBefore = before,
   asCut?: ReadonlySet<string>,
+  stack?: RegionStackSource,
 ): Map<string, MaterialCover> {
   const out = new Map<string, MaterialCover>()
   for (const op of ops) {
@@ -572,21 +450,27 @@ export function materialBands(
     let top: number | undefined
     let airDown = false
     let partial: PartialCover | undefined
-    const same = withReworkMargin(
+    const claims = withReworkMargin(
       clearsOf(ops, direction, direction, op, stock, port, before, setupBefore, asCut),
       asCut,
     )
+    // SM-7: the region stack – the claims, with a truth its contours in and refuted claims out
+    const same =
+      stack === undefined
+        ? claims
+        : stackLayers(claims, stack(op, claims, stackDepths(claims, start, floor)))
     if (same.length > 0) {
-      const cleared = clearedDepth(same, target, port)
+      const cleared = stackClearedDepth(same, target, port)
       if (cleared > start + EPSILON) top = -cleared
       // DF246: an as-cut removal cleared the column (the band is deeper without it)
-      if (top !== undefined && same.some((c) => asCut?.has(c.id) === true)) {
-        const without = same.filter((c) => asCut?.has(c.id) !== true)
-        airDown = without.length === 0 || clearedDepth(without, target, port) < cleared - EPSILON
+      if (top !== undefined && same.some((c) => isAsCutLayer(c, asCut))) {
+        const without = same.filter((c) => !isAsCutLayer(c, asCut))
+        airDown =
+          without.length === 0 || stackClearedDepth(without, target, port) < cleared - EPSILON
       }
       const t = target()
       if (op.kind === 'pocket' && port !== undefined && t !== undefined && floor !== undefined)
-        partial = partialCover(port, same, t, Math.max(start, cleared), cleared, floor, asCut)
+        partial = stackPartialCover(port, same, t, Math.max(start, cleared), cleared, floor, asCut)
     }
     let bottom: number | undefined
     // a through pocket has its `throughDepth` for that, as a through profile
@@ -597,7 +481,7 @@ export function materialBands(
         asCut,
       )
       if (below.length > 0) {
-        const cleared = clearedDepth(below, target, port)
+        const cleared = stackClearedDepth(below, target, port)
         const z = cleared - local.thickness
         if (cleared > EPSILON && z > -floor + EPSILON) bottom = z
       }
@@ -610,6 +494,25 @@ export function materialBands(
         ...(partial === undefined ? {} : { partial }),
       })
   }
+  return out
+}
+
+/**
+ * The depths a cut's bands are read at (SM-7): its start, its floor and every claim's bottom,
+ * ascending, one per `EPSILON`. A truth adds layers only at these depths, so the band edges stay
+ * the claims' and the cut's own (never a level of the truth's float noise: the sliver rule,
+ * docs/architecture/stock-model.md#slivers-at-band-edges).
+ */
+function stackDepths(
+  claims: readonly RegionLayer[],
+  start: number,
+  floor: number | undefined,
+): number[] {
+  const all = [start, ...(floor === undefined ? [] : [floor]), ...claims.map((c) => c.bottom)]
+    .filter((d) => d > EPSILON)
+    .sort((a, b) => a - b)
+  const out: number[] = []
+  for (const d of all) if (out.length === 0 || d > out.at(-1)! + EPSILON) out.push(d)
   return out
 }
 

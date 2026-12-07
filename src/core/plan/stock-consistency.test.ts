@@ -18,8 +18,12 @@
 //     keeps the Z family's ±z maps byte for byte, every family sees the same solid (volumes within
 //     1 %), and the conservative view (`upper`) is at or above the truth on all six faces
 //     (docs/architecture/stock-model.md#the-tri-dexel-sm-6).
-// Each recut operation's share of feed in the air (move by move on T2's grid) is printed, not
-// asserted.
+// (e) SM-7: the material bands read from the region stack (the flag on, the truth of what ran
+//     before each operation: the runs' programs less the rework margin, the plan's earlier
+//     operations exact) equal P1's wherever both have a band, and the truth refutes no claim
+//     (docs/architecture/stock-model.md#the-region-stack-sm-7).
+// Each recut operation's air feed (the proposal's metric, `stock/air-feed.ts`: fed moves removing
+// less than 0.01 mm³/mm, move by move on T2's grid) is printed, not asserted.
 // Doc: docs/modes/cut-state.md#testing, docs/conventions/testing.md#stock-oracle
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -29,12 +33,13 @@ import { recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
 import { toGeometryInput } from '../design/geometry-input'
 import { localStock, type StockSize } from '../geometry/face'
-import { chainBounds, type Region } from '../geometry/2d/model'
+import { chainBounds, regionArea, type Region } from '../geometry/2d/model'
 import { regionContains } from '../geometry/2d/measure'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { OperationGeometry, Vec2, Vec3 } from '../geometry/model'
 import { pocketRegion, regionPocket } from '../geometry/outline'
-import { holeRegion, rectangle, slotRegion } from '../geometry/through-depth'
+import { COVER_AREA } from '../geometry/region-stack'
+import { holeRegion, rectangle, slotRegion, type MaterialCover } from '../geometry/through-depth'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { toolpathTool } from '../toolpath/inputs'
@@ -50,6 +55,8 @@ import {
 import { toolProfile } from '../toolpath/tool-profile'
 import { faceSetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
+import { airFeed, type AirFeed } from '../stock/air-feed'
+import type { TruthBefore } from '../stock/region-stack'
 import { STOCK_CELL, StockHeights } from '../toolpath/stock-heights'
 import {
   ENCLOSURE_BOTTOM_NC,
@@ -58,7 +65,6 @@ import {
   parseGcode,
   readGcode,
 } from '../toolpath/testing/gcode'
-import { samples, steps } from '../toolpath/testing/oracles'
 import { fromWcs, setupWcs } from '../toolpath/wcs'
 import { setupAlignment } from './alignment'
 import { cutTest } from './cut'
@@ -66,6 +72,7 @@ import type { CutToolpathEntry } from './in-process-stock'
 import { loadPlanDTO, type LoadedPlan } from './plan'
 import { planSetup, type PlanSetup } from './plan.fixture'
 import { setupDirection, setupRotation } from './setups'
+import { regionStackFlag } from './flags'
 import { planMaterialBands } from './through'
 
 const region2d = nodeRegion2d()
@@ -386,11 +393,11 @@ function faceToolpath(e: Entry, stock: StockSize): Toolpath {
 const AIR_CELL = 0.05
 
 /**
- * The share of `op`'s feed that removes nothing (less than 0.01 mm anywhere) after `before`, move
- * by move on T2's grid (`CutGrid`, exact at the cell centres; the stock oracle's heightmap probe
- * took minutes on whole pockets).
+ * `op`'s air feed after `before` (`airFeed`: fed moves removing less than 0.01 mm³/mm), move by
+ * move on T2's grid (`CutGrid`, exact at the cell centres; the stock oracle's heightmap probe took
+ * minutes on whole pockets).
  */
-function airShare(before: readonly Entry[], op: Entry, stock: StockSize): number {
+function airOf(before: readonly Entry[], op: Entry, stock: StockSize): AirFeed {
   const local = localStock(op.direction, stock)
   const grid = new CutGrid(local.length, local.width, AIR_CELL)
   for (const e of before)
@@ -400,21 +407,81 @@ function airShare(before: readonly Entry[], op: Entry, stock: StockSize): number
         undefined,
         faceToolpath(e, stock).passes.flatMap((p) => p.moves),
       )
-  const profile = toolProfile(op.tool)
-  let feed = 0
-  let air = 0
-  for (const st of steps(faceToolpath(op, stock))) {
-    if (st.move.kind === 'rapid') continue
-    const pts = samples(st, 0.5)
-    let length = 0
-    for (let i = 1; i < pts.length; i++)
-      length += Math.hypot(...([0, 1, 2] as const).map((k) => pts[i]![k] - pts[i - 1]![k]))
-    grid.resetStats()
-    grid.cut(profile, st.from, [st.move])
-    feed += length
-    if (grid.stats.depth <= 0.01) air += length
+  const moves = faceToolpath(op, stock).passes.flatMap((p) => p.moves)
+  return airFeed(grid, toolProfile(op.tool), undefined, moves)
+}
+
+// ── (e) The region stack against P1 ──────────────────────────────────────────────────────────
+
+interface StackResult {
+  /** Design operations whose bands differ (P1 vs the stack), with what differs. */
+  readonly differ: readonly string[]
+  /** Design operations with a band in both. */
+  readonly equal: number
+  /** Bands only the stack has (the truth knew more) or only P1 has. */
+  readonly onlyStack: readonly string[]
+  readonly onlyP1: readonly string[]
+  /** Claims the truth refuted (design operation: claim). */
+  readonly refuted: readonly string[]
+}
+
+const near = (a: number | undefined, b: number | undefined) =>
+  a === b || (a !== undefined && b !== undefined && Math.abs(a - b) <= 1e-9)
+
+/** What differs between two bands (empty: equal; partial regions within `COVER_AREA`). */
+function bandDiff(a: MaterialCover, b: MaterialCover): string[] {
+  const out: string[] = []
+  if (!near(a.top, b.top)) out.push(`top ${a.top} vs ${b.top}`)
+  if (!near(a.bottom, b.bottom)) out.push(`bottom ${a.bottom} vs ${b.bottom}`)
+  if (a.airDown !== b.airDown) out.push(`airDown ${a.airDown} vs ${b.airDown}`)
+  const p = a.partial
+  const q = b.partial
+  if ((p === undefined) !== (q === undefined)) out.push(`partial ${p?.level} vs ${q?.level}`)
+  else if (p !== undefined && q !== undefined) {
+    if (!near(p.level, q.level)) out.push(`partial level ${p.level} vs ${q.level}`)
+    if (p.asCut !== q.asCut) out.push(`partial asCut ${p.asCut} vs ${q.asCut}`)
+    const ab = expectOk(region2d.difference(p.region, q.region))
+    const ba = expectOk(region2d.difference(q.region, p.region))
+    const d = regionArea(ab) + regionArea(ba)
+    if (d > COVER_AREA) out.push(`partial region differs by ${d.toFixed(4)} mm²`)
   }
-  return feed > 0 ? air / feed : 0
+  return out
+}
+
+/** (e) P1's bands against the region stack's with the truth of what ran before each operation. */
+function stackAgrees(
+  plan: LoadedPlan,
+  truth: (designOperationId: string) => TruthBefore | undefined,
+): StackResult {
+  const p1 = planMaterialBands(plan, region2d)
+  const refuted: string[] = []
+  const was = regionStackFlag.bands
+  regionStackFlag.bands = true
+  let stack: ReadonlyMap<string, MaterialCover>
+  try {
+    stack = planMaterialBands(plan, region2d, {
+      before: truth,
+      refuted: (op, claim) => refuted.push(`${op.id}: ${claim}`),
+    })
+  } finally {
+    regionStackFlag.bands = was
+  }
+  const differ: string[] = []
+  let equal = 0
+  for (const [id, a] of p1) {
+    const b = stack.get(id)
+    if (b === undefined) continue
+    const d = bandDiff(a, b)
+    if (d.length === 0) equal++
+    else differ.push(`${id}: ${d.join(', ')}`)
+  }
+  return {
+    differ,
+    equal,
+    onlyStack: [...stack.keys()].filter((k) => !p1.has(k)),
+    onlyP1: [...p1.keys()].filter((k) => !stack.has(k)),
+    refuted,
+  }
 }
 
 // ── T1 against T2 ────────────────────────────────────────────────────────────────────────────
@@ -484,7 +551,9 @@ function fieldsAgree(
 interface Report {
   readonly claims: readonly ClaimResult[]
   readonly skipped: readonly string[]
-  readonly air: readonly { op: string; share: number }[]
+  readonly air: readonly { op: string; air: AirFeed }[]
+  /** (e), absent for programs without a plan. */
+  readonly stack?: StackResult
   readonly fields: readonly FieldResult[]
   /** (c): per boundary checked and ±z face, whether the kernel's map equals T2's byte for byte. */
   readonly kernel: readonly KernelResult[]
@@ -567,7 +636,30 @@ function check(job: Job): Report {
   const cell = cellOf(stock)
   const results: ClaimResult[] = []
   const kernel: KernelResult[] = []
-  const air: { op: string; share: number }[] = []
+  const air: { op: string; air: AirFeed }[] = []
+  // (e) the truth before each design operation: the runs (less the rework margin) and the plan's
+  // earlier operations (exact), each swept on the uncut stock
+  const runs = expectOk(simulateStock({ stock, cell, setups: simulateSetups(ran) })).model
+  const truthOf = new Map<string, TruthBefore>()
+  const truth = (designId: string): TruthBefore | undefined => {
+    const op = plan.operations.find((o) => o.designOperationIds.includes(designId))
+    if (op === undefined) return undefined
+    let t = truthOf.get(op.id)
+    if (t === undefined) {
+      const at = program.findIndex((e) => e.id === op.id)
+      const before = at < 0 ? program : program.slice(0, at)
+      const setups = simulateSetups(before)
+      t = {
+        runs,
+        ...(setups.length === 0
+          ? {}
+          : { plan: expectOk(simulateStock({ stock, cell, setups })).model }),
+      }
+      truthOf.set(op.id, t)
+    }
+    return t
+  }
+  const stack = stackAgrees(plan, truth)
   for (const op of plan.operations) {
     const at = program.findIndex((e) => e.id === op.id)
     const earlier = [...ran, ...(at < 0 ? program : program.slice(0, at))]
@@ -591,7 +683,7 @@ function check(job: Job): Report {
       units.has(unitOfOperation(plan.dto.design.part, d)),
     )
     if (entry !== undefined && recut && (entry.direction === '+z' || entry.direction === '-z'))
-      air.push({ op: op.designOperationIds.join('+'), share: airShare(earlier, entry, stock) })
+      air.push({ op: op.designOperationIds.join('+'), air: airOf(earlier, entry, stock) })
   }
   const done = [...ran, ...program]
   const fields = fieldsAgree(
@@ -601,7 +693,7 @@ function check(job: Job): Report {
   )
   const final = { stock, cell, setups: simulateSetups(done) }
   kernel.push(...kernelAgrees('the end', final, expectOk(simulateHeightmap(final))))
-  return { claims: results, skipped, air, fields, kernel, tri: triAgrees(final) }
+  return { claims: results, skipped, air, stack, fields, kernel, tri: triAgrees(final) }
 }
 
 function print(name: string, r: Report): void {
@@ -624,8 +716,19 @@ function print(name: string, r: Report): void {
   const equal = r.kernel.filter((k) => k.equal).length
   lines.push(`  (c) kernel ±z maps byte-equal: ${equal} of ${r.kernel.length}`)
   lines.push(`  (d) three families: ${r.tri.length === 0 ? 'agree' : r.tri.join('; ')}`)
+  const st = r.stack
+  if (st !== undefined)
+    lines.push(
+      `  (e) region stack vs P1: ${st.equal} equal, ${st.differ.length} differ` +
+        (st.differ.length > 0 ? ` (${st.differ.join('; ')})` : '') +
+        `; stack only: ${st.onlyStack.join(', ') || '–'}; P1 only: ${st.onlyP1.join(', ') || '–'}` +
+        `; refuted: ${st.refuted.join(', ') || '–'}`,
+    )
   for (const a of r.air)
-    lines.push(`  air feed share of recut ${a.op}: ${(a.share * 100).toFixed(1)} %`)
+    lines.push(
+      `  air feed of recut ${a.op}: ${a.air.air.toFixed(1)} of ${a.air.feed.toFixed(1)} mm ` +
+        `(${((a.air.air / Math.max(a.air.feed, 1e-9)) * 100).toFixed(1)} %)`,
+    )
   console.log(lines.join('\n'))
 }
 
@@ -647,6 +750,10 @@ function expectConsistent(name: string, r: Report): void {
     `${name}: the kernel's maps`,
   ).toEqual([])
   expect(r.tri, `${name}: the three families`).toEqual([])
+  if (r.stack !== undefined) {
+    expect(r.stack.differ, `${name}: the region stack vs P1`).toEqual([])
+    expect(r.stack.refuted, `${name}: claims the truth refutes`).toEqual([])
+  }
 }
 
 // ── Scenarios ────────────────────────────────────────────────────────────────────────────────

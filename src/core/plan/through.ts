@@ -2,7 +2,8 @@
  * Through depths and material bands in the plan's own order (DF50, DF61): a through profile or
  * hole counts the material that facings and pockets of the opposite direction cleared under it in
  * an earlier setup of this plan (design reads the default setup order instead), and every facing,
- * pocket, profile and drilling the material earlier cuts left over its region (`materialBands`). The
+ * pocket, profile and drilling the material earlier cuts left over its region (`materialBands`;
+ * behind the region-stack flag read from the region stack, SM-7). The
  * toolpaths, the tool checks and `plan.operation.list`'s `throughDepth` take them from here.
  * The waste of each face (D4, `faceWaste`) for the plan's corner check comes from here too.
  * Doc: docs/modes/plan-v0.2.md#material-removed-by-earlier-setups,
@@ -14,9 +15,12 @@ import type { Operation } from '../design/operation'
 import { SurfaceTable } from '../design/surfaces'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Direction } from '../geometry/face'
+import type { OperationGeometry } from '../geometry/model'
+import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import { materialBands, throughDepths, type MaterialCover } from '../geometry/through-depth'
 import { asCutRemovals, asCutTops } from './as-cut'
+import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
 
 interface Derived {
@@ -35,10 +39,13 @@ const earlier =
     return ia !== undefined && ib !== undefined && ia < ib
   }
 
-function derived(plan: LoadedPlan, port: Region2dPort | undefined): Derived {
+/** The truth before a design operation (SM-7), split as `TruthBefore`; undefined: none. */
+export type PlanTruth = (designOperationId: string) => TruthBefore | undefined
+
+function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
   let byPort = memo.get(plan)
   if (byPort === undefined) memo.set(plan, (byPort = new Map()))
-  let out = byPort.get(port)
+  let out = truth === undefined ? byPort.get(port) : undefined
   if (out === undefined) {
     // the setup of every design operation, and its plan operation's place in the machining order
     // (the setups in order, each in its order)
@@ -70,8 +77,20 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined): Derived {
         for (const id of asCut) m.delete(id)
         return m
       }
+      // SM-7: behind the flag the bands read the region stack (with a truth: its contours too)
+      const stack =
+        !regionStackFlag.bands || port === undefined
+          ? undefined
+          : truth === undefined
+            ? () => undefined
+            : truthStackSource({
+                port,
+                stock: input.stock,
+                truth: (op) => truth.before(op.id.replace(/#asCut\d*$/, '')),
+                ...(truth.refuted === undefined ? {} : { refuted: truth.refuted }),
+              })
       const bands = visible(
-        materialBands(ops, input.stock, port, earlier(indexOf), earlier(setupOf), asCut),
+        materialBands(ops, input.stock, port, earlier(indexOf), earlier(setupOf), asCut, stack),
       )
       // C4 follow-up: a recut Line or chamfer starts on what its as-cut twin left (bands have no
       // Lines or chamfers otherwise)
@@ -86,9 +105,15 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined): Derived {
         },
       }
     })
-    byPort.set(port, out)
+    if (truth === undefined) byPort.set(port, out)
   }
   return out
+}
+
+/** A truth for the region stack (SM-7) and who hears of the claims it refutes. */
+export interface TruthStack {
+  readonly before: PlanTruth
+  readonly refuted?: (op: OperationGeometry, claim: string) => void
 }
 
 /**
@@ -123,8 +148,9 @@ export function planThroughDepths(
 export function planMaterialBands(
   plan: LoadedPlan,
   port?: Region2dPort,
+  truth?: TruthStack,
 ): ReadonlyMap<string, MaterialCover> {
-  return derived(plan, port).bands
+  return derived(plan, port, regionStackFlag.bands ? truth : undefined).bands
 }
 
 /**
