@@ -42,9 +42,36 @@ describe('Start at (DF129 RC3)', () => {
     ])
     expect(startAtOptions(points)).toEqual([
       { value: 'beginning', label: 'Beginning' },
-      { value: 'p:10', label: 'Operation start · line 10', group: 'Pocket 1 · tool 1: Flat 6' },
-      { value: 'p:15', label: 'Pass 2 · line 15', group: 'Pocket 1 · tool 1: Flat 6' },
+      // DF248: each option names its operation too (the closed select shows only the option)
+      {
+        value: 'p:10',
+        label: 'Pocket 1 · Operation start · line 10',
+        group: 'Pocket 1 · tool 1: Flat 6',
+      },
+      { value: 'p:15', label: 'Pocket 1 · Pass 2 · line 15', group: 'Pocket 1 · tool 1: Flat 6' },
       { value: 'line', label: 'Choose a line…' },
+    ])
+    // DF248: a plan program's points name their pass row and Clones copy
+    const placed = [
+      {
+        line: 10,
+        kind: 'operation' as const,
+        label: 'Pocket 1 × 48',
+        pass: 'Pocket 1 × 48 · Clearing',
+        copy: { name: 'Clones 1', n: 1, count: 48 },
+      },
+      {
+        line: 1234,
+        kind: 'pass' as const,
+        pass: 'Pocket 1 × 48 · Walls',
+        copy: { name: 'Clones 1', n: 12, count: 48 },
+      },
+    ]
+    expect(startAtOptions(placed).map((o) => o.label)).toEqual([
+      'Beginning',
+      'Pocket 1 × 48 · Clearing · copy 1/48 · Operation start · line 10',
+      'Pocket 1 × 48 · Walls · copy 12/48 · Pass 2 · line 1,234',
+      'Choose a line…',
     ])
     expect(snapToPoint(points, 17)?.line).toBe(15)
     expect(snapToPoint(points, 9)).toBeUndefined()

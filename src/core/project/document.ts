@@ -20,6 +20,25 @@ export const UnitSystemSchema = z.enum(['mm', 'inch']).describe('Project display
 export type UnitSystem = z.output<typeof UnitSystemSchema>
 
 /**
+ * Project settings (hardening DF248, docs/modes/cut-state.md#mark-as-cut-after-a-run-df248):
+ * choices that belong to the project's work rather than the app (those are `src/shared/settings.ts`).
+ * Every field optional, absent = its default; no `schemaVersion` change (pre-alpha).
+ */
+export const ProjectSettingsSchema = z
+  .object({
+    markCutAfterRun: z
+      .boolean()
+      .optional()
+      .describe('A real run to the end marks what it cut as already cut (default off)'),
+  })
+  .describe('Project settings')
+export type ProjectSettings = z.output<typeof ProjectSettingsSchema>
+
+/** DF248: whether a real run to the end marks its operations already cut by itself. */
+export const marksCutAfterRun = (doc: Pick<ProjectDoc, 'settings'>): boolean =>
+  doc.settings?.markCutAfterRun === true
+
+/**
  * Shape of the document. `parts`, `snapshots`, `plans` and `references` are record collections
  * keyed by id (docs/architecture/persistence.md#working-folder-layout; parts:
  * docs/modes/design.md; plans: docs/modes/plan-v0.1.md#plan-record; references:
@@ -41,6 +60,7 @@ export const ProjectDocSchema = z.object({
     .record(z.string(), ReferenceDtoSchema)
     .default({})
     .describe('Reference models by id, each belonging to a part (never input to the design)'),
+  settings: ProjectSettingsSchema.optional(),
 })
 
 export type ProjectDoc = Readonly<z.output<typeof ProjectDocSchema>>

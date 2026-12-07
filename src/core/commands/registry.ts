@@ -50,7 +50,7 @@ import type {
   QueryDef,
 } from './define'
 import { projectApply, projectPendingGet } from './apply'
-import { projectSave } from '../project/commands'
+import { projectSave, projectSettingsUpdate } from '../project/commands'
 import { toolpathApplyJob } from '../toolpath/apply-job'
 import { toolpathGenerateJob, toolpathGet } from '../toolpath/generate'
 import { planExport } from '../post/plan-export'
@@ -87,6 +87,7 @@ export const BUILTIN_QUERIES: readonly QueryDef[] = [
  */
 export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   projectSave,
+  projectSettingsUpdate,
   ...DESIGN_COMMANDS,
   ...DESIGN_TOOL_COMMANDS,
   ...SHAPE_COMMANDS,

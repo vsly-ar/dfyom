@@ -6,6 +6,14 @@ aliases: preferences, settings dialog
 
 Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`.
 
+## Project
+
+Shown while a project is open. These belong to the project and are saved with it; changing one is a step you can undo.
+
+### Mark as cut after a run
+
+Off by default. On, a real run to the end marks the operations it cut [[already-cut|already cut]] in Design by itself, with Undo in the run section: right for a one-off part, so the next plan builds on what is cut. Off, the run section lists them with **Mark cut** instead: in a batch every blank needs the same cuts again.
+
 ## Appearance
 
 - **Theme**: Light, Dark or System; System follows the operating system and switches with it.

@@ -345,6 +345,15 @@ function passOperations(
 const SECTION_TOOL = /(?:^| · )tool \d+: .*$/
 
 /**
+ * Hardening DF248: a section label without its tool part (`pocket1 · tool 2: 6 mm end mill` →
+ * `pocket1`); undefined when nothing is left (a tool run's own label).
+ */
+export function sectionName(label: string): string | undefined {
+  const name = label.replace(SECTION_TOOL, '')
+  return name === '' ? undefined : name
+}
+
+/**
  * An operation's label: its first line's comment (the export's label comment), else (a program
  * resumed inside the operation) the operation part of the section in effect there.
  */

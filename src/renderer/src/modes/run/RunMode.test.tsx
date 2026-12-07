@@ -57,6 +57,8 @@ interface Machine {
   findings: { rule: string; params: Record<string, number | string> }[]
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
+  /** DF248: the plan operations the check's program names, one operation start each (line 10 on). */
+  placeOps?: readonly string[]
 }
 
 /** Answers the run commands like main and the virtual machine would, and pushes statuses. */
@@ -134,7 +136,15 @@ function scriptMachine(bridge: FakeBridge): Machine {
       file?: string
     }
     const lines = file !== undefined && m.fileLines !== undefined ? m.fileLines : TWO_PASSES
-    const points = resumePoints(scanProgram(lines))
+    const points =
+      m.placeOps === undefined
+        ? resumePoints(scanProgram(lines))
+        : m.placeOps.map((id, i) => ({
+            line: 10 + i,
+            kind: 'operation' as const,
+            label: id,
+            planOperationId: id,
+          }))
     const resumed =
       fromLine === undefined
         ? undefined
@@ -1077,8 +1087,11 @@ describe('Run mode', () => {
     await preflight.findByText('Inside the travel at this work zero.')
     // a pass start from the list, grouped by its operation
     await t.user.click(preflight.getByRole('combobox', { name: 'Start at' }))
-    expect(screen.getByRole('option', { name: 'Operation start · line 10' })).toBeInTheDocument()
-    await t.user.click(screen.getByRole('option', { name: 'Pass 2 · line 15' }))
+    // DF248: each option names its operation too
+    expect(
+      screen.getByRole('option', { name: 'Pocket 1 · Operation start · line 10' }),
+    ).toBeInTheDocument()
+    await t.user.click(screen.getByRole('option', { name: /· Pass 2 · line 15$/ }))
     expect(await preflight.findByText('The run first waits at tool 1: Flat 6')).toBeInTheDocument()
     expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 15 })
     expect(t.callsOf('run.job.check').at(-1)).not.toHaveProperty('program')
@@ -1975,11 +1988,16 @@ describe('Run mode', () => {
           ...over,
         },
       })
+    t.machine.placeOps = ids
     // the plan as the run had it: no notes
     stopped({ planHash: runPlanHash(plan, setup.id), operations: ids })
     await t.user.click(await within(inspector).findByRole('button', { name: 'Resume from…' }))
     let dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
     expect(within(dialog).queryByText(/The plan changed since the stop/)).toBeNull()
+    // DF248: where it starts in the program, and how it was found
+    const facts = () => dialog.querySelector('[data-resume-start]')!
+    await waitFor(() => expect(facts()).toHaveTextContent(/Starts at.* · line \d/))
+    expect(facts()).toHaveTextContent('MappedSame program')
     await t.user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // edited and in another order since: the stopped operation is still preselected by id
@@ -1999,6 +2017,9 @@ describe('Run mode', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Resume at' })).toHaveTextContent(
       /\(stopped here\)/,
     )
+    // DF248: a changed plan maps by operation, at its line in the new program
+    await waitFor(() => expect(facts()).toHaveTextContent(/Starts at.* · line \d/))
+    expect(facts()).toHaveTextContent('MappedBy operation')
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -2013,6 +2034,15 @@ describe('Run mode', () => {
     ).toBeInTheDocument()
     expect(within(dialog).getByRole('combobox', { name: 'Resume at' })).not.toHaveTextContent(
       /stopped here/,
+    )
+    // DF248: nothing maps: refused until a start is chosen
+    expect(facts()).toHaveTextContent('MappedNot mapped')
+    expect(within(dialog).getByRole('button', { name: 'Resume run' })).toBeDisabled()
+    await t.user.click(within(dialog).getByRole('combobox', { name: 'Resume at' }))
+    await t.user.click(screen.getAllByRole('option')[0]!)
+    await waitFor(() => expect(facts()).toHaveTextContent('MappedBy operation'))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Resume run' })).toBeEnabled(),
     )
     await t.user.click(within(dialog).getByRole('button', { name: 'Resume run' }))
     expect(t.callsOf('run.job.start').at(-1)).toEqual({

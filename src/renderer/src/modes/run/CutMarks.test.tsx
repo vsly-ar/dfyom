@@ -70,8 +70,32 @@ async function renderRun() {
 }
 
 describe('Run: already-cut marks (DF135 C2)', () => {
+  it('DF248: by default a real run to the end marks nothing; it offers its operations with Mark cut', async () => {
+    const t = await renderRun()
+    expect(t.s.d.doc.settings).toBeUndefined()
+    runStoreOf(t.bridge).setState({ startedHere: 'job-1' })
+    t.ended({})
+    const offer = await screen.findByRole('group', { name: 'Already cut' })
+    expect(offer).toHaveTextContent(/^Cut: \d+ operations/)
+    expect(t.updates()).toHaveLength(0)
+    const boxes = within(offer).getAllByRole('checkbox')
+    for (const b of boxes) expect(b).toBeChecked()
+    await expectNoAxeViolations(offer)
+    await t.user.click(within(offer).getByRole('button', { name: 'Mark cut' }))
+    await waitFor(() => expect(t.part().alreadyCut?.length).toBeGreaterThan(0))
+    expect(t.updates()[0]!.args).toMatchObject({ cutByRun: t.planId })
+    for (const id of t.part().alreadyCut!) expect(t.part().alreadyCutMarks?.[id]?.by).toBe('run')
+    // then the notice with Undo, as after an automatic mark
+    const notice = await screen.findByRole('status', { name: 'Already cut' })
+    expect(within(notice).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+
   it('a real run to the end marks its operations in the window that started it, with Undo', async () => {
     const t = await renderRun()
+    // DF248: only when the project says so (Project settings › Mark as cut after a run)
+    await act(async () => {
+      await t.s.run('project.settings.update', { markCutAfterRun: true })
+    })
     runStoreOf(t.bridge).setState({ startedHere: 'job-1' })
     t.ended({})
     const notice = await screen.findByRole('status', { name: 'Already cut' })
@@ -94,6 +118,9 @@ describe('Run: already-cut marks (DF135 C2)', () => {
 
   it('C4: a run that cuts a recut unit again marks it anew; Undo keeps that mark', async () => {
     const t = await renderRun()
+    await act(async () => {
+      await t.s.run('project.settings.update', { markCutAfterRun: true })
+    })
     runStoreOf(t.bridge).setState({ startedHere: 'job-1' })
     t.ended({})
     await waitFor(() => expect(t.part().alreadyCut).toContain('facing1'))

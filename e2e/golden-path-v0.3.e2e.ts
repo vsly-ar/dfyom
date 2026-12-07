@@ -751,7 +751,12 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await expect(resume.getByRole('combobox', { name: 'Resume at' })).toHaveText(
     /^Drilling 1, .+ · tool 1: Drill 3 \(stopped here\)$/,
   )
+  // DF248: where it starts in the program and how the stop was found
+  const facts = resume.locator('[data-resume-start]')
+  await expect(facts).toContainText(/^Starts at.* · line [\d,]+/)
+  await expect(facts).toContainText('MappedSame program')
   await render(page, 'm5-resume-preflight')
+  await render(page, 'df248-resume')
   // the first operation: the whole program, but waiting at the first tool too
   await resume.getByRole('button', { name: 'Resume run' }).click()
   await expect(page.getByRole('dialog', { name: 'Tool change 1' })).toBeVisible()

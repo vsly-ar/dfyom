@@ -5,13 +5,15 @@
 // pending, it offers the finished operations instead (ticked); DF226 RO6 (OQ8) adds the
 // completed (stopped) ones of the run's record, not ticked, with their percentage. The virtual
 // machine marks nothing. The pre-flight's offer to clear the marks for a new blank when its setup
-// is cut in full (Q199).
+// is cut in full (Q199). Hardening DF248: the automatic mark is the project's "Mark as cut after a
+// run" (off by default: a batch cuts the same design on every blank); off, a run to the end offers
+// its operations, ticked, with "Mark cut".
 // Doc: docs/modes/cut-state.md#marking, #implementation-c2, #a-new-blank-q199,
-// docs/modes/run-operations.md#implementation-ro6
+// #mark-as-cut-after-a-run-df248, docs/modes/run-operations.md#implementation-ro6
 import { useEffect, useId, useState } from 'react'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
-import type { ProjectDoc } from '../../../../core/project/document'
+import { marksCutAfterRun, type ProjectDoc } from '../../../../core/project/document'
 import { runCutMarks, runMarkUpdate } from '../../../../core/run/cut-marks'
 import { planMessages } from '../../messages/plan'
 import { runMessages, runTip } from '../../messages/run'
@@ -49,7 +51,8 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
     if (state?.jobId === lastRun.jobId && state.kind !== 'waiting') return
     const plan = lastRun.planId === undefined ? undefined : doc.plans[lastRun.planId]
     const live = livePart(doc, lastRun.planId)
-    const r = runCutMarks(lastRun, plan, live, record)
+    // DF248: the project's setting decides whether a run to the end marks by itself
+    const r = runCutMarks(lastRun, plan, live, record, marksCutAfterRun(doc))
     const jobId = lastRun.jobId
     if (r.kind === 'none') {
       const kind =
@@ -70,6 +73,7 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
         planId: r.planId,
         units: r.units,
         ...(r.kind === 'offer' && r.partial !== undefined ? { partial: r.partial } : {}),
+        ...(r.kind === 'offer' && r.done === true ? { done: true as const } : {}),
       })
       return
     }
@@ -200,8 +204,10 @@ export function CutMarksView({
     ...partial.map((u, i) => ({ unit: u.unit, name: partialNames[i]!, share: u.progress })),
   ]
   const chosen = items.map((it) => it.unit).filter((u) => ticked.has(u))
-  const info =
-    partial.length === 0
+  const done = state.done === true
+  const info = done
+    ? m.doneHint
+    : partial.length === 0
       ? `${m.offerQuestionHint(state.units.length)} ${m.offerHint}`
       : `${m.offerTickedHint} ${m.partialHint}`
   return (
@@ -213,7 +219,11 @@ export function CutMarksView({
           info={runTip('cutMarks', info)}
           className={styles['why']}
         >
-          {state.units.length > 0 ? m.offer(state.units.length) : m.offerPartial(partial.length)}
+          {done
+            ? m.doneOffer(state.units.length)
+            : state.units.length > 0
+              ? m.offer(state.units.length)
+              : m.offerPartial(partial.length)}
         </LabelInfo>
         <ul className={styles['cutChecks']}>
           {items.map((it, i) => (
@@ -262,7 +272,7 @@ export function CutMarksView({
               })
             }}
           >
-            {m.mark}
+            {done ? m.markCut : m.mark}
           </Button>
           <Button
             size="sm"

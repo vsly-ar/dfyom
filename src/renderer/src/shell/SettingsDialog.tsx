@@ -1,7 +1,9 @@
 // Settings dialog: theme (Light / Dark / System), reduced motion, "Allow local agents to connect",
 // the default placement anchor of new pockets and profiles (task F2), the snap grid per unit
 // system (task U3), the jog hotkey style and "Ask again" for the skipped homing confirmations
-// (DF88). The rows are grouped (Appearance, Editing, Run, Agents) with the inspectors' group
+// (DF88). Hardening DF248: with a project open, a first group Project holds its own settings
+// (`project.settings.update`, one undo step, saved with the project): "Mark as cut after a run".
+// The rows are grouped (Appearance, Editing, Run, Agents) with the inspectors' group
 // header style (DF110 S6, docs/conventions/inspector-layout.md#group-header-style).
 // Changes apply at once to every window and persist (main's settings store). Each setting explains
 // itself in a help tip behind its (i), More › to the App settings article (DF229 HL7).
@@ -36,7 +38,9 @@ import {
 } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import styles from './AppShell.module.css'
-import { useSettings, useShell, useUi } from './ShellContext'
+import { marksCutAfterRun } from '../../../core/project/document'
+import { useCall } from './hooks'
+import { useReplica, useSettings, useShell, useUi } from './ShellContext'
 
 const m = shellMessages.settingsDialog
 const tips = m.tips
@@ -105,6 +109,10 @@ export function SettingsDialog(): React.JSX.Element {
   const [http, setHttp] = useState<LocalHttpState | undefined>(undefined)
   const base = useId()
   const hint = (key: string) => `${base}-${key}`
+  // DF248: the open project's settings
+  const replica = useReplica()
+  const call = useCall()
+  const project = replica.status === 'open' ? replica.doc : undefined
   const homeTip = m.homeConfirmTip(settings.skipHomeConfirm.length)
   const agentsTip = m.allowAgentsTip(http?.enabled === true ? http.port : undefined)
   const delays: readonly number[] = AUTO_APPLY_DELAYS.includes(
@@ -146,6 +154,31 @@ export function SettingsDialog(): React.JSX.Element {
       }
     >
       <div className={styles['settings']}>
+        {project === undefined ? null : (
+          <InspectorGroup title={m.groups.project} className={styles['settingsGroup']}>
+            <div
+              className={styles['settingRow']}
+              data-help-article={tipArticle(tips.markCutAfterRun)}
+            >
+              <div className={styles['settingHead']}>
+                <Switch
+                  label={m.markCutAfterRun}
+                  checked={marksCutAfterRun(project)}
+                  onCheckedChange={(on) =>
+                    // off is the default: cleared, not stored
+                    void call('project.settings.update', { markCutAfterRun: on ? true : null })
+                  }
+                  aria-describedby={hint('markCut')}
+                />
+                <SettingInfo
+                  id={hint('markCut')}
+                  label={m.markCutAfterRun}
+                  tip={tips.markCutAfterRun}
+                />
+              </div>
+            </div>
+          </InspectorGroup>
+        )}
         <InspectorGroup title={m.groups.appearance} className={styles['settingsGroup']}>
           <div className={styles['settingRow']} data-help-article={tipArticle(tips.theme)}>
             <div className={styles['settingHead']}>

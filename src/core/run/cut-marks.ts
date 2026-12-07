@@ -241,6 +241,11 @@ export type RunCutMarks =
       readonly planId: string
       readonly units: readonly string[]
       readonly partial?: readonly PartialUnit[]
+      /**
+       * Hardening DF248: a real `done` run whose project does not mark by itself (Project
+       * settings › Mark as cut after a run, off by default): the run end offers "Mark cut".
+       */
+      readonly done?: true
     }
   | { readonly kind: 'none'; readonly reason: NoMarkReason }
 
@@ -251,13 +256,16 @@ export type RunCutMarks =
  * since the export (`planHash` differs) or when nothing new finished. DF226 RO6 (OQ8): the
  * completed (stopped) operations of the run's `record` are offered too, not ticked; a `done` job
  * whose record holds one (a skip left it, the job after ran to the end) offers instead of marking,
- * so the user decides about it in the same place.
+ * so the user decides about it in the same place. Hardening DF248: `autoMark` is the project's
+ * "Mark as cut after a run" (`marksCutAfterRun`); off, a `done` run offers its operations (ticked,
+ * `done`) instead of marking them (docs/modes/cut-state.md#mark-as-cut-after-a-run-df248).
  */
 export function runCutMarks(
   lastRun: LastRun | undefined,
   plan: PlanDTO | undefined,
   live: PartDTO | undefined,
   record?: OperationRecord,
+  autoMark = true,
 ): RunCutMarks {
   if (lastRun === undefined || lastRun.planId === undefined || lastRun.setupId === undefined)
     return { kind: 'none', reason: 'notPlan' }
@@ -278,7 +286,9 @@ export function runCutMarks(
   const partial = partialUnits(plan, finished, stopped, live)
   if (units.length === 0 && partial.length === 0) return { kind: 'none', reason: 'nothing' }
   if (lastRun.outcome === 'done' && partial.length === 0)
-    return { kind: 'mark', planId: plan.id, units }
+    return autoMark
+      ? { kind: 'mark', planId: plan.id, units }
+      : { kind: 'offer', planId: plan.id, units, done: true }
   return { kind: 'offer', planId: plan.id, units, ...(partial.length === 0 ? {} : { partial }) }
 }
 

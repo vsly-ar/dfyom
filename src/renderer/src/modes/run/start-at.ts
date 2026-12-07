@@ -3,6 +3,8 @@
 // the preview, the snap of a line to the resume point at or before it, and the 3D view's skipped
 // segments (the toolpath before the start line, dimmed like the done part).
 // Doc: docs/modes/run-recovery.md#implementation-rc3, #the-lead-in
+import { sectionName } from '../../../../core/run/operations'
+import type { LinePlace } from '../../../../core/run/places'
 import type { ResumePoint } from '../../../../core/run/recovery'
 import { scanProgram, type ScannedLine } from '../../../../core/run/recovery'
 import { runMessages } from '../../messages/run'
@@ -14,20 +16,43 @@ const m = runMessages.startAt
 /** The select's value: the beginning, a resume point (`p:<line>`) or "Choose a line…". */
 export type StartAtValue = 'beginning' | 'line' | `p:${number}`
 
-/** "Start at"'s options: Beginning, the resume points grouped by operation, Choose a line…. */
-export function startAtOptions(points: readonly ResumePoint[]): SelectOption<StartAtValue>[] {
+/** A resume point with its place (`run.job.check`'s points, DF248): pass row and Clones copy. */
+export type PlacedPoint = ResumePoint & LinePlace
+
+/**
+ * Hardening DF248: where a point is, for its option and the resume dialog: its pass row's label
+ * (the operation's and the pass's name), else `fallback` (the operation's label), and its copy in
+ * a clone group ("Pocket 1 × 48 · Walls · copy 12/48").
+ */
+export function placeText(p: LinePlace, fallback: string | undefined): string | undefined {
+  const where = p.pass ?? fallback
+  const copy = p.copy === undefined ? undefined : m.copy(p.copy.n, p.copy.count)
+  return [where, copy].filter((x) => x !== undefined).join(' · ') || undefined
+}
+
+/**
+ * "Start at"'s options: Beginning, the resume points grouped by operation, Choose a line…. DF248:
+ * each option names its place too (pass, operation, copy: `placeText`), so the chosen one says it
+ * in the closed select: "Pocket 1 × 48 · Walls · copy 12/48 · Pass 3 · line 1,234".
+ */
+export function startAtOptions(points: readonly PlacedPoint[]): SelectOption<StartAtValue>[] {
   const out: SelectOption<StartAtValue>[] = [{ value: 'beginning', label: m.beginning }]
   let group: string = m.beforeOperations
+  let operation: string | undefined
   let pass = 1
   for (const p of points) {
     if (p.kind === 'operation') {
       group = p.label ?? m.beforeOperations
+      operation = p.label === undefined ? undefined : sectionName(p.label)
       pass = 1
-      out.push({ value: `p:${p.line}`, label: m.operationStart(p.line), group })
-    } else {
-      pass += 1
-      out.push({ value: `p:${p.line}`, label: m.pass(pass, p.line), group })
-    }
+    } else pass += 1
+    const step = p.kind === 'operation' ? m.operationStart(p.line) : m.pass(pass, p.line)
+    const where = placeText(p, operation)
+    out.push({
+      value: `p:${p.line}`,
+      label: where === undefined ? step : m.placed(where, step),
+      group,
+    })
   }
   out.push({ value: 'line', label: m.chooseLine })
   return out

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { machiningDTO } from '../plan/passes/roughing'
 import { addRoughPass, planSetup } from '../plan/plan.fixture'
 import type { PlanDTO } from '../plan/plan.dto'
+import { marksCutAfterRun } from '../project/document'
 import {
   carriedFinished,
   completedStoppedOperations,
@@ -107,6 +108,32 @@ describe('finishedUnits and runCutMarks', () => {
       planId: p.id,
       units: ['facing1', 'pocket1'],
     })
+  })
+
+  it("DF248: a project that does not mark after a run offers them instead, as 'done'", async () => {
+    const { p, part } = await plan()
+    expect(runCutMarks(lastRun(p, {}), p, part, undefined, false)).toEqual({
+      kind: 'offer',
+      planId: p.id,
+      units: ['facing1', 'pocket1'],
+      done: true,
+    })
+    // a stop offers as before, whatever the setting
+    const stopped = lastRun(p, { outcome: 'stopped', finished: [] })
+    expect(runCutMarks(stopped, p, part, undefined, false)).toEqual(
+      runCutMarks(stopped, p, part, undefined, true),
+    )
+  })
+
+  it('DF248: the project setting, off when absent; project.settings.update sets and clears it', async () => {
+    const s = await planSetup()
+    expect(marksCutAfterRun(s.d.doc)).toBe(false)
+    await s.run('project.settings.update', { markCutAfterRun: true })
+    expect(s.d.doc.settings).toEqual({ markCutAfterRun: true })
+    expect(marksCutAfterRun(s.d.doc)).toBe(true)
+    await s.run('project.settings.update', { markCutAfterRun: null })
+    expect(s.d.doc.settings).toBeUndefined()
+    expect(marksCutAfterRun(s.d.doc)).toBe(false)
   })
 
   it('a partly cut unit is not marked: the roughing pass alone does not cut the pocket', async () => {
