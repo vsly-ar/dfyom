@@ -954,6 +954,16 @@ p.endNote {
   display: inline-flex;
 }
 
+/* DF240: "Spindle off" in a feed hold, a toggle: pressed while the hold stopped the spindle */
+.holdSpindle[aria-pressed='true'] {
+  background: var(--bg-active);
+  border-color: color-mix(in oklab, var(--warning) 45%, var(--border-control));
+}
+
+.holdSpindle[aria-pressed='true'] svg {
+  color: var(--warning);
+}
+
 .serialChip {
   display: inline-flex;
   align-items: center;

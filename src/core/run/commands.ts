@@ -1825,6 +1825,44 @@ export const runMachineSpindle = defineCommand({
   },
 })
 
+/**
+ * Hardening DF240: the spindle during a run's feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240).
+ * `stop: true` sends GRBL's spindle stop override (`0x9E`) once the hold stands still (`Hold:0`);
+ * `stop: false` turns it on again and answers after the spin-up time. `job.resume` restores a
+ * stopped spindle itself before motion. Refused with a manual spindle or in laser mode. Urgent (it
+ * runs during the run job), not an agent tool (Q229).
+ */
+export const runMachineHoldSpindle = defineCommand({
+  kind: 'effect',
+  name: 'run.machine.holdSpindle',
+  summary: 'During a feed hold (Hold:0): spindle off (stop) or on again with its spin-up.',
+  title: (a) => (a.stop ? 'Stop spindle in hold' : 'Start spindle in hold'),
+  machine: true,
+  urgent: true,
+  agentTool: false,
+  args: z.object({ stop: z.boolean() }),
+  result: z.object({
+    holdSpindle: z.enum(['stopped']).optional(),
+    spindle: z.number().optional().describe('rpm reported after the spin-up'),
+  }),
+  async run(_doc, args, ctx) {
+    const where = 'run.machine.holdSpindle'
+    const m = machineOf(ctx.services, where)
+    if (m.isErr()) return Err(m.unwrapErr())
+    const service = m.unwrap()
+    if (args.stop && service.connectedMachine?.spindle.control === 'manual') {
+      const message = 'the spindle speed is set by hand: switch the router off at the router'
+      return fail('run.state', message, {
+        where,
+        data: { state: service.status().state },
+        issues: [{ path: ['stop'], rule: 'manualSpindle', message }],
+      })
+    }
+    const r = await act(ctx.services, { kind: 'holdSpindle', stop: args.stop }, where)
+    return r.map((v) => v as { holdSpindle?: 'stopped'; spindle?: number })
+  },
+})
+
 const OverridesResult = z.object({
   overrides: z
     .object({ feed: z.number(), rapid: z.number(), spindle: z.number() })
@@ -1951,6 +1989,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkAreaCalibrateStop,
   runWorkAreaRestoreSettings,
   runMachineSpindle,
+  runMachineHoldSpindle,
   runOverrideSet,
   runAlignGoto,
   runAlignTick,
@@ -1999,6 +2038,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkAreaCalibrateStop,
   runWorkAreaRestoreSettings,
   runMachineSpindle,
+  runMachineHoldSpindle,
   runOverrideSet,
   runJobContinue,
   runJobSkip,

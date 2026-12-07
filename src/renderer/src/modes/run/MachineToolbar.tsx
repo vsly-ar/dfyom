@@ -5,14 +5,25 @@
 // the Stop control (never confirmed, above every overlay). `Escape` holds the feed whenever a job
 // streams, wherever the focus is. Also mounts the run dialogs, so waits and failures show in any
 // mode. DF210: while a tool or setup change waits, the badge is a button that opens its dialog
-// again (in Run mode). DF205: the probe beep. Doc: docs/conventions/ui.md#run-mode-safety-ui,
-// docs/modes/run.md#tool-and-setup-change-dialogs-df206
-import { useEffect } from 'react'
+// again (in Run mode). DF205: the probe beep. DF240: "Spindle off" next to Resume while a run is
+// held (a toggle; Resume starts the spindle and waits for its spin-up first), and "Stop spindle on
+// feed hold" pressing it once per hold. Doc: docs/conventions/ui.md#run-mode-safety-ui,
+// docs/modes/run.md#tool-and-setup-change-dialogs-df206,
+// docs/modes/run.md#spindle-stop-during-a-feed-hold-df240
+import { useEffect, useId, useRef } from 'react'
 import { runMessages } from '../../messages/run'
 import { Icon, Button, MachineStateBadge, Tooltip } from '../../ui'
-import { activeJob, canResume, isHeld, machineView } from './machine-state'
-import { useRun, useRunStore, waitKey } from './run-store'
-import { useShell } from '../../shell/ShellContext'
+import {
+  activeJob,
+  canResume,
+  holdSpindleAutoDue,
+  holdSpindleView,
+  isHeld,
+  machineView,
+} from './machine-state'
+import { useRun, useRunStore, waitKey, type RunStore } from './run-store'
+import type { RunStatus } from '../../../../core/run/service'
+import { useSettings, useShell } from '../../shell/ShellContext'
 import { useProbeBeep } from './probe-beep'
 import { RunDialogs } from './RunDialogs'
 import { RunStop } from './RunStop'
@@ -21,6 +32,27 @@ import { SimDialogTag } from './Simulation'
 import styles from './Run.module.css'
 
 const m = runMessages.controls
+
+/**
+ * DF240: "Stop spindle on feed hold": once per hold, when the held run stands still with the
+ * spindle turning. Every window may send it; the host stops a stopped spindle never twice.
+ */
+function useHoldSpindleAuto(status: RunStatus, store: RunStore): void {
+  const on = useSettings((s) => s.settings.holdSpindleStop)
+  const done = useRef(false)
+  const inHold = status.state.startsWith('Hold')
+  const due = on && holdSpindleAutoDue(status)
+  useEffect(() => {
+    // a new hold may stop it again; a start by hand in this hold is left alone
+    if (!inHold) done.current = false
+    else if (status.holdSpindle !== undefined) done.current = true
+  }, [inHold, status.holdSpindle])
+  useEffect(() => {
+    if (!due || done.current) return
+    done.current = true
+    void store.getState().holdSpindle(true, { auto: true })
+  }, [due, store])
+}
 
 export function MachineToolbar(): React.JSX.Element {
   const store = useRunStore()
@@ -32,7 +64,11 @@ export function MachineToolbar(): React.JSX.Element {
   // (Hold:1: a cycle start then would be lost) or the door is open (GRBL ignores it then)
   const probeHeld = useRun((s) => s.probeJobId !== undefined)
   const held = job?.phase === 'held' || (probeHeld && job?.phase !== 'streaming' && isHeld(status))
-  const resumable = canResume(status)
+  const spindle = holdSpindleView(status)
+  const spindleWhy = useId()
+  // DF240: Resume waits while the spindle spins up again (the host's restore is under way)
+  const resumable = canResume(status) && status.holdSpindle !== 'starting'
+  useHoldSpindleAuto(status, store)
 
   // Escape = feed hold while streaming (decision 11); it also closes the top overlay, so no
   // preventDefault. Capture phase: a focused control cannot swallow it.
@@ -114,6 +150,37 @@ export function MachineToolbar(): React.JSX.Element {
             >
               {m.resume}
             </Button>
+          ) : null}
+          {spindle.shown ? (
+            <Tooltip
+              content={m.holdSpindle}
+              line={
+                spindle.gate ??
+                (spindle.pressed
+                  ? runMessages.controlTips.holdSpindleOn
+                  : runMessages.controlTips.holdSpindle)
+              }
+            >
+              <Button
+                size="lg"
+                className={styles['holdSpindle']}
+                icon={<Icon name="spindle-off" />}
+                aria-pressed={spindle.pressed}
+                aria-disabled={spindle.gate !== null}
+                aria-describedby={spindle.gate === null ? undefined : spindleWhy}
+                aria-busy={status.holdSpindle === 'starting'}
+                onClick={() => {
+                  if (spindle.gate === null) void store.getState().holdSpindle(!spindle.pressed)
+                }}
+              >
+                {m.holdSpindle}
+              </Button>
+            </Tooltip>
+          ) : null}
+          {spindle.shown && spindle.gate !== null ? (
+            <span id={spindleWhy} hidden>
+              {spindle.gate}
+            </span>
           ) : null}
           <RunStop />
         </div>

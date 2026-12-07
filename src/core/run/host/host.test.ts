@@ -1025,3 +1025,92 @@ describe('Work area calibration (hardening DF221)', () => {
     expect(lastStatus(h)?.envelope?.softLimits).toBe(true)
   })
 })
+
+describe('spindle stop during a feed hold (hardening DF240)', () => {
+  const PROGRAM = { lines: ['G21 G91', 'M3 S1000', 'G1 X-300 F3000', 'G1 X300'], sections: [] }
+  const stopSpindle = (h: Harness, stop: boolean) =>
+    h.request({ type: 'machine', action: { kind: 'holdSpindle', stop } })
+  const rule = (r: AppResult<unknown>) => expectErrCode(r, 'run.state').issues[0]?.rule
+
+  async function heldRun(h: Harness, target: Record<string, unknown> = {}): Promise<void> {
+    await connectedHost(h, { prepare: { workZero: [-500, -500, -50] }, ...target })
+    expectOk(await h.request({ type: 'jobStart', jobId: 'j1', program: PROGRAM }))
+    expectOk(await h.request({ type: 'timeScale', scale: 1 }))
+    await h.pump(() => lastStatus(h)?.state === 'Run' && (lastStatus(h)?.spindle ?? 0) > 0)
+  }
+
+  it('stops the spindle in Hold:0; Resume turns it on and spins it up before motion', async () => {
+    const h = harness()
+    await heldRun(h)
+    // refused while the run moves
+    expect(rule(await stopSpindle(h, true))).toBe('notHeld')
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'hold' }))
+    expect(lastStatus(h)?.state).toBe('Hold:0')
+    expect(expectOk(await stopSpindle(h, true))).toEqual({ holdSpindle: 'stopped' })
+    await h.pump(() => lastStatus(h)?.holdSpindle === 'stopped')
+    expect(lastStatus(h)).toMatchObject({ state: 'Hold:0', spindle: 0 })
+    // idempotent: a second stop (another window's automatic stop) sends nothing
+    expect(expectOk(await stopSpindle(h, true))).toEqual({ holdSpindle: 'stopped' })
+    expect(lastStatus(h)?.spindle).toBe(0)
+    const from = h.out.length
+    const t0 = h.w.now()
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'resume' }))
+    // the spin-up (3 s machine time at 1×) passed before the cycle start
+    expect(h.w.now() - t0).toBeGreaterThanOrEqual(3000)
+    await h.pump(() => lastStatus(h)?.state === 'Run')
+    const seen = h.out
+      .slice(from)
+      .flatMap((m) => (m.type === 'status' ? [m.status] : []))
+      .map((s) => ({ state: s.state, spindle: s.spindle, holdSpindle: s.holdSpindle }))
+    const firstRun = seen.findIndex((s) => s.state === 'Run')
+    const firstTurning = seen.findIndex((s) => s.spindle > 0)
+    expect(firstTurning).toBeGreaterThanOrEqual(0)
+    expect(firstTurning).toBeLessThan(firstRun)
+    expect(seen[firstTurning]).toMatchObject({ state: 'Hold:0', holdSpindle: 'starting' })
+    expect(seen.slice(firstRun).every((s) => s.spindle > 0)).toBe(true)
+    expect(lastStatus(h)?.holdSpindle).toBeUndefined()
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'stop' }))
+  })
+
+  it('refuses while the hold still decelerates (Hold:1); a start in the hold turns it on again', async () => {
+    const h = harness()
+    // slow X acceleration: the hold decelerates for seconds
+    await heldRun(h, { settings: { ...SETTINGS, 120: 5 } })
+    await h.pump(() => (lastStatus(h)?.feed ?? 0) > 1000)
+    h.send({ type: 'jobControl', jobId: 'j1', action: 'hold', requestId: 'hold1' })
+    expect(rule(await stopSpindle(h, true))).toBe('holding')
+    await h.pump(() => lastStatus(h)?.state === 'Hold:0')
+    expectOk(await stopSpindle(h, true))
+    const t0 = h.w.now()
+    expectOk(await stopSpindle(h, false))
+    expect(h.w.now() - t0).toBeGreaterThanOrEqual(3000)
+    expect(lastStatus(h)).toMatchObject({ state: 'Hold:0' })
+    expect(lastStatus(h)?.spindle).toBeGreaterThan(0)
+    expect(lastStatus(h)?.holdSpindle).toBeUndefined()
+    // nothing stopped: a start is a no-op, Resume is a plain cycle start
+    expect(expectOk(await stopSpindle(h, false))).toEqual({})
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'resume' }))
+    await h.pump(() => lastStatus(h)?.state === 'Run')
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'stop' }))
+  })
+
+  it('Stop ends it: the flag clears once the state leaves Hold', async () => {
+    const h = harness()
+    await heldRun(h)
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'hold' }))
+    expectOk(await stopSpindle(h, true))
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'stop' }))
+    expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
+    await h.pump(() => lastStatus(h)?.state === 'Idle')
+    expect(lastStatus(h)?.holdSpindle).toBeUndefined()
+    expect(rule(await stopSpindle(h, true))).toBe('notHeld')
+  })
+
+  it('refuses in laser mode', async () => {
+    const h = harness()
+    await heldRun(h, { settings: { ...SETTINGS, 32: 1 } })
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'hold' }))
+    expect(rule(await stopSpindle(h, true))).toBe('laserMode')
+    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'stop' }))
+  })
+})

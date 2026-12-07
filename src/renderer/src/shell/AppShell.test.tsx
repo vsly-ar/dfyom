@@ -252,6 +252,7 @@ describe('AppShell', () => {
         jogKeys: 'game',
         skipHomeConfirm: [],
         autoReconnect: true,
+        holdSpindleStop: false,
         advancedUser: false,
         storedWorkZeroUnhomed: false,
         limitBackOff: 3,

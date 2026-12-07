@@ -308,6 +308,25 @@ export function SettingsDialog(): React.JSX.Element {
               />
             </div>
           </div>
+          {/* DF240: stop the spindle on a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240) */}
+          <div
+            className={styles['settingRow']}
+            data-help-article={tipArticle(tips.holdSpindleStop)}
+          >
+            <div className={styles['settingHead']}>
+              <Switch
+                label={m.holdSpindleStop}
+                checked={settings.holdSpindleStop}
+                onCheckedChange={(holdSpindleStop) => update({ holdSpindleStop })}
+                aria-describedby={hint('holdSpindle')}
+              />
+              <SettingInfo
+                id={hint('holdSpindle')}
+                label={m.holdSpindleStop}
+                tip={tips.holdSpindleStop}
+              />
+            </div>
+          </div>
           {/* DF143: advanced user (docs/modes/run.md#advanced-user-df143) */}
           <div className={styles['settingRow']} data-help-article={tipArticle(tips.advancedUser)}>
             <div className={styles['settingHead']}>

@@ -152,6 +152,13 @@ export const HostStatusSchema = z.object({
    * reset, an alarm or a run start.
    */
   manualSpindle: z.object({ rpm: Num }).exactOptional(),
+  /**
+   * Hardening DF240: the spindle stopped during a run's feed hold (`run.machine.holdSpindle`, GRBL's
+   * spindle stop override `0x9E`): `stopped`, or `starting` while it spins up again before motion
+   * resumes; absent otherwise (cleared once the state leaves `Hold`).
+   * Doc: docs/modes/run.md#spindle-stop-during-a-feed-hold-df240
+   */
+  holdSpindle: z.enum(['stopped', 'starting']).exactOptional(),
   buffer: z.object({ blocks: z.number(), rx: z.number() }).exactOptional(),
   /** Feed, rapid, spindle overrides in % from the last `Ov` (docs/modes/run-machine.md#overrides-m6). */
   overrides: z.object({ feed: Num, rapid: Num, spindle: Num }).exactOptional(),
@@ -686,6 +693,12 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     rpm: z.number().positive().max(1e6).exactOptional(),
     dwellSeconds: z.number().min(0).max(60).exactOptional(),
   }),
+  /**
+   * Hardening DF240: during a run's feed hold (`Hold:0`) the spindle off (`stop`, `0x9E`) or on
+   * again (`0x9E`, then the spin-up wait); `job.resume` restores a stopped spindle first.
+   * Doc: docs/modes/run.md#spindle-stop-during-a-feed-hold-df240
+   */
+  z.object({ kind: z.literal('holdSpindle'), stop: z.boolean() }),
   /**
    * v0.5 RV7: the connection's work area (absent: none); jogs, probing and the status's
    * `envelope.workArea` follow it while homed. Moves nothing.

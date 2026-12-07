@@ -30,6 +30,7 @@ export const RUN_ARTICLES = {
   unverified: { article: 'unlock-and-reset', anchor: 'unverified' },
   door: { article: 'safety-door' },
   feedHold: { article: 'feed-hold' },
+  holdSpindle: { article: 'feed-hold', anchor: 'spindle-off-while-held' },
   overrides: { article: 'overrides' },
   feedOverride: { article: 'overrides', anchor: 'feed' },
   spindleOverride: { article: 'overrides', anchor: 'spindle' },
@@ -252,6 +253,13 @@ export const runMessages = {
     feedHold: 'Feed hold',
     feedHoldShortcut: 'Esc',
     resume: 'Resume',
+    /** Hardening DF240: the spindle stop in a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240). */
+    holdSpindle: 'Spindle off',
+    holdSpindleWhy: {
+      holding: 'Wait until the machine stands still',
+      starting: 'Spindle starting',
+      door: 'Close the door first',
+    },
     reset: 'Reset (immediate)',
     resetHint:
       'Resets the controller at once. Motion in progress raises alarm 3 and the machine must be homed again.',
@@ -264,6 +272,8 @@ export const runMessages = {
    */
   controlTips: {
     reset: 'Alarm 3 if moving · home again',
+    holdSpindle: 'While held · Resume restarts it first',
+    holdSpindleOn: 'Starts it again · still held',
     powerLost: 'Marks the position lost',
     setZero: (axis: string) => `Work ${axis} 0 here (G54) · nothing moves`,
     goZero: (axis: string) => (axis === 'Z' ? 'Moves Z only' : `Safe Z first, then ${axis} only`),
@@ -1646,6 +1656,9 @@ export const runMessages = {
   spindle: {
     title: 'Spindle',
     off: 'Off',
+    /** Hardening DF240: stopped in a feed hold, and spinning up again before Resume moves. */
+    heldOff: 'Off · held',
+    starting: 'Starting…',
     on: (rpm: string, dir: 'cw' | 'ccw' | undefined) =>
       dir === undefined ? `${rpm} rpm` : `${rpm} rpm · ${dir === 'cw' ? 'CW' : 'CCW'}`,
     speed: 'Spindle speed',

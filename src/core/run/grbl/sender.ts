@@ -79,6 +79,11 @@ export const OVERRIDE = {
   spindleMinus10: 0x9b,
   spindlePlus1: 0x9c,
   spindleMinus1: 0x9d,
+  /**
+   * Toggle spindle stop: honoured in Hold only (once the hold is complete), hardening DF240
+   * (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240).
+   */
+  spindleStop: 0x9e,
 } as const
 export type RealtimeCommand =
   (typeof REALTIME)[keyof typeof REALTIME] | (typeof OVERRIDE)[keyof typeof OVERRIDE]

@@ -767,6 +767,18 @@ export const ICON_SET = {
     src: 'redraw',
     parts: [{ d: 'M5.5 3v10M10.5 3v10' }],
   },
+  // hardening DF240: the spindle stopped in a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240):
+  // the turning spindle (hub, arc with its arrow head), struck through
+  'spindle-off': {
+    label: 'Spindle off',
+    group: 'cnc',
+    src: 'b22',
+    parts: [
+      { circle: [8, 8, 1.6] },
+      { d: 'M8 2.5A5.5 5.5 0 1 1 2.5 8M8 2.5l1.8-1.2M8 2.5l1.8 1.3' },
+      { d: 'M2.5 13.5l11-11', a: true },
+    ],
+  },
   // hardening DF226 RO4: "Stop and start next" (docs/modes/run-operations.md#ui-sketch)
   'skip-forward': {
     label: 'Stop and start next',

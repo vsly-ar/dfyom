@@ -238,3 +238,77 @@ describe('feed hold and spindle stop', () => {
     expect(emu.status()).toMatchObject({ state: 'Run', spindleSpeed: 12000 })
   })
 })
+
+describe('spindle stop override (GRBL 1.1 protocol.c, docs/architecture/grbl.md#state-machine)', () => {
+  const report = (emu: GrblEmulator) => send(emu, '?').join('')
+  const heldWithSpindle = (): GrblEmulator => {
+    const emu = emulator({ settings: { 30: 24000 } })
+    send(emu, 'M3 S12000\nG1 X100 F3000\n')
+    emu.advance(500)
+    send(emu, '!')
+    return emu
+  }
+
+  it('reports the stopped and the restored spindle at once (Ov and A:, report_ovr_counter = 0)', () => {
+    const emu = heldWithSpindle()
+    settle(emu)
+    report(emu)
+    report(emu)
+    send(emu, '\x9e')
+    const off = report(emu)
+    expect(off).toContain('Hold:0')
+    expect(off).toContain('|Ov:')
+    expect(off).not.toContain('|A:')
+    expect(send(emu, '\x9e')).toEqual(['[MSG:Restoring spindle]'])
+    const on = report(emu)
+    expect(on).toContain('Hold:0')
+    expect(on).toContain('|A:S')
+  })
+
+  it('keeps a 0x9E sent while the hold decelerates (Hold:1) and stops the spindle once stopped', () => {
+    const emu = heldWithSpindle()
+    expect(emu.status().state).toBe('Hold:1')
+    send(emu, '\x9e')
+    expect(emu.status().spindleSpeed).toBe(12000)
+    settle(emu)
+    expect(emu.status()).toMatchObject({ state: 'Hold:0', spindleSpeed: 0 })
+  })
+
+  it('restores on ~ without a spin-up delay (motion resumes at once)', () => {
+    const emu = heldWithSpindle()
+    settle(emu)
+    send(emu, '\x9e')
+    send(emu, '~')
+    emu.advance(50)
+    expect(emu.status()).toMatchObject({ state: 'Run', spindleSpeed: 12000 })
+  })
+
+  it('a door supersedes it: the override is cleared, the door restores with its delay', () => {
+    const emu = heldWithSpindle()
+    settle(emu)
+    send(emu, '\x9e')
+    send(emu, '\x84')
+    settle(emu)
+    expect(emu.status().state).toMatch(/^Door/)
+    send(emu, '~')
+    emu.advance(100)
+    expect(emu.status().state).toBe('Door:3')
+    emu.advance(4500)
+    expect(emu.status()).toMatchObject({ state: 'Run', spindleSpeed: 12000 })
+  })
+
+  it('does nothing while running or with the spindle off', () => {
+    const emu = emulator({ settings: { 30: 24000 } })
+    send(emu, 'M3 S12000\nG1 X100 F3000\n')
+    emu.advance(500)
+    send(emu, '\x9e')
+    expect(emu.status()).toMatchObject({ state: 'Run', spindleSpeed: 12000 })
+    const idle = emulator()
+    send(idle, 'G1 X100 F3000\n')
+    idle.advance(500)
+    send(idle, '!')
+    settle(idle)
+    send(idle, '\x9e')
+    expect(send(idle, '\x9e')).toEqual([])
+  })
+})

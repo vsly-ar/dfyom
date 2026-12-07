@@ -1901,6 +1901,17 @@ describe('run commands', { timeout: 60_000 }, () => {
     expectOk(await t.run('run.machine.spindle', { on: false }))
   })
 
+  it('DF240: run.machine.holdSpindle refuses a manual spindle and outside a held run', async () => {
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    expect(
+      expectErrCode(await t.run('run.machine.holdSpindle', { stop: true }), 'run.state').issues[0]
+        ?.rule,
+    ).toBe('manualSpindle')
+    // a start has no machine check: nothing was stopped, nothing to do
+    expectOk(await t.run('run.machine.holdSpindle', { stop: false }))
+  })
+
   it('refuses a start that is not homed, a soft-limit violation and another machine copy', async () => {
     const t = await setup()
     expectOk(await t.open())

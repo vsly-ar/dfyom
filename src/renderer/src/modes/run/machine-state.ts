@@ -297,6 +297,49 @@ export function spindleStopGate(s: RunStatus): Gate {
 }
 
 /**
+ * Hardening DF240: the toolbar's "Spindle off" in a run's feed hold
+ * (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240). `shown` while the run job is held
+ * (not at a tool-change or `M0` wait) with the spindle turning or stopped by it, never in laser
+ * mode; `pressed` while stopped; `gate`: why it cannot act now (still decelerating, the door,
+ * spinning up), else null.
+ */
+export function holdSpindleView(s: RunStatus): {
+  shown: boolean
+  pressed: boolean
+  gate: Gate
+} {
+  const job = activeJob(s)
+  const shown =
+    isConnected(s) &&
+    job?.phase === 'held' &&
+    s.laserMode !== true &&
+    (s.spindle > 0 || s.holdSpindle !== undefined)
+  const why = m.controls.holdSpindleWhy
+  const gate = isHolding(s)
+    ? why.holding
+    : /^Door/.test(s.state)
+      ? why.door
+      : s.holdSpindle === 'starting'
+        ? why.starting
+        : s.state === 'Hold:0'
+          ? null
+          : why.holding
+  return { shown, pressed: s.holdSpindle !== undefined, gate }
+}
+
+/**
+ * Hardening DF240: "Stop spindle on feed hold" acts now: the held run stands still (`Hold:0`) with
+ * the spindle turning and not stopped or restored in this hold yet (the caller remembers that).
+ */
+export const holdSpindleAutoDue = (s: RunStatus): boolean =>
+  isConnected(s) &&
+  activeJob(s)?.phase === 'held' &&
+  s.state === 'Hold:0' &&
+  s.laserMode !== true &&
+  s.spindle > 0 &&
+  s.holdSpindle === undefined
+
+/**
  * Stop's gate (DF35, docs/modes/run.md#stop-only-when-something-can-be-stopped-df35): allowed with
  * a run job or while the machine moves or is held; otherwise why there is nothing to stop.
  */

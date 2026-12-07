@@ -208,6 +208,8 @@ export const shellMessages = {
     advancedUser: 'Advanced user',
     /** Hardening DF177 (docs/modes/run.md#work-zero-across-sessions-df167). */
     storedWorkZeroUnhomed: 'Use the controller’s work zero before homing',
+    /** Hardening DF240 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240). */
+    holdSpindleStop: 'Stop spindle on feed hold',
     limitBackOff: 'Back-off distance',
     surfaceMapMaxRange: 'Surface map limit',
     bedMapMaxAge: 'Bed map age',
@@ -264,6 +266,12 @@ export const shellMessages = {
         why: 'Right only if the machine was switched on at its home position.',
         unset: 'Off (default): Go to waits for homing.',
         more: settingsAt('controller-work-zero-before-homing'),
+      },
+      holdSpindleStop: {
+        what: 'Once a run’s [[feed-hold|feed hold]] has stopped the machine, the spindle stops too.',
+        why: 'Resume starts it and waits for it to reach speed before the cut goes on.',
+        unset: 'Off (default): the spindle keeps turning; Spindle off in the toolbar stops it.',
+        more: settingsAt('stop-spindle-on-feed-hold'),
       },
       limitBackOff: {
         what: 'How far Unlock and back off jogs off a [[limit-switch|limit switch]].',

@@ -2509,6 +2509,96 @@ describe('Run mode', () => {
     expect(t.callsOf('job.resume')).toEqual([{ jobId: 'run-1' }, { jobId: 'run-1' }])
   })
 
+  // hardening DF240 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240)
+  /** The host cleared `holdSpindle` (the next push sends the status without it). */
+  function dropHoldSpindle(t: Awaited<ReturnType<typeof renderRun>>): void {
+    const { holdSpindle: _, ...rest } = t.machine.status
+    t.machine.status = rest
+  }
+
+  async function heldRun(t: Awaited<ReturnType<typeof renderRun>>) {
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
+    await waitFor(() => expect(start).not.toBeDisabled())
+    await t.user.click(start)
+    const group = machineGroup()!
+    await within(group).findByText('Running', { selector: '[data-state]' })
+    return { group, held: { ...t.machine.status.job!, phase: 'held' as const } }
+  }
+
+  it('DF240: Spindle off in a feed hold: a toggle, waits for Hold:0, gone in laser mode', async () => {
+    const t = await renderRun()
+    const { group, held } = await heldRun(t)
+    const spindleOff = () => within(group).queryByRole('button', { name: 'Spindle off' })
+    // not while the run moves
+    t.machine.push({ state: 'Run', spindle: 12000 })
+    expect(spindleOff()).toBeNull()
+    // decelerating: shown, but it waits for the machine to stand still
+    t.machine.push({ state: 'Hold:1', holdBy: 'app', job: held, spindle: 12000 })
+    const button = await within(group).findByRole('button', { name: 'Spindle off' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAccessibleDescription('Wait until the machine stands still')
+    await t.user.click(button)
+    expect(t.callsOf('run.machine.holdSpindle')).toEqual([])
+    t.machine.push({ state: 'Hold:0', holdBy: 'app', job: held, spindle: 12000 })
+    await waitFor(() => expect(spindleOff()).toHaveAttribute('aria-disabled', 'false'))
+    expect(spindleOff()).toHaveAttribute('aria-pressed', 'false')
+    await expectNoAxeViolations()
+    await t.user.click(spindleOff()!)
+    expect(t.callsOf('run.machine.holdSpindle')).toEqual([{ stop: true }])
+    // stopped by the hold: pressed; a second press starts it again
+    t.machine.push({ spindle: 0, holdSpindle: 'stopped' })
+    await waitFor(() => expect(spindleOff()).toHaveAttribute('aria-pressed', 'true'))
+    await expectNoAxeViolations()
+    await t.user.click(spindleOff()!)
+    expect(t.callsOf('run.machine.holdSpindle')).toEqual([{ stop: true }, { stop: false }])
+    // spinning up: Resume and the toggle wait
+    t.machine.push({ spindle: 12000, holdSpindle: 'starting' })
+    await waitFor(() =>
+      expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled(),
+    )
+    expect(spindleOff()).toHaveAccessibleDescription('Spindle starting')
+    // laser mode: no spindle stop
+    dropHoldSpindle(t)
+    t.machine.push({ laserMode: true })
+    await waitFor(() => expect(spindleOff()).toBeNull())
+  })
+
+  it('DF240: "Stop spindle on feed hold" stops it once per hold, never again after a start by hand', async () => {
+    const t = await renderRun({ settings: () => ({ holdSpindleStop: true }) })
+    const { group, held } = await heldRun(t)
+    t.machine.push({ state: 'Hold:1', holdBy: 'app', job: held, spindle: 12000 })
+    await within(group).findByRole('button', { name: 'Spindle off' })
+    expect(t.callsOf('run.machine.holdSpindle')).toEqual([])
+    t.machine.push({ state: 'Hold:0' })
+    await waitFor(() => expect(t.callsOf('run.machine.holdSpindle')).toEqual([{ stop: true }]))
+    t.machine.push({ spindle: 0, holdSpindle: 'stopped' })
+    await waitFor(() =>
+      expect(within(group).getByRole('button', { name: 'Spindle off' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+    // started by hand in the same hold: left alone
+    dropHoldSpindle(t)
+    t.machine.push({ spindle: 12000 })
+    await waitFor(() =>
+      expect(within(group).getByRole('button', { name: 'Spindle off' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      ),
+    )
+    expect(t.callsOf('run.machine.holdSpindle')).toHaveLength(1)
+    // the next hold stops it again
+    t.machine.push({ state: 'Run', job: { ...held, phase: 'streaming' } })
+    t.machine.push({ state: 'Hold:0', job: held })
+    await waitFor(() => expect(t.callsOf('run.machine.holdSpindle')).toHaveLength(2))
+  })
+
   it("the machine's hold button during this window's Probe Z: Resume resumes the probe (DF82)", async () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
