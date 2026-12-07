@@ -229,7 +229,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   // the draft plan follows: a program again, checked against the travel
   await expect(offer).toBeHidden({ timeout: 30_000 })
   await expect(
-    preflight.getByText(/^(Inside the travel|X leaves|Y leaves|Z leaves)/).first(),
+    preflight.getByText(/^(Inside the travel|[XYZ] leaves|[XYZ] needs)/).first(),
   ).toBeVisible({
     timeout: 60_000,
   })

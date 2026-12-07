@@ -11,7 +11,7 @@ import type { PlanWarning } from '../plan/checks'
 import { DEFAULT_ARC_TOLERANCE } from './executing'
 import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
 import { errorText } from './grbl/status'
-import { travelRange, type TravelFrame } from './grbl/envelope'
+import { zeroFit, travelRange, type TravelFrame } from './grbl/envelope'
 
 type V3 = readonly [number, number, number]
 
@@ -526,14 +526,25 @@ export function fileSoftLimits(
     const travel = at.travel[k] ?? 0
     if (!Number.isFinite(from) || !Number.isFinite(to)) return
     const [lowest, highest] = travelRange(at, k)
-    if (from < lowest - EPS || to > highest + EPS)
+    // DF259: the run's one soft-limit rule (envelope.ts zeroFit), with the zero's move
+    const fit = zeroFit([lowest, highest], 0, from, to)
+    if (fit.shift !== 0)
       out.push({
         code: 'plan.machine',
         severity: 'warning',
         field: 'machine',
         rule: 'softLimit',
         message: `the program leaves the ${axis.toUpperCase()} soft limits at this work zero`,
-        params: { axis, min: from, max: to, travel },
+        params: {
+          axis,
+          min: from,
+          max: to,
+          travel,
+          rangeMin: lowest,
+          rangeMax: highest,
+          span: fit.span,
+          ...(fit.shift === undefined ? {} : { shift: fit.shift }),
+        },
       })
     else if (at.workArea !== undefined) {
       const areaMin = at.workArea.min[k]!

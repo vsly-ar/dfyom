@@ -569,9 +569,10 @@ describe('toolpaths against the travel, unplaced (DF255) and clipped to it (DF25
     expect(travel()).toEqual([['warning', 'workAreaClip', 'strategy.workAreaClip', 'y']])
     const w = warnings(s, planId).find((x) => x.rule === 'workAreaClip')!
     expect(w.message).toMatch(
-      /^Facing.*: Y [\d.]+ mm of the stock is outside the work area \(front [\d.]+ mm, back [\d.]+ mm\)/,
+      /^Facing.*: Y [\d.]+ mm of the stock is outside the work area \(back [\d.]+ mm\)/,
     )
-    expect(w.params['lo']).toBeCloseTo(w.params['hi'] as number, 6)
+    // DF259: the work zero (the stock's front edge) where the tool reaches: the rest at the back
+    expect(w.params['lo']).toBe(0)
     // the program: within 299 × 199 mm of tool-centre travel
     const span = (axis: 0 | 1) => {
       const v = e.lines

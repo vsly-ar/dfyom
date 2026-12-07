@@ -39,7 +39,13 @@ import {
   setupClearance,
   setupLargestToolDiameter,
 } from './plan-info'
-import { useRun, useRunStore, waitKey, type PreflightCheck } from './run-store'
+import {
+  useRun,
+  useRunStore,
+  waitKey,
+  type PreflightCheck,
+  type SoftLimitFinding,
+} from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { ProbeZButton, usePlateThickness, useProbeTouch } from './ProbeZButton'
@@ -538,7 +544,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           />
         )}
       </dl>
-      {shownGate === null ? null : (
+      {shownGate === null ? null : shownGate === m.softLimitsFix ? (
+        <SoftLimitRefusal id={whyId} check={current} units={units} />
+      ) : (
         <p id={whyId} className={styles['why']}>
           {shownGate}
         </p>
@@ -566,6 +574,114 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         <ErrorMessage error={finalize.error} message={m.finalizeFailed} />
       )}
     </Dialog>
+  )
+}
+
+const AXIS_KEYS = { x: 'x', y: 'y', z: 'z' } as const
+const axisKey = (f: SoftLimitFinding): 'x' | 'y' | 'z' | undefined =>
+  AXIS_KEYS[String(f.params['axis'] ?? '') as keyof typeof AXIS_KEYS]
+
+/**
+ * DF259: one `softLimit` finding: the program's span of the travel, compact; where the program
+ * and the travel lie (machine coordinates) under its (i).
+ */
+function softLimitLine(f: SoftLimitFinding, units: ProjectDoc['unitSystem']): React.JSX.Element {
+  const m = runMessages.preflight
+  const len = (v: number | string | undefined) => formatLength(Number(v), units)
+  const unit = runMessages.dro.units[units]
+  const axis = String(f.params['axis'] ?? '').toUpperCase()
+  const travel = Number(f.params['travel'])
+  const min = f.params['rangeMin'] ?? -travel
+  const max = f.params['rangeMax'] ?? 0
+  const details = m.softLimitsAxis(
+    axis,
+    len(f.params['min']),
+    len(f.params['max']),
+    len(min),
+    len(max),
+    unit,
+  )
+  if (f.params['span'] === undefined) return <>{details}</>
+  return (
+    <LabelInfo as="span" label={m.softLimitsDetails(axis)} info={runTip('workZero', details)}>
+      {m.softLimitsNeed(axis, len(f.params['span']), len(Number(max) - Number(min)), unit)}
+    </LabelInfo>
+  )
+}
+
+/**
+ * DF259: the axes `softLimit` findings refuse the run on, compact: the overrun past an end and
+ * the zero's move, or how much longer than the travel the program is.
+ */
+export function refusalLines(
+  findings: readonly SoftLimitFinding[],
+  units: ProjectDoc['unitSystem'],
+): string[] {
+  const r = runMessages.preflight.refusal
+  const unit = runMessages.dro.units[units]
+  const len = (v: number) => formatLength(v, units)
+  return findings.flatMap((f) => {
+    const key = axisKey(f)
+    if (f.rule !== 'softLimit' || key === undefined) return []
+    const A = key.toUpperCase()
+    const shift = f.params['shift']
+    const span = Number(f.params['span'])
+    const room = Number(f.params['rangeMax']) - Number(f.params['rangeMin'])
+    if (typeof shift === 'number' && shift !== 0) {
+      // past the high end: the zero moves towards −
+      const high = shift < 0
+      const by = len(Math.abs(shift))
+      return [r.past(A, by, unit, r.ends[key][high ? 1 : 0], by, r.ways[key][high ? 0 : 1])]
+    }
+    if (Number.isFinite(span - room) && span > room) return [r.tooLong(A, len(span - room), unit)]
+    return []
+  })
+}
+
+/**
+ * DF259: the run refused at this work zero, in the error tone of Run's notice (an alert): per
+ * axis the overrun and the zero's move; the explanation under the (i). Without numbers (an older
+ * finding, a work-area finding) the plain sentence.
+ */
+export function SoftLimitRefusal({
+  check,
+  units,
+  id,
+}: {
+  check: PreflightCheck | undefined
+  units: ProjectDoc['unitSystem']
+  id: string
+}): React.JSX.Element {
+  const m = runMessages.preflight
+  const lines = check?.state === 'done' ? refusalLines(check.findings, units) : []
+  return (
+    <div
+      id={id}
+      role="alert"
+      className={styles['notice']}
+      data-tone="danger"
+      data-preflight-refusal=""
+    >
+      <Icon name="error" />
+      <div>
+        <LabelInfo
+          className={styles['why']}
+          label={m.refusal.about}
+          info={runTip('workZero', m.refusal.help)}
+        >
+          <strong>{m.refusal.title}</strong>
+        </LabelInfo>
+        {lines.length === 0 ? (
+          <p className={styles['why']}>{m.softLimitsFix}</p>
+        ) : (
+          <ul className={styles['refusalAxes']}>
+            {lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -607,13 +723,7 @@ export function SoftLimitResult({
                   len(f.params['areaMax']),
                   runMessages.dro.units[units],
                 )
-              : m.softLimitsAxis(
-                  String(f.params['axis'] ?? '').toUpperCase(),
-                  len(f.params['min']),
-                  len(f.params['max']),
-                  len(f.params['travel']),
-                  runMessages.dro.units[units],
-                )}
+              : softLimitLine(f, units)}
           {f.rule === 'softLimit' && f.params['operationSize'] !== undefined
             ? ' ' +
               m.softLimitsTooLong(

@@ -24,6 +24,7 @@ import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
+import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
   drillBlocks,
@@ -813,14 +814,26 @@ export function machineChecks(
     if (!Number.isFinite(from - to)) return
     const lowest = input.travelBox?.min[k] ?? -travel
     const highest = input.travelBox?.max[k] ?? 0
-    if (from < lowest - EPS || to > highest + EPS) {
+    // DF259: the same window Plan's clip assumes (envelope.ts programWindow), read as the zero's move
+    const fit = zeroFit([lowest, highest], zero, from - zero, to - zero)
+    if (fit.shift !== 0) {
       // DF176: no work zero helps an operation longer than the travel
       const alone = spanHint(spans, k, travel, 'travel')
       warn({
         field: 'machine',
         rule: 'softLimit',
-        message: `the program leaves the ${axis.toUpperCase()} soft limits at this work zero${alone.text}`,
-        params: { axis, min: from, max: to, travel, ...alone.params },
+        message: `the program leaves the ${axis.toUpperCase()} soft limits at this work zero${fitText(axis, fit)}${alone.text}`,
+        params: {
+          axis,
+          min: from,
+          max: to,
+          travel,
+          rangeMin: lowest,
+          rangeMax: highest,
+          span: fit.span,
+          ...(fit.shift === undefined ? {} : { shift: fit.shift }),
+          ...alone.params,
+        },
       })
     }
   })
@@ -931,6 +944,16 @@ function programExtent(
 }
 
 const mm2 = (v: number): string => String(Math.round(v * 100) / 100)
+
+/** DF259: the zero's move a soft-limit finding names ("move the X zero 0.65 mm left"). */
+function fitText(axis: string, fit: ZeroFit): string {
+  const A = axis.toUpperCase()
+  const need = `: ${A} needs ${mm2(fit.span)} of ${mm2(fit.room)} mm`
+  if (fit.shift === undefined) return need
+  const ways = { x: ['left', 'right'], y: ['to the front', 'to the back'], z: ['down', 'up'] }
+  const way = ways[axis as 'x' | 'y' | 'z'][fit.shift < 0 ? 0 : 1]
+  return `${need}; move the ${A} zero ${mm2(Math.abs(fit.shift))} mm ${way}`
+}
 
 /**
  * DF176: the longest operation that alone spans more than `limit` along axis `k` (0 X, 1 Y), by

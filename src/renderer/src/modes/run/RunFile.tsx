@@ -19,7 +19,7 @@ import {
 } from '../../ui'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
-import { SoftLimitResult } from './RunDialogs'
+import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
 import { OutlineRow } from './OutlineTraceDialog'
 import { RunDialogFooter } from './RunStop'
 import { StartAtSection, usePreflightStart } from './StartAt'
@@ -300,7 +300,9 @@ export function FilePreflightDialog({
         <OutlineRow check={current} gate={machineGate} clearance={undefined} units={units} />
       </dl>
       <FileFacts prepared={file.prepared} units={units} />
-      {gate === null ? null : (
+      {gate === null ? null : gate === p.softLimitsFix ? (
+        <SoftLimitRefusal id={whyId} check={current} units={units} />
+      ) : (
         <p id={whyId} className={styles['why']}>
           {gate}
         </p>
