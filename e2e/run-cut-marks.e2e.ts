@@ -200,10 +200,11 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
     await expect(rows).toHaveCount(2)
     await expect(rows.first()).toContainText('Cut')
     await bridgeCall(page, 'design.pocket.update', { partId, operationId: 'pocket1', depth: '4' })
-    await expect(page.locator('[data-cut-marker="run"][data-tone="warning"]')).toHaveCount(1)
-    await expect(page.locator('[data-cut-marker="run"][data-tone="warning"]')).toContainText(
-      'Changed',
-    )
+    // DF250: the chamfer stands on the pocket's edge, so its placement context changed too.
+    const changed = page.locator('[data-cut-marker="run"][data-tone="warning"]')
+    await expect(changed).toHaveCount(2)
+    await expect(changed.first()).toContainText('Changed')
+    await expect(changed.last()).toContainText('Changed')
     expect(rendererErrors).toEqual([])
   } finally {
     await app.close()
