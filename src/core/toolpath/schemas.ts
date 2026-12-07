@@ -237,6 +237,7 @@ const PocketStrategySchema = z.object({
   springPass: z.literal(true).exactOptional(),
   floorPass: z.literal(true).exactOptional(),
   clearing: z.literal('adaptive').exactOptional(),
+  bothWays: z.literal(true).exactOptional(),
 })
 
 export const PocketInputSchema: z.ZodType<PocketInput> = z.object({

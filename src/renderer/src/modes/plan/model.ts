@@ -806,6 +806,7 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'entry',
   'cycle',
   'springPass',
+  'bothWays',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */
@@ -846,6 +847,8 @@ export function shownStrategyKeys(
         if (key === 'rampAngle') return entry !== 'plunge'
         if (key === 'finishStepdown') return Number(resolved['finishAllowance'] ?? 0) > 0
         if (key === 'breakthrough') return through
+        // AC4b: both ways with adaptive clearing only
+        if (key === 'bothWays') return resolved['clearing'] === 'adaptive'
         return true
       case 'profile':
         if (key === 'breakthrough') return through

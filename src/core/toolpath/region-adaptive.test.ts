@@ -45,7 +45,14 @@ const TOL = 4
 
 function input(
   loops: Loop[],
-  o: { tool: ToolpathTool; depth: number; so: number; adaptive?: boolean; stepdown?: number },
+  o: {
+    tool: ToolpathTool
+    depth: number
+    so: number
+    adaptive?: boolean
+    stepdown?: number
+    bothWays?: boolean
+  },
 ): RegionPocketInput & { size: { length: number; width: number } } {
   const p = placeLoops(loops)
   const region = port.normalise(p.loops).unwrap()
@@ -58,6 +65,7 @@ function input(
     finishStepdown: o.depth,
     direction: 'climb',
     ...(o.adaptive === false ? {} : { clearing: 'adaptive' as const }),
+    ...(o.bothWays === true ? { bothWays: true as const } : {}),
   }
   return {
     planOperationId: 'op-adaptive',
@@ -370,6 +378,35 @@ describe('adaptive region pockets, proved with the oracles', () => {
     expect(cov.gouge).toBe(0)
     expect(rules(inp, tp)).toEqual([])
   })
+
+  it(
+    'both ways (AC4b): returns at half the load, the oracle proves them, fewer and shorter links',
+    { timeout: 120_000 },
+    () => {
+      const loops = [rect(0, 0, 50, 40, 4), hole(circle(25, 20, 6))]
+      const one = input(loops, { tool: endMill(6), depth: 1, so: 0.1 })
+      const inp = input(loops, { tool: endMill(6), depth: 1, so: 0.1, bothWays: true })
+      const tp = generateRegionPocket(inp, port).unwrap()
+      expect(tp.adaptiveFallbacks).toBeUndefined()
+      const p = prove(inp, tp)
+      expect(p.rapidsInMaterial).toBe(0)
+      // the oracle reads either side: a return reads its own (half) load, under the limit
+      expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
+      expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
+      expect(linkFaults(tp, p)).toEqual([])
+      const cov = coverage(inp, tp)
+      expect(cov.leftover).toBeLessThan(0.5)
+      expect(cov.gouge).toBe(0)
+      expect(rules(inp, tp)).toEqual([])
+      // the returns replace links back: less link length than one way
+      const linkLength = (t: Toolpath): number =>
+        pathSteps(t)
+          .filter((x) => x.move.role === 'link')
+          .reduce((a, x) => a + Math.hypot(x.move.to[0] - x.from[0], x.move.to[1] - x.from[1]), 0)
+      const oneWay = generateRegionPocket(one, port).unwrap()
+      expect(linkLength(tp)).toBeLessThan(0.7 * linkLength(oneWay))
+    },
+  )
 
   it('a piece with a corner sharper than the early exit keeps the rings without its passes', () => {
     const inp = input([triangle(30, 40)], { tool: endMill(6), depth: 1, so: 0.1 })

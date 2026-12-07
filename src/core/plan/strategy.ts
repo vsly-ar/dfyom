@@ -35,6 +35,7 @@ import {
   ENTRIES,
   SPRING_PASS,
   CLEARINGS,
+  BOTH_WAYS,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -46,6 +47,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   pocket: [
     // AC1: first, the Passes tab's Strategy select heads the clearing pass
     'clearing',
+    // AC4b: adaptive's both-ways passes (shown with adaptive clearing only)
+    'bothWays',
     'direction',
     'entry',
     'helixDiameter',
@@ -136,6 +139,9 @@ export const StrategyArgSchema = z
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     clearing: clear(z.enum(CLEARINGS)).describe(
       'Pocket clearing: offset (default) or adaptive (engagement held at the stepover)',
+    ),
+    bothWays: clear(z.enum(BOTH_WAYS)).describe(
+      'Adaptive clearing: on cuts back conventional at half the optimal load where a pass ends instead of linking back (faster in narrow channels and round islands); default off (climb only)',
     ),
     cycle: clear(z.enum(DRILL_CYCLES)).describe(
       'Drilling; helix with an end mill, the rest a drill',
@@ -272,6 +278,8 @@ export type ResolvedStrategy =
       readonly cornerRadius: number
       /** AC1: adaptive clearing; absent: offset rings (the default). */
       readonly clearing?: 'adaptive'
+      /** AC4b: adaptive passes both ways (adaptive clearing only; absent: one way). */
+      readonly bothWays?: 'on'
       /** A through pocket's (patterns P4) only; absent on a blind pocket. */
       readonly breakthrough?: number
     }
@@ -432,6 +440,7 @@ export function resolveStrategy(
         cornerRadius,
         // AC1: only when set (an absent key keeps today's resolved strategy and hashes)
         ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
+        ...(s.clearing === 'adaptive' && s.bothWays === 'on' ? { bothWays: 'on' as const } : {}),
         ...(through ? { breakthrough } : {}),
       }
     }

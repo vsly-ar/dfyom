@@ -100,6 +100,11 @@ const MIN_PASS_SHARE = 0.5
  * tool down ratio, proposal § Linking: stay-down); longer, the tool goes over the top.
  */
 export const KEEP_DOWN_RATIO = 3
+/**
+ * AC4b both ways: a return pass (conventional) holds this share of the optimal load (the light
+ * return of docs/plans/proposal-adaptive-clearing.md#ac4b-implementation-notes).
+ */
+export const BOTH_WAYS_LOAD = 0.5
 /** Most steps of one pass (a guard; a pass round a 1 m pocket at D/30 takes ≈ 15 000). */
 const MAX_PASS_STEPS = 200_000
 
@@ -112,6 +117,12 @@ export interface AdaptiveInput {
   readonly optimalLoad: number
   /** Climb: the material on the right of the travel (counter-clockwise round a bore). */
   readonly climb: boolean
+  /**
+   * AC4b both ways: where a pass ends with material on its other side, the next pass turns
+   * round there and cuts back conventional at `BOTH_WAYS_LOAD` of the optimal load, instead of
+   * a link back (absent: every pass in `climb`'s direction).
+   */
+  readonly bothWays?: boolean
   /** The entry helix: centre and radius (its bore is the first cleared area). */
   readonly helix: { readonly center: Vec2; readonly radius: number }
   /** Smallest radius of the tool-centre path inside a pass (mm; default 0.1 D). */
@@ -140,6 +151,8 @@ export type AdaptiveCut =
       readonly link: AdaptiveLink
       /** The tool ends clear of material (a rapid lift there meets nothing). */
       readonly free: boolean
+      /** AC4b: a both-ways return: the material on the other side than `climb` puts it. */
+      readonly conventional?: true
     }
   | {
       /** The boundary loop: a whole loop of the piece's tool-centre region. */
@@ -693,6 +706,8 @@ interface Track {
   next: number
   /** Area it cleared (mm², raster). */
   readonly removed: number
+  /** AC4b: the side its material was on (`tm`: climb's; the other: a both-ways return). */
+  readonly side: number
 }
 
 /**
@@ -736,6 +751,8 @@ export function adaptivePiece(
   const ae = Math.min(input.optimalLoad, R)
   const limitDeg = loadAngle(ae, R)
   const limit = probeLimit(ae, R, probe) - GUARD_DEG
+  /** AC4b: a both-ways return's limit (at `BOTH_WAYS_LOAD` of the optimal load). */
+  const backLimit = probeLimit(BOTH_WAYS_LOAD * ae, R, probe) - GUARD_DEG
   const rho = Math.max(input.minCuttingRadius ?? MIN_CUTTING_RADIUS * D, 1e-3)
   const step = input.step ?? D / 30
   /** Toward the material: clockwise for climb (material on the right). */
@@ -775,13 +792,78 @@ export function adaptivePiece(
   }
 
   /** Material within reach on the cutting side of a start at `p` heading `hd`. */
-  const hasWork = (p: Vec2, hd: number): boolean => {
+  const hasWork = (p: Vec2, hd: number, side = tm): boolean => {
     for (const da of [0, -0.5, 0.5, -1, 1])
       for (const d of [R + 2 * cell, R + ae / 2, R + ae, R + 2 * ae]) {
-        const a = hd + tm * (Math.PI / 2 + da)
+        const a = hd + side * (Math.PI / 2 + da)
         if (f.workAt(p[0] + d * Math.cos(a), p[1] + d * Math.sin(a))) return true
       }
     return false
+  }
+
+  const tmax = Math.min(step / rho, Math.PI / 4)
+  /**
+   * One step from `p` (the last heading `hd`, the last step's turn `turn`) with the material on
+   * `side` (`tm`: climb's): the heading turned farthest towards the material within the turn
+   * limit whose engagement stays ≤ `lim` (bisection), and its turn. The step stays whole: a
+   * shorter one reads less, its front crescent thinner than the probe's inset (a pass in halved
+   * steps read 35° here and 59° in the oracle). Reads the raster only.
+   */
+  const search = (
+    p: Vec2,
+    hd: number,
+    turn: number | undefined,
+    side: number,
+    lim: number,
+  ): { readonly pick: Probe | undefined; readonly turn: number } => {
+    const ev = (s: number): Probe => {
+      const a = hd + side * s
+      const x = p[0] + step * Math.cos(a)
+      const y = p[1] + step * Math.sin(a)
+      return { x, y, a, e: f.isAllowed(x, y) ? f.engagement(x, y, lim) : Infinity, d: step }
+    }
+    const pick = ev(tmax)
+    if (pick.e <= lim) return { pick, turn: tmax }
+    // AC2: the boundary between the turns that hold the limit (sLo) and those over it (sHi),
+    // first in a bracket round the last step's turn (the load changes little from step to
+    // step), else over the whole range; then bisected to `res` (≈ 0.002 mm across the step)
+    const res = (2 * tmax) / (1 << BISECT)
+    let lo: Probe | undefined
+    let sLo = -tmax
+    let sHi = tmax
+    if (turn !== undefined) {
+      const w = tmax / 8
+      const b1 = Math.min(tmax, turn + w)
+      if (b1 < tmax) {
+        const e1 = ev(b1)
+        if (e1.e <= lim) {
+          lo = e1
+          sLo = b1
+        } else sHi = b1
+      }
+      const a1 = Math.max(-tmax, turn - w)
+      if (lo === undefined && a1 > -tmax) {
+        const e2 = ev(a1)
+        if (e2.e <= lim) {
+          lo = e2
+          sLo = a1
+        } else sHi = a1
+      }
+    }
+    if (lo === undefined) {
+      const e3 = ev(-tmax)
+      if (e3.e <= lim) lo = e3
+    }
+    if (lo !== undefined)
+      while (sHi - sLo > res) {
+        const mid = (sLo + sHi) / 2
+        const m = ev(mid)
+        if (m.e <= lim) {
+          sLo = mid
+          lo = m
+        } else sHi = mid
+      }
+    return { pick: lo, turn: sLo }
   }
 
   /**
@@ -789,7 +871,7 @@ export function adaptivePiece(
    * last cutting step is not run (the raster forgets it: `Field.rollback`), so a pass that never
    * cuts has no point but its start.
    */
-  const runPass = (p0: Vec2, h0: number): AppResult<Track> => {
+  const runPass = (p0: Vec2, h0: number, side: number, lim: number): AppResult<Track> => {
     const points: Vec2[] = [p0]
     const headings: number[] = [h0]
     const deg: number[] = [0]
@@ -808,60 +890,9 @@ export function adaptivePiece(
     for (;;) {
       const t = tick()
       if (t.isErr()) return Err(t.unwrapErr())
-      // the step's heading: the most toward the material within the turn limit that holds the
-      // limit (bisection). The step stays whole: a shorter one reads less, its front crescent
-      // thinner than the probe's inset (a pass in halved steps read 35° here and 59° in the oracle)
-      const tmax = Math.min(step / rho, Math.PI / 4)
-      const ev = (s: number): Probe => {
-        const a = hd + tm * s
-        const x = p[0] + step * Math.cos(a)
-        const y = p[1] + step * Math.sin(a)
-        return { x, y, a, e: f.isAllowed(x, y) ? f.engagement(x, y, limit) : Infinity, d: step }
-      }
-      let pick: Probe | undefined = ev(tmax)
-      if (pick.e > limit) {
-        // AC2: the boundary between the turns that hold the limit (sLo) and those over it (sHi),
-        // first in a bracket round the last step's turn (the load changes little from step to
-        // step), else over the whole range; then bisected to `res` (≈ 0.002 mm across the step)
-        const res = (2 * tmax) / (1 << BISECT)
-        let lo: Probe | undefined
-        let sLo = -tmax
-        let sHi = tmax
-        if (turn !== undefined) {
-          const w = tmax / 8
-          const b1 = Math.min(tmax, turn + w)
-          if (b1 < tmax) {
-            const e1 = ev(b1)
-            if (e1.e <= limit) {
-              lo = e1
-              sLo = b1
-            } else sHi = b1
-          }
-          const a1 = Math.max(-tmax, turn - w)
-          if (lo === undefined && a1 > -tmax) {
-            const e2 = ev(a1)
-            if (e2.e <= limit) {
-              lo = e2
-              sLo = a1
-            } else sHi = a1
-          }
-        }
-        if (lo === undefined) {
-          const e3 = ev(-tmax)
-          if (e3.e <= limit) lo = e3
-        }
-        if (lo !== undefined)
-          while (sHi - sLo > res) {
-            const mid = (sLo + sHi) / 2
-            const m = ev(mid)
-            if (m.e <= limit) {
-              sLo = mid
-              lo = m
-            } else sHi = mid
-          }
-        pick = lo
-        turn = sLo
-      } else turn = tmax
+      const found = search(p, hd, turn, side, lim)
+      const pick = found.pick
+      turn = found.turn
       if (pick === undefined) break
       touch(pick.x, pick.y)
       const removed = f.stamp(pick.x, pick.y, p) * cell * cell
@@ -892,7 +923,7 @@ export function adaptivePiece(
     removedArea = keptArea
     for (const d of deg) if (d > passMax) passMax = d
     // its start is the point it was started from: never a start again
-    return Ok({ points, deg, headings, next: 1, removed: removedArea })
+    return Ok({ points, deg, headings, next: 1, removed: removedArea, side })
   }
 
   /**
@@ -1014,7 +1045,7 @@ export function adaptivePiece(
   }
 
   // the first pass: from the helix's end point, tangent to the bore
-  const first = runPass(start, angle - tm * (Math.PI / 2))
+  const first = runPass(start, angle - tm * (Math.PI / 2), tm, limit)
   if (first.isErr()) return Err(first.unwrapErr())
   tracks.push(first.unwrap())
   here = first.unwrap().points.at(-1)!
@@ -1025,27 +1056,45 @@ export function adaptivePiece(
     link: { kind: 'stay', path: [start] },
     free: free(here),
   })
+  /**
+   * AC4b both ways: where the last pass ended, turned round with the material on the other side
+   * (a conventional return after a climb pass, at `BOTH_WAYS_LOAD` of the optimal load; a climb
+   * pass after a return): the next pass's first try, with no link at all.
+   */
+  const backFrom = (tr: Track): { p: Vec2; h: number; side: number } | undefined =>
+    input.bothWays === true && tr.points.length > 1
+      ? { p: tr.points.at(-1)!, h: tr.headings.at(-1)! + Math.PI, side: -tr.side }
+      : undefined
+  let back = backFrom(first.unwrap())
 
   // later passes: the latest track's first point that still sees material, else older tracks'
   const spacing = Math.max(1, Math.round(R / 2 / step))
   for (;;) {
-    let found: { p: Vec2; h: number } | undefined
+    let found: { p: Vec2; h: number; side: number } | undefined
+    if (back !== undefined && hasWork(back.p, back.h, back.side)) found = back
+    const turned = found !== undefined
+    back = undefined
     for (let t = tracks.length - 1; t >= 0 && found === undefined; t--) {
       const tr = tracks[t]!
       while (tr.next < tr.points.length) {
         const i = tr.next
         tr.next = i + spacing
-        if (hasWork(tr.points[i]!, tr.headings[i]!)) {
-          found = { p: tr.points[i]!, h: tr.headings[i]! }
+        // a climb pass from a point of a return runs the other way along it
+        const h = tr.headings[i]! + (tr.side === tm ? 0 : Math.PI)
+        if (hasWork(tr.points[i]!, h)) {
+          found = { p: tr.points[i]!, h, side: tm }
           break
         }
       }
       if (tr.next >= tr.points.length) tracks.splice(t, 1)
     }
-    found ??= frontier()
+    if (found === undefined) {
+      const fr = frontier()
+      if (fr !== undefined) found = { ...fr, side: tm }
+    }
     if (found === undefined) break
-    const link = linkTo(here, found.p)
-    const r = runPass(found.p, found.h)
+    const link: AdaptiveLink = turned ? { kind: 'stay', path: [here] } : linkTo(here, found.p)
+    const r = runPass(found.p, found.h, found.side, found.side === tm ? limit : backLimit)
     if (r.isErr()) return Err(r.unwrapErr())
     const tr = r.unwrap()
     links.changed()
@@ -1053,7 +1102,15 @@ export function adaptivePiece(
       // a pass that cleared next to nothing offers no starts (no endless retries from its points)
       if (tr.removed >= MIN_PASS_SHARE * ae * R) tracks.push(tr)
       here = tr.points.at(-1)!
-      cuts.push({ kind: 'pass', points: tr.points, deg: tr.deg, link, free: free(here) })
+      cuts.push({
+        kind: 'pass',
+        points: tr.points,
+        deg: tr.deg,
+        link,
+        free: free(here),
+        ...(tr.side === tm ? {} : { conventional: true as const }),
+      })
+      back = backFrom(tr)
     }
   }
 
@@ -1224,6 +1281,8 @@ export function adaptivePlans(
     readonly radius: number
     readonly optimalLoad: number
     readonly climb: boolean
+    /** AC4b: passes cut both ways (`AdaptiveInput.bothWays`). */
+    readonly bothWays?: boolean
     readonly helixRadius: number
     readonly steps?: Steps
   },
@@ -1254,6 +1313,7 @@ export function adaptivePlans(
         radius: o.radius,
         optimalLoad: o.optimalLoad,
         climb: o.climb,
+        ...(o.bothWays === true ? { bothWays: true } : {}),
         helix: { center: point, radius: Math.min(o.helixRadius, radius) },
       },
       o.steps,

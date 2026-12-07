@@ -202,7 +202,7 @@ export { tangentAt }
 
 /** AC3: a pocket strategy cut by offset rings (`clearing` dropped). */
 function withoutClearing(st: PocketStrategy): PocketStrategy {
-  const { clearing: _clearing, ...rest } = st
+  const { clearing: _clearing, bothWays: _bothWays, ...rest } = st
   return rest
 }
 
@@ -416,6 +416,7 @@ export function generateRegionPocket(
       radius: R,
       optimalLoad: step,
       climb: !cw,
+      ...(st.bothWays === true ? { bothWays: true } : {}),
       helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
       steps,
     })
@@ -837,7 +838,13 @@ export function generateRegionPocket(
       }
       // AC4: a pass whose feed comes from its measured engagement keeps it on concave arcs too
       // (the raster's angle already holds the arc's larger engagement); not slowed again by A3
-      const side = cut.kind === 'pass' && degs !== undefined ? undefined : materialLeft
+      // AC4b: a both-ways return has the material on its other side
+      const side =
+        cut.kind === 'pass' && degs !== undefined
+          ? undefined
+          : cut.kind === 'pass' && cut.conventional === true
+            ? !materialLeft
+            : materialLeft
       flat(segs, z).forEach((s, j) => b.seg(s, moveFeed(j), 'cut', side))
       free = cut.free
       ringEnd = undefined

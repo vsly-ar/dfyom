@@ -48,6 +48,12 @@ How a pocket's clearing (and its roughing) takes the material out. **Offset** cu
 
 Typical: offset. Adaptive in metal, with a stepover of about 0.1 × the tool diameter.
 
+## Both ways
+
+With adaptive clearing: where a pass ends with material still beside it, the next pass turns round there and cuts back at half the stepover instead of linking back over cut ground. The way back cuts [[climb-milling|conventional]], which is why it takes half the load. In narrow channels and round islands the toolpath gets shorter by about a fifth. Off, every pass cuts in the cut direction.
+
+Typical: off (climb only). On after a clean test cut, in aluminium and plastics.
+
 ## Ring corner radius
 
 The rounding of the clearing rings' corners, so the tool does not stop and turn sharply. The finishing ring keeps the true corners.
