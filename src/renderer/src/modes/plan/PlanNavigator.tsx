@@ -31,6 +31,7 @@ import {
   Select,
   StatusChip,
   Switch,
+  TruncatedText,
 } from '../../ui'
 import { ExportDialog } from './ExportDialog'
 import { LibraryLink } from '../../library/LibraryLink'
@@ -632,11 +633,8 @@ function ToolpathSection({
             )
           }
         >
-          {/* DF103: a long setup name ends in "…"; the label's title (not the button's, which
-              would become its description) has the whole label */}
-          <span className={styles['fitLabel']} title={exportLabel}>
-            {exportLabel}
-          </span>
+          {/* DF103: a long setup name ends in "…"; the label shows in full while clipped (HLQ8) */}
+          <TruncatedText className={styles['fitLabel']}>{exportLabel}</TruncatedText>
         </Button>
         {exportNote !== null ? (
           <ReasonLine

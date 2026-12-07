@@ -1,6 +1,7 @@
 // User-facing strings of the project file UI (New / Open / Save, recovery, locks) and the
 // keyboard shortcut list (task 3.6). Doc: docs/conventions/ui.md#project-files, #keyboard-shortcuts
 import type { UnitSystem } from '../../../core/project/document'
+import type { HelpTip } from '../ui/info/help-tip'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -24,7 +25,29 @@ export function relativeTime(at: number, now: number): string {
 export const projectMessages = {
   start: {
     title: 'No project open',
-    description: 'Create a project, or open a project file.',
+    /** DF229 HL7: the start panel's (i)s (help tips, More › to their articles). */
+    tips: {
+      start: {
+        what: 'A project holds the parts, their stock and the plans that cut them, in one file.',
+        why: 'New project starts an untitled one; Open project reads a project file.',
+        more: { article: 'projects' },
+      },
+      recent: {
+        what: 'Projects opened or saved lately, newest first; a click opens one.',
+        why: 'A file that was moved or deleted shows File not found.',
+        more: { article: 'projects', anchor: 'recent-projects' },
+      },
+      recover: {
+        what: 'Changes a project had when DFYOM last closed without saving them.',
+        why: 'Restore opens the project with them; Discard drops them.',
+        more: { article: 'projects', anchor: 'unsaved-changes' },
+      },
+      machine: {
+        what: 'Connect, home and jog the machine without a project.',
+        why: 'Run mode needs a plan only to cut one.',
+        more: { article: 'run-mode' },
+      },
+    } satisfies Record<string, HelpTip>,
     new: 'New project',
     open: 'Open project',
     /** DF114: above the unsaved changes. */
@@ -42,7 +65,6 @@ export const projectMessages = {
     discard: 'Discard',
     /** DF80: Run mode needs no project. */
     machineTitle: 'Machine',
-    machineDescription: 'Connect, home and jog the machine without a project.',
     machineAction: 'Go to Run',
   },
   newDialog: {

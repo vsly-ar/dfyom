@@ -14,8 +14,8 @@ The **baud rate** must match the firmware: GRBL 1.1 uses 115200.
 
 ## After connecting
 
-DFYOM reads the controller's [[settings-dump|$$ settings]] and compares them with the [[library-machine|Library machine]]. A difference, or [[homing]] switched off ([[grbl-22|$22]]), shows as a warning with a **Review** button. The machine is usually in [[alarm]] until you home it.
+DFYOM reads the controller's [[settings-dump|$$ settings]] and [[build-options|build options]] and compares the settings with the [[library-machine|Library machine]]. A difference, or [[homing]] switched off ([[grbl-22|$22]]), shows as a warning with a **Review** button. The machine is usually in [[alarm]] until you home it.
 
 ## Lost connection
 
-If the cable or the controller's power goes during a run, the machine may still move and the spindle may still turn: use the emergency stop. DFYOM tries to reconnect by itself for two minutes. Reconnecting restarts the controller, which stops it and switches the spindle output off; it no longer knows its position, so [[homing|home]] again, then [[resume-from-line|resume]].
+If the cable or the controller's power goes during a run, the machine may still move and the spindle may still turn: use the [[emergency-stop|emergency stop]]. DFYOM tries to reconnect by itself for two minutes. Reconnecting restarts the controller, which stops it and switches the spindle output off; it no longer knows its position, so [[homing|home]] again, then [[resume-from-line|resume]].

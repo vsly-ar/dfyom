@@ -1,7 +1,7 @@
 ---
 title: Plan operations
 section: Plan
-aliases: plan operation, machining order, cut operation
+aliases: plan operation, machining order
 ---
 
 A plan operation is one design operation (or several equal ones) as the plan cuts it, with its tool, feeds and passes.

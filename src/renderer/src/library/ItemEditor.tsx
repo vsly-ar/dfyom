@@ -21,6 +21,7 @@ import {
   Info,
   LabelInfo,
   StatusChip,
+  Tooltip,
   revealInInspector,
   type FieldMessage,
 } from '../ui'
@@ -44,6 +45,7 @@ import { TOOL_FIELDS, ToolFields } from './ToolFields'
 import { WORKHOLDING_FIELDS, WorkholdingFields } from './WorkholdingFields'
 import { isDefaultRow } from './workholding-view'
 import styles from './LibraryWindow.module.css'
+import { TooltipSlot } from '../ui/Tooltip/TooltipSlot'
 
 const w = libraryMessages.window
 const wh = libraryMessages.workholding
@@ -147,9 +149,16 @@ export function ItemEditor({
           </span>
         ) : null}
         {d.id !== null && used.has(d.id) ? (
-          <span title={projectName === undefined ? undefined : w.usedHint(projectName)}>
+          // the shared Tooltip on hover only (DF229 HL7): the window shows no project name (D45)
+          projectName === undefined ? (
             <StatusChip tone="neutral">{w.used}</StatusChip>
-          </span>
+          ) : (
+            <Tooltip content={w.usedHint(projectName)} side="top">
+              <span className={styles['headChip']}>
+                <StatusChip tone="neutral">{w.used}</StatusChip>
+              </span>
+            </Tooltip>
+          )
         ) : null}
       </div>
       {parent !== undefined ? (
@@ -297,18 +306,29 @@ export function ItemEditor({
             confirmLabel={w.removeConfirm(d.kind)}
             destructive
             open={s.removing}
-            onOpenChange={(o) => s.setRemoving(o)}
+            onOpenChange={(o) => {
+              if (o && hasVariants) return
+              s.setRemoving(o)
+            }}
             onConfirm={() => void s.remove()}
             trigger={
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Icon name="delete" />}
-                disabled={d.id === null || hasVariants}
-                title={hasVariants ? w.hasVariants : undefined}
-              >
-                {w.remove}
-              </Button>
+              hasVariants && d.id !== null ? (
+                // DF229 HL7: focusable (aria-disabled) so its tooltip says why; no dialog then
+                <TooltipSlot tip={w.remove} line={libraryMessages.controlTips.removeVariants}>
+                  <Button size="sm" variant="ghost" icon={<Icon name="delete" />} aria-disabled>
+                    {w.remove}
+                  </Button>
+                </TooltipSlot>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Icon name="delete" />}
+                  disabled={d.id === null}
+                >
+                  {w.remove}
+                </Button>
+              )
             }
           />
         )}

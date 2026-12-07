@@ -1,5 +1,6 @@
 // User-facing strings of the 3D viewport. Doc: docs/conventions/ui.md#internationalization
 import type { MoveRole } from '../../../core/toolpath/model'
+import type { HelpTip } from '../ui/info/help-tip'
 import type { ViewPreset } from '../viewport/camera'
 import type { RoleGroup } from '../viewport/toolpath-lines'
 import type { RegionKind, RegionWord } from '../viewport/view-cube'
@@ -29,6 +30,15 @@ export const viewportMessages = {
   fit: 'Fit',
   /** The Views menu (the view cube's keyboard and screen-reader equivalent, ui-view-cube.md). */
   views: 'Views',
+  /**
+   * DF229 HL7: the one short line under a viewport control's name in its tooltip (proposal § 2.1;
+   * ≤ 60 characters, no full stop, checked by help-shell.test).
+   */
+  controlTips: {
+    fit: 'Everything in view, from the same direction',
+    views: 'Standard views and their keys',
+    cube: 'Click to look from here · drag to orbit',
+  },
   setupView: 'Setup view',
   /** DF198 BH2: the Views menu's toggle of the bed's bolt holes (Plan and Run, with a pattern). */
   bedHoles: 'Bed holes',
@@ -71,12 +81,21 @@ export const viewportMessages = {
       leadLink: 'Lead and link',
       nonCutting: 'Non-cutting',
     } satisfies Record<RoleGroup, string>,
-    groupHint: {
-      cut: 'Moves that cut material as planned, and drilling.',
-      entry: 'Plunges and ramps into the material.',
-      leadLink: 'Leads onto and off the wall, links between passes through cleared material.',
-      nonCutting: 'Approaches, retracts and traverses: the tool should be in air. Dashed.',
+    /** DF229 HL7: a group's line under its name (≤ 60 characters, no full stop). */
+    groupLine: {
+      cut: 'Moves that cut as planned, and drilling',
+      entry: 'Plunges and ramps into the material',
+      leadLink: 'Onto and off the wall, links between passes',
+      nonCutting: 'Approaches, retracts, traverses · in air, dashed',
     } satisfies Record<RoleGroup, string>,
+    /** Click hides or shows a group (the line after the group's). */
+    toggleLine: 'Click to hide or show',
+    legendAbout: 'About the toolpath legend',
+    legendTip: {
+      what: 'The drawn toolpath’s moves in four groups; a click hides or shows a group.',
+      why: 'Pointing at a move names it.',
+      more: { article: '3d-view', anchor: 'toolpath-legend' },
+    } satisfies HelpTip,
     role: {
       cut: 'Cut',
       plunge: 'Plunge',

@@ -12,7 +12,7 @@ import type { BedDTO } from '../../../core/library/bed.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import { checkFarHole, type FarHoleCheck } from '../../../core/run/bed-measure'
 import { libraryMessages } from '../messages/library'
-import { Button, Info, StatusChip } from '../ui'
+import { Button, Info, StatusChip, Tooltip } from '../ui'
 import type { PreviewHole } from './BedPreview'
 import { qdto, quantityOf } from './form'
 import { PositionGate, type BedPosition } from './PositionGate'
@@ -76,27 +76,30 @@ export function BedMeasure({
         </Info>
       </p>
       <div className={formStyles['actions']}>
-        <Button
-          size="sm"
-          aria-label={M.useName}
-          disabled={blocked}
-          title={position.reason ?? M.useTip}
-          aria-describedby={blocked ? reasonId : undefined}
-          onClick={() => {
-            if (at !== undefined) onChange({ ...grid, at: [len(at[0]), len(at[1])] })
-          }}
-        >
-          {M.use}
-        </Button>
-        <Button
-          size="sm"
-          disabled={blocked || mm === undefined}
-          title={position.reason ?? M.checkTip}
-          aria-describedby={blocked ? reasonId : undefined}
-          onClick={() => setChecked(at)}
-        >
-          {M.check}
-        </Button>
+        {/* DF229 HL7: name and one line in the shared Tooltip; blocked, the reason chip says why */}
+        <Tooltip content={M.use} line={libraryMessages.controlTips.bedUse}>
+          <Button
+            size="sm"
+            aria-label={M.useName}
+            disabled={blocked}
+            aria-describedby={blocked ? reasonId : undefined}
+            onClick={() => {
+              if (at !== undefined) onChange({ ...grid, at: [len(at[0]), len(at[1])] })
+            }}
+          >
+            {M.use}
+          </Button>
+        </Tooltip>
+        <Tooltip content={M.check} line={libraryMessages.controlTips.bedCheck}>
+          <Button
+            size="sm"
+            disabled={blocked || mm === undefined}
+            aria-describedby={blocked ? reasonId : undefined}
+            onClick={() => setChecked(at)}
+          >
+            {M.check}
+          </Button>
+        </Tooltip>
       </div>
       {blocked && position.reason !== undefined ? (
         <PositionGate id={reasonId} reason={position.reason} short={position.short} />

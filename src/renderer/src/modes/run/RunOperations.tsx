@@ -45,6 +45,8 @@ import {
   isContextMenuKey,
   openContextMenu,
   Progress,
+  Tooltip,
+  TruncatedText,
   useReducedMotion,
 } from '../../ui'
 import { useDwell, PHRASE_DWELL_MS } from './GcodePanel'
@@ -676,24 +678,26 @@ function OperationRow({
         <span className={styles['opLabel']}>
           {row.label}
           {stop === undefined ? null : (
-            <span className={styles['opStopLine']} data-stop-line={row.stopLine} title={stop}>
-              {m.stopLineShort(row.stopLine!)}
-            </span>
+            <Tooltip content={stop} side="top">
+              <span className={styles['opStopLine']} data-stop-line={row.stopLine}>
+                {m.stopLineShort(row.stopLine!)}
+              </span>
+            </Tooltip>
           )}
         </span>
       ) : (
         // PW7: the operation and its tool on the first line; the pass (and the stop line) muted
         // and the status on the second (the status wraps under them when the row is narrow)
-        <span className={styles['opLabel']} title={row.label}>
+        <TruncatedText className={styles['opLabel']} full={row.label}>
           {split.name}
-        </span>
+        </TruncatedText>
       )}
       {tool === undefined ? (
         <span className={styles['opToolSlot']} />
       ) : (
-        <span className={styles['opTool']} title={m.tool(tool.n, tool.name)}>
-          {m.toolShort(tool.n)}
-        </span>
+        <Tooltip content={m.tool(tool.n, tool.name)} side="top">
+          <span className={styles['opTool']}>{m.toolShort(tool.n)}</span>
+        </Tooltip>
       )}
       {split === undefined ? (
         <span className={styles['opStatus']}>{text}</span>
@@ -702,9 +706,9 @@ function OperationRow({
           <span className={styles['opPass']}>
             <span data-op-pass="">{split.pass}</span>
             {stop === undefined ? null : (
-              <span data-stop-line={row.stopLine} title={stop}>
-                {` · ${m.stopLineShort(row.stopLine!)}`}
-              </span>
+              <Tooltip content={stop} side="top">
+                <span data-stop-line={row.stopLine}>{` · ${m.stopLineShort(row.stopLine!)}`}</span>
+              </Tooltip>
             )}
           </span>
           <span className={styles['opStatus']}>{text}</span>

@@ -5,7 +5,7 @@
 // itself are scripted: the fixture runtime has no toolpath cache or file port). The viewport
 // canvas is stubbed. Doc: docs/conventions/ui.md#plan-mode-task-37, #testing
 import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { flatPassArgs, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
@@ -530,7 +530,12 @@ describe('Plan mode', () => {
     ])
     // the file name in the description, its folder on a line; Show in Finder reveals it (DF48)
     expect(dialog).toHaveAccessibleDescription('The GRBL program was written to Plan 1.nc.')
-    expect(within(dialog).getByText('In /out')).toHaveAttribute('title', '/out/Plan 1.nc')
+    const folder = within(dialog).getByText('In /out')
+    expect(folder).not.toHaveAttribute('title')
+    // the full path behind the folder: TruncatedText with `full` (HLQ8), a Tab stop of its own
+    act(() => folder.focus())
+    expect(await screen.findByRole('tooltip', { name: '/out/Plan 1.nc' })).toBeInTheDocument()
+    act(() => folder.blur())
     await t.user.click(within(dialog).getByRole('button', { name: /^Show in (Finder|folder)$/ }))
     expect(t.bridge.shownInFolder).toEqual(['/out/Plan 1.nc'])
     expect(within(dialog).getByText('1234 lines')).toBeInTheDocument()
@@ -626,11 +631,18 @@ describe('Plan mode', () => {
     const row = [...t.rows()].find((b) => /^Drilling 1/.test(b.textContent ?? ''))!
     // the count's tooltip says what a click does
     const count = await waitFor(() => {
-      const el = row.querySelector<HTMLElement>('[title*="error"]')
+      const el = row.querySelector<HTMLElement>('[data-findings="error"]')
       expect(el).not.toBeNull()
       return el!
     })
-    expect(count.title).toMatch(/^\d+ errors?: click to show them in the inspector$/)
+    expect(count).not.toHaveAttribute('title')
+    await t.user.hover(count)
+    expect(
+      await screen.findByRole('tooltip', {
+        name: /^\d+ errors?: click to show them in the inspector$/,
+      }),
+    ).toBeInTheDocument()
+    await t.user.unhover(count)
     // no action button covers it on hover: the row's actions are its context menu
     expect(within(row.closest('li')!).queryByRole('button', { name: /^Actions for / })).toBeNull()
     // a click selects the operation (not a toggle) and focuses its Checks block, first in the body
@@ -649,7 +661,7 @@ describe('Plan mode', () => {
     expect(row).toHaveAttribute('aria-pressed', 'true')
     await expectNoAxeViolations()
     // a row without counts has at most notes (core `info`, not counted on the row) in its block
-    const clean = [...t.rows()].find((b) => b.querySelector('[title*="click to show"]') === null)!
+    const clean = [...t.rows()].find((b) => b.querySelector('[data-findings]') === null)!
     await t.user.click(clean)
     await waitFor(() => expect(clean).toHaveAttribute('aria-pressed', 'true'))
     const notes = within(t.inspector()).queryByRole('region', { name: 'Checks' })

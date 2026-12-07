@@ -1,7 +1,7 @@
 ---
 title: Puzzle joint
 section: Terms
-aliases: puzzle key, jigsaw joint, dovetail key, knob and socket
+aliases: puzzle key, jigsaw joint, dovetail key, knob and socket, key clearance
 ---
 
 A puzzle joint locks two flat pieces in plane with a key: a round knob on a narrower neck on one piece and the matching socket on the other.

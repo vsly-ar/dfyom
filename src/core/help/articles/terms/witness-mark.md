@@ -1,13 +1,13 @@
 ---
 title: Witness mark
 section: Terms
-aliases: witness marks, V-bit mark
+aliases: witness marks, alignment mark, V-bit mark
 ---
 
-A witness mark is a small, shallow cut that shows where something was, so a later step can line up with it.
+A witness mark is a small, shallow mark cut on purpose, a V-bit spot or a short line, so a later setup or tile can be lined up to it by eye.
 
 ## In DFYOM
 
-Witness marks are V-bit spots or short lines cut in the waste for a later setup or tile to align on: see [[alignment-aids#witness-marks]] and [[tiling#marks]].
+**Add witness marks** in a plan's setup adds them as alignment aids (see [[alignment-aids#witness-marks]]): plan operations cut in the waste only so a later setup can align, kept when the plan is rebuilt. A spot is one plunge of a pointed [[v-angle|V-bit]]. A line is a short groove across a stock edge and 2 mm past it, so it leaves a V notch on the side face that a flipped or turned setup can see. The later setup names it as an [[alignment-point|alignment point]]. Tiles get their own marks: see [[tiling#marks]].
 
 Typical: Ø 1 mm.

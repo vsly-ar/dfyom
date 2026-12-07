@@ -45,6 +45,7 @@ import {
   type IconRotation,
   type Reorder,
   Tooltip,
+  TruncatedText,
 } from '../../ui'
 import { partOperationIconProps } from '../design/operation-icon'
 import { DirectionIcon } from './DirectionIcon'
@@ -341,18 +342,16 @@ export function SetupList({
                       className={styles['dirIcon']}
                     />
                     <span className={styles['opText']}>
-                      <span className={styles['setupName']} title={name}>
+                      <TruncatedText className={styles['setupName']}>
                         {several ? `${si + 1}. ${name}` : name}
-                      </span>
+                      </TruncatedText>
                       <span className={styles['opMeta']}>
                         {setup.tile === undefined ? null : (
                           <span className={styles['tileChip']} data-tile-badge="">
                             {m.tiling.badge(setup.tile.index + 1, setup.tile.count)}
                           </span>
                         )}
-                        <span className={styles['opTool']} title={meta}>
-                          {meta}
-                        </span>
+                        <TruncatedText className={styles['opTool']}>{meta}</TruncatedText>
                       </span>
                     </span>
                     {isCurrent ? <span className={styles['srOnly']}>{m.setup.shown}</span> : null}
@@ -720,84 +719,100 @@ function OperationRow({
           onKeyDown={onKeyDown}
         >
           {instances.length > 0 ? (
-            <span
-              className={styles['chevron']}
-              data-open={open || undefined}
-              title={open ? m.operations.collapse(name) : m.operations.expand(name)}
-              onClick={(e) => {
-                // part of the row's toggle (pointer), not a tab stop of its own (right / left keys)
-                e.stopPropagation()
-                onToggle(!open)
-              }}
-            >
-              <Icon name="chevron-down" />
-            </span>
+            <Tooltip content={open ? m.operations.collapse(name) : m.operations.expand(name)}>
+              <span
+                className={styles['chevron']}
+                data-chevron=""
+                data-open={open || undefined}
+                onClick={(e) => {
+                  // part of the row's toggle (pointer), not a tab stop of its own (right / left keys)
+                  e.stopPropagation()
+                  onToggle(!open)
+                }}
+              >
+                <Icon name="chevron-down" />
+              </span>
+            </Tooltip>
           ) : null}
           <Icon {...planOperationIconProps(plan, op.designOperationIds, op.aid)} />
           <span className={styles['opText']}>
-            <span className={styles['opName']} title={name}>
+            <TruncatedText className={styles['opName']} full={name}>
               <NameWords name={name} />
-            </span>
+            </TruncatedText>
             <span className={styles['opMeta']}>
               <span className={styles['opTool']}>{tool ?? m.operations.noTool}</span>
               {rest === undefined ? null : (
-                <span className={styles['restChip']} title={m.operations.restTip(rest)}>
-                  {m.operations.restChip}
-                  <span className={styles['srOnly']}>{`: ${m.operations.restTip(rest)}`}</span>
-                </span>
+                <Tooltip content={m.operations.restTip(rest)}>
+                  <span className={styles['restChip']}>
+                    {m.operations.restChip}
+                    <span className={styles['srOnly']}>{`: ${m.operations.restTip(rest)}`}</span>
+                  </span>
+                </Tooltip>
               )}
             </span>
           </span>
           <span className={styles['opStatus']}>
             {cut ? (
-              <span className={styles['opCut']} title={m.cut.markerTip}>
-                <Icon name="success" />
-                {m.cut.marker}
-                <span className={styles['srOnly']}>{`: ${m.cut.markerTip}`}</span>
-              </span>
+              <Tooltip content={m.cut.markerTip}>
+                <span className={styles['opCut']}>
+                  <Icon name="success" />
+                  {m.cut.marker}
+                  <span className={styles['srOnly']}>{`: ${m.cut.markerTip}`}</span>
+                </span>
+              </Tooltip>
             ) : null}
             {stale === 'offInDesign' ? (
-              <span className={styles['opOff']} title={m.stale.rowOffInDesign} data-where="design">
-                {m.off.inDesign}
-                <span className={styles['srOnly']}>{`: ${m.stale.rowOffInDesign}`}</span>
-              </span>
+              <Tooltip content={m.stale.rowOffInDesign}>
+                <span className={styles['opOff']} data-where="design">
+                  {m.off.inDesign}
+                  <span className={styles['srOnly']}>{`: ${m.stale.rowOffInDesign}`}</span>
+                </span>
+              </Tooltip>
             ) : stale !== undefined ? (
-              <span className={styles['opStale']} title={staleText(stale)}>
-                <Icon name="history" />
-                <span className={styles['srOnly']}>{staleText(stale)}</span>
-              </span>
+              <Tooltip content={staleText(stale)}>
+                <span className={styles['opStale']}>
+                  <Icon name="history" />
+                  <span className={styles['srOnly']}>{staleText(stale)}</span>
+                </span>
+              </Tooltip>
             ) : null}
-            <span className={styles['opState']} data-state={state} title={m.toolpaths.state[state]}>
-              {state === 'ready' ? (
-                <Icon name="success" />
-              ) : state === 'failed' ? (
-                <Icon name="error" />
-              ) : (
-                <Icon name="not-started" />
-              )}
-              <span className={styles['srOnly']}>{m.toolpaths.state[state]}</span>
-            </span>
-            {errors > 0 ? (
-              <span
-                className={`${styles['opFailed']} ${styles['opFindings']}`}
-                title={m.operations.findingsTip(m.operations.errors(errors))}
-                onClick={onShowFindings}
-              >
-                <Icon name="error" />
-                <span aria-hidden="true">{errors}</span>
-                <span className={styles['srOnly']}>{m.operations.errors(errors)}</span>
+            <Tooltip content={m.toolpaths.state[state]}>
+              <span className={styles['opState']} data-state={state}>
+                {state === 'ready' ? (
+                  <Icon name="success" />
+                ) : state === 'failed' ? (
+                  <Icon name="error" />
+                ) : (
+                  <Icon name="not-started" />
+                )}
+                <span className={styles['srOnly']}>{m.toolpaths.state[state]}</span>
               </span>
+            </Tooltip>
+            {errors > 0 ? (
+              <Tooltip content={m.operations.findingsTip(m.operations.errors(errors))}>
+                <span
+                  className={`${styles['opFailed']} ${styles['opFindings']}`}
+                  data-findings="error"
+                  onClick={onShowFindings}
+                >
+                  <Icon name="error" />
+                  <span aria-hidden="true">{errors}</span>
+                  <span className={styles['srOnly']}>{m.operations.errors(errors)}</span>
+                </span>
+              </Tooltip>
             ) : null}
             {warnings > 0 ? (
-              <span
-                className={`${styles['opBadge']} ${styles['opFindings']}`}
-                title={m.operations.findingsTip(m.operations.warnings(warnings))}
-                onClick={onShowFindings}
-              >
-                <Icon name="warning" />
-                <span aria-hidden="true">{warnings}</span>
-                <span className={styles['srOnly']}>{m.operations.warnings(warnings)}</span>
-              </span>
+              <Tooltip content={m.operations.findingsTip(m.operations.warnings(warnings))}>
+                <span
+                  className={`${styles['opBadge']} ${styles['opFindings']}`}
+                  data-findings="warning"
+                  onClick={onShowFindings}
+                >
+                  <Icon name="warning" />
+                  <span aria-hidden="true">{warnings}</span>
+                  <span className={styles['srOnly']}>{m.operations.warnings(warnings)}</span>
+                </span>
+              </Tooltip>
             ) : null}
           </span>
         </button>
@@ -906,14 +921,14 @@ function OffList({
             <>
               <Icon {...icon} />
               <span className={styles['opText']}>
-                <span className={styles['opName']} title={item.name}>
-                  {item.name}
+                <TruncatedText className={styles['opName']}>{item.name}</TruncatedText>
+              </span>
+              <Tooltip content={title}>
+                <span className={styles['opOff']} data-where={item.where}>
+                  {marker}
+                  <span className={styles['srOnly']}>{`: ${title}`}</span>
                 </span>
-              </span>
-              <span className={styles['opOff']} title={title} data-where={item.where}>
-                {marker}
-                <span className={styles['srOnly']}>{`: ${title}`}</span>
-              </span>
+              </Tooltip>
             </>
           )
           if (!inPlan || !canEnable)

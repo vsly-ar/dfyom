@@ -81,7 +81,9 @@ test('facing depth from the reference: Add facing and the Depth field suggest it
   // import in the Reference panel (fitted to the top), then lower it 0.5 mm into the stock
   const panel = await openReferencePanel(page)
   await panel.getByRole('button', { name: 'Import model…' }).click()
-  await expect(panel.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    panel.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+  ).toBeVisible({ timeout: 30_000 })
   await expect(input(panel, 'Position Z')).toHaveValue('-39 mm')
   await setField(panel, 'Position Z', '-39.5 mm')
   await expect(input(panel, 'Position Z')).toHaveValue('-39.5 mm')

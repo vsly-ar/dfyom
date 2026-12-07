@@ -16,4 +16,4 @@ Rigidity is how stiff the machine's frame and drives are. DFYOM's feeds calculat
 | Fixed gantry, solid frame | moving-table machines with cast or welded frames |
 | Bench mill, rigid mill    | milling machines                                 |
 
-Pick the closest class; if unsure, pick one lower. A lower class only makes jobs slower; a higher one can break bits.
+Pick the closest class ([[fixed-gantry|fixed gantry]] means the table moves); if unsure, pick one lower. A lower class only makes jobs slower; a higher one can break bits.

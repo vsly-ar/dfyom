@@ -12,7 +12,7 @@ Vents, grilles, honeycombs and lightening holes are patterns: you give one cell 
 
 ## Cell
 
-The cell is the outline every copy cuts: a circle, a rectangle (with a corner radius), an obround slot, a polygon, or one of your closed [[shapes]].
+The [[cell]] is the outline every copy cuts: a circle, a rectangle (with a corner radius), an obround slot, a polygon, or one of your closed [[shapes]].
 
 - A polygon's size is measured across its corners or [[across-flats|across flats]]; a hexagon with 6 sides makes a honeycomb.
 - An end mill cannot cut an inside corner sharper than its own radius: a 1/8″ (3.175 mm) end mill leaves at least 1.6 mm. Give the corners that radius or more.
@@ -20,7 +20,7 @@ The cell is the outline every copy cuts: a circle, a rectangle (with a corner ra
 
 ## Lattice
 
-The lattice is where the cells go:
+The [[lattice]] is where the cells go:
 
 - **Square**: aligned rows and columns.
 - **Staggered**: every other row shifted half a pitch.

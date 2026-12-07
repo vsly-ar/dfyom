@@ -1,0 +1,64 @@
+---
+title: App settings
+section: Getting started
+aliases: preferences, settings dialog
+---
+
+Settings are your preferences for DFYOM itself: they apply to every window at once and are kept for the next start. They are not part of any project. Open them with the gear in the main toolbar or `Ctrl/Cmd+,`.
+
+## Appearance
+
+- **Theme**: Light, Dark or System; System follows the operating system and switches with it.
+- **Reduce motion**: panels, tips and the [[3d-view|3D view]] change at once instead of sliding or fading. It is also on whenever the operating system asks for reduced motion.
+
+## Editing
+
+### Auto-apply after
+
+Your edits are in the model at once; the follow-up work (tool choice, draft plans, toolpaths) waits for [[apply|Apply]]. With a delay set, pending edits apply by themselves after that long without another edit, as if you pressed Apply; the button counts down. Off: Enter in a field, `Ctrl/Cmd+Enter` or the button apply. The default is 10 s.
+
+### Default anchor
+
+Which point of a new pocket or profile its position gives, seen from above: the centre (the default) or a corner or edge middle. Agents choose their own.
+
+### Snap grid
+
+How far apart the grid points are that handles and tab markers [[snap]] to when nothing nearer is in reach: 1 mm in mm projects and 1/16 in in inch projects by default. Each [[unit-system|unit system]] keeps its own step.
+
+## Run
+
+### Jog keys
+
+The keys that [[jog]] the machine in Run mode while it is connected and no run is going: Videogame (WASD, Shift and Space for Z), gSender (Shift and the arrows, Shift and Page Up/Down for Z), the arrow keys, or Off. A short press jogs one step, holding jogs until you let go; Escape stops a jog. Never while you type in a field.
+
+### Homing confirmation
+
+[[homing|Homing]] a real machine asks first. "Don't ask again" in that dialog turns it off for one machine; **Ask again for every machine** brings it back for all of them.
+
+### Reconnect automatically
+
+When the connection drops during a run, DFYOM connects to the same machine again for up to 2 minutes. It only reads the controller: nothing moves until you say so.
+
+### Advanced user
+
+Skips the routine confirmations before Home, Start spindle and Move to touch-off spot. The run's pre-flight, [[probe-z|Probe Z]]'s touch check and every confirmation that guards your data stay.
+
+### Controller work zero before homing
+
+Off by default. On, Go to may use the [[work-coordinates|work zero]] the controller kept from an earlier session before you home. Before homing, positions count from where the machine was switched on, so that zero is only right if it was switched on at its home position. Runs still need homing.
+
+### Back-off distance
+
+How far **Unlock and back off** jogs off a [[limit-switch|limit switch]] after a hard limit: 3 mm by default, 0.5–10 mm.
+
+### Surface map limit
+
+A run follows a stock surface map only when its heights vary by at most this much: 1 mm by default, 0.1–5 mm. A bigger range points to a warped or badly held stock.
+
+### Bed map age
+
+A bed map older than this shows a warning but is still used: spoilboards move with humidity and get surfaced. 30 days by default.
+
+## Agents
+
+**Allow local agents to connect** lets AI agents on this computer work in DFYOM through the same commands as you; their changes appear in place and can be undone. Off, none can connect, and turning it off disconnects those that are.

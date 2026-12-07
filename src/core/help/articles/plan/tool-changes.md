@@ -1,7 +1,7 @@
 ---
 title: Tool changes in a setup
 section: Plan
-aliases: tool run, tool runs, Z reference, Z from, minimum stickout
+aliases: tool run, tool runs, minimum stickout
 ---
 
 A setup's tool changes list each tool in the order it is used, with what it cuts and where its Z is touched off.
@@ -18,4 +18,4 @@ Typical: the deepest cut + 5 mm.
 
 ## Z reference
 
-**Z from** names the flat surface the operator touches off Z on for each tool run, and a spot on it. The default is the up face while it is still flat at a spot; else the floor of the last facing; else the largest flat floor, with a warning to check it. Choose another eligible surface, or drag the spot, when the default does not suit. The program writes each tool's Z relative to its surface, so the operator always puts Z0 on the named surface at the named spot, by hand or with a [[touch-plate|touch plate]].
+**Z from** names the [[z-reference-surface|Z reference surface]] the operator touches off Z on for each tool run, and a spot on it. The default is the up face while it is still flat at a spot; else the floor of the last facing; else the largest flat floor, with a warning to check it. Choose another eligible surface, or drag the spot, when the default does not suit. The program writes each tool's Z relative to its surface, so the operator always puts Z0 on the named surface at the named spot, by hand or with a [[touch-plate|touch plate]].

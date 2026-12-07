@@ -1,7 +1,7 @@
 ---
 title: Overrides
 section: Terms
-aliases: feed override, spindle override, rapid override
+aliases: feed override, spindle override, rapid override, override
 ---
 
 Overrides scale the running program's [[feed-rate|feed]], [[spindle-speed|spindle speed]] and [[g0|rapids]] without changing the program. GRBL applies them at once.

@@ -8,7 +8,7 @@ The Position table is the digital readout: where the spindle is, in [[work-coord
 
 ## Values
 
-Each value is a button that opens Go to on that axis. Before [[homing]], positions count from where the controller was switched on; they show muted. While the position is unknown (after an alarm or a lost connection) they show a dash.
+Each value is a button that opens [[go-to|Go to]] on that axis. Before [[homing]], positions count from where the controller was switched on; they show muted. While the position is unknown (after an alarm or a lost connection) they show a dash.
 
 ## Zero buttons
 
@@ -16,7 +16,7 @@ Each value is a button that opens Go to on that axis. Before [[homing]], positio
 
 ## Inputs
 
-The inputs line shows GRBL's live input pins (`Pn:`): the X, Y and Z [[limit-switch|limit switches]], the [[probe]], the [[safety-door|door]], and the feed hold, cycle start and reset buttons. A pin that stays active while nothing touches it points to wiring or an inverted input ([[grbl-5|$5]], [[grbl-6|$6]]).
+The inputs line shows GRBL's live [[input-pins|input pins]] (`Pn:`): the X, Y and Z [[limit-switch|limit switches]], the [[probe]], the [[safety-door|door]], and the feed hold, cycle start and reset buttons. A pin that stays active while nothing touches it points to wiring or an inverted input ([[grbl-5|$5]], [[grbl-6|$6]]).
 
 ## Workholding and clearance
 

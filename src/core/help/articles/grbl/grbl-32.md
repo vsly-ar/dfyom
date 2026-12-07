@@ -1,7 +1,7 @@
 ---
 title: $32 Laser-mode enable
 section: GRBL settings
-aliases: $32
+aliases: $32, laser mode
 grbl: 32
 sources:
   - Grbl v1.1 Configuration, doc/markdown/settings.md (facts checked against it; our own words) | © 2011–2016 Sungeun K. Jeon for Gnea Research LLC; © 2009–2011 Simen Svale Skogsrud | GPL-3.0-or-later | https://github.com/gnea/grbl/blob/master/doc/markdown/settings.md

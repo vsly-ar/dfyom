@@ -1,7 +1,7 @@
 ---
 title: Reference model
 section: Design
-aliases: reference, STL reference, STEP reference
+aliases: reference, STL reference, STEP reference, ghost, reference ghost
 ---
 
 A reference model is a 3D model shown beside the part to design against.

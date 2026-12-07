@@ -454,7 +454,12 @@ describe('operation inspector for shapes', () => {
     const options = await screen.findByRole('dialog', { name: 'Import SVG' })
     // the options name the file (DF48), the full path as tooltip
     expect(within(options).getByText('enclosure-sections.svg')).toBeVisible()
-    expect(within(options).getByTitle(SVG)).toBeInTheDocument()
+    const file = within(options).getByText('enclosure-sections.svg')
+    expect(file).not.toHaveAttribute('title')
+    // the path behind the name: its own Tab stop (TruncatedText with `full`, HL7)
+    act(() => file.focus())
+    expect(await screen.findByRole('tooltip', { name: SVG })).toBeInTheDocument()
+    act(() => file.blur())
     await expectNoAxeViolations(options)
     await user.click(within(options).getByRole('button', { name: 'Import' }))
     const report = await screen.findByRole('dialog', { name: /^Imported/ })

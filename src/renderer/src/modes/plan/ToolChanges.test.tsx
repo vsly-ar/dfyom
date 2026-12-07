@@ -158,10 +158,14 @@ describe('Tool changes (DF66)', () => {
     expect(t.runs()[0]).toHaveTextContent(shown(needed([top[0]!.id])))
     expect(t.runs()[4]).toHaveTextContent(shown(needed([top[5]!.id])))
     const text = within(t.runs()[1]!).getByText(shown(drill))
-    expect(text).toHaveAttribute(
-      'title',
-      'Deepest cut of this tool run + 5 mm for the collet nut: chuck the tool with at least this much out.',
-    )
+    expect(text).not.toHaveAttribute('title')
+    await t.user.hover(text)
+    expect(
+      await screen.findByRole('tooltip', {
+        name: 'Deepest cut of this tool run + 5 mm for the collet nut: chuck the tool with at least this much out.',
+      }),
+    ).toBeInTheDocument()
+    await t.user.unhover(text)
   })
 
   // DF132 H3: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
@@ -203,10 +207,15 @@ describe('Tool changes (DF66)', () => {
     })
     const clamp = 'Needs ≥ 36 mm stickout: the collet nut must clear Toe clamp 1'
     await waitFor(() => expect(t.runs()[0]).toHaveTextContent(clamp))
-    expect(within(t.runs()[0]!).getByText(clamp)).toHaveAttribute(
-      'title',
-      'Toe clamp 1 under the collet nut + 5 mm: chuck the tool with at least this much out.',
-    )
+    const clampText = within(t.runs()[0]!).getByText(clamp)
+    expect(clampText).not.toHaveAttribute('title')
+    await t.user.hover(clampText)
+    expect(
+      await screen.findByRole('tooltip', {
+        name: 'Toe clamp 1 under the collet nut + 5 mm: chuck the tool with at least this much out.',
+      }),
+    ).toBeInTheDocument()
+    await t.user.unhover(clampText)
     expect(t.runs()[1]).toHaveTextContent(/Needs ≥ [\d.]+ mm stickout \(clamps not yet checked\)/)
     // no holder or no items: DF130's read-out unchanged
     expect(t.runs()[4]).not.toHaveTextContent(/clamp/)

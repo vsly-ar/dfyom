@@ -1,14 +1,14 @@
 ---
 title: Tolerance
 section: Terms
-aliases: general tolerance, limits, plus minus
+aliases: general tolerance, limits, plus minus, upper deviation, lower deviation
 ---
 
 A tolerance is how far a real size may differ from the drawn one.
 
 ## In DFYOM
 
-Any size can carry its own tolerance: `10 ±0.05`. A size without one takes the **general tolerance** of its part (like the tolerance block of a drawing). Plan picks tools and passes that hold the size within it, and DFM checks warn where a tolerance cannot be held.
+Any size can carry its own tolerance, typed in the same field: `10 ±0.05` ([[expression|expressions]]). A size without one takes the **general tolerance** of its part (like the tolerance block of a drawing). Plan picks tools and passes that hold the size within it, and DFM checks warn where a tolerance cannot be held.
 
 ## General tolerance
 

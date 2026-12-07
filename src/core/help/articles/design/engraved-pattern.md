@@ -1,7 +1,7 @@
 ---
 title: Engraved pattern
 section: Design
-aliases: engraving, motif
+aliases: engraving, motif, engraving preset, motif preset
 ---
 
 An engraved pattern covers a face with a decorative motif of V-bit grooves.

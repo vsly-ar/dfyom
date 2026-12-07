@@ -577,7 +577,11 @@ describe('design mode', () => {
     expect(row).toHaveTextContent('2 warnings')
     // DF67: the badge has its tooltip; DF70: the row has no action buttons that could cover or
     // move it, its actions are the row menu, which its description names
-    expect(row.querySelector('[title="2 warnings"]')).not.toBeNull()
+    const badge = within(row).getByText('2 warnings').parentElement!
+    expect(badge).not.toHaveAttribute('title')
+    await user.hover(badge)
+    expect(await screen.findByRole('tooltip', { name: '2 warnings' })).toBeInTheDocument()
+    await user.unhover(badge)
     expect(within(row.parentElement!).getAllByRole('button')).toEqual([row])
     expect(row).toHaveAccessibleDescription('Right-click or Shift+F10 for actions.')
     expect(row).toHaveAttribute(

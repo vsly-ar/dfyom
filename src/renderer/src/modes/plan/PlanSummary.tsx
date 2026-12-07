@@ -16,6 +16,7 @@ import {
   LabelInfo,
   PanelHeader,
   StatusChip,
+  Tooltip,
   WarningList,
 } from '../../ui'
 import { NameField } from '../design/NameField'
@@ -61,9 +62,9 @@ export function PlanSummary({
       <PanelHeader
         title={t.plan}
         meta={
-          <span title={t.summaryTip(ops.length, plan.design.part.operations.length)}>
-            {t.summary(ops.length)}
-          </span>
+          <Tooltip content={t.summaryTip(ops.length, plan.design.part.operations.length)}>
+            <span>{t.summary(ops.length)}</span>
+          </Tooltip>
         }
       />
       <div className={styles['fields']}>

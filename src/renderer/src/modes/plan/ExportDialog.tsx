@@ -7,7 +7,15 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messages/plan'
 import { useShell } from '../../shell/ShellContext'
 import { IS_MAC } from '../../shell/shortcuts'
-import { Button, Dialog, DialogClose, ErrorMessage, Icon, WarningList } from '../../ui'
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  ErrorMessage,
+  Icon,
+  TruncatedText,
+  WarningList,
+} from '../../ui'
 import { planWarningLabels } from './plan-warnings'
 import { usePlanState, usePlanStore } from './plan-store'
 import styles from './Plan.module.css'
@@ -57,9 +65,9 @@ export function ExportDialog(): React.JSX.Element | null {
       }
     >
       {folder !== undefined ? (
-        <p className={styles['exportFolder']} title={r.filePath}>
+        <TruncatedText as="p" className={styles['exportFolder']} full={r.filePath}>
           {m.folder(folder)}
-        </p>
+        </TruncatedText>
       ) : null}
       <ul className={styles['stats']}>
         {exported.setup !== undefined ? <li>{exported.setup}</li> : null}

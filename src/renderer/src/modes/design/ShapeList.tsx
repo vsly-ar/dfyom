@@ -35,6 +35,8 @@ import {
   Menu,
   newGestureId,
   openContextMenu,
+  Tooltip,
+  TruncatedText,
   type MenuEntry,
 } from '../../ui'
 import styles from './Design.module.css'
@@ -402,9 +404,7 @@ export function ShapeList({
                       <Icon name="shapes" />
                     )}
                     <span className={styles['featureText']}>
-                      <span className={styles['opName']} title={row.name}>
-                        {row.name}
-                      </span>
+                      <TruncatedText className={styles['opName']}>{row.name}</TruncatedText>
                       <span className={styles['featureReadout']}>
                         <span className={styles['srOnly']}>{', '}</span>
                         {row.readout}
@@ -414,10 +414,12 @@ export function ShapeList({
                       <span className={styles['shapeUse']}>{m.usedBy(row.usedBy.length)}</span>
                     ) : null}
                     {failed ? (
-                      <span className={styles['opFailed']} title={m.failed}>
-                        <Icon name="error" />
-                        <span className={styles['srOnly']}>{m.failed}</span>
-                      </span>
+                      <Tooltip content={m.failed} side="top">
+                        <span className={styles['opFailed']}>
+                          <Icon name="error" />
+                          <span className={styles['srOnly']}>{m.failed}</span>
+                        </span>
+                      </Tooltip>
                     ) : null}
                   </button>
                   {reason ? (

@@ -491,7 +491,9 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
     await expect(page2).toHaveTitle('Enclosure')
     // the reference, placed as saved
     const references2 = await openReferencePanel(page2)
-    await expect(references2.getByTitle('enclosure-wood-base')).toBeVisible()
+    await expect(
+      references2.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+    ).toBeVisible()
     await expect(references2.getByText('STL · 49 806 triangles')).toBeVisible()
     await expect(input(inspector2, 'Position Z')).toHaveValue('-40 mm')
     // the operations and the cavity's anchor

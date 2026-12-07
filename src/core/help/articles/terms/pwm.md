@@ -1,7 +1,7 @@
 ---
 title: PWM
 section: Terms
-aliases: PWM range, spindle PWM
+aliases: PWM range, spindle PWM, controller PWM range
 grbl: 30, 31
 ---
 

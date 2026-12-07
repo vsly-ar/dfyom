@@ -559,3 +559,36 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* DF229 HL7: OverlayTip, the control tooltip of a control in a drei Html overlay (no providers
+   there, so no shared Tooltip): its look, above the control, after --delay-tooltip on hover and at
+   once on keyboard focus; never takes the pointer */
+.overlayTip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg-app);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  box-shadow: var(--shadow-2);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+:hover > .overlayTip {
+  opacity: 1;
+  transition-delay: var(--delay-tooltip);
+}
+
+:focus-visible > .overlayTip {
+  opacity: 1;
+  transition-delay: 0s;
+}

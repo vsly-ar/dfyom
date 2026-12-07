@@ -78,7 +78,7 @@ describe('clone groups in the setup panel (DF146 G2)', () => {
     expect(drill).toHaveAttribute('aria-expanded', 'false')
 
     // the chevron opens it: the instances by number, 1 = the source
-    await t.user.click(within(drill).getByTitle('Show the instances of Bolt hole 1 · drill × 4'))
+    await t.user.click(drill.querySelector<HTMLElement>('[data-chevron]')!)
     expect(drill).toHaveAttribute('aria-expanded', 'true')
     const list = within(t.nav()).getByRole('list', {
       name: 'Instances of Bolt hole 1 · drill × 4',
@@ -124,7 +124,7 @@ describe('clone groups in the setup panel (DF146 G2)', () => {
     const ids = t
       .plan()
       .setups[0]!.operations.find((o) => o.designOperationIds.length === 4)!.designOperationIds
-    await t.user.click(within(drill).getByTitle('Show the instances of Bolt hole 1 · drill × 4'))
+    await t.user.click(drill.querySelector<HTMLElement>('[data-chevron]')!)
     const list = within(t.nav()).getByRole('list', {
       name: 'Instances of Bolt hole 1 · drill × 4',
     })

@@ -8,7 +8,7 @@ Jogging moves the machine by hand, one axis at a time, outside a program. GRBL r
 
 ## Click or hold
 
-A click jogs one **step**; holding the button jogs until you release it, at the **jog feed**. Typical steps: 10–50 mm to cross the table, 1 mm to approach the stock, 0.1 mm for the last touch. Typical jog feed: 1000–3000 mm/min; Z jogs no faster than its [[max-rate|max rate]].
+A click jogs one **step**; holding the button jogs until you release it, at the **jog feed**. Typical steps: 10–50 mm to cross the table, 1 mm to approach the stock, 0.1 mm for the last touch. Typical jog feed: 1000–3000 mm/min; Z jogs no faster than its [[max-rate|max rate]]. While the spindle turns, the slower [[cutting-jog-feed|cutting jog feed]] applies.
 
 ## Keys
 
@@ -20,4 +20,4 @@ While the setup has workholding, jogs stop short of clamps and bolts. **Jog past
 
 ## Go to
 
-`G` or a value in the [[dro|Position]] table opens Go to: a move to typed coordinates in work (G54) or machine (G53) coordinates.
+`G` or a value in the [[dro|Position]] table opens [[go-to|Go to]]: a move to typed coordinates in work (G54) or machine (G53) coordinates.

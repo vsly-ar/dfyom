@@ -731,6 +731,20 @@ export const libraryMessages = {
     `Another ${kind === 'stock' ? 'stock block' : kindWord[kind]} is already named ${name}: a different name tells them apart in lists.`,
   /** Context links that open the Library window (L2). */
   links: { edit: 'Edit in library', open: 'Open library' },
+  /**
+   * DF229 HL7 (HLQ3 (a)): control tooltip lines, under the control's name; no full stop, at most
+   * 60 characters (help-shell.test.ts). A disabled control's line is its short reason.
+   */
+  controlTips: {
+    maxGrids: 'At most 4 grids',
+    bedUse: 'Spindle X and Y now become the first hole · homed, Idle',
+    bedCheck: 'Compares the spindle position with the typed pitch',
+    grblImport: 'Paste the controller’s $$ list to compare and take it',
+    grblSaveFirst: 'Save the machine first',
+    removeVariants: 'Remove its variants first',
+    toolSetterUse: 'Spindle X and Y now · homed, Idle',
+    toolSetterWaitHere: 'Tool-change X and Y become the setter spot',
+  },
   classes,
 
   // ── the Library window ──────────────────────────────────────────────────────────────────

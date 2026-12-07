@@ -49,6 +49,7 @@ import {
   type MenuEntry,
   InspectorGroup,
   LabelInfo,
+  Tooltip,
 } from '../../ui'
 import { quantityOf } from '../design/model'
 import { allows, planOperationName, toolpathState, type ToolpathEntry } from './model'
@@ -264,18 +265,20 @@ function ZFrom({
   const id = props.run.planOperationId
   const icon =
     worst === undefined ? null : (
-      <span
-        className={styles['zFinding']}
-        data-severity={worst.severity}
-        title={sentence(withoutOperationName(worst.message, worst.planOperationId))}
-      >
-        <Icon
-          name={
-            worst.severity === 'error' ? 'error' : worst.severity === 'warning' ? 'warning' : 'info'
-          }
-          label={sentence(withoutOperationName(worst.message, worst.planOperationId))}
-        />
-      </span>
+      <Tooltip content={sentence(withoutOperationName(worst.message, worst.planOperationId))}>
+        <span className={styles['zFinding']} data-severity={worst.severity}>
+          <Icon
+            name={
+              worst.severity === 'error'
+                ? 'error'
+                : worst.severity === 'warning'
+                  ? 'warning'
+                  : 'info'
+            }
+            label={sentence(withoutOperationName(worst.message, worst.planOperationId))}
+          />
+        </span>
+      </Tooltip>
     )
   return (
     <span
@@ -439,9 +442,8 @@ export function ToolChanges({
                 </span>
                 <span className={styles['ops']}>{names.join(', ')}</span>
                 {needed === undefined ? null : (
-                  <span
-                    className={styles['stickout']}
-                    title={
+                  <Tooltip
+                    content={
                       clamp !== undefined
                         ? m.stickoutClampTip(clamp.part, clamp.item)
                         : pending
@@ -449,12 +451,14 @@ export function ToolChanges({
                           : m.stickoutTip
                     }
                   >
-                    {clamp !== undefined
-                      ? m.stickoutClamp(shown(needed), clamp.part, clamp.item)
-                      : pending
-                        ? m.stickoutPending(shown(needed))
-                        : m.stickout(shown(needed))}
-                  </span>
+                    <span className={styles['stickout']}>
+                      {clamp !== undefined
+                        ? m.stickoutClamp(shown(needed), clamp.part, clamp.item)
+                        : pending
+                          ? m.stickoutPending(shown(needed))
+                          : m.stickout(shown(needed))}
+                    </span>
+                  </Tooltip>
                 )}
                 {zRun(run.operations[0]!.id) === undefined ? null : (
                   <ZFrom
@@ -485,20 +489,21 @@ export function ToolChanges({
                   <ClassBreakdown classes={totals.classes} units={units} layout="inline" />
                 )}
               </span>
-              <span
-                className={styles['time']}
-                title={seconds === undefined ? m.noTimeHint : m.timeTitle}
-                data-unknown={seconds === undefined ? '' : undefined}
-              >
-                {seconds === undefined ? (
-                  <>
-                    <span aria-hidden="true">–</span>
-                    <span className={styles['srOnly']}>{m.noTimeHint}</span>
-                  </>
-                ) : (
-                  m.time(seconds)
-                )}
-              </span>
+              <Tooltip content={seconds === undefined ? m.noTimeHint : m.timeTitle}>
+                <span
+                  className={styles['time']}
+                  data-unknown={seconds === undefined ? '' : undefined}
+                >
+                  {seconds === undefined ? (
+                    <>
+                      <span aria-hidden="true">–</span>
+                      <span className={styles['srOnly']}>{m.noTimeHint}</span>
+                    </>
+                  ) : (
+                    m.time(seconds)
+                  )}
+                </span>
+              </Tooltip>
             </li>
           )
         })}

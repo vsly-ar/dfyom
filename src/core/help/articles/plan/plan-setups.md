@@ -1,7 +1,7 @@
 ---
 title: Setups
 section: Plan
-aliases: setup, up face, alignment points, links
+aliases: setup, up face, links
 ---
 
 A setup is one way the stock sits on the machine: one face up, clamped once, zeroed once, with its own gCode program.

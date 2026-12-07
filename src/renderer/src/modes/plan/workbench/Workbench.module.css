@@ -262,6 +262,13 @@
   max-width: 100%;
 }
 
+/* a shared target's item: its chip is the TruncatedText inside, clipped to the row (HL7) */
+.shareTarget {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .offChip {
   border-style: dashed;
 }

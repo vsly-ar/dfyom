@@ -1,7 +1,7 @@
 ---
 title: Layer joint
 section: Design
-aliases: V ridge, glue registration, ridge and groove
+aliases: V ridge, glue registration, ridge and groove, glue flat
 ---
 
 A layer joint cuts a V ridge on one layer and a matching groove on the next, so glued layers line up.

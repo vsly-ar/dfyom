@@ -18,6 +18,7 @@ import { Icon } from '../icons/Icon'
 import type { TipContent } from '../info/help-tip'
 import { Info } from '../info/Info'
 import { useReducedMotion } from '../motion'
+import { Tooltip } from '../Tooltip/Tooltip'
 import { dropGap, dropIndex, edgeScrollSpeed, movedFrom } from './drop'
 import styles from './Reorder.module.css'
 
@@ -319,14 +320,16 @@ export function DragGrip({
   /** Layout only (the navigator places it before the row icon, DF24); appended to its class. */
   className?: string | undefined
 }): React.JSX.Element {
+  // the shared Tooltip on hover, never a native title (DF229 HLQ8)
   return (
-    <span
-      className={[styles['grip'], className].filter(Boolean).join(' ')}
-      title={title}
-      aria-hidden="true"
-      data-reorder-grip=""
-      onPointerDown={onPointerDown}
-    />
+    <Tooltip content={title} side="top">
+      <span
+        className={[styles['grip'], className].filter(Boolean).join(' ')}
+        aria-hidden="true"
+        data-reorder-grip=""
+        onPointerDown={onPointerDown}
+      />
+    </Tooltip>
   )
 }
 

@@ -171,7 +171,7 @@ describe('split part (split parts 4a)', () => {
     ).toHaveAccessibleDescription('Read-only: this piece follows Bracket.')
     // its rows select only: no grip, no row menu, no Delete or Alt+↑/↓ (the core would refuse)
     const list = within(t.nav()).getByRole('list', { name: 'Operations in design order' })
-    expect(within(list).queryAllByTitle('Drag to reorder (Alt+↑/↓)')).toHaveLength(0)
+    expect(list.querySelectorAll('[data-reorder-grip]')).toHaveLength(0)
     const rows = within(list).getAllByRole('button')
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {

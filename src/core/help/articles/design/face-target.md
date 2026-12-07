@@ -1,7 +1,7 @@
 ---
 title: Faces
 section: Design
-aliases: face target, pick on, u v axes, face frame
+aliases: face target, pick on, u v axes, face frame, face, face axes
 ---
 
 Every operation and feature sits on a face of the part: the stock top, a floor or a side.

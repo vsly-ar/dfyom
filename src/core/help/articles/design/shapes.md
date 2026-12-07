@@ -1,7 +1,7 @@
 ---
 title: Shapes
 section: Design
-aliases: shape list, sketch
+aliases: shape list, sketch, shape, shape frame, closed contour, open contour, open path
 ---
 
 Shapes are the outlines operations cut: rectangles, circles, polygons, slots and free paths.

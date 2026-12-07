@@ -6,6 +6,7 @@
 import type { ClassStats, MoveRoleClass } from '../../../../core/toolpath/model'
 import type { UnitSystem } from '../../../../core/project/document'
 import { formatDuration, formatPathLength, planMessages } from '../../messages/plan'
+import { Tooltip } from '../../ui'
 import styles from './ClassBreakdown.module.css'
 
 const m = planMessages.moveClasses
@@ -24,13 +25,15 @@ export function ClassBreakdown({
   return (
     <dl className={styles[layout]}>
       {CLASSES.map((k) => (
-        <div key={k} className={styles['item']} title={m.hint[k]}>
-          <dt>{m.name[k]}</dt>
-          <dd>
-            <span>{formatDuration(classes[k].seconds)}</span>
-            <span className={styles['length']}>{formatPathLength(classes[k].length, units)}</span>
-          </dd>
-        </div>
+        <Tooltip key={k} content={m.hint[k]}>
+          <div className={styles['item']}>
+            <dt>{m.name[k]}</dt>
+            <dd>
+              <span>{formatDuration(classes[k].seconds)}</span>
+              <span className={styles['length']}>{formatPathLength(classes[k].length, units)}</span>
+            </dd>
+          </div>
+        </Tooltip>
       ))}
     </dl>
   )

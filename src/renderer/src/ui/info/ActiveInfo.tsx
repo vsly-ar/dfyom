@@ -238,6 +238,7 @@ export function ActiveInfo({
     <button
       ref={icon}
       type="button"
+      data-info-trigger=""
       aria-label={label}
       aria-describedby={descId}
       aria-expanded={pressed === undefined ? shown !== undefined : undefined}

@@ -1,7 +1,7 @@
 ---
 title: Facing
 section: Design
-aliases: face milling, surfacing the stock, facing operation
+aliases: face milling, surfacing the stock, facing operation, facing region
 ---
 
 A facing flattens the stock top to an even height before the other cuts.

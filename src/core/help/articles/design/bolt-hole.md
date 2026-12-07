@@ -8,17 +8,17 @@ A bolt hole is a hole sized from its screw: simple, counterbored or countersunk.
 
 ## In DFYOM
 
-Pick the screw size and the hole type, and DFYOM fills the diameter and the head's sizes from its fastener table (ISO metric, M1.6 to M12). The feature makes its own operations, a [[drilling]] or a round pocket for the hole and [[pocket|pockets]] or a [[chamfer]] for the head, so you edit the screw size instead of each operation. The hole sits on a [[face-target|face]] at its centre.
+Pick the screw size and the hole type, and DFYOM fills the diameter and the head's sizes from its [[fastener-table|fastener table]] (ISO metric, M1.6 to M12). The feature makes its own operations, a [[drilling]] or a round pocket for the hole and [[pocket|pockets]] or a [[chamfer]] for the head, so you edit the screw size instead of each operation. The hole sits on a [[face-target|face]] at its centre.
 
 ## Hole types
 
 - **Simple**: a plain hole.
 - **[[counterbore|Counterbore]]**: a flat-bottomed wider recess so a socket head cap screw sits flush or below the face.
 - **[[countersink|Countersink]]**: a cone so a flat head screw sits flush.
-- **Recessed countersink**: a countersink at the floor of a flat recess, for a screw head below the face of a thick part.
-- **Hex nut recess**: a hexagonal pocket that holds a nut from turning (a nut trap).
+- **[[recessed-countersink|Recessed countersink]]**: a countersink at the floor of a flat recess, for a screw head below the face of a thick part.
+- **[[hex-nut-recess|Hex nut recess]]**: a hexagonal pocket that holds a nut from turning (a nut trap).
 
-The **bottom** of a simple hole is **Through** (past the stock bottom), **Flat** (an end mill's flat floor) or **Drill point** (the cone a twist drill leaves). A blind hole has a **depth**.
+The **bottom** of a simple hole is **Through** (past the stock bottom, a [[through-hole|through hole]]), **Flat** (an end mill's flat floor) or **Drill point** (the cone a twist drill leaves). A [[blind-hole|blind hole]] has a **depth**.
 
 ## Clearance or tap drill
 
@@ -44,7 +44,7 @@ With a size chosen, the diameter and head sizes come from the table (clearance I
 
 ## Slotted holes
 
-A **slotted** hole is long, so the part can be adjusted before the screw is tightened. The **slot length** is the travel between the slot's end centres; **overall** is the slot end to end (slot length plus diameter); **rotation** turns it. It is cut as round pockets, and a countersink follows its outline.
+A **[[slotted-hole|slotted]]** hole is long, so the part can be adjusted before the screw is tightened. The **slot length** is the travel between the slot's end centres; **overall** is the slot end to end (slot length plus diameter); **rotation** turns it. It is cut as round pockets, and a countersink follows its outline.
 
 ## Hex nut recess
 
@@ -52,8 +52,8 @@ The recess is the nut's width [[across-flats|across flats]] plus a little cleara
 
 ## Tools
 
-Each owned operation has its own tool field. A stepped countersink can use the drill's end mill, so no tool change is needed; with its own end mill the plan changes tools between the bore and the countersink.
+Each owned operation has its own tool field. A [[stepped-countersink|stepped countersink]] can use the drill's end mill, so no tool change is needed; with its own end mill the plan changes tools between the bore and the countersink.
 
 ## Defaults
 
-The closed **Defaults** group holds the values used when sizes are filled from the table: the **head sink**, how far the head sits below the face (0–0.5 mm), and a stepped countersink's stepdown.
+The closed **Defaults** group holds the values used when sizes are filled from the table: the **[[head-sink|head sink]]**, how far the head sits below the face (0–0.5 mm), and a stepped countersink's stepdown.

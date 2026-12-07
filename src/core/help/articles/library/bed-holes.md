@@ -1,7 +1,7 @@
 ---
 title: Bed holes
 section: Library
-aliases: hole pattern, bed hole pattern, bolt pattern
+aliases: hole pattern, bed hole pattern, bolt pattern, bed hole, bed bolt
 ---
 
 Bed holes are the bolt holes in the machine's bed or [[spoilboard]]: [[threaded-insert|threaded inserts]] or T-nuts that clamps bolt into. DFYOM keeps them on the machine, measured from the [[travel]]'s left and front ends to each hole's centre. Plan places the stock and its clamps by them and moves tiles by whole holes.

@@ -1,7 +1,7 @@
 ---
 title: Cutting presets
 section: Library
-aliases: preset, presets, recommended presets
+aliases: preset, presets, recommended presets, cutting preset, recommended preset
 ---
 
 A cutting preset is a named set of feeds and speeds for one tool: [[spindle-speed|spindle speed]], [[feed-rate|feed rate]], [[plunge-rate|plunge rate]] and, optionally, [[stepdown]] and [[stepover]]. A preset may be for one [[material-class|material class]].
@@ -16,4 +16,4 @@ A preset ticked **Recommended** follows the feeds calculator for this tool and m
 
 ## Starting values
 
-Tick **Recommended** for a first preset: the calculator's values for your tool and material are a better start than numbers from a chart. To check typed values, compare the chip load with the ranges in [[chip-load]]; a chip load far below them rubs and burns.
+Tick **Recommended** for a first preset: the calculator's values for your tool and material are a better start than numbers from a chart. To check typed values, compare the chip load with the ranges in [[chip-load]]; a chip load far below them [[rubbing|rubs]] and burns, and a narrow cut thins the chip further ([[chip-thinning|chip thinning]]).

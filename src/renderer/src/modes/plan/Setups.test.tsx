@@ -1102,11 +1102,11 @@ describe('Long names in the sidebar (DF103)', () => {
       await s.run('plan.setup.update', { planId, setupId: bottom.id, name: long })
     })
     const button = within(t.nav()).getByRole('button', { name: `Export ${long} gCode…` })
-    // the label is its own box, so it can end in an ellipsis inside the button; its title (not
-    // the button's description) has the whole label
-    const label = button.querySelector('span[title]')!
+    // the label is its own box, so it can end in an ellipsis inside the button; while clipped it
+    // shows in full in the shared Tooltip (TruncatedText, HLQ8), never a native title
+    const label = button.querySelector<HTMLElement>('[data-truncated-text]')!
     expect(label).toHaveTextContent(`Export ${long} gCode…`)
-    expect(label).toHaveAttribute('title', `Export ${long} gCode…`)
+    expect(label).not.toHaveAttribute('title')
     expect(button).not.toHaveAttribute('title')
     const css = 'src/renderer/src/modes/plan/Plan.module.css'
     expect(cssRule(css, `.${label.className}`)).toMatchObject({

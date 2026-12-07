@@ -28,6 +28,7 @@ import {
   Menu,
   StatusChip,
   Tooltip,
+  TruncatedText,
   type IconName,
 } from '../../../ui'
 import { planTip } from '../../../messages/plan-help'
@@ -156,14 +157,12 @@ export function PassesTab({
                   {/* PW8: the chip only for a pass with a tool of its own (the operation's is the
                       inspector's), so a narrow list keeps the name and share count legible */}
                   {tool === undefined || tool === opTool ? null : (
-                    <span className={styles['toolChip']} title={tool}>
-                      {tool}
-                    </span>
+                    <TruncatedText className={styles['toolChip']}>{tool}</TruncatedText>
                   )}
                   {r.targets > 1 ? (
-                    <span className={styles['sharedChip']} title={w.sharedTip(r.targets)}>
-                      {w.shared(r.targets)}
-                    </span>
+                    <Tooltip content={w.sharedTip(r.targets)}>
+                      <span className={styles['sharedChip']}>{w.shared(r.targets)}</span>
+                    </Tooltip>
                   ) : null}
                   {r.enabled ? null : <span className={styles['offChip']}>{w.off}</span>}
                 </button>
@@ -291,14 +290,16 @@ function ShareBar({
         </LabelInfo>
         <ul className={styles['shareTargets']}>
           {names.slice(0, SHOWN_TARGETS).map((n, i) => (
-            <li key={row.targetIds[i]} className={styles['sharedChip']} title={n}>
-              {n}
+            <li key={row.targetIds[i]} className={styles['shareTarget']}>
+              <TruncatedText className={styles['sharedChip']}>{n}</TruncatedText>
             </li>
           ))}
           {names.length > SHOWN_TARGETS ? (
-            <li className={styles['sharedChip']} title={names.join('\n')}>
-              {w.moreTargets(names.length - SHOWN_TARGETS)}
-            </li>
+            <Tooltip content={names.slice(SHOWN_TARGETS).join(', ')}>
+              <li className={styles['sharedChip']}>
+                {w.moreTargets(names.length - SHOWN_TARGETS)}
+              </li>
+            </Tooltip>
           ) : null}
         </ul>
         {row.overridden.length > 0 ? (

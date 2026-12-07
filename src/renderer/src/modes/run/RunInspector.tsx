@@ -26,11 +26,11 @@ import { useId, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip, runTips } from '../../messages/run'
 import {
-  Icon,
-  IconButton,
   Button,
   ConfirmDialog,
   EmptyState,
+  Icon,
+  IconButton,
   Info,
   InspectorGroup,
   Menu,
@@ -38,6 +38,7 @@ import {
   Progress,
   StatusChip,
   Tooltip,
+  TruncatedText,
 } from '../../ui'
 import { useShell } from '../../shell/ShellContext'
 import { AlignmentPanel } from './AlignmentPanel'
@@ -343,8 +344,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
           ) : null}
           {/* the loaded file's card names it already */}
           {job?.file && job.file.path !== file?.path ? (
-            <p className={styles['runOf']} title={job.file.path}>
-              {runMessages.file.runOf(job.file.name)}
+            <p className={styles['runOf']}>
+              {/* the file's name, its path in the shared Tooltip (DF229 HLQ8) */}
+              <TruncatedText className="" full={job.file.path}>
+                {runMessages.file.runOf(job.file.name)}
+              </TruncatedText>
               {startedHere === job.jobId ? null : (
                 <>
                   <span className={styles['hint']}> · {m.startedElsewhereShort} </span>

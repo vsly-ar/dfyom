@@ -3,7 +3,7 @@
 import { shellMessages } from '../messages/shell'
 import { ModeStatus } from '../modes/ModePanels'
 import { isDirty } from '../state/replica'
-import { JobIndicator } from '../ui'
+import { Info, JobIndicator, tipArticle } from '../ui'
 import { AgentIndicator } from './AgentIndicator'
 import styles from './AppShell.module.css'
 import { useAgentSessions, useJobs } from './hooks'
@@ -29,8 +29,17 @@ export function StatusBar(): React.JSX.Element {
           : m.saved
   return (
     <>
-      <span className={styles['statusItem']} data-tone={open && isDirty(open) ? 'dirty' : 'clean'}>
-        {save}
+      <span
+        className={styles['statusItem']}
+        data-tone={open && isDirty(open) ? 'dirty' : 'clean'}
+        data-help-article={tipArticle(m.saveTip)}
+      >
+        <span>{save}</span>
+        {open ? (
+          <Info label={m.saveAbout} side="top" align="start" testId="status-save-info">
+            {m.saveTip}
+          </Info>
+        ) : null}
       </span>
       <ModeStatus mode={mode} doc={open?.doc} />
       <JobIndicator
@@ -41,9 +50,12 @@ export function StatusBar(): React.JSX.Element {
       />
       <span className={styles['statusSpacer']} />
       {open ? (
-        <span className={styles['statusItem']}>
+        <span className={styles['statusItem']} data-help-article={tipArticle(m.unitsTip)}>
           <span className={styles['srOnly']}>{m.unitsLabel(open.doc.unitSystem)}</span>
           <span aria-hidden="true">{m.units[open.doc.unitSystem]}</span>
+          <Info label={m.unitsAbout} side="top" align="end" testId="status-units-info">
+            {m.unitsTip}
+          </Info>
         </span>
       ) : null}
       <span aria-live="polite" className={styles['statusLive']}>

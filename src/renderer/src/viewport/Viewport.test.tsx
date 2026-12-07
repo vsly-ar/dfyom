@@ -468,7 +468,13 @@ describe('Viewport', () => {
     ])
     const { user } = renderUi(<Viewport mesh={mesh} run={{ lines, done: 0, tool: null }} />)
     const legend = screen.getByRole('group', { name: 'Toolpath moves' })
-    const buttons = within(legend).getAllByRole('button')
+    // the four group toggles, then the legend's (i) (DF229 HL7)
+    const buttons = within(legend)
+      .getAllByRole('button')
+      .filter((b) => b.hasAttribute('aria-pressed'))
+    expect(
+      within(legend).getByRole('button', { name: 'About the toolpath legend' }),
+    ).toHaveAttribute('data-help-article', '3d-view#toolpath-legend')
     expect(buttons.map((b) => b.textContent)).toEqual([
       'Cut',
       'Entry',

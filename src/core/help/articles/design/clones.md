@@ -1,7 +1,7 @@
 ---
 title: Clones
 section: Design
-aliases: clone, copies, mirror row
+aliases: clone, copies, mirror row, clone path, path row
 ---
 
 Clones repeat holes, pockets and other cuts along rows, by count and spacing or mirrored.

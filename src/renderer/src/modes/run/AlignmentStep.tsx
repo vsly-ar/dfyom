@@ -12,7 +12,7 @@ import { useId, useState } from 'react'
 import type { AlignmentStep as Step } from '../../../../core/run/alignment'
 import type { UnitSystem } from '../../../../core/project/document'
 import { runMessages, runTip } from '../../messages/run'
-import { Button, Checkbox, ConfirmDialog, Icon, Info } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, Icon, Info, Tooltip } from '../../ui'
 import { formatLength } from './machine-state'
 import { useRun, useRunStore } from './run-store'
 import styles from './Run.module.css'
@@ -145,10 +145,12 @@ export function AlignmentStep({
                   </button>
                   {e.oneAxis === undefined ? null : (
                     // Q108 (assumed): a mark on a side wall checks one axis
-                    <span className={styles['alignAxis']} title={m.oneAxisHint(e.oneAxis)}>
-                      {m.oneAxis(e.oneAxis)}
-                      <span className={styles['srOnly']}>: {m.oneAxisHint(e.oneAxis)}</span>
-                    </span>
+                    <Tooltip content={m.oneAxisHint(e.oneAxis)} side="top">
+                      <span className={styles['alignAxis']}>
+                        {m.oneAxis(e.oneAxis)}
+                        <span className={styles['srOnly']}>: {m.oneAxisHint(e.oneAxis)}</span>
+                      </span>
+                    </Tooltip>
                   )}
                   {isCurrent && here ? (
                     <span className={styles['alignHere']}>{m.current}</span>

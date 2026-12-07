@@ -7,7 +7,7 @@
 // icon, and the "Default" and "Built-in" chips; built-ins follow the user's items of their type.
 // Doc: docs/conventions/ui-library-window.md#layout, #accessibility,
 // docs/modes/workholding-library.md#library-window-tab
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { LibraryTabKind } from '../../../core/library/item'
 import type { LibraryItemDTO } from '../../../core/library/library-item'
 import { TOOL_TYPES, type ToolType } from '../../../core/library/tool.dto'
@@ -15,7 +15,7 @@ import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/w
 import type { UnitSystem } from '../../../core/project/document'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
-import { Icon, Info, LabelInfo, Select, StatusChip } from '../ui'
+import { Icon, Info, LabelInfo, Select, StatusChip, Tooltip, TruncatedText } from '../ui'
 import { TOOL_TYPE_ICON } from './toolTypeIcon'
 import { quantityOf, quantityText, type WorkholdingDraft } from './form'
 import {
@@ -344,23 +344,25 @@ export function ItemTable({
             className={styles['headCell']}
             data-numeric={c.numeric || undefined}
           >
-            <button
-              type="button"
-              tabIndex={-1}
-              className={styles['sortButton']}
-              aria-label={w.sortBy(w.columnTips[c.key] ?? c.label)}
-              title={w.columnTips[c.key]}
-              onClick={() => setSort({ key: c.key, dir: active ? (-sort.dir as 1 | -1) : 1 })}
-            >
-              {c.label}
-              {active ? (
-                sort.dir === 1 ? (
-                  <Icon name="arrow-up" />
-                ) : (
-                  <Icon name="arrow-down" />
-                )
-              ) : null}
-            </button>
+            {/* an abbreviated column's full name in the shared Tooltip (DF229 HLQ8) */}
+            <Tooltip content={w.columnTips[c.key] ?? c.label} side="top">
+              <button
+                type="button"
+                tabIndex={-1}
+                className={styles['sortButton']}
+                aria-label={w.sortBy(w.columnTips[c.key] ?? c.label)}
+                onClick={() => setSort({ key: c.key, dir: active ? (-sort.dir as 1 | -1) : 1 })}
+              >
+                {c.label}
+                {active ? (
+                  sort.dir === 1 ? (
+                    <Icon name="arrow-up" />
+                  ) : (
+                    <Icon name="arrow-down" />
+                  )
+                ) : null}
+              </button>
+            </Tooltip>
           </div>
         )
       })}
@@ -423,14 +425,14 @@ export function ItemTable({
             >
               <div role="gridcell" className={styles['nameCell']}>
                 {newDevice !== undefined ? (
-                  <span className={styles['typeIcon']} title={wh.types[newDevice]}>
+                  <TypeIcon label={wh.types[newDevice]}>
                     <Icon name={WORKHOLDING_TYPE_ICON[newDevice]} />
-                  </span>
+                  </TypeIcon>
                 ) : null}
                 {newType !== undefined ? (
-                  <span className={styles['typeIcon']} title={libraryMessages.tool.types[newType]}>
+                  <TypeIcon label={libraryMessages.tool.types[newType]}>
                     <Icon name={TOOL_TYPE_ICON[newType]} />
-                  </span>
+                  </TypeIcon>
                 ) : null}
                 <span className={styles['name']}>{newName}</span>
                 <StatusChip tone="warning">{w.unsaved}</StatusChip>
@@ -480,22 +482,17 @@ export function ItemTable({
                       data-numeric={c.numeric || undefined}
                     >
                       {n === 0 && v !== undefined ? (
-                        <span className={styles['typeIcon']} title={wh.types[v.type]}>
+                        <TypeIcon label={wh.types[v.type]}>
                           <Icon name={workholdingIcon(v)} />
-                        </span>
+                        </TypeIcon>
                       ) : null}
                       {n === 0 && i.kind === 'tool' ? (
-                        <span
-                          className={styles['typeIcon']}
-                          title={libraryMessages.tool.types[i.type]}
-                        >
+                        <TypeIcon label={libraryMessages.tool.types[i.type]}>
                           <Icon name={TOOL_TYPE_ICON[i.type]} />
-                        </span>
+                        </TypeIcon>
                       ) : null}
                       {n === 0 ? (
-                        <span className={styles['name']} title={c.text(i)}>
-                          {c.text(i)}
-                        </span>
+                        <TruncatedText className={styles['name']}>{c.text(i)}</TruncatedText>
                       ) : (
                         c.text(i)
                       )}
@@ -505,9 +502,11 @@ export function ItemTable({
                         </span>
                       ) : null}
                       {n === 0 && used.has(i.id) ? (
-                        <span className={styles['chip']} title={w.used}>
-                          <StatusChip tone="neutral">{w.usedShort}</StatusChip>
-                        </span>
+                        <Tooltip content={w.used} side="top">
+                          <span className={styles['chip']}>
+                            <StatusChip tone="neutral">{w.usedShort}</StatusChip>
+                          </span>
+                        </Tooltip>
                       ) : null}
                       {n === 0 && isDefaultRow(i) ? (
                         <span className={styles['chip']}>
@@ -569,5 +568,17 @@ export function ItemTable({
         {listing.errors.length > 0 ? ` · ${w.unreadableCount(listing.errors.length)}` : ''}
       </p>
     </div>
+  )
+}
+
+/** A row's type icon (tool or workholding type): named for screen readers, its name on hover. */
+function TypeIcon({ label, children }: { label: string; children: ReactNode }): React.JSX.Element {
+  return (
+    <Tooltip content={label} side="top">
+      {/* the row's name stays the item's name: the type is in the hover tooltip only, as before */}
+      <span className={styles['typeIcon']} aria-hidden="true" data-type-icon={label}>
+        {children}
+      </span>
+    </Tooltip>
   )
 }

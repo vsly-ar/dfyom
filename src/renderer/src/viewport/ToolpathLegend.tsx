@@ -4,8 +4,9 @@
 // and Run, whenever toolpaths are drawn. The hover label names the move under the pointer.
 // Props only. Doc: docs/conventions/ui.md#toolpath-roles-df225-u1,
 // docs/plans/proposal-toolpath-ir.md#uses-of-roles
+import { useId } from 'react'
 import { viewportMessages } from '../messages/viewport'
-import { Tooltip } from '../ui'
+import { Info, tipArticle, Tooltip } from '../ui'
 import { ROLE_GROUPS, type RoleGroup } from './toolpath-lines'
 import styles from './Viewport.module.css'
 
@@ -18,10 +19,17 @@ export function ToolpathLegend({
   hidden: ReadonlySet<RoleGroup>
   onToggle(group: RoleGroup): void
 }): React.JSX.Element {
+  const tipId = useId()
   return (
-    <div role="group" aria-label={m.legend} className={styles['toolpathLegend']}>
+    <div
+      role="group"
+      aria-label={m.legend}
+      aria-describedby={tipId}
+      className={styles['toolpathLegend']}
+      data-help-article={tipArticle(m.legendTip)}
+    >
       {ROLE_GROUPS.map((g) => (
-        <Tooltip key={g} content={m.groupHint[g]} side="top" align="start">
+        <Tooltip key={g} content={m.group[g]} line={m.groupLine[g]} side="top" align="start">
           <button
             type="button"
             aria-pressed={!hidden.has(g)}
@@ -36,6 +44,9 @@ export function ToolpathLegend({
           </button>
         </Tooltip>
       ))}
+      <Info id={tipId} label={m.legendAbout} side="top" align="start" testId="toolpath-legend-info">
+        {m.legendTip}
+      </Info>
     </div>
   )
 }

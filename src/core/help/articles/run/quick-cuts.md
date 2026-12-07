@@ -1,7 +1,7 @@
 ---
 title: Quick cuts
 section: Run
-aliases: quick facing, surfacing, quick drill, quick slot
+aliases: quick facing, surfacing, quick drill, quick slot, quick cut
 ---
 
 Quick cuts are small cuts made in Run without a plan: **surface** a rectangle flat, **drill** one hole (peck drilling, or a helix for a hole wider than the tool) or cut a **line**, a slot the tool's width from A to B. They run at the [[work-coordinates|work zero]] (G54), so set it first.

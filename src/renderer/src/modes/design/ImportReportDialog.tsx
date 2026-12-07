@@ -15,7 +15,17 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { importMessages } from '../../messages/import'
 import { shapeMessages } from '../../messages/shape'
 import { infoMessages } from '../../messages/info'
-import { Icon, Button, Checkbox, Dialog, ErrorMessage, Field, Info, Select } from '../../ui'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorMessage,
+  Field,
+  Icon,
+  Info,
+  Select,
+  TruncatedText,
+} from '../../ui'
 import { chainPath, fitView } from '../../viewport/flat-view'
 import { DxfLayerTable, type LayerCall } from './DxfLayerTable'
 import styles from './ImportReportDialog.module.css'
@@ -302,9 +312,11 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
     >
       <div className={styles['options']}>
         {path !== undefined ? (
-          <p className={styles['file']} title={path}>
+          <p className={styles['file']}>
             <span className={styles['fileLabel']}>{t.file}</span>
-            <span className={styles['fileName']}>{baseName(path)}</span>
+            <TruncatedText className={styles['fileName']} full={path}>
+              {baseName(path)}
+            </TruncatedText>
           </p>
         ) : null}
         <Field label={t.unit} info={tips.unit}>

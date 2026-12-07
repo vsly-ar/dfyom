@@ -168,18 +168,21 @@ export function AppShell(): React.JSX.Element {
             <Toolbar label={m.file.toolbar}>
               <ToolbarButton
                 label={m.file.newProject}
+                line={m.controlTips.newProject}
                 shortcut={shortcutLabel('N')}
                 icon={<Icon name="file-new" />}
                 onClick={() => files.getState().newProject()}
               />
               <ToolbarButton
                 label={m.file.open}
+                line={m.controlTips.open}
                 shortcut={shortcutLabel('O')}
                 icon={<Icon name="open" />}
                 onClick={() => void files.getState().open()}
               />
               <ToolbarButton
                 label={dirty ? m.file.saveDirty : m.file.save}
+                line={m.controlTips.save}
                 shortcut={shortcutLabel('S')}
                 icon={
                   <span className={styles['saveIcon']} data-dirty={dirty || undefined}>
@@ -206,6 +209,7 @@ export function AppShell(): React.JSX.Element {
               <Toolbar label={m.viewTools}>
                 <ToolbarButton
                   label={snapMessages.measure.tool}
+                  line={m.controlTips.measure}
                   shortcut="D"
                   icon={<Icon name="measure" />}
                   pressed={measuring}
@@ -226,12 +230,14 @@ export function AppShell(): React.JSX.Element {
             <Toolbar label="Window">
               <ToolbarButton
                 label={m.toggles.navigator}
+                line={m.controlTips.navigator}
                 icon={<Icon name="panel-left" />}
                 pressed={navOpen}
                 onClick={() => toggle(navigator, navOpen)}
               />
               <ToolbarButton
                 label={m.toggles.inspector}
+                line={m.controlTips.inspector}
                 icon={<Icon name="panel-right" />}
                 pressed={inspectorShown}
                 onClick={() =>
@@ -242,12 +248,14 @@ export function AppShell(): React.JSX.Element {
               {/* the Library window (ui-library-window.md L2); Window → Library in the menu */}
               <ToolbarButton
                 label={m.library}
+                line={m.controlTips.library}
                 shortcut={shortcutLabel('L', { shift: true })}
                 icon={<Icon name="library" />}
                 onClick={() => void bridge.library.open()}
               />
               <ToolbarButton
                 label={m.settings}
+                line={m.controlTips.settings}
                 shortcut={shortcutLabel(',')}
                 icon={<Icon name="settings" />}
                 onClick={() => openSettings(true)}

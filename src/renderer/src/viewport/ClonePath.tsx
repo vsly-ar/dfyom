@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Color, SRGBColorSpace, Vector3 } from 'three'
 import type { Palette, Rgb } from './colours'
 import { chipsShown, type ClonePathOverlay } from './clone-path'
+import { OverlayTip } from './OverlayTip'
 import styles from './Viewport.module.css'
 
 const noRaycast = (): void => {}
@@ -228,15 +229,15 @@ export function ClonePathLayer({
                 data-chip={shown[i] === true ? '' : undefined}
                 aria-label={m.label}
                 {...(source || m.state === 'duplicate' ? { 'aria-disabled': true } : {})}
-                {...(source && overlay.sourceHint !== undefined
-                  ? { title: overlay.sourceHint }
-                  : {})}
                 onClick={(e) => {
                   e.stopPropagation()
                   if (clickable) overlay.onToggle(m.n)
                 }}
               >
                 {body}
+                {source && overlay.sourceHint !== undefined ? (
+                  <OverlayTip>{overlay.sourceHint}</OverlayTip>
+                ) : null}
               </button>
             ) : (
               <span

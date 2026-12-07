@@ -1,0 +1,10 @@
+/* TruncatedText's default: one line ending in "…" within its box (DF229 HLQ8) */
+.text {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
