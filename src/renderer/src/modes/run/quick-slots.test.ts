@@ -1,5 +1,5 @@
 // Quick slots, pure (hardening DF217/DF218): the settings key, rows, set/clear, labels, the store
-// gate, the "→0" hover target, and the `quickSlots` setting's schema and merge.
+// gate, the "→0" and position slot (DF242) hover targets, and the `quickSlots` setting's schema and merge.
 // Spec: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
 import { describe, expect, it } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
@@ -15,6 +15,7 @@ import {
   shortLabel,
   slotRow,
   storeGate,
+  slotHoverTarget,
   withSlot,
   zeroHoverTarget,
 } from './quick-slots'
@@ -72,6 +73,17 @@ describe('quick slots (DF217)', () => {
     expect(zeroHoverTarget(s, 'z', undefined)).toEqual([-300, -200, -80])
     expect(zeroHoverTarget(s, 'y', 10)).toEqual([-300, -150, -70])
     expect(zeroHoverTarget(homed({ homed: false }), 'x', undefined)).toBeUndefined()
+  })
+
+  it('position slot hover target (DF242): X Y of the slot, Z kept or up to the safe height', () => {
+    const at = [-400, -300, -90] as const
+    // above the safe height: the current Z, never the stored Z
+    expect(
+      slotHoverTarget(homed({ mpos: [-300, -200, -10], wpos: [-50, -50, 70] }), at, 10),
+    ).toEqual([-400, -300, -10])
+    // inside the stock: up to the safe height (stock top −80 + 10)
+    expect(slotHoverTarget(homed(), at, 10)).toEqual([-400, -300, -70])
+    expect(slotHoverTarget(homed({ homed: false }), at, 10)).toBeUndefined()
   })
 
   it('the setting: default empty, merged by project key, refused when malformed', () => {

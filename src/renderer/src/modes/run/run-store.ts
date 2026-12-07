@@ -174,11 +174,12 @@ export interface GoToRequest {
    */
   readonly zero?: true | 'xy'
   /**
-   * Hardening DF217: a quick position slot: the fields filled with this machine point (mm, shown
+   * Hardening DF217: a quick position slot: the fields filled with this machine X and Y (mm, shown
    * in the work frame, exact until a field is edited) and the move started at once when nothing
-   * stops it, as `zero` (docs/modes/run-goto.md#quick-slots-df217).
+   * stops it, as `zero`. DF242: X and Y only; Z as the "→0" of X or Y (`goToXYTarget`: never
+   * lowered, up to the safe height when below it) (docs/modes/run-goto.md#quick-slots-df217).
    */
-  readonly point?: readonly [number, number, number]
+  readonly xy?: readonly [number, number]
 }
 
 /**

@@ -270,7 +270,7 @@ export const runMessages = {
     slotEmpty: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Empty · click stores the work zero' : 'Empty · click stores the position',
     slot: (kind: 'zero' | 'position', coords: string, unit: string) =>
-      `${coords} ${unit} · click ${kind === 'zero' ? 'sets G54' : 'opens Go to'}`,
+      `${coords} ${unit} · click ${kind === 'zero' ? 'sets G54' : 'goes to X Y'}`,
     goLast: 'Above the stock, over the last cut',
     goZero0: 'Above the zero corner',
     restartSim: 'Not homed, as after power-on',
@@ -1930,7 +1930,7 @@ export const runMessages = {
     label: (kind: 'zero' | 'position', n: number, coords: string | undefined) =>
       coords === undefined
         ? `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: empty; store the current ${kind === 'zero' ? 'work zero' : 'position'}`
-        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} machine; ${kind === 'zero' ? 'set the work zero' : 'go there'}`,
+        : `${kind === 'zero' ? 'Work zero' : 'Position'} slot ${n}: ${coords} machine; ${kind === 'zero' ? 'set the work zero' : 'go to X Y'}`,
     set: 'Set',
     setHint: (kind: 'zero' | 'position') =>
       kind === 'zero' ? 'Store the current work zero (G54)' : 'Store the current machine position',

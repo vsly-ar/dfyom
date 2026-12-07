@@ -1,8 +1,15 @@
 // Hardening DF217/DF218: the Position panel's quick slots, pure: the settings key per project, a
 // project's slot rows (padded to `QUICK_SLOT_COUNT`), setting and clearing one slot, the slots'
-// labels, what may store or use them, and the "→0" hover target (`goToZeroTarget`).
+// labels, what may store or use them, and the hover targets of "→0" (`goToZeroTarget`) and of a
+// position slot (DF242: X and Y only, `goToXYTarget`).
 // Doc: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
-import { goToSafeZ, goToLimits, goToZeroTarget, type Vec3 } from '../../../../core/run/goto'
+import {
+  goToSafeZ,
+  goToLimits,
+  goToXYTarget,
+  goToZeroTarget,
+  type Vec3,
+} from '../../../../core/run/goto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import { QUICK_SLOT_COUNT, type QuickSlotsRecord } from '../../../../shared/settings'
@@ -83,15 +90,11 @@ export function fullCoords(at: readonly number[], units: UnitSystem): string {
     .join(' ')
 }
 
-/**
- * DF218: where the DRO's "→0" of `axis` would go (machine mm), as the Go to dialog fills it
- * (`goToZeroTarget` with the safe height); undefined before homing.
- */
-export function zeroHoverTarget(
+/** The work offset and the safe height (machine Z) a hover target needs; undefined before homing. */
+function hoverFrame(
   status: RunStatus,
-  axis: Axis,
   clearance: number | undefined,
-): Vec3 | undefined {
+): { wco: Vec3; wpos: Vec3; safeZ: number } | undefined {
   if (!isConnected(status) || !status.homed) return undefined
   const wco: Vec3 = [
     status.mpos[0] - status.wpos[0],
@@ -104,11 +107,36 @@ export function zeroHoverTarget(
     clearance,
     envelope: goToLimits(status),
   })
-  const t = goToZeroTarget({
-    wpos: [status.wpos[0], status.wpos[1], status.wpos[2]],
-    wco,
-    axis,
-    safeZ,
-  })
-  return [t[0] + wco[0], t[1] + wco[1], t[2] + wco[2]]
+  return { wco, wpos: [status.wpos[0], status.wpos[1], status.wpos[2]], safeZ }
+}
+
+const toMachine = (t: Vec3, wco: Vec3): Vec3 => [t[0] + wco[0], t[1] + wco[1], t[2] + wco[2]]
+
+/**
+ * DF218: where the DRO's "→0" of `axis` would go (machine mm), as the Go to dialog fills it
+ * (`goToZeroTarget` with the safe height); undefined before homing.
+ */
+export function zeroHoverTarget(
+  status: RunStatus,
+  axis: Axis,
+  clearance: number | undefined,
+): Vec3 | undefined {
+  const f = hoverFrame(status, clearance)
+  if (f === undefined) return undefined
+  return toMachine(goToZeroTarget({ ...f, axis }), f.wco)
+}
+
+/**
+ * DF218/DF242: where a position slot's Go would go (machine mm): its X and Y, Z as the dialog
+ * fills it (`goToXYTarget`: the current Z, or the safe height when below it); the stored Z is not
+ * a target. Undefined before homing.
+ */
+export function slotHoverTarget(
+  status: RunStatus,
+  at: QuickSlot['at'],
+  clearance: number | undefined,
+): Vec3 | undefined {
+  const f = hoverFrame(status, clearance)
+  if (f === undefined) return undefined
+  return toMachine(goToXYTarget({ ...f, xy: [at[0], at[1]] }), f.wco)
 }

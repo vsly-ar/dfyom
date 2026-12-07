@@ -1,7 +1,8 @@
 // Hardening DF217: the Position panel's quick slots under the DRO: a row of four work zero slots
 // (the G54 offset) and a row of four position slots (the machine position), machine mm, saved per
 // project in app settings `quickSlots` (`*` without a project). Left click: a filled position slot
-// goes there through the Go to dialog (`GoToRequest.point`: safe order, workholding guard, Stop); a
+// goes to its X and Y (DF242: Z not a target, as "→0" X/Y) through the Go to dialog
+// (`GoToRequest.xy`: safe order, workholding guard, Stop); a
 // filled work zero slot sets G54 to it after a confirmation (`restoreWorkZero`); an empty slot
 // stores the current value. Right click (Shift+F10, the Menu key): Set, Clear. Storing and using
 // need a homed machine (decided: nothing is stored unhomed). A slot that cannot do its click is
@@ -23,6 +24,7 @@ import {
   shortLabel,
   slotRow,
   storeGate,
+  slotHoverTarget,
   withSlot,
   zeroHoverTarget,
   type QuickSlot,
@@ -35,6 +37,15 @@ import styles from './Run.module.css'
 const m = runMessages.quickSlots
 const KINDS: readonly QuickSlotKind[] = ['zero', 'position']
 
+/** The chosen plan setup's clearance (the safe height's), as the Go to dialog takes it. */
+function clearanceOf(
+  doc: ProjectDoc | undefined,
+  s: { readonly planId?: string | undefined; readonly setupId?: string | undefined },
+): number | undefined {
+  const plan = s.planId === undefined ? undefined : doc?.plans[s.planId]
+  return plan === undefined ? undefined : setupClearance(plan, s.setupId)
+}
+
 /** DF218: the DRO "→0" hover: its target (`goToZeroTarget`) to the run scene, or cleared. */
 export function useZeroHover(doc: ProjectDoc | undefined): (axis: Axis | undefined) => void {
   const store = useRunStore()
@@ -42,9 +53,7 @@ export function useZeroHover(doc: ProjectDoc | undefined): (axis: Axis | undefin
     (axis) => {
       const s = store.getState()
       if (axis === undefined) return s.setHoverTarget(undefined)
-      const plan = s.planId === undefined ? undefined : doc?.plans[s.planId]
-      const clearance = plan === undefined ? undefined : setupClearance(plan, s.setupId)
-      s.setHoverTarget(zeroHoverTarget(s.status, axis, clearance))
+      s.setHoverTarget(zeroHoverTarget(s.status, axis, clearanceOf(doc, s)))
     },
     [store, doc],
   )
@@ -93,8 +102,11 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
     const reason = slot === null ? why.store : why[kind]
     const reasonId = slot === null ? whyIds.store : whyIds[kind]
     const previews = kind === 'position' && slot !== null && previewable
+    // DF242: the point the Go reaches: the slot's X and Y at the Z the move ends at
     const hover = (on: boolean) => {
-      if (previews) store.getState().setHoverTarget(on ? slot.at : undefined)
+      if (!previews) return
+      const s = store.getState()
+      s.setHoverTarget(on ? slotHoverTarget(s.status, slot.at, clearanceOf(doc, s)) : undefined)
     }
     const items = [
       {
@@ -139,7 +151,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
                   store.getState().openGoTo({
                     frame: 'work',
                     axis: 'x',
-                    point: slot.at,
+                    xy: [slot.at[0], slot.at[1]],
                     opener: e.currentTarget,
                   })
                 }}
