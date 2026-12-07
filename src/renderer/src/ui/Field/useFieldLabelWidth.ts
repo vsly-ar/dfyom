@@ -1,0 +1,78 @@
+// The label column of the fields inside a container, sized to its widest label (v0.7 PW11): at
+// least the default 124 px, at most what leaves every input `MIN_INPUT` px, so a label stays on one
+// line where the pane has the room instead of wrapping in a fixed column (HL5 known issue: the
+// Plan dock's narrow panes). Sets `--field-label-width` on the container; a label still longer
+// clips with "…" (Field's TruncatedText).
+// Doc: docs/conventions/ui.md#field, docs/plans/proposal-plan-workbench.md#implementation-pw11
+import { useCallback, useRef } from 'react'
+
+/** The default label column (Field.module.css). */
+export const LABEL_WIDTH = 124
+/** The narrowest input box a wider label column leaves (a 5-digit value, its unit and tag). */
+export const MIN_INPUT = 112
+/** The lock column and the two column gaps (Field.module.css). */
+const LOCK_AND_GAPS = 20 + 2 * 6
+
+/** The label column for `fields` (each `[field, label, text]`): widest natural, capped. */
+export function labelWidth(
+  fields: readonly { field: number; label: number; text: number; textNatural: number }[],
+): number {
+  if (fields.length === 0) return LABEL_WIDTH
+  const natural = Math.max(...fields.map((f) => f.label - f.text + f.textNatural))
+  const room = Math.min(...fields.map((f) => f.field - LOCK_AND_GAPS - MIN_INPUT))
+  return Math.ceil(Math.max(LABEL_WIDTH, Math.min(natural, room)))
+}
+
+/** A ref for the container of a field list whose label column fits its labels. */
+export function useFieldLabelWidth(): (el: HTMLElement | null) => void {
+  const cleanup = useRef<(() => void) | undefined>(undefined)
+  return useCallback((el: HTMLElement | null) => {
+    cleanup.current?.()
+    cleanup.current = undefined
+    if (el === null || typeof ResizeObserver === 'undefined') return
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      const rows = [...el.querySelectorAll<HTMLElement>('[data-layout="row"]')].flatMap((field) => {
+        const label = field.querySelector<HTMLElement>(':scope > label')
+        const text = label?.querySelector<HTMLElement>('[data-label-text]')
+        // a field laid out label-above (the narrow-container rule) spans the row: not counted
+        if (!label || !text || label.offsetWidth >= field.clientWidth - 1) return []
+        // the clipping element is the text's own (TruncatedText's span), else the text box
+        const clip = (text.firstElementChild as HTMLElement | null) ?? text
+        return [
+          {
+            field: field.clientWidth,
+            label: label.offsetWidth,
+            text: clip.offsetWidth,
+            textNatural: clip.scrollWidth,
+          },
+        ]
+      })
+      const w = `${labelWidth(rows)}px`
+      if (el.style.getPropertyValue('--field-label-width') === w) return
+      el.style.setProperty('--field-label-width', w)
+      // the new column changes what the labels measure (fonts, the (i) after a clipped text):
+      // measure again until it holds, a few times at most
+      if (++settle < 4) schedule()
+    }
+    let settle = 0
+    const schedule = () => {
+      if (frame === 0) frame = requestAnimationFrame(measure)
+    }
+    const changed = () => {
+      settle = 0
+      schedule()
+    }
+    const resize = new ResizeObserver(changed)
+    resize.observe(el)
+    const mutation = new MutationObserver(changed)
+    mutation.observe(el, { childList: true, subtree: true, characterData: true })
+    schedule()
+    cleanup.current = () => {
+      resize.disconnect()
+      mutation.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+}

@@ -150,7 +150,9 @@ describe('Clones UI (U3)', () => {
     const stepX = within(inspector()).getByRole('combobox', { name: 'Step X' })
     expect(stepX).toHaveAccessibleDescription(/How far each clone sits from the one before/)
     const field = (name: string) =>
-      within(inspector()).getByText(name, { selector: 'label' }).closest('label')!
+      within(inspector())
+        .getByText(name, { selector: 'label [data-label-text] > span' })
+        .closest('label')!
     expect(field('Step X').querySelector('svg[data-icon="cloneStepU"]')).not.toBeNull()
     expect(field('Step Y').querySelector('svg[data-icon="cloneStepV"]')).not.toBeNull()
     expect(field('Count').querySelector('svg[data-icon="cloneCount"]')).not.toBeNull()

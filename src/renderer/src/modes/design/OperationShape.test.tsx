@@ -185,7 +185,9 @@ describe('operation inspector for shapes', () => {
     // Scale (D2, U3): its own illustration and (i) tip; 1 is not stored, another factor is
     const scale = within(inspector()).getByLabelText('Scale', { selector: 'input' })
     expect(scale).toHaveValue('1')
-    const label = within(inspector()).getByText('Scale', { selector: 'label' }).closest('label')!
+    const label = within(inspector())
+      .getByText('Scale', { selector: 'label [data-label-text] > span' })
+      .closest('label')!
     expect(label.querySelector('svg[data-icon="scale"]')).not.toBeNull()
     await user.clear(scale)
     await user.type(scale, '1.02{Enter}', { skipClick: true })

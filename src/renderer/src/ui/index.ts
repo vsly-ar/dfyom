@@ -29,6 +29,7 @@ export {
   type FieldSeverity,
 } from './Field/Field'
 export { FieldInput, type FieldInputProps } from './Field/FieldInput'
+export { useFieldLabelWidth } from './Field/useFieldLabelWidth'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
 export { Info, LabelInfo, type InfoProps } from './info/Info'
 export {

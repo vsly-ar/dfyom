@@ -67,17 +67,55 @@
   max-width: 32ch;
 }
 
-/* provenance tag at the title row's end ("Preset", "Default"); its text comes from data-text
-   so the label's text stays the control's name */
-.tag {
-  margin-left: auto;
-  flex: none;
-  color: var(--text-faint);
-  font-size: var(--text-xs);
+/* the label's text: one line, clipped with "…" when longer than the column (PW11; the column
+   fits the labels where the pane has the room, useFieldLabelWidth) */
+.labelText {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
-.tag::before {
+/* PW11: the provenance tag inside the input box after the unit ("Preset", "Default"), its text
+   from data-text so the label's text stays the control's name; the initial while the box is too
+   narrow for the word (see the container query below) */
+.boxTag {
+  flex: none;
+  padding-left: 6px;
+  color: var(--text-faint);
+  font: var(--text-xs) var(--font-ui);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.boxTag::before {
   content: attr(data-text);
+}
+
+.unit + .boxTag {
+  padding-left: 5px;
+}
+
+.box:has(> .boxTag) {
+  container: field-box / inline-size;
+}
+
+@container field-box (max-width: 9.5rem) {
+  .boxTag::before {
+    content: attr(data-short);
+  }
+  .boxTag {
+    display: inline-grid;
+    place-items: center;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 2px;
+    margin-left: 5px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    font-size: 10px;
+    line-height: 1;
+  }
 }
 
 .field:focus-within .illustration [data-accent] {

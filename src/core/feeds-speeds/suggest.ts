@@ -46,6 +46,7 @@ import {
   surfaceSpeed,
   taperedStepdown,
 } from './formulas'
+import { DEFAULT_FEEDS_LEVEL, levelApFactor, levelRangePos, type FeedsLevel } from './levels'
 
 /**
  * How the tool engages the material (docs/architecture/feeds-speeds.md#engagement-per-strategy).
@@ -127,6 +128,11 @@ export interface CuttingInput {
   readonly machine: Option<MachineLimits>
   /** Locked inputs; omitted = none. */
   readonly locked?: LockedInputs
+  /**
+   * PW11: the feeds level (how much of the rigidity preset to use); omitted = `normal`, today's
+   * numbers. Scales the calculator's stepdown and raises the chip load's position (levels.ts).
+   */
+  readonly level?: FeedsLevel
 }
 
 export type StepId =
@@ -434,15 +440,18 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
   // Calculator-owned stepdown: apSlot × D × apFactor, ≤ fluteLength; reduced to fit the power.
   // A tapered ball: the largest ap ≤ apSlot × apFactor × De(ap), its groove width at ap (F11).
   const fluteLength = tool.fluteLength.canonical
+  // PW11: the level scales the rigidity's factor, never past the tool maker's (rigidMill's)
+  const level = c.input.level ?? DEFAULT_FEEDS_LEVEL
+  const apFactor = levelApFactor(factors.apFactor, classFactors(c.row, 'rigidMill').apFactor, level)
   const raw =
     e.kind === 'taper'
       ? taperedStepdown(
           tool.tipDiameterMm,
           tool.taperAngle.mapOr(0, (q) => q.canonical),
           tool.diameter.canonical,
-          c.row.apSlot * factors.apFactor,
+          c.row.apSlot * apFactor,
         )
-      : c.row.apSlot * c.D * factors.apFactor
+      : c.row.apSlot * c.D * apFactor
   const apSteps: DerivationStep[] = [
     dataStep(c.row, 'apSlot', c.row.apSlot, '× D'),
     e.kind === 'taper'
@@ -451,8 +460,9 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
           formula: 'largest ap with ap ≤ apSlot · apFactor · De(ap)',
           inputs: {
             apSlot: c.row.apSlot,
-            apFactor: factors.apFactor,
+            apFactor,
             rigidity: c.rigidity,
+            ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
             dt: tool.tipDiameterMm,
             angle: tool.taperAngle.mapOr(0, (q) => q.canonical),
           },
@@ -461,12 +471,16 @@ function mill(c: Ctx, e: MillEngagement): CuttingSuggestion {
         }
       : {
           step: 'rigidity',
-          formula: 'ap = apSlot · D · apFactor',
+          formula:
+            level === DEFAULT_FEEDS_LEVEL
+              ? 'ap = apSlot · D · apFactor'
+              : 'ap = apSlot · D · apFactor · level, apFactor · level ≤ rigidMill',
           inputs: {
             apSlot: c.row.apSlot,
             D: c.D,
-            apFactor: factors.apFactor,
+            apFactor,
             rigidity: c.rigidity,
+            ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
           },
           result: raw,
           unit: 'mm',
@@ -601,7 +615,8 @@ function millAt(
   const { tool, machine, engagement } = c.input
   const { D, row, locked: L } = c
   const warnings: CuttingWarning[] = []
-  const pos = classFactors(row, c.rigidity).fzPos
+  // PW11: the level raises the chip load's position, at most the range's top
+  const pos = levelRangePos(classFactors(row, c.rigidity).fzPos, c.input.level)
   const RE = cornerRadiusOf(tool, engagement)
   const z = tool.fluteCount.canonical
 
@@ -908,7 +923,7 @@ function drill(c: Ctx): CuttingSuggestion {
   const { machine } = c.input
   const { D, row, locked: L } = c
   const warnings: CuttingWarning[] = []
-  const pos = RIGIDITY_FACTORS[c.rigidity].rangePos
+  const pos = levelRangePos(RIGIDITY_FACTORS[c.rigidity].rangePos, c.input.level)
   const fn = pick(c.range, pos)
   let n: number
   let nSteps: DerivationStep[]

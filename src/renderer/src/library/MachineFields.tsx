@@ -9,6 +9,7 @@ import { useId } from 'react'
 import {
   HOMING_CORNERS,
   PROBE_KINDS,
+  FEEDS_LEVELS,
   RIGIDITY_PRESETS,
   type ProbeDTO,
   type ToolChangeDTO,
@@ -66,6 +67,7 @@ export const MACHINE_FIELDS: readonly string[] = [
   'spindle.controllerMaxSpeed',
   'spindle.power',
   'rigidity',
+  'feedsLevel',
   'homingCorner',
   'pullOff',
   'softLimits',
@@ -479,6 +481,16 @@ export function MachineFields({
       />
     </Field>
   )
+  // v0.7 PW11: the passes' default feeds level (absent = Normal)
+  const feedsLevel = (
+    <Field label={m.feedsLevel} info={tips['feedsLevel']} messages={messages('feedsLevel')}>
+      <Select
+        options={FEEDS_LEVELS.map((v) => ({ value: v, label: m.feedsLevels[v] }))}
+        value={values.feedsLevel ?? 'normal'}
+        onValueChange={(feedsLevel) => set({ feedsLevel })}
+      />
+    </Field>
+  )
   const programUnits = (
     <Field label={m.programUnits} kind="toggle" info={tips['programUnits']}>
       <SegmentedControl<'mm' | 'in'>
@@ -756,6 +768,7 @@ export function MachineFields({
   const machineTab = (
     <div className={styles['tabBody']}>
       {rigidity}
+      {feedsLevel}
       {travel}
       {/* DF198 BH1: the bed's bolt holes, below the travel (bed-hole-pattern.md § 1) */}
       <BedHolesGroup

@@ -11,7 +11,7 @@
 import type { Draft } from 'immer'
 import { z } from 'zod'
 import { type Issue, issueSummary } from '../../shared/errors/app-error'
-import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
+import { collect, Err, fail, Ok, type AppResult, type Option as Opt } from '../../shared/result'
 import type { CommandContext, Services } from '../commands/context'
 import {
   defineCommand,
@@ -62,7 +62,8 @@ import {
   TYPE_RANK,
 } from './passes/persisted'
 import { sameCutOf, shareWhereSafe } from './passes/share'
-import { feedModeIssues, type LockState, type ResolvedFeed } from './feeds'
+import { feedModeIssues, feedsLevels, type LockState, type ResolvedFeed } from './feeds'
+import { FEEDS_LEVELS } from '../library/machine.dto'
 import { planThroughDepth } from './through'
 import {
   knownSurfaceId,
@@ -1379,6 +1380,9 @@ const operationUpdate = defineCommand({
         delete f.auto
         delete f.locked
       }
+      // PW11: the pass's feeds level (absent: the machine's default)
+      if (fa.level === null) delete f.level
+      else if (fa.level !== undefined) f.level = fa.level
       if (fa.presetName === null) delete f.presetName
       else if (fa.presetName !== undefined) {
         if (tool === undefined || !tool.presets.some((p) => p.name === fa.presetName))
@@ -1991,6 +1995,22 @@ const StickoutReasonDTO = z.object({
   z: z.number().optional().describe('mm, WCS: the tip at that move'),
 })
 
+const LevelDTO = z.object({
+  value: z.enum(FEEDS_LEVELS),
+  source: z.enum(['pass', 'machine', 'default']),
+  held: z.literal(true).optional().describe('Kept at normal: the level would thin the chip'),
+  aeHeld: z.literal(true).optional().describe('Stepover kept: a narrower one would thin the chip'),
+})
+const LevelRowDTO = z.object({
+  level: z.enum(FEEDS_LEVELS),
+  stepdown: z.number().nullable(),
+  stepover: z.number().nullable(),
+  feedRate: z.number().nullable(),
+  spindleLoad: z.number().nullable(),
+  rate: z.number().nullable().describe('Removal rate stepdown × stepover × feed, mm³/min'),
+  held: z.boolean(),
+})
+
 const operationList = defineQuery({
   name: 'plan.operation.list',
   summary:
@@ -2042,6 +2062,14 @@ const operationList = defineQuery({
             ),
           )
           .describe('PW6: the enabled walls and floor passes’ own feeds'),
+        level: LevelDTO.nullable().describe('PW11: the feeds level; null without a tool'),
+        levels: z
+          .array(LevelRowDTO)
+          .describe('PW11: the cutting pass at each level (mm, mm/min, %); empty without a tool'),
+        why: z
+          .array(z.object({ factor: z.string(), effect: z.string() }))
+          .describe("PW11: the factors behind the cutting pass's feeds"),
+        spindleLoad: z.number().nullable().describe('Pc / Pavail, %; derived'),
         strategy: z
           .record(z.string(), z.union([z.number(), z.string()]))
           .describe('Resolved strategy parameters (mm, °)'),
@@ -2134,6 +2162,7 @@ const operationList = defineQuery({
             feeds,
             chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
             finishFeeds: finishFeedsOf(e),
+            ...levelsOf(e),
             strategy: strategy as Record<string, number | string>,
             throughDepth: planThroughDepth(plan, e.ops, port),
           }
@@ -2141,6 +2170,33 @@ const operationList = defineQuery({
     })
   },
 })
+
+/** PW11: an operation's level, its values at each level, its Why and its spindle load. */
+function levelsOf(e: ReturnType<typeof evaluateOperation>): {
+  level: z.output<typeof LevelDTO> | null
+  levels: z.output<typeof LevelRowDTO>[]
+  why: { factor: string; effect: string }[]
+  spindleLoad: number | null
+} {
+  const cut = e.passFeeds.find((p) => p.pass !== 'walls' && p.pass !== 'floor')
+  const n = (o: Opt<number>): number | null => o.unwrapOr(null as unknown as number)
+  return {
+    level: e.feeds.mapOr(null, (f) => ({ ...f.level })),
+    levels: e.feedsInput.mapOr([], (i) =>
+      feedsLevels(i).map((r) => ({
+        level: r.level,
+        stepdown: n(r.stepdown),
+        stepover: n(r.stepover),
+        feedRate: n(r.feedRate),
+        spindleLoad: n(r.spindleLoad),
+        rate: n(r.rate),
+        held: r.held,
+      })),
+    ),
+    why: (cut?.why ?? []).map((w) => ({ ...w })),
+    spindleLoad: n(e.feeds.andThen((f) => f.used.andThen((u): Opt<number> => u.spindleLoad))),
+  }
+}
 
 /** PW6: an operation's walls and floor passes' feeds, by pass type (the derived pass ids). */
 function finishFeedsOf(

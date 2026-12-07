@@ -11,6 +11,7 @@ import type { Issue } from '../../../shared/errors/app-error'
 import { collect, Err, fail, Ok, type AppResult } from '../../../shared/result'
 import type { OperationKind } from '../../design/part.dto'
 import type { UnitSystem } from '../../project/document'
+import { FEEDS_LEVELS } from '../../library/machine.dto'
 import { FEED_FIELDS, type FeedField, type PassDTO, type PlanOperationDTO } from '../plan.dto'
 import { applyStrategyArgs, StrategyArgSchema, type StrategyArgs } from '../strategy'
 import {
@@ -41,6 +42,7 @@ const Values = z
 /** The feeds inputs of a cutting pass, as `plan.operation.update` took them before PW4. */
 export const PassFeedsArgSchema = z
   .object({
+    level: z.enum(FEEDS_LEVELS).nullable().optional().describe("null = the machine's"),
     presetName: z
       .string()
       .min(1)
@@ -377,6 +379,8 @@ export interface FlatEdit {
   readonly auto?: boolean
   readonly overrides?: PassFeedsArgs['overrides']
   readonly locks?: PassFeedsArgs['locks']
+  /** PW11: the cutting pass's feeds level; null = the machine's. */
+  readonly level?: PassFeedsArgs['level']
 }
 
 type Entry = { id?: string; type?: PassType } & {
@@ -431,6 +435,7 @@ export function passArgsFor(
     ...(edit.auto === undefined ? {} : { auto: edit.auto }),
     ...(edit.overrides === undefined ? {} : { overrides: edit.overrides }),
     ...(edit.locks === undefined ? {} : { locks: edit.locks }),
+    ...(edit.level === undefined ? {} : { level: edit.level }),
   }
   if (Object.keys(feeds).length > 0) {
     const at = passes.find((p) => isCutType(p.type)) ?? types.find(isCutType)

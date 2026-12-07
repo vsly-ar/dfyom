@@ -8,6 +8,7 @@
  * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
  */
 import type { OperationDTO, OperationKind } from '../../design/part.dto'
+import type { FeedsLevel } from '../../library/machine.dto'
 import type {
   FeedField,
   OverridesDTO,
@@ -35,6 +36,8 @@ export interface OperationSettings {
   readonly locked?: readonly FeedField[]
   readonly presetName?: string
   readonly auto?: true
+  /** PW11: its cutting pass's feeds level (absent: the machine's default). */
+  readonly level?: FeedsLevel
   /** A pocket or profile without an enabled `walls` pass: no finishing (allowance 0). */
   readonly wallsOff?: true
   /** PW6: an enabled `floor` pass finishes its floor (a pocket's or facing's). */
@@ -234,6 +237,8 @@ export function settingsOf(
     ...(f?.locked === undefined ? {} : { locked: f.locked }),
     ...(f?.presetName === undefined ? {} : { presetName: f.presetName }),
     ...(f?.auto === undefined ? {} : { auto: f.auto }),
+    // PW11: absent unless set, so today's input hashes do not move
+    ...(f?.level === undefined ? {} : { level: f.level }),
     ...(finishes && !walls ? { wallsOff: true as const } : {}),
     // PW6: absent unless set, so the operations without them keep their input hashes
     ...(floor ? { floor: true as const } : {}),

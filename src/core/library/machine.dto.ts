@@ -23,6 +23,19 @@ export type Rigidity = (typeof RIGIDITY_PRESETS)[number]
 export const RigiditySchema = z.enum(RIGIDITY_PRESETS)
 
 /**
+ * Feeds levels (v0.7 PW11), gentlest first: how much of the rigidity preset a pass uses. The
+ * factors live in the calculator: docs/architecture/feeds-speeds.md#feeds-levels-pw11
+ */
+export const FEEDS_LEVELS = [
+  'conservative',
+  'semiConservative',
+  'normal',
+  'slightlyAggressive',
+] as const
+export type FeedsLevel = (typeof FEEDS_LEVELS)[number]
+export const FeedsLevelSchema = z.enum(FEEDS_LEVELS)
+
+/**
  * XY corner the machine homes to (Z always homes up); GRBL `$23` bits 0 (X to −) and 1 (Y to −).
  * Doc: docs/modes/run.md#machine-coordinates-and-the-homing-corner-df33
  */
@@ -123,6 +136,7 @@ export const MachineValuesDtoSchema = z.object({
       .describe('Rated output, for the feeds-and-speeds power check'),
   }),
   rigidity: RigiditySchema.optional().describe('For feeds and speeds; unset = extrusion (lowest)'),
+  feedsLevel: FeedsLevelSchema.optional().describe("Passes' default feeds level; unset = normal"),
   homingCorner: HomingCornerSchema.optional().describe(
     'XY homing corner ($23; Z homes up); unset = backRight ($23=0)',
   ),

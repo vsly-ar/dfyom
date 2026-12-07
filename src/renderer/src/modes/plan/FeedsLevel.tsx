@@ -1,0 +1,276 @@
+// The cutting pass's feeds level in the Feeds tab (v0.7 PW11): the level (its own, or the
+// machine's), the spindle-load gauge and the pass's time at these values, the level chart behind
+// the line's active (i) (each level's stepdown, stepover and time, from `plan.operation.list`
+// `levels`), and Why: the factors behind the pass's feeds (`why`), closed by default.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11, #levels
+import { useId, useState } from 'react'
+import { FEEDS_LEVELS, type FeedsLevel } from '../../../../core/library/machine.dto'
+import { levelSeconds } from '../../../../core/plan/feeds'
+import { passSeconds } from '../../../../core/plan/passes/sections'
+import type { Toolpath } from '../../../../core/toolpath/model'
+import type { UnitSystem } from '../../../../core/project/document'
+import { formatDuration, planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
+import { Field, Icon, Info, InfoSlot, Select, useInfoSlotHost, type FieldMessage } from '../../ui'
+import { Chart, type ChartMark } from '../../ui/explain/Chart'
+import { lengthText, type LevelRowView, type PlanOperationView } from './model'
+import styles from './Plan.module.css'
+
+const m = planMessages
+const t = m.inspector
+const l = t.level
+const MACHINE = '__machine'
+/**
+ * The level each operation's toolpath was cut at, known while it is current: an outdated
+ * toolpath's times are scaled from its own level, not read as the new one's (a level change
+ * outdates it). Keyed by the operation; `toolpath` tells that toolpath apart from a later one
+ * (the plan data reload makes new objects of the same toolpath).
+ */
+const CUT_AT = new Map<string, { toolpath: string; level: FeedsLevel }>()
+const toolpathKey = (t: Toolpath): string =>
+  `${t.tool}:${t.spindleSpeed}:${t.passes.length}:${t.stats.estimatedSeconds}`
+
+/**
+ * The cutting pass's time at each level (s), from its toolpath cut at level `base` (the toolpath's
+ * own time there, the others scaled by removal rate); empty without a toolpath or its level.
+ */
+export function levelTimes(
+  view: Pick<PlanOperationView, 'levels'>,
+  toolpath: Toolpath | null | undefined,
+  passType: string | undefined,
+  base: FeedsLevel | undefined,
+): Partial<Record<FeedsLevel, number>> {
+  const rows = view.levels ?? []
+  const now = base
+  if (toolpath == null || now === undefined) return {}
+  const total = toolpath.stats.estimatedSeconds
+  if (!(total > 0)) return {}
+  const seconds =
+    (passType === undefined ? undefined : passSeconds(toolpath).get(passType)) ?? total
+  const share = toolpath.stats.byClass.cutting.seconds / total
+  const rateNow = rows.find((r) => r.level === now)?.rate ?? undefined
+  return Object.fromEntries(
+    rows.flatMap((r) => {
+      const s =
+        r.level === now ? seconds : levelSeconds(seconds, share, rateNow, r.rate ?? undefined)
+      return s === undefined ? [] : [[r.level, s]]
+    }),
+  )
+}
+
+export function FeedsLevel({
+  view,
+  ownLevel,
+  machineLevel,
+  toolpath,
+  outdated = false,
+  passType,
+  units,
+  readOnly,
+  onLevel,
+}: {
+  view: PlanOperationView
+  /** The cutting pass's own level (absent: the machine's). */
+  ownLevel: FeedsLevel | undefined
+  machineLevel: FeedsLevel
+  /** The operation's current toolpath (its time), if generated. */
+  toolpath: Toolpath | null | undefined
+  /** The toolpath is from before the plan's last change (its level may not be this one). */
+  outdated?: boolean
+  /** The cutting pass's type, its share of the toolpath's time. */
+  passType: string | undefined
+  units: UnitSystem
+  readOnly: boolean
+  /** null: back to the machine's level. */
+  onLevel: (level: FeedsLevel | null) => void
+}): React.JSX.Element | null {
+  const host = useInfoSlotHost()
+  const whyId = useId()
+  const [whyOpen, setWhyOpen] = useState(false)
+  const level = view.level
+  if (toolpath != null && level != null && !outdated)
+    CUT_AT.set(toolpath.planOperationId, { toolpath: toolpathKey(toolpath), level: level.value })
+  if (level == null) return null
+  const cut = toolpath == null ? undefined : CUT_AT.get(toolpath.planOperationId)
+  const base =
+    toolpath == null
+      ? undefined
+      : cut !== undefined && cut.toolpath === toolpathKey(toolpath)
+        ? cut.level
+        : level.value
+  const times = levelTimes(view, toolpath, passType, base)
+  const now = times[level.value]
+  const load = view.spindleLoad ?? null
+  const messages: FieldMessage[] = [
+    ...(level.held === true
+      ? [{ id: 'levelHeld', severity: 'note' as const, title: l.held, text: l.heldHint }]
+      : level.aeHeld === true
+        ? [{ id: 'levelAeHeld', severity: 'note' as const, title: l.aeHeld, text: l.aeHeldHint }]
+        : []),
+  ]
+  const why = view.why ?? []
+  return (
+    <div className={styles['level']} data-feeds-level="">
+      {host.slot}
+      <Field
+        label={l.label}
+        info={t.tips.level}
+        readOnly={readOnly}
+        messages={messages}
+        // the machine's level: its name in the box, "Machine" as the provenance tag
+        {...(ownLevel === undefined ? { tag: { text: l.machineTag, title: l.machineTip } } : {})}
+      >
+        <Select
+          options={[
+            {
+              value: MACHINE,
+              label: l.names[machineLevel] ?? machineLevel,
+              description: l.machineOption,
+            },
+            ...FEEDS_LEVELS.map((v) => ({ value: v, label: l.names[v] ?? v })),
+          ]}
+          value={ownLevel ?? MACHINE}
+          disabled={readOnly}
+          onValueChange={(v) => onLevel(v === MACHINE ? null : (v as FeedsLevel))}
+        />
+      </Field>
+      <div className={styles['levelLine']}>
+        <LoadGauge load={load} />
+        <span className={styles['levelTime']} data-level-time="">
+          <span className={styles['muted']}>{l.time}</span>{' '}
+          {now === undefined ? '–' : l.timeValue(formatDuration(now))}
+        </span>
+        <InfoSlot value={host.el}>
+          <Info
+            label={m.about(l.about)}
+            align="end"
+            infoId="plan.feedsLevels"
+            testId="feeds-level-info"
+            active={[
+              {
+                kind: 'chart',
+                label: l.chartView,
+                render: () => (
+                  <LevelChart
+                    rows={view.levels ?? []}
+                    now={level.value}
+                    times={times}
+                    units={units}
+                  />
+                ),
+              },
+            ]}
+          >
+            {planTip('feedsLevel', l.chartHint)}
+          </Info>
+        </InfoSlot>
+      </div>
+      {why.length > 0 ? (
+        <div className={styles['why']}>
+          <button
+            type="button"
+            className={styles['whyToggle']}
+            aria-expanded={whyOpen}
+            aria-controls={whyId}
+            onClick={() => setWhyOpen((o) => !o)}
+          >
+            {l.why}
+            <Icon name="chevron-down" className={styles['whyChevron']} />
+          </button>
+          {whyOpen ? (
+            <dl id={whyId} className={styles['whyList']}>
+              {why.map((w, i) => (
+                <div key={i}>
+                  <dt>{w.factor}</dt>
+                  <dd>{w.effect}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** The spindle load at the pass's values: a short bar, amber from 80 %, red past 100 %. */
+function LoadGauge({ load }: { load: number | null }): React.JSX.Element {
+  const tone = load === null ? 'none' : load > 100 ? 'over' : load >= 80 ? 'high' : 'ok'
+  return (
+    <span className={styles['load']} data-tone={tone}>
+      <span className={styles['muted']}>{l.load}</span>
+      <span
+        role="meter"
+        aria-label={l.load}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={load === null ? 0 : Math.min(100, Math.round(load))}
+        aria-valuetext={load === null ? l.loadNone : l.loadValue(load)}
+        className={styles['loadBar']}
+      >
+        <span style={{ inlineSize: `${load === null ? 0 : Math.min(100, Math.max(0, load))}%` }} />
+      </span>
+      <span className={styles['loadValue']}>{load === null ? '–' : l.loadValue(load)}</span>
+      <Info label={m.about(l.load.toLowerCase())} align="start" testId="feeds-load-info">
+        {t.tips.load}
+      </Info>
+    </span>
+  )
+}
+
+/**
+ * The level chart: one bar per level, its length the pass's time (min, else relative to Normal
+ * by the removal rate), its label the level with its stepdown × stepover; the current level in
+ * the accent, a level held at Normal muted.
+ */
+export function LevelChart({
+  rows,
+  now,
+  times,
+  units,
+}: {
+  rows: readonly LevelRowView[]
+  now: FeedsLevel
+  times: Partial<Record<FeedsLevel, number>>
+  units: UnitSystem
+}): React.JSX.Element {
+  const normalRate = rows.find((r) => r.level === 'normal')?.rate ?? null
+  const minutes = rows.every((r) => times[r.level] !== undefined)
+  const value = (r: LevelRowView): number =>
+    minutes
+      ? times[r.level]! / 60
+      : normalRate !== null && r.rate !== null && r.rate > 0
+        ? normalRate / r.rate
+        : 1
+  const max = Math.max(...rows.map(value), minutes ? 0.1 : 1.2) * 1.15
+  const cut = (r: LevelRowView) =>
+    [r.stepdown, r.stepover]
+      .filter((v): v is number => v !== null)
+      .map((v) => lengthText(v, units))
+      .join(' × ')
+  const marks: ChartMark[] = [
+    {
+      kind: 'bars',
+      bars: rows.map((r) => ({
+        label: [l.names[r.level] ?? r.level, cut(r)].filter(Boolean).join(' · '),
+        from: 0,
+        to: value(r),
+        tone:
+          r.level === now ? ('accent' as const) : r.held ? ('muted' as const) : ('normal' as const),
+      })),
+    },
+  ]
+  return (
+    <div className={styles['levelChart']} data-testid="feeds-level-chart">
+      <Chart
+        label={l.chartLabel}
+        x={{
+          min: 0,
+          max,
+          ...(minutes ? { unit: 'min', title: l.chartRows.time } : { title: l.chartAxis }),
+        }}
+        marks={marks}
+      />
+    </div>
+  )
+}

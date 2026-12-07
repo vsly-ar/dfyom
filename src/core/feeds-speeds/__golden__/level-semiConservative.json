@@ -1,0 +1,10 @@
+{
+  "level": "semiConservative",
+  "spindleSpeed": 16872.890888638918,
+  "feedRate": 3000,
+  "plungeRate": 1000,
+  "stepdown": 2.195329979356976,
+  "chipLoad": 0.0889,
+  "spindleLoad": 99.9,
+  "warnings": "feeds.feedClamped, feeds.feedClamped, feeds.powerExceeded"
+}

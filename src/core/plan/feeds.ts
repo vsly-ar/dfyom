@@ -45,6 +45,13 @@ import {
   type PresetValues,
 } from '../feeds-speeds/preset'
 import type { UnitSystem } from '../project/document'
+import {
+  DEFAULT_FEEDS_LEVEL,
+  FEEDS_LEVEL_LABEL,
+  FEEDS_LEVELS,
+  LEVEL_FACTORS,
+  type FeedsLevel,
+} from '../feeds-speeds/levels'
 import { FEED_FIELDS, type FeedField, type OverridesDTO } from './plan.dto'
 import type { PassShape, WallsParams } from './passes/model'
 
@@ -113,6 +120,32 @@ export interface FeedsInput {
    * rate; `floor`: also plunge rate and stepover), applied over their resolution.
    */
   readonly finishOverrides?: Readonly<Partial<Record<'walls' | 'floor', Overrides>>>
+  /**
+   * PW11: the cutting pass's feeds level (its own, else the machine's default); absent = `normal`,
+   * today's numbers. Doc: docs/architecture/feeds-speeds.md#feeds-levels-pw11
+   */
+  readonly level?: FeedsLevel
+  /** Where `level` comes from (absent: the default). */
+  readonly levelSource?: LevelSource
+}
+
+/** Where a pass's feeds level comes from: its own, the machine's default, or `normal`. */
+export type LevelSource = 'pass' | 'machine' | 'default'
+
+/** A pass's feeds level as resolved (PW11). */
+export interface ResolvedLevel {
+  readonly value: FeedsLevel
+  readonly source: LevelSource
+  /**
+   * The level would have lowered the chip load (rule 1: a level never does, so never into
+   * rubbing), so the pass runs at `normal`'s values.
+   */
+  readonly held?: true
+  /**
+   * The level's narrower stepover would have thinned the chip (the feed cannot follow: a preset's
+   * or the clamped feed), so the stepover stays normal's; the stepdown still follows the level.
+   */
+  readonly aeHeld?: true
 }
 
 export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive'
@@ -166,6 +199,8 @@ export interface ResolvedFeeds {
   readonly concaveArcs: Option<ConcaveArcsFeed>
   /** Calculator warnings, inactive locks and the final-value check. */
   readonly warnings: readonly FeedWarning[]
+  /** PW11: the feeds level these values are at. */
+  readonly level: ResolvedLevel
 }
 
 /** The inside-arc feed of a helical bore (F13, DF166), at the values used. */
@@ -491,32 +526,79 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
  * (`resolvePassFeeds`).
  */
 export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
+  const level = i.level ?? DEFAULT_FEEDS_LEVEL
+  const resolved = resolveAtLevel(i, level, true, data)
+  if (level === DEFAULT_FEEDS_LEVEL) return resolved
+  // rule 1 (proposal § Levels): a level never lowers the chip load, so never into rubbing. A
+  // narrower stepover thins the chip where the feed cannot follow (a preset's feed, the feed
+  // clamp): then the stepover stays normal's; if the chip is still thinner, all of normal's values
+  const normal = resolveAtLevel(i, DEFAULT_FEEDS_LEVEL, true, data)
+  const fzNormal = normal.used.map((u) => u.fz)
+  const thinner = (r: ResolvedFeeds): boolean =>
+    fzNormal.isSome() && r.used.mapOr(false, (u) => u.fz < fzNormal.unwrap() * (1 - 1e-9))
+  if (!thinner(resolved)) return resolved
+  const apOnly = resolveAtLevel(i, level, false, data)
+  if (!thinner(apOnly)) return { ...apOnly, level: { ...apOnly.level, aeHeld: true } }
+  return { ...normal, level: { ...resolved.level, held: true } }
+}
+
+/** The largest stepover a level may raise to (× D): the command's limit for pockets. */
+const LEVEL_STEPOVER_CAP = 0.9
+
+function resolveAtLevel(
+  i: FeedsInput,
+  level: FeedsLevel,
+  withAe: boolean,
+  data?: readonly MaterialRow[],
+): ResolvedFeeds {
   const applicable =
     i.kind === 'drilling' || i.kind === 'chamfer' ? DRILLING : i.kind === 'line' ? LINE : MILLING
-  const engagement = engagementOf(i)
-  const base: CuttingInput = {
-    tool: i.tool,
-    materialClass: i.materialClass,
-    engagement,
-    machine: i.machine,
-  }
-  const run = (locked: LockedInputs): CuttingSuggestion =>
-    data === undefined
-      ? suggestCutting({ ...base, locked })
-      : suggestCutting({ ...base, locked }, data)
   const noData = calculatorNoData(i, data)
   const auto: AutoState = noData.isSome()
     ? { unavailable: noData.unwrap().message }
     : i.auto
       ? 'on'
       : 'off'
+  // PW11: the level scales the stepover and a preset's or default stepdown (the calculator's
+  // stepdown through `CuttingInput.level`); a raise only where the calculator owns the cut (auto
+  // mode), a lowering everywhere; entered and locked values stay
+  const factors = LEVEL_FACTORS[level]
+  const D = i.tool.diameter.canonical
+  const aeScale = !withAe ? 1 : auto === 'on' ? factors.ae : Math.min(1, factors.ae)
+  const apScale = Math.min(1, factors.ap)
+  const scaleAe = (v: number): number =>
+    aeScale === 1 ? v : Math.min(v * aeScale, Math.max(v, LEVEL_STEPOVER_CAP * D))
+  const plain = engagementOf(i)
+  const engagement: Engagement =
+    plain.kind === 'stepover' ? { kind: 'stepover', ae: scaleAe(plain.ae) } : plain
+  const base: CuttingInput = {
+    tool: i.tool,
+    materialClass: i.materialClass,
+    engagement,
+    machine: i.machine,
+    ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
+  }
+  const run = (locked: LockedInputs): CuttingSuggestion =>
+    data === undefined
+      ? suggestCutting({ ...base, locked })
+      : suggestCutting({ ...base, locked }, data)
+  /** A preset's or the strategy's stepdown or stepover at the level. */
+  const leveled = (f: FeedField, r: ResolvedFeed): ResolvedFeed =>
+    f === 'stepover'
+      ? { ...r, value: scaleAe(r.value) }
+      : // a facing's default stepdown is its depth: one level, kept
+        f === 'stepdown' && !(i.kind === 'facing' && r.source === 'strategy')
+        ? { ...r, value: r.value * apScale }
+        : r
   const locked = [...new Set(i.locked ?? [])].filter((f) => applicable.includes(f))
   const entered = (f: FeedField): Option<ResolvedFeed> => {
     const o = i.overrides[f]
     return o === undefined ? None : Some(given(o.canonical, 'override', f))
   }
   const strategy = (f: FeedField): Option<ResolvedFeed> =>
-    f === 'stepdown' || f === 'stepover' ? fallback(f, i).map((v) => given(v, 'strategy', f)) : None
+    f === 'stepdown' || f === 'stepover'
+      ? fallback(f, i).map((v) => leveled(f, given(v, 'strategy', f)))
+      : None
   const or = (a: Option<ResolvedFeed>, b: () => Option<ResolvedFeed>) => (a.isSome() ? a : b())
   const warnings: FeedWarning[] = []
 
@@ -529,8 +611,9 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
   if (auto !== 'on') {
     const preset = presetUse(i, engagement, data)
     presetPowerExceeded = preset.powerExceeded
+    const presetValue = (f: FeedField) => preset.value(f).map((r) => leveled(f, r))
     fields = perField((f) =>
-      applicable.includes(f) ? or(entered(f), () => or(preset.value(f), () => strategy(f))) : None,
+      applicable.includes(f) ? or(entered(f), () => or(presetValue(f), () => strategy(f))) : None,
     )
     if (i.auto && noData.isSome()) {
       // as before locks: the missing data matters when it leaves a field without a value
@@ -658,7 +741,64 @@ export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): Reso
     arc,
     concaveArcs,
     warnings,
+    level: { value: level, source: i.levelSource ?? 'default' },
   }
+}
+
+/**
+ * One level of the level chart (PW11): the cutting pass's stepdown, stepover, feed and spindle
+ * load at that level, and its removal rate `rate` (stepdown × stepover × feed rate over the fields
+ * the kind has, mm³/min; a drilling: its feed) that scales the pass's time. Canonical units.
+ */
+export interface LevelRow {
+  readonly level: FeedsLevel
+  readonly stepdown: Option<number>
+  readonly stepover: Option<number>
+  readonly feedRate: Option<number>
+  readonly spindleLoad: Option<number>
+  readonly rate: Option<number>
+  /** The level would lower the chip load, so it runs at normal's values (rule 1). */
+  readonly held: boolean
+}
+
+/**
+ * The cutting pass's values at each of the four levels (PW11, the level's (i) chart), from the
+ * same resolution that makes the gCode (`resolveFeeds` with the level replaced).
+ */
+export function feedsLevels(i: FeedsInput, data?: readonly MaterialRow[]): LevelRow[] {
+  return FEEDS_LEVELS.map((level) => {
+    const r = resolveFeeds({ ...i, level }, data)
+    const value = (f: FeedField): Option<number> =>
+      r.applicable.includes(f) ? r.fields[f].map((v) => v.value) : None
+    const feed = value('feedRate')
+    const depths = [value('stepdown'), value('stepover')].flatMap((o) => o.mapOr([], (v) => [v]))
+    return {
+      level,
+      stepdown: value('stepdown'),
+      stepover: value('stepover'),
+      feedRate: feed,
+      spindleLoad: r.used.andThen((u): Option<number> => u.spindleLoad),
+      rate: feed.map((vf) => depths.reduce((a, v) => a * v, vf)),
+      held: r.level.held === true,
+    }
+  })
+}
+
+/**
+ * A pass's time at another level (PW11): its feed time scaled by the removal rates (the path is
+ * as long as the volume over stepdown × stepover, run at the feed), its other time kept.
+ * `seconds` the pass's time now, `feedShare` its share run at feed (0–1), `rate`/`rateNow` the
+ * levels' rates. Undefined without both rates.
+ */
+export function levelSeconds(
+  seconds: number,
+  feedShare: number,
+  rateNow: number | undefined,
+  rate: number | undefined,
+): number | undefined {
+  if (rateNow === undefined || rate === undefined || !(rateNow > 0) || !(rate > 0)) return undefined
+  const share = Math.min(1, Math.max(0, feedShare))
+  return seconds * (1 - share) + seconds * share * (rateNow / rate)
 }
 
 /** The values the final-value check sees: speed and feed resolved, with calculator data. */
@@ -895,6 +1035,22 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
 /** The factors behind the cutting pass's feeds: their source, locks, adaptation and limits. */
 function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
   const out: WhyFactor[] = []
+  // PW11: the level first ("Level conservative · a_p 0.6× · a_e 0.75×")
+  if (r.level.value !== DEFAULT_FEEDS_LEVEL) {
+    const f = LEVEL_FACTORS[r.level.value]
+    const of = r.level.source === 'machine' ? ' (machine)' : ''
+    out.push({
+      factor: `Level ${FEEDS_LEVEL_LABEL[r.level.value].toLowerCase()}${of}`,
+      effect:
+        r.level.held === true
+          ? 'held at normal: it would thin the chip'
+          : [
+              `a_p ${f.ap}×`,
+              r.level.aeHeld === true ? 'a_e kept: it would thin the chip' : `a_e ${f.ae}×`,
+              ...(f.rangePos > 0 ? [`chip load +${f.rangePos} of its range`] : []),
+            ].join(' · '),
+    })
+  }
   const fields = r.applicable.flatMap((f) => r.fields[f].mapOr([], (v) => [{ f, v }]))
   const has = (s: FeedSource) => fields.some(({ v }) => v.source === s)
   if (has('calculator')) out.push({ factor: 'Calculator', effect: `${i.materialClass} data` })
@@ -925,11 +1081,18 @@ function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
       })
     for (const step of v.derivation ?? []) {
       const factor = LIMIT_STEP[step.step]
-      if (factor !== undefined)
-        out.push({ factor, effect: `${label} ${num(step.result, 3)} ${step.unit}` })
+      // a step of this field's own value (a feed's derivation also holds its speed's steps)
+      if (factor !== undefined && step.unit === v.unit)
+        out.push({
+          factor,
+          effect: `${label} ${num(step.result, v.unit === 'mm' ? 3 : 0)} ${step.unit}`,
+        })
     }
   }
-  return out
+  // PW11 (Why shown): each factor once
+  return out.filter(
+    (w, k) => out.findIndex((o) => o.factor === w.factor && o.effect === w.effect) === k,
+  )
 }
 
 /**

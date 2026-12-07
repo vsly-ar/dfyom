@@ -40,6 +40,7 @@ const OPERATION = {
   locks: { article: 'feeds-and-speeds', anchor: 'locks' },
   adapted: { article: 'feeds-and-speeds', anchor: 'adapted-to-the-machine' },
   chipLoad: { article: 'feeds-and-speeds', anchor: 'chip-load' },
+  feedsLevel: { article: 'feeds-and-speeds', anchor: 'feeds-level' },
   finishFeeds: { article: 'feeds-and-speeds', anchor: 'finishing-passes' },
   calculation: { article: 'feeds-and-speeds', anchor: 'the-calculation' },
   passes: { article: 'plan-passes' },

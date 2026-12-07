@@ -1,0 +1,133 @@
+// The Feeds tab's feeds level (v0.7 PW11) against the fake bridge bound to a real project runtime:
+// the level (the machine's by default), choosing one sends the cutting pass's `feeds.level`, the
+// load gauge, the level chart behind the line's (i), Why closed by default; the provenance tag
+// inside the input box (not on the title row); tips on every control; axe.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11
+import { screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import { operationPasses } from '../../../../../core/plan/passes/persisted'
+import { App } from '../../../App'
+import { createShell, ShellProvider } from '../../../shell/ShellContext'
+import { createFakeBridge } from '../../../test/bridge'
+import { untipped } from '../../../test/help-coverage'
+import { openDockTab } from '../../../test/inspector'
+import { expectNoAxeViolations, renderUi } from '../../../test/render'
+
+vi.mock('@react-three/fiber', () => ({
+  Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
+    <div data-testid={rest['data-testid']} />
+  ),
+}))
+vi.mock('../../../viewport/Scene', () => ({
+  Scene: () => null,
+  CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
+}))
+
+async function renderFeeds() {
+  const s = await planSetup()
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const bridge = createFakeBridge()
+  bridge.bind(s.d)
+  const shell = createShell(bridge)
+  shell.ui.getState().setMode('plan')
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <App />
+    </ShellProvider>,
+  )
+  const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const rows = () =>
+    within(nav())
+      .getByRole('list', { name: 'Plan operations in machining order' })
+      .querySelectorAll(':scope > li > button')
+  await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+  await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!)
+  const feeds = await openDockTab('Feeds')
+  const pocket = () => opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'pocket1')!
+  return { ...r, s, planId, bridge, feeds, pocket }
+}
+
+describe('Feeds level in the Plan dock (PW11)', () => {
+  it('shows the machine’s level, sets the cutting pass’s own, the gauge, chart and Why', async () => {
+    const t = await renderFeeds()
+    const level = await within(t.feeds).findByRole('combobox', { name: 'Level' })
+    // the machine's level: its name, tagged Machine
+    expect(level).toHaveTextContent(/^Normal$/)
+    expect(level.querySelector('[data-field-tag]')).toHaveAttribute('data-field-tag', 'Machine')
+    expect(level).toHaveAccessibleDescription(/How hard this pass uses the machine’s rigidity/)
+    expect(level).toHaveAccessibleDescription(/The plan machine’s feeds level/)
+    expect(within(t.feeds).getByRole('meter', { name: 'Load' })).toBeInTheDocument()
+    await expectNoAxeViolations()
+
+    // Conservative: one update with the cutting pass's feeds level
+    // (opened from the keyboard: jsdom's 0 × 0 layout gives a click there to the shell's splitter)
+    level.focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('option', { name: 'Conservative' }))
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({
+            passes: [expect.objectContaining({ feeds: { level: 'conservative' } })],
+          }),
+        }),
+      ),
+    )
+    const cut = operationPasses(t.s.plan(t.planId), t.pocket()).find((p) => p.type === 'clear')!
+    expect(cut.feeds?.level).toBe('conservative')
+    await waitFor(() =>
+      expect(within(t.feeds).getByRole('combobox', { name: 'Level' })).toHaveTextContent(
+        'Conservative',
+      ),
+    )
+    // its own level: no Machine tag
+    expect(
+      within(t.feeds).getByRole('combobox', { name: 'Level' }).querySelector('[data-field-tag]'),
+    ).toBeNull()
+
+    // the chart behind the line's (i): one bar per level
+    await t.user.click(within(t.feeds).getByRole('button', { name: 'About levels' }))
+    const chart = await within(t.feeds).findByTestId('feeds-level-chart')
+    expect(within(chart).getByRole('img').getAttribute('aria-label')).toMatch(
+      /Conservative.*Semi-conservative.*Normal.*Slightly aggressive/,
+    )
+    await expectNoAxeViolations()
+
+    // Why: closed, then the factors (the level first)
+    const why = within(t.feeds).getByRole('button', { name: 'Why' })
+    expect(why).toHaveAttribute('aria-expanded', 'false')
+    await t.user.click(why)
+    const list = document.getElementById(why.getAttribute('aria-controls')!)!
+    expect(list.querySelector('dt')?.textContent).toMatch(/^Level conservative/)
+    await expectNoAxeViolations()
+
+    // back to the machine's
+    within(t.feeds).getByRole('combobox', { name: 'Level' }).focus()
+    await t.user.keyboard('{Enter}')
+    // the first Normal is the machine's (described "Machine default")
+    await t.user.click((await screen.findAllByRole('option', { name: 'Normal' }))[0]!)
+    await waitFor(() =>
+      expect(
+        operationPasses(t.s.plan(t.planId), t.pocket()).find((p) => p.type === 'clear')!.feeds
+          ?.level,
+      ).toBeUndefined(),
+    )
+  })
+
+  it('every Feeds control has its tip; the source tag sits in the input box', async () => {
+    const t = await renderFeeds()
+    await within(t.feeds).findByRole('combobox', { name: 'Level' })
+    expect(untipped(t.feeds).missing).toEqual([])
+    const speed = within(t.feeds).getAllByLabelText('Spindle speed', { selector: 'input' })[0]!
+    const box =
+      speed.closest('span')!.parentElement!.closest('[class*="box"]') ?? speed.parentElement!
+    const tag = box.querySelector('[data-field-tag]')
+    expect(tag?.getAttribute('data-field-tag')).toMatch(/^(Preset|Recommended|Default|Entered)$/)
+    // the title row holds the label only (one line), the tag still in the description
+    const label = (speed as HTMLInputElement).labels![0]!
+    expect(label.querySelector('[data-field-tag]')).toBeNull()
+    expect(speed).toHaveAccessibleDescription(/preset|calculator|default|Entered/i)
+  })
+})

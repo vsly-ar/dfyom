@@ -1,9 +1,10 @@
-// FieldInput: the plain input box of a Field (mono, tabular digits, muted unit suffix). Nothing
-// else sits in the box since DF9 (the adjust panel opens under the field on focus), so Tab goes
+// FieldInput: the plain input box of a Field (mono, tabular digits, muted unit suffix, the Field's
+// provenance tag after it since PW11, `field-tag.tsx`). Nothing else sits in the box since DF9 (the adjust panel opens under the field on focus), so Tab goes
 // from field to field. QuantityInput (task 3.4) adds parsing, echo, steppers and the panel.
 // Doc: docs/conventions/ui.md#field, #quantity-and-expression-input
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 import styles from './Field.module.css'
+import { FieldTag } from './field-tag'
 
 export interface FieldInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'className'> {
   /** Muted unit suffix of a bare number ("mm"). */
@@ -47,6 +48,8 @@ export function FieldInput({
           {unit}
         </span>
       ) : null}
+      {/* PW11: its Field's provenance tag, after the unit */}
+      <FieldTag />
     </span>
   )
 }

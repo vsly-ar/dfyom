@@ -6,7 +6,12 @@
 import type { LibraryTabKind, MaterialClass } from '../../../core/library/item'
 import type { HolderSize } from '../../../core/library/holder'
 import type { HolderPresetId } from '../../../core/library/holder.dto'
-import type { HomingCorner, ProbeKind, Rigidity } from '../../../core/library/machine.dto'
+import type {
+  FeedsLevel,
+  HomingCorner,
+  ProbeKind,
+  Rigidity,
+} from '../../../core/library/machine.dto'
 import type { ToolMaterial, ToolType } from '../../../core/library/tool.dto'
 import type { HelpTip } from '../ui/info/help-tip'
 import type { BaseType, SurfaceType, WorkholdingType } from '../../../core/library/workholding.dto'
@@ -55,6 +60,13 @@ const machineTips: Readonly<Record<string, HelpTip>> = {
     why: 'If unsure, pick one class lower.',
     typical: 'Hobby router (3020 with ball screws, Shapeoko) · Aluminium extrusion (2020 builds)',
     more: { article: 'machine-rigidity' },
+  },
+  feedsLevel: {
+    what: 'How hard plans use the rigidity: shallower and narrower cuts, or deeper and wider.',
+    why: 'A pass can take its own; no level thins the chip.',
+    typical: 'Normal · Conservative for a new machine or unattended runs',
+    unset: 'Normal',
+    more: { article: 'feeds-level' },
   },
   ...axisTips('travel', 130, 'travel', (a) => ({
     what: `How far ${a} moves end to end; plans check that stock and toolpaths fit inside it.`,
@@ -1341,6 +1353,13 @@ export const libraryMessages = {
       benchMill: 'Bench mill',
       rigidMill: 'Rigid mill',
     } satisfies Record<Rigidity, string>,
+    feedsLevel: 'Feeds level',
+    feedsLevels: {
+      conservative: 'Conservative',
+      semiConservative: 'Semi-conservative',
+      normal: 'Normal',
+      slightlyAggressive: 'Slightly aggressive',
+    } satisfies Record<FeedsLevel, string>,
     programUnits: 'gCode units',
     units: { mm: 'mm (G21)', in: 'inch (G20)' },
     controller: 'Controller',
