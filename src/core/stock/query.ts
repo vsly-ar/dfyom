@@ -1,0 +1,116 @@
+/**
+ * The stock model's read side (stock model SM-4): what planners, checks, the display and Run may
+ * ask of the material present at a point of the machining sequence. Tri-dexel-ready: material is
+ * held as intervals along families of parallel rays in the stock frame; SM-4 implements the Z
+ * family only (`z-dexel.ts`, over today's cut maps and Run's column map).
+ * Doc: docs/architecture/stock-model.md#the-read-interface-stockquery
+ *
+ * Pure, headless.
+ */
+import { faceFrame, type Direction } from '../geometry/face'
+import type { Vec3 } from '../geometry/model'
+
+/**
+ * A rigid frame in the stock frame (origin at the stock box's lower-left-bottom corner, mm): `n`
+ * is the tool axis (+z of the setup), `u`, `v` the setup's X and Y.
+ */
+export interface SetupFrame {
+  readonly origin: Vec3
+  readonly u: Vec3
+  readonly v: Vec3
+  readonly n: Vec3
+}
+
+/** The stock box (mm): the stock frame spans [0, length] × [0, width] × [0, thickness]. */
+export interface StockBox {
+  readonly length: number
+  readonly width: number
+  readonly thickness: number
+}
+
+/** A content key of a stock snapshot (SM-5); equal keys, equal material. */
+export type SnapshotKey = string & { readonly __brand: 'SnapshotKey' }
+
+/** Brands a content key (the caller guarantees: equal keys, equal inputs). */
+export const snapshotKey = (key: string): SnapshotKey => key as SnapshotKey
+
+/** The axes ray families run along. */
+export type RayAxis = 'x' | 'y' | 'z'
+
+/**
+ * A family of parallel rays along `axis` (stock frame): ray (i, j) runs through the centre
+ * ((i + ½)·cell, (j + ½)·cell) of the other two axes in order (z: x then y; x: y then z; y: z
+ * then x), for i < nu, j < nv.
+ */
+export interface RayFamily {
+  readonly axis: RayAxis
+  readonly cell: number
+  readonly nu: number
+  readonly nv: number
+}
+
+/** Material along a ray from `enter` to `exit` (stock-frame coordinate along the ray's axis). */
+export type Interval = readonly [enter: number, exit: number]
+
+/**
+ * A height field along a frame's tool axis: per cell (i, j) of the frame's grid, centred at
+ * ((i + ½)·cell, (j + ½)·cell) in (u, v), row by row (`j·nu + i`), the material's top as the
+ * frame sees it, in the frame (0 at its origin's level, negative into the stock).
+ */
+export interface HeightField {
+  readonly frame: SetupFrame
+  readonly cell: number
+  readonly nu: number
+  readonly nv: number
+  /** Read only. `sample`: the surface the sweeps along `n` left, also where a column is emptied. */
+  readonly h: Float32Array | Float64Array
+  /** Nothing was cut along this frame's axis: every height is 0. */
+  readonly raw: boolean
+}
+
+/** How a height field reads the truth: `sample` at cell centres (T2); `upper` bounds it (T1, SM-6). */
+export type HeightFieldMode = 'sample' | 'upper'
+
+/** Read side: everything planners, checks and the display may ask (proposal-stock-model.md § API). */
+export interface StockQuery {
+  /** The snapshot's content key; undefined while snapshots are not keyed (before SM-5). */
+  readonly key: SnapshotKey | undefined
+  readonly stock: StockBox
+  /** The ray spacing (mm). */
+  readonly cell: number
+  /** The ray families held (SM-4: the Z family only). */
+  readonly families: readonly RayFamily[]
+  /** Material along ray (i, j) of the `axis` family: disjoint, ascending; [] outside or empty. */
+  intervals(axis: RayAxis, i: number, j: number): readonly Interval[]
+  /**
+   * Material intervals along the ray through `origin` in direction `dir` (ascending along the
+   * family's axis): the ray of the family along `dir` whose cell holds `origin`. Undefined for a
+   * direction no family runs along (resampled rays: SM-6, SM-10).
+   */
+  materialAlong(origin: Vec3, dir: Vec3): readonly Interval[] | undefined
+  /**
+   * The height field along `frame`'s tool axis at the model's own cell. SM-4: the ±z face frames
+   * (`faceSetupFrame`) in `sample` mode; undefined otherwise.
+   */
+  heightField(frame: SetupFrame, opts: { readonly mode: HeightFieldMode }): HeightField | undefined
+  /** The material's volume (mm³): Σ interval length × cell² over the rays. */
+  volume(): number
+}
+
+/** The setup frame of a stock face (the face frame of `geometry/face.ts`, in the stock frame). */
+export function faceSetupFrame(direction: Direction, stock: StockBox): SetupFrame {
+  const f = faceFrame(direction, stock)
+  // the part frame has the stock top at z = 0; the stock frame its bottom
+  return {
+    origin: [f.origin[0], f.origin[1], f.origin[2] + stock.thickness],
+    u: f.u,
+    v: f.v,
+    n: f.n,
+  }
+}
+
+/** The two frames are the same, number for number. */
+export function sameFrame(a: SetupFrame, b: SetupFrame): boolean {
+  const eq = (p: Vec3, q: Vec3) => p[0] === q[0] && p[1] === q[1] && p[2] === q[2]
+  return eq(a.origin, b.origin) && eq(a.u, b.u) && eq(a.v, b.v) && eq(a.n, b.n)
+}

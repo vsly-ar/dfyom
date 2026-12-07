@@ -10,6 +10,7 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { simulateHeightmap, type CutMap } from '../toolpath/simulate'
+import { cutMapsStock } from '../stock/z-dexel'
 import {
   asCutStamps,
   inProcessCell,
@@ -100,7 +101,7 @@ describe('in-process stock (C5): the removed-material input', () => {
 
     const t0 = performance.now()
     const maps = expectOk(simulateHeightmap(input.simulate))
-    const mesh = inProcessStockMesh(maps, input.simulate.stock)
+    const mesh = inProcessStockMesh(cutMapsStock(maps, input.simulate.stock))
     const ms = performance.now() - t0
     const top = maps[0]!
     const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
@@ -196,16 +197,19 @@ describe('in-process stock (C5): the mesh', () => {
   })
 
   it('is the raw block without maps, closed and wound outwards', () => {
-    expect(meshVolume(inProcessStockMesh([], stock))).toBeCloseTo(500, 6)
+    expect(meshVolume(inProcessStockMesh(cutMapsStock([], stock)))).toBeCloseTo(500, 6)
   })
 
   it('raises the bottom by the bottom map and empties a column cut through, mirrored', () => {
     const top = map('+z', -0.5)
     const bottom = map('-z', -1)
-    expect(meshVolume(inProcessStockMesh([top, bottom], stock))).toBeCloseTo(100 * 3.5, 4)
+    expect(meshVolume(inProcessStockMesh(cutMapsStock([top, bottom], stock)))).toBeCloseTo(
+      100 * 3.5,
+      4,
+    )
     // through from below at the bottom frame's cells (0..2, 0..2): the part's back left corner
     for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) bottom.h[j * 10 + i] = -5
-    const mesh = inProcessStockMesh([top, bottom], stock)
+    const mesh = inProcessStockMesh(cutMapsStock([top, bottom], stock))
     const n = 100
     const z = (i: number, j: number, under: boolean) =>
       mesh.positions[3 * ((under ? n : 0) + j * 10 + i) + 2]!

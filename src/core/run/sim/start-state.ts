@@ -2,8 +2,8 @@
  * The simulated stock's start state "As cut so far" (hardening DF227 SM8): the plan's already-cut
  * operations (cut-state.md, the plan's design copy) swept offline with the same kernel and frames
  * as the in-process stock (`inProcessStockInput`, `simulateHeightmap`, C4's as-cut stamps), at the
- * simulated stock's own cell, then turned into its column heights (`SimStart`), which the machine
- * host lays. Doc: docs/modes/run-simulation.md#implementation-sm8
+ * simulated stock's own cell, then read through the stock model's `StockQuery` (SM-4,
+ * `cutMapsStock`) into its column heights (`SimStart`), which the machine host lays. Doc: docs/modes/run-simulation.md#implementation-sm8
  *
  * `columnsOf` (./columns.ts) is pure; `asCutStart` reads the toolpath cache and runs the sweep on a worker.
  * Headless.
@@ -15,6 +15,7 @@ import { loadPlan } from '../../plan/plan'
 import type { ProjectDoc } from '../../project/document'
 import { simulateHeightmapTask } from '../../workers/tasks'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
+import { cutMapsStock } from '../../stock/z-dexel'
 import type { SimStart } from './column-map'
 import { columnsOf } from './columns'
 import type { SimStockMap } from './tiles'
@@ -73,7 +74,12 @@ export async function asCutStart(
   })
   if (maps.isErr()) return Err(maps.unwrapErr().withContext(where, { planId }))
   const stamped = stampAsCut(maps.unwrap(), input.stamps, simulate.stock)
-  const start = columnsOf(stamped, map.nu, map.nv, map.stock.thickness)
+  const start = columnsOf(
+    cutMapsStock(stamped, simulate.stock, { cell: map.cell }),
+    map.nu,
+    map.nv,
+    map.stock.thickness,
+  )
   return start === undefined
     ? fail('internal.unexpected', 'the cut maps are not the simulated stock grid', { where })
     : (Ok(start) as AppResult<SimStart>)
