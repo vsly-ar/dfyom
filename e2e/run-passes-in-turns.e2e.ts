@@ -1,0 +1,217 @@
+// Hardening DF247 in the built app (user bug 2026-12-07: "the run progress isn't showing
+// anything, stuck at Up next"): a pocket with Clearing and Walls cloned once (one plan operation,
+// "Pocket 1 × 2", cut instance by instance: Clearing, Walls, Clearing, Walls) runs on the virtual
+// machine. The Passes card follows the executing line: "Pass 1 of 2 · Pocket 1 × 2 · Clearing"
+// with its progress moving, then Walls, then Clearing again; never "Up next" once a pass started;
+// both rows running, both done at the end. Windows stay hidden (fixture).
+// Doc: docs/modes/run-operations.md#passes-cut-in-turns-df247
+import type { Page } from '@playwright/test'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { expect, test, zeroXyz } from './app.fixture'
+
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+/** A pocket (Clearing and Walls) for one flat end mill, cloned once along X, and the plan. */
+async function clonedPocketPlan(page: Page): Promise<void> {
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const stock = await call<{ id: string }>('library.stock.add', {
+    values: {
+      name: 'Block',
+      shape: 'block',
+      length: '100',
+      width: '60',
+      thickness: '20',
+      material: { name: '6061-T6', class: 'aluminum' },
+    },
+  })
+  await call('library.tool.add', {
+    values: {
+      name: 'Flat 6',
+      type: 'flatEndMill',
+      diameter: '6',
+      fluteLength: '20',
+      overallLength: '50',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [
+        {
+          name: 'Alu',
+          materialClass: 'aluminum',
+          spindleSpeed: '18000',
+          feedRate: '600',
+          plungeRate: '150',
+          stepdown: '0.5',
+          stepover: '2.4',
+        },
+      ],
+    },
+  })
+  const machine = await call<{ id: string }>('library.machine.add', {
+    values: {
+      name: 'Shapeoko',
+      controller: 'grbl',
+      travel: { x: '800', y: '800', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'gcode', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    },
+  })
+  await call('project.create', { name: 'Passes in turns', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Plate',
+    stockLibraryItemId: stock.id,
+  })
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['30', '30'],
+      length: '24',
+      width: '16',
+      cornerRadius: '4',
+    },
+    depth: '1',
+  })
+  await call('design.clones.add', {
+    partId,
+    source: { operationIds: ['pocket1'] },
+    rows: [{ kind: 'offset', count: 1, du: '40', dv: '0' }],
+  })
+  await call('project.apply', {})
+  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+}
+
+test('run: a clone group’s passes cut in turns, the card follows the executing line (DF247)', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await clonedPocketPlan(page)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  // before connecting: the plan's two passes
+  const section = navigator.getByRole('region', { name: 'Passes' })
+  await expect(
+    section.getByRole('button', { name: /^Pocket 1 × 2 · Clearing, Pending/ }),
+  ).toBeVisible()
+  await expect(
+    section.getByRole('button', { name: /^Pocket 1 × 2 · Walls, Pending/ }),
+  ).toBeVisible()
+
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await navigator.getByRole('radio', { name: '100 mm' }).click()
+  for (const name of ['Jog X−', 'Jog Y−'])
+    for (let i = 0; i < 4; i++) {
+      await navigator.getByRole('button', { name }).click()
+      await expect(machine.getByText('Idle')).toBeVisible()
+    }
+  await navigator.getByRole('radio', { name: '10 mm' }).click()
+  for (let i = 0; i < 5; i++) {
+    await navigator.getByRole('button', { name: 'Jog Z−' }).click()
+    await expect(machine.getByText('Idle')).toBeVisible()
+  }
+  await zeroXyz(page)
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  await page
+    .getByRole('dialog', { name: 'Start run?' })
+    .getByRole('button', { name: 'Start simulation' })
+    .click()
+
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const continueWait = async (): Promise<void> => {
+    if (!(await waits().isVisible())) return
+    const title = (await waits().getByRole('heading').first().textContent()) ?? ''
+    await waits().getByRole('button', { name: 'Continue' }).click()
+    await expect(page.getByRole('dialog', { name: title })).toBeHidden()
+  }
+  const list = navigator.getByRole('list', { name: 'Passes' })
+  const card = navigator.getByRole('region', { name: 'Current operation' })
+  const cardText = async () => {
+    await continueWait()
+    return (await card.textContent().catch(() => '')) ?? ''
+  }
+  // the first pocket's clearing: pass 1 of 2, cutting, its progress moving
+  await expect
+    .poll(
+      async () => {
+        const text = await cardText()
+        return text.includes('Pass 1 of 2') && (await card.getAttribute('data-cutting')) !== null
+      },
+      { timeout: 120_000 },
+    )
+    .toBe(true)
+  await expect(card).toContainText('Pocket 1 × 2 · Clearing')
+  await expect(card.getByRole('progressbar', { name: 'Operation progress' })).toBeVisible()
+  const percent = async () =>
+    Number(
+      (
+        (await card
+          .getByText(/^\d+ %$/)
+          .first()
+          .textContent()
+          .catch(() => '0')) ?? '0'
+      ).split(' ')[0],
+    )
+  const p0 = await percent()
+  await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(p0)
+  // the first pocket's walls: pass 2 of 2; the clearing started, so never pending nor "Up next"
+  const seen: string[] = []
+  await expect
+    .poll(
+      async () => {
+        const text = await cardText()
+        seen.push(text)
+        return text.includes('Pocket 1 × 2 · Walls')
+      },
+      { timeout: 180_000, intervals: [200] },
+    )
+    .toBe(true)
+  await expect(
+    list.getByRole('button', { name: /^Pocket 1 × 2 · Clearing, Running/ }),
+  ).toBeVisible()
+  // the second pocket's clearing: pass 1 of 2 again
+  await expect
+    .poll(
+      async () => {
+        const text = await cardText()
+        seen.push(text)
+        return text.includes('Pocket 1 × 2 · Clearing')
+      },
+      { timeout: 180_000, intervals: [200] },
+    )
+    .toBe(true)
+  expect(seen.filter((t) => t.includes('Up next'))).toEqual([])
+  // "Stop and start next" never starts the walls of a pocket not cleared yet
+  await expect(card.getByText('Passes cut in turns')).toBeVisible()
+
+  const complete = page.getByText(/^Run complete: \d+ lines in/)
+  for (;;) {
+    await expect(waits().or(complete)).toBeVisible({ timeout: 180_000 })
+    if (await complete.isVisible()) break
+    await continueWait()
+  }
+  await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(2)
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+  expect(dfyom.rendererErrors).toEqual([])
+})

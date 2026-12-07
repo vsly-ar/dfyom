@@ -5,7 +5,7 @@
 // Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
 import { COMPLETED_ABOVE, type OperationRecord } from '../../../../core/run/operation-record'
 import type { GcodeFileAnalysis } from '../../../../core/run/gcode-file-analysis'
-import type { RunOperation } from '../../../../core/run/operations'
+import { togetherEnd, type RunOperation } from '../../../../core/run/operations'
 import type { RunProgram, RunStatus } from '../../../../core/run/service'
 import { runMessages } from '../../messages/run'
 
@@ -110,6 +110,12 @@ export function skipOffer(input: {
   const origin = cur.originIndex ?? cur.index
   const entry = own?.operations.find((e) => e.index === origin)
   const later = own?.operations.some((e) => e.index > origin) ?? k < ops.length - 1
+  // DF247: passes cut in turns (a clone group's Clearing and Walls, pocket by pocket) stop
+  // together: the next is the first row after all of them, never the other pass
+  const end = togetherEnd(ops, cur)
+  const inTurns = ops.some((o, i) => i !== k && o.first <= end && o.last >= cur.first)
+  const n = ops.findIndex((o, i) => i > k && o.first > end)
+  if (inTurns && n < 0) return { kind: 'disabled', reason: m.inTurns }
   if (!later || k === ops.length - 1) return { kind: 'disabled', reason: m.last }
   const current = {
     label: cur.label,
@@ -119,7 +125,7 @@ export function skipOffer(input: {
     tool: now.tool ?? cur.tool,
   }
   if (job.plan !== undefined) {
-    const next = ops[k + 1]!
+    const next = ops[n]!
     if (next.id === undefined) return { kind: 'disabled', reason: m.unknown }
     return {
       kind: 'ready',

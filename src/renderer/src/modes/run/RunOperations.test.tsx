@@ -711,6 +711,71 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     await expectNoAxeViolations(t.container)
   })
 
+  it('DF247: a clone group’s passes cut in turns: the card follows the executing line’s pass', async () => {
+    const t = await renderOps()
+    const tool = { n: 1, name: 'wexme 1/4" 1F' }
+    const passes: RunOperation[] = [
+      {
+        index: 0,
+        id: 'p1',
+        passId: 'p1.clear',
+        label: 'Pocket 1 × 48 · Clearing',
+        tool,
+        first: 2,
+        last: 50,
+        spans: [
+          [2, 20],
+          [31, 50],
+        ],
+        seconds: 600,
+      },
+      {
+        index: 1,
+        id: 'p1',
+        passId: 'p1.walls',
+        label: 'Pocket 1 × 48 · Walls',
+        tool,
+        first: 21,
+        last: 60,
+        spans: [
+          [21, 30],
+          [51, 60],
+        ],
+        seconds: 40,
+      },
+    ]
+    t.bridge.setRunProgram({ ...program(false), runOperations: passes })
+    const now = (passId: string, progress: number, phase: 'running' | 'next' = 'running') => ({
+      index: passId === 'p1.clear' ? 0 : 1,
+      id: 'p1',
+      passId,
+      label: passId === 'p1.clear' ? passes[0]!.label : passes[1]!.label,
+      tool,
+      phase,
+      progress,
+      secondsLeft: 100,
+    })
+    t.emit(job({ executing: 10, operation: now('p1.clear', 0.25), secondsLeft: 500 }))
+    const list = await screen.findByRole('list', { name: 'Passes' })
+    const card = screen.getByRole('region', { name: 'Current operation' })
+    expect(card).toHaveTextContent('Pass 1 of 2')
+    expect(card).toHaveTextContent('Pocket 1 × 48 · Clearing')
+    expect(card).toHaveTextContent('25 %')
+    // in the first pocket's walls: Walls is current, Clearing started (never pending)
+    t.emit(job({ executing: 25, operation: now('p1.walls', 0.15), secondsLeft: 400 }))
+    await waitFor(() => expect(card).toHaveTextContent('Pass 2 of 2'))
+    expect(card).toHaveTextContent('Pocket 1 × 48 · Walls')
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('data-status')),
+    ).toEqual(['running', 'running'])
+    // a pass that has started is never "Up next", even between its spans
+    t.emit(job({ executing: 25, operation: now('p1.clear', 0.4, 'next'), secondsLeft: 400 }))
+    await waitFor(() => expect(card).toHaveTextContent('Pass 1 of 2'))
+    expect(card).not.toHaveTextContent('Up next')
+  })
+
   it('a program of one operation shows neither card nor list', async () => {
     const t = await renderOps()
     t.bridge.setRunProgram({ ...program(true), runOperations: [OPS[0]!] })
