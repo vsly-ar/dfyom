@@ -75,6 +75,12 @@ describe('Presets tab in the Plan dock (PW12)', () => {
     await t.user.click(within(t.tab).getByRole('button', { name: 'Save as preset…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Save as preset' })
     expect(untipped(dialog).missing).toEqual([])
+    // no sentence on screen: the description is for screen readers, the Name (i) explains it
+    expect(dialog).toHaveAccessibleDescription(/ratios of the tool Ø/)
+    // the Name field's (i), with More ›
+    expect(
+      within(dialog).getByRole('textbox', { name: 'Name' }).closest('[data-help-article]'),
+    ).not.toBeNull()
     await expectNoAxeViolations()
     const name = within(dialog).getByRole('textbox', { name: 'Name' })
     await t.user.clear(name)
