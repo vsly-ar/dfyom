@@ -7,7 +7,8 @@ import type { AdaptReason } from '../../../../core/feeds-speeds/preset'
 import type { FeedField } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
-import { Tooltip } from '../../ui'
+import { planTip } from '../../messages/plan-help'
+import { Info, Tooltip } from '../../ui'
 import { feedQuantity } from './model'
 import styles from './Plan.module.css'
 
@@ -88,6 +89,9 @@ export function AdaptedFeeds({
           </Tooltip>
         </Fragment>
       ))}
+      <Info label={planMessages.about(t.about)} align="start">
+        {planTip('adapted', t.info)}
+      </Info>
     </p>
   )
 }

@@ -83,7 +83,13 @@ export function ZRefFields({
   const unit = defaultUnit('length', units)
   return (
     <>
-      <Field label={m.zFrom} messages={zMessages} readOnly={readOnly} kind="toggle">
+      <Field
+        label={m.zFrom}
+        messages={zMessages}
+        readOnly={readOnly}
+        kind="toggle"
+        info={planMessages.inspector.tips.zFrom}
+      >
         <ZRefButton
           planId={plan.id}
           run={run}
@@ -98,6 +104,7 @@ export function ZRefFields({
         <>
           <QuantityInput
             label={m.zSpotX}
+            info={planMessages.inspector.tips.zSpotX}
             stepKind="xy"
             kind="length"
             defaultUnit={unit}
@@ -108,6 +115,7 @@ export function ZRefFields({
           />
           <QuantityInput
             label={m.zSpotY}
+            info={planMessages.inspector.tips.zSpotY}
             stepKind="xy"
             kind="length"
             defaultUnit={unit}

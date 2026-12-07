@@ -12,6 +12,7 @@ import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { LibraryLink } from '../../library/LibraryLink'
 import { NewToolDialog } from '../../library/NewToolDialog'
 import { factLabel, planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { Field, InspectorGroup, Select, type FieldMessage } from '../../ui'
 import { Slot } from './field-slot'
@@ -114,7 +115,7 @@ export function ToolGroup({
           label={t.tool}
           messages={toolMessages}
           readOnly={readOnly}
-          {...(toolInfo === '' ? {} : { info: toolInfo })}
+          info={toolInfo === '' ? t.tips.tool : planTip('toolChoice', toolInfo)}
         >
           <Select
             placeholder={t.toolPlaceholder}
@@ -184,7 +185,11 @@ export function PresetField({
         label={t.preset}
         messages={presetMessages}
         readOnly={readOnly}
-        {...(autoUnavailable === undefined ? {} : { info: t.autoUnavailableHint(autoUnavailable) })}
+        info={
+          autoUnavailable === undefined
+            ? t.tips.preset
+            : planTip('preset', t.autoUnavailableHint(autoUnavailable))
+        }
       >
         <Select
           options={[

@@ -13,6 +13,7 @@ import { flatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
+import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ViewportDock, type DockTab } from '../../../shell/ViewportDock'
 import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
@@ -124,7 +125,11 @@ export function PlanDock({
     </div>
   )
   const noTool = (
-    <LabelInfo className={styles['muted']} label={planMessages.about(w.noTool)} info={w.noToolHint}>
+    <LabelInfo
+      className={styles['muted']}
+      label={planMessages.about(w.noTool)}
+      info={planTip('preset', w.noToolHint)}
+    >
       {w.noTool}
     </LabelInfo>
   )

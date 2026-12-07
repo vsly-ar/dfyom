@@ -67,6 +67,7 @@ export function ToolSetupGroup({
           defaultUnit={lengthUnit}
           value={stickoutValue}
           illustration={<FieldIcon name="stickout" />}
+          info={t.tips.stickout}
           readOnly={readOnly}
           messages={[
             ...fieldMessages(findings, 'stickout'),

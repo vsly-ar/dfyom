@@ -17,6 +17,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { StockCorner } from '../../../../core/run/stock-corner'
 import { formatHeight, planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import {
   Button,
   Icon,
@@ -26,6 +27,7 @@ import {
   LabelInfo,
   QuantityInput,
   type FieldMessage,
+  Tooltip,
 } from '../../ui'
 import { defaultUnit } from '../design/model'
 import { placementMatch, type PlacementBed } from './bed-pick'
@@ -159,7 +161,7 @@ export function Placement({
       placeholder={m.anywhere}
       defaultUnit={defaultUnit('length', units)}
       value={lengthOf(placement?.[axis], units)}
-      info={axis === 'x' ? m.xHint : m.yHint}
+      info={planTip('placement', axis === 'x' ? m.xHint : m.yHint)}
       readOnly={locked}
       messages={messages[axis] ?? []}
       onCommit={(q) => onUpdate({ placement: { [axis]: q?.source ?? null } })}
@@ -195,7 +197,7 @@ export function Placement({
       ? undefined
       : placementMatch(bed, placement, stock, memory)
   return (
-    <InspectorGroup title={m.group} info={m.info}>
+    <InspectorGroup title={m.group} info={planTip('placement', m.info)}>
       {stepped('x')}
       {stepped('y')}
       {hasMachine ? (
@@ -204,7 +206,10 @@ export function Placement({
         </p>
       ) : (
         // RL10: the value, its sentence behind the (i)
-        <LabelInfo label={planMessages.about(m.reachLabel)} info={m.noMachineHint}>
+        <LabelInfo
+          label={planMessages.about(m.reachLabel)}
+          info={planTip('reach', m.noMachineHint)}
+        >
           <span data-placement-reach="">{`${m.reachLabel}: ${m.noMachine}`}</span>
         </LabelInfo>
       )}
@@ -219,7 +224,10 @@ export function Placement({
         </p>
       ) : null}
       {copy ? (
-        <LabelInfo label={planMessages.about(m.tileCopy)} info={m.tileCopyHint}>
+        <LabelInfo
+          label={planMessages.about(m.tileCopy)}
+          info={planTip('tileCopies', m.tileCopyHint)}
+        >
           {m.tileCopy}
         </LabelInfo>
       ) : null}
@@ -246,41 +254,41 @@ export function Placement({
       {locked ? null : (
         <div className={styles['placementActions']}>
           {bed !== undefined && stock !== undefined && !picking ? (
-            <Button size="sm" title={bm.openHint} onClick={() => setPicking(true)}>
-              {bm.open}
-            </Button>
+            <Tooltip content={bm.open} line={bm.openHint}>
+              <Button size="sm" onClick={() => setPicking(true)}>
+                {bm.open}
+              </Button>
+            </Tooltip>
           ) : null}
-          <Button
-            size="sm"
-            disabled={run === undefined}
-            {...(run === undefined
-              ? { 'aria-describedby': runWhy }
-              : {
-                  title: m.takeFromRunHint(formatHeight(run.x, units), formatHeight(run.y, units)),
-                })}
-            onClick={() =>
-              run === undefined
-                ? undefined
-                : onUpdate({ placement: { x: `${run.x} mm`, y: `${run.y} mm` } })
-            }
-          >
-            {m.takeFromRun}
-          </Button>
+          {run === undefined ? (
+            <Button size="sm" disabled aria-describedby={runWhy}>
+              {m.takeFromRun}
+            </Button>
+          ) : (
+            <Tooltip
+              content={m.takeFromRun}
+              line={m.takeFromRunHint(formatHeight(run.x, units), formatHeight(run.y, units))}
+            >
+              <Button
+                size="sm"
+                onClick={() => onUpdate({ placement: { x: `${run.x} mm`, y: `${run.y} mm` } })}
+              >
+                {m.takeFromRun}
+              </Button>
+            </Tooltip>
+          )}
           {/* RL10: why it waits is its (i) and the button's description */}
           {run === undefined ? (
             <Info label={planMessages.about(m.takeFromRunAbout)} id={runWhy} align="start">
-              {m.takeFromRunOffHint}
+              {planTip('takeFromRun', m.takeFromRunOffHint)}
             </Info>
           ) : null}
           {placed ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              title={m.clearHint}
-              onClick={() => onUpdate({ placement: null })}
-            >
-              {m.clear}
-            </Button>
+            <Tooltip content={m.clear} line={m.clearHint}>
+              <Button size="sm" variant="ghost" onClick={() => onUpdate({ placement: null })}>
+                {m.clear}
+              </Button>
+            </Tooltip>
           ) : null}
         </div>
       )}

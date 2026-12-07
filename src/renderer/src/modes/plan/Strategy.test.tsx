@@ -13,6 +13,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, WINDOW_SOURCE, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { openDockTab, showPass, typeInDock } from '../../test/inspector'
+import { untipped } from '../../test/help-coverage'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 
 vi.mock('@react-three/fiber', () => ({
@@ -80,6 +81,43 @@ const radio = (group: HTMLElement, label: string, name: string) =>
   within(within(group).getByRole('radiogroup', { name: label })).getByRole('radio', { name })
 
 describe('Plan dock: pass params', () => {
+  it('HL5: every pass field has its help tip; More › opens its article', async () => {
+    const t = await renderPlan()
+    for (const [op, pass] of [
+      ['Pocket 1', undefined],
+      ['Walls', 'Walls'],
+      ['Drilling 1', undefined],
+      ['Profile 1', undefined],
+    ] as const) {
+      if (op === 'Walls') await showPass(t.user, 'Walls')
+      else await t.open(op, pass)
+      // the whole Passes tab: the pass's fields and the roughing and feeds groups; the pass
+      // list's enable boxes are named by their pass (a tooltip, not a field)
+      const tab = await openDockTab('Passes')
+      const r = untipped(
+        tab,
+        (el) =>
+          el.closest('[aria-label="Passes of the operation"]') !== null ||
+          // the shared pass's bar groups its buttons, its (i) beside them
+          /^Shared by /.test(el.getAttribute('aria-label') ?? ''),
+        true,
+      )
+      expect(r.missing, `${op} ${pass ?? ''}`).toEqual([])
+      expect(r.checked).toBeGreaterThanOrEqual(2)
+    }
+    const group = await t.open('Pocket 1', 'Walls')
+    const field = within(group)
+      .getByLabelText('Finishing allowance', { selector: 'input' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'pass-strategy#finishing-allowance')
+    await t.user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent(/Typical0\.2 mm/)
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('pass-strategy#finishing-allowance')
+  })
+
   it('pocket: choices commit one command each; only parameters that apply show', async () => {
     const t = await renderPlan()
     const group = await t.open('Pocket 1')
@@ -114,7 +152,7 @@ describe('Plan dock: pass params', () => {
     const allowance = g.getByLabelText('Finishing allowance', { selector: 'input' })
     expect(allowance).toHaveValue('0.2 mm')
     // a default is a tag on the title row, its sentence the field's description (DF105)
-    expect(allowance).toHaveAccessibleDescription(/Default\./)
+    expect(allowance).toHaveAccessibleDescription(/Default: worked out/)
     expect(g.getByLabelText('Finish stepdown', { selector: 'input' })).toBeInTheDocument()
 
     // no finishing pass: the finish stepdown goes

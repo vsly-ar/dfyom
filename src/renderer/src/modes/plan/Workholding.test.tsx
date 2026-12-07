@@ -13,6 +13,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { untipped } from '../../test/help-coverage'
 import type { RunScene } from '../../viewport'
 import { usePlanScene } from './usePlanScene'
 
@@ -256,6 +257,37 @@ describe('Workholding in the setup inspector', () => {
     await waitFor(() =>
       expect(t.callsOf('plan.workholding.set').at(-1)).toMatchObject({ margin: '4' }),
     )
+  })
+
+  it('HL5: every workholding control has its help tip; More › opens its article', async () => {
+    const t = await renderInspector(async (s, planId) => {
+      const setupId = s.plan(planId).setups[0]!.id
+      await s.run('plan.workholding.set', {
+        planId,
+        setupId,
+        items: [clamp, { kind: 'surface', type: 'vacuum' }],
+      })
+    })
+    for (const name of [/^Toe clamp 1/, /^Vacuum/]) {
+      await t.user.click(within(t.section()).getByRole('button', { name }))
+      // the open item's fields are a group named after it, not a control
+      const r = untipped(
+        t.section(),
+        (el) => /^Name of |^Item /.test(el.getAttribute('aria-label') ?? ''),
+        true,
+      )
+      expect(r.missing).toEqual([])
+      expect(r.checked).toBeGreaterThanOrEqual(1)
+    }
+    const field = within(t.section())
+      .getByRole('combobox', { name: 'Type' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'plan-workholding#surface-hold')
+    await t.user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('plan-workholding#surface-hold')
   })
 
   it('edits an item by id, the clearance follows it, Remove takes it out', async () => {

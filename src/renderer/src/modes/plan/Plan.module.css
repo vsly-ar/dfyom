@@ -147,16 +147,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.caption {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.choice {
-  display: grid;
-  gap: var(--space-1);
-}
-
 .setup {
   /* fields stack their label above the input when the navigator is narrow (Field) */
   container-type: inline-size;
@@ -592,6 +582,13 @@
   display: grid;
   gap: var(--space-2);
   justify-items: start;
+}
+
+/* HL5: Show calculation and its (i) on one row */
+.calcHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .calcBody {
@@ -1188,4 +1185,17 @@ button.deviationRow[aria-pressed='true'] {
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
+}
+
+/* HL5: a disabled button inside its tooltip trigger (a disabled button gets no hover) */
+.tipWrap {
+  display: inline-flex;
+}
+
+/* HL5: the plan picker, its (i) and its actions menu */
+.pickerRowActions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-1);
+  align-items: center;
 }

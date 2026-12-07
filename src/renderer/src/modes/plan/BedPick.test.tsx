@@ -11,6 +11,7 @@ import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import { None, Some } from '../../../../shared/result'
 import { expectOk } from '../../../../shared/testing/result'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { untipped } from '../../test/help-coverage'
 import { bedMarks, placementBed, placementMatch } from './bed-pick'
 import { matchText, Placement } from './Placement'
 
@@ -114,6 +115,16 @@ describe('bedMarks (the matched holes in the Plan view)', () => {
 })
 
 describe('Pick from bed holes', () => {
+  it('HL5: every pick control has its help tip with its article', async () => {
+    const { user } = renderPlacement()
+    await user.click(screen.getByRole('button', { name: 'Pick from bed holes…' }))
+    // the pick's own group of fields is named after the panel, not a control
+    const r = untipped(panel(), (el) => el === panel(), true)
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(3)
+    await expectNoAxeViolations()
+  })
+
   it('stock hole over a bed hole: (14, 13) over B2 previews and applies X 22.8, Y 17', async () => {
     const { user, onUpdate, onPreview, onRemember } = renderPlacement()
     await user.click(screen.getByRole('button', { name: 'Pick from bed holes…' }))

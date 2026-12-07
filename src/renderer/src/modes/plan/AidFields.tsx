@@ -15,6 +15,7 @@ import { fieldContext } from '../../../../core/design/operation'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { lengthSource } from '../../messages/dfm'
 import { findingText, planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
 import {
   Button,
@@ -120,7 +121,7 @@ export function AidFields({
       value={q(mm)}
       readOnly={readOnly}
       stepKind={AID_STEP[key]}
-      {...(hint === undefined ? {} : { info: hint })}
+      {...(hint === undefined ? {} : { info: planTip('aids', hint) })}
       onCommit={commit}
       onCancelGesture={cancelGesture}
     />
@@ -131,7 +132,10 @@ export function AidFields({
   const depthField =
     angle === undefined ? (
       // RL10: the label, what to do behind the (i)
-      <LabelInfo label={planMessages.about(m.markDepth)} info={m.markDepthNoneHint}>
+      <LabelInfo
+        label={planMessages.about(m.markDepth)}
+        info={planTip('witnessMarks', m.markDepthNoneHint)}
+      >
         {m.markDepthNone}
       </LabelInfo>
     ) : (

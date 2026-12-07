@@ -19,6 +19,7 @@ import { Quantity } from '../../../../../../core/quantity/quantity'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
 import { lengthSource } from '../../../../messages/dfm'
 import { drawingMessages as m } from '../../../../messages/drawing'
+import { planTip } from '../../../../messages/plan-help'
 import {
   ContextMenu,
   Icon,
@@ -551,7 +552,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             <LabelInfo
               as="span"
               label={m.zScale(zs.ratio)}
-              info={m.zScaleHint}
+              info={planTip('zScale', m.zScaleHint)}
               testId="drawing-zscale"
             >
               {m.zScale(zs.ratio)}
@@ -571,7 +572,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             <LabelInfo
               as="span"
               label={m.shared(targets.length)}
-              info={m.sharedHint}
+              info={planTip('shared', m.sharedHint)}
               className={styles['chip']}
             >
               {m.shared(targets.length)}
@@ -581,7 +582,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             <LabelInfo
               as="span"
               label={m.outdated}
-              info={m.outdatedHint}
+              info={planTip('drawingOutdated', m.outdatedHint)}
               className={styles['chip']}
               testId="drawing-outdated"
             >
@@ -592,7 +593,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             <LabelInfo
               as="span"
               label={m.notApplied}
-              info={update.failed.message}
+              info={planTip('drawingEdit', update.failed.message)}
               className={styles['error']}
             >
               {m.notApplied}
@@ -603,7 +604,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
           <LabelInfo
             className={styles['empty']}
             label={m.noToolpath}
-            info={m.noToolpathHint}
+            info={planTip('drawing', m.noToolpathHint)}
             testId="drawing-empty"
           >
             {m.noToolpath}

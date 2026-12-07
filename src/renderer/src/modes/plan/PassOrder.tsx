@@ -16,7 +16,8 @@ import { sameCutOf, shareWhereSafe } from '../../../../core/plan/passes/share'
 import { operationDependencies } from '../../../../core/plan/order'
 import { partFromDTO } from '../../../../core/design/operation'
 import { planMessages, sentence } from '../../messages/plan'
-import { Button, Icon, IconButton, InspectorGroup, ReorderStatus } from '../../ui'
+import { planTip } from '../../messages/plan-help'
+import { Button, Icon, IconButton, InspectorGroup, ReorderStatus, Tooltip } from '../../ui'
 import { allows, planOperationName } from './model'
 import { usePlanCommand } from './plan-store'
 import styles from './ToolChanges.module.css'
@@ -97,20 +98,17 @@ export function PassOrder({
       title={m.title}
       meta={m.count(passes.length)}
       className={styles['section']}
-      info={m.info}
+      info={m.tip}
       infoLabel={m.infoLabel}
       actions={
         canMove && (!together || shareable) ? (
           <>
             {shareable ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                title={m.shareTip}
-                onClick={() => void send('share')}
-              >
-                {m.share}
-              </Button>
+              <Tooltip content={m.share} line={planMessages.workbench.controlTips.shareWhereSafe}>
+                <Button size="sm" variant="ghost" onClick={() => void send('share')}>
+                  {m.share}
+                </Button>
+              </Tooltip>
             ) : null}
             {together ? null : (
               <Button size="sm" variant="ghost" onClick={() => void send('byOperation')}>
@@ -161,7 +159,11 @@ export function PassOrder({
       </ol>
       <ReorderStatus
         refusal={refusal?.label}
-        info={refusal === undefined ? undefined : { text: refusal.reason, label: m.refusedInfo }}
+        info={
+          refusal === undefined
+            ? undefined
+            : { text: planTip('passOrder', refusal.reason), label: m.refusedInfo }
+        }
         // the label alone is announced; its reason is the (i)'s
         announcement={refusal === undefined ? announcement : refusal.label}
       />

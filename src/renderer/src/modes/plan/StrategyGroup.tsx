@@ -196,23 +196,22 @@ export function StrategyGroup({
       )
     if (CHOICE_KEYS.has(key))
       return (
-        <div key={key} className={styles['choice']} data-plan-field={`strategy.${key}`}>
-          <span className={styles['caption']} aria-hidden="true">
-            {label}
-          </span>
-          <SegmentedControl<string>
-            label={label}
-            options={choiceValues(key, view.kind).map((v) => ({
-              value: v,
-              label: s.choices[key]?.[v] ?? v,
-            }))}
-            value={String(resolved ?? (key === 'springPass' ? 'off' : ''))}
-            disabled={readOnly}
-            onValueChange={(v) => {
-              if (v !== resolved || op.strategy[key] === undefined) set(key, v)
-            }}
-          />
-        </div>
+        <Slot key={key} field={`strategy.${key}`}>
+          <Field label={label} kind="toggle" readOnly={readOnly} info={s.tips[key]}>
+            <SegmentedControl<string>
+              label={label}
+              options={choiceValues(key, view.kind).map((v) => ({
+                value: v,
+                label: s.choices[key]?.[v] ?? v,
+              }))}
+              value={String(resolved ?? (key === 'springPass' ? 'off' : ''))}
+              disabled={readOnly}
+              onValueChange={(v) => {
+                if (v !== resolved || op.strategy[key] === undefined) set(key, v)
+              }}
+            />
+          </Field>
+        </Slot>
       )
     if (!isQuantityKey(key)) return null
     const stored = op.strategy[key] as QuantityDTO | undefined
@@ -317,7 +316,7 @@ function CutDepthField({
       illustration={<FieldIcon name="depth" />}
       readOnly={readOnly}
       validate={validate}
-      info={s.cutDepthHint(material)}
+      info={{ ...s.tips.cutDepth, why: s.cutDepthHint(material) }}
       onCommit={(q, gesture) => {
         const b = strategyQuantity('breakthrough', Math.max(0, q.canonical - throughDepth), units)
         if (b !== undefined) onSet(b.source, gesture)
@@ -358,7 +357,7 @@ function CycleField({
         )
       : messages
   return (
-    <Field label={s.labels.cycle} messages={shown} readOnly={readOnly}>
+    <Field label={s.labels.cycle} messages={shown} readOnly={readOnly} info={s.tips.cycle}>
       <Select
         options={options}
         {...(value === '' ? {} : { value })}
@@ -427,6 +426,7 @@ function StrategyQuantity({
       stepKey={`plan.strategy.${strategyKey}`}
       {...(tag !== undefined ? { tag } : {})}
       illustration={<FieldIcon name={ICON[strategyKey] ?? 'length'} />}
+      info={s.tips[strategyKey]}
       readOnly={readOnly}
       messages={messages}
       onCommit={(q, gesture) => onSet(q.source, gesture)}

@@ -5,6 +5,7 @@
 // a side one or the toolpaths are outdated. Labels only; sentences under (i).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { planSimMessages as m } from '../../../../messages/plan-sim'
+import { planTip } from '../../../../messages/plan-help'
 import {
   Icon,
   IconButton,
@@ -132,7 +133,7 @@ export function SimulationBar({
           <StatusChip tone={chip.tone}>{chip.label}</StatusChip>
           {chip.hint !== undefined || error !== undefined ? (
             <Info label={chip.label} align="end">
-              {chip.hint ?? error ?? ''}
+              {planTip('simulation', chip.hint ?? error ?? '')}
             </Info>
           ) : null}
         </span>
@@ -141,7 +142,7 @@ export function SimulationBar({
         <span className={styles['state']} data-testid="plan-sim-outdated">
           <StatusChip tone="warning">{m.outdated}</StatusChip>
           <Info label={m.outdated} align="end">
-            {m.outdatedHint}
+            {planTip('simulation', m.outdatedHint)}
           </Info>
         </span>
       ) : null}
@@ -149,7 +150,7 @@ export function SimulationBar({
         <span className={styles['state']}>
           <StatusChip tone="neutral">{m.sides}</StatusChip>
           <Info label={m.sides} align="end">
-            {m.sidesHint}
+            {planTip('simulationLimits', m.sidesHint)}
           </Info>
         </span>
       ) : null}

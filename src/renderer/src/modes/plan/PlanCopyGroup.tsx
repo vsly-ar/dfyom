@@ -67,6 +67,7 @@ export function PlanCopyGroup({
   return (
     <InspectorGroup
       title={t.title}
+      info={t.tip}
       collapsible
       rememberKey="plan.planCopy"
       meta={edited ? <StatusChip icon={<Icon name="edit" />}>{t.edited}</StatusChip> : undefined}

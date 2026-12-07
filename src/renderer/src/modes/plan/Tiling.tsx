@@ -9,6 +9,7 @@ import { TILING, type TileAxis, type TileDTO } from '../../../../core/plan/tilin
 import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { formatHeight, planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import {
   Button,
   Checkbox,
@@ -21,6 +22,8 @@ import {
   QuantityInput,
   SegmentedControl,
   useInfoSlotHost,
+  tipArticle,
+  type HelpTip,
 } from '../../ui'
 import { TileSketch, type TileSketchInput } from '../../explain'
 import { explainMessages } from '../../messages/explain'
@@ -119,7 +122,7 @@ export function Tiling({
           },
         ]}
       >
-        {text}
+        {planTip('tiling', text)}
       </Info>
     </InfoSlot>
   )
@@ -133,9 +136,15 @@ export function Tiling({
     aids,
     islands,
   }
-  const length = (label: string, value: Quantity | undefined, set: (q: Quantity) => void) => (
+  const length = (
+    label: string,
+    value: Quantity | undefined,
+    set: (q: Quantity) => void,
+    tip: HelpTip,
+  ) => (
     <QuantityInput
       label={label}
+      info={tip}
       stepKind="xy"
       kind="length"
       defaultUnit={defaultUnit('length', units)}
@@ -186,7 +195,7 @@ export function Tiling({
         </p>
       )}
       {tile !== undefined && tile.index > 0 ? (
-        <LabelInfo label={planMessages.about(m.copy)} info={m.copyHint}>
+        <LabelInfo label={planMessages.about(m.copy)} info={planTip('tileCopies', m.copyHint)}>
           {m.copy}
         </LabelInfo>
       ) : null}
@@ -194,7 +203,10 @@ export function Tiling({
         <div data-tile-zero="">
           <LabelInfo
             label={planMessages.about(m.zeroOutside)}
-            info={m.zeroOutsideHint(formatHeight(fixAt[0]!, units), formatHeight(fixAt[1]!, units))}
+            info={planTip(
+              'tileZero',
+              m.zeroOutsideHint(formatHeight(fixAt[0]!, units), formatHeight(fixAt[1]!, units)),
+            )}
           >
             {m.zeroOutside}
           </LabelInfo>
@@ -207,7 +219,7 @@ export function Tiling({
           )}
         </div>
       )}
-      <Field label={m.axis} kind="toggle" readOnly={readOnly}>
+      <Field label={m.axis} kind="toggle" readOnly={readOnly} info={m.tips.axis}>
         <SegmentedControl<TileAxis>
           label={m.axis}
           options={[
@@ -219,10 +231,10 @@ export function Tiling({
           onValueChange={setAxis}
         />
       </Field>
-      {length(m.overlap, overlap, setOverlap)}
-      {length(m.margin, margin, setMargin)}
-      {length(m.seam, seam, setSeam)}
-      <Field label={m.aids} kind="toggle" readOnly={readOnly}>
+      {length(m.overlap, overlap, setOverlap, m.tips.overlap)}
+      {length(m.margin, margin, setMargin, m.tips.margin)}
+      {length(m.seam, seam, setSeam, m.tips.seam)}
+      <Field label={m.aids} kind="toggle" readOnly={readOnly} info={m.tips.aids}>
         <SegmentedControl<Aids>
           label={m.aids}
           options={[
@@ -236,7 +248,7 @@ export function Tiling({
       </Field>
       {aids === 'marks' ? (
         // RL10: a short label, what it does behind the (i) and in its description
-        <span className={styles['checkInfo']}>
+        <span className={styles['checkInfo']} data-help-article={tipArticle(m.tips.aids)}>
           <Checkbox
             label={m.islands}
             checked={islands}
@@ -245,7 +257,7 @@ export function Tiling({
             onCheckedChange={(c) => setIslands(c === true)}
           />
           <Info label={planMessages.about(m.islands)} id={islandsInfo} align="start">
-            {m.islandsHint}
+            {planTip('tiling', m.islandsHint)}
           </Info>
         </span>
       ) : null}

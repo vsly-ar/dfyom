@@ -44,6 +44,7 @@ import {
   sentence,
   zHeadroomNote,
 } from '../../messages/plan'
+import { planTip, type PlanTopic } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
 import {
   Button,
@@ -57,6 +58,7 @@ import {
   WarningList,
   type FieldMessage,
   InspectorGroup,
+  Tooltip,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
 import { DirectionIcon } from './DirectionIcon'
@@ -192,9 +194,9 @@ export function SetupInspector({
   const totals = setupTotals(plan, setup, toolpaths, links)
   const linksText: Fact =
     links === undefined || links === null
-      ? { value: m.notGenerated, hint: m.linksUnknownHint }
+      ? { value: m.notGenerated, hint: m.linksUnknownHint, topic: 'links' }
       : retraction === 'full'
-        ? { value: m.linksFull, hint: m.linksFullHint }
+        ? { value: m.linksFull, hint: m.linksFullHint, topic: 'links' }
         : {
             value: m.linksValue(
               links.low,
@@ -204,6 +206,7 @@ export function SetupInspector({
                 : formatDuration(links.savedSeconds),
             ),
             hint: links.count === 0 ? m.linksNoneHint : m.retractionHint.minimum,
+            topic: 'links',
           }
 
   const update = async (args: object, gesture?: string) => {
@@ -242,7 +245,11 @@ export function SetupInspector({
               {/* DF228: label: value rows, the sentences behind their (i) */}
               <FactRow
                 label={m.direction}
-                fact={{ value: m.directionValue(face), hint: m.directionHint(face) }}
+                fact={{
+                  value: m.directionValue(face),
+                  hint: m.directionHint(face),
+                  topic: 'upFace',
+                }}
               />
               {stock !== undefined ? (
                 <FactRow
@@ -252,6 +259,7 @@ export function SetupInspector({
                     return {
                       value: m.workOffsetValue(m.rowZero(zero)),
                       hint: m.workOffsetHint(zero, face),
+                      topic: 'workZero',
                     }
                   })()}
                 />
@@ -263,7 +271,7 @@ export function SetupInspector({
               <dd>
                 {totals === undefined ? (
                   <FactValue
-                    fact={{ value: m.notGenerated, hint: m.timeUnknownHint }}
+                    fact={{ value: m.notGenerated, hint: m.timeUnknownHint, topic: 'setupTime' }}
                     label={m.time}
                   />
                 ) : (
@@ -285,20 +293,21 @@ export function SetupInspector({
             illustration={<FieldIcon name="clearance" />}
             readOnly={readOnly}
             messages={messages('clearanceHeight')}
-            {...(clampNote === undefined ? {} : { info: clampNote })}
+            info={planTip('links', clampNote ?? m.clearanceHint)}
             onCommit={(q, gesture) => void update({ clearanceHeight: q.source }, gesture)}
             onCancelGesture={cancelGesture}
           />
           {canFollow ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className={styles['followButton']}
-              title={wm.clearanceAutoHint}
-              onClick={() => void update({ clearanceHeight: 'auto' })}
-            >
-              {wm.clearanceAuto}
-            </Button>
+            <Tooltip content={wm.clearanceAuto} line={wm.clearanceAutoHint}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className={styles['followButton']}
+                onClick={() => void update({ clearanceHeight: 'auto' })}
+              >
+                {wm.clearanceAuto}
+              </Button>
+            </Tooltip>
           ) : null}
         </InspectorGroup>
         <AlignmentFields
@@ -349,6 +358,7 @@ export function SetupInspector({
                   defaultUnit={defaultUnit('length', units)}
                   value={quantityOf(setup.retractHeight)}
                   illustration={<FieldIcon name="retract" />}
+                  info={m.tips.retractHeight}
                   readOnly={readOnly}
                   messages={messages('retractHeight')}
                   onCommit={(q, gesture) => void update({ retractHeight: q.source }, gesture)}
@@ -360,7 +370,7 @@ export function SetupInspector({
                   illustration={<FieldIcon name="retract" />}
                   readOnly={readOnly}
                   // RL10: what the choice does is the field's (i)
-                  info={m.retractionHint[retraction]}
+                  info={planTip('links', m.retractionHint[retraction])}
                 >
                   <SegmentedControl<Retraction>
                     label={m.retraction}
@@ -389,7 +399,7 @@ export function SetupInspector({
                     illustration={<FieldIcon name="clearance" />}
                     readOnly={readOnly}
                     messages={messages('clampHeight')}
-                    info={clampHeightNote}
+                    info={planTip('links', clampHeightNote)}
                     onCommit={(q, gesture) =>
                       void update({ clampHeight: q?.source ?? null }, gesture)
                     }
@@ -401,7 +411,7 @@ export function SetupInspector({
                   kind="toggle"
                   illustration={<FieldIcon name="rotation" />}
                   readOnly={readOnly}
-                  info={m.rotationHint}
+                  info={planTip('rotation', m.rotationHint)}
                 >
                   <SegmentedControl<string>
                     label={m.rotation}
@@ -512,6 +522,8 @@ export function SetupInspector({
 interface Fact {
   readonly value: string
   readonly hint: string
+  /** HL5: the article section its (i)'s More › opens. */
+  readonly topic?: PlanTopic
 }
 
 function FactValue({ fact, label }: { fact: Fact; label: string }): React.JSX.Element {
@@ -519,7 +531,7 @@ function FactValue({ fact, label }: { fact: Fact; label: string }): React.JSX.El
     <span className={styles['factInfo']}>
       <span>{fact.value}</span>
       <Info label={planMessages.about(label)} align="start">
-        {fact.hint}
+        {planTip(fact.topic ?? 'setups', fact.hint)}
       </Info>
     </span>
   )
@@ -550,16 +562,21 @@ function zHeadroomText(
   const note = zHeadroomNote(all)
   if (note === undefined)
     return short
-      ? { value: m.zHeadroomShort, hint: m.zHeadroomShortHint }
-      : { value: m.zHeadroomOk, hint: m.zHeadroomOkHint }
+      ? { value: m.zHeadroomShort, hint: m.zHeadroomShortHint, topic: 'zHeadroom' }
+      : { value: m.zHeadroomOk, hint: m.zHeadroomOkHint, topic: 'zHeadroom' }
   return note.partly
-    ? { value: m.zHeadroomPartly(short), hint: m.zHeadroomPartlyHint(note.missing, short) }
-    : { value: m.zHeadroomUnknown, hint: m.zHeadroomUnknownHint(note.missing) }
+    ? {
+        value: m.zHeadroomPartly(short),
+        hint: m.zHeadroomPartlyHint(note.missing, short),
+        topic: 'zHeadroom',
+      }
+    : { value: m.zHeadroomUnknown, hint: m.zHeadroomUnknownHint(note.missing), topic: 'zHeadroom' }
 }
 
 /** The setup's reach past the stock (DF59), or why it is not known yet. */
 function reachText(reach: Overreach | undefined, units: UnitSystem): Fact {
-  if (reach === undefined) return { value: m.notGenerated, hint: m.reachUnknownHint }
+  if (reach === undefined)
+    return { value: m.notGenerated, hint: m.reachUnknownHint, topic: 'pastStock' }
   const sides = (
     [
       ['left', reach.xMin],
@@ -571,6 +588,6 @@ function reachText(reach: Overreach | undefined, units: UnitSystem): Fact {
     .filter(([, v]) => v > 0)
     .map(([side, v]) => m.reachSide(side, formatReach(v, units)))
   return sides.length === 0
-    ? { value: m.reachNone, hint: m.reachNoneHint }
-    : { value: m.reachValue(sides), hint: m.reachValueHint }
+    ? { value: m.reachNone, hint: m.reachNoneHint, topic: 'pastStock' }
+    : { value: m.reachValue(sides), hint: m.reachValueHint, topic: 'pastStock' }
 }

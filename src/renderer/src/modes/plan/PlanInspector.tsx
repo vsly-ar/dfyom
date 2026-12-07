@@ -10,6 +10,7 @@
 // docs/modes/plan-v0.1.md#feeds-and-speeds
 import type { ProjectDoc } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { LabelInfo, PanelHeader, StepScaleProvider } from '../../ui'
 import { planStepScale } from './machine-limits'
 import { allPlanOperations, pieceBlank } from './model'
@@ -44,7 +45,11 @@ function PlanInspectorBody({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     return (
       <>
         <PanelHeader title={t.plan} />
-        <LabelInfo className={styles['note']} label={m.about(t.plan)} info={t.noPlanHint}>
+        <LabelInfo
+          className={styles['note']}
+          label={m.about(t.plan)}
+          info={planTip('plan', t.noPlanHint)}
+        >
           {t.noPlan}
         </LabelInfo>
       </>

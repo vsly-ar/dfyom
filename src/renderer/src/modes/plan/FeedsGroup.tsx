@@ -6,6 +6,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { FeedField as FeedFieldName, PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { InspectorGroup, LabelInfo } from '../../ui'
 import { AdaptedFeeds } from './AdaptedFeeds'
 import { FeedField } from './FeedField'
@@ -47,7 +48,7 @@ export function FeedsGroup({
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
   return (
-    <InspectorGroup title={t.groups.feeds}>
+    <InspectorGroup title={t.groups.feeds} info={t.tips.feedsGroup}>
       {hasTool && view !== undefined ? (
         <>
           {fields.map((f) => (
@@ -77,7 +78,13 @@ export function FeedsGroup({
             units={units}
           />
           {view.chipLoad !== null ? (
-            <p className={styles['muted']}>{t.chipLoad(lengthText(view.chipLoad, units))}</p>
+            <LabelInfo
+              className={styles['muted']}
+              label={m.about(t.chipLoadLabel)}
+              info={t.tips.chipLoad}
+            >
+              {t.chipLoad(lengthText(view.chipLoad, units))}
+            </LabelInfo>
           ) : null}
           <FeedsCalculation
             planId={plan.id}
@@ -87,7 +94,7 @@ export function FeedsGroup({
           />
         </>
       ) : (
-        <LabelInfo label={m.about(t.groups.feeds)} info={t.feedsNoToolHint}>
+        <LabelInfo label={m.about(t.groups.feeds)} info={planTip('toolChoice', t.feedsNoToolHint)}>
           {t.feedsNoTool}
         </LabelInfo>
       )}

@@ -16,6 +16,7 @@ import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { lengthSource } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, sentence } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
 import {
   Button,
@@ -30,6 +31,7 @@ import {
   SegmentedControl,
   type FieldMessage,
   type MenuEntry,
+  Tooltip,
 } from '../../ui'
 import { defaultUnit } from '../design/model'
 import { pointsWithAdded, setupZeroOf } from './model'
@@ -194,7 +196,7 @@ export function AlignmentFields({
   return (
     <>
       {/* design review R11: the static hint is the group's (i); a zero on a point stays a note */}
-      <InspectorGroup title={m.zeroTitle} info={m.zeroHint}>
+      <InspectorGroup title={m.zeroTitle} info={planTip('workZero', m.zeroHint)}>
         {failed ? (
           <ErrorMessage error={failed} title={planMessages.inspector.commandFailed} />
         ) : null}
@@ -220,21 +222,33 @@ export function AlignmentFields({
                   ]
                 : []),
             ]}
-            {...(k === 1 && onPoint !== undefined ? { info: m.zeroOnPointHint } : {})}
+            info={
+              k === 1 && onPoint !== undefined
+                ? { ...m.tips.zeroY, why: m.zeroOnPointHint }
+                : k === 0
+                  ? m.tips.zeroX
+                  : m.tips.zeroY
+            }
             onCommit={(q, gesture) => commitAxis(k, q.source, gesture)}
             onCancelGesture={cancelGesture}
           />
         ))}
         <div className={styles['alignActions']}>
-          <Button
-            size="sm"
-            variant="default"
-            disabled={readOnly || setup.zero === undefined}
-            title={setup.zero === undefined ? m.zeroResetDone : undefined}
-            onClick={() => void setZero(null)}
+          <Tooltip
+            content={m.zeroReset}
+            line={setup.zero === undefined ? m.zeroResetDone : undefined}
           >
-            {m.zeroReset}
-          </Button>
+            <span className={styles['tipWrap']}>
+              <Button
+                size="sm"
+                variant="default"
+                disabled={readOnly || setup.zero === undefined}
+                onClick={() => void setZero(null)}
+              >
+                {m.zeroReset}
+              </Button>
+            </span>
+          </Tooltip>
         </div>
       </InspectorGroup>
       {afterZero}
@@ -250,7 +264,7 @@ export function AlignmentFields({
           <p className={styles['factInfo']}>
             <span className={styles['muted']}>{m.pointsEmpty}</span>
             <Info label={planMessages.about(m.pointsTitle)} align="start">
-              {m.pointsEmptyHint}
+              {planTip('points', m.pointsEmptyHint)}
             </Info>
           </p>
         ) : null}
@@ -313,7 +327,7 @@ export function AlignmentFields({
                         {/* DF228 RL10: the title, the sentence behind its (i); an alert reads it */}
                         <span>{findingTitle(w)}</span>
                         <Info label={planMessages.about(findingTitle(w))} align="start">
-                          {findingText(w, units)}
+                          {planTip('points', findingText(w, units))}
                         </Info>
                         {w.severity === 'error' ? (
                           <span className={styles['srOnly']}>{findingText(w, units)}</span>
@@ -367,9 +381,13 @@ export function AlignmentFields({
         {readOnly ? null : (
           <div className={styles['alignActions']}>
             {groups.length === 0 ? (
-              <Button size="sm" variant="default" disabled title={m.pointAddNone}>
-                <Icon name="add" /> {m.pointAdd}
-              </Button>
+              <Tooltip content={m.pointAdd} line={m.pointAddNone}>
+                <span className={styles['tipWrap']}>
+                  <Button size="sm" variant="default" disabled>
+                    <Icon name="add" /> {m.pointAdd}
+                  </Button>
+                </span>
+              </Tooltip>
             ) : (
               <Menu label={m.pointAddLabel} items={groups}>
                 <Button size="sm" variant="default" aria-label={m.pointAddLabel}>
@@ -407,11 +425,14 @@ export function AlignmentFields({
               {next === undefined ? m.aidsNone : m.aidsFor(next.name)}
             </span>
             <Info label={planMessages.about(m.aidsTitle)} align="start">
-              {next === undefined
-                ? m.aidsNoneHint
-                : flipNext
-                  ? `${m.aidsHint(next.name)} ${m.aidsFlipHint(next.name)}`
-                  : m.aidsHint(next.name)}
+              {planTip(
+                flipNext ? 'registrationHoles' : 'aids',
+                next === undefined
+                  ? m.aidsNoneHint
+                  : flipNext
+                    ? `${m.aidsHint(next.name)} ${m.aidsFlipHint(next.name)}`
+                    : m.aidsHint(next.name),
+              )}
             </Info>
           </p>
           {next === undefined ? null : (
@@ -456,7 +477,7 @@ export function AlignmentFields({
                   : Quantity.parse(inset, fieldContext('length', units)).mapOr(undefined, (q) => q)
               }
               // DF228 RL10: the explanation is the field's (i); an entered inset keeps its way back
-              info={m.aidInsetHint}
+              info={planTip('aids', m.aidInsetHint)}
               messages={
                 inset === undefined
                   ? []

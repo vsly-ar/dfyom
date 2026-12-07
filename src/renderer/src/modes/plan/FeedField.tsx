@@ -6,6 +6,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { FeedField as FeedFieldName } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
+import { PLAN_ARTICLES } from '../../messages/plan-help'
 import {
   FieldIcon,
   QuantityInput,
@@ -135,12 +136,14 @@ export function FeedField({
       illustration={<FieldIcon name={FEED_ICON[field]} />}
       readOnly={readOnly}
       messages={messages}
-      // RL10: why there is no value, or what the lock does, is the field's (i)
-      {...(source === undefined
-        ? { info: t.unresolvedHint }
-        : locked
-          ? { info: t.lockedHint }
-          : {})}
+      // HL5: the field's help tip; why there is no value, or what the lock does, joins it (RL10)
+      info={
+        source === undefined
+          ? { ...t.tips[field], why: t.unresolvedHint, more: PLAN_ARTICLES.feedSource }
+          : locked
+            ? { ...t.tips[field], why: t.lockedHint, more: PLAN_ARTICLES.locks }
+            : t.tips[field]
+      }
       {...(lock !== undefined && lock.state !== 'hidden' && !readOnly
         ? {
             lock: {

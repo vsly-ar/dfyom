@@ -15,6 +15,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { Icon } from '../icons/Icon'
+import type { TipContent } from '../info/help-tip'
 import { Info } from '../info/Info'
 import { useReducedMotion } from '../motion'
 import { dropGap, dropIndex, edgeScrollSpeed, movedFrom } from './drop'
@@ -344,7 +345,7 @@ export function ReorderStatus({
    * Plan workbench PW7: the refusal as a short label (`refusal`) with its full reason under an
    * (i) after it (docs/conventions/info-tips.md); absent: `refusal` is the reason itself.
    */
-  info?: { readonly text: string; readonly label: string } | undefined
+  info?: { readonly text: TipContent; readonly label: string } | undefined
 }): React.JSX.Element {
   return (
     <>

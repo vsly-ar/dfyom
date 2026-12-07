@@ -39,6 +39,7 @@ import { withoutOperationName } from '../../../../core/plan/labels'
 import { lengthSource } from '../../messages/dfm'
 import { libraryMessages } from '../../messages/library'
 import { areaText, planMessages, sentence } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import {
   DragGrip,
   Icon,
@@ -475,7 +476,7 @@ export function ToolChanges({
                     as="span"
                     className={styles['carried']}
                     label={planMessages.about(m.carried(before.name))}
-                    info={m.carriedHint}
+                    info={planTip('toolRuns', m.carriedHint)}
                   >
                     {m.carried(before.name)}
                   </LabelInfo>

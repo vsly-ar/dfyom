@@ -14,6 +14,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, type FakeBridge } from '../../test/bridge'
 import { openDockTab, planDock, typeInDock } from '../../test/inspector'
+import { untipped } from '../../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 
@@ -174,6 +175,38 @@ describe('Plan mode', () => {
     expect(within(card3).getByRole('button', { name: 'Create plan' })).toBeEnabled()
   })
 
+  it('HL5: every Feeds, Tool and navigator control has its help tip; chip load has one; More › opens its article', async () => {
+    const t = await renderPlan()
+    await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
+    await t.user.click(t.rows()[0]!)
+    const insp = t.inspector()
+    await within(insp).findByRole('heading', { name: 'Facing 1' })
+    const feeds = await openDockTab('Feeds')
+    await within(feeds).findByLabelText('Feed rate', { selector: 'input' })
+    for (const scope of [feeds, insp, t.nav()]) {
+      const r = untipped(
+        scope,
+        (el) => el.closest('[aria-label="Plan operations in machining order"]') !== null,
+      )
+      expect(r.missing).toEqual([])
+    }
+    expect(untipped(feeds).checked).toBeGreaterThanOrEqual(5)
+    // the chip load read-out's (i): what it is, with More › to its heading
+    expect(
+      within(feeds).getByRole('button', { name: 'About chip load' }),
+    ).toHaveAccessibleDescription(/per tooth/)
+    const field = within(feeds)
+      .getByLabelText('Spindle speed', { selector: 'input' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'feeds-and-speeds#spindle-speed')
+    await t.user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent(/rpm/)
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('feeds-and-speeds#spindle-speed')
+  })
+
   it('shows feeds and speeds with their source; a preset has no locks, an entered value resets', async () => {
     const t = await renderPlan()
     const first = () =>
@@ -262,7 +295,7 @@ describe('Plan mode', () => {
       ),
     )
     await within(feeds).findByText('Locked')
-    expect(within(feeds).getByText('Locked: the other values follow it.')).not.toBeVisible()
+    expect(within(feeds).getByText(/Locked: the other values follow it\./)).not.toBeVisible()
     expect(first().locked).toEqual(['spindleSpeed'])
 
     // unlocking keeps the value as entered, with the way back to the recommendation
