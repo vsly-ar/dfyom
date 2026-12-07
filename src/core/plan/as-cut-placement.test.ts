@@ -18,7 +18,8 @@ import { REWORK_MARGIN } from '../geometry/through-depth'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { parseGcode } from '../toolpath/testing/gcode'
-import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
+import { samples, steps } from '../toolpath/testing/oracles'
+import { gcodeSweeps, stockOracle } from '../toolpath/testing/stock-oracle'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
@@ -120,35 +121,15 @@ async function recut(build: Build, cut: string[], edit: Build) {
 
 /**
  * `before` then `after` against `before` with `reference`: gouge and leftover areas (mm²), rapids
- * in material (rework-margin.test.ts's oracle).
+ * in material (the stock oracle, as rework-margin.test.ts).
  */
-function oracle(before: string, after: string, reference: string) {
-  const cell = 0.05
-  const hm = new Heightmap(85, 25, cell)
-  for (const p of parseGcode(before)) hm.sweep(p.tool, p.toolpath, cell)
-  let rapidsInMaterial = 0
-  for (const p of parseGcode(after)) {
-    const slim = { ...p.tool, diameter: p.tool.diameter - 0.02 }
-    for (const st of steps(p.toolpath)) {
-      const pts = samples(st, cell)
-      if (st.move.kind === 'rapid') {
-        if (pts.some((q) => hm.probe(slim, q) > 0.01)) rapidsInMaterial++
-        continue
-      }
-      for (const q of pts) hm.stamp(p.tool, q)
-    }
-  }
-  const ref = new Heightmap(85, 25, cell)
-  for (const p of parseGcode(before)) ref.sweep(p.tool, p.toolpath, cell)
-  for (const p of parseGcode(reference)) ref.sweep(p.tool, p.toolpath, cell)
-  let gouge = 0
-  let left = 0
-  for (let i = 0; i < hm.z.length; i++) {
-    if (hm.z[i]! < ref.z[i]! - 0.01) gouge++
-    if (hm.z[i]! > ref.z[i]! + 0.01) left++
-  }
-  return { gouge: gouge * cell * cell, left: left * cell * cell, rapidsInMaterial }
-}
+const oracle = (before: string, after: string, reference: string) =>
+  stockOracle(
+    gcodeSweeps(before),
+    gcodeSweeps(after),
+    [...gcodeSweeps(before), ...gcodeSweeps(reference)],
+    { size: { length: 85, width: 25 } },
+  )
 
 /**
  * The highest point below the face of a feed move along the face within 6 mm of `u` (a pocket's

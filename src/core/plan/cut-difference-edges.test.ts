@@ -12,10 +12,9 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { deg, len, libraryInput, num } from '../library/library.fixture'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
-import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
-import { parseGcode } from '../toolpath/testing/gcode'
+import type { Toolpath, ToolpathTool } from '../toolpath/model'
 import { chamferMill as cone } from '../toolpath/testing/fixtures'
-import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
+import { programCuts as stockCuts, stockOracle } from '../toolpath/testing/stock-oracle'
 import type { PlanDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
@@ -71,82 +70,25 @@ const CONES: Readonly<Record<string, ToolpathTool>> = {
   'Chamfer 6 tip 4': cone(6, 90, 4),
 }
 
-/** A program's moves per tool in stock coordinates (Z0 = the raw top, see cut-state.test.ts). */
-function programCuts(text: string): { tool: ToolpathTool; tp: Toolpath }[] {
-  const below = new Map<string, number>()
-  for (const m of text.matchAll(/^\(Z0 for tool (\d+): .*?([\d.]+) below the stock top\)$/gm))
-    below.set(`T${m[1]}`, Number(m[2]))
-  const names = new Map<string, string>()
-  for (const m of text.matchAll(/^\(Tool (\d+): (.*?), dia /gm)) names.set(`T${m[1]}`, m[2]!)
-  return parseGcode(text).map((p) => {
-    const dz = below.get(p.tool.id) ?? 0
-    const cone = CONES[names.get(p.tool.id) ?? '']
-    const shift = (m: Move): Move =>
-      m.kind === 'drill' ? m : { ...m, to: [m.to[0], m.to[1], m.to[2] - dz] }
-    return {
-      tool: cone === undefined ? p.tool : { ...cone, id: p.tool.id },
-      tp: {
-        ...p.toolpath,
-        passes: p.toolpath.passes.map((x) => ({ ...x, moves: x.moves.map(shift) })),
-      },
-    }
-  })
-}
-
-interface Oracle {
-  /** Area (mm²) cut deeper than the one-program reference (gouge). */
-  readonly gouge: number
-  /** Area (mm²) left higher than the reference (material left over). */
-  readonly left: number
-  /** Rapid moves that would remove material. */
-  readonly rapidsInMaterial: number
-  /** Feed length (mm, 3D) that removes nothing. */
-  readonly air: number
-}
+/** A program's moves per tool in stock coordinates, with this file's cones. */
+const programCuts = (text: string) => stockCuts(text, CONES)
 
 /**
- * `before` then `after` against `reference` (one program of the edited design, raw stock); `air`
- * counts the tools of `after` that `only` takes.
+ * `before` then `after` against `reference` (one program of the edited design, raw stock), on the
+ * stock oracle; `air` counts the tools of `after` that `only` takes.
  */
-function oracle(
+const oracle = (
   before: string,
   after: string,
   reference: string,
   only: (tool: ToolpathTool) => boolean = () => true,
-): Oracle {
-  const cell = 0.05
-  const hm = new Heightmap(SIZE.length, SIZE.width, cell)
-  for (const p of programCuts(before)) hm.sweep(p.tool, p.tp, cell)
-  let rapidsInMaterial = 0
-  let air = 0
-  for (const p of programCuts(after)) {
-    const slim = { ...p.tool, diameter: p.tool.diameter - 0.04 }
-    for (const st of steps(p.tp)) {
-      const pts = samples(st, cell)
-      if (st.move.kind === 'rapid') {
-        if (pts.some((q) => hm.probe(slim, q) > 0.02)) rapidsInMaterial++
-        continue
-      }
-      for (let k = 1; k < pts.length; k++) {
-        const q = pts[k]!
-        const a = pts[k - 1]!
-        if (only(p.tool) && hm.probe(slim, q) <= 0.01)
-          air += Math.hypot(q[0] - a[0], q[1] - a[1], q[2] - a[2])
-        hm.stamp(p.tool, q)
-      }
-      if (pts.length > 0) hm.stamp(p.tool, pts[0]!)
-    }
-  }
-  const ref = new Heightmap(SIZE.length, SIZE.width, cell)
-  for (const p of programCuts(reference)) ref.sweep(p.tool, p.tp, cell)
-  let gouge = 0
-  let left = 0
-  for (let i = 0; i < hm.z.length; i++) {
-    if (hm.z[i]! < ref.z[i]! - 0.02) gouge++
-    if (hm.z[i]! > ref.z[i]! + 0.02) left++
-  }
-  return { gouge: gouge * cell * cell, left: left * cell * cell, rapidsInMaterial, air }
-}
+) =>
+  stockOracle(programCuts(before), programCuts(after), programCuts(reference), {
+    size: SIZE,
+    tolerance: 0.02,
+    airDepth: 0.01,
+    airTools: only,
+  })
 
 /** The run's program, the run marks `ids` (C2), `edit`, the program of the difference. */
 async function recut(build: Build, ids: string[], edit: Build) {
