@@ -8,6 +8,8 @@ import { presetState } from '../../presets/apply'
 import { findPreset, presetToSave } from './preset'
 import { cutPassOf, operationPasses } from './persisted'
 import { planSetup } from '../plan.fixture'
+import { testStock } from '../../design/design.fixture'
+import { feed, libraryInput, machineValues, rpm, watt } from '../../library/library.fixture'
 import type { AppliedPresetDTO } from '../plan.dto'
 
 interface Listed {
@@ -235,5 +237,87 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
     for (const f of ['spindleSpeed', 'feedRate', 'stepdown', 'stepover'])
       expect(after.feeds[f]!.value, f).toBeCloseTo(values[f]!, 0)
     expect(after.strategy['direction']).toBe('conventional')
+  })
+
+  it('a preset saved from auto mode keeps its findings when applied: fitted to the power as auto is (PW12 follow-up)', async () => {
+    // the user's report: auto mode at a power-fitted stepdown (99.9 % load, the feed at the
+    // machine max) saved and applied showed "Spindle power exceeded": the copy's stepdown is
+    // rounded to 0.01 mm (0.5855 → 0.59), 100.7 % load. A weak machine in softwood reproduces it.
+    const s = await planSetup({
+      stock: { ...testStock(), name: 'Pine', material: { name: 'Pine', class: 'softwood' } },
+    })
+    const { kind: _, ...m } = machineValues()
+    const machine = (await s.run('library.machine.add', {
+      values: libraryInput({
+        ...m,
+        name: 'Weak router',
+        maxFeedRate: { x: feed('2000'), y: feed('2000'), z: feed('1500') },
+        spindle: {
+          control: 'manual',
+          minSpeed: rpm('8000'),
+          maxSpeed: rpm('24000'),
+          power: watt('300'),
+        },
+      }),
+    })) as { id: string }
+    const planId = await s.create({ machineLibraryItemId: machine.id })
+    const list = () =>
+      (s.query('plan.operation.list', { planId }) as { operations: Listed[] }).operations
+    const pocket = () => list().find((o) => o.kind === 'pocket')!
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: pocket().id,
+      toolLibraryItemId: s.tools.flat6,
+    })
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket().id,
+      passes: [{ id: cutPassOf(s.plan(planId), { id: pocket().id })!.id, feeds: { auto: true } }],
+    })
+    const findings = () =>
+      (
+        s.query('plan.warning.list', { planId }) as {
+          warnings: { code: string; planOperationId?: string }[]
+        }
+      ).warnings
+        .filter((w) => w.planOperationId === pocket().id && w.code !== 'feeds.feedClamped')
+        .map((w) => w.code)
+        .sort()
+    const auto = pocket()
+    expect(auto.auto).toBe('on')
+    const before = findings()
+    expect(before).not.toContain('feeds.powerExceeded')
+    const values = Object.fromEntries(
+      Object.entries(auto.feeds).flatMap(([f, v]) => (v === null ? [] : [[f, v.value]])),
+    )
+    // the stepdown fitted to the power lies where the copy's rounding goes up
+    expect(values['stepdown']!).toBeLessThan(Math.round(values['stepdown']! * 100) / 100)
+    const save = presetToSave({
+      plan: s.plan(planId),
+      name: 'Pine clearing',
+      passType: 'clear',
+      toolSnapshotId: s.plan(planId).setups[0]!.operations.find((o) => o.id === auto.id)!.tool,
+      values,
+      params: {},
+      provenance: 'recommended',
+      key: { exactTool: false, materialName: false, machine: false },
+    })!
+    const added = (await s.run('library.cuttingPreset.add', { values: save })) as { id: string }
+    const clear = cutPassOf(s.plan(planId), { id: auto.id })!
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: auto.id,
+      passes: [{ id: clear.id, feeds: { preset: added.id } }],
+    })
+    const applied = pocket()
+    expect(applied.auto).toBe('off')
+    expect(appliedOf(cutPassOf(s.plan(planId), { id: auto.id }))?.provenance).toBe('recommended')
+    // the same findings; the stepdown lowered to fit the power, marked adapted
+    expect(findings()).toEqual(before)
+    expect(applied.feeds['stepdown']).toMatchObject({
+      source: 'preset',
+      adapted: { reason: 'power' },
+    })
+    expect(applied.feeds['stepdown']!.value).toBeLessThanOrEqual(values['stepdown']!)
   })
 })

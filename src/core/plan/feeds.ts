@@ -116,6 +116,14 @@ export interface FeedsInput {
   /** The plan's unit system: the rounding of adapted recommended presets (DF139); default mm. */
   readonly units?: UnitSystem
   /**
+   * PW12 follow-up: the preset is an applied cutting preset saved from the calculator
+   * (provenance `recommended`): adapted to the plan machine as a recommended tool preset is
+   * (DF139: its stepdown fitted to the power), without re-following the calculator. Its copy's
+   * rounding could otherwise lift a power-fitted stepdown over the budget.
+   * Doc: docs/architecture/feeds-speeds.md#recommended-presets-on-the-plan-machine-hardening-df139
+   */
+  readonly presetAdapts?: boolean
+  /**
    * PW6: the values entered for the finishing passes' own feeds (`walls`: spindle speed and feed
    * rate; `floor`: also plunge rate and stepover), applied over their resolution.
    */
@@ -414,14 +422,14 @@ function presetUse(
 ): PresetUse {
   const stored = (field: FeedField) =>
     i.preset.andThen((p) => storedValue(p, field)).map((v) => given(v, 'preset', field))
-  if (i.preset.isNone() || i.preset.unwrap().recommended !== true)
+  if (i.preset.isNone() || (i.preset.unwrap().recommended !== true && i.presetAdapts !== true))
     return { value: stored, powerExceeded: false }
   const p = i.preset.unwrap()
   const values: Record<string, number> = {}
   for (const f of FOLLOWED_FIELDS) storedValue(p, f).map((v) => (values[f] = v))
   // DF189: a cone's preset follows the calculator at this operation's depth, where the final-value
   // check judges it (the stored values are for the full cone or 1 mm); the stored ones without data
-  if (followsDepth(engagement))
+  if (p.recommended === true && followsDepth(engagement))
     p.materialClass.map((c) => {
       const at =
         data === undefined
