@@ -4459,6 +4459,37 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     expect(within(card).queryByRole('button', { name: 'Stop and start next' })).toBeNull()
     expect(card.querySelector('[data-reserved]')).not.toBeNull()
     expect(within(section).getAllByRole('button', { name: /, Pending/ }).length).toBeGreaterThan(1)
+    // DF247: once the executing line is known the card never says "Up next": it names the plan
+    // operation at that line from the program's first lines
+    const points = planResumePoints(plan, undefined)
+    const second = points.find((p) => p.planOperationId !== points[0]!.planOperationId)!
+    t.bridge.setRunProgram({
+      jobId: 'run-1',
+      lines: Array.from({ length: 40 }, () => 'G1 X1'),
+      sections: [],
+      operations: [
+        { planOperationId: points[0]!.planOperationId, fromLine: 2 },
+        { planOperationId: second.planOperationId, fromLine: 20 },
+      ],
+    })
+    t.machine.push({
+      state: 'Run',
+      ...t.machine.job('streaming', {
+        executing: 25,
+        plan: {
+          planId: plan.id,
+          planName: plan.name,
+          setupId: setup.id,
+          setupName: setup.name,
+          setup: 1,
+          setups: 1,
+        },
+      }),
+    })
+    await waitFor(() => expect(card).toHaveTextContent('Running'))
+    expect(card).not.toHaveTextContent('Up next')
+    const name = second.pass === undefined ? second.label : second.label.split(' · ')[0]!
+    expect(card).toHaveTextContent(name)
   })
 })
 

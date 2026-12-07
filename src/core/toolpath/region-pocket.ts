@@ -987,7 +987,9 @@ export function generateRegionPocket(
     const mode = nodes !== tree ? 'full' : clipped !== undefined ? 'clipped' : 'tree'
     const same = firstMode === mode
     firstMode ??= mode
-    entryZ = same && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
+    // DF246: over a recut's as-cut air (`airDown`) the first level's entries rapid down too
+    const air = same || (k === 0 && input.material?.airDown === true)
+    entryZ = air && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
     const lz = top + heights.retractHeight + tool.cornerRadius
     linkZ = same && rest === undefined && lz < retract - 1e-9 ? lz : undefined
     // an adaptive piece's own stay-down between levels (AC2) replaces DF241's for the whole pocket

@@ -978,6 +978,90 @@ describe('QuantityInput: adjust panel on focus (DF9)', () => {
   })
 })
 
+describe('QuantityInput: adjust panel anchored to the input, portalled (DF245)', () => {
+  /** Lays out the input box at a fixed place (jsdom has no layout), in a 1280 × 800 window. */
+  function layOut(input: HTMLElement): void {
+    const box = input.closest<HTMLElement>('.wrap')
+    if (box === null) throw new Error('no input box')
+    vi.spyOn(box, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 100, 120, 28))
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280)
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800)
+  }
+  /** The y of the panel's positioned wrapper (Popper's `translate(x, y)`). */
+  const panelY = (panel: HTMLElement): number => {
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(
+      panel.parentElement?.style.transform ?? '',
+    )
+    return m ? Number(m[2]) : Number.NaN
+  }
+
+  it('renders in a portal under the body, outside the field and its pane', async () => {
+    const { user, input, container } = setup()
+    await user.click(input)
+    const panel = screen.getByRole('dialog', { name: 'Adjust Width' })
+    expect(container.contains(panel)).toBe(false)
+    expect(document.body.contains(panel)).toBe(true)
+    expect(input).toHaveFocus()
+    await expectNoAxeViolations()
+  })
+
+  it('sits under the input box and stays put when a note appears under the input', async () => {
+    function Notes(): React.JSX.Element {
+      const [note, setNote] = useState(false)
+      return (
+        <>
+          <Harness
+            initial="3.00"
+            messages={
+              note
+                ? [
+                    {
+                      id: 'n',
+                      severity: 'info',
+                      text: 'Entered',
+                      fix: { label: 'Use default', onApply: () => {} },
+                    },
+                  ]
+                : []
+            }
+          />
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setNote((n) => !n)}
+          >
+            Toggle note
+          </button>
+        </>
+      )
+    }
+    const { user } = renderUi(<Notes />)
+    const input = screen.getByRole('combobox', { name: 'Width' })
+    layOut(input)
+    await user.click(input)
+    const panel = screen.getByRole('dialog', { name: 'Adjust Width' })
+    // the input box's bottom (128) + the 4 px offset: anchored to the box, not the field
+    await waitFor(() => expect(panelY(panel)).toBe(132))
+    await user.click(screen.getByRole('button', { name: 'Toggle note' }))
+    expect(screen.getByText('Entered')).toBeInTheDocument()
+    expect(input).toHaveFocus()
+    await waitFor(() => expect(panelY(panel)).toBe(132))
+  })
+
+  it('keeps Escape: it closes the panel and reverts the steps', async () => {
+    const onCancelGesture = vi.fn(() => Promise.resolve(true))
+    const { user, input } = setup({ onCancelGesture })
+    await user.click(input)
+    const panel = screen.getByRole('dialog', { name: 'Adjust Width' })
+    await user.click(within(panel).getByRole('button', { name: 'Increase' }))
+    expect(input).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Adjust Width' })).toBeNull()
+    expect(onCancelGesture).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(input).toHaveValue('3.00'))
+  })
+})
+
 describe('QuantityInput: read-only', () => {
   it('shows the value read-only, without adjust or pick, and never commits', async () => {
     const onCommit = vi.fn()

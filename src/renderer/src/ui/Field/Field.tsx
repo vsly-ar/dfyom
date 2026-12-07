@@ -25,7 +25,7 @@ import { Info } from '../info/Info'
 import { grblNumbers, isHelpTip, type TipContent } from '../info/help-tip'
 import { GrblCode, tipParts } from '../info/HelpTipView'
 import { Tooltip } from '../Tooltip/Tooltip'
-import { TruncatedText } from '../TruncatedText/TruncatedText'
+import { isClipped, TruncatedText } from '../TruncatedText/TruncatedText'
 import { FieldTagContext } from './field-tag'
 import { infoMessages } from '../../messages/info'
 import styles from './Field.module.css'
@@ -137,12 +137,6 @@ export interface FieldProps {
   /** The control; receives `FieldControlProps`. */
   children: ReactElement<FieldControlProps>
   /**
-   * A popup under the whole field (below the support area), positioned by its own class against
-   * the field: QuantityInput's adjust panel (ui.md#field). Comes after the support area in DOM
-   * and Tab order.
-   */
-  popup?: ReactNode
-  /**
    * Static explanation of the field (what it means, how it is measured, what empty means): an
    * (i) icon after the label with a hover tip, opened too when the control gets keyboard focus,
    * and always in the control's accessible description. Value-dependent text stays a message.
@@ -191,7 +185,6 @@ export function Field({
   readOnly = false,
   kind = 'value',
   children,
-  popup,
   info,
   code,
   tag,
@@ -286,6 +279,9 @@ export function Field({
   // the (i) tip: on hover, and for a while when the control gets keyboard focus (DF105)
   const [infoHover, setInfoHover] = useState(false)
   const [infoFocus, setInfoFocus] = useState(false)
+  // DF235: a label clipped with "…" is no Tab stop; the (i) tip that opens on the control's
+  // keyboard focus heads with the full label instead (without (i), TruncatedText reveals it)
+  const [labelClipped, setLabelClipped] = useState(false)
   useEffect(() => {
     if (!infoFocus) return
     const t = setTimeout(() => setInfoFocus(false), INFO_FOCUS_MS)
@@ -301,7 +297,13 @@ export function Field({
             if (!e.currentTarget.contains(e.target)) return
             const from = e.relatedTarget
             const fromInside = from instanceof Node && e.currentTarget.contains(from)
-            if (!fromInside && !pointerPressed() && isFocusVisible(e.target)) setInfoFocus(true)
+            if (!fromInside && !pointerPressed() && isFocusVisible(e.target)) {
+              const text = e.currentTarget.querySelector<HTMLElement>(
+                ':scope > label [data-truncated-text]',
+              )
+              setLabelClipped(text !== null && isClipped(text))
+              setInfoFocus(true)
+            }
           },
           onBlur: (e: React.FocusEvent<HTMLDivElement>) => {
             const to = e.relatedTarget
@@ -367,7 +369,7 @@ export function Field({
             widens the column where the pane has the room) */}
         {typeof label === 'string' ? (
           <span className={styles['labelText']} data-label-text="">
-            <TruncatedText>{label}</TruncatedText>
+            <TruncatedText revealOnFocus={info === undefined}>{label}</TruncatedText>
           </span>
         ) : (
           <span className={styles['labelText']} data-label-text="">
@@ -377,7 +379,18 @@ export function Field({
         {code === undefined ? null : <GrblCode n={code} spoken={!tipNames(info, code)} />}
         {tip !== undefined ? (
           <Tooltip
-            content={tip.content}
+            content={
+              infoFocus && labelClipped && typeof label === 'string' ? (
+                <>
+                  <span className={styles['tipLabel']} data-testid="field-tip-label">
+                    {label}
+                  </span>
+                  {tip.content}
+                </>
+              ) : (
+                tip.content
+              )
+            }
             side="top"
             align="start"
             open={infoHover || infoFocus}
@@ -548,7 +561,6 @@ export function Field({
           ) : null}
         </div>
       ) : null}
-      {popup}
     </div>
   )
 }

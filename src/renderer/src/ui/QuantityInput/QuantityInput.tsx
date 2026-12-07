@@ -5,10 +5,11 @@
 // Enter/blur (one `onCommit` = one command = one undo step), reverts on Escape and never commits
 // an invalid value. An optional field (`optional`) commits an emptied field as unset. Steppers
 // (↑/↓, adjust panel), reference autocomplete and the pick toggle hook (pick mode itself belongs
-// to the viewport) live here too. The adjust panel opens under the field on focus while the input
-// keeps focus (DF9; the input is a combobox controlling it); its steps are a live gesture: each
-// step commits with the session's gesture id (one undo step per session), Escape cancels it,
-// focus leaving keeps it. Steps follow the field's step kind (DF104: ladder, preselected step,
+// to the viewport) live here too. The adjust panel opens under the input box on focus while the
+// input keeps focus (DF9; the input is a combobox controlling it; anchored to the box, not the
+// field's notes, and portalled at the popover layer so no pane clips it, DF245); its steps are a
+// live gesture: each step commits with the session's gesture id (one undo step per session),
+// Escape cancels it, focus leaving keeps it. Steps follow the field's step kind (DF104: ladder, preselected step,
 // stock/machine caps, integers, a remembered choice: ./steps.ts); static help is an (i) tip on
 // the title row (`info`, DF105) and a press on the title row focuses without the panel (DF111):
 // docs/conventions/inspector-layout.md.
@@ -18,7 +19,10 @@
 // grammar and errors: docs/architecture/quantities.md
 import type { TipContent } from '../info/help-tip'
 import { Icon } from '../icons/Icon'
+import { Portal } from 'radix-ui'
+import { DismissableLayer, FocusScope, Popper } from 'radix-ui/internal'
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -41,6 +45,7 @@ import { Field, type FieldControlProps, type FieldMessage, type FieldProps } fro
 import { FieldInput } from '../Field/FieldInput'
 import { afterPointerRelease, pointerPressed } from '../Field/pointerRelease'
 import { SegmentedControl } from '../SegmentedControl/SegmentedControl'
+import { usePortalContainer } from '../UiProvider/UiProvider'
 import { UNITS } from '../../../../core/quantity/units'
 import { useStepMemory, useStepScale } from './StepContext'
 import { stepLabel, stepsFor, unitSystemOf, type StepKind } from './steps'
@@ -291,6 +296,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   const baseId = useId()
   const listId = `${baseId}-references`
   const panelId = `${baseId}-adjust`
+  const portalContainer = usePortalContainer()
 
   /** What the user typed; null = showing the stored source. */
   const [draft, setDraft] = useState<string | null>(null)
@@ -347,6 +353,18 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   const shownRef = useRef(resting)
   const session = useRef<AdjustSession | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  /**
+   * The panel's element as state: it mounts a render after it opens (the portal waits for its
+   * container), so a pending move into it runs when it is there (DF245).
+   */
+  const [panelNode, setPanelNode] = useState<HTMLDivElement | null>(null)
+  const setPanel = useCallback((el: HTMLDivElement | null) => {
+    panelRef.current = el
+    setPanelNode(el)
+  }, [])
+  /** The panel's host in the portal (a branch of a modal dialog's layer and focus trap). */
+  const [hostNode, setHostNode] = useState<HTMLDivElement | null>(null)
+  FocusScope.useFocusScopeBranch(hostNode)
   /** Focus the panel's first control once it renders (⌘↓ / Ctrl+↓ from the input). */
   const focusPanel = useRef(false)
   /** The next focus of the input comes back from the panel: do not reopen it. */
@@ -632,9 +650,13 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     panelControls()[0]?.focus()
   }
 
-  useLayoutEffect(() => {
-    if (focusPanel.current && panelRef.current) focusFirstControl()
-  })
+  // a pending move into the panel, once its element is there (it mounts a render after it opens:
+  // the portal waits for its container, DF245)
+  useEffect(() => {
+    if (!focusPanel.current || panelNode === null) return
+    focusPanel.current = false
+    panelNode.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
+  }, [panelNode])
 
   function onPanelKeyDown(e: KeyboardEvent<HTMLDivElement>): void {
     if (e.key === 'Escape') {
@@ -850,95 +872,118 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     recommendedReading.isOk() &&
     (value === undefined || !value.equals(recommendedReading.unwrap().quantity))
 
-  // the adjust panel (ui.md#field): under the field, opened on focus; a pointer press in it never
-  // takes focus from the input, its controls are out of the Tab order (⌘↓ / Ctrl+↓ moves in)
+  // the adjust panel (ui.md#field): opened on focus, anchored to the input box (below it, flipped
+  // above when the window has no room; the notes under the input never move it, DF245) and
+  // portalled at the popover layer so no pane or dialog clips it. A pointer press in it never takes
+  // focus from the input, its controls are out of the Tab order (⌘↓ / Ctrl+↓ moves in).
   const panel = panelShown ? (
-    <div
-      ref={panelRef}
-      id={panelId}
-      role="dialog"
-      aria-label={quantityText.adjust(label)}
-      className={styles['panel']}
-      onMouseDown={(e) => e.preventDefault()}
-      onKeyDown={onPanelKeyDown}
-      onBlur={(e) => focusLeft(e.relatedTarget)}
+    <Popper.Content
+      asChild
+      side="bottom"
+      align="end"
+      sideOffset={4}
+      avoidCollisions
+      collisionPadding={8}
+      hideWhenDetached={HIDE_WHEN_DETACHED}
     >
-      <div className={styles['title']}>
-        {quantityText.adjust(label)}
-        <span>{quantityText.adjustHint()}</span>
-      </div>
-      <SegmentedControl
-        label={quantityText.step()}
-        size="sm"
-        tabbable={false}
-        options={ladder.steps.map((s) => ({ value: s, label: stepLabel(s) }))}
-        value={step}
-        onValueChange={(s) => {
-          setStepSize(s)
-          memory.set(memoryKey, s)
-        }}
-      />
-      <div className={styles['adjust']}>
-        <Button
-          tabIndex={-1}
-          aria-label={quantityText.decrease()}
-          disabled={!steppable}
-          onClick={() => stepBy(-1, Rational.ONE, true)}
-        >
-          −
-        </Button>
-        <output className={styles['value']}>
-          {text}
-          {suffix ? <small>{suffix}</small> : null}
-        </output>
-        <Button
-          tabIndex={-1}
-          aria-label={quantityText.increase()}
-          disabled={!steppable}
-          onClick={() => stepBy(1, Rational.ONE, true)}
-        >
-          +
-        </Button>
-      </div>
-      {steppable ? null : <p className={styles['note']}>{quantityText.stepsNeedNumber()}</p>}
-      {recommended ? (
-        <div className={styles['recommended']}>
-          <span>
-            {quantityText.recommended()} <b>{recommended.text}</b>
-          </span>
+      <div
+        ref={setPanel}
+        id={panelId}
+        role="dialog"
+        aria-label={quantityText.adjust(label)}
+        className={styles['panel']}
+        onMouseDown={(e) => e.preventDefault()}
+        onKeyDown={onPanelKeyDown}
+        onBlur={(e) => focusLeft(e.relatedTarget)}
+      >
+        <div className={styles['title']}>
+          {quantityText.adjust(label)}
+          <span>{quantityText.adjustHint()}</span>
+        </div>
+        <SegmentedControl
+          label={quantityText.step()}
+          size="sm"
+          tabbable={false}
+          options={ladder.steps.map((s) => ({ value: s, label: stepLabel(s) }))}
+          value={step}
+          onValueChange={(s) => {
+            setStepSize(s)
+            memory.set(memoryKey, s)
+          }}
+        />
+        <div className={styles['adjust']}>
+          <Button
+            tabIndex={-1}
+            aria-label={quantityText.decrease()}
+            disabled={!steppable}
+            onClick={() => stepBy(-1, Rational.ONE, true)}
+          >
+            −
+          </Button>
+          <output className={styles['value']}>
+            {text}
+            {suffix ? <small>{suffix}</small> : null}
+          </output>
+          <Button
+            tabIndex={-1}
+            aria-label={quantityText.increase()}
+            disabled={!steppable}
+            onClick={() => stepBy(1, Rational.ONE, true)}
+          >
+            +
+          </Button>
+        </div>
+        {steppable ? null : <p className={styles['note']}>{quantityText.stepsNeedNumber()}</p>}
+        {recommended ? (
+          <div className={styles['recommended']}>
+            <span>
+              {quantityText.recommended()} <b>{recommended.text}</b>
+            </span>
+            <Button
+              tabIndex={-1}
+              size="sm"
+              variant="primary"
+              icon={<Icon name="check" />}
+              disabled={!fixAvailable}
+              onClick={() => {
+                const fromPanel = panelRef.current?.contains(document.activeElement) ?? false
+                commitSource(recommended.source, startSession())
+                closeAdjust()
+                if (fromPanel) returnToInput()
+              }}
+            >
+              {quantityText.fix(recommended.source)}
+            </Button>
+          </div>
+        ) : null}
+        {onPick ? (
           <Button
             tabIndex={-1}
             size="sm"
-            variant="primary"
-            icon={<Icon name="check" />}
-            disabled={!fixAvailable}
-            onClick={() => {
-              const fromPanel = panelRef.current?.contains(document.activeElement) ?? false
-              commitSource(recommended.source, startSession())
-              closeAdjust()
-              if (fromPanel) returnToInput()
-            }}
+            variant="ghost"
+            icon={<Icon name="pick" />}
+            aria-pressed={picking}
+            className={styles['pickToggle']}
+            onClick={togglePick}
           >
-            {quantityText.fix(recommended.source)}
+            {quantityText.pick(label)}
+            <kbd aria-hidden="true">⌥P</kbd>
           </Button>
-        </div>
-      ) : null}
-      {onPick ? (
-        <Button
-          tabIndex={-1}
-          size="sm"
-          variant="ghost"
-          icon={<Icon name="pick" />}
-          aria-pressed={picking}
-          className={styles['pickToggle']}
-          onClick={togglePick}
-        >
-          {quantityText.pick(label)}
-          <kbd aria-hidden="true">⌥P</kbd>
-        </Button>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+    </Popper.Content>
   ) : null
+  // the panel's host in the portal, there while the field has focus or the panel shows: in a modal
+  // dialog it is a branch of the dialog's layer (a press in the panel is not outside) and of its
+  // focus trap (focus may move into the panel), registered before the panel is needed (DF245)
+  const panelHost =
+    hasPanel && (focused || panelShown) ? (
+      <Portal.Root container={portalContainer}>
+        <DismissableLayer.Branch ref={setHostNode} className={styles['panelHost']}>
+          {panel}
+        </DismissableLayer.Branch>
+      </Portal.Root>
+    ) : null
 
   const activeId = list ? `${listId}-${list.active}` : undefined
   // a combobox whose popup is the reference list while it is open, else the adjust panel
@@ -962,125 +1007,138 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
       : {}
 
   return (
-    <Field
-      label={label}
-      illustration={illustration}
-      {...(info !== undefined ? { info } : {})}
-      {...(code !== undefined ? { code } : {})}
-      {...(tag !== undefined ? { tag } : {})}
-      onLabelPress={returnToInput}
-      {...(lock ? { lock } : {})}
-      {...(echo !== undefined ? { echo } : {})}
-      messages={[
-        ...messages,
-        ...(errorMessage ? [errorMessage] : []),
-        ...(pendingShown && !readOnly
-          ? [
-              {
-                id: 'quantity.notApplied',
-                severity: 'info' as const,
-                text: quantityText.notApplied(stored),
-                ...(onRevert
-                  ? { fix: { label: quantityText.revert(), onApply: revertPending, plain: true } }
-                  : {}),
-              },
-            ]
-          : []),
-        ...(kept
-          ? [
-              {
-                id: 'quantity.adjustKept',
-                severity: 'info' as const,
-                title: quantityText.adjustKeptTitle(),
-                text: quantityText.adjustKept(),
-              },
-            ]
-          : []),
-      ]}
-      readOnly={readOnly}
-      {...(pendingShown && !readOnly ? { pending: quantityText.notAppliedTip(stored) } : {})}
-      popup={panel}
-      className={className}
-    >
-      <ControlSlot
-        render={(control) => (
-          <div className={styles['wrap']}>
-            <FieldInput
-              {...control}
-              {...combobox}
-              ref={inputRef}
-              value={text}
-              {...(placeholder !== undefined ? { placeholder } : {})}
-              {...(suffix !== undefined && !dense ? { unit: suffix } : {})}
-              overlay={overlay}
-              autoComplete="off"
-              onChange={(e) => edit(e.target.value, e.target.selectionStart)}
-              onKeyDown={onKeyDown}
-              onScroll={syncScroll}
-              onSelect={syncScroll}
-              onClick={() => {
-                if (!adjustOpen) openAdjust()
-              }}
-              onFocus={(e) => {
-                setFocused(true)
-                setEchoText(text)
-                // focus arriving from outside the field preselects the step for the value now
-                const from = e.relatedTarget
-                const inside = from instanceof Node && (panelRef.current?.contains(from) ?? false)
-                if (!inside && session.current === null) setStepSize(ladder.initial)
-                const trapped = from === null && performance.now() - blurredAt.current < BOUNCE_MS
-                if (!returning.current && !trapped) openAdjust()
-              }}
-              onBlur={(e) => {
-                blurredAt.current = performance.now()
-                lastSelection.current = [
-                  e.currentTarget.selectionStart ?? text.length,
-                  e.currentTarget.selectionEnd ?? text.length,
-                ]
-                setFocused(false)
-                setList(null)
-                const shownBefore = errorsShown
-                if (!commit() && !shownBefore && pointerPressed()) {
-                  // the error would grow the support area under the pointer: show it after the click
-                  setErrorsShown(false)
-                  releaseHeldError()
-                  heldError.current = afterPointerRelease(() => {
-                    heldError.current = null
-                    setErrorsShown(true)
-                  })
-                }
-                focusLeft(e.relatedTarget)
-              }}
-            />
-            {list ? (
-              <ul
-                id={listId}
-                role="listbox"
-                aria-label={quantityText.references(label)}
-                className={styles['list']}
-              >
-                {list.options.map((o, i) => (
-                  <li
-                    key={o.id}
-                    id={`${listId}-${i}`}
-                    role="option"
-                    aria-selected={i === list.active}
-                    className={styles['option']}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => accept(o)}
+    <Popper.Root>
+      <Field
+        label={label}
+        illustration={illustration}
+        {...(info !== undefined ? { info } : {})}
+        {...(code !== undefined ? { code } : {})}
+        {...(tag !== undefined ? { tag } : {})}
+        onLabelPress={returnToInput}
+        {...(lock ? { lock } : {})}
+        {...(echo !== undefined ? { echo } : {})}
+        messages={[
+          ...messages,
+          ...(errorMessage ? [errorMessage] : []),
+          ...(pendingShown && !readOnly
+            ? [
+                {
+                  id: 'quantity.notApplied',
+                  severity: 'info' as const,
+                  text: quantityText.notApplied(stored),
+                  ...(onRevert
+                    ? { fix: { label: quantityText.revert(), onApply: revertPending, plain: true } }
+                    : {}),
+                },
+              ]
+            : []),
+          ...(kept
+            ? [
+                {
+                  id: 'quantity.adjustKept',
+                  severity: 'info' as const,
+                  title: quantityText.adjustKeptTitle(),
+                  text: quantityText.adjustKept(),
+                },
+              ]
+            : []),
+        ]}
+        readOnly={readOnly}
+        {...(pendingShown && !readOnly ? { pending: quantityText.notAppliedTip(stored) } : {})}
+        className={className}
+      >
+        <ControlSlot
+          render={(control) => (
+            <Popper.Anchor asChild>
+              <div className={styles['wrap']}>
+                <FieldInput
+                  {...control}
+                  {...combobox}
+                  ref={inputRef}
+                  value={text}
+                  {...(placeholder !== undefined ? { placeholder } : {})}
+                  {...(suffix !== undefined && !dense ? { unit: suffix } : {})}
+                  overlay={overlay}
+                  autoComplete="off"
+                  onChange={(e) => edit(e.target.value, e.target.selectionStart)}
+                  onKeyDown={onKeyDown}
+                  onScroll={syncScroll}
+                  onSelect={syncScroll}
+                  onClick={() => {
+                    if (!adjustOpen) openAdjust()
+                  }}
+                  onFocus={(e) => {
+                    setFocused(true)
+                    setEchoText(text)
+                    // focus arriving from outside the field preselects the step for the value now
+                    const from = e.relatedTarget
+                    const inside =
+                      from instanceof Node && (panelRef.current?.contains(from) ?? false)
+                    if (!inside && session.current === null) setStepSize(ladder.initial)
+                    const trapped =
+                      from === null && performance.now() - blurredAt.current < BOUNCE_MS
+                    if (!returning.current && !trapped) openAdjust()
+                  }}
+                  onBlur={(e) => {
+                    blurredAt.current = performance.now()
+                    lastSelection.current = [
+                      e.currentTarget.selectionStart ?? text.length,
+                      e.currentTarget.selectionEnd ?? text.length,
+                    ]
+                    setFocused(false)
+                    setList(null)
+                    const shownBefore = errorsShown
+                    if (!commit() && !shownBefore && pointerPressed()) {
+                      // the error would grow the support area under the pointer: show it after the click
+                      setErrorsShown(false)
+                      releaseHeldError()
+                      heldError.current = afterPointerRelease(() => {
+                        heldError.current = null
+                        setErrorsShown(true)
+                      })
+                    }
+                    focusLeft(e.relatedTarget)
+                  }}
+                />
+                {list ? (
+                  <ul
+                    id={listId}
+                    role="listbox"
+                    aria-label={quantityText.references(label)}
+                    className={styles['list']}
                   >
-                    <span>{o.id}</span>
-                    {o.label ? <span className={styles['optionLabel']}>{o.label}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        )}
-      />
-    </Field>
+                    {list.options.map((o, i) => (
+                      <li
+                        key={o.id}
+                        id={`${listId}-${i}`}
+                        role="option"
+                        aria-selected={i === list.active}
+                        className={styles['option']}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => accept(o)}
+                      >
+                        <span>{o.id}</span>
+                        {o.label ? <span className={styles['optionLabel']}>{o.label}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {panelHost}
+              </div>
+            </Popper.Anchor>
+          )}
+        />
+      </Field>
+    </Popper.Root>
   )
 }
+
+/**
+ * The adjust panel hides while its input is scrolled out of view (its pane scrolled with the focus
+ * kept). jsdom has no layout (every box is 0 × 0 at the origin, which reads as clipped), so the
+ * component tests keep it shown.
+ */
+const HIDE_WHEN_DETACHED = !navigator.userAgent.includes('jsdom')
 
 /** Receives the Field's control props (id, aria-describedby, aria-invalid, readOnly). */
 function ControlSlot({

@@ -195,7 +195,11 @@ const base = {
     .object({ acceleration: Vec3Schema, junctionDeviation: z.number(), arcTolerance: z.number() })
     .exactOptional(),
   material: z
-    .object({ top: z.number().exactOptional(), bottom: z.number().exactOptional() })
+    .object({
+      top: z.number().exactOptional(),
+      bottom: z.number().exactOptional(),
+      airDown: z.literal(true).exactOptional(),
+    })
     .exactOptional(),
 }
 

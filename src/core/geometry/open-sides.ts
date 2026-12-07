@@ -130,6 +130,28 @@ export function uncoveredRegion(
 }
 
 /**
+ * Whether the part of `region` outside `covered` lies within `allowance` of the region's boundary
+ * (DF246): the band a clearing leaves for the walls pass, so above the cleared level the clearing
+ * has nothing to cut there (a recut pocket widened by less than the finishing allowance per side:
+ * the walls pass takes the added ring, at most its allowance's worth). Up to `SPLIT_SLIVER`; port
+ * failures answer false (the clearing then cuts as before).
+ * Doc: docs/modes/cut-state.md#rework-margin-df246
+ */
+export function withinAllowance(
+  port: Region2dPort,
+  region: Region,
+  covered: Region,
+  allowance: number,
+): boolean {
+  return port
+    .difference(region, covered)
+    .andThen((left) =>
+      port.offset(region, allowance).andThen((inner) => port.intersect(left, inner)),
+    )
+    .mapOr(false, (reached) => regionArea(reached) <= SPLIT_SLIVER)
+}
+
+/**
  * Whether a v0.1 rectangle pocket (centre and size in the face frame of `face`) has a corner
  * that is a wall: the middle of its corner arc (the vertex when sharp) lies inside the stock face,
  * more than `ON_EDGE` from its edge. A corner on the stock edge or beyond it is reached from

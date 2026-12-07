@@ -45,12 +45,22 @@ describe("Run's Passes (PW7)", () => {
     ])
   })
 
-  it('operations as rows when a pass is not one run of lines or a line has none', () => {
+  it('a pass cut in turns is one row with its spans (DF247); operations when a line has none', () => {
     const interleaved = { ...map, linePasses: Int32Array.from([-1, 0, 1, 2, 2, 1, 1, -1]) }
-    expect(programOperations(lines, interleaved, timeline).map((r) => r.passId)).toEqual([
-      undefined,
-      undefined,
-      undefined,
+    const rows = programOperations(lines, interleaved, timeline)
+    expect(rows.map((r) => [r.passId, r.first, r.last, r.spans, r.seconds])).toEqual([
+      ['p1.clear', 2, 2, undefined, 0],
+      [
+        'p1.walls',
+        3,
+        7,
+        [
+          [3, 3],
+          [6, 7],
+        ],
+        2,
+      ],
+      ['d1.drill', 4, 5, undefined, 1],
     ])
     const unnamed = { ...map, linePasses: Int32Array.from([-1, 0, 0, -1, -1, 1, 1, -1]) }
     expect(programOperations(lines, unnamed, timeline)).toHaveLength(3)

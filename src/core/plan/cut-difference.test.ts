@@ -11,6 +11,7 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../post/plan-export'
 import { finishedUnits, runMarkUpdate } from '../run/cut-marks'
+import { REWORK_MARGIN } from '../geometry/through-depth'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
 import { parseGcode } from '../toolpath/testing/gcode'
@@ -90,12 +91,21 @@ interface Oracle {
   readonly left: number
   /** Rapid moves that would remove material. */
   readonly rapidsInMaterial: number
-  /** Horizontal feed length (mm) over the old pocket's inside, at or above its floor, removing nothing. */
+  /**
+   * Horizontal feed length (mm) over the old pocket's inside, at or above its floor (or `above`),
+   * removing nothing.
+   */
   readonly airOverOld: number
 }
 
 /** `before` then `after` against `reference` (one program of the edited design, raw stock). */
-function oracle(before: string, after: string, reference: string, inset = 3.5): Oracle {
+function oracle(
+  before: string,
+  after: string,
+  reference: string,
+  inset = 3.5,
+  above = POCKET.floor,
+): Oracle {
   const cell = 0.1
   const hm = new Heightmap(SIZE.length, SIZE.width, cell)
   for (const p of programCuts(before)) hm.sweep(p.tool, p.tp, cell)
@@ -119,8 +129,7 @@ function oracle(before: string, after: string, reference: string, inset = 3.5): 
       const a = pts[0]!
       const b = pts.at(-1)!
       const length = Math.hypot(b[0] - a[0], b[1] - a[1])
-      const over =
-        inside(a[0], a[1]) && inside(b[0], b[1]) && Math.min(a[2], b[2]) > POCKET.floor - 0.01
+      const over = inside(a[0], a[1]) && inside(b[0], b[1]) && Math.min(a[2], b[2]) > above - 0.01
       if (length > 1e-6 && over && most <= 0.02) airOverOld += length
     }
   }
@@ -207,14 +216,17 @@ describe('cut state C4: cut only the difference', () => {
       }
     ).toolpath
     const levels = cuttingLevels(tp)
-    expect(levels[0]!).toBeLessThan(POCKET.floor - 1e-6)
+    // DF246: from the rework margin above the old floor (a Z zero set differently this time)
+    expect(levels[0]!).toBeLessThan(POCKET.floor + REWORK_MARGIN - 1e-6)
     expect(levels.at(-1)!).toBeCloseTo(POCKET.floor - 2, 6)
     const ref = await reference(deepen('8'))
     const o = oracle(before, after.text, ref)
     expect(o.gouge).toBe(0)
     expect(o.left).toBeLessThan(1)
     expect(o.rapidsInMaterial).toBe(0)
-    expect(o.airOverOld).toBeLessThan(1)
+    // DF246: the margin's level only (nothing above it)
+    expect(o.airOverOld).toBeLessThan(10)
+    expect(oracle(before, after.text, ref, 3.5, POCKET.floor + REWORK_MARGIN).airOverOld).toBe(0)
     // the whole pocket again (nothing marked) re-cuts the old pocket in the air
     expect(oracle(before, ref, ref).airOverOld).toBeGreaterThan(100)
     // golden: the deepened pocket's program
@@ -236,9 +248,13 @@ describe('cut state C4: cut only the difference', () => {
     expect(o.gouge).toBe(0)
     expect(o.left).toBeLessThan(1)
     expect(o.rapidsInMaterial).toBe(0)
-    // the tool works along the old wall at most: nothing deeper inside the old pocket
-    expect(oracle(before, after, ref, 6.5).airOverOld).toBeLessThan(1)
-    expect(oracle(before, ref, ref, 6.5).airOverOld).toBeGreaterThan(100)
+    // the tool works along the old wall at most above the rework margin (DF246): inside the
+    // old pocket only the margin's level re-traces its floor
+    const above = POCKET.floor + REWORK_MARGIN
+    expect(oracle(before, after, ref, 6.5, above).airOverOld).toBeLessThan(1)
+    const full = oracle(before, ref, ref, 6.5).airOverOld
+    expect(full).toBeGreaterThan(100)
+    expect(oracle(before, after, ref, 6.5).airOverOld).toBeLessThan(full / 2)
   }, 120_000)
 
   it('a deepened blind hole starts its cycle at the depth the run drilled', async () => {
@@ -277,8 +293,8 @@ describe('cut state C4: cut only the difference', () => {
       }
     ).toolpath
     const cycle = tp.passes.flatMap((p) => p.moves).find((m) => m.kind === 'drill')
-    // the old hole had its full Ø 5 mm under the faced top (Z −0.5)
-    expect(cycle).toMatchObject({ kind: 'drill', top: -5.5 })
+    // the old hole had its full Ø 5 mm under the faced top (Z −0.5), less the rework margin
+    expect(cycle).toMatchObject({ kind: 'drill', top: -5.5 + REWORK_MARGIN })
   }, 120_000)
 
   it('the next run cuts the difference and marks it anew; hand and pre-C4 marks are not recut', async () => {

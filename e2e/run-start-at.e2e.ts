@@ -164,7 +164,8 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
   // the pocket's passes are listed; take the last one
   await startAt.click()
   const passes = page.getByRole('option', { name: /^Pass \d+ · line [\d,]+$/ })
-  expect(await passes.count()).toBeGreaterThanOrEqual(2)
+  // DF241: the pocket's levels stay down (no pass start between them); the walls pass starts one
+  expect(await passes.count()).toBeGreaterThanOrEqual(1)
   const lastPass = (await passes.last().textContent()) ?? ''
   const fromLine = Number(/line ([\d,]+)$/.exec(lastPass)![1]!.replace(/,/g, ''))
   await page.keyboard.press('Escape')
