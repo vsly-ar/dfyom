@@ -1,14 +1,17 @@
 /**
- * The stock model's read side (stock model SM-4): what planners, checks, the display and Run may
- * ask of the material present at a point of the machining sequence. Tri-dexel-ready: material is
- * held as intervals along families of parallel rays in the stock frame; SM-4 implements the Z
- * family only (`z-dexel.ts`, over today's cut maps and Run's column map).
- * Doc: docs/architecture/stock-model.md#the-read-interface-stockquery
+ * The stock model's read side (stock model SM-4) and write side (SM-5): what planners, checks, the
+ * display and Run may ask of the material present at a point of the machining sequence, and what
+ * the simulation steps do to it. Tri-dexel-ready: material is held as intervals along families of
+ * parallel rays in the stock frame; the Z family is implemented (`z-dexel.ts`, SM-5's kernel).
+ * Doc: docs/architecture/stock-model.md#the-read-interface-stockquery, #the-z-dexel-kernel-sm-5
  *
  * Pure, headless.
  */
 import { faceFrame, type Direction } from '../geometry/face'
 import type { Vec3 } from '../geometry/model'
+import type { AppResult } from '../../shared/result'
+import type { Move } from '../toolpath/model'
+import type { ToolProfile } from '../toolpath/tool-profile'
 
 /**
  * A rigid frame in the stock frame (origin at the stock box's lower-left-bottom corner, mm): `n`
@@ -54,14 +57,20 @@ export type Interval = readonly [enter: number, exit: number]
 
 /**
  * A height field along a frame's tool axis: per cell (i, j) of the frame's grid, centred at
- * ((i + ½)·cell, (j + ½)·cell) in (u, v), row by row (`j·nu + i`), the material's top as the
- * frame sees it, in the frame (0 at its origin's level, negative into the stock).
+ * `origin + ((i + ½)·cell, (j + ½)·cell)` in (u, v), row by row (`j·nu + i`), the material's top
+ * as the frame sees it, in the frame (0 at its origin's level, negative into the stock).
  */
 export interface HeightField {
   readonly frame: SetupFrame
   readonly cell: number
   readonly nu: number
   readonly nv: number
+  /**
+   * The grid's corner in (u, v) (SM-5): [0, 0] but where the frame's grid is the stock rays'
+   * grid read from the other side (the `−z` face frame of a stock whose width is not a whole
+   * number of cells: v = width − nv·cell, so every cell sits on a Z ray).
+   */
+  readonly origin: readonly [number, number]
   /** Read only. `sample`: the surface the sweeps along `n` left, also where a column is emptied. */
   readonly h: Float32Array | Float64Array
   /** Nothing was cut along this frame's axis: every height is 0. */
@@ -73,12 +82,12 @@ export type HeightFieldMode = 'sample' | 'upper'
 
 /** Read side: everything planners, checks and the display may ask (proposal-stock-model.md § API). */
 export interface StockQuery {
-  /** The snapshot's content key; undefined while snapshots are not keyed (before SM-5). */
+  /** The snapshot's content key (SM-5); undefined for a model not swept by a keyed simulation. */
   readonly key: SnapshotKey | undefined
   readonly stock: StockBox
   /** The ray spacing (mm). */
   readonly cell: number
-  /** The ray families held (SM-4: the Z family only). */
+  /** The ray families held (SM-5: the Z family only). */
   readonly families: readonly RayFamily[]
   /** Material along ray (i, j) of the `axis` family: disjoint, ascending; [] outside or empty. */
   intervals(axis: RayAxis, i: number, j: number): readonly Interval[]
@@ -89,12 +98,45 @@ export interface StockQuery {
    */
   materialAlong(origin: Vec3, dir: Vec3): readonly Interval[] | undefined
   /**
-   * The height field along `frame`'s tool axis at the model's own cell. SM-4: the ±z face frames
+   * The height field along `frame`'s tool axis at the model's own cell. SM-5: the ±z face frames
    * (`faceSetupFrame`) in `sample` mode; undefined otherwise.
    */
   heightField(frame: SetupFrame, opts: { readonly mode: HeightFieldMode }): HeightField | undefined
   /** The material's volume (mm³): Σ interval length × cell² over the rays. */
   volume(): number
+}
+
+/**
+ * Write side (SM-5): only the simulation steps hold one. A sweep removes the material under a
+ * tool's lower envelope (`toolProfile`) along feed moves; rapids only move the tool.
+ */
+export interface StockModel extends StockQuery {
+  /**
+   * Sweeps `moves` (feed moves cut, rapids only move) of a tool of `profile` from `from` (the tip;
+   * undefined: from the first move's end) in `frame`, whose tool axis is +z of the moves; returns
+   * the tip's end. SM-5: the ±z face frames (`faceSetupFrame`); another frame is refused
+   * (`unsupportedFrame`, SM-6).
+   */
+  sweep(
+    frame: SetupFrame,
+    profile: ToolProfile,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+  ): AppResult<Vec3 | undefined>
+  /** An immutable copy of the material (its buffers transferable), under the model's key. */
+  snapshot(): StockSnapshot
+}
+
+/**
+ * The material at an operation boundary (SM-5): what `StockModel.snapshot` copies and a model is
+ * laid again from. In memory only (never persisted: pre-alpha, no `schemaVersion`).
+ */
+export interface StockSnapshot {
+  readonly key: SnapshotKey | undefined
+  readonly stock: StockBox
+  readonly cell: number
+  /** Bytes held (the snapshot cache's budget counts them). */
+  readonly bytes: number
 }
 
 /** The setup frame of a stock face (the face frame of `geometry/face.ts`, in the stock frame). */

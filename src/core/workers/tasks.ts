@@ -3,7 +3,7 @@
  * fixtures. Doc: docs/architecture/workers.md#what-runs-on-a-worker
  */
 import { z } from 'zod'
-import { Err, Ok, tryAsync, type AppResult } from '../../shared/result'
+import { Err, fail, Ok, tryAsync, type AppResult } from '../../shared/result'
 import type { AnyWorkerTask, TaskControl, WorkerTask } from '../commands/jobs'
 import {
   meshLevels,
@@ -54,6 +54,12 @@ import {
   type CutMap,
   type SimulateInput,
 } from '../toolpath/simulate'
+import { inProcessStock, type InProcessStockMesh } from '../stock/mesh'
+import type { ZStamp } from '../stock/z-dexel'
+import { columnsOf } from '../run/sim/columns'
+import type { SimStart } from '../run/sim/column-map'
+import { simulateStock, SnapshotCache } from '../stock/simulate-stock'
+import { RegionSchema } from '../geometry/schemas'
 
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
 const operationCache = new OperationCache()
@@ -550,6 +556,99 @@ export const referenceCompareView: WorkerTask<CompareViewInput, CompareViewOutpu
   },
 }
 
+/** A plan's toolpaths per setup as the simulated cut and the stock model take them. */
+const SimulateInputSchema = z.object({
+  stock: z.object({
+    length: z.number().positive(),
+    width: z.number().positive(),
+    thickness: z.number().positive(),
+  }),
+  cell: z.number().min(SIMULATE_CELL_MIN).optional(),
+  setups: z.array(
+    z.object({
+      direction: z.enum(DIRECTIONS),
+      rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+      zero: z.tuple([z.number(), z.number()]).readonly().optional(),
+      toolpaths: z.array(z.object({ tool: ToolpathToolSchema, toolpath: ToolpathSpotSchema })),
+    }),
+  ),
+})
+
+/** C4's as-cut stamps (`ZStamp`). */
+const ZStampSchema = z.object({
+  unit: z.string(),
+  direction: z.enum(['+z', '-z']),
+  region: z.union([z.literal('face'), RegionSchema]),
+  floor: z.number(),
+  on: z.number(),
+})
+
+/**
+ * Stock model SM-5: snapshots of the truth at operation boundaries, kept by this worker between
+ * runs (in memory only), so an edit of a later operation re-sweeps from the boundary before it.
+ */
+const stockSnapshots = new SnapshotCache()
+
+export interface InProcessStockTaskInput {
+  readonly simulate: SimulateInput
+  readonly stamps: readonly ZStamp[]
+}
+
+/**
+ * The in-process stock display (cut-state C5, stock model SM-5,
+ * docs/architecture/stock-model.md#where-it-runs): the plan's already-cut toolpaths swept into
+ * the truth (`simulateStock`, resuming from the worker's snapshots), C4's stamps lowered in, the
+ * solid meshed; the mesh is transferred to the host, which copies it to the window.
+ */
+export const stockInProcessTask: WorkerTask<InProcessStockTaskInput, InProcessStockMesh> = {
+  name: 'stock.inProcess',
+  lane: 'toolpath',
+  input: z.object({ simulate: SimulateInputSchema, stamps: z.array(ZStampSchema) }),
+  output: z.object({ positions: FLOAT32, indices: UINT32 }),
+  timeoutMs: 120_000,
+  transfer: (m) => [m.positions, m.indices],
+  run: (input, ctl) =>
+    inProcessStock(input.simulate, input.stamps, { cache: stockSnapshots, steps: ctl.steps }),
+}
+
+export interface StockStartTaskInput extends InProcessStockTaskInput {
+  /** The simulated stock's grid (`ColumnMap`): the truth is swept at its cell. */
+  readonly nu: number
+  readonly nv: number
+}
+
+/**
+ * "As cut so far" (DF227 SM8, stock model SM-5): the truth of the plan's already-cut toolpaths at
+ * the simulated stock's cell, read into its column heights (`columnsOf`); transferred.
+ */
+export const stockStartTask: WorkerTask<StockStartTaskInput, SimStart> = {
+  name: 'stock.start',
+  lane: 'toolpath',
+  input: z.object({
+    simulate: SimulateInputSchema,
+    stamps: z.array(ZStampSchema),
+    nu: z.number().int().positive(),
+    nv: z.number().int().positive(),
+  }),
+  output: z.object({ top: FLOAT32, under: FLOAT32 }) as unknown as z.ZodType<SimStart>,
+  timeoutMs: 120_000,
+  transfer: (s) => [s.top, s.under],
+  run(input, ctl) {
+    const sim = simulateStock(input.simulate, {
+      stamps: input.stamps,
+      cache: stockSnapshots,
+      steps: ctl.steps,
+    })
+    if (sim.isErr()) return sim
+    const start = columnsOf(sim.unwrap().model, input.nu, input.nv, input.simulate.stock.thickness)
+    return start === undefined
+      ? fail('internal.unexpected', 'the stock model is not the simulated stock grid', {
+          where: 'stock.start',
+        })
+      : Ok(start)
+  },
+}
+
 /**
  * The simulated cut (v0.4 follow-up V2, docs/modes/deviation.md#implementation-s9-v2): the cut
  * map per setup direction from the plan's toolpaths (in their setups' WCS, machining order), on
@@ -560,22 +659,7 @@ export const referenceCompareView: WorkerTask<CompareViewInput, CompareViewOutpu
 export const simulateHeightmapTask: WorkerTask<SimulateInput, CutMap[]> = {
   name: 'simulate.heightmap',
   lane: 'toolpath',
-  input: z.object({
-    stock: z.object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      thickness: z.number().positive(),
-    }),
-    cell: z.number().min(SIMULATE_CELL_MIN).optional(),
-    setups: z.array(
-      z.object({
-        direction: z.enum(DIRECTIONS),
-        rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-        zero: z.tuple([z.number(), z.number()]).readonly().optional(),
-        toolpaths: z.array(z.object({ tool: ToolpathToolSchema, toolpath: ToolpathSpotSchema })),
-      }),
-    ),
-  }),
+  input: SimulateInputSchema,
   output: z.array(
     z.object({
       direction: z.enum(DIRECTIONS),
@@ -649,6 +733,8 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   referenceCompare,
   referenceCompareView,
   simulateHeightmapTask,
+  stockInProcessTask,
+  stockStartTask,
   referenceHeightmapTask,
   svgImportTask,
   dxfImportTask,

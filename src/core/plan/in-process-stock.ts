@@ -1,16 +1,15 @@
 /**
  * The in-process stock display (hardening DF135, cut-state slice C5): the material left after a
- * plan's already-cut operations, for the Plan and Run viewports. The removal is the simulated cut
- * (`simulateHeightmap`, deviation.md's cut map) of the cut operations' own toolpaths, in machining
- * order over every setup; the surface is drawn from the ±z maps as a closed height-field solid in
- * the part frame, read through the stock model's `StockQuery` (SM-4, `cutMapsStock`). Pure and
- * headless: the renderer runs it on the toolpaths it already reads.
+ * plan's already-cut operations, for the Plan and Run viewports. The removal is the stock model's
+ * truth (SM-5: `simulateStock`, the Z-dexel kernel on deviation.md's cut map numbers) of the cut
+ * operations' own toolpaths, in machining order over every setup, with C4's as-cut stamps; the
+ * surface is drawn from its ±z face height fields as a closed height-field solid in the part
+ * frame. Pure and headless: the compute worker runs it (`stock.inProcess`, SM-5) on the
+ * toolpaths the host holds.
  * Doc: docs/modes/cut-state.md#in-process-stock-display-c5
  */
 import type { StockSize } from '../geometry/face'
-import { faceToFace } from '../geometry/face'
-import { chainBounds, type Region } from '../geometry/2d/model'
-import { regionContains } from '../geometry/2d/measure'
+import type { Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { StockGeometry, Vec2 } from '../geometry/model'
 import { pocketRegion, regionPocket } from '../geometry/outline'
@@ -18,13 +17,7 @@ import { holeRegion, isOpening, openingRegion, slotRegion } from '../geometry/th
 import { recutUnits } from '../design/already-cut'
 import type { Toolpath } from '../toolpath/model'
 import { toolpathTool } from '../toolpath/inputs'
-import {
-  SIMULATE_CELL,
-  type CutMap,
-  type SimulateInput,
-  type SimulateSetup,
-} from '../toolpath/simulate'
-import { faceSetupFrame, type HeightField, type StockQuery } from '../stock/query'
+import { SIMULATE_CELL, type SimulateInput, type SimulateSetup } from '../toolpath/simulate'
 import { setupAlignment } from './alignment'
 import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
@@ -52,7 +45,7 @@ export type InProcessStockInput =
       readonly simulate: SimulateInput
       /** The cut plan operations, in machining order. */
       readonly operations: readonly string[]
-      /** C4 follow-up: the recut units' as-cut removals, stamped into the maps (`stampAsCut`). */
+      /** C4 follow-up: the recut units' as-cut removals, stamped into the truth (`ZDexel.stamp`). */
       readonly stamps: readonly AsCutStamp[]
       /** The recut units the stamps belong to. */
       readonly recut: readonly string[]
@@ -197,57 +190,6 @@ export function asCutStamps(plan: LoadedPlan, port: Region2dPort | undefined): A
   return out
 }
 
-/**
- * `maps` with every stamp lowered in (a cell whose centre lies in the stamp's region goes down to
- * its floor, never below the stock's other face; a stamp only lowers). Maps are copied.
- */
-export function stampAsCut(
-  maps: readonly CutMap[],
-  stamps: readonly AsCutStamp[],
-  stock: StockSize,
-): CutMap[] {
-  if (stamps.length === 0) return [...maps]
-  return maps.map((m) => {
-    const own = stamps.filter((st) => st.direction === m.direction)
-    if (own.length === 0) return m
-    const h = Float32Array.from(m.h)
-    const c = m.cell
-    for (const st of own) {
-      const floor = Math.max(-stock.thickness, st.floor)
-      let i0 = 0
-      let i1 = m.nu - 1
-      let j0 = 0
-      let j1 = m.nv - 1
-      if (st.region !== 'face') {
-        const lo: [number, number] = [Infinity, Infinity]
-        const hi: [number, number] = [-Infinity, -Infinity]
-        for (const p of st.region.pieces) {
-          const b = chainBounds(p.outer.elements)
-          if (b === undefined) continue
-          lo[0] = Math.min(lo[0], b.min[0])
-          lo[1] = Math.min(lo[1], b.min[1])
-          hi[0] = Math.max(hi[0], b.max[0])
-          hi[1] = Math.max(hi[1], b.max[1])
-        }
-        if (!(lo[0] <= hi[0] && lo[1] <= hi[1])) continue
-        i0 = Math.max(0, Math.floor(lo[0] / c - 0.5))
-        i1 = Math.min(m.nu - 1, Math.ceil(hi[0] / c - 0.5))
-        j0 = Math.max(0, Math.floor(lo[1] / c - 0.5))
-        j1 = Math.min(m.nv - 1, Math.ceil(hi[1] / c - 0.5))
-      }
-      for (let j = j0; j <= j1; j++)
-        for (let i = i0; i <= i1; i++) {
-          const k = j * m.nu + i
-          if (h[k]! <= floor) continue
-          if (st.region !== 'face' && !regionContains(st.region, [(i + 0.5) * c, (j + 0.5) * c]))
-            continue
-          h[k] = floor
-        }
-    }
-    return { ...m, h }
-  })
-}
-
 /** A cheap identity of a toolpath's moves (counts, lengths and time at full precision). */
 function toolpathSignature(tp: Toolpath): string {
   let moves = 0
@@ -256,115 +198,11 @@ function toolpathSignature(tp: Toolpath): string {
   return `${tp.passes.length}/${moves}/${s.cutLength}/${s.rapidLength}/${s.estimatedSeconds}`
 }
 
-/** The in-process stock as a triangle mesh in the part frame (mm). */
-export interface InProcessStockMesh {
-  /** xyz per vertex. */
-  readonly positions: Float32Array
-  /** Three vertex indices per triangle, counter-clockwise seen from outside. */
-  readonly indices: Uint32Array
-}
-
-const EMPTY = 1e-3
-
-/**
- * The solid the stock model leaves (SM-4: read through `StockQuery`, the ±z face frames' height
- * fields; `cutMapsStock` of the ±z cut maps): per cell the material from the bottom field's top
- * (part frame, the raw bottom without a cut) up to the top field's (the raw top without one); a
- * column with none left is empty. Vertices sit at the cell centres (the outermost on the stock's
- * sides), so the top and bottom surfaces are smooth height fields joined by four side walls; an
- * empty column drops its triangles (a through cut has no inner wall).
- */
-export function inProcessStockMesh(q: StockQuery): InProcessStockMesh {
-  const stock = q.stock
-  const top = q.heightField(faceSetupFrame('+z', stock), { mode: 'sample' })
-  const bottom = q.heightField(faceSetupFrame('-z', stock), { mode: 'sample' })
-  const cell = q.cell
-  const { length: L, width: W, thickness: T } = stock
-  const nu = Math.max(2, Math.ceil(L / cell - 1e-9))
-  const nv = Math.max(2, Math.ceil(W / cell - 1e-9))
-  const xs = axis(nu, cell, L)
-  const ys = axis(nv, cell, W)
-  const n = nu * nv
-  const zTop = new Float64Array(n)
-  const zBottom = new Float64Array(n).fill(-T)
-  if (top !== undefined && !top.raw)
-    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) zTop[j * nu + i] = read(top, i, j)
-  if (bottom !== undefined && !bottom.raw) {
-    // the bottom face frame is mirrored: read each column where the bottom map holds it
-    const { m, t } = faceToFace('+z', '-z', stock)
-    for (let j = 0; j < nv; j++)
-      for (let i = 0; i < nu; i++) {
-        const x = xs[i]!
-        const y = ys[j]!
-        const u = m[0][0] * x + m[0][1] * y + t[0]
-        const v = m[1][0] * x + m[1][1] * y + t[1]
-        const bi = Math.min(bottom.nu - 1, Math.max(0, Math.floor(u / bottom.cell)))
-        const bj = Math.min(bottom.nv - 1, Math.max(0, Math.floor(v / bottom.cell)))
-        zBottom[j * nu + i] = -T - bottom.h[bj * bottom.nu + bi]!
-      }
-  }
-  const filled = new Uint8Array(n)
-  for (let k = 0; k < n; k++) filled[k] = zTop[k]! - zBottom[k]! > EMPTY ? 1 : 0
-  const positions = new Float32Array(2 * n * 3)
-  for (let j = 0; j < nv; j++)
-    for (let i = 0; i < nu; i++) {
-      const k = j * nu + i
-      positions.set([xs[i]!, ys[j]!, zTop[k]!], 3 * k)
-      positions.set([xs[i]!, ys[j]!, zBottom[k]!], 3 * (n + k))
-    }
-  const tris: number[] = []
-  const at = (i: number, j: number) => j * nu + i
-  for (let j = 0; j + 1 < nv; j++)
-    for (let i = 0; i + 1 < nu; i++) {
-      const a = at(i, j)
-      const b = at(i + 1, j)
-      const c = at(i + 1, j + 1)
-      const d = at(i, j + 1)
-      if (!(filled[a] && filled[b] && filled[c] && filled[d])) continue
-      tris.push(a, b, c, a, c, d) // top, seen from +z
-      tris.push(n + a, n + c, n + b, n + a, n + d, n + c) // bottom, seen from −z
-    }
-  // the side walls, walking the border counter-clockwise seen from +z (outside on the right)
-  const border: number[] = []
-  for (let i = 0; i < nu; i++) border.push(at(i, 0))
-  for (let j = 1; j < nv; j++) border.push(at(nu - 1, j))
-  for (let i = nu - 2; i >= 0; i--) border.push(at(i, nv - 1))
-  for (let j = nv - 2; j >= 0; j--) border.push(at(0, j))
-  for (let s = 0; s + 1 < border.length; s++) {
-    const a = border[s]!
-    const b = border[s + 1]!
-    if (!(filled[a] && filled[b])) continue
-    tris.push(a, n + a, n + b, a, n + b, b)
-  }
-  return { positions, indices: Uint32Array.from(tris) }
-}
-
-/** Vertex coordinates along an axis: cell centres, the first and last on the stock's sides. */
-function axis(count: number, cell: number, size: number): Float64Array {
-  const out = new Float64Array(count)
-  for (let i = 0; i < count; i++) out[i] = Math.min(size, (i + 0.5) * cell)
-  out[0] = 0
-  out[count - 1] = size
-  return out
-}
-
-/** The top field's material top at display cell (i, j) (the same grid as the `+z` field). */
-function read(map: HeightField, i: number, j: number): number {
-  return map.h[Math.min(map.nv - 1, j) * map.nu + Math.min(map.nu - 1, i)]!
-}
-
-/** The volume a closed, outward-wound mesh encloses (mm³; the divergence theorem). Pure. */
-export function meshVolume(mesh: InProcessStockMesh): number {
-  const p = mesh.positions
-  let v = 0
-  for (let t = 0; t < mesh.indices.length; t += 3) {
-    const a = 3 * mesh.indices[t]!
-    const b = 3 * mesh.indices[t + 1]!
-    const c = 3 * mesh.indices[t + 2]!
-    v +=
-      p[a]! * (p[b + 1]! * p[c + 2]! - p[b + 2]! * p[c + 1]!) -
-      p[a + 1]! * (p[b]! * p[c + 2]! - p[b + 2]! * p[c]!) +
-      p[a + 2]! * (p[b]! * p[c + 1]! - p[b + 1]! * p[c]!)
-  }
-  return v / 6
-}
+// The solid and its sweep live in the stock model (`stock/mesh.ts`), so the compute worker's
+// tasks reach them without the plan modules (no import cycle through `as-cut`).
+export {
+  inProcessStock,
+  inProcessStockMesh,
+  meshVolume,
+  type InProcessStockMesh,
+} from '../stock/mesh'

@@ -9,15 +9,18 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
-import { simulateHeightmap, type CutMap } from '../toolpath/simulate'
-import { cutMapsStock } from '../stock/z-dexel'
+import { simulateHeightmap } from '../toolpath/simulate'
+import { faceSetupFrame } from '../stock/query'
+import { simulateStock } from '../stock/simulate-stock'
+import { legacyCutMapsStock, legacyStampAsCut } from '../stock/testing/legacy-cut-maps'
+import { ZDexel } from '../stock/z-dexel'
 import {
   asCutStamps,
   inProcessCell,
+  inProcessStock,
   inProcessStockInput,
   inProcessStockMesh,
   meshVolume,
-  stampAsCut,
   type CutToolpathEntry,
 } from './in-process-stock'
 import { loadPlanDTO } from './plan'
@@ -100,10 +103,15 @@ describe('in-process stock (C5): the removed-material input', () => {
     expect(inProcessStockInput(loaded(), toolpathOf)).toMatchObject({ key: input.key })
 
     const t0 = performance.now()
-    const maps = expectOk(simulateHeightmap(input.simulate))
-    const mesh = inProcessStockMesh(cutMapsStock(maps, input.simulate.stock))
+    const mesh = expectOk(inProcessStock(input.simulate, input.stamps))
     const ms = performance.now() - t0
-    const top = maps[0]!
+    const top = expectOk(simulateStock(input.simulate)).model.faceMaps()[0]!
+    // SM-5: the same solid as the cut maps drew before, byte for byte
+    const old = inProcessStockMesh(
+      legacyCutMapsStock(expectOk(simulateHeightmap(input.simulate)), input.simulate.stock),
+    )
+    expect(Buffer.from(mesh.positions.buffer).equals(Buffer.from(old.positions.buffer))).toBe(true)
+    expect([...mesh.indices]).toEqual([...old.indices])
     const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
     expect(h(40, 25)).toBeCloseTo(-6.5, 3) // the pocket's floor
     expect(h(5, 5)).toBeCloseTo(-0.5, 3) // the faced top
@@ -152,19 +160,23 @@ describe('in-process stock (C5): the removed-material input', () => {
     expect(input.operations).toHaveLength(1)
     expect(input.recut).toEqual(['pocket1'])
     expect(input.key).not.toBe((inProcessStockInput(plan, toolpathOf) as { key?: string }).key)
-    const maps = stampAsCut(
+    const model = expectOk(simulateStock(input.simulate, { stamps })).model
+    const top = model.faceMaps()[0]!
+    // SM-5: the stamped truth is the stamped cut map, byte for byte
+    const old = legacyStampAsCut(
       expectOk(simulateHeightmap(input.simulate)),
       stamps,
       input.simulate.stock,
-    )
-    const top = maps[0]!
+    )[0]!
+    expect(Buffer.from(top.h.buffer).equals(Buffer.from(old.h.buffer))).toBe(true)
     const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
     expect(h(40, 25)).toBeCloseTo(-6.5, 3) // the old floor, not the new one
     expect(h(5, 5)).toBeCloseTo(-0.5, 3) // the faced top, untouched
     expect(h(18, 25)).toBeCloseTo(-0.5, 3) // outside the pocket (x 20…60)
     expect(h(21, 25)).toBeCloseTo(-6.5, 3) // inside its wall
     // a stamp only lowers: stamping again changes nothing
-    expect(stampAsCut(maps, stamps, input.simulate.stock)[0]!.h).toEqual(top.h)
+    for (const st of stamps) model.stamp(st)
+    expect(model.faceMaps()[0]!.h).toEqual(top.h)
     // a recut unit alone (nothing else cut) still draws
     await s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] })
     await s.run('project.apply', {})
@@ -187,29 +199,26 @@ describe('in-process stock (C5): the removed-material input', () => {
 
 describe('in-process stock (C5): the mesh', () => {
   const stock = { length: 10, width: 10, thickness: 5 }
-  const map = (direction: CutMap['direction'], fill: number): CutMap & { h: Float32Array } => ({
-    direction,
-    cell: 1,
-    nu: 10,
-    nv: 10,
-    h: new Float32Array(100).fill(fill),
-    by: new Uint16Array(100),
+  /** The truth with both sides' surfaces laid by hand (face frames). */
+  const model = (top: number, bottom: number) => {
+    const m = new ZDexel(stock, 1)
+    m.use('+z')
+    m.use('-z')
+    m.above.h.fill(top)
+    m.below.h.fill(bottom)
+    return m
+  }
+
+  it('is the raw block without a cut, closed and wound outwards', () => {
+    expect(meshVolume(inProcessStockMesh(new ZDexel(stock, 1)))).toBeCloseTo(500, 6)
   })
 
-  it('is the raw block without maps, closed and wound outwards', () => {
-    expect(meshVolume(inProcessStockMesh(cutMapsStock([], stock)))).toBeCloseTo(500, 6)
-  })
-
-  it('raises the bottom by the bottom map and empties a column cut through, mirrored', () => {
-    const top = map('+z', -0.5)
-    const bottom = map('-z', -1)
-    expect(meshVolume(inProcessStockMesh(cutMapsStock([top, bottom], stock)))).toBeCloseTo(
-      100 * 3.5,
-      4,
-    )
+  it('raises the bottom by the bottom field and empties a column cut through, mirrored', () => {
+    const m = model(-0.5, -1)
+    expect(meshVolume(inProcessStockMesh(m))).toBeCloseTo(100 * 3.5, 4)
     // through from below at the bottom frame's cells (0..2, 0..2): the part's back left corner
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) bottom.h[j * 10 + i] = -5
-    const mesh = inProcessStockMesh(cutMapsStock([top, bottom], stock))
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) m.below.h[j * 10 + i] = -5
+    const mesh = inProcessStockMesh(m)
     const n = 100
     const z = (i: number, j: number, under: boolean) =>
       mesh.positions[3 * ((under ? n : 0) + j * 10 + i) + 2]!
@@ -218,5 +227,19 @@ describe('in-process stock (C5): the mesh', () => {
     // no triangle touches an empty column
     const empty = new Set([n + 8 * 10 + 1, 8 * 10 + 1])
     expect([...mesh.indices].some((k) => empty.has(k))).toBe(false)
+  })
+
+  it('reads the bottom of each column on its own ray (SM-5: one grid, a width of 9.6 cells)', () => {
+    const odd = { length: 10, width: 9.6, thickness: 5 }
+    const m = new ZDexel(odd, 1)
+    m.use('-z')
+    // the ray of row j (y = j + ½) seen from below: face row 9 − j
+    for (let j = 0; j < 10; j++) for (let i = 0; i < 10; i++) m.below.h[(9 - j) * 10 + i] = -j * 0.1
+    const field = m.heightField(faceSetupFrame('-z', odd), { mode: 'sample' })!
+    expect(field.origin[1]).toBeCloseTo(-0.4, 12)
+    const mesh = inProcessStockMesh(m)
+    const z = (i: number, j: number) => mesh.positions[3 * (100 + j * 10 + i) + 2]!
+    // each interior vertex row reads its own ray's bottom (part frame: −T + the cut from below)
+    for (let j = 1; j < 9; j++) expect(z(4, j)).toBeCloseTo(-5 + j * 0.1, 5)
   })
 })

@@ -93,6 +93,12 @@ export interface CutGridStorage {
   readonly opposite?: Float32Array
   /** Bits per cell, OR-ed with `mark` wherever a cut removes material. */
   readonly marks?: Uint8Array
+  /**
+   * Stock model SM-5: the grid's corner in its frame (default [0, 0]): cell (i, j) is centred at
+   * `origin + ((i + ½)·cell, (j + ½)·cell)`. The Z-dexel's `−z` grid is shifted so its cells sit on
+   * the stock rays (docs/architecture/stock-model.md#one-grid-for-z).
+   */
+  readonly origin?: readonly [number, number]
 }
 
 /**
@@ -110,6 +116,9 @@ export class CutGrid {
   mark = 0
   readonly opposite: Float32Array | undefined
   readonly marks: Uint8Array | undefined
+  /** The grid's corner (`CutGridStorage.origin`). */
+  readonly ou: number
+  readonly ov: number
   /**
    * Since `resetStats`: cells material was removed from, the deepest removal (mm), the removed
    * height summed over cells (mm; × cell² = volume) and the cell rectangle removed from
@@ -137,6 +146,8 @@ export class CutGrid {
     this.by = storage.by ?? new Uint16Array(n)
     this.opposite = storage.opposite
     this.marks = storage.marks
+    this.ou = storage.origin?.[0] ?? 0
+    this.ov = storage.origin?.[1] ?? 0
     this.resetStats()
   }
 
@@ -223,10 +234,14 @@ export class CutGrid {
     return b
   }
 
-  /** Cell index range covering `[lo, hi]` along one axis. */
-  private range(lo: number, hi: number, n: number): [number, number] {
+  /** Cell index range covering `[lo, hi]` along one axis whose grid starts at `o`. */
+  private range(lo: number, hi: number, n: number, o: number): [number, number] {
     const c = this.cell
-    return [Math.max(0, Math.ceil(lo / c - 0.5)), Math.min(n - 1, Math.floor(hi / c - 0.5))]
+    // `o` is 0 but on a shifted grid: `lo - 0` is `lo`, bit for bit
+    return [
+      Math.max(0, Math.ceil((lo - o) / c - 0.5)),
+      Math.min(n - 1, Math.floor((hi - o) / c - 0.5)),
+    ]
   }
 
   /** A straight feed move a → b. */
@@ -254,8 +269,9 @@ export class CutGrid {
     const c = this.cell
     const { nu, h, by, owner, mark, marks } = this
     const opp = this.opposite
-    const [i0, i1] = this.range(Math.min(a[0], b[0]) - R, Math.max(a[0], b[0]) + R, nu)
-    const [j0, j1] = this.range(Math.min(a[1], b[1]) - R, Math.max(a[1], b[1]) + R, this.nv)
+    const { ou, ov } = this
+    const [i0, i1] = this.range(Math.min(a[0], b[0]) - R, Math.max(a[0], b[0]) + R, nu, ou)
+    const [j0, j1] = this.range(Math.min(a[1], b[1]) - R, Math.max(a[1], b[1]) + R, this.nv, ov)
     if (i1 < i0 || j1 < j0) return
     const dx = b[0] - a[0]
     const dy = b[1] - a[1]
@@ -270,7 +286,7 @@ export class CutGrid {
     let depth = 0
     let height = 0
     for (let j = j0; j <= j1; j++) {
-      const py = (j + 0.5) * c - a[1]
+      const py = (j + 0.5) * c + ov - a[1]
       const row = j * nu
       for (let i = i0; i <= i1; i++) {
         const k = row + i
@@ -278,7 +294,7 @@ export class CutGrid {
         // overlapping chords of an arc, a pocket's next pass)
         const hk = h[k]!
         if (hk <= zLow) continue
-        const px = (i + 0.5) * c - a[0]
+        const px = (i + 0.5) * c + ou - a[0]
         let v: number
         if (vertical) {
           const d2 = px * px + py * py
@@ -345,8 +361,9 @@ export class CutGrid {
       minY = Math.min(minY, y)
       maxY = Math.max(maxY, y)
     })
-    const [i0, i1] = this.range(minX - R, maxX + R, nu)
-    const [j0, j1] = this.range(minY - R, maxY + R, this.nv)
+    const { ou, ov } = this
+    const [i0, i1] = this.range(minX - R, maxX + R, nu, ou)
+    const [j0, j1] = this.range(minY - R, maxY + R, this.nv, ov)
     if (i1 < i0 || j1 < j0) return
     const ax = cx + r * lx
     const ay = cy + r * ly
@@ -357,14 +374,14 @@ export class CutGrid {
     let depth = 0
     let height = 0
     for (let j = j0; j <= j1; j++) {
-      const y = (j + 0.5) * c
+      const y = (j + 0.5) * c + ov
       const vy = y - cy
       const row = j * nu
       for (let i = i0; i <= i1; i++) {
         const k = row + i
         const hk = h[k]!
         if (hk <= z) continue
-        const x = (i + 0.5) * c
+        const x = (i + 0.5) * c + ou
         const vx = x - cx
         let d2: number
         // inside the sector (≤ a half turn): ccw of `lo` and cw of `hi`
@@ -398,7 +415,7 @@ export class CutGrid {
 }
 
 /** A toolpath from the setup's WCS back in the direction's face frame (`fromWcs`). */
-function toFace(moves: readonly Move[], back: (q: Vec2) => Vec2): Move[] {
+export function toFace(moves: readonly Move[], back: (q: Vec2) => Vec2): Move[] {
   const xyz = (p: Vec3): Vec3 => {
     const [u, v] = back([p[0], p[1]])
     return [u, v, p[2]]

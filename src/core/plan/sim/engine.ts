@@ -12,10 +12,8 @@ import { ColumnMap, MARK_RAPID, type SimStart } from '../../run/sim/column-map'
 import { columnsOf } from '../../run/sim/columns'
 import { takeTiles, type SimTiles, type SimTilesHeader } from '../../run/sim/tiles'
 import type { Vec3 } from '../../toolpath/model'
-import { simulateHeightmap } from '../../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
-import { stampAsCut } from '../in-process-stock'
-import { cutMapsStock } from '../../stock/z-dexel'
+import { simulateStock } from '../../stock/simulate-stock'
 import type { PlanSimJob } from './job'
 
 /** The index of the first segment whose end is past `t` (`ends.length` when none). */
@@ -92,23 +90,17 @@ export class PlanSimulation {
   }
 
   /**
-   * Lays the job's start stock: its earlier units swept offline (`simulateHeightmap`) with C4's
-   * as-cut stamps, as the in-process stock, on this grid.
+   * Lays the job's start stock: its earlier units swept into the stock model's truth
+   * (`simulateStock`, SM-5) with C4's as-cut stamps, as the in-process stock, on this grid.
    */
   static create(job: PlanSimJob, id: number): AppResult<PlanSimulation> {
     if (job.start === undefined && job.stamps.length === 0)
       return Ok(new PlanSimulation(job, id, undefined))
     const input = job.start ?? { stock: job.stock, cell: job.cell, setups: [] }
-    const maps = simulateHeightmap({ ...input, cell: job.cell })
-    if (maps.isErr()) return Err(maps.unwrapErr())
-    const stamped = stampAsCut(maps.unwrap(), job.stamps, job.stock)
+    const sim = simulateStock({ ...input, cell: job.cell }, { stamps: job.stamps })
+    if (sim.isErr()) return Err(sim.unwrapErr())
     const probe = new ColumnMap(job.stock, job.cell)
-    const start = columnsOf(
-      cutMapsStock(stamped, job.stock, { cell: job.cell }),
-      probe.nu,
-      probe.nv,
-      job.stock.thickness,
-    )
+    const start = columnsOf(sim.unwrap().model, probe.nu, probe.nv, job.stock.thickness)
     return Ok(new PlanSimulation(job, id, start))
   }
 

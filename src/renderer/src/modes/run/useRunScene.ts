@@ -438,7 +438,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
     return undefined
   }, [infoShow, envelope, toolSetter])
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
-  const inProcessStock = useInProcessStock(plan, units, active)
+  const inProcessStock = useInProcessStock(plan, active)
   // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
   const simStore = useSimStockStore()
   const simulated = status.simulation

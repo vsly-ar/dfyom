@@ -1,21 +1,20 @@
 /**
  * The simulated stock's start state "As cut so far" (hardening DF227 SM8): the plan's already-cut
- * operations (cut-state.md, the plan's design copy) swept offline with the same kernel and frames
- * as the in-process stock (`inProcessStockInput`, `simulateHeightmap`, C4's as-cut stamps), at the
- * simulated stock's own cell, then read through the stock model's `StockQuery` (SM-4,
- * `cutMapsStock`) into its column heights (`SimStart`), which the machine host lays. Doc: docs/modes/run-simulation.md#implementation-sm8
+ * operations (cut-state.md, the plan's design copy) swept into the stock model's truth with the
+ * same kernel and frames as the in-process stock (`inProcessStockInput`, SM-5 `simulateStock`,
+ * C4's as-cut stamps), at the simulated stock's own cell, then read through `StockQuery` into its
+ * column heights (`columnsOf`, `SimStart`), which the machine host lays. Doc: docs/modes/run-simulation.md#implementation-sm8
  *
- * `columnsOf` (./columns.ts) is pure; `asCutStart` reads the toolpath cache and runs the sweep on a worker.
- * Headless.
+ * `columnsOf` (./columns.ts) is pure; `asCutStart` reads the toolpath cache and runs the sweep on
+ * a worker (`stock.start`). Headless.
  */
 import type { Services } from '../../commands/context'
-import { asCutStamps, inProcessStockInput, stampAsCut } from '../../plan/in-process-stock'
+import { asCutStamps, inProcessStockInput } from '../../plan/in-process-stock'
 import { planOperationInputs } from '../../plan/inputs'
 import { loadPlan } from '../../plan/plan'
 import type { ProjectDoc } from '../../project/document'
-import { simulateHeightmapTask } from '../../workers/tasks'
-import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
-import { cutMapsStock } from '../../stock/z-dexel'
+import { stockStartTask } from '../../workers/tasks'
+import { Err, fail, type AsyncAppResult } from '../../../shared/result'
 import type { SimStart } from './column-map'
 import { columnsOf } from './columns'
 import type { SimStockMap } from './tiles'
@@ -68,19 +67,10 @@ export async function asCutStart(
       issues: [{ path: ['start'], rule: 'notGenerated', message: "generate the plan's toolpaths" }],
     })
   const simulate = { ...input.simulate, cell: map.cell }
-  const maps = await services.workers.run(simulateHeightmapTask, simulate, {
-    signal: new AbortController().signal,
-    progress: () => undefined,
-  })
-  if (maps.isErr()) return Err(maps.unwrapErr().withContext(where, { planId }))
-  const stamped = stampAsCut(maps.unwrap(), input.stamps, simulate.stock)
-  const start = columnsOf(
-    cutMapsStock(stamped, simulate.stock, { cell: map.cell }),
-    map.nu,
-    map.nv,
-    map.stock.thickness,
+  const start = await services.workers.run(
+    stockStartTask,
+    { simulate, stamps: input.stamps, nu: map.nu, nv: map.nv },
+    { signal: new AbortController().signal, progress: () => undefined },
   )
-  return start === undefined
-    ? fail('internal.unexpected', 'the cut maps are not the simulated stock grid', { where })
-    : (Ok(start) as AppResult<SimStart>)
+  return start.isErr() ? Err(start.unwrapErr().withContext(where, { planId })) : start
 }

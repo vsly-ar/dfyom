@@ -1,16 +1,25 @@
 /**
- * `StockQuery` over today's one-interval Z-dexels (stock model SM-4): the offline cut maps of
- * `simulateHeightmap` (`CutGrid`'s output, T2: Plan's in-process display, Run's "As cut so far")
- * and Run's column map (`ColumnMap`, the simulated stock). Both hold per Z ray a material top and
- * bottom; reading them through one interface is the first step to the multi-interval Z family
- * (SM-5) and the tri-dexel truth (SM-6). No behaviour change: the views hand out the maps' own
- * numbers. Doc: docs/architecture/stock-model.md#the-read-interface-stockquery
+ * The Z-dexel kernel (stock model SM-5): the Z family of the truth. Per Z ray of the stock
+ * footprint (one grid, cell (i, j) centred at ((i + ½)·cell, (j + ½)·cell) of the stock frame) the
+ * material is a list of intervals: the ray's carved intervals (`IntervalPool`, the X/Y families
+ * of SM-6 cut a Z ray in the middle) clipped from above by the `+z` sweep surface and from below
+ * by the `−z` one. A tool move from above or below lowers its side's surface with the exact
+ * per-ray kernel (`CutGrid`: every tool profile of `toolProfile`, lines, level arcs by the shared
+ * arc bounds, helices and drill cycles), so the ±z sweeps cost what the cut maps cost and the ±z
+ * height fields are the cut maps' numbers. Both sides sit on the same rays: the `−z` grid is the
+ * stock grid read from below (its corner shifted when the width is not a whole number of cells).
+ * Doc: docs/architecture/stock-model.md#the-z-dexel-kernel-sm-5
  *
  * Pure, headless.
  */
-import type { Direction } from '../geometry/face'
+import { fail, Ok, type AppResult } from '../../shared/result'
+import { chainBounds, type Region } from '../geometry/2d/model'
+import { regionContains } from '../geometry/2d/measure'
 import type { Vec3 } from '../geometry/model'
-import { cutGridSize, SIMULATE_CELL } from '../toolpath/simulate'
+import type { Move } from '../toolpath/model'
+import { CutGrid, cutGridSize } from '../toolpath/simulate'
+import type { ToolProfile } from '../toolpath/tool-profile'
+import { IntervalPool, type IntervalPoolState } from './intervals'
 import {
   faceSetupFrame,
   sameFrame,
@@ -22,57 +31,255 @@ import {
   type SetupFrame,
   type SnapshotKey,
   type StockBox,
-  type StockQuery,
+  type StockModel,
+  type StockSnapshot,
 } from './query'
 
-/** A face's cut map as `simulateHeightmap` returns it (`CutMap`): heights in its face frame. */
-export interface FaceMap {
-  readonly direction: Direction
+/** The two sides of the Z family: swept from above (`+z` setups) and from below (`−z`). */
+export type ZSide = '+z' | '-z'
+
+/**
+ * The frames sweeps arrive in. `face`: each side's moves in its face frame (`faceFrame`: from
+ * below u = x, v = W − y, w = −z; 0 at the stock face), the offline cut maps' numbers (Plan's
+ * in-process stock, "As cut so far"); `stock`: the stock frame with the tool's axis flipped from
+ * below (z′ = −z), Run's executed motion (`ColumnMap`).
+ */
+export type SweepFrames = 'face' | 'stock'
+
+export interface ZDexelOptions {
+  /** Default `face`. */
+  readonly frames?: SweepFrames
+  readonly key?: SnapshotKey
+  /** Run's column map lays its own arrays (float32): the `+z` and `−z` surfaces. */
+  readonly surfaces?: { readonly above: Float32Array; readonly below: Float32Array }
+  /** The last owner per ray, shared by both sides (Run's tool bytes); default one per side. */
+  readonly by?: Uint8Array
+  /** Finding bits per ray (`CutGrid.marks`). */
+  readonly marks?: Uint8Array
+}
+
+/** The `−z` grid's corner along v: 0 when the width is a whole number of cells. */
+export function belowOrigin(width: number, cell: number, nv: number): number {
+  return Math.abs(width / cell - nv) < 1e-9 ? 0 : width - nv * cell
+}
+
+/** A ±z map as the kernel derives it: the material's top per cell in its face frame. */
+export interface ZFaceMap {
+  readonly direction: ZSide
   readonly cell: number
   readonly nu: number
   readonly nv: number
-  readonly h: Float32Array | Float64Array
+  readonly origin: readonly [number, number]
+  /** As `CutMap.h`: 0 the stock face, −thickness cut through (clamped there). */
+  readonly h: Float32Array
+  /** As `CutMap.by`: the owner that last lowered each cell, 0 never. */
+  readonly by: Uint16Array
 }
 
-/** A column map's heights (`ColumnMap`, `SimStart` on its grid): stock frame, mm. */
-export interface ZColumns {
-  readonly stock: StockBox
-  readonly cell: number
-  readonly nu: number
-  readonly nv: number
-  /** Material top per ray. */
-  readonly top: Float32Array
-  /** −material bottom per ray (the bottom as a sweep from below sees it). */
-  readonly under: Float32Array
+/** An as-cut removal stamped into a side (`AsCutStamp`'s geometry, its face frame). */
+export interface ZStamp {
+  readonly direction: ZSide
+  readonly region: Region | 'face'
+  readonly floor: number
 }
 
-/** The one-interval Z family: per ray k (`j·nu + i`) a top and a bottom; empty where top ≤ bottom. */
-abstract class ZDexel implements StockQuery {
+/** The kernel's state at an operation boundary. */
+export interface ZDexelSnapshot extends StockSnapshot {
+  readonly frames: SweepFrames
+  readonly above: Float64Array<ArrayBuffer> | Float32Array<ArrayBuffer>
+  readonly below: Float64Array<ArrayBuffer> | Float32Array<ArrayBuffer>
+  readonly byAbove: Uint16Array<ArrayBuffer> | Uint8Array<ArrayBuffer>
+  readonly byBelow: Uint16Array<ArrayBuffer> | Uint8Array<ArrayBuffer>
+  readonly used: readonly ZSide[]
+  readonly pool: IntervalPoolState
+}
+
+export class ZDexel implements StockModel {
   readonly families: readonly RayFamily[]
+  readonly nu: number
+  readonly nv: number
+  readonly frames: SweepFrames
+  /** The `+z` side's surface (`CutGrid.h`, the face frame's or the stock frame's z). */
+  readonly above: CutGrid
+  /** The `−z` side's surface (face frames: rows of the `−z` face frame; stock: z′ = −z). */
+  readonly below: CutGrid
+  /** The `−z` face frame's grid corner (`HeightField.origin`). */
+  readonly belowCorner: readonly [number, number]
+  key: SnapshotKey | undefined
+  private pool: IntervalPool
+  /** The sides a sweep or a setup used, in order of first use (the cut maps there are). */
+  private readonly usedSides: ZSide[] = []
 
   constructor(
     readonly stock: StockBox,
     readonly cell: number,
-    readonly nu: number,
-    readonly nv: number,
-    readonly key: SnapshotKey | undefined,
+    opts: ZDexelOptions = {},
   ) {
-    this.families = [{ axis: 'z', cell, nu, nv }]
+    ;[this.nu, this.nv] = cutGridSize(stock.length, stock.width, cell)
+    this.families = [{ axis: 'z', cell, nu: this.nu, nv: this.nv }]
+    this.frames = opts.frames ?? 'face'
+    this.key = opts.key
+    const o = belowOrigin(stock.width, cell, this.nv)
+    this.belowCorner = [0, o]
+    const shared = { by: opts.by, marks: opts.marks }
+    const s = opts.surfaces
+    if (this.frames === 'face') {
+      this.above = new CutGrid(stock.length, stock.width, cell, defined({ ...shared, h: s?.above }))
+      this.below = new CutGrid(stock.length, stock.width, cell, {
+        ...defined({ ...shared, h: s?.below }),
+        origin: [0, o],
+      })
+    } else {
+      // Run: each side bounded by the other (its removals booked above the opposite surface)
+      const above = s?.above ?? new Float32Array(this.nu * this.nv).fill(stock.thickness)
+      const below = s?.below ?? new Float32Array(this.nu * this.nv)
+      this.above = new CutGrid(stock.length, stock.width, cell, {
+        h: above,
+        opposite: below,
+        ...defined(shared),
+      })
+      this.below = new CutGrid(stock.length, stock.width, cell, {
+        h: below,
+        opposite: above,
+        ...defined(shared),
+      })
+    }
+    this.pool = new IntervalPool(this.nu * this.nv, 0, stock.thickness)
   }
 
-  /** Material top of ray k (stock frame). */
-  protected abstract top(k: number): number
-  /** Material bottom of ray k (stock frame). */
-  protected abstract bottom(k: number): number
-  /** The height field of the top (`+z`) or bottom (`−z`) face frame. */
-  protected abstract field(side: '+z' | '-z', frame: SetupFrame): HeightField
+  /** A model laid from a snapshot (its arrays copied). */
+  static from(s: ZDexelSnapshot): ZDexel {
+    const m = new ZDexel(s.stock, s.cell, {
+      frames: s.frames,
+      ...(s.key === undefined ? {} : { key: s.key }),
+    })
+    m.restore(s)
+    return m
+  }
+
+  /** Back to `s`'s material (the same stock, cell and frames). */
+  restore(s: ZDexelSnapshot): void {
+    this.above.h.set(s.above)
+    this.below.h.set(s.below)
+    this.above.by.set(s.byAbove)
+    if (this.below.by !== this.above.by) this.below.by.set(s.byBelow)
+    this.usedSides.length = 0
+    this.usedSides.push(...s.used)
+    this.pool = IntervalPool.from(s.pool)
+    this.key = s.key
+  }
+
+  snapshot(): ZDexelSnapshot {
+    const above = this.above.h.slice()
+    const below = this.below.h.slice()
+    const byAbove = this.above.by.slice()
+    const byBelow = this.below.by === this.above.by ? byAbove : this.below.by.slice()
+    const pool = this.pool.state()
+    const bytes =
+      above.byteLength +
+      below.byteLength +
+      byAbove.byteLength +
+      (byBelow === byAbove ? 0 : byBelow.byteLength) +
+      pool.data.byteLength +
+      (pool.start?.byteLength ?? 0) +
+      (pool.count?.byteLength ?? 0) +
+      (pool.room?.byteLength ?? 0)
+    return {
+      key: this.key,
+      stock: this.stock,
+      cell: this.cell,
+      frames: this.frames,
+      bytes,
+      above,
+      below,
+      byAbove,
+      byBelow,
+      used: [...this.usedSides],
+      pool,
+    }
+  }
+
+  /** Bytes the model holds (surfaces, owners, carved intervals). */
+  get bytes(): number {
+    const by =
+      this.above.by.byteLength + (this.below.by === this.above.by ? 0 : this.below.by.byteLength)
+    return this.above.h.byteLength + this.below.h.byteLength + by + this.pool.bytes
+  }
+
+  /** The sides used so far, in order of first use. */
+  get used(): readonly ZSide[] {
+    return this.usedSides
+  }
+
+  /** Marks a side used (a setup there, even one that cuts nothing: its map exists). */
+  use(side: ZSide): void {
+    if (!this.usedSides.includes(side)) this.usedSides.push(side)
+  }
+
+  /** The side's sweep grid. */
+  grid(side: ZSide): CutGrid {
+    return side === '+z' ? this.above : this.below
+  }
+
+  /** The side a frame sweeps from (the ±z face frames); undefined for any other frame. */
+  sideOf(frame: SetupFrame): ZSide | undefined {
+    for (const side of ['+z', '-z'] as const)
+      if (sameFrame(frame, faceSetupFrame(side, this.stock))) return side
+    return undefined
+  }
+
+  sweep(
+    frame: SetupFrame,
+    profile: ToolProfile,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+  ): AppResult<Vec3 | undefined> {
+    const side = this.sideOf(frame)
+    if (side === undefined)
+      return fail('input.malformed', 'the Z-dexel sweeps only from the ±z faces', {
+        where: 'ZDexel.sweep',
+        issues: [{ path: ['frame'], rule: 'unsupportedFrame', message: 'a ±z face frame (SM-6)' }],
+      })
+    this.use(side)
+    return Ok(this.grid(side).cut(profile, from, moves))
+  }
+
+  /** Ray k's index in the `−z` surface (face frames: the face frame's rows run the other way). */
+  belowIndex(k: number): number {
+    if (this.frames === 'stock') return k
+    const i = k % this.nu
+    return (this.nv - 1 - (k - i) / this.nu) * this.nu + i
+  }
+
+  /** Ray k's `+z` clip (stock frame; below the stock's bottom once cut through). */
+  top(k: number): number {
+    const h = this.above.h[k]!
+    return this.frames === 'face' ? this.stock.thickness + h : h
+  }
+
+  /** Ray k's `−z` clip (stock frame). */
+  bottom(k: number): number {
+    return -this.below.h[this.belowIndex(k)]! || 0
+  }
+
+  /**
+   * Removes `[lo, hi]` (stock-frame z) from ray (i, j) (a cut from the side, SM-6's X and Y
+   * families; the ±z sweeps clip the ends). Returns the length removed from the material.
+   */
+  carve(i: number, j: number, lo: number, hi: number): number {
+    if (!(i >= 0 && i < this.nu && j >= 0 && j < this.nv)) return 0
+    const k = j * this.nu + i
+    const b = this.bottom(k)
+    const t = this.top(k)
+    const before = this.pool.length(k, b, t)
+    this.pool.subtract(k, lo, hi)
+    return before - this.pool.length(k, b, t)
+  }
 
   intervals(axis: RayAxis, i: number, j: number): readonly Interval[] {
     if (axis !== 'z' || !(i >= 0 && i < this.nu && j >= 0 && j < this.nv)) return []
     const k = j * this.nu + i
-    const lo = this.bottom(k)
-    const hi = this.top(k)
-    return hi > lo ? [[lo, hi]] : []
+    return this.pool.get(k, this.bottom(k), this.top(k))
   }
 
   materialAlong(origin: Vec3, dir: Vec3): readonly Interval[] | undefined {
@@ -80,14 +287,60 @@ abstract class ZDexel implements StockQuery {
     return this.intervals('z', Math.floor(origin[0] / this.cell), Math.floor(origin[1] / this.cell))
   }
 
+  /**
+   * The ±z face frames' `sample` fields: per cell of the face frame's grid (`−z`: on the rays,
+   * `belowCorner`) the side's surface, clamped at the far face (float32, as the cut maps). Raw:
+   * face frames, a side not used; stock frames, a surface still at the face everywhere.
+   */
   heightField(
     frame: SetupFrame,
     opts: { readonly mode: HeightFieldMode },
   ): HeightField | undefined {
     if (opts.mode !== 'sample') return undefined
-    for (const side of ['+z', '-z'] as const)
-      if (sameFrame(frame, faceSetupFrame(side, this.stock))) return this.field(side, frame)
-    return undefined
+    const side = this.sideOf(frame)
+    if (side === undefined) return undefined
+    const { nu, nv, cell } = this
+    const origin = side === '+z' ? ([0, 0] as const) : this.belowCorner
+    const h = this.faceHeights(side)
+    const raw = this.frames === 'face' ? !this.usedSides.includes(side) : h.every((v) => v === 0)
+    return { frame, cell, nu, nv, origin, h: raw ? new Float32Array(nu * nv) : h, raw }
+  }
+
+  /** The side's surface in its face frame, clamped at the far face (float32, face-frame rows). */
+  private faceHeights(side: ZSide): Float32Array {
+    const { nu, nv } = this
+    const T = this.stock.thickness
+    const floor = -T
+    const g = this.grid(side).h
+    const h = new Float32Array(nu * nv)
+    if (this.frames === 'face') {
+      for (let k = 0; k < h.length; k++) h[k] = Math.max(floor, g[k]!)
+      return h
+    }
+    for (let j = 0; j < nv; j++)
+      for (let i = 0; i < nu; i++) {
+        const k = j * nu + i
+        // stock frames: the top less T; the bottom's rows mirrored into the face frame
+        const v = side === '+z' ? g[k]! - T : g[(nv - 1 - j) * nu + i]!
+        h[k] = Math.max(floor, v)
+      }
+    return h
+  }
+
+  /** The ±z maps the used sides hold (face frames), as the offline cut maps lay them out. */
+  faceMaps(): ZFaceMap[] {
+    return this.usedSides.map((side) => {
+      const g = this.grid(side)
+      return {
+        direction: side,
+        cell: this.cell,
+        nu: this.nu,
+        nv: this.nv,
+        origin: side === '+z' ? [0, 0] : this.belowCorner,
+        h: this.faceHeights(side),
+        by: Uint16Array.from(g.by),
+      }
+    })
   }
 
   volume(): number {
@@ -99,80 +352,63 @@ abstract class ZDexel implements StockQuery {
       const dy = Math.min(cell, W - j * cell)
       for (let i = 0; i < nu; i++) {
         const k = j * nu + i
-        const len = this.top(k) - this.bottom(k)
+        const len = this.pool.length(k, this.bottom(k), this.top(k))
         if (len > 0) v += len * Math.min(cell, L - i * cell) * dy
       }
     }
     return v
   }
+
+  /**
+   * Lowers a side's surface to `floor` (its face frame, never below the far face) wherever the
+   * ray's position lies in the stamp's region (C4's as-cut removals): a stamp only lowers. The
+   * comparison is the cut map's (float32, clamped), so a stamped map is the stamped cut map's
+   * bytes. Face frames only.
+   */
+  stamp(st: ZStamp): void {
+    if (this.frames !== 'face') return
+    const T = this.stock.thickness
+    const floor = Math.max(-T, st.floor)
+    const g = this.grid(st.direction)
+    const h = g.h
+    const { nu, nv, cell: c } = this
+    const [ou, ov] = st.direction === '+z' ? [0, 0] : this.belowCorner
+    let i0 = 0
+    let i1 = nu - 1
+    let j0 = 0
+    let j1 = nv - 1
+    const region = st.region
+    if (region !== 'face') {
+      const lo: [number, number] = [Infinity, Infinity]
+      const hi: [number, number] = [-Infinity, -Infinity]
+      for (const p of region.pieces) {
+        const b = chainBounds(p.outer.elements)
+        if (b === undefined) continue
+        lo[0] = Math.min(lo[0], b.min[0])
+        lo[1] = Math.min(lo[1], b.min[1])
+        hi[0] = Math.max(hi[0], b.max[0])
+        hi[1] = Math.max(hi[1], b.max[1])
+      }
+      if (!(lo[0] <= hi[0] && lo[1] <= hi[1])) return
+      i0 = Math.max(0, Math.floor((lo[0] - ou) / c - 0.5))
+      i1 = Math.min(nu - 1, Math.ceil((hi[0] - ou) / c - 0.5))
+      j0 = Math.max(0, Math.floor((lo[1] - ov) / c - 0.5))
+      j1 = Math.min(nv - 1, Math.ceil((hi[1] - ov) / c - 0.5))
+    }
+    const f32 = new Float32Array(1)
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const k = j * nu + i
+        f32[0] = Math.max(-T, h[k]!)
+        if (f32[0] <= floor) continue
+        if (region !== 'face' && !regionContains(region, [(i + 0.5) * c + ou, (j + 0.5) * c + ov]))
+          continue
+        h[k] = floor
+      }
+  }
 }
 
-/** A field of zeros: nothing cut along the frame's axis. */
-function rawField(frame: SetupFrame, cell: number, nu: number, nv: number): HeightField {
-  return { frame, cell, nu, nv, h: new Float32Array(nu * nv), raw: true }
-}
-
-/**
- * The cut maps of `simulateHeightmap` (after `stampAsCut`) as a `StockQuery`: the Z family on the
- * `+z` map's grid; a ray's top is T + the `+z` height, its bottom −the `−z` height of the mirrored
- * row (`columnsOf`'s rule: the bottom face frame runs the other way). A face without a map is raw.
- * The face maps' heights are the `sample` height fields of the ±z face frames, as they are (not
- * copied). Side maps (±x, ±y) are not part of the Z family (drawn as not cut, as before).
- * `cell`: the maps' cell when there are none (default `SIMULATE_CELL`).
- */
-export function cutMapsStock(
-  maps: readonly FaceMap[],
-  stock: StockBox,
-  opts: { readonly key?: SnapshotKey; readonly cell?: number } = {},
-): StockQuery {
-  const above = maps.find((m) => m.direction === '+z')
-  const below = maps.find((m) => m.direction === '-z')
-  const cell = above?.cell ?? below?.cell ?? opts.cell ?? SIMULATE_CELL
-  const [nu, nv] = cutGridSize(stock.length, stock.width, cell)
-  return new (class extends ZDexel {
-    protected top(k: number): number {
-      return above === undefined ? stock.thickness : stock.thickness + above.h[k]!
-    }
-    protected bottom(k: number): number {
-      if (below === undefined) return 0
-      const i = k % nu
-      const j = (k - i) / nu
-      return -below.h[(nv - 1 - j) * nu + i]! || 0
-    }
-    protected field(side: '+z' | '-z', frame: SetupFrame): HeightField {
-      const m = side === '+z' ? above : below
-      return m === undefined
-        ? rawField(frame, cell, nu, nv)
-        : { frame, cell: m.cell, nu: m.nu, nv: m.nv, h: m.h, raw: false }
-    }
-  })(stock, cell, nu, nv, opts.key)
-}
-
-/**
- * Run's column map (`ColumnMap`, or a `SimStart` on its grid) as a `StockQuery`: the Z family on
- * its own grid. Its height fields are computed: `+z` the top − T, `−z` the `under` heights in the
- * bottom face frame (rows mirrored, the inverse of `columnsOf`).
- */
-export function columnsStock(c: ZColumns, key?: SnapshotKey): StockQuery {
-  const { nu, nv, cell, stock } = c
-  return new (class extends ZDexel {
-    protected top(k: number): number {
-      return c.top[k]!
-    }
-    protected bottom(k: number): number {
-      return -c.under[k]! || 0
-    }
-    protected field(side: '+z' | '-z', frame: SetupFrame): HeightField {
-      const h = new Float64Array(nu * nv)
-      let raw = true
-      for (let j = 0; j < nv; j++)
-        for (let i = 0; i < nu; i++) {
-          const k = j * nu + i
-          const v = side === '+z' ? c.top[k]! - stock.thickness : c.under[(nv - 1 - j) * nu + i]!
-          h[k] = v
-          if (v !== 0) raw = false
-        }
-      return { frame, cell, nu, nv, h, raw }
-    }
-  })(stock, cell, nu, nv, key)
+/** The options without undefined members (`exactOptionalPropertyTypes`). */
+function defined<T extends object>(o: T): { [K in keyof T]: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as never
 }

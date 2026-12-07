@@ -1,6 +1,6 @@
 # Stock model
 
-Status: implemented (stock model slices SM-1–SM-4, 2026-12-07); the rest of the design is accepted, not built: [proposal-stock-model.md](proposal-stock-model.md) (user, Telegram 2026-12-07, STQ1–STQ5 (a)) · Builds on: [cut-state.md](../modes/cut-state.md), [safe-links.md](../modes/safe-links.md), [run-simulation.md](../modes/run-simulation.md), [deviation.md](../modes/deviation.md) · Terms: [glossary.md](../glossary.md)
+Status: implemented (stock model slices SM-1–SM-5, 2026-12-07); the rest of the design is accepted, not built: [proposal-stock-model.md](proposal-stock-model.md) (user, Telegram 2026-12-07, STQ1–STQ5 (a)) · Builds on: [cut-state.md](../modes/cut-state.md), [safe-links.md](../modes/safe-links.md), [run-simulation.md](../modes/run-simulation.md), [deviation.md](../modes/deviation.md) · Terms: [glossary.md](../glossary.md)
 
 The living architecture of **the material present at any point of the machining sequence**: which models exist, which one decides what, the tolerances they keep and the invariants that tie them together. The proposal owns the target design (tri-dexel truth, views per setup frame, verified claims, snapshots) and the slice plan ([§ 4](proposal-stock-model.md#4-staged-plan), [§ Progress](proposal-stock-model.md#progress)); this page describes what the code does today and owns the contracts' doc side.
 
@@ -8,19 +8,19 @@ The living architecture of **the material present at any point of the machining 
 
 From the architecture review of main at 4f6419a3 (2026-12-07), with the role each has now.
 
-| Id  | Model                                                                                              | Kind                                                 | Role                                 | Read by                                                                     |
-| --- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------- |
-| D   | Cut marks (`alreadyCut`, as-cut operations; [cut-state.md](../modes/cut-state.md))                 | Records, not geometry                                | Input                                | Plans, hashes                                                               |
-| P1  | Material bands and partial cover (`materialBands`, `src/core/geometry/through-depth.ts`)           | Exact 2D claim, one depth per cut                    | **Claim**                            | Generators                                                                  |
-| P2  | As-cut removals (`asCutRemovals`, `src/core/plan/as-cut.ts`)                                       | Exact claim from the stored design                   | **Claim**                            | P1, the display's stamps, the material check's field (DF252)                |
-| P3  | Rest regions (DF122 rest clipping)                                                                 | Exact 2D, assumed from the tool radius               | **Claim**                            | Generators                                                                  |
-| T1  | `StockHeights` (`src/core/toolpath/stock-heights.ts`), 0.5 mm                                      | Conservative 2.5D raster (upper bound)               | **Conservative view** (the enforcer) | Links, the travel pass, the material check                                  |
-| T2  | `CutGrid` (`src/core/toolpath/simulate.ts`); Run's `ColumnMap` (`src/core/run/sim/`) on its kernel | One-interval Z-dexel, exact along rays (cell centre) | **Truth** for safety and metrics     | Deviation, Plan's in-process display, Run's simulation and "As cut so far"  |
-| T3  | Adaptive `Field` (`src/core/toolpath/region-adaptive.ts`), D/100 per level                         | Generator-private raster                             | Private                              | Adaptive clearing                                                           |
-| O1  | Test `Heightmap` (`src/core/toolpath/testing/oracles.ts`) and the stock oracle (SM-2)              | Independent sampled oracle, 0.05–0.1 mm              | Test oracle                          | Tests ([testing.md § Stock oracle](../conventions/testing.md#stock-oracle)) |
-| O2  | Engagement oracle (raster and polygon)                                                             | Independent oracle                                   | Test oracle                          | Tests ([AC0](../research/2026-12-07-adaptive-ac0-baseline.md))              |
+| Id  | Model                                                                                                                                        | Kind                                                   | Role                                 | Read by                                                                     |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- |
+| D   | Cut marks (`alreadyCut`, as-cut operations; [cut-state.md](../modes/cut-state.md))                                                           | Records, not geometry                                  | Input                                | Plans, hashes                                                               |
+| P1  | Material bands and partial cover (`materialBands`, `src/core/geometry/through-depth.ts`)                                                     | Exact 2D claim, one depth per cut                      | **Claim**                            | Generators                                                                  |
+| P2  | As-cut removals (`asCutRemovals`, `src/core/plan/as-cut.ts`)                                                                                 | Exact claim from the stored design                     | **Claim**                            | P1, the display's stamps, the material check's field (DF252)                |
+| P3  | Rest regions (DF122 rest clipping)                                                                                                           | Exact 2D, assumed from the tool radius                 | **Claim**                            | Generators                                                                  |
+| T1  | `StockHeights` (`src/core/toolpath/stock-heights.ts`), 0.5 mm                                                                                | Conservative 2.5D raster (upper bound)                 | **Conservative view** (the enforcer) | Links, the travel pass, the material check                                  |
+| T2  | The Z-dexel kernel (`src/core/stock/z-dexel.ts`, SM-5) on `CutGrid`'s numbers; Run's `ColumnMap` on it; deviation's cut maps (`simulate.ts`) | Multi-interval Z-dexel, exact along rays (cell centre) | **Truth** for safety and metrics     | Deviation, Plan's in-process display, Run's simulation and "As cut so far"  |
+| T3  | Adaptive `Field` (`src/core/toolpath/region-adaptive.ts`), D/100 per level                                                                   | Generator-private raster                               | Private                              | Adaptive clearing                                                           |
+| O1  | Test `Heightmap` (`src/core/toolpath/testing/oracles.ts`) and the stock oracle (SM-2)                                                        | Independent sampled oracle, 0.05–0.1 mm                | Test oracle                          | Tests ([testing.md § Stock oracle](../conventions/testing.md#stock-oracle)) |
+| O2  | Engagement oracle (raster and polygon)                                                                                                       | Independent oracle                                     | Test oracle                          | Tests ([AC0](../research/2026-12-07-adaptive-ac0-baseline.md))              |
 
-T2 is read through the stock model's read interface `StockQuery` where Plan draws the in-process stock and where Run lays "As cut so far" ([§ The read interface](#the-read-interface-stockquery)).
+T2 is read through the stock model's read interface `StockQuery` where Plan draws the in-process stock and where Run lays "As cut so far" ([§ The read interface](#the-read-interface-stockquery)); since SM-5 those readers get the Z-dexel kernel, swept in the compute worker ([§ The Z-dexel kernel](#the-z-dexel-kernel-sm-5)). Deviation keeps its own cut maps (`simulateHeightmap`, [§ Byte-equality](#byte-equality)).
 
 ## Roles
 
@@ -49,14 +49,16 @@ T2 is read through the stock model's read interface `StockQuery` where Plan draw
 
 ## Invariants
 
-| Invariant                                                                                                           | Checked by                                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A claim is never deeper than the truth: every cleared level a plan claims lies at or above T2 of what ran before it | `plan/stock-consistency.test.ts` on a corpus (within one cell and `Z_STEP`, [testing.md](../conventions/testing.md#stock-oracle)); in production DF252's field |
-| The conservative view is at or above the truth everywhere (T1 ≥ T2)                                                 | `plan/stock-consistency.test.ts` (within `Z_STEP`)                                                                                                             |
-| A rapid never removes material; travel keeps `TRAVEL_MARGIN` over T1                                                | The material check and the travel pass (export errors); the stock oracle in tests                                                                              |
-| One tool profile and one arc-bounds rule for every model, check and oracle                                          | [§ Primitives](#primitives); `tool-profile.test.ts`, `span.test.ts`                                                                                            |
-| The offline cut maps and Run's column map answer the same `StockQuery` for the same cut                             | `src/core/stock/z-dexel.test.ts`                                                                                                                               |
-| Same inputs, same bytes (goldens, cut maps)                                                                         | The golden tests ([testing.md](../conventions/testing.md))                                                                                                     |
+| Invariant                                                                                                                    | Checked by                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A claim is never deeper than the truth: every cleared level a plan claims lies at or above T2 of what ran before it          | `plan/stock-consistency.test.ts` on a corpus (within one cell and `Z_STEP`, [testing.md](../conventions/testing.md#stock-oracle)); in production DF252's field |
+| The conservative view is at or above the truth everywhere (T1 ≥ T2)                                                          | `plan/stock-consistency.test.ts` (within `Z_STEP`)                                                                                                             |
+| A rapid never removes material; travel keeps `TRAVEL_MARGIN` over T1                                                         | The material check and the travel pass (export errors); the stock oracle in tests                                                                              |
+| One tool profile and one arc-bounds rule for every model, check and oracle                                                   | [§ Primitives](#primitives); `tool-profile.test.ts`, `span.test.ts`                                                                                            |
+| The kernel swept in face frames (Plan) and in stock frames (Run's column map) answers the same `StockQuery` for the same cut | `src/core/stock/z-dexel.test.ts`                                                                                                                               |
+| The kernel's ±z maps equal the offline cut maps byte for byte (stock widths of whole cells)                                  | `stock/z-dexel.test.ts` (every profile, both sides, stamps), `plan/stock-consistency.test.ts` (c) at every boundary checked                                    |
+| Same inputs, same snapshot keys and bytes; a resumed sweep equals a full one                                                 | `src/core/stock/simulate-stock.test.ts`                                                                                                                        |
+| Same inputs, same bytes (goldens, cut maps)                                                                                  | The golden tests ([testing.md](../conventions/testing.md))                                                                                                     |
 
 Air feed per recut is printed by `stock-consistency.test.ts`, not yet a metric (SM-11).
 
@@ -72,20 +74,72 @@ SM-3: one definition each, used by every model, check and oracle.
 SM-4: `src/core/stock/` (headless: no DOM or Node imports), the proposal's [API sketch](proposal-stock-model.md#api-sketch-headless-srccorestock) with the Z family only.
 
 - **Contract:** `src/core/stock/query.ts`: `StockQuery` (`key`, `stock`, `cell`, `families`, `intervals`, `materialAlong`, `heightField`, `volume`), `SetupFrame` (origin, u, v, n in the stock frame: origin at the stock box's lower-left-bottom corner), `RayFamily`, `Interval`, `HeightField`, `faceSetupFrame` (a stock face's frame, the face frames of `geometry/face.ts` moved into the stock frame). Tri-dexel-ready: families and intervals per ray; only `z` exists.
-- **Adapters:** `src/core/stock/z-dexel.ts`:
-  - `cutMapsStock(maps, stock)` over the offline cut maps (`simulateHeightmap` after `stampAsCut`): the Z family on the `+z` map's grid; a ray's top is T + the `+z` height, its bottom the mirrored row of the `−z` map; the ±z face frames' `sample` height fields are the maps' own arrays (not copied).
-  - `columnsStock(columns)` over Run's `ColumnMap` (or a start state on its grid): the same answers for the same cut (float32), height fields computed (`+z`: top − T; `−z`: `under` with the rows mirrored).
-- **Readers:** Plan's in-process display (`inProcessStockMesh` reads the ±z height fields), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged.
-- **Limits (SM-4):** no snapshot keys yet (`key` undefined, SM-5); one interval per ray (SM-5); `materialAlong` only along ±z, `heightField` only for the ±z face frames in `sample` mode (`upper` is T1's, SM-6); side maps (±x, ±y) are not part of the truth (drawn as not cut, as before, SM-6). When the stock's width is not a whole number of cells, a `−z` map row lies up to a cell off the `+z` row it is read with (as before; SM-5's single grid removes it). `regionStack`, `occupancy` and `clearance` come with SM-7–SM-9.
+- **Implementations:** the Z-dexel kernel `ZDexel` (`src/core/stock/z-dexel.ts`, [below](#the-z-dexel-kernel-sm-5)), which also implements `StockModel` (`sweep`, `snapshot`); Run's `ColumnMap` holds one (`model`). Test-only: `stock/testing/legacy-cut-maps.ts` reads the offline cut maps as SM-4 did (the byte-equality reference).
+- **Readers:** Plan's in-process display (`inProcessStockMesh`, `stock/mesh.ts`, reads the ±z height fields), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged (byte-equal on whole-cell stocks).
+- **Limits:** `materialAlong` only along ±z, `heightField` only for the ±z face frames in `sample` mode (`upper` is T1's, SM-6); side setups (±x, ±y) are not part of the truth (drawn as not cut, as before, SM-6). `regionStack`, `occupancy` and `clearance` come with SM-7–SM-9.
+
+## The Z-dexel kernel (SM-5)
+
+`ZDexel` (`src/core/stock/z-dexel.ts`): one ray per cell centre of the stock's top view (`nu × nv` at the cell, `cutGridSize`), along +Z. A ray's material is
+
+- its **intervals** (`IntervalPool`, `src/core/stock/intervals.ts`): sorted, disjoint float32 `[enter, exit]` in stock Z, pooled per family. A ray nobody carved is the whole `[0, T]` and costs nothing; `carve(i, j, lo, hi)` cuts any span out of it (a hole in the middle keeps both pieces). Only SM-6's side sweeps will carve the Z rays; SM-5's tests carve by hand;
+- clipped by the **±z surfaces**: two `CutGrid`s, the top's lowest tool point from above and the bottom's from below. A ±z sweep lowers its surface with `CutGrid`'s own arithmetic (every tool profile, lines, arcs, helices, drill cycles; one tool profile and one span rule, [§ Primitives](#primitives)), so the cost is the cut map's and its numbers are the cut map's.
+
+`intervals(z, i, j)` = the pool's intervals ∩ [bottom, top]; `volume()` sums them over each cell's area inside the stock. Height fields (`sample`) are the surfaces clamped at the far face (float32, as the cut maps), `raw` when the side was never used.
+
+**One grid for ±z.** The bottom's `CutGrid` has its cells on the same rays as the top's. Seen from below (face frame u = x, v = W − y, w = −z) the rays' centres sit at v = W − (j + ½)·c; when W is not a whole number of cells the bottom grid's origin shifts by o = W − nv·c (`belowOrigin`, `HeightField.origin`). Before SM-5 the −z map started at v = 0, so its rows lay up to a cell off the rays they were read with; on whole-cell widths o = 0 and the arithmetic is the cut map's bit for bit (`x + 0`).
+
+**Two sweep frames.** `frames: 'face'` (Plan, the worker): each side's moves in its face frame, as `simulateHeightmap`; `frames: 'stock'` (Run's column map): the stock frame, the bottom sweeps z′ = −z, float32 surfaces that bound each other (`opposite`, nothing removed twice). Both answer the same queries for the same cut (tested). `sweep` refuses a side frame (`input.malformed`, `unsupportedFrame`): side families are SM-6.
+
+**As-cut stamps** (C4, [cut-state.md](../modes/cut-state.md)) are lowered into the surfaces by `stamp` (face frames only), exactly as `stampAsCut` lowered them into the maps before.
+
+### Snapshots and their keys
+
+`simulateStock(input, { stamps, cache, steps })` (`src/core/stock/simulate-stock.ts`) sweeps the plan's ±z toolpaths in machining order (each from its setup's WCS into its face frame, owners as `simulateHeightmap`), then the stamps. Keys (`src/core/stock/keys.ts`, `SnapshotKey`):
+
+- the base: a content hash of the stock, the cell and the sweep frames;
+- one per toolpath, chained: hash(previous key, the setup's side, rotation and zero, the tool's cutting shape, every move's geometry). Feeds and the spindle cut nothing and are left out; a setup without toolpaths adds a `setup` link (it still lays its side);
+- with stamps, one more: hash(last key, the stamps).
+
+Equal keys hold equal material; an edit changes its own key and every key after it, none before. A snapshot (`ZDexel.snapshot`) copies the surfaces, owners and the pool (compacted); `SnapshotCache` keeps snapshots in memory by key, the least recently used out first past its byte budget (64 MB, `SNAPSHOT_CACHE_BYTES`). With a cache `simulateStock` resumes from the latest boundary it holds: editing the last toolpath sweeps only that one, and the result equals a full sweep byte for byte. Nothing is persisted (pre-alpha, no `schemaVersion` change).
+
+### Where it runs
+
+In the compute worker ([workers.md](workers.md)): `stock.inProcess` (Plan's in-process display: the truth swept and meshed; the mesh's arrays transferred) and `stock.start` (Run's "As cut so far": the truth's column heights for Run's grid). The worker keeps one `SnapshotCache` for both. The host asks through `AppHost.inProcessStock` (IPC `dfyom:stock.inProcess`, `planInProcessStock` in `src/core/plan/in-process-stock-view.ts`), which caches the last four meshes per project by their input key; the renderer only draws the mesh. Plan's simulation (`plan/sim/engine.ts`) sweeps its start stock with `simulateStock` inside its own job.
+
+### Byte-equality
+
+The SM-5 guard: the kernel's ±z maps (`faceMaps()`: heights and owners) equal `simulateHeightmap`'s (after the stamps, as `stampAsCut` lowered them) byte for byte on every stock whose width is a whole number of cells: `stock/z-dexel.test.ts` (every tool profile, lines, arcs, helices, peck drilling, both sides, a turned and zeroed setup, a side setup, stamps, 0.25 and 0.1 mm, a length off the cell grid) and `plan/stock-consistency.test.ts` (c) (every plan of the corpus at every boundary with claims and at the end, and the enclosure programs: 24 of 24 maps). The in-process mesh and the stamped tops are compared with the SM-4 path in `plan/in-process-stock.test.ts`. The goldens are unchanged.
+
+The one difference, accepted as the fix SM-4 recorded: on a width that is not a whole number of cells the −z map lies on the rays (origin o), so its rows differ from the old face-grid map, which was mispaired by up to a cell; the test checks it equals the cut map swept on the shifted grid and that the old map paired other cells.
+
+Deviation keeps `simulateHeightmap`: its reference maps sample the part on each face's own grid from v = 0, and the one-grid −z map would shift its samples against them by up to a cell on such stocks. Its numbers are unchanged.
+
+### Budgets (measured)
+
+`src/core/stock/z-dexel.perf.ts` (`npm run perf`, 2026-12-07):
+
+| What                                                                         | Budget            | Measured                                                                            |
+| ---------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------- |
+| Sweep, enclosure top + bottom programs at 0.25 mm (30 881 moves, 800 k rays) | ≤ 3× the cut maps | 186 ms vs 182 ms (1.02×)                                                            |
+| Memory, 300 × 200 × 50 at 0.25 mm (960 k rays)                               | ≤ 64 MB per model | 18.3 MB both surfaces; 50.0 MB with every ray in three intervals (snapshot 47.6 MB) |
+| Edit of the last toolpath, enclosure                                         | Resumed           | 9 ms vs 181 ms full (from the cached boundary)                                      |
+
+The cache holds about four enclosure-sized boundaries (15 MB each) within its 64 MB.
 
 ## Code
 
-| Path                                 | What                                                      |
-| ------------------------------------ | --------------------------------------------------------- |
-| `src/core/stock/query.ts`            | `StockQuery`, frames, families, height fields             |
-| `src/core/stock/z-dexel.ts`          | The Z-dexel adapters over the cut maps and the column map |
-| `src/core/toolpath/tool-profile.ts`  | The tool profile                                          |
-| `src/core/toolpath/span.ts`          | Arc and move bounds                                       |
-| `src/core/toolpath/simulate.ts`      | T2's kernel (`CutGrid`) and the offline cut maps          |
-| `src/core/run/sim/column-map.ts`     | Run's column map                                          |
-| `src/core/toolpath/stock-heights.ts` | T1                                                        |
+| Path                                     | What                                                                  |
+| ---------------------------------------- | --------------------------------------------------------------------- |
+| `src/core/stock/query.ts`                | `StockQuery`, frames, families, height fields                         |
+| `src/core/stock/z-dexel.ts`              | The Z-dexel kernel                                                    |
+| `src/core/stock/intervals.ts`            | Pooled material intervals per ray                                     |
+| `src/core/stock/keys.ts`                 | Content hashes and chained snapshot keys                              |
+| `src/core/stock/simulate-stock.ts`       | The sweep of a plan, snapshots, the snapshot cache                    |
+| `src/core/stock/mesh.ts`                 | The in-process stock's solid (`inProcessStock`, `inProcessStockMesh`) |
+| `src/core/plan/in-process-stock-view.ts` | The host's in-process stock request and mesh cache                    |
+| `src/core/toolpath/tool-profile.ts`      | The tool profile                                                      |
+| `src/core/toolpath/span.ts`              | Arc and move bounds                                                   |
+| `src/core/toolpath/simulate.ts`          | T2's kernel (`CutGrid`) and the offline cut maps                      |
+| `src/core/run/sim/column-map.ts`         | Run's column map                                                      |
+| `src/core/toolpath/stock-heights.ts`     | T1                                                                    |

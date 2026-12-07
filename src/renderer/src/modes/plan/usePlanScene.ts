@@ -95,7 +95,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           ),
     [plan, data?.alignment],
   )
-  const inProcessStock = useInProcessStock(plan, units, mode === 'plan' && showStock, zeros)
+  const inProcessStock = useInProcessStock(plan, mode === 'plan' && showStock, zeros)
   // PW5: a toolpath clicked in the view selects its operation (not framed: the user looks at it)
   const pickToolpath = useCallback(
     (id: string | undefined) => {
