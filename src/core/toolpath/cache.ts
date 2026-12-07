@@ -28,6 +28,13 @@ export interface ToolpathCache {
    * operations: the plan is kept current by Apply (docs/architecture/apply.md#apply-jobs).
    */
   generated(planId: string): boolean
+  /**
+   * SM-8 early cutoff: the `inputHash` a pass that reads the truth was last generated under for
+   * `key` (its seeded request's hash), stored by `setView`. Doc:
+   * docs/architecture/stock-model.md#adaptive-seeding-sm-8
+   */
+  view(key: string): string | undefined
+  setView(key: string, inputHash: string): void
   /** Estimated size of the cached toolpaths (bytes). */
   readonly bytes: number
   clear(): void
@@ -44,6 +51,7 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
   const entries = new Map<string, { toolpath: Toolpath; bytes: number }>()
   const lastHash = new Map<string, string>()
   const plans = new Set<string>()
+  const views = new Map<string, string>()
   let bytes = 0
   const key = (planId: string, planOperationId: string) => `${planId}\0${planOperationId}`
   const evict = () => {
@@ -91,6 +99,12 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
         ? undefined
         : { inputHash: hash, toolpath: e.toolpath }
     },
+    view(key) {
+      return views.get(key)
+    },
+    setView(key, inputHash) {
+      views.set(key, inputHash)
+    },
     get bytes() {
       return bytes
     },
@@ -98,6 +112,7 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
       entries.clear()
       lastHash.clear()
       plans.clear()
+      views.clear()
       bytes = 0
     },
   }

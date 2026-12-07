@@ -10,3 +10,15 @@
  * Doc: docs/architecture/stock-model.md#the-region-stack-sm-7
  */
 export const regionStackFlag = { bands: false }
+
+/**
+ * `truthSeed.adaptive` (stock model SM-8): adaptive clearing after a rest (a larger roughing tool,
+ * a recut's as-cut pocket) reads the truth's region stack as its seed (`src/core/stock/adaptive-seed.ts`)
+ * and is generated after the operations before it. **Off** by default (SM-8b): such a pass is
+ * cut by offset rings from the rest regions assumed from the roughing tool (P3), and a recut's
+ * closed clipped pass stays offset (`requests/pocket.ts`), all as before SM-8, byte for byte.
+ * Code level, nothing persisted. Tests switch it per test, or for a whole run with
+ * `DFYOM_TRUTH_SEED=1` (`src/core/testing/flags.setup.ts`).
+ * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
+ */
+export const truthSeedFlag = { adaptive: false }

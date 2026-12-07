@@ -78,13 +78,19 @@ export function rasterMaterial(opts: {
   readonly cell: number
   readonly top?: number
   readonly lag?: number
-}): MaterialModel & { readonly cells: number } {
+  /** SM-8: the heights to start from (an earlier tool's `heights()` on the same grid). */
+  readonly initial?: Float32Array
+}): MaterialModel & { readonly cells: number; heights(): Float32Array } {
   const { radius: R, bounds, cell } = opts
   const top = opts.top ?? 0
   const lag = opts.lag ?? 2 * Math.sqrt(2 * R * cell)
   const nu = Math.max(1, Math.ceil((bounds.max[0] - bounds.min[0]) / cell))
   const nv = Math.max(1, Math.ceil((bounds.max[1] - bounds.min[1]) / cell))
   const h = new Float32Array(nu * nv).fill(top)
+  if (opts.initial !== undefined) {
+    if (opts.initial.length !== h.length) throw new Error('rasterMaterial: initial grid differs')
+    h.set(opts.initial)
+  }
   const x0 = bounds.min[0]
   const y0 = bounds.min[1]
   const probe = R - cell / Math.SQRT2
@@ -136,6 +142,13 @@ export function rasterMaterial(opts: {
   }
   return {
     cells: nu * nv,
+    /** The heights with every sample stamped (the lag flushed): the material the cut left. */
+    heights: () => {
+      while (recent.length > 0) stamp(recent.shift()!)
+      gaps.length = 0
+      recentLength = 0
+      return h.slice()
+    },
     probeRadius: probe,
     begin: () => {},
     material: (p, z) => {

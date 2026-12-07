@@ -20,7 +20,14 @@ import { derivePasses } from '../plan/passes/derive'
 import { tagPasses } from '../plan/passes/tag'
 import { planPendingApply } from '../plan/pending'
 import { PlanIdSchema, PlanRecordIdSchema } from '../plan/plan.dto'
-import { toolpathGenerate } from '../workers/tasks'
+import { toolpathGenerate, toolpathSeedTask } from '../workers/tasks'
+import type { ProjectDoc } from '../project/document'
+import { loadPlan } from '../plan/plan'
+import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
+import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
+import { hashJson } from '../plan/snapshot'
+import { readsTruth } from '../stock/adaptive-seed'
+import type { GeneratorRequest } from './request'
 import type { ToolpathCache } from './cache'
 import { toGeneratorInputs } from './inputs'
 import type { Toolpath } from './model'
@@ -126,15 +133,99 @@ const failed = (planOperationId: string, e: AppError): OperationOutcome => ({
 })
 
 /**
+ * What a pass that reads the truth (SM-8) is seeded from: the plan's operations before one in
+ * machining order and its as-cut stamps, computed on first use per operation.
+ * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
+ */
+export interface PlanUpstream {
+  before(
+    planOperationId: string,
+  ): AppResult<{ inputs: readonly PlanOperationInput[]; stamps: readonly AsCutStamp[] }>
+}
+
+/**
+ * The upstream of `planId` in `doc`: an operation's earlier inputs come from `planOperationInputs`
+ * over the operations up to it (findings of later ones do not reach it).
+ */
+export function planUpstream(doc: ProjectDoc, planId: string, port?: Region2dPort): PlanUpstream {
+  const where = 'planUpstream'
+  const memo = new Map<
+    string,
+    AppResult<{ inputs: readonly PlanOperationInput[]; stamps: readonly AsCutStamp[] }>
+  >()
+  return {
+    before(planOperationId) {
+      let got = memo.get(planOperationId)
+      if (got === undefined) {
+        got = loadPlan(doc, planId, where).andThen((plan) => {
+          const order = plan.setups.flatMap((s) => s.operations.map((o) => o.id))
+          const at = order.indexOf(planOperationId)
+          const ids = at < 0 ? order : order.slice(0, at + 1)
+          return planOperationInputs(doc, planId, ids, port).map((all) => {
+            const k = all.findIndex((i) => i.planOperationId === planOperationId)
+            return { inputs: k < 0 ? all : all.slice(0, k), stamps: asCutStamps(plan, port) }
+          })
+        })
+        memo.set(planOperationId, got)
+      }
+      return got
+    },
+  }
+}
+
+/**
+ * SM-8: `request` with its seeds read from the truth before `input` (the earlier operations'
+ * toolpaths ensured first, in machining order); an error when the truth is unknown (an earlier
+ * operation fails), and the pass is then cut from its assumed rest (P3) as before SM-8.
+ */
+async function seeded(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  request: GeneratorRequest,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<GeneratorRequest> {
+  const before = upstream.before(input.planOperationId)
+  if (before.isErr()) return before
+  const { inputs, stamps } = before.unwrap()
+  const earlier: UpstreamEntry[] = []
+  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  for (const e of inputs) {
+    const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
+    if (tp.isErr()) return tp
+    earlier.push({ input: e, toolpath: tp.unwrap().toolpath })
+  }
+  const stock = {
+    length: input.stock.length.canonical,
+    width: input.stock.width.canonical,
+    thickness: input.stock.thickness.canonical,
+  }
+  const truth = truthBeforeInput(earlier, stamps, stock)
+  return workers.run(
+    toolpathSeedTask,
+    { request, stock, direction: input.setup.direction, ...truth, stamps },
+    ctl,
+  )
+}
+
+/**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
+ *
+ * SM-8: a pass that reads the truth (`readsTruth`: adaptive clearing after a rest) is seeded
+ * first (`toolpath.seed`, after the operations before it); its seeded request keys the early
+ * cutoff (`ToolpathCache.view`), so an upstream edit that leaves its region of interest alone
+ * reuses the toolpath ('cached').
  */
 export async function ensureToolpath(
   cache: ToolpathCache,
   workers: WorkerPort,
   input: PlanOperationInput,
   ctl: WorkerControl,
-  region2d?: Region2dPort,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
 ): AsyncAppResult<{ toolpath: Toolpath; status: 'generated' | 'cached' }> {
   const hit = cache.get(input.inputHash)
   if (hit !== undefined) {
@@ -143,11 +234,30 @@ export async function ensureToolpath(
   }
   const request = toGeneratorInputs(input, region2d)
   if (request.isErr()) return request
-  const tp = await workers.run(toolpathGenerate, request.unwrap(), ctl)
+  let req = request.unwrap()
+  let view: string | undefined
+  if (readsTruth(req)) {
+    const got = await seeded(cache, workers, input, req, ctl, region2d, upstream)
+    if (got.isErr() && got.unwrapErr().code === 'op.aborted') return got
+    if (got.isOk()) {
+      req = got.unwrap()
+      // the generator's whole input: equal keys, equal toolpaths
+      view = hashJson({ request: req, passes: derivePasses(input), kind: input.strategy.kind })
+      const was = cache.view(view)
+      const old = was === undefined ? undefined : cache.get(was)
+      if (old !== undefined) {
+        cache.set(input.planId, input.planOperationId, input.inputHash, old)
+        cache.setView(view, input.inputHash)
+        return Ok({ toolpath: old, status: 'cached' })
+      }
+    }
+  }
+  const tp = await workers.run(toolpathGenerate, req, ctl)
   if (tp.isErr()) return tp
   // each pass names the plan pass that cut it (PW2)
   const toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
   cache.set(input.planId, input.planOperationId, input.inputHash, toolpath)
+  if (view !== undefined) cache.setView(view, input.inputHash)
   return Ok({ toolpath, status: 'generated' })
 }
 
@@ -179,6 +289,7 @@ export const toolpathGenerateJob = defineCommand({
     )
     if (inputs.isErr()) return inputs
     const all = inputs.unwrap()
+    const upstream = planUpstream(doc, args.planId, ctx.services.region2d)
     const total = all.length
     const operations: OperationOutcome[] = []
     const completed: string[] = []
@@ -217,6 +328,7 @@ export const toolpathGenerateJob = defineCommand({
             }),
         },
         ctx.services.region2d,
+        upstream,
       )
       if (tp.isErr()) {
         if (tp.unwrapErr().code === 'op.aborted') return abortedJob()

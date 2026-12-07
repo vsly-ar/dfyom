@@ -59,6 +59,8 @@ import type { ZStamp } from '../stock/z-dexel'
 import { columnsOf } from '../run/sim/columns'
 import type { SimStart } from '../run/sim/column-map'
 import { simulateStock, SnapshotCache } from '../stock/simulate-stock'
+import { seedRequest } from '../stock/adaptive-seed'
+import type { StockQuery } from '../stock/query'
 import { RegionSchema } from '../geometry/schemas'
 
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
@@ -649,6 +651,70 @@ export const stockStartTask: WorkerTask<StockStartTaskInput, SimStart> = {
   },
 }
 
+/** SM-8: the truth before an operation that reads it, and the request to seed. */
+export interface ToolpathSeedTaskInput {
+  readonly request: GeneratorRequest
+  /** The part's stock and the operation's setup face (the request's face frame). */
+  readonly stock: StockSize
+  readonly direction: Direction
+  /** This plan's earlier operations not yet cut (exact). */
+  readonly plan?: SimulateInput
+  /** What earlier runs cut: the cut operations' toolpaths and C4's as-cut stamps. */
+  readonly runs?: SimulateInput
+  readonly stamps: readonly ZStamp[]
+}
+
+/**
+ * Adaptive seeding (stock model SM-8, docs/architecture/stock-model.md#adaptive-seeding-sm-8):
+ * the truth before a plan operation whose pass reads it (adaptive clearing after a rest), swept
+ * from the earlier operations' toolpaths (resuming from this worker's snapshots), and its request
+ * with each such pass's seed (`seedRequest`). The host keys the cache on the seeded request
+ * (early cutoff) before it asks `toolpath.generate`.
+ */
+export const toolpathSeedTask: WorkerTask<ToolpathSeedTaskInput, GeneratorRequest> = {
+  name: 'toolpath.seed',
+  lane: 'toolpath',
+  input: z.object({
+    request: GeneratorRequestSchema,
+    stock: z.object({
+      length: z.number().positive(),
+      width: z.number().positive(),
+      thickness: z.number().positive(),
+    }),
+    direction: z.enum(DIRECTIONS),
+    plan: SimulateInputSchema.exactOptional(),
+    runs: SimulateInputSchema.exactOptional(),
+    stamps: z.array(ZStampSchema),
+  }),
+  output: GeneratorRequestSchema,
+  timeoutMs: 120_000,
+  run(input, ctl) {
+    const port = ctl.region2d()
+    if (port.isErr()) return port
+    const truth: { plan?: StockQuery; runs?: StockQuery } = {}
+    if (input.plan !== undefined) {
+      const got = simulateStock(input.plan, { stamps: [], cache: stockSnapshots, steps: ctl.steps })
+      if (got.isErr()) return Err(got.unwrapErr())
+      truth.plan = got.unwrap().model
+    }
+    if (input.runs !== undefined) {
+      const got = simulateStock(input.runs, {
+        stamps: input.stamps,
+        cache: stockSnapshots,
+        steps: ctl.steps,
+      })
+      if (got.isErr()) return Err(got.unwrapErr())
+      truth.runs = got.unwrap().model
+    }
+    return seedRequest(input.request, {
+      port: port.unwrap(),
+      truth,
+      stock: input.stock,
+      direction: input.direction,
+    })
+  },
+}
+
 /**
  * The simulated cut (v0.4 follow-up V2, docs/modes/deviation.md#implementation-s9-v2): the cut
  * map per setup direction from the plan's toolpaths (in their setups' WCS, machining order), on
@@ -725,6 +791,7 @@ export const referenceHeightmapTask: WorkerTask<ReferenceHeightmapInput, Referen
 export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   geometryEvaluate,
   toolpathGenerate,
+  toolpathSeedTask,
   stlParse,
   stlMesh,
   referenceSection,

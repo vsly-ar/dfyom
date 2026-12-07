@@ -64,11 +64,18 @@ export function proveAdaptive(
     readonly cell?: number
     /** The oracle's sampling (default 0.05 mm, 1°; coarser in the check's tests). */
     readonly sampling?: EngagementOptions
+    /** SM-8: the material an earlier tool left (`rasterMaterial`'s `heights()`, same grid). */
+    readonly initial?: Float32Array
   },
 ): AdaptiveProof {
   const r = measureEngagement(
     tp,
-    rasterMaterial({ radius: o.radius, bounds: o.bounds, cell: o.cell ?? 0.02 }),
+    rasterMaterial({
+      radius: o.radius,
+      bounds: o.bounds,
+      cell: o.cell ?? 0.02,
+      ...(o.initial === undefined ? {} : { initial: o.initial }),
+    }),
     o.sampling,
   )
   const list = steps(tp)

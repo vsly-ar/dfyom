@@ -112,6 +112,41 @@ export interface RegionPocketOperation {
    * Doc: docs/modes/pattern-presets.md#implementation-h1, docs/modes/plan-v0.3.md#narrow-slots-df164
    */
   readonly slots?: readonly SlotPass[] | undefined
+  /**
+   * Stock model SM-8 (adaptive seeding, AC5): with adaptive clearing after a roughing or an
+   * as-cut pocket (`restAfter`), the area each roughing level finds cleared before the pass, read
+   * from the truth's region stack (`src/core/stock/adaptive-seed.ts`). The adaptive pieces start
+   * from it instead of the rest regions assumed from the roughing tool (P3).
+   * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
+   */
+  readonly seed?: AdaptiveSeed | undefined
+}
+
+/**
+ * SM-8: per roughing level of the pass (`regionPocketLevels`), the region cleared from the stock
+ * face down to it before the pass (face frame, quantised to 1 µm): the value the pass reads from
+ * the truth, so its hash is the pass's region-of-interest hash.
+ */
+export interface AdaptiveSeed {
+  readonly levels: readonly { readonly z: number; readonly cleared: Region }[]
+}
+
+/**
+ * SM-8: the roughing levels of a region pocket input (the ones `generateRegionPocket` cuts):
+ * where a seed is read.
+ */
+export function regionPocketLevels(input: RegionPocketInput): number[] {
+  const op = input.operation
+  return cutLevels(op.onZ, op.onZ - op.depth, input.cutting.stepdown, input.material)
+}
+
+/** SM-8: whether `input` is cut adaptively from a seed (adaptive clearing after a rest). */
+export function seededAdaptive(input: RegionPocketInput): boolean {
+  return (
+    input.strategy.clearing === 'adaptive' &&
+    input.operation.restAfter !== undefined &&
+    input.operation.seed !== undefined
+  )
 }
 
 /**
@@ -217,7 +252,12 @@ export function generateRegionPocket(
   const where = 'generateRegionPocket'
   // AC3: feeds rated as adaptive clearing, but this pass is cut by offset rings (open sides,
   // rest, a partly cleared region: no `clearing`): at the slot values
-  if (cutting.adaptive !== undefined && (st.clearing !== 'adaptive' || op.restAfter !== undefined))
+  // SM-8: a seeded rest is cut adaptively
+  const seeded = seededAdaptive(input)
+  if (
+    cutting.adaptive !== undefined &&
+    (st.clearing !== 'adaptive' || (op.restAfter !== undefined && !seeded))
+  )
     return generateRegionPocket(
       { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) },
       port,
@@ -319,7 +359,8 @@ export function generateRegionPocket(
   const roots: Region = { pieces: fullTree.map((n) => n.piece) }
   let tree = fullTree
   let restInsideRegion: Region | undefined
-  if (op.restAfter !== undefined) {
+  // SM-8: a seeded rest cuts the whole tree from its seed (no rest regions assumed, P3)
+  if (op.restAfter !== undefined && !seeded) {
     const inside = restInside(port, op.region, op.restAfter, R)
     if (inside.isErr()) return Err(inside.unwrapErr())
     restInsideRegion = inside.unwrap()
@@ -412,7 +453,49 @@ export function generateRegionPocket(
   // centre-line cuts.
   const adaptive = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
   const fallbacks: AdaptiveFallback[] = []
-  if (st.clearing === 'adaptive' && op.restAfter === undefined) {
+  // SM-8: a seeded rest's plans per roughing level (one per distinct seed)
+  let seededPlans: Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>[] | undefined
+  if (seeded) {
+    const byRegion = new Map<string, Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>>()
+    seededPlans = []
+    for (const z of regionPocketLevels(input)) {
+      const cleared = op.seed!.levels.find((l) => Math.abs(l.z - z) <= 1e-6)?.cleared
+      const key = cleared === undefined ? '' : JSON.stringify(cleared)
+      let plans = byRegion.get(key)
+      if (plans === undefined) {
+        const got = adaptivePlans(port, tree, {
+          radius: R,
+          optimalLoad: step,
+          climb: !cw,
+          ...(st.bothWays === true ? { bothWays: true } : {}),
+          helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
+          steps,
+          ...(cleared === undefined || cleared.pieces.length === 0 ? {} : { seed: cleared }),
+        })
+        if (got.isErr()) return Err(got.unwrapErr())
+        plans = new Map(got.unwrap().plans)
+        for (const x of got.unwrap().fallbacks)
+          if (!fallbacks.includes(x.reason)) fallbacks.push(x.reason)
+        byRegion.set(key, plans)
+      }
+      seededPlans.push(plans)
+    }
+    // a piece that keeps offset rings at some level: the whole pass is the offset rest (P3)
+    if (fallbacks.length > 0) {
+      const { seed: _seed, ...plain } = op
+      const off = generateRegionPocket(
+        {
+          ...input,
+          operation: plain,
+          cutting: cutting.adaptive === undefined ? cutting : offsetCutting(cutting),
+          strategy: withoutClearing(st),
+        },
+        port,
+        steps,
+      )
+      return off.map((tp) => ({ ...tp, adaptiveFallbacks: fallbacks }))
+    }
+  } else if (st.clearing === 'adaptive' && op.restAfter === undefined) {
     const got = adaptivePlans(port, tree, {
       radius: R,
       optimalLoad: step,
@@ -775,7 +858,17 @@ export function generateRegionPocket(
    */
   const ad = cutting.adaptive
   const cutAdaptive = (a: { plan: AdaptivePlan; passes: Seg[][] }, z: number, top: number) => {
-    const { center: c, radius, angle } = a.plan.helix
+    if (a.plan.helix !== undefined) cutHelix(a.plan.helix, a.plan.toNextLevel, z, top)
+    cutPlan(a, z, top)
+  }
+  /** AC1: an adaptive piece's helix bore at level z from `top` (AC2: stay-down from above). */
+  const cutHelix = (
+    helix: NonNullable<AdaptivePlan['helix']>,
+    toNext: AdaptivePlan['toNextLevel'],
+    z: number,
+    top: number,
+  ) => {
+    const { center: c, radius, angle } = helix
     const start: Vec2 = [c[0] + radius * Math.cos(angle), c[1] + radius * Math.sin(angle)]
     const circle: Seg = {
       kind: 'arc',
@@ -796,7 +889,6 @@ export function generateRegionPocket(
             tool.diameter,
           )
     const pos0 = b.position
-    const toNext = a.plan.toNextLevel
     if (
       adaptiveDown &&
       pos0 !== undefined &&
@@ -811,6 +903,9 @@ export function generateRegionPocket(
     }
     for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, f, 'ramp')
     for (const s of flat([circle], z)) b.seg(s, f, 'cut')
+  }
+  /** AC1: an adaptive piece's passes and boundary loop at level z (SM-8: a seeded one's too). */
+  const cutPlan = (a: { plan: AdaptivePlan; passes: Seg[][] }, z: number, top: number) => {
     let k = 0
     let free = false
     for (const cut of a.plan.cuts) {
@@ -829,11 +924,13 @@ export function generateRegionPocket(
       }
       if (segs.length === 0) continue
       const s0 = segPoint(segs[0]!, 0)
-      const pos = b.position!
-      if (cut.link.kind === 'stay' && Math.abs(pos[2] - z) <= 1e-9) stayLink(cut.link.path, z, s0)
+      const pos = b.position
+      if (cut.link.kind === 'stay' && pos !== undefined && Math.abs(pos[2] - z) <= 1e-9)
+        stayLink(cut.link.path, z, s0)
       else {
         // a pass that ends touching material lifts to the level's top at the plunge rate
-        if (!free && pos[2] < top - 1e-9) b.line([pos[0], pos[1], top], cutting.plungeRate, 'link')
+        if (pos !== undefined && !free && pos[2] < top - 1e-9)
+          b.line([pos[0], pos[1], top], cutting.plungeRate, 'link')
         approach(s0)
         b.line(at(s0, z), cutting.plungeRate, 'plunge')
       }
@@ -1115,7 +1212,7 @@ export function generateRegionPocket(
         }
         const r = nearestFirst(left)!
         left.splice(left.indexOf(r), 1)
-        const a = adaptive.get(r)
+        const a = (seededPlans?.[k] ?? adaptive).get(r)
         if (a !== undefined) cutAdaptive(a, z, top)
         else visit(r, z, top)
       }
