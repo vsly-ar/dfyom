@@ -228,7 +228,11 @@ pass finish
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc cut
   line cut
+  arc cut
+  arc cut
   arc cut
   arc cut
   arc cut

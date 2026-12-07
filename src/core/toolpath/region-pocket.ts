@@ -58,6 +58,7 @@ import {
 } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea, type Run } from './region-rest'
 import type { SlotFinish, SlotPass } from '../geometry/slots'
+import { engagedPieces, pieceFeed } from './wall-engagement'
 
 /** A pocket of any region, placed in the setup's work plane (WCS XY, mm). */
 export interface RegionPocketOperation {
@@ -859,6 +860,23 @@ export function generateRegionPocket(
       if (bx === undefined) ringBoxes.set(r, (bx = segsBox(r)))
       return bx
     }
+    // DF241: the roughing's loops with their boxes; a ring's gap looks only at those near it
+    const rootLoops = regionLoops(roots).map((l) => ({ l, box: chainBounds(l.elements) }))
+    const reach = 2 * R + a
+    const gapNear = (box: Bounds2) => {
+      const near = rootLoops
+        .filter(
+          (x) =>
+            x.box !== undefined &&
+            x.box.min[0] <= box.max[0] + reach &&
+            x.box.max[0] >= box.min[0] - reach &&
+            x.box.min[1] <= box.max[1] + reach &&
+            x.box.max[1] >= box.min[1] - reach,
+        )
+        .map((x) => x.l)
+      return (p: Vec2) =>
+        near.length === 0 ? a : Math.min(reach, port.distance(near, p)?.distance ?? reach)
+    }
     let finished = 0
     while (loops.length > 0) {
       if (++finished % PIECES_PER_STEP === 0) {
@@ -879,6 +897,15 @@ export function generateRegionPocket(
       )
       const ring0 = loops.splice(bi, 1)[0]!
       const lead = finishLead(port, ring0, wall, roots, R, a, cw)
+      // DF241: slower where the ring's engagement rises above the wall's (inside corners, the
+      // corner material the rounded last roughing ring leaves), keeping the wall's chip; the gap
+      // to the roughing's tool-centre region from its loops near the ring
+      const pieces = engagedPieces(lead.ring, {
+        radius: R,
+        allowance: a,
+        gap: gapNear(ringBoxOf(lead.ring)),
+        materialLeft,
+      })
       goTo(lead.start)
       // DF136: a lead start in the roots is cleared down to the floor by every roughing level
       // (its disc lies in their sweep; + the corner radius for a bull nose's scallops)
@@ -890,7 +917,10 @@ export function generateRegionPocket(
         if (s.isErr()) return Err(s.unwrapErr())
         b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
         for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed, 'leadIn', materialLeft)
-        cutRing(lead.ring, z, finishFeed)
+        for (const p of pieces) {
+          const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, materialLeft)
+          for (const sg of flat([p.seg], z)) b.seg(sg, f, 'cut')
+        }
         for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed, 'leadOut', materialLeft)
         if (k < finishZ.length - 1) b.line(at(lead.start, z), finishFeed, 'link')
       }

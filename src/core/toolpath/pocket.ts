@@ -14,6 +14,7 @@ import { contourDistance, offsetContour } from '../geometry/contour'
 import { cornerCap, MIN_CORNER_RADIUS, ringCornerRadius } from './corner-rounding'
 import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from './leads'
 import { ringClosest, ringFrom } from './region-rings'
+import { engagedPieces, pieceFeed } from './wall-engagement'
 
 /** Sizes within this count as equal when a tool must fit (mm), as in the DFM tool checks. */
 export const TOOL_FIT_TOLERANCE = 0.01
@@ -260,13 +261,28 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
           )
         : { start: c, leadIn: [], ring: [], leadOut: [] }
     b.rapid(at(lead.start, retract), 'traverse')
+    // DF241: slower where the ring's engagement rises above the wall's (inside corners, the
+    // corner material the rounded last roughing ring leaves), keeping the wall's chip
+    const roughShape = ringShape(outermost)
+    const pieces = engagedPieces(lead.ring, {
+      radius: R,
+      allowance: outermost - wall,
+      gap: (p) =>
+        roughShape === undefined
+          ? outermost - wall
+          : contourDistance(roughShape, [p[0] - c[0], p[1] - c[1]]),
+      materialLeft,
+    })
     for (const [k, z] of finishZ.entries()) {
       const step = pass(roughZ.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
       if (k > 0) relead(b, lead.start, roughed, retract, finishFeed)
       b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
       for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn', materialLeft)
-      for (const s of flat(lead.ring, z)) b.seg(s, finishFeed, 'cut', materialLeft)
+      for (const p of pieces) {
+        const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, materialLeft)
+        for (const s of flat([p.seg], z)) b.seg(s, f, 'cut')
+      }
       for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut', materialLeft)
     }
     b.rapid(at(xyOf(b.position!), retract), 'retract')

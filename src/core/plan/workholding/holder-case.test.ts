@@ -367,10 +367,10 @@ describe('a link beside the clamp under the ER11 nut (DF132 H4)', () => {
     expect(gcodeClearance(today.text, ORACLE_BOX, nut)).toBeLessThan(2)
     // the link crosses at the pockets' retract plane (Z2): the nut's bottom at Z22, under the
     // clamp's top + margin (27)
-    expect(today.text).toContain('X18\nY5.5\nG0 Z2\nY94\n(Pocket 2)\n')
+    expect(today.text).toContain('X18\nY5.5 F4962.6\nG0 Z2\nY94\n(Pocket 2)\n')
     const er11 = await linkCase({ preset: 'er11' })
     // the nut's bottom at the clamp's top + 5 mm: the link at 25 + 5 − 20
-    expect(er11.text).toContain('X18\nY5.5\nG0 Z2\nZ10\nY94\n(Pocket 2)\n')
+    expect(er11.text).toContain('X18\nY5.5 F4962.6\nG0 Z2\nZ10\nY94\n(Pocket 2)\n')
     // the H2 check agrees: no holder finding, no clamp shortStickout, the export passes
     expect(er11.warnings.map((w) => w.code)).not.toContain('plan.workholding.collision')
     expect(er11.warnings.filter((w) => w.rule === 'shortStickout')).toEqual([])
@@ -423,11 +423,11 @@ describe("a tool's own holder overrides the machine's (DF132 H6)", () => {
 
   it("a tool's ER11 lifts the link on a machine without a holder; a slim one keeps it low under the machine's ER11", async () => {
     const own = await linkCase(undefined, { preset: 'er11' })
-    expect(own.text).toContain('X18\nY5.5\nG0 Z2\nZ10\nY94\n(Pocket 2)\n')
+    expect(own.text).toContain('X18\nY5.5 F4962.6\nG0 Z2\nZ10\nY94\n(Pocket 2)\n')
     expect(own.text).toContain('(Holder T1: ER11 nut dia 19 x 12 mm, body dia 52 mm)')
     const slim = await linkCase({ preset: 'er11' }, SLIM)
     // the Ø10 nut passes 8 mm from the pad with 3 mm to spare: the link stays at Z2
-    expect(slim.text).toContain('X18\nY5.5\nG0 Z2\nY94\n(Pocket 2)\n')
+    expect(slim.text).toContain('X18\nY5.5 F4962.6\nG0 Z2\nY94\n(Pocket 2)\n')
     expect(slim.warnings.map((w) => w.code)).not.toContain('plan.workholding.collision')
   })
 })

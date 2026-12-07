@@ -142,6 +142,20 @@ pass finish
   line cut
   line cut
   line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
   arc leadOut
   rapid retract
   rapid retract
