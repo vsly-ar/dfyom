@@ -90,13 +90,38 @@ async function box(locator: Locator): Promise<Box> {
   return b!
 }
 
+/**
+ * The popover's box once it is still: its entrance animation (scale 0.98, 4 px slide, 180 ms)
+ * has finished and Popper has placed it (two reads a frame apart agree). A box read during the
+ * animation is off by up to 4 px.
+ */
+async function settledBox(popover: Locator): Promise<Box> {
+  await popover.evaluate((el) =>
+    Promise.all(
+      (el as unknown as { getAnimations(): { finished: Promise<unknown> }[] })
+        .getAnimations()
+        .map((a) => a.finished),
+    ),
+  )
+  let last = await box(popover)
+  await expect
+    .poll(async () => {
+      const next = await box(popover)
+      const same = JSON.stringify(next) === JSON.stringify(last)
+      last = next
+      return same
+    })
+    .toBe(true)
+  return last
+}
+
 /** The popover lies wholly inside the window, beside the input box (under it or above it). */
 async function wholeBesideInput(
   page: Page,
   popover: Locator,
   input: Locator,
 ): Promise<{ pop: Box; field: Box }> {
-  const pop = await box(popover)
+  const pop = await settledBox(popover)
   const field = await box(input)
   const window = page.viewportSize()!
   expect(pop.x).toBeGreaterThanOrEqual(0)
@@ -150,7 +175,7 @@ test('DF245: the adjust popover under Walls › Finishing allowance stays whole 
   await input.click()
   const popover = page.getByRole('dialog', { name: 'Adjust Finishing allowance' })
   await expect(popover).toBeVisible()
-  const before = await box(popover)
+  const before = await settledBox(popover)
   const inputBefore = await box(input)
 
   // an entered value: the "Entered" note and "Use default" under the input
