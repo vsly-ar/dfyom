@@ -22,6 +22,7 @@ import type { ToolProfile } from '../toolpath/tool-profile'
 import {
   CROSS_AXES,
   crossLayout,
+  CrossBatch,
   crossSweep,
   directionAxis,
   faceAxes,
@@ -75,6 +76,9 @@ class ZTarget implements CrossTarget {
   remove(i: number, j: number, lo: number, hi: number): void {
     this.z.remove(i, j, lo, hi)
   }
+  removeAt(k: number, lo: number, hi: number): void {
+    this.z.removeAt(k, lo, hi)
+  }
 }
 
 export class TriDexel implements StockModel {
@@ -86,6 +90,8 @@ export class TriDexel implements StockModel {
   private readonly zTarget: ZTarget
   private readonly axesOf = new Map<Direction, FrameAxes>()
   private readonly frames = new Map<Direction, SetupFrame>()
+  /** Per family across a sweep: its cuts, gathered (SM-6b). */
+  private readonly batches = new Map<RayAxis, CrossBatch>()
   /** Scratch for a move's pieces. */
   private readonly pieces: Piece[] = []
 
@@ -202,9 +208,16 @@ export class TriDexel implements StockModel {
     const own = directionAxis(d)
     const grid = this.grid(d)!
     const axes = this.axesOf.get(d)!
-    const across = AXES.filter((a) => a !== own).map((a) =>
-      a === 'z' ? this.zTarget : this.sideFamily(a)!,
-    )
+    const across = AXES.filter((a) => a !== own).map((a) => {
+      let batch = this.batches.get(a)
+      if (batch === undefined) {
+        batch = new CrossBatch(a === 'z' ? this.zTarget : this.sideFamily(a)!)
+        this.batches.set(a, batch)
+      }
+      return batch
+    })
+    for (const t of across) t.begin(axes)
+    const targets = across.map((t) => t.target)
     const reach = profile.radius + this.cell
     const pieces = this.pieces
     let at = from
@@ -216,72 +229,132 @@ export class TriDexel implements StockModel {
         // per line of rays across the move, the highest surface over the footprint along it: no
         // material lies above it (but features thinner than a cell)
         const box = [b.u0 - reach, b.u1 + reach, b.v0 - reach, b.v1 + reach] as const
-        for (const t of across) {
-          const tops = this.lineTops(grid, axes, t, box)
-          if (tops.max >= b.w0) crossSweep(t, axes, this.cell, profile, pieces, tops)
-        }
+        const tops = this.lineTops(grid, axes, targets, box)
+        for (let q = 0; q < across.length; q++)
+          if (tops[q]!.max >= b.w0)
+            crossSweep(across[q]!, axes, this.cell, profile, pieces, tops[q]!)
       }
       at = grid.cut(profile, at, [m])
     }
+    for (const t of across) t.flush()
     return Ok(at)
   }
 
   /**
-   * The highest surface of a face grid along each line of `t`'s rays over a frame box: line kc's
-   * top is the grid's highest cell on its own line and the two beside it, within the box along
-   * the rays.
+   * The highest surface of a face grid along each line of the targets' rays over a frame box:
+   * line kc's top is the grid's highest cell on its own line and the two beside it, within the
+   * box along the rays. The two targets across a face run along its u and v: one pass over the
+   * box's cells serves both (SM-6b).
    */
   private lineTops(
     g: CutGrid,
     f: FrameAxes,
-    t: CrossTarget,
+    targets: readonly CrossTarget[],
     box: readonly [number, number, number, number],
-  ): LineTops {
+  ): LineTops[] {
     const c = this.cell
-    const { fs, fc, wFirst } = crossLayout(t.axis, f)
-    const nc = wFirst ? t.nv : t.nu
-    const ac = f.axis[fc]!
-    const o = f.origin[ac]!
-    const sc = f.sign[fc]!
-    const [c0, c1] = fc === 0 ? [box[0], box[1]] : [box[2], box[3]]
-    const [s0, s1] = fs === 0 ? [box[0], box[1]] : [box[2], box[3]]
-    // the lines across the box (ray indices), then their cells in the grid
-    const x0 = o + sc * c0
-    const x1 = o + sc * c1
-    const k0 = Math.max(0, Math.ceil(Math.min(x0, x1) / c - 0.5))
-    const k1 = Math.min(nc - 1, Math.floor(Math.max(x0, x1) / c - 0.5))
-    const top = new Float64Array(Math.max(0, k1 - k0 + 1)).fill(-Infinity)
-    let max = -Infinity
-    if (k1 < k0) return { k0, top, max }
-    const [gn, gm, go, gs] = fc === 0 ? [g.nu, g.nv, g.ou, g.ov] : [g.nv, g.nu, g.ov, g.ou]
-    const m0 = Math.max(0, Math.ceil((s0 - gs) / c - 0.5))
-    const m1 = Math.min(gm - 1, Math.floor((s1 - gs) / c - 0.5))
-    const lineAt = (kc: number) => Math.round((sc * ((kc + 0.5) * c - o) - go) / c - 0.5)
-    const la = lineAt(k0)
-    const lb = lineAt(k1)
-    const g0 = Math.max(0, Math.min(la, lb) - 1)
-    const g1 = Math.min(gn - 1, Math.max(la, lb) + 1)
-    const lines = new Float64Array(Math.max(0, g1 - g0 + 1)).fill(-Infinity)
+    const plans = targets.map((t) => {
+      const { fs, fc, wFirst } = crossLayout(t.axis, f)
+      const nc = wFirst ? t.nv : t.nu
+      const ac = f.axis[fc]!
+      const o = f.origin[ac]!
+      const sc = f.sign[fc]!
+      const c0 = fc === 0 ? box[0] : box[2]
+      const c1 = fc === 0 ? box[1] : box[3]
+      const s0 = fs === 0 ? box[0] : box[2]
+      const s1 = fs === 0 ? box[1] : box[3]
+      // the lines across the box (ray indices), then their cells in the grid
+      const x0 = o + sc * c0
+      const x1 = o + sc * c1
+      const k0 = Math.max(0, Math.ceil(Math.min(x0, x1) / c - 0.5))
+      const k1 = Math.min(nc - 1, Math.floor(Math.max(x0, x1) / c - 0.5))
+      const gn = fc === 0 ? g.nu : g.nv
+      const gm = fc === 0 ? g.nv : g.nu
+      const go = fc === 0 ? g.ou : g.ov
+      const gs = fc === 0 ? g.ov : g.ou
+      const m0 = Math.max(0, Math.ceil((s0 - gs) / c - 0.5))
+      const m1 = Math.min(gm - 1, Math.floor((s1 - gs) / c - 0.5))
+      const la = Math.round((sc * ((k0 + 0.5) * c - o) - go) / c - 0.5)
+      const lb = Math.round((sc * ((k1 + 0.5) * c - o) - go) / c - 0.5)
+      const g0 = Math.max(0, Math.min(la, lb) - 1)
+      const g1 = Math.min(gn - 1, Math.max(la, lb) + 1)
+      const lines = new Float64Array(Math.max(0, g1 - g0 + 1)).fill(-Infinity)
+      return { fc, k0, k1, m0, m1, g0, g1, lines, sc, o, go, live: k1 >= k0 }
+    })
+    // lines across u (columns: fc 0, over rows m0..m1) and across v (rows: fc 1, over m0..m1)
+    const col = plans.find((p) => p.fc === 0 && p.live)
+    const row = plans.find((p) => p.fc === 1 && p.live)
     const h = g.h
-    for (let l = g0; l <= g1; l++) {
-      let m = -Infinity
-      for (let k = m0; k <= m1; k++) {
-        const v = h[fc === 0 ? k * g.nu + l : l * g.nu + k]!
-        if (v > m) m = v
+    const nu = g.nu
+    const v0 = Math.min(col?.m0 ?? Infinity, row?.g0 ?? Infinity)
+    const v1 = Math.max(col?.m1 ?? -Infinity, row?.g1 ?? -Infinity)
+    for (let v = v0; v <= v1; v++) {
+      const base = v * nu
+      const inCol = col !== undefined && v >= col.m0 && v <= col.m1
+      const inRow = row !== undefined && v >= row.g0 && v <= row.g1
+      if (inCol && inRow) {
+        // both at once where their cells meet, then each one's rest
+        const cl = col.lines
+        const g0 = col.g0
+        const a = Math.max(col.g0, row.m0)
+        const b = Math.min(col.g1, row.m1)
+        let m = -Infinity
+        for (let u = a; u <= b; u++) {
+          const x = h[base + u]!
+          if (x > m) m = x
+          if (x > cl[u - g0]!) cl[u - g0] = x
+        }
+        for (let u = row.m0; u <= row.m1; u++) {
+          if (u === a && a <= b) u = b
+          else {
+            const x = h[base + u]!
+            if (x > m) m = x
+          }
+        }
+        row.lines[v - row.g0] = m
+        for (let u = col.g0; u <= col.g1; u++) {
+          if (u === a && a <= b) u = b
+          else {
+            const x = h[base + u]!
+            if (x > cl[u - g0]!) cl[u - g0] = x
+          }
+        }
+        continue
       }
-      lines[l - g0] = m
-    }
-    for (let kc = k0; kc <= k1; kc++) {
-      const l = lineAt(kc)
-      let m = -Infinity
-      for (let d = -1; d <= 1; d++) {
-        const v = lines[l + d - g0]
-        if (v !== undefined && v > m) m = v
+      if (inRow) {
+        let m = -Infinity
+        for (let u = row.m0; u <= row.m1; u++) {
+          const x = h[base + u]!
+          if (x > m) m = x
+        }
+        row.lines[v - row.g0] = m
       }
-      top[kc - k0] = m
-      if (m > max) max = m
+      if (inCol) {
+        const cl = col.lines
+        const g0 = col.g0
+        for (let u = col.g0; u <= col.g1; u++) {
+          const x = h[base + u]!
+          if (x > cl[u - g0]!) cl[u - g0] = x
+        }
+      }
     }
-    return { k0, top, max }
+    const out: LineTops[] = []
+    for (const { k0, k1, g0, lines, sc, o, go } of plans) {
+      const top = new Float64Array(Math.max(0, k1 - k0 + 1))
+      const n = lines.length
+      let max = -Infinity
+      for (let kc = k0; kc <= k1; kc++) {
+        const l = Math.round((sc * ((kc + 0.5) * c - o) - go) / c - 0.5) - g0
+        let m = -Infinity
+        if (l >= 1 && l <= n) m = lines[l - 1]!
+        if (l >= 0 && l < n && lines[l]! > m) m = lines[l]!
+        if (l >= -1 && l < n - 1 && lines[l + 1]! > m) m = lines[l + 1]!
+        top[kc - k0] = m
+        if (m > max) max = m
+      }
+      out.push({ k0, top, max })
+    }
+    return out
   }
 
   /**

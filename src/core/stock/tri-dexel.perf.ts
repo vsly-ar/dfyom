@@ -5,9 +5,10 @@
  * face, and its memory for a 300 × 200 × 50 stock at 0.25 mm (both faces of every family cut,
  * every ray in three intervals). Outside `npm run check` (timings are flaky in CI): `npm run perf`.
  *
- * The proposal's 3× target is not met yet (measured 15–24×, the cuts across the rays dominate:
- * docs/architecture/stock-model.md#budgets-measured); the tests guard the measured cost against
- * regressions (`CEILING`) until the sweep is batched.
+ * The proposal's 3× target is not met: SM-6b batched the cuts across the rays (15–24× → 4–5×);
+ * the rest is the own face's cut and one pass over each move's cells
+ * (docs/architecture/stock-model.md#budgets-measured). The tests guard the measured cost against
+ * regressions (`CEILING`).
  */
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
@@ -23,8 +24,8 @@ import { simulateStock } from './simulate-stock'
 import { TriDexel } from './tri-dexel'
 
 const MB = 1024 * 1024
-/** The measured cost's ceiling (× the Z family): the 3× target is open (see the header). */
-const CEILING = 30
+/** The measured cost's ceiling (× the Z family; measured 4.1× and 4.8×): 3× is open (the header). */
+const CEILING = 8
 
 /** The lowest of three medians of `n` runs each, after a warm-up (as z-dexel.perf.ts). */
 function median(n: number, fn: () => unknown): number {

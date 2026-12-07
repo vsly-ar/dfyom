@@ -127,15 +127,24 @@ Deviation keeps `simulateHeightmap`: its reference maps sample the part on each 
 
 The cache holds about four enclosure-sized boundaries (15 MB each) within its 64 MB.
 
-SM-6, `src/core/stock/tri-dexel.perf.ts` (`npm run perf`, 2026-12-07, a loaded machine):
+SM-6 and SM-6b, `src/core/stock/tri-dexel.perf.ts` (`npm run perf`, 2026-12-07, a loaded machine):
 
-| What                                                                           | Budget            | Measured                                                                    |
-| ------------------------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------- |
-| Sweep, enclosure top + bottom at 0.25 mm into three families                   | ≤ 3× the Z family | **Not met:** 3.4 s vs 192 ms (17.6×); model 15.3 → 35.9 MB                  |
-| Sweep, the enclosure top program on a +y face (250 × 40 × 200) vs from the top | ≤ 3× the Z family | **Not met:** 3.3 s vs 145 ms (22.7×); the same volume (740 888 mm³)         |
-| Memory, 300 × 200 × 50 at 0.25 mm, three families (1.36 M rays)                | —                 | 25.2 MB uncut; 70.6 MB with every ray in three intervals (snapshot 63.6 MB) |
+| What                                                                           | Budget            | SM-6                    | SM-6b (measured)                                                            |
+| ------------------------------------------------------------------------------ | ----------------- | ----------------------- | --------------------------------------------------------------------------- |
+| Sweep, enclosure top + bottom at 0.25 mm into three families                   | ≤ 3× the Z family | 3.4 s vs 192 ms (17.6×) | **Not met:** 742 ms vs 179 ms (4.1×); model 15.3 → 32.9 MB                  |
+| Sweep, the enclosure top program on a +y face (250 × 40 × 200) vs from the top | ≤ 3× the Z family | 3.3 s vs 145 ms (22.7×) | **Not met:** 678 ms vs 141 ms (4.8×); the same volume (740 888 mm³)         |
+| Memory, 300 × 200 × 50 at 0.25 mm, three families (1.36 M rays)                | —                 | as SM-6b                | 25.2 MB uncut; 70.6 MB with every ray in three intervals (snapshot 63.6 MB) |
 
-The cost is the cuts across the rays: about 60 M interval cuts for the enclosure, half of them no-ops, at a few heights per ray per move. Already done: per-line pruning by the own family's surface and in-place interval cuts (from 33× to 18×). Open, as a known issue in the [hardening plan](../plans/hardening.md): batching the cross cuts per operation (one union per ray before subtracting), and reusing a flat tool's spans across heights. The perf tests guard the measured ratio (≤ 30×) until then. A ±z-only plan does not pay this: `auto` keeps the Z family alone.
+SM-6b made the cuts across the rays cheap (below); the material is bit for bit SM-6's (the enclosure's intervals hash the same on every ray of all three families). Where a side sweep's time goes now (the +y case, CPU profile, per sweep):
+
+| Part                                                                                    | Time   | × the Z family |
+| --------------------------------------------------------------------------------------- | ------ | -------------- |
+| The own face's surface (`CutGrid`, the Z family's own work)                             | 183 ms | 1.3×           |
+| The per-line tops (`lineTops`: one pass over each move's box of cells)                  | 137 ms | 1.0×           |
+| The spans per piece and line, gathered into columns (`crossSweep`, `CrossBatch.column`) | 206 ms | 1.5×           |
+| The subtractions at the end of each sweep (`CrossBatch.flush`, the pool)                | 110 ms | 0.8×           |
+
+So 3× is out of reach in TypeScript with these semantics: the own face's cut and one read of every cell under each move's box are already about 2.3× (profiled), and the rest is the exact work left (a span per piece per line of rays, one subtraction per ray and sweep). Less of it needs a different cut: a coarser top would carve features thinner than a cell that SM-6 keeps. WASM would buy constant factors: the tops are a max over float32 rows (SIMD, several times faster), the spans and interval cuts plain numeric loops (about 1.5–2×). With only the cross work in WASM that is roughly 2.5–3×; with the Z family's cut in WASM too, the ratio stays about where it is. The perf tests guard the measured ratio (≤ 8×). A ±z-only plan does not pay this: `auto` keeps the Z family alone.
 
 ## The tri-dexel (SM-6)
 
@@ -170,7 +179,8 @@ The cost is the cuts across the rays: about 60 M interval cuts for the enclosure
   - a shaped tool on a slope is cut into `Z_STEP` pieces, each at its highest tip (conservative);
   - a flat tool on a slope is exact (only the part with its tip at or below w₀ cuts).
 - **Pruning:** a ray across the move is carved only up to the own family's highest surface over the move's footprint, dilated by R + one cell, taken along the ray and the lines beside it. Above that height no material lies over the move. Material thinner than a cell between the own family's rays is left in place, which is the safe side.
-- **Interval cuts** (`IntervalPool.subtract`) happen in place: no copy unless an interval splits, and a no-op when the ray is already empty there.
+- **Interval cuts** (`IntervalPool.subtract`) happen in place: no copy unless an interval splits beyond its slot, and a no-op when the ray is already empty there. A cut's bounds are rounded to float32 first and it removes the open interval between them, keeping no piece of zero length: cuts commute, and a union of cuts that meet removes bit for bit what they remove one by one.
+- **Batched** (SM-6b): above a piece's tip its section is the same at every height but a few (a flat end: at all of them), so a line of rays takes one span over the run of heights below its top, computed once (an arc's spans on a ray joined first). A sweep's spans gather per line in `CrossBatch`: up to eight pending columns (a span on a run of rays), widened by one on the same rays that meets it, swallowing one inside it; the oldest goes to its rays when the line is full. At the end of the sweep each ray subtracts the union of its line's columns once. The per-line tops for both families across come from one pass over the move's box.
 
 **Reads.**
 
@@ -200,7 +210,7 @@ Walls appear exactly where the X and Y rays meet them. The squares meet at cell 
 
 - Run's live simulation and Plan's live simulation (PW10) still refuse side setups. Their tiles and renderer are column maps; only the start stock carries side cuts.
 - T1 in production (links, the material check) is still `StockHeights`. Generation and export do not hold the truth (STQ2), so the `upper` view is built and tested but not wired in.
-- The sweep costs more than its 3× target ([§ Budgets](#budgets-measured)).
+- The sweep costs more than its 3× target (4–5× after SM-6b, [§ Budgets](#budgets-measured)).
 
 **The oracle.** `stock/tri-dexel.oracle.test.ts` builds an exact solid with Manifold:
 
