@@ -2,12 +2,24 @@
 // (DF114: click opens, a file that is gone is greyed with "Remove from list"), the projects with
 // unsaved changes from an earlier session (restore or discard, persistence.md#crash-recovery), and
 // "Go to Run": the machine needs no project (DF80, docs/modes/run.md#run-without-a-project-df80).
+// DF229 HL7: the explanations are help tips behind (i)s with More ›; names and paths that do not
+// fit reveal themselves in the shared Tooltip (TruncatedText), never a native title.
 // Doc: docs/conventions/ui.md#project-files
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import type { RecentProjectView } from '../../../../shared/preload-api'
 import { useStore } from 'zustand'
 import { projectMessages as m } from '../../messages/project'
-import { Icon, Button, ConfirmDialog } from '../../ui'
+import { infoMessages } from '../../messages/info'
+import {
+  Button,
+  ConfirmDialog,
+  Icon,
+  Info,
+  tipArticle,
+  Tooltip,
+  TruncatedText,
+  type HelpTip,
+} from '../../ui'
 import { useShell, useUi } from '../ShellContext'
 import styles from './Project.module.css'
 
@@ -28,8 +40,10 @@ export function StartPanel(): React.JSX.Element {
 
   return (
     <div className={styles['start']}>
-      <h2 className={styles['title']}>{m.start.title}</h2>
-      <p className={styles['description']}>{m.start.description}</p>
+      <h2 className={styles['title']}>
+        {m.start.title}
+        <HeadingInfo label={m.start.title} tip={m.start.tips.start} />
+      </h2>
       <div className={styles['actions']}>
         <Button
           variant="primary"
@@ -46,6 +60,7 @@ export function StartPanel(): React.JSX.Element {
         <section className={styles['recent']} aria-labelledby="start-recent">
           <h3 id="start-recent" className={styles['subtitle']}>
             {m.start.recentTitle}
+            <HeadingInfo label={m.start.recentTitle} tip={m.start.tips.recent} />
           </h3>
           <ul className={styles['recentList']} onKeyDown={moveFocus}>
             {recent.map((p) => (
@@ -65,15 +80,16 @@ export function StartPanel(): React.JSX.Element {
         <section className={styles['recover']} aria-labelledby="start-recover">
           <h3 id="start-recover" className={styles['subtitle']}>
             {m.start.recoverTitle}
+            <HeadingInfo label={m.start.recoverTitle} tip={m.start.tips.recover} />
           </h3>
           <ul className={styles['recoverList']}>
             {recoverable.map((p) => {
               const name = p.filePath === null ? m.start.untitled : baseName(p.filePath)
               return (
                 <li key={p.key} className={styles['recoverItem']}>
-                  <span className={styles['recoverName']} title={p.filePath ?? undefined}>
+                  <TruncatedText className={styles['recoverName']} full={p.filePath ?? undefined}>
                     {name}
-                  </span>
+                  </TruncatedText>
                   <Button
                     size="sm"
                     disabled={busy}
@@ -100,8 +116,8 @@ export function StartPanel(): React.JSX.Element {
       <section className={styles['machine']} aria-labelledby="start-machine">
         <h3 id="start-machine" className={styles['subtitle']}>
           {m.start.machineTitle}
+          <HeadingInfo label={m.start.machineTitle} tip={m.start.tips.machine} />
         </h3>
-        <p className={styles['description']}>{m.start.machineDescription}</p>
         <Button size="sm" icon={<Icon name="arrow-right" />} onClick={() => setMode('run')}>
           {m.start.machineAction}
         </Button>
@@ -130,6 +146,17 @@ export function StartPanel(): React.JSX.Element {
   )
 }
 
+/** A heading's (i): its help tip, with the article for F1 on the (i). */
+function HeadingInfo({ label, tip }: { label: string; tip: HelpTip }): React.JSX.Element {
+  return (
+    <span className={styles['headingInfo']} data-help-article={tipArticle(tip)}>
+      <Info label={infoMessages.about(label)} align="start">
+        {tip}
+      </Info>
+    </span>
+  )
+}
+
 /** ↑ / ↓ move between the recent projects' controls (Tab still walks them in order). */
 function moveFocus(e: KeyboardEvent<HTMLUListElement>): void {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -155,16 +182,14 @@ function RecentRow({
   onOpen: () => void
   onRemove: () => void
 }): React.JSX.Element {
-  const when = (
-    <span className={styles['recentWhen']} title={m.start.recentWhenTitle(p.openedAt)}>
-      {m.start.recentWhen(p.openedAt, now)}
-    </span>
-  )
+  const when = <span className={styles['recentWhen']}>{m.start.recentWhen(p.openedAt, now)}</span>
   if (p.missing)
     return (
       <li className={styles['recentItem']} data-missing="">
-        <div className={styles['recentMissing']} title={p.path}>
-          <span className={styles['recentName']}>{p.name}</span>
+        <div className={styles['recentMissing']}>
+          <TruncatedText className={styles['recentName']} full={p.path}>
+            {p.name}
+          </TruncatedText>
           <Button
             size="sm"
             variant="ghost"
@@ -184,20 +209,27 @@ function RecentRow({
     )
   return (
     <li className={styles['recentItem']}>
-      <button
-        type="button"
-        className={styles['recentRow']}
-        title={p.path}
-        aria-label={m.start.recentOpen(p.name, p.folder)}
-        disabled={busy}
-        onClick={onOpen}
+      {/* the full path and the exact time in the shared Tooltip (DF229 HLQ8), not a native title */}
+      <Tooltip
+        content={<span dir="ltr">{p.path}</span>}
+        line={m.start.recentWhenTitle(p.openedAt)}
+        side="right"
+        align="start"
       >
-        <span className={styles['recentName']}>{p.name}</span>
-        {when}
-        <span className={styles['recentFolder']}>
-          <span dir="ltr">{p.folder}</span>
-        </span>
-      </button>
+        <button
+          type="button"
+          className={styles['recentRow']}
+          aria-label={m.start.recentOpen(p.name, p.folder)}
+          disabled={busy}
+          onClick={onOpen}
+        >
+          <span className={styles['recentName']}>{p.name}</span>
+          {when}
+          <span className={styles['recentFolder']}>
+            <span dir="ltr">{p.folder}</span>
+          </span>
+        </button>
+      </Tooltip>
     </li>
   )
 }

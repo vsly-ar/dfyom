@@ -27,6 +27,7 @@ import {
   InspectorGroup,
   QuantityInput,
   Switch,
+  Tooltip,
   type FieldIconName,
   type FieldMessage,
 } from '../ui'
@@ -315,14 +316,21 @@ function BedFields({
         </p>
       ))}
       <div className={formStyles['actions']}>
-        <Button
-          size="sm"
-          disabled={value.grids.length >= BED_LIMITS.grids}
-          title={value.grids.length >= BED_LIMITS.grids ? B.maxGrids : undefined}
-          onClick={() => set({ grids: [...value.grids, nextGrid(value, travel, units)] })}
-        >
-          {B.addGrid}
-        </Button>
+        {/* DF229 HL7: at the limit it stays focusable (aria-disabled), so its tooltip says why */}
+        {value.grids.length >= BED_LIMITS.grids ? (
+          <Tooltip content={B.addGrid} line={libraryMessages.controlTips.maxGrids}>
+            <Button size="sm" aria-disabled>
+              {B.addGrid}
+            </Button>
+          </Tooltip>
+        ) : (
+          <Button
+            size="sm"
+            onClick={() => set({ grids: [...value.grids, nextGrid(value, travel, units)] })}
+          >
+            {B.addGrid}
+          </Button>
+        )}
       </div>
       <ExtraHoles value={value} units={units} messages={messages} onChange={onChange} />
       <OmitField omit={omit} messages={messages('bed.omit')} onChange={setOmit} />

@@ -9,7 +9,7 @@ The probe settings of a Library machine tell Run what touches off and how fast. 
 ## Probe kind
 
 - **Z touch plate**: a flat [[touch-plate|plate]] on the stock top; finds Z only.
-- **XYZ corner plate**: a plate that hooks over a stock corner; finds X, Y and Z.
+- **[[xyz-corner-plate|XYZ corner plate]]**: a plate that hooks over a stock corner; finds X, Y and Z.
 - **The bit on the stock**: no plate; you lower the bit until it just touches (the paper method).
 - **3D probe**: a stylus probe in the collet or beside the spindle; finds edges and surfaces.
 

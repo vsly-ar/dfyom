@@ -1,7 +1,7 @@
 ---
 title: Pattern presets
 section: Design
-aliases: heatsink, heat sink, fins, pin fins, radial fins
+aliases: heatsink, heat sink, fins, pin fins, radial fins, pattern preset, pin fin
 ---
 
 Pattern presets fill a pattern's cell, lattice and gap in one step: decorative patterns and heatsinks.

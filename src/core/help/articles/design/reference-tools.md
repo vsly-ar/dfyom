@@ -1,7 +1,7 @@
 ---
 title: Reference tools
 section: Design
-aliases: levels, section, find holes
+aliases: levels, section, find holes, reference section
 ---
 
 Reference tools read a reference model: its levels, a section outline and its holes, as shapes and operations.
@@ -38,6 +38,6 @@ A model's pockets often have sharp inside corners, which no end mill can cut ([[
 
 ## Compare
 
-**Compare** colours the part where it differs from the reference: red where material is still missing, blue where the part has material the reference does not. Turn on **Show on the part** to draw it in the 3D view and list the regions, each with its worst [[geometric-deviation]] and the operation that cuts it. It updates after each edit.
+**Compare** colours the part where it differs from the reference: red where material is missing (the design cuts away what the reference has), blue where the part has material the reference does not ([[missing-material|missing and extra material]]). Turn on **Show on the part** to draw it in the 3D view and list the regions, each with its worst [[geometric-deviation]] and the operation that cuts it. It updates after each edit.
 
 **Threshold** is the deviation that still counts as equal, so the facets of the mesh and rounding leave the part neutral: 0.05–0.2 mm is typical. Regions that are fillets by design, such as the inside corners you rounded, are listed as such. When the mesh is not closed, Compare compares heights only and leaves walls and undercuts out.

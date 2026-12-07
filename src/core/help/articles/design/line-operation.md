@@ -1,7 +1,7 @@
 ---
 title: Line
 section: Design
-aliases: line operation, V-groove, engraved line, groove
+aliases: line operation, V-groove, engraved line, groove, depth level, SVG levels
 ---
 
 A line cuts a groove along shapes, at a constant or changing depth.
@@ -26,4 +26,4 @@ Typical: 0.5–2 mm with a 60° or 90° V-bit on wood and plastic.
 
 ## Through
 
-A straight line or arc can cut through the stock with a flat end mill: a slot as wide as the tool that parts the stock along the line. Both sides must be held: they come apart on the last pass.
+A straight line or arc can cut through the stock with a flat end mill: a slot as wide as the tool that parts the stock along the line, a [[cut-off]]. Both sides must be held: they come apart on the last pass.

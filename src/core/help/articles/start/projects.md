@@ -1,0 +1,27 @@
+---
+title: Projects
+section: Getting started
+aliases: project, project file, dfyom file, new project, open project, recent projects, start panel
+---
+
+A project is one `.dfyom` file that holds your parts, their stock and the plans that cut them. One window shows one project; New and Open with a project already open go to a new window, so nothing is closed by accident.
+
+## Starting
+
+Without a project, the navigator shows **New project** and **Open project**. New project asks for a name and the [[unit-system|unit system]]; the project stays untitled until you save it, and Save then asks where its file goes. **Go to Run** reaches the machine without any project: you can connect, home and jog.
+
+## Recent projects
+
+The projects you opened or saved lately, newest first (up to 8), with when and the folder they are in. A click opens one; hovering a row shows its full path and the exact time. A file that was moved or deleted shows **File not found** and can be removed from the list.
+
+## Saving
+
+**Save** (`Ctrl/Cmd+S`) writes the project file; the status bar says "Saved", "Unsaved changes" or "Not saved yet" for an untitled project, and the Save button carries a dot while changes are unsaved. Saving [[apply|applies]] pending changes first.
+
+## Unsaved changes
+
+DFYOM keeps your unsaved changes aside while you work. When it closed without saving them (a crash, a power cut), the start panel lists those projects under **Unsaved changes from an earlier session**: **Restore** opens the project with them, **Discard** drops them after asking. Opening such a project asks the same question.
+
+## The project is open elsewhere
+
+A project file is locked while one DFYOM has it open, so two copies never write over each other. Opening it again brings its window to the front; a lock left by a stopped DFYOM on another computer can be taken over after 2 minutes.

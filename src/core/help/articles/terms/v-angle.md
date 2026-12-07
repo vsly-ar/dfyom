@@ -1,7 +1,7 @@
 ---
 title: V angle
 section: Terms
-aliases: included angle, V-bit, vbit, chamfer mill, engraving bit
+aliases: included angle, V-bit, vbit, chamfer mill, engraving bit, tip diameter, DCN
 ---
 
 The V angle, or included angle, is the full angle between the two cutting edges of a V-bit or chamfer mill: a 90° V-bit's edges are 45° from its axis.

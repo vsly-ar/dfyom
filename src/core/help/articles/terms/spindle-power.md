@@ -8,7 +8,7 @@ Spindle power is the spindle's rated power, in W or kW, from its label or manual
 
 ## In DFYOM
 
-The feeds and speeds calculator estimates how much power each cut needs; when a cut needs more than this, it lowers the depth, then the [[feed-rate|feed]]. Unset, there is no power check.
+The feeds and speeds calculator estimates how much power each cut needs ([[cutting-power|cutting power]], shown with the [[spindle-load|spindle load]]); when a cut needs more than this, it lowers the depth, then the [[feed-rate|feed]]. Unset, there is no power check.
 
 ## Typical values
 

@@ -135,7 +135,11 @@ describe('File › Import… and drops (IM9)', () => {
     bridge.setFileChoice({ import: BOX })
     await user.click(within(navigator).getByRole('button', { name: 'Import drawing or model…' }))
     const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    await waitFor(() => expect(within(inspector).getByTitle('box')).toBeVisible())
+    await waitFor(() =>
+      expect(
+        within(inspector).getByText('box', { selector: '[data-truncated-text]' }),
+      ).toBeVisible(),
+    )
     expect(importCalls(bridge)).toEqual([{ partId: expect.any(String), path: BOX }])
   })
 

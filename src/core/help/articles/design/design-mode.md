@@ -8,11 +8,11 @@ Design mode makes the part: its stock, the shapes it is cut along and the operat
 
 ## Parts and stock
 
-A project holds one or more parts. Each part is cut from its own [[stock-setup|stock]], a block from the Library or one entered for the part alone. The part's [[tolerance|general tolerance]] applies to every size without one of its own.
+A project holds one or more [[part|parts]]. Each part is cut from its own [[stock-setup|stock]], a block from the Library or one entered for the part alone. The part's [[tolerance|general tolerance]] applies to every size without one of its own.
 
 ## Operations and features
 
-An **operation** is one cutting action: a [[facing]], a [[pocket]], a [[drilling]], a [[profile]], a [[chamfer]] or a [[line-operation|line]]. A **feature** is a named design element that makes its own operations from a few sizes: a [[bolt-hole|bolt hole]], a [[pattern]] (with [[pattern-presets|presets]] for heatsinks), an [[engraved-pattern|engraved pattern]], a [[layer-joint|layer joint]] or [[clones]].
+An **[[operation]]** is one cutting action: a [[facing]], a [[pocket]], a [[drilling]], a [[profile]], a [[chamfer]] or a [[line-operation|line]]. A **[[feature]]** is a named design element that makes its own operations from a few sizes: a [[bolt-hole|bolt hole]], a [[pattern]] (with [[pattern-presets|presets]] for heatsinks), an [[engraved-pattern|engraved pattern]], a [[layer-joint|layer joint]] or [[clones]].
 
 Every operation and feature sits on a [[face-target|face]] and names the tool it needs ([[tool-choice|tool choice]]). Profiles leave [[tabs]] so the part stays held; pockets leave [[island|islands]] standing; holes use a [[fit-class|fit class]], a [[counterbore]] or a [[countersink]].
 

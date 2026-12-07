@@ -27,17 +27,18 @@ import {
   Button,
   ErrorMessage,
   Icon,
+  InspectorGroup,
+  LabelInfo,
   Menu,
   newGestureId,
   PanelHeader,
   QuantityInput,
   StatusChip,
-  WarningList,
-  type WarningView,
   StepScaleProvider,
   stockStepScale,
-  InspectorGroup,
-  LabelInfo,
+  Tooltip,
+  WarningList,
+  type WarningView,
 } from '../../ui'
 import { infoMessages } from '../../messages/info'
 import styles from './Design.module.css'
@@ -292,11 +293,11 @@ function PartInspector({
       <PanelHeader
         title={t.part}
         meta={
-          <span
-            title={m.navigator.countTip(operationUnits(part).length, part.dto.operations.length)}
+          <Tooltip
+            content={m.navigator.countTip(operationUnits(part).length, part.dto.operations.length)}
           >
-            {t.partSummary(part.dto.operations.length)}
-          </span>
+            <span>{t.partSummary(part.dto.operations.length)}</span>
+          </Tooltip>
         }
       />
       <div className={styles['fields']}>

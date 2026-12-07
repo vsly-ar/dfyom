@@ -121,7 +121,7 @@ describe('hole inspector (U2)', () => {
       'Hex nut',
     ])
     expect(cards[4]).toHaveAccessibleName('Hex nut recess')
-    expect(cards[4]).toHaveAttribute('title', 'Hex nut recess')
+    expect(cards[4]).not.toHaveAttribute('title')
     // arrow keys still move along the cards across the row break
     cards[2]?.focus()
     await user.keyboard('{ArrowRight}')

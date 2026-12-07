@@ -30,12 +30,13 @@ import {
   Field,
   Icon,
   Info,
+  InspectorGroup,
   QuantityInput,
   SegmentedControl,
   Select,
   StatusChip,
   Tooltip,
-  InspectorGroup,
+  TruncatedText,
 } from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit, surfaceLabel, type DesignPart } from './model'
@@ -725,9 +726,9 @@ function LoopRow({ loop: l, units }: { loop: FoundLoop; units: DesignPart['units
       )
   return (
     <li className={styles['loopRow']}>
-      <span className={styles['loopName']} title={exact}>
+      <TruncatedText className={styles['loopName']} full={exact}>
         {name}
-      </span>
+      </TruncatedText>
       <span className={styles['loopCorners']} role="group" aria-label={t.corners}>
         {l.corners.sharpCount > 0 ? (
           <span className={styles['cornerChip']} data-sharp="">
@@ -833,7 +834,7 @@ function HoleRow({
         : t.addDrilling
   return (
     <li className={styles['holeRow']}>
-      <span title={holeGroupText(g, units, true)}>{text}</span>
+      <TruncatedText full={holeGroupText(g, units, true)}>{text}</TruncatedText>
       <span className={styles['holeActions']}>
         {g.note === 'noTool' && g.smallestTool !== undefined ? (
           <span className={styles['cornerChip']} data-sharp="">

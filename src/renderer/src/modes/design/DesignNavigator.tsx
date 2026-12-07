@@ -21,15 +21,16 @@ import {
   ConfirmDialog,
   ContextMenu,
   EmptyState,
+  Icon,
   IconButton,
   isContextMenuKey,
+  LabelInfo,
   Menu,
   openContextMenu,
   PanelHeader,
   Toast,
   ToastRegion,
-  Icon,
-  LabelInfo,
+  Tooltip,
   type MenuEntry,
 } from '../../ui'
 import { infoMessages } from '../../messages/info'
@@ -291,7 +292,9 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         title={m.navigator.operations}
         meta={
           ops.length > 0 ? (
-            <span title={m.navigator.countTip(rows, ops.length)}>{rows}</span>
+            <Tooltip content={m.navigator.countTip(rows, ops.length)}>
+              <span>{rows}</span>
+            </Tooltip>
           ) : undefined
         }
         actions={

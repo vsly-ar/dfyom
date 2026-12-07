@@ -1,7 +1,7 @@
 ---
 title: Touch plate
 section: Terms
-aliases: Z plate, probe plate, touch off
+aliases: Z plate, probe plate, touch off, plate thickness, touch plate thickness
 ---
 
 A touch plate is a metal plate of known thickness you lay on the stock. The bit moves down slowly until it touches the plate, which closes an electrical circuit, and the controller notes that height.

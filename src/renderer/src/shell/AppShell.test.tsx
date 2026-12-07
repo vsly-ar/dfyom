@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { createFakeBridge, fixtureDispatcher, type FakeBridge } from '../test/bridge'
+import { untipped } from '../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { createShell, ShellProvider } from './ShellContext'
 
@@ -226,7 +227,9 @@ describe('AppShell', () => {
       name: 'Use the controller’s work zero before homing',
     })
     expect(stored).not.toBeChecked()
-    expect(stored).toHaveAccessibleDescription(/only right if it was switched on at its home/)
+    expect(stored).toHaveAccessibleDescription(
+      /Right only if the machine was switched on at its home/,
+    )
     await user.click(stored)
     expect(bridge.settingsPatches.at(-1)).toEqual({ storedWorkZeroUnhomed: true })
     await expectNoAxeViolations()
@@ -410,6 +413,51 @@ describe('AppShell', () => {
     expect(screen.getByRole('navigation', { name: 'Navigator' })).toContainElement(
       document.activeElement as HTMLElement,
     )
+  })
+
+  it('HL7: every setting has its help tip with More ›; no hint lines under the controls', async () => {
+    const { user } = renderShell()
+    await user.click(screen.getByRole('button', { name: 'Settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    const { missing, checked } = untipped(dialog)
+    expect(missing).toEqual([])
+    expect(checked).toBeGreaterThanOrEqual(13)
+    // the explanations moved into the (i)s: the rows hold labels and controls only (DF228)
+    expect(dialog.querySelectorAll('p')).toHaveLength(1) // the dialog's own description
+    // a tip opens on the (i) with its More › to the App settings article
+    await user.click(within(dialog).getByRole('button', { name: 'About Snap grid' }))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent(/snap to grid points this far apart/)
+    expect(within(tip).getByRole('button', { name: /More/ })).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('switch', { name: 'Reduce motion' }).closest('[data-help-article]'),
+    ).toHaveAttribute('data-help-article', 'app-settings#appearance')
+    await expectNoAxeViolations()
+  })
+
+  it('HL7: the toolbar tooltips carry a short line; the status bar explains save state and units', async () => {
+    const bridge = createFakeBridge()
+    bridge.bind(fixtureDispatcher('Bracket'), 'p1', { file: '/p/bracket.dfyom' })
+    const { user } = renderShell(bridge)
+    await closeStockDialog(user)
+    const toolbar = screen.getByRole('banner', { name: 'Main toolbar' })
+    await user.hover(within(toolbar).getByRole('button', { name: 'Library' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      /Machines, tools, stock and workholding/,
+    )
+    await user.unhover(within(toolbar).getByRole('button', { name: 'Library' }))
+    const status = screen.getByRole('contentinfo', { name: 'Status bar' })
+    const save = within(status).getByRole('button', { name: 'About saving' })
+    expect(save).toHaveAccessibleDescription(/Whether the project file has your latest changes/)
+    expect(save.closest('[data-help-article]')).toHaveAttribute(
+      'data-help-article',
+      'projects#saving',
+    )
+    expect(within(status).getByRole('button', { name: 'About the unit system' })).toHaveAttribute(
+      'data-help-article',
+      'unit-system',
+    )
+    await expectNoAxeViolations()
   })
 
   it('has no axe violations, with a project and an agent', async () => {

@@ -119,6 +119,7 @@ function PlainInfo({
             aria-describedby={descId}
             className={[styles['info'], className].filter(Boolean).join(' ')}
             data-testid={testId}
+            data-info-trigger=""
             // F1 on a help tip's (i) opens its More › article (DF229 HL4)
             data-help-article={tip.article}
             data-open={open || undefined}

@@ -17,3 +17,7 @@ The thickness is the facing amount and the depth of through cuts. Give it a tole
 ## Material
 
 The **material name** is what you buy ("birch plywood", "6061-T6", "cast acrylic"); it is shown only. The [[material-class]] is what the feeds calculator and the tool's [[cutting-presets|presets]] key on.
+
+## Variants
+
+A cut size of a stock can be filed under it as a [[stock-variant|stock variant]]: **New variant** in its editor.

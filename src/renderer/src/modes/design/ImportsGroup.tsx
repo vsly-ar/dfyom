@@ -18,6 +18,7 @@ import {
   Menu,
   PanelHeader,
   StatusChip,
+  TruncatedText,
   type StatusTone,
 } from '../../ui'
 import styles from './Design.module.css'
@@ -132,9 +133,12 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
               <Icon name="import" />
               {/* the name over what it links, so a narrow navigator still shows the name */}
               <span className={styles['importText']}>
-                <span className={styles['importName']} title={t.stateTip(row.state, row.path)}>
+                <TruncatedText
+                  className={styles['importName']}
+                  full={t.stateTip(row.state, row.path)}
+                >
                   {row.name}
-                </span>
+                </TruncatedText>
                 <span className={styles['importMeta']}>{t.linked(own, refs)}</span>
               </span>
               <StatusChip tone={TONE[row.state]}>{t.states[row.state] ?? row.state}</StatusChip>

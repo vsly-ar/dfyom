@@ -104,6 +104,25 @@ describe('project files', () => {
     expect(within(recent).queryByRole('button', { name: /Open Box/ })).not.toBeInTheDocument()
     expect(recent).toHaveTextContent('BoxRemove from listFile not found ·~/gone')
     await expectNoAxeViolations()
+    // HL7: the full path and the exact time in the shared tooltip, never a native title
+    expect(lid).not.toHaveAttribute('title')
+    await user.hover(lid)
+    const tip = await screen.findByRole('tooltip')
+    expect(tip).toHaveTextContent('/u/parts/Lid.dfyom')
+    expect(tip).toHaveTextContent(/Last opened or saved/)
+    await user.unhover(lid)
+    // each section explains itself behind its (i), with More › for F1; no sentences in the panel
+    for (const [name, article] of [
+      ['About Recent projects', 'projects#recent-projects'],
+      ['About Unsaved changes from an earlier session', 'projects#unsaved-changes'],
+    ] as const)
+      expect(screen.getByRole('button', { name }).closest('[data-help-article]')).toHaveAttribute(
+        'data-help-article',
+        article,
+      )
+    expect(
+      screen.getByRole('button', { name: 'About Recent projects' }),
+    ).toHaveAccessibleDescription(/Projects opened or saved lately/)
     // ↓ moves to the next control (the missing file's Remove)
     lid.focus()
     await user.keyboard('{ArrowDown}')

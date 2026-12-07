@@ -39,18 +39,19 @@ import {
   Field,
   Icon,
   IconButton,
+  Info,
+  InspectorGroup,
+  LabelInfo,
   PanelHeader,
   QuantityInput,
-  Info,
-  LabelInfo,
   SegmentedControl,
   Select,
   tipArticle,
+  TruncatedText,
   WarningList,
   type AnchorValue,
   type FieldMessage,
   type WarningView,
-  InspectorGroup,
 } from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
@@ -349,9 +350,7 @@ function ReferenceBody({
       <div className={styles['refFile']} data-hidden={visible ? undefined : ''}>
         <Icon name="reference" />
         <span className={styles['referenceText']}>
-          <span className={styles['opName']} title={ref.name}>
-            {ref.name}
-          </span>
+          <TruncatedText className={styles['opName']}>{ref.name}</TruncatedText>
           <span className={styles['referenceMeta']}>
             {!visible
               ? m.hidden

@@ -1,7 +1,7 @@
 ---
 title: Split parts
 section: Design
-aliases: split, pieces, joints, split part, split to fit
+aliases: split, pieces, joints, split part, split to fit, detach
 ---
 
 Split parts cuts a part too large for the stock or the machine into pieces that are joined after cutting.
@@ -14,21 +14,21 @@ A piece is read-only: its operations come from the source or are made by the spl
 
 ## Lines and levels
 
-- A **line** is a vertical cut across the part, at an X or a Y. The pieces sit side by side and are joined edge to edge. A line can also follow an open shape of the part (**Add curved line**, **Line along shape**), edited in the [[shape-editor|Shape Editor]].
-- A **level** is a horizontal cut at a Z below the stock top. The layers are cut from separate boards and glued on top of each other: 80 mm of height from two 40 mm boards is one level at −40 mm.
+- A **line** ([[split-line|split line]]) is a vertical cut across the part, at an X or a Y. The pieces sit side by side and are joined edge to edge. A line can also follow an open shape of the part (**Add curved line**, **Line along shape**), edited in the [[shape-editor|Shape Editor]].
+- A **level** ([[split-level|split level]]) is a horizontal cut at a Z below the stock top. The layers are cut from separate boards and glued on top of each other: 80 mm of height from two 40 mm boards is one level at −40 mm.
 
-Drag a line in Top or a level in Front, or type its value. Keep lines clear of holes and pockets: a finding under the field says when a cut runs too close to a feature or leaves a thin glue face.
+Drag a line in Top or a level in Front, or type its value. Keep lines clear of holes and pockets: a finding under the field says when a cut runs too close to a feature or leaves a thin [[glue-face|glue face]].
 
 ## Joints on lines
 
 How pieces meet at a line:
 
-- **Butt**: flat faces glued together. Simple, but it relies on the glue alone.
+- **Butt**: flat faces glued together ([[butt-joint|butt joint]]). Simple, but it relies on the glue alone.
 - **Puzzle** and **dovetail**: a key on one piece and a matching socket on the other, so the pieces lock in plane ([[puzzle-joint|puzzle joint]]).
-- **Finger**: interlocking fingers along the whole line ([[finger-joint|finger joint]]), with T-bones for the outline tool's radius.
+- **Finger**: interlocking fingers along the whole line ([[finger-joint|finger joint]]), with [[t-bone|T-bones]] for the outline tool's radius.
 - **Half lap**: each piece keeps half the thickness over an overlap ([[half-lap-joint|half-lap joint]]); the upper piece is cut from its bottom, which needs a flip.
 
-The read-out under the joint says how many keys or fingers fit and the largest tool their corners allow.
+The read-out under the joint says how many keys or fingers fit and the largest tool their corners allow; a key's [[key-neck|neck]] is its weakest point.
 
 ## Clearance
 
@@ -36,7 +36,7 @@ The clearance is the gap cut on the socket side only; the key keeps its drawn si
 
 ## Test fit
 
-**Test fit…** adds a small two-piece coupon with the same key as a new part, at the split's clearance or at three clearances side by side. Cut it on scrap, try which fits best, then set that clearance here.
+**Test fit…** adds a small two-piece [[test-fit-coupon|coupon]] with the same key as a new part, at the split's clearance or at three clearances side by side. Cut it on scrap, try which fits best, then set that clearance here.
 
 ## Dowels on levels
 

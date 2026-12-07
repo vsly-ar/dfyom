@@ -1022,6 +1022,7 @@ export function Viewport({
         <Tooltip
           content={tooltipText}
           {...(tooltipShortcut ? { shortcut: tooltipShortcut } : {})}
+          line={msg.controlTips.cube}
           side="left"
           open={tooltipOpen}
         >
@@ -1031,12 +1032,18 @@ export function Viewport({
           <ToolbarButton
             label={msg.fit}
             shortcut="F"
+            tooltipLine={msg.controlTips.fit}
             icon={<Icon name="fit" />}
             tooltipSide="left"
             onClick={fit}
           />
           <Menu label={msg.views} align="end" items={viewItems}>
-            <ToolbarButton label={msg.views} icon={<Icon name="iso" />} tooltipSide="left" />
+            <ToolbarButton
+              label={msg.views}
+              tooltipLine={msg.controlTips.views}
+              icon={<Icon name="iso" />}
+              tooltipSide="left"
+            />
           </Menu>
           {/* the shell's main toolbar owns Measure (DF19); without it (gallery, tests) it is here */}
           {run || measuringProp !== undefined ? null : (

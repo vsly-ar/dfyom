@@ -4,15 +4,15 @@ section: Run
 aliases: run, running a job, cutting
 ---
 
-Run sends a plan's program to the [[grbl|controller]] and shows the machine while it cuts. Nothing moves unless you press a button here.
+Run sends a plan's program to the [[grbl|controller]] and shows the machine while it cuts: it is DFYOM's own [[sender]]. Nothing moves unless you press a button here.
 
 ## The usual order
 
-1. [[connection|Connect]] to the machine, or to the [[simulation]] to practise.
+1. [[connection|Connect]] to the [[real-machine|real machine]], or to the [[simulation]] to practise.
 2. [[homing|Home]] the machine, so positions count from machine zero.
 3. [[jog|Jog]] to the stock and set the [[work-zero|work zero]]: X and Y with the zero buttons or [[set-xy-zero|Set X/Y zero]], Z with [[probe-z|Probe Z]].
 4. Start the first operation. The pre-flight checks the plan against the machine and the work zero first.
-5. Watch the [[dro|position]] and the program; [[feed-hold|feed hold]] (`Esc`) pauses, Stop ends the run.
+5. Watch the [[dro|position]] and the program; [[feed-hold|feed hold]] (`Esc`) pauses, Stop ends the run. Stop is not an [[emergency-stop|emergency stop]]: keep a hand near the machine's own.
 
 ## Operations
 
@@ -20,7 +20,7 @@ The navigator's first section lists one program per setup, run in this order. A 
 
 ## gCode files
 
-Without a plan, **Open** loads a gCode file from another program. Run checks it before it runs: lines GRBL refuses, moves outside the [[travel]] and the units. Such a file runs under manual control.
+Without a plan, **Open** loads an [[external-gcode-file|external gCode file]] from another program. Run checks it before it runs: lines GRBL refuses, moves outside the [[travel]] and the units. Such a file runs under manual control.
 
 ## The tabs under the jog pad
 
@@ -31,4 +31,4 @@ Without a plan, **Open** loads a gCode file from another program. Run checks it 
 
 ## While it cuts
 
-[[overrides|Overrides]] scale feed and spindle speed live. A [[tool-change|tool change]] or a setup change pauses the run with its instructions. After a stop, a crash or a lost connection, [[resume-from-line|resume]] picks up the program where it left off.
+[[overrides|Overrides]] scale feed and spindle speed live. A [[tool-change|tool change]], a setup change or a [[program-pause|program pause]] stops the run with its instructions; a setup change may ask you to line the stock up on its [[alignment-point|alignment points]]. After a stop, a crash or a lost connection, [[resume-from-line|resume]] picks up the program where it left off.

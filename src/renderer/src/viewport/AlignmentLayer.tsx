@@ -15,6 +15,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { Color, SRGBColorSpace, type Group } from 'three'
 import type { Palette, Rgb } from './colours'
+import { OverlayTip } from './OverlayTip'
 import styles from './Viewport.module.css'
 
 /** One alignment point as the run layer draws it (`RunScene.alignment`). */
@@ -110,7 +111,6 @@ function Marker({
           data-align-point={marker.id}
           data-selected={marker.selected ? '' : undefined}
           data-error={marker.error ? '' : undefined}
-          title={marker.name}
           aria-hidden="true"
         >
           {marker.n}
@@ -190,9 +190,10 @@ export function AlignmentTargets({
               className={styles['alignTarget']}
               data-align-source={t.key}
               aria-label={t.label}
-              title={t.label}
               onClick={t.onPick}
-            />
+            >
+              <OverlayTip>{t.label}</OverlayTip>
+            </button>
           </Html>
         </group>
       ))}

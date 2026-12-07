@@ -6,7 +6,17 @@ import { useEffect, useId, useRef } from 'react'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { FileIssue, PreparedGcodeFile } from '../../../../core/run/gcode-file'
 import { runMessages, runTip } from '../../messages/run'
-import { Button, Dialog, DialogClose, ErrorMessage, Icon, Info, LabelInfo, Tooltip } from '../../ui'
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  ErrorMessage,
+  Icon,
+  Info,
+  LabelInfo,
+  Tooltip,
+  TruncatedText,
+} from '../../ui'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitResult } from './RunDialogs'
@@ -75,9 +85,9 @@ function FileCard({ file, idle }: { file: RunFileView; idle: boolean }): React.J
       {file.state === 'failed' ? (
         <ErrorMessage error={file.error} title={m.failed(file.name)} />
       ) : (
-        <p className={styles['runOf']} title={file.path}>
+        <TruncatedText as="p" className={styles['runOf']} full={file.path}>
           {m.runOf(file.name)}
-        </p>
+        </TruncatedText>
       )}
       {file.state === 'loading' ? <p className={styles['hint']}>{m.loading(file.name)}</p> : null}
       {file.state === 'ready' ? <FileFacts prepared={file.prepared} units={units} /> : null}
@@ -269,7 +279,9 @@ export function FilePreflightDialog({
       ) : null}
       <dl className={styles['facts']}>
         <dt>{p.file}</dt>
-        <dd title={file.path}>{file.name}</dd>
+        <TruncatedText as="dd" full={file.path}>
+          {file.name}
+        </TruncatedText>
         <dt>{p.target}</dt>
         <dd>
           {serial && status.connection.port !== undefined

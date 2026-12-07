@@ -205,16 +205,22 @@ export function Dro({
       {connected ? (
         <div className={styles['droInputs']}>
           <span id={inputsId}>{m.inputs}</span>
+          {/* DF229 HL7: what the pins are behind an (i); a pin's name in the shared Tooltip */}
+          <Info label={runMessages.about(m.inputs)} align="start" testId="dro-inputs-info">
+            {runTip('inputs', m.inputsHint)}
+          </Info>
           <ul aria-labelledby={inputsId}>
             {INPUTS.map(([pin, label]) => {
               const on = status.pins?.includes(pin) === true
               return (
-                <li key={pin} data-on={on ? '' : undefined} title={m.inputNames[pin]}>
-                  {label}
-                  <span className={styles['srOnly']}>
-                    {` ${m.inputNames[pin]}: ${on ? m.inputOn : m.inputOff}`}
-                  </span>
-                </li>
+                <Tooltip key={pin} content={m.inputNames[pin]} side="top">
+                  <li data-on={on ? '' : undefined}>
+                    {label}
+                    <span className={styles['srOnly']}>
+                      {` ${m.inputNames[pin]}: ${on ? m.inputOn : m.inputOff}`}
+                    </span>
+                  </li>
+                </Tooltip>
               )
             })}
           </ul>

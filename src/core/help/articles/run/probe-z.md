@@ -22,7 +22,7 @@ GRBL raises [[alarm]] 4 when the probe already touches at the start, and alarm 5
 
 ## After a tool change
 
-A new bit has a different length. Probe Z on the stock again, or measure it on the [[tool-setter|tool setter]], which keeps Z zero without the stock top; see [[tool-length-offset|tool length offset]].
+A new bit has a different length. Probe Z on the plan's [[z-reference-surface|Z reference surface]] again (the stock top, or a faced floor), at its [[touch-off-spot|touch-off spot]], or measure it on the [[tool-setter|tool setter]], which keeps Z zero without the stock top; see [[tool-length-offset|tool length offset]].
 
 ## Test probe
 

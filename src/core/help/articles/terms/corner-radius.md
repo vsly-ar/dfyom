@@ -4,7 +4,7 @@ section: Terms
 aliases: RE, bull nose radius
 ---
 
-The corner radius (RE) is the radius of the rounded corners of a bull nose end mill, between its flat bottom and its sides.
+The corner radius (RE) is the radius of the rounded corners of a [[bull-nose-end-mill|bull nose end mill]], between its flat bottom and its sides.
 
 ## In DFYOM
 

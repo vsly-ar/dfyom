@@ -16,7 +16,7 @@ The operation whose edge is bevelled. Pick it from the list or with the pick but
 
 ## Width, depth and angle
 
-**Width** is how far the bevel reaches across the face from the edge. **Depth** is how far down the wall it goes: enter either one and the other follows through the **Angle**. The angle is measured from the wall, so 45° is the usual square bevel; a 90° V-bit cuts it. **Diameter** shows the chamfer's outer diameter on a round edge (the edge's diameter plus twice the width).
+**Width** is how far the bevel reaches across the face from the edge ([[chamfer-width|chamfer width]]). **Depth** is how far down the wall it goes: enter either one and the other follows through the **Angle**. The angle is measured from the wall, so 45° is the usual square bevel; a 90° V-bit cuts it. **Diameter** shows the chamfer's outer diameter on a round edge (the edge's diameter plus twice the width).
 
 Typical: 0.5–1 mm × 45° to break an edge · 1.5–3 mm as a visible bevel.
 

@@ -1,7 +1,7 @@
 ---
 title: Import
 section: Design
-aliases: DXF import, SVG import, STEP import, import drawing, import model, recreate operations
+aliases: DXF import, SVG import, STEP import, import drawing, import model, recreate operations, import report, drawn as seen from, seen from
 ---
 
 Import brings shapes from DXF and SVG drawings and parts from STEP models into the design.
@@ -34,7 +34,7 @@ A STEP file may hold several **bodies** (the parts of an assembly); each checked
 
 ## Recreate operations
 
-**Recreate operations…** reads a model from both faces and suggests the 2.5D operations that cut it, in cut order: outline profiles, openings, pockets, steps, holes, edge chamfers and facings, each with its face, depth and smallest inside radius. Check the ones to add. Sloped walls, undercuts and round-overs are listed as findings to cut another way.
+**Recreate operations…** reads a model from both faces and suggests the 2.5D operations that cut it, in cut order: outline profiles, openings, pockets, steps, holes, edge chamfers and facings, each with its face, depth and smallest inside radius. Check the ones to add. Sloped walls, undercuts, [[round-over|round-overs]] and [[notch|notches]] are listed as findings to cut another way.
 
 ## The import report
 

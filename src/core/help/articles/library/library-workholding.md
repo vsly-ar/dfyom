@@ -1,7 +1,7 @@
 ---
 title: Workholding in the Library
 section: Library
-aliases: workholding, fixture, fixtures, workholding device
+aliases: workholding, fixture, fixtures, workholding device, workholding item
 ---
 
 A workholding device is what holds the stock on the machine. The Library keeps your devices with their sizes; Plan places them per setup and keeps toolpaths and rapids clear of them. Built-in devices are read-only: duplicate one to change its sizes.
@@ -10,7 +10,7 @@ The types: [[toe-clamp|toe clamps]], [[vise|vises]], screws, blocks, bases and [
 
 ## Screw
 
-A screw through the stock into the [[spoilboard]]. **Head diameter** and **head height** (above the stock top, 0 for a countersunk head) are what the tool must avoid; the **thread** ("4 × 40 wood", "M5") is only shown. Usual heads: 7–10 mm.
+A [[hold-down-screw|hold-down screw]] through the stock into the [[spoilboard]]. **Head diameter** and **head height** (above the stock top, 0 for a countersunk head) are what the tool must avoid; the **thread** ("4 × 40 wood", "M5") is only shown. Usual heads: 7–10 mm.
 
 ## Block
 
@@ -18,7 +18,7 @@ A spacer, stop or fixture block with its length, width and height, which toolpat
 
 ## Base
 
-What the stock sits on: a **spoilboard** (sacrificial: through cuts may go into it) or a metal **fixture plate** (not sacrificial). Its thickness is only shown; the machine's spoilboard thickness sets the Z headroom.
+What the stock sits on: a **spoilboard** (sacrificial: through cuts may go into it) or a metal **[[fixture-plate|fixture plate]]** (not sacrificial). Its thickness is only shown; the machine's spoilboard thickness sets the Z headroom.
 
 ## Default device
 

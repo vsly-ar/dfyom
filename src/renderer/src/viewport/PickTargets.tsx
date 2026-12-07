@@ -5,6 +5,7 @@
 // keep their dashed rings in AlignmentLayer. Props only.
 // Doc: docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles
 import { Html } from '@react-three/drei'
+import { OverlayTip } from './OverlayTip'
 import styles from './Viewport.module.css'
 
 /** One point to pick (`RunScene.pickTargets`). */
@@ -41,9 +42,10 @@ export function PickTargetsLayer({ pick }: { pick: PickTargets }): React.JSX.Ele
               data-current={t.current === true || undefined}
               aria-label={t.label}
               aria-pressed={t.current === true}
-              title={t.label}
               onClick={t.onPick}
-            />
+            >
+              <OverlayTip>{t.label}</OverlayTip>
+            </button>
           </Html>
         </group>
       ))}

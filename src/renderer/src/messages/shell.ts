@@ -3,6 +3,12 @@
 import type { AppMode } from '../../../core/modes'
 import type { UnitSystem } from '../../../core/project/document'
 import type { ThemeSetting } from '../../../shared/settings'
+import type { HelpTip } from '../ui/info/help-tip'
+
+type More = NonNullable<HelpTip['more']>
+/** DF229 HL7: the Settings dialog's article, at a setting's heading. */
+const settingsAt = (anchor?: string): More =>
+  anchor === undefined ? { article: 'app-settings' } : { article: 'app-settings', anchor }
 
 export const shellMessages = {
   appName: 'DFYOM',
@@ -75,6 +81,20 @@ export const shellMessages = {
   },
   /** The main toolbar's group of viewport tools (Measure, DF19). */
   viewTools: 'Tools',
+  /**
+   * DF229 HL7: a toolbar button's one short line under its name in the tooltip (proposal § 2.1;
+   * ≤ 60 characters, no full stop, checked by help-shell.test).
+   */
+  controlTips: {
+    newProject: 'A new window when this one has a project',
+    open: 'A .dfyom file · a new window when this one has a project',
+    save: 'Pending changes apply first',
+    measure: 'Distance between two points in the 3D view',
+    navigator: 'The mode’s list on the left',
+    inspector: 'Edits the selection, on the right',
+    library: 'Machines, tools, stock and workholding · own window',
+    settings: 'Your preferences for every window',
+  },
 
   modes: { design: 'Design', plan: 'Plan', run: 'Run' } satisfies Record<AppMode, string>,
 
@@ -97,6 +117,19 @@ export const shellMessages = {
     untitled: 'Not saved yet',
     units: { mm: 'mm', inch: 'inch' } satisfies Record<UnitSystem, string>,
     unitsLabel: (u: UnitSystem) => `Unit system: ${u === 'mm' ? 'millimetres' : 'inches'}`,
+    /** DF229 HL7: the (i) beside the save state and the unit system. */
+    saveAbout: 'About saving',
+    saveTip: {
+      what: 'Whether the project file has your latest changes; Save writes them.',
+      why: 'Unsaved changes are kept aside and offered again after a crash.',
+      more: { article: 'projects', anchor: 'saving' },
+    } satisfies HelpTip,
+    unitsAbout: 'About the unit system',
+    unitsTip: {
+      what: 'How this project shows lengths and feeds; a field also takes another unit typed.',
+      why: 'Chosen in New project.',
+      more: { article: 'unit-system' },
+    } satisfies HelpTip,
   },
 
   agents: {
@@ -149,26 +182,15 @@ export const shellMessages = {
       string
     >,
     reduceMotion: 'Reduce motion',
-    reduceMotionHint: 'Also on whenever the operating system asks for reduced motion.',
     allowAgents: 'Allow local agents to connect',
-    allowAgentsHint: (port: number | undefined) =>
-      port === undefined
-        ? 'Off: agents on this computer cannot connect to DFYOM.'
-        : `Agents on this computer can connect (port ${port}). Turning it off disconnects them.`,
     defaultAnchor: 'Default anchor',
-    defaultAnchorHint:
-      'Which point of a new pocket or profile its position gives, seen from above. Agents choose their own.',
     snapGrid: 'Snap grid',
     snapGridMm: 'Snap grid in mm projects',
     snapGridInch: 'Snap grid in inch projects',
-    snapGridHint:
-      'Handles and tab markers snap to grid points this far apart when nothing nearer is in reach.',
     snapGridPositive: 'Must be greater than 0.',
     autoApply: 'Auto-apply after',
     autoApplyOff: 'Off',
     autoApplySeconds: (s: number) => `${s} s`,
-    autoApplyHint:
-      'Pending edits apply by themselves after this long without another edit, as if you pressed Apply; the button shows the countdown. Off: Enter in a field, the shortcut or the button apply.',
     /** DF88 (docs/conventions/ui.md#jog-hotkeys). */
     jogKeys: 'Jog keys',
     jogKeyStyles: {
@@ -178,36 +200,105 @@ export const shellMessages = {
       off: 'Off',
     },
     jogKeysCustom: 'Custom (coming later)',
-    jogKeysHint:
-      'In Run mode, while connected and no run is going: a short press jogs one step, holding jogs until released; Escape stops a jog. Not while typing in a field.',
     homeConfirm: 'Homing confirmation',
     homeConfirmReset: 'Ask again for every machine',
     /** DF129 RC4 (docs/modes/run-recovery.md#auto-reconnect). */
     autoReconnect: 'Reconnect automatically after a lost connection',
-    autoReconnectHint:
-      'When the connection drops during a run, DFYOM connects to the same machine again for up to 2 minutes. It only reads the controller: nothing moves until you say so.',
     /** Hardening DF143 (docs/modes/run.md#advanced-user-df143). */
     advancedUser: 'Advanced user',
-    advancedUserHint:
-      'Skips the confirmations before Home, Start spindle and Move to touch-off spot. The run’s pre-flight, Probe Z’s touch check and the confirmations that guard your data stay.',
     /** Hardening DF177 (docs/modes/run.md#work-zero-across-sessions-df167). */
     storedWorkZeroUnhomed: 'Use the controller’s work zero before homing',
-    storedWorkZeroUnhomedHint:
-      'Off by default. Lets Go to use the work zero kept from an earlier session before homing. Before homing, positions count from where the machine was switched on, so that work zero is only right if it was switched on at its home position. Runs still need homing.',
     limitBackOff: 'Back-off distance',
-    limitBackOffHint: 'How far “Unlock and back off” jogs off a limit switch.',
     surfaceMapMaxRange: 'Surface map limit',
-    surfaceMapMaxRangeHint:
-      'A run follows a stock surface map only when its heights vary by at most this much.',
     bedMapMaxAge: 'Bed map age',
-    bedMapMaxAgeHint:
-      'A bed map older than this shows a warning: spoilboards move with humidity and get surfaced.',
     bedMapAgeDays: (d: number) => `${d} days`,
-    homeConfirmHint: (n: number) =>
-      n === 0
-        ? 'Homing a real machine asks for confirmation first.'
-        : `Not asked for ${n === 1 ? '1 machine' : `${n} machines`} (“Don’t ask again”).`,
     done: 'Done',
+    /**
+     * DF229 HL7: each setting's help tip behind its (i) (the explanations were visible hint lines),
+     * More › to its heading of the App settings article. A state the tip reports (the agents'
+     * port, the machines not asked) is part of its text.
+     */
+    tips: {
+      theme: {
+        what: 'Light or dark surfaces for every window; System follows the operating system.',
+        more: settingsAt('appearance'),
+      },
+      reduceMotion: {
+        what: 'Panels, tips and the 3D view change at once instead of sliding or fading.',
+        why: 'Also on whenever the operating system asks for reduced motion.',
+        more: settingsAt('appearance'),
+      },
+      autoApply: {
+        what: 'Pending edits [[apply]] by themselves after this long without another edit.',
+        why: 'The button counts down; Off: Enter in a field, the shortcut or the button apply.',
+        typical: '10 s (default) · Off',
+        more: settingsAt('auto-apply-after'),
+      },
+      defaultAnchor: {
+        what: 'Which point of a new pocket or profile its position gives, seen from above.',
+        why: 'Agents choose their own.',
+        more: settingsAt('default-anchor'),
+      },
+      snapGrid: {
+        what: 'Handles and tab markers [[snap]] to grid points this far apart when nothing nearer is in reach.',
+        typical: '1 mm in mm projects · 1/16 in in inch projects',
+        more: settingsAt('snap-grid'),
+      },
+      jogKeys: {
+        what: 'Keys that [[jog]] the machine in Run mode while connected and no run is going.',
+        why: 'A short press jogs one step, holding jogs until released; Escape stops a jog.',
+        more: settingsAt('jog-keys'),
+      },
+      autoReconnect: {
+        what: 'After a connection lost during a run, DFYOM connects to the same machine again for up to 2 minutes.',
+        why: 'It only reads the controller; nothing moves.',
+        more: settingsAt('reconnect-automatically'),
+      },
+      advancedUser: {
+        what: 'Skips the confirmations before Home, Start spindle and Move to touch-off spot.',
+        why: 'The pre-flight, the Probe Z touch check and the data confirmations stay.',
+        more: settingsAt('advanced-user'),
+      },
+      storedWorkZeroUnhomed: {
+        what: 'Lets Go to use the [[work-coordinates|work zero]] kept from an earlier session before homing.',
+        why: 'Right only if the machine was switched on at its home position.',
+        unset: 'Off (default): Go to waits for homing.',
+        more: settingsAt('controller-work-zero-before-homing'),
+      },
+      limitBackOff: {
+        what: 'How far Unlock and back off jogs off a [[limit-switch|limit switch]].',
+        typical: '3 mm (default) · 0.5–10 mm',
+        more: settingsAt('back-off-distance'),
+      },
+      surfaceMapMaxRange: {
+        what: 'A run follows a stock surface map only when its heights vary by at most this much.',
+        typical: '1 mm (default) · 0.1–5 mm',
+        more: settingsAt('surface-map-limit'),
+      },
+      bedMapMaxAge: {
+        what: 'A bed map older than this shows a warning; it is still used.',
+        why: 'Spoilboards move with humidity and get surfaced.',
+        typical: '30 days (default)',
+        more: settingsAt('bed-map-age'),
+      },
+    } satisfies Record<string, HelpTip>,
+    /** DF229 HL7: a setting whose tip reports a state. */
+    homeConfirmTip: (n: number): HelpTip => ({
+      what:
+        n === 0
+          ? '[[homing|Homing]] a real machine asks for confirmation first.'
+          : `Not asked for ${n === 1 ? '1 machine' : `${n} machines`} (“Don’t ask again”).`,
+      why: 'Ask again for every machine brings the confirmation back.',
+      more: settingsAt('homing-confirmation'),
+    }),
+    allowAgentsTip: (port: number | undefined): HelpTip => ({
+      what:
+        port === undefined
+          ? 'Off: agents on this computer cannot connect to DFYOM.'
+          : `Agents on this computer can connect (port ${port}).`,
+      why: 'They act through the same commands as you; turning it off disconnects them.',
+      more: settingsAt('agents'),
+    }),
   },
 
   close: {

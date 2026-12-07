@@ -1,7 +1,7 @@
 ---
 title: Vise
 section: Terms
-aliases: vice, machine vise
+aliases: vice, machine vise, soft jaws
 ---
 
 A machine vise is bolted to the table and grips the stock between two jaws; the stock sticks out above the jaws by the depth you cut.

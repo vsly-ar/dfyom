@@ -118,7 +118,9 @@ test('reference model: the Reference panel imports the enclosure STL, ghost, vis
   // ── the toolbar toggle opens the panel; import through the file dialog ────────────────────
   const panel = await openReferencePanel(page)
   await panel.getByRole('button', { name: 'Import model…' }).click()
-  await expect(panel.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    panel.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+  ).toBeVisible({ timeout: 30_000 })
   await expect(panel.getByText('STL · 49 806 triangles')).toBeVisible()
   await expect(panel.getByText('249.5 × 177.1 × 39 mm').first()).toBeVisible()
   await expect(panel.getByText(/Unit guess: Read as mm/)).toBeVisible()
@@ -238,7 +240,9 @@ test('reference tools (DF60): levels from both sides, a level sets the section, 
     .click()
   const panel = await openReferencePanel(page)
   await panel.getByRole('button', { name: 'Import model…' }).click()
-  await expect(panel.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    panel.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+  ).toBeVisible({ timeout: 30_000 })
 
   // levels from the top (the rim at 0, the cavity floor) and from the bottom, read in the worker
   const levels = panel.getByRole('region', { name: 'Levels' })
@@ -302,7 +306,9 @@ test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hol
     .click()
   const panel = await openReferencePanel(page)
   await panel.getByRole('button', { name: 'Import model…' }).click()
-  await expect(panel.getByTitle('enclosure-wood-full')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    panel.locator('[data-truncated-text]', { hasText: /^enclosure-wood-full$/ }),
+  ).toBeVisible({ timeout: 30_000 })
 
   await panel.getByRole('combobox', { name: 'Read from' }).click()
   await page.getByRole('option', { name: 'Bottom' }).click()
@@ -393,7 +399,9 @@ test('reference compare (DF60 P5): the overlay on the part, regions, a region fr
     .click()
   const panel = await openReferencePanel(page)
   await panel.getByRole('button', { name: 'Import model…' }).click()
-  await expect(panel.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    panel.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+  ).toBeVisible({ timeout: 30_000 })
 
   // off: a hint, nothing runs; on: the job runs on the evaluated part (the plain stock block, so
   // everything the model leaves away is extra material)

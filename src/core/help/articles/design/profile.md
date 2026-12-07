@@ -1,14 +1,14 @@
 ---
 title: Profile
 section: Design
-aliases: profiling, contour cut, cut-out, cutout
+aliases: profiling, contour cut, cut-out, cutout, slot width
 ---
 
 A profile cuts along a shape's outline: outside it, inside it or on the line.
 
 ## In DFYOM
 
-A profile cuts a slot beside its shape, down through the stock or to a depth. Outside cuts the part out; Inside cuts an opening; On line cuts a groove centred on the outline (an open path is always cut on the line). [[tabs|Tabs]] keep the cut-out piece held.
+A profile cuts a slot beside its shape, down through the stock or to a depth. Outside cuts the part out of its [[offcut]]; Inside cuts an [[opening]]; On line cuts a groove centred on the outline (an open path is always cut on the line). [[tabs|Tabs]] keep the cut-out piece held.
 
 ## Side
 

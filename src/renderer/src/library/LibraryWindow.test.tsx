@@ -377,9 +377,15 @@ describe('Library window', () => {
         within(editor()).getByRole('heading', { name: 'Aluminium plate 10' }),
       ).toBeInTheDocument(),
     )
+    // disabled with its reason in the tooltip's line (HL7): aria-disabled keeps the hover
     const remove = within(editor()).getByRole('button', { name: 'Remove…' })
-    expect(remove).toBeDisabled()
-    expect(remove).toHaveAttribute('title', 'Remove its variants first.')
+    expect(remove).toHaveAttribute('aria-disabled', 'true')
+    expect(remove).not.toHaveAttribute('title')
+    await user.hover(remove)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Remove its variants first')
+    await user.unhover(remove)
+    await user.click(remove)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   it('a new chamfer mill (U4): offered type with its V-bit hint, angle and tip fields, drawing, Angle column, V-bit search', async () => {
@@ -425,11 +431,15 @@ describe('Library window', () => {
     expect(legend).toHaveTextContent('DCDiameter')
     expect(legend).toHaveTextContent('LCFFlute length')
     // the draft row shows its type icon like a saved one (DF48)
-    expect(row(/Chamfer 90° Ø6/).querySelector('[title="Chamfer mill"] svg')).not.toBeNull()
-    // short headers explain themselves (DF48)
     expect(
-      within(grid()).getByRole('button', { name: 'Sort by Corner radius (RE)' }),
-    ).toHaveAttribute('title', 'Corner radius (RE)')
+      row(/Chamfer 90° Ø6/).querySelector('[data-type-icon="Chamfer mill"] svg'),
+    ).not.toBeNull()
+    // short headers explain themselves in the shared tooltip (DF48, HL7)
+    const sortRe = within(grid()).getByRole('button', { name: 'Sort by Corner radius (RE)' })
+    expect(sortRe).not.toHaveAttribute('title')
+    await user.hover(sortRe)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Corner radius (RE)')
+    await user.unhover(sortRe)
     await expectNoAxeViolations()
     await user.click(within(editor()).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(row(/Chamfer 90° Ø6/)).toHaveAttribute('aria-selected', 'true'))
@@ -543,7 +553,7 @@ describe('Library window', () => {
       ).toBeInTheDocument(),
     )
     expect(
-      row(/Tapered ball R0.25/).querySelector('[title="Tapered ball end mill"] svg'),
+      row(/Tapered ball R0.25/).querySelector('[data-type-icon="Tapered ball end mill"] svg'),
     ).not.toBeNull()
     await expectNoAxeViolations()
     await user.click(within(editor()).getByRole('button', { name: 'Save' }))
@@ -1340,7 +1350,13 @@ describe('Library window', () => {
     await user.click(screen.getByRole('tab', { name: 'Machines' }))
     await screen.findByRole('grid', { name: 'Machines' })
     await user.click(screen.getByRole('button', { name: /New machine/ }))
-    expect(within(editor()).getByRole('button', { name: 'Import $$…' })).toBeDisabled()
+    // disabled with its reason in the tooltip's line (HL7): aria-disabled, a click opens nothing
+    const importButton = within(editor()).getByRole('button', { name: 'Import $$…' })
+    expect(importButton).toHaveAttribute('aria-disabled', 'true')
+    await user.hover(importButton)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Save the machine first')
+    await user.click(importButton)
+    expect(screen.queryByRole('dialog', { name: /Import/ })).toBeNull()
     // DF231: a machine not yet saved has no Controller tab
     expect(within(editor()).queryByRole('tab', { name: 'Controller' })).toBeNull()
   })

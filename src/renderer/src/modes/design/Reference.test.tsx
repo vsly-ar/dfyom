@@ -144,7 +144,11 @@ async function renderReference() {
     bridge.setFileChoice({ reference: BOX })
     await openPanel()
     await r.user.click(within(inspector()).getByRole('button', { name: 'Import model…' }))
-    await waitFor(() => expect(within(inspector()).getByTitle('box')).toBeVisible())
+    await waitFor(() =>
+      expect(
+        within(inspector()).getByText('box', { selector: '[data-truncated-text]' }),
+      ).toBeVisible(),
+    )
   }
   return { ...r, bridge, d, shell, refs, ui, importBox }
 }
@@ -199,7 +203,9 @@ describe('reference model UI', () => {
       { name: 'design.reference.import', args: { partId: expect.any(String), path: BOX } },
     ])
     // the file name (no name field, DF8) and the size in project units (DF6)
-    expect(within(inspector()).getByTitle('box')).toHaveTextContent(/^box$/)
+    expect(
+      within(inspector()).getByText('box', { selector: '[data-truncated-text]' }),
+    ).toHaveTextContent(/^box$/)
     expect(within(inspector()).queryByLabelText('Name')).not.toBeInTheDocument()
     expect(within(inspector()).getByText('STL · 12 triangles')).toBeInTheDocument()
     // placed size and file size agree at scale 1
@@ -654,12 +660,17 @@ describe('reference model UI', () => {
       ['47 mm', '21 mm'],
     ])
 
-    // X2-1: full precision on hover, where the holes are, and the floor at a mouth below the face
+    // X2-1: full precision on hover (TruncatedText, HL7), where the holes are, and the floor at a
+    // mouth below the face
     const grid = within(holes).getByText(/^4 × Ø 2.45 mm/)
-    expect(grid).toHaveAttribute(
-      'title',
-      '4 × Ø 2.447 mm countersunk Ø 4.861 mm 82.9°, through, grid 2 × 2',
-    )
+    expect(grid).not.toHaveAttribute('title')
+    await user.hover(grid)
+    expect(
+      await screen.findByRole('tooltip', {
+        name: '4 × Ø 2.447 mm countersunk Ø 4.861 mm 82.9°, through, grid 2 × 2',
+      }),
+    ).toBeInTheDocument()
+    await user.unhover(grid)
     expect(within(holes).getByText('First at X 10 mm Y 10 mm · pitch 80 mm × 40 mm')).toBeVisible()
     expect(within(holes).getByText('At X 30 mm Y 30 mm; X 47 mm Y 21 mm')).toBeVisible()
     const facing = await d.dispatch(
@@ -887,7 +898,9 @@ describe('reference model UI', () => {
     await waitFor(() => expect(refs().map((r) => r.name)).toEqual(['big']))
     expect(refs()[0]!.id).not.toBe(old)
     expect(ui().selection.design).toBe(refs()[0]!.id)
-    expect(await within(inspector()).findByTitle('big')).toBeInTheDocument()
+    expect(
+      await within(inspector()).findByText('big', { selector: '[data-truncated-text]' }),
+    ).toBeInTheDocument()
     expect(ui().referencePanel).toBe(true)
   })
 
@@ -901,7 +914,9 @@ describe('reference model UI', () => {
     ).toHaveAccessibleDescription(/Import an STL or STEP model to show it on the stock/)
     await user.click(await findToastAction('Undo'))
     await waitFor(() => expect(refs()).toHaveLength(1))
-    expect(await within(inspector()).findByTitle('box')).toBeInTheDocument()
+    expect(
+      await within(inspector()).findByText('box', { selector: '[data-truncated-text]' }),
+    ).toBeInTheDocument()
   })
 
   it('a failed mesh read says so in the panel and the viewport', async () => {

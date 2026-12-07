@@ -199,7 +199,7 @@ describe('feature UI (U1)', () => {
     const row = await within(navigator()).findByRole('button', {
       name: /^Bolt hole 1, M3 counterbore/,
     })
-    await user.click(within(row).getByTitle('Expand Bolt hole 1'))
+    await user.click(row.querySelector<HTMLElement>('[data-chevron]')!)
     const drill = within(navigator()).getByRole('button', { name: /^Bolt hole 1 · drill/ })
     drill.focus()
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
@@ -318,13 +318,16 @@ describe('feature UI (U1)', () => {
     // the source pocket (10 mm) plus a gap of its tool's diameter along u (U3)
     // axes and unit named (DF44): X and Y on the top face
     expect(within(instances).getByText(/^X \d+\.\d{2} · Y 30\.00 mm$/)).toBeInTheDocument()
-    // the Operations count is the rows shown; its tooltip says what else it holds (DF44)
-    const count = within(navigator()).getByTitle(/^1 row in the list/)
-    expect(count).toHaveTextContent(/^1$/)
-    expect(count).toHaveAttribute(
-      'title',
-      "1 row in the list; 2 operations in all, counting each hole's operations and every clone.",
-    )
+    // the Operations count is the rows shown; its tooltip says what else it holds (DF44, HL7)
+    const count = within(navigator()).getByText(/^1$/, { selector: '[data-state]' })
+    expect(count).not.toHaveAttribute('title')
+    await user.hover(count)
+    expect(
+      await screen.findByRole('tooltip', {
+        name: "1 row in the list; 2 operations in all, counting each hole's operations and every clone.",
+      }),
+    ).toBeInTheDocument()
+    await user.unhover(count)
     await expectNoAxeViolations()
   })
 })

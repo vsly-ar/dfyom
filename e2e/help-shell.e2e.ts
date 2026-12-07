@@ -1,0 +1,124 @@
+// Help tips of the rest of the app (DF229 HL7, docs/plans/proposal-help-tips.md#hl7-the-rest): a
+// Settings row explains itself behind its (i), with More › to the App settings article, and a name
+// cut short with "…" shows in full in the shared tooltip on hover and on its row's keyboard focus
+// (TruncatedText), never in a native title. Windows stay hidden (fixture).
+// With DFYOM_HL7_SHOTS=<dir>: hl7-settings-tip and hl7-truncated-name, light and dark, 1280 × 800.
+import type { Page } from '@playwright/test'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { expect, test } from './app.fixture'
+
+const SHOTS = process.env['DFYOM_HL7_SHOTS']
+
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+/** Shoots the window in light and dark with whatever is open (captures only). */
+async function shoot(page: Page, name: string, reopen: () => Promise<void>): Promise<void> {
+  if (SHOTS === undefined) return
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate(
+      (t) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ theme: t }),
+      theme,
+    )
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await reopen()
+    await page.waitForTimeout(450)
+    await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
+  }
+}
+
+test('HL7: a Settings row explains itself behind its (i), with More › to its article', async ({
+  dfyom,
+}) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await expect(dialog).toBeVisible()
+  // the dialog opens on its first control, not on an (i) (its tip would open at once)
+  await expect(dialog.getByRole('radio', { checked: true }).first()).toBeFocused()
+  // no hint lines under the controls: the explanation is the (i)'s
+  await expect(dialog.locator('p')).toHaveCount(1) // the dialog's own description
+  await expect(dialog.getByText(/snap to grid points this far apart/).first()).toBeHidden()
+  const info = dialog.getByRole('button', { name: 'About Snap grid' })
+  const openTip = async () => {
+    await info.click()
+    await expect(page.getByRole('tooltip')).toContainText('snap to grid points')
+  }
+  await openTip()
+  await expect(info).toHaveAttribute('data-help-article', 'app-settings#snap-grid')
+  await shoot(page, 'hl7-settings-tip', async () => {
+    if (!(await page.getByRole('tooltip').isVisible())) await openTip()
+  })
+  // More › opens the Help window on the article (hidden in tests); the dialog stays
+  await page.getByRole('button', { name: /More/ }).click()
+  await expect
+    .poll(async () => dfyom.app.windows().length, { timeout: 15_000 })
+    .toBeGreaterThanOrEqual(2)
+  await expect(dialog).toBeVisible()
+})
+
+test('HL7: a name cut short shows in full in the shared tooltip, on hover and keyboard focus', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const long =
+    'Lid pocket for the long hinge side with a finger notch, a cable slot and room for the magnets along the front edge'
+  const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {
+    values: {
+      name: 'Birch ply',
+      shape: 'block',
+      length: '200',
+      width: '120',
+      thickness: '12',
+      material: { name: 'Birch plywood', class: 'softwood' },
+    },
+  })
+  await bridgeCall(page, 'project.create', { name: 'lid', unitSystem: 'mm' })
+  const { partId } = await bridgeCall<{ partId: string }>(page, 'design.part.add', {
+    name: 'Lid',
+    stockLibraryItemId: stock.id,
+  })
+  await bridgeCall(page, 'design.pocket.add', {
+    partId,
+    name: long,
+    shape: { kind: 'rectangle', center: ['50', '40'], length: '60', width: '30' },
+    depth: '4',
+  })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const name = navigator.locator('[data-truncated-text]', { hasText: long })
+  await expect(name).toBeVisible()
+  // cut short (the navigator clamps a name to two lines), and no native title
+  expect(
+    await name.evaluate(
+      (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+    ),
+  ).toBe(true)
+  await expect(name).not.toHaveAttribute('title')
+  const reveal = async () => {
+    await page.mouse.move(640, 790)
+    await name.hover()
+    await expect(page.getByRole('tooltip')).toContainText(long)
+  }
+  await reveal()
+  await shoot(page, 'hl7-truncated-name', reveal)
+  // the keyboard: focus on the row reveals the name too
+  await page.mouse.move(640, 790)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  const row = navigator.getByRole('button', { name: new RegExp(`^${long}`) })
+  await row.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('tooltip')).toContainText(long)
+})

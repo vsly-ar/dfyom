@@ -314,7 +314,9 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // in the Reference panel (DF3); Fit mode without scaling, height Bottom (DF5)
   const references = await openReferencePanel(page)
   await references.getByRole('button', { name: 'Import model…' }).click()
-  await expect(references.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    references.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+  ).toBeVisible({ timeout: 30_000 })
   await fitReference(references, { scale: false, height: 'Bottom' })
   await expect(input(inspector, 'Position Z')).toHaveValue('-40 mm')
   await expect(inspector.getByText('Fits inside the stock', { exact: true })).toBeVisible()
@@ -808,7 +810,9 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     await nav2.getByRole('button', { name: 'Open project' }).click()
     await expect(page2).toHaveTitle('Enclosure shapes')
     const references2 = await openReferencePanel(page2)
-    await expect(references2.getByTitle('enclosure-wood-base')).toBeVisible()
+    await expect(
+      references2.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+    ).toBeVisible()
     await expect(references2.getByText('STL · 49 806 triangles')).toBeVisible()
     // the shapes: the cavity's fillets, the notch's two items, the groove's open path; choosing
     // a row selects it and closes the dialog

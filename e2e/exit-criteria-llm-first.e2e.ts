@@ -272,7 +272,9 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   // ── The STL in the Reference panel, its default fit (X0's placement) ─────────────────────
   let panel = await openReferencePanel(page)
   await panel.getByRole('button', { name: 'Import model…' }).click()
-  await expect(panel.getByTitle('enclosure-wood-base')).toBeVisible({ timeout: 30_000 })
+  await expect(
+    panel.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),
+  ).toBeVisible({ timeout: 30_000 })
   await expect(input(panel, 'Position Z')).toHaveValue('-39 mm')
 
   // ── Levels from both faces: the bands' middles are where the sections go ─────────────────
@@ -453,10 +455,11 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   await expect(holes.getByText(text)).toBeVisible({ timeout: 30_000 })
   // X2-1: the full precision on hover and where the holes are (the face frame, 0.001 mm)
   const hole = EXIT_HOLES.bottom.group
-  await expect(holes.getByText(text)).toHaveAttribute(
-    'title',
+  await holes.getByText(text).hover()
+  await expect(page.getByRole('tooltip')).toHaveText(
     '4 × Ø 2.447 mm countersunk Ø 4.861 mm 82.8°, 3.944 mm deep, grid 2 × 2',
   )
+  await page.mouse.move(0, 0)
   await expect(
     holes.getByText(
       `First at u ${hole.holes[0][0]} mm v ${hole.holes[0][1]} mm · pitch 177.062 mm × 88.531 mm`,

@@ -11,6 +11,7 @@ import { useCall } from '../shell/hooks'
 import { Icon, Button, Checkbox, Dialog, ErrorMessage, Field } from '../ui'
 import styles from './GrblImportDialog.module.css'
 import formStyles from './LibraryForm.module.css'
+import { TooltipSlot } from '../ui/Tooltip/TooltipSlot'
 
 const m = libraryMessages.machine
 const t = m.grblImport
@@ -99,6 +100,7 @@ export function GrblImportDialog({
   const [error, setError] = useState<{ data: AppErrorData; message: string } | null>(null)
 
   const onOpenChange = (o: boolean) => {
+    if (o && disabled) return
     if (o) {
       setText('')
       setDiff(null)
@@ -146,16 +148,26 @@ export function GrblImportDialog({
     await onImported()
   }
 
+  // DF229 HL7: unsaved, it stays focusable (aria-disabled) so its tooltip says why; the dialog
+  // does not open then (onOpenChange)
   const trigger = (
-    <Button
-      size="sm"
-      variant="ghost"
-      icon={<Icon name="paste" />}
-      disabled={disabled}
-      title={disabled ? t.saveFirst : undefined}
+    <TooltipSlot
+      tip={t.open}
+      line={
+        disabled
+          ? libraryMessages.controlTips.grblSaveFirst
+          : libraryMessages.controlTips.grblImport
+      }
     >
-      {t.open}
-    </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<Icon name="paste" />}
+        aria-disabled={disabled || undefined}
+      >
+        {t.open}
+      </Button>
+    </TooltipSlot>
   )
 
   const footer =

@@ -12,7 +12,7 @@ The navigator on the left starts with the part row: the part's name (select it t
 
 ## Rows
 
-Each row is an operation, or a feature with its own operations nested under it (a [[bolt-hole|bolt hole]]'s drilling and counterbore, the instances of [[clones]]). Click a row to select it: the 3D view and the inspector follow. A row shows a warning badge with the count of its findings, and an error marker where the part's evaluation failed.
+Each row is an [[operation]], or a [[feature]] with its own operations nested under it (a [[bolt-hole|bolt hole]]'s drilling and counterbore, the instances of [[clones]]). Click a row to select it: the 3D view and the inspector follow. A row shows a warning badge with the count of its [[dfm|DFM]] findings, and an error marker where the part's evaluation failed.
 
 ## Design order
 
@@ -24,11 +24,11 @@ Right-click a row or press Shift+F10 on it for its actions: Chamfer, Make Clones
 
 ## Disabling
 
-**Disable** keeps an operation or feature in the list but leaves it out of the 3D model, the checks, Plan and export. Its row shows **Off**. What builds on it is off too, until you enable it again.
+**Disable** keeps an operation or feature in the list but leaves it out of the 3D model, the checks, Plan and export. Its row shows **Off**. What builds on it is off too, until you enable it again ([[disabled]]).
 
 ## Already cut
 
-**Mark as already cut** says the stock no longer has that material: it was cut by a program, by hand, or was missing when the stock arrived. Plans keep it as removed and export nothing for it. A run that finishes an operation marks it with the date; if you edit it afterwards the row shows **Changed** and plans cut only the difference. The part menu's **Clear cut marks** starts again on a new blank.
+**Mark as already cut** says the stock no longer has that material: it was cut by a program, by hand, or was missing when the stock arrived. Plans keep it as removed and export nothing for it. A run that finishes an operation marks it with the date; if you edit it afterwards the row shows **Changed** and plans cut only the difference. The part menu's **Clear cut marks** starts again on a new blank. See [[already-cut|Already cut]].
 
 ## Parts
 

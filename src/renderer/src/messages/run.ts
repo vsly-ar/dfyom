@@ -1892,6 +1892,9 @@ export const runMessages = {
     unhomedHint: 'Not homed: positions count from power-up.',
     /** DF173 G5: the live `Pn:` inputs line. */
     inputs: 'Inputs',
+    /** DF229 HL7: the Inputs (i). */
+    inputsHint:
+      'Lit while the controller reports the pin active (GRBL Pn:). Lit with nothing touching it points to wiring or an inverted input.',
     inputOn: 'active',
     inputOff: 'off',
     inputNames: {

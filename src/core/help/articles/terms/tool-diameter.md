@@ -8,7 +8,7 @@ The tool diameter (DC in the ISO 13399 drawing) is the diameter of the cutting e
 
 ## In DFYOM
 
-Toolpaths run half the diameter away from the edge they cut, so a wrong diameter makes every part too big or too small. It is also the smallest inside corner radius a pocket gets (half the diameter), the width of a slot, and the size of a drilled hole. The [[feed-rate|feeds]] calculator picks its [[chip-load|chip load]] by diameter.
+Toolpaths run half the diameter away from the edge they cut, so a wrong diameter makes every part too big or too small. It is also the smallest inside corner radius a pocket gets (half the diameter), the width of a slot, and the size of a drilled hole. The [[feed-rate|feeds]] calculator picks its [[chip-load|chip load]] by diameter, and turns a [[surface-speed|surface speed]] into rpm with it ([[effective-diameter|effective diameter]] for a shallow ball or bull-nose cut).
 
 ## Typical values
 

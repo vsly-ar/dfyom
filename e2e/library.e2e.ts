@@ -304,7 +304,7 @@ test('library window: a new tapered ball end mill, 1/8″ shank, R0.25 at 3.6° 
   await expect(grid.getByRole('row', { name: /Unsaved/ })).toHaveCount(0)
   const row = grid.getByRole('row', { name: /Tapered ball R0.25 3.6°/ })
   await expect(row).toContainText('3.6°/side')
-  await expect(row.locator('[title="Tapered ball end mill"] svg')).toHaveCount(1)
+  await expect(row.locator('[data-type-icon="Tapered ball end mill"] svg')).toHaveCount(1)
 
   // stored: the values come back from the library after leaving the tab
   await lib.getByRole('tab', { name: 'Machines' }).click()

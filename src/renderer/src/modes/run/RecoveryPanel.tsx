@@ -39,6 +39,7 @@ import {
   Info,
   StatusChip,
   Tooltip,
+  TruncatedText,
 } from '../../ui'
 import { AlarmPanel, inAlarm } from './AlarmPanel'
 import { useJogControls, useMachineJog } from './JogPad'
@@ -1149,14 +1150,16 @@ function LaunchSource({
               {projectPath === undefined ? null : (
                 <>
                   <br />
-                  <span className={styles['hint']} title={projectPath}>
+                  <TruncatedText className={styles['hint']} full={projectPath}>
                     {l.project(baseName(projectPath))}
-                  </span>
+                  </TruncatedText>
                 </>
               )}
             </>
           )}
-          {runFile === undefined ? null : <span title={runFile.path}>{l.file(runFile.name)}</span>}
+          {runFile === undefined ? null : (
+            <TruncatedText full={runFile.path}>{l.file(runFile.name)}</TruncatedText>
+          )}
         </dd>
       </dl>
       {launch.plan !== undefined && !planHere ? (

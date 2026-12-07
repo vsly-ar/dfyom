@@ -28,7 +28,7 @@ import {
   type StepKind,
 } from '../ui'
 import { lengthSource } from '../messages/dfm'
-import { Button } from '../ui'
+import { Button, Tooltip } from '../ui'
 import { AXES, qdto, type Axis, type MachineDraft, type QDto } from './form'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 import { HolderGroup } from './HolderGroup'
@@ -636,19 +636,20 @@ export function MachineFields({
       ))}
       <div className={styles['actions']}>
         {currentPosition === undefined ? null : (
-          <Button
-            size="sm"
-            disabled={useXY === undefined}
-            title={currentPosition.reason ?? m.toolSetterUseHint}
-            aria-describedby={useXY === undefined ? setterReasonId : undefined}
-            onClick={() =>
-              useXY === undefined
-                ? undefined
-                : set({ toolSetter: { x: lengthDto(useXY[0]), y: lengthDto(useXY[1]) } })
-            }
-          >
-            {m.toolSetterUse}
-          </Button>
+          <Tooltip content={m.toolSetterUse} line={libraryMessages.controlTips.toolSetterUse}>
+            <Button
+              size="sm"
+              disabled={useXY === undefined}
+              aria-describedby={useXY === undefined ? setterReasonId : undefined}
+              onClick={() =>
+                useXY === undefined
+                  ? undefined
+                  : set({ toolSetter: { x: lengthDto(useXY[0]), y: lengthDto(useXY[1]) } })
+              }
+            >
+              {m.toolSetterUse}
+            </Button>
+          </Tooltip>
         )}
         {values.toolSetter === undefined ? null : (
           <Button size="sm" variant="ghost" onClick={() => set({ toolSetter: undefined })}>
@@ -656,14 +657,18 @@ export function MachineFields({
           </Button>
         )}
         {setterSet && toolChangeXYUnset ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            title={m.toolSetterWaitHereHint}
-            onClick={() => toolChange({ x: values.toolSetter!.x, y: values.toolSetter!.y })}
+          <Tooltip
+            content={m.toolSetterWaitHere}
+            line={libraryMessages.controlTips.toolSetterWaitHere}
           >
-            {m.toolSetterWaitHere}
-          </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => toolChange({ x: values.toolSetter!.x, y: values.toolSetter!.y })}
+            >
+              {m.toolSetterWaitHere}
+            </Button>
+          </Tooltip>
         ) : null}
       </div>
       {/* DF228 copy sweep: why not, as a chip with the sentence in its (i) */}

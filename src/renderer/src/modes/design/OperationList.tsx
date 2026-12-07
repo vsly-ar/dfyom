@@ -43,6 +43,8 @@ import {
   isContextMenuKey,
   openContextMenu,
   ReorderStatus,
+  Tooltip,
+  TruncatedText,
   useReorder,
   type MenuEntry,
   type Reorder,
@@ -498,10 +500,12 @@ function OffMarker({ ctx, id }: { ctx: ListContext; id: string }): React.JSX.Ele
   return (
     <>
       {cut}
-      <span className={styles['opOff']} title={title}>
-        {m.navigator.off}
-        <span className={styles['srOnly']}>{`: ${title}`}</span>
-      </span>
+      <Tooltip content={title} side="top">
+        <span className={styles['opOff']}>
+          {m.navigator.off}
+          <span className={styles['srOnly']}>{`: ${title}`}</span>
+        </span>
+      </Tooltip>
     </>
   )
 }
@@ -528,16 +532,17 @@ function CutMarker({ part, id }: { part: PartDTO; id: string }): React.JSX.Eleme
       ? m.navigator.cutByRunTitle(markDay(mark.at))
       : m.navigator.cutTitle
   return (
-    <span
-      className={styles['opCut']}
-      title={title}
-      data-cut-marker={mark?.by ?? 'hand'}
-      data-tone={changed ? 'warning' : undefined}
-    >
-      <Icon name={changed ? 'warning' : 'success'} />
-      {changed ? m.navigator.cutChanged : m.navigator.cut}
-      <span className={styles['srOnly']}>{`: ${title}`}</span>
-    </span>
+    <Tooltip content={title} side="top">
+      <span
+        className={styles['opCut']}
+        data-cut-marker={mark?.by ?? 'hand'}
+        data-tone={changed ? 'warning' : undefined}
+      >
+        <Icon name={changed ? 'warning' : 'success'} />
+        {changed ? m.navigator.cutChanged : m.navigator.cut}
+        <span className={styles['srOnly']}>{`: ${title}`}</span>
+      </span>
+    </Tooltip>
   )
 }
 
@@ -545,17 +550,21 @@ function RowMarkers({ failed, count }: { failed: boolean; count: number }): Reac
   return (
     <>
       {failed ? (
-        <span className={styles['opFailed']} title={m.navigator.failed}>
-          <Icon name="error" />
-          <span className={styles['srOnly']}>{m.navigator.failed}</span>
-        </span>
+        <Tooltip content={m.navigator.failed} side="top">
+          <span className={styles['opFailed']}>
+            <Icon name="error" />
+            <span className={styles['srOnly']}>{m.navigator.failed}</span>
+          </span>
+        </Tooltip>
       ) : null}
       {count > 0 ? (
-        <span className={styles['opBadge']} title={m.navigator.warnings(count)}>
-          <Icon name="warning" />
-          <span aria-hidden="true">{count}</span>
-          <span className={styles['srOnly']}>{m.navigator.warnings(count)}</span>
-        </span>
+        <Tooltip content={m.navigator.warnings(count)} side="top">
+          <span className={styles['opBadge']}>
+            <Icon name="warning" />
+            <span aria-hidden="true">{count}</span>
+            <span className={styles['srOnly']}>{m.navigator.warnings(count)}</span>
+          </span>
+        </Tooltip>
       ) : null}
     </>
   )
@@ -597,9 +606,7 @@ function OperationRow({
           onKeyDown={(e) => ctx.key(e, op.id)}
         >
           <Icon {...partOperationIconProps(ctx.part.dto, op)} />
-          <span className={styles['opName']} title={op.name}>
-            {op.name}
-          </span>
+          <TruncatedText className={styles['opName']}>{op.name}</TruncatedText>
           <OffMarker ctx={ctx} id={op.id} />
           <RowMarkers failed={ctx.failedAt === op.id} count={n} />
         </button>
@@ -680,9 +687,7 @@ function FeatureRow({
             <Chevron open={open} name={feature.name} onToggle={() => ctx.toggle(feature.id)} />
             <Icon name={featureIcon(feature)} />
             <span className={styles['featureText']}>
-              <span className={styles['opName']} title={feature.name}>
-                {feature.name}
-              </span>
+              <TruncatedText className={styles['opName']}>{feature.name}</TruncatedText>
               {readout.length > 0 ? (
                 <span className={styles['featureReadout']}>{readout}</span>
               ) : null}
@@ -726,17 +731,19 @@ function Chevron({
   onToggle: () => void
 }): React.JSX.Element {
   return (
-    <span
-      className={styles['chevron']}
-      data-open={open || undefined}
-      title={open ? f.collapse(name) : f.expand(name)}
-      onClick={(e) => {
-        e.stopPropagation()
-        onToggle()
-      }}
-    >
-      <Icon name="chevron-down" />
-    </span>
+    <Tooltip content={open ? f.collapse(name) : f.expand(name)} shortcut={open ? '←' : '→'}>
+      <span
+        className={styles['chevron']}
+        data-open={open || undefined}
+        data-chevron=""
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggle()
+        }}
+      >
+        <Icon name="chevron-down" />
+      </span>
+    </Tooltip>
   )
 }
 
@@ -772,9 +779,9 @@ function OwnedRow({
           onKeyDown={(e) => ctx.key(e, op.id)}
         >
           <Icon {...partOperationIconProps(ctx.part.dto, op)} />
-          <span className={styles['opName']} title={roleLabel(featureName, op.name)}>
+          <TruncatedText className={styles['opName']}>
             {roleLabel(featureName, op.name)}
-          </span>
+          </TruncatedText>
           <OffMarker ctx={ctx} id={op.id} />
           <RowMarkers failed={ctx.failedAt === op.id} count={n} />
         </button>

@@ -3,6 +3,7 @@
 // Doc: docs/conventions/ui.md#inventory-v01, #design-system (thumb stays amber)
 import { ToggleGroup } from 'radix-ui'
 import { useRef, type ReactNode } from 'react'
+import { Tooltip } from '../Tooltip/Tooltip'
 import { useSlidingIndicator } from '../useSlidingIndicator'
 import styles from './SegmentedControl.module.css'
 
@@ -78,23 +79,33 @@ export function SegmentedControl<V extends string>({
       className={[styles['root'], className].filter(Boolean).join(' ')}
     >
       <span className={styles['thumb']} style={thumb} aria-hidden="true" />
-      {options.map((o) => (
-        <ToggleGroup.Item
-          key={o.value}
-          value={o.value}
-          disabled={o.disabled ?? false}
-          {...(tabbable ? {} : { tabIndex: -1 })}
-          {...(o.fullLabel === undefined ? {} : { 'aria-label': o.fullLabel, title: o.fullLabel })}
-          className={styles['item']}
-        >
-          {o.icon !== undefined ? (
-            <span className={styles['icon']} aria-hidden="true">
-              {o.icon}
-            </span>
-          ) : null}
-          {o.label}
-        </ToggleGroup.Item>
-      ))}
+      {options.map((o) => {
+        const item = (
+          <ToggleGroup.Item
+            key={o.value}
+            value={o.value}
+            disabled={o.disabled ?? false}
+            {...(tabbable ? {} : { tabIndex: -1 })}
+            {...(o.fullLabel === undefined ? {} : { 'aria-label': o.fullLabel })}
+            className={styles['item']}
+          >
+            {o.icon !== undefined ? (
+              <span className={styles['icon']} aria-hidden="true">
+                {o.icon}
+              </span>
+            ) : null}
+            {o.label}
+          </ToggleGroup.Item>
+        )
+        // a shortened label's full name in the shared Tooltip, never a native title (DF229 HLQ8)
+        return o.fullLabel === undefined ? (
+          item
+        ) : (
+          <Tooltip key={o.value} content={o.fullLabel}>
+            {item}
+          </Tooltip>
+        )
+      })}
     </ToggleGroup.Root>
   )
 }

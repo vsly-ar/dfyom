@@ -8,7 +8,7 @@ After a stop, a crash, a broken bit or a lost connection, Run can continue the p
 
 ## Where it stopped
 
-DFYOM knows which lines the controller acknowledged and which it was executing. The recovery panel shows that line and how sure it is; lines sent but not yet acknowledged may have run too.
+DFYOM knows which lines the controller acknowledged and which it was executing (the [[executing-line|executing line]]), and keeps them in its [[run-journal|run journal]]. The recovery panel shows that line and how sure it is; lines sent but not yet acknowledged may have run too.
 
 ## Before resuming
 
@@ -19,8 +19,8 @@ DFYOM knows which lines the controller acknowledged and which it was executing. 
 
 ## How it resumes
 
-Run replays the program's state up to the start line (units, spindle, feed) without moving, rises to the [[safe-height|safe height]], moves over the start point, starts the spindle and plunges back. **Start at** in the pre-flight picks an earlier line or an operation's start.
+Run replays the program's state up to the start line (units, spindle, feed) without moving, rises to the [[safe-height|safe height]], moves over the start point, starts the spindle and plunges back. **Start at** in the pre-flight picks an earlier line or an operation's start; Run moves a line inside a pass back to a [[resume-point|resume point]]. A stopped operation remembers its [[stop-line|stop line]].
 
 ## Cut marks
 
-On a fresh run of a plan that was partly cut, cut marks offer to skip the operations that are already done.
+On a fresh run of a plan that was partly cut, cut marks offer to skip the operations that are already done. An operation stopped near its end shows [[completed-stopped|Completed (stopped)]] and is skipped only if you tick it.

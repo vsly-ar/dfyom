@@ -4,7 +4,7 @@ section: Terms
 aliases: flutes, NOF, number of flutes, teeth
 ---
 
-The flute count is the number of cutting edges of an end mill or drill, each with a groove that carries the chips away.
+The flute count is the number of cutting edges ([[flute|flutes]]) of an end mill or drill, each with a groove that carries the chips away.
 
 ## In DFYOM
 

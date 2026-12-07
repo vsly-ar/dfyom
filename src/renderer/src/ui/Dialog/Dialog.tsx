@@ -97,6 +97,25 @@ export interface DialogProps {
   placement?: 'center' | 'end'
 }
 
+/** Keyboard-reachable elements, in document order (Radix's own first-focus choice, roughly). */
+const TABBABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * DF229 HL7: a dialog opens with focus on its first control, not on an (i) before it: focus on an
+ * (i) would open its help tip at once, and the first Escape would close the tip, not the dialog.
+ */
+function skipInfoOnOpen(event: Event): void {
+  const root = event.target
+  if (!(root instanceof HTMLElement)) return
+  const all = [...root.querySelectorAll<HTMLElement>(TABBABLE)]
+  if (all[0]?.hasAttribute('data-info-trigger') !== true) return
+  const first = all.find((el) => !el.hasAttribute('data-info-trigger'))
+  if (first === undefined) return
+  event.preventDefault()
+  first.focus()
+}
+
 export function Dialog({
   title,
   description,
@@ -135,6 +154,7 @@ export function Dialog({
           {...(description === undefined ? { 'aria-describedby': undefined } : {})}
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+          onOpenAutoFocus={skipInfoOnOpen}
         >
           <InDialogContext.Provider value={true}>
             <DialogHead
