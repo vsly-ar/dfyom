@@ -108,7 +108,7 @@ export function mirrorRefIssues(
       issues.push({ path: ['rows', i, field], rule, message, params: { about: m.about ?? '' } })
     if (m.about !== undefined && m.at !== undefined) at('at', 'oneOf', 'give about or at, not both')
     if (m.about === undefined) return
-    const row = `${clones.name}'s mirror row (row ${i + 1})`
+    const row = `mirror row ${i + 1} of ${clones.name}`
     if (m.about === clones.id)
       return at('about', 'clonesMirrorRef', `${row} cannot mirror about itself`)
     const target = referenced(m.about, ops)

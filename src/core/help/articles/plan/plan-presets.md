@@ -28,7 +28,7 @@ The tool's own [[cutting-presets|cutting presets]] are listed too, for its cutti
 
 ## Applying a preset
 
-**Apply** copies the preset into the pass: its speed and feed are worked out for this pass's tool (the same surface speed and [[chip-load|chip load]] per diameter; stepdown and stepover as a share of the diameter), then lowered to the plan machine's spindle and feed limits. Values you entered still win. Its parameters, such as the [[finishing-allowance|finishing allowance]], are set as well.
+**Apply** copies the preset into the pass: its speed and feed are worked out for this pass's tool (the same surface speed and [[chip-load|chip load]] per diameter; stepdown and stepover as a share of the diameter), then lowered to the plan machine's spindle and feed limits. A Recommended preset (saved from auto mode) also has its stepdown fitted to the spindle's power, as auto mode does. Values you entered still win. Its parameters, such as the [[finishing-allowance|finishing allowance]], are set as well.
 
 The pass's [[feeds-level|feeds level]] still applies: a gentler level lowers the stepdown and stepover; the speed and feed stay. Changing the operation's tool removes the copy.
 

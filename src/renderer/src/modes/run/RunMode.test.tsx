@@ -536,16 +536,9 @@ describe('Run mode', () => {
     // in Alarm, jog and work zero say why they are disabled
     expect(within(t.nav()).getByRole('button', { name: 'Jog X+' })).toBeDisabled()
     expect(within(t.nav()).getAllByText('Home the machine first.').length).toBeGreaterThan(0)
-    // v0.5 RV3, DF143: the probe input live, and the probe check's prompt
-    const probe = within(t.dock()).getByRole('group', { name: 'Probe input' })
-    expect(within(probe).getByText('Open')).toBeInTheDocument()
-    // DF228 RL4: a short label; the sentence is the (i)'s and the announced status
-    expect(within(probe).getByText('Touch plate to bit')).toBeVisible()
-    expect(
-      within(probe)
-        .getAllByText('Touch the plate to the bit to test the probe.')
-        .some((e) => e.getAttribute('role') === 'status'),
-    ).toBe(true)
+    // hardening DF244: no probe input group on the Probing tab (the Inputs line shows the pin)
+    expect(within(t.dock()).queryByRole('group', { name: 'Probe input' })).toBeNull()
+    expect(within(t.dock()).queryByText('Touch plate to bit')).toBeNull()
     await expectNoAxeViolations()
   })
 
@@ -2376,29 +2369,22 @@ describe('Run mode', () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)
     expect(within(t.dock()).getByText(/Touch plate 10(\.0+)? mm/)).toBeInTheDocument()
-    // DF143: probing waits for the probe check (touching, then open), said by the prompt
+    // hardening DF244: Probe Z does not wait for the session probe check, and the tab has no
+    // probe input group; the dialog's touch (DF168) is the check, and the tab's chip says Ready
     const button = within(t.dock()).getByRole('button', { name: 'Probe Z' })
-    expect(button).toBeDisabled()
-    expect(button).toHaveAccessibleDescription('Touch the plate to the bit to test the probe.')
-    expect(within(t.dock()).getByText('Touch plate to bit')).toBeVisible()
-    t.machine.push({ pins: 'P' })
-    expect(within(t.dock()).getByText('Let go')).toBeVisible()
-    expect(
-      within(within(t.dock()).getByRole('group', { name: 'Probe input' })).getByText('Touching'),
-    ).toBeVisible()
-    expect(button).toBeDisabled()
-    t.machine.push({ pins: '' })
-    expect(within(t.dock()).getByText('Probe tested')).toBeVisible()
-    expect(within(t.dock()).getByTestId('probe-input-info')).toHaveAccessibleDescription(
-      'Probe tested: probing is enabled.',
-    )
-    // the virtual machine offers to touch its probe
-    expect(within(t.dock()).getByRole('button', { name: 'Touch probe' })).toBeInTheDocument()
+    expect(button).toBeEnabled()
+    expect(button).not.toHaveAttribute('aria-describedby')
+    expect(within(t.dock()).queryByRole('group', { name: 'Probe input' })).toBeNull()
+    expect(within(t.dock()).queryByRole('button', { name: 'Touch probe' })).toBeNull()
+    const tab = t.dock().querySelector<HTMLElement>('[data-run-tab="probing"]')!
+    expect(within(tab).getByText('Ready')).toBeInTheDocument()
+    await expectNoAxeViolations(t.dock())
+    touchProbe(t) // a touch before the dialog opened does not count for it
     await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(confirm).getByText(/clip on the bit/)).toBeInTheDocument()
     expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
-    // DF168: Probe waits for a touch since the dialog opened (the check above does not count)
+    // DF168: Probe waits for a touch since the dialog opened (a touch before does not count)
     const probe = within(confirm).getByRole('button', { name: 'Probe' })
     const touchGroup = within(within(confirm).getByRole('group', { name: 'Probe touch' }))
     expect(probe).toBeDisabled()
@@ -4131,7 +4117,7 @@ describe('tool setter (DF172 TS2)', () => {
     // no Re-zero or Check without a reference
     expect(within(block).queryByRole('button', { name: 'Re-zero on the setter' })).toBeNull()
     await expectNoAxeViolations()
-    // DF143 + DF168: a touch of the plate to the bit since the dialog opened
+    // DF168: a touch of the plate to the bit since the dialog opened (DF244: the only check)
     touchProbe(t)
     await waitFor(() => expect(measure).toBeEnabled())
     await t.user.click(measure)
@@ -4288,9 +4274,9 @@ describe('tool setter (DF172 TS2)', () => {
     scriptSetter(t, () => ({ ok: true, value: {} }))
     const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
     expect(probing.getByText('No setter reference')).toBeInTheDocument()
-    touchProbe(t)
+    // hardening DF244: Measure does not wait for the session probe check (its confirmation does)
     const measure = probing.getByRole('button', { name: 'Measure on the tool setter' })
-    await waitFor(() => expect(measure).toBeEnabled())
+    expect(measure).toBeEnabled()
     await t.user.click(measure)
     const confirm = await screen.findByRole('alertdialog', { name: 'Measure on the tool setter?' })
     expect(within(confirm).getByRole('list', { name: 'Steps' })).toHaveTextContent(

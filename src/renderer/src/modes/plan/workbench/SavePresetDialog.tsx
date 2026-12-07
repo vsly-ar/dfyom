@@ -2,7 +2,8 @@
 // (`presetToSave`: ratios of the tool Ø, its params as entered), keyed to this tool, material and
 // machine only when ticked. A name one of the library's presets of this pass type already has
 // replaces it (`library.cuttingPreset.update`, revision + 1: passes that applied it show Preset
-// changed).
+// changed). No sentence on screen: the description is read by screen readers only and the Name
+// field's (i) explains what is saved (UI vision, docs/conventions/info-tips.md).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw12
 import { useState } from 'react'
 import type { PresetPassType } from '../../../../../core/library/cutting-preset.dto'
@@ -100,6 +101,7 @@ export function SavePresetDialog({
       }}
       title={m.title}
       description={m.description}
+      hideDescription
       footer={
         <>
           <DialogClose>
@@ -119,6 +121,7 @@ export function SavePresetDialog({
       {failed !== undefined ? <ErrorMessage error={failed} /> : null}
       <Field
         label={m.name}
+        info={w.saveTips.name}
         messages={
           same === undefined ? [] : [{ id: 'replaces', severity: 'note', text: m.replaces }]
         }

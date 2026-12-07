@@ -28,6 +28,7 @@ import {
   Button,
   Checkbox,
   ErrorMessage,
+  escapeTakenOnlyByTooltip,
   Icon,
   IconButton,
   Menu,
@@ -379,14 +380,15 @@ export function ClonesDraft({
     select(id)
   }
   // DF240 CU3: Escape leaves the draft, which makes the Clones (the user's "create them anyway"),
-  // wherever the focus is; a field's own Escape, an open menu, list or dialog takes it first
+  // wherever the focus is; a field's own Escape, an open menu, list or dialog takes it first. A
+  // control tooltip does not: it goes on any key and the key still acts (follow-up: one Escape)
   const makeRef = useRef(make)
   useEffect(() => {
     makeRef.current = make
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || (e.defaultPrevented && !escapeTakenOnlyByTooltip(e))) return
       const layer = document.querySelector(
         '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
       )

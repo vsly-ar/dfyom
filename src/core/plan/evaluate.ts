@@ -106,9 +106,11 @@ export interface OperationEvaluation {
 }
 
 /**
- * PW12: an applied cutting preset's copy as the pass's preset (its stored values, never adapted
- * again: they were adapted to the plan machine when applied). None when the copy lacks a speed,
- * feed or plunge rate (a finishing preset's copy on a cutting pass: an edited file).
+ * PW12: an applied cutting preset's copy as the pass's preset (its stored values: their speed and
+ * feeds were adapted to the plan machine's limits when applied; one saved from the calculator,
+ * provenance `recommended`, is also fitted to the power at resolution, `FeedsInput.presetAdapts`).
+ * None when the copy lacks a speed, feed or plunge rate (a finishing preset's copy on a cutting
+ * pass: an edited file).
  */
 export function appliedPreset(p: AppliedPresetDTO): Option<CuttingPreset> {
   const v = overridesOf({ overrides: p.values })
@@ -337,6 +339,11 @@ export function evaluateOperation(
     auto: autoRequested,
     locked: settings.locked ?? [],
     stickout,
+    // PW12 follow-up: a preset saved from the calculator is fitted to the machine as the
+    // calculator's own values are (docs/architecture/feeds-speeds.md, DF139)
+    ...(applied.isSome() && settings.preset?.provenance === 'recommended'
+      ? { presetAdapts: true }
+      : {}),
     ...(kind === 'facing' && ops[0]?.kind === 'facing'
       ? { facingDepth: ops[0].depth.canonical }
       : {}),
