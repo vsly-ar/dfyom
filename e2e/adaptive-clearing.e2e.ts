@@ -154,7 +154,9 @@ test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, dra
 
   // ── AC3: adaptive in 6061 starts at a 50 % cut load; Page Up (ten 5 % steps) to 100 %,
   // regenerated: the time changes ──────────────────────────────────────────────────────────
-  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  // the tab may carry ", has warnings": the preset's 900 mm/min at 18 000 rpm rubs (feeds.rubbing),
+  // a finding plan.warning.list reports since AC4 (before, it threw on the fit's km-radius arcs)
+  await dock.getByRole('tab', { name: /^Feeds\b/ }).click()
   const load = dock.getByRole('slider', { name: 'Cut load' })
   await expect(load).toHaveAttribute('aria-valuetext', '50 % · Custom')
   await expect(dock.getByTestId('cut-load-value')).toHaveText('50 %')

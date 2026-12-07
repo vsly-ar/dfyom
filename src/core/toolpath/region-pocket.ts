@@ -835,7 +835,10 @@ export function generateRegionPocket(
         approach(s0)
         b.line(at(s0, z), cutting.plungeRate, 'plunge')
       }
-      flat(segs, z).forEach((s, j) => b.seg(s, moveFeed(j), 'cut', materialLeft))
+      // AC4: a pass whose feed comes from its measured engagement keeps it on concave arcs too
+      // (the raster's angle already holds the arc's larger engagement); not slowed again by A3
+      const side = cut.kind === 'pass' && degs !== undefined ? undefined : materialLeft
+      flat(segs, z).forEach((s, j) => b.seg(s, moveFeed(j), 'cut', side))
       free = cut.free
       ringEnd = undefined
     }
