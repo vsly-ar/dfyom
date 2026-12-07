@@ -139,6 +139,29 @@ describe('the feed per move (AC3)', () => {
     expect(levels(tp)).toBe(2)
   })
 
+  // AC4 (proposal § AC4 implementation notes): the measured engagement already holds the chip on
+  // a pass's concave arcs, so DF220 A3 does not slow them again; unrated passes keep A3
+  it('concave pass arcs keep the engagement feed when rated, A3 slows them when not (AC4)', () => {
+    /** Cut arcs turning away from the material (climb: counter-clockwise) tighter than D. */
+    const concave = (tp: Toolpath) => {
+      const out: { feed: number }[] = []
+      let at: readonly number[] = [0, 0, 0]
+      for (const m of rough(tp)) {
+        if (m.kind === 'arc' && m.role === 'cut' && !m.cw) {
+          const r = Math.hypot(at[0]! - m.center[0], at[1]! - m.center[1])
+          if (r < D) out.push({ feed: m.feed })
+        }
+        at = m.kind === 'drill' ? [m.at[0], m.at[1], m.retract] : m.to
+      }
+      return out
+    }
+    const rated = concave(generateRegionPocket(input(), port).unwrap())
+    expect(rated.filter((a) => a.feed >= FEED).length).toBeGreaterThan(0)
+    const unrated = concave(generateRegionPocket(input({ rated: false }), port).unwrap())
+    expect(unrated.length).toBeGreaterThan(0)
+    for (const a of unrated) expect(a.feed).toBeLessThan(FEED)
+  })
+
   it('not rated as adaptive (AC1/AC2 inputs): never above the feed, as before', () => {
     const tp = generateRegionPocket(input({ rated: false }), port).unwrap()
     expect(Math.max(...feeds(rough(tp), 'cut'))).toBe(FEED)

@@ -21,7 +21,9 @@
  * the heading turned farthest towards the material whose engagement stays ≤ the limit, the tool
  * centre inside the piece (a position outside reads as over the limit, so a pass slides along the
  * piece's boundary). A pass ends where no heading holds the limit, after `AIR_END` of air once it
- * has cut, or at `AIR_START` of air before it cuts. The first pass starts where the helix ends,
+ * has cut, or at `AIR_START` of air before it cuts; AC4: the air after its last cutting step is
+ * then taken back (the raster logs the pass's stamps and rolls them back), so the pass ends where
+ * it last cut and a pass that never cut is dropped. The first pass starts where the helix ends,
  * tangent to the bore (a spiral out of it falls out of the tracking); later passes start at points
  * of earlier passes (the latest pass first, from its start on) that still see material on their
  * cutting side within reach, else at the cleared position nearest the tool with material within
@@ -253,6 +255,12 @@ class Field {
   private dy = new Float64Array(1024)
   private dr2 = new Float64Array(1024)
   private discs = 0
+  /**
+   * AC4: the changes since `mark()` (cell × 2 + 1 when it was cleared, × 2 when only its owner
+   * changed; then its owner before), so `rollback()` can undo the trailing air of a pass.
+   */
+  private log: number[] = []
+  private logDiscs = 0
   /** Target cells not yet cleared. */
   left = 0
   private readonly half: number
@@ -380,6 +388,7 @@ class Field {
     let cut = 0
     for (let k = row + a; k <= row + b; k++)
       if (this.cleared[k] === 0) {
+        if (this.logging) this.log.push(2 * k + 1, this.owner[k]!)
         this.cleared[k] = 1
         if (this.target[k] === 1) this.left--
         cut++
@@ -389,7 +398,36 @@ class Field {
 
   private own(j: number, a: number, b: number, o: number): void {
     const row = j * this.g.nu
-    for (let k = row + a; k <= row + b; k++) if (this.cleared[k] === 0) this.owner[k] = o
+    for (let k = row + a; k <= row + b; k++)
+      if (this.cleared[k] === 0) {
+        if (this.logging) this.log.push(2 * k, this.owner[k]!)
+        this.owner[k] = o
+      }
+  }
+
+  /** AC4: whether stamps are logged (inside a pass). */
+  logging = false
+
+  /** AC4: forget the changes so far (they are kept for good). */
+  mark(): void {
+    this.log.length = 0
+    this.logDiscs = this.discs
+  }
+
+  /** AC4: undo every stamp since `mark()` (the raster as it was then). */
+  rollback(): void {
+    const log = this.log
+    for (let i = log.length - 2; i >= 0; i -= 2) {
+      const e = log[i]!
+      const k = e >> 1
+      if ((e & 1) === 1) {
+        this.cleared[k] = 0
+        if (this.target[k] === 1) this.left++
+      }
+      this.owner[k] = log[i + 1]!
+    }
+    log.length = 0
+    this.discs = this.logDiscs
   }
 
   /**
@@ -746,7 +784,11 @@ export function adaptivePiece(
     return false
   }
 
-  /** One pass from `p` heading `hd`; returns its points (the first is `p`). */
+  /**
+   * One pass from `p` heading `hd`; returns its points (the first is `p`). AC4: the air after its
+   * last cutting step is not run (the raster forgets it: `Field.rollback`), so a pass that never
+   * cuts has no point but its start.
+   */
   const runPass = (p0: Vec2, h0: number): AppResult<Track> => {
     const points: Vec2[] = [p0]
     const headings: number[] = [h0]
@@ -756,6 +798,11 @@ export function adaptivePiece(
     let air = 0
     let cut = false
     let removedArea = 0
+    /** AC4: points up to the last step that cut and the area cleared by then. */
+    let kept = 1
+    let keptArea = 0
+    f.logging = true
+    f.mark()
     /** The last step's turn toward the material (rad), where the next step's search starts. */
     let turn: number | undefined
     for (;;) {
@@ -824,16 +871,26 @@ export function adaptivePiece(
       points.push(p)
       headings.push(hd)
       deg.push(pick.e)
-      if (pick.e > passMax) passMax = pick.e
       // air: the step reads no engagement or clears (almost) nothing new
       if (pick.e < AIR_DEG || removed < AIR_SHARE * ae * pick.d) air += pick.d
       else {
         air = 0
         cut = true
+        kept = points.length
+        keptArea = removedArea
+        f.mark()
       }
       if (cut ? air >= AIR_END : air >= AIR_START) break
       if (points.length > MAX_PASS_STEPS) break
     }
+    // AC4: the air after the last step that cut is not run, the link to the next cut starts there
+    f.rollback()
+    f.logging = false
+    points.length = kept
+    headings.length = kept
+    deg.length = kept
+    removedArea = keptArea
+    for (const d of deg) if (d > passMax) passMax = d
     // its start is the point it was started from: never a start again
     return Ok({ points, deg, headings, next: 1, removed: removedArea })
   }
@@ -1128,14 +1185,23 @@ export const FIT_TOLERANCE = 0.01
 /** A pass vertex turning more than this (rad) may stay a corner of the fit. */
 const FIT_CORNER = 0.6
 
-/** A pass's polyline as lines and tangent arcs within `FIT_TOLERANCE` (G2/G3, fewer blocks). */
+/**
+ * A pass's polyline as lines and tangent arcs within `FIT_TOLERANCE` (G2/G3, fewer blocks). AC4:
+ * an arc whose sagitta is at most half the tolerance is its chord (a line within 1.5 × the
+ * tolerance of the points): the fit made arcs of kilometres' radius on nearly straight stretches,
+ * whose centres lie far outside the stock (the material check's removal region, sized by each
+ * arc's whole circle, then could not be allocated: `plan.warning.list` threw).
+ */
 export function fitPass(points: readonly Vec2[]): Seg[] {
   if (points.length < 2) return []
   const fit = fitOpenPolyline(points, { tolerance: FIT_TOLERANCE, cornerAngle: FIT_CORNER })
   const out: Seg[] = []
   for (const e of fit.elements) {
     const s = elementSeg(e)
-    if (s !== undefined) out.push(s)
+    if (s === undefined) continue
+    if (s.kind === 'arc' && s.radius * (1 - Math.cos(s.sweep / 2)) <= FIT_TOLERANCE / 2)
+      out.push({ kind: 'line', from: segPoint(s, 0), to: segPoint(s, 1) })
+    else out.push(s)
   }
   return out
 }

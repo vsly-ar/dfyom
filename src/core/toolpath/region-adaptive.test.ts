@@ -17,6 +17,7 @@ import {
   adaptivePiece,
   adaptivePlans,
   EARLY_CORNER_DEG,
+  FIT_TOLERANCE,
   fitPass,
   LINK_LIFT,
   loadAngle,
@@ -264,6 +265,23 @@ describe('adaptivePiece (one level)', () => {
     for (const q of pass.points) worst = Math.max(worst, Math.min(...segs.map((sg) => dist(q, sg))))
     // the fit's tolerance, and a sliver merge's small excess (fit-polyline.ts step 6)
     expect(worst).toBeLessThan(0.02)
+  })
+
+  it('fits a nearly straight stretch as lines, not as an arc of kilometres (AC4)', () => {
+    // points on a circle of 5 km radius: the fit's arc would centre 5 km away
+    const pts: Vec2[] = Array.from({ length: 60 }, (_, k) => {
+      const a = -Math.PI / 2 + (k * 0.2) / 5000
+      return [5000 * Math.cos(a), 5000 + 5000 * Math.sin(a)]
+    })
+    const segs = fitPass(pts)
+    expect(segs.length).toBeGreaterThan(0)
+    expect(segs.every((s) => s.kind === 'line')).toBe(true)
+    // and the passes of a real plan keep no arc flatter than half the tolerance
+    for (const c of run().cuts)
+      if (c.kind === 'pass')
+        for (const s of fitPass(c.points))
+          if (s.kind === 'arc')
+            expect(s.radius * (1 - Math.cos(s.sweep / 2))).toBeGreaterThan(FIT_TOLERANCE / 2)
   })
 
   it('reaches every cut by a stay-down link and ends with the way to the next level (AC2)', () => {
