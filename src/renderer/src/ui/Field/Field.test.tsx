@@ -364,3 +364,84 @@ describe('Field: (i) info tip and provenance tag', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(INFO)
   })
 })
+
+// DF235 (regression from HL7): a label clipped with "…" is no Tab stop; jsdom lays nothing out, so
+// every TruncatedText reports more text than its box
+describe('Field: a clipped label (DF235)', () => {
+  function clipped(): () => void {
+    const proto = HTMLElement.prototype
+    const sw = Object.getOwnPropertyDescriptor(proto, 'scrollWidth')
+    const cw = Object.getOwnPropertyDescriptor(proto, 'clientWidth')
+    Object.defineProperty(proto, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-truncated-text') ? 300 : 0
+      },
+    })
+    Object.defineProperty(proto, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-truncated-text') ? 60 : 0
+      },
+    })
+    return () => {
+      if (sw) Object.defineProperty(proto, 'scrollWidth', sw)
+      else Reflect.deleteProperty(proto, 'scrollWidth')
+      if (cw) Object.defineProperty(proto, 'clientWidth', cw)
+      else Reflect.deleteProperty(proto, 'clientWidth')
+    }
+  }
+
+  it('Tab goes from input to input, never to the label; the control keeps the full name', async () => {
+    const restore = clipped()
+    try {
+      const { user } = renderUi(
+        <div>
+          <Field label="Width (Y)">
+            <FieldInput defaultValue="60" unit="mm" />
+          </Field>
+          <Field label="Thickness (Z)" illustration={<FieldIcon name="depth" />}>
+            <FieldInput defaultValue="20" unit="mm" />
+          </Field>
+        </div>,
+      )
+      for (const el of document.querySelectorAll('[data-truncated-text]'))
+        expect(el).not.toHaveAttribute('tabindex')
+      const width = screen.getByRole('textbox', { name: 'Width (Y)' })
+      const thickness = screen.getByRole('textbox', { name: 'Thickness (Z)' })
+      await user.tab()
+      expect(width).toHaveFocus()
+      await user.tab()
+      expect(thickness).toHaveFocus()
+      // without (i), the label's own tooltip shows the full text on the control's keyboard focus
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Thickness (Z)')
+      await user.tab({ shift: true })
+      expect(width).toHaveFocus()
+    } finally {
+      restore()
+    }
+  })
+
+  it('with (i), the tip that opens on keyboard focus heads with the full label (one tooltip)', async () => {
+    const restore = clipped()
+    try {
+      const { user } = renderUi(
+        <div>
+          <input aria-label="Before" />
+          <Field label="Thickness (Z)" info="The stock's height.">
+            <FieldInput defaultValue="20" unit="mm" />
+          </Field>
+        </div>,
+      )
+      await user.click(screen.getByRole('textbox', { name: 'Before' }))
+      await user.tab()
+      expect(screen.getByRole('textbox', { name: 'Thickness (Z)' })).toHaveFocus()
+      const tips = await screen.findAllByRole('tooltip')
+      expect(tips).toHaveLength(1)
+      expect(screen.getByTestId('field-tip-label')).toHaveTextContent('Thickness (Z)')
+      expect(tips[0]).toHaveTextContent("The stock's height.")
+    } finally {
+      restore()
+    }
+  })
+})

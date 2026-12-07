@@ -13,7 +13,7 @@
 // the sizes and the material are the groups Size and Material (inspector-layout.md).
 // Doc: docs/conventions/ui.md#stock-dialog-df11df13, docs/modes/design.md#workflow,
 // docs/architecture/library.md#stock-variants-df13, docs/conventions/ui.md#radix-wrapping-pattern
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import type { StockValuesDTO } from '../../../../core/library/stock.dto'
@@ -43,6 +43,7 @@ import {
   Select,
   type SelectOption,
   Tooltip,
+  useFieldLabelWidth,
 } from '../../ui'
 import styles from './Design.module.css'
 import { defaultUnit } from './model'
@@ -150,6 +151,16 @@ export function StockSetup({
   const [failures, setFailures] = useState(0)
   const [asking, setAsking] = useState(false)
   const section = useRef<HTMLElement>(null)
+  // DF235: the label column fits "Thickness (Z)" beside its drawing and (i) instead of clipping it
+  // in the default 124 px (useFieldLabelWidth, as the Plan dock)
+  const fitLabels = useFieldLabelWidth()
+  const sectionRef = useCallback(
+    (el: HTMLElement | null) => {
+      section.current = el
+      fitLabels(el)
+    },
+    [fitLabels],
+  )
   // re-read when the library changes (the Library window, an agent, our own Save)
   const libraryVersion = useLibraryVersion()
 
@@ -372,7 +383,7 @@ export function StockSetup({
         form state, so Enter never applies (apply.md#keyboard) */}
       <ApplyScope onApply={null}>
         <section
-          ref={section}
+          ref={sectionRef}
           className={styles['setup']}
           aria-label={edit !== undefined ? m.editTitle : m.setupTitle}
         >

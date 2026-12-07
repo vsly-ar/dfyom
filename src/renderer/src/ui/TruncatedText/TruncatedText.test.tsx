@@ -22,7 +22,9 @@ function widths(scroll: number, client: number): () => void {
   })
   return () => {
     if (sw) Object.defineProperty(proto, 'scrollWidth', sw)
+    else Reflect.deleteProperty(proto, 'scrollWidth')
     if (cw) Object.defineProperty(proto, 'clientWidth', cw)
+    else Reflect.deleteProperty(proto, 'clientWidth')
   }
 }
 
@@ -98,6 +100,56 @@ describe('TruncatedText (DF229 HLQ8)', () => {
       fireEvent.blur(screen.getByRole('button'))
       await new Promise((r) => setTimeout(r, 50))
       expect(screen.queryByRole('tooltip')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it('inside a <label> (DF235): never a Tab stop; Tab goes control to control and the labelled control’s keyboard focus reveals it', async () => {
+    const restore = widths(300, 120)
+    try {
+      const { user } = renderUi(
+        <div>
+          <label htmlFor="w">
+            <TruncatedText>Width (Y)</TruncatedText>
+          </label>
+          <input id="w" />
+          <label htmlFor="t">
+            <TruncatedText>Thickness (Z)</TruncatedText>
+          </label>
+          <input id="t" />
+        </div>,
+      )
+      for (const el of document.querySelectorAll('[data-truncated-text]'))
+        expect(el).not.toHaveAttribute('tabindex')
+      await user.tab()
+      expect(screen.getByRole('textbox', { name: 'Width (Y)' })).toHaveFocus()
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Width (Y)')
+      await user.tab()
+      expect(screen.getByRole('textbox', { name: 'Thickness (Z)' })).toHaveFocus()
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Thickness (Z)')
+    } finally {
+      restore()
+    }
+  })
+
+  it('revealOnFocus off: the host’s focus leaves it closed (the host shows the text its own way)', async () => {
+    const restore = widths(300, 120)
+    try {
+      const { user } = renderUi(
+        <div>
+          <label htmlFor="t">
+            <TruncatedText revealOnFocus={false}>Thickness (Z)</TruncatedText>
+          </label>
+          <input id="t" />
+        </div>,
+      )
+      await user.tab()
+      expect(screen.getByRole('textbox', { name: 'Thickness (Z)' })).toHaveFocus()
+      await new Promise((r) => setTimeout(r, 50))
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      await user.hover(screen.getByText('Thickness (Z)'))
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Thickness (Z)')
     } finally {
       restore()
     }
