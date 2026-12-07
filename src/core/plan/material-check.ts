@@ -18,7 +18,7 @@ import { regionContains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
 import { REWORK_MARGIN } from '../geometry/through-depth'
 import type { ProjectDoc } from '../project/document'
-import { ensureToolpath } from '../toolpath/generate'
+import { ensureToolpath, planUpstream } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
 import {
   claimField,
@@ -356,6 +356,7 @@ export async function earlierSetups(
   if (first === undefined) return []
   const index = plan.setups.findIndex((s) => s.id === first.setup.id)
   const before: Before[] = []
+  const upstream = planUpstream(doc, plan.dto.id, region2d)
   for (const s of plan.setups.slice(0, Math.max(0, index))) {
     const ins = planOperationInputs(
       doc,
@@ -372,6 +373,7 @@ export async function earlierSetups(
         input,
         { signal, progress: () => undefined },
         region2d,
+        upstream,
       )
       if (tp.isErr()) return undefined
       before.push({ input, toolpath: tp.unwrap().toolpath })

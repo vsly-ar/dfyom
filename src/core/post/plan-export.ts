@@ -23,7 +23,7 @@ import { checkAllowed } from '../plan/status'
 import { setupZReferences, zRefText } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
-import { cacheOf, ensureToolpath, inputOverreach } from '../toolpath/generate'
+import { cacheOf, ensureToolpath, inputOverreach, planUpstream } from '../toolpath/generate'
 import type { Vec3 } from '../toolpath/model'
 import { facingRows } from '../toolpath/inputs'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
@@ -278,6 +278,8 @@ export async function exportPlan(
   const generatedOps: { toolpath: Toolpath; ids: string[]; label: string }[] = []
   const reachesOps: Overreach[] = []
   const regenerated: string[] = []
+  // SM-8: what a pass that reads the truth is seeded from
+  const upstream = planUpstream(doc, planId, services.region2d)
   const part = plan.dto.design.part
   for (const [i, input] of ops.entries()) {
     const id = input.planOperationId
@@ -299,6 +301,7 @@ export async function exportPlan(
           }),
       },
       services.region2d,
+      upstream,
     )
     if (tp.isErr()) return Err(tp.unwrapErr().withContext(where, { planId, planOperationId: id }))
     if (tp.unwrap().status === 'generated') regenerated.push(id)

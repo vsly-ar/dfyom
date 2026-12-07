@@ -289,6 +289,10 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
         }),
       )
       .optional(),
+    // SM-8: the area each roughing level finds cleared (adaptive seeding)
+    seed: z
+      .object({ levels: z.array(z.object({ z: z.number(), cleared: RegionSchema })) })
+      .optional(),
   }),
   strategy: PocketStrategySchema,
 })

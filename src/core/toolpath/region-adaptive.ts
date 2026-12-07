@@ -107,6 +107,11 @@ export const KEEP_DOWN_RATIO = 3
 export const BOTH_WAYS_LOAD = 0.5
 /** Most steps of one pass (a guard; a pass round a 1 m pocket at D/30 takes ≈ 15 000). */
 const MAX_PASS_STEPS = 200_000
+/**
+ * SM-8: a seed is shrunk by this (mm) and its arcs cut into chords within it, so its polygon
+ * never claims air past the seed (chords of a concave arc lie outside it by up to the tolerance).
+ */
+export const SEED_CHORD = 0.002
 
 export interface AdaptiveInput {
   /** The piece's tool-centre region: the tool centre stays in it (normalised). */
@@ -125,6 +130,14 @@ export interface AdaptiveInput {
   readonly bothWays?: boolean
   /** The entry helix: centre and radius (its bore is the first cleared area). */
   readonly helix: { readonly center: Vec2; readonly radius: number }
+  /**
+   * Stock model SM-8 (adaptive seeding, AC5): the area cleared down to this level before the pass
+   * (the truth's region stack: what earlier operations left, docs/architecture/stock-model.md#adaptive-seeding-sm-8).
+   * The level starts from it: passes begin where it meets material (a plunge in its air), the
+   * helix only when it offers no start; a boundary loop with no material is left out. Absent:
+   * the level starts from the helix bore alone (AC1).
+   */
+  readonly seed?: Region
   /** Smallest radius of the tool-centre path inside a pass (mm; default 0.1 D). */
   readonly minCuttingRadius?: number
   /** Raster cell (mm; default D/100, at least 0.01, coarser to stay under 16 M cells). */
@@ -165,8 +178,12 @@ export type AdaptiveCut =
     }
 
 export interface AdaptivePlan {
-  /** Where the helix starts and ends on its circle (rad). */
-  readonly helix: { readonly center: Vec2; readonly radius: number; readonly angle: number }
+  /**
+   * Where the helix starts and ends on its circle (rad); undefined: a seeded level (SM-8) entered
+   * by a plunge in its seed's air, no helix.
+   */
+  readonly helix:
+    { readonly center: Vec2; readonly radius: number; readonly angle: number } | undefined
   readonly cuts: readonly AdaptiveCut[]
   /** The limit as the engagement angle of a straight cut at the optimal load (degrees). */
   readonly limitDeg: number
@@ -283,6 +300,16 @@ class Field {
   private readonly py: Float64Array
   private readonly wx: Float64Array
   private readonly wy: Float64Array
+  /**
+   * SM-8: the seed's boundary cells (cleared area given before the level, `seed`): per cell the
+   * start of its boundary pieces in `seedPieces` (−1: none), the count in `seedCount`, and
+   * whether its centre lies in the seed (`seedIn`). A point in such a cell is tested exactly: its
+   * centre's side, flipped by each piece the way from the centre crosses. Undefined: no seed.
+   */
+  private seedStart: Int32Array | undefined
+  private seedCount: Uint16Array | undefined
+  private seedIn: Uint8Array | undefined
+  private seedPieces: Float64Array | undefined
 
   constructor(
     readonly g: Grid,
@@ -311,6 +338,105 @@ class Field {
     this.left = n
   }
 
+  /**
+   * SM-8: the cleared area given before the level (`polys`, even-odd, already shrunk by the
+   * caller's safety): cells with no boundary piece and their centre inside are cleared; a cell a
+   * piece crosses keeps its pieces and is tested exactly (`inSeed`), so a seed's edge is exact up
+   * to its polygon. Then `left` counts the target cells not cleared.
+   */
+  seed(polys: readonly Vec2[][]): void {
+    const { x0, y0, cell, nu, nv } = this.g
+    const n = nu * nv
+    const inside = new Uint8Array(n)
+    rasterize(polys, this.g, inside)
+    // boundary pieces of at most a cell, listed in every cell of their box
+    const cells: number[] = []
+    const coords: number[] = []
+    for (const poly of polys)
+      for (let k = 0; k < poly.length; k++) {
+        const p = poly[k]!
+        const q = poly[(k + 1) % poly.length]!
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+        const m = Math.max(1, Math.ceil(len / cell))
+        for (let t = 0; t < m; t++) {
+          const ax = p[0] + ((q[0] - p[0]) * t) / m
+          const ay = p[1] + ((q[1] - p[1]) * t) / m
+          const bx = p[0] + ((q[0] - p[0]) * (t + 1)) / m
+          const by = p[1] + ((q[1] - p[1]) * (t + 1)) / m
+          const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - x0) / cell))
+          const i1 = Math.min(nu - 1, Math.floor((Math.max(ax, bx) - x0) / cell))
+          const j0 = Math.max(0, Math.floor((Math.min(ay, by) - y0) / cell))
+          const j1 = Math.min(nv - 1, Math.floor((Math.max(ay, by) - y0) / cell))
+          for (let j = j0; j <= j1; j++)
+            for (let i = i0; i <= i1; i++) {
+              cells.push(j * nu + i)
+              coords.push(ax, ay, bx, by)
+            }
+        }
+      }
+    const order = Array.from({ length: cells.length }, (_, k) => k).sort(
+      (a, b) => cells[a]! - cells[b]! || a - b,
+    )
+    const start = new Int32Array(n).fill(-1)
+    const count = new Uint16Array(n)
+    const pieces = new Float64Array(coords.length)
+    order.forEach((src, dst) => {
+      const c = cells[src]!
+      if (start[c] === -1) start[c] = dst
+      count[c] = Math.min(0xffff, count[c]! + 1)
+      for (let e = 0; e < 4; e++) pieces[4 * dst + e] = coords[4 * src + e]!
+    })
+    for (let c = 0; c < n; c++) if (inside[c] === 1 && start[c] === -1) this.cleared[c] = 1
+    this.seedStart = start
+    this.seedCount = count
+    this.seedIn = inside
+    this.seedPieces = pieces
+    let left = 0
+    for (let c = 0; c < n; c++) if (this.target[c] === 1 && this.cleared[c] === 0) left++
+    this.left = left
+  }
+
+  /** SM-8: whether a target cell is left whose centre lies outside the seed (material to cut). */
+  uncovered(): boolean {
+    const inside = this.seedIn
+    for (let c = 0; c < this.target.length; c++)
+      if (
+        this.target[c] === 1 &&
+        this.cleared[c] === 0 &&
+        (inside === undefined || inside[c] === 0)
+      )
+        return true
+    return false
+  }
+
+  /** SM-8: whether (x, y) in cell `c` lies in the seed (false without one or off its boundary). */
+  private inSeed(c: number, x: number, y: number): boolean {
+    const st = this.seedStart
+    if (st === undefined || st[c]! < 0) return false
+    const { x0, y0, cell, nu } = this.g
+    const cx = x0 + ((c % nu) + 0.5) * cell
+    const cy = y0 + (Math.floor(c / nu) + 0.5) * cell
+    let inside = this.seedIn![c] === 1
+    const P = this.seedPieces!
+    const s = st[c]!
+    const e = s + this.seedCount![c]!
+    for (let k = s; k < e; k++) {
+      const ax = P[4 * k]!
+      const ay = P[4 * k + 1]!
+      const bx = P[4 * k + 2]!
+      const by = P[4 * k + 3]!
+      // the way centre → point crosses the piece (a graze through a vertex shared by two
+      // pieces has measure zero at float positions)
+      const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+      const d2 = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+      if (d1 > 0 === d2 > 0) continue
+      const d3 = (x - cx) * (ay - cy) - (y - cy) * (ax - cx)
+      const d4 = (x - cx) * (by - cy) - (y - cy) * (bx - cx)
+      if (d3 > 0 !== d4 > 0) inside = !inside
+    }
+    return inside
+  }
+
   private index(x: number, y: number): number {
     const i = Math.floor((x - this.g.x0) * this.inv)
     const j = Math.floor((y - this.g.y0) * this.inv)
@@ -329,10 +455,12 @@ class Field {
     if (k < 0) return true
     if (this.cleared[k] === 1) return false
     const o = this.owner[k]!
-    if (o < 0) return true
-    const ex = x - this.dx[o]!
-    const ey = y - this.dy[o]!
-    return ex * ex + ey * ey > this.dr2[o]!
+    if (o >= 0) {
+      const ex = x - this.dx[o]!
+      const ey = y - this.dy[o]!
+      if (ex * ex + ey * ey <= this.dr2[o]!) return false
+    }
+    return !this.inSeed(k, x, y)
   }
 
   /**
@@ -345,7 +473,7 @@ class Field {
     // `material` inlined: the generator's hottest loop (AC2 profile)
     const { x0, y0, nu, nv } = this.g
     const inv = this.inv
-    const { cleared, owner, dx, dy, dr2, px, py } = this
+    const { cleared, owner, dx, dy, dr2, px, py, seedStart } = this
     let n = 0
     for (let k = 0; k < PROBES; k++) {
       const qx = x + px[k]!
@@ -363,6 +491,8 @@ class Field {
             const ey = qy - dy[o]!
             on = ex * ex + ey * ey > dr2[o]!
           }
+          // SM-8: a seed's boundary cell, tested exactly
+          if (on && seedStart !== undefined && seedStart[c]! >= 0) on = !this.inSeed(c, qx, qy)
         }
       }
       if (on && ++n > most) break
@@ -380,7 +510,7 @@ class Field {
   /** Whether a target cell is uncleared at (x, y). */
   workAt(x: number, y: number): boolean {
     const k = this.index(x, y)
-    return k >= 0 && this.target[k] === 1 && this.cleared[k] === 0
+    return k >= 0 && this.target[k] === 1 && this.cleared[k] === 0 && !this.inSeed(k, x, y)
   }
 
   /** Cells of row `j` whose centres lie within `r` of (cx, cy): [a, b], a > b when none. */
@@ -738,6 +868,7 @@ export function adaptivePiece(
   const probe = R - PROBE_INSET
   const f = new Field(g, R, probe)
   const tol = cell / 4
+  const seeded = input.seed !== undefined
   // tool centres: the piece shrunk by a cell (a centre anywhere in an allowed cell is inside it)
   const inner = port.offset(region, cell)
   if (inner.isErr()) return Err(inner.unwrapErr())
@@ -747,6 +878,12 @@ export function adaptivePiece(
   if (reach.isErr()) return Err(reach.unwrapErr())
   rasterize(regionPolys(reach.unwrap(), tol), g, f.target)
   f.countTarget()
+  if (input.seed !== undefined && input.seed.pieces.length > 0) {
+    // the seed shrunk by the chords' tolerance: its polygon never reaches past it
+    const sh = port.offset(input.seed, SEED_CHORD)
+    if (sh.isErr()) return Err(sh.unwrapErr())
+    f.seed(regionPolys(sh.unwrap(), SEED_CHORD))
+  }
 
   const ae = Math.min(input.optimalLoad, R)
   const limitDeg = loadAngle(ae, R)
@@ -760,9 +897,7 @@ export function adaptivePiece(
   const AIR_START = 2 * Math.PI * rho + 2 * R
   const AIR_END = R / 2
 
-  // the bore: the helix's swept disc
   const hc = helix.center
-  f.stamp(hc[0], hc[1], undefined, helix.radius + R)
   const angle = -Math.PI / 2
   const start: Vec2 = [
     hc[0] + helix.radius * Math.cos(angle),
@@ -773,7 +908,11 @@ export function adaptivePiece(
   const tracks: Track[] = []
   let stepCount = 0
   let passMax = 0
-  let here: Vec2 = start
+  // SM-8: a seeded level starts where its seed meets material, nearest the piece's middle
+  let here: Vec2 = seeded ? [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2] : start
+  /** The tool stands at `here` (a seeded level: after its first cut). */
+  let started = !seeded
+  let bored = false
   const tick = (): AppResult<void> =>
     ++stepCount % STEP_BATCH === 0
       ? steps.step({
@@ -1044,18 +1183,6 @@ export function adaptivePiece(
     return { p, h: Math.atan2(my, mx) - tm * (Math.PI / 2) }
   }
 
-  // the first pass: from the helix's end point, tangent to the bore
-  const first = runPass(start, angle - tm * (Math.PI / 2), tm, limit)
-  if (first.isErr()) return Err(first.unwrapErr())
-  tracks.push(first.unwrap())
-  here = first.unwrap().points.at(-1)!
-  cuts.push({
-    kind: 'pass',
-    points: first.unwrap().points,
-    deg: first.unwrap().deg,
-    link: { kind: 'stay', path: [start] },
-    free: free(here),
-  })
   /**
    * AC4b both ways: where the last pass ended, turned round with the material on the other side
    * (a conventional return after a climb pass, at `BOTH_WAYS_LOAD` of the optimal load; a climb
@@ -1065,7 +1192,31 @@ export function adaptivePiece(
     input.bothWays === true && tr.points.length > 1
       ? { p: tr.points.at(-1)!, h: tr.headings.at(-1)! + Math.PI, side: -tr.side }
       : undefined
-  let back = backFrom(first.unwrap())
+  /** The bore (the helix's swept disc) and the first pass from its end, tangent to it. */
+  const bore = (): AppResult<Track> => {
+    bored = true
+    f.stamp(hc[0], hc[1], undefined, helix.radius + R)
+    touch(hc[0], hc[1])
+    const first = runPass(start, angle - tm * (Math.PI / 2), tm, limit)
+    if (first.isErr()) return first
+    tracks.push(first.unwrap())
+    here = first.unwrap().points.at(-1)!
+    started = true
+    cuts.push({
+      kind: 'pass',
+      points: first.unwrap().points,
+      deg: first.unwrap().deg,
+      link: { kind: 'stay', path: [start] },
+      free: free(here),
+    })
+    return first
+  }
+  let back: { p: Vec2; h: number; side: number } | undefined
+  if (!seeded) {
+    const first = bore()
+    if (first.isErr()) return Err(first.unwrapErr())
+    back = backFrom(first.unwrap())
+  }
 
   // later passes: the latest track's first point that still sees material, else older tracks'
   const spacing = Math.max(1, Math.round(R / 2 / step))
@@ -1092,8 +1243,20 @@ export function adaptivePiece(
       const fr = frontier()
       if (fr !== undefined) found = { ...fr, side: tm }
     }
+    // SM-8: a seed with no start next to material (no cleared room for the disc there) is
+    // entered by the helix as an unseeded level is
+    if (found === undefined && seeded && !bored && cuts.length === 0 && f.uncovered()) {
+      const first = bore()
+      if (first.isErr()) return Err(first.unwrapErr())
+      back = backFrom(first.unwrap())
+      continue
+    }
     if (found === undefined) break
-    const link: AdaptiveLink = turned ? { kind: 'stay', path: [here] } : linkTo(here, found.p)
+    const link: AdaptiveLink = turned
+      ? { kind: 'stay', path: [here] }
+      : started
+        ? linkTo(here, found.p)
+        : { kind: 'retract' }
     const r = runPass(found.p, found.h, found.side, found.side === tm ? limit : backLimit)
     if (r.isErr()) return Err(r.unwrapErr())
     const tr = r.unwrap()
@@ -1102,6 +1265,7 @@ export function adaptivePiece(
       // a pass that cleared next to nothing offers no starts (no endless retries from its points)
       if (tr.removed >= MIN_PASS_SHARE * ae * R) tracks.push(tr)
       here = tr.points.at(-1)!
+      started = true
       cuts.push({
         kind: 'pass',
         points: tr.points,
@@ -1114,6 +1278,17 @@ export function adaptivePiece(
     }
   }
 
+  /** SM-8: whether a loop reads material anywhere (sampled as the loop is cut, nothing stamped). */
+  const loopCuts = (ring: readonly Seg[]): boolean => {
+    for (const sg of ring) {
+      const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+      for (let k = 1; k <= n; k++) {
+        const p = segPoint(sg, k / n)
+        if (f.engagement(p[0], p[1], AIR_DEG) >= AIR_DEG) return true
+      }
+    }
+    return false
+  }
   // the boundary loop round every loop of the piece, from a point whose disc is clear (at the
   // corners of T it may read over the limit: the corner material the passes' minimum radius left;
   // peeling it first is AC5)
@@ -1134,7 +1309,10 @@ export function adaptivePiece(
     }
     if (best === undefined) continue
     const from = ringFrom(ring, best.index, best.u)
-    const link = linkTo(here, best.p)
+    // SM-8: a seeded level leaves out a loop with no material on it (the seed cleared it)
+    if (seeded && !loopCuts(from)) continue
+    const link: AdaptiveLink = started ? linkTo(here, best.p) : { kind: 'retract' }
+    started = true
     let prev: Vec2 | undefined
     const segDeg: number[] = []
     for (const sg of from) {
@@ -1156,10 +1334,11 @@ export function adaptivePiece(
     here = best.p
     cuts.push({ kind: 'loop', ring: from, segDeg, link, free: free(here) })
   }
-  // AC2: to the next level's helix through this level, whatever its length (no lift at all)
-  const toNextLevel = links.way(here, start, Infinity)
+  // AC2: to the next level's helix through this level, whatever its length (no lift at all);
+  // a seeded level's next one starts where its own seed meets material (SM-8)
+  const toNextLevel = seeded ? undefined : links.way(here, start, Infinity)
   return Ok({
-    helix: { center: hc, radius: helix.radius, angle },
+    helix: bored ? { center: hc, radius: helix.radius, angle } : undefined,
     cuts,
     limitDeg,
     probeLimitDeg: limit,
@@ -1285,6 +1464,8 @@ export function adaptivePlans(
     readonly bothWays?: boolean
     readonly helixRadius: number
     readonly steps?: Steps
+    /** SM-8: the area cleared down to the level before the pass (`AdaptiveInput.seed`). */
+    readonly seed?: Region
   },
 ): AppResult<AdaptivePieces> {
   const plans = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
@@ -1315,6 +1496,7 @@ export function adaptivePlans(
         climb: o.climb,
         ...(o.bothWays === true ? { bothWays: true } : {}),
         helix: { center: point, radius: Math.min(o.helixRadius, radius) },
+        ...(o.seed === undefined ? {} : { seed: o.seed }),
       },
       o.steps,
     )

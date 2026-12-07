@@ -163,6 +163,18 @@ export function pocketRequest(
             ],
           })
       }
+      // AC1: adaptive clearing in a closed pocket only (open sides, workholding and a partly
+      // cleared region keep the rings: AC2, but SM-8's rework of a recut below); the floor pass
+      // stays offset (`withFloor`)
+      const adaptive = s.clearing === 'adaptive'
+      const closed = adaptive
+        ? {
+            ...strategy,
+            clearing: 'adaptive' as const,
+            // AC4b: both ways, with adaptive clearing only
+            ...(s.bothWays === 'on' ? { bothWays: true as const } : {}),
+          }
+        : strategy
       const partial = input.material?.partial
       if (region2d !== undefined && (open || partial !== undefined))
         return (open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)).map(
@@ -229,7 +241,8 @@ export function pocketRequest(
                   ...(asDeep ? {} : { roughing: true as const }),
                   restAfter: { cleared: partial.region, floorDepth: placed.onZ - partial.level },
                 },
-                strategy,
+                // SM-8: a closed one clears adaptively from the truth (AC5)
+                strategy: open ? strategy : closed,
               }
               return {
                 kind: 'regionPocket',
@@ -258,17 +271,6 @@ export function pocketRequest(
             return { kind: 'regionPocket', ...turned, inputs: [upper, lower] }
           },
         )
-      // AC1: adaptive clearing in a closed pocket only (open sides, workholding and a partly
-      // cleared region keep the rings: AC2); the floor pass stays offset (`withFloor`)
-      const adaptive = s.clearing === 'adaptive'
-      const closed = adaptive
-        ? {
-            ...strategy,
-            clearing: 'adaptive' as const,
-            // AC4b: both ways, with adaptive clearing only
-            ...(s.bothWays === 'on' ? { bothWays: true as const } : {}),
-          }
-        : strategy
       // v0.1 rectangles and circles keep the v0.1 generator (byte-identical v0.1/v0.2
       // output); general shapes (and a floor pass, PW6, and adaptive clearing, AC1) go to the
       // region generator in the face frame (T1 wiring)

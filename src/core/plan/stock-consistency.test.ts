@@ -24,6 +24,9 @@
 //     (docs/architecture/stock-model.md#the-region-stack-sm-7).
 // Each recut operation's air feed (the proposal's metric, `stock/air-feed.ts`: fed moves removing
 // less than 0.01 mm³/mm, move by move on T2's grid) is printed, not asserted.
+// SM-8: the recut scenarios again with every pocket cleared adaptively, the rework reading the
+// truth (`truthSeedFlag` on) and not (off, the "before"): (a)–(e) hold, the air feeds are printed
+// side by side (docs/architecture/stock-model.md#adaptive-seeding-sm-8).
 // Doc: docs/modes/cut-state.md#testing, docs/conventions/testing.md#stock-oracle
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
@@ -72,7 +75,9 @@ import type { CutToolpathEntry } from './in-process-stock'
 import { loadPlanDTO, type LoadedPlan } from './plan'
 import { planSetup, type PlanSetup } from './plan.fixture'
 import { setupDirection, setupRotation } from './setups'
-import { regionStackFlag } from './flags'
+import { regionStackFlag, truthSeedFlag } from './flags'
+import { opsOf } from './plan.fixture'
+import { uiSource } from '../commands/testing'
 import { planMaterialBands } from './through'
 
 const region2d = nodeRegion2d()
@@ -118,6 +123,9 @@ const rect = (cu: number, cv: number, length: number, width: number, r = 3) => (
   cornerRadius: String(r),
 })
 
+/** SM-8: every pocket of the plans made is cleared adaptively (its `clear` pass). */
+let adaptivePockets = false
+
 async function start(stock: object) {
   const svc = {
     region2d,
@@ -143,6 +151,18 @@ class Job {
     await this.s.run('project.apply', {})
     if (this.planId === '')
       this.planId = await this.s.create({ machineLibraryItemId: this.s.machineId })
+    if (adaptivePockets)
+      for (const op of opsOf(this.s.plan(this.planId)))
+        // a pocket's; refused for the others (no `clear` pass)
+        await this.s.d.dispatch(
+          'plan.operation.update',
+          {
+            planId: this.planId,
+            planOperationId: op.id,
+            passes: [{ id: `${op.id}.clear`, params: { clearing: 'adaptive' } }],
+          },
+          uiSource(),
+        )
     expectOk(await exportPlan(this.s.d.doc, this.planId, this.svc as never))
   }
 
@@ -943,6 +963,35 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
   it.each(Object.entries(SCENARIOS))('%s', async (name, scenario) => {
     const job = await scenario()
     expectConsistent(name, check(job))
+  })
+
+  // SM-8: the recut scenarios with adaptive pockets, the rework seeded from the truth and not
+  const RECUT = Object.entries(SCENARIOS).filter(([name]) => /C4|DF24|DF250/.test(name))
+  it.each(RECUT)('adaptive, seeded and not: %s', async (name, scenario) => {
+    const run = async (seed: boolean) => {
+      const was = [adaptivePockets, truthSeedFlag.adaptive] as const
+      adaptivePockets = true
+      truthSeedFlag.adaptive = seed
+      try {
+        return check(await scenario())
+      } finally {
+        ;[adaptivePockets, truthSeedFlag.adaptive] = was
+      }
+    }
+    const after = await run(true)
+    expectConsistent(`${name}, adaptive`, after)
+    const before = await run(false)
+    const ratio = (a: AirFeed) => `${a.air.toFixed(1)} of ${a.feed.toFixed(1)} mm`
+    console.log(
+      [`SM-8 air feed, ${name}:`]
+        .concat(
+          after.air.map((a, k) => {
+            const b = before.air[k]
+            return `  ${a.op}: seeded ${ratio(a.air)}; P3 ${b === undefined ? '–' : ratio(b.air)}`
+          }),
+        )
+        .join('\n'),
+    )
   })
 
   // ≈ 6 s alone (≈ 4 s of it (d)'s three-family sweeps): two 250 × 200 programs, no plan (no

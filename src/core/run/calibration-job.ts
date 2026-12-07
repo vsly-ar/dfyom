@@ -22,7 +22,7 @@ import { checkOperations, moveFindings } from '../plan/workholding/findings'
 import type { ProjectDoc } from '../project/document'
 import type { ProgramExport } from '../post/export'
 import { programGenerator } from '../post/plan-export'
-import { cacheOf, ensureToolpath } from '../toolpath/generate'
+import { cacheOf, ensureToolpath, planUpstream } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
 import { machinePlanner } from '../toolpath/motion-time'
 import type { CuttingParams } from '../toolpath/model'
@@ -226,6 +226,7 @@ async function build(
   const cache = cacheOf(services, where)
   if (cache.isErr()) return cache
   const keepOut: KeepOutRect[] = []
+  const upstream = planUpstream(doc, args.planId, services.region2d)
   for (const op of all) {
     if (op.kind === 'facing') continue
     const tp = await ensureToolpath(
@@ -234,6 +235,7 @@ async function build(
       op,
       { signal, progress: () => {} },
       services.region2d,
+      upstream,
     )
     if (tp.isErr())
       return Err(tp.unwrapErr().withContext(where, { planOperationId: op.planOperationId }))

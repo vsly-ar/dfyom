@@ -89,7 +89,7 @@ import { designOperations, loadPlan } from '../plan/plan'
 import { setupDirection } from '../plan/setups'
 import { SimStockMapSchema } from '../run/sim/tiles'
 import { designColumns, simulationCompareMaps } from './reference-compare-sim'
-import { cacheOf, ensureToolpath } from '../toolpath/generate'
+import { cacheOf, ensureToolpath, planUpstream } from '../toolpath/generate'
 import { toGeneratorInputs, toolpathTool } from '../toolpath/inputs'
 import { simulateHeightmapTask } from '../workers/tasks'
 import { SIMULATE_CELL, type SimulateSetup } from '../toolpath/simulate'
@@ -2004,6 +2004,7 @@ async function comparePlan(
       ],
     })
   const control = { signal: ctx.signal, progress: ctx.progress, pause: ctx.pause }
+  const upstream = planUpstream(doc, planId, ctx.services.region2d)
   const setups: { setupId: string; setup: SimulateSetup }[] = []
   const owners: CutOwner[] = []
   const keepOut: CutKeepOut[] = []
@@ -2015,6 +2016,7 @@ async function comparePlan(
       input,
       control,
       ctx.services.region2d,
+      upstream,
     )
     if (tp.isErr())
       return Err(
