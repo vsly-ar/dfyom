@@ -4,10 +4,14 @@
  */
 import { Err, Ok, type AppResult } from '../../../shared/result'
 import type { Vec2 } from '../../geometry/model'
+import { line, type Region } from '../../geometry/2d/model'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
-import type { FacingOperation } from '../model'
+import type { FacingOperation, FacingWindow } from '../model'
+import type { Machine } from '../../library/machine'
+import type { PlanOperationInput } from '../../plan/inputs'
+import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { floorOf, paramsOf } from './params'
 
@@ -83,6 +87,11 @@ function facingOf(
   return paramsOf(pass, 'facing', ctx.id).andThen((s) =>
     (Ok(operation) as AppResult<FacingOperation>).andThen((operation) =>
       milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+        // DF256: the tool centre clipped to the work area on the chosen machine axes
+        const window =
+          s.workAreaClip === undefined || machine === undefined
+            ? undefined
+            : facingWindow(s.workAreaClip, machine, input.setup, [stock.length, stock.width])
         // WH-D: around the workholding, a facing clears its region as a pocket does
         // DF145: a region facing's is its region within the face grown by the overshoot
         const area =
@@ -92,10 +101,16 @@ function facingOf(
               ? Ok(facingRegion(stock.length, stock.width, s.overshoot))
               : regionFacingArea(region2d, operation.region, stock, s.overshoot)
         if (area?.isErr()) return Err(area.unwrapErr())
+        // DF256: around workholding the pocket keeps its centre in the window (its edge R past)
+        const clipped =
+          area === undefined || window === undefined || region2d === undefined
+            ? area
+            : region2d.intersect(area.unwrap(), windowRegion(window, tool.diameter / 2))
+        if (clipped?.isErr()) return Err(clipped.unwrapErr())
         const kept =
-          region2d === undefined || input.keepOut === undefined || area === undefined
+          region2d === undefined || input.keepOut === undefined || clipped === undefined
             ? Ok(undefined)
-            : keepOutRegion(region2d, area.unwrap(), input.keepOut, -operation.depth, wcs)
+            : keepOutRegion(region2d, clipped.unwrap(), input.keepOut, -operation.depth, wcs)
         if (kept.isErr()) return Err(kept.unwrapErr())
         const around = kept.unwrap()
         if (around !== undefined)
@@ -146,6 +161,7 @@ function facingOf(
                 axis: s.axis,
                 overshoot: s.overshoot,
                 direction: s.direction,
+                ...(window === undefined ? {} : { window }),
               },
             },
           ],
@@ -153,4 +169,40 @@ function facingOf(
       }),
     ),
   )
+}
+
+/** Far enough to stand for an open side of the window (mm). */
+const FAR = 1e6
+
+/** DF256: the facing's tool-centre window in the face frame (`facing-clip.ts`). */
+export function facingWindow(
+  clip: ClipAxes,
+  machine: Machine,
+  setup: Pick<PlanOperationInput['setup'], 'rotation' | 'placement'>,
+  faceSize: readonly [number, number],
+): FacingWindow {
+  const size = setupSize(setup.rotation, [faceSize[0], faceSize[1]])
+  const w = setupWindow(
+    clip,
+    {
+      range: { x: machine.usableRange('x'), y: machine.usableRange('y') },
+      travel: { x: machine.travel.x.canonical, y: machine.travel.y.canonical },
+    },
+    size,
+    setup.placement,
+  )
+  return faceWindow(w, setup.rotation, [faceSize[0], faceSize[1]])
+}
+
+/** The window grown by `r` as a region (face frame); an open axis spans `FAR`. */
+function windowRegion(w: FacingWindow, r: number): Region {
+  const u = w.u ?? [-FAR, FAR]
+  const v = w.v ?? [-FAR, FAR]
+  const p: Vec2[] = [
+    [u[0] - r, v[0] - r],
+    [u[1] + r, v[0] - r],
+    [u[1] + r, v[1] + r],
+    [u[0] - r, v[1] + r],
+  ]
+  return { pieces: [{ outer: { elements: p.map((a, i) => line(a, p[(i + 1) % 4]!)) }, holes: [] }] }
 }

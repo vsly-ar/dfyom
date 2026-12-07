@@ -68,6 +68,12 @@ export interface PlanOperationInput {
      */
     readonly zero?: Vec2
     readonly workOffset: 'G54'
+    /**
+     * Where the stock sits on the travel (DF198, setup frame mm from the travel's min ends); a
+     * facing clipped to the work area follows it (DF256). Absent = not placed. In the hash
+     * through the setup record.
+     */
+    readonly placement?: { readonly x?: number | undefined; readonly y?: number | undefined }
     readonly clearanceHeight: number
     readonly retractHeight: number
   }
@@ -240,6 +246,7 @@ export function planOperationInputs(
       rotation: setupRotation(own),
       ...(moved ? { zero } : {}),
       workOffset: own.workOffset,
+      ...(own.placement === undefined ? {} : { placement: own.placement }),
       clearanceHeight: holding.clearance,
       retractHeight: length(own.retractHeight),
     }

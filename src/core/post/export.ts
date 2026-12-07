@@ -20,7 +20,7 @@ import {
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
-import { facingOvershootFor, type FacingRows } from '../toolpath/facing'
+import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
@@ -149,7 +149,7 @@ export interface ProgramExport {
   /** The file content: LF line ends, final newline. */
   readonly text: string
   readonly stats: ProgramStats
-  /** Machine checks (`plan.machine` warnings); they never block the export. */
+  /** Machine checks (`plan.machine` findings); an error (DF255) refuses `plan.export`. */
   readonly warnings: readonly PlanWarning[]
   /**
    * Per axis the work-zero positions (machine coordinates, soft limits [−travel, 0]) at which the
@@ -698,7 +698,7 @@ const AXES = ['x', 'y', 'z'] as const
 /**
  * `plan.machine` warnings (docs/architecture/grbl.md#export-checks): feed rates against the
  * max feed rate of every axis a move moves, spindle speeds against the spindle range, the
- * program's extent against the travel, with `workZero` its machine positions against the
+ * program's extent against the travel (an error past it, DF255; `plan.export` refuses), with `workZero` its machine positions against the
  * soft limits [−travel, 0] (GRBL's default homing direction), and with the stock thickness the Z
  * headroom per tool (DF68).
  */
@@ -786,7 +786,10 @@ export function machineChecks(
     const usable = machine.usableTravel(axis)
     if (size > travel + EPS) {
       const alone = spanHint(spans, k, travel, 'travel')
-      warn({
+      // DF255: no work zero fits a program longer than the travel: an error (plan.export refuses)
+      out.push({
+        code: 'plan.machine',
+        severity: 'error',
         field: 'machine',
         rule: 'travel',
         message: `the program spans more than the ${axis.toUpperCase()} travel${alone.text}`,
@@ -961,15 +964,9 @@ function spanHint(
   }
   const f = worst.op.facing
   if (f !== undefined) {
-    const found = facingOvershootFor(f, worst.along === k, excess)
-    // rounded down to 0.01 mm, so the overshoot named fits
-    const o = found === undefined ? undefined : Math.floor(found * 100 + 1e-6) / 100
-    params['overshoot'] = f.overshoot
-    if (o !== undefined) params['overshootFits'] = o
-    text +=
-      o === undefined
-        ? `; no overshoot fits it (now ${mm2(f.overshoot)} mm): face with a larger tool`
-        : `; an overshoot of ${o} mm (now ${mm2(f.overshoot)} mm) fits it, or face with a larger tool`
+    const hint = overshootHint(f, worst.along === k, excess)
+    Object.assign(params, hint.params)
+    text += hint.text
   }
   return { text, params }
 }

@@ -57,6 +57,8 @@ import {
   explainError,
   formatValue,
   NO_REFERENCES,
+  percentOf as percentIn,
+  percentSource,
   readSource,
   referenceAt,
   showsComputedValue,
@@ -150,6 +152,11 @@ export interface QuantityInputBaseProps {
   tag?: FieldProps['tag']
   /** General tolerance an untoleranced value inherits, shown in the echo. */
   inheritedTolerance?: InheritedTolerance
+  /**
+   * DF258: a length a percent entry is a share of (mm, the tool diameter): "40%" reads and
+   * commits as that length ("2.532 mm"), the echo says of what. None: "%" is not a length.
+   */
+  percentOf?: number | undefined
   /** Shown while empty: what applies without a value ("None: values are exact"). */
   placeholder?: string
   /** Recommended value: the adjust panel offers "Use …". */
@@ -270,6 +277,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     code,
     tag,
     inheritedTolerance,
+    percentOf,
     placeholder,
     recommended,
     onCancelGesture,
@@ -288,6 +296,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   const ctx: ParseContext = useMemo(() => ({ kind, defaultUnit }), [kind, defaultUnit])
   const applyOnEnter = useApplyOnEnter()
   const prec = precision ?? defaultPrecision(defaultUnit)
+  /** DF258: a percent entry as the length it stands for; any other text as it is. */
+  const asSource = (s: string): string => percentSource(s, percentOf, defaultUnit, prec) ?? s
   const stored = value?.source ?? ''
   /** DF117: a refused value the owner keeps, shown while it differs from the stored one. */
   const pendingShown = pending !== undefined && pending !== stored
@@ -393,17 +403,31 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   const text = draft ?? resting
   /** Empty text of an optional field: unset, not an error. */
   const isUnset = (s: string): boolean => props.optional === true && s.trim() === ''
-  const reads = (s: string): boolean => readSource(s, ctx, resolver, validate).isOk()
+  const reads = (s: string): boolean => readSource(asSource(s), ctx, resolver, validate).isOk()
   const reading = useMemo(
-    () => readSource(text, ctx, resolver, validate),
-    [text, ctx, resolver, validate],
+    () =>
+      readSource(
+        percentSource(text, percentOf, defaultUnit, prec) ?? text,
+        ctx,
+        resolver,
+        validate,
+      ),
+    [text, ctx, resolver, validate, percentOf, defaultUnit, prec],
   )
   const ladder = stepsNow(reading)
   /** The step in use: the chosen or preselected one while it fits the (scaled) ladder. */
   const step = ladder.steps.includes(stepSize) ? stepSize : ladder.initial
   const echoReading = useMemo(
-    () => (echoText === text ? reading : readSource(echoText, ctx, resolver, validate)),
-    [echoText, text, reading, ctx, resolver, validate],
+    () =>
+      echoText === text
+        ? reading
+        : readSource(
+            percentSource(echoText, percentOf, defaultUnit, prec) ?? echoText,
+            ctx,
+            resolver,
+            validate,
+          ),
+    [echoText, text, reading, ctx, resolver, validate, percentOf, defaultUnit, prec],
   )
 
   useEffect(() => {
@@ -479,8 +503,10 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
    * Commit `source` if it reads and differs from what is stored; false if invalid. `gesture`:
    * a step of the adjust session with that id.
    */
-  function commitSource(source: string, gesture?: string, again = false): boolean {
+  function commitSource(entered: string, gesture?: string, again = false): boolean {
     if (readOnly) return true
+    // DF258: a percent entry commits as the length it stands for
+    const source = asSource(entered)
     // a step back to the stored value while a later step is still landing must still commit
     const landing = gesture !== undefined && committed !== null && committed !== stored
     if (value !== undefined && source === stored && !landing) {
@@ -823,11 +849,17 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
 
   // the echo only when it adds something to the text (expression, fraction, other unit,
   // asymmetric tolerance); a plain value shows at most its inherited tolerance
+  const percent = percentOf === undefined ? undefined : percentIn(echoText)
   const echo =
     focused && !readOnly && explained === undefined && echoReading.isOk()
-      ? echoAddsInformation(echoReading.unwrap(), echoText, defaultUnit)
-        ? describeReading(echoReading.unwrap(), defaultUnit, prec, inheritedTolerance)
-        : describeInherited(echoReading.unwrap(), defaultUnit, prec, inheritedTolerance)
+      ? percent !== undefined && percentOf !== undefined
+        ? `${describeReading(echoReading.unwrap(), defaultUnit, prec)} ${quantityText.percentOf({
+            percent: String(percent),
+            reference: percentSource('100%', percentOf, defaultUnit, prec) ?? '',
+          })}`
+        : echoAddsInformation(echoReading.unwrap(), echoText, defaultUnit)
+          ? describeReading(echoReading.unwrap(), defaultUnit, prec, inheritedTolerance)
+          : describeInherited(echoReading.unwrap(), defaultUnit, prec, inheritedTolerance)
       : undefined
 
   const showComputed =

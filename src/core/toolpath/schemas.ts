@@ -223,6 +223,12 @@ export const FacingInputSchema: z.ZodType<FacingInput> = z.object({
     overshoot: z.number(),
     direction: Direction,
     floorPass: z.literal(true).exactOptional(),
+    window: z
+      .object({
+        u: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
+        v: z.tuple([z.number(), z.number()]).readonly().exactOptional(),
+      })
+      .exactOptional(),
   }),
 })
 

@@ -36,6 +36,7 @@ import {
   SPRING_PASS,
   CLEARINGS,
   BOTH_WAYS,
+  WORK_AREA_CLIPS,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -43,7 +44,7 @@ export type StrategyKey = keyof StrategyDTO
 
 /** Strategy parameters each operation kind accepts. */
 export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[]>> = {
-  facing: ['direction', 'pattern', 'axis', 'overshoot', 'floorAllowance'],
+  facing: ['direction', 'pattern', 'axis', 'overshoot', 'workAreaClip', 'floorAllowance'],
   pocket: [
     // AC1: first, the Passes tab's Strategy select heads the clearing pass
     'clearing',
@@ -119,6 +120,9 @@ export const StrategyArgSchema = z
     pattern: clear(z.enum(FACING_PATTERNS)).describe('Facing; default zigzag'),
     axis: clear(z.enum(FACING_AXES)).describe('Facing; default x (along length)'),
     overshoot: clear(Src).describe('Facing: tool edge past the stock edge; default 1 mm / 0.04"'),
+    workAreaClip: clear(z.enum(WORK_AREA_CLIPS)).describe(
+      'Facing: clip the toolpath to the work area on machine x, y or xy (a placed axis: its reach; else centred on the stock); default off',
+    ),
     entry: clear(z.enum(ENTRIES)).describe(
       'Pocket: helix (default), ramp or plunge; profile/line: ramp (default) or plunge; chamfer: plunge or contour (default plunge if DC ≥ the chamfer Ø)',
     ),
@@ -259,6 +263,8 @@ export type ResolvedStrategy =
       readonly pattern: 'zigzag' | 'oneWay'
       readonly axis: 'x' | 'y'
       readonly overshoot: number
+      /** DF256: the machine axes the toolpath is clipped to the work area on; absent: off. */
+      readonly workAreaClip?: 'x' | 'y' | 'xy'
       /** PW6: with a floor pass, the stock the facing leaves for it (mm); absent without one. */
       readonly floorAllowance?: number
     }
@@ -409,6 +415,9 @@ export function resolveStrategy(
         pattern: s.pattern ?? 'zigzag',
         axis: s.axis ?? 'x',
         overshoot: mm(s.overshoot).unwrapOr(DEF.overshoot[u]),
+        ...(s.workAreaClip === undefined || s.workAreaClip === 'off'
+          ? {}
+          : { workAreaClip: s.workAreaClip }),
         ...floor,
       }
     case 'pocket': {

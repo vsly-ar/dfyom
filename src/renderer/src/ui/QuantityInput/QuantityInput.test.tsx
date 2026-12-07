@@ -144,6 +144,23 @@ describe('QuantityInput: echo while typing', () => {
     expect(await screen.findByText('= 12.700 mm')).toBeInTheDocument()
   })
 
+  it('DF258: with percentOf, "40%" echoes the length and of what, and commits that length', async () => {
+    const { user, input, onCommit } = setup({ percentOf: 6.33 })
+    await retype(user, input, '40%')
+    expect(await screen.findByText('= 2.532 mm (40 % of Ø 6.33 mm)')).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    expect(onCommit.mock.calls.map(([v]) => v?.source)).toEqual(['2.532 mm'])
+    expect(input).toHaveValue('2.532 mm')
+    await expectNoAxeViolations()
+  })
+
+  it('DF258: without percentOf a percent is no length', async () => {
+    const { user, input, onCommit } = setup()
+    await retype(user, input, '40%')
+    await user.keyboard('{Enter}')
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
   it('names the references a formula reads', async () => {
     const { user, input } = setup()
     await retype(user, input, 'pocket1.floor.z / 2')

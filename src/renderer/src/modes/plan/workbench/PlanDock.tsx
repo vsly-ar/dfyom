@@ -155,6 +155,8 @@ export function PlanDock({
         onPasses={passes}
         onUpdate={update}
         onCancelGesture={cancelGesture}
+        toolpath={toolpath}
+        toolpathOutdated={toolpathOutdated}
       />,
     ),
     feeds: tab(

@@ -321,6 +321,26 @@ describe('Plan dock: pass params', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF256 facing: Overshoot is a main field; Clip to work area commits X, then X Y', async () => {
+    const t = await renderPlan()
+    const group = await t.open('Facing 1')
+    const g = within(group)
+    // not behind the More row
+    expect(g.queryByRole('button', { name: /More/ })).toBeNull()
+    expect(g.getByLabelText('Overshoot', { selector: 'input' })).toBeVisible()
+    expect(radio(group, 'Clip to work area', 'Off')).toBeChecked()
+    await t.user.click(radio(group, 'Clip to work area', 'X'))
+    await waitFor(() => expect(t.strategyOf('facing1').workAreaClip).toBe('x'))
+    expect(t.callsOf('plan.operation.update')).toContainEqual(
+      expect.objectContaining({ strategy: { workAreaClip: 'x' } }),
+    )
+    await t.user.click(radio(group, 'Clip to work area', 'X Y'))
+    await waitFor(() => expect(t.strategyOf('facing1').workAreaClip).toBe('xy'))
+    await t.user.click(radio(group, 'Clip to work area', 'Off'))
+    await waitFor(() => expect(t.strategyOf('facing1').workAreaClip).toBe('off'))
+    await expectNoAxeViolations()
+  })
+
   it('facing in a finalized plan: choices disabled, lengths read-only', async () => {
     const t = await renderPlan((s, planId) => s.toStatus(planId, 'finalized'))
     const group = await t.open('Facing 1')

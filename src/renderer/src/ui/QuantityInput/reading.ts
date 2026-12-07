@@ -426,3 +426,30 @@ export function referenceAt(
   if (!/^[A-Za-z_]/.test(prefix)) return undefined
   return { start, prefix }
 }
+
+/** DF258: a percent entry ("40%", "40 %", "12.5%"): the number before the sign; else undefined. */
+export function percentOf(source: string): number | undefined {
+  const m = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*%\s*$/.exec(source)
+  return m === null ? undefined : Number(m[1])
+}
+
+/**
+ * DF258 (docs/architecture/quantities.md#percent-of-the-tool-diameter-df258): a percent entry as
+ * a length source, that share of `reference` (mm, the tool diameter) in `unit` at `precision`
+ * ("40%" of 6.33 mm → "2.532 mm"); undefined for any other text or no reference.
+ */
+export function percentSource(
+  source: string,
+  reference: number | undefined,
+  unit: UnitId,
+  precision: number,
+): string | undefined {
+  const p = percentOf(source)
+  if (p === undefined || reference === undefined || !(reference > 0)) return undefined
+  const v = ((p / 100) * reference) / UNITS[unit].factor.toNumber()
+  const t = v
+    .toFixed(precision)
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '')
+  return `${t} ${UNITS[unit].spellings[0]!}`
+}

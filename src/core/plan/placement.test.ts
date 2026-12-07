@@ -18,6 +18,7 @@ import { planOperationInputs } from './inputs'
 import {
   axisPlacementFindings,
   toolpathReachFindings,
+  toolpathSpanFindings,
   touchOffSpots,
   type AxisPlacement,
 } from './placement'
@@ -187,12 +188,13 @@ describe('toolpathReachFindings (SP3)', () => {
     expect(out).toEqual([
       {
         code: 'plan.machine',
-        severity: 'warning',
+        // DF255: past the travel itself (no marked work area): an error
+        severity: 'error',
         planOperationId: 'op1',
         field: 'placement.x',
         rule: 'outsideReach',
         message:
-          'Facing runs to X 290 mm on the stock; placed at X 22.8 the machine reaches X 277.2: move the stock 12.8 mm left',
+          'Facing runs to X 290 mm on the stock, 12.8 mm past the X travel; placed at X 22.8 the machine reaches X 277.2: move the stock 12.8 mm left',
         params: {
           setupId: 's1',
           axis: 'x',
@@ -202,6 +204,7 @@ describe('toolpathReachFindings (SP3)', () => {
           operation: 'Facing',
           min: -4,
           max: 290,
+          pastTravel: 12.8,
           fixAt: 10,
         },
       },
@@ -267,9 +270,67 @@ describe('toolpathReachFindings (SP3)', () => {
       [280, 280, 20],
     ])
     expect(out[0]!.message).toBe(
-      "the touch-off spot of Facing's tool run is at X 280 mm on the stock; placed at X 22.8 the machine reaches X 277.2: move the stock 2.8 mm left",
+      "the touch-off spot of Facing's tool run is at X 280 mm on the stock, 2.8 mm past the X travel; placed at X 22.8 the machine reaches X 277.2: move the stock 2.8 mm left",
     )
     expect(spot([50, 5])).toEqual([])
+  })
+})
+
+describe('toolpathSpanFindings (DF255)', () => {
+  const m = () =>
+    expectOk(
+      Machine.fromDTO({
+        ...machineValues(),
+        travel: { x: len('300'), y: len('200'), z: len('80') },
+      }),
+    )
+  const op = (id: string, lo: number[], hi: number[], extra = {}) => ({
+    planOperationId: id,
+    label: id,
+    lo,
+    hi,
+    ...extra,
+  })
+  const setup = { id: 's1', name: 'Setup 1' }
+
+  it('longer than the travel: an error on the operation; as long as it, nothing', () => {
+    const out = toolpathSpanFindings(m(), setup, [op('A', [-5, 0], [301, 10])])
+    expect(
+      out.map((w) => [w.severity, w.rule, w.planOperationId, w.field, w.params['excess']]),
+    ).toEqual([['error', 'travel', 'A', 'machine', 6]])
+    expect(out[0]!.message).toBe('A spans X 306 mm, 6 mm more than the 300 mm X travel')
+    expect(toolpathSpanFindings(m(), setup, [op('A', [0, 0], [300, 200])])).toEqual([])
+  })
+
+  it('a facing: on its overshoot, with the overshoot that fits and the axis to clip', () => {
+    const rows = { overshoot: 999, flatRadius: 3.165, step: 4.7 }
+    const out = toolpathSpanFindings(m(), setup, [
+      op('F', [-990, -999], [1090, 1279], { facing: rows, along: 0 }),
+    ])
+    expect(out.map((w) => [w.field, w.params['axis'], w.params['clip']])).toEqual([
+      ['strategy.overshoot', 'x', 'x'],
+      ['strategy.overshoot', 'y', 'y'],
+    ])
+    expect(out[0]!.message).toMatch(/, or clip it to the work area$|: clip it to the work area/)
+  })
+
+  it('none alone, together too long: one setup finding naming the operations at both ends', () => {
+    const out = toolpathSpanFindings(m(), setup, [
+      op('A', [-10, 0], [100, 10]),
+      op('B', [150, 0], [295, 10]),
+    ])
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ severity: 'error', field: 'machine', rule: 'travel' })
+    expect(out[0]!.planOperationId).toBeUndefined()
+    expect(out[0]!.message).toBe(
+      'the toolpaths of Setup 1 span X 305 mm (A from X -10, B to X 295), 5 mm more than the 300 mm X travel: one work zero cannot hold them; move an operation to another setup',
+    )
+  })
+
+  it('a placed axis is left to toolpathReachFindings', () => {
+    expect(
+      toolpathSpanFindings(m(), { ...setup, placement: { x: 0 } }, [op('A', [-5, 0], [301, 10])]),
+    ).toEqual([])
   })
 })
 
@@ -375,10 +436,25 @@ describe('toolpaths against the reach in Plan and plan.export (SP3)', () => {
     }
     const b = await board(false, svc)
     await setCutting(b.s, [b.planId])
+    // DF255: past the travel the export refuses (plan.check), its issues the findings
     const exported = async () => {
-      const e = expectOk(
-        await exportPlan(b.s.d.doc, b.planId, svc as never, { setupId: b.setupId }),
-      )
+      const r = await exportPlan(b.s.d.doc, b.planId, svc as never, { setupId: b.setupId })
+      if (r.isErr()) {
+        const e = r.unwrapErr()
+        expect(e.code).toBe('plan.check')
+        return e.issues
+          .filter((i) => i.rule === 'outsideReach')
+          .map((i) => ({
+            code: 'plan.machine',
+            severity: 'error',
+            message: i.message,
+            planOperationId: String(i.path[0]),
+            field: i.path.slice(1).join('.'),
+            rule: i.rule,
+            params: i.params ?? {},
+          }))
+      }
+      const e = r.unwrap()
       expect(e.softLimitChecked).toBe(false)
       return e.warnings.filter((w) => w.rule === 'outsideReach')
     }
@@ -403,7 +479,7 @@ describe('toolpaths against the reach in Plan and plan.export (SP3)', () => {
     const w = out[0]!
     expect(w.params['max']).toBeGreaterThan(277.2)
     expect(w.message).toMatch(
-      /^Facing.* runs to X [\d.]+ mm on the stock; placed at X 22\.8 the machine reaches X 277\.2: move the stock [\d.]+ mm left$/,
+      /^Facing.* runs to X [\d.]+ mm on the stock, [\d.]+ mm past the X travel; placed at X 22\.8 the machine reaches X 277\.2: move the stock [\d.]+ mm left$/,
     )
     // Plan says the same once the toolpaths are current (the export generated them), the
     // operation named with its id as every plan finding (namedPlanMessages)
@@ -433,6 +509,87 @@ describe('toolpaths against the reach in Plan and plan.export (SP3)', () => {
     await s.run('plan.setup.update', { planId, setupId, placement: { x: '14' } })
     expect(await exported()).toEqual([])
     expect(placementRules(s, planId)).toEqual([])
+  })
+})
+
+describe('toolpaths against the travel, unplaced (DF255) and clipped to it (DF256)', () => {
+  /** The board turned 90° (288 × 400 on X × Y) on the 300 × 200 travel, unplaced. */
+  async function faced() {
+    const svc = {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    }
+    const b = await board(false, svc)
+    await setCutting(b.s, [b.planId])
+    const facing = b.s.plan(b.planId).setups.at(-1)!.operations[0]!.id
+    const params = (p: Record<string, string>) =>
+      b.s.run('plan.operation.update', {
+        planId: b.planId,
+        planOperationId: facing,
+        passes: [{ params: p }],
+      })
+    const exported = () => exportPlan(b.s.d.doc, b.planId, svc as never, { setupId: b.setupId })
+    const travel = () =>
+      warnings(b.s, b.planId)
+        // the operations' (the stock's own size against the travel is the setup's)
+        .filter((w) => w.planOperationId !== undefined)
+        .filter((w) => ['travel', 'workArea', 'workAreaClip'].includes(w.rule))
+        .map((w) => [w.severity, w.rule, w.field, w.params['axis']])
+    return { ...b, facing, params, exported, travel }
+  }
+
+  it('an overshoot of 999 mm: an error on the overshoot per axis, the export refused', async () => {
+    const { params, exported, travel, setupId } = await faced()
+    await params({ overshoot: '999' })
+    const e = (await exported()).unwrapErr()
+    expect(e.code).toBe('plan.check')
+    const issues = e.issues.filter((i) => i.rule === 'travel')
+    // the export's program check (the setup's), naming the facing and the clip
+    expect(issues.map((i) => [i.path.join('.'), i.params?.['axis']])).toEqual([
+      [`${setupId}.machine`, 'x'],
+      [`${setupId}.machine`, 'y'],
+    ])
+    expect(issues[0]!.message).toMatch(
+      /^the program spans more than the X travel: Facing.* alone spans X [\d.]+ mm, [\d.]+ mm more than the 300 mm travel; an overshoot of 9 mm \(now 999 mm\) fits it, or clip it to the work area$/,
+    )
+    // Plan says so once the toolpath is current, before any export is tried
+    expect(travel()).toEqual([
+      ['error', 'travel', 'strategy.overshoot', 'x'],
+      ['error', 'travel', 'strategy.overshoot', 'y'],
+    ])
+  })
+
+  it('clipped on X and Y: (a) X fits, only the overshoot clipped; (b) Y wider, the rest named', async () => {
+    const { s, planId, params, exported, travel } = await faced()
+    await params({ overshoot: '999', workAreaClip: 'xy' })
+    const e = expectOk(await exported())
+    expect(e.warnings.filter((w) => w.severity === 'error')).toEqual([])
+    // (a) X: 288 mm of stock on 300 mm: nothing left; (b) Y: 400 mm on 200 mm
+    expect(travel()).toEqual([['warning', 'workAreaClip', 'strategy.workAreaClip', 'y']])
+    const w = warnings(s, planId).find((x) => x.rule === 'workAreaClip')!
+    expect(w.message).toMatch(
+      /^Facing.*: Y [\d.]+ mm of the stock is outside the work area \(front [\d.]+ mm, back [\d.]+ mm\)/,
+    )
+    expect(w.params['lo']).toBeCloseTo(w.params['hi'] as number, 6)
+    // the program: within 299 × 199 mm of tool-centre travel
+    const span = (axis: 0 | 1) => {
+      const v = e.lines
+        .map((l) => l.replace(/\(.*?\)|;.*$/g, ''))
+        .flatMap((l) => [...l.matchAll(new RegExp(`${axis === 0 ? 'X' : 'Y'}(-?[\\d.]+)`, 'g'))])
+        .map((m) => Number(m[1]))
+      return Math.max(...v) - Math.min(...v)
+    }
+    expect(span(0)).toBeLessThanOrEqual(299 + 1e-3)
+    expect(span(1)).toBeLessThanOrEqual(199 + 1e-3)
+  })
+
+  it('clipped on X only: Y still past the travel, still refused', async () => {
+    const { params, exported, travel } = await faced()
+    await params({ workAreaClip: 'x' })
+    const e = (await exported()).unwrapErr()
+    expect(e.issues.map((i) => [i.rule, i.params?.['axis']])).toEqual([['travel', 'y']])
+    expect(travel()).toEqual([['error', 'travel', 'strategy.overshoot', 'y']])
   })
 })
 

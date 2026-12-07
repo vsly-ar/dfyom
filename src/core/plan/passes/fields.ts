@@ -38,7 +38,7 @@ export const PASS_FIELDS: {
   // PW8: roughing with a tool of its own before the target's clearing (docs/modes/roughing.md)
   rough: { pocket: [...STOCK, ...ROUGH_POCKET], profile: [...STOCK, ...CUT_PROFILE] },
   clear: {
-    facing: ['direction', 'pattern', 'axis', 'overshoot'],
+    facing: ['direction', 'pattern', 'axis', 'overshoot', 'workAreaClip'],
     pocket: ROUGH_POCKET,
     // a roughing profile's clearing (DF122 R4), in a plan's machining view only (PW8)
     profile: CUT_PROFILE,

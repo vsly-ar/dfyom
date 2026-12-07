@@ -807,6 +807,7 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'cycle',
   'springPass',
   'bothWays',
+  'workAreaClip',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */
@@ -875,4 +876,13 @@ export function shownStrategyKeys(
     }
   }
   return STRATEGY_KEYS[kind].filter(applies)
+}
+
+/** DF258: the tool copy's diameter (mm) from the plan's snapshot; undefined without one. */
+export function toolDiameter(plan: PlanDTO, snapshotId: string | undefined): number | undefined {
+  const v = plan.snapshots.find((x) => x.id === snapshotId)?.values as
+    { diameter?: QuantityDTO } | undefined
+  if (v?.diameter === undefined) return undefined
+  const q = Quantity.fromDTO(v.diameter)
+  return q.isOk() ? q.unwrap().canonical : undefined
 }

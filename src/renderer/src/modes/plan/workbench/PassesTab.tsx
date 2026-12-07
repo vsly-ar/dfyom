@@ -38,6 +38,8 @@ import { lengthText, type PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
+import { PassStats } from './PassStats'
+import type { Toolpath } from '../../../../../core/toolpath/model'
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
@@ -83,6 +85,8 @@ export function PassesTab({
   onPasses,
   onUpdate,
   onCancelGesture,
+  toolpath,
+  toolpathOutdated = false,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -101,6 +105,9 @@ export function PassesTab({
   /** A flat strategy edit (`useOperationUpdate`). */
   onUpdate: (args: object, gesture?: string) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
+  /** DF257: the operation's toolpath (its numbers under the shown pass), if generated. */
+  toolpath?: Toolpath | null | undefined
+  toolpathOutdated?: boolean
 }): React.JSX.Element {
   const kind = view?.kind
   const opTool = view?.tool?.name
@@ -259,6 +266,14 @@ export function PassesTab({
                 onCancelGesture={onCancelGesture}
               />
             )}
+            {shown.enabled ? (
+              <PassStats
+                toolpath={toolpath}
+                passType={shown.type}
+                outdated={toolpathOutdated}
+                units={units}
+              />
+            ) : null}
           </>
         )}
       </div>

@@ -494,6 +494,8 @@ Ordered lists whose order the user sets – the design navigator's operation lis
 
 Every dimensional field is a `QuantityInput` over the [quantity model](../architecture/quantities.md) (task 3.4). The parser, units, tolerance grammar and error codes are owned there; these are the UI rules.
 
+A stepover field takes `40%` of the tool diameter and commits the length (`percentOf`, [DF258](../architecture/quantities.md#percent-of-the-tool-diameter-df258)).
+
 - **Show what was entered.** The field shows the source as typed (`1/16"`, `D/2 ±0.01`). When unfocused and the source is in another unit than the project unit system or is an expression, the computed value follows in muted text at field precision (`1/16" · 1.588 mm`).
 - **Echo the interpretation while typing,** when it adds something to the text. Below the field, a one-line preview states how the input is read: `= 1.588 mm`, `= 25.4 mm, upper +0.1, lower −0.05`, `= 3 mm (from pocket1.floor.z)`. This is the general answer to the ambiguous inputs in the plan's known issues (`+1/2` as a deviation pair, `D -1/2`): the echo shows the reading, and the field's hint for those rule ids offers the intended spelling.
 - **Unit suffix:** the bare-number default unit is shown as a muted suffix inside the field; typing any accepted unit of the kind overrides it. A scale factor (dimensionless) shows "×" there (`unitLabel`: the pocket and profile Scale, the reference Scale; design review R17), so "1.5 ×" reads like "50 mm" beside it.

@@ -17,7 +17,15 @@ import { flattenRegion } from '../geometry/prism'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, toolpath } from './common'
-import { enterRow, facingRowInset, MIN_RAMP_SPAN, rowPositions, uTurn, uTurnsFit } from './facing'
+import {
+  bulgeFits,
+  clipRows,
+  enterRow,
+  facingRowInset,
+  MIN_RAMP_SPAN,
+  uTurn,
+  uTurnsFit,
+} from './facing'
 import type { FacingInput, Toolpath } from './model'
 import { MoveBuilder, segLength, segPoint, segReverse, type Seg } from './path'
 import { elementSeg } from './region-rings'
@@ -96,11 +104,18 @@ export function generateRegionFacing(
     chainBounds(C.pieces.flatMap((p) => p.outer.elements))!
   const size = vAxis === 1 ? stock.width : stock.length
   const edge = Math.max(0, -open) + EPSILON
-  const rows = rowPositions(
-    box.min[vAxis] <= edge ? ownBox.min[vAxis] - st.overshoot + flatRadius : box.min[vAxis],
-    box.max[vAxis] >= size - edge ? ownBox.max[vAxis] + st.overshoot - flatRadius : box.max[vAxis],
-    Math.min(cutting.stepover, 2 * flatRadius),
-  )
+  // DF256: the window across the rows bounds them (C is already within it)
+  const wAlong = st.window?.[st.axis === 'x' ? 'u' : 'v']
+  const wAcross = st.window?.[st.axis === 'x' ? 'v' : 'u']
+  const rows =
+    clipRows(
+      box.min[vAxis] <= edge ? ownBox.min[vAxis] - st.overshoot + flatRadius : box.min[vAxis],
+      box.max[vAxis] >= size - edge
+        ? ownBox.max[vAxis] + st.overshoot - flatRadius
+        : box.max[vAxis],
+      Math.min(cutting.stepover, 2 * flatRadius),
+      wAcross,
+    ) ?? []
   const spans = rowSpans(C, rows, st.axis)
   const climbForward = st.axis === 'y'
   const forward = st.direction === 'climb' ? climbForward : !climbForward
@@ -170,7 +185,8 @@ export function generateRegionFacing(
   }
   const turns =
     rows.length > 1 &&
-    uTurnsFit(uHi - uLo, Math.abs(rows[1]! - rows[0]!), input.travel?.[st.axis === 'x' ? 0 : 1])
+    uTurnsFit(uHi - uLo, Math.abs(rows[1]! - rows[0]!), input.travel?.[st.axis === 'x' ? 0 : 1]) &&
+    bulgeFits(uLo, uHi, Math.abs(rows[1]! - rows[0]!), wAlong)
 
   const retract = heights.retractHeight
   const b = new MoveBuilder()
@@ -288,6 +304,16 @@ export function centreRegion(
       .andThen((m) => port.union(c, m))
     if (more.isErr()) return Err(more.unwrapErr())
     c = more.unwrap()
+  }
+  // DF256: the tool centre within the work area's window
+  const w = st.window
+  if (w !== undefined && c.pieces.length > 0) {
+    const FAR = 1e6
+    const u = w.u ?? [-FAR, FAR]
+    const v = w.v ?? [-FAR, FAR]
+    const inWindow = port.intersect(c, rect(u[0], v[0], u[1], v[1]))
+    if (inWindow.isErr()) return Err(inWindow.unwrapErr())
+    c = inWindow.unwrap()
   }
   return Ok(
     c.pieces.length === 0
