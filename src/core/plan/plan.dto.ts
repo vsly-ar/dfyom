@@ -127,6 +127,12 @@ export const CLEARINGS = ['offset', 'adaptive'] as const
  * way (docs/plans/proposal-adaptive-clearing.md#ac4b-implementation-notes).
  */
 export const BOTH_WAYS = ['off', 'on'] as const
+/**
+ * DF256: a facing's toolpath clipped to the machine's work area on X, Y or both (machine axes):
+ * the overshoot (and the rows) stop at the reach less a safety margin; `off` (the default) keeps
+ * the fixed overshoot (docs/modes/plan-v0.1.md#overshoot-clipped-to-the-work-area-df256).
+ */
+export const WORK_AREA_CLIPS = ['off', 'x', 'y', 'xy'] as const
 
 /**
  * The strategy parameters the user set (sparse: an omitted one takes its default when the plan
@@ -139,6 +145,7 @@ export const StrategyDtoSchema = z
     pattern: z.enum(FACING_PATTERNS).optional(),
     axis: z.enum(FACING_AXES).optional(),
     overshoot: length().optional(),
+    workAreaClip: z.enum(WORK_AREA_CLIPS).optional(),
     entry: z.enum(ENTRIES).optional(),
     helixDiameter: length().optional(),
     rampAngle: quantityDto('angle').optional(),

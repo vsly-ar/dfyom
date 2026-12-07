@@ -23,6 +23,7 @@ import type { DerivedPass } from '../plan/passes/model'
 import { generatorOf } from '../plan/passes/registry'
 import type { OperationKind } from '../design/part.dto'
 import type { AxisRates, ToolpathTool } from './model'
+import type { FacingRows } from './facing'
 import type { GeneratorRequest, SingleRequest } from './request'
 import { WHERE, type RequestContext } from './requests/context'
 import { setupWcs } from './wcs'
@@ -89,6 +90,26 @@ function partGeometry(input: PlanOperationInput, region2d?: Region2dPort): AppRe
     byPort.set(region2d, r)
   }
   return r
+}
+
+/**
+ * A facing's row geometry (DF176): what its span along and across the rows depends on, for the
+ * travel hint of the export and of Plan's span check (DF255); none for other kinds.
+ */
+export function facingRows(input: PlanOperationInput): { facing?: FacingRows } {
+  const s = input.strategy
+  if (s.kind !== 'facing') return {}
+  const t = toolpathTool(input.tool, input.toolSnapshotId)
+  const flatRadius = t.diameter / 2 - t.cornerRadius
+  const stepover = input.feeds.fields.stepover
+  if (flatRadius <= 0 || stepover.isNone()) return {}
+  return {
+    facing: {
+      overshoot: s.overshoot,
+      flatRadius,
+      step: Math.min(stepover.unwrap().value, 2 * flatRadius),
+    },
+  }
 }
 
 /** Kinds whose generators cut one operation per request (DF146: a clone group is split). */

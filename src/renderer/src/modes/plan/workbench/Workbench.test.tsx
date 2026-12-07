@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { addRoughPass, opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
 import { planOpLabel } from '../../../../../core/plan/labels'
 import { operationPasses } from '../../../../../core/plan/passes/persisted'
+import { toolDiameter } from '../model'
 import { App } from '../../../App'
 import { createShell, ShellProvider } from '../../../shell/ShellContext'
 import { createFakeBridge } from '../../../test/bridge'
@@ -207,6 +208,24 @@ describe('Plan workbench (v0.7 PW5)', () => {
           },
         ),
       ).toHaveValue('400 mm/min'),
+    )
+    // DF258: a stepover typed as a percent of the tool diameter commits that length
+    const step = within(within(feeds).getByRole('region', { name: 'Floor feeds' })).getByLabelText(
+      'Stepover',
+      { selector: 'input' },
+    )
+    await t.user.clear(step)
+    await typeInDock(t.user, step, '40%{Enter}')
+    const d = toolDiameter(t.s.plan(t.planId), t.pocket().tool)!
+    const expected = `${Number((0.4 * d).toFixed(3))} mm`
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({
+            passes: [{ id: floorId, feeds: { overrides: { stepover: expected } } }],
+          }),
+        }),
+      ),
     )
   })
 

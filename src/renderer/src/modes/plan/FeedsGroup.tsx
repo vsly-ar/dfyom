@@ -13,7 +13,7 @@ import { FeedField } from './FeedField'
 import { FeedsCalculation } from './FeedsCalculation'
 import { Slot } from './field-slot'
 import { adaptLimits } from './machine-limits'
-import { lengthText, snapshotName, type PlanOperationView } from './model'
+import { lengthText, snapshotName, toolDiameter, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
 import type { FlatOperation } from '../../../../core/plan/passes/persisted'
 
@@ -67,6 +67,7 @@ export function FeedsGroup({
                 onSet={(source, gesture) => onUpdate({ overrides: { [f]: source } }, gesture)}
                 onCancelGesture={onCancelGesture}
                 onLock={(locked) => onUpdate({ locks: { [f]: locked } })}
+                toolDiameter={toolDiameter(plan, view?.tool?.snapshotId)}
               />
             </Slot>
           ))}

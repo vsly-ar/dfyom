@@ -39,6 +39,7 @@ import {
   type ToolDraft,
 } from './form'
 import type { HelpTip } from '../ui/info/help-tip'
+import { defaultPrecision, percentSource } from '../ui/QuantityInput/reading'
 import styles from './LibraryWindow.module.css'
 
 const m = libraryMessages.tool.presets
@@ -91,6 +92,7 @@ function QuantityCell({
   invalid,
   describedBy,
   onCommit,
+  percentOf,
 }: {
   label: string
   kind: QuantityKind
@@ -101,6 +103,8 @@ function QuantityCell({
   /** The cell's help tip text (DF229 HL3). */
   describedBy: string
   onCommit: (v: QuantityDTO | undefined) => void
+  /** DF258: the tool's diameter (mm): "40%" is that share of it. */
+  percentOf?: number | undefined
 }): React.JSX.Element {
   const shown = displayQuantity(value, units)?.source ?? ''
   const [draft, setDraft] = useState<string | null>(null)
@@ -114,7 +118,9 @@ function QuantityCell({
       onCommit(undefined)
       return
     }
-    const parsed = Quantity.parse(text, { kind, defaultUnit: libraryUnit(kind, units) })
+    const unit = libraryUnit(kind, units)
+    const source = percentSource(text, percentOf, unit, defaultPrecision(unit)) ?? text
+    const parsed = Quantity.parse(source, { kind, defaultUnit: unit })
     if (parsed.isErr()) {
       setBad(true)
       return
@@ -222,6 +228,9 @@ export function PresetTable({
   }
   const errors = messages('presets')
   const tipBase = useId()
+  // DF258: a stepover entered as "40%" is that share of the tool's diameter
+  const d = Quantity.fromDTO(tool.diameter)
+  const diameter = d.isOk() ? d.unwrap().canonical : undefined
   const tipId = (i: number, key: string) => `${tipBase}-${i}-${key}`
   return (
     <div className={styles['presets']}>
@@ -312,6 +321,7 @@ export function PresetTable({
                       optional={c.optional}
                       invalid={rowIssues(c.key)}
                       describedBy={tipId(i, c.key)}
+                      percentOf={c.key === 'stepover' ? diameter : undefined}
                       onCommit={(v) => set(i, { [c.key]: v } as Partial<CuttingPresetDTO>)}
                     />
                   </div>

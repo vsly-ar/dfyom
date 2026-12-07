@@ -25,8 +25,7 @@ import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
 import { cacheOf, ensureToolpath, inputOverreach } from '../toolpath/generate'
 import type { Vec3 } from '../toolpath/model'
-import type { FacingRows } from '../toolpath/facing'
-import { toolpathTool } from '../toolpath/inputs'
+import { facingRows } from '../toolpath/inputs'
 import { maxOverreach, type Overreach } from '../toolpath/overreach'
 import {
   machiningSections,
@@ -617,6 +616,23 @@ export async function exportPlan(
         : { firstToolLoaded: false }),
     },
   )
+  // DF255: a program longer than the travel, or past the travel's ends of a placed stock, runs
+  // at no work zero: refused like a collision (docs/architecture/grbl.md#export-checks)
+  const beyond = exported.isOk()
+    ? exported.unwrap().warnings.filter((w) => w.severity === 'error')
+    : []
+  const firstBeyond = beyond[0]
+  if (firstBeyond !== undefined)
+    return fail('plan.check', firstBeyond.message, {
+      where,
+      data: { planId, setupId: setup.id },
+      issues: beyond.map((f) => ({
+        path: [f.planOperationId ?? setup.id, ...(f.field === undefined ? [] : [f.field])],
+        rule: f.rule,
+        message: f.message,
+        params: f.params,
+      })),
+    })
   return exported
     .map((e) => ({
       ...e,
@@ -711,23 +727,6 @@ function machiningUnits(
   }
   const kept = sections.filter((x) => index.has(x.planOperationId))
   return { sections: kept, all, generated: out, reaches: reach, passLabels: named }
-}
-
-/** A facing's rows for the travel hint (DF176, `ExportOperation.facing`); none for other kinds. */
-function facingRows(input: PlanOperationInput): { facing?: FacingRows } {
-  const s = input.strategy
-  if (s.kind !== 'facing') return {}
-  const t = toolpathTool(input.tool, input.toolSnapshotId)
-  const flatRadius = t.diameter / 2 - t.cornerRadius
-  const stepover = input.feeds.fields.stepover
-  if (flatRadius <= 0 || stepover.isNone()) return {}
-  return {
-    facing: {
-      overshoot: s.overshoot,
-      flatRadius,
-      step: Math.min(stepover.unwrap().value, 2 * flatRadius),
-    },
-  }
 }
 
 /**

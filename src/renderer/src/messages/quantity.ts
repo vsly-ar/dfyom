@@ -108,6 +108,9 @@ export const quantityText = {
   /** Echo of a reference-based value: "(from pocket1.floor.z)". */
   from: (p: { references: readonly string[] }): string => `(from ${p.references.join(', ')})`,
   deviations: (p: { upper: string; lower: string }): string => `upper ${p.upper}, lower ${p.lower}`,
+  /** DF258: a percent entry's echo after its value: "(40 % of Ø 6.33 mm)". */
+  percentOf: (p: { percent: string; reference: string }): string =>
+    `(${p.percent} % of Ø ${p.reference})`,
 }
 
 const UNIT_EXAMPLES: Readonly<Record<QuantityKind, string>> = {

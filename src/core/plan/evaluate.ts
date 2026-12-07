@@ -37,7 +37,10 @@ import {
 import { passShapes } from './passes/derive'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
-import { setupFindings, setupStockSize } from './setups'
+import { setupFindings, setupRotation, setupStockSize } from './setups'
+import type { SetupDTO } from './plan.dto'
+import type { Machine } from '../library/machine'
+import { clipShortfall, rowsAlongAxis, setupWindow } from '../toolpath/facing-clip'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
 import { planFaceWaste, planThroughDepths } from './through'
@@ -637,8 +640,10 @@ export function planFindings(
   const out: PlanWarning[] = []
   const tools = new Map<string, ZHeadroomTool>()
   const radius = new Map<string, number>()
+  const evaluated = new Map<string, OperationEvaluation>()
   for (const op of plan.operations) {
     const e = evaluateOperation(plan, op, undefined, data, port)
+    evaluated.set(op.id, e)
     out.push(...e.findings)
     e.tool.map((t) => radius.set(op.id, t.diameter.canonical / 2))
     if (e.tool.isSome() && e.stickout.isSome())
@@ -711,6 +716,11 @@ export function planFindings(
         { x: m.travel.x.canonical, y: m.travel.y.canonical },
       )
       if (both !== undefined) out.push(both)
+      // DF256: the stock a facing clipped to the work area leaves out of reach
+      for (const o of s.operations) {
+        const e = evaluated.get(o.id)
+        if (e !== undefined) out.push(...facingClipFindings(e, s, whole, m))
+      }
       // DF68: the top only (the lowest Z needs the toolpath: export checks it)
       out.push(
         ...zHeadroomFindings(m, {
@@ -727,4 +737,68 @@ export function planFindings(
   // DF198: the reach of a placed setup (docs/modes/stock-placement.md#checks-that-use-it)
   out.push(...placementFindings(plan, port, toolpaths))
   return out
+}
+
+/**
+ * DF256 (docs/modes/plan-v0.1.md#overshoot-clipped-to-the-work-area-df256): a whole-face facing
+ * clipped to the work area that cannot reach all of the stock: warning `workAreaClip` per axis,
+ * with the stock left at each side (`lo`, `hi`, mm). A region facing is not checked (its region,
+ * not the stock, is what it faces).
+ */
+export function facingClipFindings(
+  e: OperationEvaluation,
+  setup: SetupDTO,
+  size: { x: readonly [string, number]; y: readonly [string, number] },
+  machine: Machine,
+): PlanWarning[] {
+  const st = e.strategy
+  if (st.kind !== 'facing' || st.workAreaClip === undefined || e.tool.isNone()) return []
+  const op = e.ops[0]
+  if (op?.kind !== 'facing' || op.region !== undefined) return []
+  const tool = e.tool.unwrap()
+  const R = tool.diameter.canonical / 2
+  const flatRadius =
+    R - (tool.type === 'bullNoseEndMill' ? tool.cornerRadius.mapOr(0, (q) => q.canonical) : 0)
+  const stepover = e.feeds.andThen((f) => f.fields.stepover).mapOr(flatRadius, (v) => v.value)
+  const sizes = { x: size.x[1], y: size.y[1] }
+  const window = setupWindow(
+    st.workAreaClip,
+    {
+      range: { x: machine.usableRange('x'), y: machine.usableRange('y') },
+      travel: { x: machine.travel.x.canonical, y: machine.travel.y.canonical },
+    },
+    sizes,
+    setup.placement,
+  )
+  const sides = { x: ['left', 'right'], y: ['front', 'back'] } as const
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  return clipShortfall(
+    window,
+    sizes,
+    { flatRadius, step: Math.min(stepover, 2 * flatRadius) },
+    rowsAlongAxis(st.axis, setupRotation(setup)),
+  ).map((f) => {
+    const A = f.axis.toUpperCase()
+    const parts = [
+      f.lo > 1e-6 ? `${sides[f.axis][0]} ${r2(f.lo)} mm` : undefined,
+      f.hi > 1e-6 ? `${sides[f.axis][1]} ${r2(f.hi)} mm` : undefined,
+    ].filter((x) => x !== undefined)
+    const placed = setup.placement?.[f.axis] !== undefined
+    return {
+      code: 'plan.machine',
+      severity: 'warning',
+      message: `${A} ${r2(f.lo + f.hi)} mm of the stock is outside the work area (${parts.join(', ')}): the clipped facing leaves it uncut${placed ? '' : '; the work area is centred on the stock until it is placed on the machine'}`,
+      planOperationId: e.planOperation.id,
+      field: 'strategy.workAreaClip',
+      rule: 'workAreaClip',
+      params: {
+        setupId: setup.id,
+        axis: f.axis,
+        uncut: r2(f.lo + f.hi),
+        lo: r2(f.lo),
+        hi: r2(f.hi),
+        placed: placed ? 'yes' : 'no',
+      },
+    }
+  })
 }

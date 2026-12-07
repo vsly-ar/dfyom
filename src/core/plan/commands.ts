@@ -150,9 +150,11 @@ import {
   toolpathExtent,
   touchOffSpots,
   toolpathReachFindings,
+  toolpathSpanFindings,
   type ToolpathExtent,
 } from './placement'
 import { toolpathSpan } from '../toolpath/span'
+import { facingRows } from '../toolpath/inputs'
 import { bedMatch, bedMatchText, defaultStandOff } from './placement-pick'
 import type { Region2dPort } from '../geometry/2d/port'
 import { DEFAULT_RIGIDITY } from '../feeds-speeds/data'
@@ -2991,8 +2993,10 @@ function planWorkholdingFindings(
  * DF198 SP3 (docs/modes/stock-placement.md#checks-that-use-it): each placed setup's toolpaths
  * that are current in the cache, with the touch-off spots its tool runs rapid to, against the
  * reach (`outsideReach` per operation); the export checks its program's final moves the same
- * way. `extents`: the setups whose toolpaths are all current, for `planFindings` (there the
- * toolpaths decide over the cut extent, docs/modes/stock-placement.md#implementation-notes-sp3-follow-ups).
+ * way. DF255: every setup's current toolpaths against the travel and work area on its unplaced
+ * axes (`toolpathSpanFindings`). `extents`: the placed setups whose toolpaths are all current,
+ * for `planFindings` (there the toolpaths decide over the cut extent,
+ * docs/modes/stock-placement.md#implementation-notes-sp3-follow-ups).
  */
 function planReach(
   doc: ProjectDoc,
@@ -3002,12 +3006,11 @@ function planReach(
   const extents = new Map<string, ToolpathExtent>()
   const cache = services.toolpaths
   if (cache === undefined || plan.machine.isNone()) return { findings: [], extents }
-  const placed = plan.setups.filter((s) => s.placement !== undefined)
-  if (placed.length === 0) return { findings: [], extents }
+  const machine = plan.machine.unwrap()
   const inputs = planOperationInputs(doc, plan.dto.id, undefined, services.region2d)
   if (inputs.isErr()) return { findings: [], extents }
   const part = plan.dto.design.part
-  const findings = placed.flatMap((setup) => {
+  const findings = plan.setups.flatMap((setup) => {
     // DF135: already-cut operations are not in the program
     const kept = inputs.unwrap().filter((i) => i.setup.id === setup.id && i.cut !== true)
     const spots = touchOffSpots(
@@ -3023,12 +3026,22 @@ function planReach(
         ...aidName(plan.dto, id),
       })
       const touchOff = spots.get(id)
-      return [{ planOperationId: id, label, ...toolpathSpan(tp), ...(touchOff && { touchOff }) }]
+      return [
+        {
+          planOperationId: id,
+          label,
+          ...toolpathSpan(tp),
+          ...facingRows(input),
+          ...(touchOff && { touchOff }),
+        },
+      ]
     })
+    const spans = toolpathSpanFindings(machine, setup, ops)
+    if (setup.placement === undefined) return spans
     const zero = setupZero(plan, setup, services.region2d)
     if (ops.length > 0 && ops.length === kept.length)
       extents.set(setup.id, toolpathExtent(zero, ops))
-    return toolpathReachFindings(plan.machine.unwrap(), setup, zero, ops)
+    return [...spans, ...toolpathReachFindings(machine, setup, zero, ops)]
   })
   return { findings, extents }
 }

@@ -24,6 +24,8 @@ How far a facing's cut edge runs past each side of the stock, so the edges come 
 
 Typical: 1 mm.
 
+**Clip to work area** keeps the facing inside the machine's work area on X, Y or both, 0.5 mm in from the ends of the travel. On a setup not placed on the machine the work area is taken centred on the stock. A plate wider than the work area is faced where the tool reaches; Findings name the strip left uncut. A facing longer than the travel is an error: the export refuses it until the overshoot fits or the facing is clipped.
+
 ## Entry
 
 How the tool gets down into the material at each level: a **helix** (spiral down), a **ramp** (slope down along the path) or a straight **plunge**. A pocket tries the helix first and falls back to a ramp, then a plunge, where there is no room. See [[ramp-entry]].

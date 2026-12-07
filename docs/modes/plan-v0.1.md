@@ -162,13 +162,14 @@ Quantities as in [quantities.md](../architecture/quantities.md); defaults metric
 
 ### Facing
 
-| Parameter   | Kind   | Default                   | Constraints                   |
-| ----------- | ------ | ------------------------- | ----------------------------- |
-| `pattern`   | –      | `zigzag`                  | `zigzag` or `oneWay`          |
-| `axis`      | –      | `x`                       | `x` (along length) or `y`     |
-| `stepover`  | length | preset, else 0.75 D       | 0 < s ≤ 0.9 D                 |
-| `stepdown`  | length | preset, else facing depth | > 0                           |
-| `overshoot` | length | 1 mm / 0.04″              | ≥ 0; cut edge past stock edge |
+| Parameter      | Kind   | Default                   | Constraints                                                                  |
+| -------------- | ------ | ------------------------- | ---------------------------------------------------------------------------- |
+| `pattern`      | –      | `zigzag`                  | `zigzag` or `oneWay`                                                         |
+| `axis`         | –      | `x`                       | `x` (along length) or `y`                                                    |
+| `stepover`     | length | preset, else 0.75 D       | 0 < s ≤ 0.9 D                                                                |
+| `stepdown`     | length | preset, else facing depth | > 0                                                                          |
+| `overshoot`    | length | 1 mm / 0.04″              | ≥ 0; cut edge past stock edge                                                |
+| `workAreaClip` | –      | `off`                     | `off`, `x`, `y` or `xy` ([DF256](#overshoot-clipped-to-the-work-area-df256)) |
 
 The cut reaches `overshoot` past every stock edge, and no further (**amended by hardening DF176**; before, each row started and ended with the whole tool `overshoot` past the stock, `overshoot + D` of air per row end, which put a 302.3 mm plate faced with a Ø6.22 flat at a 310.5 mm X span on a 300 mm travel):
 
@@ -177,6 +178,16 @@ The cut reaches `overshoot` past every stock edge, and no further (**amended by 
 - **Entry:** a row that starts with the tool clear of the stock plunges there (an overshoot of at least the tool diameter keeps that side entry); otherwise it ramps down along the row at 3° (`FACING_RAMP_ANGLE`, as a [region facing](design.md#implementation-fr1fr3)), back and forth when the row is short, then back to the row's start. Zigzag links stay at depth past the stock end: a semicircle U-turn where the travel allows it ([DF220 A2](#leads-links-and-u-turns-df220-a2)), else a straight step.
 
 `oneWay` returns at `retractHeight` and cuts every row in `direction`.
+
+#### Overshoot clipped to the work area (DF256)
+
+Hardening DF256 (user report 2026-12-07: overshoots of 10, 50 and 999 mm ran a 302.3 mm plate's facing far past a 300 mm travel). `workAreaClip` keeps the **tool centre** of a facing inside the machine's work area on the chosen machine axes (setup frame, so a 90°/270° setup rotation swaps which face axis that is):
+
+- **The window** per clipped axis ([`facing-clip.ts`](../../src/core/toolpath/facing-clip.ts) `setupWindow`): the usable range (`Machine.usableRange`, the marked work area less its margin, else the travel) with `CLIP_MARGIN` 0.5 mm taken off at a **travel** end (a marked side already carries its margin; GRBL's soft limits are `[−travel, 0]`, so the margin keeps a rounded move off the switch). A **placed** axis ([stock placement](stock-placement.md)) uses the reach: that range less the placement. An **unplaced** axis has no known work zero, so the window is the usable length **centred on the stock** (what the user can always arrange by setting the zero); the program fits the travel at one work zero either way.
+- **The generator** (`generateFacing`) cuts rows along to the window and drops rows across outside it (`clipRows`); a zigzag U-turn bulges half a step past the row end, so it is used only where that stays inside too (`bulgeFits`), else a straight step. A row end that no longer has the tool clear of the stock ramps in, as any row entering over the stock. A window that misses the stock is the generator error `outsideWorkArea`. A region facing (`generateRegionFacing`) intersects its centre region with the window; a facing around workholding (WH-D, its region pocket) intersects its area with the window grown by the tool radius.
+- **Case (a), the stock fits:** only the overshoot is clipped; the whole top still comes down (the user's 290 mm-class plate with a 999 mm overshoot).
+- **Case (b), the stock is wider than the work area:** the reachable part is faced and Plan names the rest: warning `workAreaClip` on `strategy.workAreaClip` ("Facing 1: X 7.3 mm of the stock is outside the work area (left 3.65 mm, right 3.65 mm): the clipped facing leaves it uncut; …", params `axis`, `uncut`, `lo`, `hi`, `placed`), from `clipShortfall`: along the rows the flat reaches the half chord `h` past the tool centre, across them the flat radius. A region facing is not checked (its region, not the stock, is what it faces).
+- **Plan:** the Strategy group shows Overshoot as a main field (no longer behind More) and "Clip to work area" (Off · X · Y · X Y) under it. A facing's travel finding ([DF255](stock-placement.md#toolpaths-against-the-travel-df255)) sits on its Overshoot with the fix "Clip X to work area" (adds the axis).
 
 ### Pocket (offset clearing)
 

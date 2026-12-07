@@ -24,6 +24,7 @@ import { setupStockSize } from './setups'
 import { cutExtent, tileWindow } from './tiling'
 import { bedPatternMm, bedPitch } from '../library/bed'
 import { wholePitchPlacement } from './placement-pick'
+import { overshootHint, type FacingRows } from '../toolpath/facing'
 
 export const PLACEMENT_AXES = ['x', 'y'] as const
 export type PlacementAxis = (typeof PLACEMENT_AXES)[number]
@@ -345,7 +346,8 @@ export function toolpathExtent(
 /**
  * Slice SP3 (docs/modes/stock-placement.md#checks-that-use-it): each operation's toolpath, with
  * the touch-off spot of the tool run it starts, against the reach of the setup's placed axes,
- * without a connection: warning `outsideReach` on the operation that leaves it
+ * without a connection: warning `outsideReach` on the operation that leaves it, an error (DF255,
+ * param `pastTravel`) when it leaves the travel itself, not only the work area
  * (`planOperationId`; params `min`/`max` its extent in the setup frame, `touchOff` the spot when
  * it is what leaves the reach, `fixAt` the nearest placement that holds every operation of `ops`
  * (one value per axis for the setup), absent when they are longer than the reach).
@@ -374,6 +376,9 @@ export function toolpathReachFindings(
       const pastLo = min < reach[0] - TOOLPATH_EPS
       const pastHi = max > reach[1] + TOOLPATH_EPS
       if (!pastLo && !pastHi) continue
+      // DF255: past the travel's own ends (not only the work area) the program cannot run there
+      const travel = placementReach([0, machine.travel[axis].canonical], p)
+      const pastTravel = Math.max(travel[0] - min, max - travel[1], 0)
       const A = axis.toUpperCase()
       const [moveUp, moveDown] = MOVES[axis]
       // one fix for the setup: the placement that holds all its toolpaths and spots
@@ -386,9 +391,10 @@ export function toolpathReachFindings(
       const subject = bySpot
         ? `the touch-off spot of ${op.label}'s tool run is at ${A} ${fmt(edge)} mm on the stock`
         : `${op.label} runs ${pastHi ? 'to' : 'from'} ${A} ${fmt(edge)} mm on the stock`
+      const leaves = pastTravel > TOOLPATH_EPS ? `, ${fmt(pastTravel)} mm past the ${A} travel` : ''
       const what = pastHi
-        ? `${subject}; ${at} the machine reaches ${A} ${fmt(reach[1])}`
-        : `${subject}; ${at} the machine reaches from ${A} ${fmt(reach[0])}`
+        ? `${subject}${leaves}; ${at} the machine reaches ${A} ${fmt(reach[1])}`
+        : `${subject}${leaves}; ${at} the machine reaches from ${A} ${fmt(reach[0])}`
       const length = (lo: number, hi: number) => fmt(hi - lo)
       const remedy =
         fix !== undefined
@@ -399,7 +405,7 @@ export function toolpathReachFindings(
       out.push({
         ...finding(
           'outsideReach',
-          'warning',
+          pastTravel > TOOLPATH_EPS ? 'error' : 'warning',
           `${what}: ${remedy}`,
           { setupId: setup.id, axis, placement: p },
           reach,
@@ -408,6 +414,7 @@ export function toolpathReachFindings(
             min: r3(min),
             max: r3(max),
             ...(bySpot ? { touchOff: r3(edge) } : {}),
+            ...(pastTravel > TOOLPATH_EPS ? { pastTravel: r3(pastTravel) } : {}),
             ...(fix === undefined
               ? {}
               : { fixAt: fix, ...pitchFix(p, ...fits, machinePitch(machine, axis)) }),
@@ -416,6 +423,106 @@ export function toolpathReachFindings(
         planOperationId: op.planOperationId,
       })
     }
+  return out
+}
+
+/** One operation's toolpath for the span check (DF255): its extent, and a facing's rows. */
+export interface SpanOperation extends OperationExtent {
+  /** A facing's row geometry: the message names the overshoot that fits (DF176). */
+  readonly facing?: FacingRows | undefined
+  /** The axis a facing's rows run along (WCS, `toolpathSpan`'s `along`). */
+  readonly along?: 0 | 1 | undefined
+}
+
+const workAreaText = (A: string, usable: number): string =>
+  `the ${A} work area (${fmt(usable)} mm with its margin)`
+
+/**
+ * Hardening DF255 (docs/modes/stock-placement.md#toolpaths-against-the-travel-df255): a setup's
+ * toolpaths against the machine's travel and work area on each axis its placement leaves open
+ * (a placed axis is `toolpathReachFindings`'): no work zero fits a toolpath longer than the
+ * travel. Per axis X, Y: error `travel` on an operation whose extent (its touch-off spot
+ * included) is longer than the travel, else warning `workArea` when it is longer than the usable
+ * work area (`Machine.usableTravel`); when no operation alone is, the same for the setup's
+ * toolpaths together (one program, one work zero) at setup level, naming the operations at both
+ * ends. A facing's finding is on its overshoot (`strategy.overshoot`) and names the overshoot
+ * that fits (`overshootFits`) and the axis to clip (`clip`).
+ */
+export function toolpathSpanFindings(
+  machine: Machine,
+  setup: Pick<SetupDTO, 'id' | 'name' | 'placement'>,
+  ops: readonly SpanOperation[],
+): PlanWarning[] {
+  const out: PlanWarning[] = []
+  for (const [k, axis] of PLACEMENT_AXES.entries()) {
+    if (setup.placement?.[axis] !== undefined) continue
+    const A = axis.toUpperCase()
+    const travel = machine.travel[axis].canonical
+    const usable = machine.usableTravel(axis)
+    const ranges = ops.map((op) => ({ op, r: opRange(op, k, [0, 0]) }))
+    let alone = false
+    for (const { op, r } of ranges) {
+      const size = r.max - r.min
+      if (!Number.isFinite(size)) continue
+      const past = size > travel + TOOLPATH_EPS
+      if (!past && !(size > usable + TOOLPATH_EPS)) continue
+      alone = true
+      const excess = size - (past ? travel : usable)
+      const bound = past ? `the ${fmt(travel)} mm ${A} travel` : workAreaText(A, usable)
+      const hint =
+        op.facing === undefined ? undefined : overshootHint(op.facing, op.along === k, excess)
+      out.push({
+        code: 'plan.machine',
+        severity: past ? 'error' : 'warning',
+        message: `${op.label} spans ${A} ${fmt(size)} mm, ${fmt(excess)} mm more than ${bound}${hint?.text ?? ''}`,
+        planOperationId: op.planOperationId,
+        field: op.facing === undefined ? 'machine' : 'strategy.overshoot',
+        rule: past ? 'travel' : 'workArea',
+        params: {
+          setupId: setup.id,
+          axis,
+          operation: op.label,
+          size: r3(size),
+          travel,
+          ...(past ? {} : { workArea: r3(usable) }),
+          excess: r3(excess),
+          ...(hint === undefined ? {} : { ...hint.params, clip: axis }),
+        },
+      })
+    }
+    if (alone) continue
+    // the setup's toolpaths together: one program at one work zero
+    let lo: (typeof ranges)[number] | undefined
+    let hi: (typeof ranges)[number] | undefined
+    for (const x of ranges) {
+      if (!Number.isFinite(x.r.max - x.r.min)) continue
+      if (lo === undefined || x.r.min < lo.r.min) lo = x
+      if (hi === undefined || x.r.max > hi.r.max) hi = x
+    }
+    if (lo === undefined || hi === undefined) continue
+    const size = hi.r.max - lo.r.min
+    const past = size > travel + TOOLPATH_EPS
+    if (!past && !(size > usable + TOOLPATH_EPS)) continue
+    const excess = size - (past ? travel : usable)
+    const bound = past ? `the ${fmt(travel)} mm ${A} travel` : workAreaText(A, usable)
+    out.push({
+      code: 'plan.machine',
+      severity: past ? 'error' : 'warning',
+      message: `the toolpaths of ${setup.name} span ${A} ${fmt(size)} mm (${lo.op.label} from ${A} ${fmt(lo.r.min)}, ${hi.op.label} to ${A} ${fmt(hi.r.max)}), ${fmt(excess)} mm more than ${bound}: one work zero cannot hold them; move an operation to another setup`,
+      field: 'machine',
+      rule: past ? 'travel' : 'workArea',
+      params: {
+        setupId: setup.id,
+        axis,
+        size: r3(size),
+        travel,
+        ...(past ? {} : { workArea: r3(usable) }),
+        excess: r3(excess),
+        from: lo.op.label,
+        to: hi.op.label,
+      },
+    })
+  }
   return out
 }
 

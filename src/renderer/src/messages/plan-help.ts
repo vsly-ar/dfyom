@@ -24,6 +24,8 @@ const PLAN = {
   alreadyCut: { article: 'plan-operations', anchor: 'already-cut' },
   checks: { article: 'plan-operations', anchor: 'checks' },
   moveClasses: { article: 'plan-operations', anchor: 'time-by-move-class' },
+  // DF257: the Passes tab's toolpath numbers
+  passStats: { article: 'plan-passes', anchor: 'toolpath-numbers' },
   deviation: { article: 'deviation' },
   deviationStats: { article: 'deviation', anchor: 'statistics' },
 } as const satisfies Readonly<Record<string, More>>

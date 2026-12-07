@@ -1281,7 +1281,7 @@ export const planMessages = {
         more: planMore('feeds', 'stepdown-and-stepover'),
       },
       stepover: {
-        what: 'Width of each clearing pass ([[stepover|WOC]]); a narrower one thins the chip, so the feed may rise.',
+        what: 'Width of each clearing pass ([[stepover|WOC]]); a narrower one thins the chip, so the feed may rise. Enter 40% for 40 % of the tool diameter.',
         typical: '40–50 % of D (roughing) · 10–20 % (finishing)',
         more: planMore('feeds', 'stepdown-and-stepover'),
       },
@@ -1345,6 +1345,7 @@ export const planMessages = {
         pattern: 'Pattern',
         axis: 'Rows along',
         overshoot: 'Overshoot',
+        workAreaClip: 'Clip to work area',
         entry: 'Entry',
         helixDiameter: 'Helix diameter',
         rampAngle: 'Ramp angle',
@@ -1373,6 +1374,7 @@ export const planMessages = {
         cycle: { simple: 'Simple', peck: 'Peck', chipBreak: 'Chip break', helix: 'Helical boring' },
         springPass: { off: 'Off', on: 'On' },
         bothWays: { off: 'Off', on: 'On' },
+        workAreaClip: { off: 'Off', x: 'X', y: 'Y', xy: 'X Y' },
         clearing: { offset: 'Offset', adaptive: 'Adaptive' },
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
@@ -1389,6 +1391,8 @@ export const planMessages = {
       useDefault: 'Use default',
       /** H2 (Q208): the thin-wall hint's fix at Finish stepdown. */
       useStep: (step: string) => `Use ${step}`,
+      /** DF256: a facing past the travel or work area: its overshoot's fix. */
+      clipFix: (axis: string) => `Clip ${axis} to work area`,
       /** DF229 HL5: each pass parameter's help tip, by strategy key (and the cut depth). */
       tips: {
         direction: {
@@ -1409,6 +1413,11 @@ export const planMessages = {
         overshoot: {
           what: 'How far the tool’s edge runs past the stock edge on facing rows, so the edge is cut clean.',
           typical: '1 mm (default) · 2–5 mm on a rough sawn edge',
+          more: { article: 'pass-strategy', anchor: 'overshoot' },
+        },
+        workAreaClip: {
+          what: 'Keeps the facing inside the [[work-area|work area]] on X, Y or both, 0.5 mm in from the travel ends. Unplaced stock sits centred in it.',
+          typical: 'Off · X on a plate wider than the travel',
           more: { article: 'pass-strategy', anchor: 'overshoot' },
         },
         entry: {
@@ -1622,6 +1631,23 @@ export const planMessages = {
     noParamsHint: 'A witness mark plunges or cuts its line at its depth: nothing to set here.',
     noPass: 'No pass',
     noPassHint: 'No pass targets this operation: add one, or check the plan.',
+    /** DF257: the shown pass's toolpath numbers (PassStats.tsx). */
+    stats: {
+      title: 'Toolpath',
+      about: 'toolpath numbers',
+      hint: 'From the generated toolpath: the shown pass, and the whole operation beside it. X, Y, Z: the tool tip’s lowest and highest position in work coordinates. Plunges · ramps: entries straight down and fed down while moving.',
+      pass: 'Pass',
+      operation: 'Operation',
+      time: 'Time',
+      cut: 'Cut length',
+      rapid: 'Rapid length',
+      levels: 'Levels',
+      entries: 'Plunges · ramps',
+      retracts: 'Retracts',
+      holes: 'Holes',
+      notGenerated: 'Not generated',
+      outdated: 'Outdated',
+    },
     presets: 'Pass presets',
     noTool: 'No tool',
     noToolHint: 'Choose a tool in the inspector first: its presets show here.',
@@ -2048,6 +2074,7 @@ export const FINDING_TITLES: Readonly<
       maxFeedRate: 'Feed above the machine max',
       spindleRange: 'Spindle speed out of range',
       softLimit: 'Past the soft limits',
+      workAreaClip: 'Stock past the work area',
       toolChangeLow: 'Tool change position low',
       zHeadroom: 'No Z headroom for the clearance',
       zReach: 'Depth below the Z travel',
@@ -2190,6 +2217,7 @@ export function findingTitle(w: PlanWarning): string {
         return `Past the ${axis} ${w.rule === 'travel' ? 'travel' : 'work area'}`
       if (axis !== undefined && w.rule === 'outsideReach') return `Cut past the ${axis} reach`
       if (axis !== undefined && w.rule === 'stockPastReach') return `Stock past the ${axis} reach`
+      if (axis !== undefined && w.rule === 'workAreaClip') return `Stock past the ${axis} work area`
       if (axis !== undefined && w.rule === 'zeroOutsideReach')
         return `Work zero out of ${axis} reach`
       // the core's plunge rate check names the Z axis (checks.ts feedFindings)

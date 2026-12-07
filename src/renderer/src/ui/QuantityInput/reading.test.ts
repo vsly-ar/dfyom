@@ -7,7 +7,13 @@ import type { ParseContext } from '../../../../core/quantity/parse'
 import { Rational } from '../../../../core/quantity/rational'
 import type { UnitId } from '../../../../core/quantity/units'
 import { None, Some } from '../../../../shared/result'
-import { describeInherited, echoAddsInformation, readSource } from './reading'
+import {
+  describeInherited,
+  echoAddsInformation,
+  percentOf,
+  percentSource,
+  readSource,
+} from './reading'
 
 const MM_CTX: ParseContext = { kind: 'length', defaultUnit: 'mm' }
 const resolver: ReferenceResolver = {
@@ -73,5 +79,19 @@ describe('echoAddsInformation', () => {
     expect(describeInherited(plain, 'mm', 3)).toBeUndefined()
     const toleranced = readSource('15 ±0.05', MM_CTX, NONE).unwrap()
     expect(describeInherited(toleranced, 'mm', 3, inherited)).toBeUndefined()
+  })
+})
+
+describe('percentSource (DF258)', () => {
+  it('a percent of the reference in the field unit, trimmed; anything else undefined', () => {
+    expect(percentSource('40%', 6.33, 'mm', 3)).toBe('2.532 mm')
+    expect(percentSource(' 12.5 % ', 8, 'mm', 3)).toBe('1 mm')
+    expect(percentSource('40%', 6.35, 'in', 4)).toBe('0.1 in')
+    expect(percentSource('.5%', 10, 'mm', 3)).toBe('0.05 mm')
+    for (const s of ['40', '40 mm', '-10%', '40%%', 'D*40%', ''])
+      expect(percentSource(s, 6, 'mm', 3), s).toBeUndefined()
+    expect(percentSource('40%', undefined, 'mm', 3)).toBeUndefined()
+    expect(percentSource('40%', 0, 'mm', 3)).toBeUndefined()
+    expect(percentOf('75 %')).toBe(75)
   })
 })

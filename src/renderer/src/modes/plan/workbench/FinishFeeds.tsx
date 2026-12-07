@@ -18,7 +18,7 @@ import { planMessages } from '../../../messages/plan'
 import { InspectorGroup } from '../../../ui'
 import { FeedField } from '../FeedField'
 import { Slot } from '../field-slot'
-import type { FeedView, PlanOperationView } from '../model'
+import { toolDiameter, type FeedView, type PlanOperationView } from '../model'
 import { passName } from './PassesTab'
 
 const HIDDEN = { state: 'hidden' } as const
@@ -84,6 +84,7 @@ export function FinishFeeds({
                       }
                       onLock={() => undefined}
                       onCancelGesture={onCancelGesture}
+                      toolDiameter={toolDiameter(plan, view.tool?.snapshotId)}
                     />
                   </Slot>
                 ))}

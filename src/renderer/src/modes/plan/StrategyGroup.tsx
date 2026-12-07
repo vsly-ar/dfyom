@@ -53,6 +53,8 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
     case 'springPass':
     case 'bothWays':
       return ['off', 'on']
+    case 'workAreaClip':
+      return ['off', 'x', 'y', 'xy']
     case 'entry':
       return kind === 'profile'
         ? ['ramp', 'plunge']
@@ -84,7 +86,15 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
 /** The strategy parameters entered as a quantity (every other key is a choice). */
 type QuantityStrategyKey = Exclude<
   StrategyKey,
-  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass' | 'clearing' | 'bothWays'
+  | 'direction'
+  | 'pattern'
+  | 'axis'
+  | 'entry'
+  | 'cycle'
+  | 'springPass'
+  | 'clearing'
+  | 'bothWays'
+  | 'workAreaClip'
 >
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
@@ -152,7 +162,8 @@ export function StrategyGroup({
   )
   const toolType = toolValues(plan, op.tool)?.type
 
-  // S5: entry details, allowance, finish stepdown and overshoot are rarely changed: a More row
+  // S5: entry details, allowance and finish stepdown are rarely changed: a More row (DF256:
+  // a facing's overshoot and its clip are main fields)
   // (inspector-layout.md § Per-inspector target layout), open while a problem is in it
   // (a pass whose keys are all rare, the walls pass, shows them in the open group)
   const rareKeys = keys.every((k) => RARE_KEYS.has(k)) ? new Set<StrategyKey>() : RARE_KEYS
@@ -165,6 +176,21 @@ export function StrategyGroup({
   )
   /** Q208: the thin-wall hint's fix sets the finish stepdown it suggests. */
   const withFixes = (key: StrategyKey, messages: FieldMessage[]): FieldMessage[] => {
+    // DF255/DF256: a facing past the travel or work area offers to clip it on that axis
+    if (key === 'overshoot' && !readOnly) {
+      const now = String(view.strategy['workAreaClip'] ?? 'off')
+      const own = findings.filter((w) => w.field === 'strategy.overshoot')
+      return messages.map((m) => {
+        // `fieldMessages` ids end with the finding's index among the field's
+        const axis = own[Number(m.id.split(':').at(-1))]?.params['clip']
+        if (axis !== 'x' && axis !== 'y') return m
+        const next = now === 'off' || now === axis ? axis : 'xy'
+        return {
+          ...m,
+          fix: { label: s.clipFix(axis.toUpperCase()), onApply: () => set('workAreaClip', next) },
+        }
+      })
+    }
     if (key !== 'finishStepdown' || readOnly) return messages
     const hint = findings.find((w) => w.code === 'plan.thinWallFinish')
     const suggested = hint?.params?.['suggested']
@@ -216,14 +242,28 @@ export function StrategyGroup({
     if (CHOICE_KEYS.has(key))
       return (
         <Slot key={key} field={`strategy.${key}`}>
-          <Field label={label} kind="toggle" readOnly={readOnly} info={s.tips[key]}>
+          <Field
+            label={label}
+            kind="toggle"
+            readOnly={readOnly}
+            info={s.tips[key]}
+            // DF256: the stock a clipped facing cannot reach
+            {...(key === 'workAreaClip'
+              ? { messages: fieldMessages(findings, `strategy.${key}`, units) }
+              : {})}
+          >
             <SegmentedControl<string>
               label={label}
               options={choiceValues(key, view.kind).map((v) => ({
                 value: v,
                 label: s.choices[key]?.[v] ?? v,
               }))}
-              value={String(resolved ?? (key === 'springPass' || key === 'bothWays' ? 'off' : ''))}
+              value={String(
+                resolved ??
+                  (key === 'springPass' || key === 'bothWays' || key === 'workAreaClip'
+                    ? 'off'
+                    : ''),
+              )}
               disabled={readOnly}
               onValueChange={(v) => {
                 if (v !== resolved || op.strategy[key] === undefined) set(key, v)
@@ -288,7 +328,6 @@ const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
   'finishAllowance',
   'finishStepdown',
   'cornerRadius',
-  'overshoot',
   'springPass',
   'bothWays',
   'peckDecrement',

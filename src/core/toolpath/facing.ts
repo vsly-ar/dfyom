@@ -66,6 +66,29 @@ export function facingOvershootFor(
 }
 
 /**
+ * The overshoot hint of a facing whose tool-centre span is `excess` mm longer than a limit on an
+ * axis (`alongRows`: the axis its rows run along): the export's travel check (DF176) and Plan's
+ * span check (DF255) say it the same way. `text` starts with "; ".
+ */
+export function overshootHint(
+  f: FacingRows,
+  alongRows: boolean,
+  excess: number,
+): { text: string; params: Record<string, number> } {
+  const found = facingOvershootFor(f, alongRows, excess)
+  // rounded down to 0.01 mm, so the overshoot named fits
+  const o = found === undefined ? undefined : Math.floor(found * 100 + 1e-6) / 100
+  const now = String(Math.round(f.overshoot * 100) / 100)
+  return {
+    text:
+      o === undefined
+        ? `; no overshoot fits it (now ${now} mm): clip it to the work area or face with a larger tool`
+        : `; an overshoot of ${o} mm (now ${now} mm) fits it, or clip it to the work area`,
+    params: { overshoot: f.overshoot, ...(o === undefined ? {} : { overshootFits: o }) },
+  }
+}
+
+/**
  * From above `from` down to `z` (the material at most at `top`), then at `from` at `z`: a plunge
  * when the tool is `clear` of the stock there, the row is shorter than `MIN_RAMP_SPAN` or the
  * level cuts nothing new; otherwise a `FACING_RAMP_ANGLE` ramp along the row towards `along`,
@@ -136,6 +159,41 @@ export function uTurnsFit(span: number, step: number, limit: number | undefined)
   return limit === undefined || span + step <= limit + 1e-9
 }
 
+/**
+ * DF256: whether U-turns a row `step` apart, bulging half a step past the row ends `lo`, `hi`,
+ * stay in the window along the rows (none: no window).
+ */
+export function bulgeFits(
+  lo: number,
+  hi: number,
+  step: number,
+  window: readonly [number, number] | undefined,
+): boolean {
+  return (
+    window === undefined || (lo - step / 2 >= window[0] - 1e-9 && hi + step / 2 <= window[1] + 1e-9)
+  )
+}
+
+/**
+ * The rows from `a` to `b` (`rowPositions`) within the window across them (DF256): the span cut
+ * to it, a single middle row moved into it; undefined when the window misses the rows.
+ */
+export function clipRows(
+  a: number,
+  b: number,
+  step: number,
+  window: readonly [number, number] | undefined,
+): number[] | undefined {
+  if (window === undefined) return rowPositions(a, b, step)
+  if (b - a <= EPSILON) {
+    const mid = (a + b) / 2
+    return window[1] < window[0] ? undefined : [Math.min(window[1], Math.max(window[0], mid))]
+  }
+  const lo = Math.max(a, window[0])
+  const hi = Math.min(b, window[1])
+  return hi < lo - EPSILON ? undefined : rowPositions(lo, hi, step)
+}
+
 /** Row positions from `a` to `b` in equal steps of at most `step` (one row if `b` < `a`). */
 export function rowPositions(a: number, b: number, step: number): number[] {
   if (b - a <= EPSILON) return [(a + b) / 2]
@@ -177,11 +235,30 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
   const xy = (u: number, v: number): Vec2 => (st.axis === 'x' ? [u, v] : [v, u])
   const rowStep = Math.min(cutting.stepover, 2 * flatRadius)
   const e = Math.min(facingRowInset(st.overshoot, flatRadius, rowStep), along / 2)
-  const lo = e
-  const hi = along - e
+  // DF256: the tool centre clipped to the work area's window (face frame)
+  const wAlong = st.window?.[st.axis === 'x' ? 'u' : 'v']
+  const wAcross = st.window?.[st.axis === 'x' ? 'v' : 'u']
+  const lo = wAlong === undefined ? e : Math.max(e, wAlong[0])
+  const hi = wAlong === undefined ? along - e : Math.min(along - e, wAlong[1])
+  const rows = clipRows(
+    -st.overshoot + flatRadius,
+    across + st.overshoot - flatRadius,
+    rowStep,
+    wAcross,
+  )
+  if (hi < lo - EPSILON || rows === undefined) {
+    issues.rule(
+      'check',
+      'strategy.workAreaClip',
+      'outsideWorkArea',
+      'the work area does not reach the stock: place the stock on the machine or clip fewer axes',
+      {},
+    )
+    return Err(issues.result('generateFacing', input.planOperationId).unwrapErr())
+  }
   // the row ends have the tool clear of the stock: a plunge there, else a ramp along the row
-  const clear = e <= -R - EPSILON
-  const rows = rowPositions(-st.overshoot + flatRadius, across + st.overshoot - flatRadius, rowStep)
+  const clearLo = lo <= -R - EPSILON
+  const clearHi = hi >= along + R + EPSILON
   // Rows step towards +across, so uncut material lies on that side. With M3 (clockwise) climb
   // milling keeps the material on the right: axis x rows run −X, axis y rows run +Y.
   const climbForward = st.axis === 'y'
@@ -190,11 +267,13 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
   const rowStart = (i: number) => (rowForward(i) ? lo : hi)
   const rowEnd = (i: number) => (rowForward(i) ? hi : lo)
 
-  // DF220 A2 (AQ5): zigzag rows turn on semicircles where the bulge fits the travel
+  // DF220 A2 (AQ5): zigzag rows turn on semicircles where the bulge fits the travel (DF256:
+  // and the window)
   const turns =
     st.pattern === 'zigzag' &&
     rows.length > 1 &&
-    uTurnsFit(hi - lo, Math.abs(rows[1]! - rows[0]!), input.travel?.[st.axis === 'x' ? 0 : 1])
+    uTurnsFit(hi - lo, Math.abs(rows[1]! - rows[0]!), input.travel?.[st.axis === 'x' ? 0 : 1]) &&
+    bulgeFits(lo, hi, Math.abs(rows[1]! - rows[0]!), wAlong)
 
   const retract = heights.retractHeight
   const b = new MoveBuilder()
@@ -216,6 +295,7 @@ export function generateFacing(input: FacingInput, steps: Steps = noSteps): AppR
         b.line(at(rowStart(i), v, z), cutting.feedRate, 'link')
       else {
         if (i > 0) b.rapid(at(rowEnd(i - 1), rows[i - 1]!, retract), 'retract')
+        const clear = rowForward(i) ? clearLo : clearHi
         enterRow(b, xy(rowStart(i), v), xy(rowEnd(i), v), z, top, clear, cutting, heights)
       }
       b.line(at(rowEnd(i), v, z), cutting.feedRate, 'cut')

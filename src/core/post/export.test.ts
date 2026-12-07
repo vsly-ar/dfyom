@@ -319,7 +319,7 @@ describe('exportProgram', () => {
       )
       const travel = out.warnings.find((w) => w.rule === 'travel')!
       expect(travel.message).toBe(
-        'the program spans more than the X travel: Facing 1 alone spans X 300.19 mm, 0.19 mm more than the 300 mm travel; an overshoot of 0.9 mm (now 1 mm) fits it, or face with a larger tool',
+        'the program spans more than the X travel: Facing 1 alone spans X 300.19 mm, 0.19 mm more than the 300 mm travel; an overshoot of 0.9 mm (now 1 mm) fits it, or clip it to the work area',
       )
       expect(travel.params).toMatchObject({
         operation: 'Facing 1',
@@ -350,7 +350,9 @@ describe('exportProgram', () => {
           OPTS,
         ),
       ).warnings.find((w) => w.rule === 'travel')!
-      expect(none.message).toContain('no overshoot fits it (now 1 mm): face with a larger tool')
+      expect(none.message).toContain(
+        'no overshoot fits it (now 1 mm): clip it to the work area or face with a larger tool',
+      )
     })
 
     it('Z soft limits only for the first tool (later tools re-zero Z)', () => {

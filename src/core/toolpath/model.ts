@@ -287,6 +287,18 @@ export interface FacingStrategy {
   readonly direction: CutDirection
   /** PW6: the input is a floor pass (its passes are `floor`, not `rough`). */
   readonly floorPass?: true
+  /**
+   * DF256: the tool centre's bounds in the face frame (mm) where the facing is clipped to the
+   * work area: `u` along the face's X, `v` along its Y; an absent axis is not clipped
+   * (`facingClip`, docs/modes/plan-v0.1.md#overshoot-clipped-to-the-work-area-df256).
+   */
+  readonly window?: FacingWindow
+}
+
+/** DF256: tool-centre bounds `[min, max]` per face-frame axis (mm). */
+export interface FacingWindow {
+  readonly u?: readonly [number, number]
+  readonly v?: readonly [number, number]
 }
 
 export type PocketEntry = 'helix' | 'ramp' | 'plunge'

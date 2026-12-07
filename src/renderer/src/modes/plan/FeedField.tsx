@@ -51,6 +51,7 @@ export function FeedField({
   onSet,
   onLock,
   onCancelGesture,
+  toolDiameter,
 }: {
   field: FeedFieldName
   op: FlatOperation
@@ -61,6 +62,8 @@ export function FeedField({
   onSet: (source: string | null, gesture?: string) => void
   onLock: (locked: boolean) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
+  /** DF258: the tool's diameter (mm): a stepover entered as "40%" is that share of it. */
+  toolDiameter?: number | undefined
 }): React.JSX.Element {
   const override = op.overrides[field]
   const resolved = view.feeds[field]
@@ -132,6 +135,7 @@ export function FeedField({
       stepKey={`plan.${field}`}
       {...(tag !== undefined ? { tag } : {})}
       defaultUnit={feedUnit(field, units)}
+      percentOf={field === 'stepover' ? toolDiameter : undefined}
       value={value}
       illustration={<FieldIcon name={FEED_ICON[field]} />}
       readOnly={readOnly}
