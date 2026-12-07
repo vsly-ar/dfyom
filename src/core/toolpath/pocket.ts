@@ -9,11 +9,12 @@ import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { PocketInput, Toolpath } from './model'
-import { flat, MoveBuilder, ringSegs, segPoint, slope, type Seg } from './path'
+import { flat, MoveBuilder, ringSegs, segPoint, slope, stayDownRamp, type Seg } from './path'
 import { contourDistance, offsetContour } from '../geometry/contour'
 import { cornerCap, MIN_CORNER_RADIUS, ringCornerRadius } from './corner-rounding'
 import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from './leads'
 import { ringClosest, ringFrom } from './region-rings'
+import { engagedPieces, pieceFeed } from './wall-engagement'
 
 /** Sizes within this count as equal when a tool must fit (mm), as in the DFM tool checks. */
 export const TOOL_FIT_TOLERANCE = 0.01
@@ -163,6 +164,25 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
   const helixStart: Vec2 = [c[0], c[1] - helixRadius]
   const entryStart = entry === 'helix' ? helixStart : entry === 'ramp' ? rampA : c
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
+  // DF241 stay-down between levels: where the next level's first ring starts
+  const firstRing = offsets.map((o) => ring(o)).find((r) => r.length > 0)
+  const firstRingStart = firstRing === undefined ? undefined : segPoint(firstRing[0]!, 0)
+  const rampAllowed = order.slice(order.indexOf(st.entry)).includes('ramp')
+  /**
+   * DF241: how the level at z is entered from `here` on the level above (`top`): `ramped` when
+   * the strategy allows ramping and the straight way to the first ring is at least D and the ramp
+   * length (Δz / tan `rampAngle`) long: one ramp along it from `top` to the ring's start at z
+   * (`stayDownRamp`); else `link`: a feed link at `top` to the entry's start, which then enters
+   * from there as before. The ramp's slot lies in the rings' region, cut at z anyway.
+   */
+  const stayDown = (here: Vec2, top: number, z: number): 'ramped' | 'link' => {
+    const s0 = firstRingStart
+    if (s0 === undefined || !rampAllowed) return 'link'
+    const ramp = stayDownRamp(here, s0, top, z, tan, tool.diameter)
+    if (ramp === undefined) return 'link'
+    for (const s of ramp) b.seg(s, feed, 'ramp')
+    return 'ramped'
+  }
 
   // DF220 A3: the material lies outside the rings (right of the travel for climb), so their
   // corner arcs, the finishing ring's and the leads feed at the concave-arc feed
@@ -181,9 +201,20 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     if (step.isErr()) return Err(step.unwrapErr())
     b.pass('rough')
     const first = b.position === undefined
-    if (first) b.rapid(at(entryStart, heights.clearanceHeight), 'traverse')
-    b.rapid(at(entryStart, retract), first ? 'approach' : 'traverse')
-    if (entry === 'helix') {
+    // DF241 stay-down: the tool stands on the level above (on its outermost ring); the rings'
+    // region is convex (a rounded rectangle or a circle), so any straight move between two of its
+    // points at that level stays in what the level cut
+    const stay = first ? undefined : stayDown(xyOf(b.position!), previous, z)
+    if (stay === 'ramped') {
+      // entered by the ramp along the way to the first ring: no helix, no lift
+    } else if (stay === 'link') b.line(at(entryStart, previous), feed, 'link')
+    else {
+      b.rapid(at(entryStart, heights.clearanceHeight), 'traverse')
+      b.rapid(at(entryStart, retract), 'approach')
+    }
+    if (stay === 'ramped') {
+      // nothing: the tool is at the first ring's start at z
+    } else if (entry === 'helix') {
       const circle: Seg = {
         kind: 'arc',
         center: c,
@@ -235,9 +266,10 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       const last = segs.at(-1)!
       from = { o, pose: { at: segPoint(last, 1), t: tangentEnd(last) } }
     }
-    b.rapid(at(xyOf(b.position!), retract), 'retract')
+    // DF241: no lift at the level's end; the next level stays down, the finishing lifts
     previous = z
   }
+  if (b.position !== undefined) b.rapid(at(xyOf(b.position), retract), 'retract')
 
   // finishing: the wall ring at full size; DF220 A2: tangent quarter-arc leads of R (then ½, ¼)
   // inside the wall ring, starting and ending in the roughed region, else straight leads from
@@ -260,13 +292,28 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
           )
         : { start: c, leadIn: [], ring: [], leadOut: [] }
     b.rapid(at(lead.start, retract), 'traverse')
+    // DF241: slower where the ring's engagement rises above the wall's (inside corners, the
+    // corner material the rounded last roughing ring leaves), keeping the wall's chip
+    const roughShape = ringShape(outermost)
+    const pieces = engagedPieces(lead.ring, {
+      radius: R,
+      allowance: outermost - wall,
+      gap: (p) =>
+        roughShape === undefined
+          ? outermost - wall
+          : contourDistance(roughShape, [p[0] - c[0], p[1] - c[1]]),
+      materialLeft,
+    })
     for (const [k, z] of finishZ.entries()) {
       const step = pass(roughZ.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
       if (k > 0) relead(b, lead.start, roughed, retract, finishFeed)
       b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
       for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn', materialLeft)
-      for (const s of flat(lead.ring, z)) b.seg(s, finishFeed, 'cut', materialLeft)
+      for (const p of pieces) {
+        const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, materialLeft)
+        for (const s of flat([p.seg], z)) b.seg(s, f, 'cut')
+      }
       for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut', materialLeft)
     }
     b.rapid(at(xyOf(b.position!), retract), 'retract')

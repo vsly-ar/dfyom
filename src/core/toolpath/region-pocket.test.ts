@@ -384,8 +384,11 @@ describe('generateRegionPocket', () => {
       // DF166: the inside-arc feed of a 2·0.8 + 6 bore, floored at the plunge rate
       expect(m.feed).toBe(insideArcFeed(1200, 300, 7.6, 6))
     }
-    // no ramp along the ring
-    expect(walk(tp).filter((s) => s.move.kind === 'line' && s.move.role === 'ramp')).toEqual([])
+    // no ramp along the ring (the first level; the next ones stay down, DF241: one straight
+    // ramp from where the level above ended)
+    expect(
+      walk(tp).filter((s) => s.pass === 0 && s.move.kind === 'line' && s.move.role === 'ramp'),
+    ).toEqual([])
   })
 
   it('ramps a leaf too small for any helix along its ring rounded (DF220 A5)', () => {
@@ -795,5 +798,127 @@ describe('rest clipping (DF122 R3)', { timeout: 60_000 }, () => {
     // a bridge longer than the gaps (≈ 4 mm each) joins the two runs into one
     const joined = clipRing(port, ring, two, 8)
     expect(joined.kind === 'runs' && joined.runs.length).toBe(1)
+  })
+})
+
+/**
+ * DF241 stay-down between levels (docs/modes/plan-v0.3.md#stay-down-between-levels-df241): a
+ * level after the first is entered from where the tool stands, without the lift to the retract
+ * plane, where a straight way lies in what the level above cleared; else as before.
+ */
+describe('stay-down between levels (DF241)', () => {
+  const a = 0.2
+  /** Rough passes after the first: their moves before the first cutting move. */
+  const levelStarts = (tp: Toolpath) =>
+    tp.passes
+      .filter((p) => p.kind === 'rough')
+      .slice(1)
+      .map((p) => {
+        const moves = p.moves.flatMap((m) => (m.kind === 'drill' ? [] : [m]))
+        return moves.slice(
+          0,
+          moves.findIndex((m) => m.kind !== 'rapid' && m.role === 'cut'),
+        )
+      })
+  /**
+   * Fed moves of the rough passes below the stock top whose XY leaves what the levels above
+   * cleared: the tool disc must stay within the region less the allowance (independent of the
+   * generator's ring tree: the region's own boundary distance, sampled every 0.1 mm).
+   */
+  const outsideCleared = (region: Region, tp: Toolpath) => {
+    const loops = regionLoops(region)
+    const bad: string[] = []
+    for (const s of walk(tp)) {
+      if (tp.passes[s.pass]!.kind !== 'rough' || s.move.kind !== 'line') continue
+      if (s.from[2] >= -1e-9) continue
+      const len = Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1])
+      const n = Math.max(1, Math.ceil(len / 0.1))
+      for (let i = 0; i <= n; i++) {
+        const p: Vec2 = [
+          s.from[0] + ((s.move.to[0] - s.from[0]) * i) / n,
+          s.from[1] + ((s.move.to[1] - s.from[1]) * i) / n,
+        ]
+        const d = port.distance(loops, p)?.distance ?? 0
+        if (!port.contains(region, p) || d < R + a - 1e-6) {
+          bad.push(`${s.move.role} at ${p.map((v) => v.toFixed(3)).join(',')}: ${d.toFixed(3)}`)
+          break
+        }
+      }
+    }
+    return bad
+  }
+  const steepRamps = (tp: Toolpath, tan: number) =>
+    walk(tp).filter((s) => {
+      if (s.move.kind !== 'line' || s.move.role !== 'ramp') return false
+      const xy = Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1])
+      return s.from[2] - s.move.to[2] > xy * tan + 1e-9
+    })
+  const lifted = (moves: readonly { kind: string; to: Vec3 }[]) =>
+    moves.some((m) => m.kind === 'rapid' && m.to[2] > -1e-9)
+
+  it(
+    'an island in the user’s 40 × 30 R4: ramps from the level above, no lift between levels, no gouge',
+    { timeout: 60_000 }, // a heightmap at 0.1 mm over 5 levels: ≈ 2 s alone
+    () => {
+      const { region, size } = placed([rect(0, 0, 40, 30, 4), hole(circle(12, 15, 4))])
+      const inp = input(region, { depth: 1.5, stepdown: 0.3, strategy: { finishStepdown: 1.5 } })
+      const tp = generateRegionPocket(inp, port).unwrap()
+      expect(checkRules(inp, tp)).toEqual([])
+      expect(outsideCleared(region, tp)).toEqual([])
+      expect(steepRamps(tp, Math.tan((3 * Math.PI) / 180))).toEqual([])
+      const starts = levelStarts(tp)
+      expect(starts).toHaveLength(4)
+      for (const moves of starts) {
+        // no lift above the stock before the level's first ring: a fed ramp or link first
+        expect(lifted(moves)).toBe(false)
+        expect(moves[0]!.kind).toBe('line')
+      }
+      // a leaf entered by one straight ramp from the level above (no helix): where the way to
+      // it is at least the ramp length (0.3 mm at 3°: 5.7 mm) and clear of the island
+      const rough = new Set(tp.passes.filter((p) => p.kind === 'rough').slice(1))
+      expect(
+        walk(tp).some(
+          (s) => rough.has(tp.passes[s.pass]!) && s.move.kind === 'line' && s.move.role === 'ramp',
+        ),
+      ).toBe(true)
+      const c0 = port.offset(region, R).unwrap()
+      const cov = regionCoverage(region, c0, tp, D6, size, -1.5, 0.1)
+      expect(cov.gouge).toBe(0)
+      expect(cov.belowFloor).toBe(0)
+      expect(cov.leftover).toBeLessThan(0.05)
+    },
+  )
+
+  it('two pieces: the move between them lifts; each level starts down where the last ended', () => {
+    const region = norm([rect(0, 0, 30, 20, 3), rect(50, 0, 30, 20, 3)])
+    const inp = input(region, { depth: 1.5, stepdown: 0.5 })
+    const tp = generateRegionPocket(inp, port).unwrap()
+    expect(checkRules(inp, tp)).toEqual([])
+    expect(outsideCleared(region, tp)).toEqual([])
+    const rough = tp.passes.filter((p) => p.kind === 'rough')
+    expect(rough).toHaveLength(3)
+    // each level crosses to the other piece once, over the stock (no fed link across the wall)
+    for (const p of rough.slice(1))
+      expect(p.moves.some((m) => m.kind === 'rapid' && m.to[2] >= 2 - 1e-9)).toBe(true)
+    for (const moves of levelStarts(tp)) expect(lifted(moves)).toBe(false)
+  })
+
+  it('a plunge entry links at the level above and plunges; a slot ramps along itself', () => {
+    const region = norm([rect(0, 0, 40, 30, 4)])
+    const inp = input(region, { depth: 1.5, stepdown: 0.5, strategy: { entry: 'plunge' } })
+    const tp = generateRegionPocket(inp, port).unwrap()
+    expect(checkRules(inp, tp)).toEqual([])
+    expect(outsideCleared(region, tp)).toEqual([])
+    for (const moves of levelStarts(tp)) {
+      expect(lifted(moves)).toBe(false)
+      expect(moves.some((m) => m.kind === 'line' && m.role === 'ramp')).toBe(false)
+    }
+    // an 8 mm slot (one ring): the level above ends on the ring, the straight ramp runs along
+    // the slot in what that level cleared
+    const slot = input(norm([rect(0, 0, 60, 8, 1)]), { depth: 2, stepdown: 0.5 })
+    const st = generateRegionPocket(slot, port).unwrap()
+    expect(checkRules(slot, st)).toEqual([])
+    expect(outsideCleared(slot.operation.region, st)).toEqual([])
+    for (const moves of levelStarts(st)) expect(lifted(moves)).toBe(false)
   })
 })

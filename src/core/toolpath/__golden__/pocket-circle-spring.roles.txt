@@ -25,10 +25,8 @@ pass rough
   arc cut
   arc cut
   arc cut
-  rapid retract
 pass rough
-  rapid traverse
-  line approach
+  line link
   arc ramp
   arc ramp
   arc ramp

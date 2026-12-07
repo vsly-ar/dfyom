@@ -15,26 +15,28 @@ pass rough
   line cut
 pass rough
   line ramp
-  arc ramp
-  line ramp
-  arc ramp
-  line ramp
   line cut
   arc cut
   line cut
   arc cut
   line cut
-  line cut
   arc cut
   line cut
   arc cut
-  line cut
 pass finish
   rapid retract
   rapid traverse
   rapid approach
   line plunge
   arc leadIn
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
+  line cut
   line cut
   line cut
   line cut

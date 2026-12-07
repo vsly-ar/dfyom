@@ -16,6 +16,7 @@ import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
 import { generateRegionPocket } from './region-pocket'
 import { generateRegionProfile } from './region-profile'
+import { ENGAGEMENT_FACTOR_STEP } from './wall-engagement'
 import { cutting, endMill, HEIGHTS, pocketInput, profileInput, RATES } from './testing/fixtures'
 
 const D6 = endMill(6)
@@ -45,13 +46,24 @@ function expectConcaveFeeds(
     for (const m of pass.moves) {
       if (m.kind !== 'arc' || !SLOWED.has(m.role)) continue
       const r = radius(m)
+      // DF241: a finishing ring's piece may run at a factor k of its feed where the engagement
+      // rises (a multiple of ENGAGEMENT_FACTOR_STEP; the A3 rule and its floor scaled by k)
+      const k = (expected: number) => {
+        if (pass.kind !== 'finish' || m.role !== 'cut') return 1
+        const f = m.feed / expected
+        expect(f).toBeLessThanOrEqual(1 + 1e-9)
+        const q = Math.round(f / ENGAGEMENT_FACTOR_STEP) * ENGAGEMENT_FACTOR_STEP
+        return Math.abs(f - q) < 1e-6 ? q : 1
+      }
       if (concave(m.center) && r < D6.diameter - 1e-9) {
+        const expected = Math.max((base * r) / (r + R), CUT.plungeRate)
         expect(m.feed, `arc r ${r} at ${m.center.join(', ')}`).toBeCloseTo(
-          Math.max((base * r) / (r + R), CUT.plungeRate),
+          expected * k(expected),
           6,
         )
         slowed++
       } else if (m.feed === base) kept++
+      else if (pass.kind === 'finish' && m.role === 'cut') expect(k(base)).toBeLessThan(1)
       // the entry helix of a pocket keeps its own F13 feed (DF166), the same rule
       else expect(m.feed).toBeCloseTo(Math.max((base * r) / (r + R), CUT.plungeRate), 6)
     }
@@ -107,20 +119,24 @@ describe('v0.1 generators (DF220 A3)', () => {
       const tp = generatePocket({ ...inp, strategy: { ...inp.strategy, direction } }).unwrap()
       const { slowed } = expectConcaveFeeds(tp, (c) => inRect(c, 30, 20))
       expect(slowed).toBeGreaterThan(0)
-      // the finishing ring's corners: tool-centre radius 0.2, 900 · 0.2/3.2 = 56 → the plunge rate
+      // the finishing ring's corners: tool-centre radius 0.2, 900 · 0.2/3.2 = 56 → the plunge rate,
+      // with DF241's engagement factor on top (the corner engages far more than the wall)
       const finish = tp.passes.find((p) => p.kind === 'finish')!
       const corners = finish.moves.filter(
         (m): m is Arc => m.kind === 'arc' && m.role === 'cut' && Math.abs(radius(m) - 0.2) < 1e-6,
       )
       expect(corners).toHaveLength(4)
-      for (const m of corners) expect(m.feed).toBe(100)
+      for (const m of corners) expect(m.feed).toBeLessThan(100)
       // the leads (quarter arcs of R): half the finishing feed
       for (const m of finish.moves)
         if (m.kind === 'arc' && (m.role === 'leadIn' || m.role === 'leadOut'))
           expect(m.feed).toBeCloseTo(450, 6)
-      // lines keep the pass feed
-      for (const m of finish.moves)
-        if (m.kind === 'line' && m.role === 'cut') expect(m.feed).toBe(900)
+      // lines keep the pass feed, except where they lead into a corner (DF241: at most it)
+      const lines = finish.moves.filter(
+        (m): m is Extract<Move, { kind: 'line' }> => m.kind === 'line' && m.role === 'cut',
+      )
+      for (const m of lines) expect(m.feed).toBeLessThanOrEqual(900)
+      expect(lines.some((m) => m.feed === 900)).toBe(true)
     }
   })
 

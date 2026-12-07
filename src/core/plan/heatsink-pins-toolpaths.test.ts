@@ -202,13 +202,14 @@ describe('heatsink presets H2 exit', () => {
       const machine = loadPlan(s.d.doc, planId, 'test').unwrap().machine.unwrap()
       const run = await streamProgram(e.lines, machine)
       expect(run.lines).toBe(e.lines.length)
-      // the plan's time (recorded in pattern-presets.md § Implementation (H2)): ≈ 308 min, 79 m of
+      // the plan's time (recorded in pattern-presets.md § Implementation (H2)): ≈ 237 min, 72 m of
       // cut; 453 min and 100 m before DF136's low entries (every helix fed down from the retract
-      // plane), 264 min before DF166 (the entry helixes now feed 0.44 × at the centre, F13)
-      expect(tp.stats.estimatedSeconds / 60).toBeGreaterThan(285)
-      expect(tp.stats.estimatedSeconds / 60).toBeLessThan(330)
-      expect(tp.stats.cutLength).toBeGreaterThan(75_000)
-      expect(tp.stats.cutLength).toBeLessThan(84_000)
+      // plane), 264 min before DF166 (the entry helixes now feed 0.44 × at the centre, F13),
+      // 308 min before DF241 (a level now ramps in from the level above, no helix where it can)
+      expect(tp.stats.estimatedSeconds / 60).toBeGreaterThan(220)
+      expect(tp.stats.estimatedSeconds / 60).toBeLessThan(255)
+      expect(tp.stats.cutLength).toBeGreaterThan(68_000) // 72 m since DF241 (no helix bores)
+      expect(tp.stats.cutLength).toBeLessThan(77_000)
 
       // DF136 safety on a heightmap of the 40 × 40 block (0.2 mm cells, its (0, 0) 5 mm out so the
       // open border fits): no rapid into material, every low entry ≥ 0.5 mm over the level above,

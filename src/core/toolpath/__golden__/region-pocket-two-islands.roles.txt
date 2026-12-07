@@ -267,10 +267,7 @@ pass rough
   arc cut
   arc cut
 pass rough
-  rapid retract
-  rapid traverse
-  rapid approach
-  line approach
+  line link
   arc ramp
   arc ramp
   arc ramp
@@ -292,9 +289,7 @@ pass rough
   line cut
   line cut
   rapid retract
-  rapid traverse
-  rapid approach
-  line approach
+  line link
   arc ramp
   arc ramp
   arc ramp
@@ -327,43 +322,20 @@ pass rough
   arc cut
   arc cut
   rapid retract
-  rapid traverse
-  rapid approach
-  line approach
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc cut
-  arc cut
-  line link
-  arc cut
+  line ramp
   line cut
   line cut
   arc cut
   arc link
   line link
   arc link
-  arc cut
   line cut
   line cut
   arc cut
-  arc cut
+  line cut
+  line cut
   rapid retract
-  rapid traverse
-  rapid approach
-  line approach
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc cut
-  arc cut
-  line link
+  line ramp
   line cut
   arc cut
   arc cut
@@ -385,19 +357,7 @@ pass rough
   line cut
   line cut
   rapid retract
-  rapid traverse
-  rapid approach
-  line approach
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc cut
-  arc cut
-  line link
-  arc cut
+  line ramp
   line cut
   line cut
   arc cut
@@ -556,13 +516,21 @@ pass finish
   line plunge
   arc leadIn
   line cut
-  arc cut
   line cut
   arc cut
   line cut
-  arc cut
+  line cut
   line cut
   arc cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  line cut
   line cut
   arc leadOut
   rapid retract

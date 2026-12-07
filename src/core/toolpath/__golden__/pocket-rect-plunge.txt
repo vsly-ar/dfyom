@@ -1,5 +1,5 @@
 toolpath op-pocket1 tool em6 S18000
-stats cut 142.1345 rapid 26.4986 s 11.4577
+stats cut 142.6331 rapid 20 s 10.8166
 pass rough
   rapid 30 20 10
   rapid 30 20 2
@@ -20,9 +20,8 @@ pass rough
   line 23 17 -1 F1200
   line 30 17 -1 F1200
   line 31.8 17 -1 F1200
-  rapid 31.8 17 2
 pass rough
-  rapid 30 20 2
+  line 30 20 -1 F1200
   line 30 20 -2 F300
   line 30 18.8 -2 F1200
   line 34 18.8 -2 F1200

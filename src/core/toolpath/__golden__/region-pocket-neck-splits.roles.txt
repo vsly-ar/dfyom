@@ -156,16 +156,7 @@ pass rough
   arc cut
   arc cut
   rapid retract
-  rapid traverse
-  rapid approach
-  line approach
-  arc ramp
-  arc ramp
-  arc ramp
-  arc ramp
-  arc cut
-  arc cut
-  line link
+  line ramp
   arc cut
   arc cut
   arc cut
@@ -228,7 +219,11 @@ pass finish
   arc cut
   arc cut
   arc cut
+  arc cut
+  arc cut
   line cut
+  arc cut
+  arc cut
   arc cut
   arc cut
   arc cut

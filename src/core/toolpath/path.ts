@@ -175,6 +175,26 @@ export const flat = (segs: readonly Seg[], z: number): Seg3[] =>
   segs.map((seg) => ({ seg, z0: z, z1: z }))
 
 /**
+ * DF241 stay-down between levels (docs/modes/plan-v0.3.md#stay-down-between-levels-df241): a
+ * ramp from `from` at `top` down to `to` at z along the straight move between them, in one leg
+ * at most `tan` steep (no turn on the way down). Undefined when the move is shorter than that
+ * leg (Δz / tan) or than `minLength` (a slot too short to ramp in).
+ */
+export function stayDownRamp(
+  from: Vec2,
+  to: Vec2,
+  top: number,
+  z: number,
+  tan: number,
+  minLength: number,
+): Seg3[] | undefined {
+  const d = Math.hypot(to[0] - from[0], to[1] - from[1])
+  if (!(tan > 0) || !(d > 1e-9)) return undefined
+  if (!(d >= Math.max(minLength, (top - z) / tan) - 1e-9)) return undefined
+  return [{ seg: { kind: 'line', from, to }, z0: top, z1: z }]
+}
+
+/**
  * DF220 A3 (AQ4): the tool and floor of the concave-arc feed rule, for `MoveBuilder`. The plunge
  * rate is the floor (F13, as DF166's helices).
  */

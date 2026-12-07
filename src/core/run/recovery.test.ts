@@ -166,7 +166,8 @@ describe('resume points and findings', () => {
 
   it('finds helices in the samples and goldens, in-material starts, tool changes and G91', () => {
     const helix = scanProgram(fileProgram(GOLDEN.helix).lines)
-    const inside = helix.find((l) => l.arc && l.start[2] !== l.end[2] && l.line > 20)!
+    // the first level's helix (the later levels stay down, DF241: no plunge before their helix)
+    const inside = helix.find((l) => l.arc && l.start[2] !== l.end[2])!
     const f = resumeFindings(helix, inside.line + 1)
     const ramp = f.find((x) => x.rule === 'ramp')
     expect(ramp).toMatchObject({ rule: 'ramp', helix: true })

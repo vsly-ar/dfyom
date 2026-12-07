@@ -136,31 +136,31 @@ describe('programOperations', () => {
         label: 'op-pocket1',
         tool: { n: 2, name: expect.any(String) },
         first: 37,
-        last: 705,
+        last: 707,
       },
       {
         index: 2,
         id: undefined,
         label: 'op-drill1',
         tool: { n: 3, name: expect.any(String) },
-        first: 706,
-        last: 721,
+        first: 708,
+        last: 723,
       },
       {
         index: 3,
         id: undefined,
         label: 'op-drill2',
         tool: { n: 4, name: expect.any(String) },
-        first: 722,
-        last: 813,
+        first: 724,
+        last: 815,
       },
       {
         index: 4,
         id: undefined,
         label: 'op-drill3',
         tool: { n: 3, name: expect.any(String) },
-        first: 814,
-        last: 835,
+        first: 816,
+        last: 837,
       },
       // no tool change: the drill still in the spindle
       {
@@ -168,23 +168,23 @@ describe('programOperations', () => {
         id: undefined,
         label: 'op-drill4',
         tool: { n: 3, name: expect.any(String) },
-        first: 836,
-        last: 847,
+        first: 838,
+        last: 849,
       },
       {
         index: 6,
         id: undefined,
         label: 'op-profile1',
         tool: { n: 5, name: expect.any(String) },
-        first: 848,
-        last: 1110,
+        first: 850,
+        last: 1112,
       },
     ])
     expect(ops[1]!.tool!.name).toMatch(/^6 mm bull nose/)
     // the operations' times add up to the program's but for the header and footer (no operation)
     const sum = ops.reduce((s, o) => s + o.seconds, 0)
     expect(sum).toBeCloseTo(
-      total - secondsOf(timeline, 1, 12) - secondsOf(timeline, 1111, e.lines.length),
+      total - secondsOf(timeline, 1, 12) - secondsOf(timeline, 1113, e.lines.length),
       6,
     )
     expect(ops[1]!.seconds).toBeGreaterThan(ops[0]!.seconds)
