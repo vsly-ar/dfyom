@@ -29,6 +29,7 @@ const SHORT: ReadonlyMap<string, string> = new Map([
   [m.waiting, m.short.waiting],
   [m.between, m.short.between],
   [m.last, m.short.last],
+  [m.inTurns, m.short.inTurns],
   [m.unknown, m.short.unknown],
 ])
 

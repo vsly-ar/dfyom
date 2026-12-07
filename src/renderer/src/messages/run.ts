@@ -2283,6 +2283,7 @@ export const runMessages = {
     waiting: 'The run waits for you: continue or use Stop.',
     between: 'No operation is cutting yet: use Stop.',
     last: 'This is the last operation: use Stop.',
+    inTurns: 'Its passes are cut in turns with the next: use Stop.',
     unknown: "The next operation can't start from here: use Stop.",
     /**
      * Hardening DF228 RL3: the visible reason (labels, not sentences); the sentence above is the
@@ -2292,6 +2293,7 @@ export const runMessages = {
       waiting: 'Waiting',
       between: 'Between operations',
       last: 'Last operation',
+      inTurns: 'Passes cut in turns',
       unknown: 'Not from here',
     },
     title: (current: string, next: string) => `Stop ${current} and start ${next}?`,

@@ -194,6 +194,53 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
     ).toEqual({ kind: 'disabled', reason: 'This is the last operation: use Stop.' })
   })
 
+  it('DF245: passes cut in turns never skip to each other; the next is the row after both', () => {
+    const tool = { n: 1, name: 'Flat 6' }
+    const clear: RunOperation = {
+      index: 0,
+      id: 'p1',
+      passId: 'p1.clear',
+      label: 'Pocket 1 × 2 · Clearing',
+      tool,
+      first: 2,
+      last: 15,
+      spans: [
+        [2, 5],
+        [11, 15],
+      ],
+      seconds: 60,
+    }
+    const walls: RunOperation = {
+      ...clear,
+      index: 1,
+      passId: 'p1.walls',
+      label: 'Pocket 1 × 2 · Walls',
+      first: 6,
+      last: 20,
+      spans: [
+        [6, 10],
+        [16, 20],
+      ],
+    }
+    const drill: RunOperation = { ...OPS[2]!, index: 2, passId: 'd1.drill', first: 21, last: 30 }
+    const offer = (ops: RunOperation[]) => {
+      const s = status(0, 0.3)
+      const job = { ...s.job!, executing: 12, operation: { ...s.job!.operation!, index: 0 } }
+      return skipOffer({
+        program: { ...PROGRAM, runOperations: ops },
+        job,
+        record: undefined,
+        file: undefined,
+      })
+    }
+    expect(offer([clear, walls])).toEqual({
+      kind: 'disabled',
+      reason: 'Its passes are cut in turns with the next: use Stop.',
+    })
+    const ready = offer([clear, walls, drill])
+    expect(ready.kind === 'ready' && ready.target.next.id).toBe('d1.drill')
+  })
+
   it('confirms with what happens and the check, then stops and starts the next operation (another tool)', async () => {
     const t = await renderSkip()
     t.emit(status(1, 0.62))

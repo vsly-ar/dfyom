@@ -202,7 +202,13 @@ export interface RunOperation {
   /** First and last line in the program (1-based, as the gCode panel numbers them). */
   readonly first: number
   readonly last: number
-  /** Estimated seconds of its lines. */
+  /**
+   * Hardening DF245: a pass whose lines are not one run (a clone group cuts each instance's
+   * passes in turn: Clearing, Walls, Clearing, …): its runs of lines `[first, last]` in order,
+   * from `first` to `last`; absent when the row is one run (docs/modes/run-operations.md#passes-cut-in-turns-df245).
+   */
+  readonly spans?: readonly (readonly [number, number])[]
+  /** Estimated seconds of its lines (of its spans). */
   readonly seconds: number
   /**
    * Hardening DF226 RO3: the same operation's index in the origin program's record (the setup's
@@ -283,8 +289,9 @@ export function programOperations(
 
 /**
  * Plan workbench PW7: the program's rows per pass (docs/modes/run-operations.md#passes), when
- * every line of an operation names a pass and each pass's lines are one run; undefined otherwise
- * (operations as rows). A row's `index` is its pass's index in `passes`.
+ * every line of an operation names a pass; undefined otherwise (operations as rows). A row's
+ * `index` is its pass's index in `passes`. Hardening DF245: a pass whose lines are several runs
+ * (a clone group cuts each instance's passes in turn) has them as `spans`.
  */
 function passOperations(
   lines: readonly string[],
@@ -295,7 +302,7 @@ function passOperations(
   const lp = map.linePasses
   const passes = map.passes
   if (lp === undefined || passes === undefined || lp.length !== lines.length) return undefined
-  const ranges = new Map<number, { first: number; last: number }>()
+  const runs = new Map<number, [number, number][]>()
   let previous = -1
   for (let i = 0; i < lp.length; i++) {
     const k = lp[i]!
@@ -303,18 +310,20 @@ function passOperations(
       if (ops[i]! >= 0) return undefined
       continue
     }
-    const r = ranges.get(k)
-    if (r === undefined) ranges.set(k, { first: i + 1, last: i + 1 })
-    else if (previous !== k) return undefined
-    else r.last = i + 1
+    const r = runs.get(k)
+    if (r === undefined) runs.set(k, [[i + 1, i + 1]])
+    else if (previous !== k) r.push([i + 1, i + 1])
+    else r.at(-1)![1] = i + 1
     previous = k
   }
   const changes = map.toolChanges ?? []
-  return [...ranges.entries()]
-    .sort((a, b) => a[1].first - b[1].first)
-    .flatMap(([index, { first, last }]) => {
+  return [...runs.entries()]
+    .sort((a, b) => a[1][0]![0] - b[1][0]![0])
+    .flatMap(([index, spans]) => {
       const p = passes[index]
       if (p === undefined) return []
+      const first = spans[0]![0]
+      const last = spans.at(-1)![1]
       const change = changes.filter((c) => c.line <= last).at(-1)
       return [
         {
@@ -325,7 +334,8 @@ function passOperations(
           ...(change === undefined ? {} : { tool: { n: change.n, name: change.name } }),
           first,
           last,
-          seconds: secondsOf(timeline, first, last),
+          ...(spans.length > 1 ? { spans } : {}),
+          seconds: spans.reduce((t, [a, b]) => t + secondsOf(timeline, a, b), 0),
         },
       ]
     })
@@ -421,7 +431,48 @@ export function operationEndAt(
   line: number,
 ): number | undefined {
   const ops = programOperations(lines, map, new Float64Array(lines.length))
-  return ops.find((o) => o.last >= line)?.last
+  const at = operationAt(ops, line)
+  // DF245: passes cut in turns end together (stopping after one would leave the other's turns)
+  return at === undefined ? undefined : togetherEnd(ops, at.op)
+}
+
+/** An operation's runs of lines: its `spans`, else `[first, last]`. */
+export const spansOf = (op: RunOperation): readonly (readonly [number, number])[] =>
+  op.spans ?? [[op.first, op.last]]
+
+/**
+ * Hardening DF245: the operation holding line `line` (1-based) in one of its spans, else the one
+ * whose next span starts first after it (`holds: false`: between operations); undefined after
+ * the last.
+ */
+export function operationAt(
+  ops: readonly RunOperation[],
+  line: number,
+): { op: RunOperation; holds: boolean } | undefined {
+  let next: { op: RunOperation; from: number } | undefined
+  for (const op of ops)
+    for (const [a, b] of spansOf(op)) {
+      if (a <= line && line <= b) return { op, holds: true }
+      if (a > line && (next === undefined || a < next.from)) next = { op, from: a }
+    }
+  return next === undefined ? undefined : { op: next.op, holds: false }
+}
+
+/**
+ * Hardening DF245: the last line of the operations cut together with `op` (passes cut in turns:
+ * their line ranges overlap), `op.last` for an operation cut on its own.
+ */
+export function togetherEnd(ops: readonly RunOperation[], op: RunOperation): number {
+  let last = op.last
+  for (let grown = true; grown;) {
+    grown = false
+    for (const o of ops)
+      if (o.first <= last && o.last > last && o.last >= op.first) {
+        last = o.last
+        grown = true
+      }
+  }
+  return last
 }
 
 // ── Where the run is ──────────────────────────────────────────────────────────────────────
@@ -447,10 +498,17 @@ export function runPace(streamingSeconds: number, estimatedDone: number): number
  */
 export function operationProgress(op: RunOperation, timeline: Float64Array, line: number): number {
   if (line < op.first) return 0
-  const p =
-    op.seconds > 0
-      ? secondsOf(timeline, op.first, Math.min(line, op.last)) / op.seconds
-      : (Math.min(line, op.last) - op.first + 1) / (op.last - op.first + 1)
+  const spans = spansOf(op)
+  let lines = 0
+  let linesDone = 0
+  let done = 0
+  for (const [a, b] of spans) {
+    lines += b - a + 1
+    if (line < a) continue
+    linesDone += Math.min(line, b) - a + 1
+    done += secondsOf(timeline, a, Math.min(line, b))
+  }
+  const p = op.seconds > 0 ? done / op.seconds : linesDone / lines
   return Math.min(1, Math.max(0, p))
 }
 
@@ -486,11 +544,12 @@ export function currentOperation(
   const doneSeconds = line >= 1 ? (timeline[line - 1] ?? 0) : 0
   const total = timeline.length === 0 ? 0 : timeline[timeline.length - 1]!
   const secondsLeft = Math.max(0, total - doneSeconds) * pace
-  const op = ops.find((o) => o.last >= line)
-  if (op === undefined) return { secondsLeft }
-  const running = line >= op.first
-  const progress = running ? operationProgress(op, timeline, line) : 0
-  const left = running ? secondsOf(timeline, line + 1, op.last) : op.seconds
+  // DF245: the pass whose span holds the line (passes cut in turns), else the next to start
+  const at = operationAt(ops, line)
+  if (at === undefined) return { secondsLeft }
+  const { op, holds: running } = at
+  const progress = line >= op.first ? operationProgress(op, timeline, line) : 0
+  const left = op.seconds - (line >= op.first ? progress * op.seconds : 0)
   return {
     secondsLeft,
     operation: {
