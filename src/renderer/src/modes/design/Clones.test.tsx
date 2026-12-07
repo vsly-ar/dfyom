@@ -163,6 +163,15 @@ describe('Clones UI (U3)', () => {
     )
   })
 
+  it('one Escape with a control tooltip open closes it and makes the Clones (DF240 follow-up)', async () => {
+    const { user, part } = await openDraft()
+    await user.hover(within(inspector()).getByRole('button', { name: 'Remove row 1' }))
+    await screen.findByRole('tooltip')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
   it('leaving the draft by selecting another row makes it; Discard throws it away (DF240)', async () => {
     const { user, part } = await openDraft()
     // a click elsewhere in the navigator: the draft is made, the clicked row stays selected
