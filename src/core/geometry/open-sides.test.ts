@@ -12,6 +12,7 @@ import {
   opensStock,
   rectangleWallCorner,
   uncoveredRegion,
+  withinAllowance,
 } from './open-sides'
 import { generateRegionPocket } from '../toolpath/region-pocket'
 import { cutting, endMill, HEIGHTS, RATES } from '../toolpath/testing/fixtures'
@@ -145,6 +146,22 @@ describe('uncoveredRegion', () => {
     const strip = region(rect(10, 10, 38, 20))
     expect(uncoveredRegion(port, base, strip, 0.5, 3)).toBeUndefined()
     expect(uncoveredRegion(port, base, strip, reach, 3)).toBeDefined()
+  })
+})
+
+// DF244: a recut pocket widened by less than the walls' allowance leaves the clearing nothing
+describe('withinAllowance', () => {
+  const pocket = region(rect(10, 10, 40, 20, 3))
+  it('the added ring within the allowance: true; wider, or nothing covered: false', () => {
+    // the old pocket 0.04 mm smaller on every side (the user's 9.82 → 9.9 mm)
+    const old = region(rect(10.04, 10.04, 39.92, 19.92, 2.96))
+    expect(withinAllowance(port, pocket, old, 0.1)).toBe(true)
+    expect(withinAllowance(port, pocket, old, 0.02)).toBe(false)
+    expect(withinAllowance(port, pocket, region(rect(12, 12, 36, 16, 1)), 0.1)).toBe(false)
+    expect(withinAllowance(port, pocket, { pieces: [] }, 0.1)).toBe(false)
+    // shorter than the old one at the ends (15.5 of 16): only the sides count
+    const longer = region(rect(9, 10.04, 42, 19.92, 2.96))
+    expect(withinAllowance(port, pocket, longer, 0.1)).toBe(true)
   })
 })
 

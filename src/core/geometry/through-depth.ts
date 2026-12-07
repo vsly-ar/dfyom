@@ -42,6 +42,22 @@ export const defaultRunsBefore: RunsBefore = (a, b) =>
 /** Uncovered slot area that still counts as covered (mm²): boolean slivers along shared edges. */
 const COVER_AREA = 1e-3
 
+/**
+ * Rework margin (mm, DF244): an as-cut removal (a recut unit's, DF135 C4) counts as cleared only
+ * down to this much above the floor the run cut, so the recut re-clears its bottom levels in case
+ * the Z zero differs from the run's (the user's "only for a few bottom steps in case the Z zero
+ * slightly differs"). Doc: docs/modes/cut-state.md#rework-margin-df244
+ */
+export const REWORK_MARGIN = 0.5
+
+/** `clears` with the as-cut ones (`asCut` ids) raised by the rework margin, never above their top. */
+function withReworkMargin(clears: readonly Clear[], asCut?: ReadonlySet<string>): Clear[] {
+  if (asCut === undefined || asCut.size === 0) return [...clears]
+  return clears.map((c) =>
+    asCut.has(c.id) ? { ...c, bottom: Math.max(c.top, c.bottom - REWORK_MARGIN) } : c,
+  )
+}
+
 /** Material left below a through cut that is not worth a profile (mm): the cut keeps the stock. */
 const MIN_THROUGH = 0.01
 
@@ -403,6 +419,13 @@ function lazy<T>(f: () => T): () => T {
 export interface MaterialBand {
   readonly top?: number
   readonly bottom?: number
+  /**
+   * DF244: the column above `top` is air because a recut unit's as-cut removal cleared it (the
+   * run's own cut, as deep less the rework margin): pocket entries rapid down to just above `top`
+   * instead of feeding down from the retract plane. Only with `top`; other bands keep their
+   * approach (byte-equal programs).
+   */
+  readonly airDown?: true
 }
 
 /**
@@ -547,11 +570,20 @@ export function materialBands(
     const floor =
       op.kind === 'pocket' ? op.depth - op.onZ : op.kind === 'drilling' ? undefined : op.depth
     let top: number | undefined
+    let airDown = false
     let partial: PartialCover | undefined
-    const same = clearsOf(ops, direction, direction, op, stock, port, before, setupBefore, asCut)
+    const same = withReworkMargin(
+      clearsOf(ops, direction, direction, op, stock, port, before, setupBefore, asCut),
+      asCut,
+    )
     if (same.length > 0) {
       const cleared = clearedDepth(same, target, port)
       if (cleared > start + EPSILON) top = -cleared
+      // DF244: an as-cut removal cleared the column (the band is deeper without it)
+      if (top !== undefined && same.some((c) => asCut?.has(c.id) === true)) {
+        const without = same.filter((c) => asCut?.has(c.id) !== true)
+        airDown = without.length === 0 || clearedDepth(without, target, port) < cleared - EPSILON
+      }
       const t = target()
       if (op.kind === 'pocket' && port !== undefined && t !== undefined && floor !== undefined)
         partial = partialCover(port, same, t, Math.max(start, cleared), cleared, floor, asCut)
@@ -560,7 +592,10 @@ export function materialBands(
     // a through pocket has its `throughDepth` for that, as a through profile
     if (floor !== undefined && !isThroughPocket(op)) {
       const opposite = OPPOSITE[direction]
-      const below = clearsOf(ops, opposite, direction, op, stock, port, before, undefined, asCut)
+      const below = withReworkMargin(
+        clearsOf(ops, opposite, direction, op, stock, port, before, undefined, asCut),
+        asCut,
+      )
       if (below.length > 0) {
         const cleared = clearedDepth(below, target, port)
         const z = cleared - local.thickness
@@ -570,6 +605,7 @@ export function materialBands(
     if (top !== undefined || bottom !== undefined || partial !== undefined)
       out.set(op.id, {
         ...(top === undefined ? {} : { top }),
+        ...(airDown ? { airDown: true as const } : {}),
         ...(bottom === undefined ? {} : { bottom }),
         ...(partial === undefined ? {} : { partial }),
       })

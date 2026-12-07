@@ -17,6 +17,7 @@ import { createFakeBridge } from '../../../test/bridge'
 import { openDockTab, showPass, typeInDock } from '../../../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../../../test/render'
 import { untipped } from '../../../test/help-coverage'
+import { loadRegion2dSync } from '../../../../../core/geometry/2d/cavalier'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -28,8 +29,8 @@ vi.mock('../../../viewport/Scene', () => ({
   CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
 }))
 
-async function renderWorkbench() {
-  const s = await planSetup()
+async function renderWorkbench(services?: Parameters<typeof planSetup>[0]) {
+  const s = await planSetup(services)
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const bridge = createFakeBridge()
   bridge.bind(s.d)
@@ -313,6 +314,64 @@ describe('Plan workbench (v0.7 PW5)', () => {
     await expectNoAxeViolations()
     await t.user.click(within(tip).getByRole('button', { name: /More/ }))
     expect(t.bridge.helpOpens.at(-1)).toBe('roughing#roughing-tool')
+  })
+
+  it('DF244: a recut pocket’s Clearing row shows Rework, its depth in the tooltip and the params, with its tip', async () => {
+    // the material bands need the 2D port (jsdom: the vendored module read from the repository
+    // root, as Shape.test.tsx)
+    const fs = (
+      globalThis as unknown as {
+        process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+      }
+    ).process.getBuiltinModule('node:fs')
+    const region2d = loadRegion2dSync(
+      fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
+    ).expect('the vendored 2D module loads')
+    const t = await renderWorkbench({ services: { region2d } })
+    // the run cut the facing and Pocket 1; Pocket 1 widened since (C4 recut)
+    await t.s.run('design.part.update', {
+      partId: t.s.partId,
+      alreadyCut: ['facing1', 'pocket1'],
+      cutByRun: t.planId,
+    })
+    await t.s.run('project.apply', {})
+    await t.s.run('design.pocket.update', {
+      partId: t.s.partId,
+      operationId: 'pocket1',
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '30'],
+        length: '41',
+        width: '26',
+        cornerRadius: '4',
+      },
+    })
+    await t.s.run('project.apply', {})
+    await t.select('Pocket 1')
+    const tab = await openDockTab('Passes')
+    const list = within(tab).getByRole('list', { name: 'Passes of the operation' })
+    // the old floor 8.5 mm under the raw top, less the 0.5 mm rework margin
+    const clearing = await within(list).findByRole('button', {
+      name: /^Clearing, .*Rework from 8 mm/,
+    })
+    expect(within(clearing).getByText('Rework')).toBeInTheDocument()
+    expect(
+      within(list)
+        .getByRole('button', { name: /^Walls\b/ })
+        .getAttribute('aria-label'),
+    ).not.toMatch(/Rework/)
+    await t.user.hover(within(clearing).getByText('Rework'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Rework from 8 mm')
+    // the Clearing pass's params: the chip with its (i) to the article
+    await t.user.click(clearing)
+    expect(await within(tab).findAllByText('Rework from 8 mm')).not.toHaveLength(0)
+    await t.user.hover(within(tab).getByRole('button', { name: 'About Rework' }))
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('plan-passes#rework')
+    expect(tab.querySelector('[title]')).toBeNull()
+    await expectNoAxeViolations()
   })
 
   it('PW8: a Roughing pass shows the Clearing pass’s fields; an edit goes to the rough pass', async () => {

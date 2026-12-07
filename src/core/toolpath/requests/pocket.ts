@@ -6,7 +6,13 @@
  */
 import { Err, Ok, type AppResult } from '../../../shared/result'
 import { isAnalyticOperation } from '../../geometry/model'
-import { openReach, opensStock, openRegion, uncoveredRegion } from '../../geometry/open-sides'
+import {
+  openReach,
+  opensStock,
+  openRegion,
+  uncoveredRegion,
+  withinAllowance,
+} from '../../geometry/open-sides'
 import { pocketRegion } from '../../geometry/outline'
 import { slotSplit } from '../../geometry/slots'
 import type { MaterialBand } from '../../geometry/through-depth'
@@ -25,6 +31,7 @@ const SPLIT_GAIN = 0.05
  * Whether cutting a partly cleared pocket in two (`rest` down to `level`, then `region` from
  * there) saves work: levels × area below the unsplit cut's, by at least `SPLIT_GAIN` (equal steps
  * per part can add a level, and a rest grown into the cleared part can cover most of the region).
+ * `asCut` (DF244): a recut's split, weighed by the rest's area alone.
  */
 function splitSaves(
   region: Region,
@@ -33,11 +40,15 @@ function splitSaves(
   level: number,
   band: MaterialBand,
   stepdown: number,
+  asCut = false,
 ): boolean {
   const floor = op.onZ - op.depth
   const top = cutTop(op.onZ, floor, band)
   const n = (a: number, b: number) => levels(a, b, stepdown).length
   const whole = regionArea(region)
+  // DF244: a recut's level is its rework margin above the old floor; the margin's re-clear is
+  // safety either way, so the split is weighed above the level only
+  if (asCut) return regionArea(rest) < whole * (1 - SPLIT_GAIN)
   const split = n(top, level) * regionArea(rest) + n(level, floor) * whole
   return split < n(top, floor) * whole * (1 - SPLIT_GAIN)
 }
@@ -158,22 +169,43 @@ export function pocketRequest(
           (region): GeneratorRequest => {
             const whole = { ...placed, region, ...rest }
             // partly cleared (DF61 follow-up): the uncovered part down to the cleared level,
-            // then the whole region from there; no split when it could skip material
+            // then the whole region from there; no split when it could skip material. DF244: a
+            // recut pocket whose added material lies within the walls' allowance has nothing for
+            // the clearing above the cleared level (the walls pass takes it)
             const uncovered =
               partial === undefined
                 ? undefined
-                : uncoveredRegion(region2d, region, partial.region, reach, R)
+                : partial.asCut === true &&
+                    withinAllowance(region2d, region, partial.region, w.finishAllowance)
+                  ? { pieces: [] }
+                  : uncoveredRegion(region2d, region, partial.region, reach, R)
             if (
               partial === undefined ||
               uncovered === undefined ||
-              !splitSaves(region, uncovered, placed, partial.level, band, c.stepdown)
+              !splitSaves(
+                region,
+                uncovered,
+                placed,
+                partial.level,
+                band,
+                c.stepdown,
+                partial.asCut === true,
+              )
             )
               return {
                 kind: 'regionPocket',
                 ...turned,
                 inputs: [{ ...base, ...material, cutting: c, operation: whole, strategy }],
               }
-            const below = { material: { ...band, top: partial.level } }
+            // DF244: below a recut's as-cut level the entries rapid down to it (its column is
+            // air: the as-cut removal over the covered part, the upper input over the rest)
+            const below = {
+              material: {
+                ...band,
+                top: partial.level,
+                ...(partial.asCut === true ? { airDown: true as const } : {}),
+              },
+            }
             const lower = { ...base, ...below, cutting: c, operation: whole, strategy }
             if (uncovered.pieces.length === 0)
               return { kind: 'regionPocket', ...turned, inputs: [lower] }
