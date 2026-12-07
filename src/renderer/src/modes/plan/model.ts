@@ -501,6 +501,11 @@ export interface PlanOperationView {
   readonly strategy: Readonly<Record<string, number | string>>
   /** A through profile: the material it cuts below the stock face (mm), else null (DF23). */
   readonly throughDepth?: number | null
+  /**
+   * DF246: a recut pocket re-clears what the earlier run cut only from this depth below the stock
+   * face (mm); null or absent otherwise (docs/modes/cut-state.md#rework-margin-df246).
+   */
+  readonly rework?: number | null
 }
 
 /** `plan.operation.list` `level` (PW11). */

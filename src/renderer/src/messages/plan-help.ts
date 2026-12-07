@@ -54,6 +54,7 @@ const OPERATION = {
   passes: { article: 'plan-passes' },
   passTypes: { article: 'plan-passes', anchor: 'pass-types' },
   passOff: { article: 'plan-passes', anchor: 'switching-a-pass-off' },
+  rework: { article: 'plan-passes', anchor: 'rework' },
   addPass: { article: 'plan-passes', anchor: 'adding-a-pass' },
   passOrder: { article: 'plan-passes', anchor: 'pass-order' },
   strategy: { article: 'pass-strategy' },

@@ -1572,6 +1572,11 @@ export const planMessages = {
     /** A shared pass's chip and its tooltip (`⧉ n`). */
     shared: (n: number) => `⧉ ${n}`,
     sharedTip: (n: number) => `Shared by ${n} operations`,
+    /** DF246: a recut pocket's Clearing row chip and its tooltip (depth below the stock face). */
+    rework: 'Rework',
+    reworkTip: (depth: string) => `Rework from ${depth}`,
+    reworkHint:
+      'A run already cut this pocket and it was edited since: the levels above the old floor are air and are skipped. The tool goes down fast and clears only the last 0.5 mm above the old floor again, in case Z zero differs, and anything deeper.',
     /** PW8: the shared pass's bar. */
     sharedBy: 'Shared',
     sharedHint:
@@ -1666,6 +1671,7 @@ export const planMessages = {
     /** DF229 HL5 (HLQ3 (a)): control tooltips' second line, no full stop, ≤ 60 characters. */
     controlTips: {
       lastCut: 'Keeps its cutting pass · switch the operation off instead',
+      rework: 'Above it the earlier run’s cut: air, skipped',
       separate: 'Its own pass again, with its own values',
       ownValues: 'Back to the shared values',
       shareWith: 'Join a pass of the same type and tool',

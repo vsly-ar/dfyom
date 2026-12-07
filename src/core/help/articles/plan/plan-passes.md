@@ -30,6 +30,10 @@ Each pass type has its own [[pass-strategy|strategy]] fields.
 
 Clear a pass's box to switch it off: it cuts nothing and stays in the list to switch on again. An operation always keeps its cutting pass, so that box cannot be cleared; to leave the whole operation out, switch it [[plan-mode#off-in-this-plan|off in this plan]].
 
+## Rework
+
+A pocket a run already cut and that was edited since (wider, deeper) is cut again for the difference only. Its Clearing row then shows **Rework**: the levels above the old floor are air and are left out, the tool goes down fast to just above the old floor and clears only the last 0.5 mm of it again (in case Z zero was set a little differently this time), and everything below it when the pocket is deeper. A pocket widened by no more than the [[finishing-allowance|finishing allowance]] per side leaves the added ring to the Walls pass. The tooltip shows the depth the clearing starts at.
+
 ## Adding a pass
 
 **Add pass** offers the default passes the operation no longer has and the optional floor pass. A floor pass is offered for pockets and facings, not for a pocket that goes through.

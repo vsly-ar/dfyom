@@ -34,7 +34,7 @@ import {
 import { planTip } from '../../../messages/plan-help'
 import { TooltipSlot } from '../../../ui/Tooltip/TooltipSlot'
 import { planOpLabel } from '../../../../../core/plan/labels'
-import type { PlanOperationView } from '../model'
+import { lengthText, type PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
@@ -105,6 +105,9 @@ export function PassesTab({
   const kind = view?.kind
   const opTool = view?.tool?.name
   const keys = shown === undefined || kind === undefined ? [] : passKeys(shown.type, kind)
+  // DF246: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df246)
+  const rework =
+    view?.rework === undefined || view.rework === null ? undefined : lengthText(view.rework, units)
   return (
     <div className={styles['passes']}>
       <div className={styles['passColumn']}>
@@ -144,6 +147,7 @@ export function PassesTab({
                   aria-label={[
                     name,
                     tool,
+                    rework !== undefined && r.type === 'clear' ? w.reworkTip(rework) : undefined,
                     r.targets > 1 ? w.sharedTip(r.targets) : undefined,
                     r.enabled ? undefined : w.off,
                   ]
@@ -162,6 +166,14 @@ export function PassesTab({
                   {r.targets > 1 ? (
                     <Tooltip content={w.sharedTip(r.targets)}>
                       <span className={styles['sharedChip']}>{w.shared(r.targets)}</span>
+                    </Tooltip>
+                  ) : null}
+                  {/* DF246: a recut pocket's clearing re-clears only from just above the old floor */}
+                  {rework !== undefined && r.type === 'clear' ? (
+                    <Tooltip content={w.reworkTip(rework)} line={w.controlTips.rework}>
+                      <span className={styles['sharedChip']} data-rework="">
+                        {w.rework}
+                      </span>
                     </Tooltip>
                   ) : null}
                   {r.enabled ? null : <span className={styles['offChip']}>{w.off}</span>}
@@ -211,6 +223,15 @@ export function PassesTab({
                 <StatusChip>{w.off}</StatusChip>
               </LabelInfo>
             )}
+            {rework !== undefined && shown.type === 'clear' ? (
+              <LabelInfo
+                className={styles['muted']}
+                label={planMessages.about(w.rework)}
+                info={planTip('rework', w.reworkHint)}
+              >
+                <StatusChip>{w.reworkTip(rework)}</StatusChip>
+              </LabelInfo>
+            ) : null}
             <ShareBar plan={plan} op={op} row={shown} readOnly={readOnly} onPasses={onPasses} />
             {shown.type === 'rough' ? (
               <RoughPass

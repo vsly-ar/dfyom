@@ -69,7 +69,7 @@ import {
 import { sameCutOf, shareWhereSafe } from './passes/share'
 import { feedModeIssues, feedsLevels, type LockState, type ResolvedFeed } from './feeds'
 import { FEEDS_LEVELS } from '../library/machine.dto'
-import { planThroughDepth } from './through'
+import { planRework, planThroughDepth } from './through'
 import {
   knownSurfaceId,
   planZReferences,
@@ -2168,6 +2168,12 @@ const operationList = defineQuery({
           .describe(
             'mm; a through profile or pocket: the material it cuts through below the stock face (less what an earlier setup cleared under it from the opposite face). Cut depth = throughDepth + strategy.breakthrough; to cut to depth D set breakthrough = D − throughDepth. Null otherwise',
           ),
+        rework: z
+          .number()
+          .nullable()
+          .describe(
+            'DF246, mm below the stock face: a recut pocket re-clears what the earlier run cut only from this depth (its floor less 0.5 mm); null otherwise',
+          ),
       }),
     ),
   }),
@@ -2254,6 +2260,7 @@ const operationList = defineQuery({
             ...levelsOf(e),
             strategy: strategy as Record<string, number | string>,
             throughDepth: planThroughDepth(plan, e.ops, port),
+            rework: planRework(plan, e.ops, port),
           }
         }),
     })

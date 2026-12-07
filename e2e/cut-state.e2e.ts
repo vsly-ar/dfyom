@@ -281,8 +281,11 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   const section = recut.slice(recut.indexOf('(Pocket 1)'), recut.indexOf('(Pocket 2)'))
   const depths = [...section.matchAll(/Z(-[\d.]+)/g)].map((m) => Number(m[1]))
   expect(Math.min(...depths)).toBeCloseTo(-8, 6)
-  // no level between the top and the floor the run cut (6 mm)
-  expect(depths.filter((z) => z > -6 + 1e-6)).toEqual([])
+  // no level between the top and the floor the run cut (6 mm) less its rework margin (DF246:
+  // 0.5 mm re-cleared, entered by a rapid to 0.5 mm above it)
+  expect(depths.filter((z) => z > -5 + 1e-6)).toEqual([])
+  const feeds = [...section.matchAll(/^G[123]\b.*Z(-[\d.]+)/gm)].map((m) => Number(m[1]))
+  expect(feeds.filter((z) => z > -5.5 + 1e-6)).toEqual([])
   // C5 follow-up: nothing else is cut, the recut pocket's as-cut region still draws the stock
   await expect(view).toHaveAttribute('data-in-process-stock', '1', { timeout: 30_000 })
 
