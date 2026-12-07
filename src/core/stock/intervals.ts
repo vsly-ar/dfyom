@@ -67,6 +67,11 @@ export class IntervalPool {
     return this.start !== undefined
   }
 
+  /** Ray k was carved (its intervals are not the whole `[lo, hi]`). */
+  carvedRay(k: number): boolean {
+    return (this.start?.[k] ?? WHOLE) !== WHOLE
+  }
+
   /** Bytes held. */
   get bytes(): number {
     return (
@@ -148,20 +153,64 @@ export class IntervalPool {
    */
   subtract(k: number, lo: number, hi: number): number {
     if (!(hi > lo)) return 0
-    const before = this.get(k)
-    const after: number[] = []
-    let removed = 0
-    for (const [a, b] of before) {
-      if (b <= lo || a >= hi) {
-        after.push(a, b)
-        continue
-      }
-      removed += Math.min(b, hi) - Math.max(a, lo)
-      if (a < lo) after.push(a, Math.fround(lo))
-      if (b > hi) after.push(Math.fround(hi), b)
+    const s = this.start?.[k] ?? WHOLE
+    if (s === WHOLE) {
+      const L = this.lo
+      const H = this.hi
+      if (hi <= L || lo >= H) return 0
+      const after: number[] = []
+      if (L < lo) after.push(L, Math.fround(lo))
+      if (H > hi) after.push(Math.fround(hi), H)
+      this.write(k, after)
+      return Math.min(H, hi) - Math.max(L, lo)
     }
-    if (removed === 0) return 0
-    this.write(k, after)
+    // SM-6 cuts rays from the side millions of times: in place, without copies, but for a split
+    const d = this.data
+    const count = this.count!
+    const n = count[k]!
+    let q = 0
+    while (q < n && d[s + 2 * q + 1]! <= lo) q++
+    if (q === n || d[s + 2 * q]! >= hi) return 0
+    const a = d[s + 2 * q]!
+    const b = d[s + 2 * q + 1]!
+    if (a < lo && b > hi) {
+      // one interval cut in two: one more interval
+      const after: number[] = []
+      for (let p = 0; p < n; p++)
+        if (p === q) after.push(a, Math.fround(lo), Math.fround(hi), b)
+        else after.push(d[s + 2 * p]!, d[s + 2 * p + 1]!)
+      this.write(k, after)
+      return hi - lo
+    }
+    let removed = 0
+    // the first interval keeps its start below lo (gone when the rounding empties it)
+    let first = q
+    if (a < lo) {
+      removed += b - lo
+      const end = Math.fround(lo)
+      if (end > a) {
+        d[s + 2 * q + 1] = end
+        first = q + 1
+      }
+      q++
+    }
+    // the intervals wholly inside go
+    while (q < n && d[s + 2 * q + 1]! <= hi) {
+      removed += d[s + 2 * q + 1]! - Math.max(d[s + 2 * q]!, lo)
+      q++
+    }
+    // the last keeps its end above hi
+    if (q < n && d[s + 2 * q]! < hi) {
+      const start = d[s + 2 * q]!
+      removed += hi - Math.max(start, lo)
+      const from = Math.fround(hi)
+      if (from < d[s + 2 * q + 1]!) d[s + 2 * q] = from
+      else q++
+    }
+    if (q > first) {
+      d.copyWithin(s + 2 * first, s + 2 * q, s + 2 * n)
+      count[k] = n - (q - first)
+    }
     return removed
   }
 

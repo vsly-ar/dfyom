@@ -16,4 +16,4 @@ The time is the plan's estimate of the machine's time, with its [[acceleration]]
 
 ## Limits
 
-The simulated stock is cut from the top or from the bottom: a side setup cannot be simulated yet, and an earlier side setup's cut is not in the stock. A toolpath that is not current is simulated as last generated and marked **Outdated**.
+The simulated stock is cut from the top or from the bottom: a side setup cannot be simulated yet, and an earlier side setup's cut is in the stock only where it opens the top or the bottom. A toolpath that is not current is simulated as last generated and marked **Outdated**.

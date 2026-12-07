@@ -408,7 +408,7 @@ describe('the Z-dexel kernel: byte-equal ±z maps (the SM-5 guard)', () => {
     it(`equals simulateHeightmap with the stamps (${name})`, () => {
       const input = corpus(stock, cell)
       const old = legacyStampAsCut(expectOk(simulateHeightmap(input)), STAMPS, stock)
-      const sim = expectOk(simulateStock(input, { stamps: STAMPS }))
+      const sim = expectOk(simulateStock(input, { stamps: STAMPS, families: 'z' }))
       expect(sim.sides).toBe(true)
       const maps = sim.model.faceMaps()
       expect(maps.map((m) => m.direction)).toEqual(['+z', '-z'])
@@ -424,7 +424,7 @@ describe('the Z-dexel kernel: byte-equal ±z maps (the SM-5 guard)', () => {
     const stock = { length: 40, width: 30.3, thickness: 10 }
     const input = corpus(stock, 0.25)
     const old = expectOk(simulateHeightmap(input))
-    const sim = expectOk(simulateStock(input))
+    const sim = expectOk(simulateStock(input, { families: 'z' }))
     const [top, bottom] = sim.model.faceMaps()
     expect(bytes(top!.h).equals(bytes(old[0]!.h))).toBe(true)
     expect(bottom!.origin[1]).toBeCloseTo(30.3 - 122 * 0.25, 12)

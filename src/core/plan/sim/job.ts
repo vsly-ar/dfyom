@@ -91,7 +91,11 @@ export interface PlanSimJob {
   readonly units: readonly PlanSimUnit[]
   /** The scope's time (s). */
   readonly duration: number
-  /** An earlier side setup (±x, ±y) is not in the start stock (no column map for it). */
+  /**
+   * An earlier side setup (±x, ±y) is in the start stock only as far as its columns hold it (SM-6:
+   * the tri-dexel's ±z fields, where its cut opens the top or the bottom; material over air shows
+   * as solid).
+   */
   readonly sides: boolean
   /** A toolpath it cuts is not current (drawn as last generated). */
   readonly outdated: boolean

@@ -49,7 +49,7 @@ export type InProcessStockInput =
       readonly stamps: readonly AsCutStamp[]
       /** The recut units the stamps belong to. */
       readonly recut: readonly string[]
-      /** Some cut operation is in a side setup (±x, ±y): its removal is not drawn. */
+      /** Some cut operation is in a side setup (±x, ±y): the solid is the tri-dexel's (SM-6). */
       readonly sides: boolean
       /** Some cut toolpath is stale (drawn as last generated, as Plan draws outdated toolpaths). */
       readonly outdated: boolean

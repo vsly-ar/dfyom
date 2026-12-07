@@ -14,7 +14,7 @@ import { stockInProcessTask, stockStartTask } from '../workers/tasks'
 import { ColumnMap } from '../run/sim/column-map'
 import { columnsOf } from '../run/sim/columns'
 import { SnapshotCache, simulateStock } from './simulate-stock'
-import type { ZDexelSnapshot } from './z-dexel'
+import type { TriDexelSnapshot } from './tri-dexel'
 
 const STOCK = { length: 40, width: 30, thickness: 10 }
 
@@ -44,7 +44,8 @@ function input(depth = -2): SimulateInput {
 }
 
 /** Every array of a snapshot as one byte string. */
-function bytesOf(s: ZDexelSnapshot): string {
+function bytesOf(t: TriDexelSnapshot): string {
+  const s = t.z
   const parts = [s.above, s.below, s.byAbove, s.byBelow, s.pool.data]
   return parts
     .map((a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('hex'))

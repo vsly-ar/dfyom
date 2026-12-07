@@ -63,7 +63,7 @@ describe('the Z-dexel kernel (SM-5 budgets)', () => {
     const sim = expectOk(simulateStock(input))
     console.log(
       `SM-5 sweep, enclosure top + bottom at 0.25 mm (${moves} moves, ` +
-        `${sim.model.nu}×${sim.model.nv} rays): cut maps ${old.toFixed(0)} ms, ` +
+        `${sim.model.z.nu}×${sim.model.z.nv} rays): cut maps ${old.toFixed(0)} ms, ` +
         `kernel ${kernel.toFixed(0)} ms (${(kernel / old).toFixed(2)}×), ` +
         `model ${(sim.model.bytes / MB).toFixed(1)} MB`,
     )

@@ -1,11 +1,12 @@
 /**
- * The truth swept from a plan's toolpaths (stock model SM-5): the Z-dexel kernel swept with the
- * ±z setups' toolpaths in machining order (each in its face frame, from its WCS: the offline cut
- * maps' numbers), a snapshot at every operation boundary under a chained content key, then C4's
- * as-cut stamps. With a snapshot cache a run resumes from the latest boundary it holds: an edit
- * of the last operation re-sweeps only that one. Side setups (±x, ±y) are not in the Z family
- * (drawn as not cut, SM-6).
- * Doc: docs/architecture/stock-model.md#snapshots-and-their-keys
+ * The truth swept from a plan's toolpaths (stock model SM-5, SM-6): the setups' toolpaths in
+ * machining order (each in its face frame, from its WCS: the offline cut maps' numbers on ±z), a
+ * snapshot at every operation boundary under a chained content key, then C4's as-cut stamps.
+ * A plan with a side setup (±x, ±y) is swept into the tri-dexel (`TriDexel`, all three ray
+ * families); one without is the Z family alone (SM-5's kernel and numbers). With a snapshot cache
+ * a run resumes from the latest boundary it holds: an edit of the last operation re-sweeps only
+ * that one.
+ * Doc: docs/architecture/stock-model.md#snapshots-and-their-keys, #the-tri-dexel-sm-6
  *
  * Pure, headless.
  */
@@ -22,8 +23,10 @@ import {
 import { toolProfile, type ToolProfile } from '../toolpath/tool-profile'
 import { fromWcs, setupWcs } from '../toolpath/wcs'
 import { baseKey, chainKey, toolpathContent, type ContentHash } from './keys'
+import type { Direction } from '../geometry/face'
 import { faceSetupFrame, type SnapshotKey } from './query'
-import { ZDexel, type ZDexelSnapshot, type ZSide, type ZStamp } from './z-dexel'
+import { TriDexel, type Families, type TriDexelSnapshot } from './tri-dexel'
+import type { ZStamp } from './z-dexel'
 
 /** Feed moves between two progress steps (as `simulateHeightmap`: one step well under 50 ms). */
 const MOVES_PER_STEP = 2000
@@ -36,12 +39,12 @@ export const SNAPSHOT_CACHE_BYTES = 64 * 1024 * 1024
  * memory only (never persisted). Equal keys hold equal material.
  */
 export class SnapshotCache {
-  private readonly map = new Map<SnapshotKey, ZDexelSnapshot>()
+  private readonly map = new Map<SnapshotKey, TriDexelSnapshot>()
   private held = 0
 
   constructor(readonly budget = SNAPSHOT_CACHE_BYTES) {}
 
-  get(key: SnapshotKey): ZDexelSnapshot | undefined {
+  get(key: SnapshotKey): TriDexelSnapshot | undefined {
     const s = this.map.get(key)
     if (s !== undefined) {
       this.map.delete(key)
@@ -50,7 +53,7 @@ export class SnapshotCache {
     return s
   }
 
-  put(s: ZDexelSnapshot): void {
+  put(s: TriDexelSnapshot): void {
     if (s.key === undefined || s.bytes > this.budget) return
     const old = this.map.get(s.key)
     if (old !== undefined) {
@@ -83,15 +86,15 @@ export class SnapshotCache {
 
 export interface StockSimulation {
   /** The truth after every toolpath and the stamps; its `key` the last of `keys`. */
-  readonly model: ZDexel
+  readonly model: TriDexel
   /**
-   * The chained keys: [0] the uncut stock, then one per ±z toolpath (or ±z setup without one) in
+   * The chained keys: [0] the uncut stock, then one per toolpath (or setup without one) in
    * machining order, then (with stamps) one after the stamps.
    */
   readonly keys: readonly SnapshotKey[]
   /** Steps of the chain taken from the cache instead of swept. */
   readonly resumed: number
-  /** Some setup is a side setup (±x, ±y): not in the Z family, its removal not in the model. */
+  /** Some setup is a side setup (±x, ±y): the model holds all three families (SM-6). */
   readonly sides: boolean
 }
 
@@ -99,11 +102,16 @@ export interface SimulateStockOptions {
   readonly stamps?: readonly ZStamp[]
   readonly cache?: SnapshotCache
   readonly steps?: Steps
+  /**
+   * The ray families (default `auto`: all three when a setup is a side setup, else Z alone, so a
+   * top-and-bottom plan keeps SM-5's cost and numbers).
+   */
+  readonly families?: Families | 'auto'
 }
 
-/** One ±z toolpath to sweep in its side's face frame, or a setup that only lays its side. */
+/** One toolpath to sweep in its setup's face frame, or a setup that only lays its face. */
 interface Unit {
-  readonly side: ZSide
+  readonly side: Direction
   readonly label: string
   /** `simulateHeightmap`'s owner: 1-based over every setup's toolpaths in input order. */
   readonly owner: number
@@ -112,9 +120,9 @@ interface Unit {
 }
 
 /**
- * The plan's ±z toolpaths swept into a Z-dexel at `input.cell` (face frames), snapshot keys
- * chained per toolpath; `opts.stamps` lowered in last. One step per toolpath and per
- * `MOVES_PER_STEP` moves, as `simulateHeightmap`.
+ * The plan's toolpaths swept into the truth at `input.cell` (face frames), snapshot keys chained
+ * per toolpath; `opts.stamps` lowered in last. One step per toolpath and per `MOVES_PER_STEP`
+ * moves, as `simulateHeightmap`.
  */
 export function simulateStock(
   input: SimulateInput,
@@ -128,8 +136,11 @@ export function simulateStock(
       issues: [{ path: ['cell'], rule: 'tooSmall', message: `at least ${SIMULATE_CELL_MIN} mm` }],
     })
   const stock = input.stock
-  const model = new ZDexel(stock, cell)
-  const rays = model.nu * model.nv
+  const sides = input.setups.some((s) => s.direction !== '+z' && s.direction !== '-z')
+  const want = opts.families ?? 'auto'
+  const families: Families = want === 'auto' ? (sides ? 'xyz' : 'z') : want
+  const model = new TriDexel(stock, cell, { families })
+  const rays = model.z.nu * model.z.nv
   if (rays > SIMULATE_CELLS_MAX)
     return fail('input.malformed', `the stock model would have ${rays} rays`, {
       where: 'simulateStock',
@@ -142,18 +153,16 @@ export function simulateStock(
         },
       ],
     })
-  // the chain: the uncut stock, then per ±z toolpath (a setup that cuts nothing still lays its map)
-  const keys: SnapshotKey[] = [baseKey(stock, cell, 'face')]
+  // the chain: the uncut stock, then per toolpath (a setup that cuts nothing still lays its map)
+  const keys: SnapshotKey[] = [baseKey(stock, cell, families === 'z' ? 'face' : 'face+xyz')]
   const units: Unit[] = []
-  let sides = false
   let done = 0
   for (const s of input.setups) {
-    if (s.direction !== '+z' && s.direction !== '-z') {
-      sides = true
+    const side = s.direction
+    if (families === 'z' && side !== '+z' && side !== '-z') {
       done += s.toolpaths.length
       continue
     }
-    const side = s.direction
     const wcs = setupWcs(side, s.rotation, stock, s.zero)
     // the setup's frame enters every key after it (a re-zeroed setup moves its cut)
     const frame = (h: ContentHash) =>
@@ -213,7 +222,7 @@ export function simulateStock(
     model.use(unit.side)
     if (unit.profile !== undefined) {
       const frame = faceSetupFrame(unit.side, stock)
-      model.grid(unit.side).owner = unit.owner
+      model.grid(unit.side)!.owner = unit.owner
       const step = steps.step({ done: u, total, label: unit.label })
       if (step.isErr()) return step
       let at: Vec3 | undefined

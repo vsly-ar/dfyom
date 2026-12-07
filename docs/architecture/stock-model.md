@@ -8,17 +8,17 @@ The living architecture of **the material present at any point of the machining 
 
 From the architecture review of main at 4f6419a3 (2026-12-07), with the role each has now.
 
-| Id  | Model                                                                                                                                        | Kind                                                   | Role                                 | Read by                                                                     |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- |
-| D   | Cut marks (`alreadyCut`, as-cut operations; [cut-state.md](../modes/cut-state.md))                                                           | Records, not geometry                                  | Input                                | Plans, hashes                                                               |
-| P1  | Material bands and partial cover (`materialBands`, `src/core/geometry/through-depth.ts`)                                                     | Exact 2D claim, one depth per cut                      | **Claim**                            | Generators                                                                  |
-| P2  | As-cut removals (`asCutRemovals`, `src/core/plan/as-cut.ts`)                                                                                 | Exact claim from the stored design                     | **Claim**                            | P1, the display's stamps, the material check's field (DF252)                |
-| P3  | Rest regions (DF122 rest clipping)                                                                                                           | Exact 2D, assumed from the tool radius                 | **Claim**                            | Generators                                                                  |
-| T1  | `StockHeights` (`src/core/toolpath/stock-heights.ts`), 0.5 mm                                                                                | Conservative 2.5D raster (upper bound)                 | **Conservative view** (the enforcer) | Links, the travel pass, the material check                                  |
-| T2  | The Z-dexel kernel (`src/core/stock/z-dexel.ts`, SM-5) on `CutGrid`'s numbers; Run's `ColumnMap` on it; deviation's cut maps (`simulate.ts`) | Multi-interval Z-dexel, exact along rays (cell centre) | **Truth** for safety and metrics     | Deviation, Plan's in-process display, Run's simulation and "As cut so far"  |
-| T3  | Adaptive `Field` (`src/core/toolpath/region-adaptive.ts`), D/100 per level                                                                   | Generator-private raster                               | Private                              | Adaptive clearing                                                           |
-| O1  | Test `Heightmap` (`src/core/toolpath/testing/oracles.ts`) and the stock oracle (SM-2)                                                        | Independent sampled oracle, 0.05–0.1 mm                | Test oracle                          | Tests ([testing.md § Stock oracle](../conventions/testing.md#stock-oracle)) |
-| O2  | Engagement oracle (raster and polygon)                                                                                                       | Independent oracle                                     | Test oracle                          | Tests ([AC0](../research/2026-12-07-adaptive-ac0-baseline.md))              |
+| Id  | Model                                                                                                                                                                                                                          | Kind                                                   | Role                                 | Read by                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- |
+| D   | Cut marks (`alreadyCut`, as-cut operations; [cut-state.md](../modes/cut-state.md))                                                                                                                                             | Records, not geometry                                  | Input                                | Plans, hashes                                                               |
+| P1  | Material bands and partial cover (`materialBands`, `src/core/geometry/through-depth.ts`)                                                                                                                                       | Exact 2D claim, one depth per cut                      | **Claim**                            | Generators                                                                  |
+| P2  | As-cut removals (`asCutRemovals`, `src/core/plan/as-cut.ts`)                                                                                                                                                                   | Exact claim from the stored design                     | **Claim**                            | P1, the display's stamps, the material check's field (DF252)                |
+| P3  | Rest regions (DF122 rest clipping)                                                                                                                                                                                             | Exact 2D, assumed from the tool radius                 | **Claim**                            | Generators                                                                  |
+| T1  | `StockHeights` (`src/core/toolpath/stock-heights.ts`), 0.5 mm                                                                                                                                                                  | Conservative 2.5D raster (upper bound)                 | **Conservative view** (the enforcer) | Links, the travel pass, the material check                                  |
+| T2  | The tri-dexel (`src/core/stock/tri-dexel.ts`, SM-6; the Z family alone without a side setup) and the Z-dexel kernel (`z-dexel.ts`, SM-5) on `CutGrid`'s numbers; Run's `ColumnMap` on it; deviation's cut maps (`simulate.ts`) | Multi-interval Z-dexel, exact along rays (cell centre) | **Truth** for safety and metrics     | Deviation, Plan's in-process display, Run's simulation and "As cut so far"  |
+| T3  | Adaptive `Field` (`src/core/toolpath/region-adaptive.ts`), D/100 per level                                                                                                                                                     | Generator-private raster                               | Private                              | Adaptive clearing                                                           |
+| O1  | Test `Heightmap` (`src/core/toolpath/testing/oracles.ts`) and the stock oracle (SM-2)                                                                                                                                          | Independent sampled oracle, 0.05–0.1 mm                | Test oracle                          | Tests ([testing.md § Stock oracle](../conventions/testing.md#stock-oracle)) |
+| O2  | Engagement oracle (raster and polygon)                                                                                                                                                                                         | Independent oracle                                     | Test oracle                          | Tests ([AC0](../research/2026-12-07-adaptive-ac0-baseline.md))              |
 
 T2 is read through the stock model's read interface `StockQuery` where Plan draws the in-process stock and where Run lays "As cut so far" ([§ The read interface](#the-read-interface-stockquery)); since SM-5 those readers get the Z-dexel kernel, swept in the compute worker ([§ The Z-dexel kernel](#the-z-dexel-kernel-sm-5)). Deviation keeps its own cut maps (`simulateHeightmap`, [§ Byte-equality](#byte-equality)).
 
@@ -76,20 +76,20 @@ SM-4: `src/core/stock/` (headless: no DOM or Node imports), the proposal's [API 
 - **Contract:** `src/core/stock/query.ts`: `StockQuery` (`key`, `stock`, `cell`, `families`, `intervals`, `materialAlong`, `heightField`, `volume`), `SetupFrame` (origin, u, v, n in the stock frame: origin at the stock box's lower-left-bottom corner), `RayFamily`, `Interval`, `HeightField`, `faceSetupFrame` (a stock face's frame, the face frames of `geometry/face.ts` moved into the stock frame). Tri-dexel-ready: families and intervals per ray; only `z` exists.
 - **Implementations:** the Z-dexel kernel `ZDexel` (`src/core/stock/z-dexel.ts`, [below](#the-z-dexel-kernel-sm-5)), which also implements `StockModel` (`sweep`, `snapshot`); Run's `ColumnMap` holds one (`model`). Test-only: `stock/testing/legacy-cut-maps.ts` reads the offline cut maps as SM-4 did (the byte-equality reference).
 - **Readers:** Plan's in-process display (`inProcessStockMesh`, `stock/mesh.ts`, reads the ±z height fields), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged (byte-equal on whole-cell stocks).
-- **Limits:** `materialAlong` only along ±z, `heightField` only for the ±z face frames in `sample` mode (`upper` is T1's, SM-6); side setups (±x, ±y) are not part of the truth (drawn as not cut, as before, SM-6). `regionStack`, `occupancy` and `clearance` come with SM-7–SM-9.
+- **Limits:** with the Z family alone (no side setup), `materialAlong` only along ±z and `heightField` only for the ±z face frames. Since SM-6 a plan with a side setup gets all three families: every axis, all six faces, `sample` and `upper` ([§ The tri-dexel](#the-tri-dexel-sm-6)). `regionStack`, `occupancy` and `clearance` come with SM-7–SM-9.
 
 ## The Z-dexel kernel (SM-5)
 
 `ZDexel` (`src/core/stock/z-dexel.ts`): one ray per cell centre of the stock's top view (`nu × nv` at the cell, `cutGridSize`), along +Z. A ray's material is
 
-- its **intervals** (`IntervalPool`, `src/core/stock/intervals.ts`): sorted, disjoint float32 `[enter, exit]` in stock Z, pooled per family. A ray nobody carved is the whole `[0, T]` and costs nothing; `carve(i, j, lo, hi)` cuts any span out of it (a hole in the middle keeps both pieces). Only SM-6's side sweeps will carve the Z rays; SM-5's tests carve by hand;
+- its **intervals** (`IntervalPool`, `src/core/stock/intervals.ts`): sorted, disjoint float32 `[enter, exit]` in stock Z, pooled per family. A ray nobody carved is the whole `[0, T]` and costs nothing; `carve(i, j, lo, hi)` cuts any span out of it (a hole in the middle keeps both pieces). Only side sweeps carve the Z rays ([SM-6](#the-tri-dexel-sm-6));
 - clipped by the **±z surfaces**: two `CutGrid`s, the top's lowest tool point from above and the bottom's from below. A ±z sweep lowers its surface with `CutGrid`'s own arithmetic (every tool profile, lines, arcs, helices, drill cycles; one tool profile and one span rule, [§ Primitives](#primitives)), so the cost is the cut map's and its numbers are the cut map's.
 
 `intervals(z, i, j)` = the pool's intervals ∩ [bottom, top]; `volume()` sums them over each cell's area inside the stock. Height fields (`sample`) are the surfaces clamped at the far face (float32, as the cut maps), `raw` when the side was never used.
 
 **One grid for ±z.** The bottom's `CutGrid` has its cells on the same rays as the top's. Seen from below (face frame u = x, v = W − y, w = −z) the rays' centres sit at v = W − (j + ½)·c; when W is not a whole number of cells the bottom grid's origin shifts by o = W − nv·c (`belowOrigin`, `HeightField.origin`). Before SM-5 the −z map started at v = 0, so its rows lay up to a cell off the rays they were read with; on whole-cell widths o = 0 and the arithmetic is the cut map's bit for bit (`x + 0`).
 
-**Two sweep frames.** `frames: 'face'` (Plan, the worker): each side's moves in its face frame, as `simulateHeightmap`; `frames: 'stock'` (Run's column map): the stock frame, the bottom sweeps z′ = −z, float32 surfaces that bound each other (`opposite`, nothing removed twice). Both answer the same queries for the same cut (tested). `sweep` refuses a side frame (`input.malformed`, `unsupportedFrame`): side families are SM-6.
+**Two sweep frames.** `frames: 'face'` (Plan, the worker): each side's moves in its face frame, as `simulateHeightmap`; `frames: 'stock'` (Run's column map): the stock frame, the bottom sweeps z′ = −z, float32 surfaces that bound each other (`opposite`, nothing removed twice). Both answer the same queries for the same cut (tested). `ZDexel.sweep` refuses a side frame (`input.malformed`, `unsupportedFrame`): side setups go to the tri-dexel (SM-6).
 
 **As-cut stamps** (C4, [cut-state.md](../modes/cut-state.md)) are lowered into the surfaces by `stamp` (face frames only), exactly as `stampAsCut` lowered them into the maps before.
 
@@ -127,12 +127,110 @@ Deviation keeps `simulateHeightmap`: its reference maps sample the part on each 
 
 The cache holds about four enclosure-sized boundaries (15 MB each) within its 64 MB.
 
+SM-6, `src/core/stock/tri-dexel.perf.ts` (`npm run perf`, 2026-12-07, a loaded machine):
+
+| What                                                                           | Budget            | Measured                                                                    |
+| ------------------------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------- |
+| Sweep, enclosure top + bottom at 0.25 mm into three families                   | ≤ 3× the Z family | **Not met:** 3.4 s vs 192 ms (17.6×); model 15.3 → 35.9 MB                  |
+| Sweep, the enclosure top program on a +y face (250 × 40 × 200) vs from the top | ≤ 3× the Z family | **Not met:** 3.3 s vs 145 ms (22.7×); the same volume (740 888 mm³)         |
+| Memory, 300 × 200 × 50 at 0.25 mm, three families (1.36 M rays)                | —                 | 25.2 MB uncut; 70.6 MB with every ray in three intervals (snapshot 63.6 MB) |
+
+The cost is the cuts across the rays: about 60 M interval cuts for the enclosure, half of them no-ops, at a few heights per ray per move. Already done: per-line pruning by the own family's surface and in-place interval cuts (from 33× to 18×). Open, as a known issue in the [hardening plan](../plans/hardening.md): batching the cross cuts per operation (one union per ray before subtracting), and reusing a flat tool's spans across heights. The perf tests guard the measured ratio (≤ 30×) until then. A ±z-only plan does not pay this: `auto` keeps the Z family alone.
+
+## The tri-dexel (SM-6)
+
+`TriDexel` (`src/core/stock/tri-dexel.ts`) is the truth `simulateStock` returns. Families are `auto` by default:
+
+- With a side setup (±x, ±y) in the plan, all three families. The base key is `face+xyz`.
+- Otherwise the Z family alone, which is the SM-5 kernel, its numbers and its keys.
+
+`families: 'z' | 'xyz'` forces either.
+
+**The families.**
+
+| Family | Rays over | Class                           | Material on a ray                                                           |
+| ------ | --------- | ------------------------------- | --------------------------------------------------------------------------- |
+| Z      | (x, y)    | `ZDexel`                        | As in SM-5                                                                  |
+| X      | (y, z)    | `SideFamily` (`side-family.ts`) | Its `IntervalPool`, clipped by the two surfaces its own faces' setups leave |
+| Y      | (z, x)    | `SideFamily`                    | Same as X                                                                   |
+
+- Ray centres sit at (k + ½)·cell (`CROSS_AXES` in `cross-sweep.ts`).
+- Each side surface is a `CutGrid` in that face's frame. Where the face's axes run against the stock's, its corner shifts (`belowOrigin`, as the −z grid), so every face cell lies on a ray.
+
+**A move is swept into all three families.** A setup's move is an ordinary 3-axis move in its face frame.
+
+- **Its own family:** the move lowers that family's surface with `CutGrid`'s arithmetic, as SM-5 did. Per move, the result is byte for byte a batch cut.
+- **The two families across the tool axis** (`crossSweep`): at a ray's height w₀ the tool's section is a disc. Its radius is `sectionRadius(profile, w₀ − tip)`, found by bisection on the tool profile.
+  - The disc sweeps a capsule along a line piece. Along a level arc (≤ π) it sweeps an annulus band cut by the arc's wedge, plus the two end discs.
+  - Each ray loses the span where it crosses that shape.
+- **Pieces follow `CutGrid.move`** (`feedPieces`):
+  - drill cycles are expanded;
+  - arcs are cut into ≤ π pieces;
+  - helices become chords, narrowed by their sagitta (conservative);
+  - a shaped tool on a slope is cut into `Z_STEP` pieces, each at its highest tip (conservative);
+  - a flat tool on a slope is exact (only the part with its tip at or below w₀ cuts).
+- **Pruning:** a ray across the move is carved only up to the own family's highest surface over the move's footprint, dilated by R + one cell, taken along the ray and the lines beside it. Above that height no material lies over the move. Material thinner than a cell between the own family's rays is left in place, which is the safe side.
+- **Interval cuts** (`IntervalPool.subtract`) happen in place: no copy unless an interval splits, and a no-op when the ray is already empty there.
+
+**Reads.**
+
+- `intervals(axis, i, j)` and `materialAlong` work along x, y and z.
+- `volume()` is the mean of the three families' volumes. Each family describes the whole solid; they agree within 1 % on the corpus.
+- **`heightField` in `sample` mode:**
+  - On ±z: the Z family's field. A ray carved from the side reads its highest exit (from above) or its lowest entry (from below), and the far face when the ray is empty. `raw` is false once the pool is carved.
+  - So Run's "As cut so far" and Plan simulation's start stock (`columnsOf`) get the side cuts as far as a column holds them. Material left over air shows as solid, the safe side.
+  - On a side face: the side family's material end.
+- **`heightField` in `upper` mode** (T1's semantics, the conservative view). Per face cell it takes the highest of:
+  - the own family's height over the cell and its eight neighbours;
+  - the face height (0) for a ray that has been emptied (T1's pinning);
+  - each ray of the other families whose material passes within a cell of the cell's square, at its height + c/2.
+
+  It is never below `sample` (tested on the corpus, (d)).
+
+- **Stamps** (C4) lower the Z family as before. The X and Y rays above the stamped floor are carved across each stamped run of Z rays, from centre to centre (conservative).
+
+**Display.** With more than one family, `inProcessStockMesh` draws `triDexelMesh`:
+
+- one cell-sized square at each end of each interval of each family, facing out of the material;
+- squares of one row at the same end merged into one.
+
+Walls appear exactly where the X and Y rays meet them. The squares meet at cell edges, so the surface is not a closed solid. With the Z family alone the height-field mesh is unchanged.
+
+**Not yet (later slices or follow-ups).**
+
+- Run's live simulation and Plan's live simulation (PW10) still refuse side setups. Their tiles and renderer are column maps; only the start stock carries side cuts.
+- T1 in production (links, the material check) is still `StockHeights`. Generation and export do not hold the truth (STQ2), so the `upper` view is built and tested but not wired in.
+- The sweep costs more than its 3× target ([§ Budgets](#budgets-measured)).
+
+**The oracle.** `stock/tri-dexel.oracle.test.ts` builds an exact solid with Manifold:
+
+- each line's tool surface is hulled at both ends; arcs and helices are cut into 2° chords;
+- the solid is the stock box minus the union.
+
+Four fixtures:
+
+1. a +x face pocket;
+2. an undercut (a +z pocket, then a −y slot under its floor);
+3. a +y ball with level arcs and a ramp;
+4. a −z facing with a −x bull-nose helix and plunge.
+
+Checks:
+
+- every family's removed volume is within 3 % of the solid's, and their mean within 2 %;
+- 60 rays per family match the solid's thin-prism intersections:
+  - never deeper than 0.03 mm;
+  - never shallower than 0.15 mm (helix sagitta and `Z_STEP` on grazing rays);
+  - ends within 0.15 mm.
+
 ## Code
 
 | Path                                     | What                                                                  |
 | ---------------------------------------- | --------------------------------------------------------------------- |
 | `src/core/stock/query.ts`                | `StockQuery`, frames, families, height fields                         |
 | `src/core/stock/z-dexel.ts`              | The Z-dexel kernel                                                    |
+| `src/core/stock/tri-dexel.ts`            | The tri-dexel truth (SM-6), the `upper` view                          |
+| `src/core/stock/side-family.ts`          | The X and Y families                                                  |
+| `src/core/stock/cross-sweep.ts`          | A move swept across another family's rays                             |
 | `src/core/stock/intervals.ts`            | Pooled material intervals per ray                                     |
 | `src/core/stock/keys.ts`                 | Content hashes and chained snapshot keys                              |
 | `src/core/stock/simulate-stock.ts`       | The sweep of a plan, snapshots, the snapshot cache                    |
