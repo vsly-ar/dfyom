@@ -326,15 +326,26 @@ export function createLibraryStore(deps: {
         return false
       }
       const item = r.value as LibraryItemDTO
-      await get().load(d.kind)
-      const saved = asWorkholding(item) as WorkholdingDraft | undefined
-      if (saved?.default === true) await clearDefaults(saved.type, item.id)
+      // DF254: the saved item joins the list, takes the selection and becomes the clean draft in
+      // one update, before any list refresh: a refresh (this save's, or main's change push) that
+      // lands first would otherwise list the saved row beside the still-selected Unsaved row
+      const listing = get().lists[d.kind]
       patch({
+        lists: {
+          ...get().lists,
+          [d.kind]: {
+            ...listing,
+            items: listOrder([...listing.items.filter((i) => i.id !== item.id), item]),
+          },
+        },
         draft: draftOf(item),
         selected: { ...get().selected, [d.kind]: item.id },
         conflict: null,
         error: undefined,
       })
+      await get().load(d.kind)
+      const saved = asWorkholding(item) as WorkholdingDraft | undefined
+      if (saved?.default === true) await clearDefaults(saved.type, item.id)
       return true
     }
 
