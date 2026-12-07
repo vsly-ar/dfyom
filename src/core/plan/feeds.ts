@@ -121,6 +121,11 @@ export interface FeedsInput {
    */
   readonly finishOverrides?: Readonly<Partial<Record<'walls' | 'floor', Overrides>>>
   /**
+   * PW12: the values of a cutting preset applied to a finishing pass, under its entered ones
+   * (source `preset`).
+   */
+  readonly finishPresets?: Readonly<Partial<Record<'walls' | 'floor', Overrides>>>
+  /**
    * PW11: the cutting pass's feeds level (its own, else the machine's default); absent = `normal`,
    * today's numbers. Doc: docs/architecture/feeds-speeds.md#feeds-levels-pw11
    */
@@ -871,13 +876,23 @@ export function resolvePassFeeds(
   const out = passes.map((p): PassFeeds => {
     if (p.type === 'walls')
       return entered(
-        wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy),
+        entered(
+          wallsFeeds(i, main, p.id, p.enabled ? p.params : undefined, data, mainWhy),
+          i.finishPresets?.walls,
+          i.tool,
+          'preset',
+        ),
         i.finishOverrides?.walls,
         i.tool,
       )
     if (p.type === 'floor')
       return entered(
-        floorFeeds(main, p.id, p.params.floorAllowance, mainWhy),
+        entered(
+          floorFeeds(main, p.id, p.params.floorAllowance, mainWhy),
+          i.finishPresets?.floor,
+          i.tool,
+          'preset',
+        ),
         i.finishOverrides?.floor,
         i.tool,
       )
@@ -933,17 +948,25 @@ function floorFeeds(
 
 /**
  * PW6: a finishing pass's feeds with the values entered for it (source `override`), its chip
- * load recomputed; unchanged without any.
+ * load recomputed; unchanged without any. PW12: also a preset's values applied to it (`preset`).
  */
-function entered(f: PassFeeds, values: Overrides | undefined, tool: Tool): PassFeeds {
+function entered(
+  f: PassFeeds,
+  values: Overrides | undefined,
+  tool: Tool,
+  source: 'override' | 'preset' = 'override',
+): PassFeeds {
   if (values === undefined || Object.keys(values).length === 0) return f
   const fields: Record<FeedField, Option<ResolvedFeed>> = { ...f.fields }
   const why: WhyFactor[] = [...f.why]
   for (const field of FEED_FIELDS) {
     const q = values[field]
     if (q === undefined || f.fields[field].isNone()) continue
-    fields[field] = Some({ value: q.canonical, unit: UNIT[field], source: 'override' })
-    why.push({ factor: 'Entered', effect: FEED_FIELD_LABEL[field] })
+    fields[field] = Some({ value: q.canonical, unit: UNIT[field], source })
+    why.push({
+      factor: source === 'preset' ? 'Preset' : 'Entered',
+      effect: FEED_FIELD_LABEL[field],
+    })
   }
   const n = fields.spindleSpeed.map((v) => v.value).unwrapOr(0)
   const vf = fields.feedRate.map((v) => v.value).unwrapOr(0)

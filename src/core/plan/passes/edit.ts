@@ -53,6 +53,14 @@ export const PassFeedsArgSchema = z
       .boolean()
       .optional()
       .describe('true: calculator feeds (clears presetName); false: default (clears locks)'),
+    // PW12: a cutting preset (library_cuttingPreset_list or a built-in, ranked in plan_operation_feeds_get)
+    preset: z
+      .string()
+      .min(1)
+      .max(200)
+      .nullable()
+      .optional()
+      .describe('Cutting preset id; null removes'),
     overrides: z
       .object(
         Object.fromEntries(FEED_FIELDS.map((f) => [f, Src.nullable().optional()])) as Record<
@@ -326,7 +334,8 @@ export function editPasses(
       // PW6: a finishing pass takes entered values for its own fields; its preset, auto mode
       // and locks are its cutting pass's
       if (!cut) {
-        const { overrides, ...rest } = a.feeds
+        // PW12: a cutting preset applies to it too (its own values)
+        const { overrides, preset: _preset, ...rest } = a.feeds
         const own = FINISH_FEED_FIELDS[at.type as 'walls' | 'floor']
         const off = [
           ...Object.keys(rest).filter((k) => rest[k as keyof typeof rest] !== undefined),
@@ -381,6 +390,8 @@ export interface FlatEdit {
   readonly locks?: PassFeedsArgs['locks']
   /** PW11: the cutting pass's feeds level; null = the machine's. */
   readonly level?: PassFeedsArgs['level']
+  /** PW12: a cutting preset for the cutting pass; null removes it. */
+  readonly preset?: PassFeedsArgs['preset']
 }
 
 type Entry = { id?: string; type?: PassType } & {
@@ -436,6 +447,7 @@ export function passArgsFor(
     ...(edit.overrides === undefined ? {} : { overrides: edit.overrides }),
     ...(edit.locks === undefined ? {} : { locks: edit.locks }),
     ...(edit.level === undefined ? {} : { level: edit.level }),
+    ...(edit.preset === undefined ? {} : { preset: edit.preset }),
   }
   if (Object.keys(feeds).length > 0) {
     const at = passes.find((p) => isCutType(p.type)) ?? types.find(isCutType)

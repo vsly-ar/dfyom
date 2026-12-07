@@ -10,6 +10,7 @@
 import type { OperationDTO, OperationKind } from '../../design/part.dto'
 import type { FeedsLevel } from '../../library/machine.dto'
 import type {
+  AppliedPresetDTO,
   FeedField,
   OverridesDTO,
   PassDTO,
@@ -35,6 +36,8 @@ export interface OperationSettings {
   readonly overrides: OverridesDTO
   readonly locked?: readonly FeedField[]
   readonly presetName?: string
+  /** PW12: its cutting pass's applied cutting preset (the copy). */
+  readonly preset?: AppliedPresetDTO
   readonly auto?: true
   /** PW11: its cutting pass's feeds level (absent: the machine's default). */
   readonly level?: FeedsLevel
@@ -44,6 +47,8 @@ export interface OperationSettings {
   readonly floor?: true
   /** PW6: the values entered for its finishing passes' own feeds (absent: none entered). */
   readonly finishFeeds?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
+  /** PW12: the values of a cutting preset applied to its walls or floor pass (absent: none). */
+  readonly finishPresets?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
 }
 
 /** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
@@ -217,6 +222,7 @@ export function settingsOf(
   let walls = false
   let floor = false
   const finishFeeds: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
+  const finishPresets: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   for (const p of operationPasses(plan, op)) {
     // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
     if (p.type === 'rough') continue
@@ -227,6 +233,8 @@ export function settingsOf(
       else floor = true
       const entered = p.feeds?.overrides
       if (entered !== undefined && Object.keys(entered).length > 0) finishFeeds[p.type] = entered
+      // PW12: a preset applied to it
+      if (p.feeds?.preset !== undefined) finishPresets[p.type] = p.feeds.preset.values
     }
   }
   const f: PassFeedsDTO | undefined = cut?.feeds
@@ -236,6 +244,8 @@ export function settingsOf(
     overrides: f?.overrides ?? {},
     ...(f?.locked === undefined ? {} : { locked: f.locked }),
     ...(f?.presetName === undefined ? {} : { presetName: f.presetName }),
+    // PW12: absent unless applied, so today's input hashes do not move
+    ...(f?.preset === undefined ? {} : { preset: f.preset }),
     ...(f?.auto === undefined ? {} : { auto: f.auto }),
     // PW11: absent unless set, so today's input hashes do not move
     ...(f?.level === undefined ? {} : { level: f.level }),
@@ -243,15 +253,26 @@ export function settingsOf(
     // PW6: absent unless set, so the operations without them keep their input hashes
     ...(floor ? { floor: true as const } : {}),
     ...(Object.keys(finishFeeds).length > 0 ? { finishFeeds } : {}),
+    ...(Object.keys(finishPresets).length > 0 ? { finishPresets } : {}),
   }
 }
 
-/** Clears the chosen preset of `op`'s cutting pass (a tool change, plan-v0.1.md § Commands). */
+/**
+ * Clears the chosen preset of `op`'s cutting pass (a tool change, plan-v0.1.md § Commands) and,
+ * PW12, the cutting presets applied to its passes (their values were scaled to the old tool; a
+ * roughing pass keeps its own, it has its own tool).
+ */
 export function clearPreset(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): void {
   const cut = cutPassOf(plan, op)
-  if (cut?.feeds?.presetName === undefined) return
-  delete cut.feeds.presetName
-  tidyFeeds(cut)
+  if (cut?.feeds?.presetName !== undefined) {
+    delete cut.feeds.presetName
+    tidyFeeds(cut)
+  }
+  for (const p of operationPasses(plan, op)) {
+    if (p.type === 'rough' || p.feeds?.preset === undefined) continue
+    delete p.feeds.preset
+    tidyFeeds(p)
+  }
 }
 
 /** Removes empty parts of a pass's feeds (an empty object is not stored). */

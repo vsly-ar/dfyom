@@ -1,6 +1,6 @@
 /**
  * A stored library item: common meta (`id`, `revision`, `updatedAt`) plus the values of one
- * kind (Stock, Tool, Machine or Workholding). The values alone are what a snapshot copies.
+ * kind (Stock, Tool, Machine, Workholding or, PW12, a cutting preset). The values alone are what a snapshot copies.
  * Doc: docs/architecture/library.md#common-fields, #storage
  */
 import { z } from 'zod'
@@ -27,11 +27,14 @@ import { Stock } from './stock'
 import { StockValuesDtoSchema, type StockValuesDTO } from './stock.dto'
 import { Tool } from './tool'
 import { ToolValuesDtoSchema, type ToolValuesDTO } from './tool.dto'
+import { PassPreset } from './cutting-preset'
+import { PassPresetValuesDtoSchema, type PassPresetValuesDTO } from './cutting-preset.dto'
 import { Workholding } from './workholding'
 import { WorkholdingValuesDtoSchema, type WorkholdingValuesDTO } from './workholding.dto'
 
-export type ItemValues = Stock | Tool | Machine | Workholding
-export type ItemValuesDTO = StockValuesDTO | ToolValuesDTO | MachineValuesDTO | WorkholdingValuesDTO
+export type ItemValues = Stock | Tool | Machine | Workholding | PassPreset
+export type ItemValuesDTO =
+  StockValuesDTO | ToolValuesDTO | MachineValuesDTO | WorkholdingValuesDTO | PassPresetValuesDTO
 export type ValuesOf<K extends LibraryItemKind> = Extract<ItemValues, { kind: K }>
 export type ValuesDtoOf<K extends LibraryItemKind> = Extract<ItemValuesDTO, { kind: K }>
 
@@ -41,6 +44,7 @@ export const VALUES_SCHEMAS = {
   tool: ToolValuesDtoSchema,
   machine: MachineValuesDtoSchema,
   workholding: WorkholdingValuesDtoSchema,
+  cuttingPreset: PassPresetValuesDtoSchema,
 } as const
 
 export const ItemValuesDtoSchema = z.discriminatedUnion('kind', [
@@ -48,6 +52,7 @@ export const ItemValuesDtoSchema = z.discriminatedUnion('kind', [
   ToolValuesDtoSchema,
   MachineValuesDtoSchema,
   WorkholdingValuesDtoSchema,
+  PassPresetValuesDtoSchema,
 ])
 
 /** One stored file: meta + values, flat. */
@@ -61,6 +66,7 @@ export const LibraryItemDtoSchema = z.discriminatedUnion('kind', [
     controllerSettingsBackups: ControllerSettingsBackupsSchema.optional(),
   }),
   WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  PassPresetValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
 ])
 export type LibraryItemDTO = z.output<typeof LibraryItemDtoSchema>
 
@@ -75,6 +81,8 @@ export function valuesFromDTO(dto: ItemValuesDTO): AppResult<ItemValues> {
       return Machine.fromDTO(dto)
     case 'workholding':
       return Workholding.fromDTO(dto)
+    case 'cuttingPreset':
+      return PassPreset.fromDTO(dto)
   }
 }
 

@@ -265,13 +265,16 @@ export function createLibraryStore(deps: {
     }
 
     const onChange = (change: LibraryChange) => {
-      void get().load(change.kind)
+      // PW12: cutting presets have no tab here (Plan's Presets tab lists them)
+      if (change.kind === 'cuttingPreset') return
+      const kind = change.kind
+      void get().load(kind)
       const s = get()
       if (s.saving || s.draft === null || s.draft.id !== change.id) return
       if (change.change === 'updated' && change.revision === s.draft.revision) return
       if (!s.isDirty()) {
-        if (change.change === 'removed') showItem(change.kind, null)
-        else void refreshDraft(change.kind, change.id)
+        if (change.change === 'removed') showItem(kind, null)
+        else void refreshDraft(kind, change.id)
         return
       }
       set({ conflict: change.change === 'removed' ? 'removed' : 'stale' })

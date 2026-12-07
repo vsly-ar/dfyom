@@ -15,7 +15,6 @@ import { libraryUnit } from '../library/values-input'
 import type { UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
-import type { QuantityKind } from '../quantity/units'
 import type { MaterialRow } from './data'
 import { chamferFullDepth } from './formulas'
 import {
@@ -128,7 +127,7 @@ export function presetRecommendationAt(
   })
 }
 
-const KIND: Record<FollowedField, QuantityKind> = {
+const KIND: Record<FollowedField, 'spindleSpeed' | 'feedRate' | 'length'> = {
   spindleSpeed: 'spindleSpeed',
   feedRate: 'feedRate',
   plungeRate: 'feedRate',
@@ -137,7 +136,18 @@ const KIND: Record<FollowedField, QuantityKind> = {
 
 /** A rounded value as a quantity DTO in the unit system's unit (whole rpm; mm or inch steps). */
 function rounded(field: FollowedField, canonical: number, units: UnitSystem): QuantityDTO {
-  const kind = KIND[field]
+  return presetRounded(KIND[field], canonical, units)
+}
+
+/**
+ * A value of `kind` rounded to the preset rounding of `units` as a quantity DTO (also PW12's
+ * applied library presets, src/core/presets/apply.ts).
+ */
+export function presetRounded(
+  kind: 'spindleSpeed' | 'feedRate' | 'length',
+  canonical: number,
+  units: UnitSystem,
+): QuantityDTO {
   const unit = libraryUnit(kind, units)
   const inch = units === 'inch'
   let text: string

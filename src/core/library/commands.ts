@@ -1,6 +1,6 @@
 /**
- * Library commands `library.{stock,tool,machine,workholding}.{add,update,remove}` and queries
- * `.get`/`.list` (workholding: built-ins and the default rule, workholding-library.md#agent-api);
+ * Library commands `library.{stock,tool,machine,workholding,cuttingPreset}.{add,update,remove}` and
+ * queries `.get`/`.list` (cuttingPreset: `.list` only, PW12) (workholding: built-ins and the default rule, workholding-library.md#agent-api);
  * the GRBL `$$` import `library.machine.settings.{preview,import}` (library.md#grbl--import).
  * Doc: docs/architecture/library.md#storage, docs/architecture/commands.md
  *
@@ -30,6 +30,7 @@ import {
 } from './controller-settings'
 import { MachineValuesDtoSchema, type MachineValuesDTO } from './machine.dto'
 import { parseSettingsText } from '../run/grbl/settings'
+import { PassPresetValuesDtoSchema } from './cutting-preset.dto'
 import { StockValuesDtoSchema } from './stock.dto'
 import { ToolValuesDtoSchema } from './tool.dto'
 import { followRecommended } from '../feeds-speeds/preset'
@@ -54,6 +55,7 @@ const VALUES = {
   tool: ToolValuesDtoSchema.omit({ kind: true }),
   machine: MachineValuesDtoSchema.omit({ kind: true }),
   workholding: WorkholdingValuesDtoSchema.omit({ kind: true }),
+  cuttingPreset: PassPresetValuesDtoSchema.omit({ kind: true }),
 }
 
 /** Command args take quantities as strings (library.md#command-input); results are stored DTOs. */
@@ -76,6 +78,7 @@ const ITEM_RESULTS = {
     ),
   }),
   workholding: WorkholdingValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
+  cuttingPreset: PassPresetValuesDtoSchema.extend(ItemMetaDtoSchema.shape),
 }
 
 /**
@@ -101,6 +104,7 @@ const LABEL: Record<LibraryItemKind, string> = {
   tool: 'tool',
   machine: 'machine',
   workholding: 'workholding device',
+  cuttingPreset: 'cutting preset',
 }
 
 /**
@@ -192,7 +196,13 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
     title: () => `Add ${label} to library`,
     machine: false,
     // stock variants (library.md#stock-variants-df13): only the stock add lists a parent
-    args: kind === 'stock' ? addArgs : (addArgs.omit({ parentId: true }) as typeof addArgs),
+    args:
+      kind === 'stock'
+        ? addArgs
+        : kind === 'cuttingPreset'
+          ? // PW12: no snapshots of presets (tools/list budget)
+            (addArgs.omit({ parentId: true, fromSnapshot: true }) as typeof addArgs)
+          : (addArgs.omit({ parentId: true }) as typeof addArgs),
     result: itemResult,
     async run(doc, args, ctx) {
       const where = `library.${kind}.add`
@@ -222,7 +232,8 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
             : snapshotValues(doc, kind, args.fromSnapshot)
       if (values.isErr()) return Err(values.unwrapErr().withContext(where))
       const item = await lib.unwrap().add(values.unwrap(), {
-        id: ctx.ids.next(kind),
+        // ids are lowercase file names: a cutting preset's are `preset-<uuid>` (PW12)
+        id: ctx.ids.next(kind === 'cuttingPreset' ? 'preset' : kind),
         updatedAt: now(ctx.clock.now()),
         parentId: args.parentId,
       })
@@ -331,6 +342,8 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
 
   if (kind === 'workholding')
     return { commands: [add, update, remove], queries: workholdingQueries() }
+  // PW12: a cutting preset is read from the list (no get: tools/list budget, `get` folded)
+  if (kind === 'cuttingPreset') return { commands: [add, update, remove], queries: [list] }
   return { commands: [add, update, remove], queries: [get, list] }
 }
 
@@ -550,7 +563,7 @@ const settingsImport = defineCommand({
   },
 })
 
-const ALL = (['stock', 'tool', 'machine', 'workholding'] as const).map(forKind)
+const ALL = (['stock', 'tool', 'machine', 'workholding', 'cuttingPreset'] as const).map(forKind)
 
 export const LIBRARY_COMMANDS: readonly AnyCommand[] = [
   ...ALL.flatMap((k) => k.commands),

@@ -330,3 +330,92 @@
 .lastCut {
   display: inline-flex;
 }
+
+/* PW12: the Presets tab */
+.presetHead,
+.presetActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.presetHead {
+  justify-content: space-between;
+}
+
+.presetApplied,
+.presetRow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+}
+
+.presetApplied {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+}
+
+.presetList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presetRow {
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.presetRow:hover {
+  background: var(--bg-hover);
+}
+
+.presetRow[data-applied] {
+  background: var(--bg-active);
+}
+
+.presetName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presetMatches {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+/* provenance: muted outline; proven carries the accent */
+.presetChip {
+  flex: none;
+  min-width: 5.5rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.presetChip[data-provenance='proven'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.presetChip[data-provenance='user'] {
+  color: var(--text);
+}

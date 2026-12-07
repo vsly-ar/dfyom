@@ -1,0 +1,330 @@
+// The Plan dock's Presets tab (v0.7 PW12): the shown pass's presets ranked by `rank.ts` (built-ins,
+// the library's `cuttingPreset` items, the tool's own for the cutting pass), the preset it applied
+// (provenance, the Update chip when the library's revision moved on, remove), the cutting pass's
+// tool preset choice (`PresetField`, as before), unreadable library files counted, and Save as
+// preset… (SavePresetDialog.tsx).
+// Doc: docs/plans/proposal-plan-workbench.md#presets, #implementation-pw12
+import { useState } from 'react'
+import type { PlanWarning } from '../../../../../core/plan/checks'
+import { isCutType } from '../../../../../core/plan/passes/fields'
+import type { PassArg } from '../../../../../core/plan/passes/edit'
+import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
+import { passPresets } from '../../../../../core/plan/passes/preset'
+import { roughPlanOperationId } from '../../../../../core/plan/passes/roughing'
+import type {
+  FeedField,
+  PassDTO,
+  PlanDTO,
+  PlanOperationDTO,
+} from '../../../../../core/plan/plan.dto'
+import type { PresetPassType } from '../../../../../core/library/cutting-preset.dto'
+import type { UnitSystem } from '../../../../../core/project/document'
+import { presetState } from '../../../../../core/presets/apply'
+import { BUILTIN_PRESETS } from '../../../../../core/presets/builtin'
+import { PRESETS_SHOWN, type RankedPreset } from '../../../../../core/presets/rank'
+import { libraryMessages } from '../../../messages/library'
+import { planMessages } from '../../../messages/plan'
+import { planTip } from '../../../messages/plan-help'
+import {
+  Button,
+  Icon,
+  IconButton,
+  InspectorGroup,
+  LabelInfo,
+  StatusChip,
+  Tooltip,
+  TruncatedText,
+} from '../../../ui'
+import type { PlanOperationView } from '../model'
+import { usePlanData } from '../plan-store'
+import { PresetField } from '../ToolGroup'
+import { SavePresetDialog } from './SavePresetDialog'
+import { useLibraryPresets } from './usePresets'
+import type { PassRow } from './workbench-model'
+import styles from './Workbench.module.css'
+
+const w = planMessages.workbench
+const p = w.presetsTab
+
+/** The shown pass's values in use (canonical): its own feeds row. */
+function valuesInUse(
+  pass: PassDTO,
+  view: PlanOperationView | undefined,
+  rough: PlanOperationView | undefined,
+): Partial<Record<FeedField, number>> {
+  const out: Partial<Record<FeedField, number>> = {}
+  if (pass.type === 'walls' || pass.type === 'floor') {
+    for (const [f, v] of Object.entries(view?.finishFeeds?.[pass.type] ?? {}))
+      if (v !== null) out[f as FeedField] = v.value
+    return out
+  }
+  const row = pass.type === 'rough' ? rough : view
+  for (const [f, v] of Object.entries(row?.feeds ?? {}))
+    if (v !== null) out[f as FeedField] = v.value
+  return out
+}
+
+export function PresetsTab({
+  plan,
+  op,
+  flat,
+  view,
+  shown,
+  units,
+  readOnly,
+  findings,
+  onUpdate,
+  onPasses,
+}: {
+  plan: PlanDTO
+  op: PlanOperationDTO
+  flat: FlatOperation
+  view: PlanOperationView | undefined
+  shown: PassRow | undefined
+  units: UnitSystem
+  readOnly: boolean
+  findings: readonly PlanWarning[]
+  onUpdate: (args: object) => void
+  onPasses: (passes: readonly PassArg[]) => void
+}): React.JSX.Element {
+  const lib = useLibraryPresets()
+  const [all, setAll] = useState(false)
+  const [saving, setSaving] = useState(false)
+  // ranked once per library read and plan (recency counts days: no clock tick needed)
+  const [now] = useState(() => Date.now())
+  const data = usePlanData(plan.id)
+  const pass =
+    shown === undefined ? undefined : operationPasses(plan, op).find((x) => x.id === shown.id)
+  const rough =
+    pass?.type === 'rough'
+      ? data?.operations?.find((o) => o.id === roughPlanOperationId(op.tileOf ?? op.id))
+      : undefined
+  const toolSnapshot = pass?.type === 'rough' ? (rough?.tool?.snapshotId ?? pass.tool) : op.tool
+  const ranked =
+    pass === undefined ? [] : passPresets(plan, toolSnapshot, pass.type, lib.candidates, now)
+  if (pass === undefined || pass.type === 'mark')
+    return (
+      <InspectorGroup title={w.presets}>
+        <LabelInfo
+          className={styles['muted']}
+          label={planMessages.about(w.noParams)}
+          info={planTip('presets', w.noParamsHint)}
+        >
+          {w.noParams}
+        </LabelInfo>
+      </InspectorGroup>
+    )
+  const passName = w.passTypes[pass.type]
+  const applied = pass.feeds?.preset
+  const state =
+    applied === undefined
+      ? undefined
+      : presetState(applied, [...lib.candidates, ...BUILTIN_PRESETS])
+  const isCut = isCutType(pass.type)
+  const values = valuesInUse(pass, view, rough)
+  const canSave = values.spindleSpeed !== undefined && values.feedRate !== undefined
+  const apply = (r: RankedPreset) => {
+    if (r.candidate.source === 'tool') onUpdate({ presetName: r.candidate.name })
+    else onPasses([{ id: pass.id, feeds: { preset: r.candidate.id } }])
+  }
+  const shownRows = all ? ranked : ranked.slice(0, PRESETS_SHOWN)
+  const appliedTool = isCut && applied === undefined ? flat.presetName : undefined
+  const isApplied = (r: RankedPreset) =>
+    r.candidate.source === 'tool'
+      ? appliedTool === r.candidate.name
+      : applied?.id === r.candidate.id && applied.source === r.candidate.source
+
+  return (
+    <InspectorGroup title={w.presets}>
+      <div className={styles['presetHead']}>
+        <LabelInfo label={planMessages.about(p.about)} info={planTip('presetRank', p.aboutHint)}>
+          <span className={styles['shareTitle']}>{p.title(passName)}</span>
+        </LabelInfo>
+        {lib.unreadable > 0 ? (
+          <LabelInfo
+            label={planMessages.about(p.unreadable(lib.unreadable))}
+            info={planTip('presetUnreadable', p.unreadableHint(lib.unreadable))}
+          >
+            <StatusChip tone="warning">{p.unreadable(lib.unreadable)}</StatusChip>
+          </LabelInfo>
+        ) : null}
+      </div>
+
+      {applied !== undefined ? (
+        <div
+          className={styles['presetApplied']}
+          role="group"
+          aria-label={p.appliedLabel(applied.name)}
+        >
+          <span className={styles['presetChip']} data-provenance={applied.provenance}>
+            {p.provenance[applied.provenance]}
+          </span>
+          <TruncatedText className={styles['presetName']}>{applied.name}</TruncatedText>
+          {state === 'changed' || state === 'missing' ? (
+            <LabelInfo
+              label={planMessages.about(state === 'changed' ? p.changed : p.missing)}
+              info={planTip('presetChanged', state === 'changed' ? p.changedHint : p.missingHint)}
+            >
+              <StatusChip tone="warning">{state === 'changed' ? p.changed : p.missing}</StatusChip>
+            </LabelInfo>
+          ) : null}
+          {state === 'changed' ? (
+            <Tooltip content={p.update} line={w.controlTips.updatePreset}>
+              <Button
+                size="sm"
+                disabled={readOnly}
+                onClick={() => onPasses([{ id: pass.id, feeds: { preset: applied.id } }])}
+              >
+                {p.update}
+              </Button>
+            </Tooltip>
+          ) : null}
+          <IconButton
+            icon={<Icon name="close" />}
+            label={p.remove}
+            line={w.controlTips.removePreset}
+            disabled={readOnly}
+            onClick={() => onPasses([{ id: pass.id, feeds: { preset: null } }])}
+          />
+        </div>
+      ) : null}
+
+      {/* the tool's preset choice; an applied pass preset stands in for it until removed */}
+      {isCut && op.tool !== undefined && applied === undefined ? (
+        <PresetField
+          plan={plan}
+          op={flat}
+          view={view}
+          readOnly={readOnly}
+          findings={findings}
+          onUpdate={onUpdate}
+        />
+      ) : null}
+
+      {ranked.length === 0 ? (
+        <LabelInfo
+          className={styles['muted']}
+          label={planMessages.about(p.none)}
+          info={planTip('presetRank', p.noneHint)}
+        >
+          {p.none}
+        </LabelInfo>
+      ) : (
+        <ul className={styles['presetList']} aria-label={p.title(passName)}>
+          {shownRows.map((r) => (
+            <PresetRow
+              key={`${r.candidate.source}:${r.candidate.id}`}
+              row={r}
+              material={libraryMessages.classes}
+              applied={isApplied(r)}
+              readOnly={readOnly}
+              onApply={() => apply(r)}
+            />
+          ))}
+        </ul>
+      )}
+      <div className={styles['presetActions']}>
+        {ranked.length > PRESETS_SHOWN ? (
+          <Tooltip
+            content={all ? p.fewer : p.more(ranked.length - PRESETS_SHOWN)}
+            line={w.controlTips.morePresets}
+          >
+            <Button size="sm" variant="ghost" onClick={() => setAll((x) => !x)}>
+              {all ? p.fewer : p.more(ranked.length - PRESETS_SHOWN)}
+            </Button>
+          </Tooltip>
+        ) : null}
+        {canSave ? (
+          <Tooltip content={p.save} line={w.controlTips.savePreset}>
+            <Button
+              size="sm"
+              icon={<Icon name="save" />}
+              disabled={readOnly}
+              onClick={() => setSaving(true)}
+            >
+              {p.save}
+            </Button>
+          </Tooltip>
+        ) : (
+          <LabelInfo
+            className={styles['muted']}
+            label={planMessages.about(p.noValues)}
+            info={planTip('presetSave', p.noValuesHint)}
+          >
+            {p.noValues}
+          </LabelInfo>
+        )}
+      </div>
+      {saving ? (
+        <SavePresetDialog
+          plan={plan}
+          pass={pass as PassDTO & { type: PresetPassType }}
+          passName={passName}
+          toolSnapshotId={toolSnapshot}
+          values={values}
+          provenance={
+            isCut &&
+            view?.auto === 'on' &&
+            !Object.values(view.feeds).some((v) => v?.source === 'override')
+              ? 'recommended'
+              : 'user'
+          }
+          library={lib.candidates}
+          units={units}
+          onClose={() => setSaving(false)}
+        />
+      ) : null}
+    </InspectorGroup>
+  )
+}
+
+function PresetRow({
+  row,
+  material,
+  applied,
+  readOnly,
+  onApply,
+}: {
+  row: RankedPreset
+  material: Readonly<Record<string, string>>
+  applied: boolean
+  readOnly: boolean
+  onApply: () => void
+}): React.JSX.Element {
+  const c = row.candidate
+  const m = row.match
+  const chips = [
+    p.match.tool[m.tool],
+    m.material === 'class' && c.key.materialClass !== undefined
+      ? (material[c.key.materialClass] ?? '')
+      : p.match.material[m.material],
+    m.machine === undefined ? '' : p.match.machine[m.machine],
+  ].filter((x) => x !== '')
+  return (
+    <li className={styles['presetRow']} data-applied={applied || undefined}>
+      <span
+        className={styles['presetChip']}
+        data-provenance={c.source === 'tool' ? 'tool' : c.provenance}
+      >
+        {c.source === 'tool' ? p.toolPreset : p.provenance[c.provenance]}
+      </span>
+      <TruncatedText className={styles['presetName']}>{c.name}</TruncatedText>
+      <span className={styles['presetMatches']}>
+        {chips.map((x) => (
+          <span key={x} className={styles['sharedChip']}>
+            {x}
+          </span>
+        ))}
+      </span>
+      {applied ? (
+        <StatusChip tone="success">{p.applied}</StatusChip>
+      ) : (
+        <Tooltip content={p.applyLabel(c.name)} line={w.controlTips.applyPreset}>
+          <Button size="sm" disabled={readOnly} onClick={onApply} aria-label={p.applyLabel(c.name)}>
+            {p.apply}
+          </Button>
+        </Tooltip>
+      )}
+    </li>
+  )
+}
