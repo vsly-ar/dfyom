@@ -208,7 +208,7 @@ export const shellMessages = {
     advancedUser: 'Advanced user',
     /** Hardening DF177 (docs/modes/run.md#work-zero-across-sessions-df167). */
     storedWorkZeroUnhomed: 'Use the controller’s work zero before homing',
-    /** Hardening DF240 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240). */
+    /** Hardening DF243 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243). */
     holdSpindleStop: 'Stop spindle on feed hold',
     limitBackOff: 'Back-off distance',
     surfaceMapMaxRange: 'Surface map limit',

@@ -898,8 +898,8 @@ export interface RunState {
   /** `job.resume` of the held run job, else of this window's held Probe Z job (DF82). */
   resume(): Promise<void>
   /**
-   * Hardening DF240: the spindle off (`stop`) or on again in a run's feed hold
-   * (`run.machine.holdSpindle`, docs/modes/run.md#spindle-stop-during-a-feed-hold-df240); a
+   * Hardening DF243: the spindle off (`stop`) or on again in a run's feed hold
+   * (`run.machine.holdSpindle`, docs/modes/run.md#spindle-stop-during-a-feed-hold-df243); a
    * refusal goes to the banner, except for the automatic stop (`auto`: "Stop spindle on feed
    * hold"), which stays quiet.
    */

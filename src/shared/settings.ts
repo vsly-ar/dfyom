@@ -257,9 +257,9 @@ const fields = {
    */
   storedWorkZeroUnhomed: z.boolean(),
   /**
-   * Hardening DF240: "Stop spindle on feed hold" (off by default): once a run's feed hold stands
+   * Hardening DF243: "Stop spindle on feed hold" (off by default): once a run's feed hold stands
    * still (`Hold:0`) the spindle stops (GRBL's spindle stop override); Resume starts it and waits
-   * for its spin-up first (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240).
+   * for its spin-up first (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243).
    */
   holdSpindleStop: z.boolean(),
   /** DF143: how far "Unlock and back off" jogs off a limit switch (mm). */

@@ -1,10 +1,10 @@
-// The spindle stop during a feed hold in the real app (hardening DF240): a one-tool pocket runs on
+// The spindle stop during a feed hold in the real app (hardening DF243): a one-tool pocket runs on
 // the virtual machine; Feed hold, then "Spindle off" next to Resume stops the spindle (GRBL's
 // spindle stop override), the toggle is pressed and the Spindle tab says "Off · held"; Resume
 // turns the spindle on again before the cut goes on. With DFYOM_SHOTS=<dir> the pause UI is
-// captured at 1280 × 800 in light and dark (<dir>/df240-hold-spindle-{light,dark}.png); with
+// captured at 1280 × 800 in light and dark (<dir>/df243-hold-spindle-{light,dark}.png); with
 // DFYOM_RENDERS=1 the same go to design/features/renders/. Windows stay hidden (fixture).
-// Doc: docs/modes/run.md#spindle-stop-during-a-feed-hold-df240
+// Doc: docs/modes/run.md#spindle-stop-during-a-feed-hold-df243
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
@@ -107,7 +107,7 @@ async function pocketPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('run: Spindle off in a feed hold, Resume turns it on again (DF240)', async ({ dfyom }) => {
+test('run: Spindle off in a feed hold, Resume turns it on again (DF243)', async ({ dfyom }) => {
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -175,8 +175,8 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF240)', async 
       await setTheme(page, theme)
       await page.waitForTimeout(500)
       if (SHOTS !== undefined)
-        await page.screenshot({ path: `${SHOTS}/df240-hold-spindle-${theme}.png` })
-      if (RENDERS) await page.screenshot({ path: `${rendersDir}/df240-hold-spindle-${theme}.png` })
+        await page.screenshot({ path: `${SHOTS}/df243-hold-spindle-${theme}.png` })
+      if (RENDERS) await page.screenshot({ path: `${rendersDir}/df243-hold-spindle-${theme}.png` })
     }
     await setTheme(page, 'light')
     await page.mouse.move(0, 0)

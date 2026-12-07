@@ -1826,7 +1826,7 @@ export const runMachineSpindle = defineCommand({
 })
 
 /**
- * Hardening DF240: the spindle during a run's feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240).
+ * Hardening DF243: the spindle during a run's feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243).
  * `stop: true` sends GRBL's spindle stop override (`0x9E`) once the hold stands still (`Hold:0`);
  * `stop: false` turns it on again and answers after the spin-up time. `job.resume` restores a
  * stopped spindle itself before motion. Refused with a manual spindle or in laser mode. Urgent (it

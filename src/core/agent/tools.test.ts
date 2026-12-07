@@ -84,7 +84,7 @@ describe('agent tools', () => {
     ])
     expect(project.commands.map((c) => c.name)).toContain('run.machine.spindle')
     expect(names).not.toContain('run.machine.spindle')
-    // DF240: the spindle stop in a feed hold is UI-only
+    // DF243: the spindle stop in a feed hold is UI-only
     expect(project.commands.map((c) => c.name)).toContain('run.machine.holdSpindle')
     expect(names).not.toContain('run.machine.holdSpindle')
     // DF172 R2 (RQ11): the tool setter probe is UI-only too

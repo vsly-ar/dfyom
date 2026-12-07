@@ -90,7 +90,7 @@ export function SpindleControl({
   const stopGate = spindleStopGate(status)
   const startShared = startGate === null ? '' : sharedReason(startGate)
   const stopShared = stopGate === null ? '' : sharedReason(stopGate)
-  // DF240: stopped in a feed hold, spinning up again before Resume moves
+  // DF243: stopped in a feed hold, spinning up again before Resume moves
   const state =
     status.holdSpindle === 'stopped'
       ? m.heldOff

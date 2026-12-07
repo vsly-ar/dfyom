@@ -332,7 +332,7 @@ describe('goToGate (DF128)', () => {
   })
 })
 
-describe('holdSpindleView and holdSpindleAutoDue (hardening DF240)', () => {
+describe('holdSpindleView and holdSpindleAutoDue (hardening DF243)', () => {
   const held = (patch: Partial<RunStatus> = {}) =>
     open({ state: 'Hold:0', holdBy: 'app', spindle: 12000, ...job('held'), ...patch })
   it.each([

@@ -253,7 +253,7 @@ export const runMessages = {
     feedHold: 'Feed hold',
     feedHoldShortcut: 'Esc',
     resume: 'Resume',
-    /** Hardening DF240: the spindle stop in a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240). */
+    /** Hardening DF243: the spindle stop in a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243). */
     holdSpindle: 'Spindle off',
     holdSpindleWhy: {
       holding: 'Wait until the machine stands still',
@@ -1656,7 +1656,7 @@ export const runMessages = {
   spindle: {
     title: 'Spindle',
     off: 'Off',
-    /** Hardening DF240: stopped in a feed hold, and spinning up again before Resume moves. */
+    /** Hardening DF243: stopped in a feed hold, and spinning up again before Resume moves. */
     heldOff: 'Off · held',
     starting: 'Starting…',
     on: (rpm: string, dir: 'cw' | 'ccw' | undefined) =>

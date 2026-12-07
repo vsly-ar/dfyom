@@ -1901,7 +1901,7 @@ describe('run commands', { timeout: 60_000 }, () => {
     expectOk(await t.run('run.machine.spindle', { on: false }))
   })
 
-  it('DF240: run.machine.holdSpindle refuses a manual spindle and outside a held run', async () => {
+  it('DF243: run.machine.holdSpindle refuses a manual spindle and outside a held run', async () => {
     const t = await setup()
     expectOk(await t.open({ prepare: true }))
     expect(

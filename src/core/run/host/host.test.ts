@@ -1026,7 +1026,7 @@ describe('Work area calibration (hardening DF221)', () => {
   })
 })
 
-describe('spindle stop during a feed hold (hardening DF240)', () => {
+describe('spindle stop during a feed hold (hardening DF243)', () => {
   const PROGRAM = { lines: ['G21 G91', 'M3 S1000', 'G1 X-300 F3000', 'G1 X300'], sections: [] }
   const stopSpindle = (h: Harness, stop: boolean) =>
     h.request({ type: 'machine', action: { kind: 'holdSpindle', stop } })

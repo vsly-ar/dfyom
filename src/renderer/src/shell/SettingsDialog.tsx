@@ -308,7 +308,7 @@ export function SettingsDialog(): React.JSX.Element {
               />
             </div>
           </div>
-          {/* DF240: stop the spindle on a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240) */}
+          {/* DF243: stop the spindle on a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243) */}
           <div
             className={styles['settingRow']}
             data-help-article={tipArticle(tips.holdSpindleStop)}

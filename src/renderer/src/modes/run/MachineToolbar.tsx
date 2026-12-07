@@ -5,11 +5,11 @@
 // the Stop control (never confirmed, above every overlay). `Escape` holds the feed whenever a job
 // streams, wherever the focus is. Also mounts the run dialogs, so waits and failures show in any
 // mode. DF210: while a tool or setup change waits, the badge is a button that opens its dialog
-// again (in Run mode). DF205: the probe beep. DF240: "Spindle off" next to Resume while a run is
+// again (in Run mode). DF205: the probe beep. DF243: "Spindle off" next to Resume while a run is
 // held (a toggle; Resume starts the spindle and waits for its spin-up first), and "Stop spindle on
 // feed hold" pressing it once per hold. Doc: docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run.md#tool-and-setup-change-dialogs-df206,
-// docs/modes/run.md#spindle-stop-during-a-feed-hold-df240
+// docs/modes/run.md#spindle-stop-during-a-feed-hold-df243
 import { useEffect, useId, useRef } from 'react'
 import { runMessages } from '../../messages/run'
 import { Icon, Button, MachineStateBadge, Tooltip } from '../../ui'
@@ -34,7 +34,7 @@ import styles from './Run.module.css'
 const m = runMessages.controls
 
 /**
- * DF240: "Stop spindle on feed hold": once per hold, when the held run stands still with the
+ * DF243: "Stop spindle on feed hold": once per hold, when the held run stands still with the
  * spindle turning. Every window may send it; the host stops a stopped spindle never twice.
  */
 function useHoldSpindleAuto(status: RunStatus, store: RunStore): void {
@@ -66,7 +66,7 @@ export function MachineToolbar(): React.JSX.Element {
   const held = job?.phase === 'held' || (probeHeld && job?.phase !== 'streaming' && isHeld(status))
   const spindle = holdSpindleView(status)
   const spindleWhy = useId()
-  // DF240: Resume waits while the spindle spins up again (the host's restore is under way)
+  // DF243: Resume waits while the spindle spins up again (the host's restore is under way)
   const resumable = canResume(status) && status.holdSpindle !== 'starting'
   useHoldSpindleAuto(status, store)
 

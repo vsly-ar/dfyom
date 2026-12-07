@@ -19,7 +19,7 @@ function statusWith(over: Partial<RunStatus> = {}): RunStatus {
 }
 
 describe('SpindleControl (v0.5 RV1)', () => {
-  it('DF240: says when a feed hold stopped the spindle, and while it spins up again', async () => {
+  it('DF243: says when a feed hold stopped the spindle, and while it spins up again', async () => {
     const onSpindle = vi.fn(async () => {})
     const { rerender } = renderUi(
       <SpindleControl

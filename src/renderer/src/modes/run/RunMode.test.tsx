@@ -2509,7 +2509,7 @@ describe('Run mode', () => {
     expect(t.callsOf('job.resume')).toEqual([{ jobId: 'run-1' }, { jobId: 'run-1' }])
   })
 
-  // hardening DF240 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240)
+  // hardening DF243 (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243)
   /** The host cleared `holdSpindle` (the next push sends the status without it). */
   function dropHoldSpindle(t: Awaited<ReturnType<typeof renderRun>>): void {
     const { holdSpindle: _, ...rest } = t.machine.status
@@ -2530,7 +2530,7 @@ describe('Run mode', () => {
     return { group, held: { ...t.machine.status.job!, phase: 'held' as const } }
   }
 
-  it('DF240: Spindle off in a feed hold: a toggle, waits for Hold:0, gone in laser mode', async () => {
+  it('DF243: Spindle off in a feed hold: a toggle, waits for Hold:0, gone in laser mode', async () => {
     const t = await renderRun()
     const { group, held } = await heldRun(t)
     const spindleOff = () => within(group).queryByRole('button', { name: 'Spindle off' })
@@ -2568,7 +2568,7 @@ describe('Run mode', () => {
     await waitFor(() => expect(spindleOff()).toBeNull())
   })
 
-  it('DF240: "Stop spindle on feed hold" stops it once per hold, never again after a start by hand', async () => {
+  it('DF243: "Stop spindle on feed hold" stops it once per hold, never again after a start by hand', async () => {
     const t = await renderRun({ settings: () => ({ holdSpindleStop: true }) })
     const { group, held } = await heldRun(t)
     t.machine.push({ state: 'Hold:1', holdBy: 'app', job: held, spindle: 12000 })

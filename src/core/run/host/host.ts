@@ -271,11 +271,11 @@ interface Connection {
   /** RV1: a spindle off is cancelling a jog: new jogs are refused until it is done. */
   spindleStopping?: boolean
   /**
-   * Hardening DF240: the spindle stop override of a run's feed hold (`0x9E`): being stopped,
+   * Hardening DF243: the spindle stop override of a run's feed hold (`0x9E`): being stopped,
    * stopped, or spinning up again before motion resumes; cleared once the state leaves `Hold`.
    */
   holdSpindle?: 'stopping' | 'stopped' | 'starting' | undefined
-  /** DF240: spindle stops and restores run one after the other (`0x9E` toggles). */
+  /** DF243: spindle stops and restores run one after the other (`0x9E` toggles). */
   holdSpindleChain?: Promise<unknown> | undefined
   /** v0.5 RV5: the virtual machine's stock (MPos) and whether it closes the probe input now. */
   virtualStock?: { readonly stock?: VirtualStock; readonly touch: boolean } | undefined
@@ -356,7 +356,7 @@ const RAPID_BYTES: Readonly<Record<string, RealtimeCommand>> = {
 /** Machine time a manual feed hold may take to report `Hold:0` (as the sender's stop, 5 s). */
 const FEED_HOLD_MS = 5000
 
-/** DF240: machine time the controller may take to report the spindle stopped or turning again. */
+/** DF243: machine time the controller may take to report the spindle stopped or turning again. */
 const HOLD_SPINDLE_REPORT_MS = 2000
 
 const fmt = (v: number) => {
@@ -800,7 +800,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       // DF84: the report's `Bf` and position belong to the lines acknowledged so far
       c.ackedAtReport = sender.acknowledged
       noteSwitchEnds(c, s)
-      // DF240: out of the hold (resumed, the machine's cycle-start button, a door, a reset, an
+      // DF243: out of the hold (resumed, the machine's cycle-start button, a door, a reset, an
       // alarm) GRBL has restored or dropped the spindle stop override
       if (c.holdSpindle !== undefined && !s.state.startsWith('Hold')) c.holdSpindle = undefined
       if (s.state !== lastState) {
@@ -2447,7 +2447,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   /**
-   * Hardening DF240, the spindle in a run's feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240):
+   * Hardening DF243, the spindle in a run's feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243):
    * `stop` sends GRBL's spindle stop override (`0x9E`) once motion has stopped (`Hold:0`, a run
    * held by the app or the machine's hold button; not at a tool-change or `M0` wait, not while
    * decelerating, not in a door or laser mode) and waits for a report with the spindle off. Not
@@ -2977,7 +2977,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           if (door !== undefined) return door
           // the controller's cycle-start button was quicker: nothing left to resume
           if ((c.sender.phase as RunPhase | undefined) === 'streaming') return Ok(undefined)
-          // DF240: a spindle stopped in the hold turns and spins up before motion resumes (GRBL's
+          // DF243: a spindle stopped in the hold turns and spins up before motion resumes (GRBL's
           // own restore on `~` resumes at once, without a spin-up delay)
           if (c.holdSpindle !== undefined) {
             const spun = await holdSpindle(c, false)

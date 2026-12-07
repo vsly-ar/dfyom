@@ -80,8 +80,8 @@ export const OVERRIDE = {
   spindlePlus1: 0x9c,
   spindleMinus1: 0x9d,
   /**
-   * Toggle spindle stop: honoured in Hold only (once the hold is complete), hardening DF240
-   * (docs/modes/run.md#spindle-stop-during-a-feed-hold-df240).
+   * Toggle spindle stop: honoured in Hold only (once the hold is complete), hardening DF243
+   * (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243).
    */
   spindleStop: 0x9e,
 } as const
