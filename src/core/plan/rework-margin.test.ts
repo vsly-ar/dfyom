@@ -15,7 +15,8 @@ import { REWORK_MARGIN } from '../geometry/through-depth'
 import { exportPlan } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { parseGcode } from '../toolpath/testing/gcode'
-import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
+import { samples, steps } from '../toolpath/testing/oracles'
+import { gcodeSweeps, stockOracle } from '../toolpath/testing/stock-oracle'
 import type { PlanDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
@@ -121,36 +122,14 @@ const feedEnds = (text: string) =>
 
 /**
  * `before` then `after` against `before` with `reference`: gouge and leftover areas (mm²), rapids
- * in material.
+ * in material (the stock oracle).
  */
 function oracle(before: string | readonly string[], after: string, reference: string) {
-  const cell = 0.05
-  const runs = typeof before === 'string' ? [before] : before
-  const hm = new Heightmap(85, 25, cell)
-  for (const run of runs) for (const p of parseGcode(run)) hm.sweep(p.tool, p.toolpath, cell)
-  let rapidsInMaterial = 0
-  for (const p of parseGcode(after)) {
-    const slim = { ...p.tool, diameter: p.tool.diameter - 0.02 }
-    for (const st of steps(p.toolpath)) {
-      const pts = samples(st, cell)
-      if (st.move.kind === 'rapid') {
-        if (pts.some((q) => hm.probe(slim, q) > 0.01)) rapidsInMaterial++
-        continue
-      }
-      for (const q of pts) hm.stamp(p.tool, q)
-    }
-  }
-  const ref = new Heightmap(85, 25, cell)
+  const runs = (typeof before === 'string' ? [before] : before).flatMap(gcodeSweeps)
   // the runs' pockets may reach beyond the edit (16 of 15.5 mm): what they cut stays cut
-  for (const run of runs) for (const p of parseGcode(run)) ref.sweep(p.tool, p.toolpath, cell)
-  for (const p of parseGcode(reference)) ref.sweep(p.tool, p.toolpath, cell)
-  let gouge = 0
-  let left = 0
-  for (let i = 0; i < hm.z.length; i++) {
-    if (hm.z[i]! < ref.z[i]! - 0.01) gouge++
-    if (hm.z[i]! > ref.z[i]! + 0.01) left++
-  }
-  return { gouge: gouge * cell * cell, left: left * cell * cell, rapidsInMaterial }
+  return stockOracle(runs, gcodeSweeps(after), [...runs, ...gcodeSweeps(reference)], {
+    size: { length: 85, width: 25 },
+  })
 }
 
 /** Feed length (mm) of a program. */

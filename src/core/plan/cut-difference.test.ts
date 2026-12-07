@@ -13,9 +13,10 @@ import { exportPlan } from '../post/plan-export'
 import { finishedUnits, runMarkUpdate } from '../run/cut-marks'
 import { REWORK_MARGIN } from '../geometry/through-depth'
 import { createToolpathCache } from '../toolpath/cache'
-import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
+import type { Toolpath } from '../toolpath/model'
 import { parseGcode } from '../toolpath/testing/gcode'
-import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
+import { samples, steps } from '../toolpath/testing/oracles'
+import { programCuts, stockOracle } from '../toolpath/testing/stock-oracle'
 import { cuttingLevels } from '../toolpath/testing/rules'
 import { cutChangedUnits, recutUnits, RUN_HISTORY } from '../design/already-cut'
 import { asCutRemovals, recutAsCut } from './as-cut'
@@ -67,42 +68,10 @@ async function setup() {
   return { s, svc }
 }
 
-/** A program's moves per tool in stock coordinates (Z0 = the raw top, see cut-state.test.ts). */
-function programCuts(text: string): { tool: ToolpathTool; tp: Toolpath }[] {
-  const below = new Map<string, number>()
-  for (const m of text.matchAll(/^\(Z0 for tool (\d+): .*?([\d.]+) below the stock top\)$/gm))
-    below.set(`T${m[1]}`, Number(m[2]))
-  return parseGcode(text).map((p) => {
-    const dz = below.get(p.tool.id) ?? 0
-    const shift = (m: Move): Move =>
-      m.kind === 'drill' ? m : { ...m, to: [m.to[0], m.to[1], m.to[2] - dz] }
-    return {
-      tool: p.tool,
-      tp: {
-        ...p.toolpath,
-        passes: p.toolpath.passes.map((x) => ({ ...x, moves: x.moves.map(shift) })),
-      },
-    }
-  })
-}
-
-interface Oracle {
-  /** Area (mm²) cut deeper than the one-program reference (gouge). */
-  readonly gouge: number
-  /** Area (mm²) left higher than the reference (material left over). */
-  readonly left: number
-  /** Rapid moves that would remove material. */
-  readonly rapidsInMaterial: number
-  /**
-   * Horizontal feed length (mm) over the old pocket's inside, at or above its floor (or `above`),
-   * removing nothing.
-   */
-  readonly airOverOld: number
-}
-
 /**
  * `before` (the runs' programs, in order) then `after` against `reference` (one program of the
- * edited design, raw stock).
+ * edited design, raw stock), on the stock oracle; `airOverOld`: horizontal feed length (mm) over
+ * the old pocket's inside (inset by `inset`), at or above its floor (or `above`), removing nothing.
  */
 function oracle(
   before: string | readonly string[],
@@ -110,44 +79,23 @@ function oracle(
   reference: string,
   inset = 3.5,
   above = POCKET.floor,
-): Oracle {
-  const cell = 0.1
-  const hm = new Heightmap(SIZE.length, SIZE.width, cell)
+) {
   const runs = typeof before === 'string' ? [before] : before
-  for (const run of runs) for (const p of programCuts(run)) hm.sweep(p.tool, p.tp, cell)
+  const o = stockOracle(
+    runs.flatMap((run) => programCuts(run)),
+    programCuts(after),
+    programCuts(reference),
+    { size: SIZE, cell: 0.1, tolerance: 0.02 },
+  )
   const inside = (x: number, y: number) =>
     x > POCKET.x0 + inset && x < POCKET.x1 - inset && y > POCKET.y0 + inset && y < POCKET.y1 - inset
-  let rapidsInMaterial = 0
   let airOverOld = 0
-  for (const p of programCuts(after)) {
-    const slim = { ...p.tool, diameter: p.tool.diameter - 0.04 }
-    for (const st of steps(p.tp)) {
-      const pts = samples(st, cell)
-      if (st.move.kind === 'rapid') {
-        if (pts.some((q) => hm.probe(slim, q) > 0.02)) rapidsInMaterial++
-        continue
-      }
-      let most = 0
-      for (const q of pts) {
-        most = Math.max(most, hm.probe(slim, q))
-        hm.stamp(p.tool, q)
-      }
-      const a = pts[0]!
-      const b = pts.at(-1)!
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1])
-      const over = inside(a[0], a[1]) && inside(b[0], b[1]) && Math.min(a[2], b[2]) > above - 0.01
-      if (length > 1e-6 && over && most <= 0.02) airOverOld += length
-    }
+  for (const { from: a, to: b, most } of o.feeds) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const over = inside(a[0], a[1]) && inside(b[0], b[1]) && Math.min(a[2], b[2]) > above - 0.01
+    if (length > 1e-6 && over && most <= 0.02) airOverOld += length
   }
-  const ref = new Heightmap(SIZE.length, SIZE.width, cell)
-  for (const p of programCuts(reference)) ref.sweep(p.tool, p.tp, cell)
-  let gouge = 0
-  let left = 0
-  for (let i = 0; i < hm.z.length; i++) {
-    if (hm.z[i]! < ref.z[i]! - 0.02) gouge++
-    if (hm.z[i]! > ref.z[i]! + 0.02) left++
-  }
-  return { gouge: gouge * cell * cell, left: left * cell * cell, rapidsInMaterial, airOverOld }
+  return { gouge: o.gouge, left: o.left, rapidsInMaterial: o.rapidsInMaterial, airOverOld }
 }
 
 const cutChanged = (s: PlanSetup, planId: string) =>

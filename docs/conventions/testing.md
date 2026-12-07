@@ -177,6 +177,16 @@ Status: draft (hardening 1.3, 2026-11-25; for the user's review). Rules: [run.md
 
 **Recording.** A dated research note per session, `docs/research/YYYY-MM-DD-real-machine-<topic>.md` (app version, controller and its `$$` differences, each step's result and anything unexpected); findings go to the [hardening intake](../plans/hardening.md#intake-user-feedback-goes-here) with a severity. The real tests so far (DF85–DF88) were reported in chat and live only in the intake.
 
+## Stock oracle
+
+Cut-state tests that cut a part in several runs check the result with one test-only helper, `src/core/toolpath/testing/stock-oracle.ts` (headless, on the test heightmap `Heightmap` of `testing/oracles.ts`; inputs as `region-coverage.ts`'s `{ tool, tp }`):
+
+- `stockOracle(before, after, reference, options)`: sweeps `before` (the runs' programs), replays `after` (the recut program) move by move and compares the result with `reference` swept on the raw stock. It reports the gouge and leftover areas (mm², beyond `tolerance`), the rapids that would remove material (probed with a tool `slim` narrower), and per feed move its ends, the most it removes and its air length (samples removing at most `airDepth`), with `air` / `feed` summed over `airTools`. A reference that keeps what the runs cut beyond the edited design lists the runs first.
+- `programCuts(text, cones)` reads a program in stock coordinates (each tool's "Z0 … below the stock top" header) with the real cones by tool name; `gcodeSweeps(text)` reads it as is.
+- Callers: `plan/cut-difference.test.ts` (0.1 mm, tolerance 0.02, its air over the old pocket from `feeds`), `plan/cut-difference-edges.test.ts` (0.05 mm, tolerance 0.02, air depth 0.01, cones), `plan/rework-margin.test.ts` and `plan/as-cut-placement.test.ts` (0.05 mm, tolerance 0.01). The probe costs a footprint of cells per sample: on whole pockets at 0.05 mm it takes tens of seconds, so a corpus metric uses the simulated cut instead.
+
+**Claims against the simulated cut** (`plan/stock-consistency.test.ts`, [cut-state.md § Testing](../modes/cut-state.md#testing)): for each plan of a small corpus, every cleared level the planner claims before an operation (its band's top over its region, its partial cover, the `airDown` levels, a stacked pocket's start) must lie at or above `simulateHeightmap` of what really ran before it (the runs' captured toolpaths, then the plan's earlier operations), within one cell (the region eroded by a cell) and `Z_STEP`. The as-cut stamps are not swept, since they come from the same geometry as the claims. The same plans and the enclosure programs check that `StockHeights` (as the material check cuts it) is at or above the simulated cut everywhere. Each recut operation's air feed share is printed. ≈ 9 s for the file.
+
 ## Fixtures
 
 Test-only input files live in `__fixtures__/` next to the code that reads them; their helpers are `*.testing.ts` modules (not app code). Never edit a fixture by hand: a generated one is rewritten by its generator.
