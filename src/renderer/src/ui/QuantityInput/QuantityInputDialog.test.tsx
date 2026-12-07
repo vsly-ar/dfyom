@@ -3,11 +3,13 @@
 // again (it reopened on every blur, and e2e had to Tab out of the field instead of clicking on).
 // Doc: docs/conventions/ui.md#field (adjust panel)
 import { act, screen, waitFor } from '@testing-library/react'
+import { PointerEventsCheckLevel, userEvent } from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { quantityFromSource } from '../../../../core/expression/quantity'
 import type { Quantity } from '../../../../core/quantity/quantity'
 import { None } from '../../../../shared/result'
+import { cssRule } from '../../test/css'
 import { renderUi } from '../../test/render'
 import { Dialog } from '../Dialog/Dialog'
 import { QuantityInput } from './QuantityInput'
@@ -19,12 +21,17 @@ const q = (source: string): Quantity =>
     { resolve: () => None },
   ).unwrap()
 
-function Host(): React.JSX.Element {
+function Host({ onOpenChange }: { onOpenChange?: (open: boolean) => void }): React.JSX.Element {
   const [value, setValue] = useState<Quantity>(q('3'))
   return (
     <>
       <button type="button">Outside</button>
-      <Dialog title="Offset Shape 1" description="A new shape at this distance." open>
+      <Dialog
+        title="Offset Shape 1"
+        description="A new shape at this distance."
+        open
+        {...(onOpenChange ? { onOpenChange } : {})}
+      >
         <QuantityInput
           label="Distance"
           kind="length"
@@ -38,6 +45,8 @@ function Host(): React.JSX.Element {
     </>
   )
 }
+
+const CSS = 'src/renderer/src/ui/QuantityInput/QuantityInput.module.css'
 
 const panel = () => screen.queryByRole('dialog', { name: 'Adjust Distance' })
 
@@ -81,5 +90,36 @@ describe('QuantityInput in a modal dialog (R20)', () => {
     await user.tab({ shift: true })
     expect(input).toHaveFocus()
     expect(panel()).not.toBeNull()
+  })
+
+  it('portals the panel above the dialog: a press in it keeps the dialog open (DF245)', async () => {
+    const onOpenChange = vi.fn()
+    const { user } = renderUi(<Host onOpenChange={onOpenChange} />)
+    const input = screen.getByRole('combobox', { name: 'Distance' })
+    await user.click(input)
+    const adjust = panel()
+    expect(adjust).not.toBeNull()
+    const dialog = screen.getByRole('dialog', { name: 'Offset Shape 1' })
+    expect(dialog.contains(adjust)).toBe(false)
+    // the modal dialog turns pointer events off on the body; the panel turns them back on (jsdom
+    // applies no stylesheet, so the rule is read and the press made past the check)
+    expect(cssRule(CSS, '.panel')).toMatchObject({ 'pointer-events': 'auto' })
+    const press = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never })
+    await press.click(screen.getByRole('button', { name: 'Increase' }))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('4')
+  })
+
+  it('Ctrl+down moves focus into the portalled panel; the trap lets it (DF245)', async () => {
+    const { user } = renderUi(<Host />)
+    const input = screen.getByRole('combobox', { name: 'Distance' })
+    await user.click(input)
+    await user.keyboard('{Escape}')
+    expect(panel()).toBeNull()
+    await user.keyboard('{Control>}{ArrowDown}{/Control}')
+    await waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus())
+    await user.keyboard('{Escape}')
+    expect(input).toHaveFocus()
   })
 })
