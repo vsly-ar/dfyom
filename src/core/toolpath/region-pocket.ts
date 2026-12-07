@@ -23,7 +23,13 @@ import { Err, Ok, type AppResult } from '../../shared/result'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
-import type { GeneratorInput, PocketStrategy, Toolpath, ToolpathTool } from './model'
+import type {
+  AdaptiveFallback,
+  GeneratorInput,
+  PocketStrategy,
+  Toolpath,
+  ToolpathTool,
+} from './model'
 import {
   flat,
   MoveBuilder,
@@ -60,6 +66,7 @@ import {
 import { clipRing, restArea, restLinkClear, type RestArea, type Run } from './region-rest'
 import type { SlotFinish, SlotPass } from '../geometry/slots'
 import { engagedPieces, pieceFeed } from './wall-engagement'
+import { adaptivePlans, type AdaptivePlan } from './region-adaptive'
 
 /** A pocket of any region, placed in the setup's work plane (WCS XY, mm). */
 export interface RegionPocketOperation {
@@ -352,6 +359,26 @@ export function generateRegionPocket(
   }
   const treeLeaves = leafMap(tree)
   if (treeLeaves.isErr()) return Err(treeLeaves.unwrapErr())
+
+  // AC1 adaptive clearing (docs/plans/proposal-adaptive-clearing.md, AC1 notes): one level's
+  // plan per root piece, the same at every level of a closed pocket; a piece the tool's disc
+  // cannot turn in (`ADAPTIVE_NARROW`) or whose boundary loop would exceed the limit keeps its
+  // offset rings. Not in rest machining (offset clearing there, AC5); H1 slots keep their own
+  // centre-line cuts.
+  const adaptive = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
+  const fallbacks: AdaptiveFallback[] = []
+  if (st.clearing === 'adaptive' && op.restAfter === undefined) {
+    const got = adaptivePlans(port, tree, {
+      radius: R,
+      optimalLoad: step,
+      climb: !cw,
+      helixRadius: Math.min(st.helixDiameter, tool.diameter) / 2,
+      steps,
+    })
+    if (got.isErr()) return Err(got.unwrapErr())
+    for (const [n, plan] of got.unwrap().plans) adaptive.set(n, plan)
+    for (const x of got.unwrap().fallbacks) fallbacks.push(x.reason)
+  }
   // DF122: the whole tree's leaves, for levels below the roughing's floor (on first use)
   let fullLeaves: Map<RingNode, Leaf> | undefined
   let leaves = treeLeaves.unwrap()
@@ -640,6 +667,46 @@ export function generateRegionPocket(
     }
   }
 
+  /**
+   * AC1: one level of an adaptive piece: the helix (as a leaf's), the passes and the boundary
+   * loop, each reached by a feed link at the level through cleared area or over the top.
+   */
+  const cutAdaptive = (a: { plan: AdaptivePlan; passes: Seg[][] }, z: number, top: number) => {
+    const { center: c, radius, angle } = a.plan.helix
+    const start: Vec2 = [c[0] + radius * Math.cos(angle), c[1] + radius * Math.sin(angle)]
+    const circle: Seg = {
+      kind: 'arc',
+      center: c,
+      radius,
+      start: angle,
+      sweep: cw ? -2 * Math.PI : 2 * Math.PI,
+    }
+    const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * tan) - 1e-9))
+    const f = helixFeed(radius)
+    approach(start)
+    b.line(at(start, top), cutting.plungeRate, 'approach')
+    for (const s of slope(Array<Seg>(turns).fill(circle), top, z)) b.seg(s, f, 'ramp')
+    for (const s of flat([circle], z)) b.seg(s, f, 'cut')
+    let k = 0
+    let free = false
+    for (const cut of a.plan.cuts) {
+      const segs = cut.kind === 'pass' ? a.passes[k++]! : cut.ring
+      if (segs.length === 0) continue
+      const s0 = segPoint(segs[0]!, 0)
+      const pos = b.position!
+      if (cut.link === 'level' && Math.abs(pos[2] - z) <= 1e-9) b.line(at(s0, z), feed, 'link')
+      else {
+        // a pass that ends touching material lifts to the level's top at the plunge rate
+        if (!free && pos[2] < top - 1e-9) b.line([pos[0], pos[1], top], cutting.plungeRate, 'link')
+        approach(s0)
+        b.line(at(s0, z), cutting.plungeRate, 'plunge')
+      }
+      for (const s of flat(segs, z)) b.seg(s, feed, 'cut', materialLeft)
+      free = cut.free
+      ringEnd = undefined
+    }
+  }
+
   // the node nearest the tool, ties to the earlier one; nodes whose box is farther than the best
   // distance found are not measured (patterns P1: hundreds of cells, S8 finding 6)
   const boxes = new Map<RingNode, Bounds2 | undefined>()
@@ -859,7 +926,9 @@ export function generateRegionPocket(
     entryZ = same && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
     const lz = top + heights.retractHeight + tool.cornerRadius
     linkZ = same && rest === undefined && lz < retract - 1e-9 ? lz : undefined
-    stayDownLevel = same && rest === undefined && clipped === undefined && nodes === tree
+    // AC1: an adaptive pocket retracts between levels (stay-down is AC2)
+    stayDownLevel =
+      same && rest === undefined && clipped === undefined && nodes === tree && adaptive.size === 0
     if (nodes === tree) leaves = treeLeaves.unwrap()
     else {
       if (fullLeaves === undefined) {
@@ -898,7 +967,9 @@ export function generateRegionPocket(
         }
         const r = nearestFirst(left)!
         left.splice(left.indexOf(r), 1)
-        visit(r, z, top)
+        const a = adaptive.get(r)
+        if (a !== undefined) cutAdaptive(a, z, top)
+        else visit(r, z, top)
       }
     }
     // H1: the slots of this level, nearest end first (zigzag across the block)
@@ -1044,7 +1115,8 @@ export function generateRegionPocket(
   }
   const end = b.position
   if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
-  return Ok(toolpath(input, b.build()))
+  const tp = toolpath(input, b.build())
+  return Ok(fallbacks.length > 0 ? { ...tp, adaptiveFallbacks: fallbacks } : tp)
 }
 
 /**

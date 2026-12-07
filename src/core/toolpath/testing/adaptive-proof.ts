@@ -1,0 +1,120 @@
+/**
+ * AC1's proof of an adaptive toolpath with the engagement oracle (`engagement.ts`): the roughing
+ * cuts split into the helix bore (its ramp and bottom circle, the documented exception), the
+ * boundary loop (on T's boundary: may read over the limit in T's corners until AC5's peeling) and
+ * the passes (held at the optimal load). Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes.
+ * Test-only.
+ */
+import type { Vec2 } from '../../geometry/model'
+import { regionLoops, type Region } from '../../geometry/2d/model'
+import type { Toolpath } from '../model'
+import { flattenLoop, loadAngle } from '../region-adaptive'
+import {
+  measureEngagement,
+  rasterMaterial,
+  summarise,
+  type EngagementOptions,
+  type EngagementResult,
+  type EngagementSummary,
+  type MoveEngagement,
+} from './engagement'
+import { steps } from './oracles'
+
+export interface AdaptiveProof {
+  /** The straight-cut engagement at the optimal load (degrees). */
+  readonly limit: number
+  readonly passes: EngagementSummary
+  readonly loop: EngagementSummary
+  readonly bore: EngagementSummary
+  /** Every roughing cut (bore included), for the comparison with offset clearing. */
+  readonly all: EngagementSummary
+  readonly links: EngagementSummary
+  readonly rapidsInMaterial: number
+  readonly result: EngagementResult
+}
+
+const distToPolys = (polys: readonly Vec2[][], p: Vec2): number => {
+  let best = Infinity
+  for (const pts of polys)
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[j]!
+      const b = pts[i]!
+      const dx = b[0] - a[0]
+      const dy = b[1] - a[1]
+      const l2 = dx * dx + dy * dy
+      const t =
+        l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+      best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy))
+    }
+  return best
+}
+
+/**
+ * Measure `tp` (its roughing passes) on a raster of `cell` over `bounds`. `centre` is the
+ * tool-centre region of the roughing (T: the region offset by R + the allowance): a cut whose
+ * every sample lies on its boundary is the boundary loop.
+ */
+export function proveAdaptive(
+  tp: Toolpath,
+  o: {
+    readonly radius: number
+    readonly optimalLoad: number
+    readonly centre: Region
+    readonly bounds: { readonly min: Vec2; readonly max: Vec2 }
+    readonly cell?: number
+    /** The oracle's sampling (default 0.05 mm, 1°; coarser in the check's tests). */
+    readonly sampling?: EngagementOptions
+  },
+): AdaptiveProof {
+  const r = measureEngagement(
+    tp,
+    rasterMaterial({ radius: o.radius, bounds: o.bounds, cell: o.cell ?? 0.02 }),
+    o.sampling,
+  )
+  const list = steps(tp)
+  const polys = regionLoops(o.centre).map((l) => flattenLoop(l, 0.002))
+  // the bore: ramps, and the cut arcs round a ramp's centre at its radius
+  const bore = new Set<MoveEngagement>()
+  const loop = new Set<MoveEngagement>()
+  let ramp: { c: Vec2; r: number } | undefined
+  for (const m of r.moves) {
+    const s = list[m.step]!
+    const mv = s.move
+    if (m.role === 'ramp' && mv.kind === 'arc') {
+      ramp = {
+        c: mv.center,
+        r: Math.hypot(mv.to[0] - mv.center[0], mv.to[1] - mv.center[1]),
+      }
+      bore.add(m)
+      continue
+    }
+    if (m.role === 'ramp') bore.add(m)
+    if (m.role !== 'cut') continue
+    if (
+      mv.kind === 'arc' &&
+      ramp !== undefined &&
+      Math.hypot(mv.center[0] - ramp.c[0], mv.center[1] - ramp.c[1]) < 1e-6 &&
+      Math.abs(Math.hypot(mv.to[0] - ramp.c[0], mv.to[1] - ramp.c[1]) - ramp.r) < 1e-6
+    ) {
+      bore.add(m)
+      continue
+    }
+    const ends: Vec2[] = [
+      [s.from[0], s.from[1]],
+      [mv.to[0], mv.to[1]],
+      [m.at[0], m.at[1]],
+    ]
+    if (ends.every((p) => distToPolys(polys, p) < 0.01)) loop.add(m)
+  }
+  const rough = (m: MoveEngagement) => tp.passes[m.pass]!.kind === 'rough'
+  return {
+    limit: loadAngle(o.optimalLoad, o.radius),
+    passes: summarise(r, (m) => rough(m) && m.role === 'cut' && !bore.has(m) && !loop.has(m)),
+    loop: summarise(r, (m) => rough(m) && loop.has(m)),
+    bore: summarise(r, (m) => rough(m) && bore.has(m)),
+    all: summarise(r, (m) => rough(m) && (m.role === 'cut' || m.role === 'ramp')),
+    links: summarise(r, (m) => rough(m) && m.role === 'link'),
+    rapidsInMaterial: r.rapidsInMaterial,
+    result: r,
+  }
+}

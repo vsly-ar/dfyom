@@ -146,6 +146,7 @@ describe('Roughing pass clearing fields (PW8)', () => {
       'helixDiameter',
       'rampAngle',
       'cornerRadius',
+      'clearing',
       'breakthrough',
     ])
     expect(roughClearingKeys('profile')).not.toContain('stockRadial')

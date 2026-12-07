@@ -11,7 +11,7 @@ import type { StrategyKey } from '../../../core/plan/strategy'
 import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
-import { PLAN_ARTICLES, planMore } from './plan-help'
+import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
 import { lengthText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
@@ -1341,6 +1341,7 @@ export const planMessages = {
         finishAllowance: 'Finishing allowance',
         finishStepdown: 'Finish stepdown',
         cornerRadius: 'Ring corner radius',
+        clearing: 'Strategy',
         cycle: 'Cycle',
         peckDepth: 'Peck depth',
         chipBreakBack: 'Chip-break retract',
@@ -1360,6 +1361,7 @@ export const planMessages = {
         entry: { helix: 'Helix', ramp: 'Ramp', plunge: 'Plunge', contour: 'Contour' },
         cycle: { simple: 'Simple', peck: 'Peck', chipBreak: 'Chip break', helix: 'Helical boring' },
         springPass: { off: 'Off', on: 'On' },
+        clearing: { offset: 'Offset', adaptive: 'Adaptive' },
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
@@ -1452,6 +1454,13 @@ export const planMessages = {
           what: 'How far a through cut goes below the stock bottom so no skin is left; it cuts into the [[spoilboard]].',
           typical: '0.5 mm (default) · 0.2–1 mm',
           more: { article: 'pass-strategy', anchor: 'breakthrough-and-cut-depth' },
+        },
+        clearing: {
+          ...planTip(
+            'clearing',
+            'Offset cuts rings along the walls from a full-width slot; adaptive keeps the tool’s engagement at the stepover after its helix entry.',
+          ),
+          typical: 'Offset (default) · Adaptive in metal, stepover 0.6 mm on 6 mm',
         },
         springPass: {
           what: 'Repeats the last wall pass once at the same depth, to take off what the tool sprang back.',

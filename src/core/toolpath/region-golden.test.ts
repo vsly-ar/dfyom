@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '../geometry/model'
 import type { Loop, Region } from '../geometry/2d/model'
-import { dumbbell } from '../geometry/2d/testing/fixtures'
+import { dumbbell, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { PocketStrategy, Toolpath } from './model'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
@@ -131,6 +131,24 @@ describe('golden files: region pockets', () => {
       expect(rules(tp, inp, 0, -depth, 3, inRegion(wall, 0, -depth), true)).toEqual([])
       expect(pocketRapids(tp, inp)).toEqual([])
       // DF144: no feed move meets more than the stepdown of uncut material
+      expect(pocketDeepCuts(tp, inp, { cell: 0.2 })).toEqual([])
+      await expectToolpathGolden(tp, `__golden__/${name}.txt`)
+    })
+
+  // AC1: adaptive clearing at 0.1 D (docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes),
+  // the engagement proofs in region-adaptive.test.ts
+  const adaptive: [string, Loop[], number][] = [
+    ['region-pocket-adaptive-rect-r4', [rect(0, 0, 40, 30, 4)], 2],
+    ['region-pocket-adaptive-neck-splits', [dumbbell(5)], 2],
+  ]
+  for (const [name, loops, depth] of adaptive)
+    it(name, async () => {
+      const base = pocketInput(loops, depth, { clearing: 'adaptive' })
+      const inp = { ...base, cutting: { ...base.cutting, stepover: 0.6 } }
+      const tp = generateRegionPocket(inp, port).unwrap()
+      const wall = port.offset(inp.operation.region, 3 - 1e-4).unwrap()
+      expect(rules(tp, inp, 0, -depth, 3, inRegion(wall, 0, -depth), true)).toEqual([])
+      expect(pocketRapids(tp, inp)).toEqual([])
       expect(pocketDeepCuts(tp, inp, { cell: 0.2 })).toEqual([])
       await expectToolpathGolden(tp, `__golden__/${name}.txt`)
     })

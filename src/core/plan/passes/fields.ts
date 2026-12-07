@@ -16,6 +16,7 @@ const ROUGH_POCKET: readonly StrategyKey[] = [
   'helixDiameter',
   'rampAngle',
   'cornerRadius',
+  'clearing',
   'breakthrough',
 ]
 const CUT_PROFILE: readonly StrategyKey[] = [

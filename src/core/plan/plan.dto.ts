@@ -115,6 +115,11 @@ export const ENTRIES = ['helix', 'ramp', 'plunge', 'contour'] as const
 export const DRILL_CYCLES = ['simple', 'peck', 'chipBreak', 'helix'] as const
 /** A wall finishing pass's spring pass (PW6): `on` repeats the last finishing level once. */
 export const SPRING_PASS = ['off', 'on'] as const
+/**
+ * A pocket's clearing (AC1, docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes):
+ * offset rings (the default) or adaptive (engagement held at the stepover).
+ */
+export const CLEARINGS = ['offset', 'adaptive'] as const
 
 /**
  * The strategy parameters the user set (sparse: an omitted one takes its default when the plan
@@ -135,6 +140,7 @@ export const StrategyDtoSchema = z
     springPass: z.enum(SPRING_PASS).optional(),
     floorAllowance: length().optional(),
     cornerRadius: length().optional(),
+    clearing: z.enum(CLEARINGS).optional(),
     cycle: z.enum(DRILL_CYCLES).optional(),
     peckDepth: length().optional(),
     chipBreakBack: length().optional(),

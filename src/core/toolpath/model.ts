@@ -192,7 +192,19 @@ export interface Toolpath {
   readonly spindleSpeed: number
   readonly passes: readonly Pass[]
   readonly stats: ToolpathStats
+  /**
+   * AC1: the pieces of an adaptive pass that kept offset rings, and why (absent: none, or not
+   * adaptive). Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes
+   */
+  readonly adaptiveFallbacks?: readonly AdaptiveFallback[]
 }
+
+/**
+ * Why a piece of an adaptive pass is cleared by offset rings: `narrow`, its tool-centre region
+ * has no inscribed circle of the tool radius (a slot under 2 D, a neck; the patent note in
+ * `region-adaptive.ts`); `boundary`, its boundary loop would read over `LOOP_MAX_DEG`.
+ */
+export type AdaptiveFallback = 'narrow' | 'boundary'
 
 // ---------------------------------------------------------------- generator inputs
 
@@ -278,6 +290,12 @@ export interface PocketStrategy {
   readonly springPass?: true
   /** PW6: the input is a floor pass (region pockets: its passes are `floor`, not `rough`). */
   readonly floorPass?: true
+  /**
+   * AC1: adaptive clearing (engagement held at the stepover as the optimal load) instead of
+   * offset rings; absent: offset clearing. Region pockets only (`region-adaptive.ts`).
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes
+   */
+  readonly clearing?: 'adaptive'
 }
 
 export type DrillingStrategy = { readonly breakthrough: number } & (
