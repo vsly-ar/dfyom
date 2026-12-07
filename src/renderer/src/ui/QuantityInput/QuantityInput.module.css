@@ -82,16 +82,21 @@
   text-overflow: ellipsis;
 }
 
-/* adjust panel (ui.md#field): under the whole field (below the support area), aligned to the
-   input's end, always below; the Popover surface (ui-design-system.html .stepper) */
+/* the adjust panel's host in the portal: no box of its own */
+.panelHost {
+  display: contents;
+}
+
+/* adjust panel (ui.md#field): anchored to the input box (Popper: below it, aligned to its end,
+   flipped above when the window has no room; DF245), portalled at the popover layer; the Popover
+   surface (ui-design-system.html .stepper) */
 .panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
   z-index: var(--z-popover);
+  /* a modal dialog sets pointer-events: none on the body the panel is portalled to */
+  pointer-events: auto;
   width: max-content;
   min-width: 200px;
-  max-width: min(320px, 100%);
+  max-width: min(320px, calc(100vw - 16px));
   padding: 10px;
   border-radius: var(--radius-md);
   background: var(--bg-raised);
@@ -100,7 +105,7 @@
   box-shadow: var(--shadow-2);
   display: grid;
   gap: 10px;
-  transform-origin: top right;
+  transform-origin: var(--radix-popper-transform-origin);
   animation: pop var(--motion-base) var(--ease-emphasized);
 }
 
@@ -166,6 +171,22 @@
 .recommended b {
   color: var(--text);
   font-weight: var(--weight-medium);
+}
+
+/* flipped above the input: it grows upwards */
+.panel[data-side='top'] {
+  animation-name: pop-up;
+}
+
+@keyframes pop-up {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes pop {

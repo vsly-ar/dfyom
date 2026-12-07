@@ -268,20 +268,6 @@ describe('Field', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('renders a popup after the support area', () => {
-    renderUi(
-      <Field
-        label="Width"
-        messages={[note]}
-        popup={<div role="dialog" aria-label="Adjust Width" />}
-      >
-        <FieldInput defaultValue="12.00" />
-      </Field>,
-    )
-    const dialog = screen.getByRole('dialog', { name: 'Adjust Width' })
-    expect(dialog.previousElementSibling).toHaveTextContent(String(note.text))
-  })
-
   it('has no axe violations in its states', async () => {
     renderUi(
       <div>

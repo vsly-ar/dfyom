@@ -137,12 +137,6 @@ export interface FieldProps {
   /** The control; receives `FieldControlProps`. */
   children: ReactElement<FieldControlProps>
   /**
-   * A popup under the whole field (below the support area), positioned by its own class against
-   * the field: QuantityInput's adjust panel (ui.md#field). Comes after the support area in DOM
-   * and Tab order.
-   */
-  popup?: ReactNode
-  /**
    * Static explanation of the field (what it means, how it is measured, what empty means): an
    * (i) icon after the label with a hover tip, opened too when the control gets keyboard focus,
    * and always in the control's accessible description. Value-dependent text stays a message.
@@ -191,7 +185,6 @@ export function Field({
   readOnly = false,
   kind = 'value',
   children,
-  popup,
   info,
   code,
   tag,
@@ -548,7 +541,6 @@ export function Field({
           ) : null}
         </div>
       ) : null}
-      {popup}
     </div>
   )
 }
