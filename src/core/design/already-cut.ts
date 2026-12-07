@@ -7,7 +7,7 @@
  */
 import type { Issue } from '../../shared/errors/app-error'
 import { hashJson } from '../plan/snapshot'
-import { checkDisabledList, itemChainResolver } from './disabled'
+import { checkDisabledList, itemChainResolver, operationOfSurface } from './disabled'
 import type { CutMarkDTO, OperationDTO, PartDTO } from './part.dto'
 
 /**
@@ -94,14 +94,106 @@ function geometryOf<T extends object>(item: T): Omit<T, 'name'> {
 /**
  * The geometry of the top-level unit `id` of `part` as a hash (DF135 C2): the unit's features and
  * operations without their names. A run mark keeps it, so an edit of what the run cut shows
- * (`cutChangedUnits`). Named shapes an operation places are not in it (a shape edit does not warn).
+ * (`cutChangedUnits`). What the unit stands on outside itself (the surfaces of other operations,
+ * the named shapes it places) is the mark's `context` instead (DF250, `placementContext`).
  * Doc: docs/modes/cut-state.md#editing-an-already-cut-operation
  */
 export function unitFingerprint(part: PartDTO, id: string): string {
   const member = memberTest(part)
   const features = (part.features ?? []).filter((f) => member(f.id, id))
-  const operations = part.operations.filter((o) => member(o.id, id))
+  const operations = unitOperations(part, id)
   return hashJson({ features: features.map(geometryOf), operations: operations.map(geometryOf) })
+}
+
+/** The operation ids an operation is placed on: its `on` surface's owner, a chamfer's edge. */
+function placementDependencies(op: OperationDTO): string[] {
+  const out: string[] = []
+  const on = (op as { on?: unknown }).on
+  if (typeof on === 'string') out.push(operationOfSurface(on))
+  const edgeOf = (op as { edgeOf?: unknown }).edgeOf
+  if (typeof edgeOf === 'string') out.push(edgeOf)
+  return out.filter((id) => id !== 'stock')
+}
+
+/** Every named shape id a record references (`shapeId`, `shapeIds`), at any depth. */
+function shapeReferences(value: unknown, out: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const v of value) shapeReferences(v, out)
+    return
+  }
+  if (typeof value !== 'object' || value === null) return
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'shapeId' && typeof v === 'string') out.add(v)
+    else if (k === 'shapeIds' && Array.isArray(v)) {
+      for (const x of v) if (typeof x === 'string') out.add(x)
+    } else if (typeof v === 'object') shapeReferences(v, out)
+  }
+}
+
+/** An operation's geometry as a placement context keeps it: name, tolerance and tool aside. */
+function placementOf(op: OperationDTO): object {
+  const {
+    name: _n,
+    generalTolerance: _g,
+    tool: _t,
+    toolLocked: _l,
+    ...rest
+  } = op as OperationDTO & Record<string, unknown>
+  return rest
+}
+
+/**
+ * What operations `ops` stand on outside themselves in `part`, as a hash (DF250): the operations
+ * whose surfaces or edges they are placed on (`on`, a chamfer's `edgeOf`), and theirs in turn, by
+ * their geometry (name, tolerance and tool aside), and every named shape any of them places (and
+ * the shapes those reference). `undefined` when they stand on stock faces only. A run mark keeps
+ * it, so an edit there – a deepened pocket under a cut one, an edited shape – shows as a change
+ * of the unit (`cutChangedUnits`) and its as-cut geometry is not placed on the edited design
+ * (plan/as-cut.ts).
+ * Doc: docs/modes/cut-state.md#as-cut-placement-frozen-df250
+ */
+export function placementContext(part: PartDTO, ops: readonly OperationDTO[]): string | undefined {
+  const own = new Set(ops.map((o) => o.id))
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  const context = new Map<string, object | null>()
+  const shapes = new Set<string>()
+  // roughing passes stand where their owners do (an as-cut list leaves them out)
+  const queue = ops.filter((o) => roughingOwner(o) === undefined)
+  for (let op = queue.pop(); op !== undefined; op = queue.pop()) {
+    shapeReferences(op, shapes)
+    for (const id of placementDependencies(op)) {
+      if (own.has(id) || context.has(id)) continue
+      const dep = byId.get(id)
+      context.set(id, dep === undefined ? null : placementOf(dep))
+      if (dep !== undefined) queue.push(dep)
+    }
+  }
+  const shapeById = new Map((part.shapes ?? []).map((sh) => [sh.id, sh]))
+  const shapeList: [string, object | null][] = []
+  const seen = new Set<string>()
+  const pending = [...shapes]
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const sh = shapeById.get(id)
+    shapeList.push([id, sh === undefined ? null : geometryOf(sh)])
+    if (sh === undefined) continue
+    const more = new Set<string>()
+    shapeReferences(sh, more)
+    pending.push(...more)
+  }
+  if (context.size === 0 && shapeList.length === 0) return undefined
+  const byKey = <T>(a: [string, T], b: [string, T]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+  return hashJson({
+    operations: [...context.entries()].sort(byKey),
+    shapes: shapeList.sort(byKey),
+  })
+}
+
+/** The operations of unit `id` of `part`: its own and those of everything it owns or nests. */
+function unitOperations(part: PartDTO, id: string): OperationDTO[] {
+  const member = memberTest(part)
+  return part.operations.filter((o) => member(o.id, id))
 }
 
 /** The mark of listed id `id` (`hand` without a date for a list written without marks). */
@@ -140,12 +232,15 @@ export function cutMarksFor(
       const asCut = asCutOperations(source, id)
       // DF249: a recut's run keeps the earlier runs' as-cut geometry (the same stock)
       const earlier = again.has(id) ? earlierRuns(part.alreadyCutMarks?.[id], asCut) : []
+      // DF250: what the unit stood on as the run cut it
+      const context = placementContext(source, unitOperations(source, id))
       out[id] = {
         by: 'run',
         at,
         fingerprint: unitFingerprint(source, id),
         asCut,
         ...(earlier.length === 0 ? {} : { earlier }),
+        ...(context === undefined ? {} : { context }),
       }
     }
   }
@@ -158,20 +253,22 @@ export function cutMarksFor(
  */
 export const RUN_HISTORY = 3
 
+/** An earlier run a run mark keeps (DF249). */
+type EarlierRun = NonNullable<CutMarkDTO['earlier']>[number]
+
 /**
  * The earlier runs a new run mark with `asCut` keeps (DF249): the replaced mark's latest run and
  * its own earlier ones, newest first, without runs whose operations equal a newer one's (they add
  * nothing), at most `RUN_HISTORY`. None when the replaced mark kept no as-cut geometry.
  * Doc: docs/modes/cut-state.md#run-marks-remember-every-run-df249
  */
-function earlierRuns(
-  prev: CutMarkDTO | undefined,
-  asCut: readonly OperationDTO[],
-): { at: string; asCut: OperationDTO[] }[] {
+function earlierRuns(prev: CutMarkDTO | undefined, asCut: readonly OperationDTO[]): EarlierRun[] {
   if (prev?.by !== 'run' || prev.asCut === undefined || prev.asCut.length === 0) return []
-  const runs = [{ at: prev.at, asCut: prev.asCut }, ...(prev.earlier ?? [])]
+  const latest: EarlierRun = { at: prev.at, asCut: prev.asCut }
+  if (prev.context !== undefined) latest.context = prev.context
+  const runs = [latest, ...(prev.earlier ?? [])]
   const seen = new Set([hashJson(asCut.map(geometryOf))])
-  const out: { at: string; asCut: OperationDTO[] }[] = []
+  const out: EarlierRun[] = []
   for (const r of runs) {
     const key = hashJson(r.asCut.map(geometryOf))
     if (seen.has(key)) continue
@@ -187,8 +284,25 @@ function earlierRuns(
  * Empty for a hand mark or a run mark without as-cut geometry.
  */
 export function asCutRuns(mark: CutMarkDTO | undefined): readonly (readonly OperationDTO[])[] {
+  return placedRuns(mark).map((r) => r.asCut)
+}
+
+/** One run of a run mark: its as-cut operations and what they stood on (DF250, `context`). */
+export interface AsCutRun {
+  readonly asCut: readonly OperationDTO[]
+  readonly context: string | undefined
+}
+
+/**
+ * Every run of a run mark (DF249), the latest first, with the placement context it was cut on
+ * (DF250). Empty for a hand mark or a run mark without as-cut geometry.
+ */
+export function placedRuns(mark: CutMarkDTO | undefined): readonly AsCutRun[] {
   if (mark?.asCut === undefined || mark.asCut.length === 0) return []
-  return [mark.asCut, ...(mark.earlier ?? []).map((r) => r.asCut)]
+  return [
+    { asCut: mark.asCut, context: mark.context },
+    ...(mark.earlier ?? []).map((r) => ({ asCut: r.asCut, context: r.context })),
+  ]
 }
 
 /**
@@ -229,15 +343,21 @@ export function recutUnits(part: PartDTO): ReadonlySet<string> {
 }
 
 /**
- * The listed ids marked by a run whose geometry changed since (DF135 C2, Q198 as revised): they
- * warn `plan.cutChanged`. Marks set by hand never do.
+ * The listed ids marked by a run whose geometry changed since (DF135 C2, Q198 as revised), or
+ * what they stand on (DF250: `placementContext` differs from the mark's; a mark from before DF250
+ * on a unit that stands on another operation or a named shape cannot tell, so it counts as
+ * changed – the safe side): they warn `plan.cutChanged`. Marks set by hand never do.
  */
 export function cutChangedUnits(part: PartDTO): ReadonlySet<string> {
   const out = new Set<string>()
   for (const id of part.alreadyCut ?? []) {
     const mark = part.alreadyCutMarks?.[id]
     if (mark?.by !== 'run' || mark.fingerprint === undefined) continue
-    if (unitFingerprint(part, id) !== mark.fingerprint) out.add(id)
+    if (
+      unitFingerprint(part, id) !== mark.fingerprint ||
+      placementContext(part, unitOperations(part, id)) !== mark.context
+    )
+      out.add(id)
   }
   return out
 }

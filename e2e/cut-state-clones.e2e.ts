@@ -139,3 +139,70 @@ test('Already cut on a Clones marks every instance; the export skips them', asyn
   await bridgeCall(page, 'project.apply', {})
   expect(await exportProgram('again.nc')).toMatch(/\(Pocket 1/)
 })
+
+/** The G-code of one instance: from `(Pocket 1 clones #n)` to the next heading. */
+function instance(program: string, n: number): string {
+  const at = program.indexOf(`(Pocket 1 clones #${n})`)
+  expect(at, `instance #${n}`).toBeGreaterThanOrEqual(0)
+  const rest = program.slice(at + 1)
+  const end = rest.search(/^\((?:Pocket|DFYOM|Tool)/m)
+  return end < 0 ? rest : rest.slice(0, end)
+}
+
+/** The Z of every rapid (modal G0) below the stock face. */
+function rapidsBelowFace(text: string): number[] {
+  let mode = 'G0'
+  const out: number[] = []
+  for (const line of text.split('\n')) {
+    const g = /^G([0-3])\b/.exec(line)
+    if (g !== null) mode = `G${g[1]}`
+    const z = /Z(-?[\d.]+)/.exec(line)
+    if (mode === 'G0' && z !== null && Number(z[1]) < -1e-9) out.push(Number(z[1]))
+  }
+  return out
+}
+
+// DF250 (docs/modes/cut-state.md#as-cut-placement-frozen-df250): a copy added to a run-marked
+// Clones after the run was never cut, whatever the Clones says now; the run's copies keep the
+// places it cut them at
+test('Clones cut by a run, then a copy added and deepened: the new copy is cut from the top', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const { partId, planId } = await clonedPocketPlan(page)
+  const exportProgram = async (name: string): Promise<string> => {
+    const target = join(dfyom.dataDir, name)
+    await bridgeCall(page, 'plan.export', { planId, target })
+    return readFileSync(target, 'utf8')
+  }
+  // the run cut the three pockets (x 20, 60, 100 at y 20) and marked the Clones, as Run sends it
+  await bridgeCall(page, 'design.part.update', {
+    partId,
+    alreadyCut: ['clones1'],
+    cutByRun: planId,
+  })
+  await bridgeCall(page, 'project.apply', {})
+  // a fourth copy at (20, 45) beside Pocket 2, and every pocket 5 deep instead of 4
+  await bridgeCall(page, 'design.clones.update', {
+    partId,
+    featureId: 'clones1',
+    rows: [
+      { kind: 'offset', count: 2, du: '40', dv: '0' },
+      { kind: 'point', u: '20', v: '45' },
+    ],
+  })
+  await bridgeCall(page, 'design.pocket.update', { partId, operationId: 'pocket1', depth: '5' })
+  await bridgeCall(page, 'project.apply', {})
+  const program = await exportProgram('more-copies.nc')
+  // the run's three: a rapid down to the rework margin (the old floor −4, + 0.5), then the feed
+  for (const n of [1, 2, 3])
+    expect(instance(program, n), `instance #${n}`).toMatch(/^Z-3\nG1 Z-3\.5( F[\d.]+)?$/m)
+  // the new copy: no rapid below the face, cut from the top down to the new floor
+  const added = instance(program, 4)
+  expect(rapidsBelowFace(added)).toEqual([])
+  const z = [...added.matchAll(/Z(-?[\d.]+)/g)].map((m) => Number(m[1]))
+  expect(z.some((v) => v <= 0 && v > -1.6)).toBe(true)
+  expect(Math.min(...z)).toBeCloseTo(-5, 6)
+})
