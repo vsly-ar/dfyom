@@ -2,8 +2,8 @@
 // registry (`PLAN_DOCK_TABS`: Passes, Feeds, Presets) and its own layouts (`dockLayouts['plan.*']`),
 // shown while a plan operation is selected. Passes: the operation's pass list and the shown pass's
 // params (PassesTab.tsx); Feeds: today's feeds-and-speeds card of the operation's cutting pass
-// (FeedsGroup.tsx); Presets: today's cutting preset (ToolGroup.tsx `PresetField`) until ranked
-// presets (PW12). A finding about one of these fields (the inspector's Checks, the plan's list)
+// (FeedsGroup.tsx); Presets: the shown pass's ranked presets, the applied one and Save as preset
+// (PresetsTab.tsx, PW12). A finding about one of these fields (the inspector's Checks, the plan's list)
 // shows its tab (the dock's `reveal`, a user's action), selects its pass and focuses the field.
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
 // docs/modes/run-layout.md#311-implementation-notes
@@ -23,10 +23,10 @@ import { editable, feedFields, machineFeedsLevel, type PlanOperationView } from 
 import { FeedsLevel } from '../FeedsLevel'
 import { FEED_FIELDS } from '../operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
-import { PresetField } from '../ToolGroup'
 import { useOperationUpdate } from '../useOperationUpdate'
 import { FinishFeeds } from './FinishFeeds'
 import { PassesTab } from './PassesTab'
+import { PresetsTab } from './PresetsTab'
 import {
   addablePassTypes,
   dockTabOfField,
@@ -204,20 +204,22 @@ export function PlanDock({
     ),
     presets: tab(
       'presets',
-      <InspectorGroup title={w.presets}>
-        {hasTool ? (
-          <PresetField
-            plan={plan}
-            op={flat}
-            view={view}
-            readOnly={readOnly}
-            findings={findings}
-            onUpdate={update}
-          />
-        ) : (
-          noTool
-        )}
-      </InspectorGroup>,
+      hasTool ? (
+        <PresetsTab
+          plan={plan}
+          op={op}
+          flat={flat}
+          view={view}
+          shown={shown}
+          units={units}
+          readOnly={readOnly}
+          findings={findings}
+          onUpdate={update}
+          onPasses={passes}
+        />
+      ) : (
+        <InspectorGroup title={w.presets}>{noTool}</InspectorGroup>
+      ),
     ),
   }
   // a tab with a finding about one of its fields shows its severity (S5's tab dots)

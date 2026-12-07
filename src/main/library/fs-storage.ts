@@ -2,7 +2,7 @@
  * Filesystem `LibraryStorage`: one JSON file per item under `<appData>/library/`.
  * Doc: docs/architecture/library.md#storage
  *
- * Layout: `library.json` (manifest), `stock/`, `tools/`, `machines/`, `workholding/` with `<id>.json` each.
+ * Layout: `library.json` (manifest), `stock/`, `tools/`, `machines/`, `workholding/`, `presets/` (PW12) with `<id>.json` each.
  * Writes are atomic per file (temp + fsync + rename + directory fsync). Every app instance shares
  * the folder; read → revision check → write/delete runs under a per-item lock file
  * (`<id>.json.lock`, created with `wx`), so two instances cannot both pass the check. Locks and
@@ -39,6 +39,7 @@ const FOLDER: Record<LibraryItemKind, string> = {
   tool: 'tools',
   machine: 'machines',
   workholding: 'workholding',
+  cuttingPreset: 'presets',
 }
 const ITEM_FILE = /^([a-z0-9_-]{1,120})\.json$/
 const TEMP_FILE = /\.tmp-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

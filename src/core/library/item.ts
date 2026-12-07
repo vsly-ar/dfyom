@@ -10,7 +10,14 @@ import { QuantityDtoSchema, type QuantityDTO } from '../quantity/quantity.dto'
 import { Rational } from '../quantity/rational'
 import type { QuantityKind } from '../quantity/units'
 
-export const LIBRARY_ITEM_KINDS = ['stock', 'tool', 'machine', 'workholding'] as const
+// PW12: `cuttingPreset` (one pass's feeds as ratios); no Library window tab (Plan's Presets tab)
+export const LIBRARY_ITEM_KINDS = [
+  'stock',
+  'tool',
+  'machine',
+  'workholding',
+  'cuttingPreset',
+] as const
 export type LibraryItemKind = (typeof LIBRARY_ITEM_KINDS)[number]
 export const LibraryItemKindSchema = z.enum(LIBRARY_ITEM_KINDS)
 

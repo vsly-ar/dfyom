@@ -16,7 +16,7 @@ The (i) beside the tool says why the plan chose it and why other tools were left
 
 ## Cutting preset
 
-The tool's [[cutting-presets|cutting preset]] gives the starting [[feeds-and-speeds|feeds and speeds]]. By default the plan takes the preset for the stock's [[material-class|material class]], else one for any material, else the feeds calculator.
+The tool's [[cutting-presets|cutting preset]] gives the starting [[feeds-and-speeds|feeds and speeds]]. By default the plan takes the preset for the stock's [[material-class|material class]], else one for any material, else the feeds calculator. The Plan dock's Presets tab also lists built-in and saved [[plan-presets|pass presets]].
 
 ## Tool setup
 

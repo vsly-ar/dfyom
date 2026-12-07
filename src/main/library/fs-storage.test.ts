@@ -33,6 +33,7 @@ describe('filesystem library storage', () => {
     expect((await readdir(root)).sort()).toEqual([
       'library.json',
       'machines',
+      'presets',
       'stock',
       'tools',
       'workholding',
@@ -164,6 +165,7 @@ describe('filesystem library storage', () => {
     expect((await readdir(root)).sort()).toEqual([
       'library.json',
       'machines',
+      'presets',
       'stock',
       'tools',
       'workholding',

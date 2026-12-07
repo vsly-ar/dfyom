@@ -103,9 +103,16 @@ A preset with `recommended: true` **follows the calculator** until its values ar
 - **Stored** only when true; the field is optional, so existing presets load unchanged (not recommended). The rules are `followRecommended` in `src/core/feeds-speeds/preset.ts`.
 - **Built-in presets:** none; the library starts empty, so nothing is seeded.
 
-### Cutting presets library kind (v0.7, planned)
+### Cutting presets library kind (v0.7 PW12)
 
-Planned for PW12 of the Plan workbench (accepted 2026-12-06): a new library kind **`cuttingPreset`**, one file per item, keyed by pass type, tool (exact or type + Ø + flutes), material class and optionally machine; values stored as ratios; provenance builtin / recommended / user / proven; ranked by relevance in Plan's Presets tab. An unparsable item is skipped with a finding, never blocking the library. The tool's own presets above stay and rank as source `tool`. Spec: [proposal-plan-workbench.md § Presets](../plans/proposal-plan-workbench.md#presets). Not built.
+Built in PW12 of the Plan workbench: library kind **`cuttingPreset`** (model `PassPreset`, so it does not clash with the tool's `CuttingPreset` above), one file per item in `presets/`, ids `preset-<uuid>`. Spec and ranking: [proposal-plan-workbench.md § Presets](../plans/proposal-plan-workbench.md#presets), decisions: [§ Implementation (PW12)](../plans/proposal-plan-workbench.md#implementation-pw12).
+
+- **Key:** `passType` (every pass type with feeds; not `mark`), `toolType`, optional `toolId` (an exact library tool), `diameter`, `fluteCount`, `tipAngle` (deg); `materialClass`, optional `materialName`; optional `machineId` and the machine's `rigidity` when saved.
+- **Values as ratios of the tool Ø**, so they scale to another tool of the type: `vc` (surface speed, m/min), `fz` (chip load ÷ Ø; a drill's feed per revolution ÷ Ø), `plunge` (plunge rate ÷ feed rate), `ap` (stepdown ÷ Ø), `ae` (stepover ÷ Ø); `params`, the pass's params as entered strings (a finishing allowance "0.2 mm"), not scaled. Model rules (`model.invariant`): name 1–60 characters, each ratio > 0 and at most `PRESET_LIMITS`, ≤ 30 params of ≤ 60 characters.
+- **Provenance:** `recommended` · `user` · `proven` stored (absent = `user`); `builtin` exists only in code (`src/core/presets/builtin.ts`), so a file claiming it is `input.malformed`.
+- **Unreadable items** are skipped and counted, never blocking the others: `list` returns them under `errors` (as every kind), the Presets tab shows "n unreadable" with its (i), `plan.operation.feeds.get` returns `unreadablePresets`.
+- **Commands:** `library.cuttingPreset.{add,update,remove,list}`; no `.get` (the list carries every field; the `tools/list` budget) and no `fromSnapshot` (a plan copies a preset's values into the pass, not a snapshot). The Library window has no tab for them yet (`LIBRARY_TAB_KINDS` unchanged): Plan's Presets tab lists, applies and saves them.
+- **Import/export:** none beyond copying the files: the library has no import/export of items other than the GRBL `$$` import of a machine.
 
 ## Machine
 
@@ -222,14 +229,14 @@ The snapshot record and rule are owned by [persistence.md](persistence.md#librar
 
 The app host opens the library once per instance (`Library.open` over `<appData>/library`) and passes it as `services.library` to the app-scope dispatcher, which runs the `library.*` commands without an open project, and to every project dispatcher (snapshots) ([llm-api.md](llm-api.md#app-scope-and-project-scope), task 3.10).
 
-| Item     | Path                                                             | Content                                                                                                          |
-| -------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Manifest | `<appData>/library/library.json`                                 | `{ format: 'dfyom-library', schemaVersion: 1 }`                                                                  |
-| Items    | `<appData>/library/{stock,tools,machines,workholding}/<id>.json` | One item DTO per file, pretty-printed, stable key order; a missing kind folder means no items (created on open). |
+| Item     | Path                                                                     | Content                                                                                                          |
+| -------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Manifest | `<appData>/library/library.json`                                         | `{ format: 'dfyom-library', schemaVersion: 1 }`                                                                  |
+| Items    | `<appData>/library/{stock,tools,machines,workholding,presets}/<id>.json` | One item DTO per file, pretty-printed, stable key order; a missing kind folder means no items (created on open). |
 
 - Writes are atomic per file (temp + fsync + rename), like the [working folder](persistence.md#working-folder-writes). Every instance shares the folder; a write whose `revision` differs from the file on disk fails with `command.conflict`.
 - An item that does not load is listed with its error and never deleted or overwritten automatically ([pre-alpha rule](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
-- Commands: `library.{stock,tool,machine,workholding}.{add,update,remove}`; queries `.get` and `.list` (workholding: built-ins listed too, [workholding-library.md § Agent API](../modes/workholding-library.md#agent-api)) ([naming](commands.md#naming)); the `$$` import adds `library.machine.settings.{preview,import}` ([GRBL `$$` import](#grbl--import)). The commands are `effect` commands ([kinds](commands.md#command-definition)): written to disk at once, **not undoable**, no history entry, still logged in the action log.
+- Commands: `library.{stock,tool,machine,workholding,cuttingPreset}.{add,update,remove}`; queries `.get` and `.list` (cuttingPreset: `.list` only; workholding: built-ins listed too, [workholding-library.md § Agent API](../modes/workholding-library.md#agent-api)) ([naming](commands.md#naming)); the `$$` import adds `library.machine.settings.{preview,import}` ([GRBL `$$` import](#grbl--import)). The commands are `effect` commands ([kinds](commands.md#command-definition)): written to disk at once, **not undoable**, no history entry, still logged in the action log.
 - **UI (v0.1):** the stock setup adds a block ([design.md](../modes/design.md#workflow); since DF13 only on "Save to library", [ui.md § Stock dialog](../conventions/ui.md#stock-dialog-df11df13)); plan mode's "New tool…" and "New machine…" forms add a tool or machine with the fields v0.1 needs ([ui.md](../conventions/ui.md#plan-mode-task-37)). Editing and removing items needs the library editor (later milestone; drafted as the [Library window](../conventions/ui-library-window.md), B24).
 - `add`/`update` take [quantity strings](#command-input), not stored quantity objects; results are the stored item DTO.
 - `remove` asks for confirmation: its args schema requires `confirm: true` (`z.literal(true)`), so a call without it fails with `input.malformed`. The UI sets it after a confirmation dialog; agents and CLI pass it explicitly. Projects keep their snapshots of a removed item.
@@ -259,24 +266,26 @@ Where this doc was silent, the implementation chose conservatively:
 
 ## Files
 
-| File                                                    | Contents                                                                                                                         |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `src/core/library/item.ts`                              | Common fields, `LibraryItemKind`, `MaterialClass`, model helpers                                                                 |
-| `src/core/library/stock.ts`, `stock.dto.ts`             | `Stock` model and Zod DTO schema                                                                                                 |
-| `src/core/library/tool.ts`, `tool.dto.ts`               | `Tool` model (per-type invariants), `CuttingPreset`                                                                              |
-| `src/core/feeds-speeds/preset.ts`                       | Recommended presets: `presetRecommendation`, `followRecommended`                                                                 |
-| `src/core/library/machine.ts`, `machine.dto.ts`         | `Machine` model and DTO, `RIGIDITY_PRESETS`                                                                                      |
-| `src/core/library/workholding.ts`, `workholding.dto.ts` | `Workholding` device model (flat, per-type rules) and DTO ([workholding-library.md](../modes/workholding-library.md#item-model)) |
-| `src/core/library/workholding-builtins.ts`              | Read-only built-in workholding items, the default per type, `lookupWorkholding`                                                  |
-| `src/core/library/library-item.ts`                      | `LibraryItem` (meta + values), item/values schemas, `parseLibraryItem`                                                           |
-| `src/core/library/snapshot.ts`                          | `Snapshot` model and DTO, `takeSnapshot`, `refreshSnapshot`, status, notices                                                     |
-| `src/core/library/storage.ts`                           | `LibraryStorage` port (`list`, `get`, `put`, `remove`) and its revision checks                                                   |
-| `src/core/library/memory-storage.ts`                    | In-memory port for tests and headless use                                                                                        |
-| `src/core/library/storage.contract.ts`                  | Contract tests every port implementation runs                                                                                    |
-| `src/core/library/library.ts`                           | `Library` service: cache, serialized writes, change events                                                                       |
-| `src/core/library/commands.ts`                          | Library commands and queries                                                                                                     |
-| `src/core/library/values-input.ts`                      | Command input of values: string schema, parsing into DTOs, `libraryUnit`                                                         |
-| `src/core/library/grbl-import.ts`                       | `$$` settings → machine diff and apply ([GRBL `$$` import](#grbl--import))                                                       |
-| `src/core/library/controller-settings.ts`               | The machine's controller `$$` snapshot: schema, compare, connect snapshot ([DF231](#controller-settings-snapshot-df231))         |
-| `src/core/library/used.ts`                              | `usedLibraryItemIds`: the items a project uses (Library window chips)                                                            |
-| `src/main/library/fs-storage.ts`                        | Filesystem implementation of the port                                                                                            |
+| File                                                          | Contents                                                                                                                         |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `src/core/library/item.ts`                                    | Common fields, `LibraryItemKind`, `MaterialClass`, model helpers                                                                 |
+| `src/core/library/stock.ts`, `stock.dto.ts`                   | `Stock` model and Zod DTO schema                                                                                                 |
+| `src/core/library/tool.ts`, `tool.dto.ts`                     | `Tool` model (per-type invariants), `CuttingPreset`                                                                              |
+| `src/core/feeds-speeds/preset.ts`                             | Recommended presets: `presetRecommendation`, `followRecommended`                                                                 |
+| `src/core/library/machine.ts`, `machine.dto.ts`               | `Machine` model and DTO, `RIGIDITY_PRESETS`                                                                                      |
+| `src/core/library/workholding.ts`, `workholding.dto.ts`       | `Workholding` device model (flat, per-type rules) and DTO ([workholding-library.md](../modes/workholding-library.md#item-model)) |
+| `src/core/library/cutting-preset.ts`, `cutting-preset.dto.ts` | `PassPreset` (library kind `cuttingPreset`, PW12): key, ratios, params, provenance                                               |
+| `src/core/presets/{builtin,candidate,rank,apply}.ts`          | Built-in presets, candidates (library, built-in, tool), ranking, scaling and the Update chip's state (PW12)                      |
+| `src/core/library/workholding-builtins.ts`                    | Read-only built-in workholding items, the default per type, `lookupWorkholding`                                                  |
+| `src/core/library/library-item.ts`                            | `LibraryItem` (meta + values), item/values schemas, `parseLibraryItem`                                                           |
+| `src/core/library/snapshot.ts`                                | `Snapshot` model and DTO, `takeSnapshot`, `refreshSnapshot`, status, notices                                                     |
+| `src/core/library/storage.ts`                                 | `LibraryStorage` port (`list`, `get`, `put`, `remove`) and its revision checks                                                   |
+| `src/core/library/memory-storage.ts`                          | In-memory port for tests and headless use                                                                                        |
+| `src/core/library/storage.contract.ts`                        | Contract tests every port implementation runs                                                                                    |
+| `src/core/library/library.ts`                                 | `Library` service: cache, serialized writes, change events                                                                       |
+| `src/core/library/commands.ts`                                | Library commands and queries                                                                                                     |
+| `src/core/library/values-input.ts`                            | Command input of values: string schema, parsing into DTOs, `libraryUnit`                                                         |
+| `src/core/library/grbl-import.ts`                             | `$$` settings → machine diff and apply ([GRBL `$$` import](#grbl--import))                                                       |
+| `src/core/library/controller-settings.ts`                     | The machine's controller `$$` snapshot: schema, compare, connect snapshot ([DF231](#controller-settings-snapshot-df231))         |
+| `src/core/library/used.ts`                                    | `usedLibraryItemIds`: the items a project uses (Library window chips)                                                            |
+| `src/main/library/fs-storage.ts`                              | Filesystem implementation of the port                                                                                            |

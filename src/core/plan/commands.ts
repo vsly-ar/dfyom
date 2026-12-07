@@ -49,9 +49,14 @@ import { PlanWarningSchema, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
+import { applyPreset, findPreset, libraryPresets, passPresets } from './passes/preset'
+import { PRESETS_SHOWN } from '../presets/rank'
+import { PROVENANCES } from '../library/cutting-preset.dto'
+import { fieldsOf, isCutType } from './passes/fields'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
+  cutPassOf,
   operationPasses,
   orderedPasses,
   passTypesInOrder,
@@ -156,7 +161,7 @@ import { checkAllowed, nextStatus } from './status'
 import { cutIds, cutLocked, firstCut } from './cut'
 import { defaultOrder, operationDependencies } from './order'
 import { toolRuns } from './tool-runs'
-import { strategyIssues, resolveStrategy } from './strategy'
+import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { designToolFindings } from './tool-resolution'
 import { alignmentFindings, alignmentSources, setupZero } from './alignment'
@@ -1332,7 +1337,9 @@ const operationUpdate = defineCommand({
       passSetup === undefined ? undefined : operationDependencies(passSetup.operations, plan.part),
     )
     if (edits.isErr()) return edits
-    const { passes: work, feeds: feedEdits, keys } = edits.unwrap()
+    const { passes: work, feeds: feedEdits } = edits.unwrap()
+    // PW12: a preset's params join the edited keys (their strategy checks)
+    const keys = new Map(edits.unwrap().keys)
     const view: PlanDTO = {
       ...plan.dto,
       setups: plan.dto.setups.map((s, si) => (si === passSetupIndex ? { ...s, passes: work } : s)),
@@ -1367,6 +1374,26 @@ const operationUpdate = defineCommand({
     for (const { index: ai, passId, feeds: fa } of feedEdits) {
       const at = (...path: (string | number)[]) => ['passes', ai, 'feeds', ...path]
       const f = feedsOf(passId)
+      const both = [
+        typeof fa.preset === 'string',
+        typeof fa.presetName === 'string',
+        fa.auto === true,
+      ].filter(Boolean).length
+      if (both > 1 && typeof fa.preset === 'string')
+        return fail(
+          'input.malformed',
+          'a cutting preset, a tool preset and auto mode exclude each other',
+          {
+            issues: [
+              {
+                path: at('preset'),
+                rule: 'autoAndPreset',
+                message: 'pass one of preset, presetName, auto',
+              },
+            ],
+            where,
+          },
+        )
       if (fa.auto === true && typeof fa.presetName === 'string')
         return fail('input.malformed', 'auto mode and a cutting preset exclude each other', {
           issues: [{ path: at('auto'), rule: 'autoAndPreset', message: 'pass auto or presetName' }],
@@ -1375,6 +1402,7 @@ const operationUpdate = defineCommand({
       if (fa.auto === true) {
         f.auto = true
         delete f.presetName
+        delete f.preset
       } else if (fa.auto === false) {
         // leaving auto mode clears the locks; entered values stay
         delete f.auto
@@ -1391,8 +1419,69 @@ const operationUpdate = defineCommand({
             where,
           })
         f.presetName = fa.presetName
+        delete f.preset
         delete f.auto
         delete f.locked
+      }
+      // PW12: a cutting preset, its values copied into the pass (docs/plans/proposal-plan-workbench.md#implementation-pw12)
+      if (fa.preset === null) delete f.preset
+      else if (fa.preset !== undefined) {
+        const pass = work.find((x) => x.id === passId)!
+        const found = findPreset(fa.preset, ctx.services.library?.lookup)
+        if (found === undefined)
+          return fail('input.malformed', `no cutting preset "${fa.preset}"`, {
+            issues: [
+              {
+                path: at('preset'),
+                rule: 'unknownPreset',
+                message:
+                  'no such cutting preset (library_cuttingPreset_list; a tool preset is presetName)',
+              },
+            ],
+            where,
+          })
+        const passTool =
+          pass.type === 'rough'
+            ? pass.tool === undefined
+              ? undefined
+              : plan.tools.get(pass.tool)
+            : tool
+        if (passTool === undefined)
+          return fail('input.malformed', 'the pass has no tool', {
+            issues: [{ path: at('preset'), rule: 'noTool', message: 'assign a tool first' }],
+            where,
+          })
+        const applied = applyPreset(
+          found,
+          {
+            passType: pass.type,
+            kind,
+            tool: passTool,
+            machine: plan.machine.map(machineLimits),
+            units,
+            allowedParams: fieldsOf(pass.type, kind),
+          },
+          at('preset'),
+          where,
+        )
+        if (applied.isErr()) return applied
+        const { preset, params } = applied.unwrap()
+        f.preset = preset
+        if (isCutType(pass.type) || pass.type === 'rough') {
+          delete f.presetName
+          delete f.auto
+          delete f.locked
+        }
+        if (Object.keys(params).length > 0) {
+          const r = applyStrategyArgs(kind, pass.params, params, units).mapErr((e) =>
+            e
+              .mapIssues((x) => ({ ...x, path: at('preset', ...x.path.slice(1)) }))
+              .withContext(where),
+          )
+          if (r.isErr()) return r
+          pass.params = r.unwrap()
+          for (const k of Object.keys(params)) if (!keys.has(k)) keys.set(k, ai)
+        }
       }
       for (const field of FEED_FIELDS) {
         const src = fa.overrides?.[field]
@@ -2238,6 +2327,47 @@ const FeedExplained = z
     derivation: z.array(StepSchema).nullable().describe('calculator source only'),
   })
   .nullable()
+const PresetRowDTO = z.object({
+  id: z.string(),
+  source: z.enum(['library', 'builtin', 'tool']),
+  name: z.string(),
+  provenance: z.enum(PROVENANCES),
+  score: z.number(),
+  match: z.object({
+    tool: z.enum(['same', 'similar', 'other', 'any']),
+    material: z.enum(['same', 'class', 'neighbour', 'other', 'any']),
+    machine: z.enum(['same', 'rigidity']).optional(),
+  }),
+})
+
+/** PW12: the cutting pass's ranked presets (`rank.ts`) and the library's unreadable count. */
+function rankedPresetsOf(
+  plan: LoadedPlan,
+  e: ReturnType<typeof evaluateOperation>,
+  services: Services,
+  now: number,
+): { presets: z.output<typeof PresetRowDTO>[]; unreadablePresets: number } {
+  const lib = libraryPresets(services.library?.list('cuttingPreset'))
+  const pass = cutPassOf(plan.dto, e.planOperation)
+  if (pass === undefined) return { presets: [], unreadablePresets: lib.unreadable }
+  const ranked = passPresets(plan.dto, e.planOperation.tool, pass.type, lib.candidates, now)
+  return {
+    presets: ranked.slice(0, PRESETS_SHOWN).map((r) => ({
+      id: r.candidate.id,
+      source: r.candidate.source,
+      name: r.candidate.name,
+      provenance: r.candidate.provenance,
+      score: r.score,
+      match: {
+        tool: r.match.tool,
+        material: r.match.material,
+        ...(r.match.machine === undefined ? {} : { machine: r.match.machine }),
+      },
+    })),
+    unreadablePresets: lib.unreadable,
+  }
+}
+
 const operationFeedsGet = defineQuery({
   name: 'plan.operation.feeds.get',
   summary:
@@ -2318,8 +2448,18 @@ const operationFeedsGet = defineQuery({
       .describe(
         "Pocket or profile (DF220 A3): arcs with the material outside them (pocket corners, an inside profile's corners, finishing leads) and r < belowRadius feed their pass's feed × r/(r + R) at the tool centre (F13), at least floor; null otherwise",
       ),
+    // PW12: output only (no tools/list cost)
+    presets: z
+      .array(PresetRowDTO)
+      .describe(
+        'Cutting presets for its cutting pass, best first (top 8); apply: plan_operation_update passes[].feeds.preset (source tool: presetName)',
+      ),
+    unreadablePresets: z
+      .number()
+      .int()
+      .describe('Library cutting preset files that do not load (skipped)'),
   }),
-  run(doc, args) {
+  run(doc, args, ctx) {
     const where = 'plan.operation.feeds.get'
     const loaded = loadPlan(doc, args.planId, where)
     if (loaded.isErr()) return loaded
@@ -2408,7 +2548,8 @@ const operationFeedsGet = defineQuery({
     const concaveArcs = e.feeds
       .andThen((r) => r.concaveArcs)
       .mapOr(null, (a) => ({ belowRadius: a.belowRadius, floor: a.floor }))
-    return Ok({ auto, inputs, fields, used, finish, arc, concaveArcs })
+    const presets = rankedPresetsOf(plan, e, ctx.services, Date.now())
+    return Ok({ auto, inputs, fields, used, finish, arc, concaveArcs, ...presets })
   },
 })
 

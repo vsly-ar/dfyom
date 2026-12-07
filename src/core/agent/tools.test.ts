@@ -474,6 +474,7 @@ describe('agent tools', () => {
       'design.profile.update',
       'design.shape.item.update',
       'design.shape.update',
+      'library.cuttingPreset.update',
       'library.machine.update',
       'library.stock.update',
       'library.tool.update',

@@ -1,6 +1,7 @@
 // User-facing strings of plan mode (task 3.7). Labels follow docs/modes/plan-v0.1.md; terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#internationalization, #plan-mode-task-37
 import type { OperationKind } from '../../../core/design/part.dto'
+import type { Provenance } from '../../../core/library/cutting-preset.dto'
 import type { AdaptReason } from '../../../core/feeds-speeds/preset'
 import type { PlanWarning, PlanWarningCode } from '../../../core/plan/checks'
 import { FEED_FIELD_LABEL } from '../../../core/plan/feeds'
@@ -1590,9 +1591,65 @@ export const planMessages = {
     noParamsHint: 'A witness mark plunges or cuts its line at its depth: nothing to set here.',
     noPass: 'No pass',
     noPassHint: 'No pass targets this operation: add one, or check the plan.',
-    presets: 'Cutting preset',
+    presets: 'Pass presets',
     noTool: 'No tool',
     noToolHint: 'Choose a tool in the inspector first: its presets show here.',
+    /** v0.7 PW12: the Presets tab (PresetsTab.tsx) and Save as preset (SavePresetDialog.tsx). */
+    presetsTab: {
+      /** The shown pass's line: "Clearing presets". */
+      title: (pass: string) => `${pass} presets`,
+      about: 'pass presets',
+      aboutHint:
+        'Presets that fit this pass, best first: the same pass family and tool type; the chips say what else matched.',
+      applied: 'Applied',
+      appliedLabel: (name: string) => `Applied preset ${name}`,
+      provenance: {
+        builtin: 'Built-in',
+        recommended: 'Recommended',
+        user: 'Mine',
+        proven: 'Proven',
+      } satisfies Record<Provenance, string>,
+      /** A tool's own preset's chip (in place of its provenance). */
+      toolPreset: 'Tool',
+      match: {
+        tool: { same: 'This tool', similar: 'Similar Ø', other: 'Other Ø', any: '' },
+        material: { same: 'Material', class: 'Class', neighbour: 'Near class', other: '', any: '' },
+        machine: { same: 'This machine', rigidity: 'Same rigidity' },
+      },
+      apply: 'Apply',
+      applyLabel: (name: string) => `Apply ${name}`,
+      changed: 'Preset changed',
+      missing: 'Preset removed',
+      changedHint:
+        'The preset was saved again in the Library: the pass still cuts with the values it was applied with.',
+      missingHint:
+        'The preset is no longer in the Library: the pass keeps its copy until you remove it.',
+      update: 'Update',
+      remove: 'Remove preset',
+      more: (n: number) => `More (${n})`,
+      fewer: 'Fewer',
+      none: 'No presets',
+      noneHint: 'No preset fits this pass’s type and tool type yet: save one from its values.',
+      unreadable: (n: number) => `${n} unreadable`,
+      unreadableHint: (n: number) =>
+        `${n === 1 ? 'A preset file' : `${n} preset files`} in the Library did not load and ${n === 1 ? 'is' : 'are'} left out.`,
+      save: 'Save as preset…',
+      noValues: 'No values',
+      noValuesHint: 'The pass has no speed and feed yet: choose a tool or enter them first.',
+    },
+    savePreset: {
+      title: 'Save as preset',
+      description: 'The pass’s values in use, as ratios of the tool Ø',
+      name: 'Name',
+      defaultName: (pass: string, material: string) => `${pass} · ${material}`,
+      exactTool: 'This tool only',
+      material: 'This material only',
+      machine: 'This machine only',
+      replaces: 'Replaces your preset of this name',
+      save: 'Save',
+      replace: 'Replace',
+      cancel: 'Cancel',
+    },
     /** DF229 HL5: the roughing pass's own fields (its clearing fields use `strategy.tips`). */
     tips: {
       roughTool: {
@@ -1613,7 +1670,28 @@ export const planMessages = {
       shareWith: 'Join a pass of the same type and tool',
       addPass: 'A default pass it no longer has, or a floor pass',
       shareWhereSafe: 'Same type and tool joined where the order allows',
+      // PW12
+      applyPreset: 'Scaled to this tool and machine; entered values stay',
+      updatePreset: 'The preset’s values as saved now',
+      removePreset: 'Back to the calculator or the tool’s preset',
+      savePreset: 'This pass’s values in use, for any operation',
+      morePresets: 'The other presets that fit, by rank',
     },
+    /** PW12 Save as preset: each key choice's tip. */
+    saveTips: {
+      exactTool: {
+        what: 'Ranks first for this library tool; otherwise for any tool of this type, Ø and flute count.',
+        more: PLAN_ARTICLES.presetSave,
+      },
+      material: {
+        what: 'Ranks first for this stock material; otherwise for its material class.',
+        more: PLAN_ARTICLES.presetSave,
+      },
+      machine: {
+        what: 'Ranks first on this machine; otherwise on machines as rigid.',
+        more: PLAN_ARTICLES.presetSave,
+      },
+    } satisfies Record<string, HelpTip>,
   },
 
   warnings: {

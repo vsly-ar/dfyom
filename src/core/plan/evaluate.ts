@@ -12,7 +12,7 @@ import type { OperationKind } from '../design/part.dto'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
 import { helixDescent, helixPlunges } from '../toolpath/drilling'
 import type { MaterialRow } from '../feeds-speeds/data'
-import type { CuttingPreset, Tool } from '../library/tool'
+import { CuttingPreset, type Tool } from '../library/tool'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../library/holder'
 import { Quantity } from '../quantity/quantity'
 import {
@@ -54,7 +54,12 @@ import {
   spoilboardDepth,
 } from './aids'
 import { setupWorkholding } from './workholding/setup'
-import { FEED_FIELDS, type PlanOperationDTO, type StrategyDTO } from './plan.dto'
+import {
+  FEED_FIELDS,
+  type AppliedPresetDTO,
+  type PlanOperationDTO,
+  type StrategyDTO,
+} from './plan.dto'
 import { cutPassOf, settingsOf, type OperationSettings } from './passes/persisted'
 import {
   resolveStrategy,
@@ -98,6 +103,26 @@ export interface OperationEvaluation {
    */
   readonly feedsInput: Option<FeedsInput>
   readonly findings: readonly PlanWarning[]
+}
+
+/**
+ * PW12: an applied cutting preset's copy as the pass's preset (its stored values, never adapted
+ * again: they were adapted to the plan machine when applied). None when the copy lacks a speed,
+ * feed or plunge rate (a finishing preset's copy on a cutting pass: an edited file).
+ */
+export function appliedPreset(p: AppliedPresetDTO): Option<CuttingPreset> {
+  const v = overridesOf({ overrides: p.values })
+  const { spindleSpeed, feedRate, plungeRate } = v
+  if (spindleSpeed === undefined || feedRate === undefined || plungeRate === undefined) return None
+  return CuttingPreset.create({
+    name: p.name,
+    materialClass: None,
+    spindleSpeed,
+    feedRate,
+    plungeRate,
+    stepdown: Option.nonNull(v.stepdown),
+    stepover: Option.nonNull(v.stepover),
+  }).ok()
 }
 
 /** The entered feeds values of an operation's settings (`settingsOf`) as quantities. */
@@ -170,9 +195,15 @@ export function evaluateOperation(
   const materialClass = plan.stock.material.class
   const machine = plan.machine.map(machineLimits)
   const chosen = candidate === undefined ? settings.presetName : undefined
-  const named = tool.andThen((t) => pickPreset(t, materialClass, chosen))
+  // PW12: an applied cutting preset (its copy in the pass) is the preset; a candidate tool (plan.tool.suggest) has its own
+  const applied: Option<CuttingPreset> =
+    candidate === undefined && settings.preset !== undefined ? appliedPreset(settings.preset) : None
+  const named = applied.isSome()
+    ? applied
+    : tool.andThen((t) => pickPreset(t, materialClass, chosen))
   // Auto mode: chosen, or the default without a preset; on only with calculator data.
-  const autoRequested = settings.auto === true || (chosen === undefined && named.isNone())
+  const autoRequested =
+    settings.auto === true || (chosen === undefined && applied.isNone() && named.isNone())
   const autoOn =
     autoRequested &&
     tool.mapOr(false, (t) =>
@@ -315,6 +346,18 @@ export function evaluateOperation(
       : machineLevel.isSome()
         ? { level: machineLevel.unwrap(), levelSource: 'machine' as const }
         : {}),
+    ...(settings.finishPresets === undefined
+      ? {}
+      : {
+          finishPresets: {
+            ...(settings.finishPresets.walls === undefined
+              ? {}
+              : { walls: overridesOf({ overrides: settings.finishPresets.walls }) }),
+            ...(settings.finishPresets.floor === undefined
+              ? {}
+              : { floor: overridesOf({ overrides: settings.finishPresets.floor }) }),
+          },
+        }),
     ...(settings.finishFeeds === undefined
       ? {}
       : {

@@ -24,6 +24,7 @@ import {
   ZERO_LIMIT_MM,
 } from './alignment.dto'
 import { PRESET_NAME_MAX } from '../library/tool.dto'
+import { PROVENANCES } from '../library/cutting-preset.dto'
 import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
@@ -250,8 +251,27 @@ export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema>
  * as entered and locks. Absent keys = the defaults; an empty object is not stored.
  * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
  */
+/**
+ * PW12: the cutting preset a pass applied, copied into the pass (a project never reads the
+ * library to evaluate): its reference and revision (the Update chip compares them) and its values
+ * scaled to the pass's tool and adapted to the plan machine when applied. A cutting pass uses
+ * them as its preset (source `preset`, the level rules of a preset); `walls`/`floor` as their own
+ * values under any entered ones.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw12
+ */
+export const AppliedPresetDtoSchema = z.object({
+  id: z.string().min(1).max(200),
+  source: z.enum(['library', 'builtin']),
+  name: z.string().min(1).max(PRESET_NAME_MAX),
+  revision: z.number().int().min(1),
+  provenance: z.enum(PROVENANCES),
+  values: OverridesDtoSchema,
+})
+export type AppliedPresetDTO = z.output<typeof AppliedPresetDtoSchema>
+
 export const PassFeedsDtoSchema = z.object({
   level: FeedsLevelSchema.optional().describe("PW11: feeds level; default: the machine's"),
+  preset: AppliedPresetDtoSchema.optional().describe('PW12: applied cutting preset'),
   presetName: z.string().min(1).max(PRESET_NAME_MAX).optional().describe('Default: by material'),
   auto: z
     .literal(true)
