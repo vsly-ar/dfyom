@@ -148,23 +148,28 @@ export class IntervalPool {
   }
 
   /**
-   * Removes `[lo, hi]` from ray k (an interval cut in two keeps both pieces; bounds stored as
-   * float32). Returns the length removed (0: nothing there).
+   * Removes `[lo, hi]` from ray k (an interval cut in two keeps both pieces). The bounds are
+   * rounded to float32 first, so a cut takes away exactly the open interval (f(lo), f(hi)) and no
+   * piece of zero length is kept: cuts commute, and a union of overlapping cuts removes what they
+   * remove one by one (SM-6b batches them, `CrossBatch`). Returns the length removed (0: nothing
+   * there).
    */
   subtract(k: number, lo: number, hi: number): number {
+    lo = Math.fround(lo)
+    hi = Math.fround(hi)
     if (!(hi > lo)) return 0
     const s = this.start?.[k] ?? WHOLE
     if (s === WHOLE) {
-      const L = this.lo
-      const H = this.hi
+      const L = Math.fround(this.lo)
+      const H = Math.fround(this.hi)
       if (hi <= L || lo >= H) return 0
       const after: number[] = []
-      if (L < lo) after.push(L, Math.fround(lo))
-      if (H > hi) after.push(Math.fround(hi), H)
+      if (L < lo) after.push(L, lo)
+      if (H > hi) after.push(hi, H)
       this.write(k, after)
       return Math.min(H, hi) - Math.max(L, lo)
     }
-    // SM-6 cuts rays from the side millions of times: in place, without copies, but for a split
+    // SM-6 cuts rays from the side millions of times: in place, without copies
     const d = this.data
     const count = this.count!
     const n = count[k]!
@@ -174,25 +179,29 @@ export class IntervalPool {
     const a = d[s + 2 * q]!
     const b = d[s + 2 * q + 1]!
     if (a < lo && b > hi) {
-      // one interval cut in two: one more interval
-      const after: number[] = []
-      for (let p = 0; p < n; p++)
-        if (p === q) after.push(a, Math.fround(lo), Math.fround(hi), b)
-        else after.push(d[s + 2 * p]!, d[s + 2 * p + 1]!)
-      this.write(k, after)
+      // one interval cut in two: one more interval (moved to a larger slot when it does not fit)
+      if (n < this.room![k]!) {
+        d.copyWithin(s + 2 * q + 4, s + 2 * q + 2, s + 2 * n)
+        d[s + 2 * q + 1] = lo
+        d[s + 2 * q + 2] = hi
+        d[s + 2 * q + 3] = b
+        count[k] = n + 1
+      } else {
+        const after: number[] = []
+        for (let p = 0; p < n; p++)
+          if (p === q) after.push(a, lo, hi, b)
+          else after.push(d[s + 2 * p]!, d[s + 2 * p + 1]!)
+        this.write(k, after)
+      }
       return hi - lo
     }
     let removed = 0
-    // the first interval keeps its start below lo (gone when the rounding empties it)
+    // the first interval keeps its start below lo
     let first = q
     if (a < lo) {
       removed += b - lo
-      const end = Math.fround(lo)
-      if (end > a) {
-        d[s + 2 * q + 1] = end
-        first = q + 1
-      }
-      q++
+      d[s + 2 * q + 1] = lo
+      first = ++q
     }
     // the intervals wholly inside go
     while (q < n && d[s + 2 * q + 1]! <= hi) {
@@ -201,11 +210,8 @@ export class IntervalPool {
     }
     // the last keeps its end above hi
     if (q < n && d[s + 2 * q]! < hi) {
-      const start = d[s + 2 * q]!
-      removed += hi - Math.max(start, lo)
-      const from = Math.fround(hi)
-      if (from < d[s + 2 * q + 1]!) d[s + 2 * q] = from
-      else q++
+      removed += hi - Math.max(d[s + 2 * q]!, lo)
+      d[s + 2 * q] = hi
     }
     if (q > first) {
       d.copyWithin(s + 2 * first, s + 2 * q, s + 2 * n)

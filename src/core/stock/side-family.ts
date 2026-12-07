@@ -89,15 +89,15 @@ export class SideFamily implements CrossTarget {
     })
     const [p] = CROSS_AXES[this.axis]
     const cellOf = new Int32Array(this.nu * this.nv)
+    // ray (i, j): stock index i along axis p, j along q; the face's u and v pick them
+    const uOfI = axes.axis[0] === p
+    const vOfI = axes.axis[1] === p
+    const along = (k: number, n: number, sign: number) => (sign > 0 ? k : n - 1 - k)
     for (let j = 0; j < this.nv; j++)
       for (let i = 0; i < this.nu; i++) {
-        // ray (i, j): stock index i along axis p, j along q; the face's u and v pick them
-        const along = (g: 0 | 1) => {
-          const k = axes.axis[g] === p ? i : j
-          const n = g === 0 ? nfu : nfv
-          return axes.sign[g] > 0 ? k : n - 1 - k
-        }
-        cellOf[j * this.nu + i] = along(1) * nfu + along(0)
+        const u = along(uOfI ? i : j, nfu, axes.sign[0])
+        const v = along(vOfI ? i : j, nfv, axes.sign[1])
+        cellOf[j * this.nu + i] = v * nfu + u
       }
     return { direction: d, grid, axes, cellOf }
   }
@@ -128,6 +128,10 @@ export class SideFamily implements CrossTarget {
 
   remove(i: number, j: number, lo: number, hi: number): void {
     this.pool.subtract(j * this.nu + i, lo, hi)
+  }
+
+  removeAt(k: number, lo: number, hi: number): void {
+    this.pool.subtract(k, lo, hi)
   }
 
   /** Ray k's clip from the `+` face (stock coordinate along the axis). */

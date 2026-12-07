@@ -1,8 +1,8 @@
 // Stock model SM-6 (docs/architecture/stock-model.md#the-tri-dexel-sm-6): the tri-dexel's three
 // ray families – the choice of families, a side setup swept into all three, the ±z fields reading
 // the side cuts, the conservative view, snapshots resumed from the cache, the display mesh, the
-// tool's section and the interval pool's in-place cuts. The geometry against an exact solid: the
-// Manifold oracle (tri-dexel.oracle.test.ts).
+// tool's section, the interval pool's in-place cuts and the cuts across the rays batched (SM-6b).
+// The geometry against an exact solid: the Manifold oracle (tri-dexel.oracle.test.ts).
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import type { Direction } from '../geometry/face'
@@ -12,7 +12,7 @@ import type { SimulateInput } from '../toolpath/simulate'
 import { NO_CLASS_STATS } from '../toolpath/stats'
 import { bullNose, endMill } from '../toolpath/testing/fixtures'
 import { toolProfile } from '../toolpath/tool-profile'
-import { sectionRadius } from './cross-sweep'
+import { CrossBatch, faceAxes, sectionRadius, type CrossTarget } from './cross-sweep'
 import { IntervalPool } from './intervals'
 import { meshVolume, triDexelMesh } from './mesh'
 import { faceSetupFrame } from './query'
@@ -256,5 +256,73 @@ describe('the interval pool, cut in place', () => {
     expect(p.subtract(0, 1, 4)).toBe(2)
     expect(p.subtract(0, 1, 4)).toBe(0)
     expect(p.subtract(0, 0, 10)).toBe(7)
+  })
+})
+
+/** A deterministic generator (no `Math.random`). */
+function lcg(seed: number): () => number {
+  let s = seed >>> 0
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    return s / 2 ** 32
+  }
+}
+
+/** Cut bounds that often meet within a float32 step (the rounding SM-6b's batching must keep). */
+const nearCut = (rnd: () => number): [number, number] => {
+  const at = (x: number) => Math.round(x) / 4 + (rnd() < 0.5 ? (rnd() - 0.5) * 4e-6 : 0)
+  const lo = at(rnd() * 40 - 1)
+  return [lo, lo + (rnd() < 0.1 ? rnd() * 1e-6 : at(rnd() * 12))]
+}
+
+describe('cuts across the rays, batched (SM-6b)', () => {
+  it('commute: any order leaves the same intervals, bit for bit, none of zero length', () => {
+    const rnd = lcg(7)
+    for (let trial = 0; trial < 200; trial++) {
+      const cuts = Array.from({ length: 12 }, () => nearCut(rnd))
+      const a = new IntervalPool(1, 0, 10)
+      const b = new IntervalPool(1, 0, 10)
+      for (const [lo, hi] of cuts) a.subtract(0, lo, hi)
+      for (const [lo, hi] of [...cuts].reverse()) b.subtract(0, lo, hi)
+      expect(b.get(0)).toEqual(a.get(0))
+      expect(b.state().count).toEqual(a.state().count)
+      for (const [lo, hi] of a.get(0)) expect(hi).toBeGreaterThan(lo)
+    }
+  })
+
+  it('remove from every ray what the cuts one by one remove, bit for bit', () => {
+    const stock = { length: 40, width: 12, thickness: 6 }
+    const ny = 12
+    const nz = 6
+    const pool = (): IntervalPool & CrossTarget => {
+      const p = new IntervalPool(ny * nz, 0, 40) as IntervalPool & CrossTarget
+      return Object.assign(p, {
+        axis: 'x' as const,
+        nu: ny,
+        nv: nz,
+        remove: (i: number, j: number, lo: number, hi: number) => p.subtract(j * ny + i, lo, hi),
+        removeAt: (k: number, lo: number, hi: number) => p.subtract(k, lo, hi),
+      })
+    }
+    const rnd = lcg(11)
+    // x rays across a +z setup: lines along y (kc), heights along z (kw), ray kw · ny + kc
+    const f = faceAxes('+z', stock)
+    for (let trial = 0; trial < 20; trial++) {
+      const one = pool()
+      const all = pool()
+      const batch = new CrossBatch(all)
+      batch.begin(f)
+      for (let c = 0; c < 400; c++) {
+        const kc = Math.floor(rnd() * ny)
+        const a = Math.floor(rnd() * nz)
+        const b = rnd() < 0.5 ? nz - 1 : a + Math.floor(rnd() * (nz - a))
+        const [lo, hi] = nearCut(rnd)
+        for (let kw = a; kw <= b; kw++) one.removeAt(kw * ny + kc, lo, hi)
+        batch.column(kc, a, b, lo, hi)
+        if (rnd() < 0.01) batch.begin(f) // a sweep ends: its cuts applied
+      }
+      batch.flush()
+      for (let k = 0; k < ny * nz; k++) expect(all.get(k)).toEqual(one.get(k))
+    }
   })
 })

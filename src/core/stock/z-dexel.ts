@@ -284,6 +284,11 @@ export class ZDexel implements StockModel {
     this.pool.subtract(j * this.nu + i, lo, hi)
   }
 
+  /** `remove` of ray k = j · nu + i. */
+  removeAt(k: number, lo: number, hi: number): void {
+    this.pool.subtract(k, lo, hi)
+  }
+
   /** Some Z ray was carved (a cut from the side, SM-6). */
   get carved(): boolean {
     return this.pool.carved
