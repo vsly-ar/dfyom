@@ -4,6 +4,7 @@
 // setups (v0.2 task F6): the window's setup, its WCS corner and frame, same-direction moves.
 // Commands do the checking; this only builds what the UI shows and sends.
 // Doc: docs/modes/plan-v0.1.md#commands-and-queries-v01, docs/conventions/ui.md#plan-mode-task-37
+import type { FeedsLevel } from '../../../../core/library/machine.dto'
 import { disabledState, unitOfOperation } from '../../../../core/design/disabled'
 import type { OperationKind, PartDTO } from '../../../../core/design/part.dto'
 import { SurfaceTable } from '../../../../core/design/surfaces'
@@ -488,10 +489,44 @@ export interface PlanOperationView {
       >
     >
   >
+  /**
+   * v0.7 PW11: the cutting pass's feeds level (null without a tool; absent in rows read before
+   * it), its values at each level (the chart), the factors behind its feeds and its spindle load.
+   */
+  readonly level?: LevelView | null
+  readonly levels?: readonly LevelRowView[]
+  readonly why?: readonly { readonly factor: string; readonly effect: string }[]
+  readonly spindleLoad?: number | null
   /** Resolved strategy parameters (mm, °), defaults included. */
   readonly strategy: Readonly<Record<string, number | string>>
   /** A through profile: the material it cuts below the stock face (mm), else null (DF23). */
   readonly throughDepth?: number | null
+}
+
+/** `plan.operation.list` `level` (PW11). */
+export interface LevelView {
+  readonly value: FeedsLevel
+  readonly source: 'pass' | 'machine' | 'default'
+  readonly held?: true
+  readonly aeHeld?: true
+}
+
+/** `plan.operation.list` `levels` (PW11): the cutting pass at one level (mm, mm/min, %). */
+export interface LevelRowView {
+  readonly level: FeedsLevel
+  readonly stepdown: number | null
+  readonly stepover: number | null
+  readonly feedRate: number | null
+  readonly spindleLoad: number | null
+  readonly rate: number | null
+  readonly held: boolean
+}
+
+/** The plan machine copy's default feeds level (PW11; absent = normal). */
+export function machineFeedsLevel(plan: PlanDTO): FeedsLevel {
+  const v = plan.snapshots.find((s) => s.id === plan.machine)?.values as
+    { feedsLevel?: FeedsLevel } | undefined
+  return v?.feedsLevel ?? 'normal'
 }
 
 /** `plan.stale.list`. */

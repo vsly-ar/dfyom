@@ -28,6 +28,7 @@ import {
   FEED_FIELD_LABEL,
   pickPreset,
   resolvePassFeeds,
+  type FeedsInput,
   type Overrides,
   type PassFeeds,
   type ResolvedFeeds,
@@ -91,6 +92,11 @@ export interface OperationEvaluation {
    * Doc: docs/plans/proposal-plan-workbench.md#per-pass-feeds
    */
   readonly passFeeds: readonly PassFeeds[]
+  /**
+   * PW11: the cutting pass's feeds inputs (`resolveFeeds`'), for its values at another level
+   * (`feedsLevels`, the level chart); None without a tool.
+   */
+  readonly feedsInput: Option<FeedsInput>
   readonly findings: readonly PlanWarning[]
 }
 
@@ -253,6 +259,7 @@ export function evaluateOperation(
       strategy,
       feeds: None,
       passFeeds: [],
+      feedsInput: None,
       findings,
     }
   }
@@ -287,85 +294,89 @@ export function evaluateOperation(
     ...(aid === undefined ? {} : { aid: { kind: aid.kind === 'witnessMark' ? 'mark' : 'hole' } }),
     toolSnapshotId: op.tool ?? '',
   })
-  const { feeds, passes: passFeeds } = resolvePassFeeds(
-    {
-      kind,
-      tool: t,
-      preset,
-      overrides: overridesOf(settings),
-      materialClass,
-      machine,
-      auto: autoRequested,
-      locked: settings.locked ?? [],
-      stickout,
-      ...(kind === 'facing' && ops[0]?.kind === 'facing'
-        ? { facingDepth: ops[0].depth.canonical }
+  // PW11: the cutting pass's level, else the machine's default, else normal
+  const machineLevel = plan.machine.andThen((m) => m.feedsLevel)
+  const feedsInput: FeedsInput = {
+    kind,
+    tool: t,
+    preset,
+    overrides: overridesOf(settings),
+    materialClass,
+    machine,
+    auto: autoRequested,
+    locked: settings.locked ?? [],
+    stickout,
+    ...(kind === 'facing' && ops[0]?.kind === 'facing'
+      ? { facingDepth: ops[0].depth.canonical }
+      : {}),
+    units: plan.units,
+    ...(settings.level !== undefined
+      ? { level: settings.level, levelSource: 'pass' as const }
+      : machineLevel.isSome()
+        ? { level: machineLevel.unwrap(), levelSource: 'machine' as const }
         : {}),
-      units: plan.units,
-      ...(settings.finishFeeds === undefined
-        ? {}
-        : {
-            finishOverrides: {
-              ...(settings.finishFeeds.walls === undefined
-                ? {}
-                : { walls: overridesOf({ overrides: settings.finishFeeds.walls }) }),
-              ...(settings.finishFeeds.floor === undefined
-                ? {}
-                : { floor: overridesOf({ overrides: settings.finishFeeds.floor }) }),
-            },
-          }),
-      // DF166 R2: F6/F7 at the pitch the helix descends (the ramp angle may hold it below), at
-      // the largest hole (the most per turn)
-      ...(strategy.kind === 'drilling'
-        ? {
-            helixPitch:
-              holes.length === 0
-                ? strategy.helixPitch
-                : helixDescent(
-                    Math.max(...holes),
-                    t.diameter.canonical,
-                    strategy.helixPitch,
-                    strategy.rampAngle,
+    ...(settings.finishFeeds === undefined
+      ? {}
+      : {
+          finishOverrides: {
+            ...(settings.finishFeeds.walls === undefined
+              ? {}
+              : { walls: overridesOf({ overrides: settings.finishFeeds.walls }) }),
+            ...(settings.finishFeeds.floor === undefined
+              ? {}
+              : { floor: overridesOf({ overrides: settings.finishFeeds.floor }) }),
+          },
+        }),
+    // DF166 R2: F6/F7 at the pitch the helix descends (the ramp angle may hold it below), at
+    // the largest hole (the most per turn)
+    ...(strategy.kind === 'drilling'
+      ? {
+          helixPitch:
+            holes.length === 0
+              ? strategy.helixPitch
+              : helixDescent(
+                  Math.max(...holes),
+                  t.diameter.canonical,
+                  strategy.helixPitch,
+                  strategy.rampAngle,
+                ),
+        }
+      : {}),
+    // DF166 R1: the helix circles' inside-arc feed (F13) at the smallest hole
+    ...(strategy.kind === 'drilling' && holes.length > 0
+      ? { boreDiameter: Math.min(...holes) }
+      : {}),
+    // F10 at the deepest point of the cut (plan-v0.4.md P-D)
+    ...(strategy.kind === 'chamfer' || strategy.kind === 'line'
+      ? { chamferDepth: strategy.cutDepth }
+      : {}),
+    // DF157: a chamfer in levels meets one level per pass (F6's ap)
+    ...(strategy.kind === 'chamfer' && strategy.passDepth < strategy.cutDepth
+      ? { chamferPassDepth: strategy.passDepth }
+      : {}),
+    // DF141: a plunged chamfer cuts at the plunge rate, the annulus between its edge Ø and the
+    // cone (F12); the smallest edge of the group (a witness mark: solid, 0)
+    ...(strategy.kind === 'chamfer' && strategy.entry === 'plunge' && t.type === 'chamferMill'
+      ? {
+          chamferPlunge: {
+            edgeDiameter:
+              aid?.kind === 'witnessMark'
+                ? 0
+                : ops.reduce(
+                    (m, o) =>
+                      Math.min(
+                        m,
+                        o.kind === 'chamfer'
+                          ? (chamferEdge(plan.part.operations, o.edgeOf)?.diameter ?? 0)
+                          : 0,
+                      ),
+                    ops.length > 0 ? Infinity : 0,
                   ),
-          }
-        : {}),
-      // DF166 R1: the helix circles' inside-arc feed (F13) at the smallest hole
-      ...(strategy.kind === 'drilling' && holes.length > 0
-        ? { boreDiameter: Math.min(...holes) }
-        : {}),
-      // F10 at the deepest point of the cut (plan-v0.4.md P-D)
-      ...(strategy.kind === 'chamfer' || strategy.kind === 'line'
-        ? { chamferDepth: strategy.cutDepth }
-        : {}),
-      // DF157: a chamfer in levels meets one level per pass (F6's ap)
-      ...(strategy.kind === 'chamfer' && strategy.passDepth < strategy.cutDepth
-        ? { chamferPassDepth: strategy.passDepth }
-        : {}),
-      // DF141: a plunged chamfer cuts at the plunge rate, the annulus between its edge Ø and the
-      // cone (F12); the smallest edge of the group (a witness mark: solid, 0)
-      ...(strategy.kind === 'chamfer' && strategy.entry === 'plunge' && t.type === 'chamferMill'
-        ? {
-            chamferPlunge: {
-              edgeDiameter:
-                aid?.kind === 'witnessMark'
-                  ? 0
-                  : ops.reduce(
-                      (m, o) =>
-                        Math.min(
-                          m,
-                          o.kind === 'chamfer'
-                            ? (chamferEdge(plan.part.operations, o.edgeOf)?.diameter ?? 0)
-                            : 0,
-                        ),
-                      ops.length > 0 ? Infinity : 0,
-                    ),
-            },
-          }
-        : {}),
-    },
-    shapes,
-    data,
-  )
+          },
+        }
+      : {}),
+  }
+  const { feeds, passes: passFeeds } = resolvePassFeeds(feedsInput, shapes, data)
   for (const field of feeds.applicable)
     if (feeds.fields[field].isNone())
       push({
@@ -436,6 +447,7 @@ export function evaluateOperation(
     strategy,
     feeds: Some(feeds),
     passFeeds,
+    feedsInput: Some(feedsInput),
     findings,
   }
 }

@@ -9,6 +9,7 @@ import { Icon } from '../icons/Icon'
 import { Select as RadixSelect } from 'radix-ui'
 import { useId, type Ref } from 'react'
 import { usePortalContainer } from '../UiProvider/UiProvider'
+import { FieldTag } from '../Field/field-tag'
 import styles from './Select.module.css'
 
 export interface SelectOption<V extends string> {
@@ -178,6 +179,8 @@ export function Select<V extends string>({
         <span className={styles['value']}>
           <RadixSelect.Value {...(placeholder ? { placeholder } : {})} />
         </span>
+        {/* PW11: its Field's provenance tag, before the chevron (field-tag.tsx) */}
+        <FieldTag />
         <RadixSelect.Icon className={styles['chevron']}>
           <Icon name="chevron-down" />
         </RadixSelect.Icon>

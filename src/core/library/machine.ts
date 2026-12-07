@@ -23,6 +23,7 @@ import {
 import { checkHolder, holderFromDTO, holderToDTO, type Holder } from './holder'
 import { bedFromDTO, bedHoles, bedToDTO, checkBed, frozenBed, type Bed, type BedHole } from './bed'
 import type {
+  FeedsLevel,
   HomingCorner,
   MachineValuesDTO,
   ProbeDTO,
@@ -292,6 +293,8 @@ export interface MachineProps {
   readonly toolChanger: 'none'
   /** Feeds-and-speeds rigidity preset; None = lowest (`extrusion`). */
   readonly rigidity: Option<Rigidity>
+  /** PW11: the passes' default feeds level; None = `normal`. */
+  readonly feedsLevel: Option<FeedsLevel>
   /** XY homing corner (`$23`); None = `backRight` (GRBL default). */
   readonly homingCorner: Option<HomingCorner>
   /** Homing pull-off (`$27`, length); None = 1 mm. */
@@ -380,6 +383,7 @@ export class Machine implements MachineProps {
     readonly programUnits: 'mm' | 'in',
     readonly toolChanger: 'none',
     readonly rigidity: Option<Rigidity>,
+    readonly feedsLevel: Option<FeedsLevel>,
     readonly homingCorner: Option<HomingCorner>,
     readonly pullOff: Option<Quantity>,
     readonly softLimits: Option<boolean>,
@@ -499,6 +503,7 @@ export class Machine implements MachineProps {
           p.programUnits,
           p.toolChanger,
           p.rigidity,
+          p.feedsLevel,
           p.homingCorner,
           p.pullOff,
           p.softLimits,
@@ -589,6 +594,7 @@ export class Machine implements MachineProps {
         programUnits: dto.programUnits,
         toolChanger: dto.toolChanger,
         rigidity: toOption(dto.rigidity),
+        feedsLevel: toOption(dto.feedsLevel),
         homingCorner: toOption(dto.homingCorner),
         pullOff: q.pullOff,
         softLimits: toOption(dto.softLimits),
@@ -635,6 +641,7 @@ export class Machine implements MachineProps {
       programUnits: this.programUnits,
       toolChanger: this.toolChanger,
       ...optionalField('rigidity', this.rigidity),
+      ...optionalField('feedsLevel', this.feedsLevel),
       ...optionalField('homingCorner', this.homingCorner),
       ...optionalQuantityDTO('pullOff', this.pullOff),
       ...optionalField('softLimits', this.softLimits),

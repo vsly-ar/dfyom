@@ -25,6 +25,8 @@ import { Info } from '../info/Info'
 import { grblNumbers, isHelpTip, type TipContent } from '../info/help-tip'
 import { GrblCode, tipParts } from '../info/HelpTipView'
 import { Tooltip } from '../Tooltip/Tooltip'
+import { TruncatedText } from '../TruncatedText/TruncatedText'
+import { FieldTagContext } from './field-tag'
 import { infoMessages } from '../../messages/info'
 import styles from './Field.module.css'
 import { afterPointerRelease, pointerPressed, trackPointer } from './pointerRelease'
@@ -153,7 +155,11 @@ export interface FieldProps {
    * not spoken: the description already says "GRBL setting 27" and the name stays the label.
    */
   code?: number | readonly number[] | undefined
-  /** Provenance at the title row's end: a short muted tag ("Preset"), its tooltip the sentence. */
+  /**
+   * Provenance: a short muted tag ("Preset") inside the input box after the unit (FieldInput; its
+   * initial while the box is narrow), its tooltip the sentence (PW11; it sat at the title row's
+   * end before and wrapped the label in narrow panes).
+   */
   tag?: { text: string; title: string } | undefined
   /**
    * A press on the title row: replaces the label's own activation (focus the control). The
@@ -357,7 +363,17 @@ export function Field({
           : {})}
       >
         {illustration ? <span className={styles['illustration']}>{illustration}</span> : null}
-        {label}
+        {/* PW11: one line; a label longer than its column clips with "…" (useFieldLabelWidth
+            widens the column where the pane has the room) */}
+        {typeof label === 'string' ? (
+          <span className={styles['labelText']} data-label-text="">
+            <TruncatedText>{label}</TruncatedText>
+          </span>
+        ) : (
+          <span className={styles['labelText']} data-label-text="">
+            {label}
+          </span>
+        )}
         {code === undefined ? null : <GrblCode n={code} spoken={!tipNames(info, code)} />}
         {tip !== undefined ? (
           <Tooltip
@@ -381,12 +397,6 @@ export function Field({
             >
               <Icon name="info" />
             </span>
-          </Tooltip>
-        ) : null}
-        {tag !== undefined ? (
-          <Tooltip content={tag.title} side="top">
-            {/* the text is drawn by CSS: the label's text (the control's name) stays the label */}
-            <span className={styles['tag']} aria-hidden="true" data-text={tag.text} />
           </Tooltip>
         ) : null}
       </label>
@@ -422,7 +432,8 @@ export function Field({
         </Tooltip>
       ) : null}
       <div className={styles['control']} {...(pending !== undefined ? { title: pending } : {})}>
-        {control}
+        {/* PW11: the provenance tag inside the input box (FieldInput), not on the title row */}
+        <FieldTagContext.Provider value={tag}>{control}</FieldTagContext.Provider>
       </div>
       {hasSupport ? (
         <div ref={supportRef} className={styles['support']} data-tier={tier}>

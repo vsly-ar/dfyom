@@ -1,0 +1,10 @@
+{
+  "level": "slightlyAggressive",
+  "spindleSpeed": 15540.82055532532,
+  "feedRate": 3000,
+  "plungeRate": 1000,
+  "stepdown": 2.022014454670899,
+  "chipLoad": 0.09652000000000001,
+  "spindleLoad": 99.9,
+  "warnings": "feeds.feedClamped, feeds.feedClamped, feeds.powerExceeded"
+}

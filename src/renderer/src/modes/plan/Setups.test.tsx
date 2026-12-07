@@ -452,7 +452,11 @@ describe('Setup panel', () => {
     // S5: rotation, retract height and links are in the closed "Links and heights" accordion
     await openInspectorGroup(t.user, insp, 'Links and heights')
     // DF45: a labelled field, its hint in the support area describes the choice
-    expect(within(insp).getByText('Rotation on the table', { selector: 'label' })).toBeVisible()
+    expect(
+      within(insp).getByText('Rotation on the table', {
+        selector: 'label [data-label-text] > span',
+      }),
+    ).toBeVisible()
     expect(
       within(insp).getByRole('radiogroup', { name: 'Rotation on the table' }),
     ).toHaveAccessibleDescription(

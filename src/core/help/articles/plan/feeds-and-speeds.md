@@ -92,6 +92,17 @@ The calculator's chip load per tooth for flat end mills, by tool diameter. The m
 
 Wood and plastic rows assume a router spindle at 18,000 rpm. Aluminium runs at a surface speed of 150–300 m/min. Small tools in metal have no data, so the calculator gives no value there.
 
+## Feeds level
+
+The [[feeds-level|feeds level]] scales a cutting pass's cut on top of the machine's [[machine-rigidity|rigidity]]: Conservative, Semi-conservative, Normal or Slightly aggressive. A pass takes the machine's default unless it has its own.
+
+- In auto mode the calculator works at the level: stepdown and stepover follow it, and Slightly aggressive also moves the chip load up its range.
+- With a preset, the level only lowers the preset's stepdown and stepover; its speed and feeds stay.
+- An entered or locked value always wins.
+- A level never thins the chip: where a narrower or shallower cut would at the same feed (a preset's feed, the machine's feed limit, a bull-nose corner), the pass keeps the normal stepover, or all of Normal's values, and **Why** says so.
+
+The level's (i) charts each level's stepdown, stepover and time for the pass; the gauge beside it is the spindle load. Finishing passes follow their cutting pass's level.
+
 ## Finishing passes
 
 A walls [[plan-passes|pass]] takes its own spindle speed and feed; a floor pass also its own plunge rate and stepover. A finishing pass has no preset, auto mode or locks of its own: it starts from the operation's values. When its spindle speed differs, the program sets the new speed before that pass.

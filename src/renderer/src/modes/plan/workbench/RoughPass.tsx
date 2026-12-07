@@ -3,8 +3,10 @@
 // the defaults: the operation's finishing allowance, 0 / a through profile's skin), then its
 // clearing values (direction, entry, helix Ø, ramp angle, corner radius, breakthrough) as the
 // Clearing pass's field group (StrategyGroup with the Clearing keys), each default resolved for
-// the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`.
+// the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`; its own feeds
+// level (PW11).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
+import { FEEDS_LEVELS, type FeedsLevel } from '../../../../../core/library/machine.dto'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { roughPlanOperationId } from '../../../../../core/plan/passes/roughing'
@@ -14,7 +16,7 @@ import { Quantity } from '../../../../../core/quantity/quantity'
 import { planMessages } from '../../../messages/plan'
 import { Field, FieldIcon, QuantityInput, Select } from '../../../ui'
 import { defaultUnit } from '../../design/model'
-import type { PlanOperationView } from '../model'
+import { machineFeedsLevel, type PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { StrategyGroup } from '../StrategyGroup'
 import { useLibraryItems } from '../usePlan'
@@ -22,7 +24,9 @@ import { roughClearingKeys, roughPassArgs, roughPassValues } from './workbench-m
 import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
+const lv = planMessages.inspector.level
 const AUTO = '__auto'
+const MACHINE = '__machine'
 const END_MILLS = new Set(['flatEndMill', 'bullNoseEndMill'])
 
 /** A stored stock value as the field's quantity (its source as entered). */
@@ -118,6 +122,30 @@ export function RoughPass({
       </Field>
       {stock('stockRadial', w.stockRadial)}
       {stock('stockAxial', w.stockAxial)}
+      {/* PW11: the roughing pass's own feeds level (its feeds are its own, `<op>_rough`) */}
+      <Field
+        label={lv.roughLabel}
+        info={planMessages.inspector.tips.level}
+        {...(pass.feeds?.level === undefined
+          ? { tag: { text: lv.machineTag, title: lv.machineTip } }
+          : {})}
+      >
+        <Select
+          options={[
+            {
+              value: MACHINE,
+              label: lv.names[machineFeedsLevel(plan)] ?? '',
+              description: lv.machineOption,
+            },
+            ...FEEDS_LEVELS.map((v) => ({ value: v, label: lv.names[v] ?? v })),
+          ]}
+          value={pass.feeds?.level ?? MACHINE}
+          disabled={readOnly}
+          onValueChange={(v) =>
+            onPasses([{ id: pass.id, feeds: { level: v === MACHINE ? null : (v as FeedsLevel) } }])
+          }
+        />
+      </Field>
       <StrategyGroup
         plan={plan}
         op={roughOp}

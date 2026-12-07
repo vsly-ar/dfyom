@@ -7,7 +7,7 @@
 // shows its tab (the dock's `reveal`, a user's action), selects its pass and focuses the field.
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
 // docs/modes/run-layout.md#311-implementation-notes
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import { flatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
@@ -16,12 +16,13 @@ import { planMessages } from '../../../messages/plan'
 import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ViewportDock, type DockTab } from '../../../shell/ViewportDock'
-import { ErrorMessage, InspectorGroup, LabelInfo } from '../../../ui'
+import { ErrorMessage, InspectorGroup, LabelInfo, useFieldLabelWidth } from '../../../ui'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
-import { editable, feedFields, type PlanOperationView } from '../model'
+import { editable, feedFields, machineFeedsLevel, type PlanOperationView } from '../model'
+import { FeedsLevel } from '../FeedsLevel'
 import { FEED_FIELDS } from '../operation-fields'
-import { usePlanState, usePlanStore } from '../plan-store'
+import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { PresetField } from '../ToolGroup'
 import { useOperationUpdate } from '../useOperationUpdate'
 import { FinishFeeds } from './FinishFeeds'
@@ -39,6 +40,8 @@ import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
 const t = planMessages.inspector
+/** Passes that do not carry the operation's cutting feeds (PW11: the level's pass time). */
+const NOT_CUTTING = new Set(['walls', 'floor', 'rough'])
 
 export function PlanDock({
   plan,
@@ -66,6 +69,11 @@ export function PlanDock({
   const chosen = usePlanState((s) => s.passChoice[op.id])
   const shown = shownPass(rows, chosen)
   const hasTool = view?.tool != null
+  // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
+  const toolpathEntry = usePlanData(plan.id)?.toolpaths[op.id]
+  const toolpath = toolpathEntry?.toolpath
+  const toolpathOutdated =
+    toolpathEntry !== undefined && (toolpathEntry.stale || toolpathEntry.pendingApply === true)
 
   // a finding's field in the dock (the inspector forwards what it does not hold): its tab shows
   // (a user-initiated reveal), its pass is chosen, then the field is focused once it is there
@@ -111,18 +119,15 @@ export function PlanDock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal, view])
 
+  const onRoot = useCallback((id: PlanDockTab, el: HTMLDivElement | null) => {
+    roots.current[id] = el
+  }, [])
   const failure = failed ? <ErrorMessage error={failed} title={t.commandFailed} /> : null
   const tab = (id: PlanDockTab, body: React.ReactNode) => (
-    <div
-      ref={(el) => {
-        roots.current[id] = el
-      }}
-      className={styles['dockTab']}
-      data-plan-tab={id}
-    >
+    <DockTabRoot id={id} onRoot={onRoot}>
       {failure}
       {body}
-    </div>
+    </DockTabRoot>
   )
   const noTool = (
     <LabelInfo
@@ -166,6 +171,21 @@ export function PlanDock({
           findings={findings}
           onUpdate={update}
           onCancelGesture={cancelGesture}
+          level={
+            hasTool && view !== undefined ? (
+              <FeedsLevel
+                view={view}
+                ownLevel={flat.level}
+                machineLevel={machineFeedsLevel(plan)}
+                toolpath={toolpath}
+                outdated={toolpathOutdated}
+                passType={rows.find((r) => r.enabled && !NOT_CUTTING.has(r.type))?.type}
+                units={units}
+                readOnly={readOnly}
+                onLevel={(level) => update({ level })}
+              />
+            ) : undefined
+          }
         />
         {/* PW6: each finishing pass's own feeds */}
         {hasTool && view !== undefined ? (
@@ -212,4 +232,29 @@ export function PlanDock({
     content: content[spec.id],
   }))
   return <ViewportDock mode="plan" tabs={tabs} reveal={reveal} insetRight={insetRight} />
+}
+
+/** A dock tab's scroll root; its fields' label column fits their labels (PW11). */
+function DockTabRoot({
+  id,
+  onRoot,
+  children,
+}: {
+  id: PlanDockTab
+  onRoot: (id: PlanDockTab, el: HTMLDivElement | null) => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  const fit = useFieldLabelWidth()
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      onRoot(id, el)
+      fit(el)
+    },
+    [id, onRoot, fit],
+  )
+  return (
+    <div ref={ref} className={styles['dockTab']} data-plan-tab={id}>
+      {children}
+    </div>
+  )
 }

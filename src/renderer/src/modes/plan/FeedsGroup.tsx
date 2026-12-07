@@ -1,4 +1,4 @@
-// The operation inspector's Feeds tab (S5): one FeedField per feeds field of the operation's kind,
+// The operation inspector's Feeds tab (S5): the feeds level (PW11, FeedsLevel.tsx), one FeedField per feeds field of the operation's kind,
 // the values adapted to the plan machine (DF139), the chip load and "Show calculation"
 // (FeedsCalculation.tsx). Without a tool, a note says why there is nothing to show.
 // Docs: docs/modes/plan-v0.1.md#feeds-and-speeds, docs/conventions/inspector-layout.md#per-inspector-target-layout
@@ -31,6 +31,7 @@ export function FeedsGroup({
   findings,
   onUpdate,
   onCancelGesture,
+  level,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -46,11 +47,14 @@ export function FeedsGroup({
   onUpdate: (args: object, gesture?: string) => void
   /** Escape in a field's adjust popover (QuantityInput `onCancelGesture`). */
   onCancelGesture: (gesture: string) => Promise<boolean>
+  /** PW11: the cutting pass's feeds level (FeedsLevel.tsx), first in the group. */
+  level?: React.ReactNode
 }): React.JSX.Element {
   return (
     <InspectorGroup title={t.groups.feeds} info={t.tips.feedsGroup}>
       {hasTool && view !== undefined ? (
         <>
+          {level}
           {fields.map((f) => (
             <Slot key={f} field={f}>
               <FeedField

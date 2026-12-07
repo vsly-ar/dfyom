@@ -13,6 +13,7 @@ import {
 } from '../design/part.dto'
 import { DIRECTIONS as FACE_DIRECTIONS } from '../geometry/face'
 import { NAME_MAX, quantityDto } from '../library/item'
+import { FeedsLevelSchema } from '../library/machine.dto'
 import { SnapshotDtoSchema } from '../library/snapshot'
 import { RETRACTIONS } from '../toolpath/links'
 import {
@@ -250,6 +251,7 @@ export type PlanOperationDTO = z.output<typeof PlanOperationDtoSchema>
  * Doc: docs/plans/proposal-plan-workbench.md#passes-belong-to-the-setup
  */
 export const PassFeedsDtoSchema = z.object({
+  level: FeedsLevelSchema.optional().describe("PW11: feeds level; default: the machine's"),
   presetName: z.string().min(1).max(PRESET_NAME_MAX).optional().describe('Default: by material'),
   auto: z
     .literal(true)

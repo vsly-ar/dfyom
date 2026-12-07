@@ -37,7 +37,7 @@ export function useOperationUpdate(
   // PW4: the values live in the setup's passes; the groups read them flat and their flat edits
   // become pass edits (proposal-plan-workbench.md § Implementation (PW4))
   const update = (args: object, gesture?: string) => {
-    const { strategy, presetName, auto, overrides, locks, ...rest } = args as FlatEdit &
+    const { strategy, presetName, auto, overrides, locks, level, ...rest } = args as FlatEdit &
       Record<string, unknown>
     const passes =
       kind === undefined
@@ -48,6 +48,7 @@ export function useOperationUpdate(
             ...(auto === undefined ? {} : { auto }),
             ...(overrides === undefined ? {} : { overrides }),
             ...(locks === undefined ? {} : { locks }),
+            ...(level === undefined ? {} : { level }),
           })
     void send('plan.operation.update', passes.length > 0 ? { ...rest, passes } : rest, gesture)
   }

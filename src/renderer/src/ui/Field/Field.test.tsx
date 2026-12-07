@@ -333,6 +333,22 @@ describe('Field: (i) info tip and provenance tag', () => {
     await expectNoAxeViolations()
   })
 
+  it('PW11: draws the tag inside the input box after the unit, the label alone on its row', () => {
+    setup()
+    const input = screen.getByRole('textbox', { name: 'Depth' })
+    const tag = document.querySelector('[data-field-tag]')!
+    expect(tag.getAttribute('data-field-tag')).toBe('Preset')
+    expect(tag.getAttribute('data-short')).toBe('P')
+    expect(tag.getAttribute('aria-hidden')).toBe('true')
+    // in the box, after the unit; not on the title row
+    expect(tag.previousElementSibling?.textContent).toBe('mm')
+    expect(tag.parentElement!.contains(input)).toBe(true)
+    expect((input as HTMLInputElement).labels![0]!.querySelector('[data-field-tag]')).toBeNull()
+    expect(
+      (input as HTMLInputElement).labels![0]!.querySelector('[data-label-text]'),
+    ).toHaveTextContent('Depth')
+  })
+
   it('opens the tip on keyboard focus only, and closes it when typing starts', async () => {
     const { user } = setup()
     const input = screen.getByRole('textbox', { name: 'Depth' })

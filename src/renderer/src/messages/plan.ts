@@ -1136,6 +1136,48 @@ export const planMessages = {
     autoUnavailable: 'Auto (calculator) unavailable',
     autoUnavailableHint: (reason: string) => `Auto (calculator) is unavailable. ${reason}`,
     machines: (names: string) => `Machines: ${names}`,
+    /** v0.7 PW11: the cutting pass's feeds level, its gauge, time, Why and chart. */
+    level: {
+      label: 'Level',
+      /** The roughing pass's own level (its feeds are its own). */
+      roughLabel: 'Roughing level',
+      /** The option that clears the pass's own level (the machine's), its tag and tooltip. */
+      machineOption: 'Machine default',
+      machineTag: 'Machine',
+      machineTip: 'The plan machine’s feeds level (Library).',
+      names: {
+        conservative: 'Conservative',
+        semiConservative: 'Semi-conservative',
+        normal: 'Normal',
+        slightlyAggressive: 'Slightly aggressive',
+      } as Record<string, string>,
+      /** The gauge: spindle load at the pass's values. */
+      load: 'Load',
+      loadValue: (pct: number) => `${Math.round(pct)} %`,
+      loadNone: 'Load –',
+      time: 'Time',
+      timeValue: (text: string) => `≈ ${text}`,
+      /** The chart's (i) name and its view. */
+      about: 'levels',
+      chartView: 'Levels',
+      chartLabel: 'The cutting pass at each level',
+      chartAxis: 'Relative to Normal',
+      chartRows: {
+        stepdown: 'Stepdown',
+        stepover: 'Stepover',
+        time: 'Time',
+      },
+      /** A level the pass cannot take (it would thin the chip): held at normal. */
+      held: 'Held at Normal',
+      heldHint:
+        'At this level the chip would get thinner than at Normal (the feed cannot follow), so the pass keeps Normal’s values.',
+      aeHeld: 'Stepover kept',
+      aeHeldHint:
+        'A narrower stepover would thin the chip at this feed, so the pass keeps Normal’s stepover; the stepdown follows the level.',
+      why: 'Why',
+      chartHint:
+        'Stepdown, stepover and time of this pass at each level, relative to Normal; the time is estimated from the removal rate.',
+    },
     chipLoad: (mm: string) => `Chip load ${mm} per tooth`,
     /** HL5: the chip load line's (i) name ("About chip load"). */
     chipLoadLabel: 'chip load',
@@ -1237,6 +1279,17 @@ export const planMessages = {
         what: 'Width of each clearing pass ([[stepover|WOC]]); a narrower one thins the chip, so the feed may rise.',
         typical: '40–50 % of D (roughing) · 10–20 % (finishing)',
         more: planMore('feeds', 'stepdown-and-stepover'),
+      },
+      level: {
+        what: 'How hard this pass uses the machine’s rigidity: shallower and narrower, or deeper and wider; never a thinner chip.',
+        typical: 'Normal · Conservative for a first cut or an unattended run',
+        unset: 'The machine’s feeds level, else Normal',
+        more: PLAN_ARTICLES.feedsLevel,
+      },
+      load: {
+        what: 'Spindle power this pass needs at these values, of what the spindle gives at this speed.',
+        typical: 'Up to 80 % (metals) · 100 % (wood, plastics)',
+        more: PLAN_ARTICLES.feedsLevel,
       },
       chipLoad: {
         what: 'Feed per tooth at these values: feed ÷ (rpm × flutes); too low rubs, too high breaks the tool.',
