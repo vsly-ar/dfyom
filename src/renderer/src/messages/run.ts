@@ -2437,8 +2437,41 @@ export const runMessages = {
     machineDiffers: (fields: readonly string[]) =>
       `This plan’s machine copy differs from the one you connected with (${fields.join(', ')}). The plan’s copy is used, and the controller’s settings are checked against it.`,
     /** One `softLimit` finding (DF46), lengths already in the project's unit. */
-    softLimitsAxis: (axis: string, from: string, to: string, travel: string, unit: string) =>
-      `${axis} leaves the travel: the program spans ${from} to ${to} ${unit}, the travel is −${travel} to 0 ${unit}.`,
+    softLimitsAxis: (
+      axis: string,
+      from: string,
+      to: string,
+      min: string,
+      max: string,
+      unit: string,
+    ) =>
+      `${axis} leaves the travel: the program spans ${from} to ${to} ${unit}, the travel is ${min} to ${max} ${unit}.`,
+    /** DF259: one `softLimit` finding, compact: the program's span of the travel; details in its (i). */
+    softLimitsNeed: (axis: string, span: string, room: string, unit: string) =>
+      `${axis} needs ${span} of ${room} ${unit}`,
+    /**
+     * DF259: the run refused at this work zero, as an error: per axis the overrun and the zero's
+     * move (`ends`: the axis's [low, high] end; `ways`: the zero's move [towards −, towards +]).
+     */
+    refusal: {
+      title: 'Program outside the travel',
+      about: 'About the program outside the travel',
+      help: 'At this work zero the program runs past the end of the machine’s travel, where GRBL’s soft limits would stop it with an alarm. Move the work zero by the amount shown (jog there and set the zero again), or change the plan; the check runs again when the zero changes.',
+      past: (axis: string, by: string, unit: string, end: string, move: string, way: string) =>
+        `${axis}: ${by} ${unit} past the ${end} end · move zero ${move} ${unit} ${way}`,
+      tooLong: (axis: string, by: string, unit: string) =>
+        `${axis}: ${by} ${unit} longer than the travel · no work zero fits`,
+      ends: {
+        x: ['left', 'right'],
+        y: ['front', 'back'],
+        z: ['bottom', 'top'],
+      } as Record<'x' | 'y' | 'z', readonly [string, string]>,
+      ways: {
+        x: ['left', 'right'],
+        y: ['to the front', 'to the back'],
+        z: ['down', 'up'],
+      } as Record<'x' | 'y' | 'z', readonly [string, string]>,
+    },
     /** v0.5 RV7: one `workArea` finding: inside the travel, outside the marked work area. */
     softLimitsArea: (
       axis: string,
@@ -2470,6 +2503,7 @@ export const runMessages = {
           ? ` No overshoot fits it (now ${facing.overshoot} ${unit}): face with a larger tool.`
           : ` Set its overshoot to ${facing.fits} ${unit} (now ${facing.overshoot} ${unit}), or face with a larger tool.`),
     softLimitsFix: 'Move the work zero so the program fits the travel, then start again.',
+    softLimitsDetails: (axis: string) => `About ${axis} and the travel`,
     softLimitsFailed: 'The soft-limit check failed:',
     checksTitle: 'Before you start',
     start: 'Start run',

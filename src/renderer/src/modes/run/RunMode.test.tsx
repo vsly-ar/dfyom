@@ -1340,7 +1340,7 @@ describe('Run mode', () => {
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     await within(preflight).findByText(
-      'X leaves the travel: the program spans -812.000 to -12.000 mm, the travel is −800.000 to 0 mm.',
+      'X leaves the travel: the program spans -812.000 to -12.000 mm, the travel is -800.000 to 0.000 mm.',
     )
     const start = within(preflight).getByRole('button', { name: 'Start simulation' })
     expect(start).toBeDisabled()
@@ -1352,6 +1352,61 @@ describe('Run mode', () => {
     await within(preflight).findByText('Inside the travel at this work zero.')
     await waitFor(() => expect(start).toBeEnabled())
     expect(t.callsOf('run.job.check')).toHaveLength(2)
+    await expectNoAxeViolations()
+  })
+
+  // DF259: the refusal is an error (alert, danger tone) naming each axis, its overrun and the
+  // zero's move; the explanation under the (i)
+  it('pre-flight: the refusal names each axis past the travel and the work zero move (DF259)', async () => {
+    const t = await renderRun()
+    t.machine.findings = [
+      {
+        rule: 'softLimit',
+        params: {
+          ...{ axis: 'x', min: -298.35, max: 0.65, travel: 300 },
+          ...{ rangeMin: -300, rangeMax: 0, span: 299, shift: -0.65 },
+        },
+      },
+      {
+        rule: 'softLimit',
+        params: {
+          ...{ axis: 'y', min: -201.15, max: -101.15, travel: 200 },
+          ...{ rangeMin: -200, rangeMax: 0, span: 100, shift: 1.15 },
+        },
+      },
+      {
+        rule: 'softLimit',
+        params: {
+          ...{ axis: 'z', min: -90, max: 0, travel: 80 },
+          ...{ rangeMin: -80, rangeMax: 0, span: 90 },
+        },
+      },
+    ]
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const refusal = await within(preflight).findByRole('alert')
+    expect(refusal).toHaveAttribute('data-tone', 'danger')
+    expect(within(refusal).getByText('Program outside the travel')).toBeVisible()
+    expect(
+      within(refusal)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'X: 0.650 mm past the right end · move zero 0.650 mm left',
+      'Y: 1.150 mm past the front end · move zero 1.150 mm to the back',
+      'Z: 10.000 mm longer than the travel · no work zero fits',
+    ])
+    expect(
+      within(refusal).getByRole('button', { name: 'About the program outside the travel' }),
+    ).toBeVisible()
+    // the facts row: the span of the travel, compact
+    expect(within(preflight).getByText('X needs 299.000 of 300.000 mm')).toBeVisible()
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription(/X: 0\.650 mm past the right end/)
     await expectNoAxeViolations()
   })
 

@@ -17,6 +17,7 @@ import { Heightmap, steps } from './testing/oracles'
 import { toWcs, type WcsRotation } from './wcs'
 import type { FacingWindow, Toolpath } from './model'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { zeroFit } from '../run/grbl/envelope'
 
 /** The 3020 of the user's report: 300 × 200 travel, no marked work area. */
 const M3020: ClipMachine = {
@@ -34,12 +35,39 @@ function extent(tp: Toolpath): { lo: Vec2; hi: Vec2 } {
 
 describe('setupWindow', () => {
   it('unplaced: the usable stretch less the margin at each travel end, centred on the stock', () => {
+    const w = setupWindow('xy', M3020, { x: 120, y: 100 })
+    const half = (300 - 2 * CLIP_MARGIN) / 2
+    expect(w.x![0]).toBeCloseTo(60 - half, 9)
+    expect(w.x![1]).toBeCloseTo(60 + half, 9)
+  })
+
+  // DF259: the user's 302.3 mm plate on the 300 mm travel. Centred, the window was X 1.65…300.65:
+  // its work zero 1.15 mm past the travel's left end, where no jog takes the tool, so the run's
+  // soft-limit check refused every zero the user could set.
+  it('unplaced, stock longer than the stretch: the work zero stays where the tool reaches', () => {
     const w = setupWindow('x', M3020, { x: 302.3, y: 100 })
     expect(w.y).toBeUndefined()
-    const half = (300 - 2 * CLIP_MARGIN) / 2
-    expect(w.x![0]).toBeCloseTo(151.15 - half, 9)
-    expect(w.x![1]).toBeCloseTo(151.15 + half, 9)
+    expect(w.x![0]).toBeCloseTo(0, 9)
+    expect(w.x![1]).toBeCloseTo(300 - 2 * CLIP_MARGIN, 9)
   })
+
+  // DF259: Plan's clip and the run's soft-limit check share one envelope: a clipped program fits
+  // the travel at every zero within CLIP_MARGIN of the one the clip assumes, on either frame
+  for (const [name, range] of [
+    ['default build [−travel, 0]', [-300, 0]],
+    ['forced origin homing to − [0, travel]', [0, 300]],
+  ] as const)
+    for (const size of [302.3, 400, 120, 299])
+      it(`a clipped program fits at the zero it assumes (${name}, stock ${size} mm)`, () => {
+        const [lo, hi] = setupWindow('x', M3020, { x: size, y: 100 }).x!
+        // the zero the clip assumes, from the travel's min end, in the run's frame
+        const zero = range[0] - lo + CLIP_MARGIN
+        for (const off of [-CLIP_MARGIN, 0, CLIP_MARGIN])
+          expect(zeroFit(range, zero + off, lo, hi).shift).toBe(0)
+        // and the zero is one the tool reaches
+        expect(zero).toBeGreaterThanOrEqual(range[0])
+        expect(zero).toBeLessThanOrEqual(range[1])
+      })
 
   it('placed: the reach less the placement; a marked side keeps its own margin', () => {
     const marked: ClipMachine = { ...M3020, range: { x: [0, 280], y: [0, 200] } }
@@ -113,16 +141,17 @@ describe('generateFacing with a work-area window', () => {
     map.sweep(tool, tp)
     const at = (x: number, y: number) => map.z[Math.floor(y / 0.5) * map.nx + Math.floor(x / 0.5)]
     expect(at(160, 50)).toBeCloseTo(-0.5, 9)
-    expect(at(0.25, 50)).toBe(0)
+    // DF259: the work zero (the stock's left edge) where the tool reaches: faced from the left
+    // edge, the strip past the reach on the right
+    expect(at(0.25, 50)).toBeCloseTo(-0.5, 9)
     expect(at(319.75, 50)).toBe(0)
     const short = clipShortfall(w, size, { flatRadius: 3.165, step: 4.7 }, 'x')
     expect(short).toHaveLength(1)
     expect(short[0]!.axis).toBe('x')
-    // symmetric about the stock centre
-    expect(short[0]!.lo).toBeCloseTo(short[0]!.hi, 9)
+    expect(short[0]!.lo).toBe(0)
     // along the rows the flat reaches the half chord h between rows a step apart (DF176)
     const h = Math.sqrt(3.165 ** 2 - 2.35 ** 2)
-    expect(short[0]!.lo + short[0]!.hi).toBeCloseTo(320 - (300 - 2 * CLIP_MARGIN) - 2 * h, 9)
+    expect(short[0]!.lo + short[0]!.hi).toBeCloseTo(320 - (300 - 2 * CLIP_MARGIN) - h, 9)
   })
 
   it('no U-turn bulges past the window; a window that misses the stock is an error', () => {

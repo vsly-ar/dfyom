@@ -136,3 +136,58 @@ export function travelViolation(frame: TravelFrame, target: V3): TravelViolation
   }
   return undefined
 }
+
+/**
+ * Hardening DF259: the tool centre's window along one axis (work coordinates) that stays inside
+ * `range` (machine coordinates, or any frame `zero` is measured in) with the work zero at `zero`.
+ * The one rule shared by Plan's clip to the work area (`setupWindow`, the zero it assumes) and the
+ * run's soft-limit check (`zeroFit`): a program inside this window fits at that zero.
+ * Doc: docs/architecture/grbl.md#one-travel-envelope-df259
+ */
+export function programWindow(
+  range: readonly [number, number],
+  zero: number,
+): readonly [number, number] {
+  return [range[0] - zero, range[1] - zero]
+}
+
+/**
+ * Hardening DF259: the work zero (same frame as `range`) nearest `wanted` from which the tool can
+ * still reach `range`'s ends: clamped to `range` (a zero is set by jogging the tool to it).
+ */
+export function reachableZero(range: readonly [number, number], wanted: number): number {
+  return Math.min(range[1], Math.max(range[0], wanted))
+}
+
+/** How a program's extent along one axis fits the travel at the live work zero (DF259). */
+export interface ZeroFit {
+  /** The program's extent, mm. */
+  readonly span: number
+  /** The travel's length, mm. */
+  readonly room: number
+  /**
+   * mm to move the work zero along the axis so the program fits (+ towards the axis's +, − towards
+   * its −, 0 when it fits); undefined when the program is longer than the travel.
+   */
+  readonly shift: number | undefined
+}
+
+/**
+ * Hardening DF259: a program's extent along one axis (`lo`, `hi`, work coordinates) at the work
+ * zero `zero` against the axis's travel `range` (`travelRange`), with GRBL's µm slack: inside
+ * `programWindow`, else the zero's move that puts it there. A program already in machine
+ * coordinates passes `zero` 0.
+ */
+export function zeroFit(
+  range: readonly [number, number],
+  zero: number,
+  lo: number,
+  hi: number,
+): ZeroFit {
+  const span = hi - lo
+  const room = range[1] - range[0]
+  if (span > room + 1e-6) return { span, room, shift: undefined }
+  const [w0, w1] = programWindow(range, zero)
+  const shift = lo < w0 - 1e-6 ? w0 - lo : hi > w1 + 1e-6 ? w1 - hi : 0
+  return { span, room, shift }
+}

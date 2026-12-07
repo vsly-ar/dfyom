@@ -8,6 +8,7 @@
 import type { Vec2 } from '../geometry/model'
 import type { FacingWindow } from './model'
 import type { WcsRotation } from './wcs'
+import { programWindow, reachableZero } from '../run/grbl/envelope'
 
 /**
  * mm the clipped tool centre stays inside a travel end (GRBL's soft limits stop a move past it;
@@ -37,8 +38,11 @@ export function setupSize(rotation: WcsRotation, faceSize: Vec2): Record<Axis, n
 
 /**
  * The tool centre's window per clipped machine axis in the setup frame (the stock's front-left
- * corner at 0): on a placed axis the reach (`range − placement`), else the usable stretch's
- * length centred on the stock; less `CLIP_MARGIN` at a travel end.
+ * corner, the work zero, at 0): the usable stretch less `CLIP_MARGIN` at a travel end, seen from
+ * the work zero (`programWindow`). On a placed axis the zero is the placement; else the stock is
+ * centred on the stretch, the zero kept where the tool reaches it (DF259: a stock longer than
+ * the stretch puts its zero at the stretch's start, not past the travel's end, so the run's
+ * soft-limit check passes with the zero jogged there, within `CLIP_MARGIN` either way).
  */
 export function setupWindow(
   clip: ClipAxes,
@@ -51,12 +55,8 @@ export function setupWindow(
     const [lo, hi] = machine.range[a]
     const a0 = lo + (lo <= EPS ? CLIP_MARGIN : 0)
     const a1 = hi - (hi >= machine.travel[a] - EPS ? CLIP_MARGIN : 0)
-    const p = placement?.[a]
-    if (p !== undefined) out[a] = [a0 - p, a1 - p]
-    else {
-      const half = Math.max(0, a1 - a0) / 2
-      out[a] = [size[a] / 2 - half, size[a] / 2 + half]
-    }
+    const zero = placement?.[a] ?? reachableZero([a0, a1], (a0 + a1 - size[a]) / 2)
+    out[a] = programWindow([a0, a1], zero)
   }
   return out
 }

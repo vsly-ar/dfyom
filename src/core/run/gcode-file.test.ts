@@ -187,7 +187,10 @@ describe('fileSoftLimits', () => {
     expect(f[0]?.params).toMatchObject({ min: -15, max: 20, travel: 300 })
     const z = prepareGcodeFile('G21 G90\nG0 Z15\nG1 Z-3 F100\n').lines
     const fz = fileSoftLimits(z, { workZero: [-20, -150, -10], mpos: [-1, -1, -1], travel })
-    expect(fz.map((x) => x.params)).toEqual([{ axis: 'z', min: -13, max: 5, travel: 80 }])
+    // DF259: the travel it is checked against, the program's span and the zero's move
+    expect(fz.map((x) => x.params)).toEqual([
+      { axis: 'z', min: -13, max: 5, travel: 80, rangeMin: -80, rangeMax: 0, span: 18, shift: -5 },
+    ])
   })
 
   it('v0.5 RV7: inside the travel but outside the work area is its own finding', () => {

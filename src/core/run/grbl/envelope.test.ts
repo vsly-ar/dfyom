@@ -14,6 +14,9 @@ import {
   travelBox,
   travelRange,
   travelViolation,
+  programWindow,
+  reachableZero,
+  zeroFit,
 } from './envelope'
 import { parseBuildOptions } from './status'
 
@@ -112,5 +115,53 @@ describe('the virtual machine as a forced-origin build (DF174)', () => {
     settle(e)
     expect(e.status().mpos).toEqual([100, 50, -10])
     expect(send(e, '$J=G53 G90 X-5 F1000\n')).toContain('error:15')
+  })
+})
+
+// Hardening DF259: one travel envelope for Plan's clip and the run's soft-limit check
+// (docs/architecture/grbl.md#one-travel-envelope-df259)
+describe('programWindow, reachableZero, zeroFit (DF259)', () => {
+  const frame = { travel: [300, 200, 80] as const }
+
+  it('the window is the travel seen from the work zero', () => {
+    expect(programWindow([-300, 0], -299.5)).toEqual([-0.5, 299.5])
+    expect(programWindow([0, 300], 0.5)).toEqual([-0.5, 299.5])
+  })
+
+  it('a zero is kept where the tool reaches', () => {
+    expect(reachableZero([0.5, 299.5], -1.15)).toBe(0.5)
+    expect(reachableZero([0.5, 299.5], 400)).toBe(299.5)
+    expect(reachableZero([0.5, 299.5], 90)).toBe(90)
+  })
+
+  it("the user's clipped facing (X 0…299) at zeros near the left end of [−300, 0]", () => {
+    const x = travelRange(frame, 0)
+    expect(x).toEqual([-300, 0])
+    // the zero the clip assumes, and the 0.5 mm either side of it
+    for (const z of [-299.5, -300, -299]) expect(zeroFit(x, z, 0, 299).shift).toBe(0)
+    // jogged 1.8 mm short of the left end: the program ends 0.8 mm past X 0; move it 0.8 mm left
+    const short = zeroFit(x, -298.2, 0, 299)
+    expect(short.span).toBe(299)
+    expect(short.room).toBe(300)
+    expect(short.shift).toBeCloseTo(-0.8, 9)
+    // the old centred window (1.65…300.65) fits at no zero the tool reaches
+    expect(zeroFit(x, -300, 1.65, 300.65).shift).toBeCloseTo(-0.65, 9)
+  })
+
+  it('signs: a program off the low end moves the zero towards +; longer than the travel: none', () => {
+    expect(zeroFit([-300, 0], -30, -5, 20).shift).toBe(0)
+    expect(zeroFit([-300, 0], -298, -5, 20).shift).toBeCloseTo(3, 9)
+    expect(zeroFit([0, 300], 0, -2, 20).shift).toBeCloseTo(2, 9)
+    expect(zeroFit([-300, 0], -150, 0, 302.3).shift).toBeUndefined()
+    // GRBL's µm slack
+    expect(zeroFit([-300, 0], -300 - 1e-7, 0, 300).shift).toBe(0)
+  })
+
+  it('a forced-origin build homing to − keeps the same length: the same zeros relative to the end', () => {
+    const forced = { travel: [300, 200, 80] as const, homingMask: 1, forcedOrigin: true }
+    const x = travelRange(forced, 0)
+    expect(x).toEqual([0, 300])
+    expect(zeroFit(x, 0.5, 0, 299).shift).toBe(0)
+    expect(zeroFit(x, 1.8, 0, 299).shift).toBeCloseTo(-0.8, 9)
   })
 })

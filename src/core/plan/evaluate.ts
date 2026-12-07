@@ -787,7 +787,7 @@ export function facingClipFindings(
     return {
       code: 'plan.machine',
       severity: 'warning',
-      message: `${A} ${r2(f.lo + f.hi)} mm of the stock is outside the work area (${parts.join(', ')}): the clipped facing leaves it uncut${placed ? '' : '; the work area is centred on the stock until it is placed on the machine'}`,
+      message: `${A} ${r2(f.lo + f.hi)} mm of the stock is outside the work area (${parts.join(', ')}): the clipped facing leaves it uncut${placed ? '' : '; until the stock is placed on the machine it is taken centred on the work area, its work zero where the tool reaches'}`,
       planOperationId: e.planOperation.id,
       field: 'strategy.workAreaClip',
       rule: 'workAreaClip',

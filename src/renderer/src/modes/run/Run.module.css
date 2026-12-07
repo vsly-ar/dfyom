@@ -147,6 +147,28 @@
   color: var(--warning);
 }
 
+/* DF259: a refusal (the run cannot start at this work zero): the error tone (ErrorMessage's) */
+.notice[data-tone='danger'] {
+  border-color: var(--danger);
+  background: var(--danger-subtle);
+}
+
+.notice[data-tone='danger'] > svg {
+  color: var(--danger);
+}
+
+/* DF259: one compact line per axis that leaves the travel */
+.refusalAxes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .notice > div {
   display: grid;
   gap: var(--space-1);
