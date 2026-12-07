@@ -178,7 +178,7 @@ export {
 export { Term, type TermProps } from './Term/Term'
 export { Toast, ToastAnchor, ToastRegion, TOAST_DURATION_MS, type ToastProps } from './Toast/Toast'
 export { Toolbar, ToolbarButton, ToolbarSeparator, type ToolbarProps } from './Toolbar/Toolbar'
-export { Tooltip, type TooltipProps } from './Tooltip/Tooltip'
+export { Tooltip, escapeTakenOnlyByTooltip, type TooltipProps } from './Tooltip/Tooltip'
 export { isClipped, TruncatedText, type TruncatedTextProps } from './TruncatedText/TruncatedText'
 export { UndoRedo, type UndoRedoProps } from './UndoRedo/UndoRedo'
 export {

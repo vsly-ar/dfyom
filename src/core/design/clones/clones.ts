@@ -318,24 +318,40 @@ export function sourceItems(
 }
 
 /**
- * DF240 CU2: a new Clones' default name from its source: "<first item> clones" ("Pocket 1
- * clones"), "+N" for the other top-level items ("Pocket 1 +2 clones"); a name another feature
- * already has takes the first free " 2", " 3", … Undefined for a source with no known item (the
- * kind's "Clones <n>" then, and `sourceIssues` names the ids).
+ * DF240 CU2 (docs/modes/features.md#clones-ux-hardening-df240): a new Clones' default name from
+ * its source: "<first item> clones" ("Pocket 1 clones"), two items "Pocket 1 + Pocket 2 clones",
+ * three or more "Pocket 1 + 2 more clones". A member Clones is named by its root source item (a
+ * Clones of "Pocket 1 clones" is "Pocket 1 clones 2", not "Pocket 1 clones clones"). A name
+ * another feature already has takes the first free " 2", " 3", … Undefined for a source with no
+ * known item (the kind's "Clones <n>" then, and `sourceIssues` names the ids).
  */
 export function clonesDefaultName(
   source: ClonesSource,
   features: readonly { readonly feature: SourceItemFeature }[],
   ops: readonly SourceItemOperation[],
 ): string | undefined {
+  const byId = (id: string) => features.find((l) => l.feature.id === id)?.feature
+  // a Clones item reads as its root source's first item (nesting is two levels at most)
+  const label = (item: { id: string; name: string; feature: boolean }, depth = 0): string => {
+    const f = item.feature ? byId(item.id) : undefined
+    if (f?.kind !== 'clones' || f.source === undefined || depth > 2) return item.name
+    const inner = sourceItems(f.source as ClonesSource, features, ops)[0]
+    return inner === undefined ? item.name : label(inner, depth + 1)
+  }
   const items = sourceItems(source, features, ops)
   const first = items[0]
   if (first === undefined) return undefined
-  const more = items.length > 1 ? ` +${items.length - 1}` : ''
+  const head = label(first)
+  const second = items.length === 2 && items[1] !== undefined ? label(items[1]) : undefined
+  const more = items.length > 1 ? ` + ${items.length - 1} more` : ''
   const taken = new Set(features.map((l) => l.feature.name))
   const named = (n: number) => {
-    const tail = `${more} clones${n > 1 ? ` ${n}` : ''}`
-    return `${first.name.slice(0, NAME_MAX - tail.length).trimEnd()}${tail}`
+    const tail = ` clones${n > 1 ? ` ${n}` : ''}`
+    if (second !== undefined) {
+      const both = `${head} + ${second}${tail}`
+      if (both.length <= NAME_MAX) return both
+    }
+    return `${head.slice(0, NAME_MAX - more.length - tail.length).trimEnd()}${more}${tail}`
   }
   let n = 1
   while (taken.has(named(n))) n++
@@ -572,7 +588,7 @@ export function sourceIssues(
       at(
         featurePath(k),
         'clonesNestedSource',
-        `${id}'s source (${missing.join(', ')}) must be in the group with it`,
+        `the source of ${id} (${missing.join(', ')}) must be in the group with it`,
       )
   })
   // a Clones that is a member of another keeps its source while it is one (G5)

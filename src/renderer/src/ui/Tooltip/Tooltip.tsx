@@ -43,6 +43,34 @@ export interface TooltipProps {
   hoverable?: boolean
 }
 
+/**
+ * Escape keydowns a control tooltip closed (Radix dismisses the topmost layer and marks the event
+ * handled), and whether anything after it took the key as well. A control tooltip goes on any key
+ * and the key still does its job, so a handler that skips handled Escapes may still act on one
+ * only the tooltip took (`escapeTakenOnlyByTooltip`; the Clones draft, DF240 follow-up).
+ */
+const tooltipEscapes = new WeakMap<Event, { others: boolean }>()
+
+function markEscape(e: KeyboardEvent): void {
+  if (tooltipEscapes.has(e)) return
+  const rec = { others: e.defaultPrevented }
+  tooltipEscapes.set(e, rec)
+  // Radix calls preventDefault right after this callback; a later call is another handler's
+  const native = e.preventDefault.bind(e)
+  let radix = !e.defaultPrevented
+  e.preventDefault = () => {
+    if (radix) radix = false
+    else rec.others = true
+    native()
+  }
+}
+
+/** The Escape was handled only by closing a control tooltip (nothing else prevented it). */
+export function escapeTakenOnlyByTooltip(e: Event): boolean {
+  const rec = tooltipEscapes.get(e)
+  return rec !== undefined && !rec.others
+}
+
 /** Where focus goes when a trigger opens something: its tooltip stays down meanwhile. */
 const POPUP = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]'
 
@@ -112,6 +140,7 @@ export function Tooltip({
           data-rich={rich || undefined}
           data-control={hoverable ? undefined : ''}
           data-line={line === undefined || line === null ? undefined : ''}
+          {...(hoverable ? {} : { onEscapeKeyDown: markEscape })}
         >
           {line === undefined || line === null ? (
             <>

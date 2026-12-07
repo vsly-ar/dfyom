@@ -1,5 +1,5 @@
 // Clones UX (hardening DF240) in the built app: Make Clones… on a pocket opens an empty draft,
-// Add row → Offset, Escape makes the Clones ("Pocket 1 clones", the pocket's icon with the Clones
+// Add row → Offset, one Escape (a tooltip open) makes the Clones ("Pocket 1 clones", the pocket's icon with the Clones
 // badge); a second pocket's draft is made by clicking another row; selecting a Clones shows the
 // tabs Clones and "Pocket 1", whose inspector edits the pocket's depth for every instance. With
 // DFYOM_DF240_DIR set it captures 1280 × 800 light and dark renders of the navigator with both
@@ -101,11 +101,14 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
   await setField(inspector, 'Step X', '20')
   const readout = inspector.getByText(/instances? ·/).first()
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
-  // a lingering tooltip would take the first Escape (Radix closes it): none open
+  // one Escape with a control tooltip open closes it and makes the Clones (DF240 follow-up); an
+  // (i)'s help tip the pointer passed first must be gone (it keeps its Escape, WCAG 1.4.13)
   await inspector.getByText('New Clones').hover()
-  await page.waitForTimeout(800)
   await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await inspector.getByRole('button', { name: 'Remove row 1' }).hover()
+  await expect(page.getByRole('tooltip')).toHaveText(/Remove row 1/)
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
   const first = navigator.getByRole('button', { name: /^Pocket 1 clones, ×4/ })
   await expect(first).toHaveAttribute('aria-pressed', 'true')
   await expect(first.locator('[data-clones-icon="pocket"] [data-icon="clones"]')).toHaveCount(1)
