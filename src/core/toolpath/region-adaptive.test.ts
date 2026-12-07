@@ -1,7 +1,9 @@
 // Adaptive clearing AC1 (docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes): the
 // level generator's own numbers, and every generated toolpath proved with the engagement oracle
 // (passes at the optimal load; the helix bore and the boundary loop's corners the documented
-// exceptions), the coverage oracle and the generic rules. The corpus run with times is
+// exceptions), the coverage oracle and the generic rules. AC2 (#ac2-implementation-notes):
+// stay-down links measure no engagement but where the next cut starts, no plunge and no lift
+// inside the roughing, the early exit at sharp corners. The corpus run with times is
 // `region-adaptive.perf.ts`.
 import { describe, expect, it } from 'vitest'
 import type { Vec2, Vec3 } from '../geometry/model'
@@ -13,10 +15,14 @@ import { Ok } from '../../shared/result'
 import type { PocketStrategy, Toolpath, ToolpathTool } from './model'
 import {
   adaptivePiece,
+  adaptivePlans,
+  EARLY_CORNER_DEG,
   fitPass,
+  LINK_LIFT,
   loadAngle,
   LOOP_MAX_DEG,
   probeLimit,
+  sharpestCorner,
   type AdaptivePlan,
 } from './region-adaptive'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
@@ -25,6 +31,8 @@ import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
 import { placeLoops, pocketDeepCuts, pocketRapids, regionCoverage } from './testing/region-coverage'
 import { violations } from './testing/rules'
 import { segPoint, type Seg } from './path'
+import { steps as pathSteps } from './testing/oracles'
+import { triangle } from './testing/region-fixtures'
 
 const port = nodeRegion2d()
 const ALLOWANCE = 0.2
@@ -74,6 +82,7 @@ function rules(inp: RegionPocketInput, tp: Toolpath): string[] {
     ...pocketDeepCuts(tp, inp, { cell: 0.2 }),
     ...violations(tp, {
       feedRate: inp.cutting.feedRate,
+      linkFeedRate: RATES[0],
       plungeRate: inp.cutting.plungeRate,
       rampAngle: inp.strategy.rampAngle,
       retractZ: onZ + inp.heights.retractHeight,
@@ -97,6 +106,42 @@ function prove(inp: ReturnType<typeof input>, tp: Toolpath) {
   })
 }
 
+/**
+ * AC2's link proof: no link sample over one of the oracle's 2° probes (a graze of the probe's
+ * 0.01 mm inset) but where the link ends (the next cut starts touching material there), every link at most `LINK_LIFT` over the floor it leaves, no plunge and no rapid
+ * inside the roughing after its first entry (stay-down within and between levels).
+ */
+function linkFaults(tp: Toolpath, p: ReturnType<typeof prove>): string[] {
+  const out: string[] = []
+  const list = pathSteps(tp)
+  for (const m of p.result.moves) {
+    if (m.role !== 'link' || m.maxDeg <= 2) continue
+    const to = list[m.step]!.move.to
+    const d = Math.hypot(m.at[0] - to[0], m.at[1] - to[1])
+    if (d > 0.15)
+      out.push(`link reads ${m.maxDeg}° at ${m.at.join(',')}, ${d.toFixed(2)} mm before its end`)
+  }
+  const rough = tp.passes.filter((x) => x.kind === 'rough').flatMap((x) => x.moves)
+  const firstFeed = rough.findIndex((m) => m.kind !== 'rapid')
+  for (const [i, m] of rough.entries()) {
+    if (m.kind === 'drill') continue
+    if (m.role === 'plunge') out.push(`plunge to ${m.to.join(',')}`)
+    if (m.kind === 'rapid' && i > firstFeed) out.push(`rapid (${m.role}) to ${m.to.join(',')}`)
+  }
+  // the floors: the Z of the cuts; a link runs from one up to LINK_LIFT over it
+  const floors = [
+    ...new Set(rough.flatMap((m) => (m.kind !== 'drill' && m.role === 'cut' ? [m.to[2]] : []))),
+  ]
+  for (const m of rough)
+    if (
+      m.kind !== 'drill' &&
+      m.role === 'link' &&
+      !floors.some((z) => m.to[2] >= z - 1e-9 && m.to[2] <= z + LINK_LIFT + 1e-9)
+    )
+      out.push(`link off its floor at ${m.to.join(',')}`)
+  return out
+}
+
 const coverage = (inp: ReturnType<typeof input>, tp: Toolpath) =>
   regionCoverage(
     inp.operation.region,
@@ -114,6 +159,39 @@ describe('engagement limit', () => {
     expect(loadAngle(3, 3)).toBeCloseTo(90, 9)
     expect(loadAngle(6, 3)).toBeCloseTo(180, 9)
     expect(probeLimit(0.6, 3, 2.99)).toBeLessThan(loadAngle(0.6, 3))
+  })
+})
+
+describe('sharpestCorner (AC2 early exit)', () => {
+  const R = 3
+  const T = (loops: Loop[]) => port.offset(port.normalise(loops).unwrap(), R + ALLOWANCE).unwrap()
+  it('reads a sharp rectangle as 90°, a filleted one wider than the minimum radius as none', () => {
+    expect(sharpestCorner(T([rect(0, 0, 40, 30, 0)]).pieces[0]!, 0.6)).toBeCloseTo(90, 6)
+    expect(sharpestCorner(T([rect(0, 0, 40, 30, 4)]).pieces[0]!, 0.6)).toBe(180)
+  })
+  it('reads a triangle by its sharpest corner; an island rounds its corners away', () => {
+    expect(sharpestCorner(T([triangle(30, 40)]).pieces[0]!, 0.6)).toBeCloseTo(30, 3)
+    const withIsland = T([rect(0, 0, 60, 50, 4), hole(rect(25, 20, 10, 10, 0))])
+    expect(sharpestCorner(withIsland.pieces[0]!, 0.6)).toBe(180)
+  })
+  it('takes the early exit before any pass (no progress steps)', () => {
+    const region = port.normalise([triangle(30, 40)]).unwrap()
+    const tree = port.offset(region, R + ALLOWANCE).unwrap()
+    expect(sharpestCorner(tree.pieces[0]!, 0.6)).toBeLessThan(EARLY_CORNER_DEG)
+    let calls = 0
+    const got = adaptivePlans(
+      port,
+      [{ piece: tree.pieces[0]!, region: tree, children: [], offset: 0 }],
+      {
+        radius: R,
+        optimalLoad: 0.6,
+        climb: true,
+        helixRadius: 2.4,
+        steps: { ...noSteps, step: () => (++calls, Ok(undefined)) },
+      },
+    ).unwrap()
+    expect(got.fallbacks.map((f) => f.reason)).toEqual(['boundary'])
+    expect(calls).toBe(0)
   })
 })
 
@@ -188,6 +266,27 @@ describe('adaptivePiece (one level)', () => {
     expect(worst).toBeLessThan(0.02)
   })
 
+  it('reaches every cut by a stay-down link and ends with the way to the next level (AC2)', () => {
+    const p = run()
+    expect(p.cuts.every((c) => c.link.kind === 'stay')).toBe(true)
+    for (const c of p.cuts) {
+      if (c.link.kind !== 'stay') continue
+      const start = c.kind === 'pass' ? c.points[0]! : segPoint(c.ring[0]!, 0)
+      expect(
+        Math.hypot(c.link.path.at(-1)![0] - start[0], c.link.path.at(-1)![1] - start[1]),
+      ).toBeLessThan(1e-9)
+    }
+    // every link's way starts where the cut before it ended
+    for (let k = 1; k < p.cuts.length; k++) {
+      const before = p.cuts[k - 1]!
+      const link = p.cuts[k]!.link
+      if (link.kind !== 'stay') continue
+      const end = before.kind === 'pass' ? before.points.at(-1)! : segPoint(before.ring[0]!, 0)
+      expect(Math.hypot(link.path[0]![0] - end[0], link.path[0]![1] - end[1])).toBeLessThan(1e-6)
+    }
+    expect(p.toNextLevel).toBeDefined()
+  })
+
   it('reports progress and stops when aborted', () => {
     let calls = 0
     const r = adaptivePiece(
@@ -224,6 +323,9 @@ describe('adaptive region pockets, proved with the oracles', () => {
       expect(p.links.max).toBeLessThanOrEqual(p.limit)
       // offset clearing's slot share against adaptive's: only the bore
       expect(p.passes.slotShare).toBe(0)
+      // AC2: stay-down links (in the cleared area, between the levels too)
+      expect(p.links.p99).toBeLessThanOrEqual(1)
+      expect(linkFaults(tp, p)).toEqual([])
       const cov = coverage(inp, tp)
       expect(cov.leftover).toBeLessThan(0.5)
       expect(cov.gouge).toBe(0)
@@ -244,10 +346,24 @@ describe('adaptive region pockets, proved with the oracles', () => {
     expect(p.rapidsInMaterial).toBe(0)
     expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
+    expect(linkFaults(tp, p)).toEqual([])
     const cov = coverage(inp, tp)
     expect(cov.leftover).toBeLessThan(0.5)
     expect(cov.gouge).toBe(0)
     expect(rules(inp, tp)).toEqual([])
+  })
+
+  it('a piece with a corner sharper than the early exit keeps the rings without its passes', () => {
+    const inp = input([triangle(30, 40)], { tool: endMill(6), depth: 1, so: 0.1 })
+    const tp = generateRegionPocket(inp, port).unwrap()
+    expect(tp.adaptiveFallbacks).toEqual(['boundary'])
+    const { adaptiveFallbacks: _, ...rest } = tp
+    expect(rest).toEqual(
+      generateRegionPocket(
+        input([triangle(30, 40)], { tool: endMill(6), depth: 1, so: 0.1, adaptive: false }),
+        port,
+      ).unwrap(),
+    )
   })
 
   it('a slot under 2 D wide keeps the offset rings, with the reason recorded', () => {

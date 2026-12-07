@@ -6,6 +6,11 @@ import { samples, type FlatMove } from './oracles'
 
 export interface PathRules {
   readonly feedRate: number
+  /**
+   * The fastest a `link` may feed (AC2: adaptive stay-down links run at the machine's XY maximum);
+   * absent: `feedRate`.
+   */
+  readonly linkFeedRate?: number
   readonly plungeRate: number
   /** Steepest allowed descent with XY motion faster than the plunge rate (degrees). */
   readonly rampAngle?: number
@@ -54,7 +59,8 @@ export function violations(tp: Toolpath, rules: PathRules, step = 0.2): string[]
         out.push(`rapid below retract: ${where}`)
       return
     }
-    if (m.feed > rules.feedRate + 1e-9) out.push(`feed above feed rate: ${where}`)
+    const most = m.role === 'link' ? (rules.linkFeedRate ?? rules.feedRate) : rules.feedRate
+    if (m.feed > most + 1e-9) out.push(`feed above feed rate: ${where}`)
     let horizontal: number
     if (m.kind === 'arc') {
       const r0 = Math.hypot(from[0] - m.center[0], from[1] - m.center[1])

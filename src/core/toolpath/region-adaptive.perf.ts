@@ -1,12 +1,14 @@
 /**
- * Adaptive clearing AC1: adaptive against offset clearing on the user's aluminium pockets, a large
- * and an island pocket and spike S4's corpus, measured with the engagement oracle
+ * Adaptive clearing AC1/AC2: adaptive against offset clearing on the user's aluminium pockets, a
+ * large and an island pocket and spike S4's corpus, measured with the engagement oracle
  * (`testing/adaptive-proof.ts`), the coverage oracle, generation times and the machining estimate.
- * Outside `npm run check` (minutes of CPU, timings). Run:
+ * AC2: generation in CPU seconds of the test's thread (`gen cpu s`, steady on a loaded machine;
+ * `gen s` is the wall clock), the time in links, the link engagement and the lifts (rapids inside
+ * the roughing after its first entry). Outside `npm run check` (minutes of CPU, timings). Run:
  * `npx vitest run --config vitest.perf.config.mts src/core/toolpath/region-adaptive.perf.ts`
- * Results: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes
+ * Results: docs/plans/proposal-adaptive-clearing.md#ac2-implementation-notes
  */
-import { expect, it } from 'vitest'
+import { afterAll, expect, it } from 'vitest'
 import type { Loop } from '../geometry/2d/model'
 import { circle, hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
@@ -85,6 +87,8 @@ function generate(c: Case, adaptive: boolean) {
   const p = placeLoops(c.loops)
   const region = port.normalise(p.loops).unwrap()
   const D = c.tool.diameter
+  const proc = (globalThis as unknown as { process: { cpuUsage(): { user: number } } }).process
+  const c0 = proc.cpuUsage().user
   const t0 = performance.now()
   const tp = generateRegionPocket(
     {
@@ -107,22 +111,49 @@ function generate(c: Case, adaptive: boolean) {
     },
     port,
   ).unwrap()
-  return { tp, ms: performance.now() - t0, region, size: p.size }
+  const ms = performance.now() - t0
+  return { tp, ms, cpu: (proc.cpuUsage().user - c0) / 1000, region, size: p.size }
 }
 
+const rough = (tp: Toolpath) => tp.passes.filter((p) => p.kind === 'rough').flatMap((p) => p.moves)
 const plunges = (tp: Toolpath) =>
-  tp.passes.flatMap((p) => p.moves).filter((m) => m.kind !== 'drill' && m.role === 'plunge').length
+  rough(tp).filter((m) => m.kind !== 'drill' && m.role === 'plunge').length
+/** Rapids inside the roughing after its first feed move: a lift and a way back down each. */
+const lifts = (tp: Toolpath) => {
+  const r = rough(tp)
+  const first = r.findIndex((m) => m.kind !== 'rapid')
+  return r.filter((m, i) => i > first && m.kind === 'rapid' && m.role === 'retract').length
+}
+/** Time in fed links (s, from the same estimate as the total: by role, without acceleration). */
+const linkSeconds = (tp: Toolpath) => {
+  let s = 0
+  let pos: readonly number[] | undefined
+  for (const m of tp.passes.flatMap((p) => p.moves)) {
+    if (m.kind === 'drill') continue
+    if (pos !== undefined && m.kind === 'line' && m.role === 'link')
+      s += (Math.hypot(m.to[0] - pos[0]!, m.to[1] - pos[1]!, m.to[2] - pos[2]!) / m.feed) * 60
+    pos = m.to
+  }
+  return s
+}
 
-it('compares adaptive with offset clearing', () => {
-  const lines = [
-    '| Case | clearing | gen s | machining s | passes p99 / max ° | loop max ° | bore max ° | all cuts p99 / max ° | links max ° | plunges | rapids in material | leftover mm² | gouge mm² | fallbacks |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-  ]
-  for (const c of CASES) {
+const lines = [
+  '| Case | clearing | gen s | gen cpu s | machining s | links s | passes p99 / max ° | loop max ° | links p99 / max ° | plunges | lifts | rapids in material | leftover mm² | gouge mm² | fallbacks |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+]
+// the table once all cases ran (written to stdout: the reporter drops console output of hooks)
+afterAll(() => {
+  const proc = (globalThis as unknown as { process: { stdout: { write(s: string): void } } })
+    .process
+  proc.stdout.write(`${lines.join('\n')}\n`)
+})
+
+for (const c of CASES)
+  it(`compares adaptive with offset clearing: ${c.name}`, () => {
     const R = c.tool.diameter / 2
     let limit = 0
     for (const adaptive of [false, true]) {
-      const { tp, ms, region, size } = generate(c, adaptive)
+      const { tp, ms, cpu, region, size } = generate(c, adaptive)
       const centre = port.offset(region, R + ALLOWANCE).unwrap()
       const pr = proveAdaptive(tp, {
         radius: R,
@@ -135,10 +166,8 @@ it('compares adaptive with offset clearing', () => {
       const cov = regionCoverage(region, c0, tp, c.tool, size, -c.depth, 0.1)
       expect(pr.rapidsInMaterial).toBe(0)
       lines.push(
-        `| ${c.name} | ${adaptive ? 'adaptive' : 'offset'} | ${(ms / 1000).toFixed(2)} | ${tp.stats.estimatedSeconds.toFixed(0)} | ${adaptive ? `${pr.passes.p99.toFixed(0)} / ${pr.passes.max.toFixed(0)}` : '–'} | ${adaptive ? pr.loop.max.toFixed(0) : '–'} | ${pr.bore.max.toFixed(0)} | ${pr.all.p99.toFixed(0)} / ${pr.all.max.toFixed(0)} | ${pr.links.max.toFixed(0)} | ${plunges(tp)} | ${pr.rapidsInMaterial} | ${cov.leftover.toFixed(2)} | ${cov.gouge.toFixed(2)} | ${(tp.adaptiveFallbacks ?? []).join(', ') || '–'} |`,
+        `| ${c.name} | ${adaptive ? 'adaptive' : 'offset'} | ${(ms / 1000).toFixed(2)} | ${(cpu / 1000).toFixed(2)} | ${tp.stats.estimatedSeconds.toFixed(0)} | ${linkSeconds(tp).toFixed(0)} | ${adaptive ? `${pr.passes.p99.toFixed(0)} / ${pr.passes.max.toFixed(0)}` : '–'} | ${adaptive ? pr.loop.max.toFixed(0) : '–'} | ${pr.links.p99.toFixed(0)} / ${pr.links.max.toFixed(0)} | ${plunges(tp)} | ${lifts(tp)} | ${pr.rapidsInMaterial} | ${cov.leftover.toFixed(2)} | ${cov.gouge.toFixed(2)} | ${[...new Set(tp.adaptiveFallbacks ?? [])].join(', ') || '–'} |`,
       )
     }
-    lines.push(`| (limit at the optimal load: ${limit.toFixed(1)}°) | | | | | | | | | | | | | |`)
-  }
-  console.log(lines.join('\n'))
-})
+    lines.push(`| (limit at the optimal load: ${limit.toFixed(1)}°) | | | | | | | | | | | | | | |`)
+  })

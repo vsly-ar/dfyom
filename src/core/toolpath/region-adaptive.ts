@@ -48,6 +48,7 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import type { AdaptiveFallback } from './model'
 import { segLength, segPoint, type Seg } from './path'
+import { tangentAt, tangentEnd } from './leads'
 import { fitOpenPolyline } from '../geometry/2d/fit-polyline'
 import { deepestPoint, elementSeg, loopRing, ringFrom, type RingNode } from './region-rings'
 
@@ -63,16 +64,40 @@ const PROBE_INSET = 0.01
 const GUARD_DEG = 2
 /** Engagement under this (degrees) is air. */
 const AIR_DEG = 2
+/**
+ * AC2: the height above the level's floor stay-down links run at (mm; ACQ4/ACQ8: off the floor,
+ * not rubbing it). A short link lifts less (its rise and fall need room); under
+ * `LINK_LIFT_MIN` it stays on the floor.
+ */
+export const LINK_LIFT = 0.2
+export const LINK_LIFT_MIN = 0.01
 /** Step iterations between `steps.step()` calls (≈ 10–40 ms). */
 const STEP_BATCH = 1000
 /** Most raster cells per piece (16 M: 16 MB per mask). */
 const MAX_CELLS = 16_000_000
-/** Bisection rounds of the heading search (the turn range / 512). */
-const BISECT = 9
+/**
+ * Bisection rounds of the heading search over the whole turn range (to its 1/64: ≈ 0.002 mm
+ * across a step, under the raster's cell).
+ */
+const BISECT = 6
+
+/** A heading tried for a step: where it ends, its direction, the engagement there (over the limit: only known to be over). */
+interface Probe {
+  readonly x: number
+  readonly y: number
+  readonly a: number
+  readonly e: number
+  readonly d: number
+}
 /** A step clearing less than this share of a_e × its length counts as air. */
 const AIR_SHARE = 0.05
 /** A pass clearing less than this share of a_e × R offers no starts for later passes. */
 const MIN_PASS_SHARE = 0.5
+/**
+ * AC2: a stay-down link may be at most this multiple of the straight distance (FreeCAD's keep
+ * tool down ratio, proposal § Linking: stay-down); longer, the tool goes over the top.
+ */
+export const KEEP_DOWN_RATIO = 3
 /** Most steps of one pass (a guard; a pass round a 1 m pocket at D/30 takes ≈ 15 000). */
 const MAX_PASS_STEPS = 200_000
 
@@ -95,8 +120,13 @@ export interface AdaptiveInput {
   readonly step?: number
 }
 
-/** How the tool reaches a cut from where the last one ended. */
-export type AdaptiveLink = 'level' | 'retract'
+/**
+ * How the tool reaches a cut from where the last one ended (AC2): `stay`, fed at the level (plus
+ * the lift) along `path` through what the level has cleared (its first point where the last cut
+ * ended, its last the cut's start; one point: the tool is there); `retract`, over the top.
+ */
+export type AdaptiveLink =
+  { readonly kind: 'stay'; readonly path: readonly Vec2[] } | { readonly kind: 'retract' }
 
 export type AdaptiveCut =
   | {
@@ -105,7 +135,6 @@ export type AdaptiveCut =
       readonly points: readonly Vec2[]
       /** The engagement the generator measured at each point (probe degrees; 0 at the start). */
       readonly deg: readonly number[]
-      /** `level`: a straight feed at the level through cleared area; `retract`: lift over. */
       readonly link: AdaptiveLink
       /** The tool ends clear of material (a rapid lift there meets nothing). */
       readonly free: boolean
@@ -131,6 +160,11 @@ export interface AdaptivePlan {
   readonly loopMaxDeg: number
   /** Area the passes and the loop left uncut within reach of the piece (mm², raster). */
   readonly leftArea: number
+  /**
+   * AC2: the stay-down way from where the level ends (the last cut's end) to the helix's start,
+   * through the cleared level, for the next level's helix (undefined: none, it goes over the top).
+   */
+  readonly toNextLevel: readonly Vec2[] | undefined
   /** Raster size and the steps taken (for the perf report). */
   readonly cells: number
   readonly stepCount: number
@@ -220,6 +254,8 @@ class Field {
   /** Target cells not yet cleared. */
   left = 0
   private readonly half: number
+  /** 1 / the cell (a multiply in the hot loops). */
+  private readonly inv: number
   private readonly px: Float64Array
   private readonly py: Float64Array
   private readonly wx: Float64Array
@@ -236,6 +272,7 @@ class Field {
     this.allowed = new Uint8Array(n)
     this.owner = new Int32Array(n).fill(-1)
     this.half = (g.cell * Math.SQRT2) / 2
+    this.inv = 1 / g.cell
     const ang = (k: number) => ((k + 0.5) * 2 * Math.PI) / PROBES
     this.px = Float64Array.from({ length: PROBES }, (_, k) => probe * Math.cos(ang(k)))
     this.py = Float64Array.from({ length: PROBES }, (_, k) => probe * Math.sin(ang(k)))
@@ -252,8 +289,8 @@ class Field {
   }
 
   private index(x: number, y: number): number {
-    const i = Math.floor((x - this.g.x0) / this.g.cell)
-    const j = Math.floor((y - this.g.y0) / this.g.cell)
+    const i = Math.floor((x - this.g.x0) * this.inv)
+    const j = Math.floor((y - this.g.y0) * this.inv)
     if (i < 0 || j < 0 || i >= this.g.nu || j >= this.g.nv) return -1
     return j * this.g.nu + i
   }
@@ -275,10 +312,38 @@ class Field {
     return ex * ex + ey * ey > this.dr2[o]!
   }
 
-  /** Engagement at a tool centre (degrees on the probe circle): probe points on material. */
-  engagement(x: number, y: number): number {
+  /**
+   * Engagement at a tool centre (degrees on the probe circle): probe points on material. With
+   * `cap`, it stops as soon as the count passes the cap (the value returned is then only known
+   * to be over it: AC2, the heading search needs no more).
+   */
+  engagement(x: number, y: number, cap = Infinity): number {
+    const most = (cap * PROBES) / 360
+    // `material` inlined: the generator's hottest loop (AC2 profile)
+    const { x0, y0, nu, nv } = this.g
+    const inv = this.inv
+    const { cleared, owner, dx, dy, dr2, px, py } = this
     let n = 0
-    for (let k = 0; k < PROBES; k++) if (this.material(x + this.px[k]!, y + this.py[k]!)) n++
+    for (let k = 0; k < PROBES; k++) {
+      const qx = x + px[k]!
+      const qy = y + py[k]!
+      const i = Math.floor((qx - x0) * inv)
+      const j = Math.floor((qy - y0) * inv)
+      let on = true
+      if (i >= 0 && j >= 0 && i < nu && j < nv) {
+        const c = j * nu + i
+        if (cleared[c] === 1) on = false
+        else {
+          const o = owner[c]!
+          if (o >= 0) {
+            const ex = qx - dx[o]!
+            const ey = qy - dy[o]!
+            on = ex * ex + ey * ey > dr2[o]!
+          }
+        }
+      }
+      if (on && ++n > most) break
+    }
     return (n * 360) / PROBES
   }
 
@@ -376,6 +441,208 @@ class Field {
   }
 }
 
+// ------------------------------------------------------------------ links (AC2)
+
+/**
+ * Stay-down links (AC2, proposal § Linking: stay-down): a way for the tool's disc from where a
+ * cut ended to where the next starts through what the level has cleared. A position is free when
+ * no probe of its periphery circle (inset by `PROBE_INSET`, as the engagement's) lies on
+ * material; positions are tested `spacing` apart, close enough that the sliver two discs leave
+ * between them (spacing² / 8R) stays under the inset. The way: straight if free, else the
+ * shortest way on a grid of free positions (A*, 8 neighbours `spacing` apart), pulled straight
+ * where it can be, and only if it is at most `ratio` × the straight distance (FreeCAD's keep tool
+ * down ratio); else none (the link goes over the top). The ends are trusted: the tool stood at
+ * the first (its disc cut there), the cut that starts at the last begins there.
+ */
+interface LinkPlanner {
+  /** The way from `a` to `b` (its first point `a`, its last `b`), or undefined. */
+  way(a: Vec2, b: Vec2, ratio: number): Vec2[] | undefined
+  /** Material was cut since the last call (the grid's blocked positions are tested again). */
+  changed(): void
+}
+
+function linkPlanner(f: Field, R: number, cell: number): LinkPlanner {
+  const g = f.g
+  const spacing = Math.max(cell, Math.sqrt(8 * R * PROBE_INSET * 0.8) / Math.SQRT2)
+  const ni = Math.max(1, Math.ceil((g.nu * cell) / spacing))
+  const nj = Math.max(1, Math.ceil((g.nv * cell) / spacing))
+  const n = ni * nj
+  /** 0 not tested, 1 free (for good: material is only removed), 2 blocked at `epochOf`. */
+  const state = new Uint8Array(n)
+  const epochOf = new Int32Array(n)
+  let epoch = 0
+  const gScore = new Float64Array(n)
+  const from = new Int32Array(n)
+  const seen = new Int32Array(n)
+  let search = 0
+  const freeAt = (x: number, y: number) => f.engagement(x, y, 0) === 0
+  const nodeX = (k: number) => g.x0 + ((k % ni) + 0.5) * spacing
+  const nodeY = (k: number) => g.y0 + (Math.floor(k / ni) + 0.5) * spacing
+  const nodeFree = (k: number): boolean => {
+    const st = state[k]!
+    if (st === 1) return true
+    if (st === 2 && epochOf[k] === epoch) return false
+    const ok = freeAt(nodeX(k), nodeY(k))
+    state[k] = ok ? 1 : 2
+    epochOf[k] = epoch
+    return ok
+  }
+  /** The open points between `a` and `b` (not the ends) are free. */
+  const straight = (a: Vec2, b: Vec2): boolean => {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const m = Math.ceil(L / spacing)
+    for (let k = 1; k < m; k++)
+      if (!freeAt(a[0] + ((b[0] - a[0]) * k) / m, a[1] + ((b[1] - a[1]) * k) / m)) return false
+    return true
+  }
+  /** Free nodes within two spacings of `p` that see it straight, nearest first. */
+  const near = (p: Vec2): number[] => {
+    const i0 = Math.floor((p[0] - g.x0) / spacing)
+    const j0 = Math.floor((p[1] - g.y0) / spacing)
+    const out: { k: number; d: number }[] = []
+    for (let j = j0 - 2; j <= j0 + 2; j++)
+      for (let i = i0 - 2; i <= i0 + 2; i++) {
+        if (i < 0 || j < 0 || i >= ni || j >= nj) continue
+        const k = j * ni + i
+        if (!nodeFree(k)) continue
+        const q: Vec2 = [nodeX(k), nodeY(k)]
+        if (straight(p, q)) out.push({ k, d: Math.hypot(q[0] - p[0], q[1] - p[1]) })
+      }
+    return out.sort((x, y) => x.d - y.d || x.k - y.k).map((x) => x.k)
+  }
+  // a binary heap of nodes by f = g + h (ties to the lower node: deterministic)
+  const heap: number[] = []
+  const fs: number[] = []
+  const before = (fa: number, ka: number, fb: number, kb: number) =>
+    fa < fb || (fa === fb && ka < kb)
+  const push = (k: number, fk: number) => {
+    let i = heap.length
+    heap.push(k)
+    fs.push(fk)
+    while (i > 0) {
+      const up = (i - 1) >> 1
+      if (!before(fk, k, fs[up]!, heap[up]!)) break
+      heap[i] = heap[up]!
+      fs[i] = fs[up]!
+      i = up
+    }
+    heap[i] = k
+    fs[i] = fk
+  }
+  const pop = (): number => {
+    const top = heap[0]!
+    const k = heap.pop()!
+    const fk = fs.pop()!
+    if (heap.length > 0) {
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1
+        if (l >= heap.length) break
+        const r = l + 1
+        const c = r < heap.length && before(fs[r]!, heap[r]!, fs[l]!, heap[l]!) ? r : l
+        if (!before(fs[c]!, heap[c]!, fk, k)) break
+        heap[i] = heap[c]!
+        fs[i] = fs[c]!
+        i = c
+      }
+      heap[i] = k
+      fs[i] = fk
+    }
+    return top
+  }
+  const STEPS: readonly (readonly [number, number, number])[] = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
+  ]
+  return {
+    changed: () => {
+      epoch++
+    },
+    way: (a, b, ratio) => {
+      if (straight(a, b)) return [a, b]
+      const most = ratio * Math.hypot(b[0] - a[0], b[1] - a[1])
+      const starts = near(a)
+      if (starts.length === 0) return undefined
+      const goals = new Set(near(b))
+      if (goals.size === 0) return undefined
+      search++
+      heap.length = 0
+      fs.length = 0
+      const h = (k: number) => Math.hypot(nodeX(k) - b[0], nodeY(k) - b[1])
+      for (const k of starts) {
+        const g0 = Math.hypot(nodeX(k) - a[0], nodeY(k) - a[1])
+        seen[k] = search
+        gScore[k] = g0
+        from[k] = -1
+        push(k, g0 + h(k))
+      }
+      let end = -1
+      while (heap.length > 0) {
+        const fk = fs[0]!
+        const k = pop()
+        // the grid's way is at most ≈ 8 % longer than the straightest one (pulled below)
+        if (fk > 1.09 * most + 4 * spacing) break
+        if (fk > gScore[k]! + h(k) + 1e-9) continue
+        if (goals.has(k)) {
+          end = k
+          break
+        }
+        const gk = gScore[k]!
+        const i = k % ni
+        const j = Math.floor(k / ni)
+        for (const [di, dj, w] of STEPS) {
+          const ii = i + di
+          const jj = j + dj
+          if (ii < 0 || jj < 0 || ii >= ni || jj >= nj) continue
+          const q = jj * ni + ii
+          const gq = gk + w * spacing
+          if (seen[q] === search && gScore[q]! <= gq) continue
+          if (!nodeFree(q)) continue
+          seen[q] = search
+          gScore[q] = gq
+          from[q] = k
+          push(q, gq + h(q))
+        }
+      }
+      if (end < 0) return undefined
+      const nodes: Vec2[] = [b]
+      for (let k = end; k >= 0; k = from[k]!) nodes.push([nodeX(k), nodeY(k)])
+      nodes.push(a)
+      nodes.reverse()
+      // pulled straight: from each kept point the farthest one it sees (galloping, then halving)
+      const out: Vec2[] = [a]
+      let at = 0
+      while (at < nodes.length - 1) {
+        let ok = at + 1
+        let span = 1
+        while (ok + span < nodes.length && straight(nodes[at]!, nodes[ok + span]!)) {
+          ok += span
+          span *= 2
+        }
+        for (let half = span >> 1; half >= 1; half >>= 1)
+          if (ok + half < nodes.length && straight(nodes[at]!, nodes[ok + half]!)) ok += half
+        out.push(nodes[ok]!)
+        at = ok
+      }
+      return pathLength(out) <= most + 1e-9 ? out : undefined
+    },
+  }
+}
+
+/** Length of a polyline (mm). */
+export const pathLength = (pts: readonly Vec2[]): number => {
+  let L = 0
+  for (let k = 1; k < pts.length; k++)
+    L += Math.hypot(pts[k]![0] - pts[k - 1]![0], pts[k]![1] - pts[k - 1]![1])
+  return L
+}
+
 // ------------------------------------------------------------------ generation
 
 interface Track {
@@ -429,7 +696,7 @@ export function adaptivePiece(
   const ae = Math.min(input.optimalLoad, R)
   const limitDeg = loadAngle(ae, R)
   const limit = probeLimit(ae, R, probe) - GUARD_DEG
-  const rho = Math.max(input.minCuttingRadius ?? 0.1 * D, 1e-3)
+  const rho = Math.max(input.minCuttingRadius ?? MIN_CUTTING_RADIUS * D, 1e-3)
   const step = input.step ?? D / 30
   /** Toward the material: clockwise for climb (material on the right). */
   const tm = climb ? -1 : 1
@@ -459,17 +726,12 @@ export function adaptivePiece(
         })
       : Ok(undefined)
 
-  /** Whether the straight way from `a` to `b` keeps the tool in cleared area. */
+  /** The tool ends clear of material at `p` (a rapid lift there meets nothing). */
   const free = (p: Vec2): boolean => f.clearAt(p[0], p[1])
-  const clearWay = (a: Vec2, b: Vec2): boolean => {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
-    const n = Math.max(1, Math.ceil(L / cell))
-    for (let k = 0; k <= n; k++) {
-      const x = a[0] + ((b[0] - a[0]) * k) / n
-      const y = a[1] + ((b[1] - a[1]) * k) / n
-      if (!f.clearAt(x, y)) return false
-    }
-    return true
+  const links = linkPlanner(f, R, cell)
+  const linkTo = (a: Vec2, b: Vec2): AdaptiveLink => {
+    const path = links.way(a, b, KEEP_DOWN_RATIO)
+    return path === undefined ? { kind: 'retract' } : { kind: 'stay', path }
   }
 
   /** Material within reach on the cutting side of a start at `p` heading `hd`. */
@@ -492,6 +754,8 @@ export function adaptivePiece(
     let air = 0
     let cut = false
     let removedArea = 0
+    /** The last step's turn toward the material (rad), where the next step's search starts. */
+    let turn: number | undefined
     for (;;) {
       const t = tick()
       if (t.isErr()) return Err(t.unwrapErr())
@@ -499,20 +763,46 @@ export function adaptivePiece(
       // limit (bisection). The step stays whole: a shorter one reads less, its front crescent
       // thinner than the probe's inset (a pass in halved steps read 35° here and 59° in the oracle)
       const tmax = Math.min(step / rho, Math.PI / 4)
-      const ev = (s: number) => {
+      const ev = (s: number): Probe => {
         const a = hd + tm * s
         const x = p[0] + step * Math.cos(a)
         const y = p[1] + step * Math.sin(a)
-        return { x, y, a, e: f.isAllowed(x, y) ? f.engagement(x, y) : Infinity, d: step }
+        return { x, y, a, e: f.isAllowed(x, y) ? f.engagement(x, y, limit) : Infinity, d: step }
       }
-      let pick: { x: number; y: number; a: number; e: number; d: number } | undefined = ev(tmax)
+      let pick: Probe | undefined = ev(tmax)
       if (pick.e > limit) {
-        let lo = ev(-tmax)
-        if (lo.e > limit) pick = undefined
-        else {
-          let sLo = -tmax
-          let sHi = tmax
-          for (let i = 0; i < BISECT; i++) {
+        // AC2: the boundary between the turns that hold the limit (sLo) and those over it (sHi),
+        // first in a bracket round the last step's turn (the load changes little from step to
+        // step), else over the whole range; then bisected to `res` (≈ 0.002 mm across the step)
+        const res = (2 * tmax) / (1 << BISECT)
+        let lo: Probe | undefined
+        let sLo = -tmax
+        let sHi = tmax
+        if (turn !== undefined) {
+          const w = tmax / 8
+          const b1 = Math.min(tmax, turn + w)
+          if (b1 < tmax) {
+            const e1 = ev(b1)
+            if (e1.e <= limit) {
+              lo = e1
+              sLo = b1
+            } else sHi = b1
+          }
+          const a1 = Math.max(-tmax, turn - w)
+          if (lo === undefined && a1 > -tmax) {
+            const e2 = ev(a1)
+            if (e2.e <= limit) {
+              lo = e2
+              sLo = a1
+            } else sHi = a1
+          }
+        }
+        if (lo === undefined) {
+          const e3 = ev(-tmax)
+          if (e3.e <= limit) lo = e3
+        }
+        if (lo !== undefined)
+          while (sHi - sLo > res) {
             const mid = (sLo + sHi) / 2
             const m = ev(mid)
             if (m.e <= limit) {
@@ -520,10 +810,11 @@ export function adaptivePiece(
               lo = m
             } else sHi = mid
           }
-          pick = lo
-        }
-      }
+        pick = lo
+        turn = sLo
+      } else turn = tmax
       if (pick === undefined) break
+      touch(pick.x, pick.y)
       const removed = f.stamp(pick.x, pick.y, p) * cell * cell
       removedArea += removed
       p = [pick.x, pick.y]
@@ -545,6 +836,124 @@ export function adaptivePiece(
     return Ok({ points, deg, headings, next: 1, removed: removedArea })
   }
 
+  /**
+   * A start where no track offers one: the cleared tool position nearest the tool, on a grid of
+   * `gs`, with material to cut within R + a_e (each grid point tried once); heading with the
+   * material on the cutting side. AC2: the grid's states are kept between calls and only the
+   * points near what was cut since are looked at again (`touch`): a point's state depends on the
+   * cells within `reach` of it, which change only under a disc stamped within `reach` + R. The
+   * choice is the one a full scan makes (nearest, ties to the lower row, then column).
+   */
+  const gs = Math.max(4 * cell, ae / 2)
+  const WORK_PROBES = 36
+  const ni = Math.ceil((g.nu * cell) / gs)
+  const nj = Math.ceil((g.nv * cell) / gs)
+  /** 0 to look at, 1 dead (outside, tried, or no work round it: work only shrinks), 2 waiting (not clear), 3 a candidate. */
+  const state = new Uint8Array(ni * nj)
+  const DEAD = 1
+  const WAITING = 2
+  const CANDIDATE = 3
+  const candidates: number[] = []
+  // the blocks of grid points a stamp may change (a block spans the change radius)
+  const changeRadius = 2 * R + Math.max(ae, 2 * cell) + 3 * cell
+  const bs = Math.max(1, Math.ceil(changeRadius / gs))
+  const bi = Math.ceil(ni / bs)
+  const bj = Math.ceil(nj / bs)
+  const touched = new Uint8Array(bi * bj)
+  const touchedList: number[] = []
+  let all = true
+  const touch = (x: number, y: number) => {
+    const i = Math.floor((x - g.x0) / gs / bs)
+    const j = Math.floor((y - g.y0) / gs / bs)
+    if (i < 0 || j < 0 || i >= bi || j >= bj) return
+    const k = j * bi + i
+    if (touched[k] === 0) {
+      touched[k] = 1
+      touchedList.push(k)
+    }
+  }
+  // the probes round a grid point: 36 directions at three distances (cos, sin, distance)
+  const WX: number[] = []
+  const WY: number[] = []
+  const WC: number[] = []
+  const WS: number[] = []
+  for (let k = 0; k < WORK_PROBES; k++) {
+    const a = (k * 2 * Math.PI) / WORK_PROBES
+    for (const r of [R + 2 * cell, R + ae / 2, R + ae]) {
+      WC.push(Math.cos(a))
+      WS.push(Math.sin(a))
+      WX.push(r * Math.cos(a))
+      WY.push(r * Math.sin(a))
+    }
+  }
+  /** Material to cut round (x, y): the probes on it (up to `enough`) and their mean direction. */
+  const work = (
+    x: number,
+    y: number,
+    enough = Infinity,
+  ): { hits: number; mx: number; my: number } => {
+    let mx = 0
+    let my = 0
+    let hits = 0
+    for (let k = 0; k < WX.length && hits < enough; k++) {
+      if (!f.workAt(x + WX[k]!, y + WY[k]!)) continue
+      mx += WC[k]!
+      my += WS[k]!
+      hits++
+    }
+    return { hits, mx, my }
+  }
+  const look = (key: number) => {
+    const st = state[key]!
+    if (st === DEAD) return
+    const x = g.x0 + ((key % ni) + 0.5) * gs
+    const y = g.y0 + (Math.floor(key / ni) + 0.5) * gs
+    if (!f.isAllowed(x, y)) state[key] = DEAD
+    else if (!f.clearAt(x, y)) state[key] = WAITING
+    else if (work(x, y, 2).hits < 2) state[key] = DEAD
+    else {
+      if (st !== CANDIDATE) candidates.push(key)
+      state[key] = CANDIDATE
+    }
+  }
+  const frontier = (): { p: Vec2; h: number } | undefined => {
+    if (all) {
+      for (let k = 0; k < ni * nj; k++) look(k)
+      all = false
+    } else {
+      for (const t of touchedList) {
+        const ti = t % bi
+        const tj = Math.floor(t / bi)
+        for (let j = Math.max(0, (tj - 1) * bs); j < Math.min(nj, (tj + 2) * bs); j++)
+          for (let i = Math.max(0, (ti - 1) * bs); i < Math.min(ni, (ti + 2) * bs); i++)
+            look(j * ni + i)
+      }
+    }
+    for (const t of touchedList) touched[t] = 0
+    touchedList.length = 0
+    let best = -1
+    let bestD = Infinity
+    let w = 0
+    for (const key of candidates) {
+      if (state[key] !== CANDIDATE) continue
+      candidates[w++] = key
+      const d = Math.hypot(
+        g.x0 + ((key % ni) + 0.5) * gs - here[0],
+        g.y0 + (Math.floor(key / ni) + 0.5) * gs - here[1],
+      )
+      if (d < bestD || (d === bestD && key < best)) {
+        bestD = d
+        best = key
+      }
+    }
+    candidates.length = w
+    if (best < 0) return undefined
+    state[best] = DEAD
+    const p: Vec2 = [g.x0 + ((best % ni) + 0.5) * gs, g.y0 + (Math.floor(best / ni) + 0.5) * gs]
+    const { mx, my } = work(p[0], p[1])
+    return { p, h: Math.atan2(my, mx) - tm * (Math.PI / 2) }
+  }
+
   // the first pass: from the helix's end point, tangent to the bore
   const first = runPass(start, angle - tm * (Math.PI / 2))
   if (first.isErr()) return Err(first.unwrapErr())
@@ -554,54 +963,9 @@ export function adaptivePiece(
     kind: 'pass',
     points: first.unwrap().points,
     deg: first.unwrap().deg,
-    link: 'level',
+    link: { kind: 'stay', path: [start] },
     free: free(here),
   })
-
-  /**
-   * A start where no track offers one: the cleared tool position nearest the tool, on a grid of
-   * `gs`, with material to cut within R + a_e (each grid point tried once); heading with the
-   * material on the cutting side.
-   */
-  const gs = Math.max(4 * cell, ae / 2)
-  const tried = new Set<number>()
-  const WORK_PROBES = 36
-  const frontier = (): { p: Vec2; h: number } | undefined => {
-    const ni = Math.ceil((g.nu * cell) / gs)
-    const nj = Math.ceil((g.nv * cell) / gs)
-    let best: { p: Vec2; h: number; d: number; key: number } | undefined
-    for (let j = 0; j < nj; j++)
-      for (let i = 0; i < ni; i++) {
-        const key = j * ni + i
-        if (tried.has(key)) continue
-        const x = g.x0 + (i + 0.5) * gs
-        const y = g.y0 + (j + 0.5) * gs
-        if (!f.isAllowed(x, y)) continue
-        const d = Math.hypot(x - here[0], y - here[1])
-        if (best !== undefined && d >= best.d) continue
-        let mx = 0
-        let my = 0
-        let hits = 0
-        for (let k = 0; k < WORK_PROBES; k++) {
-          const a = (k * 2 * Math.PI) / WORK_PROBES
-          for (const r of [R + 2 * cell, R + ae / 2, R + ae]) {
-            if (!f.workAt(x + r * Math.cos(a), y + r * Math.sin(a))) continue
-            mx += Math.cos(a)
-            my += Math.sin(a)
-            hits++
-          }
-        }
-        if (hits < 2) {
-          tried.add(key)
-          continue
-        }
-        if (!f.clearAt(x, y)) continue
-        best = { p: [x, y], h: Math.atan2(my, mx) - tm * (Math.PI / 2), d, key }
-      }
-    if (best === undefined) return undefined
-    tried.add(best.key)
-    return { p: best.p, h: best.h }
-  }
 
   // later passes: the latest track's first point that still sees material, else older tracks'
   const spacing = Math.max(1, Math.round(R / 2 / step))
@@ -621,10 +985,11 @@ export function adaptivePiece(
     }
     found ??= frontier()
     if (found === undefined) break
-    const link: AdaptiveLink = clearWay(here, found.p) ? 'level' : 'retract'
+    const link = linkTo(here, found.p)
     const r = runPass(found.p, found.h)
     if (r.isErr()) return Err(r.unwrapErr())
     const tr = r.unwrap()
+    links.changed()
     if (tr.points.length > 1) {
       // a pass that cleared next to nothing offers no starts (no endless retries from its points)
       if (tr.removed >= MIN_PASS_SHARE * ae * R) tracks.push(tr)
@@ -653,7 +1018,7 @@ export function adaptivePiece(
     }
     if (best === undefined) continue
     const from = ringFrom(ring, best.index, best.u)
-    const link: AdaptiveLink = clearWay(here, best.p) ? 'level' : 'retract'
+    const link = linkTo(here, best.p)
     let prev: Vec2 | undefined
     for (const sg of from) {
       const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
@@ -667,10 +1032,12 @@ export function adaptivePiece(
         prev = p
       }
     }
+    links.changed()
     here = best.p
     cuts.push({ kind: 'loop', ring: from, link, free: free(here) })
   }
-
+  // AC2: to the next level's helix through this level, whatever its length (no lift at all)
+  const toNextLevel = links.way(here, start, Infinity)
   return Ok({
     helix: { center: hc, radius: helix.radius, angle },
     cuts,
@@ -679,12 +1046,55 @@ export function adaptivePiece(
     passMaxDeg: passMax,
     loopMaxDeg: loopMax,
     leftArea: f.left * cell * cell,
+    toNextLevel,
     cells: g.nu * g.nv,
     stepCount,
   })
 }
 
 // ------------------------------------------------------------------ pieces of a pocket
+
+/**
+ * The sharpest convex corner of a tool-centre region (its interior angle, degrees; 180 when it
+ * has none): where its boundary turns towards the inside at a tangent break, with the arcs
+ * tighter than `rho` next to it counted into the turn (a pass turns no tighter than `rho`).
+ * Loops run with the region on their left (outer counter-clockwise, holes clockwise).
+ */
+export function sharpestCorner(piece: RegionPiece, rho: number): number {
+  let best = 180
+  for (const l of [piece.outer, ...piece.holes]) {
+    const ring = loopRing(l)
+    const n = ring.length
+    if (n === 0) continue
+    // the turn at the start of each piece (from the end of the one before), plus its own sweep
+    // if it is an arc tighter than rho
+    const joint = (k: number): number => {
+      const a = tangentEnd(ring[(k - 1 + n) % n]!)
+      const b = tangentAt(ring[k]!)
+      return Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+    }
+    const tight = (k: number): number => {
+      const sg = ring[k]!
+      return sg.kind === 'arc' && sg.radius < rho ? sg.sweep : 0
+    }
+    // groups of joints and tight arcs in a row (turns of under 1° between them break a group)
+    for (let k = 0; k < n; k++) {
+      let turn = joint(k)
+      if (Math.abs(turn) < Math.PI / 180 && tight(k) === 0) continue
+      // only start a group where the one before is not part of it
+      const prev = (k - 1 + n) % n
+      if (tight(prev) !== 0 && n > 1) continue
+      let j = k
+      while (tight(j % n) !== 0 && j < k + n) {
+        turn += tight(j % n)
+        j++
+        turn += joint(j % n)
+      }
+      if (turn > 0) best = Math.min(best, 180 - (turn * 180) / Math.PI)
+    }
+  }
+  return best
+}
 
 /**
  * A piece whose tool-centre region has no inscribed circle of this share of R is not cut
@@ -697,6 +1107,16 @@ export const ADAPTIVE_NARROW = 1
  * rings.
  */
 export const LOOP_MAX_DEG = 90
+/**
+ * AC2's early exit: a piece whose tool-centre region has a convex corner sharper than this
+ * (degrees, `sharpestCorner`) keeps offset rings without generating its passes: its boundary loop
+ * reads over `LOOP_MAX_DEG` there (measured: 60° corners read 121–153° at optimal loads of
+ * 0.05–0.2 D, 45° ones 147–171°, 90° ones 63–83°; `region-adaptive.test.ts`). Other pieces are
+ * generated and checked after (the bracket's loop fails away from any corner).
+ */
+export const EARLY_CORNER_DEG = 65
+/** The minimum cutting radius as a share of D (ACQ6: 0.1 D, fixed). */
+export const MIN_CUTTING_RADIUS = 0.1
 /** Fitting tolerance of a pass's polyline to lines and arcs (mm; the proposal's `smoothing`). */
 export const FIT_TOLERANCE = 0.01
 /** A pass vertex turning more than this (rad) may stay a corner of the fit. */
@@ -747,6 +1167,12 @@ export function adaptivePlans(
     const { point, radius } = deep.unwrap()
     if (radius < ADAPTIVE_NARROW * o.radius - 1e-9) {
       fallbacks.push({ node: n, reason: 'narrow' })
+      continue
+    }
+    // AC2 early exit: a corner of T this sharp leaves its loop over the limit whatever the
+    // passes do, so they are not generated
+    if (sharpestCorner(n.piece, MIN_CUTTING_RADIUS * 2 * o.radius) < EARLY_CORNER_DEG) {
+      fallbacks.push({ node: n, reason: 'boundary' })
       continue
     }
     const plan = adaptivePiece(

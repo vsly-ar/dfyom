@@ -97,9 +97,11 @@ function rules(
   rampAngle: number,
   contains: (p: Vec3) => boolean,
   lowRapids = false,
+  linkFeedRate?: number,
 ): string[] {
   return violations(tp, {
     feedRate: i.cutting.feedRate,
+    ...(linkFeedRate === undefined ? {} : { linkFeedRate }),
     plungeRate: i.cutting.plungeRate,
     rampAngle,
     retractZ: onZ + i.heights.retractHeight,
@@ -147,7 +149,7 @@ describe('golden files: region pockets', () => {
       const inp = { ...base, cutting: { ...base.cutting, stepover: 0.6 } }
       const tp = generateRegionPocket(inp, port).unwrap()
       const wall = port.offset(inp.operation.region, 3 - 1e-4).unwrap()
-      expect(rules(tp, inp, 0, -depth, 3, inRegion(wall, 0, -depth), true)).toEqual([])
+      expect(rules(tp, inp, 0, -depth, 3, inRegion(wall, 0, -depth), true, RATES[0])).toEqual([])
       expect(pocketRapids(tp, inp)).toEqual([])
       expect(pocketDeepCuts(tp, inp, { cell: 0.2 })).toEqual([])
       await expectToolpathGolden(tp, `__golden__/${name}.txt`)
