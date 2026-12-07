@@ -111,7 +111,7 @@ export const ToolpathSchema: z.ZodType<Toolpath> = z
     passes: z.array(PassSchema).readonly(),
     stats: ToolpathStatsSchema,
     adaptiveFallbacks: z
-      .array(z.enum(['narrow', 'boundary']))
+      .array(z.enum(['narrow', 'boundary', 'stalled']))
       .readonly()
       .exactOptional(),
   })
@@ -146,7 +146,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
     .readonly(),
   stats: ToolpathStatsSchema,
   adaptiveFallbacks: z
-    .array(z.enum(['narrow', 'boundary']))
+    .array(z.enum(['narrow', 'boundary', 'stalled']))
     .readonly()
     .exactOptional(),
 })

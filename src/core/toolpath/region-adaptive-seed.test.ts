@@ -28,11 +28,11 @@ const REGION = port.normalise([rect(15, 5, 50, 40, 3)]).unwrap()
 const OLD = port.normalise([rect(20, 10, 40, 30, 3)]).unwrap()
 const ALLOWANCE = 0.2
 
-function input(seed?: Region): RegionPocketInput {
+function input(seed?: Region, stepover = 0.6): RegionPocketInput {
   const base: RegionPocketInput = {
     planOperationId: 'op-seed',
     tool,
-    cutting: cutting(tool, { stepover: 0.6, stepdown: 3 }),
+    cutting: cutting(tool, { stepover, stepdown: 3 }),
     heights: HEIGHTS,
     stock: { length: SIZE.length, width: SIZE.width, thickness: 12 },
     operation: { region: REGION, onZ: 0, depth: 6, restAfter: { cleared: OLD, floorDepth: 6 } },
@@ -87,6 +87,16 @@ describe('SM-8: adaptive levels from a seed', () => {
     expect(tp.passes.some((p) => p.kind === 'finish')).toBe(true)
   })
 
+  it('SM-8b: passes that stall (material left inside) never ship: the offset rest, stalled', () => {
+    // 2.4 mm stepover (0.4 D): the seeded frontier runs out with ~200 mm² left inside the
+    // tool-centre region (measured 214 mm²); the loop would bite it at full width
+    const tp = generate(input(OLD, 2.4))
+    expect(tp.adaptiveFallbacks).toEqual(['stalled'])
+    const { clearing: _c, ...offset } = input(undefined, 2.4).strategy
+    const { adaptiveFallbacks: _f, ...rest } = tp
+    expect(rest).toEqual(generate({ ...input(undefined, 2.4), strategy: offset }))
+  }, 120_000)
+
   it('the band round a cut pocket: no helix, passes at the load, nothing left, no gouge', () => {
     const tp = generate(input(OLD))
     expect(tp.adaptiveFallbacks).toBeUndefined()
@@ -108,7 +118,8 @@ describe('SM-8: adaptive levels from a seed', () => {
     // the entries plunge in the seed's air (an oracle reading of 0 there)
     expect(p.bore.samples).toBe(0)
     expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
-    // measured: p99 38° at a limit of 36.9° (AC1's own passes: within 1°)
+    // measured: p99 38° at a limit of 36.9° (the oracle's whole-degree bins: 0.13° over AC1's
+    // limit + 1°)
     expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 2)
     expect(p.rapidsInMaterial).toBe(0)
     const cov = regionCoverage(

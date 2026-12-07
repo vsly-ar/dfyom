@@ -7,7 +7,7 @@
 // rings from the assumed rest (the flag off). The early cutoff: an edit of a pocket outside the
 // rest's region of interest keeps its cache hit, one inside it regenerates it.
 // Spec: docs/architecture/stock-model.md#adaptive-seeding-sm-8
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
@@ -167,6 +167,15 @@ function airOf(
 }
 
 describe('SM-8 adaptive seeding through the plan', () => {
+  // the flag is off by default (SM-8b): these tests switch it on
+  let flag = false
+  beforeEach(() => {
+    flag = truthSeedFlag.adaptive
+    truthSeedFlag.adaptive = true
+  })
+  afterEach(() => {
+    truthSeedFlag.adaptive = flag
+  })
   it('AC5: the Ø 3 adaptive rest after the Ø 8 roughing: engagement, coverage, air feed', async () => {
     const run = async (seed: boolean) => {
       const was = truthSeedFlag.adaptive
@@ -205,12 +214,12 @@ describe('SM-8 adaptive seeding through the plan', () => {
         sampling: SAMPLING,
       })
     const p = prove(after.rest, initial)
-    // measured 2026-12-07 (limit 45.6°): the seeded passes p99 50°, max 51°, within the Ø 3's
-    // own adaptive envelope on this pocket from scratch (the oracle reads it p50 47°, max 52°:
-    // the generator's bias at R 1.5, not the seed's); the loop's corners 85° (AC1's exception,
-    // AC5's peeling to come); no helix (the seed's air holds the entries). P3's offset rings
-    // read 98°.
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + 6)
+    // measured 2026-12-07 (limit 45.6°): the seeded passes p99 46°, max 48° (AC1's bounds; before
+    // SM-8b's inset per step the Ø 3 read 4° high, seeded or not); the loop 67° (AC1's
+    // exception, AC5's peeling to come); no helix (the seed's air holds the entries). P3's offset
+    // rings read 97°.
+    expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
+    expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
     expect(p.bore.samples).toBe(0)
     expect(p.rapidsInMaterial).toBe(0)
@@ -233,7 +242,7 @@ describe('SM-8 adaptive seeding through the plan', () => {
     expect(cov.gouge).toBe(0)
     expect(cov.belowFloor).toBe(0)
     expect(cov.leftover).toBeLessThan(0.05)
-    // the air feed (measured: 454 of 1,135 mm fed against P3's 1,115 of 1,648 mm; the same
+    // the air feed (measured: 341 of 1,132 mm fed against P3's 1,115 of 1,648 mm; the same
     // 886 mm³ removed) and the time (28 s against 62 s)
     const air = airOf(roughs, endMill(3), after.rest)
     const p3 = airOf(roughs, endMill(3), before.rest)

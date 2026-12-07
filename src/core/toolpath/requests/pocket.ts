@@ -17,6 +17,7 @@ import { pocketRegion } from '../../geometry/outline'
 import { slotSplit } from '../../geometry/slots'
 import type { MaterialBand } from '../../geometry/through-depth'
 import { regionArea, type Region } from '../../geometry/2d/model'
+import { truthSeedFlag } from '../../plan/flags'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import { cutTop, levels } from '../common'
 import { keepOutRegion } from '../keep-out'
@@ -241,8 +242,8 @@ export function pocketRequest(
                   ...(asDeep ? {} : { roughing: true as const }),
                   restAfter: { cleared: partial.region, floorDepth: placed.onZ - partial.level },
                 },
-                // SM-8: a closed one clears adaptively from the truth (AC5)
-                strategy: open ? strategy : closed,
+                // SM-8: a closed one clears adaptively from the truth (AC5), with the flag
+                strategy: open || !truthSeedFlag.adaptive ? strategy : closed,
               }
               return {
                 kind: 'regionPocket',

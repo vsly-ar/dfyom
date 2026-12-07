@@ -202,9 +202,12 @@ export interface Toolpath {
 /**
  * Why a piece of an adaptive pass is cleared by offset rings: `narrow`, its tool-centre region
  * has no inscribed circle of the tool radius (a slot under 2 D, a neck; the patent note in
- * `region-adaptive.ts`); `boundary`, its boundary loop would read over `LOOP_MAX_DEG`.
+ * `region-adaptive.ts`); `boundary`, its boundary loop would read over `LOOP_MAX_DEG`;
+ * `stalled` (SM-8b), a seeded level's passes ran out of starts with material left inside the
+ * tool-centre region (`STALL_AREA`), so the whole pass is the offset rest.
+ * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
  */
-export type AdaptiveFallback = 'narrow' | 'boundary'
+export type AdaptiveFallback = 'narrow' | 'boundary' | 'stalled'
 
 // ---------------------------------------------------------------- generator inputs
 

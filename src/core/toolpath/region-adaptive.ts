@@ -11,7 +11,7 @@
  * path has swept; a cell a disc's edge crosses keeps that disc (the latest) and a point in it is
  * tested exactly against it, so the cut's edges are exact up to the discs a cell forgets (read as
  * material: the safe side). The engagement at a tool position is the share of the periphery
- * circle, probed at 1° on a circle inset by `PROBE_INSET` (the oracle's), that lies on material
+ * circle, probed at 1° on a circle inset by `PROBE_INSET` (the oracle's; at most 1/20 of a step, SM-8b), that lies on material
  * (the walls and islands included). The limit is converted to that circle (`probeLimit`) less
  * `GUARD_DEG`: the engagement is taken at the steps' ends, the oracle samples between them.
  *
@@ -59,6 +59,14 @@ const DEG = 180 / Math.PI
 const PROBES = 360
 /** The probe circle's inset (mm): material thinner than this at the periphery does not count (the oracle's). */
 const PROBE_INSET = 0.01
+/**
+ * SM-8b: the inset is at most this share of the step. A step's front crescent is a step thick at
+ * the front and thins to nothing at the side; the probe sees it only where it is thicker than the
+ * inset, so the generator under-reads by ≈ inset/step rad at the crescent's thin end. 0.01 mm on
+ * a Ø 3's 0.1 mm step read ≈ 4° low (oracle p50 47° at a 45.6° limit); 1/20 of the step is what a
+ * Ø 6 reads with 0.01 mm (unchanged from Ø 6 up, byte for byte).
+ */
+const INSET_PER_STEP = 1 / 20
 /**
  * The generator holds the limit less this (degrees): its engagement is taken at the steps' ends
  * and on a 1° probe; the oracle samples between them (AC0: ≈ 1° at p99).
@@ -112,6 +120,14 @@ const MAX_PASS_STEPS = 200_000
  * never claims air past the seed (chords of a concave arc lie outside it by up to the tolerance).
  */
 export const SEED_CHORD = 0.002
+
+/**
+ * SM-8b: material a seeded level may leave (mm², the raster's): above it the level stalled and the
+ * pass falls back to the offset rest. A working seeded level leaves none inside the tool-centre
+ * region (0 on every case measured); a stalled one leaves 100–215 mm² (a 6 mm tool, 1.8–3 mm
+ * stepover). The coverage proofs' own tolerance.
+ */
+export const STALL_AREA = 0.05
 
 export interface AdaptiveInput {
   /** The piece's tool-centre region: the tool centre stays in it (normalised). */
@@ -194,6 +210,16 @@ export interface AdaptivePlan {
   readonly loopMaxDeg: number
   /** Area the passes and the loop left uncut within reach of the piece (mm², raster). */
   readonly leftArea: number
+  /**
+   * SM-8b: of `leftArea`, the cells whose centre lies outside the seed (mm², raster): material the
+   * passes left (a seed's own edge cells excluded). Equal to `leftArea` without a seed.
+   */
+  readonly uncutArea: number
+  /**
+   * SM-8b: material the passes left inside the tool-centre region before the loop (mm², raster;
+   * 0 without a seed). Over `STALL_AREA`: the level stalled (`adaptivePlans`' `stalled`).
+   */
+  readonly stalledArea: number
   /**
    * AC2: the stay-down way from where the level ends (the last cut's end) to the helix's start,
    * through the cleared level, for the next level's helix (undefined: none, it goes over the top).
@@ -394,6 +420,24 @@ class Field {
     let left = 0
     for (let c = 0; c < n; c++) if (this.target[c] === 1 && this.cleared[c] === 0) left++
     this.left = left
+  }
+
+  /**
+   * SM-8b: the target cells left whose centre lies outside the seed (material not cut), within
+   * `mask` if given.
+   */
+  uncut(mask?: Uint8Array): number {
+    const inside = this.seedIn
+    let n = 0
+    for (let c = 0; c < this.target.length; c++)
+      if (
+        this.target[c] === 1 &&
+        (mask === undefined || mask[c] === 1) &&
+        this.cleared[c] === 0 &&
+        (inside === undefined || inside[c] === 0)
+      )
+        n++
+    return n
   }
 
   /** SM-8: whether a target cell is left whose centre lies outside the seed (material to cut). */
@@ -629,7 +673,7 @@ class Field {
 /**
  * Stay-down links (AC2, proposal § Linking: stay-down): a way for the tool's disc from where a
  * cut ended to where the next starts through what the level has cleared. A position is free when
- * no probe of its periphery circle (inset by `PROBE_INSET`, as the engagement's) lies on
+ * no probe of its periphery circle (inset as the engagement's) lies on
  * material; positions are tested `spacing` apart, close enough that the sliver two discs leave
  * between them (spacing² / 8R) stays under the inset. The way: straight if free, else the
  * shortest way on a grid of free positions (A*, 8 neighbours `spacing` apart), pulled straight
@@ -644,9 +688,9 @@ interface LinkPlanner {
   changed(): void
 }
 
-function linkPlanner(f: Field, R: number, cell: number): LinkPlanner {
+function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlanner {
   const g = f.g
-  const spacing = Math.max(cell, Math.sqrt(8 * R * PROBE_INSET * 0.8) / Math.SQRT2)
+  const spacing = Math.max(cell, Math.sqrt(8 * R * inset * 0.8) / Math.SQRT2)
   const ni = Math.max(1, Math.ceil((g.nu * cell) / spacing))
   const nj = Math.max(1, Math.ceil((g.nv * cell) / spacing))
   const n = ni * nj
@@ -865,7 +909,9 @@ export function adaptivePiece(
     nu: Math.ceil(w / cell),
     nv: Math.ceil(h / cell),
   }
-  const probe = R - PROBE_INSET
+  const step = input.step ?? D / 30
+  const inset = Math.min(PROBE_INSET, step * INSET_PER_STEP)
+  const probe = R - inset
   const f = new Field(g, R, probe)
   const tol = cell / 4
   const seeded = input.seed !== undefined
@@ -891,7 +937,6 @@ export function adaptivePiece(
   /** AC4b: a both-ways return's limit (at `BOTH_WAYS_LOAD` of the optimal load). */
   const backLimit = probeLimit(BOTH_WAYS_LOAD * ae, R, probe) - GUARD_DEG
   const rho = Math.max(input.minCuttingRadius ?? MIN_CUTTING_RADIUS * D, 1e-3)
-  const step = input.step ?? D / 30
   /** Toward the material: clockwise for climb (material on the right). */
   const tm = climb ? -1 : 1
   const AIR_START = 2 * Math.PI * rho + 2 * R
@@ -924,7 +969,7 @@ export function adaptivePiece(
 
   /** The tool ends clear of material at `p` (a rapid lift there meets nothing). */
   const free = (p: Vec2): boolean => f.clearAt(p[0], p[1])
-  const links = linkPlanner(f, R, cell)
+  const links = linkPlanner(f, R, cell, inset)
   const linkTo = (a: Vec2, b: Vec2): AdaptiveLink => {
     const path = links.way(a, b, KEEP_DOWN_RATIO)
     return path === undefined ? { kind: 'retract' } : { kind: 'stay', path }
@@ -1289,6 +1334,10 @@ export function adaptivePiece(
     }
     return false
   }
+  // SM-8b: what a seeded level's passes left inside the tool-centre region (shrunk by a cell, as
+  // `allowed`): the passes clear it all when they work; left there, they stalled (the frontier
+  // ran out of starts), and the loop would bite it at full width
+  const stalledArea = seeded ? f.uncut(f.allowed) * cell * cell : 0
   // the boundary loop round every loop of the piece, from a point whose disc is clear (at the
   // corners of T it may read over the limit: the corner material the passes' minimum radius left;
   // peeling it first is AC5)
@@ -1345,6 +1394,8 @@ export function adaptivePiece(
     passMaxDeg: passMax,
     loopMaxDeg: loopMax,
     leftArea: f.left * cell * cell,
+    uncutArea: f.uncut() * cell * cell,
+    stalledArea,
     toNextLevel,
     cells: g.nu * g.nv,
     stepCount,
@@ -1502,6 +1553,12 @@ export function adaptivePlans(
     )
     if (plan.isErr()) return Err(plan.unwrapErr())
     const p = plan.unwrap()
+    // SM-8b: a seeded level that left material (inside the tool-centre region after the passes,
+    // or anywhere after the loop) never ships
+    if (p.stalledArea > STALL_AREA || p.uncutArea > STALL_AREA) {
+      fallbacks.push({ node: n, reason: 'stalled' })
+      continue
+    }
     if (p.loopMaxDeg > LOOP_MAX_DEG) {
       fallbacks.push({ node: n, reason: 'boundary' })
       continue

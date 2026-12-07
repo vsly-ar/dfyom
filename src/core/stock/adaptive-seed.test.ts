@@ -4,7 +4,7 @@
 // cut the truth refutes the claim (no seed); a cut outside the region of interest changes nothing
 // (the early cutoff's premise); requests that do not opt in are left alone.
 // Spec: docs/architecture/stock-model.md#adaptive-seeding-sm-8
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { regionArea, type Region } from '../geometry/2d/model'
 import { rect } from '../geometry/2d/testing/fixtures'
@@ -18,6 +18,7 @@ import {
 } from '../toolpath/region-pocket'
 import type { GeneratorRequest } from '../toolpath/request'
 import { cutting, endMill, HEIGHTS, RATES } from '../toolpath/testing/fixtures'
+import { truthSeedFlag } from '../plan/flags'
 import { opts, quantise, seedRequest } from './adaptive-seed'
 import { simulateStock } from './simulate-stock'
 
@@ -90,6 +91,21 @@ function seedOf(
 }
 
 describe('SM-8 seeding from the truth', () => {
+  // the flag is off by default (SM-8b): on here
+  let flag = false
+  beforeEach(() => {
+    flag = truthSeedFlag.adaptive
+    truthSeedFlag.adaptive = true
+  })
+  afterEach(() => {
+    truthSeedFlag.adaptive = flag
+  })
+
+  it('the flag off: nothing reads the truth', () => {
+    truthSeedFlag.adaptive = false
+    expect(opts(rest)).toBe(false)
+  })
+
   it('opts in adaptive rests only; the others are left alone', () => {
     expect(opts(rest)).toBe(true)
     expect(opts(pocket(3, {}))).toBe(false)
