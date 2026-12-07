@@ -1358,6 +1358,7 @@ export const planMessages = {
         helixPitch: 'Helix pitch',
         breakthrough: 'Breakthrough',
         springPass: 'Spring pass',
+        bothWays: 'Both ways',
         floorAllowance: 'Floor allowance',
         peckDecrement: 'Peck decrement',
         minPeck: 'Minimum peck',
@@ -1371,6 +1372,7 @@ export const planMessages = {
         entry: { helix: 'Helix', ramp: 'Ramp', plunge: 'Plunge', contour: 'Contour' },
         cycle: { simple: 'Simple', peck: 'Peck', chipBreak: 'Chip break', helix: 'Helical boring' },
         springPass: { off: 'Off', on: 'On' },
+        bothWays: { off: 'Off', on: 'On' },
         clearing: { offset: 'Offset', adaptive: 'Adaptive' },
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
@@ -1471,6 +1473,11 @@ export const planMessages = {
             'Offset cuts rings along the walls from a full-width slot; adaptive keeps the tool’s engagement at the stepover after its helix entry.',
           ),
           typical: 'Offset (default) · Adaptive in metal, stepover 0.6 mm on 6 mm',
+        },
+        bothWays: {
+          what: 'Adaptive passes cut back where they end, conventional at half the stepover, instead of linking back: faster in narrow channels and round islands.',
+          typical: 'Off (default, climb only) · On after a clean test cut',
+          more: { article: 'pass-strategy', anchor: 'both-ways' },
         },
         springPass: {
           what: 'Repeats the last wall pass once at the same depth, to take off what the tool sprang back.',

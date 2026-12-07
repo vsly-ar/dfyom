@@ -125,7 +125,11 @@ const CASES: Case[] = [
   { name: 'AC3t 30×20×6 r4', loops: [rect(0, 0, 30, 20, 4)], depth: 6, loads: [40, 60, 80] },
 ]
 
-function generate(c: Case, cut: CuttingParams, adaptive: boolean) {
+/** AC4b: offset rings, adaptive one way, or adaptive both ways (`bothWays`). */
+type Variant = 'offset' | 'adaptive' | 'both ways'
+
+function generate(c: Case, cut: CuttingParams, variant: Variant) {
+  const adaptive = variant !== 'offset'
   const p = placeLoops(c.loops)
   const region = port.normalise(p.loops).unwrap()
   const t0 = performance.now()
@@ -145,6 +149,7 @@ function generate(c: Case, cut: CuttingParams, adaptive: boolean) {
         finishStepdown: c.depth,
         direction: 'climb',
         ...(adaptive ? { clearing: 'adaptive' as const } : {}),
+        ...(variant === 'both ways' ? { bothWays: true as const } : {}),
       },
       maxFeedRate: RATES,
     },
@@ -176,6 +181,22 @@ const roughLength = (tp: Toolpath, role: 'cut' | 'link'): number => {
 }
 
 /**
+ * AC4b: the roughing's fed blocks shorter than the feed covers in 10 ms (the proposal's block-rate
+ * rule, § Performance), an arc one block.
+ */
+const shortBlocks = (tp: Toolpath): number => {
+  let at: Vec3 = [0, 0, HEIGHTS.clearanceHeight]
+  let n = 0
+  for (const pass of tp.passes)
+    for (const m of pass.moves) {
+      if (pass.kind === 'rough' && (m.kind === 'line' || m.kind === 'arc'))
+        if (feedLength(at, m) < m.feed / 6000) n++
+      at = moveEnd(m)
+    }
+  return n
+}
+
+/**
  * AC4: GRBL's planner on a light router for the planner-time column (200 mm/s² in XY, 100 in Z,
  * GRBL's default `$11` and `$12`): an assumption, not the user's machine record.
  */
@@ -186,8 +207,8 @@ const PLANNER: PlannerSettings = {
 }
 
 const lines = [
-  '| Case | load % | clearing | a_e mm | a_p mm | feed mm/min | cut feeds | levels | machining s | adaptive ÷ offset | planner s | blocks | rough cut m | rough links m | gen s | passes p99 / max ° | links max ° | leftover mm² | gouge mm² | fallbacks |',
-  '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  '| Case | load % | clearing | a_e mm | a_p mm | feed mm/min | cut feeds | levels | machining s | adaptive ÷ offset | planner s | planner ÷ machining | blocks | blocks < 10 ms | rough cut m | rough links m | gen s | passes p99 / max ° | links max ° | leftover mm² | gouge mm² | fallbacks |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
 ]
 afterAll(() => {
   const proc = (globalThis as unknown as { process: { stdout: { write(s: string): void } } })
@@ -202,10 +223,11 @@ for (const c of CASES)
       const offsetFeeds = feedsAt(load, false)
       const finish = offsetFeeds.fields.feedRate.unwrap().value
       let offsetSeconds = 0
-      for (const adaptive of [false, true]) {
+      for (const variant of ['offset', 'adaptive', 'both ways'] as const) {
+        const adaptive = variant !== 'offset'
         const r = adaptive ? feedsAt(load, true) : offsetFeeds
         const cut = cuttingOf(r, finish)
-        const { tp, region, size, ms } = generate(c, cut, adaptive)
+        const { tp, region, size, ms } = generate(c, cut, variant)
         const centre = port.offset(region, R + ALLOWANCE).unwrap()
         const pr = proveAdaptive(tp, {
           radius: R,
@@ -226,8 +248,13 @@ for (const c of CASES)
         const s = tp.stats.estimatedSeconds
         if (!adaptive) offsetSeconds = s
         const levels = Math.ceil(c.depth / cut.stepdown - 1e-9)
+        const planner = toolpathStats(
+          tp.passes,
+          [RATES[0], RATES[1], RATES[2]],
+          PLANNER,
+        ).estimatedSeconds
         lines.push(
-          `| ${c.name} | ${load} | ${adaptive ? 'adaptive' : 'offset'} | ${cut.stepover.toFixed(2)} | ${cut.stepdown.toFixed(2)} | ${cut.feedRate.toFixed(0)} | ${feedRange(tp)} | ${levels} | ${s.toFixed(0)} | ${adaptive ? (s / offsetSeconds).toFixed(2) : '–'} | ${toolpathStats(tp.passes, [RATES[0], RATES[1], RATES[2]], PLANNER).estimatedSeconds.toFixed(0)} | ${rough(tp).length} | ${roughLength(tp, 'cut').toFixed(1)} | ${roughLength(tp, 'link').toFixed(1)} | ${(ms / 1000).toFixed(2)} | ${adaptive ? `${pr.passes.p99.toFixed(0)} / ${pr.passes.max.toFixed(0)}` : '–'} | ${adaptive ? pr.links.max.toFixed(0) : '–'} | ${cov.leftover.toFixed(2)} | ${cov.gouge.toFixed(2)} | ${[...new Set(tp.adaptiveFallbacks ?? [])].join(', ') || '–'} |`,
+          `| ${c.name} | ${load} | ${variant} | ${cut.stepover.toFixed(2)} | ${cut.stepdown.toFixed(2)} | ${cut.feedRate.toFixed(0)} | ${feedRange(tp)} | ${levels} | ${s.toFixed(0)} | ${adaptive ? (s / offsetSeconds).toFixed(2) : '–'} | ${planner.toFixed(0)} | ${(planner / s).toFixed(2)} | ${rough(tp).length} | ${shortBlocks(tp)} | ${roughLength(tp, 'cut').toFixed(1)} | ${roughLength(tp, 'link').toFixed(1)} | ${(ms / 1000).toFixed(2)} | ${adaptive ? `${pr.passes.p99.toFixed(0)} / ${pr.passes.max.toFixed(0)}` : '–'} | ${adaptive ? pr.links.max.toFixed(0) : '–'} | ${cov.leftover.toFixed(2)} | ${cov.gouge.toFixed(2)} | ${[...new Set(tp.adaptiveFallbacks ?? [])].join(', ') || '–'} |`,
         )
       }
     })

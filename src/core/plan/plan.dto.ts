@@ -121,6 +121,12 @@ export const SPRING_PASS = ['off', 'on'] as const
  * offset rings (the default) or adaptive (engagement held at the stepover).
  */
 export const CLEARINGS = ['offset', 'adaptive'] as const
+/**
+ * AC4b: adaptive passes both ways (`on`: a pass that ends with material on its other side is
+ * followed by a conventional return at half the optimal load instead of a link back), else one
+ * way (docs/plans/proposal-adaptive-clearing.md#ac4b-implementation-notes).
+ */
+export const BOTH_WAYS = ['off', 'on'] as const
 
 /**
  * The strategy parameters the user set (sparse: an omitted one takes its default when the plan
@@ -142,6 +148,7 @@ export const StrategyDtoSchema = z
     floorAllowance: length().optional(),
     cornerRadius: length().optional(),
     clearing: z.enum(CLEARINGS).optional(),
+    bothWays: z.enum(BOTH_WAYS).optional(),
     cycle: z.enum(DRILL_CYCLES).optional(),
     peckDepth: length().optional(),
     chipBreakBack: length().optional(),

@@ -51,6 +51,7 @@ function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readon
     case 'axis':
       return ['x', 'y']
     case 'springPass':
+    case 'bothWays':
       return ['off', 'on']
     case 'entry':
       return kind === 'profile'
@@ -83,7 +84,7 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
 /** The strategy parameters entered as a quantity (every other key is a choice). */
 type QuantityStrategyKey = Exclude<
   StrategyKey,
-  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass' | 'clearing'
+  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass' | 'clearing' | 'bothWays'
 >
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
@@ -222,7 +223,7 @@ export function StrategyGroup({
                 value: v,
                 label: s.choices[key]?.[v] ?? v,
               }))}
-              value={String(resolved ?? (key === 'springPass' ? 'off' : ''))}
+              value={String(resolved ?? (key === 'springPass' || key === 'bothWays' ? 'off' : ''))}
               disabled={readOnly}
               onValueChange={(v) => {
                 if (v !== resolved || op.strategy[key] === undefined) set(key, v)
@@ -289,6 +290,7 @@ const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
   'cornerRadius',
   'overshoot',
   'springPass',
+  'bothWays',
   'peckDecrement',
   'minPeck',
 ])

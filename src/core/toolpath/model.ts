@@ -315,6 +315,13 @@ export interface PocketStrategy {
    * Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes
    */
   readonly clearing?: 'adaptive'
+  /**
+   * AC4b: with adaptive clearing, passes cut both ways: a pass that ends with material on its
+   * other side is followed by a conventional return at half the optimal load instead of a link
+   * back; absent: one way (climb or conventional, `direction`).
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac4b-implementation-notes
+   */
+  readonly bothWays?: true
 }
 
 export type DrillingStrategy = { readonly breakthrough: number } & (

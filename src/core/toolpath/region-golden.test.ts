@@ -139,13 +139,18 @@ describe('golden files: region pockets', () => {
 
   // AC1: adaptive clearing at 0.1 D (docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes),
   // the engagement proofs in region-adaptive.test.ts
-  const adaptive: [string, Loop[], number][] = [
-    ['region-pocket-adaptive-rect-r4', [rect(0, 0, 40, 30, 4)], 2],
-    ['region-pocket-adaptive-neck-splits', [dumbbell(5)], 2],
+  // AC4b: both ways (proposal § AC4b implementation notes)
+  const adaptive: [string, Loop[], number, boolean][] = [
+    ['region-pocket-adaptive-rect-r4', [rect(0, 0, 40, 30, 4)], 2, false],
+    ['region-pocket-adaptive-neck-splits', [dumbbell(5)], 2, false],
+    ['region-pocket-adaptive-both-ways-rect-r4', [rect(0, 0, 40, 30, 4)], 2, true],
   ]
-  for (const [name, loops, depth] of adaptive)
+  for (const [name, loops, depth, bothWays] of adaptive)
     it(name, async () => {
-      const base = pocketInput(loops, depth, { clearing: 'adaptive' })
+      const base = pocketInput(loops, depth, {
+        clearing: 'adaptive',
+        ...(bothWays ? { bothWays: true as const } : {}),
+      })
       const inp = { ...base, cutting: { ...base.cutting, stepover: 0.6 } }
       const tp = generateRegionPocket(inp, port).unwrap()
       const wall = port.offset(inp.operation.region, 3 - 1e-4).unwrap()
