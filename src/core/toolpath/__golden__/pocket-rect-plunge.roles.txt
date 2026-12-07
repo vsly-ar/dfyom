@@ -19,9 +19,8 @@ pass rough
   line cut
   line cut
   line cut
-  rapid retract
 pass rough
-  rapid traverse
+  line link
   line plunge
   line link
   line cut

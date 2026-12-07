@@ -31,6 +31,7 @@ import {
   segPoint,
   segsLength,
   slope,
+  stayDownRamp,
   walkRing,
   type Seg,
 } from './path'
@@ -427,10 +428,41 @@ export function generateRegionPocket(
   }
   // DF164: the level above's Z while a roughing level is cut (undefined: none cut yet)
   let levelTop: number | undefined
+  // DF241: the Z of the roughing level being cut
+  let levelZ: number | undefined
+  // DF241 stay-down between levels (plan-v0.3.md#stay-down-between-levels-df241): at a level
+  // whose levels above cut the same whole ring tree (no rest clipping), every tool position in
+  // the roots has its disc in what the level above cleared (every point of the roots lies within
+  // reach of a ring, `clearingStep`, and a disc reaching past the roots lies within R of the
+  // outermost ring, which swept it). A straight move in the roots at that level cuts nothing.
+  let stayDownLevel = false
+  let rootRings: Seg[][] | undefined
+  const stayClear = (p: Vec2, q: Vec2): boolean => {
+    if (!stayDownLevel) return false
+    rootRings ??= regionLoops(roots).map((l) => loopRing(l))
+    return linkInside(port, roots, rootRings, p, q)
+  }
+  /** The tool stands between the level being cut (`levelZ`) and the level above. */
+  const onLevel = (): boolean => {
+    const pos = b.position
+    return (
+      pos !== undefined &&
+      levelTop !== undefined &&
+      levelZ !== undefined &&
+      pos[2] <= levelTop + 1e-9 &&
+      pos[2] >= levelZ - 1e-9
+    )
+  }
+  /** Straight up to the level above (its column was cut on the way down). */
+  const liftToTop = () => {
+    const pos = b.position!
+    if (pos[2] < levelTop! - 1e-9) b.rapid([pos[0], pos[1], levelTop!], 'retract')
+  }
   /**
    * `goTo(p)` for an entry at the current level, then a rapid down to `entryZ` if set. DF164: a
    * tool already standing at `p` on the level above (where the last level ended) stays there:
-   * its column is clear down to it, and the entry continues from there.
+   * its column is clear down to it, and the entry continues from there. DF241: from within the
+   * level, a feed link at the level above where the straight way lies in what it cleared.
    */
   const approach = (p: Vec2) => {
     const pos = b.position
@@ -441,6 +473,11 @@ export function generateRegionPocket(
       Math.hypot(pos[0] - p[0], pos[1] - p[1]) <= 1e-9
     )
       return
+    if (pos !== undefined && onLevel() && stayClear([pos[0], pos[1]], p)) {
+      liftToTop()
+      b.line(at(p, levelTop!), feed, 'link')
+      return
+    }
     goTo(p, true)
     if (entryZ !== undefined && b.position![2] > entryZ + 1e-9) b.rapid(at(p, entryZ), 'approach')
   }
@@ -473,6 +510,35 @@ export function generateRegionPocket(
   const enter = (n: RingNode, z: number, top: number): { loop: number; ring: Seg[] } => {
     const leaf = leaves.get(n)!
     const all = rings(n)
+    // DF241 stay-down: from inside the level (or the level above), up to the level above if
+    // needed, then a ramp in one leg along a straight way to a point of the leaf's rings (the
+    // nearest, else the next nearest of their segments' ends and middles) when that way is at
+    // least D and the ramp length long and lies in what the level above cleared; the slot it
+    // cuts at z lies in the roots, cut at this level anyway (no helix bore needed: the rings
+    // cover the leaf, as after a ramp along its outer ring)
+    const pos = b.position
+    if (pos !== undefined && onLevel() && allowed.includes('ramp')) {
+      const here: Vec2 = [pos[0], pos[1]]
+      const targets: { loop: number; index: number; u: number; point: Vec2; d: number }[] = []
+      for (const [loop, ring] of all.entries()) {
+        const p = ringClosest(ring, here)
+        if (p !== undefined) targets.push({ loop, index: p.index, u: p.u, point: p.point, d: 0 })
+        for (const [index, sg] of ring.entries())
+          for (const u of [0, 0.5]) targets.push({ loop, index, u, point: segPoint(sg, u), d: 0 })
+      }
+      for (const t of targets) t.d = Math.hypot(t.point[0] - here[0], t.point[1] - here[1])
+      targets.sort((x, y) => x.d - y.d)
+      let tried = 0
+      for (const t of targets) {
+        if (t.d < Math.max(tool.diameter, (top - z) / tan) - EPSILON) continue
+        if (++tried > STAY_DOWN_TRIES) break
+        const ramp = stayDownRamp(here, t.point, top, z, tan, tool.diameter)
+        if (ramp === undefined || !stayClear(here, t.point)) continue
+        liftToTop()
+        for (const sg of ramp) b.seg(sg, feed, 'ramp')
+        return { loop: t.loop, ring: ringFrom(all[t.loop]!, t.index, t.u) }
+      }
+    }
     if (leaf.helix !== undefined) {
       const { center: c, radius, angle, loop, from } = leaf.helix
       const start: Vec2 = [c[0] + radius * Math.cos(angle), c[1] + radius * Math.sin(angle)]
@@ -793,6 +859,7 @@ export function generateRegionPocket(
     entryZ = same && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
     const lz = top + heights.retractHeight + tool.cornerRadius
     linkZ = same && rest === undefined && lz < retract - 1e-9 ? lz : undefined
+    stayDownLevel = same && rest === undefined && clipped === undefined && nodes === tree
     if (nodes === tree) leaves = treeLeaves.unwrap()
     else {
       if (fullLeaves === undefined) {
@@ -806,6 +873,7 @@ export function generateRegionPocket(
     if (s.isErr()) return Err(s.unwrapErr())
     b.pass(st.floorPass === true ? 'floor' : 'rough')
     levelTop = top
+    levelZ = z
     if (clipped !== undefined && nodes === tree && nodes.length > 0) {
       if (clipped.components.length === 0) {
         if (slots.length === 0) continue
@@ -845,6 +913,8 @@ export function generateRegionPocket(
   entryZ = undefined
   linkZ = undefined
   levelTop = undefined
+  levelZ = undefined
+  stayDownLevel = false
 
   // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
   const finishFeed = cutting.finishFeedRate ?? feed
@@ -1308,6 +1378,8 @@ export function restItems(
 
 /** Pieces (ring tree roots, finishing loops) cut between two abort points within a level. */
 const PIECES_PER_STEP = 64
+/** DF241: ring points a stay-down ramp tries, nearest first, before the entry lifts. */
+const STAY_DOWN_TRIES = 24
 /** Slack of the box lower bounds (mm): float noise only. */
 const BOX_SLACK = 1e-9
 
