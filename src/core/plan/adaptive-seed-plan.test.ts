@@ -214,10 +214,10 @@ describe('SM-8 adaptive seeding through the plan', () => {
         sampling: SAMPLING,
       })
     const p = prove(after.rest, initial)
-    // measured 2026-12-07 (limit 45.6°): the seeded passes p99 46°, max 48° (AC1's bounds; before
-    // SM-8b's inset per step the Ø 3 read 4° high, seeded or not); the loop 67° (AC1's
-    // exception, AC5's peeling to come); no helix (the seed's air holds the entries). P3's offset
-    // rings read 97°.
+    // measured 2026-12-07 (limit 45.6°): the seeded passes p99 46°, max 47° (AC1's bounds; before
+    // SM-8b's inset per step the Ø 3 read 4° high, seeded or not); the loop 25° (67° before AC5's
+    // seated starts and pivots cleared the corners' fronts); no helix (the seed's air holds the
+    // entries). P3's offset rings read 97°.
     expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
     expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
@@ -242,8 +242,9 @@ describe('SM-8 adaptive seeding through the plan', () => {
     expect(cov.gouge).toBe(0)
     expect(cov.belowFloor).toBe(0)
     expect(cov.leftover).toBeLessThan(0.05)
-    // the air feed (measured: 341 of 1,132 mm fed against P3's 1,115 of 1,648 mm; the same
-    // 886 mm³ removed) and the time (28 s against 62 s)
+    // the air feed (measured: 542 of 1,130 mm fed against P3's 1,115 of 1,648 mm; the same
+    // 886 mm³ removed; 341 before AC5's stall fixes, whose passes skim more) and the time (26 s
+    // against 62 s; 28.5 s before AC5)
     const air = airOf(roughs, endMill(3), after.rest)
     const p3 = airOf(roughs, endMill(3), before.rest)
     expect(air.removed).toBeCloseTo(p3.removed, 0)

@@ -49,7 +49,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
 import type { AdaptiveFallback } from './model'
-import { segLength, segPoint, type Seg } from './path'
+import { segLength, segPoint, segSlice, type Seg } from './path'
 import { tangentAt, tangentEnd } from './leads'
 import { fitOpenPolyline } from '../geometry/2d/fit-polyline'
 import { deepestPoint, elementSeg, loopRing, ringFrom, type RingNode } from './region-rings'
@@ -129,6 +129,15 @@ export const SEED_CHORD = 0.002
  */
 export const STALL_AREA = 0.05
 
+/**
+ * SM-8b's guard, kept as a safety net since AC5 fixed the stalls' causes: whether a level left
+ * material (`stalledArea` or `uncutArea` over `STALL_AREA`); such a level falls back (`stalled`).
+ */
+export const levelStalled = (p: {
+  readonly stalledArea: number
+  readonly uncutArea: number
+}): boolean => p.stalledArea > STALL_AREA || p.uncutArea > STALL_AREA
+
 export interface AdaptiveInput {
   /** The piece's tool-centre region: the tool centre stays in it (normalised). */
   readonly piece: RegionPiece
@@ -184,7 +193,10 @@ export type AdaptiveCut =
       readonly conventional?: true
     }
   | {
-      /** The boundary loop: a whole loop of the piece's tool-centre region. */
+      /**
+       * The boundary loop: a whole loop of the piece's tool-centre region. AC5: or a corner peel,
+       * an open stretch of that region opened by a radius (round one of its sharp corners).
+       */
       readonly kind: 'loop'
       readonly ring: readonly Seg[]
       /** AC3: the largest engagement measured along each of `ring`'s segments (probe degrees). */
@@ -422,34 +434,73 @@ class Field {
     this.left = left
   }
 
+  /** Whether the centre of cell `c` is uncut (its owner disc and the seed's edges). */
+  centreMaterial(c: number): boolean {
+    const { x0, y0, cell, nu } = this.g
+    return this.material(x0 + ((c % nu) + 0.5) * cell, y0 + (Math.floor(c / nu) + 0.5) * cell)
+  }
+
+  /** AC5: the discs in buckets of `R` (built on demand, for `centreUncut`), and at which state. */
+  private bucket: Map<number, number[]> | undefined
+  private bucketAt = -1
+  private version = 0
+
   /**
-   * SM-8b: the target cells left whose centre lies outside the seed (material not cut), within
-   * `mask` if given.
+   * AC5: whether the centre of cell `c` is uncut by every disc stamped (not only the one the cell
+   * remembers) and outside the seed: the material truly left there. A cell many discs' edges
+   * cross forgets the older ones (the safe side for the engagement), so `centreMaterial` alone
+   * reads scattered single cells as left that were cut (≈ 0.1 mm² over a large level at 0.25 D).
+   */
+  centreUncut(c: number): boolean {
+    if (!this.centreMaterial(c)) return false
+    const { x0, y0, cell, nu } = this.g
+    const x = x0 + ((c % nu) + 0.5) * cell
+    const y = y0 + (Math.floor(c / nu) + 0.5) * cell
+    if (this.bucketAt !== this.version) {
+      this.bucket = new Map()
+      for (let o = 0; o < this.discs; o++) {
+        const k = Math.floor(this.dx[o]! / this.R) * 65536 + Math.floor(this.dy[o]! / this.R)
+        let l = this.bucket.get(k)
+        if (l === undefined) this.bucket.set(k, (l = []))
+        l.push(o)
+      }
+      this.bucketAt = this.version
+    }
+    const bi = Math.floor(x / this.R)
+    const bj = Math.floor(y / this.R)
+    for (let i = bi - 2; i <= bi + 2; i++)
+      for (let j = bj - 2; j <= bj + 2; j++)
+        for (const o of this.bucket!.get(i * 65536 + j) ?? []) {
+          const ex = x - this.dx[o]!
+          const ey = y - this.dy[o]!
+          if (ex * ex + ey * ey <= this.dr2[o]!) return false
+        }
+    return true
+  }
+
+  /**
+   * SM-8b: the target cells whose centre is uncut (outside the seed, outside every disc the
+   * raster remembers for it), within `mask` if given. AC5: read at the centre, not by the cell's
+   * `cleared` bit: a cell two discs share is cut wholly but cleared by neither (it keeps the
+   * latest), and such cells between wide passes read as 0.1–0.5 mm² left (a false stall).
    */
   uncut(mask?: Uint8Array): number {
-    const inside = this.seedIn
     let n = 0
     for (let c = 0; c < this.target.length; c++)
       if (
         this.target[c] === 1 &&
         (mask === undefined || mask[c] === 1) &&
         this.cleared[c] === 0 &&
-        (inside === undefined || inside[c] === 0)
+        this.centreUncut(c)
       )
         n++
     return n
   }
 
-  /** SM-8: whether a target cell is left whose centre lies outside the seed (material to cut). */
+  /** SM-8: whether a target cell is left whose centre is uncut (material to cut). */
   uncovered(): boolean {
-    const inside = this.seedIn
     for (let c = 0; c < this.target.length; c++)
-      if (
-        this.target[c] === 1 &&
-        this.cleared[c] === 0 &&
-        (inside === undefined || inside[c] === 0)
-      )
-        return true
+      if (this.target[c] === 1 && this.cleared[c] === 0 && this.centreUncut(c)) return true
     return false
   }
 
@@ -615,6 +666,7 @@ class Field {
     }
     log.length = 0
     this.discs = this.logDiscs
+    this.version++
   }
 
   /**
@@ -634,6 +686,7 @@ class Field {
       this.dy = grow(this.dy)
       this.dr2 = grow(this.dr2)
     }
+    this.version++
     const o = this.discs++
     this.dx[o] = cx
     this.dy[o] = cy
@@ -985,6 +1038,98 @@ export function adaptivePiece(
     return false
   }
 
+  /** AC5: probes round a start (`seat`) and a stuck pass (`arcHeading`). */
+  const SEAT_PROBES = 180
+  /**
+   * AC5: a start seated beside the material: from the free position `p0`, moved towards the
+   * nearest material (the mean direction of the material on the first circle round it, growing
+   * from R by two cells, that meets any) to the farthest position on that way that is free and
+   * inside the piece; its heading `h0` kept. A frontier start lies up to R + ae from the
+   * material: its pass turned into the material at the minimum radius in the air and met it
+   * head-on, no heading held the limit, the pass was dropped and the frontier ran out of starts
+   * (the SM-8b stalls, seeded or not).
+   */
+  const seat = (p0: Vec2, h0: number): { p: Vec2; h: number } => {
+    let p = p0
+    const most = 2 * ae + 4 * cell
+    // the material's directions on the circle of radius r round q (indices of SEAT_PROBES)
+    const hits = (q: Vec2, r: number): boolean[] => {
+      const out: boolean[] = []
+      for (let k = 0; k < SEAT_PROBES; k++) {
+        const a = (k * 2 * Math.PI) / SEAT_PROBES
+        out.push(f.material(q[0] + r * Math.cos(a), q[1] + r * Math.sin(a)))
+      }
+      return out
+    }
+    const mean = (h: boolean[]): number => {
+      let mx = 0
+      let my = 0
+      h.forEach((on, k) => {
+        if (!on) return
+        mx += Math.cos((k * 2 * Math.PI) / SEAT_PROBES)
+        my += Math.sin((k * 2 * Math.PI) / SEAT_PROBES)
+      })
+      return Math.atan2(my, mx)
+    }
+    for (let r = R + 2 * cell; r <= R + most; r += 2 * cell) {
+      const h = hits(p, r)
+      if (!h.some((x) => x)) continue
+      const m = mean(h)
+      const d = r - R - 2 * cell
+      const c = Math.cos(m)
+      const sn = Math.sin(m)
+      const n = Math.ceil(d / cell)
+      for (let k = n; k >= 1; k--) {
+        const x = p[0] + (k * d * c) / n
+        const y = p[1] + (k * d * sn) / n
+        if (f.isAllowed(x, y) && f.engagement(x, y, 0) === 0) {
+          p = [x, y]
+          break
+        }
+      }
+      break
+    }
+    return { p, h: h0 }
+  }
+
+  /**
+   * AC5: the heading at `p` along the material's edge with the material on `side` and none
+   * ahead: the longest run of material on the circle R + 3 cells round `p`, its end away from
+   * `side`, turned a quarter towards the travel. Undefined: no material round `p`, or all round.
+   */
+  const arcHeading = (p: Vec2, side: number): number | undefined => {
+    const h: boolean[] = []
+    for (let k = 0; k < SEAT_PROBES; k++) {
+      const a = (k * 2 * Math.PI) / SEAT_PROBES
+      h.push(f.material(p[0] + (R + 3 * cell) * Math.cos(a), p[1] + (R + 3 * cell) * Math.sin(a)))
+    }
+    if (h.every((x) => x) || !h.some((x) => x)) return undefined
+    let best = -1
+    let bestLen = 0
+    // runs start after a miss (the circle has one at least)
+    const first = h.findIndex((x) => !x)
+    for (let k = 0; k < SEAT_PROBES;) {
+      const i = (first + k) % SEAT_PROBES
+      if (!h[i]) {
+        k++
+        continue
+      }
+      let len = 0
+      while (k + len < SEAT_PROBES && h[(first + k + len) % SEAT_PROBES]) len++
+      if (len > bestLen) {
+        bestLen = len
+        best = i
+      }
+      k += len
+    }
+    // material on the right (side −1): the run's counter-clockwise end; on the left: its clockwise end
+    const da = (2 * Math.PI) / SEAT_PROBES
+    const end = side < 0 ? (best + bestLen - 1) * da : best * da
+    return end - side * (Math.PI / 2)
+  }
+
+  /** AC5: most turns on the spot in one pass. */
+  const MAX_PIVOTS = 8
   const tmax = Math.min(step / rho, Math.PI / 4)
   /**
    * One step from `p` (the last heading `hd`, the last step's turn `turn`) with the material on
@@ -1071,10 +1216,24 @@ export function adaptivePiece(
     f.mark()
     /** The last step's turn toward the material (rad), where the next step's search starts. */
     let turn: number | undefined
+    let pivots = 0
     for (;;) {
       const t = tick()
       if (t.isErr()) return Err(t.unwrapErr())
-      const found = search(p, hd, turn, side, lim)
+      let found = search(p, hd, turn, side, lim)
+      if (found.pick === undefined && pivots < MAX_PIVOTS) {
+        // AC5: stuck (every heading within the turn reads over the limit: the material ahead
+        // closes in faster than the pass can turn, in a channel or a front at a wide stepover):
+        // turn on the spot to run along the material's edge, a sharp corner in the pass
+        const h2 = arcHeading(p, side)
+        if (h2 !== undefined) {
+          const again = search(p, h2, undefined, side, lim)
+          if (again.pick !== undefined) {
+            pivots++
+            found = again
+          }
+        }
+      }
       const pick = found.pick
       turn = found.turn
       if (pick === undefined) break
@@ -1225,7 +1384,73 @@ export function adaptivePiece(
     state[best] = DEAD
     const p: Vec2 = [g.x0 + ((best % ni) + 0.5) * gs, g.y0 + (Math.floor(best / ni) + 0.5) * gs]
     const { mx, my } = work(p[0], p[1])
-    return { p, h: Math.atan2(my, mx) - tm * (Math.PI / 2) }
+    const m = Math.atan2(my, mx)
+    return seat(p, m - tm * (Math.PI / 2))
+  }
+
+  /**
+   * AC5: a start for material the frontier misses (its grid and probes are coarse: a scrap
+   * between passes, a front whose clear positions the corners beside it block). The material's
+   * edge cells inside the tool-centre region (exact at their centres), nearest the tool first,
+   * each tried once: a free position R + 2 cells from it in one of `SCRAP_DIRS` directions,
+   * seated (`seat`), heading with the material on the cutting side. Built once when the
+   * frontier first runs dry; cells cut since are skipped. Without it a scrap of 0.1–0.2 mm²
+   * between passes was left (and read as a stall).
+   */
+  let scraps: number[] | undefined
+  const SCRAP_DIRS = 24
+  const scrap = (): { p: Vec2; h: number } | undefined => {
+    const { nu, nv } = g
+    const at = (c: number): Vec2 => [
+      g.x0 + ((c % nu) + 0.5) * cell,
+      g.y0 + (Math.floor(c / nu) + 0.5) * cell,
+    ]
+    const isMat = (c: number) =>
+      f.target[c] === 1 && f.allowed[c] === 1 && f.cleared[c] === 0 && f.centreMaterial(c)
+    if (scraps === undefined) {
+      scraps = []
+      for (let c = 0; c < nu * nv; c++) {
+        if (!isMat(c) || !f.centreUncut(c)) continue
+        const i = c % nu
+        const j = Math.floor(c / nu)
+        // an edge cell: a neighbour not material
+        if (
+          (i > 0 && !isMat(c - 1)) ||
+          (i < nu - 1 && !isMat(c + 1)) ||
+          (j > 0 && !isMat(c - nu)) ||
+          (j < nv - 1 && !isMat(c + nu))
+        )
+          scraps.push(c)
+      }
+    }
+    for (;;) {
+      let best = -1
+      let bestD = Infinity
+      let w = 0
+      for (const c of scraps) {
+        if (!isMat(c)) continue
+        scraps[w++] = c
+        const q = at(c)
+        const d = Math.hypot(q[0] - here[0], q[1] - here[1])
+        if (d < bestD) {
+          bestD = d
+          best = c
+        }
+      }
+      scraps.length = w
+      if (best < 0) return undefined
+      scraps.splice(scraps.indexOf(best), 1)
+      const q = at(best)
+      const r = R + 2 * cell
+      for (let k = 0; k < SCRAP_DIRS; k++) {
+        const a = (k * 2 * Math.PI) / SCRAP_DIRS
+        const x = q[0] + r * Math.cos(a)
+        const y = q[1] + r * Math.sin(a)
+        if (!f.isAllowed(x, y) || f.engagement(x, y, 0) > 0) continue
+        const m = a + Math.PI
+        return seat([x, y], m - tm * (Math.PI / 2))
+      }
+    }
   }
 
   /**
@@ -1288,6 +1513,10 @@ export function adaptivePiece(
       const fr = frontier()
       if (fr !== undefined) found = { ...fr, side: tm }
     }
+    if (found === undefined) {
+      const sc = scrap()
+      if (sc !== undefined) found = { ...sc, side: tm }
+    }
     // SM-8: a seed with no start next to material (no cleared room for the disc there) is
     // entered by the helix as an unseeded level is
     if (found === undefined && seeded && !bored && cuts.length === 0 && f.uncovered()) {
@@ -1323,6 +1552,196 @@ export function adaptivePiece(
     }
   }
 
+  /**
+   * The largest engagement (probe degrees) along `pts` (on T's boundary or inside it) cut in
+   * order from the field as it is, then the field restored (a dry run); it stops once over the
+   * peels' limit.
+   */
+  const dryRun = (pts: readonly Vec2[], cap = limit): number => {
+    let most = 0
+    f.logging = true
+    f.mark()
+    let prev: Vec2 | undefined
+    for (const p of pts) {
+      const e = f.engagement(p[0], p[1], cap)
+      if (e > most) most = e
+      if (most > cap) break
+      f.stamp(p[0], p[1], prev)
+      prev = p
+    }
+    f.rollback()
+    f.logging = false
+    return most
+  }
+  /**
+   * AC5 corner peeling (proposal § Corners, walls and rest material): at a sharp convex corner of
+   * T (a tangent break turning inwards: the wall's corner is tighter than R + the allowance, a
+   * roughing's T) the loop wraps material on a quarter of the tool or more, and the passes'
+   * minimum radius leaves more (C4's recut read 99–101°). So the corner is peeled: stretches of T
+   * opened by a radius r (its corners rounded at r, its edges kept; T's own lines and arcs) within
+   * `PEEL_LEAD` R + the arc's tangent length of the corner, at falling r, each cut (a `loop` cut)
+   * only if its dry run on the field holds the passes' limit; r from the minimum cutting radius
+   * (up to `PEEL_UP` doublings while over the limit), then halved, a too-deep step retried at
+   * 0.7 and 0.85 of the last r, down to `PEEL_FLOOR` D. The loop then runs round T opened by the
+   * largest last radius: into the sharp corner it reads ≈ 110° however much was peeled (the
+   * corner wraps the tool), so the corner's cusp (≤ (√2 − 1) r deep at 90°, in front of the
+   * allowance) is left to the finishing. Returns the piece the loop runs on (`piece` itself
+   * without such corners, or when no peel holds or opening splits the piece).
+   */
+  const peelCorners = (): AppResult<RegionPiece> => {
+    const sharp: { k: Vec2; turn: number }[] = []
+    for (const l of [piece.outer, ...piece.holes]) {
+      const ring = loopRing(l)
+      const n = ring.length
+      for (let k = 0; k < n && n > 1; k++) {
+        const a = tangentEnd(ring[(k - 1 + n) % n]!)
+        const b = tangentAt(ring[k]!)
+        const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+        if (turn > PEEL_TURN) sharp.push({ k: segPoint(ring[k]!, 0), turn })
+      }
+    }
+    if (sharp.length === 0) return Ok(piece)
+    /** T opened by r (its convex corners rounded at r), memoised. */
+    const opened = new Map<number, Region>()
+    const openAt = (r: number): AppResult<Region> => {
+      const got = opened.get(r)
+      if (got !== undefined) return Ok(got)
+      const a = port.offset(region, r)
+      if (a.isErr()) return Err(a.unwrapErr())
+      const b = port.offset(a.unwrap(), -r)
+      if (b.isErr()) return Err(b.unwrapErr())
+      opened.set(r, b.unwrap())
+      return Ok(b.unwrap())
+    }
+    /**
+     * The peel at corner `c` for radius r: the stretch of T opened by r (its own lines and arcs,
+     * in the loop's direction) whose points lie within reach of the corner round the nearest.
+     */
+    const peelAt = (c: { k: Vec2; turn: number }, r: number): AppResult<Seg[] | undefined> => {
+      const o = openAt(r)
+      if (o.isErr()) return Err(o.unwrapErr())
+      const reach = r * Math.tan(c.turn / 2) + PEEL_LEAD * R
+      let best: Seg[] | undefined
+      let bestD = Infinity
+      for (const pc of o.unwrap().pieces)
+        for (const l of [pc.outer, ...pc.holes]) {
+          const ring = loopRing(l, !climb)
+          // points `step` / 2 apart along the ring: its piece and the fraction on it
+          const at: { i: number; u: number; p: Vec2 }[] = []
+          ring.forEach((sg, i) => {
+            const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+            for (let k = 0; k < n; k++) at.push({ i, u: k / n, p: segPoint(sg, k / n) })
+          })
+          const m = at.length
+          const dist = (x: number) => {
+            const q = at[((x % m) + m) % m]!.p
+            return Math.hypot(q[0] - c.k[0], q[1] - c.k[1])
+          }
+          let near = 0
+          for (let x = 1; x < m; x++) if (dist(x) < dist(near)) near = x
+          if (m === 0 || dist(near) >= bestD) continue
+          let a = near
+          let b = near
+          while (b - a < m - 2 && dist(a - 1) <= reach) a--
+          while (b - a < m - 2 && dist(b + 1) <= reach) b++
+          if (b === a) continue
+          const pa = at[((a % m) + m) % m]!
+          const pb = at[((b % m) + m) % m]!
+          const out: Seg[] = []
+          if (pa.i === pb.i && pa.u < pb.u) out.push(segSlice(ring[pa.i]!, pa.u, pb.u))
+          else {
+            out.push(segSlice(ring[pa.i]!, pa.u, 1))
+            for (let i = (pa.i + 1) % ring.length; i !== pb.i; i = (i + 1) % ring.length)
+              out.push(ring[i]!)
+            if (pb.u > 0) out.push(segSlice(ring[pb.i]!, 0, pb.u))
+          }
+          bestD = dist(near)
+          best = out.filter((x) => segLength(x) > 1e-6)
+        }
+      return Ok(best !== undefined && best.length > 0 ? best : undefined)
+    }
+    /** A peel's points `step` / 2 apart (its start first), for the dry run. */
+    const peelPoints = (segs: readonly Seg[]): Vec2[] => {
+      const out: Vec2[] = [segPoint(segs[0]!, 0)]
+      for (const sg of segs) {
+        const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+        for (let k = 1; k <= n; k++) out.push(segPoint(sg, k / n))
+      }
+      return out
+    }
+    const holds = (segs: Seg[] | undefined): segs is Seg[] =>
+      segs !== undefined && dryRun(peelPoints(segs)) <= limit
+    let last = 0
+    for (const c of sharp) {
+      let r = rho
+      let ok: { r: number; segs: Seg[] } | undefined
+      // up from the minimum cutting radius until a peel holds the limit
+      for (let up = 0; up <= PEEL_UP && ok === undefined; up++, r *= 2) {
+        const got = peelAt(c, r)
+        if (got.isErr()) return Err(got.unwrapErr())
+        const segs = got.unwrap()
+        if (holds(segs)) ok = { r, segs }
+      }
+      if (ok === undefined) return Ok(piece)
+      for (;;) {
+        // cut the peel that held, then look for a smaller one
+        const t = tick()
+        if (t.isErr()) return Err(t.unwrapErr())
+        const p0 = segPoint(ok.segs[0]!, 0)
+        const link = started ? linkTo(here, p0) : ({ kind: 'retract' } as const)
+        started = true
+        let prev: Vec2 = p0
+        f.stamp(prev[0], prev[1])
+        const segDeg: number[] = []
+        for (const sg of ok.segs) {
+          const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+          let segMax = 0
+          for (let k = 1; k <= n; k++) {
+            const p = segPoint(sg, k / n)
+            const e = f.engagement(p[0], p[1])
+            if (e > passMax) passMax = e
+            if (e > segMax) segMax = e
+            f.stamp(p[0], p[1], prev)
+            touch(p[0], p[1])
+            prev = p
+          }
+          segDeg.push(segMax)
+        }
+        links.changed()
+        here = prev
+        cuts.push({ kind: 'loop', ring: ok.segs, segDeg, link, free: free(here) })
+        let next: { r: number; segs: Seg[] } | undefined
+        for (const k of [0.5, 0.7, 0.85]) {
+          const rr = ok.r * k
+          if (rr < PEEL_FLOOR * D) break
+          const got = peelAt(c, rr)
+          if (got.isErr()) return Err(got.unwrapErr())
+          const segs = got.unwrap()
+          if (holds(segs)) {
+            next = { r: rr, segs }
+            break
+          }
+        }
+        if (next === undefined) break
+        ok = next
+      }
+      last = Math.max(last, ok.r)
+    }
+    const o = openAt(last)
+    if (o.isErr()) return Err(o.unwrapErr())
+    const pcs = o.unwrap().pieces
+    // the opened piece stands for T only if opening kept it whole
+    if (pcs.length !== 1 || pcs[0]!.holes.length !== piece.holes.length) return Ok(piece)
+    // what the rounded loop reaches (the corner cusps outside it are the finishing's)
+    const reachR = port.offset(o.unwrap(), -(R - 2 * cell))
+    if (reachR.isErr()) return Err(reachR.unwrapErr())
+    loopReach = new Uint8Array(g.nu * g.nv)
+    rasterize(regionPolys(reachR.unwrap(), tol), g, loopReach)
+    return Ok(pcs[0]!)
+  }
+  /** AC5: the cells the rounded loop's tool reaches (undefined: T's own reach, `target`). */
+  let loopReach: Uint8Array | undefined
+
   /** SM-8: whether a loop reads material anywhere (sampled as the loop is cut, nothing stamped). */
   const loopCuts = (ring: readonly Seg[]): boolean => {
     for (const sg of ring) {
@@ -1338,11 +1757,17 @@ export function adaptivePiece(
   // `allowed`): the passes clear it all when they work; left there, they stalled (the frontier
   // ran out of starts), and the loop would bite it at full width
   const stalledArea = seeded ? f.uncut(f.allowed) * cell * cell : 0
-  // the boundary loop round every loop of the piece, from a point whose disc is clear (at the
-  // corners of T it may read over the limit: the corner material the passes' minimum radius left;
-  // peeling it first is AC5)
+  // AC5 corner peeling: T's sharp convex corners (the walls' corners tighter than R + the
+  // allowance) are peeled first by engagement-limited arcs at falling radii, and the loop rounds
+  // them at the last radius peeled (`peelCorners`); without such corners, as before
+  const peeled = peelCorners()
+  if (peeled.isErr()) return Err(peeled.unwrapErr())
+  const loopPiece = peeled.unwrap()
+  // the boundary loop round every loop of the piece, from a point whose disc is clear (in T's
+  // rounded corners it may read over the limit: the corner material the passes' minimum radius
+  // left, AC1's exception up to `LOOP_MAX_DEG`)
   let loopMax = 0
-  for (const l of [piece.outer, ...piece.holes]) {
+  for (const l of [loopPiece.outer, ...loopPiece.holes]) {
     const ring = loopRing(l, !climb)
     if (ring.length === 0) continue
     let best: { index: number; u: number; p: Vec2; e: number } | undefined
@@ -1394,7 +1819,7 @@ export function adaptivePiece(
     passMaxDeg: passMax,
     loopMaxDeg: loopMax,
     leftArea: f.left * cell * cell,
-    uncutArea: f.uncut() * cell * cell,
+    uncutArea: f.uncut(loopReach) * cell * cell,
     stalledArea,
     toNextLevel,
     cells: g.nu * g.nv,
@@ -1465,6 +1890,14 @@ export const LOOP_MAX_DEG = 90
  * generated and checked after (the bracket's loop fails away from any corner).
  */
 export const EARLY_CORNER_DEG = 65
+/** AC5: a tangent break of T turning inwards by more than this (rad) is a corner to peel. */
+const PEEL_TURN = Math.PI / 18
+/** AC5: a peel runs this many R along T's edges either side of its arc. */
+const PEEL_LEAD = 0.5
+/** AC5: doublings of the first peel's radius tried when the minimum cutting radius is over the limit. */
+const PEEL_UP = 3
+/** AC5: the smallest peel radius (a share of D). */
+const PEEL_FLOOR = 0.01
 /** The minimum cutting radius as a share of D (ACQ6: 0.1 D, fixed). */
 export const MIN_CUTTING_RADIUS = 0.1
 /** Fitting tolerance of a pass's polyline to lines and arcs (mm; the proposal's `smoothing`). */
@@ -1553,9 +1986,9 @@ export function adaptivePlans(
     )
     if (plan.isErr()) return Err(plan.unwrapErr())
     const p = plan.unwrap()
-    // SM-8b: a seeded level that left material (inside the tool-centre region after the passes,
-    // or anywhere after the loop) never ships
-    if (p.stalledArea > STALL_AREA || p.uncutArea > STALL_AREA) {
+    // SM-8b: a level that left material (a seeded one inside the tool-centre region after the
+    // passes; any after the loop) never ships
+    if (levelStalled(p)) {
       fallbacks.push({ node: n, reason: 'stalled' })
       continue
     }
